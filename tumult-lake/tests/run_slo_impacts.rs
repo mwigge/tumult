@@ -8,7 +8,7 @@
 use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value};
-use tumult_core::slo::{read_rts, Outage, SloImpact, TIME_TO_ACT_S};
+use tumult_core::slo::{read_rts, test_advice, Outage, SloImpact, TestPolicy, TIME_TO_ACT_S};
 use tumult_core::types::{
     ExperimentStatus, Journal, NfrCriticality, NfrKind, NfrOperator, NfrState, NfrVerdict,
     ObjectiveOutcome,
@@ -175,6 +175,27 @@ fn a_run_without_an_outage_keeps_its_budget_and_no_projection() {
             "projected_downtime_s": null,
             "rts_json": null
         })]
+    );
+}
+
+#[test]
+fn a_stored_run_keeps_the_band_each_slo_had_at_its_start() {
+    let (_dir, path) = lake();
+    let mut frozen = run("run-1", LONG_AGO_NS);
+    frozen.slo_impacts[0].advice_at_start = Some(test_advice(0.0, 2.0, &TestPolicy::default()));
+    let unread = run("run-2", LONG_AGO_NS);
+
+    drop(store(&path, &[frozen, unread]));
+
+    assert_eq!(
+        rows(
+            &path,
+            "SELECT experiment_id, band_at_start FROM run_slo_impacts ORDER BY ALL"
+        ),
+        [
+            json!({"experiment_id": "run-1", "band_at_start": "freeze"}),
+            json!({"experiment_id": "run-2", "band_at_start": null}),
+        ]
     );
 }
 

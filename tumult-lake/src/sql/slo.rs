@@ -30,11 +30,12 @@ pub(crate) const CURRENT: &str = "SELECT d.slo_id, d.version, d.status, d.spec_j
     WHERE n.slo_id = d.slo_id) ORDER BY d.slo_id";
 
 /// Keep what a run did to an SLO: the run, the SLO, the bad events, the
-/// share of the budget burned, the downtime seen and projected, and the
-/// RTS 2024/1772 reading as JSON.
+/// share of the budget burned, the downtime seen and projected, the RTS
+/// 2024/1772 reading as JSON, and the test advice band of the SLO at the
+/// start of the run.
 pub(crate) const INSERT_RUN_IMPACT: &str = "INSERT INTO run_slo_impacts (experiment_id, \
-    slo_id, bad_events, budget_burned, downtime_seen_s, projected_downtime_s, rts_json) \
-    VALUES (?, ?, ?, ?, ?, ?, ?)";
+    slo_id, bad_events, budget_burned, downtime_seen_s, projected_downtime_s, rts_json, \
+    band_at_start) VALUES (?, ?, ?, ?, ?, ?, ?, ?)";
 
 /// Keep a day of an SLO version in an environment, unless the lake holds
 /// it: `$1` the SLO, `$2` its version, `$3` the day as days since the Unix

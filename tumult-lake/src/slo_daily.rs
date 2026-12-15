@@ -16,7 +16,10 @@ use std::time::Duration;
 
 use duckdb::types::Value;
 use duckdb::{params, params_from_iter, Connection};
-use tumult_core::slo::{EventCounts, EventSource, HistogramPoint, SloDefinition, WINDOW_DAYS_MAX};
+use tumult_core::slo::{
+    evaluate, window_advice, CountSeries, EventCounts, EventSource, HistogramPoint, SloDefinition,
+    TestAdvice, WINDOW_DAYS_MAX,
+};
 
 use crate::error::StoreError;
 use crate::sql;
@@ -210,6 +213,83 @@ impl Reader {
             .map(|(day, counts)| SloDay { day, counts })
             .collect())
     }
+
+    /// How the newest version of the SLO `slo_id` stands at `now_ns`, for
+    /// a run that names it. `None` when the lake keeps no SLO of that id.
+    ///
+    /// # Errors
+    /// Returns an error if the SLO or its days cannot be read.
+    pub fn slo_now(&self, slo_id: &str, now_ns: i64) -> Result<Option<SloNow>, StoreError> {
+        let Some(stored) = self.slo_versions(slo_id)?.pop() else {
+            return Ok(None);
+        };
+        let last = last_complete_day(now_ns);
+        let first = last - i64::from(stored.definition.window_days()) + 1;
+        let days = self.slo_days(&SloDayKey::of(&stored), first, last)?;
+        let series = CountSeries::daily(days.iter().map(|day| (day.day, day.counts)));
+        let found = evaluate(
+            &stored.definition,
+            &series,
+            last.saturating_add(1).saturating_mul(DAY_NS),
+        );
+        let advice = window_advice(&found, &stored.definition.policy());
+        Ok(Some(SloNow { stored, advice }))
+    }
+
+    /// The test advice of each SLO of `slo_ids` at `now_ns`, for the record
+    /// of a run that names them: the advice by SLO id, and for each SLO
+    /// without one, why. A run is never refused for it.
+    #[must_use]
+    pub fn advice_at_start<'a>(
+        &self,
+        slo_ids: impl IntoIterator<Item = &'a str>,
+        now_ns: i64,
+    ) -> AdviceAtStart {
+        let mut found = AdviceAtStart::default();
+        for slo_id in slo_ids {
+            let why = match self.slo_now(slo_id, now_ns) {
+                Ok(Some(SloNow {
+                    advice: Some(advice),
+                    ..
+                })) => {
+                    found.advice.insert(slo_id.to_string(), advice);
+                    continue;
+                }
+                Ok(Some(_)) => NO_EVENTS.to_string(),
+                Ok(None) => NOT_KEPT.to_string(),
+                Err(error) => format!("the lake cannot be read: {error}"),
+            };
+            found.missing.push((slo_id.to_string(), why));
+        }
+        found
+    }
+}
+
+/// Why an SLO has no advice: its window holds no event.
+const NO_EVENTS: &str = "its window holds no event yet, so its error budget cannot be read";
+
+/// Why an SLO has no advice: the lake does not keep it.
+const NOT_KEPT: &str = "the lake keeps no SLO of that id";
+
+/// The test advice of the SLOs a run names, at its start.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct AdviceAtStart {
+    /// The advice of each SLO that has one, by SLO id.
+    pub advice: BTreeMap<String, TestAdvice>,
+    /// Each SLO without advice, and why, in the order asked.
+    pub missing: Vec<(String, String)>,
+}
+
+/// How the newest version of an SLO stands now: its test advice, read from
+/// the days of its window as the SLO page reads them. The window is the
+/// `window_days` days that end with the last complete UTC day.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SloNow {
+    /// The newest version of the SLO.
+    pub stored: StoredSlo,
+    /// The advice of its window, by the policy of the SLO. `None` when the
+    /// window holds no event, so its budget cannot be read.
+    pub advice: Option<TestAdvice>,
 }
 
 /// The good and the valid entry spans of `slo` on each day of `window`,

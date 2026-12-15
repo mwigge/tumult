@@ -182,7 +182,8 @@ fn ingest_journal_inner(
 }
 
 /// Keep what the run did to each SLO its objectives name (v29): one row of
-/// `run_slo_impacts` for each SLO, with the RTS 2024/1772 reading as JSON.
+/// `run_slo_impacts` for each SLO, with the RTS 2024/1772 reading as JSON
+/// and the test advice band of the SLO at the start of the run (v34).
 fn insert_slo_impacts(conn: &Connection, journal: &Journal) -> Result<(), AnalyticsError> {
     for impact in &journal.slo_impacts {
         let rts = impact.rts.as_ref();
@@ -190,6 +191,10 @@ fn insert_slo_impacts(conn: &Connection, journal: &Journal) -> Result<(), Analyt
             .map(serde_json::to_string)
             .transpose()
             .map_err(std::io::Error::from)?;
+        let band = impact
+            .advice_at_start
+            .as_ref()
+            .map(|advice| advice.band.as_str());
         conn.execute(
             sql::slo::INSERT_RUN_IMPACT,
             params![
@@ -199,7 +204,8 @@ fn insert_slo_impacts(conn: &Connection, journal: &Journal) -> Result<(), Analyt
                 impact.budget_burned,
                 impact.downtime_seen_s,
                 rts.and_then(|reading| reading.projected_downtime_s),
-                rts_json
+                rts_json,
+                band
             ],
         )?;
     }

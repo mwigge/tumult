@@ -2001,6 +2001,14 @@ CREATE TABLE IF NOT EXISTS roi_assessments (
 -- given, as it did. Like the DDL of step 26, the statement is IF NOT EXISTS.
 ALTER TABLE incident_versions ADD COLUMN IF NOT EXISTS submitted_at_given BOOLEAN DEFAULT TRUE;
 
+-- tumult-lake/migrations/V34__slo_band_at_start.sql
+-- Step 34: run_slo_impacts keeps the test advice band each SLO had when
+-- the run started (room, care, protect or freeze), so the evidence says why
+-- the test ran then. NULL when the run could not read the budget of the
+-- SLO, and on the rows stored before this step. Like the DDL of step 26,
+-- the statement is IF NOT EXISTS.
+ALTER TABLE run_slo_impacts ADD COLUMN IF NOT EXISTS band_at_start VARCHAR;
+
 -- tumult-lake/src/sql/analytics.rs:EXPERIMENT_EXISTS
 SELECT count(*) FROM experiments WHERE experiment_id = ?;
 
@@ -2963,7 +2971,7 @@ SELECT version, status, spec_json, created_by, created_at_ns FROM slo_definition
 SELECT d.slo_id, d.version, d.status, d.spec_json, d.created_by, d.created_at_ns FROM slo_definitions AS d WHERE d.version = (SELECT max(n.version) FROM slo_definitions AS n WHERE n.slo_id = d.slo_id) ORDER BY d.slo_id;
 
 -- tumult-lake/src/sql/slo.rs:INSERT_RUN_IMPACT
-INSERT INTO run_slo_impacts (experiment_id, slo_id, bad_events, budget_burned, downtime_seen_s, projected_downtime_s, rts_json) VALUES (?, ?, ?, ?, ?, ?, ?);
+INSERT INTO run_slo_impacts (experiment_id, slo_id, bad_events, budget_burned, downtime_seen_s, projected_downtime_s, rts_json, band_at_start) VALUES (?, ?, ?, ?, ?, ?, ?, ?);
 
 -- tumult-lake/src/sql/slo.rs:INSERT_DAY
 INSERT INTO slo_daily (slo_id, slo_version, as_of, environment, good, valid, computed_at_ns) SELECT CAST($1 AS VARCHAR), CAST($2 AS BIGINT), DATE '1970-01-01' + CAST($3 AS INTEGER), CAST($4 AS VARCHAR), CAST($5 AS BIGINT), CAST($6 AS BIGINT), CAST($7 AS BIGINT) WHERE NOT EXISTS (SELECT 1 FROM slo_daily WHERE slo_id = CAST($1 AS VARCHAR) AND slo_version = CAST($2 AS BIGINT) AND as_of = DATE '1970-01-01' + CAST($3 AS INTEGER) AND environment IS NOT DISTINCT FROM CAST($4 AS VARCHAR));
