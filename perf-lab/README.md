@@ -21,7 +21,8 @@ numbers keeps the answer for the next run.
 | Find the capacity of the shop | 1.0.0, 32, 30 | About 390 checkouts a second, p95 near 80 ms, no error |
 | Load the shop during a fault | 1.0.0, 4, 30 | 6 of 8 workers lost for 20 s: p95 near 40 ms in those windows, no checkout fails |
 | Catch a regression between builds | 1.1.0, 4, 30 | Every promise met, p95 near 26 ms; `tumult perf` says regressed against 1.0.0 |
-| Read your runs as DORA evidence | Nothing runs | The row of RTS 2024/1774 Art. 9 of Tumult Learning Lab lists each run of the shop: 2 passed, 4 failed at half |
+| Set an SLO and spend its budget | 1.0.0, 48, 30 | 8 users past the queue get 503 at once: most checkouts of the probe fail, and `tumult slo check` says the run missed the SLO of the shop |
+| Read your runs as DORA evidence | Nothing runs | The row of RTS 2024/1774 Art. 9 of Tumult Learning Lab lists each run of the shop: 2 passed, 5 failed at half |
 
 These are the numbers of runs on a laptop with Tumult and oha of this tree.
 The checks of a lesson use bands and the states of objectives, so the
@@ -31,8 +32,27 @@ The last lesson is a read lesson of the kit (`kind: read`): it links to the
 DORA view of Tumult Learning Lab in Krönika, and asks five questions whose
 answers that view shows. It has no `predict`, `compare` or experiment, and
 `POST api/lessons/art9/runs` answers 400. The tests of tumult-api
-(`lab_evidence.rs`) score the recorded runs of the six other lessons on a
+(`lab_evidence.rs`) score the recorded runs of the first six lessons on a
 real lake, and check the answers against the row.
+
+## The SLO of the shop
+
+The shop has one SLO file, [perflab/slos/checkout.slo.yaml](perflab/slos/checkout.slo.yaml):
+99.5 % of the checkouts work over 30 days. The resilience lab uses the same
+file. Once a run ended, the lab checks it against the SLO with
+`tumult slo check` (`labkit.slo`), and the run panel says the result in
+words. Each sample of the probe `checkout` is one event. Only the SLO lesson
+has that probe: a probe that buys each second spends a little of the time
+the load measures, and the other lessons teach those numbers, so their
+line says the SLO has nothing to judge.
+
+The SLO lesson (`slo`) names the SLO in an objective, so the run gets the
+file (`tumult run --slo`) and its journal says what the run cost the
+budget. Before the prediction it asks which journey the SLO is for
+(`journey`): the page posts the choice to `api/lessons/slo/journey`, and the
+lab says whether it is right and why, and keeps the answer of a wrong pick.
+The page shows the candidate SLIs of the newest baseline run of the
+learner with RED, and the SLO file.
 
 The lessons are data in [perflab/lessons.json](perflab/lessons.json), in
 the lesson manifest of the lab kit (`tumult-lab-lessons/v2`, see
@@ -76,8 +96,9 @@ the shop runs the build it asked for, up to 30 seconds, before a run
 starts, and a run ends only once the shop is back.
 
 The experiments call [perflab/shop_activity.py](perflab/shop_activity.py)
-for their steps: wait until the shop runs a build, hold while the load
-runs, set a fault, and end the faults. Only the baseline, the tail, the
+for their steps: wait until the shop runs a build, ask for one checkout as
+a user does, hold while the load runs, set a fault, and end the faults.
+Only the baseline, the tail, the
 soak and the regression name a version (`target.version`), so the
 Performance page of Krönika does not take a run under 32 users or a fault
 as a baseline of build 1.0.0.
@@ -85,9 +106,11 @@ as a baseline of build 1.0.0.
 ### Tests
 
 The tests use a stub shop and a fake Tumult, and judge the lessons on
-journals of real runs of the six experiments (`tests/journals`). The fake
+journals of real runs of the seven experiments (`tests/journals`). The fake
 `tumult perf` prints answers that a real `tumult perf` got from a real
-daemon on those runs (`tests/journals/*.perf.json`). From `perf-lab`, with
+daemon on those runs (`tests/journals/*.perf.json`), and the fake
+`tumult slo check` prints what the real one printed on them
+(`tests/journals/*.slo-check.txt`). From `perf-lab`, with
 the Python of the lab checks:
 
 ```bash
@@ -97,9 +120,10 @@ python -m pytest
 ### Live proof
 
 [scripts/proof/perf-lab/proof.sh](../scripts/proof/perf-lab/proof.sh)
-starts the demo stack from a clean copy of the tree, runs the six lessons
-through the labs shell, checks each verdict and that each run is in
-Krönika under Tumult Learning Lab, checks the regression verdict against
+starts the demo stack from a clean copy of the tree, runs the seven lessons
+through the labs shell, checks each verdict, its SLO check and that each
+run is in Krönika under Tumult Learning Lab, checks the three SLOs of the
+labs in Krönika, runs the SLO lesson in the browser, checks the regression verdict against
 Krönika itself, checks that the row of RTS 2024/1774 Art. 9 of Tumult
 Learning Lab counts each run, then answers the last lesson in the browser
 and removes the stack. It needs Docker.
@@ -108,7 +132,7 @@ and removes the stack. It needs Docker.
 bash scripts/proof/perf-lab/proof.sh 1
 ```
 
-`make lab-check`, the check of all the learn labs, runs the six lessons
+`make lab-check`, the check of all the learn labs, runs the seven lessons
 that run too, in order, each with the right prediction. It fails when a
 run fails, when the lab refuses a lesson, or when Krönika does not hold
 the run. The last lesson runs nothing, so lab-check has no run of it to

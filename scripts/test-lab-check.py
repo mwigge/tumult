@@ -40,7 +40,15 @@ READY = {
     "demo-traffic": "running",
 }
 CHAOS_LESSONS = ["latency", "http-errors", "cache-outage", "db-timeout"]
-PERF_LESSONS = ["baseline", "tail", "soak", "saturation", "fault", "regression"]
+PERF_LESSONS = [
+    "baseline",
+    "tail",
+    "soak",
+    "saturation",
+    "fault",
+    "regression",
+    "slo",
+]
 DR_LESSONS = ["backup-restore", "rto-rpo", "missed-target", "switchover", "failover"]
 RESILIENCE_LESSONS = [
     "payday-failover",

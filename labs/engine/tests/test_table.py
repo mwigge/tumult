@@ -262,6 +262,7 @@ def test_lab_check_runs_every_lesson_of_the_perf_lab_with_the_right_prediction(l
         "saturation",
         "fault",
         "regression",
+        "slo",
     ]
     for lesson in lessons:
         text = (PERF / lesson["experiment"]).read_text()

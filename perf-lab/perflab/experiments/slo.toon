@@ -1,0 +1,68 @@
+title: lab perf slo at 48 users on build 1.0.0
+description: 48 users for 30 seconds on build 1.0.0. The 8 workers and the 32 places in the queue of the shop hold 40 of them; the other users get 503 at once. The probe checkout asks for one checkout each second, as a user does, and each answer is one event of the SLO lab-checkout-availability. The run gets the SLO file of the shop, so its journal says what the run cost the error budget, and the lab checks the run against the SLO with tumult slo check.
+tags[3]: lab, performance, slo
+kind: performance
+target:
+  system: shop
+  technology: http
+  environment: lab
+nfr[3]:
+  - id: checkouts-work
+    kind: error_rate
+    metric: probe.checkout.error_rate
+    operator: lte
+    threshold: 0.005
+    criticality: blocking
+    slo: lab-checkout-availability
+  - id: no-errors
+    kind: error_rate
+    metric: load.error_rate
+    operator: lte
+    threshold: 0.01
+    criticality: major
+  - id: at-least-300-rps
+    kind: throughput
+    metric: load.throughput_rps
+    operator: gte
+    threshold: 300
+    criticality: major
+load:
+  tool: oha
+  script: ${shop}/checkout
+  vus: 48
+  duration_s: 30
+  profile:
+    type: soak
+    sample_interval_s: 2
+steady_state_hypothesis:
+  title: The shop answers on build 1.0.0, and a checkout works
+  probes[2]:
+    - name: shop-ready
+      activity_type: probe
+      provider:
+        type: process
+        path: ${python}
+        arguments[3]: ${helper}, ready, "1.0.0"
+        timeout_s: 30.0
+      tolerance:
+        type: regex
+        pattern: "\"ready\":\\s*true"
+    - name: checkout
+      activity_type: probe
+      provider:
+        type: process
+        path: ${python}
+        arguments[2]: ${helper}, checkout
+        timeout_s: 10.0
+      tolerance:
+        type: regex
+        pattern: "\"status\":\\s*200\\b"
+method[1]:
+  - name: hold-for-the-load
+    activity_type: probe
+    provider:
+      type: process
+      path: ${python}
+      arguments[3]: ${helper}, hold, "31"
+      timeout_s: 45.0
+rollbacks[0]:

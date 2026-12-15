@@ -102,6 +102,10 @@
         {
           "lesson": "regression",
           "choice": 1
+        },
+        {
+          "lesson": "slo",
+          "choice": 1
         }
       ]
     },

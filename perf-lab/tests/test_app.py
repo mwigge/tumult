@@ -51,6 +51,7 @@ def test_the_lessons_start_with_the_baseline_and_lock_the_others(client):
         ("saturation", "locked"),
         ("fault", "locked"),
         ("regression", "locked"),
+        ("slo", "locked"),
         ("art9", "locked"),
     ]
     assert lessons["lessons"][1]["locked"] == (
@@ -61,6 +62,9 @@ def test_the_lessons_start_with_the_baseline_and_lock_the_others(client):
     )
     assert lessons["lessons"][6]["locked"] == (
         'Finish the lesson "Catch a regression between builds" first.'
+    )
+    assert lessons["lessons"][7]["locked"] == (
+        'Finish the lesson "Set an SLO and spend its budget" first.'
     )
 
 
@@ -133,6 +137,25 @@ def test_a_locked_lesson_answers_409_with_what_to_finish_first(client):
     assert answer.status_code == 409
     assert answer.json()["detail"] == (
         'Finish the lesson "Find the capacity of the shop" first.'
+    )
+
+
+def test_the_lab_judges_the_journey_the_learner_picks_for_the_slo(client):
+    right = client.post("/api/lessons/slo/journey", json={"choice": 0})
+    assert right.status_code == 200
+    assert right.json()["right"] is True
+    assert right.json()["explain"].startswith("Users buy.")
+    wrong = client.post("/api/lessons/slo/journey", json={"choice": 1})
+    assert wrong.json()["right"] is False
+    assert "/checkout" not in wrong.json()["explain"]
+    assert client.post(
+        "/api/lessons/nothing/journey", json={"choice": 0}
+    ).status_code == (404)
+    for lesson, choice in (("baseline", 0), ("slo", 5)):
+        refused = client.post(f"/api/lessons/{lesson}/journey", json={"choice": choice})
+        assert refused.status_code == 400
+    assert (
+        client.post("/api/lessons/slo/journey", json={"choice": "0"}).status_code == 422
     )
 
 

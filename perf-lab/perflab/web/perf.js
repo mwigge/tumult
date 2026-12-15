@@ -2,8 +2,11 @@
 // learner predicts, runs the lesson, then reads the numbers of the load,
 // the p95 of each window, the promises Tumult judged and the checks of the
 // lesson. A lesson that compares two builds also shows them side by side,
-// with the verdict of tumult perf. The last lesson runs nothing: the
-// learner reads the runs in Krönika and answers its questions. Every
+// with the verdict of tumult perf. Each run says what it did to the SLO of
+// the shop, from tumult slo check. The SLO lesson first asks which journey
+// the SLO is for, shows the candidate SLIs of the baseline of the learner
+// with RED, and the SLO file the run checks. The last lesson runs nothing:
+// the learner reads the runs in Krönika and answers its questions. Every
 // address is relative to the page, so the lab works under the path the
 // labs shell gives it.
 
@@ -17,20 +20,25 @@ import {
   readable,
   renderLessons,
   renderReadLesson,
+  renderSloCheck,
   withLabLink,
 } from "./kit/shell.js";
 
 const state = {
   lessons: [],
   scenarios: new Map(),
+  runs: [],
   selected: null,
   run: null,
   activeRunId: null,
   status: null,
   shop: null,
+  journeyRight: false,
   starting: false,
   polling: false,
 };
+// The thresholds a latency SLI rounds the p95 of a baseline up to.
+const latencySteps = [100, 200, 250, 300, 500, 1000];
 // The steps of a run of a lesson that names none.
 const defaultPhases = [
   { id: "prepare", title: "Set the build" },
@@ -68,12 +76,12 @@ function promise(objective) {
     latency_p99_ms: ["p99", " ms"],
     throughput_rps: ["Throughput", " checkouts a second"],
     error_rate: ["Failed checkouts", ""],
+    "probe.checkout.error_rate": ["Failed checkouts of the probe", ""],
     p95_drift_pct: ["Growth of p95 from the first windows to the last", " %"],
   }[metric] || [objective.metric, ""];
-  const threshold =
-    metric === "error_rate"
-      ? `${objective.threshold * 100} %`
-      : `${objective.threshold}${words[1]}`;
+  const threshold = metric.endsWith("error_rate")
+    ? `${objective.threshold * 100} %`
+    : `${objective.threshold}${words[1]}`;
   return `${words[0]} ${operators[objective.operator] || objective.operator} ${threshold}`;
 }
 
@@ -98,6 +106,14 @@ function chosenPrediction() {
   return chosen ? Number(chosen.value) : null;
 }
 
+// Whether the lesson asks for the journey of its SLO, and the learner has
+// not picked the right one yet.
+function journeyMissing(lesson) {
+  return (
+    Boolean(state.scenarios.get(lesson?.id)?.journey) && !state.journeyRight
+  );
+}
+
 function updateRunControls() {
   const lesson = state.selected;
   const busy = state.activeRunId || state.starting;
@@ -105,6 +121,7 @@ function updateRunControls() {
   $("run-start").disabled =
     !lesson ||
     Boolean(lesson.locked) ||
+    journeyMissing(lesson) ||
     chosenPrediction() === null ||
     Boolean(busy) ||
     !ready;
@@ -115,7 +132,118 @@ function updateRunControls() {
     ? lesson.locked
     : state.activeRunId
       ? "A run is going on. Wait until it ends, or stop it."
-      : "Predict first. The run sets the build of the shop, and puts it back when it ends.";
+      : journeyMissing(lesson)
+        ? "Pick the journey of the SLO first, then predict."
+        : "Predict first. The run sets the build of the shop, and puts it back when it ends.";
+}
+
+// The newest completed run of the baseline lesson: the numbers the
+// candidate SLIs come from.
+function baselineRun() {
+  return state.runs.find(
+    (run) =>
+      run.scenario_id === "baseline" && run.status === "completed" && run.load,
+  );
+}
+
+// The latency threshold a baseline suggests: its p95 rounded up to a step.
+function latencyThreshold(p95) {
+  return latencySteps.find((step) => step >= p95) || latencySteps.at(-1);
+}
+
+// The candidate SLIs of the shop from the numbers of the baseline: RED,
+// one card for the rate, the errors and the duration.
+function renderRed() {
+  const run = baselineRun();
+  const load = run?.load;
+  $("red-help").textContent = load
+    ? `From your run of "Measure a baseline" on ${formatTime(run.started_at, true)}. Rate, errors and duration of the checkouts: each gives a candidate SLI, or says why not.`
+    : 'Run "Measure a baseline" first: its numbers give the candidate SLIs.';
+  if (!load) {
+    $("red-cards").replaceChildren();
+    return;
+  }
+  const failed = Number.isFinite(load.error_rate) ? load.error_rate : 0;
+  const cards = [
+    [
+      "Rate",
+      `${number(load.rps)} a second`,
+      "Traffic, not an SLI: it says how many events the budget holds.",
+    ],
+    [
+      "Errors",
+      `${(failed * 100).toFixed(1)} % failed`,
+      "Availability SLI: a checkout works, no 5xx. The SLO of the shop uses it.",
+    ],
+    [
+      "Duration",
+      `p95 ${ms(load.p95_ms)}`,
+      `Latency SLI: a checkout takes at most ${latencyThreshold(load.p95_ms)} ms, the p95 rounded up.`,
+    ],
+  ];
+  $("red-cards").replaceChildren(
+    ...cards.map(([label, value, detail]) => {
+      const card = node("div", undefined, "metric");
+      card.append(
+        node("span", label, "metric-label"),
+        node("strong", value, "metric-value"),
+        node("span", detail, "metric-detail"),
+      );
+      return card;
+    }),
+  );
+}
+
+// The journey the learner picks: the lab says whether the SLO is for it,
+// and why. It keeps the answer of a wrong pick back.
+async function pickJourney(lessonId, choice) {
+  const line = $("journey-result");
+  try {
+    const judged = await api(
+      `/lessons/${encodeURIComponent(lessonId)}/journey`,
+      { method: "POST", body: { choice } },
+    );
+    state.journeyRight = judged.right === true;
+    line.className = `question-result ${state.journeyRight ? "pass" : "fail"}`;
+    line.replaceChildren(
+      node("span", state.journeyRight ? "Right" : "Not this one", "tag"),
+      ` ${judged.explain}`,
+    );
+  } catch (error) {
+    state.journeyRight = false;
+    line.className = "question-result";
+    line.replaceChildren(` ${error.message}`);
+  }
+  line.hidden = false;
+  updateRunControls();
+}
+
+// The steps of a lesson that sets the SLO of the shop: the journey, the
+// candidate SLIs with RED, and the SLO file the run checks. Hidden for a
+// lesson without them.
+function renderSloSteps(scenario, locked) {
+  const journey = scenario.journey;
+  $("slo-steps").hidden = !journey || !scenario.slo;
+  state.journeyRight = false;
+  if ($("slo-steps").hidden) return;
+  $("journey-prompt").textContent = journey.prompt;
+  $("journey-result").hidden = true;
+  $("journey-choices").replaceChildren(
+    ...journey.choices.map((choice, place) => {
+      const label = node("label", undefined, "arm-label");
+      const input = node("input");
+      input.type = "radio";
+      input.name = "journey";
+      input.value = String(place);
+      input.disabled = locked;
+      input.addEventListener("change", () => pickJourney(scenario.id, place));
+      label.append(input, node("span", choice));
+      return label;
+    }),
+  );
+  renderRed();
+  $("slo-file").textContent = scenario.slo.file;
+  $("slo-text").textContent = scenario.slo.text;
 }
 
 function renderLessonCards() {
@@ -217,6 +345,7 @@ function selectLesson(lesson) {
   );
   $("lesson-locked").hidden = !lesson.locked;
   $("lesson-locked").textContent = lesson.locked || "";
+  renderSloSteps(scenario, Boolean(lesson.locked));
   renderPrediction(scenario, Boolean(lesson.locked));
   updateRunControls();
   $("lesson-title").scrollIntoView({ block: "nearest" });
@@ -486,6 +615,7 @@ function renderRun(run) {
   renderMetrics(run.load);
   renderWindows(run);
   renderObjectives(run);
+  renderSloCheck($("slo-check"), run);
   renderComparison(run);
   renderPredictionResult(run);
   $("verdict-panel").hidden = active || !run.explanation;
@@ -524,6 +654,9 @@ async function refreshLessons() {
 
 async function refreshHistory() {
   const runs = await api("/runs");
+  state.runs = runs;
+  // A new baseline gives the SLO lesson new candidate SLIs.
+  if (!$("slo-steps").hidden) renderRed();
   $("history-list").replaceChildren(
     ...(runs.length
       ? runs.map((run) => {

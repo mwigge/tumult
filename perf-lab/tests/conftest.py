@@ -20,6 +20,11 @@ a recorded answer of Krönika (tests/journals/<name>.perf.json, `regressed`
 unless the file `perf-act` names another) and exits as `tumult perf` does
 for its verdict: 3 for regressed, 4 for inconclusive, else 0. `perf-act`
 may also say `error` (a refusal on stderr, exit 1) or `hang`.
+
+For `tumult slo check` it writes down its arguments and prints what the real
+`tumult slo check` printed on the recorded journal the run copied
+(tests/journals/<lesson>.slo-check.txt), with its exit code. The file
+`slo-act` next to it may say `error` (a refusal on stderr, exit 1) instead.
 """
 
 import json
@@ -29,11 +34,33 @@ import time
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import Any
 
 import pytest
 
+from labkit.slo import read_check
+from perflab.engine import SLO_FILE
+
 TOKEN = "private-perf-lab-control-token-0123456789"
 JOURNALS = Path(__file__).resolve().parent / "journals"
+
+
+def slo_check_output(name: str) -> tuple[int, str]:
+    """What the real `tumult slo check` printed on the recorded journal of
+    the lesson `name`, with the shop's SLO file, and its exit code."""
+    text = (JOURNALS / f"{name}.slo-check.txt").read_text()
+    if "Target met by this run" in text:
+        return 0, text
+    if "Target missed by this run" in text:
+        return 1, text
+    return 4, text
+
+
+def slo_check_of(name: str) -> dict[str, Any]:
+    """The SLO check of the recorded run of the lesson `name`."""
+    code, text = slo_check_output(name)
+    return read_check(SLO_FILE, code, text, "")
+
 
 FAKE_TUMULT = """#!{python}
 import json, os, pathlib, shutil, sys, time, urllib.request
@@ -42,6 +69,16 @@ if sys.argv[1:] == ["--version"]:
     raise SystemExit(0)
 here = pathlib.Path(sys.argv[0]).resolve().parent
 folder = pathlib.Path.cwd()
+if sys.argv[1:3] == ["slo", "check"]:
+    (folder / "slo-args").write_text(json.dumps(sys.argv[1:]))
+    slo_file = here / "slo-act"
+    if slo_file.exists() and slo_file.read_text().strip() == "error":
+        print("Error: cannot read the journal journal.toon", file=sys.stderr)
+        raise SystemExit(1)
+    text = pathlib.Path({journals!r} + "/" + (folder / "lesson").read_text() + ".slo-check.txt").read_text()
+    print(text, end="")
+    code = 0 if "Target met" in text else 1 if "Target missed" in text else 4
+    raise SystemExit(code)
 if sys.argv[1:2] == ["perf"]:
     (folder / "perf-args").write_text(json.dumps(sys.argv[1:]))
     (folder / "perf-env").write_text(json.dumps(dict(os.environ)))
@@ -76,6 +113,7 @@ title = next(
     if line.startswith("title: ")
 )
 lesson = act or title.split()[2]
+(folder / "lesson").write_text(lesson)
 shutil.copy({journals!r} + "/" + lesson + ".journal.toon", sys.argv[4])
 """
 
@@ -95,6 +133,8 @@ class StubShop:
         self.restart_s = 0.0
         # A shop that comes back on its old build after a build call.
         self.stuck = False
+        # What a checkout gets: 200, or 503 when the queue is full.
+        self.checkout_status = 200
         stub = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -114,7 +154,10 @@ class StubShop:
                     answer = stub.health_answer
                     self.reply(200, stub.health() if answer is None else answer)
                     return
-                self.reply(200 if self.path == "/checkout" else 404, {})
+                if self.path == "/checkout":
+                    self.reply(stub.checkout_status, {})
+                    return
+                self.reply(404, {})
 
             def do_POST(self) -> None:
                 length = int(self.headers.get("Content-Length", "0"))

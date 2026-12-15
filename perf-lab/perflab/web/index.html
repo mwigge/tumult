@@ -86,6 +86,53 @@
               aria-labelledby="promises-title"
             ></ul>
             <p id="lesson-locked" class="lesson-needs" hidden></p>
+            <section
+              id="slo-steps"
+              class="slo-steps"
+              hidden
+              aria-labelledby="slo-steps-title"
+            >
+              <h4 id="slo-steps-title">Set the SLO first</h4>
+              <div id="journey-step">
+                <fieldset id="journey" class="question">
+                  <legend id="journey-prompt"></legend>
+                  <div id="journey-choices"></div>
+                </fieldset>
+                <p
+                  id="journey-result"
+                  class="question-result"
+                  aria-live="polite"
+                  hidden
+                ></p>
+              </div>
+              <h4 id="red-title">
+                Candidate SLIs from your baseline, with RED
+              </h4>
+              <p id="red-help" class="small muted"></p>
+              <div
+                id="red-cards"
+                class="metrics-grid"
+                aria-labelledby="red-title"
+              ></div>
+              <p class="small muted">
+                USE explains them: the 8 workers are the utilisation, the queue
+                of 32 is the saturation, and a full queue gives the errors, 503
+                at once. When every worker is busy the duration grows; when the
+                queue is full the errors grow.
+              </p>
+              <h4 id="slo-file-title">The SLO the run checks</h4>
+              <p class="small muted">
+                The one SLO file of the shop, <code id="slo-file"></code>. The
+                run gets it with <code>tumult run --slo</code>, and the lab
+                checks the run against it with <code>tumult slo check</code>.
+              </p>
+              <pre
+                id="slo-text"
+                class="slo-file"
+                tabindex="0"
+                aria-labelledby="slo-file-title"
+              ></pre>
+            </section>
             <h4>Predict first</h4>
             <fieldset id="prediction" class="question">
               <legend id="prediction-prompt"></legend>
@@ -174,6 +221,7 @@
                 aria-labelledby="objectives-title"
               ></ul>
             </div>
+            <div id="slo-check" class="checks" aria-live="polite" hidden></div>
             <div id="compare-panel" class="checks" hidden>
               <h4 id="compare-title">Two builds, side by side</h4>
               <p class="small muted">
