@@ -253,7 +253,7 @@
       "border-radius": "6px",
       "padding": "16px"
     },
-    "div.shell > main[main].main > div.sections > div.panel > h2[heading] \"DAYS OF THE WINDOW\"": {
+    "div.shell > main[main].main > div.sections > div.panel > h2[heading] \"TEST ADVICE\"": {
       "color": "rgb(59, 71, 81)",
       "font-size": "12px",
       "font-weight": "600",
@@ -262,155 +262,35 @@
       "display": "block",
       "margin": "0px 0px 12px"
     },
-    "div.shell > main[main].main > div.sections > div.panel > p[paragraph].summary": {
-      "color": "rgb(59, 71, 81)",
-      "font-size": "12px",
-      "display": "block",
-      "margin": "0px 0px 12px"
+    "div.shell > main[main].main > div.sections > div.panel > div.advice": {
+      "display": "flex",
+      "gap": "12px"
     },
-    "div.shell > main[main].main > div.sections > div.panel > table[table].data \"The good and valid events of each day\"": {
-      "display": "table"
-    },
-    "div.shell > main[main].main > div.sections > div.panel > table[table].data \"The good and valid events of each day\" > caption[caption].sr-only": {
+    "div.shell > main[main].main > div.sections > div.panel > div.advice > p[paragraph]": {
       "display": "block"
     },
-    "div.shell > main[main].main > div.sections > div.panel > table[table].data \"The good and valid events of each day\" > thead[rowgroup]": {
-      "display": "table-header-group"
-    },
-    "div.shell > main[main].main > div.sections > div.panel > table[table].data \"The good and valid events of each day\" > thead[rowgroup] > tr[row]": {
-      "display": "table-row"
-    },
-    "div.shell > main[main].main > div.sections > div.panel > table[table].data \"The good and valid events of each day\" > thead[rowgroup] > tr[row] > th[columnheader] \"DAY\"": {
-      "color": "rgb(59, 71, 81)",
-      "font-size": "11px",
+    "div.shell > main[main].main > div.sections > div.panel > div.advice > p[paragraph] > span.badge.ok": {
+      "color": "rgb(9, 120, 82)",
+      "font-size": "12px",
       "font-weight": "600",
       "letter-spacing": "0.5px",
-      "text-transform": "uppercase",
-      "display": "table-cell",
+      "display": "inline-block",
+      "background-color": "color(srgb 0.864941 0.925882 0.90502)",
+      "border-radius": "999px",
+      "padding": "2px 8px"
+    },
+    "div.shell > main[main].main > div.sections > div.panel > div.advice > p[paragraph] > span": {
+      "display": "inline"
+    },
+    "div.shell > main[main].main > div.sections > div.panel > div.advice > a[link].btn \"Test this SLI\"": {
+      "display": "block",
+      "background-color": "rgb(233, 238, 242)",
+      "border-top": "1px solid rgb(197, 206, 214)",
+      "border-right": "1px solid rgb(197, 206, 214)",
       "border-bottom": "1px solid rgb(197, 206, 214)",
-      "padding": "8px 12px"
-    },
-    "div.shell > main[main].main > div.sections > div.panel > table[table].data \"The good and valid events of each day\" > thead[rowgroup] > tr[row] > th[columnheader] \"GOOD\"": {
-      "color": "rgb(59, 71, 81)",
-      "font-size": "11px",
-      "font-weight": "600",
-      "letter-spacing": "0.5px",
-      "text-transform": "uppercase",
-      "display": "table-cell",
-      "border-bottom": "1px solid rgb(197, 206, 214)",
-      "padding": "8px 12px"
-    },
-    "div.shell > main[main].main > div.sections > div.panel > table[table].data \"The good and valid events of each day\" > thead[rowgroup] > tr[row] > th[columnheader] \"VALID\"": {
-      "color": "rgb(59, 71, 81)",
-      "font-size": "11px",
-      "font-weight": "600",
-      "letter-spacing": "0.5px",
-      "text-transform": "uppercase",
-      "display": "table-cell",
-      "border-bottom": "1px solid rgb(197, 206, 214)",
-      "padding": "8px 12px"
-    },
-    "div.shell > main[main].main > div.sections > div.panel > table[table].data \"The good and valid events of each day\" > thead[rowgroup] > tr[row] > th[columnheader] \"SLI\"": {
-      "color": "rgb(59, 71, 81)",
-      "font-size": "11px",
-      "font-weight": "600",
-      "letter-spacing": "0.5px",
-      "text-transform": "uppercase",
-      "display": "table-cell",
-      "border-bottom": "1px solid rgb(197, 206, 214)",
-      "padding": "8px 12px"
-    },
-    "div.shell > main[main].main > div.sections > div.panel > table[table].data \"The good and valid events of each day\" > tbody": {
-      "display": "table-row-group"
-    },
-    "div.shell > main[main].main > div.sections > div.panel > table[table].data \"The good and valid events of each day\" > tr[row]": {
-      "display": "table-row"
-    },
-    "div.shell > main[main].main > div.sections > div.panel > table[table].data \"The good and valid events of each day\" > tr[row] > th[rowheader].mono \"2026-11-11\"": {
-      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
-      "font-weight": "600",
-      "display": "table-cell",
-      "border-bottom": "1px solid rgb(227, 232, 237)",
-      "padding": "8px 12px"
-    },
-    "div.shell > main[main].main > div.sections > div.panel > table[table].data \"The good and valid events of each day\" > tr[row] > td[cell].mono \"3560\"": {
-      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
-      "font-size": "11.96px",
-      "display": "table-cell",
-      "border-bottom": "1px solid rgb(227, 232, 237)",
-      "padding": "8px 12px"
-    },
-    "div.shell > main[main].main > div.sections > div.panel > table[table].data \"The good and valid events of each day\" > tr[row] > td[cell].mono \"3570\"": {
-      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
-      "font-size": "11.96px",
-      "display": "table-cell",
-      "border-bottom": "1px solid rgb(227, 232, 237)",
-      "padding": "8px 12px"
-    },
-    "div.shell > main[main].main > div.sections > div.panel > table[table].data \"The good and valid events of each day\" > tr[row] > td[cell].mono \"99.72 %\"": {
-      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
-      "font-size": "11.96px",
-      "display": "table-cell",
-      "border-bottom": "1px solid rgb(227, 232, 237)",
-      "padding": "8px 12px"
-    },
-    "div.shell > main[main].main > div.sections > div.panel > table[table].data \"The good and valid events of each day\" > tr[row] #2": {
-      "display": "table-row"
-    },
-    "div.shell > main[main].main > div.sections > div.panel > table[table].data \"The good and valid events of each day\" > tr[row] #2 > th[rowheader].mono \"2026-11-12\"": {
-      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
-      "font-weight": "600",
-      "display": "table-cell",
-      "border-bottom": "1px solid rgb(227, 232, 237)",
-      "padding": "8px 12px"
-    },
-    "div.shell > main[main].main > div.sections > div.panel > table[table].data \"The good and valid events of each day\" > tr[row] #2 > td[cell].mono \"3571\"": {
-      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
-      "font-size": "11.96px",
-      "display": "table-cell",
-      "border-bottom": "1px solid rgb(227, 232, 237)",
-      "padding": "8px 12px"
-    },
-    "div.shell > main[main].main > div.sections > div.panel > table[table].data \"The good and valid events of each day\" > tr[row] #2 > td[cell].mono \"3571\" #2": {
-      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
-      "font-size": "11.96px",
-      "display": "table-cell",
-      "border-bottom": "1px solid rgb(227, 232, 237)",
-      "padding": "8px 12px"
-    },
-    "div.shell > main[main].main > div.sections > div.panel > table[table].data \"The good and valid events of each day\" > tr[row] #2 > td[cell].mono \"100.00 %\"": {
-      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
-      "font-size": "11.96px",
-      "display": "table-cell",
-      "border-bottom": "1px solid rgb(227, 232, 237)",
-      "padding": "8px 12px"
-    },
-    "div.shell > main[main].main > div.sections > div.panel > table[table].data \"The good and valid events of each day\" > tr[row] #3": {
-      "display": "table-row"
-    },
-    "div.shell > main[main].main > div.sections > div.panel > table[table].data \"The good and valid events of each day\" > tr[row] #3 > th[rowheader].mono \"2026-11-13\"": {
-      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
-      "font-weight": "600",
-      "display": "table-cell",
-      "padding": "8px 12px"
-    },
-    "div.shell > main[main].main > div.sections > div.panel > table[table].data \"The good and valid events of each day\" > tr[row] #3 > td[cell].mono \"3540\"": {
-      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
-      "font-size": "11.96px",
-      "display": "table-cell",
-      "padding": "8px 12px"
-    },
-    "div.shell > main[main].main > div.sections > div.panel > table[table].data \"The good and valid events of each day\" > tr[row] #3 > td[cell].mono \"3561\"": {
-      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
-      "font-size": "11.96px",
-      "display": "table-cell",
-      "padding": "8px 12px"
-    },
-    "div.shell > main[main].main > div.sections > div.panel > table[table].data \"The good and valid events of each day\" > tr[row] #3 > td[cell].mono \"99.41 %\"": {
-      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
-      "font-size": "11.96px",
-      "display": "table-cell",
-      "padding": "8px 12px"
+      "border-left": "1px solid rgb(197, 206, 214)",
+      "border-radius": "6px",
+      "padding": "8px 16px"
     },
     "div.shell > main[main].main > div.sections > div.panel #2": {
       "display": "block",
@@ -422,7 +302,7 @@
       "border-radius": "6px",
       "padding": "16px"
     },
-    "div.shell > main[main].main > div.sections > div.panel #2 > h2[heading] \"BURN-RATE ALERTS\"": {
+    "div.shell > main[main].main > div.sections > div.panel #2 > h2[heading] \"TESTS OF THIS SLO\"": {
       "color": "rgb(59, 71, 81)",
       "font-size": "12px",
       "font-weight": "600",
@@ -431,19 +311,25 @@
       "display": "block",
       "margin": "0px 0px 12px"
     },
-    "div.shell > main[main].main > div.sections > div.panel #2 > table[table].data \"Each burn-rate alert of the SLO\"": {
+    "div.shell > main[main].main > div.sections > div.panel #2 > p[paragraph].summary": {
+      "color": "rgb(59, 71, 81)",
+      "font-size": "12px",
+      "display": "block",
+      "margin": "0px 0px 12px"
+    },
+    "div.shell > main[main].main > div.sections > div.panel #2 > table[table].data \"The runs that named this SLO, newest fir…\"": {
       "display": "table"
     },
-    "div.shell > main[main].main > div.sections > div.panel #2 > table[table].data \"Each burn-rate alert of the SLO\" > caption[caption].sr-only": {
+    "div.shell > main[main].main > div.sections > div.panel #2 > table[table].data \"The runs that named this SLO, newest fir…\" > caption[caption].sr-only": {
       "display": "block"
     },
-    "div.shell > main[main].main > div.sections > div.panel #2 > table[table].data \"Each burn-rate alert of the SLO\" > thead[rowgroup]": {
+    "div.shell > main[main].main > div.sections > div.panel #2 > table[table].data \"The runs that named this SLO, newest fir…\" > thead[rowgroup]": {
       "display": "table-header-group"
     },
-    "div.shell > main[main].main > div.sections > div.panel #2 > table[table].data \"Each burn-rate alert of the SLO\" > thead[rowgroup] > tr[row]": {
+    "div.shell > main[main].main > div.sections > div.panel #2 > table[table].data \"The runs that named this SLO, newest fir…\" > thead[rowgroup] > tr[row]": {
       "display": "table-row"
     },
-    "div.shell > main[main].main > div.sections > div.panel #2 > table[table].data \"Each burn-rate alert of the SLO\" > thead[rowgroup] > tr[row] > th[columnheader] \"ALERT\"": {
+    "div.shell > main[main].main > div.sections > div.panel #2 > table[table].data \"The runs that named this SLO, newest fir…\" > thead[rowgroup] > tr[row] > th[columnheader] \"DATE\"": {
       "color": "rgb(59, 71, 81)",
       "font-size": "11px",
       "font-weight": "600",
@@ -453,7 +339,7 @@
       "border-bottom": "1px solid rgb(197, 206, 214)",
       "padding": "8px 12px"
     },
-    "div.shell > main[main].main > div.sections > div.panel #2 > table[table].data \"Each burn-rate alert of the SLO\" > thead[rowgroup] > tr[row] > th[columnheader] \"WINDOWS\"": {
+    "div.shell > main[main].main > div.sections > div.panel #2 > table[table].data \"The runs that named this SLO, newest fir…\" > thead[rowgroup] > tr[row] > th[columnheader] \"EXPERIMENT\"": {
       "color": "rgb(59, 71, 81)",
       "font-size": "11px",
       "font-weight": "600",
@@ -463,7 +349,7 @@
       "border-bottom": "1px solid rgb(197, 206, 214)",
       "padding": "8px 12px"
     },
-    "div.shell > main[main].main > div.sections > div.panel #2 > table[table].data \"Each burn-rate alert of the SLO\" > thead[rowgroup] > tr[row] > th[columnheader] \"FIRES AT\"": {
+    "div.shell > main[main].main > div.sections > div.panel #2 > table[table].data \"The runs that named this SLO, newest fir…\" > thead[rowgroup] > tr[row] > th[columnheader] \"VERDICT\"": {
       "color": "rgb(59, 71, 81)",
       "font-size": "11px",
       "font-weight": "600",
@@ -473,7 +359,7 @@
       "border-bottom": "1px solid rgb(197, 206, 214)",
       "padding": "8px 12px"
     },
-    "div.shell > main[main].main > div.sections > div.panel #2 > table[table].data \"Each burn-rate alert of the SLO\" > thead[rowgroup] > tr[row] > th[columnheader] \"NOW\"": {
+    "div.shell > main[main].main > div.sections > div.panel #2 > table[table].data \"The runs that named this SLO, newest fir…\" > thead[rowgroup] > tr[row] > th[columnheader] \"BAND AT START\"": {
       "color": "rgb(59, 71, 81)",
       "font-size": "11px",
       "font-weight": "600",
@@ -483,58 +369,131 @@
       "border-bottom": "1px solid rgb(197, 206, 214)",
       "padding": "8px 12px"
     },
-    "div.shell > main[main].main > div.sections > div.panel #2 > table[table].data \"Each burn-rate alert of the SLO\" > tbody": {
+    "div.shell > main[main].main > div.sections > div.panel #2 > table[table].data \"The runs that named this SLO, newest fir…\" > thead[rowgroup] > tr[row] > th[columnheader] \"BUDGET BURNED\"": {
+      "color": "rgb(59, 71, 81)",
+      "font-size": "11px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "text-transform": "uppercase",
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(197, 206, 214)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.sections > div.panel #2 > table[table].data \"The runs that named this SLO, newest fir…\" > tbody": {
       "display": "table-row-group"
     },
-    "div.shell > main[main].main > div.sections > div.panel #2 > table[table].data \"Each burn-rate alert of the SLO\" > tr[row]": {
+    "div.shell > main[main].main > div.sections > div.panel #2 > table[table].data \"The runs that named this SLO, newest fir…\" > tr[row].clickable": {
       "display": "table-row"
     },
-    "div.shell > main[main].main > div.sections > div.panel #2 > table[table].data \"Each burn-rate alert of the SLO\" > tr[row] > th[rowheader] \"page\"": {
+    "div.shell > main[main].main > div.sections > div.panel #2 > table[table].data \"The runs that named this SLO, newest fir…\" > tr[row].clickable > th[rowheader].mono \"Nov 14, 10:00:00 AM\"": {
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
       "font-weight": "600",
       "display": "table-cell",
       "border-bottom": "1px solid rgb(227, 232, 237)",
       "padding": "8px 12px"
     },
-    "div.shell > main[main].main > div.sections > div.panel #2 > table[table].data \"Each burn-rate alert of the SLO\" > tr[row] > td[cell].mono \"1h and 5m\"": {
+    "div.shell > main[main].main > div.sections > div.panel #2 > table[table].data \"The runs that named this SLO, newest fir…\" > tr[row].clickable > th[rowheader].mono \"Nov 14, 10:00:00 AM\" > a[link].row-link \"Nov 14, 10:00:00 AM\"": {
+      "display": "inline"
+    },
+    "div.shell > main[main].main > div.sections > div.panel #2 > table[table].data \"The runs that named this SLO, newest fir…\" > tr[row].clickable > td[cell] \"Orders go down\"": {
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(227, 232, 237)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.sections > div.panel #2 > table[table].data \"The runs that named this SLO, newest fir…\" > tr[row].clickable > td[cell] \"fail deviated\"": {
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(227, 232, 237)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.sections > div.panel #2 > table[table].data \"The runs that named this SLO, newest fir…\" > tr[row].clickable > td[cell] \"fail deviated\" > span.badge.fail": {
+      "color": "rgb(190, 55, 41)",
+      "font-size": "12px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "display": "inline-block",
+      "background-color": "color(srgb 0.964314 0.890196 0.88251)",
+      "border-radius": "999px",
+      "padding": "2px 8px"
+    },
+    "div.shell > main[main].main > div.sections > div.panel #2 > table[table].data \"The runs that named this SLO, newest fir…\" > tr[row].clickable > td[cell] \"fail deviated\" > span.dim": {
+      "color": "rgb(97, 109, 121)",
+      "font-size": "12px",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > div.sections > div.panel #2 > table[table].data \"The runs that named this SLO, newest fir…\" > tr[row].clickable > td[cell] \"room\"": {
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(227, 232, 237)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.sections > div.panel #2 > table[table].data \"The runs that named this SLO, newest fir…\" > tr[row].clickable > td[cell] \"room\" > span.badge.ok": {
+      "color": "rgb(9, 120, 82)",
+      "font-size": "12px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "display": "inline-block",
+      "background-color": "color(srgb 0.864941 0.925882 0.90502)",
+      "border-radius": "999px",
+      "padding": "2px 8px"
+    },
+    "div.shell > main[main].main > div.sections > div.panel #2 > table[table].data \"The runs that named this SLO, newest fir…\" > tr[row].clickable > td[cell].mono \"4.25 %\"": {
       "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
       "font-size": "11.96px",
       "display": "table-cell",
       "border-bottom": "1px solid rgb(227, 232, 237)",
       "padding": "8px 12px"
     },
-    "div.shell > main[main].main > div.sections > div.panel #2 > table[table].data \"Each burn-rate alert of the SLO\" > tr[row] > td[cell].mono \"14.40×\"": {
-      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
-      "font-size": "11.96px",
-      "display": "table-cell",
-      "border-bottom": "1px solid rgb(227, 232, 237)",
-      "padding": "8px 12px"
-    },
-    "div.shell > main[main].main > div.sections > div.panel #2 > table[table].data \"Each burn-rate alert of the SLO\" > tr[row] > td[cell] \"needs counts finer than a day\"": {
-      "display": "table-cell",
-      "border-bottom": "1px solid rgb(227, 232, 237)",
-      "padding": "8px 12px"
-    },
-    "div.shell > main[main].main > div.sections > div.panel #2 > table[table].data \"Each burn-rate alert of the SLO\" > tr[row] #2": {
+    "div.shell > main[main].main > div.sections > div.panel #2 > table[table].data \"The runs that named this SLO, newest fir…\" > tr[row].clickable #2": {
       "display": "table-row"
     },
-    "div.shell > main[main].main > div.sections > div.panel #2 > table[table].data \"Each burn-rate alert of the SLO\" > tr[row] #2 > th[rowheader] \"ticket\"": {
+    "div.shell > main[main].main > div.sections > div.panel #2 > table[table].data \"The runs that named this SLO, newest fir…\" > tr[row].clickable #2 > th[rowheader].mono \"Nov 8, 12:00:00 PM\"": {
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
       "font-weight": "600",
       "display": "table-cell",
       "padding": "8px 12px"
     },
-    "div.shell > main[main].main > div.sections > div.panel #2 > table[table].data \"Each burn-rate alert of the SLO\" > tr[row] #2 > td[cell].mono \"3d and 6h\"": {
-      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
-      "font-size": "11.96px",
+    "div.shell > main[main].main > div.sections > div.panel #2 > table[table].data \"The runs that named this SLO, newest fir…\" > tr[row].clickable #2 > th[rowheader].mono \"Nov 8, 12:00:00 PM\" > a[link].row-link \"Nov 8, 12:00:00 PM\"": {
+      "display": "inline"
+    },
+    "div.shell > main[main].main > div.sections > div.panel #2 > table[table].data \"The runs that named this SLO, newest fir…\" > tr[row].clickable #2 > td[cell] \"Orders survive a restart\"": {
       "display": "table-cell",
       "padding": "8px 12px"
     },
-    "div.shell > main[main].main > div.sections > div.panel #2 > table[table].data \"Each burn-rate alert of the SLO\" > tr[row] #2 > td[cell].mono \"1.00×\"": {
-      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
-      "font-size": "11.96px",
+    "div.shell > main[main].main > div.sections > div.panel #2 > table[table].data \"The runs that named this SLO, newest fir…\" > tr[row].clickable #2 > td[cell] \"pass completed\"": {
       "display": "table-cell",
       "padding": "8px 12px"
     },
-    "div.shell > main[main].main > div.sections > div.panel #2 > table[table].data \"Each burn-rate alert of the SLO\" > tr[row] #2 > td[cell] \"quiet\"": {
+    "div.shell > main[main].main > div.sections > div.panel #2 > table[table].data \"The runs that named this SLO, newest fir…\" > tr[row].clickable #2 > td[cell] \"pass completed\" > span.badge.ok": {
+      "color": "rgb(9, 120, 82)",
+      "font-size": "12px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "display": "inline-block",
+      "background-color": "color(srgb 0.864941 0.925882 0.90502)",
+      "border-radius": "999px",
+      "padding": "2px 8px"
+    },
+    "div.shell > main[main].main > div.sections > div.panel #2 > table[table].data \"The runs that named this SLO, newest fir…\" > tr[row].clickable #2 > td[cell] \"pass completed\" > span.dim": {
+      "color": "rgb(97, 109, 121)",
+      "font-size": "12px",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > div.sections > div.panel #2 > table[table].data \"The runs that named this SLO, newest fir…\" > tr[row].clickable #2 > td[cell] \"care\"": {
+      "display": "table-cell",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.sections > div.panel #2 > table[table].data \"The runs that named this SLO, newest fir…\" > tr[row].clickable #2 > td[cell] \"care\" > span.badge.warn": {
+      "color": "rgb(171, 77, 4)",
+      "font-size": "12px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "display": "inline-block",
+      "background-color": "color(srgb 0.953882 0.902274 0.862196)",
+      "border-radius": "999px",
+      "padding": "2px 8px"
+    },
+    "div.shell > main[main].main > div.sections > div.panel #2 > table[table].data \"The runs that named this SLO, newest fir…\" > tr[row].clickable #2 > td[cell].mono \"0.31 %\"": {
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-size": "11.96px",
       "display": "table-cell",
       "padding": "8px 12px"
     },
@@ -548,7 +507,7 @@
       "border-radius": "6px",
       "padding": "16px"
     },
-    "div.shell > main[main].main > div.sections > div.panel #3 > h2[heading] \"FILE\"": {
+    "div.shell > main[main].main > div.sections > div.panel #3 > h2[heading] \"DAYS OF THE WINDOW\"": {
       "color": "rgb(59, 71, 81)",
       "font-size": "12px",
       "font-weight": "600",
@@ -557,10 +516,155 @@
       "display": "block",
       "margin": "0px 0px 12px"
     },
-    "div.shell > main[main].main > div.sections > div.panel #3 > pre.mono.file": {
-      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+    "div.shell > main[main].main > div.sections > div.panel #3 > p[paragraph].summary": {
+      "color": "rgb(59, 71, 81)",
       "font-size": "12px",
+      "display": "block",
+      "margin": "0px 0px 12px"
+    },
+    "div.shell > main[main].main > div.sections > div.panel #3 > table[table].data \"The good and valid events of each day\"": {
+      "display": "table"
+    },
+    "div.shell > main[main].main > div.sections > div.panel #3 > table[table].data \"The good and valid events of each day\" > caption[caption].sr-only": {
       "display": "block"
+    },
+    "div.shell > main[main].main > div.sections > div.panel #3 > table[table].data \"The good and valid events of each day\" > thead[rowgroup]": {
+      "display": "table-header-group"
+    },
+    "div.shell > main[main].main > div.sections > div.panel #3 > table[table].data \"The good and valid events of each day\" > thead[rowgroup] > tr[row]": {
+      "display": "table-row"
+    },
+    "div.shell > main[main].main > div.sections > div.panel #3 > table[table].data \"The good and valid events of each day\" > thead[rowgroup] > tr[row] > th[columnheader] \"DAY\"": {
+      "color": "rgb(59, 71, 81)",
+      "font-size": "11px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "text-transform": "uppercase",
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(197, 206, 214)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.sections > div.panel #3 > table[table].data \"The good and valid events of each day\" > thead[rowgroup] > tr[row] > th[columnheader] \"GOOD\"": {
+      "color": "rgb(59, 71, 81)",
+      "font-size": "11px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "text-transform": "uppercase",
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(197, 206, 214)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.sections > div.panel #3 > table[table].data \"The good and valid events of each day\" > thead[rowgroup] > tr[row] > th[columnheader] \"VALID\"": {
+      "color": "rgb(59, 71, 81)",
+      "font-size": "11px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "text-transform": "uppercase",
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(197, 206, 214)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.sections > div.panel #3 > table[table].data \"The good and valid events of each day\" > thead[rowgroup] > tr[row] > th[columnheader] \"SLI\"": {
+      "color": "rgb(59, 71, 81)",
+      "font-size": "11px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "text-transform": "uppercase",
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(197, 206, 214)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.sections > div.panel #3 > table[table].data \"The good and valid events of each day\" > tbody": {
+      "display": "table-row-group"
+    },
+    "div.shell > main[main].main > div.sections > div.panel #3 > table[table].data \"The good and valid events of each day\" > tr[row]": {
+      "display": "table-row"
+    },
+    "div.shell > main[main].main > div.sections > div.panel #3 > table[table].data \"The good and valid events of each day\" > tr[row] > th[rowheader].mono \"2026-11-11\"": {
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-weight": "600",
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(227, 232, 237)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.sections > div.panel #3 > table[table].data \"The good and valid events of each day\" > tr[row] > td[cell].mono \"3560\"": {
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-size": "11.96px",
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(227, 232, 237)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.sections > div.panel #3 > table[table].data \"The good and valid events of each day\" > tr[row] > td[cell].mono \"3570\"": {
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-size": "11.96px",
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(227, 232, 237)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.sections > div.panel #3 > table[table].data \"The good and valid events of each day\" > tr[row] > td[cell].mono \"99.72 %\"": {
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-size": "11.96px",
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(227, 232, 237)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.sections > div.panel #3 > table[table].data \"The good and valid events of each day\" > tr[row] #2": {
+      "display": "table-row"
+    },
+    "div.shell > main[main].main > div.sections > div.panel #3 > table[table].data \"The good and valid events of each day\" > tr[row] #2 > th[rowheader].mono \"2026-11-12\"": {
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-weight": "600",
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(227, 232, 237)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.sections > div.panel #3 > table[table].data \"The good and valid events of each day\" > tr[row] #2 > td[cell].mono \"3571\"": {
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-size": "11.96px",
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(227, 232, 237)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.sections > div.panel #3 > table[table].data \"The good and valid events of each day\" > tr[row] #2 > td[cell].mono \"3571\" #2": {
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-size": "11.96px",
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(227, 232, 237)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.sections > div.panel #3 > table[table].data \"The good and valid events of each day\" > tr[row] #2 > td[cell].mono \"100.00 %\"": {
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-size": "11.96px",
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(227, 232, 237)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.sections > div.panel #3 > table[table].data \"The good and valid events of each day\" > tr[row] #3": {
+      "display": "table-row"
+    },
+    "div.shell > main[main].main > div.sections > div.panel #3 > table[table].data \"The good and valid events of each day\" > tr[row] #3 > th[rowheader].mono \"2026-11-13\"": {
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-weight": "600",
+      "display": "table-cell",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.sections > div.panel #3 > table[table].data \"The good and valid events of each day\" > tr[row] #3 > td[cell].mono \"3540\"": {
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-size": "11.96px",
+      "display": "table-cell",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.sections > div.panel #3 > table[table].data \"The good and valid events of each day\" > tr[row] #3 > td[cell].mono \"3561\"": {
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-size": "11.96px",
+      "display": "table-cell",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.sections > div.panel #3 > table[table].data \"The good and valid events of each day\" > tr[row] #3 > td[cell].mono \"99.41 %\"": {
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-size": "11.96px",
+      "display": "table-cell",
+      "padding": "8px 12px"
     },
     "div.shell > main[main].main > div.sections > div.panel #4": {
       "display": "block",
@@ -572,7 +676,7 @@
       "border-radius": "6px",
       "padding": "16px"
     },
-    "div.shell > main[main].main > div.sections > div.panel #4 > h2[heading] \"VERSIONS\"": {
+    "div.shell > main[main].main > div.sections > div.panel #4 > h2[heading] \"BURN-RATE ALERTS\"": {
       "color": "rgb(59, 71, 81)",
       "font-size": "12px",
       "font-weight": "600",
@@ -581,19 +685,19 @@
       "display": "block",
       "margin": "0px 0px 12px"
     },
-    "div.shell > main[main].main > div.sections > div.panel #4 > table[table].data \"Every version of the SLO, newest first\"": {
+    "div.shell > main[main].main > div.sections > div.panel #4 > table[table].data \"Each burn-rate alert of the SLO\"": {
       "display": "table"
     },
-    "div.shell > main[main].main > div.sections > div.panel #4 > table[table].data \"Every version of the SLO, newest first\" > caption[caption].sr-only": {
+    "div.shell > main[main].main > div.sections > div.panel #4 > table[table].data \"Each burn-rate alert of the SLO\" > caption[caption].sr-only": {
       "display": "block"
     },
-    "div.shell > main[main].main > div.sections > div.panel #4 > table[table].data \"Every version of the SLO, newest first\" > thead[rowgroup]": {
+    "div.shell > main[main].main > div.sections > div.panel #4 > table[table].data \"Each burn-rate alert of the SLO\" > thead[rowgroup]": {
       "display": "table-header-group"
     },
-    "div.shell > main[main].main > div.sections > div.panel #4 > table[table].data \"Every version of the SLO, newest first\" > thead[rowgroup] > tr[row]": {
+    "div.shell > main[main].main > div.sections > div.panel #4 > table[table].data \"Each burn-rate alert of the SLO\" > thead[rowgroup] > tr[row]": {
       "display": "table-row"
     },
-    "div.shell > main[main].main > div.sections > div.panel #4 > table[table].data \"Every version of the SLO, newest first\" > thead[rowgroup] > tr[row] > th[columnheader] \"VERSION\"": {
+    "div.shell > main[main].main > div.sections > div.panel #4 > table[table].data \"Each burn-rate alert of the SLO\" > thead[rowgroup] > tr[row] > th[columnheader] \"ALERT\"": {
       "color": "rgb(59, 71, 81)",
       "font-size": "11px",
       "font-weight": "600",
@@ -603,7 +707,7 @@
       "border-bottom": "1px solid rgb(197, 206, 214)",
       "padding": "8px 12px"
     },
-    "div.shell > main[main].main > div.sections > div.panel #4 > table[table].data \"Every version of the SLO, newest first\" > thead[rowgroup] > tr[row] > th[columnheader] \"STATUS\"": {
+    "div.shell > main[main].main > div.sections > div.panel #4 > table[table].data \"Each burn-rate alert of the SLO\" > thead[rowgroup] > tr[row] > th[columnheader] \"WINDOWS\"": {
       "color": "rgb(59, 71, 81)",
       "font-size": "11px",
       "font-weight": "600",
@@ -613,7 +717,7 @@
       "border-bottom": "1px solid rgb(197, 206, 214)",
       "padding": "8px 12px"
     },
-    "div.shell > main[main].main > div.sections > div.panel #4 > table[table].data \"Every version of the SLO, newest first\" > thead[rowgroup] > tr[row] > th[columnheader] \"SAVED BY\"": {
+    "div.shell > main[main].main > div.sections > div.panel #4 > table[table].data \"Each burn-rate alert of the SLO\" > thead[rowgroup] > tr[row] > th[columnheader] \"FIRES AT\"": {
       "color": "rgb(59, 71, 81)",
       "font-size": "11px",
       "font-weight": "600",
@@ -623,7 +727,7 @@
       "border-bottom": "1px solid rgb(197, 206, 214)",
       "padding": "8px 12px"
     },
-    "div.shell > main[main].main > div.sections > div.panel #4 > table[table].data \"Every version of the SLO, newest first\" > thead[rowgroup] > tr[row] > th[columnheader] \"AT\"": {
+    "div.shell > main[main].main > div.sections > div.panel #4 > table[table].data \"Each burn-rate alert of the SLO\" > thead[rowgroup] > tr[row] > th[columnheader] \"NOW\"": {
       "color": "rgb(59, 71, 81)",
       "font-size": "11px",
       "font-weight": "600",
@@ -633,25 +737,175 @@
       "border-bottom": "1px solid rgb(197, 206, 214)",
       "padding": "8px 12px"
     },
-    "div.shell > main[main].main > div.sections > div.panel #4 > table[table].data \"Every version of the SLO, newest first\" > tbody": {
+    "div.shell > main[main].main > div.sections > div.panel #4 > table[table].data \"Each burn-rate alert of the SLO\" > tbody": {
       "display": "table-row-group"
     },
-    "div.shell > main[main].main > div.sections > div.panel #4 > table[table].data \"Every version of the SLO, newest first\" > tr[row]": {
+    "div.shell > main[main].main > div.sections > div.panel #4 > table[table].data \"Each burn-rate alert of the SLO\" > tr[row]": {
       "display": "table-row"
     },
-    "div.shell > main[main].main > div.sections > div.panel #4 > table[table].data \"Every version of the SLO, newest first\" > tr[row] > th[rowheader].mono \"2\"": {
+    "div.shell > main[main].main > div.sections > div.panel #4 > table[table].data \"Each burn-rate alert of the SLO\" > tr[row] > th[rowheader] \"page\"": {
+      "font-weight": "600",
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(227, 232, 237)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.sections > div.panel #4 > table[table].data \"Each burn-rate alert of the SLO\" > tr[row] > td[cell].mono \"1h and 5m\"": {
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-size": "11.96px",
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(227, 232, 237)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.sections > div.panel #4 > table[table].data \"Each burn-rate alert of the SLO\" > tr[row] > td[cell].mono \"14.40×\"": {
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-size": "11.96px",
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(227, 232, 237)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.sections > div.panel #4 > table[table].data \"Each burn-rate alert of the SLO\" > tr[row] > td[cell] \"needs counts finer than a day\"": {
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(227, 232, 237)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.sections > div.panel #4 > table[table].data \"Each burn-rate alert of the SLO\" > tr[row] #2": {
+      "display": "table-row"
+    },
+    "div.shell > main[main].main > div.sections > div.panel #4 > table[table].data \"Each burn-rate alert of the SLO\" > tr[row] #2 > th[rowheader] \"ticket\"": {
+      "font-weight": "600",
+      "display": "table-cell",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.sections > div.panel #4 > table[table].data \"Each burn-rate alert of the SLO\" > tr[row] #2 > td[cell].mono \"3d and 6h\"": {
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-size": "11.96px",
+      "display": "table-cell",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.sections > div.panel #4 > table[table].data \"Each burn-rate alert of the SLO\" > tr[row] #2 > td[cell].mono \"1.00×\"": {
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-size": "11.96px",
+      "display": "table-cell",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.sections > div.panel #4 > table[table].data \"Each burn-rate alert of the SLO\" > tr[row] #2 > td[cell] \"quiet\"": {
+      "display": "table-cell",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.sections > div.panel #5": {
+      "display": "block",
+      "background-color": "rgb(255, 255, 255)",
+      "border-top": "1px solid rgb(227, 232, 237)",
+      "border-right": "1px solid rgb(227, 232, 237)",
+      "border-bottom": "1px solid rgb(227, 232, 237)",
+      "border-left": "1px solid rgb(227, 232, 237)",
+      "border-radius": "6px",
+      "padding": "16px"
+    },
+    "div.shell > main[main].main > div.sections > div.panel #5 > h2[heading] \"FILE\"": {
+      "color": "rgb(59, 71, 81)",
+      "font-size": "12px",
+      "font-weight": "600",
+      "letter-spacing": "0.6px",
+      "text-transform": "uppercase",
+      "display": "block",
+      "margin": "0px 0px 12px"
+    },
+    "div.shell > main[main].main > div.sections > div.panel #5 > pre.mono.file": {
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-size": "12px",
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.sections > div.panel #6": {
+      "display": "block",
+      "background-color": "rgb(255, 255, 255)",
+      "border-top": "1px solid rgb(227, 232, 237)",
+      "border-right": "1px solid rgb(227, 232, 237)",
+      "border-bottom": "1px solid rgb(227, 232, 237)",
+      "border-left": "1px solid rgb(227, 232, 237)",
+      "border-radius": "6px",
+      "padding": "16px"
+    },
+    "div.shell > main[main].main > div.sections > div.panel #6 > h2[heading] \"VERSIONS\"": {
+      "color": "rgb(59, 71, 81)",
+      "font-size": "12px",
+      "font-weight": "600",
+      "letter-spacing": "0.6px",
+      "text-transform": "uppercase",
+      "display": "block",
+      "margin": "0px 0px 12px"
+    },
+    "div.shell > main[main].main > div.sections > div.panel #6 > table[table].data \"Every version of the SLO, newest first\"": {
+      "display": "table"
+    },
+    "div.shell > main[main].main > div.sections > div.panel #6 > table[table].data \"Every version of the SLO, newest first\" > caption[caption].sr-only": {
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.sections > div.panel #6 > table[table].data \"Every version of the SLO, newest first\" > thead[rowgroup]": {
+      "display": "table-header-group"
+    },
+    "div.shell > main[main].main > div.sections > div.panel #6 > table[table].data \"Every version of the SLO, newest first\" > thead[rowgroup] > tr[row]": {
+      "display": "table-row"
+    },
+    "div.shell > main[main].main > div.sections > div.panel #6 > table[table].data \"Every version of the SLO, newest first\" > thead[rowgroup] > tr[row] > th[columnheader] \"VERSION\"": {
+      "color": "rgb(59, 71, 81)",
+      "font-size": "11px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "text-transform": "uppercase",
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(197, 206, 214)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.sections > div.panel #6 > table[table].data \"Every version of the SLO, newest first\" > thead[rowgroup] > tr[row] > th[columnheader] \"STATUS\"": {
+      "color": "rgb(59, 71, 81)",
+      "font-size": "11px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "text-transform": "uppercase",
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(197, 206, 214)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.sections > div.panel #6 > table[table].data \"Every version of the SLO, newest first\" > thead[rowgroup] > tr[row] > th[columnheader] \"SAVED BY\"": {
+      "color": "rgb(59, 71, 81)",
+      "font-size": "11px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "text-transform": "uppercase",
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(197, 206, 214)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.sections > div.panel #6 > table[table].data \"Every version of the SLO, newest first\" > thead[rowgroup] > tr[row] > th[columnheader] \"AT\"": {
+      "color": "rgb(59, 71, 81)",
+      "font-size": "11px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "text-transform": "uppercase",
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(197, 206, 214)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.sections > div.panel #6 > table[table].data \"Every version of the SLO, newest first\" > tbody": {
+      "display": "table-row-group"
+    },
+    "div.shell > main[main].main > div.sections > div.panel #6 > table[table].data \"Every version of the SLO, newest first\" > tr[row]": {
+      "display": "table-row"
+    },
+    "div.shell > main[main].main > div.sections > div.panel #6 > table[table].data \"Every version of the SLO, newest first\" > tr[row] > th[rowheader].mono \"2\"": {
       "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
       "font-weight": "600",
       "display": "table-cell",
       "border-bottom": "1px solid rgb(227, 232, 237)",
       "padding": "8px 12px"
     },
-    "div.shell > main[main].main > div.sections > div.panel #4 > table[table].data \"Every version of the SLO, newest first\" > tr[row] > td[cell] \"active\"": {
+    "div.shell > main[main].main > div.sections > div.panel #6 > table[table].data \"Every version of the SLO, newest first\" > tr[row] > td[cell] \"active\"": {
       "display": "table-cell",
       "border-bottom": "1px solid rgb(227, 232, 237)",
       "padding": "8px 12px"
     },
-    "div.shell > main[main].main > div.sections > div.panel #4 > table[table].data \"Every version of the SLO, newest first\" > tr[row] > td[cell] \"active\" > span.badge.ok": {
+    "div.shell > main[main].main > div.sections > div.panel #6 > table[table].data \"Every version of the SLO, newest first\" > tr[row] > td[cell] \"active\" > span.badge.ok": {
       "color": "rgb(9, 120, 82)",
       "font-size": "12px",
       "font-weight": "600",
@@ -661,32 +915,32 @@
       "border-radius": "999px",
       "padding": "2px 8px"
     },
-    "div.shell > main[main].main > div.sections > div.panel #4 > table[table].data \"Every version of the SLO, newest first\" > tr[row] > td[cell] \"bo\"": {
+    "div.shell > main[main].main > div.sections > div.panel #6 > table[table].data \"Every version of the SLO, newest first\" > tr[row] > td[cell] \"bo\"": {
       "display": "table-cell",
       "border-bottom": "1px solid rgb(227, 232, 237)",
       "padding": "8px 12px"
     },
-    "div.shell > main[main].main > div.sections > div.panel #4 > table[table].data \"Every version of the SLO, newest first\" > tr[row] > td[cell].mono \"Nov 11, 12:00:00 PM\"": {
+    "div.shell > main[main].main > div.sections > div.panel #6 > table[table].data \"Every version of the SLO, newest first\" > tr[row] > td[cell].mono \"Nov 11, 12:00:00 PM\"": {
       "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
       "font-size": "11.96px",
       "display": "table-cell",
       "border-bottom": "1px solid rgb(227, 232, 237)",
       "padding": "8px 12px"
     },
-    "div.shell > main[main].main > div.sections > div.panel #4 > table[table].data \"Every version of the SLO, newest first\" > tr[row] #2": {
+    "div.shell > main[main].main > div.sections > div.panel #6 > table[table].data \"Every version of the SLO, newest first\" > tr[row] #2": {
       "display": "table-row"
     },
-    "div.shell > main[main].main > div.sections > div.panel #4 > table[table].data \"Every version of the SLO, newest first\" > tr[row] #2 > th[rowheader].mono \"1\"": {
+    "div.shell > main[main].main > div.sections > div.panel #6 > table[table].data \"Every version of the SLO, newest first\" > tr[row] #2 > th[rowheader].mono \"1\"": {
       "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
       "font-weight": "600",
       "display": "table-cell",
       "padding": "8px 12px"
     },
-    "div.shell > main[main].main > div.sections > div.panel #4 > table[table].data \"Every version of the SLO, newest first\" > tr[row] #2 > td[cell] \"draft\"": {
+    "div.shell > main[main].main > div.sections > div.panel #6 > table[table].data \"Every version of the SLO, newest first\" > tr[row] #2 > td[cell] \"draft\"": {
       "display": "table-cell",
       "padding": "8px 12px"
     },
-    "div.shell > main[main].main > div.sections > div.panel #4 > table[table].data \"Every version of the SLO, newest first\" > tr[row] #2 > td[cell] \"draft\" > span.badge.warn": {
+    "div.shell > main[main].main > div.sections > div.panel #6 > table[table].data \"Every version of the SLO, newest first\" > tr[row] #2 > td[cell] \"draft\" > span.badge.warn": {
       "color": "rgb(171, 77, 4)",
       "font-size": "12px",
       "font-weight": "600",
@@ -696,11 +950,11 @@
       "border-radius": "999px",
       "padding": "2px 8px"
     },
-    "div.shell > main[main].main > div.sections > div.panel #4 > table[table].data \"Every version of the SLO, newest first\" > tr[row] #2 > td[cell] \"ada\"": {
+    "div.shell > main[main].main > div.sections > div.panel #6 > table[table].data \"Every version of the SLO, newest first\" > tr[row] #2 > td[cell] \"ada\"": {
       "display": "table-cell",
       "padding": "8px 12px"
     },
-    "div.shell > main[main].main > div.sections > div.panel #4 > table[table].data \"Every version of the SLO, newest first\" > tr[row] #2 > td[cell].mono \"Nov 10, 12:00:00 PM\"": {
+    "div.shell > main[main].main > div.sections > div.panel #6 > table[table].data \"Every version of the SLO, newest first\" > tr[row] #2 > td[cell].mono \"Nov 10, 12:00:00 PM\"": {
       "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
       "font-size": "11.96px",
       "display": "table-cell",

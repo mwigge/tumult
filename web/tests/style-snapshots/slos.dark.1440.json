@@ -411,6 +411,16 @@
       "border-bottom": "1px solid rgb(51, 64, 76)",
       "padding": "8px 12px"
     },
+    "div.shell > main[main].main > div.panel > table[table].data \"Each SLO with its attainment, error budg…\" > thead[rowgroup] > tr[row] > th[columnheader] \"TEST ADVICE\"": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "11px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "text-transform": "uppercase",
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(51, 64, 76)",
+      "padding": "8px 12px"
+    },
     "div.shell > main[main].main > div.panel > table[table].data \"Each SLO with its attainment, error budg…\" > thead[rowgroup] > tr[row] > th[columnheader] \"TARGET\"": {
       "color": "rgb(139, 152, 165)",
       "font-size": "11px",
@@ -492,6 +502,24 @@
       "display": "table-cell",
       "border-bottom": "1px solid rgb(36, 45, 54)",
       "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data \"Each SLO with its attainment, error budg…\" > tr[row] > td[cell].advice \"room 64 % of the error budget is left an…\"": {
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(36, 45, 54)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data \"Each SLO with its attainment, error budg…\" > tr[row] > td[cell].advice \"room 64 % of the error budget is left an…\" > span.badge.ok": {
+      "color": "rgb(52, 211, 153)",
+      "font-size": "12px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "display": "inline-block",
+      "background-color": "color(srgb 0.0993726 0.206902 0.195294)",
+      "border-radius": "999px",
+      "padding": "2px 8px"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data \"Each SLO with its attainment, error budg…\" > tr[row] > td[cell].advice \"room 64 % of the error budget is left an…\" > span.sr-only": {
+      "display": "block"
     },
     "div.shell > main[main].main > div.panel > table[table].data \"Each SLO with its attainment, error budg…\" > tr[row] > td[cell].mono \"99.50 % 28 days\"": {
       "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
@@ -579,6 +607,23 @@
       "font-size": "11.96px",
       "display": "table-cell",
       "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data \"Each SLO with its attainment, error budg…\" > tr[row] #2 > td[cell].advice \"no band The window holds no event yet, s…\"": {
+      "display": "table-cell",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data \"Each SLO with its attainment, error budg…\" > tr[row] #2 > td[cell].advice \"no band The window holds no event yet, s…\" > span.badge.neutral": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "12px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "display": "inline-block",
+      "background-color": "rgb(28, 36, 44)",
+      "border-radius": "999px",
+      "padding": "2px 8px"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data \"Each SLO with its attainment, error budg…\" > tr[row] #2 > td[cell].advice \"no band The window holds no event yet, s…\" > span.sr-only": {
+      "display": "block"
     },
     "div.shell > main[main].main > div.panel > table[table].data \"Each SLO with its attainment, error budg…\" > tr[row] #2 > td[cell].mono \"99.00 % 28 days\"": {
       "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
