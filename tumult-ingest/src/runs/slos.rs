@@ -3,8 +3,8 @@
 //! SLO, or one the lake does not keep, may not start, and each case has its
 //! own words.
 //!
-//! A scheduled run of an SLO in freeze is held when the policy of the SLO
-//! sets `freeze_holds` ([`held_by`]).
+//! A scheduled or autopilot run of an active SLO in freeze is held when the
+//! policy of the SLO sets `freeze_holds` ([`held_by`]).
 
 use tumult_core::slo::{check_named, named_slos, SloDefinition, TestAdvice, TestBand, UnknownSlo};
 use tumult_core::types::Experiment;
@@ -60,8 +60,8 @@ fn refused(unknown: UnknownSlo, retired: &[StoredSlo]) -> SlosRefused {
     SlosRefused::Unknown { objective, slo }
 }
 
-/// Why the daemon holds a scheduled run: an SLO it names is in freeze, and
-/// the policy of that SLO sets `freeze_holds`.
+/// Why the daemon holds a scheduled or autopilot run: an SLO it names is
+/// active and in freeze, and the policy of that SLO sets `freeze_holds`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Held {
     pub slo_id: String,
@@ -69,10 +69,22 @@ pub struct Held {
     pub advice: TestAdvice,
 }
 
+impl Held {
+    /// Why the run is held, with the advice of the SLO.
+    #[must_use]
+    pub fn reason(&self) -> String {
+        format!(
+            "the SLO {} is in freeze and its policy holds such runs. {}",
+            self.slo_id, self.advice.reason
+        )
+    }
+}
+
 /// The first SLO the objectives of `experiment` name that holds a
-/// scheduled run at `now_ns`, read with `reader`: in freeze, with a policy
-/// that sets `freeze_holds`. `None` when no SLO holds it. A run a person
-/// starts is never held.
+/// scheduled or autopilot run at `now_ns`, read with `reader`: active, in
+/// freeze, with a policy that sets `freeze_holds`. `None` when no SLO holds
+/// it. The caller asks only for a run it may hold: a scheduled run, or the
+/// autopilot gate of a tier T3 approval.
 ///
 /// # Errors
 /// Returns an error if an SLO or its days cannot be read.
@@ -85,7 +97,7 @@ pub fn held_by(
         let Some(now) = reader.slo_now(slo_id, now_ns)? else {
             continue;
         };
-        if !now.stored.definition.policy().freeze_holds {
+        if now.stored.status != SloStatus::Active || !now.stored.definition.policy().freeze_holds {
             continue;
         }
         let Some(advice) = now.advice else {
@@ -99,4 +111,25 @@ pub fn held_by(
         }
     }
     Ok(None)
+}
+
+#[cfg(test)]
+mod tests {
+    use tumult_core::slo::{test_advice, TestPolicy};
+
+    use super::Held;
+
+    #[test]
+    fn the_reason_of_a_hold_names_the_slo_and_gives_its_advice() {
+        let held = Held {
+            slo_id: "orders-availability".into(),
+            advice: test_advice(0.0, 2.0, &TestPolicy::default()),
+        };
+
+        assert_eq!(
+            held.reason(),
+            "the SLO orders-availability is in freeze and its policy holds such runs. The \
+             error budget is spent: inject no fault in this environment and only verify fixes."
+        );
+    }
 }

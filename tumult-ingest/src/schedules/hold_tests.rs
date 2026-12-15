@@ -75,10 +75,15 @@ async fn write(
     ingest.write(Batch::Exec(Box::new(job))).await.unwrap();
 }
 
-/// A lake that keeps the probe, a due schedule of it, and the orders SLO
-/// with the `policy` lines, whose last complete day has 100 bad of 1,000
-/// events: its budget is spent, so it is in freeze.
+/// A lake that keeps the probe, a due schedule of it, and the active
+/// orders SLO with the `policy` lines, whose last complete day has 100 bad
+/// of 1,000 events: its budget is spent, so it is in freeze.
 async fn fixture(policy: &'static str) -> Fixture {
+    fixture_with(policy, SloStatus::Active).await
+}
+
+/// The lake of [`fixture`], with the orders SLO saved as `status`.
+async fn fixture_with(policy: &'static str, status: SloStatus) -> Fixture {
     let tmp = tempfile::TempDir::new().unwrap();
     let db_path = tmp.path().join("kronika.duckdb");
     let store = Store::open(&db_path).unwrap();
@@ -130,7 +135,7 @@ async fn fixture(policy: &'static str) -> Fixture {
     write(&ingest, move |writer| {
         let slo = SloDefinition::from_yaml(&format!("{ORDERS_SLO}{policy}")).unwrap();
         let version = writer
-            .save_slo(&slo, SloStatus::Active, "alice", 1)
+            .save_slo(&slo, status, "alice", 1)
             .map_err(|e| e.to_string())?;
         let key = SloDayKey {
             slo_id: slo.id().to_string(),
@@ -213,4 +218,16 @@ async fn a_scheduled_run_of_an_slo_in_freeze_that_does_not_hold_starts() {
     assert_eq!(fired, 1);
     assert_eq!(run_count(&fx), 1);
     assert!(the_schedule(&fx).last_run_id.is_some());
+}
+
+#[tokio::test]
+async fn a_scheduled_run_of_a_draft_slo_in_freeze_that_holds_starts() {
+    let fx = fixture_with("policy:\n  freeze_holds: true\n", SloStatus::Draft).await;
+
+    let fired = super::fire_due_schedules(&fx.db_path, &fx.ingest, &fx.runs)
+        .await
+        .unwrap();
+
+    assert_eq!(fired, 1, "only an active SLO holds a run");
+    assert_eq!(run_count(&fx), 1);
 }
