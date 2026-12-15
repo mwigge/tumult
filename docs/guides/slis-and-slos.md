@@ -378,10 +378,26 @@ The newest version is the SLO. What each part of Tumult reads:
 
 The window of an SLO is its `window_days` days up to the last complete UTC
 day. The list shows, for each SLO, its status, its target, the attainment
-over the window, the error budget left and the burn rate of the last day.
+over the window, the error budget left, the burn rate of the last day and
+the [test advice](#test-advice). The advice is a chip with the band in
+words. Point at it to read the reason.
+
+<!-- Screenshot to come: docs/images/3.0/screenshots/slos-advice.png, the
+list of SLOs with the column Test advice. -->
+
 The page of one SLO adds:
 
 - the error budget as a time, and the burn rate of the whole window;
+- the test advice under the numbers: the band and its reason. The button
+  **Test this SLI** opens the experiments whose objectives named the SLO.
+  When no run named it yet, the button opens
+  [Name the SLO in an objective](#name-the-slo-in-an-objective);
+- **Tests of this SLO**: the runs that named the SLO, newest first. Each
+  row has the date, the experiment, the verdict with how the run ended,
+  the band at start and the budget the run burned. A row opens its run.
+  With no run, the panel says to name the SLO in an experiment objective
+  with `slo: <id>`, and links this guide. You see only the runs of the
+  environments of your scopes;
 - the good and valid events of each day of the window;
 - its alerts, and what each says now. An alert fires when both of its
   windows burn at its rate. Days cannot tell a window under a day, so the
@@ -399,6 +415,14 @@ An approver activates or retires the SLO on its page. An operator edits
 it, or brings a retired SLO back as a draft.
 
 ![The page of one SLO: its numbers, its days, its alerts and its versions](../images/3.0/screenshots/slo-detail.png)
+
+<!-- Screenshot to come: docs/images/3.0/screenshots/slo-tests.png, the
+page of one SLO with its test advice, the button Test this SLI and the
+table Tests of this SLO. -->
+
+<!-- Screenshot to come: docs/images/3.0/screenshots/slo-no-tests.png, the
+page of an SLO that no run named, with the panel that says how to name it.
+-->
 
 On the [Star Map](star-map.md), each SLO in use is a node that measures
 its service, and the service counts its SLOs. The drawer of an SLO node
@@ -423,6 +447,9 @@ event has no budget to read, so it has no band.
 
 Where you find the advice:
 
+- The list of SLOs in Krönika shows the band of each SLO, and the page of
+  one SLO shows the band with its reason. See
+  [Follow an SLO](#follow-an-slo).
 - `GET /api/slos` and `GET /api/slos/{id}` give `test_advice` for each
   SLO: `band`, `reason`, `budget_left` and `burn_rate`.
 - `tumult slo check` prints a line `Test advice:`, and `--json` gives the
@@ -569,9 +596,16 @@ The summary that `tumult run` prints has one line for each SLO, such as
 `SLO orders-availability: 6 of 7 events bad, budget burned 0.02 %`. The
 [report](cli-reference.md#tumult-report) of the run has a section
 "SLO budget", and the page of the run in Krönika has a panel of the same
-name. The lake keeps one row of `run_slo_impacts` for each SLO, with the
-band at the start in `band_at_start`, and `nfr_verdicts.slo_id` names the
-SLO of each objective. A purge of the run removes them with it.
+name. When the run kept the test advice of an SLO, the panel has the
+column "Band at start". A journal without it shows the panel as before.
+The lake keeps one row of `run_slo_impacts` for each SLO, with the band at
+the start in `band_at_start`, and `nfr_verdicts.slo_id` names the SLO of
+each objective. A purge of the run removes them with it. The page of the
+SLO lists the run among its tests, and `GET /api/slos/{id}/runs` gives
+them.
+
+<!-- Screenshot to come: docs/images/3.0/screenshots/run-slo-band.png, the
+panel SLO budget of a run page with the column Band at start. -->
 
 ## Check an SLO against a run
 

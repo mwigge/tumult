@@ -377,11 +377,14 @@ its `window_days` days up to the last complete UTC day. Read
 ![SLOs: each SLO with its attainment, error budget left and burn rate](../images/3.0/screenshots/slos.png)
 
 - **Table.** One row per SLO: its name and id, the attainment with `met` or
-  `missed`, the error budget left, the burn rate of the last day, the
-  target with the window, the status (`draft`, `active` or `retired`), and
-  the service with its environment and the kind of SLI. The numbers come
-  first, so a phone shows them beside the name. A window with no event
-  shows a dash and `not checked`.
+  `missed`, the error budget left, the burn rate of the last day, the test
+  advice, the target with the window, the status (`draft`, `active` or
+  `retired`), and the service with its environment and the kind of SLI. The
+  numbers come first, so a phone shows them beside the name. A window with
+  no event shows a dash and `not checked`.
+- **Test advice.** A chip with the band in words: `room`, `care`, `protect`
+  or `freeze`, or `no band` when the window holds no event. The reason is
+  on hover, and a screen reader reads it.
 - **New SLO.** The button opens the guided flow.
 - A lake with no SLO says so, and links to the guided flow.
 - **Evidence:** `slo_definitions` and `slo_daily`, in the environments of
@@ -391,12 +394,21 @@ its `window_days` days up to the last complete UTC day. Read
 ### SLO detail
 
 Route `/slos/{id}`. One SLO: the attainment, the error budget left as a
-share and as a time, the burn rate of the window and of the last day, the
-good and valid events of each day of the window, its burn-rate alerts, its
-file and every version with who saved it and when.
+share and as a time, the burn rate of the window and of the last day, its
+test advice, its tests, the good and valid events of each day of the
+window, its burn-rate alerts, its file and every version with who saved it
+and when.
 
 ![The page of one SLO](../images/3.0/screenshots/slo-detail.png)
 
+- **Test advice.** Under the numbers: the band in words, with its reason.
+  **Test this SLI** opens the experiments that named the SLO. When no run
+  named it yet, it opens the guide on naming an SLO in an objective.
+- **Tests of this SLO.** The runs that named the SLO, newest first: the
+  date, the experiment, the verdict with how the run ended, the band at
+  start and the budget burned. A row opens its run. With no run, the panel
+  says to name the SLO in an experiment objective with `slo: <id>`, and
+  links the guide. Only the runs of the environments of your scopes.
 - **Decide.** An approver sees **Activate** on a draft and **Retire** on a
   draft or an active SLO. The person who saved a draft may not activate it.
   A refused decision shows the reason of the API.
@@ -416,7 +428,7 @@ file and every version with who saved it and when.
   counts finer than a day.
 - An SLO that is not there, or is outside your scopes, shows the error of
   the API with the link back to the list.
-- **API:** `GET /api/slos/{id}`, `POST /api/slos`,
+- **API:** `GET /api/slos/{id}`, `GET /api/slos/{id}/runs`, `POST /api/slos`,
   `POST /api/slos/{id}/activate` and `POST /api/slos/{id}/retire`.
 
 ### New SLO
@@ -482,6 +494,9 @@ duration, faults and target.
   is, as waiting for review.
 - **A manual record** opens on the Manual page, among its records:
   `/manual?tab=records&record=<id>`.
+- **The runs of an SLO.** `/experiments?slo=<id>`, the link **Test this
+  SLI** of an SLO page, keeps the runs whose objectives named the SLO. A
+  chip names the SLO; a click on it shows the runs of every SLO again.
 - **API:** `GET /api/experiments`, `GET /api/dimensions`.
 
 ### Experiment detail
@@ -492,6 +507,9 @@ metric points.
 
 ![Experiment detail: steady state, objectives and steps](../images/3.0/screenshots/run-detail.png)
 
+- **SLO budget:** what the run cost each SLO its objectives name. A run
+  that kept the test advice of an SLO at its start shows the band at start.
+  A journal without it shows the panel as before.
 - **Recovery:** the RTO and the RPO the run declares, against what it
   measured. A run that did not recover shows `at least N s, not recovered`,
   and a run that measured no RTO shows the reason, such as
