@@ -1,7 +1,10 @@
 //! The SLOs a team keeps in the lake, and how each one stands.
 //!
 //! * `GET /api/slos` (Viewer): the newest version of each SLO, with the
-//!   attainment, the error budget left and the burn rate of its window.
+//!   attainment, the error budget left and the burn rate of its window, and
+//!   `test_advice`: the band of the window (room, care, protect or freeze)
+//!   with its reason, by the policy of the SLO. The band is `null` when the
+//!   window holds no event.
 //! * `GET /api/slos/{id}` (Viewer): one SLO with its file, the days of its
 //!   window, its alerts and every version, newest first. Each alert says
 //!   whether it fires on the days, `null` when they cannot settle it, and
@@ -38,7 +41,8 @@ use axum::http::StatusCode;
 use axum::{Extension, Json};
 use serde_json::{json, Value};
 use tumult_core::slo::{
-    burn_rate, evaluate, Burn, CountSeries, SloDefinition, SloEvaluation, SloSpec,
+    advice_json, burn_rate, evaluate, window_advice, Burn, CountSeries, SloDefinition,
+    SloEvaluation, SloSpec,
 };
 use tumult_graph::starmap::SloStanding;
 use tumult_ingest::Batch;
@@ -148,9 +152,11 @@ pub(crate) fn standing_on_map(
     })
 }
 
-/// The newest version `stored` of an SLO, with how it stands.
-fn summary(stored: &StoredSlo, evaluation: Value) -> Value {
+/// The newest version `stored` of an SLO, with how it stands over its
+/// window and the test advice of that window.
+fn summary(stored: &StoredSlo, standing: &Standing) -> Value {
     let slo = &stored.definition;
+    let advice = window_advice(&standing.found, &slo.policy());
     json!({
         "id": slo.id(),
         "name": slo.name(),
@@ -166,7 +172,8 @@ fn summary(stored: &StoredSlo, evaluation: Value) -> Value {
         "version": stored.version,
         "saved_by": stored.created_by,
         "saved_at_ns": stored.created_at_ns,
-        "evaluation": evaluation,
+        "evaluation": evaluation(standing),
+        "test_advice": advice_json(advice.as_ref()),
     })
 }
 
@@ -197,7 +204,7 @@ pub(crate) async fn list(
             }
             let (window, days) = days_of(reader, &stored, now)?;
             let standing = standing(&stored.definition, &days, window);
-            out.push(summary(&stored, evaluation(&standing)));
+            out.push(summary(&stored, &standing));
         }
         Ok(out)
     })
@@ -289,7 +296,7 @@ pub(crate) async fn detail(
         let yaml = slo.to_yaml().map_err(|e| e.to_string())?;
         let unmatched = unmatched_operations(reader, slo, &days, window)?;
         Ok(Some(json!({
-            "slo": summary(newest, evaluation(&standing)),
+            "slo": summary(newest, &standing),
             "spec": SloSpec::from(slo),
             "yaml": yaml,
             "days": days

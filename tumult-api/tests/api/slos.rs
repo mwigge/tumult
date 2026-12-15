@@ -614,3 +614,73 @@ async fn an_slo_in_use_is_a_star_map_node_that_measures_its_service() {
         [(&json!("slo:orders-availability"), &json!("svc:orders-api"))]
     );
 }
+
+#[tokio::test]
+async fn the_list_and_the_page_give_the_test_advice_of_the_window() {
+    let srv = spawn_server().await;
+    let operator = add_scoped_token(&srv, "ada", "operator", &[]).await;
+    // 19 bad of 200 at a target of 90 %: 5 % of the budget is left.
+    insert_spans(&srv, spans("prod", 200, 19)).await;
+    post_auth(&srv.base, "/api/slos", &operator, orders("prod", 0.9)).await;
+
+    let listed = listed(&srv, &operator).await;
+    let detail = detail_of(&srv, "orders-availability", &operator).await;
+
+    let advice = &listed[0]["test_advice"];
+    assert_eq!(advice["band"], json!("protect"), "{advice}");
+    assert!(close(&advice["budget_left"], 0.05), "{advice}");
+    assert!(close(&advice["burn_rate"], 0.95), "{advice}");
+    assert_eq!(
+        advice["reason"],
+        json!(
+            "5 % of the error budget is left, under 20 %: run only safe tests and fix \
+             reliability first."
+        )
+    );
+    assert_eq!(&detail["slo"]["test_advice"], advice, "{detail}");
+}
+
+#[tokio::test]
+async fn the_advice_reads_the_thresholds_of_the_policy_of_the_slo() {
+    let srv = spawn_server().await;
+    let operator = add_scoped_token(&srv, "ada", "operator", &[]).await;
+    // 10 bad of 200 at a target of 90 %: half of the budget is left.
+    insert_spans(&srv, spans("prod", 200, 10)).await;
+    let mut slo = orders("prod", 0.9);
+    slo["policy"] = json!({"room_budget_left": 0.8, "freeze_holds": true});
+    let (status, saved) = post_auth(&srv.base, "/api/slos", &operator, slo).await;
+    assert_eq!(status, 201, "{saved}");
+
+    let detail = detail_of(&srv, "orders-availability", &operator).await;
+
+    assert_eq!(
+        detail["slo"]["test_advice"]["band"],
+        json!("care"),
+        "{detail}"
+    );
+    let policy = &detail["spec"]["policy"];
+    assert_eq!(policy["room_budget_left"], json!(0.8), "{detail}");
+    assert_eq!(policy["protect_budget_left"], json!(0.2), "{detail}");
+    assert_eq!(policy["freeze_holds"], json!(true), "{detail}");
+    let yaml = detail["yaml"].as_str().unwrap();
+    assert!(yaml.contains("freeze_holds: true"), "{yaml}");
+}
+
+#[tokio::test]
+async fn an_slo_with_no_event_in_its_window_has_advice_with_no_band() {
+    let srv = spawn_server().await;
+    let operator = add_scoped_token(&srv, "ada", "operator", &[]).await;
+    post_auth(&srv.base, "/api/slos", &operator, orders("prod", 0.9)).await;
+
+    let listed = listed(&srv, &operator).await;
+
+    assert_eq!(
+        listed[0]["test_advice"],
+        json!({
+            "band": null,
+            "reason": "The window holds no event yet, so its error budget cannot be read.",
+            "budget_left": null,
+            "burn_rate": null,
+        })
+    );
+}
