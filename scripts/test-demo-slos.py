@@ -7,6 +7,7 @@ Usage: scripts/test-demo-slos.py
 """
 
 import json
+import re
 import struct
 import subprocess
 import unittest
@@ -156,6 +157,30 @@ class DemoSloTests(unittest.TestCase):
         self.assertTrue(0.15 < self.budget_left("jobs-availability") < 0.5)
         self.assertTrue(0 < self.budget_left("jobs-latency") < 0.15)
         self.assertLess(self.budget_left("job-status-availability"), 0)
+
+    def test_the_tour_reads_care_for_availability_and_protect_for_latency(self):
+        # The bands of the test advice by default: protect under 20 % of the
+        # budget left, care under 50 %. The Tour step From SLO to DORA tests
+        # availability (care) and leaves latency alone (protect).
+        self.assertTrue(0.2 <= self.budget_left("jobs-availability") < 0.5)
+        self.assertTrue(0 < self.budget_left("jobs-latency") < 0.2)
+
+    def test_the_seed_runs_no_experiment_that_names_an_slo(self):
+        compose = (ROOT / "docker/docker-compose.kronika.yml").read_text()
+        seed = compose.split("\n  seed:", 1)[1].split("\n  report:", 1)[0]
+        skip = "if grep -q '^    slo: ' \"$$f\"; then"
+        self.assertTrue(skip in seed, "the seed runs an experiment that names an SLO")
+        self.assertLess(seed.index(skip), seed.index("tumult run "))
+        experiments = ROOT / "demo/kronika/experiments"
+        naming = [
+            path.name
+            for path in sorted(experiments.glob("*.toon"))
+            if re.search(r"^\s+slo: ", path.read_text(), re.M)
+        ]
+        self.assertEqual(naming, ["api-worker-jobs-slo.toon"])
+        for name in naming:
+            text = (experiments / name).read_text()
+            self.assertRegex(text, re.compile(r"^    slo: ", re.M), name)
 
     def test_the_seed_of_the_demo_runs_the_script(self):
         compose = (ROOT / "docker/docker-compose.kronika.yml").read_text()

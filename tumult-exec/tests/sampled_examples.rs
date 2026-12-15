@@ -25,11 +25,15 @@ use tumult_core::engine::{parse_experiment, validate_experiment};
 use tumult_core::runner::{
     run_experiment_with_sampling, ActivityExecutor, ActivityOutcome, RunConfig, SamplingConfig,
 };
-use tumult_core::types::{Activity, Experiment, HypothesisResult, Journal};
+use tumult_core::slo::SloDefinition;
+use tumult_core::types::{Activity, Experiment, HypothesisResult, Journal, NfrState};
 use tumult_exec::ProviderExecutor;
 
 const PROCESS_KILL: &str = "examples/process-kill.toon";
 const BATCH_POOL: &str = "demo/kronika/experiments/batch-worker-pool.toon";
+/// The SLO example of the Tour, and the file of the SLO it names.
+const JOBS_SLO: &str = "demo/kronika/experiments/api-worker-jobs-slo.toon";
+const JOBS_SLO_FILE: &str = "demo/kronika/slos/jobs-availability.json";
 
 /// The command line of the target of the process kill example.
 const SHIPPED_TARGET: &str = "sleep 300";
@@ -338,4 +342,77 @@ fn the_batch_pool_experiment_completes_when_a_sample_runs_between_its_steps() {
         "the sampler took no sample between steps"
     );
     assert_ends_as_expected(BATCH_POOL, &journal);
+}
+
+/// The SLO the SLO example names, from its file in the demo.
+fn jobs_slo() -> SloDefinition {
+    let text = std::fs::read_to_string(workspace_root().join(JOBS_SLO_FILE)).expect("read the SLO");
+    SloDefinition::from_yaml(&text).expect("the SLO file is valid")
+}
+
+/// The verdict a journal gives each objective, by id.
+fn verdicts(journal: &Journal) -> Vec<(String, NfrState)> {
+    journal
+        .objectives
+        .iter()
+        .flat_map(|outcome| outcome.verdicts.iter())
+        .map(|verdict| (verdict.nfr_id.clone(), verdict.state))
+        .collect()
+}
+
+/// Run the SLO example with its SLO at `sampling`, its scratch area in a
+/// temp dir, as tumult-mcp runs it: the provider runs every step.
+fn run_the_jobs_slo_example(sampling: &SamplingConfig) -> Journal {
+    let scratch = tempfile::TempDir::new().expect("temp dir");
+    let moved = scratch.path().display().to_string();
+    let experiment = shipped(JOBS_SLO, &[(KRONIKA_SCRATCH, &moved)]);
+    let executor: Arc<dyn ActivityExecutor> = Arc::new(ProviderExecutor::new());
+    let mut controls = ControlRegistry::new();
+    for control in &experiment.controls {
+        controls.register(Box::new(ProviderControl::new(
+            control.clone(),
+            executor.clone(),
+        )));
+    }
+    let config = RunConfig {
+        slos: vec![jobs_slo()],
+        ..RunConfig::default()
+    };
+    run_experiment_with_sampling(
+        &experiment,
+        &executor,
+        &Arc::new(controls),
+        &config,
+        sampling,
+    )
+    .expect("the run starts")
+}
+
+#[test]
+fn the_jobs_slo_example_ends_the_same_and_costs_its_slo_at_each_cadence() {
+    let fast = SamplingConfig {
+        interval: Duration::from_millis(100),
+        recovery_interval: Duration::from_millis(100),
+        ..SamplingConfig::default()
+    };
+    for sampling in [SamplingConfig::default(), fast] {
+        let journal = run_the_jobs_slo_example(&sampling);
+
+        assert_ends_as_expected(JOBS_SLO, &journal);
+        assert_eq!(
+            verdicts(&journal),
+            [("jobs-accepted".to_string(), NfrState::Breached)],
+            "{sampling:?}, steps: {:?}",
+            steps(&journal)
+        );
+        let impact = &journal.slo_impacts[0];
+        assert_eq!(impact.slo_id, "api-worker-jobs-availability");
+        assert_eq!(impact.probes, ["jobs"]);
+        assert!(impact.bad_events >= 1, "{sampling:?}: {impact:?}");
+        assert!(impact.valid_events > impact.bad_events, "{impact:?}");
+        assert!(
+            impact.budget_burned.is_some_and(|burned| burned > 0.0),
+            "{impact:?}"
+        );
+    }
 }

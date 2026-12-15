@@ -36,6 +36,13 @@ const VARS: &[(&str, &str)] = &[
     ),
 ];
 
+/// The SLO file of each file whose objectives name an SLO, given with
+/// `--slo`: a run without it stops before its first step.
+const SLOS: &[(&str, &str)] = &[(
+    "demo/kronika/experiments/api-worker-jobs-slo.toon",
+    "demo/kronika/slos/jobs-availability.json",
+)];
+
 /// The variables of the configuration a file reads, for the files that
 /// read any. A run resolves them before its first step.
 const CONFIGURATION: &[(&str, &str, &str)] = &[(
@@ -87,6 +94,11 @@ fn refusal(lab: &Lab, file: &str, args: &[&str]) -> Option<String> {
     for (_, var) in VARS.iter().filter(|(listed, _)| *listed == file) {
         command.args(["--var", var]);
     }
+    if args[0] == "run" {
+        for (_, slo) in SLOS.iter().filter(|(listed, _)| *listed == file) {
+            command.arg("--slo").arg(workspace_root().join(slo));
+        }
+    }
     for (_, name, value) in CONFIGURATION.iter().filter(|(listed, ..)| *listed == file) {
         command.env(name, value);
     }
@@ -123,6 +135,7 @@ fn every_file_with_values_is_a_shipped_experiment() {
     let listed = VARS
         .iter()
         .map(|(file, _)| *file)
+        .chain(SLOS.iter().map(|(file, _)| *file))
         .chain(CONFIGURATION.iter().map(|(file, ..)| *file));
     for file in listed {
         assert!(files.iter().any(|f| f == file), "{file} is not shipped");
