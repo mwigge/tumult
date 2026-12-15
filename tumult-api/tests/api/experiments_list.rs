@@ -82,7 +82,13 @@ fn completed(id: &str, status: &str, now: i64, age_s: i64) -> LogRow {
 }
 
 /// A manual record `id`, in the review state `status`.
-fn manual_sql(id: &str, name: &str, env: &str, status: &str, executed_ns: i64) -> String {
+pub(crate) fn manual_sql(
+    id: &str,
+    name: &str,
+    env: &str,
+    status: &str,
+    executed_ns: i64,
+) -> String {
     format!(
         "INSERT INTO manual_experiments (id, experiment_name, exercise_type, \
          executed_at_ns, hypothesis, method, outcome_status, target_system, \

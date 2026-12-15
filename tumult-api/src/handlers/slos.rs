@@ -18,6 +18,8 @@
 //! * `POST /api/slos/{id}/activate` and `/retire` (Approver): decide on an
 //!   SLO.
 //!
+//! The runs that named an SLO, its tests, are in `slo_runs.rs`.
+//!
 //! The activation rule lives in the lake (`Writer::save_slo_draft`,
 //! `Writer::activate_slo` and `Writer::retire_slo`): a save is a draft, an
 //! approver activates it, and while sign-in is on the person who saved a
@@ -60,7 +62,7 @@ const DAY_NS: i64 = 86_400 * 1_000_000_000;
 const DAY: Duration = Duration::from_secs(86_400);
 
 /// Whether `principal` may see an SLO of `environment`.
-fn visible(principal: &Principal, environment: Option<&str>) -> bool {
+pub(super) fn visible(principal: &Principal, environment: Option<&str>) -> bool {
     environment.map_or(principal.env_scopes.is_empty(), |env| {
         principal.env_allowed(env)
     })

@@ -32,6 +32,8 @@ pub(crate) struct ExperimentParams {
     /// The whole experiment name, compared exactly.
     name: Option<String>,
     origin: Option<String>,
+    /// The runs whose objectives named this SLO.
+    slo: Option<String>,
 }
 
 /// Longest `q` or `name` accepted, in characters.
@@ -120,6 +122,9 @@ fn experiments_sql(
         }
         short_enough("name", name)?;
     }
+    if let Some(slo) = &params.slo {
+        short_enough("slo", slo)?;
+    }
     let origin = params.origin.as_deref();
     if let Some(o) = origin.filter(|o| *o != "automated" && *o != "manual") {
         return Err(bad_request(format!(
@@ -127,14 +132,20 @@ fn experiments_sql(
         )));
     }
     // Manual records that are not drafts join the view unless explicitly
-    // excluded; they have no tumult outcome/fault taxonomy, so those two
-    // filters drop the manual branch entirely (documented behaviour).
-    let include_manual = origin != Some("automated") && outcome.is_none() && params.fault.is_none();
+    // excluded; they have no tumult outcome/fault taxonomy and name no SLO,
+    // so those filters drop the manual branch entirely (documented
+    // behaviour).
+    let include_manual = origin != Some("automated")
+        && outcome.is_none()
+        && params.fault.is_none()
+        && params.slo.is_none();
     let include_runs = origin != Some("manual");
     let filters = |branch: &Branch| shared_filters(branch, params, scopes, window);
 
     let mut statement = if !include_manual {
-        let mut runs = runs_list(filters(&RUNS), outcome, params.fault.as_deref());
+        let mut run_filters = filters(&RUNS);
+        run_filters.extend(params.slo.as_deref().map(slo_filter));
+        let mut runs = runs_list(run_filters, outcome, params.fault.as_deref());
         runs.order_by((RUNS.table, RUNS.started), Order::Desc);
         runs
     } else if !include_runs {
@@ -237,6 +248,18 @@ fn fault_filter(fault: &str) -> Expr {
         .and_where(Expr::col(("c", "fault_type")).eq(fault))
         .to_owned();
     Expr::exists(steps)
+}
+
+/// The runs whose objectives named the SLO `slo`: `run_slo_impacts` keeps a
+/// row for each SLO a run named.
+fn slo_filter(slo: &str) -> Expr {
+    let named = sea_query::Query::select()
+        .expr(Expr::cust("1"))
+        .from_as("run_slo_impacts", "i")
+        .and_where(Expr::col(("i", "experiment_id")).equals((RUNS.table, "experiment_id")))
+        .and_where(Expr::col(("i", "slo_id")).eq(slo))
+        .to_owned();
+    Expr::exists(named)
 }
 
 /// The columns of a run in the list: those of [`experiment_cols`], the
@@ -598,6 +621,10 @@ pub(super) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
         name: both.name.clone(),
         ..ExperimentParams::default()
     };
+    let named = ExperimentParams {
+        slo: Some("orders-availability".into()),
+        ..ExperimentParams::default()
+    };
     let list = |params: &ExperimentParams| {
         experiments_sql(params, &prod, Some(cur)).expect("a statement of the list")
     };
@@ -606,6 +633,7 @@ pub(super) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
         list(&every_filter),
         list(&records),
         list(&both),
+        list(&named),
         run_windows_sql(1_774_900_000_000_000_000, 1_774_986_400_000_000_000, &[]),
         run_windows_sql(1_774_900_000_000_000_000, 1_774_986_400_000_000_000, &prod),
         detail_sql("run-1", &[]),

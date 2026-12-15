@@ -66,6 +66,7 @@ mod scopes;
 mod short_ranges;
 mod slo_runs;
 mod slo_suggest;
+mod slo_tests;
 mod slos;
 mod starmap;
 mod starmap_entities;

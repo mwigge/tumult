@@ -35,6 +35,7 @@ pub const ROUTE_TABLE: &[(&str, &str, Role)] = &[
     // since an active SLO counts for DORA.
     ("GET", "/api/slos", Role::Viewer),
     ("GET", "/api/slos/{id}", Role::Viewer),
+    ("GET", "/api/slos/{id}/runs", Role::Viewer),
     ("POST", "/api/slo/check", Role::Viewer),
     ("POST", "/api/slos", Role::Operator),
     ("POST", "/api/slos/{id}/activate", Role::Approver),
@@ -395,6 +396,7 @@ mod tests {
     fn slos_are_read_and_checked_by_a_viewer_saved_by_an_operator_and_decided_by_an_approver() {
         assert_eq!(required_role("GET", "/api/slos"), Role::Viewer);
         assert_eq!(required_role("GET", "/api/slos/orders"), Role::Viewer);
+        assert_eq!(required_role("GET", "/api/slos/orders/runs"), Role::Viewer);
         assert_eq!(required_role("POST", "/api/slo/check"), Role::Viewer);
         assert_eq!(required_role("POST", "/api/slos"), Role::Operator);
         assert_eq!(
