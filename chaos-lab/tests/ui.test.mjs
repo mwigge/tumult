@@ -307,6 +307,201 @@ test("learner takes the tour from the labs shell and opens the run in Krönika",
   }
 });
 
+test("learner reads the test advice, runs the SLO lesson and follows the run to DORA", async () => {
+  const care = "24 % of the error budget is left, under 50 %: test with care.";
+  const protect =
+    "6 % of the error budget is left, under 20 %: run only safe tests.";
+  const slo = "http://localhost:14318/slos/api-worker-jobs-availability";
+  const dora =
+    "http://localhost:14318/scores?view=dora&lei=529900T8BM49AURSDO55";
+  const lessons = {
+    lessons: [
+      {
+        id: "slo-to-dora",
+        title: "From SLO to DORA",
+        summary: "Read the error budget of two SLOs, then test one.",
+        learn: ["The run keeps the band at its start."],
+        steps: ["tumult_validate", "tumult_run_experiment"],
+        advice: ["api-worker-jobs-availability", "api-worker-jobs-latency"],
+        why: "So you test availability now, and latency once its budget recovers.",
+        experiments: [
+          {
+            id: "jobs-slo",
+            title: "Freeze the job worker for 3 seconds",
+            summary:
+              "Freezes api-worker while its probe reads the jobs it accepts.",
+            expect: "completed",
+          },
+        ],
+        links: [
+          {
+            title: "the page of the SLO",
+            summary: "Its page lists the run.",
+            url: slo,
+          },
+          { title: "DORA", summary: "Art. 25(1) lists the run.", url: dora },
+        ],
+      },
+    ],
+    kronika: "http://localhost:14318",
+  };
+  // Krönika gives the advice once the seed is done; before, it says why not.
+  let advice = { advice: [], reason: "This stack has no Krönika." };
+  const result = {
+    steps: [
+      { tool: "tumult_validate", title: "Validate", ok: true, said: "Valid." },
+      {
+        tool: "tumult_run_experiment",
+        title: "Run",
+        ok: true,
+        said: "completed in 8.0 seconds",
+      },
+    ],
+    run: {
+      id: "run-slo",
+      title: "api-worker jobs SLO",
+      status: "completed",
+      expected: "completed",
+      as_planned: true,
+      slos: [
+        {
+          id: "api-worker-jobs-availability",
+          band_at_start: "care",
+          budget_burned: 0.0002,
+          bad_events: 2,
+          valid_events: 5,
+        },
+      ],
+    },
+    kronika: {
+      saved: true,
+      url: "http://localhost:14318/experiments/run-slo",
+      message: "Saved in Krönika.",
+    },
+  };
+  const server = createServer(async (req, res) => {
+    try {
+      let value;
+      if (req.url === "/api/labs") value = shellLabs;
+      else if (req.url === "/tour/api/status")
+        value = {
+          mcp: { ready: true, role: "operator", reason: null },
+          kronika: "http://localhost:14318",
+          running: null,
+        };
+      else if (req.url === "/tour/api/lessons") value = lessons;
+      else if (req.url === "/tour/api/lessons/slo-to-dora/advice")
+        value = advice;
+      else if (req.url === "/tour/api/lessons/slo-to-dora/runs") value = result;
+      else if (req.url === "/tour/api/reset") value = resetPlan("tour", 0);
+      else if (req.url.startsWith("/tour/")) {
+        await send(res, tourAssets[req.url.slice("/tour/".length)]);
+        return;
+      } else {
+        await send(res, shellAssets[req.url.slice(1)]);
+        return;
+      }
+      res.setHeader("Content-Type", "application/json");
+      res.end(JSON.stringify(value));
+    } catch (error) {
+      res.writeHead(500).end(String(error));
+    }
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  let browser;
+  try {
+    browser = await chromium.launch({
+      headless: true,
+      ...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE
+        ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE }
+        : {}),
+    });
+    const page = await browser.newPage();
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    const origin = `http://127.0.0.1:${server.address().port}`;
+    await page.goto(`${origin}/tour/`);
+    await page.getByRole("heading", { name: "From SLO to DORA" }).waitFor();
+    // With no advice, the page says why and what to do.
+    const items = page.locator("#lesson-advice li");
+    await items.filter({ hasText: "This stack has no Krönika." }).waitFor();
+    // With the advice: the band as a word, the reason, what to do, the page.
+    advice = {
+      advice: [
+        {
+          id: "api-worker-jobs-availability",
+          name: "Jobs are accepted",
+          band: "care",
+          reason: care,
+          decision: "Test it now, with care: a small fault, off peak.",
+          url: slo,
+        },
+        {
+          id: "api-worker-jobs-latency",
+          name: "Jobs within 300 ms",
+          band: "protect",
+          reason: protect,
+          decision:
+            "Leave it alone now: run only safe tests until its budget recovers.",
+          url: "http://localhost:14318/slos/api-worker-jobs-latency",
+        },
+      ],
+      reason: null,
+    };
+    await page.reload();
+    await items.filter({ hasText: "Jobs within 300 ms" }).waitFor();
+    assert.deepEqual(await items.allTextContents(), [
+      `careJobs are accepted${care} Test it now, with care: a small fault, off peak.Open the SLO in Krönika`,
+      `protectJobs within 300 ms${protect} Leave it alone now: run only safe tests until its budget recovers.Open the SLO in Krönika`,
+    ]);
+    assert.deepEqual(
+      await items.evaluateAll((lines) => lines.map((line) => line.className)),
+      ["pass", "fail"],
+    );
+    assert.equal(
+      await page.locator("#lesson-why").textContent(),
+      "So you test availability now, and latency once its budget recovers.",
+    );
+    await page.getByLabel(/I understand this breaks a part/).check();
+    await page
+      .getByRole("button", { name: "Run the lesson", exact: true })
+      .click();
+    await page
+      .getByRole("heading", { name: "Saved in Krönika", exact: true })
+      .waitFor();
+    // What the run cost the SLO, with the band at its start.
+    assert.deepEqual(
+      await page
+        .getByRole("list", { name: "What the run cost each SLO" })
+        .getByRole("listitem")
+        .allTextContents(),
+      [
+        "careapi-worker-jobs-availabilityBand at start: care. 2 of 5 events bad, budget burned 0.02 %.",
+      ],
+    );
+    // One next step from the run: the page of the SLO, then DORA.
+    const follow = page.locator("#result-links a");
+    assert.deepEqual(
+      await follow.evaluateAll((links) => links.map((link) => link.href)),
+      [slo, dora],
+    );
+    for (const width of [320, 390, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      assert.equal(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= window.innerWidth,
+        ),
+        true,
+        `SLO lesson overflow at ${width}px`,
+      );
+    }
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser?.close();
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
 // A lesson of the chaos lab as `api/lessons` gives it.
 function chaosLesson(id, order, title, state) {
   return {

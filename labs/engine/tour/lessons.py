@@ -1,11 +1,13 @@
 """The lessons of the Tour lab: the cards of the old control panel of the demo.
 
-A lesson runs experiments of `demo/experiments` only, through tumult-mcp,
-which mounts that folder at /demo/experiments. A lesson names each of its
-experiments by its domain, such as `postgres` for `demo-postgres.toon`; a
-browser never sends a path. `expect` is the status the journal of a run has
-when the experiment goes as planned, as `demo/experiments/expectations.json`
-says; a test keeps the two the same.
+A lesson runs experiments of `demo/experiments` through tumult-mcp, which
+mounts that folder at /demo/experiments. The lesson From SLO to DORA runs
+the worked example of an SLO of the Krönika demo, from
+`demo/kronika/experiments`, which tumult-mcp mounts at /demo/kronika. A
+lesson names each of its experiments by an id, such as `postgres` for
+`demo-postgres.toon`; a browser never sends a path. `expect` is the status
+the journal of a run has when the experiment goes as planned, as the
+`expectations.json` next to the file says; a test keeps the two the same.
 
 The analytics, compliance and ChaosGraph cards of the panel are pages of
 Krönika now: lessons with links and no run.
@@ -14,29 +16,50 @@ Krönika now: lessons with links and no run.
 from dataclasses import dataclass
 
 EXPERIMENTS_DIR = "/demo/experiments"
+KRONIKA_DIR = "/demo/kronika"
+# The folders of the repository that tumult-mcp mounts, as it sees them.
+MOUNTS = {EXPERIMENTS_DIR: "demo/experiments", KRONIKA_DIR: "demo/kronika"}
 DISCOVER = "tumult_discover"
 VALIDATE = "tumult_validate"
 RUN = "tumult_run_experiment"
 STEP_TITLES = {DISCOVER: "Discover", VALIDATE: "Validate", RUN: "Run"}
+# Demo Firm, the legal entity of the demo (demo/kronika/org.yaml).
+DEMO_FIRM = "529900T8BM49AURSDO55"
+
+
+def in_repo(path: str) -> str:
+    """The file of the repository that tumult-mcp sees at `path`.
+
+    Raises ValueError for a path outside the folders tumult-mcp mounts.
+    """
+    for mount, folder in MOUNTS.items():
+        if path.startswith(f"{mount}/"):
+            return folder + path.removeprefix(mount)
+    raise ValueError(f"tumult-mcp does not mount {path}")
 
 
 @dataclass(frozen=True)
 class Experiment:
-    """One experiment of `demo/experiments`, by its domain."""
+    """One experiment of the demo, by its id: `demo-<id>.toon` of
+    `demo/experiments`, unless `name` and `folder` say otherwise. `slos`
+    are the SLO files its objectives name, as tumult-mcp sees them."""
 
     id: str
     title: str
     summary: str
     expect: str = "completed"
+    name: str | None = None
+    folder: str = EXPERIMENTS_DIR
+    slos: tuple[str, ...] = ()
 
     @property
     def file(self) -> str:
-        return f"demo-{self.id}.toon"
+        return self.name or f"demo-{self.id}.toon"
 
     @property
     def path(self) -> str:
         """The file as tumult-mcp sees it."""
-        return f"{EXPERIMENTS_DIR}/{self.file}"
+        return f"{self.folder}/{self.file}"
 
 
 @dataclass(frozen=True)
@@ -51,7 +74,9 @@ class Link:
 @dataclass(frozen=True)
 class Lesson:
     """A lesson: the tools it calls in turn, the experiments a learner picks
-    from (the first is the one it suggests), and the pages it links to."""
+    from (the first is the one it suggests), and the pages it links to.
+    `advice` names the SLOs whose test advice the lesson reads from
+    Krönika before the run, and `why` says what the advice decides."""
 
     id: str
     title: str
@@ -60,6 +85,8 @@ class Lesson:
     steps: tuple[str, ...] = ()
     experiments: tuple[Experiment, ...] = ()
     links: tuple[Link, ...] = ()
+    advice: tuple[str, ...] = ()
+    why: str = ""
 
     def experiment(self, experiment_id: str) -> Experiment | None:
         return next(
@@ -121,6 +148,19 @@ GUARD_HALT = Experiment(
     "Stops the database while a guard watches demo-app. The guard halts the run "
     "and the rollback brings the database back.",
     expect="halted",
+)
+# The SLOs of the Krönika demo on /jobs of api-worker (demo/kronika/slos).
+JOBS_AVAILABILITY = "api-worker-jobs-availability"
+JOBS_LATENCY = "api-worker-jobs-latency"
+JOBS_SLO = Experiment(
+    "jobs-slo",
+    "Freeze the job worker for 3 seconds",
+    "Freezes api-worker while its probe reads the jobs it accepts. The objective "
+    "names the SLO Jobs are accepted, so the run says what the freeze cost its "
+    "budget.",
+    name="api-worker-jobs-slo.toon",
+    folder=f"{KRONIKA_DIR}/experiments",
+    slos=(f"{KRONIKA_DIR}/slos/jobs-availability.json",),
 )
 
 LESSONS = (
@@ -199,5 +239,38 @@ LESSONS = (
         ),
         steps=(RUN,),
         experiments=(GUARD_HALT,),
+    ),
+    Lesson(
+        "slo-to-dora",
+        "From SLO to DORA",
+        "Read the error budget of two SLOs of api-worker, test the one that has "
+        "budget to spend, and follow the run to the DORA evidence of Demo Firm.",
+        (
+            "The test advice of an SLO says how hard you may test it now: room, "
+            "care, protect or freeze.",
+            "The run keeps the band at its start and says what it cost the budget.",
+            "The page of the SLO lists the run, and the DORA view of Demo Firm "
+            "cites it under Art. 25.",
+        ),
+        steps=(VALIDATE, RUN),
+        experiments=(JOBS_SLO,),
+        links=(
+            Link(
+                "the page of the SLO",
+                f"/slos/{JOBS_AVAILABILITY}",
+                "Its page lists each run that named it, with the band at the start "
+                "and the budget the run burned.",
+            ),
+            Link(
+                "DORA",
+                f"/scores?view=dora&lei={DEMO_FIRM}",
+                "Open Art. 25(1) of Demo Firm: its evidence lists your run.",
+            ),
+        ),
+        advice=(JOBS_AVAILABILITY, JOBS_LATENCY),
+        why="Jobs are accepted still has budget to spend, so a small fault on "
+        "availability fits now. Jobs within 300 ms has almost none left, so a "
+        "test of latency now would spend the rest. So you test availability "
+        "now, and latency once its budget recovers.",
     ),
 )

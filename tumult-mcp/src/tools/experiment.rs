@@ -150,6 +150,11 @@ pub(super) fn journal_error(
 /// such as a running tumultd, holds the lake at `store_path`, the journal
 /// goes to the daemon of `TUMULT_DAEMON_URL`, as for `tumult run`.
 ///
+/// For each SLO an objective names, the journal keeps the test advice the
+/// SLO had when the run started (`advice_at_start` in `slo_impacts`). It
+/// comes from the daemon when the journal goes there, and else from the
+/// lake at `store_path`. An SLO without advice is logged, and the run runs.
+///
 /// # Errors
 ///
 /// Returns a [`ToolError`] if the file cannot be read, parsed, or validated,
@@ -169,6 +174,7 @@ pub fn run_experiment(request: RunExperimentRequest<'_>) -> Result<StructuredRep
     };
     use tumult_core::journal::{encode_journal, ExistingJournal, JournalOutput};
     use tumult_core::runner::{run_experiment as run, ActivityExecutor, RunConfig};
+    use tumult_core::slo::note_advice_at_start;
 
     if request.format != "json" && request.format != "toon" {
         return Err(ToolError::InvalidInput(format!(
@@ -264,8 +270,13 @@ pub fn run_experiment(request: RunExperimentRequest<'_>) -> Result<StructuredRep
         ExistingJournal::replace_if(request.force),
     )
     .map_err(|e| journal_error(&e, "journal preflight failed", RUN_WAYS_OUT))?;
-    let journal = run(&experiment, &executor, &controls, &config)
+    // The band of each SLO the run names, read before its first step: the
+    // journal says why the test ran then. A run is never held for it.
+    let advice =
+        super::run_advice::advice_at_start(&store, Path::new(request.store_path), &experiment);
+    let mut journal = run(&experiment, &executor, &controls, &config)
         .map_err(|e| ToolError::Execution(e.to_string()))?;
+    note_advice_at_start(&mut journal.slo_impacts, &advice);
 
     // Persist the journal (CLI parity: `tumult run` always writes it).
     output

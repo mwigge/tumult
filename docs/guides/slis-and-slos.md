@@ -461,7 +461,10 @@ Where you find the advice:
   `run_slo_impacts.band_at_start`. `tumult run` reads the band from the
   lake at `TUMULT_LAKE_PATH`. When it cannot, because there is no lake, the
   daemon holds it or the lake does not keep the SLO, the run keeps no band,
-  says why in a notice, and runs.
+  says why in a notice, and runs. The MCP tool `tumult_run_experiment` asks
+  the daemon of `TUMULT_DAEMON_URL` for the band, on `GET /api/slos/{id}`,
+  and without a daemon it reads the lake of its store path. When it cannot,
+  it logs why, and the run runs.
 
 ### Set your own thresholds
 
@@ -513,6 +516,10 @@ window holds 100,000 events, and 450 of them were bad. The target allows
 
 So run only safe tests on it for now, such as a run with probes and no
 fault, and fix what spends the budget first.
+
+To follow the advice step by step in the demo, from the band of an SLO to
+the DORA evidence of the run, do the tour lesson
+[From SLO to DORA](../get-started/tour-slo-to-dora.md).
 
 ## Use an SLO in a run
 
@@ -776,3 +783,5 @@ and `rts_json` in the lake, keep it.
   in time.
 - [Set an SLO and spend its budget](../get-started/perf-lesson-slo.md): a
   lesson of the performance lab that walks the method on a small shop.
+- [From SLO to DORA in the tour](../get-started/tour-slo-to-dora.md): read
+  the advice, run the test and find it in the DORA evidence.

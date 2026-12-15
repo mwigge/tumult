@@ -4,7 +4,7 @@ The Tour lab talks to them over real HTTP, as it talks to the stack.
 `StubMcp` answers the Streamable HTTP of tumult-mcp: `initialize` opens a
 session, the initialized notice is taken, and `tools/call` answers with the
 result a test sets for each tool. `StubDaemon` answers
-`GET /api/experiments/<id>` as tumultd does.
+`GET /api/experiments/<id>` and `GET /api/slos/<id>` as tumultd does.
 """
 
 import json
@@ -34,15 +34,18 @@ def run_result(
     run_id: str = "run-of-the-tour",
     ingestion: str = "ingested",
     title: str = "Demo — PostgreSQL connection kill",
+    slo_impacts: list[dict] | None = None,
 ) -> dict:
     """The result of `tumult_run_experiment`: the journal of the run, and
     where its journal went."""
-    journal = {
+    journal: dict[str, Any] = {
         "experiment_id": run_id,
         "experiment_title": title,
         "status": status,
         "duration_ms": 3200,
     }
+    if slo_impacts is not None:
+        journal["slo_impacts"] = slo_impacts
     return tool_result(
         json.dumps(journal),
         {
@@ -180,20 +183,31 @@ class StubMcp:
         self.thread.join()
 
 
+def slo_page(name: str, band: str | None, reason: str, left: float | None) -> dict:
+    """The answer of `GET /api/slos/<id>`, with the test advice of the SLO."""
+    advice = {"band": band, "reason": reason, "budget_left": left, "burn_rate": 0.8}
+    return {"slo": {"name": name, "test_advice": advice}}
+
+
 class StubDaemon:
-    """tumultd on a loopback port: the runs it holds, and each request seen."""
+    """tumultd on a loopback port: the runs and the pages of SLOs it holds,
+    and each request seen."""
 
     def __init__(self) -> None:
         self.runs: set[str] = set()
+        self.slos: dict[str, dict] = {}
+        self.status: int | None = None
+        self.text: str | None = None
         self.seen: list[tuple[str, str | None]] = []
         daemon = self
 
         class Handler(BaseHTTPRequestHandler):
             def do_GET(self) -> None:
                 daemon.seen.append((self.path, self.headers.get("Authorization")))
-                run_id = self.path.removeprefix("/api/experiments/")
-                status = 200 if run_id in daemon.runs else 404
-                data = b"{}"
+                status, body = daemon.answer(self.path)
+                data = (
+                    json.dumps(body) if daemon.text is None else daemon.text
+                ).encode()
                 self.send_response(status)
                 self.send_header("Content-Length", str(len(data)))
                 self.end_headers()
@@ -206,7 +220,19 @@ class StubDaemon:
         self.url = f"http://127.0.0.1:{self.server.server_port}"
         self.thread = serve(self.server)
 
+    def answer(self, path: str) -> tuple[int, dict]:
+        """The status and the body of the answer for `path`."""
+        if self.status is not None:
+            return self.status, {}
+        if path.startswith("/api/slos/"):
+            page = self.slos.get(path.removeprefix("/api/slos/"))
+            return (200, page) if page else (404, {})
+        run_id = path.removeprefix("/api/experiments/")
+        return (200 if run_id in self.runs else 404), {}
+
     def close(self) -> None:
+        if not self.thread.is_alive():
+            return
         self.server.shutdown()
         self.server.server_close()
         self.thread.join()

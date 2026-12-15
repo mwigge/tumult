@@ -108,9 +108,14 @@ tool call:
 5. **Watch a guardrail halt a run**: `demo-guard-halt.toon`. Its guard
    halts the run when demo-app turns unhealthy, so **halted** is the
    expected result.
+6. **From SLO to DORA**: read the test advice of two SLOs of api-worker,
+   then run `kronika/experiments/api-worker-jobs-slo.toon` with the file
+   of the SLO it names, and follow the run to the page of the SLO and to
+   the DORA evidence. See
+   [From SLO to DORA in the tour](../docs/get-started/tour-slo-to-dora.md).
 
-The tour runs the files of this folder only, one run at a time with the
-other labs. The labs get the token of tumult-mcp, `TUMULT_MCP_TOKEN` of
+The tour runs the files of this folder, and the SLO example of the Krönika
+demo, one run at a time with the other labs. The labs get the token of tumult-mcp, `TUMULT_MCP_TOKEN` of
 `.env` (default `tumult-demo`), as `LAB_MCP_TOKEN`. See
 [Take the tour](../docs/get-started/take-the-tour.md).
 

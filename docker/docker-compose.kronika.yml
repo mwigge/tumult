@@ -188,6 +188,13 @@ services:
         mkdir -p /tmp/journals
         for f in /experiments/*.toon; do
           n=$$(basename "$$f" .toon)
+          # A run that names an SLO needs that SLO, and the SLO seed below
+          # saves the SLOs after this suite. The Tour step From SLO to DORA
+          # and make demo-check run such an experiment through tumult-mcp.
+          if grep -q '^    slo: ' "$$f"; then
+            echo "=== seed: $$n names an SLO: the Tour runs it once the SLOs are there"
+            continue
+          fi
           echo "=== seed: running $$n"
           if tumult run "$$f" --journal-path "/tmp/journals/$$n.journal.toon" --force; then
             passed=$$((passed + 1))

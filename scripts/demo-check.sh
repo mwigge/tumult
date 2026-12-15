@@ -23,6 +23,10 @@
 #                         scripts/incident-check.py for the demo incident the
 #                         seed imported and for the incident feed of the DORA
 #                         score, and scripts/starmap-check.py for the Star Map.
+#                         Last, scripts/slo-dora-check.py walks the Tour step
+#                         From SLO to DORA: it runs the SLO example of the
+#                         Krönika demo through tumult-mcp and follows its run
+#                         from the SLO to the DORA row it cites.
 #                         Exits non-zero on any failure.
 #   populate           — run the ten domains once, best-effort, to warm the
 #                         SigNoz dashboards. Never fails the caller
@@ -119,6 +123,12 @@ INCIDENT_FILE="${REPO_ROOT}/demo/kronika/incidents/demo-incident.json"
 INCIDENT_WAIT="${INCIDENT_WAIT:-30}"
 # What the journal of each experiment of the Krönika seed must hold.
 SEED_EXPECTATIONS="${REPO_ROOT}/demo/kronika/experiments/expectations.json"
+# The Tour step From SLO to DORA: its example runs through tumult-mcp, with
+# the operator token of tumult-mcp, as the Tour runs it. Its journal is
+# judged by the same expectations file, under the proof demo-check.
+SLO_DORA_CHECK="${REPO_ROOT}/scripts/slo-dora-check.py"
+SLO_DORA_WAIT="${SLO_DORA_WAIT:-60}"
+MCP_URL="${MCP_URL:-http://127.0.0.1:3100}"
 
 # Journals and run logs of this check. See the header.
 WORK=""
@@ -533,6 +543,31 @@ assert_incidents() {
   return $rc
 }
 
+# Walk the Tour step From SLO to DORA: the advice of the SLOs, the run of
+# the SLO example through tumult-mcp, then the run on the page of its SLO
+# and in the DORA evidence of Demo Firm. Then judge its journal.
+assert_slo_to_dora() {
+  local rc=0 out token
+  if ! work_dir || ! mkdir -p "${WORK}/slo"; then
+    fail "slo: cannot make a directory for the journal"
+    return 1
+  fi
+  token="${TUMULT_MCP_TOKEN:-$(env_value TUMULT_MCP_TOKEN)}"
+  out="$(TUMULT_DAEMON_TOKEN="$KRONIKA_TOKEN" TUMULT_MCP_TOKEN="${token:-tumult-demo}" \
+    python3 "$SLO_DORA_CHECK" "$KRONIKA_URL" --mcp "$MCP_URL" \
+    --journal "${WORK}/slo/api-worker-jobs-slo.journal.toon" --wait "$SLO_DORA_WAIT" 2>&1)" || rc=1
+  if [[ -z "$out" ]]; then
+    fail "slo: the check printed nothing"
+    rc=1
+  elif ! report_lines <<<"$out"; then
+    rc=1
+  fi
+  check_journals demo-check "$SEED_EXPECTATIONS" "${WORK}/slo" "slo: journal " \
+    || FAILURES=$((FAILURES + JOURNAL_FAILS))
+  [[ $rc -eq 0 ]] || KEEP_WORK=1
+  return $rc
+}
+
 # The Star Map of the Krönika of the stack, or with --starmap-only of the
 # daemon STARMAP_URL names. Only the full check writes (it suppresses a
 # risk): it deleted the data of the stack when it started.
@@ -659,6 +694,10 @@ if run_demo_gameday; then
 else
   record_fail
 fi
+
+echo ""
+echo "Walking the Tour step From SLO to DORA..."
+assert_slo_to_dora || record_fail
 
 echo ""
 echo "Asserting telemetry landed..."
