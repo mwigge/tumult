@@ -145,6 +145,7 @@ impl Budget {
 
 /// Takes `len` out of `counter` when that much is left. Returns whether it
 /// was.
+#[allow(deprecated, reason = "try_update is newer than rust-version")]
 fn take(counter: &AtomicU64, len: u64) -> bool {
     counter
         .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |left| {
@@ -155,6 +156,7 @@ fn take(counter: &AtomicU64, len: u64) -> bool {
 
 /// Takes `len` out of `counter`, or empties it when less is left. Returns
 /// whether `len` fitted.
+#[allow(deprecated, reason = "try_update is newer than rust-version")]
 fn take_or_empty(counter: &AtomicU64, len: u64) -> bool {
     let update = counter.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |left| {
         Some(left.saturating_sub(len))

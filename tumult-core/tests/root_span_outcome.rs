@@ -71,6 +71,7 @@ impl Target {
     }
 
     /// Is the read of a probe after the action one of the `down_reads`?
+    #[allow(deprecated, reason = "try_update is newer than rust-version")]
     fn reads_down(&self) -> bool {
         self.down_reads
             .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |left| {

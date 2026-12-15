@@ -374,6 +374,7 @@ struct FailingMethodExecutor {
 }
 
 impl ActivityExecutor for FailingMethodExecutor {
+    #[allow(deprecated, reason = "try_update is newer than rust-version")]
     fn execute(&self, activity: &Activity) -> ActivityOutcome {
         let is_probe = activity.activity_type == ActivityType::Probe;
         if !is_probe {
