@@ -3,6 +3,7 @@ Read 62 samples of the probes checkout
 Attainment: 83.87 % (52 good of 62)
 Error budget left: 0 %
 Burn rate: 32.26
+Test advice: freeze. The error budget is spent: inject no fault in this environment and only verify fixes.
 Alert page: burn rate 32.26 over the last 1h and 32.26 over the last 5m, fires at 14.4: firing
 Alert ticket: burn rate 32.26 over the last 3d and 32.26 over the last 6h, fires at 1: firing
 Target missed by this run: 83.87 % is below 99.5 %

@@ -286,6 +286,15 @@ export function renderSloCheck(container, run) {
     ),
     line,
   ];
+  if (check?.band) {
+    // The test advice of the events of this run alone, as the check says it.
+    const advice = node("p", undefined, "question-result");
+    advice.append(
+      node("span", check.band, "tag"),
+      ` Test advice of this run alone: ${check.reason}`,
+    );
+    parts.push(advice);
+  }
   if (check?.command) {
     const command = node("p", "The command: ", "small muted");
     command.append(node("code", check.command));

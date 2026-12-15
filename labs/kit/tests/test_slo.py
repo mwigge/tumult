@@ -165,14 +165,50 @@ def test_an_exit_code_that_does_not_match_its_output_is_no_result():
     assert check["words"].startswith("The check did not run: ")
 
 
-def test_the_facts_of_a_check_are_its_result_share_and_events():
+def test_the_facts_of_a_check_are_its_result_share_events_and_advice():
     check = read_check(SHOP_SLO, 1, output("missed"), "")
     assert check_facts(check) == {
         "slo_check.result": "missed",
         "slo_check.attainment": pytest.approx(52 / 62),
         "slo_check.good_events": 52,
         "slo_check.valid_events": 62,
+        "slo_check.band": "freeze",
+        "slo_check.reason": (
+            "The error budget is spent: inject no fault in this environment and "
+            "only verify fixes."
+        ),
     }
+
+
+@pytest.mark.parametrize(
+    "name,code,band,reason",
+    [
+        (
+            "met",
+            0,
+            "room",
+            "100 % of the error budget is left and the burn rate is 0: chaos and "
+            "load tests on this SLI are affordable.",
+        ),
+        (
+            "missed",
+            1,
+            "freeze",
+            "The error budget is spent: inject no fault in this environment and "
+            "only verify fixes.",
+        ),
+    ],
+)
+def test_a_check_reads_the_test_advice_of_the_events_of_the_run(
+    name, code, band, reason
+):
+    check = read_check(SHOP_SLO, code, output(name), "")
+    assert (check["band"], check["reason"]) == (band, reason)
+
+
+def test_a_check_with_nothing_to_judge_gives_no_advice():
+    check = read_check(SHOP_SLO, 4, output("nothing"), "")
+    assert (check["band"], check["reason"]) == (None, None)
 
 
 def test_a_run_with_no_check_has_none_of_its_facts():
@@ -182,6 +218,8 @@ def test_a_run_with_no_check_has_none_of_its_facts():
             "slo_check.attainment",
             "slo_check.good_events",
             "slo_check.valid_events",
+            "slo_check.band",
+            "slo_check.reason",
         ]
     )
 
@@ -195,6 +233,17 @@ def test_a_lesson_may_check_the_result_and_numbers_of_the_slo_check():
         Check(fact="slo_check.result", op="equals", value="breached")
     with pytest.raises(ValueError, match="slo_check.result takes equals or in"):
         Check(fact="slo_check.result", op="at_least", value=1)
+
+
+def test_a_lesson_may_check_the_band_of_the_slo_check_and_the_band_at_start():
+    assert Check(fact="slo_check.band", op="in", value=["room", "care"])
+    assert Check(fact="slo_check.reason", op="equals", value="any words")
+    assert Check(
+        fact="slo.lab-checkout-availability.band_at_start", op="equals", value="room"
+    )
+    for fact in ("slo_check.band", "slo.lab-checkout-availability.band_at_start"):
+        with pytest.raises(ValueError, match="one of room, care, protect, freeze"):
+            Check(fact=fact, op="equals", value="hot")
 
 
 async def test_the_real_command_runs_on_the_journal_and_its_result_is_read(

@@ -475,7 +475,23 @@ def test_each_slo_a_run_names_gives_what_the_run_cost_it(tmp_path):
         f"{slo}.bad_events": 13,
         f"{slo}.valid_events": 64,
         f"{slo}.rts_met": False,
+        # A journal written before the band at start, or by a run that could
+        # not read the budget, keeps no band.
+        f"{slo}.band_at_start": None,
     }
+
+
+def test_the_band_an_slo_had_when_the_run_started_is_a_fact(tmp_path):
+    advice = (
+        "    advice_at_start:\n"
+        "      band: care\n"
+        '      reason: "40 % of the error budget is left, under 50 %: test with '
+        'care, with a small blast radius and off peak."\n'
+        "      budget_left: 0.4\n"
+        "      burn_rate: 0.8\n"
+    )
+    facts = facts_of(tmp_path, loaded_run([0, 1.0, 0], (2, 4), SLO_IMPACT + advice))
+    assert facts["slo.lab-checkout-availability.band_at_start"] == "care"
 
 
 def test_an_slo_whose_events_saw_no_outage_has_no_rts_reading(tmp_path):
