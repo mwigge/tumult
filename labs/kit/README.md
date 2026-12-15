@@ -15,6 +15,7 @@ performance and resilience labs build on it.
 | `labkit.lesson_api` | The routes of the lessons with their progress, and the answers to a lesson with no run |
 | `labkit.hooks` | The calls to the control API of a lab target before and after a run |
 | `labkit.journal` | Lesson checks judged on the facts of the run journal |
+| `labkit.slo` | Each run checked against the SLO of the lab target with `tumult slo check`, as facts and words |
 | `labkit.estimate` | The prediction of the learner, saved as the estimate block of the run and judged by its journal |
 | `labkit.journal_reader` | The journal reader that `scripts/check-proof-journals.py` also uses |
 | `labkit.tutor` | The tutor hook; each lab brings its prompt and context |
@@ -106,7 +107,7 @@ labs shell and `make lab-check` read it with `load_table`:
   `["perf", "dr"]`. Its reset calls go to their services, and
   `make lab-reset LAB=resilience` starts their services and volumes again.
 
-`make lab-check` runs the six lessons of the performance lab, each with
+`make lab-check` runs the seven lessons of the performance lab that run, each with
 the right answer of its question (`predict.answer` in
 `perf-lab/perflab/lessons.json`):
 
@@ -118,6 +119,7 @@ the right answer of its question (`predict.answer` in
 | `saturation` | 1 | About 400 checkouts a second, each about 4 times slower |
 | `fault` | 1 | Checkouts take about twice as long, and none fails |
 | `regression` | 1 | Regressed: its p95 is about 30 % higher |
+| `slo` | 1 | It misses the SLO: the users past the queue get 503 at once, so many checkouts fail |
 
 A lesson opens once the one before it is done, so the order counts. When
 one lesson fails, the lab refuses the next ones, and lab-check says so for
@@ -374,6 +376,9 @@ the same names and values there (see [Journal checks](#journal-checks)).
 | `slo.<SLO id>.budget_burned`, `slo.<SLO id>.downtime_seen_s` | A number, 0 or more: the share of the error budget of one window the run spent, and the downtime its events saw in seconds | `equals`, `at_least`, `at_most` |
 | `slo.<SLO id>.bad_events`, `slo.<SLO id>.valid_events` | A whole number, 0 or more | `equals`, `at_least`, `at_most` |
 | `slo.<SLO id>.rts_met` | true or false: the outage, handled as fast as in the run, meets the duration and downtime criterion of RTS 2024/1772 | `equals` |
+| `slo_check.result` | What `tumult slo check` said of the run against the SLO file of the lab target: met, missed or nothing_to_judge (see [The SLO of the lab target](#the-slo-of-the-lab-target)) | `equals`, `in` |
+| `slo_check.attainment` | A number from 0 to 1: the share of the samples the check read that were good | `equals`, `at_least`, `at_most` |
+| `slo_check.good_events`, `slo_check.valid_events` | A whole number, 0 or more: the good samples, and the samples the check read | `equals`, `at_least`, `at_most` |
 | `gameday.score`, `gameday.pass_rate`, `gameday.recovery`, `gameday.load_impact`, `gameday.compliance` | A number, 0 or more: the score of a GameDay and its parts | `equals`, `at_least`, `at_most` |
 | `gameday.runs` | A whole number, 0 or more: the runs of a GameDay | `equals`, `at_least`, `at_most` |
 | `gameday.stopped`, `gameday.passed` | true or false: the GameDay stopped before its last experiment; it ran every experiment and scored 0.90 or more | `equals` |
@@ -579,7 +584,9 @@ journal as TOON.
 | `slo.<SLO id>.<fact>` | The entry of `slo_impacts` for that SLO; `rts_met` is `rts.criterion_met`, none when the run cannot tell |
 
 The `windows.` and `slo.` facts come from the kit, not from the reader of
-`scripts/check-proof-journals.py`.
+`scripts/check-proof-journals.py`. The `slo_check.` facts come from
+`tumult slo check`, not from the journal: see
+[The SLO of the lab target](#the-slo-of-the-lab-target).
 
 A fact the journal does not hold is `null`, and its check fails.
 
@@ -602,6 +609,37 @@ and shows the reason.
 `labkit.journal_reader` uses the standard library only, so the script loads
 it without the packages of the kit. A change to it also runs the Examples
 proof workflow.
+
+### The SLO of the lab target
+
+A lab with a target keeps one SLO file for it, and gives it to its
+`RunLifecycle` as `slo`. Once Tumult ended, the lab calls
+`await self._check_slo(record)` before it judges the lesson. The kit runs
+
+```sh
+tumult slo check <SLO file> --journal <run folder>/journal.toon
+```
+
+with a time limit of 30 s, and keeps the result on the record as
+`slo_check`: the SLO, the result (`met`, `missed` or `nothing_to_judge`),
+the good and valid samples, the target, the command, the lines it printed
+and the result in words. The check opens no lake and needs no daemon, so a
+lab alone runs it too. A check that does not run gives no result and says
+why; it never fails the run. A run with no journal is not checked. The lab
+adds `check_facts(record["slo_check"])` to the facts of the journal, so a
+lesson may check `slo_check.result`. The page of the lab draws the line with
+`renderSloCheck` of `kit/shell.js`.
+
+| Lab | SLO file | Probe of each event |
+|---|---|---|
+| Chaos lab | `chaos-lab/agent/slos/teaching-api.slo.yaml` | `steady` |
+| Performance lab and resilience lab | `perf-lab/perflab/slos/checkout.slo.yaml` | `checkout`; only the SLO lesson of the performance lab has it |
+| DR lab | `dr-lab/drlab/slos/orders.slo.yaml` | `orders-app` |
+
+The tests answer the check with what the real command printed on the
+recorded journals of each lab (`<lesson>.slo-check.txt` next to them).
+`python3 scripts/proof/slo-check/check.py <tumult>` runs the real command on
+each again, and `--bless` writes what it prints now.
 
 ### GameDay journals
 

@@ -47,6 +47,7 @@ from pydantic import (
 from pydantic_core import ErrorDetails
 
 from labkit import journal_reader
+from labkit.slo import RESULTS as SLO_CHECK_RESULTS
 
 FORMAT = "tumult-lab-lessons/v2"
 OLD_FORMAT = "tumult-lab-lessons/v1"
@@ -225,6 +226,19 @@ DAY_FACTS = {
     "gameday.passed": YES_NO,
     "exit_code": COUNT,
 }
+# The result of `tumult slo check` on the SLO file of the lab target, which
+# the lab runs once a run ended (labkit.slo): met, missed or nothing to
+# judge, the share of the samples that were good, and the samples.
+CHECK_FACTS = {
+    "slo_check.result": Fact(
+        TEXT,
+        lambda value: value in SLO_CHECK_RESULTS,
+        "one of " + ", ".join(SLO_CHECK_RESULTS),
+    ),
+    "slo_check.attainment": AMOUNT,
+    "slo_check.good_events": COUNT,
+    "slo_check.valid_events": COUNT,
+}
 # A fact of run <n> of a GameDay, from 1: `run.<n>.<a fact of one run>`.
 RUN = re.compile(r"run\.([1-9][0-9]{0,2})\.(.+)")
 
@@ -244,11 +258,12 @@ def _run_fact(name: str) -> Fact | None:
 
 def fact_named(name: str) -> Fact | None:
     """The fact a check names: a fact of the journal of one run, a fact of
-    `DAY_FACTS`, or `run.<n>.<a fact of one run>` of a GameDay."""
+    `DAY_FACTS`, of `CHECK_FACTS`, or `run.<n>.<a fact of one run>` of a
+    GameDay."""
     found = RUN.fullmatch(name)
     if found:
         return _run_fact(found[2])
-    return DAY_FACTS.get(name) or _run_fact(name)
+    return DAY_FACTS.get(name) or CHECK_FACTS.get(name) or _run_fact(name)
 
 
 def is_gameday(document: object) -> bool:
@@ -461,7 +476,11 @@ class Check(BaseModel):
         "windows.cover_outage), objectives.<objective id>, "
         "step.<name of a step of the method>: the text the step printed, or "
         "slo.<SLO id>.<budget_burned, downtime_seen_s, bad_events, "
-        "valid_events or rts_met>: what the run cost an SLO it names. A "
+        "valid_events or rts_met>: what the run cost an SLO it names. The "
+        "result of tumult slo check on the SLO file of the lab target: "
+        "slo_check.result (met, missed or nothing_to_judge), "
+        "slo_check.attainment, slo_check.good_events and "
+        "slo_check.valid_events. A "
         "GameDay journal gives the facts of the day (gameday.score, "
         "gameday.pass_rate, gameday.recovery, gameday.load_impact, "
         "gameday.compliance, gameday.runs, gameday.stopped, gameday.passed), "
@@ -477,7 +496,7 @@ class Check(BaseModel):
     def _fits_the_fact(self) -> Self:
         fact = fact_named(self.fact)
         if fact is None:
-            known = ", ".join([*FACTS, *DAY_FACTS])
+            known = ", ".join([*FACTS, *DAY_FACTS, *CHECK_FACTS])
             raise Problem(
                 "fact",
                 f"{self.fact} is not a journal fact: use {known}, "
