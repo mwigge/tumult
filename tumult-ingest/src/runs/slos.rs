@@ -2,8 +2,11 @@
 //! keeps, a draft or an active one. A run whose objective names a retired
 //! SLO, or one the lake does not keep, may not start, and each case has its
 //! own words.
+//!
+//! A scheduled run of an SLO in freeze is held when the policy of the SLO
+//! sets `freeze_holds` ([`held_by`]).
 
-use tumult_core::slo::{check_named, SloDefinition, UnknownSlo};
+use tumult_core::slo::{check_named, named_slos, SloDefinition, TestAdvice, TestBand, UnknownSlo};
 use tumult_core::types::Experiment;
 use tumult_lake::{Reader, SloStatus, StoreError, StoredSlo};
 
@@ -55,4 +58,45 @@ fn refused(unknown: UnknownSlo, retired: &[StoredSlo]) -> SlosRefused {
         return SlosRefused::Retired { objective, slo };
     }
     SlosRefused::Unknown { objective, slo }
+}
+
+/// Why the daemon holds a scheduled run: an SLO it names is in freeze, and
+/// the policy of that SLO sets `freeze_holds`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Held {
+    pub slo_id: String,
+    /// The advice of the SLO when the run was due.
+    pub advice: TestAdvice,
+}
+
+/// The first SLO the objectives of `experiment` name that holds a
+/// scheduled run at `now_ns`, read with `reader`: in freeze, with a policy
+/// that sets `freeze_holds`. `None` when no SLO holds it. A run a person
+/// starts is never held.
+///
+/// # Errors
+/// Returns an error if an SLO or its days cannot be read.
+pub fn held_by(
+    reader: &Reader,
+    experiment: &Experiment,
+    now_ns: i64,
+) -> Result<Option<Held>, StoreError> {
+    for slo_id in named_slos(&experiment.nfr) {
+        let Some(now) = reader.slo_now(slo_id, now_ns)? else {
+            continue;
+        };
+        if !now.stored.definition.policy().freeze_holds {
+            continue;
+        }
+        let Some(advice) = now.advice else {
+            continue;
+        };
+        if advice.band == TestBand::Freeze {
+            return Ok(Some(Held {
+                slo_id: slo_id.to_string(),
+                advice,
+            }));
+        }
+    }
+    Ok(None)
 }
