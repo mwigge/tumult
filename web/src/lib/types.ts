@@ -1946,6 +1946,24 @@ export interface DoraEvidenceRow {
     age_days: number;
     outcome: string;
     v: number;
+    /**
+     * What the run cost each active SLO it named, in the rows of Art. 24 and
+     * 25. Absent for a run that named none, and from a daemon older than 3.1.1.
+     */
+    slos?: DoraSloCost[];
+}
+
+/** What a run cost an active SLO it named: why the test ran then, and what it cost. */
+export interface DoraSloCost {
+    slo_id: string;
+    name: string;
+    /**
+     * The test advice band of the SLO when the run started (`room`, `care`,
+     * `protect` or `freeze`); null when it was not kept.
+     */
+    band_at_start: string | null;
+    /** The share of the error budget of one window the run burned; null when not read. */
+    budget_burned: number | null;
 }
 
 export interface DoraRequirementCell {

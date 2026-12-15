@@ -179,6 +179,38 @@ export const article24 = {
     ],
 };
 
+/**
+ * `GET /api/dora/24` where the run of the row named two active SLOs: one
+ * in the care band that burned 4 % of its budget, and one whose band and
+ * budget the run could not read.
+ */
+export const article24SloCost = {
+    ...article24,
+    requirements: article24.requirements.map((requirement) => ({
+        ...requirement,
+        entities: requirement.entities.map((cell) => ({
+            ...cell,
+            evidence: cell.evidence.map((e) => ({
+                ...e,
+                slos: [
+                    {
+                        slo_id: 'payments-availability',
+                        name: 'Payments answer',
+                        band_at_start: 'care',
+                        budget_burned: 0.04,
+                    },
+                    {
+                        slo_id: 'payments-latency',
+                        name: 'Payments are fast',
+                        band_at_start: null,
+                        budget_burned: null,
+                    },
+                ],
+            })),
+        })),
+    })),
+};
+
 export const dora = (lei: string | null) => ({
     ...header,
     ...(lei === '506700GE1G29325QX363'

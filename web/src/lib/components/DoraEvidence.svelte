@@ -1,8 +1,9 @@
 <script lang="ts">
     // The evidence behind one requirement row, as a drawer: every function
     // of the row with its status and the records that scored it. An SLO a
-    // feed row reads links its page. It is a wide modal Drawer, with no
-    // shade, that its requirement names.
+    // feed row reads links its page. A run of a testing row that named an
+    // SLO shows it with its band at start and the budget it burned. It is
+    // a wide modal Drawer, with no shade, that its requirement names.
     import { api } from '#lib/api.js';
     import { pct } from '#lib/dora.js';
     import type { DoraArticleReport, DoraExpectation, DoraRequirement } from '#lib/types.js';
@@ -96,6 +97,15 @@
                                             <span class="mono">{e.evidence_id}</span>
                                         {/if}
                                         {#if e.experiment}<div class="dim">{e.experiment}</div>{/if}
+                                        {#each e.slos ?? [] as cost (cost.slo_id)}
+                                            <div class="dim" data-testid="slo-cost">
+                                                SLO <a href={sloPage(cost.slo_id)}>{cost.name}</a>
+                                                · band at start {cost.band_at_start ?? 'not kept'}
+                                                · budget burned {cost.budget_burned === null
+                                                    ? 'not read'
+                                                    : pct(cost.budget_burned)}
+                                            </div>
+                                        {/each}
                                     </td>
                                     <td
                                         >{e.source}{e.kind ? ` · ${e.kind}` : ''}{e.exercise_type
