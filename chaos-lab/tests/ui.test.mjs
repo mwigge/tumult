@@ -906,6 +906,15 @@ async function learnerRunsALab(base) {
           url: "http://localhost:14318/experiments/exp-1",
           message: "Saved in Krönika.",
         };
+        // The lab checked the run against the SLO of the teaching API.
+        run.slo_check = {
+          slo: "lab-teaching-api-availability",
+          result: "missed",
+          command:
+            "tumult slo check teaching-api.slo.yaml --journal journal.toon",
+          words:
+            "Missed by this run: 1 of 4 samples of steady were good (25 %), below the target of 99 %.",
+        };
         value = run;
       } else if (url === "/api/settings")
         value = {
@@ -1041,6 +1050,11 @@ async function learnerRunsALab(base) {
     );
     assert.equal(await page.locator("#checks-panel").isHidden(), true);
     assert.equal(await page.locator("#kronika-panel").isHidden(), true);
+    // While the run goes on, the SLO check says when it comes.
+    assert.equal(
+      await page.locator("#slo-check .question-result").textContent(),
+      "Wait The lab checks the run against the SLO when it ends.",
+    );
     await page
       .getByRole("button", { name: "Stop experiment", exact: true })
       .click();
@@ -1048,6 +1062,23 @@ async function learnerRunsALab(base) {
     assert.equal(
       await page.locator("#prediction-result").textContent(),
       "Not judged. The run ended before Tumult could judge it.",
+    );
+    // The SLO check of the run, in words, with the command that gave it.
+    const slo = page.locator("#slo-check");
+    await slo
+      .getByRole("heading", { name: "The SLO lab-teaching-api-availability" })
+      .waitFor();
+    assert.equal(
+      await slo.locator(".question-result").textContent(),
+      "Missed Missed by this run: 1 of 4 samples of steady were good (25 %), below the target of 99 %.",
+    );
+    assert.match(
+      await slo.locator(".question-result").getAttribute("class"),
+      /\bfail\b/,
+    );
+    assert.equal(
+      await slo.locator("code").textContent(),
+      "tumult slo check teaching-api.slo.yaml --journal journal.toon",
     );
     // The lesson now has a run that did not pass: tried.
     await card.locator(".lesson-state.tried").waitFor();

@@ -1,0 +1,32 @@
+# The SLO of the teaching API, the one SLO file of the chaos lab. The lab
+# checks each run against it with tumult slo check, in the demo stack and
+# alone. Each sample of the probe steady is one event: 8 requests to the
+# API, good when all of them work and their p95 is at most 200 ms, the
+# objective of the lab. 99 % over 30 days is an error budget of 432 minutes
+# of full outage. The page alert and the ticket are the two alerts of
+# docs/guides/slis-and-slos.md, for a window of 30 days.
+id: lab-teaching-api-availability
+name: The teaching API answers in time
+service: chaos-target
+environment: lab
+function: lab-0003
+journey: ask the teaching API
+sli:
+  kind: availability
+  source: spans
+  operations: [steady]
+  good:
+    http_status_below: 500
+objective:
+  target: 0.99
+  window_days: 30
+criticality: minor
+alerting:
+  - name: page
+    long: 1h
+    short: 5m
+    burn_rate: 14.4
+  - name: ticket
+    long: 3d
+    short: 6h
+    burn_rate: 1
