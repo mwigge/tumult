@@ -94,7 +94,8 @@
 #      hooks ran in order; Krönika holds the run in the environment lab with
 #      what it cost the SLO, Demo Firm does not cite it, and Art. 25 of
 #      Tumult Learning Lab lists it for Checkout and cites the SLO with what
-#      the run cost it. The six lessons are done.
+#      the run cost it and the band care at its start, which tumult run read
+#      from Krönika. The six lessons are done.
 #   4. check.py other-labs: the first lesson of the performance lab passes
 #      on the shop alone, the first lesson of the DR lab passes on the pair
 #      the resilience runs put back, and the lesson latency of the chaos lab

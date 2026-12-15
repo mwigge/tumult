@@ -304,20 +304,16 @@ def lab_row(evidence: dict) -> dict:
     }
 
 
-def test_the_proof_reads_the_slo_the_evidence_of_the_run_cites(check):
-    # An evidence row as tumult-compliance/src/dora/report.rs writes it.
-    cost = {
-        "slo_id": SLO_ID,
-        "name": "Checkouts of the lab shop work",
-        "band_at_start": None,
-        "budget_burned": 0.0,
-    }
-    evidence = {
+def evidence_row(band: str | None) -> dict:
+    """The evidence of the run `a-run` of the small test, as
+    tumult-compliance/src/dora/report.rs writes it, citing the SLO of the
+    checkout with the band `band` at the start of the run."""
+    return {
         "evidence_id": "a-run",
         "source": "run",
         "kind": "performance",
         "exercise_type": None,
-        "experiment": check.BUDGET_TITLE,
+        "experiment": "lab resilience the small test of the checkout",
         "at_ns": 1796896800000000000,
         "age_days": 0.0,
         "outcome": "passed",
@@ -325,9 +321,44 @@ def test_the_proof_reads_the_slo_the_evidence_of_the_run_cites(check):
         "o": 1.0,
         "s": 1.0,
         "v": 1.0,
-        "slos": [cost],
+        "slos": [
+            {
+                "slo_id": SLO_ID,
+                "name": "Checkouts of the lab shop work",
+                "band_at_start": band,
+                "budget_burned": 0.0,
+            }
+        ],
     }
+
+
+def test_the_proof_reads_the_slo_the_evidence_of_the_run_cites(check):
+    evidence = evidence_row(None)
+    cost = evidence["slos"][0]
     assert check.cited_slo(lab_row(evidence), "a-run") == cost
     assert check.cited_slo(lab_row(evidence), "another-run") == {}
     evidence.pop("slos")
     assert check.cited_slo(lab_row(evidence), "a-run") == {}
+
+
+class Dora(Stack):
+    """The stack whose DORA view of the lab answers the row `row`."""
+
+    def __init__(self, row: dict):
+        super().__init__({})
+        self.row = row
+
+    def request(self, url: str, token: str | None = None) -> tuple[int, dict]:
+        self.asked.append((url, None))
+        return 200, {"requirements": [self.row]}
+
+
+@pytest.mark.parametrize("band,holds", [("care", True), (None, False), ("room", False)])
+def test_the_proof_holds_only_when_art_25_cites_the_run_with_the_band_care_at_its_start(
+    check, band, holds
+):
+    # tumult run in the lab reads the band from Krönika before its first
+    # step, so its journal keeps care and Art. 25 cites it.
+    stack = Dora(lab_row(evidence_row(band)))
+    check.check_slo_cited(stack, "a-token", "a-run")
+    assert [ok for ok, _ in stack.lines] == [True, holds]

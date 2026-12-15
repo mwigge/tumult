@@ -23,8 +23,8 @@ activated them; Krönika reads care for the SLO of the checkout, from the 14
 days of made-up traffic lab-setup sent; the lab reads that advice, does not
 start the heavy test and says why, and runs the small test; its run names
 the SLO, keeps what it cost and the advice at its start, and the DORA view
-of Tumult Learning Lab lists it under Art. 25 for Checkout, with the SLO
-and what the run cost it. After them the performance
+of Tumult Learning Lab lists it under Art. 25 for Checkout, with the SLO,
+what the run cost it and the band care at its start. After them the performance
 lab, the DR lab and the chaos lab run their first lesson on the targets the
 runs put back. Reset puts back a shop, a pair and a payment provider left broken by
 hand, a stopped run leaves them put back, and make lab-reset
@@ -1426,7 +1426,8 @@ def run_budget(stack, advice):
 def check_slo_cited(stack, token, run_id):
     """Art. 25 of the DORA view of Tumult Learning Lab lists the run for
     Checkout, and its evidence cites the SLO the run named with what it
-    cost."""
+    cost and the band care it had at the start of the run: tumult run in
+    the lab reads it from Krönika before its first step."""
     row = row_of(stack, token, "25", "dora.art25.1")
     held = records_of(row)
     stack.line(
@@ -1436,7 +1437,8 @@ def check_slo_cited(stack, token, run_id):
     )
     cited = cited_slo(row, run_id)
     stack.line(
-        isinstance(cited.get("budget_burned"), (int, float)),
+        cited.get("band_at_start") == "care"
+        and isinstance(cited.get("budget_burned"), (int, float)),
         f"budget: Art. 25 cites the SLO {SLO} with the run, with the band at "
         f"its start {cited.get('band_at_start')} and the budget burned "
         f"{cited.get('budget_burned')} ({cited})",
