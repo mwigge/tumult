@@ -27,6 +27,7 @@ JOURNAL_CHECK = Path(__file__).with_name("check-proof-journals.py")
 JOURNAL_READER = Path(__file__).parent.parent / "labs/kit/labkit/journal_reader.py"
 DR_CHECK = Path(__file__).with_name("dr-check.py")
 INCIDENT_CHECK = Path(__file__).with_name("incident-check.py")
+SLO_DORA_CHECK = Path(__file__).with_name("slo-dora-check.py")
 COMPOSE_FILE = Path(__file__).parent.parent / "docker" / "docker-compose.kronika.yml"
 # The compose file that made the collector of the demo send to a second
 # Krönika while the check ran. The one stack has no use for it.
@@ -121,6 +122,27 @@ print(line)
 sys.exit(0 if line.startswith("ok") else 1)
 """
 
+# Stands in for scripts/slo-dora-check.py: keeps its arguments and both
+# tokens it was given in FAKE_SLO_DORA_RECORD, writes the journal of the
+# SLO example where --journal says (from FAKE_JOURNALS, as tumult-mcp gives
+# it), and prints FAKE_SLO_DORA_LINES, one line per line.
+FAKE_SLO_DORA_CHECK = r"""
+import json, os, shutil, sys
+args = sys.argv[1:]
+asked = {
+    "args": args,
+    "token": os.environ.get("TUMULT_DAEMON_TOKEN"),
+    "mcp_token": os.environ.get("TUMULT_MCP_TOKEN"),
+}
+with open(os.environ["FAKE_SLO_DORA_RECORD"], "a") as out:
+    out.write(json.dumps(asked) + "\n")
+journal = os.path.join(os.environ["FAKE_JOURNALS"], "seed", "api-worker-jobs-slo.journal.toon")
+shutil.copy(journal, args[args.index("--journal") + 1])
+lines = os.environ.get("FAKE_SLO_DORA_LINES", "ok   slo: the stand-in holds")
+print(lines)
+sys.exit(1 if any(line.startswith("FAIL") for line in lines.splitlines()) else 0)
+"""
+
 # Stands in for scripts/demo-up.sh, which demo-check.sh runs with `sh`. It
 # adds its arguments and the settings it was given to the record of the
 # fake docker, so its place among the calls shows. With FAKE_LAUNCHER_PORT
@@ -147,6 +169,8 @@ HALTED = {**COMPLETED, "status": "halted", "hypothesis_after": None, "rollbacks"
 SEED_EXPECTATIONS = {
     "one.toon": {"proof": "kronika-seed", "expect": COMPLETED},
     "two.toon": {"proof": "kronika-seed", "expect": DEVIATED},
+    # The SLO example of the Tour, which demo-check runs through tumult-mcp.
+    "api-worker-jobs-slo.toon": {"proof": "demo-check", "expect": COMPLETED},
 }
 SWEEP_EXPECTATIONS = {
     "demo-net.toon": {"proof": "demo-check", "expect": COMPLETED},
@@ -793,6 +817,10 @@ class Checkout:
         (self.root / "scripts" / INCIDENT_CHECK.name).write_text(FAKE_INCIDENT_CHECK)
         self.incident_record = Path(directory) / "incident-calls"
         self.incident_record.write_text("")
+        # scripts/test-slo-dora-check.py checks the SLO walk itself.
+        (self.root / "scripts" / SLO_DORA_CHECK.name).write_text(FAKE_SLO_DORA_CHECK)
+        self.slo_dora_record = Path(directory) / "slo-dora-calls"
+        self.slo_dora_record.write_text("")
         # What the fake docker hands out: journals that are as expected.
         self.journals = Path(directory) / "journals"
         self.expect("demo/kronika/experiments", "seed", SEED_EXPECTATIONS)
@@ -849,7 +877,7 @@ class Checkout:
         env = {
             k: v
             for k, v in os.environ.items()
-            if not k.startswith(("KRONIKA_", "STARMAP_", "FAKE_"))
+            if not k.startswith(("KRONIKA_", "STARMAP_", "FAKE_", "TUMULT_MCP_"))
         }
         for name in ("COMPOSE_DEMO", "SIGNOZ"):
             env.pop(name, None)
@@ -857,6 +885,7 @@ class Checkout:
         env["FAKE_DOCKER_RECORD"] = str(self.record)
         env["FAKE_DR_RECORD"] = str(self.dr_record)
         env["FAKE_INCIDENT_RECORD"] = str(self.incident_record)
+        env["FAKE_SLO_DORA_RECORD"] = str(self.slo_dora_record)
         env["FAKE_JOURNALS"] = str(self.journals)
         env["FAKE_SEED_ID"] = SEED_ID
         env["STARMAP_WAIT"] = "0"
@@ -906,6 +935,11 @@ class Checkout:
     def incident_calls(self):
         """Each call of the incident check: its arguments and its token."""
         lines = self.incident_record.read_text().splitlines()
+        return [json.loads(line) for line in lines]
+
+    def slo_dora_calls(self):
+        """Each call of the SLO walk: its arguments and its tokens."""
+        lines = self.slo_dora_record.read_text().splitlines()
         return [json.loads(line) for line in lines]
 
     def left_behind(self):
@@ -1517,6 +1551,59 @@ class DemoCheckIncidentTests(unittest.TestCase):
         self.assertEqual(status, 1, output)
         self.assertRegex(output, r"FAIL.*incidents: the stand-in does not hold")
         self.assertIn("1 check(s) failed", output)
+
+
+class DemoCheckSloDoraTests(unittest.TestCase):
+    def test_the_full_check_walks_the_tour_step_and_judges_its_journal(self):
+        with tempfile.TemporaryDirectory() as directory, stack_daemon() as daemon:
+            checkout = Checkout(directory)
+            status, output = checkout.full(daemon, SLO_DORA_WAIT="9")
+            asked = checkout.slo_dora_calls()
+        self.assertEqual(status, 0, output)
+        self.assertEqual(len(asked), 1, output)
+        self.assertEqual(asked[0]["args"][0], f"http://127.0.0.1:{port_of(daemon)}")
+        given = flags(asked[0]["args"])
+        self.assertEqual(given["--mcp"], "http://127.0.0.1:3100")
+        self.assertEqual(given["--wait"], "9")
+        self.assertTrue(given["--journal"].startswith(f"{checkout.tmp}/"), given)
+        self.assertTrue(
+            given["--journal"].endswith("/slo/api-worker-jobs-slo.journal.toon"), given
+        )
+        self.assertEqual(asked[0]["token"], ENV_TOKEN)
+        # The token of tumult-mcp: TUMULT_MCP_TOKEN of .env, else its default.
+        self.assertEqual(asked[0]["mcp_token"], "tumult-demo")
+        self.assertRegex(output, r"PASS.*slo: the stand-in holds")
+        self.assertRegex(output, r"PASS.*slo: journal api-worker-jobs-slo\.toon")
+
+    def test_the_walk_takes_the_token_of_tumult_mcp_from_env(self):
+        with tempfile.TemporaryDirectory() as directory, stack_daemon() as daemon:
+            checkout = Checkout(directory)
+            with checkout.env_file.open("a") as env:
+                env.write("TUMULT_MCP_TOKEN=mcp-token-of-the-stack\n")
+            status, output = checkout.full(daemon)
+            asked = checkout.slo_dora_calls()
+        self.assertEqual(status, 0, output)
+        self.assertEqual(asked[0]["mcp_token"], "mcp-token-of-the-stack")
+
+    def test_a_skipped_line_warns_and_does_not_fail_the_check(self):
+        lines = "ok   slo: one\nskip slo: GET /api/slos/x/runs answers 404"
+        with tempfile.TemporaryDirectory() as directory, stack_daemon() as daemon:
+            checkout = Checkout(directory)
+            status, output = checkout.full(daemon, FAKE_SLO_DORA_LINES=lines)
+        self.assertEqual(status, 0, output)
+        self.assertRegex(output, r"WARN.*slo: GET /api/slos/x/runs answers 404")
+
+    def test_a_failed_line_of_the_walk_fails_the_check_and_keeps_the_journal(self):
+        lines = "ok   slo: one\nFAIL slo: the journal keeps no band"
+        with tempfile.TemporaryDirectory() as directory, stack_daemon() as daemon:
+            checkout = Checkout(directory)
+            status, output = checkout.full(daemon, FAKE_SLO_DORA_LINES=lines)
+            left = checkout.left_behind()
+            kept = kept_files(left, "slo")
+        self.assertEqual(status, 1, output)
+        self.assertRegex(output, r"FAIL.*slo: the journal keeps no band")
+        self.assertIn("1 check(s) failed", output)
+        self.assertIn("api-worker-jobs-slo.journal.toon", kept)
 
 
 class DemoCheckStackTests(unittest.TestCase):
