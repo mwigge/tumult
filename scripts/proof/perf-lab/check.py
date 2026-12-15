@@ -602,7 +602,9 @@ def learner_token(stack, name="perf-lab-proof"):
 def check_art9_elsewhere(stack, run_ids):
     """The row does not apply to Demo Firm. The user learner, who sees the
     environment lab only and names no legal entity, gets the view of Tumult
-    Learning Lab with the row and the runs of the shop."""
+    Learning Lab with the row and the runs of the shop. The made-up traffic
+    puts the other two functions in that view with no load test, and the
+    evidence of the row is still a run of the shop."""
     _, demo = stack.ask(f"/api/dora?lei={DEMO_LEI}")
     na = [item.get("id") for item in (demo.get("na") or {}).get("rows", [])]
     stack.line(
@@ -614,7 +616,7 @@ def check_art9_elsewhere(stack, run_ids):
     if not stack.line(bool(token), "admin gives learner a token for the checks"):
         return
     _, view = stack.request(stack.kronika + "/api/dora", token=token)
-    rows = [item.get("id") for item in view.get("expectations", [])]
+    rows = {item.get("id"): item for item in view.get("expectations", [])}
     stack.line(
         view.get("lei") == LAB_LEI and ART9_ROW in rows,
         f"learner, naming no legal entity, reads the DORA view of Tumult Learning "
@@ -626,6 +628,13 @@ def check_art9_elsewhere(stack, run_ids):
         set(run_ids.values()) <= held,
         f"learner sees each run of the shop in the row {ART9_ROW} "
         f"({len(held)} records)",
+    )
+    row = rows.get(ART9_ROW) or {}
+    linked = (row.get("evidence") or {}).get("id")
+    stack.line(
+        row.get("short") == ["lab-0002", "lab-0003"] and linked in held,
+        f"learner opens the evidence of the row {ART9_ROW} from a run of the "
+        f"shop, with a gap for the other two functions ({linked}, {row.get('short')})",
     )
 
 

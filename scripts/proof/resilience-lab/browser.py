@@ -575,7 +575,13 @@ def budget(page: Page, kronika: Page, out: Path) -> None:
     )
     expect(page.locator("#verdict-title")).to_have_text("Lesson done")
     expect(page.locator("#prediction-result")).to_contain_text("You picked")
-    expect(page.locator("#slo-check")).to_contain_text("Test advice of this run alone")
+    # The small test kept the SLO, so the run alone leaves the budget in room.
+    check = page.locator("#slo-check")
+    expect(check.locator(".slo-result .tag")).to_have_text("Met")
+    advice = check.locator(".slo-advice")
+    expect(advice.locator(".tag")).to_have_text("room")
+    expect(advice).to_contain_text("Test advice of this run alone: ")
+    expect(advice).to_contain_text("chaos and load tests on this SLI are affordable")
     expect(page.locator("#run-checks li.pass")).to_have_count(
         len(BUDGET_LESSON["checks"])
     )

@@ -598,15 +598,18 @@ fn articles(matrix: &Matrix<'_>, report: &StatusReport) -> Vec<Value> {
     out
 }
 
-/// The cell of a row that is furthest below the expectation, heaviest
-/// function first.
+/// Of the cells of a row that hold evidence, the one furthest below the
+/// expectation, heaviest function first. A cell with no evidence has
+/// nothing to open, so a row whose weakest function holds none still links
+/// the evidence that it holds.
 fn weakest_cell<'m, 'a>(
     matrix: &Matrix<'_>,
     row: &'m MatrixRow<'a>,
     expected: u8,
 ) -> Option<&'m MatrixCell<'a>> {
     let params = matrix.ctx.params;
-    row.cells.iter().min_by(|a, b| {
+    let held = row.cells.iter().filter(|c| status::holds_evidence(c));
+    held.min_by(|a, b| {
         let key = |c: &MatrixCell<'_>| {
             let rank = status::cell_status(c, params).rank().unwrap_or(expected);
             (rank, -matrix.weight(c.function))
@@ -2163,6 +2166,46 @@ functions:
             words(cell(&doc, "25", "cif-0002").unwrap()),
             pair("none", "none")
         );
+    }
+
+    /// The critical function holds no run and the important one holds a
+    /// chaos run, so the critical one is the weakest of the row and has
+    /// nothing to open. The column Evidence of the expectation names the
+    /// run the row holds, so its drawer opens. A row that holds no record
+    /// names none.
+    #[test]
+    fn an_expectation_links_the_run_it_holds_when_its_weakest_function_holds_none() {
+        let mut inputs = Inputs::empty(worked_ns(), EntityProfile::full());
+        inputs.functions = vec![
+            Function::new("cif-0001", Tier::Critical),
+            Function::new("cif-0002", Tier::Important),
+        ];
+        inputs.evidence = vec![Evidence::run(
+            "run-chaos",
+            "cif-0002",
+            "chaos",
+            ns("2026-11-01"),
+        )];
+        let doc = dora_of(inputs, DoraBy::Entity);
+        let expectation = |id: &str| {
+            list(&doc["expectations"])
+                .iter()
+                .find(|e| e["id"] == id)
+                .unwrap_or_else(|| panic!("no expectation {id}"))
+                .clone()
+        };
+
+        let tested = expectation("dora.art25.1");
+        assert_eq!(tested["actual_text"], "insufficient", "{tested}");
+        assert_eq!(tested["short"], json!(["cif-0001", "cif-0002"]), "{tested}");
+        assert_eq!(
+            tested["evidence"],
+            json!({"id": "run-chaos", "source": "run"}),
+            "{tested}"
+        );
+        let untested = expectation("rts1774.art9");
+        assert_eq!(untested["actual_text"], "none", "{untested}");
+        assert_eq!(untested["evidence"], Value::Null, "{untested}");
     }
 
     #[test]

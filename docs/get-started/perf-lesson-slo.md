@@ -105,9 +105,11 @@ on a laptop:
 | Burn rate | About 160: at that pace the budget of 30 days is gone in about 4.5 hours |
 
 **The SLO lab-checkout-availability** says the result in words, and the
-command that gave it. The lesson breaks the SLO on purpose, so the run
-deviated; the checks of the lesson decide whether it is done. Every other
-lesson of the lab keeps the SLO: a slow checkout still works.
+command that gave it. Its line **Test advice of this run alone** reads
+freeze: the events of the run alone spent the whole budget. The lesson
+breaks the SLO on purpose, so the run deviated; the checks of the lesson
+decide whether it is done. Every other lesson of the lab keeps the SLO: a
+slow checkout still works.
 
 <!-- Screenshot to come: docs/images/3.0/screenshots/perf-slo-check.png,
 the line of the SLO check, missed, and the journal checks. -->

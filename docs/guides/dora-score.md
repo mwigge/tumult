@@ -348,6 +348,12 @@ nothing held it reads none. The API keeps the value `none` in `status`
 `status_text` (`actual_text`). The page and the evidence pack show the
 words.
 
+The column **Evidence** of the expectation table (`evidence`) names the
+best record of the weakest function that holds one, and opens the
+evidence drawer of the row. A function with no record is skipped, so a row
+that reads insufficient always has a record to open. A row with no record
+at all has no link.
+
 The daemon stores each day's status (`KRONIKA_SCORE_SNAPSHOT_INTERVAL`,
 default `24h`). Only stored days count, and a missed day starts the
 streak again.
