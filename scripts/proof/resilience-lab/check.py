@@ -19,13 +19,12 @@ lesson is what Krönika shows the user learner on the DR page of the shop,
 the pages of the runs, the GameDays page and the DORA view of Tumult
 Learning Lab, and the right answers finish it. Then From budget to
 evidence: lab-setup has saved the three lab SLOs as admin and reviewer has
-activated them; the lab reads the test advice of the SLO of the checkout as
-Krönika gives it, starts no test the advice does not allow and says why,
-and runs the small test; its run names the SLO, keeps what it cost and the
-advice at its start, and the DORA view of Tumult Learning Lab lists it
-under Art. 25 for Checkout. The SLO the row cites with the run comes with
-the DORA citation of round 3.1.1 (Q3): when the API has no such citation
-yet, that check is skipped with its reason. After them the performance
+activated them; Krönika reads care for the SLO of the checkout, from the 14
+days of made-up traffic lab-setup sent; the lab reads that advice, does not
+start the heavy test and says why, and runs the small test; its run names
+the SLO, keeps what it cost and the advice at its start, and the DORA view
+of Tumult Learning Lab lists it under Art. 25 for Checkout, with the SLO
+and what the run cost it. After them the performance
 lab, the DR lab and the chaos lab run their first lesson on the targets the
 runs put back. Reset puts back a shop, a pair and a payment provider left broken by
 hand, a stopped run leaves them put back, and make lab-reset
@@ -1337,13 +1336,16 @@ def check_activated(stack):
 
 def advice_now(stack, token):
     """The test advice of the SLO of the checkout as the user learner reads
-    it on its page in Krönika."""
+    it on its page in Krönika: care, from the made-up traffic of the shop
+    that lab-setup sent."""
     status, detail = stack.request(f"{stack.kronika}/api/slos/{SLO}", token=token)
     advice = (detail.get("slo") or {}).get("test_advice") or {}
     stack.line(
-        status == 200 and isinstance(advice.get("reason"), str),
-        f"budget: learner reads the test advice of {SLO} in Krönika ({status}, "
-        f"{advice})",
+        status == 200
+        and advice.get("band") == "care"
+        and isinstance(advice.get("reason"), str),
+        f"budget: learner reads the test advice of {SLO} in Krönika: care, from "
+        f"the made-up traffic of lab-setup ({status}, {advice})",
     )
     return advice
 
@@ -1352,10 +1354,10 @@ def check_refused(stack, advice, tests):
     """The lab starts no test the advice does not allow, and says why."""
     band = advice.get("band") or "none"
     if band in tests[BUDGET_HEAVY]["bands"]:
-        print(
-            f"skip budget: the band {band} allows the heavy test, so there is no "
-            "test to refuse",
-            flush=True,
+        stack.line(
+            False,
+            f"budget: the band {band} allows the heavy test, so the lab cannot "
+            "refuse it",
         )
         return
     status, answer = stack.lab(
@@ -1423,7 +1425,8 @@ def run_budget(stack, advice):
 
 def check_slo_cited(stack, token, run_id):
     """Art. 25 of the DORA view of Tumult Learning Lab lists the run for
-    Checkout; with the DORA citation of SLOs, it names the SLO with it."""
+    Checkout, and its evidence cites the SLO the run named with what it
+    cost."""
     row = row_of(stack, token, "25", "dora.art25.1")
     held = records_of(row)
     stack.line(
@@ -1431,39 +1434,25 @@ def check_slo_cited(stack, token, run_id):
         f"budget: Art. 25 of Tumult Learning Lab lists the run for Checkout "
         f"({held.get(run_id)})",
     )
-    _, doc = as_learner(stack, token, f"/api/dora/25?lei={LAB_LEI}")
-    if not any(cites_slo(item) for item in objects_in(doc)):
-        print(
-            "skip budget: this API cites no SLO with the runs of a DORA row yet "
-            "(the citation of round 3.1.1, Q3), so the SLO the run names is not "
-            "checked in the row",
-            flush=True,
-        )
-        return
-    cited = [
-        item
-        for item in objects_in(doc)
-        if run_id in item.values() and SLO in json.dumps(item)
-    ]
+    cited = cited_slo(row, run_id)
     stack.line(
-        bool(cited),
-        f"budget: Art. 25 names the SLO {SLO} with the run ({len(cited)} items)",
+        isinstance(cited.get("budget_burned"), (int, float)),
+        f"budget: Art. 25 cites the SLO {SLO} with the run, with the band at "
+        f"its start {cited.get('band_at_start')} and the budget burned "
+        f"{cited.get('budget_burned')} ({cited})",
     )
 
 
-def objects_in(value):
-    """Each JSON object in `value`, the outer ones first."""
-    if isinstance(value, list):
-        return [item for part in value for item in objects_in(part)]
-    if not isinstance(value, dict):
-        return []
-    return [value] + [item for part in value.values() for item in objects_in(part)]
-
-
-def cites_slo(item):
-    """Whether a JSON object of a DORA row cites an SLO: a key of it names
-    one."""
-    return any(key.startswith("slo") for key in item)
+def cited_slo(row, run_id, function="lab-0001"):
+    """The SLO of the checkout as the evidence of `run_id` for `function`
+    in the DORA row `row` cites it in its `slos`; {} when it does not."""
+    cell = next(
+        (e for e in row.get("entities", []) if e.get("entity_id") == function), {}
+    )
+    found = next(
+        (e for e in cell.get("evidence") or [] if e.get("evidence_id") == run_id), {}
+    )
+    return next((c for c in found.get("slos") or [] if c.get("slo_id") == SLO), {})
 
 
 def budget(stack):

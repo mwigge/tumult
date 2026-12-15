@@ -17,7 +17,7 @@ subparagraph, and Art. 9 and the plan scenarios, then answers the
 questions, one wrong first, then each right. Then From budget to
 evidence: the learner reads the advice panel, opens the SLO of the
 checkout in Krönika, picks the heavy test and reads why the lab does not
-start it when the advice does not allow it, picks and runs the small test,
+start it in the band care, picks and runs the small test,
 reads the advice at its start and the test advice of its SLO check, and
 finds the run under Art. 25 of the DORA view of Tumult Learning Lab. Then
 the page at the width of a phone.
@@ -555,13 +555,13 @@ def budget(page: Page, kronika: Page, out: Path) -> None:
     expect(kronika.get_by_text(SLO).first).to_be_visible(timeout=60000)
     kronika.screenshot(path=str(out / "kronika-budget-slo.png"), full_page=True)
 
-    _, detail = as_admin("GET", f"/api/slos/{SLO}")
-    band = ((detail.get("slo") or {}).get("test_advice") or {}).get("band")
-    if band != "room":
-        page.get_by_label(HEAVY, exact=True).check()
-        page.get_by_role("button", name="Run the lesson").click()
-        expect(page.locator("#notice")).to_contain_text("does not allow this test now")
-        page.screenshot(path=str(out / "resilience-budget-refused.png"))
+    # The made-up traffic of lab-setup puts the SLO in care: no heavy test.
+    page.get_by_label(HEAVY, exact=True).check()
+    page.get_by_role("button", name="Run the lesson").click()
+    notice = page.locator("#notice")
+    expect(notice).to_contain_text("does not allow this test now")
+    expect(notice).to_contain_text("Krönika gives the band care")
+    page.screenshot(path=str(out / "resilience-budget-refused.png"))
 
     page.get_by_label(SMALL, exact=True).check()
     page.get_by_role("button", name="Run the lesson").click()

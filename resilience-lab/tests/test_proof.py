@@ -17,7 +17,7 @@ from test_engine import make_lab, run_lesson
 
 from labkit.table import load_table
 from perflab.engine import SLO_ID
-from reslab.engine import gameday_plan, load_lessons
+from reslab.engine import gameday_plan, load_lessons, not_allowed
 
 REPO = Path(__file__).resolve().parents[2]
 PROOF = REPO / "scripts/proof/resilience-lab"
@@ -218,15 +218,116 @@ def test_the_proof_runs_the_budget_after_the_evidence_and_before_the_other_labs(
     assert stages.index("budget") < stages.index("other-labs")
 
 
-@pytest.mark.parametrize(
-    "item,cites",
-    [
-        ({"evidence_id": "a-run", "slo_id": "lab-checkout-availability"}, True),
-        ({"evidence_id": "a-run", "outcome": "passed"}, False),
-    ],
+# From budget to evidence in the stack: lab-setup sends 14 days of made-up
+# traffic of the shop, so Krönika gives the SLO of the checkout the band care.
+CARE = (
+    "40.48 % of the error budget is left, under 50 %: test with care, with a "
+    "small blast radius and off peak."
 )
-def test_the_proof_tells_a_row_that_cites_an_slo_from_one_that_does_not(
-    check, item, cites
+
+
+class Stack:
+    """The stack as a stage of the proof sees it: Krönika answers `advice`
+    for the SLO of the checkout, and the lab answers `started` to a run."""
+
+    kronika = "http://127.0.0.1:1"
+
+    def __init__(self, advice: dict, started: tuple[int, dict] = (202, {})):
+        self.advice = advice
+        self.started = started
+        self.lines: list[tuple[bool, str]] = []
+        self.asked: list[tuple[str, dict | None]] = []
+
+    def line(self, ok: bool, text: str) -> bool:
+        self.lines.append((ok, text))
+        return ok
+
+    def request(self, url: str, token: str | None = None) -> tuple[int, dict]:
+        self.asked.append((url, None))
+        return 200, {"slo": {"test_advice": self.advice}}
+
+    def lab(self, path: str, body: dict | None = None) -> tuple[int, dict]:
+        self.asked.append((path, body))
+        return self.started
+
+
+@pytest.mark.parametrize("band,holds", [("care", True), ("room", False), (None, False)])
+def test_the_proof_holds_only_when_krönika_reads_care_for_the_checkout(
+    check, band, holds
 ):
-    doc = {"requirements": [{"entities": [{"evidence": [item]}]}]}
-    assert any(check.cites_slo(found) for found in check.objects_in(doc)) is cites
+    advice = {"band": band, "reason": CARE}
+    stack = Stack(advice)
+    assert check.advice_now(stack, "a-token") == advice
+    assert [ok for ok, _ in stack.lines] == [holds]
+
+
+def test_in_care_the_proof_asks_for_the_heavy_test_and_reads_why_the_lab_refuses(
+    check, manifest
+):
+    lesson = manifest.lesson(check.BUDGET_LESSON)
+    advice = {"band": "care", "reason": CARE, "read": True}
+    refused = not_allowed(SLO_ID, advice, lesson.tests[check.BUDGET_HEAVY])
+    stack = Stack(advice, (400, {"detail": refused}))
+    tests = check.manifest_lesson(REPO, check.BUDGET_LESSON)["tests"]
+    check.check_refused(stack, advice, tests)
+    assert stack.asked == [
+        (f"/api/lessons/{check.BUDGET_LESSON}/runs", {"choice": check.BUDGET_HEAVY})
+    ]
+    assert [ok for ok, _ in stack.lines] == [True]
+
+
+def test_a_band_that_allows_the_heavy_test_fails_the_proof_and_starts_nothing(
+    check,
+):
+    stack = Stack({"band": "room", "reason": "room"})
+    tests = check.manifest_lesson(REPO, check.BUDGET_LESSON)["tests"]
+    check.check_refused(stack, {"band": "room", "reason": "room"}, tests)
+    assert stack.asked == []
+    assert stack.lines == [
+        (
+            False,
+            "budget: the band room allows the heavy test, so the lab cannot "
+            "refuse it",
+        )
+    ]
+
+
+def lab_row(evidence: dict) -> dict:
+    """The row dora.art25.1 of the DORA view of the lab with `evidence` for
+    Checkout, as GET /api/dora/25 gives it."""
+    return {
+        "id": "dora.art25.1",
+        "entities": [
+            {"entity_id": "lab-0002", "evidence": []},
+            {"entity_id": "lab-0001", "evidence": [evidence]},
+        ],
+    }
+
+
+def test_the_proof_reads_the_slo_the_evidence_of_the_run_cites(check):
+    # An evidence row as tumult-compliance/src/dora/report.rs writes it.
+    cost = {
+        "slo_id": SLO_ID,
+        "name": "Checkouts of the lab shop work",
+        "band_at_start": None,
+        "budget_burned": 0.0,
+    }
+    evidence = {
+        "evidence_id": "a-run",
+        "source": "run",
+        "kind": "performance",
+        "exercise_type": None,
+        "experiment": check.BUDGET_TITLE,
+        "at_ns": 1796896800000000000,
+        "age_days": 0.0,
+        "outcome": "passed",
+        "phi": 1.0,
+        "o": 1.0,
+        "s": 1.0,
+        "v": 1.0,
+        "slos": [cost],
+    }
+    assert check.cited_slo(lab_row(evidence), "a-run") == cost
+    assert check.cited_slo(lab_row(evidence), "another-run") == {}
+    evidence.pop("slos")
+    assert check.cited_slo(lab_row(evidence), "a-run") == {}

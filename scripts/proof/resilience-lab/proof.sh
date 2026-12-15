@@ -86,16 +86,15 @@
 #      open.
 #   3d. check.py budget: admin saved each lab SLO and reviewer activated it in
 #      the environment lab; learner reads the test advice of the SLO of the
-#      checkout; the lesson links the SLO page and the DORA view; the lab
-#      does not start the heavy test when the advice does not allow it, and
-#      says why (skipped with the reason in the band room); the small test
-#      runs and passes its eight checks; the run keeps the advice Krönika
-#      gave at its start; tumult slo check says met and room; the hooks ran
-#      in order; Krönika holds the run in the environment lab with what it
-#      cost the SLO, Demo Firm does not cite it, and Art. 25 of Tumult
-#      Learning Lab lists it for Checkout. Whether Art. 25 names the SLO
-#      with the run is checked once the API cites SLOs (round 3.1.1, Q3), and
-#      skipped with the reason before. The six lessons are done.
+#      checkout, care from the 14 days of made-up traffic lab-setup sent;
+#      the lesson links the SLO page and the DORA view; the lab does not
+#      start the heavy test, and says why with the reason of the advice; the
+#      small test runs and passes its eight checks; the run keeps the advice
+#      Krönika gave at its start; tumult slo check says met and room; the
+#      hooks ran in order; Krönika holds the run in the environment lab with
+#      what it cost the SLO, Demo Firm does not cite it, and Art. 25 of
+#      Tumult Learning Lab lists it for Checkout and cites the SLO with what
+#      the run cost it. The six lessons are done.
 #   4. check.py other-labs: the first lesson of the performance lab passes
 #      on the shop alone, the first lesson of the DR lab passes on the pair
 #      the resilience runs put back, and the lesson latency of the chaos lab

@@ -4,8 +4,11 @@
 One fake server on loopback answers as the demo stack does after the seed:
 tumult-mcp on `POST /mcp` (Streamable HTTP, with an event per answer), and
 Krönika on `GET /api/slos/<id>`, `GET /api/experiments/<id>`,
-`GET /api/slos/<id>/runs` and `GET /api/dora/25`, cut to the parts the check
-reads. Each test changes one part and reads the lines of the check.
+`GET /api/slos/<id>/runs` and `GET /api/dora/25`. The runs of an SLO and
+the evidence rows of Art. 25 have the shapes the daemon gives:
+`{"runs": [...]}` with the columns of tumult-api/src/handlers/slo_runs.rs,
+and the evidence row of tumult-compliance/src/dora/report.rs with its
+`slos`. Each test changes one part and reads the lines of the check.
 """
 
 import json
@@ -26,6 +29,7 @@ RUN = "run-of-the-slo-example"
 CARE = "24 % of the error budget is left, under 50 %: test with care."
 PROTECT = "6 % of the error budget is left, under 20 %: run only safe tests."
 TOON = "experiment_id: run-of-the-slo-example\nstatus: completed"
+STARTED_NS = 1796896800000000000
 
 
 def advice(band, reason):
@@ -43,12 +47,35 @@ def impact(band="care"):
 
 
 def stack():
-    """What the stack answers once the run is in Krönika, with unit Q2 and
-    unit Q3 merged."""
-    run_row = {"run_id": RUN, "band_at_start": "care", "budget_burned": 0.0002}
+    """What the stack answers once the run is in Krönika."""
+    # A row of GET /api/slos/<id>/runs, as tumult-api/tests/api/slo_tests.rs
+    # pins it.
+    run_row = {
+        "run_id": RUN,
+        "experiment": "api-worker jobs within the SLO",
+        "started_at_ns": STARTED_NS,
+        "status": "completed",
+        "verdict": "pass",
+        "band_at_start": "care",
+        "budget_burned": 0.0002,
+        "bad_events": 2,
+    }
+    # An evidence row of GET /api/dora/25, as evidence_json writes it, with
+    # the SLOs the run named as tumult-compliance/tests/dora_slo_costs.rs
+    # pins them.
     evidence = {
         "evidence_id": RUN,
         "source": "run",
+        "kind": "chaos",
+        "exercise_type": None,
+        "experiment": "api-worker jobs within the SLO",
+        "at_ns": STARTED_NS,
+        "age_days": 0.0,
+        "outcome": "passed",
+        "phi": 1.0,
+        "o": 1.0,
+        "s": 1.0,
+        "v": 1.0,
         "slos": [
             {
                 "slo_id": SLO,
@@ -232,23 +259,43 @@ class SloDoraCheckTests(unittest.TestCase):
         gets = {auth for verb, _, auth in self.stack.seen if verb == "GET"}
         self.assertEqual(gets, {f"Bearer {TOKEN}"})
 
-    def test_a_stack_without_the_routes_of_the_later_units_skips_their_lines(self):
+    def test_no_line_is_skipped(self):
+        _, lines = self.check()
+
+        self.assertFalse([line for line in lines if not line.startswith("ok   ")])
+
+    def test_an_slo_page_that_does_not_list_its_runs_fails(self):
         del self.stack.pages[f"/api/slos/{SLO}/runs"]
+
+        code, lines = self.check()
+
+        self.assertEqual(code, 1)
+        self.assertIn(f"FAIL slo: GET /api/slos/{SLO}/runs answered HTTP 404", lines)
+
+    def test_a_list_of_runs_in_another_shape_fails(self):
+        self.stack.pages[f"/api/slos/{SLO}/runs"] = [{"run_id": RUN}]
+
+        code, lines = self.check()
+
+        self.assertEqual(code, 1)
+        self.assertTrue(
+            lines[-1].startswith(
+                f"FAIL slo: {self.stack.url} did not answer as documented: "
+            ),
+            lines,
+        )
+
+    def test_an_evidence_row_that_cites_no_slo_fails(self):
         dora = self.stack.pages["/api/dora/25?lei=529900T8BM49AURSDO55&entity=cif-0001"]
         dora["requirements"][1]["entities"][1]["evidence"][0].pop("slos")
 
         code, lines = self.check()
 
-        self.assertEqual(code, 0, lines)
-        self.assertIn(
-            f"skip slo: GET /api/slos/{SLO}/runs answers 404: this Krönika does not"
-            " list the runs of an SLO yet (unit Q2), so the SLO page is not checked",
-            lines,
-        )
-        self.assertIn(
-            "skip slo: no evidence of Art. 25 cites an SLO in this Krönika yet"
-            " (unit Q3), so the citation is not checked",
-            lines,
+        self.assertEqual(code, 1)
+        self.assertEqual(
+            lines[-1],
+            f"FAIL slo: the evidence of the run cites {SLO} with the band at"
+            " start None and budget burned None",
         )
         self.assertIn(
             f"ok   slo: dora.art25.1 of Demo Firm lists the run {RUN} for cif-0001",

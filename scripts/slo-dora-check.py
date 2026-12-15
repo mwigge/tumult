@@ -22,21 +22,19 @@ tumult-mcp from TUMULT_MCP_TOKEN. The check holds when:
 - Krönika holds the run in the environment demo (`GET /api/experiments/<id>`),
   and its evidence has the row of `run_slo_impacts` of the SLO with the
   budget the run burned;
-- `GET /api/slos/<id>/runs` lists the run with the band at its start and
-  the budget burned. While the route answers 404, this line is skipped and
-  says why: the list of the runs of an SLO comes with unit Q2;
+- `GET /api/slos/<id>/runs` (`{"runs": [...]}`) lists the run with the band
+  at its start and the budget burned;
 - `GET /api/dora/25` of Demo Firm lists the run in the evidence of
   Art. 25(1) for the function of api-worker;
-- that evidence row cites the SLO with the band at the start and the budget
-  burned. While no evidence row of the article cites an SLO, this line is
-  skipped and says why: the citation comes with unit Q3.
+- that evidence row cites the SLO in its `slos` with the band at the start
+  and the budget burned.
 
 The lines after the run are read again until they hold or `--wait` seconds
 have passed: the journal reaches the lake through the single writer of the
 daemon, and the DORA view is served from a cache for a few seconds.
 
-Each line starts with `ok  `, `FAIL` or `skip`. Exit 0 when no line fails,
-1 otherwise.
+Each line starts with `ok  ` or `FAIL`. Exit 0 when no line fails, 1
+otherwise.
 """
 
 import argparse
@@ -65,7 +63,7 @@ LEI = "529900T8BM49AURSDO55"
 FUNCTION = "cif-0001"
 ARTICLE = "25"
 ROW = "dora.art25.1"
-# The list of the runs that named an SLO, from unit Q2.
+# The list of the runs that named an SLO.
 RUNS_ROUTE = f"/api/slos/{SLO}/runs"
 TESTED = ("room", "care")
 SPARED = ("protect", "freeze")
@@ -80,7 +78,7 @@ UNEXPECTED = (
     TypeError,
     AttributeError,
 )
-MARK = {True: "ok  ", False: "FAIL", None: "skip"}
+MARK = {True: "ok  ", False: "FAIL"}
 
 
 class NoRun(RuntimeError):
@@ -252,16 +250,11 @@ def held_lines(base, token, run_id):
 
 
 def runs_line(base, token, run_id, band):
-    """The SLO page lists the run (the route of unit Q2)."""
+    """The SLO page lists the run with the band at its start."""
     status, listed = read(base, RUNS_ROUTE, token)
-    if status == 404:
-        return (
-            None,
-            f"slo: GET {RUNS_ROUTE} answers 404: this Krönika does not list the"
-            " runs of an SLO yet (unit Q2), so the SLO page is not checked",
-        )
-    rows = listed.get("runs", []) if isinstance(listed, dict) else listed
-    row = next((r for r in rows if run_id in r.values()), None)
+    if status != 200:
+        return (False, f"slo: GET {RUNS_ROUTE} answered HTTP {status}")
+    row = next((r for r in listed["runs"] if r["run_id"] == run_id), None)
     if row is None:
         return (False, f"slo: the page of {SLO} does not list the run {run_id}")
     kept, burned = row.get("band_at_start"), row.get("budget_burned")
@@ -272,18 +265,8 @@ def runs_line(base, token, run_id, band):
     )
 
 
-def citations(value):
-    """Every object under `value` that names an SLO with `slo_id`."""
-    if isinstance(value, dict):
-        own = [value] if "slo_id" in value else []
-        return own + [c for item in value.values() for c in citations(item)]
-    if isinstance(value, list):
-        return [c for item in value for c in citations(item)]
-    return []
-
-
 def dora_lines(base, token, run_id, band):
-    """The DORA row lists the run, and cites the SLO (unit Q3)."""
+    """The DORA row lists the run, and cites the SLO in its `slos`."""
     query = urllib.parse.urlencode({"lei": LEI, "entity": FUNCTION})
     status, doc = read(base, f"/api/dora/{ARTICLE}?{query}", token)
     if status != 200:
@@ -297,16 +280,7 @@ def dora_lines(base, token, run_id, band):
     )
     if found is None:
         return [listed]
-    if not citations(doc["requirements"]):
-        return [
-            listed,
-            (
-                None,
-                f"slo: no evidence of Art. {ARTICLE} cites an SLO in this Krönika"
-                " yet (unit Q3), so the citation is not checked",
-            ),
-        ]
-    cited = next((c for c in citations(found) if c["slo_id"] == SLO), {})
+    cited = next((c for c in found.get("slos", []) if c["slo_id"] == SLO), {})
     kept, burned = cited.get("band_at_start"), cited.get("budget_burned")
     return [
         listed,
