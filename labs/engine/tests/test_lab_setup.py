@@ -1,17 +1,20 @@
-"""lab-setup makes the users of the learn labs in Krönika and the token of the labs.
+"""lab-setup makes the users of the learn labs in Krönika and the token of the labs,
+and saves the SLO of each lab target there as a draft.
 
-The daemon here is a small HTTP server on 127.0.0.1 that keeps users and
-tokens as tumultd does, for the routes setup calls.
+The daemon here is a small HTTP server on 127.0.0.1 that keeps users,
+tokens and SLOs as tumultd does, for the routes setup calls.
 """
 
 import json
 import os
 import re
+import shutil
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
+import yaml
 
 import lab_setup
 
@@ -19,14 +22,23 @@ ADMIN = "kro_demo_seed_admin_token_for_the_tests"
 PASSWORDS = {"learner": "learner-first-password", "reviewer": "reviewer-first-pw"}
 OWNER = (os.getuid(), os.getgid())
 USER_PATH = re.compile(r"^/api/users/([^/]+)/(role|scopes)$")
+REPO = Path(__file__).resolve().parents[3]
+# The one SLO file of each lab target, by the name compose mounts it under.
+LAB_SLOS = {
+    "checkout.slo.yaml": REPO / "perf-lab/perflab/slos/checkout.slo.yaml",
+    "orders.slo.yaml": REPO / "dr-lab/drlab/slos/orders.slo.yaml",
+    "teaching-api.slo.yaml": REPO / "chaos-lab/agent/slos/teaching-api.slo.yaml",
+}
 
 
 class Daemon:
-    """tumultd as setup sees it: users, their roles and scopes, and tokens."""
+    """tumultd as setup sees it: users, their roles and scopes, tokens and
+    SLOs."""
 
     def __init__(self) -> None:
         self.users: dict[str, dict] = {}
         self.tokens: dict[str, str] = {}
+        self.slos: dict[str, dict] = {}
         self.calls: list[tuple[str, str]] = []
         self.refuse: dict[tuple[str, str], int] = {}
         self.redirect: str | None = None
@@ -118,6 +130,11 @@ class Daemon:
             token = f"kro_{body['name']}_{len(self.tokens):04d}_minted_by_test"
             self.tokens[token] = body["user_id"]
             return 201, {"token": token}
+        if (method, path) == ("POST", "/api/slos"):
+            # A save that changes nothing adds no version: 200, not 201.
+            added = self.slos.get(body["id"]) != body
+            self.slos[body["id"]] = body
+            return (201 if added else 200), {"id": body["id"], "added": added}
         matched = USER_PATH.match(path)
         user = self.by_id(matched[1]) if matched else None
         if user is None:
@@ -327,3 +344,122 @@ def test_main_reads_its_settings_and_exits_1_on_a_refusal(
         lab_setup.main()
     assert stopped.value.code == 1
     assert "lab-setup: Krönika refused to mint the token" in capsys.readouterr().err
+
+
+def slo_folder(folder: Path) -> Path:
+    """The SLO files of the labs in `folder`, as compose mounts them."""
+    folder.mkdir()
+    for name, path in LAB_SLOS.items():
+        shutil.copy(path, folder / name)
+    return folder
+
+
+@pytest.mark.parametrize("name", LAB_SLOS)
+def test_setup_reads_each_slo_file_of_the_labs_as_yaml_does(name):
+    text = LAB_SLOS[name].read_text()
+    assert lab_setup.slo_document(text) == yaml.safe_load(text)
+
+
+@pytest.mark.parametrize(
+    "text,reason",
+    [
+        ("id: a\n\tname: b\n", "line 2: indent with spaces"),
+        ("id: {a: 1}\n", "line 1: a value the SLO files of the labs do not use"),
+        ("id: a # a note\n", "line 1: a value the SLO files of the labs do not use"),
+        ("id: a\n    name: b\n", "line 2: an indent the line before does not open"),
+        ("- a\n", "line 1: a list item that is no key and value"),
+        ("id a\n", "line 1: no key and value"),
+        ("id: a\nid: b\n", "line 2: the key id twice"),
+        ("", "the file holds no SLO"),
+    ],
+)
+def test_an_slo_file_setup_cannot_read_is_refused_with_its_line(text, reason):
+    with pytest.raises(ValueError, match=reason):
+        lab_setup.slo_document(text)
+
+
+def test_setup_saves_the_slo_of_each_lab_target_as_a_draft_in_the_lab(tmp_path, daemon):
+    said = lab_setup.save_slos(daemon.url, ADMIN, slo_folder(tmp_path / "slos"))
+    files = {name: yaml.safe_load(path.read_text()) for name, path in LAB_SLOS.items()}
+    assert daemon.slos == {slo["id"]: slo for slo in files.values()}
+    # Each in the environment lab, for a function of Tumult Learning Lab.
+    assert {slo["environment"] for slo in daemon.slos.values()} == {"lab"}
+    assert sorted(slo["function"] for slo in daemon.slos.values()) == [
+        "lab-0001",
+        "lab-0002",
+        "lab-0003",
+    ]
+    assert said == [
+        "saved the SLO lab-checkout-availability as a draft in environment lab",
+        "saved the SLO lab-orders-availability as a draft in environment lab",
+        "saved the SLO lab-teaching-api-availability as a draft in environment lab",
+    ]
+
+
+def test_a_second_start_keeps_the_slos_krönika_holds(tmp_path, daemon):
+    folder = slo_folder(tmp_path / "slos")
+    lab_setup.save_slos(daemon.url, ADMIN, folder)
+    said = lab_setup.save_slos(daemon.url, ADMIN, folder)
+    assert said == [
+        "kept the SLO lab-checkout-availability",
+        "kept the SLO lab-orders-availability",
+        "kept the SLO lab-teaching-api-availability",
+    ]
+
+
+def test_a_refused_slo_stops_setup_with_the_reason(tmp_path, daemon):
+    daemon.refuse[("POST", "/api/slos")] = 400
+    with pytest.raises(RuntimeError) as refused:
+        lab_setup.save_slos(daemon.url, ADMIN, slo_folder(tmp_path / "slos"))
+    assert str(refused.value) == (
+        "Krönika refused to save the SLO lab-checkout-availability: HTTP 400: "
+        "refused by the test"
+    )
+
+
+def test_an_slo_file_setup_cannot_read_stops_setup_and_names_it(tmp_path, daemon):
+    folder = tmp_path / "slos"
+    folder.mkdir()
+    (folder / "broken.slo.yaml").write_text("id: {a: 1}\n")
+    with pytest.raises(RuntimeError) as refused:
+        lab_setup.save_slos(daemon.url, ADMIN, folder)
+    assert str(refused.value) == (
+        "cannot read the SLO file broken.slo.yaml: line 1: a value the SLO "
+        "files of the labs do not use"
+    )
+    assert daemon.slos == {}
+
+
+def test_main_saves_the_slos_of_its_folder_after_the_users(
+    tmp_path, daemon, monkeypatch, capsys
+):
+    monkeypatch.setattr(lab_setup, "LAB_OWNER", OWNER)
+    monkeypatch.setattr(lab_setup, "DIRECTORY_OWNER", OWNER)
+    monkeypatch.setenv("KRONIKA_URL", daemon.url)
+    monkeypatch.setenv("KRONIKA_ADMIN_TOKEN", ADMIN)
+    monkeypatch.setenv("LAB_TOKEN_DIR", str(tmp_path / "tokens"))
+    (tmp_path / "tokens").mkdir()
+    monkeypatch.setenv("LAB_SLO_DIR", str(slo_folder(tmp_path / "slos")))
+    lab_setup.main()
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[-1] == (
+        "lab-setup: saved the SLO lab-teaching-api-availability as a draft in "
+        "environment lab"
+    )
+    assert len(daemon.slos) == 3
+
+
+def test_main_without_a_folder_of_slos_says_it_saves_none(
+    tmp_path, daemon, monkeypatch, capsys
+):
+    monkeypatch.setattr(lab_setup, "LAB_OWNER", OWNER)
+    monkeypatch.setattr(lab_setup, "DIRECTORY_OWNER", OWNER)
+    monkeypatch.setenv("KRONIKA_URL", daemon.url)
+    monkeypatch.setenv("KRONIKA_ADMIN_TOKEN", ADMIN)
+    monkeypatch.setenv("LAB_TOKEN_DIR", str(tmp_path))
+    monkeypatch.delenv("LAB_SLO_DIR", raising=False)
+    lab_setup.main()
+    assert capsys.readouterr().out.splitlines()[-1] == (
+        "lab-setup: saved no SLO: LAB_SLO_DIR names no folder"
+    )
+    assert daemon.slos == {}

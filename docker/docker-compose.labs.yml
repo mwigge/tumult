@@ -75,6 +75,8 @@ services:
   # passwords of learner and reviewer come from .env, where make demo
   # writes them. lab-runner is an operator of every environment, since
   # tumultd takes a journal only from a token with no environment scope.
+  # Then it saves the one SLO file of each lab target as a draft SLO of
+  # the environment lab; an SLO tumultd holds already is kept.
   lab-setup:
     image: python:3.12-slim@sha256:05cda9777409a9c3ffddd94a4c476b79f0769a0b4857f0c7ed9226b6800b0d6f
     user: "0:0"
@@ -85,9 +87,13 @@ services:
       LAB_TOKEN_DIR: /lab-daemon
       LAB_LEARNER_PASSWORD: ${LAB_LEARNER_PASSWORD:-}
       LAB_REVIEWER_PASSWORD: ${LAB_REVIEWER_PASSWORD:-}
+      LAB_SLO_DIR: /lab-slos
     volumes:
       - lab-daemon:/lab-daemon
       - ../labs/engine/lab_setup.py:/lab_setup.py:ro
+      - ../perf-lab/perflab/slos/checkout.slo.yaml:/lab-slos/checkout.slo.yaml:ro
+      - ../dr-lab/drlab/slos/orders.slo.yaml:/lab-slos/orders.slo.yaml:ro
+      - ../chaos-lab/agent/slos/teaching-api.slo.yaml:/lab-slos/teaching-api.slo.yaml:ro
     read_only: true
     cap_drop: [ALL]
     cap_add: [CHOWN, FOWNER]

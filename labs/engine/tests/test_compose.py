@@ -110,9 +110,30 @@ def test_lab_setup_makes_the_lab_users_once_krönika_is_healthy(compose):
         "LAB_TOKEN_DIR": "/lab-daemon",
         "LAB_LEARNER_PASSWORD": "${LAB_LEARNER_PASSWORD:-}",
         "LAB_REVIEWER_PASSWORD": "${LAB_REVIEWER_PASSWORD:-}",
+        "LAB_SLO_DIR": "/lab-slos",
     }
     assert setup["depends_on"] == {"tumultd": {"condition": "service_healthy"}}
     assert setup["restart"] == "no"
+
+
+def test_lab_setup_reads_the_one_slo_file_of_each_lab_target(compose):
+    # Each file is mounted alone and read only, under the name setup reads.
+    mounted = {
+        volume.split(":")[1]: volume.split(":")[0]
+        for volume in compose["services"]["lab-setup"]["volumes"]
+        if ":/lab-slos/" in volume
+    }
+    assert mounted == {
+        "/lab-slos/checkout.slo.yaml": "../perf-lab/perflab/slos/checkout.slo.yaml",
+        "/lab-slos/orders.slo.yaml": "../dr-lab/drlab/slos/orders.slo.yaml",
+        "/lab-slos/teaching-api.slo.yaml": "../chaos-lab/agent/slos/teaching-api.slo.yaml",
+    }
+    for volume in compose["services"]["lab-setup"]["volumes"]:
+        if ":/lab-slos/" in volume:
+            assert volume.endswith(":ro"), volume
+    root = Path(__file__).resolve().parents[3] / "docker"
+    for source in mounted.values():
+        assert (root / source).resolve().is_file(), source
 
 
 def test_the_shell_sends_lab_runs_to_krönika_with_the_token_of_lab_runner(compose):

@@ -24,13 +24,23 @@ again. learner and reviewer sign in with the passwords of
 LAB_LEARNER_PASSWORD and LAB_REVIEWER_PASSWORD, which make demo writes to
 .env. Without one, that user is not made, and setup says so.
 
+Then it saves the SLO of each lab target in Krönika as a draft: the one SLO
+file of the shop, of the orders app and of the teaching API, which compose
+mounts in LAB_SLO_DIR. Each names the environment lab and a function of
+Tumult Learning Lab, so Krönika lists it for the lab, never for Demo Firm.
+A draft counts for no DORA row; the reviewer may activate it. An SLO
+Krönika holds already is kept. The image of setup has no YAML library, so
+`slo_document` reads the plain YAML of these files, and refuses anything
+else with its line.
+
 Settings: KRONIKA_URL (the daemon), KRONIKA_ADMIN_TOKEN (its bootstrap
-token), LAB_TOKEN_DIR (the token volume), LAB_LEARNER_PASSWORD and
-LAB_REVIEWER_PASSWORD.
+token), LAB_TOKEN_DIR (the token volume), LAB_LEARNER_PASSWORD,
+LAB_REVIEWER_PASSWORD and LAB_SLO_DIR (the SLO files of the labs).
 """
 
 import json
 import os
+import re
 import sys
 from pathlib import Path
 from typing import NamedTuple
@@ -82,14 +92,22 @@ def main() -> None:
         for user in USERS
         if user.password_setting
     }
+    url = os.environ["KRONIKA_URL"].rstrip("/")
+    admin_token = os.environ["KRONIKA_ADMIN_TOKEN"]
+    slo_dir = os.environ.get("LAB_SLO_DIR", "")
     try:
         said = provide(
-            os.environ["KRONIKA_URL"].rstrip("/"),
-            os.environ["KRONIKA_ADMIN_TOKEN"],
+            url,
+            admin_token,
             Path(os.environ["LAB_TOKEN_DIR"]),
             passwords,
             owner=LAB_OWNER,
             dir_owner=DIRECTORY_OWNER,
+        )
+        said += (
+            save_slos(url, admin_token, Path(slo_dir))
+            if slo_dir
+            else ["saved no SLO: LAB_SLO_DIR names no folder"]
         )
     except RuntimeError as exc:
         print(f"lab-setup: {exc}", file=sys.stderr)
@@ -205,6 +223,141 @@ def _token(
 def _refusal(step: str, status: int, answer: dict) -> str:
     reason = answer.get("error") or "no reason given"
     return f"Krönika refused to {step}: HTTP {status}: {reason}"
+
+
+# The plain YAML of the SLO files of the labs: `key: value`, `key:` with a
+# block under it, list items of keys and values, and flow lists of words.
+KEY_VALUE = re.compile(r"^([a-z_]+):(?: (.+))?$")
+WORD = re.compile(r"^[A-Za-z0-9 ._/-]+$")
+WHOLE = re.compile(r"^-?[0-9]+$")
+DECIMAL = re.compile(r"^-?[0-9]+\.[0-9]+$")
+
+
+class _Line(NamedTuple):
+    number: int
+    indent: int
+    text: str
+
+
+def _scalar(text: str, number: int) -> object:
+    """A value of a line: a whole number, a decimal, a word or a flow list."""
+    if text.startswith("[") and text.endswith("]"):
+        inner = text[1:-1].strip()
+        return (
+            [_scalar(item.strip(), number) for item in inner.split(",")]
+            if inner
+            else []
+        )
+    if not WORD.fullmatch(text):
+        raise ValueError(f"line {number}: a value the SLO files of the labs do not use")
+    if WHOLE.fullmatch(text):
+        return int(text)
+    if DECIMAL.fullmatch(text):
+        return float(text)
+    return text
+
+
+def _lines(text: str) -> list[_Line]:
+    """The lines that hold something, with their indent; no comment."""
+    found = []
+    for number, raw in enumerate(text.splitlines(), start=1):
+        if not raw.strip() or raw.lstrip().startswith("#"):
+            continue
+        if "\t" in raw:
+            raise ValueError(f"line {number}: indent with spaces")
+        found.append(_Line(number, len(raw) - len(raw.lstrip(" ")), raw.strip()))
+    return found
+
+
+def _block(lines: list[_Line], at: int, indent: int) -> tuple[object, int]:
+    """The map or list that starts at line `at` with `indent`; the value and
+    the place of the line after it."""
+    if lines[at].text.startswith("- "):
+        return _items(lines, at, indent)
+    return _map(lines, at, indent)
+
+
+def _items(lines: list[_Line], at: int, indent: int) -> tuple[list, int]:
+    items = []
+    while at < len(lines) and lines[at].indent == indent:
+        line = lines[at]
+        if not line.text.startswith("- ") or not KEY_VALUE.match(line.text[2:]):
+            raise ValueError(
+                f"line {line.number}: a list item that is no key and value"
+            )
+        lines[at] = _Line(line.number, indent + 2, line.text[2:])
+        item, at = _map(lines, at, indent + 2)
+        items.append(item)
+    return items, at
+
+
+def _map(lines: list[_Line], at: int, indent: int) -> tuple[dict, int]:
+    found: dict[str, object] = {}
+    while at < len(lines) and lines[at].indent == indent:
+        line = lines[at]
+        pair = KEY_VALUE.match(line.text)
+        if pair is None:
+            what = (
+                "a list item that is no key and value"
+                if line.text.startswith("-")
+                else "no key and value"
+            )
+            raise ValueError(f"line {line.number}: {what}")
+        key, value = pair[1], pair[2]
+        if key in found:
+            raise ValueError(f"line {line.number}: the key {key} twice")
+        if value is not None:
+            found[key] = _scalar(value.strip(), line.number)
+            at += 1
+            continue
+        if at + 1 >= len(lines) or lines[at + 1].indent <= indent:
+            raise ValueError(f"line {line.number}: the key {key} has no value")
+        found[key], at = _block(lines, at + 1, lines[at + 1].indent)
+    if at < len(lines) and lines[at].indent > indent:
+        raise ValueError(
+            f"line {lines[at].number}: an indent the line before does not open"
+        )
+    return found, at
+
+
+def slo_document(text: str) -> dict[str, object]:
+    """The SLO file `text` as YAML reads it, for the plain YAML of the SLO
+    files of the labs. A ValueError names the first line it cannot read."""
+    lines = _lines(text)
+    if not lines:
+        raise ValueError("the file holds no SLO")
+    document, at = _map(lines, 0, lines[0].indent)
+    if at < len(lines):
+        raise ValueError(
+            f"line {lines[at].number}: an indent the line before does not open"
+        )
+    return document
+
+
+def save_slos(url: str, admin_token: str, folder: Path) -> list[str]:
+    """Save each SLO file of `folder` in Krönika as a draft; what was done,
+    line by line, in the order of the file names."""
+    client = _Client(url, admin_token)
+    said = []
+    for path in sorted(folder.glob("*.slo.yaml")):
+        try:
+            slo = slo_document(path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeError, ValueError) as error:
+            raise RuntimeError(
+                f"cannot read the SLO file {path.name}: {error}"
+            ) from error
+        status, answer = client.request("/api/slos", slo)
+        if status not in {200, 201}:
+            raise RuntimeError(
+                _refusal(f"save the SLO {slo.get('id')}", status, answer)
+            )
+        said.append(
+            f"saved the SLO {slo.get('id')} as a draft in environment "
+            f"{slo.get('environment')}"
+            if status == 201
+            else f"kept the SLO {slo.get('id')}"
+        )
+    return said
 
 
 class _Client:
