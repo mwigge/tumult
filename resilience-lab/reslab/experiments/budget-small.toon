@@ -1,0 +1,69 @@
+title: lab resilience the small test of the checkout
+description: The small test of the sixth lesson of the resilience lab, From budget to evidence. It injects no fault, so it fits every band of the test advice, and an SLO with no band too. One user buys in the shop for 20 seconds on build 1.5.0, which pays at the teaching API of the chaos lab and waits at most 300 ms for each payment. The probe checkout asks for one checkout each second, and each answer is one event of the SLO lab-checkout-availability, so the run says what it cost the error budget. The step how-the-shop-paid reads the shop, waited, as each payment came in time. The lab has the shop work alone again on build 1.0.0 after the run.
+tags[4]: lab, resilience, slo, verify
+kind: performance
+target:
+  system: shop
+  technology: http
+  environment: lab
+  criticality: critical
+nfr[2]:
+  - id: checkouts-work
+    kind: error_rate
+    metric: probe.checkout.error_rate
+    operator: lte
+    threshold: 0.005
+    criticality: blocking
+    slo: lab-checkout-availability
+  - id: no-errors
+    kind: error_rate
+    metric: load.error_rate
+    operator: lte
+    threshold: 0.01
+    criticality: blocking
+load:
+  tool: oha
+  script: ${checkout}
+  vus: 1
+  duration_s: 20
+  profile:
+    type: soak
+    sample_interval_s: 2
+regulatory:
+  frameworks[1]: DORA
+  requirements[1]:
+    - id: dora.art25.1
+      description: Testing programme spans more than one kind of test
+      evidence: The journal of the run, with the SLO it names, the test advice of the SLO when the run started, and the share of the error budget the run burned
+
+steady_state_hypothesis:
+  title: Checkouts work
+  probes[1]:
+    - name: checkout
+      activity_type: probe
+      provider:
+        type: process
+        path: ${python}
+        arguments[3]: ${helper}, checkout, ${checkout}
+        timeout_s: 5.0
+      tolerance:
+        type: regex
+        pattern: "^200$"
+
+method[2]:
+  - name: hold-for-the-load
+    activity_type: probe
+    provider:
+      type: process
+      path: ${python}
+      arguments[3]: ${shop_helper}, hold, "21"
+      timeout_s: 30.0
+  - name: how-the-shop-paid
+    activity_type: probe
+    provider:
+      type: process
+      path: ${python}
+      arguments[3]: ${helper}, paid, ${shop}
+      timeout_s: 10.0
+
+rollbacks[0]:

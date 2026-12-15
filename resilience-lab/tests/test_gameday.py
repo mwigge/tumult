@@ -57,13 +57,15 @@ def runs(lesson):
     return [read(path) for path in gameday_files(lesson.experiment_file)]
 
 
-def test_the_gameday_is_the_last_lesson_that_runs_after_the_slow_third_party(
+def test_the_gameday_is_the_last_lesson_that_runs_before_the_evidence_is_read(
     manifest, lesson
 ):
     run = [item.id for item in manifest.lessons if item.kind == "run"]
-    assert run[-1] == LESSON
-    # Read the evidence comes after it, and runs nothing.
-    assert manifest.lessons[-1].requires == [LESSON]
+    assert run[-2] == LESSON
+    # Read the evidence comes after it, and runs nothing; From budget to
+    # evidence follows that.
+    assert manifest.lesson("read-the-evidence").requires == [LESSON]
+    assert run[-1] == "budget-to-evidence"
     assert (lesson.order, lesson.requires) == (4, ["timeout-and-fallback"])
     assert lesson.title == "The GameDay"
     assert lesson.timeout_s == 360

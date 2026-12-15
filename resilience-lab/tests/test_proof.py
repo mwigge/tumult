@@ -122,10 +122,10 @@ def test_the_proof_reads_the_evidence_after_the_gameday_and_before_the_other_lab
     assert stages.index("evidence") < stages.index("other-labs")
 
 
-def test_the_proof_answers_the_last_lesson_as_its_manifest_has_it(check, manifest):
+def test_the_proof_answers_read_the_evidence_as_its_manifest_has_it(check, manifest):
     lesson = manifest.lesson(check.EVIDENCE_LESSON)
     assert lesson.kind == "read"
-    assert lesson.order == len(manifest.lessons)
+    assert lesson.order == len(manifest.lessons) - 1
     assert check.right_answers(REPO) == {
         question.id: question.choices.index(question.answer)
         for question in lesson.questions
@@ -143,6 +143,7 @@ def test_the_proof_names_the_slo_of_the_shop_and_what_each_lesson_does_to_it(che
         "slow-third-party": ("met", "missed"),
         "timeout-and-fallback": ("met", "missed"),
         "the-gameday": (None,),
+        "budget-to-evidence": ("met",),
     }
 
 
@@ -183,3 +184,49 @@ def test_the_proof_starts_in_a_python_that_has_only_its_own_path():
         timeout=60,
     )
     assert done.returncode == 0, done.stderr[-800:]
+
+
+def test_the_proof_runs_from_budget_to_evidence_as_the_lab_has_it(check, manifest):
+    lesson = manifest.lesson(check.BUDGET_LESSON)
+    assert [item.id for item in manifest.lessons].index(lesson.id) == (
+        check.BUDGET_PLACE
+    )
+    assert len(lesson.checks) == check.BUDGET_CHECKS
+    small = lesson.tests[check.BUDGET_SMALL]
+    heavy = lesson.tests[check.BUDGET_HEAVY]
+    assert small.experiment == lesson.experiment_file
+    assert "none" in small.bands and "none" not in heavy.bands
+    title = small.experiment.read_text().splitlines()[0]
+    assert title == f"title: {check.BUDGET_TITLE}"
+    assert lesson.predict.choices.index(lesson.predict.answer) == check.BUDGET_SMALL
+    assert hook_events(lesson) == check.SLOW_HOOKS
+    setup = (REPO / "docker/docker-compose.labs.yml").read_text()
+    for slo_id in check.LAB_SLOS:
+        assert any(
+            f"id: {slo_id}" in path.read_text()
+            for path in REPO.glob("*/*/slos/*.slo.yaml")
+        )
+    assert setup.count(":/lab-slos/") == len(check.LAB_SLOS)
+
+
+def test_the_proof_runs_the_budget_after_the_evidence_and_before_the_other_labs(
+    check,
+):
+    assert "budget" in check.STAGES
+    stages = re.findall(r"^check ([a-z-]+)", (PROOF / "proof.sh").read_text(), re.M)
+    assert stages.index("evidence") < stages.index("budget")
+    assert stages.index("budget") < stages.index("other-labs")
+
+
+@pytest.mark.parametrize(
+    "item,cites",
+    [
+        ({"evidence_id": "a-run", "slo_id": "lab-checkout-availability"}, True),
+        ({"evidence_id": "a-run", "outcome": "passed"}, False),
+    ],
+)
+def test_the_proof_tells_a_row_that_cites_an_slo_from_one_that_does_not(
+    check, item, cites
+):
+    doc = {"requirements": [{"entities": [{"evidence": [item]}]}]}
+    assert any(check.cites_slo(found) for found in check.objects_in(doc)) is cites

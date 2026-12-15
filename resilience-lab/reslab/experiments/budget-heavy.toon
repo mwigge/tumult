@@ -1,0 +1,114 @@
+title: lab resilience the heavy test of the checkout
+description: The heavy test of the sixth lesson of the resilience lab, From budget to evidence. It injects a fault under load, so it fits the band room of the test advice alone. Four users buy in the shop for 30 seconds on build 1.5.0, which pays at the teaching API of the chaos lab, waits at most 300 ms for each payment, and takes the order with its fallback when a payment does not come in time. After 4 seconds the provider gets slow, 400 ms more for each payment, to the end of the load. The probe checkout asks for one checkout each second, and each answer is one event of the SLO lab-checkout-availability, so the run says what it cost the error budget. The step how-the-shop-paid reads the shop, fallback. The lab ends the fault after the run, and the shop works alone again on build 1.0.0.
+tags[5]: lab, resilience, slo, third-party, fallback
+kind: chaos
+target:
+  system: shop
+  technology: http
+  environment: lab
+  criticality: critical
+nfr[3]:
+  - id: checkouts-work
+    kind: error_rate
+    metric: probe.checkout.error_rate
+    operator: lte
+    threshold: 0.005
+    criticality: blocking
+    slo: lab-checkout-availability
+  - id: no-errors
+    kind: error_rate
+    metric: load.error_rate
+    operator: lte
+    threshold: 0.01
+    criticality: blocking
+  - id: p95-at-most-50ms
+    kind: latency
+    metric: load.latency_p95_ms
+    operator: lte
+    threshold: 50
+    criticality: blocking
+load:
+  tool: oha
+  script: ${checkout}
+  vus: 4
+  duration_s: 30
+  profile:
+    type: soak
+    sample_interval_s: 2
+regulatory:
+  frameworks[1]: DORA
+  requirements[2]:
+    - id: dora.art25.1
+      description: Testing programme spans more than one kind of test
+      evidence: The journal of the run, with the SLO it names, the test advice of the SLO when the run started, and the share of the error budget the run burned
+    - id: rts1774.art26
+      description: Response and recovery plans tested against each scenario of Art. 26(2)
+      evidence: The journal of the run, under the scenario third_party_failure, with what the users saw while the payment provider was slow and the shop used its fallback
+  scenarios[1]: third_party_failure
+
+steady_state_hypothesis:
+  title: Checkouts work
+  probes[1]:
+    - name: checkout
+      activity_type: probe
+      provider:
+        type: process
+        path: ${python}
+        arguments[3]: ${helper}, checkout, ${checkout}
+        timeout_s: 5.0
+      tolerance:
+        type: regex
+        pattern: "^200$"
+
+method[6]:
+  - name: before-the-fault
+    activity_type: probe
+    provider:
+      type: process
+      path: ${python}
+      arguments[3]: ${shop_helper}, hold, "4"
+      timeout_s: 15.0
+  - name: slow-payments
+    activity_type: action
+    provider:
+      type: process
+      path: ${python}
+      arguments[4]: ${helper}, slow-payments, ${payment}, "15"
+      timeout_s: 10.0
+  - name: hold-while-payments-are-slow
+    activity_type: probe
+    provider:
+      type: process
+      path: ${python}
+      arguments[3]: ${shop_helper}, hold, "13"
+      timeout_s: 25.0
+  - name: keep-payments-slow
+    activity_type: action
+    provider:
+      type: process
+      path: ${python}
+      arguments[4]: ${helper}, slow-payments, ${payment}, "15"
+      timeout_s: 10.0
+  - name: hold-for-the-load
+    activity_type: probe
+    provider:
+      type: process
+      path: ${python}
+      arguments[3]: ${shop_helper}, hold, "14"
+      timeout_s: 25.0
+  - name: how-the-shop-paid
+    activity_type: probe
+    provider:
+      type: process
+      path: ${python}
+      arguments[3]: ${helper}, paid, ${shop}
+      timeout_s: 10.0
+
+rollbacks[1]:
+  - name: end-the-slow-payments
+    activity_type: action
+    provider:
+      type: process
+      path: ${python}
+      arguments[3]: ${helper}, payment-reset, ${payment}
+      timeout_s: 10.0

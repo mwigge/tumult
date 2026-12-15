@@ -5,9 +5,11 @@
 // p95 of each window and how the shop paid; for the GameDay the run sheet
 // first, then the score of the day, each run and the windows of the shared
 // load. Then the promises Tumult judged and the checks of the lesson. The
-// last lesson runs nothing: the learner reads the evidence of the lessons
-// in Krönika and answers its questions. Every address is relative to the
-// page, so the lab works under the path the labs shell gives it.
+// fifth lesson runs nothing: the learner reads the evidence of the lessons
+// in Krönika and answers its questions. The sixth offers two tests: the
+// learner reads the test advice of the SLO in Krönika and picks the test
+// it allows. Every address is relative to the page, so the lab works under
+// the path the labs shell gives it.
 
 import {
   $,
@@ -69,6 +71,35 @@ function isFailover(item) {
 // The GameDay lesson: a shared load, and runs one after the other.
 function isGameDay(item) {
   return item?.kind === "gameday";
+}
+
+// A check of the checkout with no fault: the small test of the advice.
+function isCheck(item) {
+  return item?.kind === "performance";
+}
+
+// A lesson of the test advice: the learner picks one of its tests.
+function hasTests(scenario) {
+  return Array.isArray(scenario?.tests);
+}
+
+// The plan of a run: of the test it picked in a lesson of the test advice,
+// else of its lesson.
+function planOf(run) {
+  const scenario = state.scenarios.get(run.scenario_id);
+  const choice = run.prediction?.choice;
+  return hasTests(scenario) && Number.isInteger(choice)
+    ? scenario.tests[choice]
+    : scenario;
+}
+
+function users(count) {
+  return `${count} ${count === 1 ? "user" : "users"}`;
+}
+
+// A band of the test advice in words: none is an SLO with no band.
+function bandWords(bands) {
+  return bands.map((band) => (band === "none" ? "no band" : band)).join(", ");
 }
 
 // A run of the GameDay by its title, without the words every title starts with.
@@ -172,6 +203,8 @@ function updateRunControls() {
 }
 
 function runHelp(scenario) {
+  if (hasTests(scenario))
+    return "Read the test advice of the SLO in Krönika, then pick a test. The lab starts only a test the advice allows.";
   if (isGameDay(scenario))
     return "Read the run sheet and forecast first. The day slows the payment provider and fails the database over under load on purpose, and puts both back.";
   return isFailover(scenario)
@@ -205,6 +238,11 @@ function renderPrediction(scenario, locked) {
 
 function promises(scenario) {
   if (isGameDay(scenario)) return dayPromises(scenario);
+  if (hasTests(scenario))
+    return [
+      `Checkouts work, read by the SLO ${scenario.slo.id}: at most 0.5 % of the checkouts of the probe fail`,
+      ...scenario.objectives.map(promiseOf),
+    ];
   if (!isFailover(scenario)) return scenario.objectives.map(promiseOf);
   const items = [
     `RTO at most ${scenario.rto_target_s} s: the checkouts work again in time`,
@@ -259,6 +297,26 @@ function renderRunSheet(scenario) {
   );
   $("run-sheet-roles").replaceChildren(
     ...scenario.roles.map((role) => sheetLine(readable(role.role), role.who)),
+  );
+}
+
+// A lesson of the test advice: the SLO page to read, and each test with
+// the bands of the advice that allow it.
+function renderAdvice(scenario) {
+  const tests = hasTests(scenario);
+  $("advice-panel").hidden = !tests;
+  if (!tests) return;
+  $("predict-title").textContent = "Pick the test the advice allows";
+  const link = /^https?:\/\//.test(scenario.slo_url || "");
+  $("slo-link").hidden = !link;
+  if (link) $("slo-link").href = scenario.slo_url;
+  $("advice-tests").replaceChildren(
+    ...scenario.tests.map((test, place) =>
+      sheetLine(
+        `Test ${place + 1}`,
+        `${scenario.predict.choices[place]}. Allowed in: ${bandWords(test.bands)}.`,
+      ),
+    ),
   );
 }
 
@@ -327,7 +385,11 @@ function selectLesson(lesson) {
     `${Math.round(scenario.timeout_s / 60)} minutes at most`;
   $("lesson-load").textContent = isGameDay(scenario)
     ? `${scenario.users} users for ${scenario.seconds} s, shared by ${scenario.runs.length} runs`
-    : `${scenario.users} users for ${scenario.seconds} s`;
+    : hasTests(scenario)
+      ? scenario.tests
+          .map((test) => `${users(test.users)} for ${test.seconds} s`)
+          .join(", or ")
+      : `${scenario.users} users for ${scenario.seconds} s`;
   $("lesson-rto").textContent =
     isFailover(scenario) || isGameDay(scenario)
       ? `RTO target ${scenario.rto_target_s} s`
@@ -346,6 +408,7 @@ function selectLesson(lesson) {
     ),
   );
   renderRunSheet(scenario);
+  renderAdvice(scenario);
   $("lesson-promises").replaceChildren(
     ...promises(scenario).map((text) => {
       const item = node("li");
@@ -385,10 +448,10 @@ function metricCard(label, value, detail) {
   return card;
 }
 
-// The p95 the run promises, from the plan of its lesson.
+// The p95 the run promises, from the plan of its lesson or of the test it
+// picked; none for a run with no promise of a p95.
 function promisedP95(run) {
-  const scenario = state.scenarios.get(run.scenario_id);
-  return (scenario?.objectives || []).find(
+  return (planOf(run)?.objectives || []).find(
     (item) => item.metric === "load.latency_p95_ms",
   )?.threshold;
 }
@@ -404,7 +467,11 @@ function renderLoadNumbers(run) {
     metricCard(
       "p95",
       load ? ms(load.p95_ms) : "none",
-      load ? `promise ${promisedP95(run)} ms` : waiting,
+      !load
+        ? waiting
+        : Number.isFinite(promisedP95(run))
+          ? `promise ${promisedP95(run)} ms`
+          : "no promise of a p95",
     ),
     metricCard(
       "Before the fault",
@@ -506,8 +573,9 @@ function renderLatencyWindows(windows, promise) {
   const highest = Math.max(1, promise || 0, ...values);
   $("windows-title").textContent = "The p95 of each window";
   $("windows-key").className = "window-key over";
-  $("windows-key-text").textContent =
-    `A window whose p95 is over the promise of ${promise} ms.`;
+  $("windows-key-text").textContent = Number.isFinite(promise)
+    ? `A window whose p95 is over the promise of ${promise} ms.`
+    : "The run promises no p95, so no window is over a promise.";
   $("windows-chart").replaceChildren(
     ...windows.map((window, place) => {
       const bar = node("span", undefined, "window-bar");
@@ -810,6 +878,23 @@ function renderMisses(run) {
   $("auditor-reading").textContent = run.auditor || "";
 }
 
+// The test advice of the SLO when the run started, as the lab read it from
+// Krönika, for a run of a lesson of the test advice.
+function renderRunAdvice(run) {
+  const advice = run.advice;
+  $("run-advice").hidden = !advice;
+  if (!advice) return;
+  const said = advice.band
+    ? `Krönika gave the band ${advice.band}: ${advice.reason}`
+    : advice.read
+      ? `Krönika gave no band: ${advice.reason}`
+      : `The lab could not read the advice: ${advice.reason}`;
+  $("run-advice").replaceChildren(
+    node("span", advice.band || "no band", "tag"),
+    ` The test advice when the run started. ${said}`,
+  );
+}
+
 function renderPredictionResult(run) {
   const prediction = run.prediction;
   const judged = prediction && typeof prediction.right === "boolean";
@@ -827,7 +912,9 @@ function renderPredictionResult(run) {
       judged ? (prediction.right ? "Right" : "Not quite") : "Wait",
       "tag",
     ),
-    ` You predicted: ${prediction.chosen}. `,
+    hasTests(state.scenarios.get(run.scenario_id))
+      ? ` You picked: ${prediction.chosen}. `
+      : ` You predicted: ${prediction.chosen}. `,
     judged
       ? `${prediction.right ? "" : `The answer: ${prediction.answer}. `}${prediction.explain}`
       : waiting,
@@ -878,7 +965,9 @@ function renderKronika(run) {
     ? "Krönika keeps each run of the day in the environment lab, under Tumult Learning Lab, and the GameDay with its score as a campaign of the CLI in the environment lab. Sign in there to read the GameDays page and the DORA rows each run counts for."
     : isFailover(run)
       ? "Krönika keeps this run in the environment lab, under Tumult Learning Lab. Sign in there to read its windows, its SLO budget and the DORA rows it counts for. The DR page shows every DR test of the shop."
-      : "Krönika keeps this run in the environment lab, under Tumult Learning Lab. Sign in there to read its windows and the DORA rows it counts for.";
+      : run.advice
+        ? "Krönika keeps this run in the environment lab, under Tumult Learning Lab, with what it cost the SLO. Open the DORA view, then Art. 25, and find the run under Checkout, lab-0001."
+        : "Krönika keeps this run in the environment lab, under Tumult Learning Lab. Sign in there to read its windows and the DORA rows it counts for.";
   $("kronika-status").textContent = saved
     ? kept
     : kronika.reason || "The lab could not ask Krönika for this run.";
@@ -891,6 +980,11 @@ function renderKronika(run) {
   const showPage = /^https?:\/\//.test(page || "");
   $("dr-link").hidden = !showPage;
   if (showPage) $("dr-link").href = page;
+  // A lesson of the test advice: find the run under Art. 25 of the DORA view.
+  const dora = state.scenarios.get(run.scenario_id)?.dora_url;
+  const showDora = saved && /^https?:\/\//.test(dora || "");
+  $("dora-link").hidden = !showDora;
+  if (showDora) $("dora-link").href = dora;
   renderGameDayLinks(kronika);
 }
 
@@ -951,13 +1045,16 @@ function renderRun(run) {
     ? "runs a slow third party, then a failover of the database, under it"
     : isFailover(run)
       ? `fails the database over: an RTO target of ${run.rto_target_s} s and an RPO target of ${run.rpo_target_s} s`
-      : `slows the payment provider, on build ${run.build} of the shop`;
+      : isCheck(run)
+        ? `checks it with no fault, on build ${run.build} of the shop`
+        : `slows the payment provider, on build ${run.build} of the shop`;
   $("run-description").textContent = active
     ? `Tumult puts ${run.users} users on the checkout for ${run.seconds} s and ${doing}. The numbers come when the run ends.`
     : `Run ${readable(run.status)}${run.finished_at ? ` · ${formatTime(run.finished_at, true)}` : ""}. Tumult status: ${run.native_status || "none"}${Number.isInteger(run.exit_code) ? `, exit code ${run.exit_code}` : ""}.`;
   $("checks-help").textContent = isGameDay(run)
     ? "Each check reads one fact of the journal of the GameDay: of the day, or of one run as run.1 and run.2. exit_code is the exit code of tumult gameday run."
     : "Each check of the lesson reads one fact from the Tumult journal of this run.";
+  renderRunAdvice(run);
   renderPhases(run);
   renderRecovery(run);
   renderWindows(run);
