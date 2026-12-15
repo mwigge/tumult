@@ -24,40 +24,54 @@ of the web UI. It needs Git, Make, Docker and Rust 1.92.0 or newer.
 ## What the install starts
 
 `install.sh` and `make demo` start one Docker stack, the compose project
-`tumult-demo`: a small system to test, the web UI Krönika and SigNoz. Each
-address is on 127.0.0.1 only, so other machines cannot reach it.
+`tumult-demo`: a small system to test, the web UI Krönika, SigNoz and the
+learn labs. Each address is on 127.0.0.1 only, so other machines cannot
+reach it.
 
 ```mermaid
 flowchart LR
   accTitle: The demo stack of make demo
-  accDescr: make demo starts one compose project. The demo app and tumult-mcp send traces to the collector, which sends them to SigNoz and to Krönika. tumult-mcp sends the journal of each run to Krönika.
+  accDescr: make demo starts one compose project. The demo app and tumult-mcp send traces to the collector, which sends them to SigNoz and to Krönika. tumult-mcp sends the journal of each run to Krönika, and the labs shell sends its lab runs there too.
   app["Demo app"] --> collector["Collector"]
   mcp["tumult-mcp"] --> collector
   collector --> signoz["SigNoz"]
   collector --> kronika["Krönika"]
   mcp -->|"journals"| kronika
+  labs["Labs shell"] -->|"lab runs"| kronika
 ```
 
-| Service | What it is for | Address | Memory limit |
-|---|---|---|---|
-| `tumultd` | Krönika: the web UI, the API and the store of Tumult | `127.0.0.1:14318` web UI and API, `127.0.0.1:14317` OTLP | 1.5 GB |
-| `seed` | Fills Krönika with demo runs, a GameDay and SLOs, then stops | none | 512 MB |
-| `report` | Saves the reports of Krönika in `demo-out/`, then stops | none | 64 MB |
-| `forecastd` | Forecasts for Krönika, only with `COMPOSE_PROFILES=forecast` | none | 2 GB |
-| `signoz` | SigNoz: traces, metrics and dashboards | `127.0.0.1:3301` | 4 GB |
-| `tumult-collector` | Sends the traces to SigNoz and to Krönika | `127.0.0.1:18888` its own metrics | 1 GB |
-| `tumult-mcp` | The MCP server of Tumult, which runs the demo experiments | `127.0.0.1:3100` | 1 GB |
-| `demo-control-panel` | The control panel of the demo | `127.0.0.1:8088` | 128 MB |
-| `demo-app` | An order service to test | `127.0.0.1:8080` | 256 MB |
-| `demo-traffic` | Steady load on the order service | none | 128 MB |
-| `demo-postgres` | The database of the order service | `127.0.0.1:5433` | 384 MB |
-| `demo-postgres-standby` | A standby of that database, for failover tests | none | 384 MB |
-| `demo-sshd` | An SSH server to test | `127.0.0.1:2222` | 128 MB |
+| Service | What it is for | Address | Memory limit | Measured use |
+|---|---|---|---|---|
+| `tumultd` | Krönika: the web UI, the API and the store of Tumult | `127.0.0.1:14318` web UI and API, `127.0.0.1:14317` OTLP | 1.5 GB | measured at release |
+| `seed` | Fills Krönika with demo runs, a GameDay and SLOs, then stops | none | 512 MB | measured at release |
+| `report` | Saves the reports of Krönika in `demo-out/`, then stops | none | 64 MB | measured at release |
+| `forecastd` | Forecasts for Krönika, only with `COMPOSE_PROFILES=forecast` | none | 2 GB | measured at release |
+| `signoz` | SigNoz: traces, metrics and dashboards | `127.0.0.1:3301` | 4 GB | measured at release |
+| `tumult-collector` | Sends the traces to SigNoz and to Krönika | `127.0.0.1:18888` its own metrics | 1 GB | measured at release |
+| `tumult-mcp` | The MCP server of Tumult, which runs the demo experiments of the tour | `127.0.0.1:3100` | 1 GB | measured at release |
+| `demo-app` | An order service to test | `127.0.0.1:8080` | 256 MB | measured at release |
+| `demo-traffic` | Steady load on the order service | none | 128 MB | measured at release |
+| `demo-postgres` | The database of the order service | `127.0.0.1:5433` | 384 MB | measured at release |
+| `demo-postgres-standby` | A standby of that database, for failover tests | none | 384 MB | measured at release |
+| `demo-sshd` | An SSH server to test | `127.0.0.1:2222` | 128 MB | measured at release |
+| `labs` | The learn labs: the labs shell, with the tour at `/tour/`, the chaos lab at `/chaos/`, the performance lab at `/perf/`, the DR lab at `/dr/` and the resilience lab at `/resilience/`. Each run is saved in Krönika | `127.0.0.1:8088` | 768 MB | measured at release |
+| `chaos-target` | The small API the chaos lab breaks | none | 128 MB | measured at release |
+| `shop` | The small shop the performance lab puts under load. In a run of the resilience lab it also calls `dr-orders` for each checkout | none | 128 MB | measured at release |
+| `lab-pg-primary` | The Postgres primary the DR lab backs up, breaks and restores | none | 384 MB | measured at release |
+| `lab-pg-standby` | A standby of that primary, for the failover lessons of the DR lab | none | 384 MB | measured at release |
+| `dr-orders` | An orders app that writes to the DR pair, so the DR lab can measure what a loss costs | none | 128 MB | measured at release |
+| `chaos-setup` | Makes the key the labs and their targets share, then stops | none | 64 MB | measured at release |
+| `dr-setup` | Makes the passwords of the DR pair, then stops | none | 64 MB | measured at release |
+| `lab-setup` | Makes the lab users of Krönika (`learner`, `reviewer`), the token the labs save their runs with and a token of `learner` for the drill by hand and the plan of a fix of the DR lab, then stops | none | 64 MB | measured at release |
 
-The memory limits add up to 9.4 GB, 4 GB of it for SigNoz. With `SIGNOZ=0`
-they add up to 5.4 GB. These are limits, not what the stack uses. What it
-really uses is measured later. `make demo` warns when Docker has less
-memory than the limits.
+The memory limits add up to 11.4 GB, 4 GB of it for SigNoz. With `SIGNOZ=0`
+they add up to 7.4 GB. These are limits, not what the stack uses. `make
+demo` warns when Docker has less memory than the limits. **Measured use**
+is the most each service used after a settled `make demo`, with SigNoz:
+`scripts/proof/memory/measure.sh` reads it from `docker stats` for each
+release.
+
+Measured use in all: measured at release.
 
 The install also starts the test targets of `docker/docker-compose.yml`
 (`make up-targets`), for `tumult run examples/...`. They have no memory
@@ -82,15 +96,67 @@ Stop and reset:
 
 ```bash
 make demo-stop    # stop the stack, keep its data
+make lab-reset LAB=chaos   # start one learn lab again from new; Krönika keeps its runs
 make demo-reset   # delete all its data and start again, also when the admin password is lost
 make demo-down    # stop the stack and delete all its data
 make down         # stop the test targets, keep their data
 ```
 
+Each lab page has a **Reset the lab** button that sets its target back
+without a restart. See [Reset a lab](docs/get-started/reset-a-lab.md).
+`make lab-check` is the check of the learn labs: it starts the stack from
+nothing, runs the lessons of each lab (the tour, the chaos lab and the
+performance lab), resets each lab and checks that the lab runs stay apart
+from Demo Firm. Last, it walks the first-time journey in a browser; set
+`LAB_BROWSER_PYTHON` to a Python with Playwright for that part.
+
 `make demo` prints the password of `admin`. It is in `.env` too, as
-`KRONIKA_BOOTSTRAP_ADMIN_PASSWORD`.
+`KRONIKA_BOOTSTRAP_ADMIN_PASSWORD`. The user `learner` sees the runs of
+the learn labs only; its password is `LAB_LEARNER_PASSWORD` in `.env`. See
+[See your lab runs in Krönika](docs/get-started/see-lab-runs-in-kronika.md).
+The user `reviewer` verifies the record of the drill by hand in the DR
+lab; its password is `LAB_REVIEWER_PASSWORD` in `.env`. See
+[A drill by hand](docs/get-started/dr-lesson-manual-drill.md).
+
+### Pulled or built
+
+`make demo` and the install pull the images of `tumult`, `tumultd` and
+`tumult-mcp` when the clone is a release: `HEAD` is the tag of the version
+in `Cargo.toml` (`v3.1.1` for 3.1.1), and no file is changed. Then only the
+small images are built: the demo app, its traffic, the SSH target, the
+labs and their targets. Any other clone builds every image from source,
+and so does `TUMULT_BUILD=1 make demo`. `make demo` says which way it goes,
+and why.
+
+From 3.1.1 on, each release has these images for `linux/amd64` and
+`linux/arm64`, so a Mac with Apple silicon pulls images of its own kind. A
+release before 3.1.1 has `linux/amd64` only. There, `make demo` builds from
+source.
+
+To run a release, check out its tag:
+
+```bash
+git fetch --tags
+git checkout v3.1.1
+make demo
+```
+
+### A slow or blocked network
+
+- The builds fetch Debian packages over HTTPS, not plain HTTP on port 80.
+  A download that stalls for 30 seconds is tried again, up to 5 times.
+- A build that stops still keeps the steps it finished. Run `make demo`
+  again: it starts at the step that failed.
+- Run a release, as above. It pulls the three big images and builds only
+  the small ones.
+- Behind a proxy, set it in Docker Desktop: Settings > Resources > Proxies.
+  Docker pulls the images through it.
 
 ## Try it
+
+**New here?** Follow [Your first hour with Tumult](docs/get-started/first-hour.md):
+one path from `make demo` to your first chaos lesson and its evidence in
+Krönika, one step at a time.
 
 **Run one experiment**, from the `tumult` folder:
 
@@ -107,8 +173,15 @@ later:
 make demo   # prints the addresses, the password of admin and what to try
 ```
 
-**Learn chaos testing in your browser** at <http://localhost:8089>. It
-needs Docker with the Compose and buildx plugins:
+**Take the tour** at <http://localhost:8088/tour/>, in the same stack: run
+your first experiment through the MCP server, step by step, and open it in
+Krönika. See [Take the tour](docs/get-started/take-the-tour.md).
+
+**Learn chaos testing in your browser** at <http://localhost:8089>, or at
+<http://localhost:8088/chaos/> in the same stack: predict what a fault
+does, run it, and see whether Tumult measured what you predicted. Each
+lesson card shows your progress. On its own, the lab needs Docker with the
+Compose and buildx plugins:
 
 ```bash
 cd chaos-lab && docker compose up -d --build --wait

@@ -47,7 +47,14 @@ FROM rust:1.92.0-bookworm AS runtime
 # (PostgreSQL 16). Debian bookworm has 15 only: the client comes from the
 # PostgreSQL apt repository, which postgresql-common adds with the key it
 # ships.
-RUN apt-get update -qq && apt-get install -y --no-install-recommends postgresql-common && \
+# apt reads Debian over HTTPS, so a network that slows or blocks plain HTTP
+# on port 80 does not stop the build. The base has the CA certificates, and
+# the PostgreSQL source that the script adds is HTTPS too. A download that
+# fails, or stalls for 30 seconds, is tried again, up to 5 times.
+RUN printf '%s\n' 'Acquire::Retries "5";' 'Acquire::http::Timeout "30";' \
+        'Acquire::https::Timeout "30";' > /etc/apt/apt.conf.d/80-network && \
+    sed -i 's|http://|https://|g' /etc/apt/sources.list.d/debian.sources && \
+    apt-get update -qq && apt-get install -y --no-install-recommends postgresql-common && \
     /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y && \
     apt-get install -y --no-install-recommends \
     docker.io openssh-client curl wget psmisc procps tini postgresql-client-16 && \

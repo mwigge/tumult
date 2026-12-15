@@ -24,6 +24,7 @@ SCRIPT = Path(__file__).with_name("starmap-check.py")
 DEMO_TOPOLOGY = Path(__file__).parent.parent / "demo" / "kronika" / "topology.toml"
 DEMO_CHECK = Path(__file__).with_name("demo-check.sh")
 JOURNAL_CHECK = Path(__file__).with_name("check-proof-journals.py")
+JOURNAL_READER = Path(__file__).parent.parent / "labs/kit/labkit/journal_reader.py"
 DR_CHECK = Path(__file__).with_name("dr-check.py")
 INCIDENT_CHECK = Path(__file__).with_name("incident-check.py")
 COMPOSE_FILE = Path(__file__).parent.parent / "docker" / "docker-compose.kronika.yml"
@@ -780,6 +781,10 @@ class Checkout:
         self.env_file.write_text(
             f"KRONIKA_BOOTSTRAP_TOKEN={ENV_TOKEN}\nKRONIKA_HOST_HTTP_PORT=1\n"
         )
+        # The journal check reads journals with the reader the labs share.
+        reader = self.root / JOURNAL_READER.relative_to(JOURNAL_CHECK.parents[1])
+        reader.parent.mkdir(parents=True)
+        shutil.copy(JOURNAL_READER, reader)
         # scripts/test-dr-check.py checks the DR check itself.
         (self.root / "scripts" / DR_CHECK.name).write_text(FAKE_DR_CHECK)
         self.dr_record = Path(directory) / "dr-calls"
@@ -1621,6 +1626,8 @@ class DemoCheckStackTests(unittest.TestCase):
                 f"{root}/docker/docker-compose.demo.yml",
                 "-f",
                 f"{root}/docker/docker-compose.kronika.yml",
+                "-f",
+                f"{root}/docker/docker-compose.labs.yml",
             ],
         )
 

@@ -1,18 +1,19 @@
 # One-command Tumult analytics demo: tumultd + REAL tumult chaos experiments + the
 # web UI.
 #
-# This file and docker-compose.demo.yml are one compose project,
-# tumult-demo, on one network: the default network of the project, which
-# the demo file names `tumult-demo`. The services here name no network, so
-# they join it. Start them from the repository root with both files:
+# This file, docker-compose.demo.yml and docker-compose.labs.yml are one
+# compose project, tumult-demo, on one network: the default network of the
+# project, which the demo file names `tumult-demo`. The services here name
+# no network, so they join it. Start them from the repository root with the
+# three files:
 #
-#   make demo      # writes the secrets to .env, starts Krönika and the demo
-#                  # system next to it (scripts/demo-up.sh)
+#   make demo      # writes the secrets to .env, starts Krönika, the demo
+#                  # system and the learn labs next to it (scripts/demo-up.sh)
 #
 # By hand, with the three KRONIKA_* values in .env (see ../.env.example):
 #   docker compose --env-file .env -p tumult-demo \
 #     -f docker/docker-compose.demo.yml -f docker/docker-compose.kronika.yml \
-#     up -d tumultd seed report
+#     -f docker/docker-compose.labs.yml up -d tumultd seed report
 #
 # The collector of the demo sends its traces and the host it runs on to
 # tumultd here, and tumult-mcp sends the journals of its runs.

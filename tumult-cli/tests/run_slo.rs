@@ -137,6 +137,46 @@ fn the_journal_of_a_run_given_the_slo_says_what_the_outage_cost_it() {
 }
 
 #[test]
+fn a_check_of_the_journal_reads_the_probes_the_run_read_for_an_slo_that_names_routes() {
+    let lab = Lab::with_state("ok");
+    // An SLO from Krönika names routes, and no probe of the run has one as
+    // its name.
+    let routes = SLO.replace(
+        "  source: spans\n",
+        "  source: spans\n  operations: [GET /orders]\n",
+    );
+    std::fs::write(lab.path("lab.slo.yaml"), routes).expect("SLO file");
+    let output = lab
+        .run_command(&outage_naming("lab-availability"))
+        .args(["--slo", "lab.slo.yaml"])
+        .output()
+        .expect("run tumult");
+    let journal = lab.journal(&output);
+    let impact = &journal.slo_impacts[0];
+    assert_eq!(impact.probes, ["steady"], "{impact:?}");
+
+    let check = lab.tumult(&["slo", "check", "lab.slo.yaml", "--journal", "journal.toon"]);
+
+    let printed = String::from_utf8_lossy(&check.stdout);
+    let valid = impact.valid_events;
+    let read = format!(
+        "Read {valid} samples of the probes steady\nAttainment: {}",
+        percent_of(valid - impact.bad_events, valid)
+    );
+    assert!(printed.contains(&read), "{read}\n{printed}");
+    assert_eq!(check.status.code(), Some(1), "the outage missed the target");
+}
+
+/// `good` of `valid` as `tumult slo check` prints it, with the counts.
+fn percent_of(good: u64, valid: u64) -> String {
+    #[allow(clippy::cast_precision_loss)] // a few samples
+    let share = good as f64 / valid as f64 * 100.0;
+    let text = format!("{share:.2}");
+    let text = text.trim_end_matches('0').trim_end_matches('.');
+    format!("{text} % ({good} good of {valid})")
+}
+
+#[test]
 fn the_summary_of_a_run_given_the_slo_says_what_the_run_cost_it() {
     let lab = Lab::with_state("ok");
     std::fs::write(lab.path("lab.slo.yaml"), SLO).expect("SLO file");

@@ -8,6 +8,10 @@
 # (session-cache) is deliberately left out. Loaded by tumultd from
 # /data/org.yaml (the default `<db dir>/org.yaml`; override with
 # KRONIKA_ORG_FILE).
+#
+# The learn labs of the demo stack have a domain of their own: lab. Each
+# lab experiment has a title that starts with "lab ", so its runs belong to
+# the team learners.
 nodes:
   - {name: platform, kind: domain}
   - {name: edge, kind: unit, parent: platform}
@@ -16,6 +20,8 @@ nodes:
   - {name: edge-team, kind: team, parent: edge}
   - {name: runtime-team, kind: team, parent: compute}
   - {name: data-team, kind: team, parent: data}
+  - {name: lab, kind: domain}
+  - {name: learners, kind: team, parent: lab}
 assignments:
   - team: edge-team
     targets: ["cdn*"]
@@ -33,33 +39,45 @@ assignments:
     entities: ["cif-0002", "cif-0004"]
     criticality:
       "message-queue dependency loss — restart fails": high
+  - team: learners
+    targets: ["lab *"]
 defaults: {weight: 1.0, stale_days: 30}
 
-# Function register for the DORA score (docs/guides/dora-score.md): one
-# legal entity under the simplified framework and three functions bound to
-# the demo systems by service name. "order-archive" is declared on the
-# critical function but nothing in the demo reports under that name: it is
-# deliberately uninstrumented, so the score page shows the level capped by
-# svc:order-archive until telemetry or a test for it arrives. The critical
-# function also binds demo-postgres, the orders database of the demo app.
-# The DR examples of `make demo-check` test it and report to a daemon that
-# reads this file, so their restore counts for the plan scenario
-# backup_restore of the function. Without them demo-postgres sends nothing
-# here, as order-archive does. The seed imports one made-up incident
-# (incidents/demo-incident.json), so the incident feed is connected and
-# the incident rows read it. Listing a feed under `feeds` records the
-# declaration and changes no score. Each function
-# also has the fields of the register of information (RoI): a licensed
-# activity, the impact of losing it, the reasons for its tier, and its code
-# in the RoI. `tumult org check` checks them against the EBA lists.
+# Function register for the DORA score (docs/guides/dora-score.md): two
+# legal entities. Demo Firm is under the simplified framework, with three
+# functions bound to the demo systems by service name. "order-archive" is
+# declared on the critical function but nothing in the demo reports under
+# that name: it is deliberately uninstrumented, so the score page shows the
+# level capped by svc:order-archive until telemetry or a test for it
+# arrives. The critical function also binds demo-postgres, the orders
+# database of the demo app. The DR examples of `make demo-check` test it
+# and report to a daemon that reads this file, so their restore counts for
+# the plan scenario backup_restore of the function. Without them
+# demo-postgres sends nothing here, as order-archive does. The seed imports
+# one made-up incident (incidents/demo-incident.json), so the incident feed
+# is connected and the incident rows read it. Listing a feed under `feeds`
+# records the declaration and changes no score. Each function also has the
+# fields of the register of information (RoI): a licensed activity, the
+# impact of losing it, the reasons for its tier, and its code in the RoI.
+# `tumult org check` checks them against the EBA lists.
+#
+# Tumult Learning Lab is the made-up firm of the learn labs, under the full
+# framework. Its functions bind the targets of the labs, so a lab run counts
+# for the lab and never for Demo Firm. With two legal entities, each
+# function names its own (lei).
 legal_entities:
   - lei: 529900T8BM49AURSDO55
     name: Demo Firm
     profile: simplified
     feeds: []
+  - lei: TMLT00LEARNLAB000165
+    name: Tumult Learning Lab
+    profile: full
+    feeds: []
 functions:
   - id: cif-0001
     name: Order processing
+    lei: 529900T8BM49AURSDO55
     tier: critical
     licensed_activities: [payment-services]
     impact: high
@@ -70,6 +88,7 @@ functions:
     services: ["api-worker*", order-archive, demo-postgres]
   - id: cif-0002
     name: Messaging
+    lei: 529900T8BM49AURSDO55
     tier: important
     licensed_activities: [supporting-function]
     impact: medium
@@ -79,6 +98,7 @@ functions:
     services: ["message-queue*", "config-service*"]
   - id: cif-0003
     name: Batch settlement
+    lei: 529900T8BM49AURSDO55
     tier: important
     licensed_activities: [payment-services]
     impact: medium
@@ -86,3 +106,38 @@ functions:
     roi_code: F3
     org_unit: platform/compute
     services: ["batch-worker*"]
+  # The shop of the performance lab.
+  - id: lab-0001
+    name: Checkout
+    lei: TMLT00LEARNLAB000165
+    tier: critical
+    licensed_activities: [payment-services]
+    impact: high
+    reasons: Learners cannot buy in the shop while it is down.
+    roi_code: F1
+    org_unit: lab
+    services: [shop]
+  # The orders app of the DR lab and its database pair.
+  - id: lab-0002
+    name: Lab orders
+    lei: TMLT00LEARNLAB000165
+    tier: critical
+    licensed_activities: [payment-services]
+    impact: high
+    reasons: New orders are lost while it is down.
+    roi_code: F2
+    org_unit: lab
+    rto_s: 30
+    rpo_s: 10
+    services: [dr-orders, lab-pg-primary, lab-pg-standby]
+  # The teaching API of the chaos lab.
+  - id: lab-0003
+    name: Teaching API
+    lei: TMLT00LEARNLAB000165
+    tier: important
+    licensed_activities: [supporting-function]
+    impact: medium
+    reasons: The lessons of the chaos lab cannot run while it is down.
+    roi_code: F3
+    org_unit: lab
+    services: [chaos-target]

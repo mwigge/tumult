@@ -5,18 +5,19 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#132c32" />
     <title>Tumult Chaos Lab · Learn by breaking things</title>
-    <link rel="stylesheet" href="/kit/shell.css" />
-    <script src="/app.js" type="module"></script>
+    <link rel="stylesheet" href="kit/shell.css" />
+    <script src="app.js" type="module"></script>
   </head>
   <body>
     <a class="skip-link" href="#main">Skip to experiments</a>
     <header class="app-header">
-      <a class="brand" href="/" aria-label="Tumult Chaos Lab home"
+      <a class="brand" href="./" aria-label="Tumult Chaos Lab home"
         ><span class="brand-mark" aria-hidden="true">↯</span
         ><span>TUMULT <span class="brand-light">CHAOS LAB</span></span></a
       >
       <div class="header-actions">
-        <a class="button quiet" href="/guide.html">Learning guide</a>
+        <a id="all-labs" class="button quiet" href="../" hidden>All labs</a>
+        <a class="button quiet" href="guide.html">Learning guide</a>
         <span class="local-badge">LOCAL SANDBOX</span
         ><button id="settings-open" class="button quiet">AI settings</button>
       </div>
@@ -35,6 +36,13 @@
           <span class="eyebrow">YOUR LAB</span>
           <p id="engine-status">Connecting to Tumult…</p>
           <p id="target-status">Checking the sandbox…</p>
+          <div id="reset-panel" hidden>
+            <p id="reset-help"></p>
+            <button id="lab-reset" class="button secondary" type="button">
+              Reset the lab
+            </button>
+            <p id="reset-status" role="status" hidden></p>
+          </div>
           <span class="status-caption">Guided experiments need no AI key.</span>
         </aside>
       </section>
@@ -83,6 +91,25 @@
             <h4>What you’ll learn</h4>
             <ul id="scenario-learning"></ul>
             <div class="run-controls">
+              <fieldset id="prediction" class="question">
+                <legend>
+                  Your prediction: what happens to the objective while the fault
+                  is on?
+                </legend>
+                <label class="arm-label"
+                  ><input type="radio" name="prediction" value="unaffected" />
+                  <span
+                    >It holds: every request succeeds within 200 ms.</span
+                  ></label
+                ><label class="arm-label"
+                  ><input type="radio" name="prediction" value="deviated" />
+                  <span>It breaks while the fault is on.</span></label
+                >
+                <p class="small muted">
+                  Tumult saves your prediction in the journal of the run and
+                  judges it.
+                </p>
+              </fieldset>
               <label class="arm-label"
                 ><input id="armed" type="checkbox" />
                 <span
@@ -138,9 +165,39 @@
               <h4 id="verdict-title"></h4>
               <p id="verdict-explanation"></p>
             </div>
+            <div id="prediction-panel" class="checks" hidden>
+              <h4>Your prediction</h4>
+              <p id="prediction-said" class="small"></p>
+              <p id="prediction-result" class="small"></p>
+            </div>
+            <div id="checks-panel" class="checks" hidden>
+              <h4 id="checks-title">Journal checks</h4>
+              <p class="small muted">
+                Each check of the lesson reads one fact from the Tumult journal
+                of this run.
+              </p>
+              <ul
+                id="run-checks"
+                class="check-list"
+                aria-labelledby="checks-title"
+              ></ul>
+            </div>
+            <div id="kronika-panel" class="checks" hidden>
+              <h4 id="kronika-title">Krönika</h4>
+              <p id="kronika-status" class="small"></p>
+              <a
+                id="kronika-link"
+                class="button secondary"
+                target="_blank"
+                rel="noopener noreferrer"
+                hidden
+                >Open the run in Krönika</a
+              >
+            </div>
             <div class="evidence-actions">
               <button id="run-stop" class="button danger" hidden>
                 Stop experiment</button
+              ><button id="next-step" class="button primary" hidden></button
               ><a id="export-run" class="button secondary" hidden
                 >Export evidence</a
               ><a id="export-experiment" class="button quiet" hidden

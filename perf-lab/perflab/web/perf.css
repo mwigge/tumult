@@ -1,0 +1,34 @@
+/* The performance lab on top of the kit shell (kit/shell.css): the bars of
+   the windows of a load, and two builds side by side. */
+
+.window-chart {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 120px;
+  padding-top: 0.5rem;
+  border-bottom: 1px solid var(--line);
+}
+.window-bar {
+  flex: 1 1 0;
+  min-width: 2px;
+  min-height: 1px;
+  background: var(--teal);
+  border-radius: 2px 2px 0 0;
+}
+/* A window whose p95 is over the p95 the lesson promises. */
+.window-bar.over {
+  background: #986139;
+}
+.window-axis {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 0.25rem;
+  font-size: 0.7rem;
+  color: var(--muted);
+}
+/* The baseline and the new build of a comparison, in two columns. */
+.compare-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin-bottom: 0.5rem;
+}

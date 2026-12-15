@@ -6,7 +6,7 @@
 # folder, as a clean clone has it: no .env and no demo-out. In that copy:
 #   1. make demo. check.py first: .env is for its owner only and holds every
 #      secret, SIGNOZ and COMPOSE_PROFILES; each address make demo printed
-#      answers (Krönika, the control panel, SigNoz, the demo app, MCP); the
+#      answers (Krönika, the labs shell, SigNoz, the demo app, MCP); the
 #      hints say where the password of admin is; TUMULT_MCP_DAEMON_TOKEN is
 #      an operator token of demo-mcp, not the bootstrap token, and
 #      tumult-mcp runs with it; a run in tumult-mcp lands in Krönika, and
@@ -22,9 +22,9 @@
 #
 #   bash scripts/proof/demo-up/proof.sh [run-number]
 #
-# Needs docker with compose v2, git, make, python3, and about 10 GB of
+# Needs docker with compose v2, git, make, python3, and about 11 GB of
 # memory for the limits of the stack. The ports 5433, 8080, 2222, 3100,
-# 3301, 8088, 18888, 14317 and 14318 of 127.0.0.1 must be free, and no
+# 3301, 8087, 8088, 18888, 14317 and 14318 of 127.0.0.1 must be free, and no
 # container of another project may have a name of the stack. A project
 # tumult-demo that is there already, with containers or volumes, is left
 # alone unless PROOF_REPLACE=1: then it is removed with its data first. The
@@ -78,7 +78,7 @@ ready() {
             return 1
         fi
     done
-    for port in 5433 8080 2222 3100 3301 8088 18888 14317 14318; do
+    for port in 5433 8080 2222 3100 3301 8087 8088 18888 14317 14318; do
         python3 - "$port" <<'PY' && continue
 import socket
 import sys
@@ -123,7 +123,7 @@ save_logs() {
     [[ -f "$clone/.env" && ! -f "$work/compose-run$run.log" ]] || return 0
     docker compose --env-file "$clone/.env" -p "$project" \
         -f "$clone/docker/docker-compose.demo.yml" -f "$clone/docker/docker-compose.kronika.yml" \
-        logs --no-color >"$work/compose-run$run.log" 2>&1 || true
+        -f "$clone/docker/docker-compose.labs.yml" logs --no-color >"$work/compose-run$run.log" 2>&1 || true
 }
 
 finish() {

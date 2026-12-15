@@ -4,11 +4,12 @@
 #   demo-postgres  →  demo-app (axum, OTel)  ←  demo-traffic (load)
 #   demo-postgres-standby (streams from demo-postgres; the failover target)
 #   tumult-collector → signoz, and tumultd of Krönika (traces and the host)
-#   tumult-mcp (the platform, MCP/HTTP)  ←  demo-control-panel (web UI)
+#   tumult-mcp (the platform, MCP/HTTP)  ←  the Tour of the learn labs (web UI)
 #   demo-sshd (ssh fault target)
 #
-# This file and docker-compose.kronika.yml are one compose project,
-# tumult-demo, on one network. The repo Makefile starts them together:
+# This file, docker-compose.kronika.yml and docker-compose.labs.yml (the
+# learn labs on 8088) are one compose project, tumult-demo, on one network.
+# The repo Makefile starts them together:
 #   make demo        Build + up, import dashboards, run the fault sweep, print URLs
 #   make demo-down   Tear down + remove volumes, Krönika data too
 #   make demo-check  Headless smoke test (delete all data, start, sweep, check Krönika)
@@ -303,36 +304,6 @@ services:
         limits:
           cpus: "4"
           memory: 1G
-    restart: unless-stopped
-
-  # ── Control panel — the web UI, an MCP client of tumult-mcp ───────
-  demo-control-panel:
-    build:
-      context: ..
-      dockerfile: docker/Dockerfile.demo-control-panel
-    container_name: demo-control-panel
-    ports:
-      - "127.0.0.1:8088:8088"
-    environment:
-      MCP_URL: http://tumult-mcp:3100
-      TUMULT_MCP_TOKEN: ${TUMULT_MCP_TOKEN:-tumult-demo}
-      DEMO_EXPERIMENTS_DIR: /demo/experiments
-      SIGNOZ_URL: http://localhost:3301
-      # Compliance card corpus: the /journals volume the fault sweep writes into
-      # (resolved inside tumult-mcp, which runs tumult_compliance server-side).
-      DEMO_JOURNALS_DIR: /journals
-      # Framework the Compliance + ChaosGraph cards report against.
-      DEMO_COMPLIANCE_FRAMEWORK: dora
-    volumes:
-      - ../demo/experiments:/demo/experiments:ro
-    depends_on:
-      tumult-mcp:
-        condition: service_started
-    deploy:
-      resources:
-        limits:
-          cpus: "0.5"
-          memory: 128M
     restart: unless-stopped
 
   # ── Traffic generator — baseline load on demo-app ────────────────

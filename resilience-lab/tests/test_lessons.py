@@ -1,0 +1,354 @@
+"""The lessons of the resilience lab: the manifest, the experiment, the SLO
+file and the checks, judged on the journal of the lesson (tests/journals,
+see conftest)."""
+
+import copy
+import json
+import re
+import shutil
+from pathlib import Path
+
+import pytest
+import yaml
+from conftest import PAYDAY
+
+from drlab.engine import fill_values
+from labkit import journal_reader
+from labkit.journal import check_results, journal_facts
+from labkit.manifest import ManifestError
+from reslab.engine import LESSONS, lesson_plan, load_lessons, slo_values
+
+REPO = Path(__file__).resolve().parents[2]
+FOLDER = LESSONS.parent
+# The values the lab fills in for each run (ResilienceLab._experiment_text).
+VALUES = {
+    "python",
+    "helper",
+    "dr_helper",
+    "shop_helper",
+    "checkout",
+    "orders",
+    "ledger",
+}
+
+
+@pytest.fixture(scope="module")
+def manifest():
+    return load_lessons()
+
+
+@pytest.fixture(scope="module")
+def lesson(manifest):
+    return manifest.lesson("payday-failover")
+
+
+@pytest.fixture(scope="module")
+def experiment(lesson):
+    return journal_reader.read_toon(lesson.experiment_file.read_text())
+
+
+def org_function(function_id: str) -> dict:
+    org = yaml.safe_load((REPO / "demo/kronika/org.yaml").read_text())
+    return next(item for item in org["functions"] if item["id"] == function_id)
+
+
+def test_the_resilience_lab_starts_with_the_payday_failover(manifest, lesson):
+    assert manifest.lab == "resilience"
+    assert [(item.id, item.order, item.requires) for item in manifest.lessons] == [
+        ("payday-failover", 1, [])
+    ]
+    assert lesson.title == "Payday failover"
+    assert [phase.id for phase in lesson.phases] == ["prepare", "run", "judge"]
+    assert lesson.timeout_s == 300
+    assert lesson.slo == (FOLDER / "slos/checkout.slo.yaml").resolve()
+
+
+def test_each_check_of_the_lesson_passes_on_the_journal_of_its_run(lesson):
+    results = check_results(lesson, journal_facts(PAYDAY))
+    assert [(check["fact"], check["passed"]) for check in results] == [
+        ("status", True),
+        ("hypothesis_after", True),
+        ("objectives.rto", True),
+        ("rto_measured_s", True),
+        ("objectives.rpo", True),
+        ("objectives.back-to-normal", True),
+        ("step.orders-app-writes-to-the-standby", True),
+        ("windows.cover_outage", True),
+        ("windows.with_errors_during_outage", True),
+        ("slo.lab-checkout-availability.downtime_seen_s", True),
+        ("slo.lab-checkout-availability.budget_burned", True),
+        ("slo.lab-checkout-availability.rts_met", True),
+    ]
+
+
+@pytest.mark.parametrize(
+    "old,new,fact",
+    [
+        # A run that never failed over: the orders app writes to the primary.
+        (
+            '"orders-app-writes-to-the-standby",probe,succeeded,1797252549735893916,63,"lab-pg-standby:5432"',
+            '"orders-app-writes-to-the-standby",probe,succeeded,1797252549735893916,63,"lab-pg-primary:5432"',
+            "step.orders-app-writes-to-the-standby",
+        ),
+        # An outage that costs more than 1 % of the budget.
+        (
+            "budget_burned: 0.0008157422680082629",
+            "budget_burned: 0.0213",
+            "slo.lab-checkout-availability.budget_burned",
+        ),
+        # A load that ended before the checkout came back.
+        (
+            "  recovered_at_ns: 1797252550576143617",
+            "  recovered_at_ns: 1797252590576143617",
+            "windows.cover_outage",
+        ),
+        # The RPO is over its target.
+        (
+            "      observed: 0.3\n      state: met\n      margin: 4.7",
+            "      observed: 6.3\n      state: breached\n      margin: -1.3",
+            "objectives.rpo",
+        ),
+    ],
+    ids=["no-failover", "budget", "windows", "rpo"],
+)
+def test_a_run_that_did_not_teach_the_lesson_fails_the_check_that_says_so(
+    tmp_path, lesson, old, new, fact
+):
+    text = PAYDAY.read_text()
+    assert text.count(old) == 1, old
+    path = tmp_path / "journal.toon"
+    path.write_text(text.replace(old, new))
+    failed = [
+        check["fact"]
+        for check in check_results(lesson, journal_facts(path))
+        if not check["passed"]
+    ]
+    assert failed == [fact]
+
+
+def test_the_experiment_tests_the_checkout_of_the_lab_shop_under_load(experiment):
+    assert experiment["title"].startswith("lab resilience ")
+    assert experiment["kind"] == "dr"
+    # The function Checkout of Tumult Learning Lab is critical, so the
+    # downtime limb of RTS 2024/1772 holds for it.
+    assert org_function("lab-0001")["services"] == ["shop"]
+    assert experiment["target"] == {
+        "system": "shop",
+        "technology": "http",
+        "environment": "lab",
+        "criticality": org_function("lab-0001")["tier"],
+    }
+    assert experiment["load"] == {
+        "tool": "oha",
+        "script": "${checkout}",
+        "vus": 4,
+        "duration_s": 60,
+        "profile": {"type": "soak", "sample_interval_s": 2},
+    }
+    assert (experiment["rto_target_s"], experiment["rpo_target_s"]) == (30, 5)
+    assert experiment["regulatory"]["scenarios"] == ["switchover", "ict_asset_failure"]
+
+
+def test_the_method_lasts_longer_than_the_load(experiment):
+    # The load ends after its last window only when the method runs that
+    # long: a window that never ran would make the run deviated.
+    method = {step["name"]: step for step in experiment["method"]}
+    writes = method["write-under-load"]["provider"]["arguments"]["duration"]
+    decide = method["orders-app-lost-the-primary"]["pause_after_s"]
+    hold = float(method["hold-for-the-load"]["provider"]["arguments"][2])
+    assert writes + decide + hold > experiment["load"]["duration_s"]
+    # The outage falls well inside the load: after 15 s, for about 12 s.
+    assert writes + decide < experiment["load"]["duration_s"] / 2
+
+
+def test_the_switch_is_the_promote_of_the_postgres_plugin(experiment):
+    # Only a run of tumult-db-postgres promote-replica counts for the
+    # switchover row of DORA.
+    promote = next(
+        step for step in experiment["method"] if step["name"] == "promote-the-standby"
+    )
+    assert promote["provider"]["plugin"] == "tumult-db-postgres"
+    assert promote["provider"]["function"] == "promote-replica"
+    assert promote["provider"]["arguments"]["pg_host"] == "lab-pg-standby"
+
+
+def test_the_experiment_names_the_values_the_lab_fills_in_and_no_other(lesson):
+    text = lesson.experiment_file.read_text()
+    assert set(re.findall(r"\$\{(\w+)\}", text)) == VALUES
+    filled = fill_values(text, {name: f"/value/{name}" for name in VALUES})
+    assert "${" not in filled
+    journal_reader.read_toon(filled)
+
+
+def test_the_slo_file_is_an_slo_an_objective_of_the_experiment_names(
+    lesson, experiment
+):
+    slo = yaml.safe_load(lesson.slo.read_text())
+    assert slo["id"] == "lab-checkout-availability"
+    assert (slo["service"], slo["environment"]) == ("shop", "lab")
+    assert slo["function"] == "lab-0001"
+    # Each sample of the probe checkout is one event of the SLO.
+    assert slo["sli"]["kind"] == "availability"
+    assert slo["sli"]["operations"] == ["checkout"]
+    assert slo["objective"] == {"target": 0.995, "window_days": 30}
+    assert [alert["name"] for alert in slo["alerting"]] == ["page", "ticket"]
+    named = [item for item in experiment["nfr"] if item.get("slo")]
+    assert [(item["id"], item["slo"]) for item in named] == [
+        ("back-to-normal", "lab-checkout-availability")
+    ]
+    assert slo_values(lesson.slo) == {
+        "id": "lab-checkout-availability",
+        "target": "0.995",
+        "window_days": "30",
+    }
+
+
+def test_the_plan_of_the_lesson_names_its_load_its_steps_and_its_slo(lesson):
+    plan = lesson_plan(lesson)
+    assert plan["system"] == "shop"
+    assert (plan["users"], plan["seconds"], plan["window_s"]) == (4, 60, 2)
+    assert plan["slo"] == {
+        "id": "lab-checkout-availability",
+        "target": 0.995,
+        "window_days": 30,
+    }
+
+
+def test_the_right_answer_is_the_second_choice(lesson):
+    assert lesson.predict.choices.index(lesson.predict.answer) == 1
+
+
+def test_the_lesson_resets_the_pair_and_switches_the_shop_before_and_after(lesson):
+    before = [(hook.target, hook.call, hook.body) for hook in lesson.before]
+    after = [(hook.target, hook.call, hook.body) for hook in lesson.after]
+    pair = [
+        ("lab-pg-standby", "/stop", {"mode": "fast"}),
+        ("lab-pg-primary", "/start", {}),
+        ("lab-pg-standby", "/reset", {}),
+    ]
+    assert before == pair + [
+        ("shop", "/admin/build", {"build": "1.0.0", "downstream": True})
+    ]
+    # The shop goes back first, so a failed reset of the pair leaves the
+    # performance lab a shop that works alone.
+    assert after == [("shop", "/admin/build", {"build": "1.0.0"})] + pair
+
+
+def copy_lab(tmp_path: Path) -> Path:
+    """A copy of the folder of the lessons; the path of its manifest."""
+    folder = tmp_path / "reslab"
+    shutil.copytree(FOLDER, folder, ignore=shutil.ignore_patterns("__pycache__", "web"))
+    return folder / "lessons.json"
+
+
+def broken(tmp_path: Path, change) -> ManifestError:
+    """The error a changed copy of the manifest gives."""
+    path = copy_lab(tmp_path)
+    manifest = json.loads(path.read_text())
+    change(manifest["lessons"][0], path.parent)
+    path.write_text(json.dumps(manifest))
+    with pytest.raises(ManifestError) as refused:
+        load_lessons(path)
+    return refused.value
+
+
+def experiment_text(folder: Path, old: str, new: str) -> None:
+    path = folder / "experiments/payday-failover.toon"
+    text = path.read_text()
+    assert text.count(old) == 1, old
+    path.write_text(text.replace(old, new))
+
+
+@pytest.mark.parametrize(
+    "field,words,change",
+    [
+        (
+            "lessons[0].slo",
+            "the SLO file names the SLO lab-other, and no objective of the "
+            "experiment names it (lab-checkout-availability)",
+            lambda lesson, folder: (folder / "slos/checkout.slo.yaml").write_text(
+                (folder / "slos/checkout.slo.yaml")
+                .read_text()
+                .replace("id: lab-checkout-availability", "id: lab-other")
+            ),
+        ),
+        (
+            "lessons[0].slo",
+            "there is no file slos/none.slo.yaml in the lab folder",
+            lambda lesson, folder: lesson.update(slo="slos/none.slo.yaml"),
+        ),
+        (
+            "lessons[0].slo",
+            "must be a path inside the lab folder",
+            lambda lesson, folder: lesson.update(slo="../outside.slo.yaml"),
+        ),
+        (
+            "lessons[0].slo",
+            "Field required",
+            lambda lesson, folder: lesson.pop("slo"),
+        ),
+        (
+            "lessons[0].experiment",
+            "tests the shop through a failover: kind dr, target.system shop",
+            lambda lesson, folder: experiment_text(
+                folder, "  system: shop\n", "  system: dr-orders\n"
+            ),
+        ),
+        (
+            "lessons[0].experiment",
+            "tests the shop through a failover",
+            lambda lesson, folder: experiment_text(
+                folder, "kind: dr\n", "kind: chaos\n"
+            ),
+        ),
+        (
+            "lessons[0].experiment",
+            "loads the checkout of the shop with oha: load.script ${checkout}",
+            lambda lesson, folder: experiment_text(
+                folder, "  script: ${checkout}\n", "  script: ${orders}\n"
+            ),
+        ),
+        (
+            "lessons[0].experiment",
+            "loads the shop in windows: a soak profile with sample_interval_s",
+            lambda lesson, folder: experiment_text(
+                folder, "    sample_interval_s: 2\n", ""
+            ),
+        ),
+        (
+            "lessons[0].before[3].target",
+            "the lab has no target chaos-target to call",
+            lambda lesson, folder: lesson["before"][3].update(target="chaos-target"),
+        ),
+    ],
+    ids=[
+        "slo-of-no-objective",
+        "slo-missing",
+        "slo-outside",
+        "slo-not-named",
+        "other-system",
+        "not-dr",
+        "load-elsewhere",
+        "no-windows",
+        "hook-to-another-target",
+    ],
+)
+def test_a_broken_lesson_stops_the_lab_and_names_the_field(
+    tmp_path, field, words, change
+):
+    refused = broken(tmp_path, change)
+    assert field in refused.fields
+    assert words in str(refused)
+
+
+def test_a_lesson_with_no_run_is_not_a_lesson_of_this_lab(tmp_path):
+    def read_lesson(lesson: dict, folder: Path) -> None:
+        for name in ("experiment", "phases", "checks", "before", "after", "timeout_s"):
+            lesson.pop(name)
+        lesson.update(
+            kind="read",
+            questions=[copy.deepcopy(lesson["predict"])],
+        )
+
+    refused = broken(tmp_path, read_lesson)
+    assert "the resilience lab has lessons that run only" in str(refused)

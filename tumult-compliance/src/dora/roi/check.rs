@@ -502,9 +502,17 @@ functions:
             .iter()
             .map(|(id, code)| (id.as_str(), code.as_str()))
             .collect();
+        // Each legal entity numbers its own functions: Demo Firm and the lab.
         assert_eq!(
             codes,
-            BTreeMap::from([("cif-0001", "F1"), ("cif-0002", "F2"), ("cif-0003", "F3")])
+            BTreeMap::from([
+                ("cif-0001", "F1"),
+                ("cif-0002", "F2"),
+                ("cif-0003", "F3"),
+                ("lab-0001", "F1"),
+                ("lab-0002", "F2"),
+                ("lab-0003", "F3"),
+            ])
         );
     }
 }

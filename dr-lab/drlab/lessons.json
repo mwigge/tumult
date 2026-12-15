@@ -1,0 +1,388 @@
+{
+  "format": "tumult-lab-lessons/v2",
+  "lab": "dr",
+  "lessons": [
+    {
+      "id": "backup-restore",
+      "order": 1,
+      "title": "Back up and restore",
+      "description": "Back up the orders database, lose it, and restore the backup while the orders app goes on trying to write.",
+      "teaches": "A backup counts once a restore proves it. The RTO runs from the first order that fails to the first that works again. The orders written after the backup are lost: that is the RPO.",
+      "experiment": "experiments/backup-restore.toon",
+      "phases": [
+        { "id": "prepare", "title": "Check the pair" },
+        { "id": "run", "title": "Back up, lose, restore" },
+        { "id": "judge", "title": "Read the journal" }
+      ],
+      "checks": [
+        { "fact": "status", "op": "equals", "value": "completed" },
+        { "fact": "hypothesis_after", "op": "equals", "value": true },
+        { "fact": "objectives.rto", "op": "equals", "value": "met" },
+        { "fact": "rto_measured_s", "op": "at_least", "value": 1 },
+        { "fact": "objectives.rpo", "op": "equals", "value": "met" },
+        { "fact": "rpo_measured_s", "op": "at_least", "value": 3 }
+      ],
+      "timeout_s": 300,
+      "predict": {
+        "id": "what-is-lost",
+        "prompt": "The backup runs, then the orders go on for 4 more seconds. Then the database is lost and the backup is restored. Which orders does the restore lose?",
+        "choices": [
+          "None: the restore brings back every order",
+          "The orders written after the backup",
+          "Every order"
+        ],
+        "answer": "The orders written after the backup",
+        "explain": "A backup is a copy of one moment. The orders written after it are nowhere else, so the restore loses them. That loss is the RPO: about 4 seconds here, and the time the backup took."
+      }
+    },
+    {
+      "id": "rto-rpo",
+      "order": 2,
+      "title": "RTO and RPO in depth",
+      "description": "The same restore, with targets this lesson sets: an RTO of 20 s and an RPO of 10 s. The lesson waits 6 seconds before the restore, as a team that must first notice the loss.",
+      "teaches": "The RTO is the time the orders app takes no orders: from the first read that fails to the first read that passes again. The time to notice the loss counts, not only the restore. The RPO is the orders written after the backup.",
+      "requires": ["backup-restore"],
+      "experiment": "experiments/rto-rpo.toon",
+      "phases": [
+        { "id": "prepare", "title": "Check the pair" },
+        { "id": "run", "title": "Back up, lose, wait, restore" },
+        { "id": "judge", "title": "Read the journal" }
+      ],
+      "checks": [
+        { "fact": "status", "op": "equals", "value": "completed" },
+        { "fact": "hypothesis_after", "op": "equals", "value": true },
+        { "fact": "objectives.rto", "op": "equals", "value": "met" },
+        { "fact": "rto_measured_s", "op": "at_least", "value": 5 },
+        { "fact": "objectives.rpo", "op": "equals", "value": "met" },
+        { "fact": "rpo_measured_s", "op": "at_least", "value": 3 }
+      ],
+      "timeout_s": 300,
+      "predict": {
+        "id": "what-the-rto-measures",
+        "prompt": "The database is lost. The lesson waits 6 seconds, as a team that must first notice the loss, and then restores the backup. What does the RTO measure?",
+        "choices": [
+          "Only the restore, from its start to its end",
+          "From the first order that fails to the first order that works again",
+          "From the backup to the end of the restore"
+        ],
+        "answer": "From the first order that fails to the first order that works again",
+        "explain": "The RTO is the time the orders app took no orders. The clock starts at the first read that saw it down and stops at the first read where it took orders again. The 6 seconds of waiting count, and so does the restore."
+      },
+      "auditor": "An auditor reads the date of the test, the targets you set and what the run measured. DORA Art. 12(2) asks that backups are tested with a restore, and Art. 12(6) asks for RTO and RPO targets that are met. This run shows both targets met."
+    },
+    {
+      "id": "missed-target",
+      "order": 3,
+      "title": "A missed target",
+      "description": "The restore of the lesson before, with a backup that is 15 seconds old when the database is lost: older than the RPO target of 10 s allows. The run misses its target on purpose.",
+      "teaches": "A restore that works can still miss its target. A missed blocking target makes the run deviated, and that is evidence too: an auditor reads the miss, and expects a fix and a new test.",
+      "requires": ["rto-rpo"],
+      "experiment": "experiments/missed-target.toon",
+      "phases": [
+        { "id": "prepare", "title": "Check the pair" },
+        { "id": "run", "title": "Back up, wait 15 s, lose, restore" },
+        { "id": "judge", "title": "Read the journal" }
+      ],
+      "checks": [
+        { "fact": "status", "op": "equals", "value": "deviated" },
+        { "fact": "hypothesis_after", "op": "equals", "value": true },
+        { "fact": "objectives.rto", "op": "equals", "value": "met" },
+        { "fact": "objectives.rpo", "op": "equals", "value": "breached" },
+        { "fact": "rpo_measured_s", "op": "at_least", "value": 11 }
+      ],
+      "timeout_s": 300,
+      "predict": {
+        "id": "what-tumult-says",
+        "prompt": "The backup is 15 seconds old when the database is lost. The RPO target is 10 seconds. The restore works, and the orders app comes back in time. What does Tumult say of the run?",
+        "choices": [
+          "Completed: the restore worked",
+          "Deviated: the RPO target is breached",
+          "Failed: the restore did not work"
+        ],
+        "answer": "Deviated: the RPO target is breached",
+        "explain": "A restore that works can still miss its target. The orders of the 15 seconds after the backup are lost, more than the 10 seconds the target allows. The RPO target is blocking, so Tumult marks the run deviated, while the RTO is met."
+      },
+      "auditor": "An auditor reads a test that ran on a date, against targets you set, and missed one. That is evidence, not a failure to hide. DORA Art. 12(6) asks for RTO and RPO targets that are met: this run shows the RPO is not. Art. 24(5) asks you to fix what a test finds, such as backing up more often, and to test again."
+    },
+    {
+      "id": "switchover",
+      "order": 4,
+      "title": "A planned switchover",
+      "description": "Move the primary role to the standby as planned: stop the primary with a fast stop, promote the standby, and watch the orders app follow it.",
+      "teaches": "A switchover is a planned move of the primary role. A fast stop sends the last changes to the standby first, so nothing is lost: the RPO is 0. The orders app finds the new primary on its own, and the RTO is the time it took no orders.",
+      "requires": ["missed-target"],
+      "experiment": "experiments/switchover.toon",
+      "phases": [
+        { "id": "prepare", "title": "Reset the pair" },
+        { "id": "run", "title": "Stop, promote, follow" },
+        { "id": "judge", "title": "Read the journal" }
+      ],
+      "checks": [
+        { "fact": "status", "op": "equals", "value": "completed" },
+        { "fact": "hypothesis_after", "op": "equals", "value": true },
+        { "fact": "objectives.rto", "op": "equals", "value": "met" },
+        { "fact": "rto_measured_s", "op": "at_least", "value": 1 },
+        { "fact": "objectives.rpo", "op": "equals", "value": "met" },
+        { "fact": "rpo_measured_s", "op": "equals", "value": 0 },
+        {
+          "fact": "step.orders-app-writes-to-the-standby",
+          "op": "equals",
+          "value": "lab-pg-standby:5432"
+        }
+      ],
+      "before": [
+        {
+          "target": "lab-pg-standby",
+          "call": "/stop",
+          "body": { "mode": "fast" },
+          "timeout_s": 30
+        },
+        { "target": "lab-pg-primary", "call": "/start", "timeout_s": 60 },
+        { "target": "lab-pg-standby", "call": "/reset", "timeout_s": 60 }
+      ],
+      "after": [
+        {
+          "target": "lab-pg-standby",
+          "call": "/stop",
+          "body": { "mode": "fast" },
+          "timeout_s": 30
+        },
+        { "target": "lab-pg-primary", "call": "/start", "timeout_s": 60 },
+        { "target": "lab-pg-standby", "call": "/reset", "timeout_s": 60 }
+      ],
+      "timeout_s": 300,
+      "predict": {
+        "id": "what-the-switchover-loses",
+        "prompt": "The primary writes the orders. It stops as planned, with a fast stop, and then the standby is promoted. How many of the orders the primary confirmed does the switchover lose?",
+        "choices": [
+          "None of them",
+          "The orders of the last second or two",
+          "Every order since the standby was copied"
+        ],
+        "answer": "None of them",
+        "explain": "A fast stop is a planned stop. Before the primary stops, it sends the last of its changes to the standby and waits until the standby has them. So the standby holds every order the primary confirmed: the RPO is 0. The orders app takes no orders from the stop until it writes to the new primary: that is the RTO."
+      },
+      "auditor": "An auditor reads a switchover from the primary to the standby, with the time the orders app took no orders and the data it kept. DORA Art. 11(6), second subparagraph, asks that a switchover between primary and redundant capacity is tested, and Art. 12(6) asks for RTO and RPO targets that are met. This run shows both, with an RPO of 0."
+    },
+    {
+      "id": "failover",
+      "order": 5,
+      "title": "A failover after a crash",
+      "description": "The primary crashes while the standby lags behind, and the standby takes over. The orders the standby had not copied yet are lost.",
+      "teaches": "A failover after a crash can lose data: the changes the standby had not copied yet. The RPO says how much. The orders app follows the new primary, and the old primary is never started again on its own: two servers would take writes.",
+      "requires": ["switchover"],
+      "experiment": "experiments/failover.toon",
+      "phases": [
+        { "id": "prepare", "title": "Reset the pair" },
+        { "id": "run", "title": "Pause, crash, promote" },
+        { "id": "judge", "title": "Read the journal" }
+      ],
+      "checks": [
+        { "fact": "status", "op": "equals", "value": "completed" },
+        { "fact": "hypothesis_after", "op": "equals", "value": true },
+        { "fact": "objectives.rto", "op": "equals", "value": "met" },
+        { "fact": "rto_measured_s", "op": "at_least", "value": 1 },
+        { "fact": "objectives.rpo", "op": "equals", "value": "met" },
+        { "fact": "rpo_measured_s", "op": "at_least", "value": 3 },
+        {
+          "fact": "step.orders-app-writes-to-the-standby",
+          "op": "equals",
+          "value": "lab-pg-standby:5432"
+        }
+      ],
+      "before": [
+        {
+          "target": "lab-pg-standby",
+          "call": "/stop",
+          "body": { "mode": "fast" },
+          "timeout_s": 30
+        },
+        { "target": "lab-pg-primary", "call": "/start", "timeout_s": 60 },
+        { "target": "lab-pg-standby", "call": "/reset", "timeout_s": 60 }
+      ],
+      "after": [
+        {
+          "target": "lab-pg-standby",
+          "call": "/stop",
+          "body": { "mode": "fast" },
+          "timeout_s": 30
+        },
+        { "target": "lab-pg-primary", "call": "/start", "timeout_s": 60 },
+        { "target": "lab-pg-standby", "call": "/reset", "timeout_s": 60 }
+      ],
+      "timeout_s": 300,
+      "predict": {
+        "id": "what-the-crash-loses",
+        "prompt": "The copy to the standby is paused, as a standby that lags behind. The primary goes on for 4 seconds, then crashes, and the standby is promoted. Which orders does the failover lose?",
+        "choices": [
+          "None: the standby takes over every order",
+          "Every order: the standby starts empty",
+          "The orders written while the copy was paused"
+        ],
+        "answer": "The orders written while the copy was paused",
+        "explain": "A crash gives the primary no time to send its last changes. The standby holds what it copied before the pause, so the orders of the 4 seconds after it are lost: an RPO of about 4 seconds, inside the target of 10. Nobody pauses the copy in real life, but a standby lags behind when the primary is busy, and a crash loses that lag."
+      },
+      "auditor": "An auditor reads a failover after a crash, with the time the orders app took no orders and the data it lost. DORA Art. 11(6), second subparagraph, asks that a switchover to redundant capacity is tested, and Art. 12(6) asks for RTO and RPO targets that are met. The loss here is inside the RPO target. A loss above it asks for a fix, such as a standby that confirms each change first."
+    },
+    {
+      "id": "manual-drill",
+      "order": 6,
+      "title": "A drill by hand",
+      "kind": "read",
+      "description": "Restore the last backup by hand into a check database, record what you did and the times, and let another user verify the record in Krönika.",
+      "teaches": "Many DR tests are done by people, not by a tool. A drill by hand counts as evidence once it is recorded and another person verifies the record. Nobody verifies their own record.",
+      "requires": ["failover"],
+      "drill": {
+        "database": "orders_check",
+        "rto_target_s": 30,
+        "cites": ["dora.art12.2"],
+        "scenarios": ["backup_restore"]
+      },
+      "reading": [
+        {
+          "title": "Manual evidence",
+          "summary": "All records lists your record: verified by reviewer, with its sign-off and its audit trail.",
+          "kronika": "/manual?tab=records"
+        },
+        {
+          "title": "The DR page of the orders app",
+          "summary": "Your drill is a DR test of the orders app, next to the runs of the lessons before it.",
+          "kronika": "/dr?target=dr-orders&environment=lab"
+        }
+      ],
+      "questions": [
+        {
+          "id": "who-verifies",
+          "prompt": "You entered the record of the drill as learner. Who may verify it?",
+          "choices": [
+            "You, since you did the drill",
+            "Another user with the role approver, such as reviewer",
+            "The lab, since it ran the restore"
+          ],
+          "answer": "Another user with the role approver, such as reviewer",
+          "explain": "Krönika refuses a sign-off by the user who entered or changed the record. Another person checks what you did and signs it off: that is why a drill by hand can count as evidence."
+        },
+        {
+          "id": "what-counts",
+          "prompt": "When does your drill count for DORA Art. 12(2), backup and restore tested?",
+          "choices": [
+            "Once the restore ran",
+            "Once you submitted the record",
+            "Once another person verified the record"
+          ],
+          "answer": "Once another person verified the record",
+          "explain": "The DORA view of Krönika reads verified records only. A submitted record waits for its sign-off and counts for nothing there yet, though the DR page lists it from the time you submit it."
+        }
+      ],
+      "auditor": "An auditor reads a drill by hand as a run: the date, the planned and the actual RTO, the data checked, the steps with their times and the people. The sign-off of another person makes it evidence, and the seal shows that nobody changed it after. As a restore it counts for DORA Art. 12(2): backups are tested with a restore."
+    },
+    {
+      "id": "auditor",
+      "order": 7,
+      "title": "Read it like an auditor",
+      "kind": "read",
+      "description": "Read the evidence of the lessons before in Krönika, as an auditor does. Plan the fix of the target that lesson 3 missed, with an owner and a due date.",
+      "teaches": "An auditor reads what was tested, when, against which targets, for which function, and who checked it. A missed target is evidence too: it stays an open finding until a later run of the same test passes, and its fix needs an owner and a due date.",
+      "requires": ["manual-drill"],
+      "plan": {
+        "fixes": "missed-target",
+        "exercise_type": "restore",
+        "function": "lab-0002",
+        "rto_target_s": 20,
+        "rpo_target_s": 10,
+        "due_in_days": { "min": 1, "max": 90, "default": 30 }
+      },
+      "reading": [
+        {
+          "title": "the DR page of the orders app",
+          "summary": "Every DR test of the lessons, newest first, with its verdict: which met its targets and which missed one. The due register shows your plan as the plan that covers the orders app.",
+          "kronika": "/dr?target=dr-orders&environment=lab"
+        },
+        {
+          "title": "the DORA view of Tumult Learning Lab",
+          "summary": "Open the evidence of Art. 11(6)(a) and Art. 12(2): which tests each row counts, for which function, and how much. Then find Art. 24(5) in the table, and the functions it shows short.",
+          "kronika": "/scores?view=dora&lei=TMLT00LEARNLAB000165"
+        },
+        {
+          "title": "your record of the drill",
+          "summary": "The record of lesson 6: who entered it, who verified it, its sign-off and its audit trail.",
+          "kronika": "/manual?tab=records&target=dr-orders&environment=lab"
+        },
+        {
+          "title": "the plans of the orders app",
+          "summary": "Your plan of the fix: what it tests, its owner and its due date. Once that date passes and no verified record fulfils it, Krönika marks it overdue.",
+          "kronika": "/manual?tab=plans&target=dr-orders&environment=lab"
+        }
+      ],
+      "questions": [
+        {
+          "id": "which-function",
+          "prompt": "In the DORA view, open the evidence of Art. 11(6)(a) or Art. 12(2). Which function holds the DR tests of these lessons?",
+          "choices": [
+            "Checkout, lab-0001",
+            "Lab orders, lab-0002",
+            "Teaching API, lab-0003"
+          ],
+          "answer": "Lab orders, lab-0002",
+          "explain": "The lessons test dr-orders and its pair. The org file of Krönika binds them to the function Lab orders, so its cell holds the tests. An auditor reads each test against the function it protects."
+        },
+        {
+          "id": "missed-test",
+          "prompt": "On the DR page of the orders app, which DR test missed a target?",
+          "choices": [
+            "None: each test met its targets",
+            "The run of A missed target: its RPO is breached",
+            "The drill by hand: it measured no RPO"
+          ],
+          "answer": "The run of A missed target: its RPO is breached",
+          "explain": "The DR page gives each test its verdict. The run of lesson 3 lost more orders than its RPO target allows, so its verdict is breached. The other tests met their targets."
+        },
+        {
+          "id": "drill-record",
+          "prompt": "The DR page lists the drill by hand of lesson 6 next to the runs. What tells an auditor that people did it and another person checked it?",
+          "choices": [
+            "Its origin is manual, and it names reviewer, who verified it",
+            "Its name starts with lab",
+            "Nothing: it reads as a run does"
+          ],
+          "answer": "Its origin is manual, and it names reviewer, who verified it",
+          "explain": "A run is automated and names no reviewer. A manual test names the person who verified its record. The record in Krönika shows the sign-off, and an audit trail that nobody changed."
+        },
+        {
+          "id": "failed-test",
+          "prompt": "In the DORA view, open the evidence of Art. 12(2), backup and restoration tested, for Lab orders. How does it count the run of A missed target?",
+          "choices": [
+            "It leaves the run out: the run missed a target",
+            "As a failed test, worth half of a test that passed",
+            "As a test that passed: the restore worked"
+          ],
+          "answer": "As a failed test, worth half of a test that passed",
+          "explain": "The run backed up and restored, so it is a test of Art. 12(2). It missed a target, so the row counts it as failed, at half of a test that passed. An auditor sees the miss, not a gap."
+        },
+        {
+          "id": "open-finding",
+          "prompt": "Art. 24(5) asks that the issues tests reveal are fixed and tested again. The DORA view shows Lab orders, lab-0002, short there. Why?",
+          "choices": [
+            "Nothing was tested",
+            "The run of A missed target failed, and no run of that test passed since",
+            "The drill by hand is not verified yet"
+          ],
+          "answer": "The run of A missed target failed, and no run of that test passed since",
+          "explain": "A failed test is a finding. Krönika keeps it open until a later run of the same test passes, and holds the function at 0 for Art. 24(5) while one is open. A missed target is that kind of finding."
+        },
+        {
+          "id": "what-closes",
+          "prompt": "Your plan of the fix has an owner and a due date. What closes the open finding of Art. 24(5)?",
+          "choices": [
+            "The plan, now that it is in Krönika",
+            "A later run of the same test that passes",
+            "The due date of the plan, once it passes"
+          ],
+          "answer": "A later run of the same test that passes",
+          "explain": "A plan is a promise with a date: an auditor asks for one, but it proves nothing yet. The test that failed, run again and passed, proves the fix. In this lab A missed target misses on purpose, so its finding stays open."
+        }
+      ],
+      "auditor": "An auditor reads the evidence as a whole: what was tested, when, against which targets and for which function, who verified the work done by hand, and what is still open. A missed target is no failure to hide. The auditor asks for its fix with an owner and a due date, and then for the test that proves it. DORA Art. 24(5) asks that the issues tests reveal are fixed and tested again."
+    }
+  ]
+}

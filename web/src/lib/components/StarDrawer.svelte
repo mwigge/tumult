@@ -29,7 +29,7 @@
     } from '#lib/starmap/style.js';
     import type { SameLine } from '#lib/starmap/same.js';
     import { targetQuery } from '#lib/manual.js';
-    import { sloHref } from '#lib/slos.js';
+    import { budgetText, percent, sloHref } from '#lib/slos.js';
     import Badge from './Badge.svelte';
     import Drawer from './Drawer.svelte';
     import State from './State.svelte';
@@ -74,6 +74,8 @@
     });
 
     const isSystem = $derived(node.kind === 'system');
+    // An SLO has no runs or risks of its own: its drawer says how it stands.
+    const isSlo = $derived(node.kind === 'slo');
     // The Manual page and the DR page read the target of their URL as their filter.
     const query = $derived(targetQuery(node.label, node.env));
     const manualHref = $derived(`/manual?tab=records&${query}`);
@@ -199,16 +201,33 @@
                 <dt>critical functions</dt>
                 <dd>{node.dora.critical_functions}</dd>
             {/if}
-            <dt>evidence</dt>
-            <dd>
-                {node.evidence.runs} runs · {node.evidence.failed} failed · {node.evidence.manual}
-                manual
-                {#if node.evidence.last_run_ns !== null}
-                    · last {fmtAgo(node.evidence.last_run_ns)}
-                {/if}
-            </dd>
-            <dt>risks</dt>
-            <dd>{node.risks.open} open · {node.risks.suppressed} suppressed</dd>
+            {#if node.slo}
+                <dt>status</dt>
+                <dd><Badge kind="slo" value={node.slo.status} /></dd>
+                <dt>objective</dt>
+                <dd>{percent(node.slo.target)} over {node.slo.window_days} days</dd>
+                <dt>attainment</dt>
+                <dd>
+                    {node.slo.attainment === null
+                        ? 'no event to judge yet'
+                        : percent(node.slo.attainment)}
+                </dd>
+                <dt>error budget</dt>
+                <dd>{budgetText(node.slo.budget_left)}</dd>
+            {/if}
+            {#if !isSlo}
+                <dt>evidence</dt>
+                <dd>
+                    {node.evidence.runs} runs · {node.evidence.failed} failed · {node.evidence
+                        .manual}
+                    manual
+                    {#if node.evidence.last_run_ns !== null}
+                        · last {fmtAgo(node.evidence.last_run_ns)}
+                    {/if}
+                </dd>
+                <dt>risks</dt>
+                <dd>{node.risks.open} open · {node.risks.suppressed} suppressed</dd>
+            {/if}
             {#if node.gap}
                 <dt>gap</dt>
                 <dd>{node.gap === 'missing' ? 'no evidence' : 'stale evidence'}</dd>
@@ -238,7 +257,11 @@
         {#if node.dora}
             <p class="note">{concentration}</p>
         {/if}
-        {#if node.declared}
+        {#if isSlo}
+            <p class="note">
+                Saved in Krönika. Its numbers come from the telemetry of its service.
+            </p>
+        {:else if node.declared}
             <p class="note">Known from a declaration only; not seen in telemetry.</p>
         {/if}
         {#if node.risks.suppressed > 0}
@@ -260,7 +283,7 @@
                     <a href="/slos">SLOs ({node.slo_count})</a>
                 {/if}
             {/if}
-            {#if node.kind === 'slo'}
+            {#if isSlo}
                 <a href={sloHref(node.id)}>SLO page</a>
             {/if}
             {#if isSystem}

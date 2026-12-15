@@ -16,9 +16,16 @@ Settings are read once at start, from the environment:
                                 each checkout (default: none, mode off)
     SHOP_DOWNSTREAM_TIMEOUT_MS  the timeout of the fallback build, 1 to
                                 10000 (default 300)
+    SHOP_DOWNSTREAM_MODE        on or off: whether a shop with a downstream
+                                calls it from the start (default on)
+    SHOP_BUILD_DOWNSTREAM       on or off: the mode a build call asked for,
+                                which wins over SHOP_DOWNSTREAM_MODE for
+                                that build only (set by the restart)
 
 A build is a set of service times. A new build is a restart of the shop with
-other settings, so every count and every fault starts again.
+other settings, so every count and every fault starts again. A build call
+may also turn the downstream mode on or off for the new build. A build call
+that does not say goes back to the mode of the start.
 
 A fault is a lease that ends on its own after at most 30 seconds. One lease
 of each kind can run at a time, and a new one replaces the old:
@@ -182,12 +189,18 @@ def call_downstream(downstream: Downstream, timeout_s: float) -> int:
 
 @dataclass(frozen=True)
 class Settings:
-    """What the shop runs with. It does not change while the shop runs."""
+    """What the shop runs with. It does not change while the shop runs.
+
+    `downstream` is the downstream the shop calls now: None with the mode
+    off. `has_downstream` says whether the shop has one at all, so a build
+    call may turn the mode on.
+    """
 
     build: Build
     workers: int = DEFAULT_WORKERS
     queue_size: int = DEFAULT_QUEUE
     downstream: Downstream | None = None
+    has_downstream: bool = False
 
     @classmethod
     def from_env(cls, env: Mapping[str, str]) -> Settings:
@@ -196,12 +209,28 @@ class Settings:
             raise ValueError(
                 f"SHOP_BUILD must be one of {', '.join(BUILDS)}, not {name!r}"
             )
+        downstream = Downstream.from_env(env)
         return cls(
             build=BUILDS[name],
             workers=_bounded(env, "SHOP_WORKERS", DEFAULT_WORKERS, 1, MAX_WORKERS),
             queue_size=_bounded(env, "SHOP_QUEUE", DEFAULT_QUEUE, 0, MAX_QUEUE),
-            downstream=Downstream.from_env(env),
+            downstream=downstream if _downstream_on(env) else None,
+            has_downstream=downstream is not None,
         )
+
+
+def _downstream_on(env: Mapping[str, str]) -> bool:
+    """Whether the shop calls its downstream: the mode a build call asked
+    for, else the mode of the start."""
+    start = _mode(env, "SHOP_DOWNSTREAM_MODE", "on")
+    return _mode(env, "SHOP_BUILD_DOWNSTREAM", start) == "on"
+
+
+def _mode(env: Mapping[str, str], name: str, default: str) -> str:
+    mode = env.get(name, default)
+    if mode not in ("on", "off"):
+        raise ValueError(f"{name} must be on or off, not {mode!r}")
+    return mode
 
 
 def _bounded(

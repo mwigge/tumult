@@ -131,6 +131,56 @@ def test_a_downstream_timeout_out_of_range_is_refused(timeout):
         Settings.from_env(env)
 
 
+ORDERS = "http://dr-orders:8080/health"
+
+
+def test_a_shop_with_a_downstream_calls_it_from_the_start_by_default():
+    settings = Settings.from_env({"SHOP_DOWNSTREAM_URL": ORDERS})
+    assert settings.downstream is not None
+    assert settings.has_downstream is True
+
+
+def test_a_shop_may_start_with_its_downstream_mode_off():
+    # The shop of the stack: the resilience lab turns the mode on for a run.
+    settings = Settings.from_env(
+        {"SHOP_DOWNSTREAM_URL": ORDERS, "SHOP_DOWNSTREAM_MODE": "off"}
+    )
+    assert settings.downstream is None
+    assert settings.has_downstream is True
+
+
+@pytest.mark.parametrize(
+    "start,build,calls",
+    [("off", "on", True), ("on", "off", False), ("off", "off", False)],
+)
+def test_the_mode_a_build_call_asked_for_wins_over_the_mode_of_the_start(
+    start, build, calls
+):
+    settings = Settings.from_env(
+        {
+            "SHOP_DOWNSTREAM_URL": ORDERS,
+            "SHOP_DOWNSTREAM_MODE": start,
+            "SHOP_BUILD_DOWNSTREAM": build,
+        }
+    )
+    assert (settings.downstream is not None) is calls
+    assert settings.has_downstream is True
+
+
+def test_a_shop_with_no_downstream_has_none_to_turn_on():
+    settings = Settings.from_env({"SHOP_BUILD_DOWNSTREAM": "on"})
+    assert settings.downstream is None
+    assert settings.has_downstream is False
+
+
+@pytest.mark.parametrize("name", ["SHOP_DOWNSTREAM_MODE", "SHOP_BUILD_DOWNSTREAM"])
+@pytest.mark.parametrize("mode", ["yes", "ON", "1", ""])
+def test_a_downstream_mode_other_than_on_or_off_is_refused(name, mode):
+    env = {"SHOP_DOWNSTREAM_URL": ORDERS, name: mode}
+    with pytest.raises(ValueError, match=f"{name} must be on or off"):
+        Settings.from_env(env)
+
+
 def test_the_downstream_cannot_be_changed_after_start():
     downstream = Settings.from_env({"SHOP_DOWNSTREAM_URL": "http://dr-app"}).downstream
     with pytest.raises(AttributeError):

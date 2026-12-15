@@ -34,14 +34,14 @@ value here without updating every component that references it.
   failure and leaves the stack up. `SIGNOZ=0` works as for `make demo`.
 
 ## Docker
-- Compose files: `docker/docker-compose.demo.yml` and
-  `docker/docker-compose.kronika.yml`, one project, started from the
-  repository root with the values of `.env`:
-  `docker compose --env-file .env -p tumult-demo -f docker/docker-compose.demo.yml -f docker/docker-compose.kronika.yml`
-- Project name: `tumult-demo`, in both files and in `-p`
+- Compose files: `docker/docker-compose.demo.yml`,
+  `docker/docker-compose.kronika.yml` and `docker/docker-compose.labs.yml`,
+  one project, started from the repository root with the values of `.env`:
+  `docker compose --env-file .env -p tumult-demo -f docker/docker-compose.demo.yml -f docker/docker-compose.kronika.yml -f docker/docker-compose.labs.yml`
+- Project name: `tumult-demo`, in the three files and in `-p`
 - Network name: `tumult-demo`, the default network of the project (external:
   false, single network for all services). No service names a network, so
-  the services of Krönika join it unchanged.
+  the services of Krönika and of the labs join it unchanged.
 - Every host port binds `127.0.0.1`
 - SigNoz is in the default set. `SIGNOZ=0` leaves it out: `up --scale
   signoz=0`, and the collector reads `signoz-0.yaml`
@@ -57,8 +57,15 @@ value here without updating every component that references it.
 - `demo-sshd` — sshd container as the ssh fault target (reuse docker/Dockerfile.sshd) → 2222:22
 - `signoz`: observability UI (traces+metrics+dashboards), on by default, not with `SIGNOZ=0` → 3301:8080
 - `tumult-collector`: OTel collector, `docker/tumult-collector/config.yaml`, then `tumultd.yaml` (traces and the host entity to tumultd), then `signoz-1.yaml` (SigNoz kept in the pipelines, the default) or `signoz-0.yaml` (`SIGNOZ=0`). By default the traces go to both SigNoz and tumultd → no OTLP host port; 18888:8888, its self-telemetry
-- `tumult-mcp`: Tumult MCP server, HTTP transport → 3100:3100. `tumult run` in it sends each journal to tumultd
-- `demo-control-panel` — web control panel (MCP client) → 8088:8088
+- `tumult-mcp`: Tumult MCP server, HTTP transport → 3100:3100. `tumult run` in it, and each run of its MCP tools, sends each journal to tumultd
+- `labs`: the labs shell, one app for every learn lab: the Tour at `/tour/`, an MCP client of `tumult-mcp`, the chaos lab at `/chaos/`, the performance lab at `/perf/`, the DR lab at `/dr/` and the resilience lab at `/resilience/`, which owns no target and uses the shop and the DR pair; one run at a time across the labs → 8088:8000
+- `chaos-target`: the teaching API the chaos lab breaks, the one of the standalone chaos lab, with no host port
+- `shop`: the shop the performance lab loads with oha (`perf-lab/targets/shop`), with no host port; the lessons switch its build and set its faults through its control API; it starts alone, and the resilience lab turns on its calls to `dr-orders` for its runs
+- `lab-pg-primary`, `lab-pg-standby`: the Postgres 16 pair of the DR lab (`dr-lab/targets/postgres`), apart from the demo pair, with no host port; its control program on port 8008 stops, crashes, starts and copies a server with the control token, never through the Docker socket
+- `dr-orders`: the orders app of the DR lab (`dr-lab/targets/orders`), an order every 200 ms to the server of the pair that takes writes, with no host port
+- `chaos-setup`: one-shot, writes the control token that `labs` and every lab target share, no network
+- `dr-setup`: one-shot, writes the passwords of the DR pair to the volume `dr-secrets`, which the pair, `dr-orders` and `labs` read, no network
+- `lab-setup`: one-shot once tumultd is healthy, makes the lab users of Krönika and writes the token of `lab-runner` to the volume `lab-daemon`, which only `labs` reads, no host port
 - `demo-traffic` — lightweight traffic generator hitting demo-app (so there is baseline load to disrupt) — no host port
 - `tumultd`: the daemon and web UI of Krönika → 14317:4317 (OTLP gRPC), 14318:4318 (OTLP HTTP, web UI and API)
 - `seed`, `report`: one-shot services of Krönika: the demo suite and the reports, no host port
@@ -72,36 +79,54 @@ value here without updating every component that references it.
 | demo-sshd | 128M | 1 |
 | tumult-collector | 1G | 2 |
 | tumult-mcp | 1G | 4 |
-| demo-control-panel, demo-traffic | 128M each | 0.5 each |
+| demo-traffic | 128M | 0.5 |
 | tumultd | 1536M | 2 |
 | seed | 512M | 1 |
 | report | 64M | 0.25 |
 | signoz | 4G | 4 |
 | forecastd (profile) | 2G | 4 |
+| labs | 768M | 2 |
+| chaos-target | 128M | 1 |
+| shop | 128M | 1 |
+| lab-pg-primary, lab-pg-standby | 384M each | 1 each |
+| dr-orders | 128M | 0.5 |
+| chaos-setup, lab-setup, dr-setup | 64M each | 0.25 each |
 
-By default the limits add up to about 10 GB of memory (9.4 GiB), SigNoz 4
-of them; `SIGNOZ=0` leaves about 5.4 GB. They are limits, not what the stack
+By default the limits add up to about 12 GB of memory (11.4 GiB), SigNoz 4
+of them; `SIGNOZ=0` leaves about 7.4 GB. They are limits, not what the stack
 uses; round 3.1.1 measures that.
 
 ## Auth / env
-- `TUMULT_MCP_TOKEN=tumult-demo` (dev-only token, same everywhere)
+- `TUMULT_MCP_TOKEN=tumult-demo` (dev-only token, same everywhere): the
+  operator token of `tumult-mcp`. `labs` gets it as `LAB_MCP_TOKEN`, with
+  `LAB_MCP_URL=http://tumult-mcp:3100`, for the Tour
 - `.env` (mode 0600) holds `KRONIKA_BOOTSTRAP_ADMIN_PASSWORD`,
-  `KRONIKA_BOOTSTRAP_TOKEN`, `KRONIKA_INGEST_TOKEN` and
-  `TUMULT_MCP_DAEMON_TOKEN`, with `SIGNOZ` and `COMPOSE_PROFILES`;
+  `KRONIKA_BOOTSTRAP_TOKEN`, `KRONIKA_INGEST_TOKEN`,
+  `TUMULT_MCP_DAEMON_TOKEN`, `LAB_LEARNER_PASSWORD` and
+  `LAB_REVIEWER_PASSWORD`, with `SIGNOZ` and `COMPOSE_PROFILES`;
   `scripts/demo-up.sh` writes the ones that are missing, and keeps a
   `SIGNOZ` or `COMPOSE_PROFILES` of the command line
+- labs → tumultd: `LAB_DAEMON_URL=http://tumultd:4318`, with the token of
+  the user `lab-runner` (operator, no scope) from
+  `/lab-daemon/lab-runner.token`. `tumult run` of a lab gets them as
+  `TUMULT_DAEMON_URL` and `TUMULT_DAEMON_TOKEN`. `lab-setup` makes the token
+  with `KRONIKA_BOOTSTRAP_TOKEN`, which `labs` never gets. It also makes
+  `learner` (operator) and `reviewer` (approver), both scoped to the
+  environment `lab`, with the passwords of `.env`. Each lab run names the
+  environment `lab`; its traces go to `LAB_OTLP_ENDPOINT=http://tumult-collector:4317`
 - Collector → tumultd: `TUMULTD_OTLP_ENDPOINT=http://tumultd:4318`, with
   `KRONIKA_INGEST_TOKEN` as its bearer token
 - tumult-mcp → tumultd: `TUMULT_DAEMON_URL=http://tumultd:4318`, with
   `TUMULT_MCP_DAEMON_TOKEN` of `.env` (an operator token, no scope) or, when
   it is empty, `KRONIKA_BOOTSTRAP_TOKEN`. `scripts/demo-up.sh` asks tumultd
   for the token of the user `demo-mcp` once tumultd is up, and again when
-  tumultd no longer knows it
+  tumultd no longer knows it. With the URL set, the MCP run tools send
+  each journal to tumultd and never write the lake of `tumult-mcp`
 - `SIGNOZ=0`: no SigNoz container (`--scale signoz=0`) and `signoz-0.yaml`
   of the collector; the default, `SIGNOZ=1`, keeps both
 - App → collector OTLP: `OTEL_EXPORTER_OTLP_ENDPOINT=http://tumult-collector:4318`
 - App environment: `OTEL_RESOURCE_ATTRIBUTES=deployment.environment.name=demo`
-- App service name: `demo-app`; control panel service name: `demo-control-panel`
+- App service name: `demo-app`
 - Postgres: db `orders`, user `demo`, password `demo` (dev-only)
 - App → Postgres: `DATABASE_URL` names both servers of the pair with `target_session_attrs=read-write`, so the app follows the standby after a failover
 
@@ -144,30 +169,30 @@ warms the dashboards with one per domain, named `demo-<domain>.toon`:
 - `demo-timewarp-entropy.toon` — tumult-timewarp sustained RNG/crypto pressure
 
 Three experiments run in `make demo-check` only, not in the warm-up:
-- `demo-guard-halt.toon` — auto-halt guardrail; expected outcome is `Halted`, not `Completed` (control panel's Safety guardrail card)
+- `demo-guard-halt.toon`: auto-halt guardrail; expected outcome is `Halted`, not `Completed` (the guardrail lesson of the Tour)
 - `demo-topo-blind.toon` — recovery validation with a blind guard, wired as the autopilot playbook in `demo/topology/autopilot-blind.toml`
 - `demo-topo-recommended.toon` — the recommender loop's closing run (`scripts/demo-topology.sh`)
 
 Each experiment must `validate` clean and run against the live demo stack.
 
-## Control panel (demo-control-panel)
-- Small web app; serves a single dashboard page at `http://localhost:8088`.
-- It is an MCP client of `tumult-mcp` (http://tumult-mcp:3100, bearer TUMULT_MCP_TOKEN).
-- Per-domain cards: name, description, a Run button (calls MCP tumult_run_experiment
-  with the domain's experiment), live status (running/passed/deviated/failed +
-  duration), and an "Open traces" link to the SigNoz traces explorer that names
-  the service to filter on (demo-app).
-- Uses the MCP tool annotations to badge destructive actions (a confirm step).
-- No build-time secrets; token from env.
+## Tour (labs, at /tour/)
+- A lab of the labs shell at `http://localhost:8088/tour/`. It is an MCP
+  client of `tumult-mcp` (`LAB_MCP_URL`, bearer `LAB_MCP_TOKEN`).
+- Its lessons run the experiments of `demo/experiments` only, named by
+  their domain; the browser never sends a path. A lesson is armed before
+  it runs, and holds the one run of the labs shell while it runs.
+- After a run it asks tumultd for the run (`LAB_DAEMON_URL`, the token of
+  `lab-runner`) and links to it in Krönika. The analytics, compliance and
+  ChaosGraph views are the Experiments, DORA and Star Map pages of Krönika.
+- No build-time secrets; tokens from env and the volume `lab-daemon`.
 
 ## SigNoz
-- On by default; `SIGNOZ=0` leaves it out. The "Open traces" link of the
-  control panel needs it.
+- On by default; `SIGNOZ=0` leaves it out.
 - Reuse `docker/signoz/dashboards/*.json` + `import-dashboards.sh` (import against
   http://localhost:3301). The demo-app dashboard focus: the experiment-phases,
   experiments-overview, postgres, and resilience-score dashboards are the headline ones.
 
 ## Ports summary (host, all on 127.0.0.1)
 5433 postgres · 8080 app · 2222 sshd · 3301 signoz · 3100 mcp ·
-8088 control-panel · 14317/14318 Krönika (tumultd) ·
+8088 labs shell · 14317/14318 Krönika (tumultd) ·
 18888 collector self-telemetry

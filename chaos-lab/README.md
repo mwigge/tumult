@@ -17,11 +17,17 @@ flowchart LR
 Windows, or Docker Engine with the Compose and buildx plugins on Linux. The first build
 needs internet access. You do not need Python, Node, Rust or an AI key.
 
+Started Tumult with `make demo` already? The demo stack serves this lab
+too, in the labs shell at <http://localhost:8088/chaos/>. See
+[Open the learn labs](https://github.com/mwigge/tumult/blob/main/docs/get-started/open-the-learn-labs.md).
+
 ## 1. Start the lab
 
-Download and unpack the ZIP or tar.gz bundle from the
-[Chaos Lab 1.0.0 release](https://github.com/mwigge/tumult/releases/tag/chaos-lab-v1.0.0),
-and open a terminal in the `tumult-chaos-lab-1.0.0` folder. Or clone Tumult:
+Each Tumult release from 3.1.1 on has the lab as a bundle. Download
+`tumult-chaos-lab-v<version>.zip` or `.tar.gz` from the
+[newest Tumult release](https://github.com/mwigge/tumult/releases/latest),
+unpack it, and open a terminal in the `tumult-chaos-lab-v<version>` folder.
+Or clone Tumult:
 
 ```sh
 git clone https://github.com/mwigge/tumult.git
@@ -46,15 +52,19 @@ macOS, `./start.sh` also starts the lab; on Windows, double-click
 ## 2. Run your first experiment
 
 1. Select **Slow responses** and read its hypothesis.
-2. Tick **I understand this changes only the bundled sandbox**.
-3. Click **Run experiment** and wait 15 to 20 seconds.
-4. Compare **Baseline**, **Fault active** and **Recovery**. The fault adds
+2. Choose your prediction: **It holds** or **It breaks while the fault is
+   on**.
+3. Tick **I understand this changes only the bundled sandbox**.
+4. Click **Run experiment** and wait 15 to 20 seconds.
+5. Compare **Baseline**, **Fault active** and **Recovery**. The fault adds
    about 400 ms; recovery should come back near the baseline.
-5. Read the verdict. **Deviated** is expected here: the fault broke the
-   latency objective, even though every request succeeded.
+6. Read the verdict. **Deviated** is expected here: the fault broke the
+   latency objective, even though every request succeeded. Next to it,
+   **Your prediction** says whether Tumult measured what you predicted.
 
 **Stop experiment** cancels a run and cleans up; the sandbox also ends
-faults by itself. Then try **HTTP failures**, **Unavailable cache** and
+faults by itself. Each lesson card says **Not started**, **Tried** or
+**Done**. Then try **HTTP failures**, **Unavailable cache** and
 **Database timeout**.
 
 **Learning guide** in the page header explains more. Each run offers

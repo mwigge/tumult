@@ -23,9 +23,59 @@ pub struct RunEvents {
     pub end_ns: i64,
 }
 
+/// The probes whose samples a run reads as the events of an SLO. One rule
+/// serves `tumult run --slo` and `tumult slo check`: the probes `asked`
+/// names; without any, the probes the `metrics` of the objectives that
+/// name the SLO measure (`probe.<name>.<stat>` measures `<name>`), each
+/// once. An empty answer leaves the choice to the SLO: [`run_events`] then
+/// reads the probes its operations name, and without those every sample.
+#[must_use]
+pub fn probes_to_read<'m>(
+    asked: &[String],
+    metrics: impl IntoIterator<Item = &'m str>,
+) -> Vec<String> {
+    if !asked.is_empty() {
+        return asked.to_vec();
+    }
+    let mut probes: Vec<String> = Vec::new();
+    for metric in metrics {
+        let Some((name, _)) = metric
+            .strip_prefix("probe.")
+            .and_then(|rest| rest.rsplit_once('.'))
+        else {
+            continue;
+        };
+        if !probes.iter().any(|known| known == name) {
+            probes.push(name.to_string());
+        }
+    }
+    probes
+}
+
+/// The metrics of the objectives of `journal` that name the SLO `slo_id`,
+/// in the order of their verdicts: the objectives its `slo_impacts` block
+/// of that SLO lists. Empty when the run named no such SLO, and in a
+/// journal written before 3.0.10.
+#[must_use]
+pub fn metrics_naming<'j>(journal: &'j Journal, slo_id: &str) -> Vec<&'j str> {
+    let Some(impact) = journal.slo_impacts.iter().find(|i| i.slo_id == slo_id) else {
+        return Vec::new();
+    };
+    let Some(outcome) = &journal.objectives else {
+        return Vec::new();
+    };
+    outcome
+        .verdicts
+        .iter()
+        .filter(|verdict| impact.objectives.contains(&verdict.nfr_id))
+        .map(|verdict| verdict.metric.as_str())
+        .collect()
+}
+
 /// The probe samples of `journal` as the events of `sli`. The samples read
-/// are those of the probes `probes` names; without any, those the
-/// operations of the SLI name; without those either, every sample.
+/// are those of the probes `probes` names ([`probes_to_read`]); without
+/// any, those the operations of the SLI name; without those either, every
+/// sample.
 ///
 /// An availability event is good when its sample passed. A latency event
 /// is good when its sample took at most the threshold, whether it passed

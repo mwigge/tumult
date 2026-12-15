@@ -1,0 +1,81 @@
+experiment_title: lab chaos latency on the teaching API
+experiment_id: "e7487770-78d9-43b6-a0f5-b377344289d0"
+status: deviated
+started_at_ns: 1797138823799049503
+ended_at_ns: 1797138839600177903
+duration_ms: 15801
+steady_state_before:
+  title: All responses succeed and p95 is at most 200 ms
+  met: true
+  probe_results[1]{name,activity_type,status,started_at_ns,duration_ms,output,trace_id,span_id}:
+    steady,probe,succeeded,1797138823799092693,642,"{\"requests\": 8, \"errors\": 0, \"error_rate\": 0.0, \"p95_ms\": 2.7, \"mean_ms\": 1.22, \"healthy\": true, \"samples\": [{\"status\": 200, \"latency_ms\": 2.7, \"dependencies\": {\"cache\": \"simulated-ok\", \"database\": \"simulated-ok\"}}, {\"status\": 200, \"latency_ms\": 1.14, \"dependencies\": {\"cache\": \"simulated-ok\", \"database\": \"simulated-ok\"}}, {\"status\": 200, \"latency_ms\": 0.99, \"dependencies\": {\"cache\": \"simulated-ok\", \"database\": \"simulated-ok\"}}, {\"status\": 200, \"latency_ms\": 1.05, \"dependencies\": {\"cache\": \"simulated-ok\", \"database\": \"simulated-ok\"}}, {\"status\": 200, \"latency_ms\": 1.06, \"dependencies\": {\"cache\": \"simulated-ok\", \"database\": \"simulated-ok\"}}, {\"status\": 200, \"latency_ms\": 1.04, \"dependencies\": {\"cache\": \"simulated-ok\", \"database\": \"simulated-ok\"}}, {\"status\": 200, \"latency_ms\": 0.99, \"dependencies\": {\"cache\": \"simulated-ok\", \"database\": \"simulated-ok\"}}, {\"status\": 200, \"latency_ms\": 0.82, \"dependencies\": {\"cache\": \"simulated-ok\", \"database\": \"simulated-ok\"}}]}","",""
+steady_state_after:
+  title: All responses succeed and p95 is at most 200 ms
+  met: true
+  probe_results[1]{name,activity_type,status,started_at_ns,duration_ms,output,trace_id,span_id}:
+    steady,probe,succeeded,1797138838235631745,643,"{\"requests\": 8, \"errors\": 0, \"error_rate\": 0.0, \"p95_ms\": 2.07, \"mean_ms\": 1.39, \"healthy\": true, \"samples\": [{\"status\": 200, \"latency_ms\": 2.07, \"dependencies\": {\"cache\": \"simulated-ok\", \"database\": \"simulated-ok\"}}, {\"status\": 200, \"latency_ms\": 0.98, \"dependencies\": {\"cache\": \"simulated-ok\", \"database\": \"simulated-ok\"}}, {\"status\": 200, \"latency_ms\": 0.98, \"dependencies\": {\"cache\": \"simulated-ok\", \"database\": \"simulated-ok\"}}, {\"status\": 200, \"latency_ms\": 1.49, \"dependencies\": {\"cache\": \"simulated-ok\", \"database\": \"simulated-ok\"}}, {\"status\": 200, \"latency_ms\": 1.37, \"dependencies\": {\"cache\": \"simulated-ok\", \"database\": \"simulated-ok\"}}, {\"status\": 200, \"latency_ms\": 1.02, \"dependencies\": {\"cache\": \"simulated-ok\", \"database\": \"simulated-ok\"}}, {\"status\": 200, \"latency_ms\": 1.44, \"dependencies\": {\"cache\": \"simulated-ok\", \"database\": \"simulated-ok\"}}, {\"status\": 200, \"latency_ms\": 1.73, \"dependencies\": {\"cache\": \"simulated-ok\", \"database\": \"simulated-ok\"}}]}","",""
+method_results[2]:
+  - name: inject
+    activity_type: action
+    status: succeeded
+    started_at_ns: 1797138824441584011
+    duration_ms: 72
+    output: "{\"status\": \"injected\", \"fault\": \"latency\", \"max_duration_s\": 15}"
+    trace_id: ""
+    span_id: ""
+  - name: during
+    activity_type: probe
+    status: failed
+    started_at_ns: 1797138824514030373
+    duration_ms: 3837
+    output: "{\"requests\": 8, \"errors\": 0, \"error_rate\": 0.0, \"p95_ms\": 402.59, \"mean_ms\": 401.44, \"healthy\": false, \"samples\": [{\"status\": 200, \"latency_ms\": 402.59, \"dependencies\": {\"cache\": \"simulated-ok\", \"database\": \"simulated-ok\"}}, {\"status\": 200, \"latency_ms\": 401.42, \"dependencies\": {\"cache\": \"simulated-ok\", \"database\": \"simulated-ok\"}}, {\"status\": 200, \"latency_ms\": 401.2, \"dependencies\": {\"cache\": \"simulated-ok\", \"database\": \"simulated-ok\"}}, {\"status\": 200, \"latency_ms\": 401.29, \"dependencies\": {\"cache\": \"simulated-ok\", \"database\": \"simulated-ok\"}}, {\"status\": 200, \"latency_ms\": 401.38, \"dependencies\": {\"cache\": \"simulated-ok\", \"database\": \"simulated-ok\"}}, {\"status\": 200, \"latency_ms\": 401.12, \"dependencies\": {\"cache\": \"simulated-ok\", \"database\": \"simulated-ok\"}}, {\"status\": 200, \"latency_ms\": 401.25, \"dependencies\": {\"cache\": \"simulated-ok\", \"database\": \"simulated-ok\"}}, {\"status\": 200, \"latency_ms\": 401.25, \"dependencies\": {\"cache\": \"simulated-ok\", \"database\": \"simulated-ok\"}}]}"
+    error: the output is outside the tolerance
+    trace_id: ""
+    span_id: ""
+rollback_results[2]{name,activity_type,status,started_at_ns,duration_ms,output,trace_id,span_id}:
+  reset,action,succeeded,1797138838879140950,76,"{\"status\": \"reset\"}","",""
+  recovery,probe,succeeded,1797138838955655071,644,"{\"requests\": 8, \"errors\": 0, \"error_rate\": 0.0, \"p95_ms\": 2.32, \"mean_ms\": 1.2, \"healthy\": true, \"samples\": [{\"status\": 200, \"latency_ms\": 2.32, \"dependencies\": {\"cache\": \"simulated-ok\", \"database\": \"simulated-ok\"}}, {\"status\": 200, \"latency_ms\": 0.96, \"dependencies\": {\"cache\": \"simulated-ok\", \"database\": \"simulated-ok\"}}, {\"status\": 200, \"latency_ms\": 0.82, \"dependencies\": {\"cache\": \"simulated-ok\", \"database\": \"simulated-ok\"}}, {\"status\": 200, \"latency_ms\": 1.65, \"dependencies\": {\"cache\": \"simulated-ok\", \"database\": \"simulated-ok\"}}, {\"status\": 200, \"latency_ms\": 1.12, \"dependencies\": {\"cache\": \"simulated-ok\", \"database\": \"simulated-ok\"}}, {\"status\": 200, \"latency_ms\": 0.83, \"dependencies\": {\"cache\": \"simulated-ok\", \"database\": \"simulated-ok\"}}, {\"status\": 200, \"latency_ms\": 1.01, \"dependencies\": {\"cache\": \"simulated-ok\", \"database\": \"simulated-ok\"}}, {\"status\": 200, \"latency_ms\": 0.92, \"dependencies\": {\"cache\": \"simulated-ok\", \"database\": \"simulated-ok\"}}]}","",""
+rollback_failures: 0
+estimate:
+  expected_outcome: deviated
+  expected_recovery_s: null
+  expected_degradation: null
+  expected_data_loss: null
+  confidence: null
+  rationale: null
+  prior_runs: null
+baseline_result: null
+during_result:
+  started_at_ns: 1797138824441507560
+  ended_at_ns: 1797138828351243178
+  fault_active_s: 3.909735618
+  sample_interval_s: 1
+  probes[1]{name,samples,mean,max,min,error_rate,breached_at_ns,breach_count}:
+    steady,1,3436,3436,3436,1,1797138824441602211,1
+post_result:
+  started_at_ns: 1797138828351295468
+  ended_at_ns: 1797138838235605705
+  duration_s: 9.884310237
+  samples: 3
+  probes[1]{name,mean,p95,error_rate,returned_to_baseline,recovery_time_s}:
+    steady,2627.6666666666665,3832,0.6666666666666666,true,9.243995855
+  recovery_time_s: 9.243995855
+  full_recovery: true
+  mttr_s: 13.153689112
+  impact_observed: true
+  outage_started_at_ns: 1797138824441602211
+  recovered_at_ns: 1797138837595291323
+load_result: null
+analysis:
+  estimate_accuracy: 1
+  resilience_score: 0
+regulatory: null
+kind: chaos
+probe_samples[4]{probe,phase,ts_ns,duration_ms,ok}:
+  steady,during,1797138824441602211,3436,false
+  steady,post,1797138828351301079,3832,false
+  steady,post,1797138833184138714,3411,false
+  steady,post,1797138837595291323,640,true
+target:
+  system: "chaos-target"
+  environment: lab

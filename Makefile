@@ -5,11 +5,13 @@
 #   make up-targets      Start chaos targets only (PostgreSQL, Redis, Kafka, SSH)
 #   make up-observe      Start observability only (SigNoz + OTel Collector)
 #   make up-classic      Start chaos targets + Jaeger/Prometheus/Grafana
-#   make demo            Start the demo, the web UI and SigNoz as one stack and print the addresses (SIGNOZ=0 leaves SigNoz out)
+#   make demo            Start the demo, the web UI, SigNoz and the learn labs as one stack and print the addresses (SIGNOZ=0 leaves SigNoz out)
 #   make demo-stop       Stop the demo stack and keep its data
 #   make demo-reset      Delete all the data of the demo stack and start it again (lost password)
 #   make demo-down       Stop the demo stack and delete all its data
 #   make demo-check      Delete all the data of the demo stack, start it again and check it
+#   make lab-reset LAB=chaos   Start one learn lab of the demo stack again from new; Krönika keeps its runs
+#   make lab-check       Delete all the data of the demo stack, start it again and check every learn lab
 #   make ui, ui-down, ui-reset   The same as demo, demo-stop and demo-reset
 #   make down            Stop the lab and keep its data
 #   make wipe            Stop the lab and delete its data (SigNoz account, dashboards, traces)
@@ -25,13 +27,13 @@ COMPOSE_TARGETS = docker compose -f docker/docker-compose.yml
 COMPOSE_OBSERVE = docker compose -f docker/docker-compose.observability.yml
 COMPOSE_FULL    = $(COMPOSE_TARGETS) -f docker/docker-compose.observability.yml
 COMPOSE_CLASSIC = $(COMPOSE_FULL) --profile classic
-# The demo and Krönika, the web UI, are one compose project on one network,
-# with the values of .env.
-COMPOSE_DEMO    = docker compose --env-file .env -p tumult-demo -f docker/docker-compose.demo.yml -f docker/docker-compose.kronika.yml
+# The demo, Krönika (the web UI) and the learn labs are one compose project
+# on one network, with the values of .env.
+COMPOSE_DEMO    = docker compose --env-file .env -p tumult-demo -f docker/docker-compose.demo.yml -f docker/docker-compose.kronika.yml -f docker/docker-compose.labs.yml
 
 .PHONY: up up-targets up-observe up-classic down wipe status reset logs \
         ssh-key test e2e mutants lint demo-test precommit build clean \
-        demo demo-stop demo-reset demo-down demo-check \
+        demo demo-stop demo-reset demo-down demo-check lab-reset lab-check \
         ui-check ui ui-down ui-reset
 
 # ── Docker Infrastructure ──────────────────────────────────────
@@ -83,7 +85,9 @@ dashboards:
 # stack, makes the token of tumult-mcp, runs the fault sweep once, imports
 # the SigNoz dashboards and prints the addresses and the password of admin.
 # SigNoz is on by default; SIGNOZ=0 leaves it out on a small machine, and
-# .env keeps that choice.
+# .env keeps that choice. A clean clone at the tag of a release pulls the
+# images of tumult, tumultd and tumult-mcp of that release instead of
+# building them; TUMULT_BUILD=1 builds every image.
 demo:
 	@sh scripts/demo-up.sh
 
@@ -101,6 +105,19 @@ demo-stop:
 # the password of admin is lost: admin signs in with the password of .env.
 demo-reset:
 	@sh scripts/demo-up.sh --reset
+
+# Start one learn lab again from new: remove the services and the volumes
+# that the lab table (labs/labs.json) gives the lab, and start the services
+# again. The rest of the stack keeps running, and Krönika keeps every run.
+#   make lab-reset LAB=chaos
+lab-reset:
+	@python3 scripts/lab-reset.py "$(LAB)"
+
+# The gate of the learn labs. It deletes all the data of the stack, starts
+# it from nothing, runs the lessons of each lab of the lab table, resets
+# each lab, and checks that the lab runs stay apart from Demo Firm.
+lab-check:
+	@python3 scripts/lab-check.py
 
 # The old names, from before the one stack. They still work.
 ui: demo
@@ -178,11 +195,11 @@ lint:
 	cargo fmt --all -- --check
 	cargo clippy --all-targets --all-features -- -D warnings
 
-# demo/app, demo/control-panel and demo/traffic are cargo workspaces of
-# their own, so `lint` and `test` do not reach them. Their tests need no
-# docker and no demo stack (`make demo-check` is the stack). A target
-# directory set in CARGO_TARGET_DIR is used for all three.
-DEMO_CRATES = demo/app demo/control-panel demo/traffic
+# demo/app and demo/traffic are cargo workspaces of their own, so `lint`
+# and `test` do not reach them. Their tests need no docker and no demo
+# stack (`make demo-check` is the stack). A target directory set in
+# CARGO_TARGET_DIR is used for both.
+DEMO_CRATES = demo/app demo/traffic
 
 demo-test:
 	@set -e; for crate in $(DEMO_CRATES); do \

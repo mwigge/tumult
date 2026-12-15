@@ -1,0 +1,234 @@
+{
+  "format": "tumult-lab-table/v1",
+  "labs": [
+    {
+      "id": "tour",
+      "path": "tour",
+      "kind": "tour",
+      "environment": "demo",
+      "services": [
+        "demo-postgres",
+        "demo-postgres-standby",
+        "demo-app",
+        "demo-sshd",
+        "demo-traffic"
+      ],
+      "volumes": [],
+      "reset": [],
+      "check": [
+        {
+          "lesson": "first-run",
+          "experiment": "postgres"
+        },
+        {
+          "lesson": "guardrail",
+          "experiment": "guard-halt"
+        }
+      ]
+    },
+    {
+      "id": "chaos",
+      "path": "chaos",
+      "kind": "kit",
+      "environment": "lab",
+      "services": [
+        "chaos-setup",
+        "chaos-target"
+      ],
+      "volumes": [],
+      "reset": [
+        {
+          "service": "chaos-target",
+          "base": "LAB_TARGET_URL",
+          "path": "/reset",
+          "method": "POST",
+          "auth": "control"
+        }
+      ],
+      "check": [
+        {
+          "lesson": "latency"
+        },
+        {
+          "lesson": "http-errors"
+        },
+        {
+          "lesson": "cache-outage"
+        },
+        {
+          "lesson": "db-timeout"
+        }
+      ]
+    },
+    {
+      "id": "perf",
+      "path": "perf",
+      "kind": "predict",
+      "environment": "lab",
+      "services": [
+        "shop"
+      ],
+      "volumes": [],
+      "reset": [
+        {
+          "service": "shop",
+          "base": "LAB_SHOP_URL",
+          "path": "/admin/reset",
+          "method": "POST",
+          "auth": "control"
+        }
+      ],
+      "check": [
+        {
+          "lesson": "baseline",
+          "choice": 1
+        },
+        {
+          "lesson": "tail",
+          "choice": 2
+        },
+        {
+          "lesson": "soak",
+          "choice": 1
+        },
+        {
+          "lesson": "saturation",
+          "choice": 1
+        },
+        {
+          "lesson": "fault",
+          "choice": 1
+        },
+        {
+          "lesson": "regression",
+          "choice": 1
+        }
+      ]
+    },
+    {
+      "id": "dr",
+      "path": "dr",
+      "kind": "predict",
+      "environment": "lab",
+      "services": [
+        "dr-setup",
+        "lab-pg-primary",
+        "lab-pg-standby",
+        "dr-orders"
+      ],
+      "volumes": [
+        "dr-primary-data",
+        "dr-standby-data"
+      ],
+      "reset": [
+        {
+          "service": "lab-pg-standby",
+          "base": "LAB_PG_STANDBY_URL",
+          "path": "/stop",
+          "method": "POST",
+          "auth": "control",
+          "body": {
+            "mode": "fast"
+          },
+          "timeout_s": 30
+        },
+        {
+          "service": "lab-pg-primary",
+          "base": "LAB_PG_PRIMARY_URL",
+          "path": "/start",
+          "method": "POST",
+          "auth": "control",
+          "timeout_s": 60
+        },
+        {
+          "service": "lab-pg-standby",
+          "base": "LAB_PG_STANDBY_URL",
+          "path": "/reset",
+          "method": "POST",
+          "auth": "control",
+          "timeout_s": 60
+        }
+      ],
+      "check": [
+        {
+          "lesson": "backup-restore",
+          "choice": 1
+        },
+        {
+          "lesson": "rto-rpo",
+          "choice": 1
+        },
+        {
+          "lesson": "missed-target",
+          "choice": 1
+        },
+        {
+          "lesson": "switchover",
+          "choice": 0
+        },
+        {
+          "lesson": "failover",
+          "choice": 2
+        }
+      ]
+    },
+    {
+      "id": "resilience",
+      "path": "resilience",
+      "kind": "predict",
+      "environment": "lab",
+      "services": [],
+      "uses": [
+        "perf",
+        "dr"
+      ],
+      "volumes": [],
+      "reset": [
+        {
+          "service": "shop",
+          "base": "LAB_SHOP_URL",
+          "path": "/admin/build",
+          "method": "POST",
+          "auth": "control",
+          "body": {
+            "build": "1.0.0"
+          },
+          "timeout_s": 30
+        },
+        {
+          "service": "lab-pg-standby",
+          "base": "LAB_PG_STANDBY_URL",
+          "path": "/stop",
+          "method": "POST",
+          "auth": "control",
+          "body": {
+            "mode": "fast"
+          },
+          "timeout_s": 30
+        },
+        {
+          "service": "lab-pg-primary",
+          "base": "LAB_PG_PRIMARY_URL",
+          "path": "/start",
+          "method": "POST",
+          "auth": "control",
+          "timeout_s": 60
+        },
+        {
+          "service": "lab-pg-standby",
+          "base": "LAB_PG_STANDBY_URL",
+          "path": "/reset",
+          "method": "POST",
+          "auth": "control",
+          "timeout_s": 60
+        }
+      ],
+      "check": [
+        {
+          "lesson": "payday-failover",
+          "choice": 1
+        }
+      ]
+    }
+  ]
+}

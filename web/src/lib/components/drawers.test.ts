@@ -120,6 +120,62 @@ describe('the Star Map drawer', () => {
         expect(body).toMatch(/<dt>technology<\/dt>\s*<dd[^>]*>postgresql<\/dd>/);
     });
 
+    it('says how an SLO stands, and never that telemetry did not see it', () => {
+        const slo: StarNode = {
+            ...node,
+            id: 'slo:orders-availability',
+            kind: 'slo',
+            label: 'Orders answer',
+            declared: true,
+            slo: {
+                status: 'active',
+                target: 0.995,
+                window_days: 28,
+                attainment: 0.9982,
+                budget_left: 0.64,
+            },
+        };
+        const props = { node: slo, range: '7d', onclose: close, onfocus: close };
+        const body = html(render(StarDrawer, { props }).body);
+        expect(body).toMatch(/<dt>status<\/dt>\s*<dd[^>]*>.*active.*<\/dd>/s);
+        expect(body).toMatch(/<dt>objective<\/dt>\s*<dd[^>]*>99\.50 % over 28 days<\/dd>/);
+        expect(body).toMatch(/<dt>attainment<\/dt>\s*<dd[^>]*>99\.82 %<\/dd>/);
+        expect(body).toMatch(/<dt>error budget<\/dt>\s*<dd[^>]*>64 % left<\/dd>/);
+        expect(body).toContain('Its numbers come from the telemetry of its service.');
+        expect(body).not.toContain('not seen in telemetry');
+        expect(body).not.toContain('<dt>evidence</dt>');
+        expect(body).toMatch(/href="\/slos\/orders-availability"/);
+    });
+
+    it('says an SLO with no event in its window has nothing to judge yet', () => {
+        const slo: StarNode = {
+            ...node,
+            id: 'slo:orders-latency',
+            kind: 'slo',
+            label: 'Orders are fast',
+            declared: true,
+            slo: {
+                status: 'draft',
+                target: 0.99,
+                window_days: 7,
+                attainment: null,
+                budget_left: null,
+            },
+        };
+        const props = { node: slo, range: '7d', onclose: close, onfocus: close };
+        const body = html(render(StarDrawer, { props }).body);
+        expect(body).toMatch(/<dt>attainment<\/dt>\s*<dd[^>]*>no event to judge yet<\/dd>/);
+        expect(body).toMatch(/<dt>error budget<\/dt>\s*<dd[^>]*>no events<\/dd>/);
+    });
+
+    it('says a node only a file names was not seen in telemetry', () => {
+        const declared = { ...node, declared: true };
+        const props = { node: declared, range: '7d', onclose: close, onfocus: close };
+        const body = html(render(StarDrawer, { props }).body);
+        expect(body).toContain('Known from a declaration only; not seen in telemetry.');
+        expect(body).toContain('<dt>evidence</dt>');
+    });
+
     it('has no technology line for a node that has none', () => {
         const props = { node, range: '7d', onclose: close, onfocus: close };
         const body = html(render(StarDrawer, { props }).body);

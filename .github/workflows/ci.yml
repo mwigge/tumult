@@ -228,9 +228,9 @@ jobs:
         run: npm --prefix web ci && npm --prefix web run build
       - run: cargo test --workspace --all-features --no-fail-fast
 
-  # demo/app, demo/control-panel and demo/traffic are cargo workspaces of
-  # their own, so the Format and Test jobs do not reach them. Their tests
-  # need no web build, no docker and no demo stack.
+  # demo/app and demo/traffic are cargo workspaces of their own, so the
+  # Format and Test jobs do not reach them. Their tests need no web build,
+  # no docker and no demo stack.
   demo-crates:
     name: Demo crates
     runs-on: ubuntu-latest
@@ -245,7 +245,6 @@ jobs:
         with:
           workspaces: |
             demo/app
-            demo/control-panel
             demo/traffic
       - run: make demo-test
 
@@ -338,8 +337,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - run: python3 -m venv .quality-venv
       - run: .quality-venv/bin/pip install -r requirements-quality.txt
-      - run: .quality-venv/bin/black --check scripts demo/proof
-      - run: .quality-venv/bin/ruff check scripts demo/proof
+      - run: .quality-venv/bin/black --check scripts demo/proof labs/journey
+      - run: .quality-venv/bin/ruff check scripts demo/proof labs/journey
       - run: .quality-venv/bin/sqlfluff lint docker/init-postgres.sql
       # The SQL corpus of each crate: every statement the crate runs, as a
       # test of the crate keeps it (CONTRIBUTING.md).
@@ -355,10 +354,21 @@ jobs:
       - run: python3 scripts/test-check-sql-quoting.py
       - run: python3 scripts/check-sql-quoting.py
       - run: python3 scripts/test-distribution.py
+      - run: python3 scripts/test-lab-reset.py
+      - run: python3 scripts/test-lab-check.py
+      - run: python3 scripts/test-lab-journey.py
+      - run: python3 scripts/test-measure-memory.py
+      # The standalone chaos lab runs the newest release of CHANGELOG.md
+      # (chaos-lab/scripts/install_tumult.py), so a release can not leave
+      # the pin behind.
+      - run: python3 scripts/test-check-lab-pin.py
+      - run: python3 scripts/check-lab-pin.py
       - run: python3 scripts/test-demo-slos.py
       - run: bash -n scripts/smoke-daemon-image.sh
       - run: python3 scripts/test-smoke-daemon-image.py
       - run: python3 scripts/test-smoke-daemon-binary.py
+      # The release checks the platforms of its images by name.
+      - run: python3 scripts/test-check-image-platforms.py
       - run: bash -n scripts/demo-check.sh
       - run: python3 scripts/test-starmap-check.py
       - run: python3 scripts/test-check-proof-journals.py

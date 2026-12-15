@@ -15,13 +15,775 @@ const assets = {
   "app.js": { path: resolve(root, "web", "app.js"), type: "text/javascript" },
   "kit/shell.js": { path: resolve(kit, "shell.js"), type: "text/javascript" },
   "kit/shell.css": { path: resolve(kit, "shell.css"), type: "text/css" },
+  "kit/reset.js": { path: resolve(kit, "reset.js"), type: "text/javascript" },
+};
+// What the labs shell says of Reset for a lab, and its answer to a reset.
+function resetPlan(lab, calls) {
+  return {
+    lab,
+    calls,
+    hard: `make lab-reset LAB=${lab}`,
+    help: calls
+      ? `Reset sets the target of the lab back to its start. To start the lab again from new, run make lab-reset LAB=${lab} in the clone of Tumult.`
+      : `Each lesson rolls its fault back, so there is nothing to reset here. To start the targets of the lab again, run make lab-reset LAB=${lab} in the clone of Tumult.`,
+  };
+}
+// The home page of the labs shell, which lists the labs and links to each.
+const shellAssets = {
+  "": { path: resolve(kit, "home.html"), type: "text/html" },
+  "kit/home.js": { path: resolve(kit, "home.js"), type: "text/javascript" },
+  "kit/shell.js": assets["kit/shell.js"],
+  "kit/shell.css": assets["kit/shell.css"],
+};
+const shellLabs = {
+  labs: [
+    {
+      path: "tour/",
+      title: "Tour",
+      summary: "Run your first experiment through tumult-mcp.",
+      start: true,
+    },
+    {
+      path: "chaos/",
+      title: "Chaos lab",
+      summary: "Turn on one fault and watch what changes.",
+      start: false,
+    },
+  ],
+  running: null,
+  kronika: "http://localhost:14318",
+};
+// The Tour lab of the labs image, at /tour/ in the shell.
+const tour = resolve(root, "..", "labs", "engine", "tour", "web");
+const tourAssets = {
+  "": { path: resolve(tour, "index.html"), type: "text/html" },
+  "tour.js": { path: resolve(tour, "tour.js"), type: "text/javascript" },
+  "kit/shell.js": assets["kit/shell.js"],
+  "kit/shell.css": assets["kit/shell.css"],
+  "kit/reset.js": assets["kit/reset.js"],
 };
 const playwright = process.env.PLAYWRIGHT_MODULE || "@playwright/test";
 const { chromium } = await import(
   playwright.startsWith("/") ? pathToFileURL(playwright) : playwright
 );
 
-test("learner can safely run a lab, review evidence, and configure a read-only tutor", async () => {
+async function send(res, asset) {
+  if (!asset) {
+    res.writeHead(404).end();
+    return;
+  }
+  res.setHeader("Content-Type", asset.type);
+  res.end(await readFile(asset.path));
+}
+
+test("learner can safely run a lab, review evidence, and configure a read-only tutor", () =>
+  learnerRunsALab("/"));
+
+test("learner opens the chaos lab from the labs shell and runs it under its path", () =>
+  learnerRunsALab("/chaos/"));
+
+test("learner takes the tour from the labs shell and opens the run in Krönika", async () => {
+  const calls = [];
+  // The lab that holds the one run of the shell, as the tour status says.
+  let running = null;
+  const lessons = {
+    lessons: [
+      {
+        id: "first-run",
+        title: "Run your first experiment",
+        summary:
+          "Ask Tumult what it can do, check one experiment, then run it.",
+        learn: ["Each run is saved in Krönika, the web UI of Tumult."],
+        steps: ["tumult_discover", "tumult_validate", "tumult_run_experiment"],
+        experiments: [
+          {
+            id: "postgres",
+            title: "Kill database connections",
+            summary: "Ends every connection to demo-postgres.",
+            expect: "completed",
+          },
+        ],
+        links: [],
+      },
+      {
+        id: "analyze",
+        title: "Read your run in Krönika",
+        summary: "Krönika keeps every run.",
+        learn: ["Each run of the tour is in Experiments."],
+        steps: [],
+        experiments: [],
+        links: [
+          {
+            title: "Experiments",
+            summary: "Every run, newest first.",
+            url: "http://localhost:14318/experiments",
+          },
+        ],
+      },
+    ],
+    kronika: "http://localhost:14318",
+  };
+  const result = {
+    steps: [
+      {
+        tool: "tumult_discover",
+        title: "Discover",
+        ok: true,
+        said: "12 plugins, 34 actions",
+      },
+      {
+        tool: "tumult_validate",
+        title: "Validate",
+        ok: true,
+        said: "Valid: 'Demo — PostgreSQL connection kill'",
+      },
+      {
+        tool: "tumult_run_experiment",
+        title: "Run",
+        ok: true,
+        said: "completed in 3.2 seconds",
+      },
+    ],
+    run: {
+      id: "run-1",
+      title: "Demo — PostgreSQL connection kill",
+      status: "completed",
+      expected: "completed",
+      as_planned: true,
+    },
+    kronika: {
+      saved: true,
+      url: "http://localhost:14318/experiments/run-1",
+      message: "Saved in Krönika.",
+    },
+  };
+  const server = createServer(async (req, res) => {
+    try {
+      const chunks = [];
+      for await (const part of req) chunks.push(part);
+      const body = chunks.length
+        ? JSON.parse(Buffer.concat(chunks))
+        : undefined;
+      calls.push({ url: req.url, method: req.method, body });
+      let value;
+      if (req.url === "/api/labs") value = shellLabs;
+      else if (req.url === "/tour/api/status")
+        value = {
+          mcp: { ready: true, role: "operator", reason: null },
+          kronika: "http://localhost:14318",
+          running,
+        };
+      else if (req.url === "/tour/api/lessons") value = lessons;
+      else if (req.url === "/tour/api/lessons/first-run/runs") value = result;
+      else if (req.url === "/tour/api/reset") value = resetPlan("tour", 0);
+      else if (req.url.startsWith("/tour/")) {
+        await send(res, tourAssets[req.url.slice("/tour/".length)]);
+        return;
+      } else {
+        await send(res, shellAssets[req.url.slice(1)]);
+        return;
+      }
+      res.setHeader("Content-Type", "application/json");
+      res.end(JSON.stringify(value));
+    } catch (error) {
+      res.writeHead(500).end(String(error));
+    }
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  let browser;
+  try {
+    browser = await chromium.launch({
+      headless: true,
+      ...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE
+        ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE }
+        : {}),
+    });
+    const page = await browser.newPage();
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    const origin = `http://127.0.0.1:${server.address().port}`;
+    await page.goto(origin);
+    await page.getByRole("link", { name: /Take the tour/ }).click();
+    await page.waitForURL(`${origin}/tour/`);
+    await page.getByRole("heading", { name: "Take the tour." }).waitFor();
+    // The first lesson is open, and runs only once it is armed.
+    await page
+      .getByRole("heading", { name: "Run your first experiment" })
+      .waitFor();
+    await page.getByText("✓ tumult-mcp ready").waitFor();
+    // The tour has no target to reset: its page names the hard reset, and
+    // has no Reset button.
+    await page
+      .getByText(/nothing to reset here\. .* make lab-reset LAB=tour/)
+      .waitFor();
+    assert.equal(
+      await page.getByRole("button", { name: "Reset the lab" }).count(),
+      0,
+    );
+    const run = page.getByRole("button", {
+      name: "Run the lesson",
+      exact: true,
+    });
+    assert.equal(await run.isDisabled(), true);
+    // The experiment to run is a small radio button next to its words.
+    assert.equal(
+      await page
+        .getByRole("radio", { name: /Kill database connections/ })
+        .evaluate((radio) => radio.getBoundingClientRect().width),
+      18,
+    );
+    await page.getByLabel(/I understand this breaks a part/).check();
+    await run.click();
+    await page
+      .getByRole("heading", { name: "Saved in Krönika", exact: true })
+      .waitFor();
+    assert.deepEqual(calls.find((c) => c.method === "POST").body, {
+      experiment: "postgres",
+      armed: true,
+    });
+    // The link names the page of the tour, so Krönika can link back to it.
+    assert.equal(
+      await page
+        .getByRole("link", { name: "Open the run in Krönika" })
+        .getAttribute("href"),
+      `http://localhost:14318/experiments/run-1?lab=${encodeURIComponent(`${origin}/tour/`)}`,
+    );
+    // It says who to sign in as: learner does not see the runs of the tour.
+    assert.equal(
+      await page.locator("#kronika-status").textContent(),
+      "Krönika keeps this run in the environment demo, under Demo Firm. Sign in there as admin, with the password that make demo printed, to read its steps, its journal and its traces.",
+    );
+    const steps = page
+      .getByRole("list", { name: "What happened" })
+      .getByRole("listitem");
+    assert.deepEqual(await steps.allTextContents(), [
+      "Pass Discover · tumult_discover 12 plugins, 34 actions",
+      "Pass Validate · tumult_validate Valid: 'Demo — PostgreSQL connection kill'",
+      "Pass Run · tumult_run_experiment completed in 3.2 seconds",
+    ]);
+    for (const width of [320, 390, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      assert.equal(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= window.innerWidth,
+        ),
+        true,
+        `tour overflow at ${width}px`,
+      );
+    }
+    // One next step: the next lesson, which opens Krönika.
+    await page
+      .getByRole("button", { name: "Next lesson: Read your run in Krönika" })
+      .click();
+    assert.equal(
+      await page
+        .getByRole("link", { name: "Open Experiments in Krönika" })
+        .getAttribute("href"),
+      "http://localhost:14318/experiments",
+    );
+    await page.getByRole("button", { name: "Back to all labs" }).click();
+    await page.waitForURL(`${origin}/`);
+    // A reload while a lesson of the tour runs: the page has no result to
+    // show, so it keeps Run off and says where the run will be.
+    running = "tour";
+    await page.goto(`${origin}/tour/`);
+    await page.getByText("✓ tumult-mcp ready").waitFor();
+    await page.getByLabel(/I understand this breaks a part/).check();
+    assert.equal(await run.isDisabled(), true);
+    assert.equal(
+      await page.locator("#run-help").textContent(),
+      "The tour is running a lesson. Wait until it ends. Its run is then at the top of Experiments in Krönika.",
+    );
+    // The page asks again, and Run comes back once the run is over.
+    running = null;
+    await page
+      .locator("#run-help", { hasText: "A run takes up to a minute." })
+      .waitFor({ timeout: 10000 });
+    assert.equal(await run.isDisabled(), false);
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser?.close();
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+// A lesson of the chaos lab as `api/lessons` gives it.
+function chaosLesson(id, order, title, state) {
+  return {
+    id,
+    order,
+    kind: "run",
+    title,
+    description: `What ${title} does.`,
+    teaches: `What ${title} teaches.`,
+    requires: [],
+    state,
+    locked: null,
+    phases: [
+      { id: "baseline", title: "Baseline" },
+      { id: "during", title: "Fault active" },
+      { id: "recovery", title: "Recovery" },
+    ],
+    parameters: {},
+    timeout_s: 45,
+  };
+}
+
+test("learner reads whether the prediction was right next to the result", async () => {
+  const finished = (id, estimate) => ({
+    id,
+    scenario_id: "latency",
+    title: "Slow responses",
+    status: "completed",
+    phase: "complete",
+    started_at: "2026-12-13T08:00:00Z",
+    finished_at: "2026-12-13T08:00:20Z",
+    events: [],
+    baseline: null,
+    during: null,
+    recovery: null,
+    journal_available: true,
+    verdict: "deviated",
+    explanation: "The measured fault window broke the objective.",
+    estimate,
+  });
+  const runs = [
+    finished("run-right", { expected_outcome: "deviated", accuracy: 1 }),
+    finished("run-wrong", { expected_outcome: "unaffected", accuracy: 0 }),
+    finished("run-none", null),
+  ];
+  const scenario = (id, title) => ({
+    id,
+    title,
+    description: `What ${title} does.`,
+    hypothesis: "All responses succeed and p95 stays at or below 200 ms.",
+    learning: `What ${title} teaches.`,
+    fault: id,
+    target: "Isolated teaching API",
+    duration_s: 12,
+    threshold_ms: 200,
+  });
+  const server = createServer(async (req, res) => {
+    try {
+      let value;
+      if (req.url === "/api/status")
+        value = {
+          engine: { available: true, version: "tumult 3.0.10" },
+          target: { healthy: true },
+          provider: { configured: false },
+          mode: "local-lab",
+          active_run_id: null,
+        };
+      else if (req.url === "/api/lessons")
+        value = {
+          lab: "chaos",
+          lessons: [
+            chaosLesson("latency", 1, "Slow responses", "done"),
+            chaosLesson("http-errors", 2, "HTTP failures", "new"),
+          ],
+        };
+      else if (req.url === "/api/scenarios")
+        value = [
+          scenario("latency", "Slow responses"),
+          scenario("http-errors", "HTTP failures"),
+        ];
+      else if (req.url === "/api/runs") value = runs;
+      else if (req.url.startsWith("/api/runs/"))
+        value = runs.find((run) => req.url === `/api/runs/${run.id}`);
+      else {
+        await send(
+          res,
+          assets[req.url === "/" ? "index.html" : req.url.slice(1)],
+        );
+        return;
+      }
+      res.setHeader("Content-Type", "application/json");
+      res.end(JSON.stringify(value));
+    } catch (error) {
+      res.writeHead(500).end(String(error));
+    }
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  let browser;
+  try {
+    browser = await chromium.launch({
+      headless: true,
+      ...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE
+        ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE }
+        : {}),
+    });
+    const page = await browser.newPage();
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.goto(`http://127.0.0.1:${server.address().port}/`);
+    await page.locator('[data-lesson="http-errors"]').waitFor();
+    assert.deepEqual(await page.locator(".lesson-state").allTextContents(), [
+      "Done",
+      "Not started",
+    ]);
+    assert.deepEqual(await page.locator(".scenario-number").allTextContents(), [
+      "LESSON 01",
+      "LESSON 02",
+    ]);
+    const open = async (index) => {
+      await page.locator(".history-item").nth(index).click();
+      await page.locator("#run-panel").waitFor();
+    };
+    await open(0);
+    await page.locator("#prediction-said", { hasText: "It breaks" }).waitFor();
+    assert.equal(
+      await page.locator("#prediction-said").textContent(),
+      "You predicted: It breaks while the fault is on.",
+    );
+    assert.equal(
+      await page.locator("#prediction-result").textContent(),
+      "Right. Tumult measured what you predicted (estimate accuracy 1).",
+    );
+    // The run passed, so the one next step is the next lesson.
+    assert.equal(
+      await page.locator("#next-step").textContent(),
+      "Next lesson: HTTP failures",
+    );
+    await page.locator("#next-step").click();
+    assert.equal(
+      await page.locator("#selected-title").textContent(),
+      "HTTP failures",
+    );
+    await open(1);
+    await page.locator("#prediction-said", { hasText: "It holds" }).waitFor();
+    assert.equal(
+      await page.locator("#prediction-said").textContent(),
+      "You predicted: It holds: every request succeeds within 200 ms.",
+    );
+    assert.equal(
+      await page.locator("#prediction-result").textContent(),
+      "Not this time. Tumult measured another outcome (estimate accuracy 0). Compare the fault window with your prediction.",
+    );
+    // A run with no prediction shows no prediction.
+    await open(2);
+    await page.locator("#prediction-panel").waitFor({ state: "hidden" });
+    for (const width of [320, 390, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      assert.equal(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= window.innerWidth,
+        ),
+        true,
+        `prediction overflow at ${width}px`,
+      );
+    }
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser?.close();
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test("learner reads what to do when Tumult or the sandbox is not ready", async () => {
+  const server = createServer(async (req, res) => {
+    try {
+      let value;
+      if (req.url === "/api/status")
+        value = {
+          engine: { available: false, version: null },
+          target: { healthy: false },
+          provider: { configured: false },
+          mode: "local-lab",
+          active_run_id: null,
+        };
+      else if (req.url === "/api/lessons")
+        value = { lab: "chaos", lessons: [] };
+      else if (req.url === "/api/scenarios" || req.url === "/api/runs")
+        value = [];
+      else {
+        await send(
+          res,
+          assets[req.url === "/" ? "index.html" : req.url.slice(1)],
+        );
+        return;
+      }
+      res.setHeader("Content-Type", "application/json");
+      res.end(JSON.stringify(value));
+    } catch (error) {
+      res.writeHead(500).end(String(error));
+    }
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  let browser;
+  try {
+    browser = await chromium.launch({
+      headless: true,
+      ...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE
+        ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE }
+        : {}),
+    });
+    const page = await browser.newPage();
+    await page.goto(`http://127.0.0.1:${server.address().port}/`);
+    await page.locator("#engine-status", { hasText: "⚠" }).waitFor();
+    assert.equal(
+      await page.locator("#engine-status").textContent(),
+      "⚠ Tumult is not ready. Reload this page in a minute. If it stays, start the lab again.",
+    );
+    assert.equal(
+      await page.locator("#target-status").textContent(),
+      "⚠ The sandbox is not ready. Reload this page in a minute. If it stays, start the lab again.",
+    );
+  } finally {
+    await browser?.close();
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+// The page of a lab that draws its lessons with the kit shell: the lesson
+// cards from `api/lessons`, and a lesson with no run when one is chosen.
+const lessonsPage = `<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Lessons</title>
+<link rel="stylesheet" href="kit/shell.css"></head>
+<body><main>
+<p id="notice" class="notice" hidden></p>
+<div id="lessons" class="scenario-list"></div>
+<section id="lesson" class="panel"></section>
+</main>
+<script type="module">
+import { $, api, notice, renderLessons, renderReadLesson } from "./kit/shell.js";
+const state = { lessons: [], selected: null };
+function list() {
+  renderLessons($("lessons"), state.lessons, {
+    selected: state.selected,
+    onSelect: choose,
+  });
+}
+function choose(lesson) {
+  state.selected = lesson.id;
+  list();
+  if (lesson.kind === "read")
+    renderReadLesson($("lesson"), lesson, { onAnswered: load });
+}
+async function load() {
+  try {
+    state.lessons = (await api("/lessons")).lessons;
+    list();
+  } catch (error) {
+    notice(error.message);
+  }
+}
+load();
+</script>
+</body></html>`;
+
+test("learner sees what each lesson needs first and answers a lesson with no run", async () => {
+  const posted = [];
+  const lesson = (id, order, kind, title, state, locked = null) => ({
+    id,
+    order,
+    kind,
+    title,
+    description: `What ${title} does.`,
+    teaches: `What ${title} teaches.`,
+    requires: [],
+    state,
+    locked,
+  });
+  const reading = [
+    {
+      title: "DR register",
+      summary: "Every DR run and record, by target.",
+      page: "/dr",
+      url: "http://localhost:14318/dr",
+    },
+    {
+      title: "Run sheet",
+      summary: "The plan of the day and its roles.",
+      page: null,
+      url: null,
+    },
+  ];
+  const questions = [
+    {
+      id: "counts",
+      prompt: "Which run counts for the restore row?",
+      choices: ["Any run of the day", "A run with a restore step"],
+    },
+    {
+      id: "where",
+      prompt: "Where does an auditor find your run?",
+      choices: ["In Krönika", "In the lab only"],
+    },
+  ];
+  const restoreFirst = 'Finish the lesson "Restore after data loss" first.';
+  const lessons = () => [
+    lesson("backup", 1, "run", "Back up, then prove it", "done"),
+    lesson("restore", 2, "run", "Restore after data loss", "tried"),
+    {
+      ...lesson("auditor", 3, "read", "Read it like an auditor", "new"),
+      reading,
+      questions,
+    },
+    lesson(
+      "failover",
+      4,
+      "run",
+      "Failover after a crash",
+      "locked",
+      restoreFirst,
+    ),
+    {
+      ...lesson(
+        "evidence",
+        5,
+        "read",
+        "Read the evidence",
+        "locked",
+        restoreFirst,
+      ),
+      reading: [reading[1]],
+      questions: [questions[0]],
+    },
+  ];
+  let answered = false;
+  const result = (right) => ({
+    lesson: "auditor",
+    done: right,
+    questions: [
+      {
+        id: "counts",
+        right,
+        explain: right
+          ? "The row reads the restore step of the run."
+          : "Look again at what you read, then choose again.",
+      },
+      {
+        id: "where",
+        right: true,
+        explain: "Each lab run lands in Krönika, in the environment lab.",
+      },
+    ],
+  });
+  const server = createServer(async (req, res) => {
+    try {
+      const chunks = [];
+      for await (const part of req) chunks.push(part);
+      let value;
+      if (req.url === "/") {
+        res.setHeader("Content-Type", "text/html");
+        res.end(lessonsPage);
+        return;
+      } else if (req.url === "/api/lessons") {
+        value = { lab: "dr", lessons: lessons() };
+        if (answered) value.lessons[2].state = "done";
+      } else if (req.url === "/api/lessons/auditor/answers") {
+        const body = JSON.parse(Buffer.concat(chunks));
+        posted.push(body);
+        answered = body.answers.counts === 1;
+        value = result(answered);
+      } else {
+        await send(res, assets[req.url.slice(1)]);
+        return;
+      }
+      res.setHeader("Content-Type", "application/json");
+      res.end(JSON.stringify(value));
+    } catch (error) {
+      res.writeHead(500).end(String(error));
+    }
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  let browser;
+  try {
+    browser = await chromium.launch({
+      headless: true,
+      ...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE
+        ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE }
+        : {}),
+    });
+    const page = await browser.newPage();
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.goto(`http://127.0.0.1:${server.address().port}/`);
+    const card = (id) => page.locator(`[data-lesson="${id}"]`);
+    await card("failover").waitFor();
+    // Each card says how far the learner got, and a locked one what to do first.
+    assert.deepEqual(await page.locator(".lesson-state").allTextContents(), [
+      "Done",
+      "Tried",
+      "Not started",
+      "Locked",
+      "Locked",
+    ]);
+    assert.equal(
+      await card("failover").locator(".lesson-needs").textContent(),
+      restoreFirst,
+    );
+    assert.equal(await card("backup").locator(".lesson-needs").count(), 0);
+    assert.equal(
+      await card("auditor").locator(".lesson-kind").textContent(),
+      "Read and answer. Nothing runs.",
+    );
+    assert.equal(await card("restore").locator(".lesson-kind").count(), 0);
+    // A lesson with no run: what to read, then its questions.
+    await card("auditor").click();
+    assert.equal(await card("auditor").getAttribute("aria-pressed"), "true");
+    assert.equal(
+      await page
+        .getByRole("link", { name: "Open DR register in Krönika" })
+        .getAttribute("href"),
+      "http://localhost:14318/dr",
+    );
+    await page.getByText("Run sheet").waitFor();
+    const check = page.getByRole("button", { name: "Check my answers" });
+    await page
+      .getByRole("group", { name: "Which run counts for the restore row?" })
+      .getByLabel("Any run of the day")
+      .check();
+    await page
+      .getByRole("group", { name: "Where does an auditor find your run?" })
+      .getByLabel("In Krönika")
+      .check();
+    await check.click();
+    await page
+      .getByText(
+        "1 of 2 answers are right. Change the others, then check again.",
+      )
+      .waitFor();
+    assert.deepEqual(posted, [{ answers: { counts: 0, where: 0 } }]);
+    assert.equal(
+      await page.locator(".question-result").first().textContent(),
+      "Not yet Look again at what you read, then choose again.",
+    );
+    await page.getByLabel("A run with a restore step").check();
+    await check.click();
+    await page.getByText("Lesson done. Every answer is right.").waitFor();
+    assert.equal(
+      await page.locator(".question-result").first().textContent(),
+      "Right The row reads the restore step of the run.",
+    );
+    // The card of the lesson reads done once the lab says so.
+    await card("auditor").locator(".lesson-state.done").waitFor();
+    // A locked lesson with no run takes no answers and says what to do first.
+    await card("evidence").click();
+    assert.equal(await check.isDisabled(), true);
+    await page.locator(".answer-summary", { hasText: restoreFirst }).waitFor();
+    assert.equal(posted.length, 2);
+    for (const width of [320, 390, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      assert.equal(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= window.innerWidth,
+        ),
+        true,
+        `lessons overflow at ${width}px`,
+      );
+    }
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser?.close();
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+// The lab answers under `base`: `/` alone, or `/chaos/` in the labs shell,
+// which then serves its home page at `/`.
+async function learnerRunsALab(base) {
   const calls = [];
   let history = [];
   const run = {
@@ -49,14 +811,18 @@ test("learner can safely run a lab, review evidence, and configure a read-only t
     },
     recovery: null,
     journal_available: false,
+    // The prediction of the learner, not judged while the run goes on.
+    estimate: { expected_outcome: "deviated", accuracy: null },
   };
   const status = {
-    engine: { available: true, version: "2.22.0" },
+    engine: { available: true, version: "3.0.10" },
     target: { healthy: true },
     provider: { configured: false },
     mode: "local-lab",
     active_run_id: null,
   };
+  // The progress of the lesson: new, then tried once a run started.
+  let progress = "new";
   const server = createServer(async (req, res) => {
     try {
       const chunks = [];
@@ -65,9 +831,24 @@ test("learner can safely run a lab, review evidence, and configure a read-only t
         ? JSON.parse(Buffer.concat(chunks))
         : undefined;
       calls.push({ url: req.url, method: req.method, body });
+      if (!req.url.startsWith(base)) {
+        if (req.url === "/api/labs") {
+          res.setHeader("Content-Type", "application/json");
+          res.end(JSON.stringify(shellLabs));
+          return;
+        }
+        await send(res, shellAssets[req.url.slice(1)]);
+        return;
+      }
+      const url = "/" + req.url.slice(base.length);
       let value;
-      if (req.url === "/api/status") value = status;
-      else if (req.url === "/api/scenarios")
+      if (url === "/api/status") value = status;
+      else if (url === "/api/lessons")
+        value = {
+          lab: "chaos",
+          lessons: [chaosLesson("latency", 1, "Slow dependency", progress)],
+        };
+      else if (url === "/api/scenarios")
         value = [
           {
             id: "latency",
@@ -81,10 +862,11 @@ test("learner can safely run a lab, review evidence, and configure a read-only t
             threshold_ms: 200,
           },
         ];
-      else if (req.url === "/api/runs" && req.method === "GET") value = history;
-      else if (req.url === "/api/runs" || req.url === "/api/runs/run-1")
+      else if (url === "/api/runs" && req.method === "GET") value = history;
+      else if (url === "/api/runs" || url === "/api/runs/run-1") {
+        if (req.method === "POST") progress = "tried";
         value = run;
-      else if (req.url === "/api/runs/run-1/stop") {
+      } else if (url === "/api/runs/run-1/stop") {
         run.status = "stopped";
         run.phase = "complete";
         run.journal_available = true;
@@ -95,29 +877,61 @@ test("learner can safely run a lab, review evidence, and configure a read-only t
           p95_ms: 13,
           error_rate: 0,
         };
+        run.checks = [
+          {
+            fact: "status",
+            op: "in",
+            value: ["completed", "deviated"],
+            seen: "completed",
+            passed: true,
+          },
+          {
+            fact: "rollback_failures",
+            op: "equals",
+            value: 0,
+            seen: 1,
+            passed: false,
+          },
+          {
+            fact: "objectives.rto",
+            op: "equals",
+            value: "met",
+            seen: null,
+            passed: false,
+          },
+        ];
+        // In the demo stack the run is in Krönika, the web UI of Tumult.
+        run.kronika = {
+          saved: true,
+          url: "http://localhost:14318/experiments/exp-1",
+          message: "Saved in Krönika.",
+        };
         value = run;
-      } else if (req.url === "/api/settings")
+      } else if (url === "/api/settings")
         value = {
           configured: req.method !== "DELETE",
           provider: body?.provider || "openai",
           model: body?.model || "test-model",
         };
-      else if (req.url === "/api/ask")
+      else if (url === "/api/ask")
         value = {
           answer:
             '<img src=x onerror="window.pwned=true">\nLatency increased; inspect recovery.',
           provider: "openai",
           model: "test-model",
         };
+      // Only the labs shell answers a reset; a lab alone has none.
+      else if (url === "/api/reset" && base !== "/")
+        value =
+          req.method === "POST"
+            ? {
+                lab: "chaos",
+                reset: ["chaos-target"],
+                message: "Reset done: chaos-target took the reset.",
+              }
+            : resetPlan("chaos", 1);
       else {
-        const filename = req.url === "/" ? "index.html" : req.url.slice(1);
-        const asset = assets[filename];
-        if (!asset) {
-          res.writeHead(404).end();
-          return;
-        }
-        res.setHeader("Content-Type", asset.type);
-        res.end(await readFile(asset.path));
+        await send(res, assets[url === "/" ? "index.html" : url.slice(1)]);
         return;
       }
       res.setHeader("Content-Type", "application/json");
@@ -138,34 +952,143 @@ test("learner can safely run a lab, review evidence, and configure a read-only t
     const page = await browser.newPage();
     const errors = [];
     page.on("pageerror", (error) => errors.push(error.message));
-    await page.goto(`http://127.0.0.1:${server.address().port}`);
-    await page.getByRole("button", { name: /Slow dependency/ }).click();
-    assert.equal(
+    const origin = `http://127.0.0.1:${server.address().port}`;
+    await page.goto(origin);
+    if (base !== "/") {
       await page
-        .getByRole("button", { name: "Run experiment", exact: true })
-        .isDisabled(),
-      true,
+        .getByRole("heading", { name: "Start with the tour." })
+        .waitFor();
+      // One clear first step: the tour. Then the labs, then Krönika.
+      await page.getByRole("link", { name: /Take the tour/ }).waitFor();
+      assert.equal(
+        await page
+          .getByRole("link", { name: /Take the tour/ })
+          .getAttribute("href"),
+        "tour/",
+      );
+      assert.equal(
+        await page
+          .getByRole("link", { name: /Open Krönika/ })
+          .getAttribute("href"),
+        "http://localhost:14318",
+      );
+      // Krönika asks for a sign in: the card says who to sign in as.
+      assert.match(
+        await page.getByRole("link", { name: /Open Krönika/ }).textContent(),
+        /Sign in as admin, with the password that make demo printed\./,
+      );
+      for (const width of [320, 390, 1440]) {
+        await page.setViewportSize({ width, height: 900 });
+        assert.equal(
+          await page.evaluate(
+            () => document.documentElement.scrollWidth <= window.innerWidth,
+          ),
+          true,
+          `home overflow at ${width}px`,
+        );
+      }
+      await page.getByRole("link", { name: /Chaos lab/ }).click();
+      await page.waitForURL(`${origin}${base}`);
+    }
+    // Each lesson card says how far the learner got.
+    const card = page.locator('[data-lesson="latency"]');
+    await card.waitFor();
+    // In the labs shell the lab links back to all labs; alone it has no
+    // labs shell to go back to.
+    const allLabs = page.getByRole("link", { name: "All labs", exact: true });
+    if (base === "/") {
+      await page.locator("#engine-status", { hasText: "ready" }).waitFor();
+      assert.equal(await allLabs.count(), 0);
+    } else {
+      await allLabs.waitFor();
+      assert.equal(await allLabs.getAttribute("href"), "../");
+    }
+    assert.equal(
+      await card.locator(".lesson-state").textContent(),
+      "Not started",
     );
+    await card.click();
+    const start = page.getByRole("button", {
+      name: "Run experiment",
+      exact: true,
+    });
+    assert.equal(await start.isDisabled(), true);
     await page.getByLabel(/I understand this changes only/).check();
-    await page
-      .getByRole("button", { name: "Run experiment", exact: true })
-      .click();
+    // The run waits for the prediction of the learner.
+    assert.equal(await start.isDisabled(), true);
+    await page.getByLabel("It breaks while the fault is on.").check();
+    await start.click();
     await page
       .getByRole("button", { name: "Stop experiment", exact: true })
       .waitFor();
     assert.deepEqual(
-      calls.find((c) => c.method === "POST" && c.url === "/api/runs").body,
-      { scenario_id: "latency", armed: true },
+      calls.find((c) => c.method === "POST" && c.url === `${base}api/runs`)
+        .body,
+      {
+        scenario_id: "latency",
+        armed: true,
+        estimate: { expected_outcome: "deviated" },
+      },
     );
+    // The prediction is next to the result, judged once the run ends.
+    assert.equal(
+      await page.locator("#prediction-said").textContent(),
+      "You predicted: It breaks while the fault is on.",
+    );
+    assert.equal(
+      await page.locator("#prediction-result").textContent(),
+      "Tumult judges it when the run ends.",
+    );
+    assert.equal(await page.locator("#checks-panel").isHidden(), true);
+    assert.equal(await page.locator("#kronika-panel").isHidden(), true);
     await page
       .getByRole("button", { name: "Stop experiment", exact: true })
       .click();
     await page.getByRole("link", { name: "Export evidence" }).waitFor();
     assert.equal(
+      await page.locator("#prediction-result").textContent(),
+      "Not judged. The run ended before Tumult could judge it.",
+    );
+    // The lesson now has a run that did not pass: tried.
+    await card.locator(".lesson-state.tried").waitFor();
+    assert.equal(await card.locator(".lesson-state").textContent(), "Tried");
+    // The download is the API of this lab, under the path of the lab.
+    assert.equal(
       await page
         .getByRole("link", { name: "Export evidence" })
+        .evaluate((link) => link.href),
+      `${origin}${base}api/runs/run-1/export`,
+    );
+    const checks = page
+      .getByRole("list", { name: "Journal checks" })
+      .getByRole("listitem");
+    assert.deepEqual(await checks.allTextContents(), [
+      "Pass status is one of completed, deviated Journal: completed",
+      "Fail rollback_failures is 0 Journal: 1",
+      "Fail objectives.rto is met Journal: none",
+    ]);
+    // The run is saved in Krönika: one link opens it there.
+    await page
+      .getByRole("heading", { name: "Saved in Krönika", exact: true })
+      .waitFor();
+    // The link names the page of the lab, so Krönika can link back to it.
+    assert.equal(
+      await page
+        .getByRole("link", { name: "Open the run in Krönika" })
         .getAttribute("href"),
-      "/api/runs/run-1/export",
+      `http://localhost:14318/experiments/exp-1?lab=${encodeURIComponent(`${origin}${base}`)}`,
+    );
+    assert.equal(
+      await page.locator("#kronika-status").textContent(),
+      "Krönika keeps this run in the environment lab, under Tumult Learning Lab. Sign in there as admin, or as learner, to read its journal, its traces and the DORA rows it counts for.",
+    );
+    // One next step: the run did not pass its checks, so the lesson again.
+    const next = page.locator("#next-step");
+    assert.equal(await next.textContent(), 'Run "Slow dependency" again');
+    await next.click();
+    assert.equal(
+      await page.locator("#selected-title").textContent(),
+      "Slow dependency",
     );
     await page.getByRole("button", { name: "AI settings" }).click();
     await page.getByLabel("Model", { exact: true }).fill("test-model");
@@ -185,6 +1108,25 @@ test("learner can safely run a lab, review evidence, and configure a read-only t
     await page.getByText(/Latency increased; inspect recovery/).waitFor();
     assert.equal(await page.evaluate(() => window.pwned), undefined);
     assert.equal(await page.locator("#tutor-answer img").count(), 0);
+    // In the labs shell, Reset sets the target of the lab back. A lab alone
+    // has no reset, and its page shows none.
+    if (base === "/") {
+      assert.equal(await page.locator("#reset-panel").isHidden(), true);
+    } else {
+      await page.getByText(/Reset sets the target of the lab back/).waitFor();
+      await page
+        .getByRole("button", { name: "Reset the lab", exact: true })
+        .click();
+      await page
+        .getByRole("status")
+        .filter({ hasText: "Reset done: chaos-target took the reset." })
+        .waitFor();
+      assert.deepEqual(
+        calls.find((c) => c.method === "POST" && c.url === `${base}api/reset`)
+          .body,
+        {},
+      );
+    }
     assert.deepEqual(
       await page.evaluate(() => ({
         local: Object.keys(window.localStorage),
@@ -203,6 +1145,9 @@ test("learner can safely run a lab, review evidence, and configure a read-only t
       );
     }
     run.status = "interrupted";
+    const why =
+      "Krönika did not answer at http://tumultd:4318 (Connection refused). Start the demo stack with make demo.";
+    run.kronika = { saved: false, reason: why };
     history = [run];
     await page.getByRole("button", { name: "Refresh", exact: true }).click();
     await page.locator(".history-item").click();
@@ -210,11 +1155,34 @@ test("learner can safely run a lab, review evidence, and configure a read-only t
       .locator("#run-status")
       .filter({ hasText: "interrupted" })
       .waitFor();
+    // A run that is not in Krönika says why, and has no link.
+    await page
+      .getByRole("heading", { name: "Not saved in Krönika", exact: true })
+      .waitFor();
+    assert.equal(await page.locator("#kronika-status").textContent(), why);
+    assert.equal(
+      await page.getByRole("link", { name: "Open the run in Krönika" }).count(),
+      0,
+    );
     assert.equal(
       await page
         .getByRole("button", { name: "Stop experiment", exact: true })
         .isVisible(),
       false,
+    );
+    // A run of the last lesson that passed its checks: in the labs shell
+    // the next step is all labs, and alone it is the learning guide.
+    run.status = "completed";
+    run.checks = run.checks.map((check) => ({ ...check, passed: true }));
+    await page.getByRole("button", { name: "Refresh", exact: true }).click();
+    await page.locator(".history-item").click();
+    await page
+      .locator("#run-status")
+      .filter({ hasText: "completed" })
+      .waitFor();
+    assert.equal(
+      await next.textContent(),
+      base === "/" ? "Read the learning guide" : "Back to all labs",
     );
     if (process.env.UI_SCREENSHOT)
       await page.screenshot({
@@ -247,9 +1215,14 @@ test("learner can safely run a lab, review evidence, and configure a read-only t
       .getByRole("link", { name: "Back to the lab", exact: true })
       .click();
     await page.getByRole("heading", { name: "The experiment bench" }).waitFor();
+    assert.equal(page.url(), `${origin}${base}`);
+    if (base !== "/") {
+      await allLabs.click();
+      await page.waitForURL(`${origin}/`);
+    }
     assert.deepEqual(errors, []);
   } finally {
     await browser?.close();
     await new Promise((resolve) => server.close(resolve));
   }
-});
+}

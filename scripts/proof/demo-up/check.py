@@ -90,6 +90,8 @@ class Clone:
             str(self.path / "docker/docker-compose.demo.yml"),
             "-f",
             str(self.path / "docker/docker-compose.kronika.yml"),
+            "-f",
+            str(self.path / "docker/docker-compose.labs.yml"),
         ]
         self.failed = 0
 

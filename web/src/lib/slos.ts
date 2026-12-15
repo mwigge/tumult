@@ -6,6 +6,7 @@
 import type {
     MeResponse,
     Role,
+    SloAlertReading,
     SloAlertSpec,
     SloCriticality,
     SloEvaluation,
@@ -68,6 +69,22 @@ export function budgetText(left: number | null): string {
 /** A burn rate: how many times as fast as the target allows the budget burns. */
 export function burnText(rate: number | null): string {
     return rate === null ? DASH : `${rate.toFixed(2)}×`;
+}
+
+const FINER = 'needs counts finer than a day';
+
+/**
+ * What an alert says on the daily counts of the lake. It fires when both of
+ * its windows burn at its rate. Days cannot tell a window under a day, so
+ * when its long window burns at its rate, only its short window could say.
+ */
+export function alertText(
+    alert: Pick<SloAlertReading, 'long' | 'short' | 'firing' | 'long_burn_rate'>,
+): string {
+    if (alert.firing !== null) return alert.firing ? 'firing' : 'quiet';
+    if (alert.long_burn_rate === null) return FINER;
+    const long = `the ${alert.long} window burns ${burnText(alert.long_burn_rate)}`;
+    return `may fire: ${long}, the ${alert.short} window ${FINER}`;
 }
 
 /** The days the numbers come from, and how many of them the lake has counted. */

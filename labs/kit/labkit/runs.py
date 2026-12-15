@@ -4,6 +4,19 @@ A lab subclasses `RunLifecycle` and keeps its own lessons, experiment and
 verdict. The kit keeps the parts every lab needs the same way: the run
 records, the history limit, a restart that marks unfinished runs, the time
 cap, the stop signal to the whole process group, and the downloads.
+
+A `RunSlot` holds the one run that may be active. A lab alone has a slot of
+its own. The shell gives every lab it hosts the same slot, so a learner runs
+one experiment at a time across all the labs.
+
+A lab in the demo stack has a `Kronika` (labkit.kronika). A run then takes
+the arguments and environment of `_sending()`, so `tumult run` sends its
+journal to Krönika, and `_record_arrival` keeps on the run record whether
+Krönika holds it. A lab alone runs with `--no-ingest` and records nothing.
+
+A lab with targets to call (labkit.hooks) calls the `before` hooks of a
+lesson with `_call_hooks` before it starts Tumult, and the `after` hooks
+once Tumult ended, also after a failure, a stop or the time limit.
 """
 
 import asyncio
@@ -16,10 +29,16 @@ import shutil
 import signal
 import tempfile
 import uuid
-from collections.abc import Callable, Coroutine
+from collections.abc import Callable, Coroutine, Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
+
+from labkit.estimate import Estimate, journal_estimate, prediction
+from labkit.hooks import HookError, Target, call_hook
+from labkit.journal import JournalError
+from labkit.kronika import Kronika, Sending, arrival, sending
+from labkit.manifest import Hook
 
 LOGGER = logging.getLogger(__name__)
 MAX_RUNS = 200
@@ -68,10 +87,69 @@ def control_token() -> str:
     return token
 
 
-class RunLifecycle:
-    """Keep one active run at a time and every run record as private evidence."""
+class RunRefused(RuntimeError):
+    """A run the lab does not start. The message says why, in words a
+    learner can act on."""
 
-    def __init__(self, data_dir: Path, tumult_bin: str) -> None:
+
+class LabBusy(RunRefused):
+    """A lab that shares the run slot, this one too, is running an experiment."""
+
+
+class RunSlot:
+    """The one active run of every lab that shares this slot."""
+
+    def __init__(self) -> None:
+        self.holder: str | None = None
+        self.lesson: str | None = None
+        self.stoppable = True
+
+    def take(
+        self, lab: str, lesson: str | None = None, *, stoppable: bool = True
+    ) -> None:
+        """Hold the slot for `lab`, or raise `LabBusy` naming the lab that has it.
+
+        `lesson` is the title of the lesson that runs. `stoppable` says
+        whether the page of the lab has a Stop for the run.
+        """
+        if self.holder is not None:
+            raise LabBusy(self.busy())
+        self.holder, self.lesson, self.stoppable = lab, lesson, stoppable
+
+    def busy(self) -> str:
+        """What a learner reads while the slot is held: the lab, its lesson
+        and what to do."""
+        running = f"the lesson {self.lesson}" if self.lesson else "an experiment"
+        stop = ", or stop it there" if self.stoppable else ""
+        return f"The {self.holder} is running {running}. Wait until it ends{stop}."
+
+    def release(self) -> None:
+        self.holder, self.lesson, self.stoppable = None, None, True
+
+
+class RunLifecycle:
+    """Keep one active run at a time and every run record as private evidence.
+
+    `name` names the lab in the answer another lab of the shell gives while
+    this lab holds the shared `slot`. `kronika` is where the runs go in the
+    demo stack; None for a lab alone. `targets` are the lab targets the
+    hooks of a lesson may call, by the name the manifest gives them.
+    """
+
+    def __init__(
+        self,
+        data_dir: Path,
+        tumult_bin: str,
+        *,
+        slot: RunSlot | None = None,
+        name: str = "lab",
+        kronika: Kronika | None = None,
+        targets: Mapping[str, Target] | None = None,
+    ) -> None:
+        self.slot = slot or RunSlot()
+        self.name = name
+        self.kronika = kronika
+        self.targets = dict(targets or {})
         self.data_dir = Path(data_dir)
         self.data_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
         resolved_binary = shutil.which(tumult_bin)
@@ -167,36 +245,49 @@ class RunLifecycle:
         fields: dict[str, Any],
         message: str,
         execute: Execute,
+        *,
+        estimate: Estimate | None = None,
     ) -> dict:
         """Create a run record and start `execute` on it, one run at a time.
 
         `fields` holds the lab's own measurement fields, all empty at start.
+        `estimate` is the prediction of the learner (labkit.estimate), which
+        `execute` writes into the experiment; `_finish` keeps how the journal
+        judged it.
         """
         async with self._lock:
             if self.active_run_id:
-                raise RuntimeError("An experiment is already running")
+                # This lab holds the slot, so the slot names its lesson.
+                raise LabBusy(self.slot.busy())
             if len(self._records) >= MAX_RUNS:
-                raise RuntimeError(
+                raise RunRefused(
                     "History limit reached (200 runs). Export evidence before resetting lab storage."
                 )
-            run_id = uuid.uuid4().hex
-            (self.data_dir / run_id).mkdir(mode=0o700)
-            record = {
-                "id": run_id,
-                "scenario_id": scenario_id,
-                "title": title,
-                "status": "running",
-                "phase": "preparing",
-                "started_at": now(),
-                "finished_at": None,
-                **fields,
-                "events": [],
-                "verdict": "pending",
-                "explanation": "Collecting real observations.",
-                "journal_available": False,
-                "native_status": None,
-            }
-            self._event(record, message)
+            self.slot.take(self.name, title)
+            try:
+                run_id = uuid.uuid4().hex
+                (self.data_dir / run_id).mkdir(mode=0o700)
+                record = {
+                    "id": run_id,
+                    "scenario_id": scenario_id,
+                    "title": title,
+                    "status": "running",
+                    "phase": "preparing",
+                    "started_at": now(),
+                    "finished_at": None,
+                    **fields,
+                    "estimate": prediction(estimate),
+                    "events": [],
+                    "verdict": "pending",
+                    "explanation": "Collecting real observations.",
+                    "journal_available": False,
+                    "native_status": None,
+                }
+                self._event(record, message)
+            except OSError:
+                # A run that cannot start on disk leaves the slot to the others.
+                self.slot.release()
+                raise
             self._records[run_id] = record
             self.active_run_id = run_id
             self._task = asyncio.create_task(execute(record))
@@ -224,6 +315,57 @@ class RunLifecycle:
         """Read the run's latest evidence into its record. Labs extend this."""
         record["journal_available"] = self.journal_path(record["id"]) is not None
 
+    def _sending(self) -> Sending:
+        """How the next run reaches Krönika: arguments and environment of `tumult run`."""
+        return sending(self.kronika)
+
+    async def _record_arrival(self, record: dict, sent: Sending) -> None:
+        """Ask Krönika for the run once Tumult ended, and keep the answer.
+
+        The record gets `kronika`: `saved` with the `url` of the run, or the
+        `reason` it is not there. A lab alone records nothing.
+        """
+        if self.kronika is None:
+            return
+        result = await asyncio.to_thread(
+            arrival,
+            self.kronika,
+            self.journal_path(record["id"]),
+            self.data_dir / record["id"] / LOG_NAME,
+            sent.refusal,
+        )
+        record["kronika"] = result
+        message = (
+            result["message"]
+            if result["saved"]
+            else "Not saved in Krönika: " + result["reason"]
+        )
+        self._event(record, message)
+
+    async def _call_hooks(
+        self, record: dict, hooks: Sequence[Hook], when: Literal["before", "after"]
+    ) -> None:
+        """Call each hook in turn, and keep each answer as an event of the run.
+
+        Raises HookError at the first hook that fails, so the hooks after it
+        do not run. A lab calls the `before` hooks before Tumult starts and
+        the `after` hooks once Tumult ended, also after a failure, a stop or
+        the time limit, so the targets end as the lesson left them.
+        """
+        moment = "Before" if when == "before" else "After"
+        for hook in hooks:
+            target = self.targets[hook.target]
+            try:
+                status = await asyncio.to_thread(call_hook, target, hook)
+            except HookError as error:
+                self._event(record, f"{moment} the run: {error}.")
+                raise HookError(f"{moment} the run, {error}.") from error
+            self._event(
+                record,
+                f"{moment} the run: {hook.target} answered {hook.call} "
+                f"with HTTP {status}.",
+            )
+
     async def _run_tumult(
         self,
         arguments: list[str],
@@ -234,7 +376,8 @@ class RunLifecycle:
     ) -> asyncio.subprocess.Process:
         """Run Tumult in its own process group, logged to a private file.
 
-        Raises TimeoutError after `timeout_s`; the caller then terminates it.
+        Raises TimeoutError after `timeout_s`, the time limit of the lesson,
+        with a message that names it; the caller then terminates Tumult.
         A stop that lands while the process starts still gets its handle, so
         the process group can be signalled.
         """
@@ -256,7 +399,13 @@ class RunLifecycle:
             except asyncio.CancelledError:
                 self._process = await launch
                 raise
-            await asyncio.wait_for(self._process.wait(), timeout_s)
+            try:
+                await asyncio.wait_for(self._process.wait(), timeout_s)
+            except TimeoutError as error:
+                raise TimeoutError(
+                    f"The run took longer than the {timeout_s:g} s its lesson "
+                    "allows, so the lab stopped Tumult."
+                ) from error
         return self._process
 
     async def _terminate(self) -> None:
@@ -277,10 +426,30 @@ class RunLifecycle:
                 LOGGER.debug("Experiment exited before escalation")
             await process.wait()
 
+    def _judge_estimate(self, record: dict) -> None:
+        """Keep on the record how Tumult judged the prediction of the run.
+
+        The journal holds the estimate of the run and its judgement. A run
+        with no prediction, or that left no journal, keeps what it has.
+        """
+        path = self.journal_path(record["id"])
+        if not record.get("estimate") or path is None:
+            return
+        try:
+            judged = journal_estimate(path)
+        except JournalError as error:
+            LOGGER.warning(
+                "The estimate of run %s is not judged: %s", record["id"], error
+            )
+            return
+        if judged is not None:
+            record["estimate"] = judged
+
     def _finish(self, record: dict, outcome: str) -> None:
         """Save the final status after cleanup and free the slot for a new run."""
         try:
             self._refresh(record)
+            self._judge_estimate(record)
             if record["status"] == "failed":
                 outcome = "failed"
             record.update(
@@ -292,6 +461,7 @@ class RunLifecycle:
         finally:
             self.active_run_id = None
             self._process = None
+            self.slot.release()
 
     async def stop(self, run_id: str) -> dict | None:
         if run_id not in self._records:

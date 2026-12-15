@@ -10,6 +10,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from agent.app import COOKIE, create_app
+from labkit.runs import RunSlot
 from labkit.tutor import ProviderError
 
 
@@ -60,7 +61,26 @@ def test_fault_run_requires_existing_session_and_explicit_arming(lab):
     engine.start.assert_not_called()
     result = client.post("/api/runs", json={"scenario_id": "latency", "armed": True})
     assert result.status_code == 202
-    engine.start.assert_awaited_once_with("latency")
+    engine.start.assert_awaited_once_with("latency", None)
+
+
+def test_the_prediction_of_the_learner_reaches_the_engine(lab):
+    from labkit.estimate import Estimate
+
+    client, engine, _ = lab
+    session(client)
+    result = client.post(
+        "/api/runs",
+        json={
+            "scenario_id": "latency",
+            "armed": True,
+            "estimate": {"expected_outcome": "unaffected"},
+        },
+    )
+    assert result.status_code == 202
+    engine.start.assert_awaited_once_with(
+        "latency", Estimate(expected_outcome="unaffected")
+    )
 
 
 @pytest.mark.parametrize(
@@ -528,6 +548,56 @@ def test_startup_loads_generated_secret_and_rejects_missing_secret(
     assert constructor.call_args.kwargs["control_token"] == token
     engine.initialize.assert_awaited_once()
     engine.close.assert_awaited_once()
+
+
+def test_the_lab_shares_the_run_slot_the_shell_gives_it(tmp_path, monkeypatch):
+    monkeypatch.setenv("LAB_CONTROL_TOKEN", "private" * 8)
+    monkeypatch.delenv("LAB_CONTROL_TOKEN_FILE", raising=False)
+    monkeypatch.setenv("LAB_TARGET_URL", "http://127.0.0.1:1")
+    monkeypatch.setenv("LAB_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("TUMULT_BIN", "/missing/tumult")
+    slot = RunSlot()
+    with TestClient(
+        create_app(web_dir=tmp_path / "web", slot=slot),
+        base_url="http://localhost:8088",
+    ) as client:
+        client.get("/api/status")
+        slot.take("DR lab")
+        busy = client.post("/api/runs", json={"scenario_id": "latency", "armed": True})
+    assert busy.status_code == 409
+    assert busy.json() == {
+        "detail": "The DR lab is running an experiment. Wait until it ends, or stop it there."
+    }
+
+
+def test_the_lab_sends_its_runs_to_krönika_only_in_the_demo_stack(
+    tmp_path, monkeypatch
+):
+    from labkit.kronika import Kronika
+
+    monkeypatch.setenv("LAB_CONTROL_TOKEN", "private" * 8)
+    monkeypatch.delenv("LAB_CONTROL_TOKEN_FILE", raising=False)
+    monkeypatch.setenv("LAB_TARGET_URL", "http://127.0.0.1:1")
+    monkeypatch.setenv("LAB_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("TUMULT_BIN", "/missing/tumult")
+    monkeypatch.delenv("LAB_DAEMON_URL", raising=False)
+    # A daemon of the CLI in the shell of a developer is not the lab's.
+    monkeypatch.setenv("TUMULT_DAEMON_URL", "http://localhost:4318")
+    alone = create_app(web_dir=tmp_path / "web")
+    with TestClient(alone, base_url="http://localhost:8089"):
+        assert alone.state.engine.kronika is None
+    monkeypatch.setenv("LAB_DAEMON_URL", "http://tumultd:4318")
+    monkeypatch.setenv("LAB_DAEMON_TOKEN_FILE", str(tmp_path / "lab-runner.token"))
+    monkeypatch.setenv("LAB_KRONIKA_URL", "http://localhost:14318")
+    monkeypatch.setenv("LAB_OTLP_ENDPOINT", "http://tumult-collector:4317")
+    stacked = create_app(web_dir=tmp_path / "web")
+    with TestClient(stacked, base_url="http://localhost:8088"):
+        assert stacked.state.engine.kronika == Kronika(
+            url="http://tumultd:4318",
+            token_file=tmp_path / "lab-runner.token",
+            public_url="http://localhost:14318",
+            otlp_endpoint="http://tumult-collector:4317",
+        )
 
 
 def test_session_capacity_fails_closed_and_existing_browser_still_works(

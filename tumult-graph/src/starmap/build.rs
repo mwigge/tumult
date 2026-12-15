@@ -1110,8 +1110,9 @@ impl<'a> Builder<'a> {
     }
 
     /// Each SLO in the scope of the caller is a declared `slo` node that
-    /// measures its service, and the service counts it. A service no span
-    /// names is declared, in the environment of the SLO.
+    /// measures its service, carries how the SLO stands, and the service
+    /// counts it. A service no span names is declared, in the environment
+    /// of the SLO.
     fn add_slos(&mut self) {
         let mut rows: Vec<&SloRow> = self
             .inputs
@@ -1124,6 +1125,7 @@ impl<'a> Builder<'a> {
             let id = format!("slo:{}", ids::seg(&row.id));
             let node = self.graph.ensure(&id, StarKind::Slo, &row.name, true);
             node.env.clone_from(&row.environment);
+            node.slo.clone_from(&row.standing);
             let svc = svc_id(&row.service);
             let service = self
                 .graph

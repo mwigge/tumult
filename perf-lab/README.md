@@ -1,8 +1,116 @@
 # Performance and load lab
 
-The performance and load lab is being built in round 3.1.1. This page covers
-its target, the shop. The lessons, the lab page and the quick start come in
-later units.
+The performance lab puts a small shop under load with oha, and Tumult judges
+each run on its journal. It runs in the labs shell of the demo stack:
+`make demo`, then open <http://localhost:8088/perf/>. Each run is saved in
+Krönika, in the environment `lab`, under Tumult Learning Lab.
+
+## The lessons
+
+Each lesson opens once the one before it is done. The learner predicts the
+result, and one call starts the run with the prediction
+(`POST api/lessons/<id>/runs` with `{"choice": 1}`). Once the run has its
+numbers, the run panel shows the answer and why; a run that ended with no
+numbers keeps the answer for the next run.
+
+| Lesson | Build, users, seconds | What the run shows |
+|---|---|---|
+| Measure a baseline | 1.0.0, 4, 30 | About 200 checkouts a second, p95 near 20 ms, no error |
+| Find the slow tail with p99 | 1.1.1, 4, 30 | p50 and p95 as before, p99 near 400 ms |
+| Find a leak with a soak | 1.3.0, 4, 60 | p95 of the run near 23 ms, and a drift near 20 % |
+| Find the capacity of the shop | 1.0.0, 32, 30 | About 390 checkouts a second, p95 near 80 ms, no error |
+| Load the shop during a fault | 1.0.0, 4, 30 | 6 of 8 workers lost for 20 s: p95 near 40 ms in those windows, no checkout fails |
+| Catch a regression between builds | 1.1.0, 4, 30 | Every promise met, p95 near 26 ms; `tumult perf` says regressed against 1.0.0 |
+| Read your runs as DORA evidence | Nothing runs | The row of RTS 2024/1774 Art. 9 of Tumult Learning Lab lists each run of the shop: 2 passed, 4 failed at half |
+
+These are the numbers of runs on a laptop with Tumult and oha of this tree.
+The checks of a lesson use bands and the states of objectives, so the
+numbers may move some.
+
+The last lesson is a read lesson of the kit (`kind: read`): it links to the
+DORA view of Tumult Learning Lab in Krönika, and asks five questions whose
+answers that view shows. It has no `predict`, `compare` or experiment, and
+`POST api/lessons/art9/runs` answers 400. The tests of tumult-api
+(`lab_evidence.rs`) score the recorded runs of the six other lessons on a
+real lake, and check the answers against the row.
+
+The lessons are data in [perflab/lessons.json](perflab/lessons.json), in
+the lesson manifest of the lab kit (`tumult-lab-lessons/v2`, see
+[labs/kit/README.md](../labs/kit/README.md)). Each lesson that runs has:
+
+- a `before` hook that switches the build of the shop, and for some an
+  `after` hook that puts the shop back (build 1.0.0, no fault);
+- an experiment in [perflab/experiments](perflab/experiments): oha against
+  `${shop}/checkout` with a soak profile of 2 second windows, a hypothesis
+  that waits until the shop runs the build of the lesson, and the
+  objectives the run is judged on;
+- checks on facts of the journal: the status, the numbers of the load
+  (`load.latency_p95_ms` and the others) and the state of each objective;
+- `predict`: a question with the right choice and why.
+
+The regression lesson also has `compare`: the build to compare with (`baseline`),
+the earlier `lesson` that ran it under the same load, and the `verdict` a
+good run gets. Once the journal passes the checks, the lab runs this with
+the Krönika settings of the run:
+
+```bash
+tumult perf shop --env lab --baseline 1.0.0 --candidate 1.1.0 --min-runs 1 --min-samples 10 --json
+```
+
+The run panel shows the two builds side by side and the verdict in words,
+and the lesson is done when the verdict is `regressed`. `tumult perf` wants 3 runs and 20
+windows of each build by default; the times of the shop are fixed waits,
+so the lab asks for one run of 15 windows. A lab with no Krönika cannot
+compare, and says so. The lab refuses a manifest whose `compare` names a
+lesson that ran another build, names no version, or put another load on
+the shop.
+
+A new build is a restart of the shop: it answers the build call, then does
+not listen for a moment (about 70 ms on a laptop, longer in a container
+with one CPU). So the lab waits until the shop answers before the hooks of
+a run, and after a build hook until the shop runs that build, up to 30
+seconds. A run ends only once the shop is back, so the next lesson never
+meets a shop that does not listen.
+
+The experiments call [perflab/shop_activity.py](perflab/shop_activity.py)
+for their steps: wait until the shop runs a build, hold while the load
+runs, set a fault, and end the faults. Only the baseline, the tail, the
+soak and the regression name a version (`target.version`), so the
+Performance page of Krönika does not take a run under 32 users or a fault
+as a baseline of build 1.0.0.
+
+### Tests
+
+The tests use a stub shop and a fake Tumult, and judge the lessons on
+journals of real runs of the six experiments (`tests/journals`). The fake
+`tumult perf` prints answers that a real `tumult perf` got from a real
+daemon on those runs (`tests/journals/*.perf.json`). From `perf-lab`, with
+the Python of the lab checks:
+
+```bash
+python -m pytest
+```
+
+### Live proof
+
+[scripts/proof/perf-lab/proof.sh](../scripts/proof/perf-lab/proof.sh)
+starts the demo stack from a clean copy of the tree, runs the six lessons
+through the labs shell, checks each verdict and that each run is in
+Krönika under Tumult Learning Lab, checks the regression verdict against
+Krönika itself, checks that the row of RTS 2024/1774 Art. 9 of Tumult
+Learning Lab counts each run, then answers the last lesson in the browser
+and removes the stack. It needs Docker.
+
+```bash
+bash scripts/proof/perf-lab/proof.sh 1
+```
+
+`make lab-check`, the check of all the learn labs, runs the six lessons
+that run too, in order, each with the right prediction. It fails when a
+run fails, when the lab refuses a lesson, or when Krönika does not hold
+the run. The last lesson runs nothing, so lab-check has no run of it to
+find, and the table does not list it. See
+[the lab table](../labs/kit/README.md#the-lab-table-and-the-reset-of-a-lab).
 
 ## The shop
 
@@ -32,6 +140,14 @@ payment provider, or a database that is lost.
 |---|---|---|
 | `SHOP_DOWNSTREAM_URL` | `http://host[:port][/path]` to call | None: the mode is off |
 | `SHOP_DOWNSTREAM_TIMEOUT_MS` | The timeout of build 1.4.0, 1 to 10000 | 300 |
+| `SHOP_DOWNSTREAM_MODE` | `on` or `off`: whether the shop calls its downstream from the start | `on` |
+
+A build call can turn the mode on or off for the new build:
+`{"build": "1.0.0", "downstream": true}`. A build call that does not say
+goes back to the mode of the start. The shop of the demo stack starts with
+the orders app of the DR lab as its downstream and the mode off, so the
+performance lab sees the shop alone. The resilience lab turns the mode on
+for its run and off again after it.
 
 The call comes after the service time, while the request holds its worker. So
 a slow downstream keeps workers busy, and the queue fills.

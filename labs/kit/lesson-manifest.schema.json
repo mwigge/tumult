@@ -6,7 +6,7 @@
       "description": "A test of one fact of the run's journal, such as its status.",
       "properties": {
         "fact": {
-          "description": "A journal fact: status, hypothesis_before, hypothesis_after, rollbacks, rollback_failures, load_result, rpo_measured_s or objectives.<objective id>.",
+          "description": "A journal fact: status, hypothesis_before, hypothesis_after, rollbacks, rollback_failures, load_result, a number of the load result (load.throughput_rps, load.latency_p50_ms, load.latency_p95_ms, load.latency_p99_ms, load.error_rate, load.total_requests), rto_measured_s, rpo_measured_s, what the windows of the load saw of the outage (windows.during_outage, windows.with_errors_during_outage, windows.cover_outage), objectives.<objective id>, step.<name of a step of the method>: the text the step printed, or slo.<SLO id>.<budget_burned, downtime_seen_s, bad_events, valid_events or rts_met>: what the run cost an SLO it names.",
           "title": "Fact",
           "type": "string"
         },
@@ -34,9 +34,86 @@
       "title": "Check",
       "type": "object"
     },
+    "Hook": {
+      "additionalProperties": false,
+      "description": "A call to the control API of a lab target, before or after a run.\n\nThe lab sends it as a POST of `body` to `call` on the target, with the\ncontrol token of the lab.",
+      "properties": {
+        "target": {
+          "description": "The target to call, one of the targets the lab names.",
+          "pattern": "^[a-z][a-z0-9-]{0,39}$",
+          "title": "Target",
+          "type": "string"
+        },
+        "call": {
+          "description": "The path of the call on the target, such as /admin/build.",
+          "pattern": "^(?:/[A-Za-z0-9_.-]{1,80}){1,10}$",
+          "title": "Call",
+          "type": "string"
+        },
+        "body": {
+          "additionalProperties": true,
+          "description": "The JSON object the call sends.",
+          "title": "Body",
+          "type": "object"
+        },
+        "timeout_s": {
+          "default": 30,
+          "description": "How many seconds the call may take.",
+          "maximum": 600,
+          "minimum": 1,
+          "title": "Timeout S",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "target",
+        "call"
+      ],
+      "title": "Hook",
+      "type": "object"
+    },
     "Lesson": {
       "additionalProperties": false,
-      "description": "One lesson: what it teaches, the experiment it runs and how it is judged.",
+      "allOf": [
+        {
+          "else": {
+            "properties": {
+              "reading": false,
+              "questions": false
+            },
+            "required": [
+              "experiment",
+              "phases",
+              "checks"
+            ]
+          },
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "read"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "properties": {
+              "experiment": false,
+              "parameters": false,
+              "phases": false,
+              "checks": false,
+              "before": false,
+              "after": false,
+              "timeout_s": false
+            },
+            "required": [
+              "questions"
+            ]
+          }
+        }
+      ],
+      "description": "One lesson: what it teaches, what it runs or asks, and how it is judged.",
       "properties": {
         "id": {
           "description": "The lesson name in URLs and run records.",
@@ -71,11 +148,38 @@
           "title": "Teaches",
           "type": "string"
         },
-        "experiment": {
-          "description": "The experiment file, relative to the manifest folder.",
-          "format": "path",
-          "title": "Experiment",
+        "kind": {
+          "default": "run",
+          "description": "run: the lesson runs an experiment. read: the learner reads and answers questions, and nothing runs.",
+          "enum": [
+            "run",
+            "read"
+          ],
+          "title": "Kind",
           "type": "string"
+        },
+        "requires": {
+          "description": "The lessons to finish first, each one before this lesson.",
+          "items": {
+            "pattern": "^[a-z0-9-]{1,80}$",
+            "type": "string"
+          },
+          "title": "Requires",
+          "type": "array"
+        },
+        "experiment": {
+          "anyOf": [
+            {
+              "format": "path",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The experiment file, relative to the manifest folder.",
+          "title": "Experiment"
         },
         "parameters": {
           "additionalProperties": false,
@@ -105,6 +209,47 @@
           "minItems": 1,
           "title": "Checks",
           "type": "array"
+        },
+        "before": {
+          "description": "Calls to lab targets before the run, in order.",
+          "items": {
+            "$ref": "#/$defs/Hook"
+          },
+          "title": "Before",
+          "type": "array"
+        },
+        "after": {
+          "description": "Calls to lab targets after the run, also when it failed or was stopped.",
+          "items": {
+            "$ref": "#/$defs/Hook"
+          },
+          "title": "After",
+          "type": "array"
+        },
+        "timeout_s": {
+          "default": 45,
+          "description": "How many seconds the run may take before the lab stops it.",
+          "maximum": 3600,
+          "minimum": 1,
+          "title": "Timeout S",
+          "type": "integer"
+        },
+        "reading": {
+          "description": "What the learner reads first.",
+          "items": {
+            "$ref": "#/$defs/Reading"
+          },
+          "title": "Reading",
+          "type": "array"
+        },
+        "questions": {
+          "description": "The questions the learner answers to finish the lesson.",
+          "items": {
+            "$ref": "#/$defs/Question"
+          },
+          "minItems": 1,
+          "title": "Questions",
+          "type": "array"
         }
       },
       "required": [
@@ -112,10 +257,7 @@
         "order",
         "title",
         "description",
-        "teaches",
-        "experiment",
-        "phases",
-        "checks"
+        "teaches"
       ],
       "title": "Lesson",
       "type": "object"
@@ -193,14 +335,114 @@
       ],
       "title": "Phase",
       "type": "object"
+    },
+    "Question": {
+      "additionalProperties": false,
+      "description": "A question of a read lesson, with the choices the learner picks from.",
+      "properties": {
+        "id": {
+          "description": "The name of the question in the answers.",
+          "pattern": "^[a-z0-9-]{1,80}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "prompt": {
+          "description": "The question the learner sees.",
+          "maxLength": 400,
+          "minLength": 1,
+          "title": "Prompt",
+          "type": "string"
+        },
+        "choices": {
+          "description": "The answers to pick from.",
+          "items": {
+            "maxLength": 400,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 6,
+          "minItems": 2,
+          "title": "Choices",
+          "type": "array"
+        },
+        "answer": {
+          "description": "The right choice, as it reads.",
+          "maxLength": 400,
+          "minLength": 1,
+          "title": "Answer",
+          "type": "string"
+        },
+        "explain": {
+          "description": "Why that choice is right.",
+          "maxLength": 400,
+          "minLength": 1,
+          "title": "Explain",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "prompt",
+        "choices",
+        "answer",
+        "explain"
+      ],
+      "title": "Question",
+      "type": "object"
+    },
+    "Reading": {
+      "additionalProperties": false,
+      "description": "Something a read lesson asks the learner to read, such as a page of Kr\u00f6nika.",
+      "properties": {
+        "title": {
+          "description": "The name the learner sees.",
+          "maxLength": 120,
+          "minLength": 1,
+          "title": "Title",
+          "type": "string"
+        },
+        "summary": {
+          "description": "What to look for, in one line.",
+          "maxLength": 400,
+          "minLength": 1,
+          "title": "Summary",
+          "type": "string"
+        },
+        "kronika": {
+          "anyOf": [
+            {
+              "pattern": "^(?:/[A-Za-z0-9_.?=&%-]{1,80}){1,10}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "A page of Kr\u00f6nika to open, such as /dr.",
+          "title": "Kronika"
+        }
+      },
+      "required": [
+        "title",
+        "summary"
+      ],
+      "title": "Reading",
+      "type": "object"
     }
   },
   "additionalProperties": false,
   "properties": {
     "format": {
-      "const": "tumult-lab-lessons/v1",
+      "const": "tumult-lab-lessons/v2",
       "description": "The version of this format.",
       "title": "Format",
+      "type": "string"
+    },
+    "lab": {
+      "description": "The id of the lab, such as chaos: its path in the labs shell, and the lab the lessons and their progress belong to.",
+      "pattern": "^[a-z][a-z0-9-]{0,30}$",
+      "title": "Lab",
       "type": "string"
     },
     "lessons": {
@@ -215,6 +457,7 @@
   },
   "required": [
     "format",
+    "lab",
     "lessons"
   ],
   "title": "Tumult lab lesson manifest",

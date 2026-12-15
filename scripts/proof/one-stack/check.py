@@ -36,9 +36,12 @@ HEALTHY = {
     "signoz",
     "tumult-mcp",
     "tumultd",
+    "labs",
+    "chaos-target",
+    "shop",
 }
-RUNNING = {"tumult-collector", "demo-control-panel", "demo-traffic"}
-ONE_SHOT = {"seed", "report"}
+RUNNING = {"tumult-collector", "demo-traffic"}
+ONE_SHOT = {"seed", "report", "chaos-setup"}
 # The host ports of the stack, each on 127.0.0.1 only.
 PORTS = {
     "demo-postgres": {5433},
@@ -46,7 +49,7 @@ PORTS = {
     "demo-sshd": {2222},
     "signoz": {3301},
     "tumult-mcp": {3100},
-    "demo-control-panel": {8088},
+    "labs": {8088},
     "tumult-collector": {18888},
     "tumultd": {14317, 14318},
 }
@@ -73,6 +76,8 @@ class Stack:
             str(REPO / "docker/docker-compose.demo.yml"),
             "-f",
             str(REPO / "docker/docker-compose.kronika.yml"),
+            "-f",
+            str(REPO / "docker/docker-compose.labs.yml"),
         ]
         self.failed = 0
 

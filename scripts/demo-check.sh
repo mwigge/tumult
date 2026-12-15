@@ -33,8 +33,9 @@
 #   scripts/demo-check.sh [--mode full|populate] [--no-wait] [--starmap-only]
 #
 # The stack is one compose project, tumult-demo, of
-# docker/docker-compose.demo.yml and docker/docker-compose.kronika.yml with
-# the values of .env; COMPOSE_DEMO names another compose command. The full
+# docker/docker-compose.demo.yml, docker/docker-compose.kronika.yml and
+# docker/docker-compose.labs.yml with the values of .env; COMPOSE_DEMO
+# names another compose command. The full
 # check starts it with `sh scripts/demo-up.sh --check`, which takes down
 # every service of every profile with its volumes, builds the images,
 # starts the stack and makes the token tumult-mcp sends its runs with. The
@@ -62,7 +63,7 @@
 # suppressed already.
 #
 # Runs each experiment inside the tumult-mcp container via `tumult run`, the
-# same path the control panel exercises through the MCP run_experiment tool.
+# same container the Tour of the learn labs calls through the MCP run tool.
 #
 # Journals and run logs go to a directory of this run. It is removed at the
 # end, unless a journal was not as expected: then it is kept and its path is
@@ -82,7 +83,7 @@ set -euo pipefail
 # ── Config ────────────────────────────────────────────────────────
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 ENV_FILE="${REPO_ROOT}/.env"
-COMPOSE="${COMPOSE_DEMO:-docker compose --env-file ${ENV_FILE} -p tumult-demo -f ${REPO_ROOT}/docker/docker-compose.demo.yml -f ${REPO_ROOT}/docker/docker-compose.kronika.yml}"
+COMPOSE="${COMPOSE_DEMO:-docker compose --env-file ${ENV_FILE} -p tumult-demo -f ${REPO_ROOT}/docker/docker-compose.demo.yml -f ${REPO_ROOT}/docker/docker-compose.kronika.yml -f ${REPO_ROOT}/docker/docker-compose.labs.yml}"
 # The start of the stack: make demo and install.sh run it too.
 LAUNCHER="${REPO_ROOT}/scripts/demo-up.sh"
 MODE="full"

@@ -1,0 +1,263 @@
+#!/usr/bin/env python3
+"""The checks of scripts/proof/tour/proof.sh against the running compose
+project tumult-demo: the first lesson of the Tour runs through tumult-mcp
+and lands in its Krönika, and the control panel of the demo is gone.
+
+Prints one line per check, `ok   ` or `FAIL `, and exits 1 when a check
+fails. It reads the stack of the copy at --clone, with the .env that make
+demo wrote there.
+
+    python3 scripts/proof/tour/check.py evidence --clone PATH
+    python3 scripts/proof/tour/check.py after --clone PATH
+"""
+
+import argparse
+import hashlib
+import http.cookiejar
+import json
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+PROJECT = "tumult-demo"
+SHELL = "http://127.0.0.1:8088"
+FILES = ("demo", "kronika", "labs")
+WANTED = {
+    "tumultd": "healthy",
+    "tumult-mcp": "healthy",
+    "lab-setup": "exited 0",
+    "labs": "healthy",
+}
+GONE = "demo-control-panel"
+TOOLS = ["tumult_discover", "tumult_validate", "tumult_run_experiment"]
+
+
+class Stack:
+    """The compose project of the copy, Krönika and the labs shell, and the
+    checks that ran."""
+
+    def __init__(self, clone):
+        self.path = Path(clone)
+        self.compose = ["docker", "compose", "--env-file", str(self.path / ".env")]
+        self.compose += ["-p", PROJECT]
+        for name in FILES:
+            self.compose += ["-f", str(self.path / f"docker/docker-compose.{name}.yml")]
+        self.port = self.env("KRONIKA_HOST_HTTP_PORT") or "14318"
+        self.kronika = f"http://127.0.0.1:{self.port}"
+        self.admin = self.env("KRONIKA_BOOTSTRAP_TOKEN")
+        self.cookies = http.cookiejar.CookieJar()
+        self.browser = urllib.request.build_opener(
+            urllib.request.HTTPCookieProcessor(self.cookies)
+        )
+        self.failed = 0
+
+    def env(self, key):
+        """The last value of `key` in the .env of the copy, or ''."""
+        values = [
+            line.split("=", 1)[1]
+            for line in (self.path / ".env").read_text().splitlines()
+            if line.startswith(key + "=")
+        ]
+        return values[-1] if values else ""
+
+    def line(self, ok, text):
+        print(("ok   " if ok else "FAIL ") + text, flush=True)
+        if not ok:
+            self.failed += 1
+        return ok
+
+    def run(self, *args, timeout=120):
+        return subprocess.run(
+            self.compose + list(args),
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            check=False,
+        )
+
+    def in_service(self, service, command):
+        """The output of a shell command in a container of the stack."""
+        ran = self.run("exec", "-T", service, "sh", "-c", command)
+        return (ran.stdout + ran.stderr).strip()
+
+    def services(self):
+        """Each container of the project by service: its row of `ps`."""
+        out = self.run("ps", "-a", "--format", "json").stdout.strip()
+        if out.startswith("["):
+            rows = json.loads(out)
+        else:
+            rows = [json.loads(line) for line in out.splitlines() if line.strip()]
+        return {row["Service"]: row for row in rows}
+
+    def request(self, url, body=None, token=None, opener=None, origin=None):
+        """The status and the JSON answer of a request."""
+        data = None if body is None else json.dumps(body).encode()
+        request = urllib.request.Request(url, data=data)
+        if data is not None:
+            request.add_header("Content-Type", "application/json")
+        if origin:
+            request.add_header("Origin", origin)
+        if token:
+            request.add_header("Authorization", "Bearer " + token)
+        try:
+            with (opener or urllib.request.build_opener()).open(
+                request, timeout=240
+            ) as answer:
+                status, text = answer.status, answer.read().decode()
+        except urllib.error.HTTPError as error:
+            status, text = error.code, error.read().decode()
+        except OSError as error:
+            return 0, {"error": str(error)}
+        try:
+            return status, json.loads(text)
+        except ValueError:
+            return status, {"text": text}
+
+    def ask(self, path):
+        """A request to Krönika with the token of admin."""
+        return self.request(self.kronika + path, token=self.admin)
+
+    def shell(self, path, body=None):
+        """A request to the labs shell as a browser on this machine sends it."""
+        origin = SHELL if body is not None else None
+        return self.request(SHELL + path, body, opener=self.browser, origin=origin)
+
+
+def state_of(row):
+    if row["State"] == "exited":
+        return f"exited {row.get('ExitCode')}"
+    return row.get("Health") or row["State"]
+
+
+def check_services(stack, wait=300):
+    deadline = time.monotonic() + wait
+    while True:
+        rows = stack.services()
+        states = {
+            name: state_of(rows[name]) if name in rows else "missing" for name in WANTED
+        }
+        if states == WANTED or time.monotonic() >= deadline:
+            break
+        time.sleep(5)
+    for name, want in WANTED.items():
+        stack.line(states[name] == want, f"{name} is {want} (it is {states[name]})")
+    return rows
+
+
+def check_panel_gone(stack, rows):
+    stack.line(GONE not in rows, f"the project has no service {GONE}")
+    found = subprocess.run(
+        ["docker", "ps", "-a", "--filter", f"name=^{GONE}$", "--format", "{{.Names}}"],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    ).stdout.strip()
+    stack.line(found == "", f"no container is named {GONE} ({found or 'none'})")
+
+
+def digest(text):
+    return hashlib.sha256(text.encode()).hexdigest()[:12]
+
+
+def check_tokens(stack):
+    """labs holds the token tumult-mcp takes, and no bootstrap token."""
+    labs = stack.in_service("labs", 'printf %s "$LAB_MCP_TOKEN"')
+    mcp = stack.in_service("tumult-mcp", 'printf %s "$TUMULT_MCP_TOKEN"')
+    stack.line(
+        bool(labs) and labs == mcp,
+        f"labs has the token of tumult-mcp ({digest(labs)} = {digest(mcp)})",
+    )
+    shown = stack.in_service(
+        "labs", "env | grep -c '^KRONIKA_BOOTSTRAP_TOKEN=' || true"
+    )
+    stack.line(shown == "0", f"labs has no bootstrap token ({shown})")
+
+
+def check_home(stack):
+    status, shell = stack.shell("/api/labs")
+    labs = [(lab.get("path"), lab.get("start")) for lab in shell.get("labs", [])]
+    stack.line(
+        status == 200 and labs[:1] == [("tour/", True)],
+        f"the home page starts with the tour ({labs})",
+    )
+    want = f"http://localhost:{stack.port}"
+    stack.line(
+        shell.get("kronika") == want,
+        f"the home page links to Krönika at {want} ({shell.get('kronika')})",
+    )
+
+
+def check_status(stack):
+    status, answer = stack.shell("/tour/api/status")
+    mcp = answer.get("mcp") or {}
+    stack.line(
+        status == 200 and mcp.get("ready") is True and mcp.get("role") == "operator",
+        f"the tour reaches tumult-mcp with an operator token ({mcp})",
+    )
+
+
+def run_first_lesson(stack):
+    """Run the first lesson of the tour; its result, or an empty one."""
+    status, result = stack.shell(
+        "/tour/api/lessons/first-run/runs", {"experiment": "postgres", "armed": True}
+    )
+    steps = [(step.get("tool"), step.get("ok")) for step in result.get("steps", [])]
+    stack.line(
+        status == 200 and steps == [(tool, True) for tool in TOOLS],
+        f"the first lesson calls discover, validate and run through tumult-mcp "
+        f"({status}, {result.get('steps') or result})",
+    )
+    run = result.get("run") or {}
+    stack.line(
+        run.get("status") == "completed" and run.get("as_planned") is True,
+        f"the run completed as planned ({run})",
+    )
+    return result
+
+
+def check_saved(stack, result):
+    """The lesson says Saved in Krönika, and Krönika holds the run in demo."""
+    kronika = result.get("kronika") or {}
+    url = kronika.get("url", "")
+    stack.line(
+        kronika.get("saved") is True
+        and kronika.get("message") == "Saved in Krönika."
+        and url.startswith(f"http://localhost:{stack.port}/experiments/"),
+        f"the lesson says Saved in Krönika with a link ({kronika})",
+    )
+    run_id = (result.get("run") or {}).get("id", "")
+    status, detail = stack.ask(f"/api/experiments/{run_id}")
+    experiment = detail.get("experiment") or {}
+    stack.line(
+        status == 200
+        and url.endswith("/" + run_id)
+        and experiment.get("target_environment") == "demo",
+        f"Krönika holds the run in the environment demo "
+        f"({status}, {experiment.get('name')}, {experiment.get('target_environment')})",
+    )
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("phase", choices=["evidence", "after"])
+    parser.add_argument("--clone", required=True)
+    args = parser.parse_args()
+    stack = Stack(args.clone)
+    rows = check_services(stack)
+    check_panel_gone(stack, rows)
+    if args.phase == "evidence":
+        check_tokens(stack)
+        check_home(stack)
+        check_status(stack)
+        result = run_first_lesson(stack)
+        check_saved(stack, result)
+    print(f"{stack.failed} check(s) failed" if stack.failed else "PASS", flush=True)
+    sys.exit(1 if stack.failed else 0)
+
+
+if __name__ == "__main__":
+    main()

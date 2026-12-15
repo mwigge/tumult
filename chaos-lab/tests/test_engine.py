@@ -5,6 +5,69 @@ from pathlib import Path
 import pytest
 
 from agent.engine import LabEngine
+from labkit.estimate import Estimate
+from labkit.runs import LabBusy, RunSlot
+
+# A journal the chaos lab wrote with Tumult 2.22.0 for the latency lesson.
+JOURNAL = (Path(__file__).with_name("journals") / "latency.journal.toon").read_text()
+# The journal Tumult 3.0.10 wrote for the latency lesson, for a learner who
+# predicted that the objective breaks: estimate deviated, judged right.
+JUDGED = (
+    Path(__file__).with_name("journals") / "latency-estimate.journal.toon"
+).read_text()
+
+
+def journal(status: str) -> str:
+    """The real journal of the lab, with another native status."""
+    return JOURNAL.replace("\nstatus: completed\n", f"\nstatus: {status}\n", 1)
+
+
+def test_the_prediction_is_the_estimate_block_and_the_journal_judges_it(
+    tmp_path, monkeypatch
+):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from agent import engine as module
+
+    experiments = []
+
+    async def launch(*args, **kwargs):
+        folder = kwargs["cwd"]
+        experiments.append((folder / "experiment.toon").read_text())
+        for stage in ("baseline", "during", "recovery"):
+            healthy = stage != "during"
+            metrics = {
+                "healthy": healthy,
+                "requests": 8,
+                "errors": 0,
+                "error_rate": 0,
+                "p95_ms": 2 if healthy else 402,
+                "mean_ms": 2 if healthy else 401,
+            }
+            (folder / (stage + ".json")).write_text(json.dumps(metrics))
+        (folder / "journal.toon").write_text(JUDGED)
+        return SimpleNamespace(returncode=1, wait=AsyncMock(return_value=1))
+
+    monkeypatch.setattr(module.asyncio, "create_subprocess_exec", launch)
+    monkeypatch.setattr(module, "request", lambda *args: (200, {}))
+    engine = LabEngine(
+        tmp_path, "http://127.0.0.1:1", "private-token", "/missing/tumult"
+    )
+
+    async def finished():
+        run = await engine.start("latency", Estimate(expected_outcome="deviated"))
+        assert run["estimate"] == {"expected_outcome": "deviated", "accuracy": None}
+        await engine._task
+        return await engine.get(run["id"])
+
+    result = asyncio.run(finished())
+    (experiment,) = experiments
+    assert experiment.startswith("title: lab chaos latency on the teaching API\n")
+    assert experiment.endswith("\nestimate:\n  expected_outcome: deviated\n")
+    assert result["status"] == "completed"
+    assert result["native_status"] == "deviated"
+    assert result["estimate"] == {"expected_outcome": "deviated", "accuracy": 1.0}
 
 
 def test_catalogue_is_bounded_and_has_no_arbitrary_commands(tmp_path):
@@ -17,6 +80,128 @@ def test_catalogue_is_bounded_and_has_no_arbitrary_commands(tmp_path):
     with pytest.raises(ValueError):
         asyncio.run(engine.start("../../etc/passwd"))
     assert engine.journal_path("../../etc/passwd") is None
+
+
+class StandInDaemon:
+    """tumultd as the arrival check sees it: 200 for the one run it holds."""
+
+    def __init__(self, run_id: str) -> None:
+        import threading
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+        self.seen: list[tuple[str, str | None]] = []
+        seen = self.seen
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self) -> None:
+                seen.append((self.path, self.headers.get("Authorization")))
+                held = self.path == f"/api/experiments/{run_id}"
+                self.send_response(200 if held else 404)
+                self.send_header("Content-Length", "2")
+                self.end_headers()
+                self.wfile.write(b"{}")
+
+            def log_message(self, *args) -> None:
+                return
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.url = f"http://127.0.0.1:{self.server.server_port}"
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+
+    def close(self) -> None:
+        self.server.shutdown()
+        self.server.server_close()
+        self.thread.join()
+
+
+@pytest.mark.parametrize("in_the_stack", [False, True], ids=["alone", "in-the-stack"])
+def test_a_run_goes_to_krönika_in_the_stack_and_alone_keeps_no_ingest(
+    tmp_path, monkeypatch, in_the_stack
+):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from agent import engine as module
+    from labkit.kronika import Kronika
+
+    run_id = "546259bf-d7c8-4f4f-9e57-5d6c396d14d4"
+    token = "kro_lab_runner_token_for_the_tests_0001"
+    metrics = {
+        "healthy": True,
+        "requests": 8,
+        "errors": 0,
+        "error_rate": 0,
+        "p95_ms": 1,
+        "mean_ms": 1,
+    }
+    launches = []
+
+    async def launch(*args, **kwargs):
+        launches.append((args, kwargs["env"]))
+        folder = kwargs["cwd"]
+        for stage in ("baseline", "during", "recovery"):
+            (folder / (stage + ".json")).write_text(json.dumps(metrics))
+        (folder / "journal.toon").write_text(JOURNAL)
+        return SimpleNamespace(returncode=0, wait=AsyncMock(return_value=0))
+
+    monkeypatch.setattr(module.asyncio, "create_subprocess_exec", launch)
+    monkeypatch.setattr(module, "request", lambda *args: (200, {}))
+    daemon = StandInDaemon(run_id)
+    (tmp_path / "lab-runner.token").write_text(token + "\n")
+    kronika = Kronika(
+        url=daemon.url,
+        token_file=tmp_path / "lab-runner.token",
+        public_url="http://localhost:14318",
+        otlp_endpoint="http://tumult-collector:4317",
+    )
+    engine = LabEngine(
+        tmp_path / "data",
+        "http://127.0.0.1:1",
+        "private-token",
+        "/missing/tumult",
+        kronika=kronika if in_the_stack else None,
+    )
+
+    async def finished():
+        run = await engine.start("latency")
+        await engine._task
+        return await engine.get(run["id"])
+
+    try:
+        result = asyncio.run(finished())
+    finally:
+        daemon.close()
+    (arguments, environment), *_ = launches
+    assert result["verdict"] == "held"
+    if not in_the_stack:
+        assert arguments[-1] == "--no-ingest"
+        assert "TUMULT_DAEMON_URL" not in environment
+        assert "kronika" not in result
+        assert daemon.seen == []
+        return
+    assert "--no-ingest" not in arguments
+    assert environment["TUMULT_DAEMON_URL"] == daemon.url
+    assert environment["TUMULT_DAEMON_TOKEN"] == token
+    assert environment["OTEL_EXPORTER_OTLP_ENDPOINT"] == "http://tumult-collector:4317"
+    assert result["kronika"] == {
+        "saved": True,
+        "url": f"http://localhost:14318/experiments/{run_id}",
+        "message": "Saved in Krönika.",
+    }
+    assert daemon.seen == [(f"/api/experiments/{run_id}", f"Bearer {token}")]
+
+
+def test_each_lesson_runs_in_the_lab_environment_under_a_title_with_its_fault(
+    tmp_path,
+):
+    engine = LabEngine(
+        tmp_path, "http://127.0.0.1:5000", "test-token", "/missing/tumult"
+    )
+    for lesson in engine.manifest.lessons:
+        text = engine._experiment(lesson)
+        assert f"title: lab chaos {lesson.fault} on the teaching API\n" in text
+        assert "target:\n  system: chaos-target\n  environment: lab\n" in text
 
 
 def test_saved_interrupted_run_is_marked_without_inventing_metrics(tmp_path):
@@ -62,10 +247,13 @@ def test_real_tumult_execution_and_early_cancellation(tmp_path, scenario_id):
         tmp_path, f"http://127.0.0.1:{server.server_port}", token, binary
     )
 
+    # The learner predicts the objective breaks; for one lesson, that it holds.
+    predicted = "unaffected" if scenario_id == "db-timeout" else "deviated"
+
     async def check():
         await engine.initialize()
         assert (await engine.health())["tumult"]
-        run = await engine.start(scenario_id)
+        run = await engine.start(scenario_id, Estimate(expected_outcome=predicted))
         with pytest.raises(RuntimeError):
             await engine.start("cache-outage")
         for _ in range(300):
@@ -84,8 +272,24 @@ def test_real_tumult_execution_and_early_cancellation(tmp_path, scenario_id):
             assert result["during"]["p95_ms"] >= 550
         assert result["recovery"]["healthy"]
         assert result["journal_available"]
-        assert "status: completed" in engine.journal_path(run["id"]).read_text()
-        assert result["native_status"] == "completed"
+        # Tumult 3 judges the probe of the method: the fault broke it, so the
+        # run deviated, as the lab verdict says.
+        written = engine.journal_path(run["id"]).read_text()
+        assert "\nstatus: deviated\n" in written
+        assert result["native_status"] == "deviated"
+        # The journal keeps the prediction, and Tumult judged it: right for
+        # deviated, wrong for unaffected.
+        assert f"\nestimate:\n  expected_outcome: {predicted}\n" in written
+        assert result["estimate"] == {
+            "expected_outcome": predicted,
+            "accuracy": 1.0 if predicted == "deviated" else 0.0,
+        }
+        assert [(c["fact"], c["seen"], c["passed"]) for c in result["checks"]] == [
+            ("status", "deviated", True),
+            ("hypothesis_before", True, True),
+            ("rollbacks", 2, True),
+            ("rollback_failures", 0, True),
+        ]
         assert token not in engine.journal_path(run["id"]).read_text()
         assert token not in engine.experiment_path(run["id"]).read_text()
         stopped = await engine.start("db-timeout")
@@ -144,6 +348,27 @@ def test_real_tumult_execution_and_early_cancellation(tmp_path, scenario_id):
 def test_engine_rejects_arbitrary_targets(tmp_path, url):
     with pytest.raises(ValueError):
         LabEngine(tmp_path, url, "private-token", "/missing/tumult")
+
+
+def test_engine_accepts_the_teaching_target_of_the_demo_stack(tmp_path):
+    # In the one stack the target has a name of its own on the stack network.
+    engine = LabEngine(
+        tmp_path, "http://chaos-target:5000/", "private-token", "/missing/tumult"
+    )
+    assert engine.target_url == "http://chaos-target:5000"
+
+
+def test_the_chaos_lab_runs_in_the_slot_it_is_given(tmp_path):
+    slot = RunSlot()
+    engine = LabEngine(
+        tmp_path, "http://127.0.0.1:1", "private-token", "/missing/tumult", slot=slot
+    )
+    slot.take("DR lab")
+    with pytest.raises(LabBusy, match="The DR lab is running an experiment"):
+        asyncio.run(engine.start("latency"))
+    assert not list(tmp_path.iterdir())
+    # Other labs of the shell name it so while it runs.
+    assert engine.name == "chaos lab"
 
 
 def test_engine_storage_limit_preserves_existing_evidence(tmp_path):
@@ -367,7 +592,7 @@ def test_native_outcome_and_required_evidence_gate_verdict(
                 metrics, healthy=recovery_healthy if stage == "recovery" else True
             )
             (folder / (stage + ".json")).write_text(json.dumps(value))
-        (folder / "journal.toon").write_text("status: " + native_status)
+        (folder / "journal.toon").write_text(journal(native_status))
         return process
 
     monkeypatch.setattr(module.asyncio, "create_subprocess_exec", launch)
@@ -547,7 +772,7 @@ def test_terminal_status_waits_for_cleanup_and_final_evidence(
             if outcome == "completed":
                 for stage in ("baseline", "during", "recovery"):
                     (kwargs["cwd"] / (stage + ".json")).write_text(json.dumps(metrics))
-                (kwargs["cwd"] / "journal.toon").write_text("status: completed")
+                (kwargs["cwd"] / "journal.toon").write_text(journal("completed"))
             return process
 
         engine = LabEngine(

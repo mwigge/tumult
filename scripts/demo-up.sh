@@ -1,9 +1,10 @@
 #!/bin/sh
 # Start the demo stack of Tumult and say where it is: the demo system,
-# Krönika (the web UI of Tumult) and SigNoz, as one compose project.
+# Krönika (the web UI of Tumult), SigNoz and the learn labs, as one compose
+# project.
 #
 # Usage:
-#   make demo          (or: sh scripts/demo-up.sh)   build, start, print the addresses
+#   make demo          (or: sh scripts/demo-up.sh)   pull or build, start, print the addresses
 #   make demo-stop     stop the stack and keep its data
 #   make demo-reset    delete all the data and start again (sh scripts/demo-up.sh --reset):
 #                      the way back in when the password of admin is lost
@@ -17,10 +18,19 @@
 # as --reset does, start the stack and make the token of tumult-mcp. No
 # warm-up, no dashboards and no hints: the check runs the sweep itself.
 #
-# The stack is docker/docker-compose.demo.yml and
-# docker/docker-compose.kronika.yml, the compose project tumult-demo. .env
-# holds its secrets. The three KRONIKA_* values are generated here when they
-# are missing or empty, and kept when they are set. TUMULT_MCP_DAEMON_TOKEN
+# The images of tumult, tumultd and tumult-mcp: a clean clone at the tag of
+# its version (v3.1.1 for the version 3.1.1 of Cargo.toml) pulls the ones of
+# that release from ghcr.io/mwigge, and builds only the images that no
+# release has. Any other tree builds every image from source, and so does
+# TUMULT_BUILD=1. The script says which way it goes, and why.
+#
+# The stack is docker/docker-compose.demo.yml,
+# docker/docker-compose.kronika.yml and docker/docker-compose.labs.yml, the
+# compose project tumult-demo. .env
+# holds its secrets. The three KRONIKA_* values, and the passwords of the
+# lab users learner and reviewer (LAB_LEARNER_PASSWORD and
+# LAB_REVIEWER_PASSWORD, which lab-setup gives them), are generated here
+# when they are missing or empty, and kept when they are set. TUMULT_MCP_DAEMON_TOKEN
 # is the token tumult-mcp sends the journals of its runs to Krönika with:
 # once tumultd is up, this script asks it for an operator token, and asks
 # again when tumultd no longer knows the token of .env. .env also keeps
@@ -33,15 +43,18 @@ set -eu
 cd "$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)"
 
 ENV_FILE=.env
-COMPOSE="docker compose --env-file .env -p tumult-demo -f docker/docker-compose.demo.yml -f docker/docker-compose.kronika.yml"
+COMPOSE="docker compose --env-file .env -p tumult-demo -f docker/docker-compose.demo.yml -f docker/docker-compose.kronika.yml -f docker/docker-compose.labs.yml"
 # The memory limits of the stack in MiB, as the compose files set them:
 # every service that starts by default, SigNoz of them, and forecastd of
 # the profile forecast. A test keeps them equal to the compose files.
-LIMITS_MIB=9664
+LIMITS_MIB=11648
 SIGNOZ_MIB=4096
 FORECAST_MIB=2048
 # How long the start waits for tumultd to answer: tries, 2 seconds apart.
 DAEMON_TRIES=60
+# Where each release publishes the images of tumult, tumultd and
+# tumult-mcp: for linux/amd64, and for linux/arm64 too from 3.1.1 on.
+REGISTRY=ghcr.io/mwigge
 
 MODE="${1:-all}"
 case "$MODE" in
@@ -129,8 +142,9 @@ stop_old_kronika() {
     echo "Its data stays in its volumes. To delete it: docker volume rm $volumes"
 }
 
-# MiB in GB (1024 MiB), with one decimal, as Docker counts.
-gb() { echo "$(($1 * 10 / 1024 / 10)).$(($1 * 10 / 1024 % 10))"; }
+# MiB in GB (1024 MiB), with one decimal, as Docker counts. It rounds to the
+# nearest tenth, as the README does.
+gb() { echo "$((($1 * 10 + 512) / 1024 / 10)).$((($1 * 10 + 512) / 1024 % 10))"; }
 
 warn_memory() {
     need=$LIMITS_MIB
@@ -207,6 +221,87 @@ mcp_token() {
     $COMPOSE up -d --no-deps tumult-mcp
 }
 
+# The version of the workspace in Cargo.toml, or nothing.
+tree_version() {
+    [ -f Cargo.toml ] || return 0
+    sed -n '/^\[workspace\.package\]/,/^\[/s/^version = "\([0-9A-Za-z.+-]*\)"$/\1/p' Cargo.toml | head -1
+}
+
+# Why this tree builds the images of tumult, tumultd and tumult-mcp
+# itself, or nothing when it may pull those of its release. A release
+# builds its images from the commit of its tag, so only a clean tree at the
+# tag of its version runs them: a tree ahead of the tag, or with local
+# changes, holds other code than the images.
+build_reason() {
+    if [ "${TUMULT_BUILD:-0}" = 1 ]; then
+        echo "TUMULT_BUILD=1 asks for it"
+        return 0
+    fi
+    version="$(tree_version)"
+    if [ -z "$version" ]; then
+        echo "Cargo.toml names no version"
+        return 0
+    fi
+    # No git, no clone or no such tag: each answer is "not the release".
+    head="$(git rev-parse -q --verify 'HEAD^{commit}' 2>/dev/null)" || head=""
+    tag="$(git rev-parse -q --verify "refs/tags/v$version^{commit}" 2>/dev/null)" || tag=""
+    if [ -z "$tag" ] || [ "$head" != "$tag" ]; then
+        echo "this tree is not the release $version (HEAD is not the tag v$version)"
+        return 0
+    fi
+    if ! changes="$(git status --porcelain)" || [ -n "$changes" ]; then
+        echo "this tree has local changes (see git status)"
+    fi
+}
+
+# Pull the images of release $1, for the architecture of this machine,
+# and give them the names the compose files build them under. A release
+# before 3.1.1 has no image for arm64, so the pull fails on Apple silicon.
+pull_release() {
+    for image in tumult tumultd tumult-mcp; do
+        docker pull "$REGISTRY/$image:$1" || return 1
+    done
+    # Compose takes KRONIKA_IMAGE of the shell first, then the one of .env.
+    daemon="${KRONIKA_IMAGE:-$(value KRONIKA_IMAGE)}"
+    docker tag "$REGISTRY/tumult:$1" tumult || return 1
+    docker tag "$REGISTRY/tumultd:$1" "${daemon:-tumult-kronika:latest}" || return 1
+    docker tag "$REGISTRY/tumult-mcp:$1" tumult-mcp:demo || return 1
+}
+
+# The services of the list $1 that build here when the images of a
+# release are pulled: all but tumultd and tumult-mcp.
+local_builds() {
+    for service in $1; do
+        case "$service" in
+            tumultd|tumult-mcp) ;;
+            *) printf '%s ' "$service" ;;
+        esac
+    done
+}
+
+# Pull the images of the release of this tree, or build them from it, and
+# build the images that no release has: the demo app, its traffic, the SSH
+# target, the labs and their targets, and forecastd with its profile.
+build_images() {
+    reason="$(build_reason)"
+    version="$(tree_version)"
+    if [ -z "$reason" ]; then
+        echo "Pulling the images of release $version: tumult, tumultd and tumult-mcp. This tree is that release; TUMULT_BUILD=1 builds them from this tree instead."
+        if pull_release "$version"; then
+            echo "Building the images that no release has: the demo app, its traffic, the labs and their targets."
+            services="$($COMPOSE config --services)"
+            builds="$(local_builds "$services")"
+            [ -z "$builds" ] || $COMPOSE build $builds
+            return 0
+        fi
+        reason="the images of release $version could not be pulled for this machine"
+    fi
+    echo "Building every image of the demo stack from this tree: $reason. The first build takes a long time."
+    # tumult-mcp builds FROM the full tumult image, so that one comes first.
+    docker build -f docker/Dockerfile.tumult -t tumult .
+    $COMPOSE build
+}
+
 if [ ! -f "$ENV_FILE" ]; then
     cp .env.example "$ENV_FILE"
 fi
@@ -214,6 +309,8 @@ chmod 600 "$ENV_FILE"
 set_if_empty KRONIKA_BOOTSTRAP_ADMIN_PASSWORD "$(secret)"
 set_if_empty KRONIKA_BOOTSTRAP_TOKEN "kro_demo_seed_$(secret)"
 set_if_empty KRONIKA_INGEST_TOKEN "kro_demo_ingest_$(secret)"
+set_if_empty LAB_LEARNER_PASSWORD "$(secret)"
+set_if_empty LAB_REVIEWER_PASSWORD "$(secret)"
 read_settings
 set_value SIGNOZ "$SIGNOZ"
 set_value COMPOSE_PROFILES "$COMPOSE_PROFILES"
@@ -243,10 +340,7 @@ if [ "$MODE" = "--reset" ] || [ "$MODE" = "--check" ]; then
     $COMPOSE --profile forecast down -v --remove-orphans
 fi
 
-echo "Building the images of the demo stack. The first build takes a long time."
-# tumult-mcp builds FROM the full tumult image, so that one comes first.
-docker build -f docker/Dockerfile.tumult -t tumult .
-$COMPOSE build
+build_images
 echo "Starting the demo stack..."
 if [ "$SIGNOZ" = 0 ]; then
     $COMPOSE up -d --scale signoz=0
@@ -277,10 +371,10 @@ SIGNOZ_AT="http://localhost:3301/"
 [ "$SIGNOZ" = 1 ] || SIGNOZ_AT="off (SIGNOZ=0 in .env; SIGNOZ=1 make demo starts it)"
 cat <<HINTS
 
-The Tumult demo is up: the demo, Krönika and SigNoz, as one stack.
+The Tumult demo is up: the demo, Krönika, SigNoz and the learn labs, as one stack.
 
   Krönika, the web UI of Tumult ... http://localhost:$PORT/
-  Control panel of the demo ....... http://localhost:8088/
+  Learn labs, the tour first ...... http://localhost:8088/
   SigNoz, traces and metrics ...... $SIGNOZ_AT
   Demo app, an order service ...... http://localhost:8080/orders
   Tumult MCP (HTTP) ............... http://localhost:3100/mcp
@@ -310,10 +404,24 @@ Try in Krönika:
 The runs of the UI happen inside its own container. They do not touch the
 Docker targets that 'tumult run examples/...' uses.
 
-In the control panel: run a fault card, then follow its trace into SigNoz.
+In the learn labs: take the tour first. Its first lesson runs an experiment
+through tumult-mcp and links to the run in Krönika. Then open the chaos lab,
+run its first lesson, and read the journal checks of the run. That run is
+saved in Krönika, in the environment lab: the lesson page links to it.
 
-Tour of every page: https://tumult.rs/guides/platform-walkthrough.html
+Sign in as learner to see the runs of the learn labs only:
+  User:      learner
+  Password:  $(value LAB_LEARNER_PASSWORD)
+  The password is in $(pwd)/.env, as LAB_LEARNER_PASSWORD.
+  The first sign-in asks for a new one, as for admin.
+
+Walk through every page: https://tumult.rs/guides/platform-walkthrough.html
 Stop:    make demo-stop    (keeps the data)
+Lab:     make lab-reset LAB=chaos   (starts one lab again, keeps Krönika)
 Reset:   make demo-reset   (deletes all the data, starts again)
 Delete:  make demo-down    (stops the stack and deletes all its data)
+
+Start here: open http://localhost:8088/ and select Take the tour.
+  It runs your first experiment and links to it in Krönika.
+  Your first hour, step by step: https://tumult.rs/get-started/first-hour.html
 HINTS

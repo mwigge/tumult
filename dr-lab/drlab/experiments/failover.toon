@@ -1,0 +1,135 @@
+title: lab dr failover of the orders database
+description: The fifth lesson of the DR lab. The primary, lab-pg-primary, is lost in a crash, and its standby, lab-pg-standby, takes over. Write markers to the primary, then pause the copy to the standby, as a standby that lags behind when the primary is busy. Write markers for 4 more seconds, then crash the primary, so it has no time to send its last changes. Wait until the orders app takes no orders, then promote the standby. The orders app finds the server that takes writes on its own. The RTO runs from the first read that saw the orders app down to the read where it takes orders again. The RPO is the seconds of confirmed markers the standby does not hold, about the 4 seconds after the pause. The old primary is never started again in the run. The lab resets the pair before and after the run, so lab-pg-primary is the primary again for the next lesson.
+tags[4]: lab, dr, failover, rpo
+kind: dr
+target:
+  system: dr-orders
+  technology: postgresql
+  environment: lab
+rto_target_s: 30
+rpo_target_s: 10
+recovery:
+  window_s: 30
+  interval_s: 0.5
+nfr[1]:
+  - id: rpo
+    kind: rpo
+    metric: probe.orders-lost.lost_s
+    operator: lte
+    threshold: 10
+    criticality: blocking
+regulatory:
+  frameworks[1]: DORA
+  requirements[2]:
+    - id: dora.art11.6.sub2
+      description: Switchover between primary and redundant capacity tested
+      evidence: The journal of the run, with the RTO, the RPO and the server that takes the orders after it
+    - id: dora.art12.6
+      description: Recovery time and recovery point objectives declared and met
+      evidence: The journal of the run, with the RTO and the RPO against their targets
+  scenarios[1]: switchover
+
+steady_state_hypothesis:
+  title: The orders app takes orders and the standby holds the markers the primary confirmed
+  probes[2]:
+    - name: orders-app
+      activity_type: probe
+      provider:
+        type: process
+        path: ${python}
+        arguments[3]: ${helper}, health, ${orders}
+        timeout_s: 5.0
+      tolerance:
+        type: regex
+        pattern: "^200$"
+    - name: orders-lost
+      activity_type: probe
+      provider:
+        type: script
+        plugin: tumult-db-postgres
+        function: markers-lost
+        arguments:
+          pg_host: lab-pg-standby
+          pg_user: postgres
+          pg_database: orders
+          ledger_path: ${ledger}
+        timeout_s: 30.0
+      tolerance:
+        type: number
+
+method[7]:
+  - name: write-before-the-pause
+    activity_type: action
+    provider:
+      type: script
+      plugin: tumult-db-postgres
+      function: write-markers
+      arguments:
+        pg_host: lab-pg-primary
+        pg_user: postgres
+        pg_database: orders
+        ledger_path: ${ledger}
+        marker_count: 3
+        interval_ms: 200
+      timeout_s: 30.0
+  - name: pause-the-copy-to-the-standby
+    activity_type: action
+    provider:
+      type: process
+      path: ${python}
+      arguments[3]: ${helper}, pause, lab-pg-standby
+      timeout_s: 40.0
+  - name: write-while-the-standby-is-behind
+    activity_type: action
+    provider:
+      type: script
+      plugin: tumult-db-postgres
+      function: write-markers
+      arguments:
+        pg_host: lab-pg-primary
+        pg_user: postgres
+        pg_database: orders
+        ledger_path: ${ledger}
+        duration: 4
+        interval_ms: 500
+      timeout_s: 30.0
+  - name: crash-the-primary
+    activity_type: action
+    provider:
+      type: process
+      path: ${python}
+      arguments[4]: ${helper}, stop, lab-pg-primary, kill
+      timeout_s: 40.0
+  - name: orders-app-lost-the-primary
+    activity_type: probe
+    provider:
+      type: process
+      path: ${python}
+      arguments[4]: ${helper}, wait-down, ${orders}, "10"
+      timeout_s: 15.0
+    tolerance:
+      type: regex
+      pattern: "^lost$"
+    pause_after_s: 2.0
+  - name: promote-the-standby
+    activity_type: action
+    provider:
+      type: script
+      plugin: tumult-db-postgres
+      function: promote-replica
+      arguments:
+        pg_host: lab-pg-standby
+        pg_user: postgres
+      timeout_s: 90.0
+  - name: orders-app-writes-to-the-standby
+    activity_type: probe
+    provider:
+      type: process
+      path: ${python}
+      arguments[4]: ${helper}, writes-to, ${orders}, "30"
+      timeout_s: 35.0
+    tolerance:
+      type: regex
+      pattern: "^lab-pg-standby:5432$"
+
+rollbacks[0]:

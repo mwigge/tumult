@@ -21,8 +21,10 @@
 
     const skipped = $derived(snapshotSkippedText(doc.snapshot.skipped));
     const proof = $derived(proofDaysText(doc.proof_days));
-    // The incident feed links the Incidents page of the legal entity scored.
+    // The incident feed links the Incidents page of the legal entity scored,
+    // and the SLO feed links the SLOs page.
     const INCIDENT_FEED = 'incident';
+    const SLO_FEED = 'slo';
     const incidentsHref = $derived(
         doc.lei ? `/incidents?lei=${encodeURIComponent(doc.lei)}` : '/incidents',
     );
@@ -95,6 +97,7 @@
                 <Badge kind="switch" value={feed.connected ? 'connected' : 'not connected'} />
                 {#if !feed.connected && feed.reason}<span class="dim">{feed.reason}</span>{/if}
                 {#if feed.name === INCIDENT_FEED}<a href={incidentsHref}>incidents</a>{/if}
+                {#if feed.name === SLO_FEED}<a href="/slos">SLOs</a>{/if}
             </span>
         {:else}
             none on record

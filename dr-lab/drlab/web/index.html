@@ -1,0 +1,525 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#132c32" />
+    <title>Tumult DR Lab · Prove that it comes back</title>
+    <link rel="stylesheet" href="kit/shell.css" />
+    <link rel="stylesheet" href="dr.css" />
+    <script src="dr.js" type="module"></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#main">Skip to the lessons</a>
+    <header class="app-header">
+      <a class="brand" href="./" aria-label="Tumult DR Lab home"
+        ><span class="brand-mark" aria-hidden="true">↯</span
+        ><span>TUMULT <span class="brand-light">DR LAB</span></span></a
+      >
+      <div class="header-actions">
+        <a class="button quiet" href="../">All labs</a>
+        <span class="local-badge">LOCAL SANDBOX</span>
+      </div>
+    </header>
+    <main id="main">
+      <section class="intro" aria-labelledby="page-title">
+        <div>
+          <p class="eyebrow">BACK UP. LOSE IT. RESTORE.</p>
+          <h1 id="page-title">Prove that it comes back.</h1>
+          <p class="intro-copy">
+            Each lesson breaks the orders database or a server of a small
+            Postgres pair. Tumult measures how long the orders app took no
+            orders, the RTO, and how much data was lost, the RPO. Predict the
+            result first, then read the journal.
+          </p>
+        </div>
+        <aside class="system-status" aria-label="Lab readiness">
+          <span class="eyebrow">YOUR LAB</span>
+          <p id="engine-status">Connecting to Tumult…</p>
+          <p id="primary-status">Looking for the primary…</p>
+          <p id="standby-status">Looking for the standby…</p>
+          <p id="orders-status">Looking for the orders app…</p>
+          <div id="reset-panel" hidden>
+            <p id="reset-help"></p>
+            <button id="lab-reset" class="button secondary" type="button">
+              Reset the lab
+            </button>
+            <p id="reset-status" role="status" hidden></p>
+          </div>
+          <span class="status-caption">One run at a time, in any lab.</span>
+        </aside>
+      </section>
+      <div id="notice" class="notice" role="alert" hidden></div>
+      <section class="scope-note">
+        <strong>A teaching pair, not a real database.</strong> An orders app
+        writes an order every 200 ms to the primary, and a standby streams a
+        copy of it. The lessons break the pair on purpose. Reset the lab puts it
+        back as a primary and a standby.
+      </section>
+      <div class="workspace">
+        <section class="experiment-workspace" aria-labelledby="lessons-title">
+          <div class="section-heading">
+            <div>
+              <p class="eyebrow">01 / CHOOSE A LESSON</p>
+              <h2 id="lessons-title">The lessons</h2>
+            </div>
+            <span class="small muted">Each one opens the next</span>
+          </div>
+          <div id="lessons" class="scenario-list" aria-label="Lessons">
+            <p class="muted">Loading the lessons…</p>
+          </div>
+          <section
+            id="lesson-detail"
+            class="panel scenario-detail"
+            hidden
+            aria-labelledby="lesson-title"
+          >
+            <div class="section-heading">
+              <h3 id="lesson-title"></h3>
+              <span id="lesson-length" class="tag"></span>
+            </div>
+            <p id="lesson-description"></p>
+            <div class="scenario-meta">
+              <span id="lesson-system"></span><span id="lesson-rto"></span
+              ><span id="lesson-rpo"></span>
+            </div>
+            <h4>What you’ll learn</h4>
+            <p id="lesson-teaches"></p>
+            <h4 id="steps-title">What the run does</h4>
+            <ol
+              id="lesson-steps"
+              class="step-list"
+              aria-labelledby="steps-title"
+            ></ol>
+            <h4 id="promises-title">What the run promises</h4>
+            <p class="small muted">
+              Tumult judges each promise on the run. A promise that breaks marks
+              the run deviated.
+            </p>
+            <ul
+              id="lesson-promises"
+              class="check-list"
+              aria-labelledby="promises-title"
+            ></ul>
+            <p id="lesson-locked" class="lesson-needs" hidden></p>
+            <h4>Predict first</h4>
+            <fieldset id="prediction" class="question">
+              <legend id="prediction-prompt"></legend>
+              <div id="prediction-choices"></div>
+            </fieldset>
+            <div class="run-controls">
+              <button id="run-start" class="button primary" disabled>
+                Run the lesson
+              </button>
+              <p id="run-help" class="small muted">
+                Predict first. The run breaks the pair on purpose and brings it
+                back.
+              </p>
+            </div>
+          </section>
+          <section
+            id="drill-panel"
+            class="panel scenario-detail"
+            hidden
+            aria-labelledby="drill-title"
+          >
+            <div class="section-heading">
+              <h3 id="drill-title"></h3>
+              <span class="tag">By hand</span>
+            </div>
+            <p id="drill-description"></p>
+            <h4>What you’ll learn</h4>
+            <p id="drill-teaches"></p>
+            <p id="drill-locked" class="lesson-needs" hidden></p>
+            <p class="small muted">
+              In a firm, another person verifies your record. In the lab you
+              play that person too: you sign in to Krönika as a second user,
+              reviewer. Krönika refuses a sign-off by the user who entered the
+              record.
+            </p>
+            <p id="drill-problem" class="notice" role="status" hidden></p>
+            <ol class="drill-steps">
+              <li id="drill-step-restore" class="drill-step">
+                <h4>1. Restore the last backup</h4>
+                <p>
+                  The lab restores the backup of the lesson Back up and restore
+                  into the check database
+                  <code id="drill-database">orders_check</code>, then counts its
+                  orders. The orders database stays as it is. This is the one
+                  step the lab does for you.
+                </p>
+                <button
+                  id="drill-restore"
+                  class="button primary"
+                  type="button"
+                  disabled
+                >
+                  Restore the last backup
+                </button>
+                <p id="drill-restore-help" class="small muted"></p>
+                <div
+                  id="drill-restored"
+                  class="metrics-grid"
+                  aria-label="What the lab clock measured"
+                  hidden
+                ></div>
+                <p id="drill-counted" class="small" hidden></p>
+              </li>
+              <li id="drill-step-record" class="drill-step">
+                <h4>2. Record the drill</h4>
+                <p class="small muted">
+                  The lab clock wrote the times. In a drill at work you write
+                  them down as you go. The lab enters the record in Krönika as
+                  the user learner, in the environment lab, and submits it.
+                </p>
+                <form id="drill-form">
+                  <label for="drill-rto">Planned RTO, in seconds</label>
+                  <input
+                    id="drill-rto"
+                    type="number"
+                    min="1"
+                    max="3600"
+                    step="1"
+                    required
+                  />
+                  <fieldset class="question">
+                    <legend>The orders you counted</legend>
+                    <label class="arm-label"
+                      ><input
+                        type="radio"
+                        name="drill-data"
+                        value="complete"
+                        checked
+                      /><span>Are complete: the data is checked</span></label
+                    >
+                    <label class="arm-label"
+                      ><input
+                        type="radio"
+                        name="drill-data"
+                        value="missing"
+                      /><span>Miss orders, or cannot be read</span></label
+                    >
+                  </fieldset>
+                  <label for="drill-findings">What you found (optional)</label>
+                  <textarea
+                    id="drill-findings"
+                    maxlength="1000"
+                    rows="3"
+                    placeholder="Left empty, the lab writes the time of the restore, the count and the newest order."
+                  ></textarea>
+                  <label for="drill-action"
+                    >An action to take, owned by you (optional)</label
+                  >
+                  <input
+                    id="drill-action"
+                    type="text"
+                    maxlength="200"
+                    placeholder="Such as: back up the orders database every hour"
+                  />
+                  <div class="run-controls">
+                    <button
+                      id="drill-record"
+                      class="button primary"
+                      type="submit"
+                      disabled
+                    >
+                      Record and submit
+                    </button>
+                    <p id="drill-record-help" class="small muted"></p>
+                  </div>
+                </form>
+              </li>
+              <li id="drill-step-review" class="drill-step">
+                <h4>3. Let the reviewer verify it</h4>
+                <p id="drill-record-status" role="status">
+                  Your record comes here once you submit it.
+                </p>
+                <ol id="drill-review-how" class="step-list" hidden>
+                  <li>
+                    Open the record with the link below. If Krönika shows you
+                    signed in as another user, select <strong>Log out</strong>
+                    first.
+                  </li>
+                  <li>
+                    Sign in as <code>reviewer</code>. The password is in the
+                    file <code>.env</code> of Tumult, as
+                    <code>LAB_REVIEWER_PASSWORD</code>. The first sign-in asks
+                    for a new password.
+                  </li>
+                  <li>Under <strong>Sign-off</strong>, select Approve.</li>
+                  <li>Come back to this page: it sees the sign-off.</li>
+                </ol>
+                <a
+                  id="drill-review-link"
+                  class="button secondary"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  hidden
+                  >Open the record to verify</a
+                ><a
+                  id="drill-record-link"
+                  class="button quiet"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  hidden
+                  >Open your record in Krönika</a
+                >
+              </li>
+              <li id="drill-step-answer" class="drill-step">
+                <h4>4. Read and answer</h4>
+                <div id="drill-auditor" class="verdict" hidden>
+                  <h4>What an auditor reads</h4>
+                  <p id="drill-auditor-reading"></p>
+                </div>
+                <div id="drill-questions">
+                  <p class="small muted">
+                    The questions open once the reviewer verified your record.
+                  </p>
+                </div>
+                <button
+                  id="drill-next"
+                  class="button primary"
+                  type="button"
+                  hidden
+                ></button>
+              </li>
+            </ol>
+          </section>
+          <section
+            id="plan-panel"
+            class="panel scenario-detail"
+            hidden
+            aria-labelledby="plan-title"
+          >
+            <div class="section-heading">
+              <h3 id="plan-title"></h3>
+              <span class="tag">Read and plan</span>
+            </div>
+            <p id="plan-description"></p>
+            <h4>What you’ll learn</h4>
+            <p id="plan-teaches"></p>
+            <p id="plan-locked" class="lesson-needs" hidden></p>
+            <p id="plan-problem" class="notice" role="status" hidden></p>
+            <ol class="drill-steps">
+              <li id="plan-step-plan" class="drill-step">
+                <h4>1. Plan the fix of the missed target</h4>
+                <p id="plan-missed"></p>
+                <a
+                  id="plan-run-link"
+                  class="button quiet"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  hidden
+                  >Open the run in Krönika</a
+                >
+                <p class="small muted">
+                  An auditor reads a missed target as evidence, and asks for its
+                  fix with an owner and a due date. The lab enters the plan in
+                  Krönika as the user learner: a new restore test of the orders
+                  app, held to the targets the run missed, owned by learner.
+                </p>
+                <form id="plan-form">
+                  <label for="plan-days">Due in how many days</label>
+                  <input
+                    id="plan-days"
+                    type="number"
+                    min="1"
+                    max="90"
+                    step="1"
+                    required
+                  />
+                  <div class="run-controls">
+                    <button
+                      id="plan-make"
+                      class="button primary"
+                      type="submit"
+                      disabled
+                    >
+                      Plan the fix
+                    </button>
+                    <p id="plan-help" class="small muted"></p>
+                  </div>
+                </form>
+                <p id="plan-status" role="status"></p>
+                <a
+                  id="plan-link"
+                  class="button secondary"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  hidden
+                  >Open the plans in Krönika</a
+                >
+              </li>
+              <li id="plan-step-answer" class="drill-step">
+                <h4>2. Read the evidence and answer</h4>
+                <ol id="plan-sign-in" class="step-list">
+                  <li>
+                    Open a page below. If Krönika shows you signed in as another
+                    user, such as reviewer, select
+                    <strong>Log out</strong> first.
+                  </li>
+                  <li>
+                    Sign in as <code>learner</code>. The password is in the file
+                    <code>.env</code> of Tumult, as
+                    <code>LAB_LEARNER_PASSWORD</code>. The first sign-in asks
+                    for a new password.
+                  </li>
+                  <li>Read each page, then answer here.</li>
+                </ol>
+                <div id="plan-auditor" class="verdict" hidden>
+                  <h4>What an auditor reads</h4>
+                  <p id="plan-auditor-reading"></p>
+                </div>
+                <div id="plan-questions">
+                  <p class="small muted">
+                    The pages to read and the questions open once the plan is in
+                    Krönika.
+                  </p>
+                </div>
+                <button
+                  id="plan-next"
+                  class="button primary"
+                  type="button"
+                  hidden
+                ></button>
+              </li>
+            </ol>
+          </section>
+          <section
+            id="run-panel"
+            class="panel"
+            hidden
+            aria-labelledby="run-title"
+          >
+            <div class="section-heading">
+              <div>
+                <p class="eyebrow">02 / READ THE JOURNAL</p>
+                <h3 id="run-title">The run</h3>
+              </div>
+              <span id="run-status" class="tag"></span>
+            </div>
+            <ol
+              id="phase-track"
+              class="phase-track"
+              aria-label="Steps of the run"
+            ></ol>
+            <p id="run-description" class="muted" aria-live="polite"></p>
+            <div
+              id="recovery"
+              class="metrics-grid"
+              aria-label="The RTO and the RPO of the run"
+            ></div>
+            <div id="timeline-panel" class="checks" hidden>
+              <h4 id="timeline-title">How Tumult measured it</h4>
+              <p class="small muted">
+                The RTO runs from the first read that failed to the first read
+                that passed again. The RPO is the newest marker the run wrote,
+                minus the newest marker the restored database holds.
+              </p>
+              <ol
+                id="run-timeline"
+                class="check-list"
+                aria-labelledby="timeline-title"
+              ></ol>
+            </div>
+            <div id="objectives-panel" class="checks" hidden>
+              <h4 id="objectives-title">The promises, judged</h4>
+              <ul
+                id="run-objectives"
+                class="check-list"
+                aria-labelledby="objectives-title"
+              ></ul>
+            </div>
+            <div id="misses-panel" class="checks" hidden>
+              <h4 id="misses-title">The target the run missed</h4>
+              <ul
+                id="run-misses"
+                class="check-list"
+                aria-labelledby="misses-title"
+              ></ul>
+            </div>
+            <div id="prediction-panel" class="checks" hidden>
+              <h4>Your prediction</h4>
+              <p id="prediction-result" class="question-result"></p>
+            </div>
+            <div id="verdict-panel" class="verdict" hidden>
+              <h4 id="verdict-title"></h4>
+              <p id="verdict-explanation"></p>
+            </div>
+            <div id="auditor-panel" class="verdict" hidden>
+              <h4>What an auditor reads</h4>
+              <p id="auditor-reading"></p>
+            </div>
+            <div id="checks-panel" class="checks" hidden>
+              <h4 id="checks-title">Journal checks</h4>
+              <p class="small muted">
+                Each check of the lesson reads one fact from the Tumult journal
+                of this run.
+              </p>
+              <ul
+                id="run-checks"
+                class="check-list"
+                aria-labelledby="checks-title"
+              ></ul>
+            </div>
+            <div id="kronika-panel" class="checks" hidden>
+              <h4 id="kronika-title">Krönika</h4>
+              <p id="kronika-status" class="small"></p>
+              <a
+                id="kronika-link"
+                class="button secondary"
+                target="_blank"
+                rel="noopener noreferrer"
+                hidden
+                >Open the run in Krönika</a
+              ><a
+                id="dr-link"
+                class="button quiet"
+                target="_blank"
+                rel="noopener noreferrer"
+                hidden
+                >Open the DR page</a
+              >
+            </div>
+            <div class="evidence-actions">
+              <button id="run-stop" class="button danger" hidden>
+                Stop the run</button
+              ><button id="next-step" class="button primary" hidden></button
+              ><a id="export-run" class="button secondary" hidden
+                >Export evidence</a
+              ><a id="export-experiment" class="button quiet" hidden
+                >Experiment definition</a
+              ><a id="export-journal" class="button quiet" hidden
+                >Tumult journal</a
+              >
+            </div>
+            <details class="events">
+              <summary>What the lab did</summary>
+              <ol id="run-events"></ol>
+            </details>
+          </section>
+        </section>
+        <aside class="side-column">
+          <section class="panel history" aria-labelledby="history-title">
+            <div class="section-heading">
+              <h2 id="history-title">Your runs</h2>
+              <button id="refresh-history" class="button quiet small">
+                Refresh
+              </button>
+            </div>
+            <p class="small muted">The runs of this lab, newest first.</p>
+            <div id="history-list">
+              <p class="empty-state">
+                No run yet. Start with the first lesson.
+              </p>
+            </div>
+          </section>
+        </aside>
+      </div>
+      <footer>
+        Tumult DR Lab <span aria-hidden="true">/</span> Tumult breaks the pair
+        and measures the recovery. Stop the stack with make demo-stop.
+      </footer>
+    </main>
+  </body>
+</html>

@@ -3,7 +3,9 @@
 //! * `GET /api/slos` (Viewer): the newest version of each SLO, with the
 //!   attainment, the error budget left and the burn rate of its window.
 //! * `GET /api/slos/{id}` (Viewer): one SLO with its file, the days of its
-//!   window, its alerts and every version, newest first. When the SLO names
+//!   window, its alerts and every version, newest first. Each alert says
+//!   whether it fires on the days, `null` when they cannot settle it, and
+//!   the burn rate of its long window. When the SLO names
 //!   operations and no event of its window has one of them,
 //!   `unmatched_operations` says so, with the valid events of the service
 //!   with any operation.
@@ -38,6 +40,7 @@ use serde_json::{json, Value};
 use tumult_core::slo::{
     burn_rate, evaluate, Burn, CountSeries, SloDefinition, SloEvaluation, SloSpec,
 };
+use tumult_graph::starmap::SloStanding;
 use tumult_ingest::Batch;
 use tumult_lake::{
     last_complete_day, Approval, SloDay, SloDayKey, SloSaved, StoreError, StoredSlo, Writer,
@@ -127,6 +130,24 @@ fn evaluation(standing: &Standing) -> Value {
     })
 }
 
+/// How the newest version `stored` of an SLO stands over its window at
+/// `now_ns`, as its page says: what its node on the Star Map carries.
+pub(crate) fn standing_on_map(
+    reader: &tumult_lake::Reader,
+    stored: &StoredSlo,
+    now_ns: i64,
+) -> Result<SloStanding, String> {
+    let (window, days) = days_of(reader, stored, now_ns)?;
+    let found = standing(&stored.definition, &days, window).found;
+    Ok(SloStanding {
+        status: stored.status.as_str().to_string(),
+        target: stored.definition.target(),
+        window_days: stored.definition.window_days(),
+        attainment: found.attainment,
+        budget_left: found.budget_left,
+    })
+}
+
 /// The newest version `stored` of an SLO, with how it stands.
 fn summary(stored: &StoredSlo, evaluation: Value) -> Value {
     let slo = &stored.definition;
@@ -185,7 +206,7 @@ pub(crate) async fn list(
 }
 
 /// The alerts of `slo` as `standing` reads them, each with the windows of
-/// its file.
+/// its file and the burn rate of its long window.
 fn alerts(slo: &SloDefinition, standing: &Standing) -> Vec<Value> {
     let spec = SloSpec::from(slo);
     spec.alerting
@@ -198,6 +219,7 @@ fn alerts(slo: &SloDefinition, standing: &Standing) -> Vec<Value> {
                 "short": written.short,
                 "burn_rate": written.burn_rate,
                 "firing": read.firing,
+                "long_burn_rate": rate(read.long),
             })
         })
         .collect()

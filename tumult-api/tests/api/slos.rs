@@ -364,7 +364,14 @@ async fn the_detail_holds_the_file_the_days_the_alerts_and_every_version() {
     );
     assert_eq!(
         detail["alerts"],
-        json!([{"name": "page", "long": "1h", "short": "5m", "burn_rate": 5.0, "firing": null}]),
+        json!([{
+            "name": "page",
+            "long": "1h",
+            "short": "5m",
+            "burn_rate": 5.0,
+            "firing": null,
+            "long_burn_rate": null,
+        }]),
         "daily counts cannot tell an hour"
     );
     let versions: Vec<(Value, Value, Value)> = detail["versions"]
@@ -394,6 +401,49 @@ async fn detail_of(srv: &TestServer, id: &str, token: &str) -> Value {
     let (status, detail) = get_auth(&srv.base, &format!("/api/slos/{id}"), token).await;
     assert_eq!(status, 200, "{detail}");
     detail
+}
+
+/// The ticket alert of the guide: 3 days and 6 hours at a burn rate of 1.
+fn ticket() -> Value {
+    json!({"name": "ticket", "long": "3d", "short": "6h", "burn_rate": 1.0})
+}
+
+#[tokio::test]
+async fn an_alert_reads_its_long_window_when_days_cannot_tell_its_short_one() {
+    let srv = spawn_server().await;
+    let operator = add_scoped_token(&srv, "ada", "operator", &[]).await;
+    insert_spans(&srv, spans("prod", 200, 10)).await;
+    // 5 % of the requests failed three days ago. At 90 % that is half of
+    // the budget, a burn rate of 0.5; at 99 % a burn rate of 5.
+    let mut quiet = orders("prod", 0.9);
+    quiet["alerting"].as_array_mut().unwrap().push(ticket());
+    let mut burning = orders("prod", 0.99);
+    burning["id"] = json!("orders-strict");
+    burning["alerting"] = json!([ticket()]);
+    for body in [quiet, burning] {
+        let (status, saved) = post_auth(&srv.base, "/api/slos", &operator, body).await;
+        assert_eq!(status, 201, "{saved}");
+    }
+
+    let quiet = detail_of(&srv, "orders-availability", &operator).await;
+    let burning = detail_of(&srv, "orders-strict", &operator).await;
+
+    let page = &quiet["alerts"][0];
+    assert_eq!(
+        (&page["firing"], &page["long_burn_rate"]),
+        (&Value::Null, &Value::Null),
+        "days cannot tell an hour: {page}"
+    );
+    let below = &quiet["alerts"][1];
+    assert_eq!(below["firing"], json!(false), "{below}");
+    assert!(close(&below["long_burn_rate"], 0.5), "{below}");
+    let above = &burning["alerts"][0];
+    assert_eq!(
+        above["firing"],
+        Value::Null,
+        "the long window burns at the rate, and days cannot tell 6 hours: {above}"
+    );
+    assert!(close(&above["long_burn_rate"], 5.0), "{above}");
 }
 
 /// An SLO whose operations match no entry span of its service says so, with
@@ -536,6 +586,17 @@ async fn an_slo_in_use_is_a_star_map_node_that_measures_its_service() {
     assert_eq!(slos.len(), 1, "a retired SLO is not on the map: {slos:?}");
     assert_eq!(slos[0]["id"], json!("slo:orders-availability"));
     assert_eq!(slos[0]["label"], json!("Orders answer"));
+    assert_eq!(
+        slos[0]["slo"],
+        json!({
+            "status": "draft",
+            "target": 0.9,
+            "window_days": 28,
+            "attainment": 1.0,
+            "budget_left": 1.0,
+        }),
+        "the node says how the SLO stands, as its page does"
+    );
     let service = nodes
         .iter()
         .find(|n| n["id"] == "svc:orders-api")

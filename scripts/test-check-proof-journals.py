@@ -10,6 +10,8 @@ import unittest
 from pathlib import Path
 
 SCRIPT = Path(__file__).with_name("check-proof-journals.py")
+# The journal reader the script shares with the learning labs.
+READER = SCRIPT.parents[1] / "labs" / "kit" / "labkit" / "journal_reader.py"
 
 
 def load_checker():
@@ -90,6 +92,16 @@ EXPECT = {
     "hypothesis_after": True,
     "rollbacks": 1,
     "objectives": {"health-survives": "met", "recovers": "breached"},
+}
+
+# The numbers of the load result of JOURNAL, as facts; None for each it lacks.
+LOAD_FACTS = {
+    "load.throughput_rps": None,
+    "load.latency_p50_ms": None,
+    "load.latency_p95_ms": None,
+    "load.latency_p99_ms": 139.1,
+    "load.error_rate": 0,
+    "load.total_requests": 26283,
 }
 
 GAMEDAY_JOURNAL = """gameday_id: "94f279c8"
@@ -238,8 +250,18 @@ class FactsTests(unittest.TestCase):
                 **EXPECT,
                 "rollback_failures": 0,
                 "load_result": True,
+                **LOAD_FACTS,
+                "rto_measured_s": 0,
                 "rpo_measured_s": None,
             },
+        )
+
+    def test_a_journal_with_no_load_result_has_no_load_numbers(self):
+        journal = checker.read_toon("status: completed\nload_result: null\n")
+        seen = checker.facts(journal)
+        self.assertFalse(seen["load_result"])
+        self.assertEqual(
+            {name: seen[name] for name in LOAD_FACTS}, dict.fromkeys(LOAD_FACTS)
         )
 
     def test_the_rpo_a_run_measured_is_a_fact(self):
@@ -248,6 +270,12 @@ class FactsTests(unittest.TestCase):
         )
         seen = checker.facts(checker.read_toon(journal))
         self.assertEqual(seen["rpo_measured_s"], 4.2)
+
+    def test_the_rto_a_run_measured_is_a_fact(self):
+        journal = JOURNAL.replace("  rto_measured_s: 0\n", "  rto_measured_s: 12.9\n")
+        seen = checker.facts(checker.read_toon(journal))
+        self.assertEqual(seen["rto_measured_s"], 12.9)
+        self.assertIsNone(checker.facts({"status": "completed"})["rto_measured_s"])
 
     def test_a_hypothesis_that_did_not_run_is_none(self):
         journal = checker.read_toon(
@@ -263,6 +291,15 @@ class FactsTests(unittest.TestCase):
         self.assertEqual(
             checker.facts(checker.read_toon(JOURNAL))["status"], "completed"
         )
+
+
+class SharedReaderTests(unittest.TestCase):
+    def test_the_script_reads_journals_with_the_reader_the_labs_share(self):
+        for function in (checker.read_toon, checker.facts):
+            self.assertEqual(
+                Path(function.__code__.co_filename).resolve(), READER.resolve()
+            )
+        self.assertNotIn("def read_toon", SCRIPT.read_text())
 
 
 class DifferencesTests(unittest.TestCase):
@@ -815,6 +852,8 @@ class CommandLineTests(unittest.TestCase):
                 **EXPECT,
                 "rollback_failures": 0,
                 "load_result": True,
+                **LOAD_FACTS,
+                "rto_measured_s": 0,
                 "rpo_measured_s": None,
             },
         )

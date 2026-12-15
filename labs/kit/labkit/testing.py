@@ -21,18 +21,21 @@ def published_ports(compose: dict[str, Any]) -> list[str]:
     ]
 
 
-def hardening_problems(compose: dict[str, Any], *, setup: str = "setup") -> list[str]:
+def hardening_problems(
+    compose: dict[str, Any], *, setup: str | tuple[str, ...] = "setup"
+) -> list[str]:
     """Name each hardening rule a lab breaks; an empty list means none.
 
     Every service drops all capabilities, cannot gain privileges, never runs
     privileged, never shares the host network and never mounts the docker
-    socket. Every service but the one-shot `setup` also runs as user 10001
-    with a read-only root.
+    socket. Every service but the one-shot `setup`, or each of the setups
+    a tuple names, also runs as user 10001 with a read-only root.
     """
+    setups = (setup,) if isinstance(setup, str) else setup
     return [
         f"{name}: {problem}"
         for name, service in compose["services"].items()
-        for problem in _service_problems(service, name == setup)
+        for problem in _service_problems(service, name in setups)
     ]
 
 

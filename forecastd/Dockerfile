@@ -39,7 +39,14 @@ ENV PIP_NO_CACHE_DIR=1 \
 # The Timestral release the service is tested against (1.0.0, Apache-2.0).
 ARG TIMESTRAL_COMMIT=a534bdbd244d64f3d9d743f46c7bf6fc330ed4ff
 
-RUN apt-get update \
+# apt reads Debian over HTTPS, so a network that slows or blocks plain HTTP
+# on port 80 does not stop the build. The Python base has the CA
+# certificates. A download that fails, or stalls for 30 seconds, is tried
+# again, up to 5 times.
+RUN printf '%s\n' 'Acquire::Retries "5";' 'Acquire::http::Timeout "30";' \
+        'Acquire::https::Timeout "30";' > /etc/apt/apt.conf.d/80-network \
+    && sed -i 's|http://|https://|g' /etc/apt/sources.list.d/debian.sources \
+    && apt-get update \
     && apt-get install -y --no-install-recommends git ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 

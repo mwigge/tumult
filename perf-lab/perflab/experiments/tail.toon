@@ -1,0 +1,58 @@
+title: lab perf tail of build 1.1.1 at 4 users
+description: The load of the baseline on build 1.1.1, where 1 checkout in 50 takes 400 ms. The median and p95 stay where they were; only p99 sees the slow tail.
+tags[2]: lab, performance
+kind: performance
+target:
+  system: shop
+  technology: http
+  environment: lab
+  version: "1.1.1"
+nfr[3]:
+  - id: p50-at-most-50ms
+    kind: latency
+    metric: load.latency_p50_ms
+    operator: lte
+    threshold: 50
+    criticality: blocking
+  - id: p95-at-most-50ms
+    kind: latency
+    metric: load.latency_p95_ms
+    operator: lte
+    threshold: 50
+    criticality: blocking
+  - id: p99-at-most-200ms
+    kind: latency
+    metric: load.latency_p99_ms
+    operator: lte
+    threshold: 200
+    criticality: blocking
+load:
+  tool: oha
+  script: ${shop}/checkout
+  vus: 4
+  duration_s: 30
+  profile:
+    type: soak
+    sample_interval_s: 2
+steady_state_hypothesis:
+  title: The shop answers on build 1.1.1
+  probes[1]:
+    - name: shop-ready
+      activity_type: probe
+      provider:
+        type: process
+        path: ${python}
+        arguments[3]: ${helper}, ready, "1.1.1"
+        timeout_s: 30.0
+      tolerance:
+        type: regex
+        pattern: "\"ready\":\\s*true"
+method[1]:
+  - name: hold-for-the-load
+    activity_type: probe
+    provider:
+      type: process
+      path: ${python}
+      arguments[3]: ${helper}, hold, "31"
+      timeout_s: 45.0
+rollbacks[0]:

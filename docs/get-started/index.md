@@ -162,7 +162,16 @@ and deletes the data too, the SigNoz account and dashboards included.
 
 ## Next
 
+- [Your first hour with Tumult](first-hour.md): one path from `make demo`
+  to your first chaos lesson and its run in Krönika.
 - [Other ways to run](other-ways-to-run.md): Chaos Lab, the demo, Docker.
+- [Take the tour](take-the-tour.md): your first experiment through the MCP
+  server, step by step, saved in Krönika.
+- [Open the learn labs](open-the-learn-labs.md): the labs of the demo stack
+  on <http://localhost:8088/>, and your first chaos lesson.
+- [See your lab runs in Krönika](see-lab-runs-in-kronika.md): where a lab
+  run lands, and who sees it.
+- [Reset a lab](reset-a-lab.md): set a learn lab back to its start.
 - [Your first experiment](first-experiment.md): test your own service.
 - [Learn labs](learn-labs.md): learn in your browser, and what the labs
   hold now.

@@ -612,6 +612,10 @@ flowchart LR
   event.
 - The feed is connected while an active SLO of the entity has a counted
   day in its window. With none, the rows and S are unknown.
+- To see which SLO counts, open the evidence drawer of the row. For each
+  function it lists each SLO the row read, with what it gave: `alerting`,
+  `no alert` or `no events`. Each SLO links its page. The feed line `slo`
+  links the SLOs page.
 
 **Pillar S** is the attainment of the active SLOs over their windows.
 Each SLO weighs its criticality (blocking 3, major 2, minor 1) times the

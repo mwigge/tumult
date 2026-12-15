@@ -7,7 +7,11 @@ oha uses it.
     GET  /checkout      one request through the pool: 200, or 503 at once
                         when the queue is full. In downstream mode the request
                         also calls the downstream (see shop.py)
-    POST /admin/build   {"build": "1.1.0"}: 202, then a restart with that build
+    POST /admin/build   {"build": "1.1.0"}: 202, then a restart with that build.
+                        {"build": "1.0.0", "downstream": true} also turns the
+                        downstream mode on (false: off) for that build; a
+                        call that does not say goes back to the mode of the
+                        start
     POST /admin/fault   {"fault": "workers", "lose": 4, "duration_s": 20}
                         {"fault": "latency", "add_ms": 200, "duration_s": 20}
     POST /admin/reset   end every fault now
@@ -40,6 +44,12 @@ MAX_BODY = 1024
 MIN_TOKEN = 16
 # A keep-alive connection that sends nothing for this long is closed.
 IDLE_TIMEOUT_S = 60
+# New connections the kernel holds for the server: more than the users of
+# any lesson (socketserver keeps 5).
+LISTEN_QUEUE = 128
+# The setting that carries the downstream mode a build call asked for.
+BUILD_DOWNSTREAM = "SHOP_BUILD_DOWNSTREAM"
+NO_DOWNSTREAM = "The shop has no downstream to call: start it with SHOP_DOWNSTREAM_URL"
 LOGGER = logging.getLogger(__name__)
 
 
@@ -54,13 +64,23 @@ def read_token(env: Mapping[str, str]) -> str:
     return Path(path).read_text(encoding="utf-8").strip()
 
 
-def build_request(payload: object) -> str:
-    """The build a control call asks for."""
-    if isinstance(payload, dict) and set(payload) == {"build"}:
-        build = payload["build"]
-        if isinstance(build, str) and build in BUILDS:
-            return build
-    raise ValueError(f'Expected {{"build": one of {", ".join(BUILDS)}}}')
+def build_request(payload: object) -> tuple[str, bool | None]:
+    """The build a control call asks for, and the downstream mode it asks
+    for that build: True (on), False (off), or None to keep the mode of
+    the start."""
+    if isinstance(payload, dict) and set(payload) <= {"build", "downstream"}:
+        build = payload.get("build")
+        downstream = payload.get("downstream")
+        if (
+            isinstance(build, str)
+            and build in BUILDS
+            and ("downstream" not in payload or isinstance(downstream, bool))
+        ):
+            return build, downstream
+    raise ValueError(
+        f'Expected {{"build": one of {", ".join(BUILDS)}}}, and "downstream": '
+        "true or false if the mode changes"
+    )
 
 
 def fault_request(payload: object) -> tuple[str, object, object]:
@@ -79,18 +99,29 @@ def fault_request(payload: object) -> tuple[str, object, object]:
 
 
 def restart_command(
-    env: Mapping[str, str], build: str
+    env: Mapping[str, str], build: str, downstream: bool | None = None
 ) -> tuple[str, list[str], dict[str, str]]:
-    """The same program again, with the same environment and another build."""
+    """The same program again, with the same environment and another build.
+
+    `downstream` is the mode the build call asked for; None leaves it out,
+    so the new build goes back to the mode of the start.
+    """
     program = sys.executable
     argv = [program, str(Path(__file__).resolve())]
-    return program, argv, {**env, "SHOP_BUILD": build}
+    new_env = {**env, "SHOP_BUILD": build}
+    new_env.pop(BUILD_DOWNSTREAM, None)
+    if downstream is not None:
+        new_env[BUILD_DOWNSTREAM] = "on" if downstream else "off"
+    return program, argv, new_env
 
 
 class ShopServer(ThreadingHTTPServer):
     """One shop behind a threading HTTP server; a thread for each connection."""
 
     daemon_threads = True
+    # oha opens the connections of a window at once. The kernel holds this
+    # many until the server takes them; one more waits a second to connect.
+    request_queue_size = LISTEN_QUEUE
 
     def __init__(
         self, address: tuple[str, int], shop: Shop, token: str, bind: bool = True
@@ -100,6 +131,7 @@ class ShopServer(ThreadingHTTPServer):
         self.shop = shop
         self.authorization = ("Bearer " + token).encode()
         self.restart_build: str | None = None
+        self.restart_downstream: bool | None = None
         super().__init__(address, Handler, bind_and_activate=bind)
 
     def handle_error(self, request: object, client_address: object) -> None:
@@ -110,9 +142,11 @@ class ShopServer(ThreadingHTTPServer):
             return
         LOGGER.exception("shop_request_failed client=%s", client_address)
 
-    def request_restart(self, build: str) -> None:
-        """Stop serving, so that the program starts again with this build."""
+    def request_restart(self, build: str, downstream: bool | None = None) -> None:
+        """Stop serving, so that the program starts again with this build,
+        and the downstream mode a build call asked for, if any."""
         self.restart_build = build
+        self.restart_downstream = downstream
         threading.Thread(target=self.shutdown, daemon=True).start()
 
 
@@ -181,13 +215,21 @@ class Handler(BaseHTTPRequestHandler):
         return body
 
     def build(self, body: bytes) -> None:
-        build = build_request(json.loads(body))
+        build, downstream = build_request(json.loads(body))
+        if downstream and not self.server.shop.settings.has_downstream:
+            raise ValueError(NO_DOWNSTREAM)
         current = self.server.shop.settings.build.id
-        self.reply(
-            202, {"status": "restarting", "build": build, "from": current}, close=True
+        answer = {"status": "restarting", "build": build, "from": current}
+        if downstream is not None:
+            answer["downstream"] = "on" if downstream else "off"
+        self.reply(202, answer, close=True)
+        LOGGER.info(
+            "restart_requested from=%s to=%s downstream=%s",
+            current,
+            build,
+            answer.get("downstream", "as at start"),
         )
-        LOGGER.info("restart_requested from=%s to=%s", current, build)
-        self.server.request_restart(build)
+        self.server.request_restart(build, downstream)
 
     def fault(self, body: bytes) -> None:
         kind, amount, duration_s = fault_request(json.loads(body))
@@ -238,8 +280,9 @@ def main(env: Mapping[str, str]) -> None:
     if server.restart_build is None:
         return
     LOGGER.info("shop_restarting build=%s", server.restart_build)
-    # A new build is this program again, with the same settings and another build.
-    os.execve(*restart_command(env, server.restart_build))
+    # A new build is this program again, with the same settings and another
+    # build, in the downstream mode the build call asked for.
+    os.execve(*restart_command(env, server.restart_build, server.restart_downstream))
 
 
 if __name__ == "__main__":

@@ -18,3 +18,9 @@ target-win/
 
 # The standalone lab has its own build context.
 chaos-lab/
+# The performance lab and its shop: named and own build contexts.
+perf-lab/
+# The DR lab and its pair: named and own build contexts.
+dr-lab/
+# The resilience lab: a named build context.
+resilience-lab/

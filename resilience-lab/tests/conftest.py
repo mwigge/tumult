@@ -1,0 +1,244 @@
+"""Stubs of the shop, the DR pair and the orders app, and a fake Tumult, so
+the tests drive the real code of the resilience lab.
+
+Each stub is a real HTTP server on a loopback port. The stub shop answers
+`GET /health` as the shop does, and takes `POST /admin/build` with the
+control token: with `"downstream": true` it calls the orders app from then
+on, and without it, it works alone again. The stub pair answers the control
+programs of the lab Postgres image, and the stub orders app answers
+`/health` as the orders app does.
+
+The fake Tumult is a real program. For a run it writes down its arguments
+and its environment, then writes a journal: the file `journal.toon` next to
+it when a test put one there, else the journal of the lesson
+(tests/journals), unless the file `act` next to it says `hang` (sleep until
+stopped) or `no-journal` (exit 2).
+
+The journal of the lesson Payday failover is a run of the real Tumult of
+this tree on the real experiment, with the real shop in downstream mode
+and a stand-in of the pair and of the orders app on loopback ports, so it
+has the shape and the pace of a run in the stack. The steps of the Postgres
+plugin print what the plugin prints. The live proof records the real ones.
+"""
+
+import json
+import sys
+import threading
+from collections.abc import Iterator
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+import pytest
+
+TOKEN = "private-resilience-lab-control-token-0123456789"
+PASSWORD = "superuser-password-of-the-resilience-tests"
+JOURNALS = Path(__file__).resolve().parent / "journals"
+PAYDAY = JOURNALS / "payday-failover.journal.toon"
+
+FAKE_TUMULT = """#!{python}
+import json, os, pathlib, shutil, sys, time
+if sys.argv[1:] == ["--version"]:
+    print("tumult 3.1.1")
+    raise SystemExit(0)
+here = pathlib.Path(sys.argv[0]).resolve().parent
+folder = pathlib.Path.cwd()
+(folder / "args").write_text(json.dumps(sys.argv[1:]))
+(folder / "env").write_text(json.dumps(dict(os.environ)))
+act_file = here / "act"
+act = act_file.read_text().strip() if act_file.exists() else ""
+if act == "hang":
+    time.sleep(60)
+if act == "no-journal":
+    raise SystemExit(2)
+given = here / "journal.toon"
+shutil.copy(given if given.exists() else {journal!r}, sys.argv[4])
+"""
+
+
+class Server:
+    """A small JSON server on a loopback port that keeps each request with
+    its JSON body."""
+
+    def __init__(self, answer) -> None:
+        self.seen: list[tuple[str, str, object]] = []
+        server = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, format: str, *args: object) -> None:
+                return
+
+            def handle_any(self) -> None:
+                size = int(self.headers.get("Content-Length", "0"))
+                body = json.loads(self.rfile.read(size) or b"null")
+                server.seen.append((self.command, self.path, body))
+                status, answer_body = answer(self, body)
+                data = json.dumps(answer_body).encode()
+                self.send_response(status)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+            do_GET = handle_any
+            do_POST = handle_any
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.url = f"http://127.0.0.1:{self.server.server_port}"
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def close(self) -> None:
+        self.server.shutdown()
+        self.server.server_close()
+
+
+def authorized(handler: BaseHTTPRequestHandler) -> bool:
+    return handler.headers.get("Authorization") == "Bearer " + TOKEN
+
+
+class StubShop:
+    """The shop: its build, whether it calls the orders app, and whether a
+    build call may change that (`obeys`)."""
+
+    def __init__(self) -> None:
+        self.build = "1.0.0"
+        self.calls_orders = False
+        self.obeys = True
+        self.down = False
+        self.server = Server(self._answer)
+        self.url = self.server.url
+
+    def _answer(self, handler: BaseHTTPRequestHandler, body: object):
+        if self.down:
+            return 503, {"error": "down"}
+        if handler.path == "/health":
+            health: dict[str, object] = {"status": "ok", "build": self.build}
+            if self.calls_orders:
+                health["downstream"] = {"url": "http://dr-orders:8080/health"}
+            return 200, health
+        if not authorized(handler):
+            return 401, {"error": "Control token required"}
+        if handler.path == "/admin/build" and isinstance(body, dict):
+            self.build = body["build"]
+            if self.obeys:
+                self.calls_orders = body.get("downstream") is True
+            return 202, {"status": "restarting", "build": self.build}
+        return 404, {"error": "Not found"}
+
+    def builds(self) -> list[object]:
+        """The body of each build call, in order."""
+        return [
+            body for method, path, body in self.server.seen if path == "/admin/build"
+        ]
+
+    def close(self) -> None:
+        self.server.close()
+
+
+class StubPair:
+    """The control programs of the pair: the status each answers, and the
+    calls to refuse with HTTP 500 as (server, path)."""
+
+    def __init__(self) -> None:
+        self.refuse: set[tuple[str, str]] = set()
+        self.log: list[tuple[str, str, object]] = []
+        self.status = {
+            "lab-pg-primary": {
+                "state": "running",
+                "takes_writes": True,
+                "replication": None,
+                "busy": None,
+                "last_error": None,
+            },
+            "lab-pg-standby": {
+                "state": "running",
+                "takes_writes": False,
+                "replication": "streaming",
+                "busy": None,
+                "last_error": None,
+            },
+        }
+        self.servers = {name: Server(self._answer(name)) for name in self.status}
+
+    def _answer(self, name: str):
+        def answer(handler: BaseHTTPRequestHandler, body: object):
+            if not authorized(handler):
+                return 401, {"error": "control authentication required"}
+            if handler.path != "/status":
+                self.log.append((name, handler.path, body))
+            if (name, handler.path) in self.refuse:
+                return 500, {"error": "refused by the test"}
+            return 200, self.status[name]
+
+        return answer
+
+    def url(self, name: str) -> str:
+        return self.servers[name].url
+
+    def calls(self) -> list[tuple[str, str, object]]:
+        """Each call to a control program other than /status, in order: the
+        server, the path and the body."""
+        return list(self.log)
+
+    def close(self) -> None:
+        for server in self.servers.values():
+            server.close()
+
+
+class StubOrders:
+    """The orders app: /health answers `status`."""
+
+    def __init__(self) -> None:
+        self.status = 200
+        self.server = Server(self._answer)
+        self.url = self.server.url
+
+    def _answer(self, handler: BaseHTTPRequestHandler, body: object):
+        ok = self.status == 200
+        return self.status, {
+            "status": "ok" if ok else "down",
+            "error": None if ok else "connection refused",
+            "server": "lab-pg-primary:5432" if ok else None,
+        }
+
+    def close(self) -> None:
+        self.server.close()
+
+
+@pytest.fixture
+def shop() -> Iterator[StubShop]:
+    stub = StubShop()
+    yield stub
+    stub.close()
+
+
+@pytest.fixture
+def pair() -> Iterator[StubPair]:
+    stub = StubPair()
+    yield stub
+    stub.close()
+
+
+@pytest.fixture
+def orders_app() -> Iterator[StubOrders]:
+    stub = StubOrders()
+    yield stub
+    stub.close()
+
+
+@pytest.fixture
+def fake_tumult(tmp_path: Path) -> Path:
+    binary = tmp_path / "bin" / "tumult"
+    binary.parent.mkdir()
+    binary.write_text(FAKE_TUMULT.format(python=sys.executable, journal=str(PAYDAY)))
+    binary.chmod(0o700)
+    return binary
+
+
+def act(fake: Path, what: str) -> None:
+    """Make the fake Tumult act out `what` in its next runs."""
+    (fake.parent / "act").write_text(what)
+
+
+def journal_of(fake: Path, text: str) -> None:
+    """Make the fake Tumult write this journal in its next runs."""
+    (fake.parent / "journal.toon").write_text(text)

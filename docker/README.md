@@ -131,10 +131,11 @@ Targets and the collector use ports from 10000 up. Two clashes:
 | `docker-compose.observability.yml` | SigNoz, the OTel Collector, and the `classic` profile |
 | `docker-compose.tumult.yml` | The MCP server |
 | `docker-compose.aqe.yml` | Agentic QE Fleet |
-| `docker-compose.kronika.yml` | The Krönika demo: tumultd with entity events on, seed, report and forecast; one project with `docker-compose.demo.yml` |
+| `docker-compose.kronika.yml` | The Krönika demo: tumultd with entity events on, seed, report and forecast; one project with `docker-compose.demo.yml` and `docker-compose.labs.yml` |
+| `docker-compose.labs.yml` | The learn labs of `make demo`: the labs shell on 127.0.0.1:8088 (image `labs/engine/Dockerfile`) and the target of the chaos lab |
 | `docker-compose.kronika-collector.yml` | An optional collector that forwards to a tumultd on the host |
 | `docker-compose.grafana-full.yml` | Tempo, Mimir, Loki and Grafana; see the [Grafana guide](../docs/guides/grafana-stack.md) |
-| `docker-compose.demo.yml` | The one-command demo of `make demo`, with `docker-compose.kronika.yml`; see the [demo README](../demo/README.md) |
+| `docker-compose.demo.yml` | The one-command demo of `make demo`, with `docker-compose.kronika.yml` and `docker-compose.labs.yml`; see the [demo README](../demo/README.md) |
 | `Dockerfile.tumult`, `Dockerfile.tumult-mcp`, `Dockerfile.tumultd` | The three published images |
 | `Dockerfile.sshd` | The SSH test target `tumult-sshd:lab`, also the stress-ng of the Pumba stress steps |
 | `Dockerfile.demo-*` | The images of the demo stack |

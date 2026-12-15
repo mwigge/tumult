@@ -3,7 +3,9 @@
 import asyncio
 import importlib.util
 import json
+import os
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -16,6 +18,7 @@ from fastapi.testclient import TestClient
 from agent import engine as module
 from agent.app import create_app
 from agent.engine import ChaosLesson, LabEngine
+from labkit.journal import journal_facts
 from labkit.manifest import Manifest, ManifestError, load_manifest
 
 ROOT = Path(__file__).parents[1]
@@ -48,9 +51,12 @@ LESSONS = [
         "A slow dependency consumes time before failure; discuss timeout budgets and isolation.",
     ),
 ]
-EXPERIMENT = r"""title: Tumult Chaos Lab bounded experiment
+EXPERIMENT = r"""title: lab chaos {fault} on the teaching API
 description: Fixed process activities against an isolated educational HTTP target
 tags[2]: lab, simulation
+target:
+  system: chaos-target
+  environment: lab
 steady_state_hypothesis:
   title: All responses succeed and p95 is at most 200 ms
   probes[1]:
@@ -111,11 +117,32 @@ METRICS = {
 }
 
 
+# A journal the chaos lab wrote with Tumult 2.22.0 for the latency lesson.
+JOURNAL_FILE = Path(__file__).with_name("journals") / "latency.journal.toon"
+CHECKS = [
+    {"fact": "status", "op": "in", "value": ["completed", "deviated"]},
+    {"fact": "hypothesis_before", "op": "equals", "value": True},
+    {"fact": "rollbacks", "op": "equals", "value": 2},
+    {"fact": "rollback_failures", "op": "equals", "value": 0},
+]
+
+
+def journal(status: str = "completed", rollback_failures: int = 0) -> str:
+    """The real journal of the lab, with another status or failed rollbacks."""
+    return (
+        JOURNAL_FILE.read_text()
+        .replace("\nstatus: completed\n", f"\nstatus: {status}\n", 1)
+        .replace(
+            "\nrollback_failures: 0\n", f"\nrollback_failures: {rollback_failures}\n", 1
+        )
+    )
+
+
 def engine_at(folder: Path) -> LabEngine:
     return LabEngine(folder, "http://127.0.0.1:1", "private-token", "/missing/tumult")
 
 
-def fake_tumult(monkeypatch, native_status: str = "completed") -> list[dict]:
+def fake_tumult(monkeypatch, journal_text: str | None = None) -> list[dict]:
     """Act out a Tumult run that writes all evidence; return each run's environment."""
     environments: list[dict] = []
 
@@ -124,7 +151,9 @@ def fake_tumult(monkeypatch, native_status: str = "completed") -> list[dict]:
         environments.append(kwargs["env"])
         for stage in ("baseline", "during", "recovery"):
             (folder / (stage + ".json")).write_text(json.dumps(METRICS))
-        (folder / "journal.toon").write_text("status: " + native_status)
+        (folder / "journal.toon").write_text(
+            journal() if journal_text is None else journal_text
+        )
         return SimpleNamespace(returncode=0, wait=AsyncMock(return_value=0))
 
     monkeypatch.setattr(module.asyncio, "create_subprocess_exec", launch)
@@ -182,7 +211,9 @@ def test_each_lesson_runs_the_same_experiment_with_its_own_fault(
     experiment = engine.experiment_path(run["id"])
     assert experiment is not None
     assert experiment.read_text() == EXPERIMENT.format(
-        python=json.dumps(sys.executable), helper=json.dumps(str(HELPER.resolve()))
+        python=json.dumps(sys.executable),
+        helper=json.dumps(str(HELPER.resolve())),
+        fault=lesson_id,
     )
 
 
@@ -197,20 +228,32 @@ def lab_copy(folder: Path, monkeypatch, change) -> Path:
     return path
 
 
-def test_the_lessons_come_from_the_lesson_manifest():
+def facts_of(folder: Path, text: str) -> dict[str, object]:
+    path = folder / "journal.toon"
+    path.write_text(text)
+    return journal_facts(path)
+
+
+def test_the_lessons_come_from_the_lesson_manifest(tmp_path):
     manifest = load_manifest(module.LESSONS, Manifest[ChaosLesson])
     assert module.LESSONS == ROOT / "agent" / "lessons.json"
+    assert manifest.lab == "chaos"
     assert [lesson.id for lesson in manifest.lessons] == [item[0] for item in LESSONS]
     for lesson in manifest.lessons:
+        # Each lesson runs as before: no prerequisite, no hook, 45 s at most.
+        assert (lesson.kind, lesson.requires, lesson.timeout_s) == ("run", [], 45)
+        assert lesson.before == lesson.after == []
         assert lesson.experiment == ROOT / "agent" / "experiments" / "bounded.toon"
         assert [phase.id for phase in lesson.phases] == [
             "baseline",
             "during",
             "recovery",
         ]
-        assert lesson.failed_checks({"status": "completed"}) == ()
-        assert lesson.failed_checks({"status": "deviated"}) == ()
-        assert lesson.failed_checks({"status": "aborted"})
+        assert [check.model_dump() for check in lesson.checks] == CHECKS
+        for status in ("completed", "deviated"):
+            assert lesson.failed_checks(facts_of(tmp_path, journal(status))) == ()
+        for broken in (journal("aborted"), journal(rollback_failures=1)):
+            assert lesson.failed_checks(facts_of(tmp_path, broken))
 
 
 def test_lessons_are_listed_in_their_order_not_their_place_in_the_file(
@@ -261,6 +304,39 @@ def test_a_lesson_must_list_the_phases_the_lab_measures(tmp_path, monkeypatch):
     assert "baseline, during and recovery" in str(refused.value)
 
 
+def slow_tumult(monkeypatch, seconds: float) -> None:
+    """Act out a Tumult run that writes all evidence, then takes `seconds` to end."""
+    fake_tumult(monkeypatch)
+    launch = module.asyncio.create_subprocess_exec
+
+    async def slow_launch(*args, **kwargs):
+        process = await launch(*args, **kwargs)
+
+        async def wait():
+            await asyncio.sleep(seconds)
+            return 0
+
+        process.wait = wait
+        return process
+
+    monkeypatch.setattr(module.asyncio, "create_subprocess_exec", slow_launch)
+
+
+@pytest.mark.parametrize("limit,status", [(1, "failed"), (3, "completed")])
+def test_a_run_keeps_to_the_time_limit_of_its_lesson(
+    tmp_path, monkeypatch, limit, status
+):
+    lab_copy(tmp_path, monkeypatch, lambda m: m["lessons"][0].update(timeout_s=limit))
+    slow_tumult(monkeypatch, 1.5)
+    run = asyncio.run(finished_run(engine_at(tmp_path / "evidence"), "latency"))
+    assert run["status"] == status
+    if status == "failed":
+        assert run["explanation"] == (
+            "The run took longer than the 1 s its lesson allows, so the lab "
+            "stopped Tumult."
+        )
+
+
 @pytest.mark.parametrize(
     "allowed,native_status,status",
     [
@@ -275,10 +351,135 @@ def test_a_run_passes_the_journal_checks_of_its_lesson(
 ):
     check = {"fact": "status", "op": "in", "value": allowed}
     lab_copy(tmp_path, monkeypatch, lambda m: m["lessons"][0].update(checks=[check]))
-    fake_tumult(monkeypatch, native_status)
+    fake_tumult(monkeypatch, journal(native_status))
     run = asyncio.run(finished_run(engine_at(tmp_path / "evidence"), "latency"))
     assert run["native_status"] == native_status
     assert run["status"] == status
     if status == "failed":
         assert run["verdict"] == "inconclusive"
         assert "unsuccessful native experiment outcome" in run["explanation"]
+
+
+def test_the_journal_the_lab_writes_gives_every_fact():
+    facts = journal_facts(JOURNAL_FILE)
+    # One fact per step of the method: the text the step printed.
+    steps = {name for name in facts if name.startswith("step.")}
+    assert steps == {"step.during", "step.inject"}
+    assert all(isinstance(facts[name], str) for name in steps)
+    assert {name: facts[name] for name in facts if name not in steps} == {
+        "status": "completed",
+        "hypothesis_before": True,
+        "hypothesis_after": True,
+        "rollbacks": 2,
+        "rollback_failures": 0,
+        "load_result": False,
+        "load.throughput_rps": None,
+        "load.latency_p50_ms": None,
+        "load.latency_p95_ms": None,
+        "load.latency_p99_ms": None,
+        "load.error_rate": None,
+        "load.total_requests": None,
+        "rto_measured_s": None,
+        "rpo_measured_s": None,
+    }
+
+
+def test_a_run_is_judged_on_the_facts_of_its_journal(tmp_path, monkeypatch):
+    fake_tumult(monkeypatch)
+    run = asyncio.run(finished_run(engine_at(tmp_path), "latency"))
+    assert run["status"] == "completed"
+    assert run["verdict"] == "held"
+    assert run["native_status"] == "completed"
+    assert run["checks"] == [
+        dict(check, seen=seen, passed=True)
+        for check, seen in zip(CHECKS, ["completed", True, 2, 0], strict=True)
+    ]
+
+
+def test_a_failed_check_fails_the_run_and_shows_the_journal_value(
+    tmp_path, monkeypatch
+):
+    fake_tumult(monkeypatch, journal(rollback_failures=1))
+    run = asyncio.run(finished_run(engine_at(tmp_path), "latency"))
+    assert run["native_status"] == "completed"
+    assert run["status"] == "failed"
+    assert run["verdict"] == "inconclusive"
+    assert "unsuccessful native experiment outcome" in run["explanation"]
+    assert [(item["fact"], item["seen"], item["passed"]) for item in run["checks"]] == [
+        ("status", "completed", True),
+        ("hypothesis_before", True, True),
+        ("rollbacks", 2, True),
+        ("rollback_failures", 1, False),
+    ]
+
+
+@pytest.mark.parametrize(
+    "text,reason",
+    [
+        ("status: completed\n    rollbacks: 2\n", "cannot be read: line 2"),
+        ("experiment_title: lesson\n", "it has no status"),
+    ],
+)
+def test_an_unreadable_journal_fails_the_run_and_no_check_passes(
+    tmp_path, monkeypatch, text, reason
+):
+    fake_tumult(monkeypatch, text)
+    run = asyncio.run(finished_run(engine_at(tmp_path), "latency"))
+    assert run["status"] == "failed"
+    assert run["verdict"] == "inconclusive"
+    assert run["explanation"].startswith("The Tumult journal of the run ")
+    assert reason in run["explanation"]
+    assert run["native_status"] is None
+    assert "checks" not in run
+
+
+# Start the lab in a copy laid out as its image is, then read a journal there.
+IN_THE_IMAGE_LAYOUT = """
+import json
+from pathlib import Path
+from fastapi.testclient import TestClient
+import labkit.journal
+from agent.app import create_app
+with TestClient(create_app(), base_url="http://localhost:8089") as client:
+    lessons = [item["id"] for item in client.get("/api/scenarios").json()]
+facts = labkit.journal.journal_facts(Path("journal.toon"))
+print(json.dumps({"kit": labkit.journal.__file__, "lessons": lessons, "facts": facts}))
+"""
+
+
+def test_the_lab_starts_and_reads_a_journal_in_the_layout_of_its_image(tmp_path):
+    """The image holds /app/agent, /app/labkit and /app/web, and no repository."""
+    image = (ROOT / "agent" / "Dockerfile").read_text().splitlines()
+    for line in (
+        "WORKDIR /app",
+        "COPY agent/ /app/agent/",
+        "COPY --from=kit labkit/ /app/labkit/",
+        "COPY web/ /app/web/",
+    ):
+        assert line in image
+    app = tmp_path / "app"
+    skip = shutil.ignore_patterns("__pycache__")
+    shutil.copytree(ROOT / "agent", app / "agent", ignore=skip)
+    shutil.copytree(ROOT.parent / "labs/kit/labkit", app / "labkit", ignore=skip)
+    shutil.copytree(ROOT / "web", app / "web", ignore=skip)
+    shutil.copy(JOURNAL_FILE, app / "journal.toon")
+    environment = {
+        "PATH": os.defpath,
+        "HOME": str(tmp_path),
+        "LAB_CONTROL_TOKEN": "c" * 40,
+        "LAB_DATA_DIR": str(tmp_path / "data"),
+        "LAB_TARGET_URL": "http://127.0.0.1:1",
+    }
+    done = subprocess.run(
+        [sys.executable, "-c", IN_THE_IMAGE_LAYOUT],
+        cwd=app,
+        env=environment,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr
+    result = json.loads(done.stdout.splitlines()[-1])
+    assert Path(result["kit"]).parent == app / "labkit"
+    assert result["lessons"] == [lesson[0] for lesson in LESSONS]
+    assert result["facts"]["status"] == "completed"

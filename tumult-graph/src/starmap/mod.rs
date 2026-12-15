@@ -34,7 +34,7 @@ pub use input::{
 pub use model::{
     ClusterWorst, Counts, Detail, DetailKey, DoraSummary, EdgeSource, Evidence, Flag, Gap,
     Liveness, PossiblySame, Posture, RiskSummary, Rollup, SamePair, SameReason, SameSignal,
-    StarCluster, StarEdge, StarKind, StarMap, StarNode, StarRel, DETAIL_VALUES,
+    SloStanding, StarCluster, StarEdge, StarKind, StarMap, StarNode, StarRel, DETAIL_VALUES,
 };
 
 /// The node id a `focus` names. Entity ids carry the lower-case form

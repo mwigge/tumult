@@ -1,9 +1,14 @@
 """Run routes: lab status, lessons, and a run to start, follow, stop and download.
 
 The routes call the lab engine on `app.state.engine`. An engine has
-`health()`, `scenarios()`, `list_runs()`, `start(scenario_id)`, `get(run_id)`,
-`stop(run_id)`, `journal_path(run_id)` and `experiment_path(run_id)`, as
-`RunLifecycle` and a lab subclass of it give.
+`health()`, `scenarios()`, `list_runs()`, `start(scenario_id, estimate)`,
+`get(run_id)`, `stop(run_id)`, `journal_path(run_id)` and
+`experiment_path(run_id)`, as
+`RunLifecycle` and a lab subclass of it give. A start of a lesson that is
+locked (`LessonLocked`), or that the lab refuses (`RunRefused`: a run that
+goes on, a full history), answers 409 with what to do. `estimate` is the
+prediction of the learner (labkit.estimate), or None when the start names
+none.
 """
 
 import re
@@ -14,14 +19,24 @@ from fastapi.responses import FileResponse, JSONResponse
 from pydantic import Field, StrictBool
 
 from labkit.access import Payload
+from labkit.estimate import Estimate
+from labkit.progress import LessonLocked
+from labkit.runs import RunRefused
 from labkit.tutor import public_provider
 
 RUN_PATH_ID = re.compile(r"[A-Za-z0-9-]{1,80}")
+# A refusal the lab did not word for a learner: what to check, then retry.
+NOT_STARTED = (
+    "The lab could not start the run. Check that Tumult and the target are "
+    "ready at the top of the page, then try again."
+)
 
 
 class RunRequest(Payload):
     scenario_id: str = Field(min_length=1, max_length=80, pattern=r"^[a-z0-9-]+$")
     armed: StrictBool = False
+    # The prediction of the learner, saved as the estimate block of the run.
+    estimate: Estimate | None = None
 
 
 async def find_run(engine: Any, run_id: str) -> dict:
@@ -71,16 +86,15 @@ def add_run_routes(app: FastAPI, *, export_format: str, export_name: str) -> Non
         if not body.armed:
             raise HTTPException(403, "Arm the lab to run the selected experiment.")
         try:
-            return await app.state.engine.start(body.scenario_id)
+            return await app.state.engine.start(body.scenario_id, body.estimate)
         except ValueError:
             raise HTTPException(
                 400, "Choose a scenario from the lesson catalog."
             ) from None
+        except (RunRefused, LessonLocked) as refused:
+            raise HTTPException(409, str(refused)) from None
         except RuntimeError:
-            raise HTTPException(
-                409,
-                "The engine is unavailable or another experiment is active. Check lab status.",
-            ) from None
+            raise HTTPException(409, NOT_STARTED) from None
 
     @app.get("/api/runs/{run_id}")
     async def run_detail(run_id: str):

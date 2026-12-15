@@ -290,6 +290,9 @@ main {
 .scenario-card:hover {
   border-color: var(--teal);
 }
+a.scenario-card {
+  text-decoration: none;
+}
 .scenario-card[aria-pressed="true"] {
   background: #e9f0df;
   border-color: var(--teal);
@@ -511,6 +514,102 @@ main {
   margin: 0;
   font-size: 0.875rem;
   white-space: pre-wrap;
+}
+.checks {
+  margin-top: 1.25rem;
+}
+.checks p {
+  margin: 0.25rem 0 0;
+}
+.check-list {
+  list-style: none;
+  margin: 0.5rem 0 0;
+  padding: 0;
+  font-size: 0.85rem;
+}
+.check-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 0.75rem;
+  padding: 0.5rem 0;
+  border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.check-list .pass .tag {
+  color: var(--teal);
+}
+.check-list .fail .tag {
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+/* Lesson cards with progress, and a lesson with no run (renderLessons and
+   renderReadLesson of shell.js). */
+.lesson-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+}
+.scenario-card .lesson-state {
+  color: var(--ink);
+  font-size: 0.7rem;
+}
+.scenario-card .lesson-state.done {
+  background: #e3efd2;
+  color: var(--accent-dark);
+}
+.scenario-card[data-state="locked"] {
+  border-style: dashed;
+}
+.scenario-card .lesson-kind {
+  color: var(--teal);
+}
+.scenario-card .lesson-needs {
+  color: var(--ink);
+}
+.reading-list {
+  margin: 0.5rem 0 1rem;
+  padding-left: 1.25rem;
+}
+.reading-list li {
+  margin: 0.375rem 0;
+  overflow-wrap: anywhere;
+}
+.question {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  margin: 0 0 0.75rem;
+  padding: 0.75rem 1rem;
+  min-width: 0;
+}
+.question legend {
+  font-weight: 600;
+  padding: 0 0.25rem;
+}
+.question .arm-label {
+  margin: 0.375rem 0;
+}
+.question input[type="radio"] {
+  flex: 0 0 18px;
+  width: 18px;
+  height: 18px;
+  accent-color: var(--teal);
+  margin: 0.125rem 0 0;
+}
+.question-result {
+  font-size: 0.85rem;
+  margin: 0.5rem 0 0;
+}
+.question-result.pass .tag {
+  color: var(--teal);
+}
+.question-result.fail .tag {
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+.answer-summary {
+  margin: 0.75rem 0 0;
 }
 .evidence-actions {
   display: flex;

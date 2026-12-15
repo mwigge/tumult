@@ -17,7 +17,8 @@ pub(crate) enum SloAction {
         #[arg(long)]
         journal: PathBuf,
         /// A probe whose samples are read (may be repeated); without it,
-        /// the probes the operations of the SLO name, or every probe
+        /// the probes the objectives of the run that name the SLO measure,
+        /// else the probes the operations of the SLO name, else every probe
         #[arg(long = "probe")]
         probes: Vec<String>,
     },

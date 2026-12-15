@@ -1,0 +1,372 @@
+{
+  "target": "shop",
+  "probe": "load.latency_p95_ms",
+  "environment": "lab",
+  "environments_seen": [
+    "lab"
+  ],
+  "range": "30d",
+  "since_ns": 1794645851232381047,
+  "selection": "explicit",
+  "selection_rule": "the request named the pair in environment lab: the candidate is 1.1.0 and it is compared against 1.0.0",
+  "backfill": "done",
+  "include_partial": false,
+  "verdict": "inconclusive",
+  "reason": "insufficient_evidence",
+  "reason_codes": [
+    "insufficient_evidence"
+  ],
+  "reasons": [
+    "candidate has 15 sample(s); at least 20 needed",
+    "baseline has 2 run(s) with samples; at least 3 needed",
+    "candidate has 1 run(s) with samples; at least 3 needed"
+  ],
+  "baseline": {
+    "version": "1.0.0",
+    "runs": [
+      "03a605ac-8029-4d0d-a993-4cbb7eebbf33",
+      "2ff7196c-9940-4be5-b050-4219a85fdaf4"
+    ],
+    "samples": 30,
+    "dropped": 0,
+    "p50": 24.164846,
+    "p95": 25.480646,
+    "p99": 26.49458,
+    "attribution": {
+      "declared": 2,
+      "observed": 0,
+      "inferred": 0
+    },
+    "run_details": [
+      {
+        "experiment_id": "03a605ac-8029-4d0d-a993-4cbb7eebbf33",
+        "attribution": "declared",
+        "status": "completed",
+        "truncated": false,
+        "aborted": false,
+        "included": true
+      },
+      {
+        "experiment_id": "2ff7196c-9940-4be5-b050-4219a85fdaf4",
+        "attribution": "declared",
+        "status": "completed",
+        "truncated": false,
+        "aborted": false,
+        "included": true
+      }
+    ],
+    "partial": {
+      "truncated": 0,
+      "aborted": 0,
+      "halted": 0,
+      "deviated": 0,
+      "excluded": 0
+    },
+    "windows": {
+      "planned": 30,
+      "completed": 30,
+      "unanswered": 0,
+      "lost": 0,
+      "unanswered_share": 0.0,
+      "censored": 0
+    },
+    "requests": {
+      "sent": 11004,
+      "failed": 0,
+      "failure_share": 0.0,
+      "runs_without_counts": 0
+    },
+    "distribution": [
+      {
+        "p": 0,
+        "value": 20.383506
+      },
+      {
+        "p": 5,
+        "value": 20.433357
+      },
+      {
+        "p": 10,
+        "value": 20.448707
+      },
+      {
+        "p": 15,
+        "value": 20.541710000000002
+      },
+      {
+        "p": 20,
+        "value": 20.571430000000003
+      },
+      {
+        "p": 25,
+        "value": 22.4033
+      },
+      {
+        "p": 30,
+        "value": 22.44275
+      },
+      {
+        "p": 35,
+        "value": 23.106116999999998
+      },
+      {
+        "p": 40,
+        "value": 23.378909999999998
+      },
+      {
+        "p": 45,
+        "value": 23.939096
+      },
+      {
+        "p": 50,
+        "value": 24.164846
+      },
+      {
+        "p": 55,
+        "value": 24.347431999999998
+      },
+      {
+        "p": 60,
+        "value": 24.371312999999997
+      },
+      {
+        "p": 65,
+        "value": 24.592763
+      },
+      {
+        "p": 70,
+        "value": 24.608265
+      },
+      {
+        "p": 75,
+        "value": 24.746954000000002
+      },
+      {
+        "p": 80,
+        "value": 24.873455999999997
+      },
+      {
+        "p": 85,
+        "value": 24.978581
+      },
+      {
+        "p": 90,
+        "value": 24.985359
+      },
+      {
+        "p": 95,
+        "value": 25.480646
+      },
+      {
+        "p": 100,
+        "value": 26.49458
+      }
+    ]
+  },
+  "candidate": {
+    "version": "1.1.0",
+    "runs": [
+      "59705e75-012b-44fc-b06f-2fcf85325098"
+    ],
+    "samples": 15,
+    "dropped": 0,
+    "p50": 31.371567000000002,
+    "p95": 33.984417,
+    "p99": 33.984417,
+    "attribution": {
+      "declared": 1,
+      "observed": 0,
+      "inferred": 0
+    },
+    "run_details": [
+      {
+        "experiment_id": "59705e75-012b-44fc-b06f-2fcf85325098",
+        "attribution": "declared",
+        "status": "completed",
+        "truncated": false,
+        "aborted": false,
+        "included": true
+      }
+    ],
+    "partial": {
+      "truncated": 0,
+      "aborted": 0,
+      "halted": 0,
+      "deviated": 0,
+      "excluded": 0
+    },
+    "windows": {
+      "planned": 15,
+      "completed": 15,
+      "unanswered": 0,
+      "lost": 0,
+      "unanswered_share": 0.0,
+      "censored": 0
+    },
+    "requests": {
+      "sent": 4118,
+      "failed": 0,
+      "failure_share": 0.0,
+      "runs_without_counts": 0
+    },
+    "distribution": [
+      {
+        "p": 0,
+        "value": 30.086222
+      },
+      {
+        "p": 5,
+        "value": 30.086222
+      },
+      {
+        "p": 10,
+        "value": 30.73268
+      },
+      {
+        "p": 15,
+        "value": 30.772884
+      },
+      {
+        "p": 20,
+        "value": 30.772884
+      },
+      {
+        "p": 25,
+        "value": 31.144914
+      },
+      {
+        "p": 30,
+        "value": 31.186174
+      },
+      {
+        "p": 35,
+        "value": 31.216967
+      },
+      {
+        "p": 40,
+        "value": 31.216967
+      },
+      {
+        "p": 45,
+        "value": 31.331118999999997
+      },
+      {
+        "p": 50,
+        "value": 31.371567000000002
+      },
+      {
+        "p": 55,
+        "value": 31.76635
+      },
+      {
+        "p": 60,
+        "value": 31.76635
+      },
+      {
+        "p": 65,
+        "value": 32.025084
+      },
+      {
+        "p": 70,
+        "value": 32.368766
+      },
+      {
+        "p": 75,
+        "value": 32.835775
+      },
+      {
+        "p": 80,
+        "value": 32.835775
+      },
+      {
+        "p": 85,
+        "value": 32.932075
+      },
+      {
+        "p": 90,
+        "value": 33.543931
+      },
+      {
+        "p": 95,
+        "value": 33.984417
+      },
+      {
+        "p": 100,
+        "value": 33.984417
+      }
+    ]
+  },
+  "comparison": {
+    "quantile": "p95",
+    "delta": 8.503771,
+    "delta_pct": 33.3734513638312,
+    "ci_low": null,
+    "ci_high": null,
+    "confidence": 0.95,
+    "margin": 1.2740323,
+    "iterations": 2000,
+    "seed": 6840123409045651457,
+    "min_samples": 20,
+    "min_runs": 3,
+    "low_run_count": false,
+    "failure_share": {
+      "baseline": 0.0,
+      "candidate": 0.0,
+      "delta": 0.0,
+      "margin": 0.01
+    }
+  },
+  "versions_seen": [
+    {
+      "version": "1.1.0",
+      "first_seen_ns": 1797237788376711601,
+      "last_seen_ns": 1797237821114797930,
+      "last_deployed_ns": 1797237788376711601,
+      "redeployed": false
+    },
+    {
+      "version": "1.3.0",
+      "first_seen_ns": 1797237648217750979,
+      "last_seen_ns": 1797237709951736010,
+      "last_deployed_ns": 1797237648217750979,
+      "redeployed": false
+    },
+    {
+      "version": "1.1.1",
+      "first_seen_ns": 1797237613854924237,
+      "last_seen_ns": 1797237645409656529,
+      "last_deployed_ns": 1797237613854924237,
+      "redeployed": false
+    },
+    {
+      "version": "1.0.0",
+      "first_seen_ns": 1797237547099104814,
+      "last_seen_ns": 1797237612995990320,
+      "last_deployed_ns": 1797237547099104814,
+      "redeployed": false
+    }
+  ],
+  "unattributed_runs": {
+    "count": 2,
+    "reasons": {
+      "no_target_telemetry_in_environment": 2
+    },
+    "runs": [
+      {
+        "experiment_id": "e2e8fc91-3d83-4415-8303-86a13c923668",
+        "environment": "lab",
+        "reason": "no_target_telemetry_in_environment"
+      },
+      {
+        "experiment_id": "4930740a-9be6-4bfc-94cc-45c879c407be",
+        "environment": "lab",
+        "reason": "no_target_telemetry_in_environment"
+      }
+    ]
+  },
+  "runs_on_other_versions": 2,
+  "stored": false,
+  "duplicate": false,
+  "history": [],
+  "as_of_ns": 1797237851232381047
+}

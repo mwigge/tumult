@@ -1,0 +1,300 @@
+{
+  "format": "tumult-lab-lessons/v2",
+  "lab": "perf",
+  "lessons": [
+    {
+      "id": "baseline",
+      "order": 1,
+      "title": "Measure a baseline",
+      "description": "Four users buy in the shop for 30 seconds, on build 1.0.0.",
+      "teaches": "Throughput, p50, p95, p99 and the error rate of one steady run: the numbers the next lessons compare with.",
+      "experiment": "experiments/baseline.toon",
+      "phases": [
+        { "id": "prepare", "title": "Set the build" },
+        { "id": "load", "title": "Under load" },
+        { "id": "judge", "title": "Read the journal" }
+      ],
+      "checks": [
+        { "fact": "status", "op": "equals", "value": "completed" },
+        { "fact": "load.total_requests", "op": "at_least", "value": 1000 },
+        { "fact": "load.error_rate", "op": "at_most", "value": 0 },
+        { "fact": "objectives.p95-at-most-50ms", "op": "equals", "value": "met" },
+        { "fact": "objectives.at-least-100-rps", "op": "equals", "value": "met" }
+      ],
+      "before": [
+        { "target": "shop", "call": "/admin/build", "body": { "build": "1.0.0" } }
+      ],
+      "timeout_s": 90,
+      "predict": {
+        "id": "throughput",
+        "prompt": "A checkout of build 1.0.0 takes 20 ms, and each of the 4 users buys again at once. About how many checkouts a second does the shop serve?",
+        "choices": ["About 20", "About 200", "About 2000"],
+        "answer": "About 200",
+        "explain": "One user makes about 50 checkouts a second (1000 ms / 20 ms), so 4 users make about 200. This is Little's law: users = throughput x time."
+      }
+    },
+    {
+      "id": "tail",
+      "order": 2,
+      "title": "Find the slow tail with p99",
+      "description": "The same load on build 1.1.1, where 1 checkout in 50 takes 400 ms.",
+      "teaches": "The median and even p95 hide a slow tail of 2 %. Only p99 shows it.",
+      "requires": ["baseline"],
+      "experiment": "experiments/tail.toon",
+      "phases": [
+        { "id": "prepare", "title": "Set the build" },
+        { "id": "load", "title": "Under load" },
+        { "id": "judge", "title": "Read the journal" }
+      ],
+      "checks": [
+        { "fact": "status", "op": "equals", "value": "deviated" },
+        { "fact": "objectives.p50-at-most-50ms", "op": "equals", "value": "met" },
+        { "fact": "objectives.p95-at-most-50ms", "op": "equals", "value": "met" },
+        { "fact": "objectives.p99-at-most-200ms", "op": "equals", "value": "breached" },
+        { "fact": "load.latency_p99_ms", "op": "at_least", "value": 200 }
+      ],
+      "before": [
+        { "target": "shop", "call": "/admin/build", "body": { "build": "1.1.1" } }
+      ],
+      "after": [
+        { "target": "shop", "call": "/admin/build", "body": { "build": "1.0.0" } }
+      ],
+      "timeout_s": 90,
+      "predict": {
+        "id": "which-number",
+        "prompt": "In build 1.1.1, 1 checkout in 50 takes 400 ms. Which number grows?",
+        "choices": ["p50", "p95", "p99"],
+        "answer": "p99",
+        "explain": "2 checkouts in 100 are slow. p95 is the time 95 checkouts in 100 stay under, so it does not see them. p99 does."
+      }
+    },
+    {
+      "id": "soak",
+      "order": 3,
+      "title": "Find a leak with a soak",
+      "description": "Four users for 60 seconds on build 1.3.0, which slows a little with each checkout.",
+      "teaches": "A short test misses a leak. A soak compares its first windows with its last, and the drift shows the leak.",
+      "requires": ["tail"],
+      "experiment": "experiments/soak.toon",
+      "phases": [
+        { "id": "prepare", "title": "Set the build" },
+        { "id": "load", "title": "Under load" },
+        { "id": "judge", "title": "Read the journal" }
+      ],
+      "checks": [
+        { "fact": "status", "op": "equals", "value": "deviated" },
+        { "fact": "objectives.p95-at-most-50ms", "op": "equals", "value": "met" },
+        {
+          "fact": "objectives.p95-drift-at-most-10pct",
+          "op": "equals",
+          "value": "breached"
+        }
+      ],
+      "before": [
+        { "target": "shop", "call": "/admin/build", "body": { "build": "1.3.0" } }
+      ],
+      "after": [
+        { "target": "shop", "call": "/admin/build", "body": { "build": "1.0.0" } }
+      ],
+      "timeout_s": 120,
+      "predict": {
+        "id": "which-promise",
+        "prompt": "Build 1.3.0 slows 1 ms for every 2000 checkouts. After 60 seconds, which promise breaks?",
+        "choices": [
+          "p95 at most 50 ms",
+          "p95 grows at most 10 % from the first windows to the last",
+          "Neither: 60 seconds is too short"
+        ],
+        "answer": "p95 grows at most 10 % from the first windows to the last",
+        "explain": "The p95 of the whole run stays well under 50 ms, so a plain latency promise holds. The drift compares the last quarter of the windows with the first, and sees the shop slow down."
+      }
+    },
+    {
+      "id": "saturation",
+      "order": 4,
+      "title": "Find the capacity of the shop",
+      "description": "32 users for 30 seconds on build 1.0.0: four times the 8 workers of the shop.",
+      "teaches": "Past its capacity a service serves no more. Each extra user waits in the queue: latency grows and throughput stays flat.",
+      "requires": ["soak"],
+      "experiment": "experiments/saturation.toon",
+      "phases": [
+        { "id": "prepare", "title": "Set the build" },
+        { "id": "load", "title": "Under load" },
+        { "id": "judge", "title": "Read the journal" }
+      ],
+      "checks": [
+        { "fact": "status", "op": "equals", "value": "deviated" },
+        {
+          "fact": "objectives.capacity-at-least-300-rps",
+          "op": "equals",
+          "value": "met"
+        },
+        { "fact": "objectives.p95-at-most-50ms", "op": "equals", "value": "breached" },
+        { "fact": "objectives.no-errors", "op": "equals", "value": "met" },
+        { "fact": "load.throughput_rps", "op": "at_most", "value": 440 }
+      ],
+      "before": [
+        { "target": "shop", "call": "/admin/build", "body": { "build": "1.0.0" } }
+      ],
+      "timeout_s": 90,
+      "predict": {
+        "id": "what-32-users-get",
+        "prompt": "The shop has 8 workers, and a checkout takes 20 ms. What do 32 users get?",
+        "choices": [
+          "About 1600 checkouts a second",
+          "About 400 checkouts a second, each about 4 times slower",
+          "Most checkouts fail with 503"
+        ],
+        "answer": "About 400 checkouts a second, each about 4 times slower",
+        "explain": "8 workers at 20 ms serve 400 checkouts a second at most. The other 24 users wait in the queue of 32, so a checkout takes about 32 / 400 s = 80 ms. Past 40 users the queue is full, and the shop answers 503."
+      }
+    },
+    {
+      "id": "fault",
+      "order": 5,
+      "title": "Load the shop during a fault",
+      "description": "Four users for 30 seconds while the shop loses 6 of its 8 workers for 20 seconds.",
+      "teaches": "Spare capacity absorbs a fault until it runs out. 4 users need 4 workers: lose 4 and nobody waits, lose 6 and the users queue.",
+      "requires": ["saturation"],
+      "experiment": "experiments/fault.toon",
+      "phases": [
+        { "id": "prepare", "title": "Set the build" },
+        { "id": "load", "title": "Under load" },
+        { "id": "judge", "title": "Read the journal" }
+      ],
+      "checks": [
+        { "fact": "status", "op": "equals", "value": "deviated" },
+        { "fact": "objectives.p95-at-most-25ms", "op": "equals", "value": "breached" },
+        { "fact": "objectives.no-errors", "op": "equals", "value": "met" },
+        { "fact": "hypothesis_after", "op": "equals", "value": true },
+        { "fact": "rollback_failures", "op": "equals", "value": 0 }
+      ],
+      "before": [
+        { "target": "shop", "call": "/admin/build", "body": { "build": "1.0.0" } }
+      ],
+      "after": [{ "target": "shop", "call": "/admin/reset" }],
+      "timeout_s": 90,
+      "predict": {
+        "id": "what-the-users-get",
+        "prompt": "4 users buy while the shop loses 6 of its 8 workers. What happens?",
+        "choices": [
+          "Nothing: the shop has spare workers",
+          "Checkouts take about twice as long, and none fails",
+          "Checkouts fail with 503"
+        ],
+        "answer": "Checkouts take about twice as long, and none fails",
+        "explain": "2 workers serve 4 users, so each checkout waits for one ahead of it: 20 ms more. The queue holds the users, so none fails. Had the shop lost 4, each user would still have a worker, and nothing would show."
+      }
+    },
+    {
+      "id": "regression",
+      "order": 6,
+      "title": "Catch a regression between builds",
+      "description": "The load of your baseline, 4 users for 30 seconds, on build 1.1.0. Then tumult perf compares it with build 1.0.0.",
+      "teaches": "A build can keep every promise and still be slower. tumult perf compares the runs of two builds under the same load, and its verdict can stop a release.",
+      "requires": ["fault"],
+      "experiment": "experiments/regression.toon",
+      "phases": [
+        { "id": "prepare", "title": "Set the build" },
+        { "id": "load", "title": "Under load" },
+        { "id": "judge", "title": "Read the journal" },
+        { "id": "compare", "title": "Compare the builds" }
+      ],
+      "checks": [
+        { "fact": "status", "op": "equals", "value": "completed" },
+        { "fact": "objectives.p95-at-most-50ms", "op": "equals", "value": "met" },
+        { "fact": "objectives.no-errors", "op": "equals", "value": "met" },
+        { "fact": "load.latency_p95_ms", "op": "at_least", "value": 23 },
+        { "fact": "load.throughput_rps", "op": "at_most", "value": 170 }
+      ],
+      "before": [
+        { "target": "shop", "call": "/admin/build", "body": { "build": "1.1.0" } }
+      ],
+      "after": [
+        { "target": "shop", "call": "/admin/build", "body": { "build": "1.0.0" } }
+      ],
+      "timeout_s": 90,
+      "compare": { "baseline": "1.0.0", "lesson": "baseline", "verdict": "regressed" },
+      "predict": {
+        "id": "what-tumult-perf-says",
+        "prompt": "Build 1.1.0 keeps every promise of your baseline: p95 under 50 ms, and no failed checkout. But each checkout takes 26 ms, not 20. What does tumult perf say about it?",
+        "choices": [
+          "Unchanged: it keeps every promise",
+          "Regressed: its p95 is about 30 % higher",
+          "Improved: no checkout fails"
+        ],
+        "answer": "Regressed: its p95 is about 30 % higher",
+        "explain": "tumult perf compares the p95 of each window in the runs of both builds, not the promises. 26 ms against 20 ms is 30 % more, far past its noise margin of 5 %. A promise catches a broken build. A regression verdict catches a slower one."
+      }
+    },
+    {
+      "id": "art9",
+      "order": 7,
+      "kind": "read",
+      "title": "Read your runs as DORA evidence",
+      "description": "Open the DORA view of Tumult Learning Lab in Krönika, and find your runs of the shop in the row of RTS 2024/1774 Art. 9.",
+      "teaches": "Which runs count as evidence of capacity and performance under RTS 2024/1774 Art. 9, and why a run that broke a promise still counts, as a failed test.",
+      "requires": ["regression"],
+      "reading": [
+        {
+          "title": "DORA view of Tumult Learning Lab",
+          "summary": "In the table Expected and actual evidence status, find the row RTS 2024/1774 Art. 9, and select the id in its column Evidence. The panel that opens lists each function of the row, with the runs that count for it.",
+          "kronika": "/scores?view=dora&lei=TMLT00LEARNLAB000165"
+        }
+      ],
+      "questions": [
+        {
+          "id": "function",
+          "prompt": "Which function in the panel holds your runs of the shop?",
+          "choices": [
+            "lab-0001, Checkout: the shop",
+            "lab-0002, Lab orders: the orders app of the DR lab",
+            "lab-0003, Teaching API: the API of the chaos lab"
+          ],
+          "answer": "lab-0001, Checkout: the shop",
+          "explain": "The register of Tumult Learning Lab binds the service shop to the function Checkout, lab-0001. Your runs name the target shop, so they count for Checkout. The other two functions have no record on file."
+        },
+        {
+          "id": "which-runs",
+          "prompt": "Which of your runs does the row list?",
+          "choices": [
+            "Only the runs that kept every promise",
+            "Each run whose load ran its whole plan and judged a promise on latency, throughput or capacity",
+            "Each run of every lab"
+          ],
+          "answer": "Each run whose load ran its whole plan and judged a promise on latency, throughput or capacity",
+          "explain": "The note at the top of the panel says so. Each lesson of this lab sent its whole load and judged a promise on p95, p99, throughput or capacity, so each of its runs counts, also a run that broke a promise. A run of the chaos lab sends no load, so it is not in this row."
+        },
+        {
+          "id": "failed",
+          "prompt": "The runs of the tail, soak, capacity and fault lessons show the outcome failed. How much does each count for, in the column Counts for?",
+          "choices": [
+            "0 %: a failed test is no evidence",
+            "50 %: half of a run that passed",
+            "100 %: as much as a run that passed"
+          ],
+          "answer": "50 %: half of a run that passed",
+          "explain": "These lessons break a promise on purpose, so their runs deviated, and a run that deviated is a failed test. A failed test still shows that the shop was tested under load, and what broke, so it counts for half."
+        },
+        {
+          "id": "window",
+          "prompt": "For how long does a run count in full for this row?",
+          "choices": ["30 days", "90 days", "One year"],
+          "answer": "90 days",
+          "explain": "The panel says window 90 days. An older run counts for less and less, so the shop needs a new load test each quarter to keep the row full."
+        },
+        {
+          "id": "not-seen",
+          "prompt": "What part of Art. 9 can no run show?",
+          "choices": [
+            "The p95 of the shop under load",
+            "The capacity procedures, and the care for systems that are slow to buy or heavy to run",
+            "Whether the load ran its whole plan"
+          ],
+          "answer": "The capacity procedures, and the care for systems that are slow to buy or heavy to run",
+          "explain": "The note at the top of the panel says so: the procedures that Art. 9 asks for, and its care in paragraph 2 for slow or resource-intensive systems, are not seen from a run. The owners of the shop keep them."
+        }
+      ]
+    }
+  ]
+}

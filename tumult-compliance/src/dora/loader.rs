@@ -205,7 +205,9 @@ fn store(e: impl fmt::Display) -> LoadError {
 pub struct Request<'a> {
     /// Environments the caller may see; empty means all.
     pub envs: &'a [String],
-    /// The legal entity; `None` selects the first one registered.
+    /// The legal entity; `None` selects the first one registered, or for a
+    /// caller limited to some environments the first one it has a function
+    /// of.
     pub lei: Option<&'a str>,
     /// Score under this profile instead of the registered one.
     pub profile: Option<&'a str>,
@@ -650,6 +652,22 @@ fn window_start(as_of_ns: i64, days: u32) -> i64 {
         .unwrap_or(i64::MIN)
 }
 
+/// SQL predicate on `s`, a row of `spans`: the span is telemetry of a
+/// service, not a span of a run. The runner sends the root of a run, a
+/// `resilience.*` span for each step and other spans of its own, such as
+/// `script.execute` for a script step. Only the root carries the run id,
+/// so a span of the runner is known by its trace: one that holds a span of
+/// the same service that carries a run id or a `resilience.*` name. A
+/// system that continues the trace of a run, as one a probe calls, sends
+/// its own telemetry. An empty trace id, as a row of a CSV import has,
+/// ties a span to no run.
+const SERVICE_TELEMETRY: &str = "s.experiment_id IS NULL \
+     AND s.span_name NOT LIKE 'resilience.%' \
+     AND NOT EXISTS (SELECT 1 FROM spans AS r \
+     WHERE r.trace_id = s.trace_id AND r.trace_id <> '' \
+     AND r.service_name = s.service_name \
+     AND (r.experiment_id IS NOT NULL OR r.span_name LIKE 'resilience.%'))";
+
 fn services_sql(as_of_ns: i64, envs: &[String], params: &HouseParams) -> Bound {
     let mut binds = Binds::new();
     let from_ns = window_start(as_of_ns, params.conformance.window_days);
@@ -680,9 +698,9 @@ fn services_sql(as_of_ns: i64, envs: &[String], params: &HouseParams) -> Bound {
          arg_max({component}, ts_ns) AS component, \
          arg_max({entity}, ts_ns) AS entity, \
          arg_max({tier}, ts_ns) AS tier \
-         FROM spans \
-         WHERE service_name <> '' AND experiment_id IS NULL \
-         AND span_name NOT LIKE 'resilience.%' AND ts_ns <= {as_of_ns}{scope} \
+         FROM spans AS s \
+         WHERE service_name <> '' AND {SERVICE_TELEMETRY} \
+         AND ts_ns <= {as_of_ns}{scope} \
          GROUP BY 1 ORDER BY 1",
         levels = levels.join(", "),
         component = attr("resilience.target.component"),
@@ -1226,6 +1244,8 @@ impl Loader<'_> {
 /// A caller limited to some environments that names a legal entity it
 /// has no function of gets `UnknownLei`, the answer an unregistered LEI
 /// gets, whatever profile it asks for: the register is not its to probe.
+/// One that names no legal entity gets the first one it has a function
+/// of, and the first one registered when it has none.
 ///
 /// # Errors
 /// `UnknownLei` and `Profile` for a request that names something that
@@ -1235,6 +1255,9 @@ pub fn load(
     request: Request<'_>,
     params: &HouseParams,
 ) -> Result<Loaded, LoadError> {
+    if request.lei.is_none() && !request.envs.is_empty() {
+        return load_first_in_scope(reader, request, params);
+    }
     let loaded = load_entity(reader, request, params);
     let (false, Some(lei)) = (request.envs.is_empty(), request.lei) else {
         return loaded;
@@ -1259,6 +1282,27 @@ pub fn load(
         }
         Err(e) => Err(e),
     }
+}
+
+/// The first registered legal entity that a caller limited to some
+/// environments has a function of, else the first one registered.
+fn load_first_in_scope(
+    reader: &Reader,
+    request: Request<'_>,
+    params: &HouseParams,
+) -> Result<Loaded, LoadError> {
+    let register = reader.ict_register().map_err(store)?;
+    for entity in &register.legal_entities {
+        let one = Request {
+            lei: Some(&entity.lei),
+            ..request
+        };
+        let loaded = load_entity(reader, one, params)?;
+        if !loaded.inputs.functions.is_empty() {
+            return Ok(loaded);
+        }
+    }
+    load_entity(reader, request, params)
 }
 
 fn load_entity(
@@ -1566,6 +1610,141 @@ functions:
         assert_eq!(names, [("payments-api", true), ("ledger", false)]);
         assert_eq!(loaded.inputs.services[1].functions, ["cif-0001"]);
         assert_eq!(loaded.inputs.services[1].last_seen_ns, None);
+    }
+
+    /// The services the loader reads, with whether telemetry saw each.
+    fn services_seen(store: &Store) -> Vec<(String, bool)> {
+        loaded(store, request(&[]))
+            .inputs
+            .services
+            .into_iter()
+            .map(|s| (s.name, s.observed))
+            .collect()
+    }
+
+    fn seen(list: &[(&str, bool)]) -> Vec<(String, bool)> {
+        list.iter().map(|(n, o)| ((*n).to_string(), *o)).collect()
+    }
+
+    /// The reporting readiness of the DORA view of the legal entity.
+    fn readiness_of(store: &Store) -> Value {
+        let params = HouseParams::default();
+        let loaded = loaded(store, request(&[]));
+        let matrix = super::super::coverage::Matrix::build(&loaded.inputs, &params);
+        let by = super::super::report::DoraBy::Entity;
+        super::super::report::dora(&loaded, &matrix, by)["readiness"].clone()
+    }
+
+    /// A span the runner sends in the trace of the run `id`, under the
+    /// span `parent`. Only the root of a run carries its id.
+    fn runner_span(id: &str, name: &str, parent: &str, ts: i64) -> SpanRow {
+        SpanRow {
+            ts_ns: ts,
+            trace_id: format!("t-{id}"),
+            span_id: format!("s-{id}-{name}"),
+            parent_span_id: Some(parent.to_string()),
+            span_name: name.into(),
+            span_kind: "Internal".into(),
+            service_name: "tumult".into(),
+            events: "[]".into(),
+            ..SpanRow::default()
+        }
+    }
+
+    /// A run of the DR lab in the environment `lab`, as the lake stores it:
+    /// its root, a probe, and the `script.execute` span the script of the
+    /// probe adds, with no run id and no environment.
+    fn script_run(id: &str, ts: i64) -> (Vec<SpanRow>, LogRow) {
+        let (root, log) = run(id, "dr-orders", "dr", "Completed", ts);
+        let root = SpanRow {
+            target_environment: Some("lab".into()),
+            ..root
+        };
+        let probe = runner_span(id, "resilience.probe", &root.span_id, ts + 1);
+        let script = SpanRow {
+            span_attrs: pairs(&[
+                (
+                    "script.path",
+                    "/opt/tumult/plugins/tumult-db-postgres/probes/markers-lost.sh",
+                ),
+                ("script.timeout_seconds", "30"),
+            ]),
+            ..runner_span(id, "script.execute", &probe.span_id, ts + 2)
+        };
+        (vec![root, probe, script], log)
+    }
+
+    #[test]
+    fn a_script_step_of_a_run_is_no_service_and_leaves_readiness_as_it_was() {
+        let (_dir, store) = store_with(ORG);
+        seed(&store, &[spine_span("payments-api", NOW - 2 * DAY_NS)], &[]);
+        let before = readiness_of(&store);
+        assert_eq!(before["unmapped_services"], serde_json::json!([]));
+
+        let (spans, log) = script_run("r-lab", NOW - DAY_NS);
+        seed(&store, &spans, &[log]);
+
+        let expected = seen(&[("payments-api", true), ("ledger", false)]);
+        assert_eq!(services_seen(&store), expected);
+        assert_eq!(readiness_of(&store), before);
+    }
+
+    /// The root of a run is stored when the run ends. Until then the steps
+    /// the runner sent already mark the trace as the run's.
+    #[test]
+    fn a_runner_span_in_the_trace_of_a_run_still_running_is_no_service() {
+        let (_dir, store) = store_with(ORG);
+        let (spans, _) = script_run("r-open", NOW - DAY_NS);
+        seed(&store, &[spine_span("payments-api", NOW - 2 * DAY_NS)], &[]);
+        seed(&store, &spans[1..], &[]);
+        let expected = seen(&[("payments-api", true), ("ledger", false)]);
+        assert_eq!(services_seen(&store), expected);
+    }
+
+    /// A runner that names its run span otherwise still marks the trace:
+    /// that span carries the run id.
+    #[test]
+    fn a_span_that_carries_a_run_id_marks_its_trace_whatever_its_name() {
+        let (_dir, store) = store_with(ORG);
+        let (spans, _) = script_run("r-other", NOW - DAY_NS);
+        let root = SpanRow {
+            span_name: "chaos.run".into(),
+            ..spans[0].clone()
+        };
+        let script = spans[2].clone();
+        seed(&store, &[spine_span("payments-api", NOW - 2 * DAY_NS)], &[]);
+        seed(&store, &[root, script], &[]);
+        let expected = seen(&[("payments-api", true), ("ledger", false)]);
+        assert_eq!(services_seen(&store), expected);
+    }
+
+    /// Only the runner's own spans belong to a run. A system that
+    /// continues the trace of a run, as one a probe calls, sends its own
+    /// telemetry. A span with no trace id, as a row of a CSV import, is
+    /// in the trace of no run.
+    #[test]
+    fn a_service_in_the_trace_of_a_run_or_in_no_trace_is_still_a_service() {
+        let (_dir, store) = store_with(ORG);
+        let (spans, log) = script_run("r-lab", NOW - DAY_NS);
+        let called = SpanRow {
+            trace_id: spans[0].trace_id.clone(),
+            parent_span_id: Some(spans[2].span_id.clone()),
+            ..app_span("payments-api", NOW - DAY_NS + 3, &[])
+        };
+        let imported_run = SpanRow {
+            trace_id: String::new(),
+            span_id: "s-csv-run".into(),
+            service_name: "ledger".into(),
+            ..spans[0].clone()
+        };
+        let imported = SpanRow {
+            trace_id: String::new(),
+            ..app_span("ledger", NOW - DAY_NS, &[])
+        };
+        seed(&store, &spans, &[log]);
+        seed(&store, &[called, imported_run, imported], &[]);
+        let expected = seen(&[("ledger", true), ("payments-api", true)]);
+        assert_eq!(services_seen(&store), expected);
     }
 
     #[test]
@@ -2322,6 +2501,39 @@ functions:
         let empty = loaded(&store, request(&none));
         assert!(empty.inputs.functions.is_empty());
         assert!(empty.inputs.services.is_empty());
+    }
+
+    /// A caller limited to some environments that names no legal entity
+    /// gets the first one it has a function of, as the learner of the labs
+    /// gets the firm of the labs and not the firm of the demo. With nothing
+    /// in its environments it gets the first one registered (the register
+    /// lists them by LEI, so Other Firm comes first), as an unscoped caller
+    /// always does.
+    #[test]
+    fn a_scoped_caller_that_names_no_entity_gets_the_first_one_it_has_a_function_of() {
+        const OTHER: &str = "506700GE1G29325QX363";
+        let (_dir, store) = store_with(TWO_FIRMS);
+        let (mut reporting, done) = run(
+            "r-reporting",
+            "cif-0002",
+            "chaos",
+            "completed",
+            NOW - DAY_NS,
+        );
+        reporting.target_environment = Some("lab".into());
+        seed(&store, &[reporting], &[done]);
+
+        let envs = vec!["lab".to_string()];
+        let lab = loaded(&store, request(&envs));
+        assert_eq!(lab.entity.lei, LEI);
+        let ids: Vec<&str> = lab.inputs.functions.iter().map(|f| f.id.as_str()).collect();
+        assert_eq!(ids, ["cif-0002"]);
+        let leis: Vec<&str> = lab.entities.iter().map(|e| e.lei.as_str()).collect();
+        assert_eq!(leis, [LEI]);
+
+        let none = vec!["dev".to_string()];
+        assert_eq!(loaded(&store, request(&none)).entity.lei, OTHER);
+        assert_eq!(loaded(&store, request(&[])).entity.lei, OTHER);
     }
 
     #[test]

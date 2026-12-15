@@ -17,6 +17,7 @@ import type {
     StarRel,
 } from '../types.js';
 import type { Point } from './layout.js';
+import { percent } from '../slos.js';
 import { strong, tip } from '../tooltip';
 import type { Tip, TipLine } from '../tooltip';
 
@@ -463,6 +464,17 @@ const LIVENESS_TEXT: Record<StarLiveness, string> = {
     gone: 'gone: entity events reported it deleted',
 };
 
+/** How the SLO of an `slo` node stands over its window; null on any other node. */
+export function sloLine(n: StarNode): string | null {
+    if (!n.slo) return null;
+    const objective = `objective ${percent(n.slo.target)} over ${n.slo.window_days} days`;
+    const reading =
+        n.slo.attainment === null
+            ? 'no event to judge yet'
+            : `attainment ${percent(n.slo.attainment)}`;
+    return `SLO ${n.slo.status}: ${reading}, ${objective}`;
+}
+
 /** How recently entity events reported a node, in words. */
 export function livenessText(liveness: StarLiveness): string {
     return LIVENESS_TEXT[liveness];
@@ -542,7 +554,10 @@ function detailLines(n: StarNode): string[] {
     if (n.conflict) lines.push('reports more than one entity id');
     for (const flag of n.flags) lines.push(flagText(flag));
     lines.push(...rollupLines(n));
-    if (n.declared) lines.push('declared only, not seen in telemetry');
+    const slo = sloLine(n);
+    if (slo) lines.push(slo);
+    // An SLO is saved in Krönika, and its numbers come from telemetry.
+    if (n.declared && n.kind !== 'slo') lines.push('declared only, not seen in telemetry');
     if (n.liveness) lines.push(livenessText(n.liveness));
     if (n.members !== null) lines.push(`${n.members} nodes collapsed; click to expand`);
     return lines;

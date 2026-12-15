@@ -33,7 +33,6 @@ updates:
   - package-ecosystem: cargo
     directories:
       - /demo/app
-      - /demo/control-panel
       - /demo/traffic
     schedule:
       interval: monthly

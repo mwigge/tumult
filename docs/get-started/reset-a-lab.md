@@ -1,0 +1,94 @@
+---
+title: Reset a lab
+parent: Get started
+nav_order: 9
+summary: "Set a learn lab back to its start, from its page or from the command line"
+---
+
+# Reset a lab
+
+A lesson breaks a target of its lab on purpose, and each run sets it back
+when it ends. When a lab still looks broken, or you want a fresh start,
+reset it. This page resets the chaos lab. The steps are the same for each
+lab.
+
+```mermaid
+flowchart LR
+  accTitle: Three resets, from light to heavy
+  accDescr: The Reset the lab button of a lab page sets the target of the lab back through its API. make lab-reset starts the services of one lab again from new, and Krönika keeps every run. make demo-reset deletes all the data of the stack and starts it again.
+  page["Reset the lab<br/>on the lab page"] -->|still broken| lab["make lab-reset LAB=chaos<br/>one lab from new"]
+  lab -->|still broken| all["make demo-reset<br/>the whole stack from new"]
+```
+
+You need the demo stack of
+[Open the learn labs](open-the-learn-labs.md#1-start-the-demo-stack).
+
+## 1. Reset the lab from its page
+
+1. Open the chaos lab at <http://localhost:8088/chaos/>.
+2. In the **Your lab** box, select **Reset the lab**.
+
+The line below the button says **Reset done: chaos-target took the
+reset.** The small API of the lab has no fault now, and the next lesson
+starts from a clean API.
+
+<!-- Screenshot to come: docs/images/3.0/screenshots/labs-chaos-reset.png,
+the Your lab box with Reset the lab and its answer. -->
+
+When the line says something else:
+
+| The page says | What to do |
+|---|---|
+| The chaos lab is running an experiment | Wait until it ends, or stop it there, then select **Reset the lab** again |
+| chaos-target answered the reset with HTTP ... | Go to step 2 |
+| chaos-target did not answer at ... | Go to step 2 |
+| Each lesson rolls its fault back, so there is nothing to reset here | This lab, such as the tour, has no target to set back from its page. Go to step 2 |
+
+## 2. Start the lab again from new
+
+From the root of the clone, name the lab:
+
+```bash
+make lab-reset LAB=chaos
+```
+
+It removes the services of the lab with their data, starts them again,
+and waits until they are up:
+
+```text
+Resetting the chaos lab: chaos-setup and chaos-target start again from new.
+The chaos lab is up again: chaos-setup exited 0, chaos-target healthy. Krönika keeps every run.
+```
+
+<!-- Screenshot to come: docs/images/3.0/screenshots/lab-reset-terminal.png,
+make lab-reset LAB=chaos and its last line. -->
+
+The other labs, the demo and Krönika keep running, and Krönika keeps every
+run of the lab. What each lab starts again:
+
+| Lab | `LAB=` | Starts again |
+|---|---|---|
+| Tour | `tour` | `demo-app`, `demo-postgres`, `demo-postgres-standby`, `demo-sshd` and `demo-traffic` |
+| Chaos lab | `chaos` | `chaos-setup` and `chaos-target` |
+
+The labs and their services are in one table, `labs/labs.json`. A name
+that is not in it gets the list of the labs.
+
+## 3. Start the whole stack again
+
+When more than one lab is broken, or Krönika is:
+
+```bash
+make demo-reset
+```
+
+It deletes all the data of the stack, the runs in Krönika too, and starts
+it again. Its last lines give the addresses and the password of `admin`.
+
+<!-- Screenshot to come: docs/images/3.0/screenshots/demo-reset-terminal.png,
+the last lines of make demo-reset. -->
+
+## Next
+
+- Run the lesson again: [Open the learn labs](open-the-learn-labs.md#4-predict-then-run-the-first-lesson).
+- See the runs of the labs: [See your lab runs in Krönika](see-lab-runs-in-kronika.md).

@@ -1,6 +1,9 @@
-title: Tumult Chaos Lab bounded experiment
+title: lab chaos ${fault} on the teaching API
 description: Fixed process activities against an isolated educational HTTP target
 tags[2]: lab, simulation
+target:
+  system: chaos-target
+  environment: lab
 steady_state_hypothesis:
   title: All responses succeed and p95 is at most 200 ms
   probes[1]:

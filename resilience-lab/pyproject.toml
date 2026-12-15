@@ -1,0 +1,38 @@
+[project]
+name = "tumult-resilience-lab"
+version = "0.1.0"
+description = "The resilience lab of the labs shell: lessons that combine the shop of the performance lab and the Postgres pair of the DR lab."
+requires-python = ">=3.12"
+
+[tool.pytest.ini_options]
+# The shared lab kit lives in labs/kit. The lab uses the code of the DR lab
+# and the performance lab, so they are on the path too.
+pythonpath = [".", "../labs/kit", "../dr-lab", "../perf-lab"]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+
+[tool.black]
+target-version = ["py312"]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 88
+src = [".", "../labs/kit", "../dr-lab", "../perf-lab"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+ignore = ["E501"]
+
+[tool.mypy]
+python_version = "3.12"
+check_untyped_defs = true
+ignore_missing_imports = true
+mypy_path = "$MYPY_CONFIG_FILE_DIR/../labs/kit:$MYPY_CONFIG_FILE_DIR/../dr-lab:$MYPY_CONFIG_FILE_DIR/../perf-lab"
+
+[tool.coverage.run]
+source = ["reslab"]
+
+[tool.coverage.report]
+fail_under = 95
+show_missing = true
+exclude_also = ['if __name__ == "__main__":']

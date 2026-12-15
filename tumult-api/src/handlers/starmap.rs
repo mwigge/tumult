@@ -1460,19 +1460,22 @@ fn declared_services(reader: &Reader, limit: usize) -> Result<Capped<String>, St
 }
 
 /// The SLOs in use, a draft or active: the newest version of each SLO that
-/// is not retired.
-fn slos(reader: &Reader) -> Result<Vec<SloRow>, String> {
+/// is not retired, with how it stands over its window at `now_ns`.
+fn slos(reader: &Reader, now_ns: i64) -> Result<Vec<SloRow>, String> {
     let stored = reader.current_slos().map_err(|e| e.to_string())?;
-    Ok(stored
+    stored
         .into_iter()
         .filter(|slo| slo.status != SloStatus::Retired)
-        .map(|slo| SloRow {
-            id: slo.definition.id().to_string(),
-            name: slo.definition.name().to_string(),
-            service: slo.definition.service().to_string(),
-            environment: slo.definition.environment().map(str::to_string),
+        .map(|slo| {
+            Ok(SloRow {
+                standing: Some(super::slos::standing_on_map(reader, &slo, now_ns)?),
+                id: slo.definition.id().to_string(),
+                name: slo.definition.name().to_string(),
+                service: slo.definition.service().to_string(),
+                environment: slo.definition.environment().map(str::to_string),
+            })
         })
-        .collect())
+        .collect()
 }
 
 #[allow(clippy::too_many_arguments)] // what the org file and the daemon give the map
@@ -1527,7 +1530,7 @@ fn load(
         depends,
         declared_services,
         gaps,
-        slos: slos(reader)?,
+        slos: slos(reader, window.to_ns)?,
         truncated: cut_covers
             || cut_articles
             || cut_depends
