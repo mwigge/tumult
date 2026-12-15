@@ -175,7 +175,9 @@ make demo   # prints the addresses, the password of admin and what to try
 
 **Take the tour** at <http://localhost:8088/tour/>, in the same stack: run
 your first experiment through the MCP server, step by step, and open it in
-Krönika. See [Take the tour](docs/get-started/take-the-tour.md).
+Krönika. See [Take the tour](docs/get-started/take-the-tour.md). Its last
+lesson follows one test from the error budget of an SLO to the DORA
+evidence: [From SLO to DORA](docs/get-started/tour-slo-to-dora.md).
 
 **Learn chaos testing in your browser** at <http://localhost:8089>, or at
 <http://localhost:8088/chaos/> in the same stack: predict what a fault
