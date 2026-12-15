@@ -430,6 +430,14 @@ From 3.0.9 or earlier, read the
 the lake from v28 to v33, after a copy. Read
 [the lake and its upgrades](https://tumult.rs/operate/lake.html).
 
+## Security
+
+Each pull request is scanned for secrets, code flaws, flawed dependencies
+and unsafe workflows. Each image is scanned before a release tags it, and
+the release ships SBOMs. Read [SECURITY.md](SECURITY.md) to report a flaw,
+and the [security assessment](docs/security-assessment.md) for what was
+checked and what was not.
+
 ## Documentation
 
 | I want to | Go to |
