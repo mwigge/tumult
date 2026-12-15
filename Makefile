@@ -232,6 +232,8 @@ precommit:
 	$(MAKE) demo-test
 	cargo deny check advisories
 	cargo deny check
+	cargo deny --manifest-path demo/app/Cargo.toml check advisories
+	cargo deny --manifest-path demo/traffic/Cargo.toml check advisories
 	python3 scripts/check-docs.py
 	python3 scripts/check-kronika-pages.py
 	python3 scripts/check-citations.py

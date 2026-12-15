@@ -10,10 +10,11 @@ on:
   # Allow manual trigger
   workflow_dispatch:
 
+# The build reads the repository and the settings of Pages. Only the deploy
+# job writes.
 permissions:
   contents: read
-  pages: write
-  id-token: write
+  pages: read
 
 # Only one deployment at a time
 concurrency:
@@ -27,6 +28,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Setup Pages
         uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b  # v5.0.0
@@ -42,6 +45,11 @@ jobs:
 
   deploy:
     timeout-minutes: 10
+    permissions:
+      # The site is published, and the token of this run proves where it
+      # comes from.
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}

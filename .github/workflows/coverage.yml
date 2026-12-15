@@ -15,6 +15,9 @@ on:
     - cron: "0 2 * * *"
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 env:
   CARGO_TERM_COLOR: always
   RUSTFLAGS: -Dwarnings
@@ -33,6 +36,8 @@ jobs:
     timeout-minutes: 180
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
       # The instrumented workspace build (duckdb/parquet/arrow + the typst/pdf
       # stack) overfills the runner disk and ld dies with SIGBUS mid-link;
       # reclaim everything the job provably does not use (~25 GB).
