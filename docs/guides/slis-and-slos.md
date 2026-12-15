@@ -405,6 +405,88 @@ its service, and the service counts its SLOs. The drawer of an SLO node
 shows its status, its objective, the attainment and the error budget left,
 as its page does, and links the page.
 
+## Test advice
+
+The error budget tells you how hard you may test an SLO now. Tumult reads
+the budget left and the burn rate of the window of the SLO, and gives a
+band with a reason in plain words.
+
+| Band | When, by default | What to do |
+|---|---|---|
+| room | 50 % or more of the budget is left, and the burn rate is 1 or less | Chaos and load tests on this SLI are affordable |
+| care | Under 50 % is left, or the burn rate is over 1 | Test with care: a small blast radius, off peak |
+| protect | Under 20 % is left | Run only safe tests, and fix reliability first |
+| freeze | The budget is spent, or the burn rate is 14.4 or more | Inject no fault in this environment, and only verify fixes |
+
+Freeze wins over protect, and protect wins over care. A window with no
+event has no budget to read, so it has no band.
+
+Where you find the advice:
+
+- `GET /api/slos` and `GET /api/slos/{id}` give `test_advice` for each
+  SLO: `band`, `reason`, `budget_left` and `burn_rate`.
+- `tumult slo check` prints a line `Test advice:`, and `--json` gives the
+  same `test_advice`. The check reads the events of one run, so its advice
+  is what that run alone says.
+- A run that names an SLO keeps the band the SLO had when the run started,
+  so the evidence says why the test ran then. The journal keeps it as
+  `advice_at_start` in the `slo_impacts` entry, and the lake as
+  `run_slo_impacts.band_at_start`. `tumult run` reads the band from the
+  lake at `TUMULT_LAKE_PATH`. When it cannot, because there is no lake, the
+  daemon holds it or the lake does not keep the SLO, the run keeps no band,
+  says why in a notice, and runs.
+
+### Set your own thresholds
+
+Each key of the `policy` block of the SLO file is optional:
+
+```yaml
+policy:
+  room_budget_left: 0.5     # room from this budget left
+  protect_budget_left: 0.2  # protect under this budget left
+  care_burn_rate: 1         # care over this burn rate
+  freeze_burn_rate: 14.4    # freeze from this burn rate
+  freeze_holds: false       # hold a scheduled run in freeze
+```
+
+- A budget threshold is a share above 0 and at most 1.
+  `protect_budget_left` is below `room_budget_left`.
+- A burn rate is above 0. `care_burn_rate` is below `freeze_burn_rate`.
+- An export to OpenSLO keeps the block in the annotation
+  `tumult.rs/policy`.
+
+### A run in freeze
+
+A run that a person starts is never held: from the CLI, Krönika, the API
+or MCP. In freeze, `tumult run` warns, and then runs:
+
+```text
+warning: the SLO orders-availability is in freeze: The error budget is spent: inject no fault in this environment and only verify fixes. The run starts: a run you start is never held.
+```
+
+A scheduled run is held when an SLO it names is in freeze and the policy of
+that SLO sets `freeze_holds: true`. The daemon does not start it, moves the
+schedule to its next time, and logs the event `schedule.run.held` with the
+SLO and its budget left. Without `freeze_holds`, the scheduled run starts.
+
+### An example
+
+The SLO `orders-availability` has a target of 99.5 % over 28 days. Its
+window holds 100,000 events, and 450 of them were bad. The target allows
+500, so 10 % of the budget is left, and the burn rate is 0.9:
+
+```json
+{
+  "band": "protect",
+  "reason": "10 % of the error budget is left, under 20 %: run only safe tests and fix reliability first.",
+  "budget_left": 0.1,
+  "burn_rate": 0.9
+}
+```
+
+So run only safe tests on it for now, such as a run with probes and no
+fault, and fix what spends the budget first.
+
 ## Use an SLO in a run
 
 A run lasts minutes and an SLO weeks. A run never shows that an SLO is met.
@@ -478,6 +560,7 @@ one entry for each SLO:
 | `budget_burned` | The share of the budget of one window the run spent: the burn rate, times the time the samples cover, divided by the window. Above 100 % when the run alone spent more than a window allows |
 | `downtime_seen_s` | From the first bad sample to the first good one after the last bad one. It counts only when the share of bad samples in that time is above what the target allows, so a lone error is no outage |
 | `rts` | The outage read against RTS 2024/1772, see below |
+| `advice_at_start` | The [test advice](#test-advice) of the SLO when the run started, when the run could read it |
 
 For example, a 10-minute run with 5 minutes of full outage burns a 99.9 %
 SLO at 500. Over a 28-day window that spends 12 % of the budget.
@@ -486,9 +569,9 @@ The summary that `tumult run` prints has one line for each SLO, such as
 `SLO orders-availability: 6 of 7 events bad, budget burned 0.02 %`. The
 [report](cli-reference.md#tumult-report) of the run has a section
 "SLO budget", and the page of the run in Krönika has a panel of the same
-name. The lake keeps one row of `run_slo_impacts` for each SLO, and
-`nfr_verdicts.slo_id` names the SLO of each objective. A purge of the run
-removes them with it.
+name. The lake keeps one row of `run_slo_impacts` for each SLO, with the
+band at the start in `band_at_start`, and `nfr_verdicts.slo_id` names the
+SLO of each objective. A purge of the run removes them with it.
 
 ## Check an SLO against a run
 
@@ -506,9 +589,13 @@ Read 10 samples of the probes orders
 Attainment: 90 % (9 good of 10)
 Error budget left: 0 %
 Burn rate: 1
+Test advice: freeze. The error budget is spent: inject no fault in this environment and only verify fixes.
 Alert page: burn rate 1 over the last 1h and 0 over the last 5m, fires at 5: not firing
 Target met by this run: 90 % is at or above 90 %
 ```
+
+With `--json`, the check prints the same numbers as one JSON object, with
+`test_advice` as the SLO API gives it.
 
 - Each probe sample of the run is one event. An availability event is good
   when the sample passed. A latency event is good when the sample took at
