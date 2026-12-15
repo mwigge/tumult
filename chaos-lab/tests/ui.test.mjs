@@ -1109,6 +1109,11 @@ async function learnerRunsALab(base) {
             "tumult slo check teaching-api.slo.yaml --journal journal.toon",
           words:
             "Missed by this run: 1 of 4 samples of steady were good (25 %), below the target of 99 %.",
+          // The line Test advice of the check
+          // (tests/journals/latency-estimate.slo-check.txt).
+          band: "freeze",
+          reason:
+            "The error budget is spent: inject no fault in this environment and only verify fixes.",
         };
         value = run;
       } else if (url === "/api/settings")
@@ -1247,9 +1252,10 @@ async function learnerRunsALab(base) {
     assert.equal(await page.locator("#kronika-panel").isHidden(), true);
     // While the run goes on, the SLO check says when it comes.
     assert.equal(
-      await page.locator("#slo-check .question-result").textContent(),
+      await page.locator("#slo-check .slo-result").textContent(),
       "Wait The lab checks the run against the SLO when it ends.",
     );
+    assert.equal(await page.locator("#slo-check .slo-advice").count(), 0);
     await page
       .getByRole("button", { name: "Stop experiment", exact: true })
       .click();
@@ -1263,13 +1269,21 @@ async function learnerRunsALab(base) {
     await slo
       .getByRole("heading", { name: "The SLO lab-teaching-api-availability" })
       .waitFor();
+    // The verdict and the test advice of the run are two lines, each with
+    // a tag: a check names the verdict line, or the advice line, by its own
+    // class.
+    const verdict = slo.locator(".slo-result");
     assert.equal(
-      await slo.locator(".question-result").textContent(),
+      await verdict.textContent(),
       "Missed Missed by this run: 1 of 4 samples of steady were good (25 %), below the target of 99 %.",
     );
-    assert.match(
-      await slo.locator(".question-result").getAttribute("class"),
-      /\bfail\b/,
+    assert.match(await verdict.getAttribute("class"), /\bfail\b/);
+    assert.equal(await verdict.locator(".tag").textContent(), "Missed");
+    const advice = slo.locator(".slo-advice");
+    assert.equal(await advice.locator(".tag").textContent(), "freeze");
+    assert.equal(
+      await advice.textContent(),
+      "freeze Test advice of this run alone: The error budget is spent: inject no fault in this environment and only verify fixes.",
     );
     assert.equal(
       await slo.locator("code").textContent(),
