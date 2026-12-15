@@ -8,6 +8,7 @@ keep it in step with the lessons without one."""
 import asyncio
 import importlib.util
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -162,3 +163,23 @@ def test_the_browser_part_reads_the_lessons_and_the_answers_from_the_manifest():
     counted = '.lesson-card")).to_have_count('
     assert browser.count(counted) == 2
     assert browser.count(counted + "len(LESSONS))") == 2
+
+
+def test_the_proof_starts_in_a_python_that_has_only_its_own_path():
+    # The lead runs check.py with the python of the host, not under pytest,
+    # so it must find every lab package it imports on its own, with the
+    # standard library alone.
+    # The python of the host has no FastAPI or pydantic: block them here.
+    host = (
+        "import runpy, sys; "
+        "sys.modules.update(fastapi=None, pydantic=None, yaml=None); "
+        f"sys.argv = [{str(PROOF / 'check.py')!r}, '--help']; "
+        "runpy.run_path(sys.argv[0], run_name='__main__')"
+    )
+    done = subprocess.run(
+        [sys.executable, "-I", "-c", host],
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert done.returncode == 0, done.stderr[-800:]

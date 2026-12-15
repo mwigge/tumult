@@ -28,6 +28,7 @@ from typing import Any, TypeGuard
 
 from drlab.engine import missed_targets, objective_states, recovery_numbers
 from labkit.journal import SCORE_BAR
+from reslab.words import duration_words
 
 # The limb of Art. 9(3) for a service that supports critical or important
 # functions: service downtime over 2 hours.
@@ -38,17 +39,6 @@ NO_ALERT = (
     "No alert of the SLO fires at the error share of this outage, so nothing "
     "would detect it, and the run cannot tell how long it would last."
 )
-
-
-def duration_words(seconds: float) -> str:
-    """A time in plain units: 4.4 s, 19 min 32 s, 1 h 55 min."""
-    if seconds < 60:
-        return f"{seconds:.1f} s"
-    if seconds < 3600:
-        minutes, rest = divmod(round(seconds), 60)
-        return f"{minutes} min" + (f" {rest} s" if rest else "")
-    hours, minutes = divmod(int(seconds // 60), 60)
-    return f"{hours} h" + (f" {minutes} min" if minutes else "")
 
 
 def _number(value: object) -> TypeGuard[int | float]:

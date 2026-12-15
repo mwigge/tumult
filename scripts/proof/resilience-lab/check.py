@@ -56,7 +56,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "resilience-lab"))
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "labs/kit"))
 
 from labkit.journal_reader import read_toon  # noqa: E402
-from reslab.readout import duration_words  # noqa: E402
+from reslab.words import duration_words  # noqa: E402
 
 PROJECT = "tumult-demo"
 SHELL = "http://127.0.0.1:8088"
