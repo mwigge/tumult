@@ -2559,7 +2559,7 @@ class ChaosLabBundleTests(unittest.TestCase):
         self.assertLess(names.index("Collect tarballs"), bundle)
         self.assertLess(bundle, names.index("Generate checksums"))
         self.assertIn(
-            "sha256sum *.tar.gz *.zip > SHA256SUMS.txt",
+            "sha256sum *.tar.gz *.zip *.cdx.json > SHA256SUMS.txt",
             workflow_step("release.yml", "Generate checksums"),
         )
         release = (ROOT / ".github/workflows/release.yml").read_text()
@@ -2809,6 +2809,240 @@ class ReleaseImageTests(unittest.TestCase):
             "ghcr.io/mwigge/tumultd:9.9.9 has no image for linux/arm64. "
             "It has: linux/amd64.",
             done.stderr,
+        )
+
+
+WORKFLOWS = ROOT / ".github/workflows"
+DEPENDABOT = ROOT / ".github/dependabot.yml"
+# Folders a search for requirement and image files leaves out.
+NOT_SOURCE = {"node_modules", "target", "build", "__pycache__"}
+
+
+def workflow_files():
+    return sorted(WORKFLOWS.glob("*.yml"))
+
+
+def top_permissions(text):
+    """The permissions a workflow gives every job, by scope: {} for
+    `permissions: {}`, None when it sets none."""
+    match = re.search(r"^permissions:(.*)\n((?:  \S.*\n)*)", text, re.M)
+    if match is None:
+        return None
+    if match[1].strip() == "{}":
+        return {}
+    return dict(re.findall(r"^  ([\w-]+): (\w+)", match[2], re.M))
+
+
+def jobs_of(text):
+    """Each job of a workflow, by its id, with its text."""
+    body = re.search(r"^jobs:\n(.*)", text, re.M | re.S)[1]
+    found = re.findall(r"^  ([\w-]+):\n(.*?)(?=^  [\w-]+:\n|\Z)", body, re.M | re.S)
+    return dict(found)
+
+
+def steps_of(job):
+    """The steps of a job, each as its text."""
+    return re.split(r"^      - ", job, flags=re.M)[1:]
+
+
+def run_of(step):
+    """What a step runs: the text from its `run:` key on, or ""."""
+    match = re.search(r"^\s*(?:- )?run:(.*)", step, re.M | re.S)
+    return match[1] if match else ""
+
+
+def files_named(pattern):
+    """The files under the root whose name matches `pattern`, relative,
+    outside hidden, built and installed folders."""
+    found = []
+    for folder, dirs, files in os.walk(ROOT):
+        dirs[:] = [d for d in dirs if not d.startswith(".") and d not in NOT_SOURCE]
+        base = Path(folder).relative_to(ROOT)
+        found += [str(base / f) for f in files if re.fullmatch(pattern, f)]
+    return sorted(found)
+
+
+def dependabot_entries():
+    """Each update of .github/dependabot.yml, as its text."""
+    text = DEPENDABOT.read_text()
+    return re.split(r"^  - package-ecosystem: ", text, flags=re.M)[1:]
+
+
+def dependabot_folders(ecosystem):
+    """The folders Dependabot watches for `ecosystem`."""
+    folders = []
+    for entry in dependabot_entries():
+        if entry.split("\n", 1)[0] != ecosystem:
+            continue
+        folders += re.findall(r"^    directory: (\S+)$", entry, re.M)
+        folders += re.findall(r"^      - (/\S*)$", entry, re.M)
+    return folders
+
+
+class WorkflowSecurityTests(unittest.TestCase):
+    """Each workflow reads only by default, runs only pinned tools, and the
+    security checks of docs/security-assessment.md run on each pull
+    request."""
+
+    SECURITY = WORKFLOWS / "security.yml"
+
+    def test_every_action_names_the_tag_of_its_commit_in_a_comment(self):
+        # A commit can not move; the comment says which release it is.
+        found = 0
+        for workflow in workflow_files():
+            text = workflow.read_text()
+            for line in re.findall(r"^\s*(?:- )?uses: .*$", text, re.M):
+                found += 1
+                with self.subTest(workflow=workflow.name, line=line.strip()):
+                    self.assertRegex(
+                        line, r"uses: [\w.-]+/[\w./-]+@[0-9a-f]{40}\s+# v?[\w.-]+"
+                    )
+        self.assertGreater(found, 20)
+
+    def test_every_workflow_gives_its_jobs_read_access_only(self):
+        # A job that writes says so itself, so no other job of the
+        # workflow gets that right.
+        for workflow in workflow_files():
+            with self.subTest(workflow=workflow.name):
+                granted = top_permissions(workflow.read_text())
+                self.assertIsNotNone(granted, "no permissions at the top")
+                writes = {k: v for k, v in granted.items() if v not in ("read", "none")}
+                self.assertEqual(writes, {})
+
+    def test_only_the_code_scan_writes_security_events(self):
+        scanners = []
+        for workflow in workflow_files():
+            for name, job in jobs_of(workflow.read_text()).items():
+                if "security-events: write" in job:
+                    scanners.append((workflow.name, name))
+                    self.assertIn("github/codeql-action/analyze@", job)
+        self.assertEqual(scanners, [("security.yml", "code")])
+
+    def test_every_tool_a_workflow_downloads_is_checked_against_its_sha256(self):
+        tools = set()
+        for workflow in workflow_files():
+            for job in jobs_of(workflow.read_text()).values():
+                for step in steps_of(job):
+                    run = run_of(step)
+                    for tool in re.findall(
+                        r"github\.com/[\w.-]+/([\w.-]+)/releases", run
+                    ):
+                        tools.add(tool)
+                        with self.subTest(workflow=workflow.name, tool=tool):
+                            self.assertRegex(run, r"sha256sum (-c|--check)")
+        self.assertLessEqual({"protobuf", "oha", "gitleaks", "zizmor", "trivy"}, tools)
+
+    def test_each_pull_request_and_main_get_the_security_jobs(self):
+        text = self.SECURITY.read_text()
+        trigger = re.search(r"^on:\n(.*?)\n(?=\S)", text, re.M | re.S)[1]
+        for event in ("push:", "pull_request:", "schedule:", "workflow_dispatch:"):
+            with self.subTest(event=event):
+                self.assertIn(f"  {event}", trigger)
+        self.assertLessEqual(
+            {"secrets", "code", "python-deps", "workflows"}, set(jobs_of(text))
+        )
+
+    def test_the_secret_scan_can_read_the_whole_history(self):
+        job = jobs_of(self.SECURITY.read_text())["secrets"]
+        self.assertIn("fetch-depth: 0", job)
+        self.assertRegex(job, r'gitleaks" git --redact')
+
+    def test_the_code_scan_reads_rust_typescript_and_python(self):
+        job = jobs_of(self.SECURITY.read_text())["code"]
+        self.assertIn("language: [rust, javascript-typescript, python]", job)
+        self.assertIn("github/codeql-action/init@", job)
+
+    def test_pip_audit_reads_every_requirements_file_of_the_labs_and_services(self):
+        job = jobs_of(self.SECURITY.read_text())["python-deps"]
+        files = files_named(r"requirements.*\.txt|requirements\.lock")
+        self.assertIn("forecastd/requirements.lock", files)
+        for name in files:
+            with self.subTest(file=name):
+                self.assertRegex(job, rf"(?m)^\s+{re.escape(name)}(?: \\|; do)$")
+
+    def test_every_ignored_python_advisory_says_why(self):
+        job = jobs_of(self.SECURITY.read_text())["python-deps"]
+        lines = job.splitlines()
+        ignored = [i for i, line in enumerate(lines) if "--ignore-vuln" in line]
+        self.assertGreater(len(ignored), 0)
+        for index in ignored:
+            with self.subTest(line=lines[index].strip()):
+                above = lines[index - 1].strip()
+                self.assertTrue(above.startswith("#") or "--ignore-vuln" in above)
+
+    def test_zizmor_reads_the_workflows_and_the_dependabot_settings(self):
+        job = jobs_of(self.SECURITY.read_text())["workflows"]
+        self.assertRegex(job, r'"\$RUNNER_TEMP/zizmor/zizmor" \.\n')
+
+    def test_every_checkout_keeps_no_credential_unless_its_job_pushes(self):
+        for workflow in workflow_files():
+            for name, job in jobs_of(workflow.read_text()).items():
+                if "git push" in job:
+                    continue
+                for step in steps_of(job):
+                    if "actions/checkout@" not in step:
+                        continue
+                    with self.subTest(workflow=workflow.name, job=name):
+                        self.assertIn("persist-credentials: false", step)
+
+    def test_dependabot_merges_only_what_dependabot_opened(self):
+        # github.actor is whoever acted last on the pull request.
+        text = (WORKFLOWS / "dependabot-automerge.yml").read_text()
+        self.assertNotRegex(text, r"if: .*github\.actor")
+        self.assertIn(
+            "if: github.event.pull_request.user.login == 'dependabot[bot]'", text
+        )
+
+    def test_dependabot_watches_npm_pip_and_docker_each_week(self):
+        # The lock of forecastd is made by pip-compile with hashes, which
+        # Dependabot can not write; pip-audit reads it each week.
+        expected = {
+            "npm": files_named(r"package-lock\.json"),
+            "pip": files_named(r"requirements.*\.txt"),
+            "docker": files_named(r"Dockerfile.*"),
+        }
+        for ecosystem, files in expected.items():
+            watched = dependabot_folders(ecosystem)
+            for name in files:
+                folder = "/" + str(Path(name).parent).removeprefix(".")
+                with self.subTest(ecosystem=ecosystem, file=name):
+                    self.assertIn(folder.rstrip("/") or "/", watched)
+        for entry in dependabot_entries():
+            ecosystem = entry.split("\n", 1)[0]
+            with self.subTest(entry=ecosystem):
+                self.assertIn("    cooldown:\n      default-days: 7\n", entry)
+                if ecosystem in expected:
+                    self.assertIn("      interval: weekly\n", entry)
+                    self.assertIn("    groups:\n", entry)
+
+    def test_a_release_restores_no_cache(self):
+        # A cache another run wrote must not reach a release binary or image.
+        text = (WORKFLOWS / "release.yml").read_text()
+        for cache in ("rust-cache@", "cache: npm", "type=gha"):
+            with self.subTest(cache=cache):
+                self.assertNotIn(cache, text)
+
+    def test_each_image_is_scanned_before_the_release_tags_it(self):
+        for job in ("docker", "docker-daemon"):
+            with self.subTest(job=job):
+                names = step_names("release.yml", job)
+                scan = names.index("Scan the image")
+                self.assertLess(names.index("Build and push by digest"), scan)
+                self.assertLess(scan, names.index("Keep the digest"))
+        names = step_names("release.yml", "docker-mcp")
+        self.assertLess(names.index("Build and push"), names.index("Scan the image"))
+        self.assertIn("docker-mcp", workflow_job("release.yml", "release"))
+        scan = workflow_step("release.yml", "Scan the image")
+        self.assertIn("--severity HIGH,CRITICAL --ignore-unfixed --exit-code 1", scan)
+
+    def test_the_release_ships_an_sbom_of_the_source_and_of_each_image(self):
+        release = (WORKFLOWS / "release.yml").read_text()
+        self.assertIn('trivy" fs --format cyclonedx', release)
+        self.assertEqual(release.count('trivy" image --format cyclonedx'), 3)
+        self.assertIn("            release/*.cdx.json\n", release)
+        self.assertIn(
+            "sha256sum *.tar.gz *.zip *.cdx.json > SHA256SUMS.txt",
+            workflow_step("release.yml", "Generate checksums"),
         )
 
 
