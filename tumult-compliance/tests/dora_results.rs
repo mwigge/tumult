@@ -30,7 +30,7 @@ use tumult_compliance::oscal::{
 };
 use tumult_core::compliance::incidents::{parse, SourceFormat};
 use tumult_core::compliance::{requirement, EVIDENCE_DISCLAIMER, REQUIREMENTS_VERSION};
-use tumult_core::slo::{EventCounts, SloDefinition};
+use tumult_core::slo::{test_advice, EventCounts, SloDefinition, SloImpact, TestPolicy};
 use tumult_core::types::{Experiment, ExperimentStatus, ExperimentTarget, Journal, TestKind};
 use tumult_lake::{
     input_hash, ExerciseDetail, ExerciseType, IctFunction, IctFunctionService, IctLegalEntity,
@@ -1692,6 +1692,121 @@ fn the_results_with_feeds_keep_the_schema_name_no_person_and_link_inside_the_dae
         }
         assert!(!href.contains("://") && !href.starts_with("//"), "{href}");
     }
+    let mut uuids = Vec::new();
+    strings_at(&doc_value, "uuid", &mut uuids);
+    let unique: BTreeSet<&String> = uuids.iter().collect();
+    assert_eq!(unique.len(), uuids.len());
+}
+
+// ── What a test cost an SLO ──────────────────────────────────────────────
+
+/// The run that named the SLO of the ledger.
+const SLO_RUN: &str = "r-slo";
+
+impl Lake {
+    /// The lake with the feeds and one more passed chaos run of the
+    /// ledger, on 20 November 2026, that named the SLO of the ledger. The
+    /// test advice of the SLO was in the care band when it started, and
+    /// it burned 4 % of the error budget.
+    fn with_slo_cost() -> Self {
+        let lake = Self::with_feeds();
+        let (mut journal, definition) = run(
+            SLO_RUN,
+            "ledger cache loss",
+            TestKind::Chaos,
+            "ledger",
+            day(2026, 11, 20),
+            true,
+        );
+        journal.slo_impacts = vec![SloImpact {
+            slo_id: SLO.into(),
+            objectives: vec!["answers".into()],
+            target: 0.99,
+            window_days: 28,
+            probes: vec![],
+            valid_events: 100,
+            bad_events: 4,
+            burn_rate: Some(4.0),
+            budget_burned: Some(0.04),
+            downtime_seen_s: Some(0.0),
+            recovered: None,
+            rts: None,
+            advice_at_start: Some(test_advice(0.4, 0.5, &TestPolicy::default())),
+        }];
+        {
+            let writer = lake.store.writer().unwrap();
+            assert!(writer.ingest_journal(&journal, Some(&definition)).unwrap());
+        }
+        lake
+    }
+}
+
+#[test]
+fn a_testing_row_cites_the_slo_its_run_named_with_the_band_at_start_and_the_budget_burned() {
+    let lake = Lake::with_slo_cost();
+    let doc = lake.results(None, None);
+    let result = the_result(&doc);
+    let run_link = format!("/api/experiments/{SLO_RUN}");
+    let slo_link = format!("/api/slos/{SLO}");
+
+    for row in ["dora.art24.6", "dora.art25.1"] {
+        let o = observation(result, row, "cif-0001");
+
+        assert_eq!(
+            cited(&doc, o),
+            [
+                ("run", SLO_RUN, vec![run_link.as_str()]),
+                ("slo", SLO, vec![slo_link.as_str()]),
+            ],
+            "{row}"
+        );
+        let slo = cited_evidence(o)[1];
+        assert_eq!(prop(&slo.props, "slo-id"), Some(SLO), "{row}");
+        assert_eq!(prop(&slo.props, "band-at-start"), Some("care"), "{row}");
+        assert_eq!(prop(&slo.props, "budget-burned"), Some("0.04"), "{row}");
+        assert_eq!(
+            prop(&slo.props, "value"),
+            None,
+            "{row}: it gives the cell nothing"
+        );
+        assert_eq!(
+            slo.description,
+            "The SLO ledger-availability that the run r-slo named. Its test advice was in \
+             the care band when the run started, and the run burned 4 % of its error budget.",
+            "{row}"
+        );
+    }
+}
+
+#[test]
+fn a_row_outside_art_24_and_25_does_not_cite_the_slo_its_run_named() {
+    let lake = Lake::with_slo_cost();
+    let doc = lake.results(None, None);
+    let result = the_result(&doc);
+
+    let o = observation(result, "dora.art11.4", "cif-0001");
+
+    let run_link = format!("/api/experiments/{SLO_RUN}");
+    assert_eq!(cited(&doc, o), [("run", SLO_RUN, vec![run_link.as_str()])]);
+}
+
+#[test]
+fn the_results_with_the_slo_a_run_named_keep_the_schema_and_one_resource_per_slo() {
+    let lake = Lake::with_slo_cost();
+    let doc = lake.results(None, None);
+    let doc_value = value(&doc);
+
+    let found = problems(&schema(), &doc_value);
+    assert!(found.is_empty(), "{}", found.join("\n"));
+    let slo_uuid = named_uuid(&format!("evidence/slo/{SLO}"));
+    let slos = resources(&doc)
+        .iter()
+        .filter(|r| r.uuid == slo_uuid)
+        .count();
+    assert_eq!(
+        slos, 1,
+        "the SLO rows and the run cite one resource of the SLO"
+    );
     let mut uuids = Vec::new();
     strings_at(&doc_value, "uuid", &mut uuids);
     let unique: BTreeSet<&String> = uuids.iter().collect();

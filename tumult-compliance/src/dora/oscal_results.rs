@@ -28,9 +28,13 @@
 //!   the cell, and the article view of Tumult, which lists every piece of
 //!   evidence behind the cell. A row of incidents, of SLOs or of the
 //!   register of information reads no run: it cites each incident, SLO or
-//!   import of the register it reads, with what that gives the cell. The
-//!   link to the article view repeats the view the request asked for: its
-//!   legal entity, profile, environment and year.
+//!   import of the register it reads, with what that gives the cell. In
+//!   a row of Art. 24 or Art. 25, each active SLO the run named follows
+//!   the run, with the band of its test advice when the run started and
+//!   the share of its error budget the run burned: why the test ran then
+//!   and what it cost. It gives the cell no value. The link to the article
+//!   view repeats the view the request asked for: its legal entity,
+//!   profile, environment and year.
 //! - **Risks.** Each failed test of a function is a risk: open until a
 //!   later run of the same test passes, then closed. It points to the
 //!   observation of the function on remediation and re-tests (Art. 24(5)).
@@ -71,7 +75,7 @@
 //! | service | `supports`, `observed` |
 //! | activity | `requirement-id` |
 //! | observation | `requirement-id`, `function-id`, `state`, `evidence-status`, `expected-status`, `value`, `streak-days` |
-//! | relevant evidence | `value`, `age-days` |
+//! | relevant evidence | `value`, `age-days`; for an SLO a run named: `slo-id`, `band-at-start`, `budget-burned` |
 //! | run or record | `evidence-id`, `source`, `kind`, `exercise-type`, `outcome`, `at` |
 //! | incident, SLO or import | `evidence-id`, `source`, `at` |
 //! | risk | `function-id`, `evidence-id`, `failed-at`, `re-tests`, `closed-at` |
@@ -86,10 +90,12 @@ use uuid::Uuid;
 use super::coverage::{CellState, Matrix, MatrixCell, MatrixRow, Scored};
 use super::loader::Loaded;
 use super::model::{
-    day_of, format_day, Evidence, FeedRecord, FeedSource, Function, Service, Source, DAY_NS,
+    day_of, format_day, Evidence, FeedRecord, FeedSource, Function, Service, SloCost, Source,
+    DAY_NS,
 };
 use super::oscal_catalog::{self, document_uuid, namespace, ExportError, ProfileKind};
 use super::report::{cell_state, SCOPE_NOTE};
+use super::slo::{self, percent};
 use super::status;
 use super::year::{function_year, Finding, Year};
 use crate::oscal::{
@@ -567,12 +573,15 @@ impl<'v, 'a> View<'v, 'a> {
             "streak-days",
             cell.streak_days.to_string(),
         ));
-        let mut evidence: Vec<RelevantEvidence> = cell
-            .cell
-            .best
-            .iter()
-            .map(|best| best_evidence(best, cited))
-            .collect();
+        let mut evidence = Vec::new();
+        if let Some(best) = cell.cell.best.as_ref() {
+            evidence.push(best_evidence(best, cited));
+            if slo::cites_costs(req) {
+                for cost in &best.evidence.slos {
+                    evidence.push(self.slo_cost(best.evidence, cost, cited));
+                }
+            }
+        }
         let records = self.matrix.ctx.feed_records(req, function, self.as_of());
         evidence.extend(
             records
@@ -619,6 +628,53 @@ impl<'v, 'a> View<'v, 'a> {
         };
         observation.uuid = document_uuid(&observation)?;
         Ok(observation)
+    }
+
+    /// An SLO that `run` named, with the band of its test advice when the
+    /// run started and the share of its error budget the run burned. It
+    /// says why the test ran then and what it cost, and gives the cell no
+    /// value. The SLO in the back matter is the one an SLO row cites.
+    fn slo_cost(
+        &self,
+        run: &Evidence,
+        cost: &'a SloCost,
+        cited: &mut Cited<'a>,
+    ) -> RelevantEvidence {
+        let record = FeedRecord {
+            source: FeedSource::Slo,
+            id: &cost.slo_id,
+            at_ns: self.as_of(),
+            age_days: 0,
+            outcome: "named",
+            v: 0.0,
+        };
+        let uuid = cited.cite_record(record, self.lei());
+        let band = cost.band_at_start.as_deref().map_or_else(
+            || "Its test advice when the run started was not kept".to_owned(),
+            |band| format!("Its test advice was in the {band} band when the run started"),
+        );
+        let burned = cost.budget_burned.map_or_else(
+            || "the share of its error budget the run burned was not read".to_owned(),
+            |burned| format!("the run burned {} of its error budget", percent(burned)),
+        );
+        let mut props = vec![Property::tumult("slo-id", &cost.slo_id)];
+        props.extend(
+            cost.band_at_start
+                .iter()
+                .map(|band| Property::tumult("band-at-start", band)),
+        );
+        props.extend(
+            cost.budget_burned
+                .map(|burned| Property::tumult("budget-burned", share(burned))),
+        );
+        RelevantEvidence {
+            href: Some(format!("#{uuid}")),
+            description: format!(
+                "The SLO {} that the run {} named. {band}, and {burned}.",
+                cost.slo_id, run.id
+            ),
+            props: kept(props),
+        }
     }
 
     /// The article view of Tumult for one function: every piece of
