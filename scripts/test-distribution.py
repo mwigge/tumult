@@ -2894,8 +2894,11 @@ class WorkflowSecurityTests(unittest.TestCase):
             for line in re.findall(r"^\s*(?:- )?uses: .*$", text, re.M):
                 found += 1
                 with self.subTest(workflow=workflow.name, line=line.strip()):
+                    # A version, not a branch such as stable or master:
+                    # a branch moves away from the commit it names.
                     self.assertRegex(
-                        line, r"uses: [\w.-]+/[\w./-]+@[0-9a-f]{40}\s+# v?[\w.-]+"
+                        line,
+                        r"uses: [\w.-]+/[\w./-]+@[0-9a-f]{40}\s+# v?\d[\w.-]*(\s|$)",
                     )
         self.assertGreater(found, 20)
 
@@ -3021,6 +3024,18 @@ class WorkflowSecurityTests(unittest.TestCase):
         for cache in ("rust-cache@", "cache: npm", "type=gha"):
             with self.subTest(cache=cache):
                 self.assertNotIn(cache, text)
+        # setup-node caches the package manager of package.json by itself
+        # unless told not to.
+        steps = re.findall(r"uses: actions/setup-node@.*\n((?:\s{8,}.*\n)*)", text)
+        self.assertGreater(len(steps), 0)
+        for step in steps:
+            with self.subTest(step=step):
+                self.assertIn("package-manager-cache: false", step)
+
+    def test_the_code_scan_leaves_out_test_code(self):
+        # Tests hold made-up passwords and keys on purpose.
+        config = (ROOT / ".github/codeql/codeql-config.yml").read_text()
+        self.assertIn("  - '**/tests/**'\n", config)
 
     def test_each_image_is_scanned_before_the_release_tags_it(self):
         for job in ("docker", "docker-daemon"):
