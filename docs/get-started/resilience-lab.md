@@ -37,7 +37,7 @@ lab, the DR lab and the chaos lab find their targets as they left them.
 ## The lessons
 
 Do the lessons in order: each one opens the next. The time is the time of
-the run, or of the reading for the last lesson.
+the run, or of the reading for lesson 5.
 
 | # | Lesson | What you learn | Time | After it |
 |---|---|---|---|---|
@@ -46,10 +46,11 @@ the run, or of the reading for the last lesson.
 | 3 | [A timeout and a fallback](resilience-lesson-slow-third-party.md#6-run-a-timeout-and-a-fallback) | A timeout bounds each wait, a fallback keeps the checkout working, and a breaker stops the waiting: the p95 stays near the baseline | 1 minute | As after lesson 2 |
 | 4 | [The GameDay](resilience-lesson-gameday.md) | A GameDay is a plan, not a button: a run sheet and a forecast first, then a slow third party and a failover under one shared load, and one score. A shared load gives the day its load impact, but no run has windows of its own | 3 minutes | As after lessons 1 and 2 |
 | 5 | [Read the evidence](resilience-lesson-read-the-evidence.md) | Evidence is the output of a test: the same runs feed the DR page of the shop, the GameDays page and the DORA view of Tumult Learning Lab, with their targets, what they cost and the rows they count for | 10 minutes of reading | Nothing runs, so nothing is put back |
+| 6 | [From budget to evidence](resilience-lesson-budget-to-evidence.md) | The error budget says how hard you may test now: read the test advice of the SLO, pick the test it allows, run it, and find it under Art. 25 of the DORA view | 1 minute | As after lesson 2 |
 
 After each run the lab puts the targets back itself, also after a run that
-failed or that you stopped. Your runs stay in Krönika, so the last lesson
-can read them.
+failed or that you stopped. Your runs stay in Krönika, so lesson 5 can
+read them.
 
 ## Before you start
 
@@ -81,10 +82,11 @@ See [Reset a lab](reset-a-lab.md).
 | Failed checkouts in each window | For Payday failover: one bar for each 2 second window of the load; the windows that saw the outage are marked |
 | The p95 of each window | For a slow third party: one bar for each 2 second window; the windows over the promise of the p95 are marked |
 | What the outage cost the SLO | The share of the error budget, and the outage read against the duration threshold of RTS 2024/1772, in plain words |
-| The SLO lab-checkout-availability | What the run did to the SLO of the shop, the one SLO file of the performance lab, from `tumult slo check`: met or missed, in words. A GameDay holds many runs, so its line says to read each run in Krönika |
+| The SLO lab-checkout-availability | What the run did to the SLO of the shop, the one SLO file of the performance lab, from `tumult slo check`: met or missed, in words, with the test advice of the run alone. A GameDay holds many runs, so its line says to read each run in Krönika |
 | How Tumult measured it | Each step of the run, and for a failover the checkouts that start and stop the RTO clock |
 | The promises, judged | Each objective of the run, met or breached, with what the run measured |
-| Your prediction | What you predicted, the answer and why |
+| Your prediction | What you predicted, the answer and why. In lesson 6, the test you picked |
+| The test advice when the run started | For lesson 6: the band of the SLO of the checkout when the run started, as Krönika gave it, and why |
 | What an auditor reads | What the run shows as evidence |
 | The run sheet | For the GameDay: the hypothesis, the blast radius and the abort criteria of each run, and the roles of the day |
 | Score, load impact, RTO, RPO | For the GameDay: the score of the day against the bar of 0.90, the share of the checkouts of the shared load that worked, and the failover |

@@ -133,10 +133,13 @@ the output of tumult slo check in a terminal. -->
 
 Under **Saved in Krönika**, select **Open the run in Krönika**. Its panel
 **SLO budget** shows the share of the budget the run spent. The page
-**SLOs** of Krönika lists `lab-checkout-availability` as a draft of the
+**SLOs** of Krönika lists `lab-checkout-availability` as active in the
 environment `lab`, for Checkout, lab-0001, of Tumult Learning Lab, next
-to the SLOs of the DR lab and the chaos lab. The demo stack saves them at
-its start. The user `learner` sees them; Demo Firm counts none of them.
+to the SLOs of the DR lab and the chaos lab. The demo stack makes them
+active at its start: admin saves each SLO, and the user `reviewer`
+activates it, as the one who saves an SLO may not activate it. So they
+count for the DORA view of Tumult Learning Lab. The user `learner` sees
+them; Demo Firm counts none of them.
 
 <!-- Screenshot to come: docs/images/3.0/screenshots/perf-slo-kronika.png,
 the SLO of the shop on the SLOs page of Krönika. -->
