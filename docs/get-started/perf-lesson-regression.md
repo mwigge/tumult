@@ -1,7 +1,7 @@
 ---
 title: Catch a regression between builds
 parent: The performance lab
-grand_parent: Get started
+grand_parent: Learn labs
 nav_order: 6
 summary: "Put the load of your baseline on a new build, and read what tumult perf says about it"
 ---

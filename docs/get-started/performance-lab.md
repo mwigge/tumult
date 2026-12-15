@@ -1,7 +1,7 @@
 ---
 title: The performance lab
-parent: Get started
-nav_order: 8
+parent: Learn labs
+nav_order: 4
 has_children: true
 summary: "Put a small shop under load with oha, and learn to read throughput, p95, p99, capacity, a fault, a regression between builds and the DORA evidence of your runs"
 ---

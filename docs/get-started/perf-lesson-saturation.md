@@ -1,7 +1,7 @@
 ---
 title: Find the capacity of the shop
 parent: The performance lab
-grand_parent: Get started
+grand_parent: Learn labs
 nav_order: 4
 summary: "Run 32 users against 8 workers and see throughput stop at the capacity while each checkout waits longer"
 ---

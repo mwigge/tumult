@@ -1,7 +1,7 @@
 ---
 title: Read your runs as DORA evidence
 parent: The performance lab
-grand_parent: Get started
+grand_parent: Learn labs
 nav_order: 8
 summary: "Find your runs of the shop in the row of RTS 2024/1774 Art. 9, in the DORA view of Tumult Learning Lab"
 ---

@@ -1,7 +1,7 @@
 ---
 title: A missed target
 parent: The DR lab
-grand_parent: Get started
+grand_parent: Learn labs
 nav_order: 3
 summary: "Restore a backup that is older than the RPO allows, and read the miss as Tumult and an auditor read it"
 ---

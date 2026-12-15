@@ -48,7 +48,8 @@ The run rows are the rows of one run: see
 | A journal import, telemetry, a manual record | A script, any OTLP sender, an operator | See [runs that arrive without being run](#runs-that-arrive-without-being-run) | Below |
 | The CI gate | A CI job | A row in `service_changes` from `tumult change record`. The gate runs nothing | [Re-test after a change](retest-after-change.md) |
 | `tumult recommend` | A person | None. It prints drafts and runs nothing. With `--generate-experiments <DIR>`, it writes the drafts of an agent to that folder | [CLI reference](cli-reference.md#tumult-recommend) |
-| Chaos Lab | A learner in a browser | None. The lab runs `tumult run --no-ingest` | [Chaos Lab README](https://github.com/mwigge/tumult/blob/main/chaos-lab/README.md) |
+| A learn lab of the demo stack | A learner in a browser | The run rows in the environment `lab`, written by `tumultd`: the lab runs `tumult run` with the token of `lab-runner`. The tour runs through MCP `tumult_run_experiment`, in the environment `demo` | [Where a lab run goes](../get-started/learn-labs.md#where-a-lab-run-goes) |
+| The chaos lab alone | A learner in a browser | None. The lab runs `tumult run --no-ingest` | [Chaos Lab README](https://github.com/mwigge/tumult/blob/main/chaos-lab/README.md) |
 
 ## What each path does not do
 
@@ -61,7 +62,7 @@ The run rows are the rows of one run: see
 | A CLI or MCP run | Ask for approval | Risk tiers and approvals hold for daemon runs only. |
 | The MCP server | Dry-run a plan | An agent cannot see the plan or the tier of a run before it starts. |
 | Autopilot | Run beside `tumultd` on the same lake | It opens the lake for writing. |
-| Chaos Lab | Store its runs | Lab work does not show in Krönika. |
+| The chaos lab alone | Store its runs | Lab work does not show in Krönika. In the demo stack, the labs store their runs. |
 
 ## Runs that arrive without being run
 

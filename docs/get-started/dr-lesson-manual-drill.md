@@ -1,7 +1,7 @@
 ---
 title: A drill by hand
 parent: The DR lab
-grand_parent: Get started
+grand_parent: Learn labs
 nav_order: 6
 summary: "Restore the last backup by hand, record the drill in Krönika, and let the reviewer verify it"
 ---

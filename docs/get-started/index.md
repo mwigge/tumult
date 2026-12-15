@@ -173,8 +173,8 @@ and deletes the data too, the SigNoz account and dashboards included.
   run lands, and who sees it.
 - [Reset a lab](reset-a-lab.md): set a learn lab back to its start.
 - [Your first experiment](first-experiment.md): test your own service.
-- [Learn labs](learn-labs.md): learn in your browser, and what the labs
-  hold now.
+- [Learn labs](learn-labs.md): every lab, what it teaches, and where its
+  runs go.
 - [Platform walkthrough](../guides/platform-walkthrough.md): every page of
   the web UI.
 - [How a run works](../guides/execution-flow.md) and the
