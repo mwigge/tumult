@@ -49,6 +49,9 @@ fn float_noise_at_an_edge_does_not_move_the_band() {
     assert_eq!(band(0.2 - 1e-12, 0.0), TestBand::Care);
     assert_eq!(band(1.0, 14.4 - 1e-12), TestBand::Freeze);
     assert_eq!(band(1e-12, 0.0), TestBand::Freeze);
+    // The room for error itself still keeps the band.
+    assert_eq!(band(0.5 - 1e-9, 1.0 + 1e-9), TestBand::Room);
+    assert_eq!(band(0.2 - 1e-9, 0.0), TestBand::Care);
     // A real step past an edge still moves the band.
     assert_eq!(band(0.5 - 1e-6, 0.0), TestBand::Care);
     assert_eq!(band(1.0, 1.0 + 1e-6), TestBand::Care);
