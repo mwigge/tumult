@@ -74,6 +74,11 @@ release.
 
 Measured use in all: measured at release.
 
+Each address above has the port the stack takes by default. A setting in
+`.env` moves each port, and `make demo` checks them all before it deletes
+or builds anything: see
+[A port is already allocated](demo/README.md#a-port-is-already-allocated).
+
 The install also starts the test targets of `docker/docker-compose.yml`
 (`make up-targets`), for `tumult run examples/...`. They have no memory
 limit, and their ports are open on every address of the machine.
