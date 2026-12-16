@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/mwigge/tumult/actions/workflows/ci.yml/badge.svg)](https://github.com/mwigge/tumult/actions/workflows/ci.yml)
 [![Coverage](https://github.com/mwigge/tumult/actions/workflows/coverage.yml/badge.svg)](https://github.com/mwigge/tumult/actions/workflows/coverage.yml)
-![Version](https://img.shields.io/badge/version-3.1.0-brightgreen)
+![Version](https://img.shields.io/badge/version-3.1.1-brightgreen)
 ![Rust](https://img.shields.io/badge/rust-1.92.0%2B-orange)
 ![License](https://img.shields.io/badge/license-Apache--2.0-blue)
 
@@ -107,8 +107,8 @@ make down         # stop the test targets, keep their data
 Each lab page has a **Reset the lab** button that sets its target back
 without a restart. See [Reset a lab](docs/get-started/reset-a-lab.md).
 `make lab-check` is the check of the learn labs: it starts the stack from
-nothing, runs the lessons of each lab (the tour, the chaos lab and the
-performance lab), resets each lab and checks that the lab runs stay apart
+nothing, runs the lessons of each lab (the tour, the chaos, performance, DR
+and resilience labs), resets each lab and checks that the lab runs stay apart
 from Demo Firm. Last, it walks the first-time journey in a browser; set
 `LAB_BROWSER_PYTHON` to a Python with Playwright for that part.
 
@@ -217,46 +217,6 @@ web UI Krönika, a CI gate and PDF reports show what it means.
 
 [More pictures](https://tumult.rs/guides/platform-walkthrough.html).
 
-## GameDays with a score
-
-| ![The scoreboard of a GameDay: the latest score 0.92 and gold, the achievements and the campaign history](docs/images/3.0/screenshots/gameday-scoreboard.png) | ![The GameDays list with each score, one stopped after 2 of 3 steps, and the team leaderboard](docs/images/3.0/screenshots/gamedays-board.png) |
-|---|---|
-| **Scoreboard.** Score, medal, achievements and every campaign. | **Team leaderboard.** Each GameDay and each team. |
-
-- **Plan the day** in Krönika in five steps: the goal, the experiments,
-  the targets, the medals and the frame of the day.
-- **Win a medal.** Each campaign scores against 0.90: gold, silver or
-  bronze. A campaign that stops scores the share it ran.
-- **Play as teams.** Each step scores for the team that owns its
-  experiment.
-- **From the CLI too.** `tumult gameday run` lands on the same board when
-  `TUMULT_DAEMON_URL` and an operator token in `TUMULT_DAEMON_TOKEN` are
-  set.
-
-```mermaid
-flowchart LR
-  accTitle: How the score of a GameDay campaign is made
-  accDescr: Four parts come from the steps of a campaign, weighed 30, 25, 25 and 20 percent. The sum is multiplied by the share of the plan that ran, and the result gives the medal.
-  parts["Pass rate 30%<br/>recovery in time 25%<br/>held under load 25%<br/>compliance covered 20%"] --> share["Times the share<br/>of the plan that ran"]
-  share --> medal["Gold from 0.90<br/>silver from 0.75<br/>bronze from 0.50"]
-```
-
-Read the [GameDays guide](https://tumult.rs/guides/gamedays.html).
-
-## The Star Map says what each thing is
-
-| ![A host selected on the Star Map, with its addresses and operating system in the drawer](docs/images/3.0/screenshots/starmap-host.png) | ![A stateful set, its pod, the container of the pod and the node the pod runs on](docs/images/3.0/screenshots/starmap-entities.png) |
-|---|---|
-| **A host.** Its addresses, operating system and cloud. | **Every entity.** Nodes, workloads, pods and containers. |
-
-- **Hosts, services and databases** show what telemetry said: addresses,
-  ports, versions, the database and its instance. Nothing checks them.
-- **Every entity** of entity events is on the map, with its liveness.
-- **A topology file** loads while the daemon runs: `POST /api/topology`.
-
-Read [Star Map data](https://tumult.rs/guides/star-map-data.html) and the
-[3.1.0 notes](https://tumult.rs/releases/3.1.0.html).
-
 ## Learn labs
 
 Learn resilience testing in your browser, with the real Tumult engine, on
@@ -298,7 +258,66 @@ flowchart LR
 ![A lab run in Krönika, in the environment lab](docs/images/3.0/screenshots/kronika-lab-run.png)
 
 Read [Learn labs](https://tumult.rs/get-started/learn-labs.html): a page
-for each lab, reset and troubleshooting.
+for each lab, reset and troubleshooting. And the
+[3.1.1 notes](https://tumult.rs/releases/3.1.1.html).
+
+## From SLO to DORA evidence
+
+| ![The page of an SLO in Krönika: its test advice care, and the tests of this SLO with the band at their start and the budget each burned](docs/images/3.0/screenshots/kronika-budget-slo.png) | ![The evidence of Art. 25(1) on the DORA view: each run with the SLO it named, the band at its start and the budget it burned](docs/images/3.0/screenshots/kronika-budget-art25.png) |
+|---|---|
+| **Test advice.** How hard you may test now, from the error budget. | **DORA evidence.** Each run with its SLO and what it cost. |
+
+- **Test advice.** Each SLO gets a band, room, care, protect or freeze,
+  from its budget left and the burn rate of the last day.
+- **A run keeps it.** A run that names an SLO keeps the band at its start
+  and the budget it burned.
+- **DORA cites it.** Art. 24 and 25, the OSCAL results and the testing
+  year report say why a test ran then and what it cost.
+- **Freeze can hold a run.** A scheduled run waits when its SLO is in
+  freeze and sets `freeze_holds: true`.
+
+Read [From SLO to DORA evidence](https://tumult.rs/concepts/slo-to-dora-evidence.html)
+and the [3.1.1 notes](https://tumult.rs/releases/3.1.1.html).
+
+## GameDays with a score
+
+| ![The scoreboard of a GameDay: the latest score 0.92 and gold, the achievements and the campaign history](docs/images/3.0/screenshots/gameday-scoreboard.png) | ![The GameDays list with each score, one stopped after 2 of 3 steps, and the team leaderboard](docs/images/3.0/screenshots/gamedays-board.png) |
+|---|---|
+| **Scoreboard.** Score, medal, achievements and every campaign. | **Team leaderboard.** Each GameDay and each team. |
+
+- **Plan the day** in Krönika in five steps: the goal, the experiments,
+  the targets, the medals and the frame of the day.
+- **Win a medal.** Each campaign scores against 0.90: gold, silver or
+  bronze. A campaign that stops scores the share it ran.
+- **Play as teams.** Each step scores for the team that owns its
+  experiment.
+- **From the CLI too.** `tumult gameday run` lands on the same board when
+  `TUMULT_DAEMON_URL` and an operator token in `TUMULT_DAEMON_TOKEN` are
+  set.
+
+```mermaid
+flowchart LR
+  accTitle: How the score of a GameDay campaign is made
+  accDescr: Four parts come from the steps of a campaign, weighed 30, 25, 25 and 20 percent. The sum is multiplied by the share of the plan that ran, and the result gives the medal.
+  parts["Pass rate 30%<br/>recovery in time 25%<br/>held under load 25%<br/>compliance covered 20%"] --> share["Times the share<br/>of the plan that ran"]
+  share --> medal["Gold from 0.90<br/>silver from 0.75<br/>bronze from 0.50"]
+```
+
+Read the [GameDays guide](https://tumult.rs/guides/gamedays.html).
+
+## The Star Map says what each thing is
+
+| ![A host selected on the Star Map, with its addresses and operating system in the drawer](docs/images/3.0/screenshots/starmap-host.png) | ![A stateful set, its pod, the container of the pod and the node the pod runs on](docs/images/3.0/screenshots/starmap-entities.png) |
+|---|---|
+| **A host.** Its addresses, operating system and cloud. | **Every entity.** Nodes, workloads, pods and containers. |
+
+- **Hosts, services and databases** show what telemetry said: addresses,
+  ports, versions, the database and its instance. Nothing checks them.
+- **Every entity** of entity events is on the map, with its liveness.
+- **A topology file** loads while the daemon runs: `POST /api/topology`.
+
+Read [Star Map data](https://tumult.rs/guides/star-map-data.html) and the
+[3.1.0 notes](https://tumult.rs/releases/3.1.0.html).
 
 ## DORA data exchange
 
@@ -443,15 +462,19 @@ More in the [MCP guide](https://tumult.rs/guides/mcp-guide.html).
 
 ## Upgrading
 
-Read the [3.1.0 notes](https://tumult.rs/releases/3.1.0.html) first.
-3.1.0 keeps the lake at v33: replace the binaries and restart `tumultd`.
-`make demo` stops a Krönika of 3.0.10 or earlier and keeps its data; the
-new stack starts with new demo data. Give Docker 9.4 GB of memory, or
-5.4 GB with `SIGNOZ=0`.
+Read the [3.1.1 notes](https://tumult.rs/releases/3.1.1.html) first.
+3.1.1 moves the lake from v33 to v34. Back up the lake, replace the
+binaries and restart: the first open copies the lake to
+`lake.duckdb.v33-to-v34.bak`, then upgrades it. A 3.1.0 build refuses a
+v34 lake. `make demo` needs the Docker Buildx plugin and adds a random
+`TUMULT_MCP_TOKEN` to `.env`. Give Docker 11.4 GB of memory, or 7.4 GB
+with `SIGNOZ=0`.
 
-From 3.0.9 or earlier, read the
-[3.0.10 notes](https://tumult.rs/releases/3.0.10.html) too: 3.0.10 moves
-the lake from v28 to v33, after a copy. Read
+From 3.0.10 or earlier, read the
+[3.1.0 notes](https://tumult.rs/releases/3.1.0.html) too: `make demo`
+stops a Krönika of 3.0.10 or earlier and keeps its data. From 3.0.9 or
+earlier, read the [3.0.10 notes](https://tumult.rs/releases/3.0.10.html)
+as well: 3.0.10 moves the lake from v28 to v33, after a copy. Read
 [the lake and its upgrades](https://tumult.rs/operate/lake.html).
 
 ## Security
