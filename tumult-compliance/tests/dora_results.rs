@@ -1778,6 +1778,75 @@ fn a_testing_row_cites_the_slo_its_run_named_with_the_band_at_start_and_the_budg
     }
 }
 
+/// An older passed chaos run of the ledger, on 10 November 2026, that
+/// also named the SLO of the ledger: it started in the protect band and
+/// burned 2 % of the error budget.
+const OLDER_SLO_RUN: &str = "r-slo-older";
+
+impl Lake {
+    /// [`Lake::with_slo_cost`], with the older run that named the SLO too.
+    fn with_two_slo_costs() -> Self {
+        let lake = Self::with_slo_cost();
+        let (mut journal, definition) = run(
+            OLDER_SLO_RUN,
+            "ledger cache loss",
+            TestKind::Chaos,
+            "ledger",
+            day(2026, 11, 10),
+            true,
+        );
+        journal.slo_impacts = vec![SloImpact {
+            slo_id: SLO.into(),
+            objectives: vec!["answers".into()],
+            target: 0.99,
+            window_days: 28,
+            probes: vec![],
+            valid_events: 100,
+            bad_events: 2,
+            burn_rate: Some(2.0),
+            budget_burned: Some(0.02),
+            downtime_seen_s: Some(0.0),
+            recovered: None,
+            rts: None,
+            advice_at_start: Some(test_advice(0.1, 0.5, &TestPolicy::default())),
+        }];
+        {
+            let writer = lake.store.writer().unwrap();
+            assert!(writer.ingest_journal(&journal, Some(&definition)).unwrap());
+        }
+        lake
+    }
+}
+
+#[test]
+fn a_testing_row_cites_the_slo_cost_of_each_run_of_the_cell_not_only_the_best() {
+    let lake = Lake::with_two_slo_costs();
+    let doc = lake.results(None, None);
+    let result = the_result(&doc);
+
+    for row in ["dora.art24.6", "dora.art25.1"] {
+        let o = observation(result, row, "cif-0001");
+
+        let costs: Vec<&str> = cited_evidence(o)
+            .into_iter()
+            .filter(|e| prop(&e.props, "slo-id") == Some(SLO))
+            .map(|e| e.description.as_str())
+            .collect();
+        assert_eq!(
+            costs,
+            [
+                "The SLO ledger-availability that the run r-slo named. Its test advice was in \
+                 the care band when the run started, and the run burned 4 % of its error \
+                 budget.",
+                "The SLO ledger-availability that the run r-slo-older named. Its test advice \
+                 was in the protect band when the run started, and the run burned 2 % of its \
+                 error budget.",
+            ],
+            "{row}"
+        );
+    }
+}
+
 #[test]
 fn a_row_outside_art_24_and_25_does_not_cite_the_slo_its_run_named() {
     let lake = Lake::with_slo_cost();
