@@ -86,7 +86,9 @@ ACTIVATION_TOKEN_NAME = "lab-setup activates the lab SLOs"
 ACTIVATION_TOKEN_S = 300
 LAB_ENVIRONMENT = "lab"
 # The labs run as 10001; the token is theirs, the folder stays root's.
-LAB_OWNER = (10001, 10001)
+# The labs read a token as its owner, and lab-setup, which runs as root
+# with no DAC capability, reads it back at the next start as its group.
+LAB_OWNER = (10001, 0)
 DIRECTORY_OWNER = (0, 10001)
 TIMEOUT_S = 10
 
@@ -246,7 +248,7 @@ def _token(
     owner: tuple[int, int],
 ) -> str:
     """Keep the token of `user` the daemon knows, or write a new one."""
-    if path.is_file() and client.knows(path.read_text(encoding="utf-8").strip(), user):
+    if path.is_file() and client.knows(_read_token(path), user):
         return f"kept the token of {user.name}"
     status, answer = client.request(
         "/api/tokens", {"name": user.name, "user_id": user_id}
@@ -262,6 +264,18 @@ def _token(
     if user.name == LEARNER:
         return f"made the token of {LEARNER} for the drill of the DR lab"
     return f"made the token of {user.name} for the labs"
+
+
+def _read_token(path: Path) -> str:
+    """The token in `path`, or "" when setup may not read it.
+
+    A token of a start before 3.1.1 was for user 10001 alone; setup writes
+    a new one in its place.
+    """
+    try:
+        return path.read_text(encoding="utf-8").strip()
+    except PermissionError:
+        return ""
 
 
 def _refusal(step: str, status: int, answer: dict) -> str:
@@ -798,13 +812,13 @@ def _json(data: bytes) -> dict:
 
 
 def _publish(path: Path, token: str, owner: tuple[int, int]) -> None:
-    """Write the token for the labs alone, in one step."""
+    """Write the token for the labs and the next setup alone, in one step."""
     temporary = path.with_name(path.name + ".tmp")
     temporary.unlink(missing_ok=True)
-    descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o640)
     with os.fdopen(descriptor, "w") as handle:
         handle.write(token + "\n")
-    os.chmod(temporary, 0o600)
+    os.chmod(temporary, 0o640)
     os.chown(temporary, *owner)
     temporary.replace(path)
 

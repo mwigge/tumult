@@ -307,7 +307,7 @@ def test_a_first_start_makes_the_lab_users_and_the_token_of_lab_runner(
     assert daemon.users["reviewer"]["password"] == PASSWORDS["reviewer"]
     token = (tmp_path / "lab-runner.token").read_text().strip()
     assert daemon.tokens[token] == daemon.users["lab-runner"]["id"]
-    assert (tmp_path / "lab-runner.token").stat().st_mode & 0o777 == 0o600
+    assert (tmp_path / "lab-runner.token").stat().st_mode & 0o777 == 0o640
     assert tmp_path.stat().st_mode & 0o777 == 0o750
     assert not list(tmp_path.glob("*.tmp"))
     assert said == [
@@ -327,7 +327,7 @@ def test_the_drill_of_the_dr_lab_gets_a_token_of_learner_and_none_of_reviewer(
     # The lab enters the record of a drill as learner, with no more power
     # than learner has: an operator of the environment lab.
     assert daemon.tokens[token] == daemon.users["learner"]["id"]
-    assert (tmp_path / "learner.token").stat().st_mode & 0o777 == 0o600
+    assert (tmp_path / "learner.token").stat().st_mode & 0o777 == 0o640
     # The reviewer verifies in Krönika: the labs get no token of reviewer.
     assert sorted(path.name for path in tmp_path.iterdir()) == [
         "lab-runner.token",
@@ -375,6 +375,26 @@ def test_a_user_that_is_there_gets_the_role_and_scope_of_the_lab_again(
     assert roles(daemon)["lab-runner"] == ("operator", [])
     assert daemon.users["learner"]["password"] == "kept-password-1"
     assert "set the role and environments of learner" in said
+
+
+def test_the_tokens_belong_to_the_lab_user_and_the_group_setup_reads_with():
+    # lab-setup runs as root with no DAC capability, so it reads a token at
+    # the next start through the group root, and the labs through the owner.
+    assert lab_setup.LAB_OWNER == (10001, 0)
+
+
+def test_a_token_setup_may_not_read_is_replaced(tmp_path, daemon):
+    # A token of a start before this one was for user 10001 alone.
+    provide(daemon, tmp_path)
+    token = tmp_path / "lab-runner.token"
+    before = token.read_text().strip()
+    token.chmod(0)
+    said = provide(daemon, tmp_path)
+    after = token.read_text().strip()
+    assert after != before
+    assert after in daemon.tokens
+    assert token.stat().st_mode & 0o777 == 0o640
+    assert "made the token of lab-runner for the labs" in said
 
 
 def test_a_token_the_daemon_no_longer_knows_is_replaced(tmp_path, daemon):
