@@ -710,6 +710,10 @@ The DR page and the Experiments page link to a manual record this way.
 The status filter of **All records** is in the URL too:
 `/manual?tab=records&status=verified`.
 
+A link in the evidence of a record opens in a new tab when its address is
+http or https. Any other address shows as text, such as a ticket key like
+`OPS-7`. A `javascript:` link stored by an older version shows as text too.
+
 When the API refuses a change, the page shows the reason the API gives.
 
 - **API:** `GET /api/manual/experiments`, `GET /api/manual/experiments/{id}`,

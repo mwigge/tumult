@@ -2,10 +2,12 @@
     // The evidence of a record: files with their type, size and SHA-256, and
     // links. A file is taken in any status (the attach is an audit row and
     // leaves the seal as it was); a link only while the record is a draft or
-    // submitted, as the API takes it.
+    // submitted, as the API takes it. A link opens only when its address is
+    // http or https; any other, such as a ticket key, shows as text.
     import { api, fmtTs } from '#lib/api.js';
     import { errorText, fmtBytes } from '#lib/manual.js';
     import type { EvidenceAttachment } from '#lib/types.js';
+    import { webLink } from '#lib/web-link.js';
     import Badge from './Badge.svelte';
     import State from './State.svelte';
 
@@ -107,9 +109,12 @@
                         {#if at.kind === 'file'}
                             {at.label ?? 'attachment'}
                         {:else}
-                            <a href={at.uri} target="_blank" rel="noreferrer"
-                                >{at.label ?? at.uri}</a
-                            >
+                            {@const href = webLink(at.uri)}
+                            {#if href}
+                                <a {href} target="_blank" rel="noreferrer">{at.label ?? at.uri}</a>
+                            {:else}
+                                {at.label ?? at.uri}
+                            {/if}
                         {/if}
                         <div class="dim">added by {at.added_by} · {fmtTs(at.added_at_ns)}</div>
                     </td>
