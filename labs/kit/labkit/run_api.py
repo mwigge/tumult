@@ -33,8 +33,7 @@ NOT_STARTED = (
 # What `POST /api/runs` answers in a lab that starts a lesson at a route of
 # its own, with the choice of its question.
 OWN_START = (
-    "Start a lesson of this lab at /api/lessons/<lesson>/runs, with your "
-    "prediction."
+    "Start a lesson of this lab at /api/lessons/<lesson>/runs, with your prediction."
 )
 
 

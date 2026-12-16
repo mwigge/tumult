@@ -941,9 +941,7 @@ def test_a_second_setup_sends_no_second_copy_of_the_traffic(tmp_path, daemon):
     ]
 
 
-def test_a_setup_cut_short_after_the_traffic_of_one_slo_sends_it_once(
-    tmp_path, daemon
-):
+def test_a_setup_cut_short_after_the_traffic_of_one_slo_sends_it_once(tmp_path, daemon):
     # Krönika takes the days of the first SLO, then stops answering.
     daemon.traces_until = DAYS
     with pytest.raises(RuntimeError, match="HTTP 503"):

@@ -46,9 +46,7 @@ def test_a_second_start_keeps_the_token_the_targets_have(tmp_path, owners):
 
 
 @pytest.mark.parametrize("left", ["", "short-token", "x" * 31])
-def test_a_token_a_broken_start_left_too_short_is_written_again(
-    tmp_path, owners, left
-):
+def test_a_token_a_broken_start_left_too_short_is_written_again(tmp_path, owners, left):
     # The labs refuse a control token of fewer than 32 characters.
     token = tmp_path / "token"
     token.write_text(left)

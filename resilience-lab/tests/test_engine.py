@@ -396,9 +396,7 @@ async def in_the_put_back(lab: ResilienceLab, shop) -> dict:
 def test_a_stop_while_the_lab_puts_the_targets_back_waits_for_it(
     tmp_path, shop, pair, orders_app, fake_tumult, payment
 ):
-    lab = make_lab(
-        tmp_path, shop, pair, orders_app, fake_tumult, payment, wait_s=1.0
-    )
+    lab = make_lab(tmp_path, shop, pair, orders_app, fake_tumult, payment, wait_s=1.0)
 
     async def stop_in_the_put_back() -> tuple[str, dict | None]:
         started = await in_the_put_back(lab, shop)
@@ -419,9 +417,7 @@ def test_a_stop_while_the_lab_puts_the_targets_back_waits_for_it(
 def test_a_cancel_that_lands_while_the_lab_puts_the_targets_back_fails_the_run(
     tmp_path, shop, pair, orders_app, fake_tumult, payment
 ):
-    lab = make_lab(
-        tmp_path, shop, pair, orders_app, fake_tumult, payment, wait_s=5.0
-    )
+    lab = make_lab(tmp_path, shop, pair, orders_app, fake_tumult, payment, wait_s=5.0)
 
     async def cancel_in_the_put_back() -> dict | None:
         started = await in_the_put_back(lab, shop)
