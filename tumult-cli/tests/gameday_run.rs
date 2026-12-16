@@ -943,6 +943,104 @@ fn a_game_day_given_the_slo_file_runs_the_experiment_that_names_it() {
     assert_eq!(slos, ["lab-availability"]);
 }
 
+/// Keep `LAB_SLO` in the lake of the lab, active, as Krönika saves it,
+/// with `bad` of 1,000 events bad on the last complete day of its window.
+fn keep_the_lab_slo(lab: &Lab, bad: u64) {
+    use tumult_core::slo::{EventCounts, SloDefinition};
+    use tumult_lake::{last_complete_day, SloDay, SloDayKey, SloStatus, Store};
+
+    let store = Store::open(&lab.path("lake.duckdb")).expect("the lake");
+    let writer = store.writer().expect("the writer of the lake");
+    let slo = SloDefinition::from_yaml(LAB_SLO).expect("a valid SLO");
+    let now = chrono::Utc::now()
+        .timestamp_nanos_opt()
+        .expect("a time in range");
+    let version = writer
+        .save_slo(&slo, SloStatus::Active, "ada", now)
+        .expect("the SLO is saved");
+    let key = SloDayKey {
+        slo_id: slo.id().to_string(),
+        version,
+        environment: None,
+    };
+    let day = SloDay {
+        day: last_complete_day(now),
+        counts: EventCounts::new(1_000 - bad, 1_000).expect("good at most valid"),
+    };
+    writer
+        .store_slo_days(&key, &[day], now)
+        .expect("the days are kept");
+}
+
+#[test]
+fn a_game_day_keeps_the_band_each_named_slo_had_at_its_start_and_warns_in_freeze() {
+    let lab = Lab::with_state("ok");
+    write_slo_gameday(&lab);
+    // 100 bad of 1,000 at a target of 99 %: the budget is spent.
+    keep_the_lab_slo(&lab, 100);
+
+    let output = lab
+        .command(&[
+            "gameday",
+            "run",
+            "lab.gameday.toon",
+            "--no-ingest",
+            "--slo",
+            "lab.slo.yaml",
+        ])
+        .output()
+        .expect("run tumult");
+
+    let notices = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{notices}");
+    assert!(
+        notices.contains(
+            "warning: the SLO lab-availability is in freeze: The error budget is spent: \
+             inject no fault in this environment and only verify fixes. The run starts: \
+             a run you start is never held.\n"
+        ),
+        "{notices}"
+    );
+    let runs = journal(&lab).experiment_journals;
+    assert_eq!(runs.len(), 2, "the game day was held: {notices}");
+    let advice = runs[1].slo_impacts[0]
+        .advice_at_start
+        .as_ref()
+        .unwrap_or_else(|| panic!("no band at the start: {notices}"));
+    assert_eq!(advice.band, tumult_core::slo::TestBand::Freeze);
+    assert!(advice.budget_left.abs() < f64::EPSILON, "{advice:?}");
+}
+
+#[test]
+fn a_game_day_without_a_lake_keeps_no_band_and_says_why() {
+    let lab = Lab::with_state("ok");
+    write_slo_gameday(&lab);
+
+    let output = lab
+        .command(&[
+            "gameday",
+            "run",
+            "lab.gameday.toon",
+            "--no-ingest",
+            "--slo",
+            "lab.slo.yaml",
+        ])
+        .output()
+        .expect("run tumult");
+
+    let notices = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{notices}");
+    assert!(
+        notices.contains(
+            "notice: the journal keeps no test advice for the SLO lab-availability: \
+             there is no lake at "
+        ),
+        "{notices}"
+    );
+    let runs = journal(&lab).experiment_journals;
+    assert_eq!(runs[1].slo_impacts[0].advice_at_start, None);
+}
+
 #[test]
 fn a_game_day_that_stops_early_fails_and_names_each_experiment_it_skipped() {
     let lab = Lab::with_state("ok");

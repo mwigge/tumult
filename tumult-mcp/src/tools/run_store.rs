@@ -63,9 +63,13 @@ impl RunStore {
         )))
     }
 
-    /// The daemon of `TUMULT_DAEMON_URL`, or `None` when it is not set.
+    /// The daemon of `TUMULT_DAEMON_URL`, or `None` when it is not set or
+    /// empty, as for `tumult run`.
     pub(super) fn daemon() -> Option<Self> {
-        std::env::var(DAEMON_URL_ENV).ok().map(Self::Daemon)
+        std::env::var(DAEMON_URL_ENV)
+            .ok()
+            .filter(|url| !url.trim().is_empty())
+            .map(Self::Daemon)
     }
 
     /// Store the `journal` of a run of `experiment` where it was decided to
