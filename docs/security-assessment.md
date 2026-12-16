@@ -110,8 +110,7 @@ one who entered, edited or added to a record may not sign it off.
 | AUTHZ-05 and AUTHZ-09: a scoped user reads DORA exports and the impact of any run | Medium | None | Did not hold: those exports hold no lake data, and a run outside the scope answers 404 |
 
 Shannon found nothing in injection or server-side request forgery. Not
-attacked yet: the MCP server, the labs shell and the chaos lab. Each minor
-release gets a run, and 3.2.1 adds a weekly one in CI.
+attacked: the MCP server, the labs shell and the chaos lab.
 
 ## Review of the 3.1.1 changes
 
