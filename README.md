@@ -19,7 +19,8 @@ curl -sSL https://raw.githubusercontent.com/mwigge/tumult/main/install.sh | sh
 
 It builds the `tumult` CLI, starts test targets and the demo stack in
 Docker and runs a check. Its last lines give the addresses and the password
-of the web UI. It needs Git, Make, Docker and Rust 1.92.0 or newer.
+of the web UI. It needs Git, Make, Docker with Compose v2 and the Buildx
+plugin (Docker Desktop has both), and Rust 1.92.0 or newer.
 
 ## What the install starts
 
@@ -89,7 +90,8 @@ Leave parts out:
 
 - `SIGNOZ=0 make demo`, or `SIGNOZ=0` in `.env`: no SigNoz, and 4 GB less.
   `SIGNOZ=1 make demo` brings it back.
-- `TUMULT_SKIP_DEMO=1`: the install starts no demo stack
+- `TUMULT_SKIP_DEMO=1`: the install starts no container: no demo stack
+  and no targets, and it needs no Docker
   (`curl ... | TUMULT_SKIP_DEMO=1 sh`). `TUMULT_SKIP_UI=1` works too.
 
 Stop and reset:

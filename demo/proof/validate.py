@@ -11,6 +11,9 @@ Usage:
     python3 demo/proof/validate.py            # against localhost defaults
     MCP_URL=http://host:3100 TUMULT_MCP_TOKEN=... python3 demo/proof/validate.py
 
+The token of tumult-mcp is TUMULT_MCP_TOKEN, else the one make demo wrote
+to .env.
+
 Requires only the Python standard library. Exits non-zero if any test fails.
 """
 
@@ -21,13 +24,37 @@ import os
 import subprocess
 import sys
 import urllib.request
+from collections.abc import Mapping
+from pathlib import Path
 
 MCP_URL = os.environ.get("MCP_URL", "http://localhost:3100").rstrip("/") + "/mcp"
-TOKEN = os.environ.get("TUMULT_MCP_TOKEN", "tumult-demo")
+# The .env that make demo writes, at the root of the clone.
+ENV_FILE = Path(__file__).resolve().parents[2] / ".env"
+# Set by main() from mcp_token().
+TOKEN = ""
 MCP_CONTAINER = os.environ.get("MCP_CONTAINER", "demo-mcp")
 JOURNAL_DIR = os.environ.get("JOURNAL_DIR", "/journals")
 
 _SID: str | None = None
+
+
+def mcp_token(environ: Mapping[str, str], env_file: Path) -> str:
+    """The token of tumult-mcp: TUMULT_MCP_TOKEN, else the last value of it
+    in `env_file`. Exits with what to do when neither has one."""
+    token = environ.get("TUMULT_MCP_TOKEN", "").strip()
+    if not token and env_file.is_file():
+        values = [
+            line.split("=", 1)[1].strip()
+            for line in env_file.read_text().splitlines()
+            if line.startswith("TUMULT_MCP_TOKEN=")
+        ]
+        token = values[-1] if values else ""
+    if not token:
+        raise SystemExit(
+            "TUMULT_MCP_TOKEN is not set, and .env has none. Run make demo: "
+            "it writes the token of tumult-mcp to .env."
+        )
+    return token
 
 
 def _rpc(method: str, params: dict) -> dict:
@@ -303,6 +330,8 @@ def test_agentic_trajectories() -> None:
 
 
 def main() -> int:
+    global TOKEN
+    TOKEN = mcp_token(os.environ, ENV_FILE)
     print("=" * 66)
     print(" Tumult demo proof suite — validating claims against the live demo")
     print("=" * 66)

@@ -98,6 +98,10 @@ jobs:
 
       - name: Start the lab and the demo app
         working-directory: docker
+        env:
+          # The demo file needs the token of tumult-mcp to load; this job
+          # starts no tumult-mcp, so a value no one can use is enough.
+          TUMULT_MCP_TOKEN: examples-proof-starts-no-mcp
         run: |
           docker compose -p docker up -d --wait postgres redis kafka mysql sshd
           docker compose -f docker-compose.demo.yml up -d --wait demo-postgres demo-app
@@ -166,6 +170,8 @@ jobs:
       - name: Tear down
         if: always()
         working-directory: docker
+        env:
+          TUMULT_MCP_TOKEN: examples-proof-starts-no-mcp
         run: |
           docker compose -f docker-compose.demo.yml down -v
           docker compose -p docker down -v

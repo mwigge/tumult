@@ -32,6 +32,8 @@ class Target:
         self.seen: list[tuple[str, str, str | None]] = []
         self.bodies: list[object] = []
         self.status = 200
+        # What a GET answers, as the health of an app: the status when None.
+        self.health: int | None = None
         self.location: str | None = None
         self.delay_s = 0.0
         target = self
@@ -44,12 +46,15 @@ class Target:
                 size = int(self.headers.get("Content-Length", "0"))
                 target.bodies.append(json.loads(self.rfile.read(size) or b"null"))
                 time.sleep(target.delay_s)
-                self.send_response(target.status)
+                health = target.health if self.command == "GET" else None
+                self.send_response(target.status if health is None else health)
                 if target.location:
                     self.send_header("Location", target.location)
                 self.send_header("Content-Length", "2")
                 self.end_headers()
                 self.wfile.write(b"{}")
+
+            do_GET = do_POST
 
             def log_message(self, *args) -> None:
                 return
@@ -182,6 +187,36 @@ def test_a_call_waits_for_a_target_that_starts_again_within_its_timeout(
     assert [path for _, path, _ in late.seen] == ["/reset"]
 
 
+# The last step of a reset: the app of the lab works again.
+HEALTH = ResetCall("dr-orders", "LAB_TARGET_URL", "/health", "GET", "none", timeout_s=3)
+
+
+def test_a_check_waits_until_the_app_of_the_lab_works_again(target):
+    # The app answers 503 until it writes again after the reset.
+    target.health = 503
+    threading.Timer(1.0, lambda: setattr(target, "health", 200)).start()
+    with TestClient(shell(RESET, HEALTH), base_url="http://localhost:8088") as client:
+        done = client.post("/chaos/api/reset", json={})
+    assert done.status_code == 200, done.text
+    # The check takes no reset and sends no body: it is named in no message.
+    assert done.json()["message"] == "Reset done: chaos-target took the reset."
+    checks = [seen for seen in target.seen if seen[1] == "/health"]
+    assert checks[0] == ("GET", "/health", None)
+    assert len(checks) >= 2
+
+
+def test_an_app_that_does_not_work_after_the_reset_names_the_hard_reset(target):
+    target.health = 503
+    with TestClient(shell(HEALTH), base_url="http://localhost:8088") as client:
+        refused = client.post("/chaos/api/reset", json={})
+    assert refused.status_code == 502
+    assert refused.json()["detail"] == (
+        "dr-orders still does not work after the reset (/health answered HTTP "
+        "503). To start the lab again, run make lab-reset LAB=chaos in the clone "
+        "of Tumult."
+    )
+
+
 def test_a_lab_with_nothing_to_reset_names_the_hard_reset(target):
     with TestClient(shell(lab_id="tour"), base_url="http://localhost:8088") as client:
         plan = client.get("/chaos/api/reset").json()
@@ -284,6 +319,81 @@ def test_no_reset_runs_while_a_lab_of_the_shell_runs_an_experiment(
         client.post(f"/dr/api/runs/{run.json()['id']}/stop", json={})
         assert client.post("/chaos/api/reset", json={}).status_code == 200
     assert target.seen == [("POST", "/reset", f"Bearer {TOKEN}")]
+
+
+def test_no_lesson_and_no_other_reset_starts_while_a_reset_runs(
+    tmp_path, fake_tumult, target
+):
+    web = tmp_path / "web"
+    web.mkdir()
+    slots = []
+
+    def make(slot):
+        slots.append(slot)
+        return make_app(
+            DemoLab(tmp_path / "dr", fake_tumult, slot=slot, name="DR lab"), web
+        )
+
+    labs = [
+        Lab("dr", "DR lab", "Fail over.", make),
+        Lab(
+            "chaos",
+            "Chaos lab",
+            "Break a small API.",
+            lambda _slot: FastAPI(),
+            reset=SoftReset("chaos", (RESET,)),
+        ),
+    ]
+    target.delay_s = 1.0
+    busy_words = "The Chaos lab is being reset. Wait until the reset ends."
+    with TestClient(create_shell(labs), base_url="http://localhost:8088") as client:
+        client.get("/dr/api/status")
+        answers = []
+        first = threading.Thread(
+            target=lambda: answers.append(client.post("/chaos/api/reset", json={}))
+        )
+        first.start()
+        for _ in range(200):
+            if target.seen:
+                break
+            time.sleep(0.01)
+        run = client.post("/dr/api/runs", json={"scenario_id": "steady", "armed": True})
+        again = client.post("/chaos/api/reset", json={})
+        first.join()
+        assert run.status_code == 409
+        assert run.json() == {"detail": busy_words}
+        assert again.status_code == 409
+        assert again.json() == {"detail": busy_words}
+        assert answers[0].status_code == 200
+        # The reset let go of the slot, so a lesson starts again.
+        assert slots[0].holder is None
+        started = client.post(
+            "/dr/api/runs", json={"scenario_id": "steady", "armed": True}
+        )
+        assert started.status_code == 202
+    assert len(target.seen) == 1
+
+
+def test_a_reset_that_fails_lets_go_of_the_slot(tmp_path, fake_tumult, target):
+    slots = []
+
+    def make(slot):
+        slots.append(slot)
+        return FastAPI()
+
+    labs = [
+        Lab(
+            "chaos",
+            "Chaos lab",
+            "Break a small API.",
+            make,
+            reset=SoftReset("chaos", (RESET,)),
+        )
+    ]
+    target.status = 500
+    with TestClient(create_shell(labs), base_url="http://localhost:8088") as client:
+        assert client.post("/chaos/api/reset", json={}).status_code == 502
+    assert slots[0].holder is None
 
 
 def test_a_reset_from_another_site_or_host_is_refused(client, target):

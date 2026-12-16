@@ -30,8 +30,10 @@ setup first sends 14 days of made-up traffic to the OTLP/HTTP route of
 tumultd, with the ingest token: one event every five minutes, as the entry
 spans of the service and operation the SLO reads, in the environment lab,
 with one bad day 3 days ago. With it, the SLO of the checkout reads care
-and the other two read room. An SLO Krönika holds already gets no second
-copy, and a Krönika reset to nothing gets the traffic again.
+and the other two read room. Setup saves each SLO as soon as its traffic
+went in, so an SLO Krönika holds already gets no second copy, also after
+a setup that stopped part way, and a Krönika reset to nothing gets the
+traffic again.
 `--write-traffic` writes those requests to files instead, for the API test
 that counts them as the daemon does.
 
@@ -523,7 +525,11 @@ def send_traffic(
 ) -> list[str]:
     """Send the made-up traffic of each SLO of `folder` that Krönika does
     not hold yet to its OTLP/HTTP route, with `ingest_token`; what was
-    done, line by line, in the order of the file names."""
+    done, line by line, in the order of the file names.
+
+    Each SLO is saved as soon as its traffic went in, so a setup that
+    stops part way never sends that traffic twice: the next start finds
+    the SLO and sends none for it."""
     if not ingest_token:
         return [
             "sent no made-up traffic: KRONIKA_INGEST_TOKEN is empty, so the window "
@@ -552,6 +558,7 @@ def send_traffic(
             f"sent {TRAFFIC_DAYS} days of made-up traffic of {slo.get('service')} "
             f"for the SLO {slo_id}, with one bad day {BAD_DAY} days ago"
         )
+        said.append(_save_slo(client, slo))
     return said
 
 
@@ -572,20 +579,21 @@ def save_slos(url: str, admin_token: str, folder: Path) -> list[str]:
     """Save each SLO file of `folder` in Krönika as a draft; what was done,
     line by line, in the order of the file names."""
     client = _Client(url, admin_token)
-    said = []
-    for slo in lab_slos(folder):
-        status, answer = client.request("/api/slos", slo)
-        if status not in {200, 201}:
-            raise RuntimeError(
-                _refusal(f"save the SLO {slo.get('id')}", status, answer)
-            )
-        said.append(
+    return [_save_slo(client, slo) for slo in lab_slos(folder)]
+
+
+def _save_slo(client: "_Client", slo: dict[str, object]) -> str:
+    """Save `slo` in Krönika as a draft, or keep the one it holds; what
+    was done."""
+    status, answer = client.request("/api/slos", slo)
+    if status not in {200, 201}:
+        raise RuntimeError(_refusal(f"save the SLO {slo.get('id')}", status, answer))
+    if status == 201:
+        return (
             f"saved the SLO {slo.get('id')} as a draft in environment "
             f"{slo.get('environment')}"
-            if status == 201
-            else f"kept the SLO {slo.get('id')}"
         )
-    return said
+    return f"kept the SLO {slo.get('id')}"
 
 
 def activate_slos(url: str, admin_token: str, folder: Path) -> list[str]:

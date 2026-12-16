@@ -37,6 +37,9 @@ CHECK_OVERLAY = (
 # The token of admin in the .env of a checkout, as scripts/demo-up.sh
 # writes it.
 ENV_TOKEN = "kro_env_of_the_stack_0123456789abcdef"
+# The token of tumult-mcp in the .env of a checkout, as scripts/demo-up.sh
+# writes it.
+MCP_ENV_TOKEN = "0123456789abcdef0123456789abcdef"
 # The container of the seed of the stack, as `compose ps -aq seed` names it.
 SEED_ID = "c0ffee5eed"
 # Records each call (arguments and the Krönika and daemon variables) and
@@ -804,6 +807,7 @@ class Checkout:
         self.env_file = self.root / ".env"
         self.env_file.write_text(
             f"KRONIKA_BOOTSTRAP_TOKEN={ENV_TOKEN}\nKRONIKA_HOST_HTTP_PORT=1\n"
+            f"TUMULT_MCP_TOKEN={MCP_ENV_TOKEN}\n"
         )
         # The journal check reads journals with the reader the labs share.
         reader = self.root / JOURNAL_READER.relative_to(JOURNAL_CHECK.parents[1])
@@ -1570,8 +1574,8 @@ class DemoCheckSloDoraTests(unittest.TestCase):
             given["--journal"].endswith("/slo/api-worker-jobs-slo.journal.toon"), given
         )
         self.assertEqual(asked[0]["token"], ENV_TOKEN)
-        # The token of tumult-mcp: TUMULT_MCP_TOKEN of .env, else its default.
-        self.assertEqual(asked[0]["mcp_token"], "tumult-demo")
+        # The token of tumult-mcp: TUMULT_MCP_TOKEN of .env.
+        self.assertEqual(asked[0]["mcp_token"], MCP_ENV_TOKEN)
         self.assertRegex(output, r"PASS.*slo: the stand-in holds")
         self.assertRegex(output, r"PASS.*slo: journal api-worker-jobs-slo\.toon")
 
@@ -1584,6 +1588,25 @@ class DemoCheckSloDoraTests(unittest.TestCase):
             asked = checkout.slo_dora_calls()
         self.assertEqual(status, 0, output)
         self.assertEqual(asked[0]["mcp_token"], "mcp-token-of-the-stack")
+
+    def test_a_stack_with_no_token_of_tumult_mcp_fails_the_walk_and_says_to_start_it(
+        self,
+    ):
+        with tempfile.TemporaryDirectory() as directory, stack_daemon() as daemon:
+            checkout = Checkout(directory)
+            checkout.env_file.write_text(
+                f"KRONIKA_BOOTSTRAP_TOKEN={ENV_TOKEN}\nKRONIKA_HOST_HTTP_PORT=1\n"
+            )
+            status, output = checkout.full(daemon, TUMULT_MCP_TOKEN="")
+            asked = checkout.slo_dora_calls()
+        self.assertNotEqual(status, 0, output)
+        # No public default token: the walk asks tumult-mcp nothing.
+        self.assertEqual(asked, [])
+        self.assertRegex(
+            output,
+            r"FAIL.*slo: \.env has no TUMULT_MCP_TOKEN, the token of tumult-mcp\. "
+            r"Run make demo: it writes one\.",
+        )
 
     def test_a_skipped_line_warns_and_does_not_fail_the_check(self):
         lines = "ok   slo: one\nskip slo: GET /api/slos/x/runs answers 404"

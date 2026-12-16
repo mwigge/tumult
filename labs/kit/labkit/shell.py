@@ -133,7 +133,7 @@ def create_shell(labs: Sequence[Lab], *, kronika_url: str | None = None) -> Fast
     # The reset routes come before the mounts of the labs, so they answer first.
     for lab in labs:
         if lab.reset is not None:
-            add_reset_routes(shell, f"/{lab.path}", lab.reset, slot)
+            add_reset_routes(shell, f"/{lab.path}", lab.reset, slot, lab.title)
     shell.mount(SHELL_PATH, StaticFiles(directory=WEB_DIR), name="kit")
     for lab, app in hosted:
         shell.mount(f"/{lab.path}", app, name=lab.path)

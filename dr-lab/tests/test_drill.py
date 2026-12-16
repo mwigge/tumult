@@ -462,8 +462,9 @@ def test_the_drill_is_no_run_of_the_lab(lab):
     assert lab.post(f"/api/lessons/{DRILL}/runs", json={"choice": 0}).status_code == (
         404
     )
+    # The lab starts a lesson at its own route only.
     started = lab.post("/api/runs", json={"scenario_id": DRILL, "armed": True})
-    assert started.status_code == 400
+    assert started.status_code == 404
     assert DRILL not in [item["id"] for item in lab.get("/api/scenarios").json()]
 
 

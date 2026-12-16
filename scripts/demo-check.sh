@@ -79,8 +79,8 @@
 # again before and after each example: it removes the standby with its
 # data, starts the primary, and starts a new standby, which copies the
 # primary. Do the same by hand to set the demo back after a failover:
-#   docker compose -f docker/docker-compose.demo.yml rm -sfv demo-postgres-standby
-#   docker compose -f docker/docker-compose.demo.yml up -d --wait demo-postgres demo-postgres-standby
+#   docker compose --env-file .env -f docker/docker-compose.demo.yml rm -sfv demo-postgres-standby
+#   docker compose --env-file .env -f docker/docker-compose.demo.yml up -d --wait demo-postgres demo-postgres-standby
 
 set -euo pipefail
 
@@ -553,7 +553,11 @@ assert_slo_to_dora() {
     return 1
   fi
   token="${TUMULT_MCP_TOKEN:-$(env_value TUMULT_MCP_TOKEN)}"
-  out="$(TUMULT_DAEMON_TOKEN="$KRONIKA_TOKEN" TUMULT_MCP_TOKEN="${token:-tumult-demo}" \
+  if [[ -z "$token" ]]; then
+    fail "slo: .env has no TUMULT_MCP_TOKEN, the token of tumult-mcp. Run make demo: it writes one."
+    return 1
+  fi
+  out="$(TUMULT_DAEMON_TOKEN="$KRONIKA_TOKEN" TUMULT_MCP_TOKEN="$token" \
     python3 "$SLO_DORA_CHECK" "$KRONIKA_URL" --mcp "$MCP_URL" \
     --journal "${WORK}/slo/api-worker-jobs-slo.journal.toon" --wait "$SLO_DORA_WAIT" 2>&1)" || rc=1
   if [[ -z "$out" ]]; then

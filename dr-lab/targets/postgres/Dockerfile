@@ -17,9 +17,10 @@
 # - Limits: shared_buffers is 128 MB by default, so give the container
 #   256 MB or more, and 160 pids for 100 connections and the server
 #   processes.
-# - The base image is a tag here, not a digest. Pin the digest where the lab
-#   images are built for a release.
-FROM postgres:16-alpine
+# - The base image is pinned by the digest of its multi-platform index, as
+#   the other lab bases are, so a rebuild gets the same Postgres. Move the
+#   digest on with a release.
+FROM postgres:16-alpine@sha256:7f634ea2234cfa863bbc86534c76263ad759af36bd36c1354d486f512efd279d
 
 # python3 runs the control program.
 RUN apk add --no-cache python3 \

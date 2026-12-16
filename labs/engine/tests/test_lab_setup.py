@@ -73,6 +73,9 @@ class Daemon:
         self.calls: list[tuple[str, str]] = []
         # The body of each trace request the OTLP route took, in order.
         self.traces: list[bytes] = []
+        # How many trace requests the OTLP route takes before it answers
+        # 503 to each, as a daemon that stops part way; None for no end.
+        self.traces_until: int | None = None
         self.refuse: dict[tuple[str, str], int] = {}
         self.redirect: str | None = None
         # An activation answers 200 and keeps the draft.
@@ -138,6 +141,8 @@ class Daemon:
             return 401, {"error": "unauthorized"}
         if method != "POST" or kind != "application/x-protobuf":
             return 415, {"error": "protobuf only"}
+        if self.traces_until is not None and len(self.traces) >= self.traces_until:
+            return 503, {"error": "stopped by the test"}
         self.traces.append(raw)
         return 200, {}
 
@@ -564,16 +569,17 @@ def test_main_saves_the_slos_of_its_folder_after_the_users_and_the_reviewer_acti
     monkeypatch.setenv("LAB_SLO_DIR", str(slo_folder(tmp_path / "slos")))
     lab_setup.main()
     lines = capsys.readouterr().out.splitlines()
-    # The traffic of each SLO comes before any SLO is saved.
-    assert lines[-7] == (
+    # The traffic of each SLO comes before that SLO is saved.
+    assert lines[-8] == (
         "lab-setup: sent 14 days of made-up traffic of chaos-target for the SLO "
         "lab-teaching-api-availability, with one bad day 3 days ago"
     )
     assert len(daemon.traces) == 3 * 14
-    assert lines[-4] == (
+    assert lines[-7] == (
         "lab-setup: saved the SLO lab-teaching-api-availability as a draft in "
         "environment lab"
     )
+    assert lines[-4] == "lab-setup: kept the SLO lab-teaching-api-availability"
     assert lines[-1] == (
         "lab-setup: reviewer activated the SLO lab-teaching-api-availability "
         "in environment lab"
@@ -855,9 +861,14 @@ def test_setup_sends_14_days_of_made_up_traffic_for_each_lab_slo_before_it_saves
 ):
     said = set_up(daemon, tmp_path)
     assert len(daemon.traces) == 3 * DAYS
-    posts = [path for method, path in daemon.calls if method == "POST"]
-    last_traffic = max(at for at, path in enumerate(posts) if path == "/v1/traces")
-    assert last_traffic < posts.index("/api/slos")
+    posts = [
+        path
+        for method, path in daemon.calls
+        if method == "POST" and path in {"/v1/traces", "/api/slos"}
+    ]
+    # The traffic of each SLO, then that SLO is saved; then the three are
+    # kept.
+    assert posts == (["/v1/traces"] * DAYS + ["/api/slos"]) * 3 + ["/api/slos"] * 3
     assert [line for line in said if line.startswith("sent ")] == [
         f"sent 14 days of made-up traffic of {service} for the SLO {slo_id}, "
         "with one bad day 3 days ago"
@@ -928,6 +939,19 @@ def test_a_second_setup_sends_no_second_copy_of_the_traffic(tmp_path, daemon):
         "already"
         for slo_id in LAB_SLO_IDS
     ]
+
+
+def test_a_setup_cut_short_after_the_traffic_of_one_slo_sends_it_once(tmp_path, daemon):
+    # Krönika takes the days of the first SLO, then stops answering.
+    daemon.traces_until = DAYS
+    with pytest.raises(RuntimeError, match="HTTP 503"):
+        set_up(daemon, tmp_path)
+    # The SLO whose traffic went in is saved, so the next start knows.
+    assert list(daemon.slos) == [LAB_SLO_IDS[0]]
+    daemon.traces_until = None
+    set_up(daemon, tmp_path)
+    assert len(daemon.traces) == 3 * DAYS
+    assert len(set(daemon.traces)) == 3 * DAYS
 
 
 def test_setup_after_a_reset_of_krönika_sends_the_same_traffic_again(tmp_path, daemon):

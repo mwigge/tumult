@@ -163,7 +163,7 @@ services:
       LAB_OTLP_ENDPOINT: http://tumult-collector:4317
       # The Tour calls tumult-mcp, with the token tumult-mcp takes.
       LAB_MCP_URL: http://tumult-mcp:3100
-      LAB_MCP_TOKEN: ${TUMULT_MCP_TOKEN:-tumult-demo}
+      LAB_MCP_TOKEN: ${TUMULT_MCP_TOKEN:?required - run make demo, which writes .env}
     extra_hosts: ["host.docker.internal:host-gateway"]
     volumes:
       - lab-control:/control:ro

@@ -154,6 +154,18 @@ def test_a_second_run_while_one_runs_is_refused(client, fake_tumult):
     assert stopped.json()["status"] == "stopped"
 
 
+@pytest.mark.parametrize("estimate", [None, {"expected_outcome": "deviated"}])
+def test_a_lesson_starts_only_at_its_own_route_with_a_prediction(client, estimate):
+    body = {"scenario_id": "payday-failover", "armed": True, "estimate": estimate}
+    refused = client.post("/api/runs", json=body)
+    assert (refused.status_code, refused.json()["detail"]) == (
+        404,
+        "Start a lesson of this lab at /api/lessons/<lesson>/runs, with your "
+        "prediction.",
+    )
+    assert client.get("/api/runs").json() == []
+
+
 def test_a_lab_with_no_password_of_the_pair_says_how_to_get_it(
     client, monkeypatch, tmp_path
 ):

@@ -75,7 +75,10 @@ def create_app(*, slot: RunSlot | None = None, web_dir: Path | None = None) -> F
         redoc_url=None,
     )
     install_local_boundary(app, SessionStore(COOKIE))
-    add_run_routes(app, export_format="tumult-perf-lab/v1", export_name="perf-lab")
+    # A lesson starts at /api/lessons/<id>/runs, with the choice of its question.
+    add_run_routes(
+        app, export_format="tumult-perf-lab/v1", export_name="perf-lab", start=False
+    )
     add_lesson_routes(app)
 
     @app.get("/api/shop")

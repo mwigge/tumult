@@ -30,6 +30,11 @@ NOT_STARTED = (
     "The lab could not start the run. Check that Tumult and the target are "
     "ready at the top of the page, then try again."
 )
+# What `POST /api/runs` answers in a lab that starts a lesson at a route of
+# its own, with the choice of its question.
+OWN_START = (
+    "Start a lesson of this lab at /api/lessons/<lesson>/runs, with your prediction."
+)
 
 
 class RunRequest(Payload):
@@ -52,11 +57,16 @@ async def find_run(engine: Any, run_id: str) -> dict:
     return run
 
 
-def add_run_routes(app: FastAPI, *, export_format: str, export_name: str) -> None:
+def add_run_routes(
+    app: FastAPI, *, export_format: str, export_name: str, start: bool = True
+) -> None:
     """Add the status, lesson and run routes.
 
     `export_format` names the evidence export, such as `tumult-chaos-lab/v1`.
-    `export_name` starts the file name of that export.
+    `export_name` starts the file name of that export. A lab whose engine
+    starts a lesson with the choice of its question, not an estimate, has
+    a start route of its own: it passes `start=False`, and
+    `POST /api/runs` then answers 404 with where to start.
     """
 
     @app.get("/api/status")
@@ -83,6 +93,8 @@ def add_run_routes(app: FastAPI, *, export_format: str, export_name: str) -> Non
 
     @app.post("/api/runs", status_code=202)
     async def start_run(body: RunRequest):
+        if not start:
+            raise HTTPException(404, OWN_START)
         if not body.armed:
             raise HTTPException(403, "Arm the lab to run the selected experiment.")
         try:

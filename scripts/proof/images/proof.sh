@@ -121,7 +121,8 @@ ready() {
 # Remove the project with its data, whatever state it is in.
 remove() {
     local volumes
-    docker compose -p "$project" -f "$repo/docker/docker-compose.demo.yml" \
+    # The demo file needs the token of tumult-mcp to load; down uses none.
+    TUMULT_MCP_TOKEN=down docker compose -p "$project" -f "$repo/docker/docker-compose.demo.yml" \
         --profile forecast down -v --remove-orphans >/dev/null 2>&1 \
         || echo "compose down of $project ended with an error"
     volumes="$(docker volume ls -q --filter "label=com.docker.compose.project=$project")"

@@ -75,8 +75,10 @@ def test_the_proof_holds_the_fallback_run_to_the_bound_of_its_lesson(check, mani
 
 def test_the_proof_expects_the_reset_calls_of_the_lab_table(check):
     table = load_table(REPO / "labs/labs.json")
-    services = [call.service for call in table.lab("resilience").reset]
-    assert check.RESET == services
+    calls = table.lab("resilience").reset
+    # The services that take the reset, then the checks of the apps.
+    assert check.RESET == [call.service for call in calls if call.method == "POST"]
+    assert check.CHECKS == [call.service for call in calls if call.method == "GET"]
     assert {"chaos-setup": "exited 0", "chaos-target": "healthy"}.items() <= (
         check.WANTED.items()
     )

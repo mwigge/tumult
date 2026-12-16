@@ -1,8 +1,10 @@
 """labs/labs.json, the one lab table of the demo stack, agrees with the
 compose files, the lessons of each lab and the environment of its runs."""
 
+import importlib.util
 import json
 import re
+import sys
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -145,16 +147,41 @@ def test_the_dr_lab_owns_its_pair_its_orders_app_and_the_data_of_the_pair(labs):
 
 def test_reset_on_the_dr_page_makes_the_pair_a_primary_and_a_standby_again(labs):
     calls = [
-        (call.service, call.path, call.body, call.auth) for call in labs.lab("dr").reset
+        (call.service, call.method, call.path, call.body, call.auth)
+        for call in labs.lab("dr").reset
     ]
     # The standby stops first, so two servers never take writes at once.
+    # Last, the reset checks that the orders app works again, so a pair that
+    # came back without the orders database says to reset from new.
     assert calls == [
-        ("lab-pg-standby", "/stop", {"mode": "fast"}, "control"),
-        ("lab-pg-primary", "/start", {}, "control"),
-        ("lab-pg-standby", "/reset", {}, "control"),
+        ("lab-pg-standby", "POST", "/stop", {"mode": "fast"}, "control"),
+        ("lab-pg-primary", "POST", "/start", {}, "control"),
+        ("lab-pg-standby", "POST", "/reset", {}, "control"),
+        ("dr-orders", "GET", "/health", {}, "none"),
     ]
-    # A copy of the primary takes some seconds.
-    assert [call.timeout_s for call in labs.lab("dr").reset] == [30, 60, 60]
+    # Each call waits as long as the control program of the pair may take.
+    settings = pgctl_settings()
+    start, reset = labs.lab("dr").reset[1:3]
+    assert start.timeout_s > settings.start_timeout_s
+    # A reset stops the standby, copies the primary, then starts it again.
+    assert reset.timeout_s > (
+        settings.stop_grace_s + settings.copy_timeout_s + settings.start_timeout_s
+    )
+
+
+def pgctl_settings():
+    """The default limits of the control program of the lab Postgres image."""
+    path = REPO / "dr-lab/targets/postgres/pgctl.py"
+    spec = importlib.util.spec_from_file_location("pgctl", path)
+    pgctl = importlib.util.module_from_spec(spec)
+    sys.modules["pgctl"] = pgctl
+    spec.loader.exec_module(pgctl)
+    return pgctl.Settings(
+        role="primary",
+        pgdata=Path("pgdata"),
+        runtime_dir=Path("run"),
+        server_command=(),
+    )
 
 
 def test_lab_check_runs_each_dr_lesson_in_order_with_the_right_prediction(labs):

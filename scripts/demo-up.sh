@@ -27,9 +27,10 @@
 # The stack is docker/docker-compose.demo.yml,
 # docker/docker-compose.kronika.yml and docker/docker-compose.labs.yml, the
 # compose project tumult-demo. .env
-# holds its secrets. The three KRONIKA_* values, and the passwords of the
+# holds its secrets. The three KRONIKA_* values, the passwords of the
 # lab users learner and reviewer (LAB_LEARNER_PASSWORD and
-# LAB_REVIEWER_PASSWORD, which lab-setup gives them), are generated here
+# LAB_REVIEWER_PASSWORD, which lab-setup gives them), and TUMULT_MCP_TOKEN,
+# the token a client of tumult-mcp and the labs send it, are generated here
 # when they are missing or empty, and kept when they are set. TUMULT_MCP_DAEMON_TOKEN
 # is the token tumult-mcp sends the journals of its runs to Krönika with:
 # once tumultd is up, this script asks it for an operator token, and asks
@@ -90,6 +91,11 @@ if [ "$MODE" != "--hints" ]; then
 
 command -v docker >/dev/null 2>&1 || { echo "Docker is required. Install Docker Desktop or Colima." >&2; exit 1; }
 docker info >/dev/null 2>&1 || { echo "The Docker daemon is not running. Start Docker Desktop or 'colima start'." >&2; exit 1; }
+# The labs image builds with a second build context, which needs Buildx.
+docker buildx version >/dev/null 2>&1 || {
+    echo "The demo stack builds its images with Docker Buildx, and this Docker has no buildx. Install the Buildx plugin (Docker Desktop has it), check it with: docker buildx version. Then run make demo again." >&2
+    exit 1
+}
 
 secret() { head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n'; }
 # Set KEY to VALUE in .env. The values are hex, letters, commas and dashes
@@ -311,6 +317,7 @@ set_if_empty KRONIKA_BOOTSTRAP_TOKEN "kro_demo_seed_$(secret)"
 set_if_empty KRONIKA_INGEST_TOKEN "kro_demo_ingest_$(secret)"
 set_if_empty LAB_LEARNER_PASSWORD "$(secret)"
 set_if_empty LAB_REVIEWER_PASSWORD "$(secret)"
+set_if_empty TUMULT_MCP_TOKEN "$(secret)"
 read_settings
 set_value SIGNOZ "$SIGNOZ"
 set_value COMPOSE_PROFILES "$COMPOSE_PROFILES"

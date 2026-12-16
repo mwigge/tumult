@@ -146,7 +146,7 @@
           "path": "/start",
           "method": "POST",
           "auth": "control",
-          "timeout_s": 60
+          "timeout_s": 130
         },
         {
           "service": "lab-pg-standby",
@@ -154,6 +154,14 @@
           "path": "/reset",
           "method": "POST",
           "auth": "control",
+          "timeout_s": 260
+        },
+        {
+          "service": "dr-orders",
+          "base": "LAB_DR_ORDERS_URL",
+          "path": "/health",
+          "method": "GET",
+          "auth": "none",
           "timeout_s": 60
         }
       ],
@@ -228,7 +236,7 @@
           "path": "/start",
           "method": "POST",
           "auth": "control",
-          "timeout_s": 60
+          "timeout_s": 130
         },
         {
           "service": "lab-pg-standby",
@@ -236,6 +244,14 @@
           "path": "/reset",
           "method": "POST",
           "auth": "control",
+          "timeout_s": 260
+        },
+        {
+          "service": "dr-orders",
+          "base": "LAB_DR_ORDERS_URL",
+          "path": "/health",
+          "method": "GET",
+          "auth": "none",
           "timeout_s": 60
         }
       ],

@@ -108,7 +108,8 @@ PY
 # orphans, and their volumes by the label of the project.
 remove() {
     local volumes
-    docker compose -p "$project" -f "$repo/docker/docker-compose.demo.yml" \
+    # The demo file needs the token of tumult-mcp to load; down uses none.
+    TUMULT_MCP_TOKEN=down docker compose -p "$project" -f "$repo/docker/docker-compose.demo.yml" \
         --profile forecast down -v --remove-orphans >/dev/null 2>&1 || true
     volumes="$(docker volume ls -q --filter "label=com.docker.compose.project=$project")"
     if [[ -n "$volumes" ]]; then

@@ -184,6 +184,8 @@ GAMEDAY_RUNS = (
 BAR = 0.9
 # The calls of Reset the lab, in order, as the lab table has them.
 RESET = ["shop", "chaos-target", "lab-pg-standby", "lab-pg-primary", "lab-pg-standby"]
+# The last step of the reset checks that the orders app works again.
+CHECKS = ["dr-orders"]
 RUNS_FILE = ".resilience-proof-runs.json"
 STOP_AFTER_S = float(os.environ.get("RESILIENCE_STOP_AFTER_S", "20"))
 # A shop, a pair and a payment provider left broken by hand, from inside the
@@ -424,9 +426,9 @@ def check_shell(stack):
     )
     _, plan = stack.lab("/api/reset")
     stack.line(
-        plan.get("calls") == len(RESET)
+        plan.get("calls") == len(RESET) + len(CHECKS)
         and plan.get("hard") == "make lab-reset LAB=resilience",
-        f"Reset of the resilience lab makes {len(RESET)} calls ({plan})",
+        f"Reset of the resilience lab makes {len(RESET) + len(CHECKS)} calls ({plan})",
     )
 
 
@@ -1577,7 +1579,7 @@ def reset(stack):
         f"the lab shows the standby taking writes, the shop calling the orders "
         f"app and the payment provider slow ({targets})",
     )
-    status, answer = stack.lab("/api/reset", {}, timeout=240)
+    status, answer = stack.lab("/api/reset", {}, timeout=500)
     stack.line(
         status == 200 and answer.get("reset") == RESET,
         f"Reset the lab answers ({status}: {answer})",

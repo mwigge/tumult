@@ -109,6 +109,7 @@ class RunSlot:
         self.holder: str | None = None
         self.lesson: str | None = None
         self.stoppable = True
+        self.resetting = False
 
     def take(
         self, lab: str, lesson: str | None = None, *, stoppable: bool = True
@@ -122,15 +123,23 @@ class RunSlot:
             raise LabBusy(self.busy())
         self.holder, self.lesson, self.stoppable = lab, lesson, stoppable
 
+    def take_for_reset(self, lab: str) -> None:
+        """Hold the slot while the Reset of `lab` runs, or raise `LabBusy`."""
+        self.take(lab, stoppable=False)
+        self.resetting = True
+
     def busy(self) -> str:
         """What a learner reads while the slot is held: the lab, its lesson
         and what to do."""
+        if self.resetting:
+            return f"The {self.holder} is being reset. Wait until the reset ends."
         running = f"the lesson {self.lesson}" if self.lesson else "an experiment"
         stop = ", or stop it there" if self.stoppable else ""
         return f"The {self.holder} is running {running}. Wait until it ends{stop}."
 
     def release(self) -> None:
         self.holder, self.lesson, self.stoppable = None, None, True
+        self.resetting = False
 
 
 class RunLifecycle:
@@ -373,24 +382,33 @@ class RunLifecycle:
     ) -> None:
         """Call each hook in turn, and keep each answer as an event of the run.
 
-        Raises HookError at the first hook that fails, so the hooks after it
-        do not run. A lab calls the `before` hooks before Tumult starts and
-        the `after` hooks once Tumult ended, also after a failure, a stop or
-        the time limit, so the targets end as the lesson left them.
+        A `before` hook that fails raises HookError at once, so the hooks
+        after it do not run. Each `after` hook puts back a part of the
+        targets, so all of them run, and HookError then names each one that
+        failed. A lab calls the `before` hooks before Tumult starts and the
+        `after` hooks once Tumult ended, also after a failure, a stop or the
+        time limit, so the targets end as the lesson left them.
         """
         moment = "Before" if when == "before" else "After"
+        failed: list[HookError] = []
         for hook in hooks:
             target = self.targets[hook.target]
             try:
                 status = await asyncio.to_thread(call_hook, target, hook)
             except HookError as error:
                 self._event(record, f"{moment} the run: {error}.")
-                raise HookError(f"{moment} the run, {error}.") from error
+                if when == "before":
+                    raise HookError(f"{moment} the run, {error}.") from error
+                failed.append(error)
+                continue
             self._event(
                 record,
                 f"{moment} the run: {hook.target} answered {hook.call} "
                 f"with HTTP {status}.",
             )
+        if failed:
+            said = ", and ".join(str(error) for error in failed)
+            raise HookError(f"{moment} the run, {said}.") from failed[0]
 
     async def _run_tumult(
         self,

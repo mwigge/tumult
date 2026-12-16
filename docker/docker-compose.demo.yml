@@ -276,7 +276,7 @@ services:
       - demo-journals:/journals
       - demo-ssh-key:/demo/ssh-key:ro
     environment:
-      TUMULT_MCP_TOKEN: ${TUMULT_MCP_TOKEN:-tumult-demo}
+      TUMULT_MCP_TOKEN: ${TUMULT_MCP_TOKEN:?required - run make demo, which writes .env}
       TUMULT_PLUGIN_PATH: /opt/tumult/plugins
       DEMO_EXPERIMENTS_DIR: /demo/experiments
       OTEL_EXPORTER_OTLP_ENDPOINT: http://tumult-collector:4317
