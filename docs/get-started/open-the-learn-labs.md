@@ -1,7 +1,7 @@
 ---
 title: Open the learn labs
-parent: Get started
-nav_order: 6
+parent: Learn labs
+nav_order: 1
 summary: "Open the labs shell of the demo stack and run your first chaos lesson"
 ---
 

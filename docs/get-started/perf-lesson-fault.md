@@ -1,7 +1,7 @@
 ---
 title: Load the shop during a fault
 parent: The performance lab
-grand_parent: Get started
+grand_parent: Learn labs
 nav_order: 5
 summary: "Lose 6 of 8 workers while 4 users buy, and see the spare capacity run out"
 ---

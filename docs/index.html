@@ -159,27 +159,33 @@ image: /images/tumult-banner.png
 </section>
 
 <!-- ════════════════════════════════════════════════════ -->
-<!-- Learn labs (3.1.0)                                   -->
+<!-- Learn labs (3.1.1)                                   -->
 <!-- ════════════════════════════════════════════════════ -->
 <section class="arch-section">
   <h2>Learn labs</h2>
   <p style="color: var(--text-dim); max-width: 720px; margin: 0 auto 1.5rem;">
-    The chaos lab teaches fault injection in your browser, on a shared lab kit. It needs Docker with the Compose and buildx plugins. The parts of the next labs are in: the kit, a Postgres pair with an orders app for DR, and a shop for performance and load. Their lessons come in 3.1.1. Read
-    <a href="/get-started/learn-labs.html" style="color: var(--copper);">Learn labs</a>.
+    Learn resilience testing in your browser, with the real engine: the tour, then a chaos lab, a performance lab, a DR lab and a resilience lab. One command starts them all, on 127.0.0.1:8088, and each run lands in Krönika as evidence. Read
+    <a href="/get-started/learn-labs.html" style="color: var(--copper);">Learn labs</a>, and
+    <a href="/concepts/slo-to-dora-evidence.html" style="color: var(--copper);">from SLO to DORA evidence</a>.
   </p>
-  <div class="install-box" onclick="navigator.clipboard.writeText('cd chaos-lab &amp;&amp; docker compose up -d --build --wait')">
+  <div class="install-box" onclick="navigator.clipboard.writeText('make demo')">
     <div>
       <span class="prompt">$</span>
-      cd chaos-lab &amp;&amp; docker compose up -d --build --wait
+      make demo
     </div>
     <span class="copy-hint">click to copy</span>
   </div>
   <pre class="landing-diagram"><code class="language-mermaid">flowchart LR
-  accTitle: The learn labs in 3.1.0 and 3.1.1
-  accDescr: The lab kit holds what every lab shares. The chaos lab runs on it in 3.1.0. The DR, performance and resilience labs come in 3.1.1 and build on the kit and on the lab targets of 3.1.0.
-  kit["Lab kit&lt;br/&gt;shared by every lab"] --&gt; chaos["Chaos lab&lt;br/&gt;in 3.1.0"]
-  kit --&gt; next["DR, performance and&lt;br/&gt;resilience labs&lt;br/&gt;in 3.1.1"]
-  targets["Lab targets&lt;br/&gt;in 3.1.0"] --&gt; next
+  accTitle: Where a lab run goes
+  accDescr: You open the labs shell on port 8088. The tour runs its experiments through tumult-mcp, and its runs count for Demo Firm in the environment demo. The chaos, performance, DR and resilience labs run tumult run with the token of lab-runner, and their runs count for Tumult Learning Lab in the environment lab. The user learner sees the lab runs only. The chaos lab alone, on port 8089, saves no run.
+  you["You, in a browser"] --&gt; shell["Labs shell&lt;br/&gt;127.0.0.1:8088"]
+  shell --&gt; tour["Tour"]
+  shell --&gt; labs["Chaos, performance,&lt;br/&gt;DR and resilience labs"]
+  tour --&gt;|"tumult_run_experiment"| mcp["tumult-mcp"]
+  mcp --&gt;|"journal"| demo["Krönika: Demo Firm&lt;br/&gt;environment demo"]
+  labs --&gt;|"tumult run,&lt;br/&gt;token of lab-runner"| lab["Krönika: Tumult Learning Lab&lt;br/&gt;environment lab"]
+  learner["User learner"] -.-&gt;|"sees only"| lab
+  alone["Chaos lab alone&lt;br/&gt;127.0.0.1:8089"] -.-&gt;|"--no-ingest"| none["No run saved"]
 </code></pre>
 </section>
 

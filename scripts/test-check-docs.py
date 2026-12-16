@@ -469,5 +469,178 @@ class WrongClaims(RepoTest):
         )
 
 
+LAB_TABLE = """{
+  "format": "tumult-lab-table/v1",
+  "labs": [
+    {"id": "tour", "path": "tour", "services": ["demo-app"]},
+    {"id": "chaos", "path": "chaos", "services": ["chaos-setup", "chaos-target"]},
+    {"id": "resilience", "path": "resilience", "services": [], "uses": ["chaos"]}
+  ]
+}
+"""
+LABS_COMPOSE = """services:
+  chaos-setup:
+    image: setup
+  labs:
+    image: labs
+    ports:
+      - "127.0.0.1:8088:8000"
+  chaos-target:
+    image: target
+"""
+CHAOS_COMPOSE = """services:
+  lab:
+    ports: ["127.0.0.1:${LAB_PORT:-8089}:8000"]
+"""
+LABS_APP = """HOSTED = {
+    "tour": Lab(
+        path="tour",
+        title="Tour",
+    ),
+    "chaos": Lab(
+        path="chaos",
+        title="Chaos lab",
+    ),
+    "resilience": Lab(
+        path="resilience",
+        title="Resilience lab",
+    ),
+}
+"""
+LAB_ROWS = (
+    "| Tour | Your first run | `127.0.0.1:8088/tour/` | `LAB=tour` | `demo-app` |",
+    "| Chaos lab | One fault | `127.0.0.1:8088/chaos/`, alone on `127.0.0.1:8089`"
+    " | `LAB=chaos` | `chaos-setup`, `chaos-target` |",
+    "| Resilience lab | Faults under load | `127.0.0.1:8088/resilience/`"
+    " | `LAB=resilience` | The targets of the Chaos lab |",
+)
+
+
+def readme(*rows):
+    head = (
+        "| Lab | What it teaches | Address | Reset | Its targets |",
+        "|---|---|---|---|---|",
+    )
+    return "\n".join(
+        ["# Tumult", "", "## Learn labs", "", *head, *rows, "", "## Next", ""]
+    )
+
+
+class LabTable(RepoTest):
+    def setUp(self):
+        super().setUp()
+        self.write("labs/labs.json", LAB_TABLE)
+        self.write("docker/docker-compose.labs.yml", LABS_COMPOSE)
+        self.write("chaos-lab/docker-compose.yml", CHAOS_COMPOSE)
+        self.write("labs/engine/labs_app.py", LABS_APP)
+
+    def errors(self):
+        errors = []
+        check_docs.check_lab_table(errors, self.root)
+        return errors
+
+    def test_a_table_in_step_with_the_lab_table_and_compose_passes(self):
+        self.write("README.md", readme(*LAB_ROWS))
+        self.assertEqual(self.errors(), [])
+
+    def test_a_lab_with_no_row_and_a_row_of_no_lab_fail(self):
+        gone = "| Perf lab | Load | `127.0.0.1:8088/perf/` | `LAB=perf` | `shop` |"
+        self.write("README.md", readme(LAB_ROWS[0], LAB_ROWS[2], gone))
+        self.assertEqual(
+            self.errors(),
+            [
+                "README.md: the learn labs table has no row for the lab chaos"
+                " of labs/labs.json",
+                "README.md: the learn labs table has a row for the lab perf,"
+                " which labs/labs.json does not have",
+            ],
+        )
+
+    def test_a_row_that_names_the_lab_another_way_than_the_shell_fails(self):
+        tour = LAB_ROWS[0].replace("| Tour |", "| The tour |")
+        self.write("README.md", readme(tour, *LAB_ROWS[1:]))
+        self.assertEqual(
+            self.errors(),
+            [
+                "README.md: the learn labs table calls the lab tour The tour,"
+                " the labs shell calls it Tour"
+            ],
+        )
+
+    def test_an_address_the_compose_file_does_not_publish_fails(self):
+        self.write(
+            "docker/docker-compose.labs.yml",
+            LABS_COMPOSE.replace("127.0.0.1:8088:8000", "127.0.0.1:8090:8000"),
+        )
+        self.write("README.md", readme(*LAB_ROWS))
+        self.assertEqual(
+            self.errors()[:2],
+            [
+                "README.md: the learn labs table does not give the lab tour its"
+                " address 127.0.0.1:8090/tour/",
+                "README.md: the learn labs table gives the lab tour the address"
+                " 127.0.0.1:8088/tour/, which is not one of that lab",
+            ],
+        )
+
+    def test_a_row_with_the_path_of_another_lab_fails(self):
+        tour = LAB_ROWS[0].replace("8088/tour/", "8088/chaos/")
+        self.write("README.md", readme(tour, *LAB_ROWS[1:]))
+        self.assertEqual(
+            self.errors(),
+            [
+                "README.md: the learn labs table does not give the lab tour its"
+                " address 127.0.0.1:8088/tour/",
+                "README.md: the learn labs table gives the lab tour the address"
+                " 127.0.0.1:8088/chaos/, which is not one of that lab",
+            ],
+        )
+
+    def test_the_lab_that_also_runs_alone_gives_that_address_too(self):
+        self.write(
+            "chaos-lab/docker-compose.yml",
+            CHAOS_COMPOSE.replace(":-8089}", ":-8099}"),
+        )
+        self.write("README.md", readme(*LAB_ROWS))
+        self.assertEqual(
+            self.errors(),
+            [
+                "README.md: the learn labs table does not give the lab chaos its"
+                " address 127.0.0.1:8099",
+                "README.md: the learn labs table gives the lab chaos the address"
+                " 127.0.0.1:8089, which is not one of that lab",
+            ],
+        )
+
+    def test_targets_other_than_those_of_the_lab_table_fail(self):
+        chaos = LAB_ROWS[1].replace("`chaos-setup`, ", "")
+        self.write("README.md", readme(LAB_ROWS[0], chaos, LAB_ROWS[2]))
+        self.assertEqual(
+            self.errors(),
+            [
+                "README.md: the learn labs table gives the lab chaos the targets"
+                " chaos-target, labs/labs.json gives it chaos-setup, chaos-target"
+            ],
+        )
+
+    def test_a_lab_on_the_targets_of_other_labs_names_those_labs(self):
+        resilience = LAB_ROWS[2].replace("the Chaos lab", "other labs")
+        self.write("README.md", readme(*LAB_ROWS[:2], resilience))
+        self.assertEqual(
+            self.errors(),
+            [
+                "README.md: the learn labs table does not say that the lab"
+                " resilience uses the targets of the Chaos lab"
+            ],
+        )
+
+    def test_a_readme_with_no_learn_labs_table_fails(self):
+        self.write("README.md", "# Tumult\n\n## Learn labs\n\nSoon.\n")
+        self.assertEqual(
+            self.errors(),
+            ["README.md: the section Learn labs has no table of the labs"],
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

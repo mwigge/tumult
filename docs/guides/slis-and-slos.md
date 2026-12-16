@@ -522,7 +522,9 @@ fault, and fix what spends the budget first.
 
 To follow the advice step by step in the demo, from the band of an SLO to
 the DORA evidence of the run, do the tour lesson
-[From SLO to DORA](../get-started/tour-slo-to-dora.md).
+[From SLO to DORA](../get-started/tour-slo-to-dora.md). The whole path,
+with an example in the demo and one in the lab, is on
+[From SLO to DORA evidence](../concepts/slo-to-dora-evidence.md).
 
 ## Use an SLO in a run
 
@@ -678,8 +680,9 @@ whether it is done.
 | Performance lab and resilience lab | `perf-lab/perflab/slos/checkout.slo.yaml` | `checkout` |
 | DR lab | `dr-lab/drlab/slos/orders.slo.yaml` | `orders-app` |
 
-The demo stack saves the three as drafts in Krönika, in the environment
-`lab`, for the functions of Tumult Learning Lab. To set the SLO of the shop
+The demo stack saves the three in Krönika, in the environment `lab`, for
+the functions of Tumult Learning Lab, and the user `reviewer` activates
+them. To set the SLO of the shop
 step by step, from its journey to what a run costs it, do the lesson
 [Set an SLO and spend its budget](../get-started/perf-lesson-slo.md).
 
@@ -788,3 +791,6 @@ and `rts_json` in the lake, keep it.
   lesson of the performance lab that walks the method on a small shop.
 - [From SLO to DORA in the tour](../get-started/tour-slo-to-dora.md): read
   the advice, run the test and find it in the DORA evidence.
+- [From SLO to DORA evidence](../concepts/slo-to-dora-evidence.md): the
+  whole path from the error budget to the DORA rows, OSCAL and the testing
+  year report.

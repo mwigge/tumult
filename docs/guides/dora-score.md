@@ -652,7 +652,8 @@ keeps two facts of that SLO: the band of its
 [test advice](slis-and-slos.md#test-advice) when the run started, and the
 share of its error budget the run burned. The testing rows of Art. 24 and
 Art. 25 cite both facts with the run. So the evidence says why the test
-ran then and what it cost.
+ran then and what it cost. The whole path, from the error budget to these
+rows, is on [From SLO to DORA evidence](../concepts/slo-to-dora-evidence.md).
 
 | Cited with the run | Where it comes from |
 |---|---|
@@ -1205,4 +1206,6 @@ shows them. A value out of range refuses the file.
 
 - [Star Map](star-map.md): the same organisation as a graph.
 - [Regulatory mapping](../regulatory-mapping.md): which tests count for which article.
+- [From SLO to DORA evidence](../concepts/slo-to-dora-evidence.md): how a
+  test that names an SLO reaches the rows of Art. 24 and 25.
 - [Data portability](data-portability.md): take a backup before you upgrade.

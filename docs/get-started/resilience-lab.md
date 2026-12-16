@@ -1,7 +1,7 @@
 ---
 title: The resilience lab
-parent: Get started
-nav_order: 11
+parent: Learn labs
+nav_order: 6
 has_children: true
 summary: "Put the shop under load while its database fails over or its payment provider gets slow, and read what the users saw and what it cost"
 ---

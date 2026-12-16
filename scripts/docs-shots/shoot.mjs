@@ -4,14 +4,19 @@
 //
 // Usage: node scripts/docs-shots/shoot.mjs <work dir> <out dir> [name ...]
 //
-// <work dir> holds stack.json (url and admin password of the docs daemon),
-// ids.json (the ids data.py found) and report.html. With names, only those
-// entries are taken.
+// <work dir> holds stack.json (url and admin password of the docs daemon,
+// and labs_url, the labs shell, for an entry of the labs), ids.json (the ids
+// data.py found) and report.html. With names, only those entries are taken.
 //
 // An entry of shots.json:
 //   name    the file name, without .png
 //   route   the page to open; {key} is replaced by the value of key in
 //           ids.json
+//   base    labs: the route is a page of the labs shell at labs_url, not
+//           of Krönika
+//   demo    true: the picture needs the demo stack of make demo, with its
+//           labs and the runs of their lessons. Without labs_url in
+//           stack.json, as shoot.sh writes it, the entry is skipped
 //   file    instead of route: a file of the work dir, opened without
 //           signing in (the HTML report)
 //   login   false: open the page signed out
@@ -124,15 +129,24 @@ async function signIn(page) {
   ]);
 }
 
+// Where the route of a shot is: Krönika, or the labs shell for base labs.
+function base(shot) {
+  if (shot.base === undefined) return stack.url;
+  if (shot.base !== 'labs') throw new Error(`${shot.name}: unknown base ${shot.base}`);
+  if (!stack.labs_url) throw new Error(`${shot.name}: stack.json has no labs_url`);
+  return stack.labs_url;
+}
+
 async function take(page, shot) {
   await page.setViewportSize({ width: WIDTH, height: shot.height ?? 900 });
   const url = shot.file
     ? pathToFileURL(resolve(work, shot.file)).href
-    : `${stack.url}${fill(shot.route)}`;
+    : `${base(shot)}${fill(shot.route)}`;
   await page.goto(url);
   await settle(page);
   for (const s of shot.steps ?? []) await step(page, s);
-  if (shot.login !== false && !shot.file && new URL(page.url()).pathname === '/login') {
+  const kronika = !shot.file && shot.base === undefined;
+  if (shot.login !== false && kronika && new URL(page.url()).pathname === '/login') {
     throw new Error(`${shot.name}: the page sent us to the login`);
   }
   const file = join(out, `${shot.name}.png`);
@@ -162,11 +176,13 @@ async function pages(theme) {
   const outside = await context();
   const inside = await context();
   for (const ctx of [outside, inside]) {
-    // The docs daemon and local files only: a page that asks for more
-    // gets nothing, so a picture never depends on the network.
+    // The docs daemon, the labs shell and local files only: a page that
+    // asks for more gets nothing, so a picture never depends on the network.
+    const allowed = [stack.url, stack.labs_url].filter(Boolean);
     await ctx.route('**/*', (route) => {
       const url = route.request().url();
-      const local = url.startsWith(stack.url) || /^(file|data|blob):/.test(url);
+      const local =
+        allowed.some((prefix) => url.startsWith(prefix)) || /^(file|data|blob):/.test(url);
       return local ? route.continue() : route.abort();
     });
     await ctx.addInitScript((saved) => {
@@ -190,6 +206,10 @@ try {
   const themes = new Map();
   for (const shot of shots) {
     if (only.length && !only.includes(shot.name)) continue;
+    if (shot.demo && !stack.labs_url && !only.length) {
+      process.stdout.write(`   skip: ${shot.name} needs the demo stack\n`);
+      continue;
+    }
     const theme = shot.theme ?? 'light';
     if (!themes.has(theme)) themes.set(theme, await pages(theme));
     const { signedOut, page } = themes.get(theme);

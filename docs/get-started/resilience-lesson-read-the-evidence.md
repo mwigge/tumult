@@ -1,7 +1,7 @@
 ---
 title: Read the evidence
 parent: The resilience lab
-grand_parent: Get started
+grand_parent: Learn labs
 nav_order: 4
 summary: "Read in Krönika what the resilience lessons left there: the failovers on the DR page, the SLO budget, the slow third party, the GameDay and the DORA rows"
 ---

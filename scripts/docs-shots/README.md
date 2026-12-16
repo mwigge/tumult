@@ -71,6 +71,24 @@ the `ids.json` that `data.py` writes. An entry with `file` instead of
 Then show the picture on a page: `scripts/check-images.py` fails on a
 picture that no page names.
 
+## Pictures of the demo stack
+
+Some pictures need the stack of `make demo`: the labs shell, and the runs
+of the tour and the labs in Krönika. Their entries have `"demo": true`, and
+`"base": "labs"` for a page of the labs shell. `shoot.sh` skips them. To
+take them, run the lessons first, then point `shoot.mjs` at the stack with
+a work dir of your own. Its `stack.json` holds `url`
+(`http://127.0.0.1:14318`), `labs_url` (`http://127.0.0.1:8088`) and
+`admin_password`, and its `ids.json` holds `{}`:
+
+```bash
+node scripts/docs-shots/shoot.mjs <work dir> docs/images/3.0/screenshots labs-home tour-slo-dora
+```
+
+The sign-in sets a new password at the first sign-in of `admin`, so use a
+stack where `admin` has not signed in yet, such as one just after
+`make demo-reset`.
+
 ## Take one picture again
 
 ```bash

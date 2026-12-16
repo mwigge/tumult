@@ -1,7 +1,7 @@
 ---
 title: From budget to evidence
 parent: The resilience lab
-grand_parent: Get started
+grand_parent: Learn labs
 nav_order: 5
 summary: "Read the test advice of the SLO of the checkout, pick the test it allows, run it, and find the run under Art. 25 of the DORA view"
 ---

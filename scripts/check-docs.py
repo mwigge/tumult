@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 import subprocess
 import sys
@@ -624,6 +625,137 @@ def check_wrong_claims(
             errors.append(f"{page}: says {words!r}, but {fact}")
 
 
+LAB_TABLE = "labs/labs.json"
+LABS_COMPOSE = "docker/docker-compose.labs.yml"
+LABS_APP = "labs/engine/labs_app.py"
+# The labs that also run alone: the compose file and the service of each.
+LABS_ALONE = {"chaos": ("chaos-lab/docker-compose.yml", "lab")}
+LAB_TABLE_HEAD = "| Lab | What it teaches |"
+LAB_TITLE = re.compile(r'"([\w-]+)": Lab\(\s*path="[^"]*",\s*title="([^"]+)"')
+LOOPBACK_PORT = re.compile(r"127\.0\.0\.1:(?:\$\{\w+:-)?(\d+)\}?:\d+")
+LAB_ADDRESS = re.compile(r"`(127\.0\.0\.1:\d+(?:/[\w/-]*)?)`")
+LAB_ID = re.compile(r"`LAB=([\w-]+)`")
+LABS_TABLE_NAME = "README.md: the learn labs table"
+
+
+def compose_port(text: str, service: str) -> str | None:
+    """The port a service of a compose file publishes on 127.0.0.1, with the
+    default of a `${VAR:-port}`; None when it publishes none."""
+    block = re.search(
+        rf"^  {re.escape(service)}:\n((?:    .*\n|[ \t]*\n)*)", text, re.M
+    )
+    port = LOOPBACK_PORT.search(block[1]) if block else None
+    return port[1] if port else None
+
+
+def lab_rows(section: str) -> dict[str, list[str]] | None:
+    """The cells of each row of the table of the labs, by the id of its
+    `LAB=` cell; None when the section has no such table."""
+    lines = section.splitlines()
+    heads = [n for n, line in enumerate(lines) if line.startswith(LAB_TABLE_HEAD)]
+    if not heads:
+        return None
+    rows: dict[str, list[str]] = {}
+    for line in lines[heads[0] + 2 :]:
+        if not line.startswith("|"):
+            break
+        cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+        found = LAB_ID.search(line)
+        rows[found[1] if found else cells[0]] = cells
+    return rows
+
+
+def published(errors: list[str], root: Path, compose: str, service: str) -> str | None:
+    """The loopback port of a service, or None with an error."""
+    port = compose_port(read(root, compose), service)
+    if port is None:
+        errors.append(
+            f"{compose}: the service {service} publishes no port on 127.0.0.1"
+        )
+    return port
+
+
+def lab_addresses(errors: list[str], root: Path, lab: dict) -> set[str]:
+    """The addresses of a lab: its path in the labs shell, and the port of
+    the lab alone when it also runs alone."""
+    found = set()
+    port = published(errors, root, LABS_COMPOSE, "labs")
+    if port:
+        found.add(f"127.0.0.1:{port}/{lab['path']}/")
+    if lab["id"] not in LABS_ALONE:
+        return found
+    alone = published(errors, root, *LABS_ALONE[lab["id"]])
+    if alone:
+        found.add(f"127.0.0.1:{alone}")
+    return found
+
+
+def check_lab_row(
+    errors: list[str], root: Path, lab: dict, cells: list[str], titles: dict[str, str]
+) -> None:
+    """One row of the table of the labs against the lab table, the labs
+    shell and the compose files."""
+    lab_id, where = lab["id"], LABS_TABLE_NAME
+    title = titles.get(lab_id)
+    if title is None:
+        errors.append(f"{LABS_APP}: HOSTED has no title for the lab {lab_id}")
+    elif cells[0] != title:
+        errors.append(
+            f"{where} calls the lab {lab_id} {cells[0]}, the labs shell calls it {title}"
+        )
+    expected = lab_addresses(errors, root, lab)
+    given = set(LAB_ADDRESS.findall(cells[2]))
+    for address in sorted(expected - given):
+        errors.append(f"{where} does not give the lab {lab_id} its address {address}")
+    for address in sorted(given - expected):
+        errors.append(
+            f"{where} gives the lab {lab_id} the address {address},"
+            " which is not one of that lab"
+        )
+    targets = BACKTICKED.findall(cells[-1])
+    if sorted(targets) != sorted(lab["services"]):
+        errors.append(
+            f"{where} gives the lab {lab_id} the targets {', '.join(targets) or 'none'},"
+            f" {LAB_TABLE} gives it {', '.join(lab['services']) or 'none'}"
+        )
+    for used in lab.get("uses", []):
+        name = titles.get(used, used)
+        if name not in cells[-1]:
+            errors.append(
+                f"{where} does not say that the lab {lab_id} uses the targets of"
+                f" the {name}"
+            )
+
+
+def check_lab_table(errors: list[str], root: Path = ROOT) -> None:
+    """The table of the labs in the section Learn labs of the README has a
+    row for each lab of labs/labs.json, with the title the labs shell gives
+    it, the addresses the compose files publish and the targets of the lab
+    table, and no row for a lab the table does not have."""
+    section = re.search(
+        r"^## Learn labs\n(.*?)(?=^## |\Z)", read(root, "README.md"), re.M | re.S
+    )
+    rows = lab_rows(section[1]) if section else None
+    if rows is None:
+        errors.append("README.md: the section Learn labs has no table of the labs")
+        return
+    labs = json.loads(read(root, LAB_TABLE))["labs"]
+    titles = dict(LAB_TITLE.findall(read(root, LABS_APP)))
+    for lab in labs:
+        if lab["id"] not in rows:
+            errors.append(
+                f"{LABS_TABLE_NAME} has no row for the lab {lab['id']} of {LAB_TABLE}"
+            )
+            continue
+        check_lab_row(errors, root, lab, rows[lab["id"]], titles)
+    known = {lab["id"] for lab in labs}
+    for lab_id in sorted(rows.keys() - known):
+        errors.append(
+            f"{LABS_TABLE_NAME} has a row for the lab {lab_id},"
+            f" which {LAB_TABLE} does not have"
+        )
+
+
 def main() -> int:
     errors: list[str] = []
     check_links(errors)
@@ -644,6 +776,7 @@ def main() -> int:
     check_oscal_props(errors)
     check_ci_prerequisites(errors)
     check_wrong_claims(errors)
+    check_lab_table(errors)
     if errors:
         print("Documentation checks failed:", file=sys.stderr)
         for error in errors:
@@ -652,7 +785,8 @@ def main() -> int:
     print(
         "Documentation checks passed: local links and anchors, repository paths,"
         " 27-post index, MCP inventory, API routes, daemon settings and metrics,"
-        " nav orders, lake version, OSCAL props, CI prerequisites, wrong claims."
+        " nav orders, lake version, OSCAL props, CI prerequisites, wrong claims,"
+        " the table of the learn labs."
     )
     return 0
 

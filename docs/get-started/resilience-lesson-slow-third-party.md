@@ -1,7 +1,7 @@
 ---
 title: A slow third party
 parent: The resilience lab
-grand_parent: Get started
+grand_parent: Learn labs
 nav_order: 2
 summary: "Load the checkout while the payment provider of the shop gets slow, once on a build that waits for each payment and once on a build with a timeout, a fallback and a breaker"
 ---

@@ -1,7 +1,7 @@
 ---
 title: From SLO to DORA in the tour
-parent: Get started
-nav_order: 5.5
+parent: Learn labs
+nav_order: 2.5
 summary: "Read the error budget of two SLOs, test the one that can afford it, and follow the run to the page of the SLO and to the DORA evidence of Demo Firm"
 ---
 

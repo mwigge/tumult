@@ -257,24 +257,49 @@ Read [Star Map data](https://tumult.rs/guides/star-map-data.html) and the
 
 ## Learn labs
 
-```mermaid
-flowchart LR
-  accTitle: The learn labs in 3.1.0 and 3.1.1
-  accDescr: The lab kit holds what every lab shares. The chaos lab runs on it in 3.1.0. The DR, performance and resilience labs come in 3.1.1 and build on the kit and on the lab targets of 3.1.0.
-  kit["Lab kit<br/>shared by every lab"] --> chaos["Chaos lab<br/>in 3.1.0"]
-  kit --> next["DR, performance and<br/>resilience labs<br/>in 3.1.1"]
-  targets["Lab targets<br/>in 3.1.0"] --> next
+Learn resilience testing in your browser, with the real Tumult engine, on
+small systems made to be broken. One command starts every lab, in the
+demo stack:
+
+```bash
+make demo   # then open http://localhost:8088/ and take the tour first
 ```
 
-- **The chaos lab** teaches fault injection in four lessons at
-  <http://localhost:8089>. It now runs on a shared lab kit.
-- **Parts for the next labs:** the lab kit, the DR lab targets (a Postgres
-  pair and an orders app) and the shop of the performance lab, with its
-  downstream mode.
-- **Coming in 3.1.1:** the labs join the demo stack, one page opens every
-  lab, and new lessons teach DR, performance and load, and resilience.
+<!-- Screenshot to come: docs/images/3.0/screenshots/labs-home.png, the
+home page of the labs shell: the tour first, a card for each lab, and
+Krönika. -->
 
-Read [Learn labs](https://tumult.rs/get-started/learn-labs.html).
+| Lab | What it teaches | Address | `make lab-reset` | Its targets |
+|---|---|---|---|---|
+| Tour | Your first experiment through the MCP server, your run in Krönika, a guardrail that halts a run, and one test from the error budget of an SLO to the DORA evidence | `127.0.0.1:8088/tour/` | `LAB=tour` | `demo-postgres`, `demo-postgres-standby`, `demo-app`, `demo-sshd`, `demo-traffic` |
+| Chaos lab | Predict what one fault of a small API does, run it, and see if you were right: slow responses, HTTP failures, a lost cache and a slow database | `127.0.0.1:8088/chaos/`, alone on `127.0.0.1:8089` | `LAB=chaos` | `chaos-setup`, `chaos-target` |
+| Performance lab | Put a small shop under load: a baseline, the slow tail, a leak, the capacity, a fault under load, a regression between builds, an SLO, and the DORA evidence of Art. 9 | `127.0.0.1:8088/perf/` | `LAB=perf` | `shop` |
+| DR lab | Back up, lose and restore a Postgres pair: the RTO and the RPO, a missed target, a switchover, a failover, a drill by hand, and the evidence as an auditor reads it | `127.0.0.1:8088/dr/` | `LAB=dr` | `dr-setup`, `lab-pg-primary`, `lab-pg-standby`, `dr-orders` |
+| Resilience lab | Faults under load: a failover on payday, a slow third party, a timeout and a fallback, a GameDay, the evidence, and the test the error budget allows | `127.0.0.1:8088/resilience/` | `LAB=resilience` | The targets of the Performance lab, the DR lab and the Chaos lab |
+
+Each lab runs in the `labs` service of the stack, with the memory limit of
+[What the install starts](#what-the-install-starts). Each run lands in
+Krönika as evidence:
+
+```mermaid
+flowchart LR
+  accTitle: Where a lab run goes
+  accDescr: You open the labs shell on port 8088. The tour runs its experiments through tumult-mcp, and its runs count for Demo Firm in the environment demo. The chaos, performance, DR and resilience labs run tumult run with the token of lab-runner, and their runs count for Tumult Learning Lab in the environment lab. The user learner sees the lab runs only. The chaos lab alone, on port 8089, saves no run.
+  you["You, in a browser"] --> shell["Labs shell<br/>127.0.0.1:8088"]
+  shell --> tour["Tour"]
+  shell --> labs["Chaos, performance,<br/>DR and resilience labs"]
+  tour -->|"tumult_run_experiment"| mcp["tumult-mcp"]
+  mcp -->|"journal"| demo["Krönika: Demo Firm<br/>environment demo"]
+  labs -->|"tumult run,<br/>token of lab-runner"| lab["Krönika: Tumult Learning Lab<br/>environment lab"]
+  learner["User learner"] -.->|"sees only"| lab
+  alone["Chaos lab alone<br/>127.0.0.1:8089"] -.->|"--no-ingest"| none["No run saved"]
+```
+
+<!-- Screenshot to come: docs/images/3.0/screenshots/kronika-lab-run.png, a
+lab run in Krönika, in the environment lab. -->
+
+Read [Learn labs](https://tumult.rs/get-started/learn-labs.html): a page
+for each lab, reset and troubleshooting.
 
 ## DORA data exchange
 

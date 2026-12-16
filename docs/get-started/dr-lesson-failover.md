@@ -1,7 +1,7 @@
 ---
 title: A failover after a crash
 parent: The DR lab
-grand_parent: Get started
+grand_parent: Learn labs
 nav_order: 5
 summary: "Crash the primary while the standby lags behind, promote the standby, and read the data the failover lost"
 ---
