@@ -449,7 +449,9 @@ test("learner reads the test advice, runs the SLO lesson and follows the run to 
       reason: null,
     };
     await page.reload();
-    await items.filter({ hasText: "Jobs are accepted within 300 ms" }).waitFor();
+    await items
+      .filter({ hasText: "Jobs are accepted within 300 ms" })
+      .waitFor();
     assert.deepEqual(await items.allTextContents(), [
       `careJobs are accepted${care} Test it now, with care: a small fault, off peak.Open the SLO in Krönika`,
       `protectJobs are accepted within 300 ms${protect} Leave it alone now: run only safe tests until its budget recovers.Open the SLO in Krönika`,
@@ -1466,3 +1468,70 @@ async function learnerRunsALab(base) {
     await new Promise((resolve) => server.close(resolve));
   }
 }
+
+// A page with the Reset part of the kit, as each lab page holds it.
+const resetPage = `<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Reset</title>
+<link rel="stylesheet" href="kit/shell.css"></head>
+<body><main>
+<div id="reset-panel" hidden>
+<p id="reset-help"></p>
+<button id="lab-reset" type="button">Reset the lab</button>
+<p id="reset-status" role="status" hidden></p>
+</div>
+</main>
+<script type="module">
+import { setUpReset } from "./kit/reset.js";
+setUpReset();
+</script>
+</body></html>`;
+
+test("learner reads why Reset is not there, and a lab alone shows no Reset", async () => {
+  // What api/reset answers: a status and its body.
+  let answer = [
+    503,
+    { detail: "The labs shell could not read the lab table." },
+  ];
+  const server = createServer(async (req, res) => {
+    if (req.url === "/") {
+      res.setHeader("Content-Type", "text/html");
+      res.end(resetPage);
+      return;
+    }
+    if (req.url === "/api/reset") {
+      res.writeHead(answer[0], { "Content-Type": "application/json" });
+      res.end(JSON.stringify(answer[1]));
+      return;
+    }
+    await send(res, assets[req.url.slice(1)]);
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  let browser;
+  try {
+    browser = await chromium.launch({
+      headless: true,
+      ...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE
+        ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE }
+        : {}),
+    });
+    const page = await browser.newPage();
+    const origin = `http://127.0.0.1:${server.address().port}/`;
+    await page.goto(origin);
+    // The labs shell failed: the part says why, with no button to press.
+    await page.locator("#reset-status").waitFor();
+    assert.equal(
+      await page.locator("#reset-status").textContent(),
+      "Reset is not ready: The labs shell could not read the lab table. Reload this page in a minute.",
+    );
+    assert.equal(await page.locator("#lab-reset").isHidden(), true);
+    // A lab alone answers 404: it has no reset, and the part stays hidden.
+    answer = [404, { detail: "Not Found" }];
+    await page.reload();
+    await page.waitForLoadState("networkidle");
+    assert.equal(await page.locator("#reset-panel").isHidden(), true);
+  } finally {
+    await browser?.close();
+    await new Promise((resolve) => server.close(resolve));
+  }
+});

@@ -30,11 +30,14 @@ export async function api(path, options = {}) {
   const data = await response.json().catch(() => null);
   if (!response.ok) {
     const detail = data?.detail ?? data?.error ?? data?.message;
-    throw new Error(
+    const error = new Error(
       typeof detail === "string"
         ? detail
         : `The lab request failed (${response.status}). Please retry.`,
     );
+    // The HTTP status, for a caller that tells a missing route apart.
+    error.status = response.status;
+    throw error;
   }
   return data;
 }
