@@ -382,24 +382,33 @@ class RunLifecycle:
     ) -> None:
         """Call each hook in turn, and keep each answer as an event of the run.
 
-        Raises HookError at the first hook that fails, so the hooks after it
-        do not run. A lab calls the `before` hooks before Tumult starts and
-        the `after` hooks once Tumult ended, also after a failure, a stop or
-        the time limit, so the targets end as the lesson left them.
+        A `before` hook that fails raises HookError at once, so the hooks
+        after it do not run. Each `after` hook puts back a part of the
+        targets, so all of them run, and HookError then names each one that
+        failed. A lab calls the `before` hooks before Tumult starts and the
+        `after` hooks once Tumult ended, also after a failure, a stop or the
+        time limit, so the targets end as the lesson left them.
         """
         moment = "Before" if when == "before" else "After"
+        failed: list[HookError] = []
         for hook in hooks:
             target = self.targets[hook.target]
             try:
                 status = await asyncio.to_thread(call_hook, target, hook)
             except HookError as error:
                 self._event(record, f"{moment} the run: {error}.")
-                raise HookError(f"{moment} the run, {error}.") from error
+                if when == "before":
+                    raise HookError(f"{moment} the run, {error}.") from error
+                failed.append(error)
+                continue
             self._event(
                 record,
                 f"{moment} the run: {hook.target} answered {hook.call} "
                 f"with HTTP {status}.",
             )
+        if failed:
+            said = ", and ".join(str(error) for error in failed)
+            raise HookError(f"{moment} the run, {said}.") from failed[0]
 
     async def _run_tumult(
         self,
