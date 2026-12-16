@@ -2980,6 +2980,14 @@ class WorkflowSecurityTests(unittest.TestCase):
                 writes = {k: v for k, v in granted.items() if v not in ("read", "none")}
                 self.assertEqual(writes, {})
 
+    def test_a_push_to_main_does_not_cancel_the_weekly_scan(self):
+        # The weekly scan and a push to main run on the same ref. The name
+        # of the event keeps each in a group of its own.
+        text = self.SECURITY.read_text()
+        group = re.search(r"^concurrency:\n  group: (.+)\n", text, re.M)[1]
+        self.assertIn("${{ github.event_name }}", group)
+        self.assertIn("${{ github.ref }}", group)
+
     def test_only_the_code_scan_writes_security_events(self):
         scanners = []
         for workflow in workflow_files():
