@@ -667,9 +667,11 @@ rows, is on [From SLO to DORA evidence](../concepts/slo-to-dora-evidence.md).
 - A run that named no active SLO is cited as before.
 - The citation is evidence, not a new rule. It does not change the value
   or the status of any row.
-- The band is empty when the run could not read the budget at its start,
-  and for a run kept before Tumult 3.1.1. The budget burned is empty when
-  the run read no event of the SLO.
+- The band reads `not kept` when the run could not read the budget at its
+  start, and for a run kept before Tumult 3.1.1. The budget burned reads
+  `no events` when the run read no event of the SLO.
+- The budget burned has two decimals, as on the run page and the SLO
+  page, so a small cost such as `0.02 %` does not read as `0 %`.
 
 An example. A chaos run of `ledger` named the SLO `ledger-availability`.
 When it started, 40 % of the error budget was left, so the advice was
@@ -677,7 +679,7 @@ When it started, 40 % of the error budget was left, so the advice was
 Art. 24(6), the run has this line:
 
 ```text
-SLO Ledger answers · band at start care · budget burned 4 %
+SLO Ledger answers · band at start care · budget burned 4.00 %
 ```
 
 <!-- Screenshot to come: docs/images/3.0/screenshots/dora-slo-cost.png, the
