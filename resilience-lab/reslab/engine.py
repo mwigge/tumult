@@ -196,6 +196,8 @@ RESET_HINT = (
     "Press Reset the lab, or run make lab-reset LAB=resilience, then run the "
     "lesson again."
 )
+# Why a run failed that was cancelled after Tumult ended.
+CUT_SHORT = "The lab stopped before it put the targets back."
 # What the lab says of a run the learner stopped, and of the targets once
 # it put them back, by the kind of the lesson.
 STOPPED = {
@@ -1531,13 +1533,20 @@ class ResilienceLab(RunLifecycle):
         sent: Sending | None,
     ) -> None:
         """The after hooks, the answer and Krönika. The run ends whatever
-        goes wrong here, so it lets go of the one run of the shell."""
+        goes wrong here, so it lets go of the one run of the shell. Tumult
+        has ended, so a Stop now waits for this part. A cancel that still
+        lands here fails the run and says to reset."""
+        record["status"] = "finalizing"
         try:
             if not await self._put_back(record, lesson):
                 outcome = "failed"
             self._judge_prediction(record, lesson)
             if sent is not None:
                 await self._record_arrival(record, sent)
+        except asyncio.CancelledError:
+            outcome = "failed"
+            record["explanation"] = f"{CUT_SHORT} {RESET_HINT}"
+            raise
         finally:
             self._finish(record, outcome)
 

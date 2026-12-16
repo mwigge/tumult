@@ -4,6 +4,7 @@ stub pair, a stub orders app, a fake Tumult and stand-in tools."""
 
 import asyncio
 import json
+import os
 import shutil
 from pathlib import Path
 
@@ -780,6 +781,80 @@ def test_a_check_whose_answer_cannot_be_read_still_ends_the_run_and_says_so(
     assert run["status"] == "failed"
     assert said in [event["message"] for event in run["events"]]
     # The run let go of the one run of the shell.
+    assert lab.slot.holder is None
+
+
+def slow_check(tmp_path: Path, monkeypatch) -> Path:
+    """A check of the database that writes its process id, waits a second,
+    then says the database is there; the file of its process id."""
+    pid = tmp_path / "check.pid"
+    helper = tmp_path / "slow_helper.py"
+    helper.write_text(
+        "import os, pathlib, time\n"
+        f"pathlib.Path({str(pid)!r}).write_text(str(os.getpid()))\n"
+        "time.sleep(1)\n"
+        "print('{\"restored\": false}')\n"
+    )
+    monkeypatch.setattr(engine, "HELPER", helper)
+    return pid
+
+
+async def in_the_check(lab: DrLab, pid: Path) -> dict:
+    """Start a run that fails, and wait until the lab checks the database."""
+    await lab.initialize()
+    run = await lab.start("backup-restore")
+    for _ in range(400):
+        if pid.exists() and pid.read_text():
+            return run
+        await asyncio.sleep(0.02)
+    raise AssertionError("the run did not reach the check of the database")
+
+
+def test_a_stop_while_the_lab_checks_the_database_waits_for_the_check(
+    tmp_path, pair, orders_app, fake_tumult, pg_tools, monkeypatch
+):
+    pid = slow_check(tmp_path, monkeypatch)
+    act(fake_tumult, "no-journal")
+    lab = make_lab(tmp_path, pair, orders_app, fake_tumult)
+
+    async def stop_in_the_check() -> tuple[str, dict | None]:
+        run = await in_the_check(lab, pid)
+        status = (await lab.get(run["id"]))["status"]
+        return status, await lab.stop(run["id"])
+
+    status, run = asyncio.run(stop_in_the_check())
+    # Tumult had ended, so the stop waits until the pair is put back.
+    assert status == "finalizing"
+    assert run["status"] == "failed"
+    assert "no Tumult journal" in run["explanation"]
+    messages = [event["message"] for event in run["events"]]
+    assert "After the run: the orders database is there." in messages
+    assert lab.slot.holder is None
+
+
+def test_a_cancel_that_lands_while_the_lab_puts_the_pair_back_fails_the_run(
+    tmp_path, pair, orders_app, fake_tumult, pg_tools, monkeypatch
+):
+    pid = slow_check(tmp_path, monkeypatch)
+    act(fake_tumult, "no-journal")
+    lab = make_lab(tmp_path, pair, orders_app, fake_tumult)
+
+    async def cancel_in_the_check() -> dict | None:
+        run = await in_the_check(lab, pid)
+        task = lab._task
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        return await lab.get(run["id"])
+
+    run = asyncio.run(cancel_in_the_check())
+    assert run["status"] == "failed"
+    assert run["explanation"] == (
+        "The lab stopped before it put the pair back. " + RESET_HINT
+    )
+    # The check of the database does not run on after the run ended.
+    with pytest.raises(ProcessLookupError):
+        os.kill(int(pid.read_text()), 0)
     assert lab.slot.holder is None
 
 

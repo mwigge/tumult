@@ -376,6 +376,69 @@ def test_a_stopped_run_puts_the_shop_and_the_pair_back(lab, shop, pair, fake_tum
     assert lab.slot.holder is None
 
 
+async def in_the_put_back(lab: ResilienceLab, shop) -> dict:
+    """Start Payday failover with a shop that keeps calling the orders app,
+    and wait until the lab asked it to work alone again."""
+    await lab.initialize()
+    started = await lab.start(LESSON, choice=1)
+    for _ in range(200):
+        if shop.calls_orders:
+            break
+        await asyncio.sleep(0.02)
+    shop.obeys = False
+    for _ in range(400):
+        if shop.builds()[-1:] == [{"build": "1.0.0"}]:
+            return started
+        await asyncio.sleep(0.02)
+    raise AssertionError("the run did not reach its after hooks")
+
+
+def test_a_stop_while_the_lab_puts_the_targets_back_waits_for_it(
+    tmp_path, shop, pair, orders_app, fake_tumult, payment
+):
+    lab = make_lab(
+        tmp_path, shop, pair, orders_app, fake_tumult, payment, wait_s=1.0
+    )
+
+    async def stop_in_the_put_back() -> tuple[str, dict | None]:
+        started = await in_the_put_back(lab, shop)
+        status = (await lab.get(started["id"]))["status"]
+        return status, await lab.stop(started["id"])
+
+    status, run = asyncio.run(stop_in_the_put_back())
+    # Tumult had ended, so the stop waits for the lab to check the shop.
+    assert status == "finalizing"
+    assert run["status"] == "failed"
+    assert run["explanation"] == (
+        "After the run, the shop did not come back alone within 1 s: it still "
+        "calls the orders app. " + RESET_HINT
+    )
+    assert lab.slot.holder is None
+
+
+def test_a_cancel_that_lands_while_the_lab_puts_the_targets_back_fails_the_run(
+    tmp_path, shop, pair, orders_app, fake_tumult, payment
+):
+    lab = make_lab(
+        tmp_path, shop, pair, orders_app, fake_tumult, payment, wait_s=5.0
+    )
+
+    async def cancel_in_the_put_back() -> dict | None:
+        started = await in_the_put_back(lab, shop)
+        task = lab._task
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        return await lab.get(started["id"])
+
+    run = asyncio.run(cancel_in_the_put_back())
+    assert run["status"] == "failed"
+    assert run["explanation"] == (
+        "The lab stopped before it put the targets back. " + RESET_HINT
+    )
+    assert lab.slot.holder is None
+
+
 def test_the_lab_lists_its_lesson_with_its_plan_and_never_its_answer(lab):
     scenario, *others = lab.scenarios()
     assert [item["id"] for item in others] == [
