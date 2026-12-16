@@ -146,6 +146,8 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm run format:check
+      # The packages of the lab pages, at the level of the web UI.
+      - run: npm audit --audit-level=moderate
 
   scripts:
     name: Tests of the lab scripts

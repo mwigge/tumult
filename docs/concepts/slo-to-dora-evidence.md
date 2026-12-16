@@ -89,8 +89,9 @@ nfr[1]:
 
 Each probe sample of the run is then one event of the SLI. The run says
 what the fault cost the budget, by the same rule as `tumult slo check`.
-**Test this SLI** on the page of an SLO opens the runs of the last 30 days
-that named it, or how to name an SLO when no run did yet. See [Use an SLO in a run](../guides/slis-and-slos.md#use-an-slo-in-a-run).
+**Test this SLI** on the page of an SLO opens every run that named it,
+of any age, or how to name an SLO when no run did yet. Pick a time range
+there to see only the newer runs. See [Use an SLO in a run](../guides/slis-and-slos.md#use-an-slo-in-a-run).
 
 ## What the run keeps
 

@@ -2907,6 +2907,62 @@ class ReleaseImageTests(unittest.TestCase):
         self.assertIn("    needs: docker-merge\n", block)
         self.assertIn("          platforms: linux/amd64,linux/arm64\n", block)
 
+    def test_no_job_tags_an_image_before_trivy_scans_it(self):
+        # A tag publishes an image under a name. A job that scans an image
+        # pushes it by its digest, and a tag names it only after the scan.
+        jobs = jobs_of((WORKFLOWS / "release.yml").read_text())
+        scanned = []
+        for name, job in jobs.items():
+            steps = steps_of(job)
+            scans = [i for i, step in enumerate(steps) if SCAN in step]
+            if not scans:
+                continue
+            scanned.append(name)
+            for step in steps[: scans[0]]:
+                with self.subTest(job=name, step=step.split("\n", 1)[0]):
+                    self.assertFalse(tags_an_image(step))
+        self.assertEqual(scanned, ["docker", "docker-daemon", "docker-mcp"])
+
+    def test_a_step_that_names_a_tag_counts_as_a_tag(self):
+        build = "uses: docker/build-push-action@x\n        with:\n"
+        self.assertTrue(tags_an_image(build + "          tags: |\n            a:1\n"))
+        self.assertTrue(tags_an_image(build + "          push: true\n"))
+        self.assertTrue(
+            tags_an_image("run: docker buildx imagetools create -t a:1 a@b\n")
+        )
+        by_digest = "outputs: type=image,name=a,push-by-digest=true,push=true\n"
+        self.assertFalse(tags_an_image(build + "          " + by_digest))
+
+    def test_the_mcp_image_gets_its_tags_from_the_digest_it_scanned(self):
+        names = step_names("release.yml", "docker-mcp")
+        tag = "Tag the scanned image"
+        self.assertLess(names.index("Scan the image"), names.index(tag))
+        with tempfile.TemporaryDirectory() as folder:
+            stub = Path(folder)
+            docker = stub / "docker"
+            docker.write_text('#!/bin/sh\necho "$*" >> "$STUB_LOG"\n')
+            docker.chmod(0o755)
+            log = stub / "docker.log"
+            env = dict(
+                os.environ,
+                PATH=f"{stub}:{os.environ['PATH']}",
+                STUB_LOG=str(log),
+                IMAGE="ghcr.io/mwigge/tumult-mcp",
+                DIGEST="sha256:" + "c" * 64,
+                VERSION="9.9.9",
+            )
+            done = run_bash(workflow_step("release.yml", tag), ROOT, env)
+            calls = log.read_text().splitlines()
+        self.assertEqual(done.returncode, 0, done.stderr)
+        image = "ghcr.io/mwigge/tumult-mcp"
+        self.assertEqual(
+            calls,
+            [
+                f"buildx imagetools create -t {image}:9.9.9 -t {image}:latest "
+                f"{image}@sha256:{'c' * 64}"
+            ],
+        )
+
     def test_the_release_is_made_only_after_the_platforms_are_checked(self):
         block = workflow_job("release.yml", "release")
         self.assertIn("    needs: [build, docker-merge, docker-mcp]\n", block)
@@ -2971,6 +3027,35 @@ def run_of(step):
     return match[1] if match else ""
 
 
+# The step of a job that scans an image for known flaws.
+SCAN = '/trivy" image --scanners vuln'
+
+
+def tags_an_image(step):
+    """Whether a step of a workflow gives an image a tag: a build that
+    pushes by a tag, or an index made under a tag."""
+    if "imagetools create" in step:
+        return True
+    return bool(re.search(r"^\s+(tags:|push: true)", step, re.M))
+
+
+def npm_audited_folders():
+    """The folders whose packages a step of a workflow audits with npm at
+    the moderate level: the working directory of the step, or of its job."""
+    found = set()
+    for workflow in workflow_files():
+        for job in jobs_of(workflow.read_text()).values():
+            head = re.split(r"^    steps:\n", job, maxsplit=1, flags=re.M)[0]
+            default = re.search(r"^        working-directory: (\S+)$", head, re.M)
+            for step in steps_of(job):
+                if "npm audit --audit-level=moderate" not in run_of(step):
+                    continue
+                own = re.search(r"^        working-directory: (\S+)$", step, re.M)
+                folder = own or default
+                found.add(folder[1] if folder else ".")
+    return found
+
+
 def files_named(pattern):
     """The files under the root whose name matches `pattern`, relative,
     outside hidden, built and installed folders."""
@@ -3031,6 +3116,21 @@ class WorkflowSecurityTests(unittest.TestCase):
                 self.assertIsNotNone(granted, "no permissions at the top")
                 writes = {k: v for k, v in granted.items() if v not in ("read", "none")}
                 self.assertEqual(writes, {})
+
+    def test_npm_audits_the_packages_of_every_lock_file(self):
+        # The web UI, the pages of the labs and the diagram tools, each at
+        # the level of the web UI.
+        locks = {str(Path(lock).parent) for lock in files_named(r"package-lock\.json")}
+        self.assertEqual(locks, {"web", "chaos-lab", "scripts/diagrams"})
+        self.assertLessEqual(locks, npm_audited_folders())
+
+    def test_a_push_to_main_does_not_cancel_the_weekly_scan(self):
+        # The weekly scan and a push to main run on the same ref. The name
+        # of the event keeps each in a group of its own.
+        text = self.SECURITY.read_text()
+        group = re.search(r"^concurrency:\n  group: (.+)\n", text, re.M)[1]
+        self.assertIn("${{ github.event_name }}", group)
+        self.assertIn("${{ github.ref }}", group)
 
     def test_only_the_code_scan_writes_security_events(self):
         scanners = []
@@ -3165,7 +3265,9 @@ class WorkflowSecurityTests(unittest.TestCase):
                 self.assertLess(names.index("Build and push by digest"), scan)
                 self.assertLess(scan, names.index("Keep the digest"))
         names = step_names("release.yml", "docker-mcp")
-        self.assertLess(names.index("Build and push"), names.index("Scan the image"))
+        self.assertLess(
+            names.index("Build and push by digest"), names.index("Scan the image")
+        )
         self.assertIn("docker-mcp", workflow_job("release.yml", "release"))
         scan = workflow_step("release.yml", "Scan the image")
         self.assertIn("--severity HIGH,CRITICAL --ignore-unfixed --exit-code 1", scan)

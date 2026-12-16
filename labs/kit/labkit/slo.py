@@ -17,15 +17,17 @@ record:
         "good": 52, "valid": 62, "attainment": 0.839,
         "target": 0.995, "window_days": 30, "probes": ["checkout"],
         "exit_code": 1,
-        "command": "tumult slo check checkout.slo.yaml --journal journal.toon",
+        "command": "tumult slo check checkout.slo.yaml --journal tumult-<run id>.toon",
         "output": [...],               # the lines the command printed
         "words": "Missed by this run: ...",
         "band": "freeze",              # the test advice of the events
         "reason": "The error budget is spent: ...",
     }
 
-`result` is None when the command did not run or printed no result; then
-`words` says why. A run lasts minutes and an SLO weeks, so the check says
+`command` names the journal as the learner saves it with Tumult journal,
+`tumult-<run id>.toon`, so they can run the same check on it. `result` is
+None when the command did not run or printed no result; then `words` says
+why. A run lasts minutes and an SLO weeks, so the check says
 what this run did to the SLO, not whether the SLO is met over its window.
 The same goes for the test advice: `band` (room, care, protect or freeze)
 and `reason` come from the line `Test advice:` of the command, the band
@@ -55,8 +57,8 @@ EXIT_CODES = {0: "met", 1: "missed", 4: "nothing_to_judge"}
 # The bands of the test advice of an SLO, from the most room to none.
 BANDS = ("room", "care", "protect", "freeze")
 CHECK_TIMEOUT_S = 30.0
-# The journal of a run of a lab (labkit.runs.JOURNAL_NAME).
-JOURNAL_NAME = "journal.toon"
+# The run id in the command of a check that knows no run.
+ANY_RUN = "<run id>"
 ID_LINE = re.compile(r"^id: *([a-z0-9-]+) *$", re.M)
 SLO_LINE = re.compile(
     r"^SLO (?P<id>\S+): (?:availability|latency), target (?P<target>[0-9.]+) % "
@@ -100,6 +102,13 @@ def check_arguments(slo: Path, journal: Path) -> list[str]:
     return ["slo", "check", str(slo), "--journal", str(journal)]
 
 
+def check_command(slo: Path, run_id: str) -> str:
+    """The check as the learner runs it on the journal they saved: Tumult
+    journal on the page of a run saves it as `tumult-<run id>.toon`
+    (labkit.run_api)."""
+    return f"tumult slo check {slo.name} --journal tumult-{run_id}.toon"
+
+
 def percent(share: float) -> str:
     """A share from 0 to 1 as `tumult slo check` prints it, such as 99.5 %."""
     text = f"{share * 100:.2f}".rstrip("0").rstrip(".")
@@ -117,7 +126,7 @@ def _empty(slo: Path, code: int | None, lines: list[str]) -> dict[str, Any]:
         "window_days": None,
         "probes": [],
         "exit_code": code,
-        "command": f"tumult slo check {slo.name} --journal {JOURNAL_NAME}",
+        "command": check_command(slo, ANY_RUN),
         "output": lines,
         "words": "",
         "band": None,
@@ -239,12 +248,22 @@ async def run_check(
     *,
     timeout_s: float = CHECK_TIMEOUT_S,
 ) -> dict[str, Any]:
-    """Run `tumult slo check` on the journal in `folder`, and read its result.
+    """Run `tumult slo check` on the journal in `folder`, the folder of the
+    run, and read its result. The command of the check names the journal
+    the learner saves of that run.
 
     A command that does not start, or does not answer within `timeout_s`, is
     a check that did not run, with the reason. A stop of the run ends the
     command too.
     """
+    check = await _checked(tumult_bin, slo, journal, folder, timeout_s)
+    check["command"] = check_command(slo, folder.name)
+    return check
+
+
+async def _checked(
+    tumult_bin: str, slo: Path, journal: Path, folder: Path, timeout_s: float
+) -> dict[str, Any]:
     try:
         process = await asyncio.create_subprocess_exec(
             tumult_bin,

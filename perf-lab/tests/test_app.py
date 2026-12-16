@@ -212,6 +212,20 @@ def test_the_page_names_its_assets_relative_to_itself():
         assert absolute not in page + script
 
 
+def test_the_page_has_the_reset_part_of_the_kit():
+    page = (WEB_DIR / "index.html").read_text()
+    for part in (
+        'id="reset-panel"',
+        'id="reset-help"',
+        'id="lab-reset"',
+        'id="reset-status"',
+    ):
+        assert part in page
+    script = (WEB_DIR / "perf.js").read_text()
+    assert 'import { setUpReset } from "./kit/reset.js";' in script
+    assert "\nsetUpReset();\n" in script
+
+
 def test_alone_the_lab_has_no_krönika_to_link_to(client):
     scenarios = client.get("/api/scenarios").json()
     assert {item["performance_url"] for item in scenarios} == {None}
@@ -234,3 +248,12 @@ def test_in_the_stack_each_lesson_links_to_the_performance_page_of_krönika(
 
 def test_the_lab_page_is_where_the_shell_serves_it():
     assert WEB_DIR == Path(__file__).resolve().parents[1] / "perflab" / "web"
+
+
+def test_a_tumult_that_is_not_ready_says_the_one_way_to_fix_it():
+    # The same words in every lab and in docs/get-started/fix-a-lab.md.
+    script = (WEB_DIR / "perf.js").read_text()
+    assert (
+        "Tumult is not ready. Reload this page in a minute. "
+        "If it stays, run make lab-reset LAB=perf."
+    ) in script

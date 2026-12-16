@@ -338,3 +338,12 @@ def test_the_drill_panel_says_how_the_reviewer_verifies_in_krönika():
     assert "<code>LAB_REVIEWER_PASSWORD</code>" in panel
     assert "select Approve" in panel
     assert "Krönika refuses a sign-off by the user who entered the" in panel
+
+
+def test_a_tumult_that_is_not_ready_says_the_one_way_to_fix_it():
+    # The same words in every lab and in docs/get-started/fix-a-lab.md.
+    script = (WEB_DIR / "dr.js").read_text()
+    assert (
+        "Tumult is not ready. Reload this page in a minute. "
+        "If it stays, run make lab-reset LAB=dr."
+    ) in script

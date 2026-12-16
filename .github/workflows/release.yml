@@ -423,7 +423,7 @@ jobs:
     timeout-minutes: 45
     permissions:
       contents: read
-      # The build pushes the image under the version and latest.
+      # The build pushes the image by its digest; the tags come after the scan.
       packages: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -444,7 +444,8 @@ jobs:
         id: version
         run: echo "version=${GITHUB_REF#refs/tags/v}" >> "$GITHUB_OUTPUT"
 
-      - name: Build and push
+      - name: Build and push by digest
+        id: push
         uses: docker/build-push-action@263435318d21b8e681c14492fe198d362a7d2c83  # v6.18.0
         with:
           context: .
@@ -452,17 +453,14 @@ jobs:
           # The image adds no layer to the index of tumult, so BuildKit
           # makes the arm64 image here without an emulator.
           platforms: linux/amd64,linux/arm64
-          push: true
-          tags: |
-            ghcr.io/${{ github.repository_owner }}/tumult-mcp:${{ steps.version.outputs.version }}
-            ghcr.io/${{ github.repository_owner }}/tumult-mcp:latest
+          outputs: type=image,name=ghcr.io/${{ github.repository_owner }}/tumult-mcp,push-by-digest=true,name-canonical=true,push=true
           build-args: |
             BASE=ghcr.io/${{ github.repository_owner }}/tumult:${{ steps.version.outputs.version }}
 
       - name: Smoke test
         timeout-minutes: 2
         env:
-          IMAGE: ghcr.io/${{ github.repository_owner }}/tumult-mcp:${{ steps.version.outputs.version }}
+          IMAGE: ghcr.io/${{ github.repository_owner }}/tumult-mcp@${{ steps.push.outputs.digest }}
         run: |
           # The tumult-mcp image selects the authenticated HTTP server, so
           # the override runs the tumult CLI binary that is also in the image.
@@ -486,10 +484,11 @@ jobs:
           tar -xzf "$RUNNER_TEMP/trivy.tar.gz" -C "$RUNNER_TEMP/trivy" trivy
 
       # The image adds no layer to tumult, which was scanned before its tag.
-      # This scan keeps the release from being made when the two differ.
+      # No tag names this image yet: a finding stops the release here, as
+      # it does for tumult and tumultd.
       - name: Scan the image
         env:
-          IMAGE: ghcr.io/${{ github.repository_owner }}/tumult-mcp:${{ steps.version.outputs.version }}
+          IMAGE: ghcr.io/${{ github.repository_owner }}/tumult-mcp@${{ steps.push.outputs.digest }}
         run: |
           mkdir -p "$RUNNER_TEMP/sbom"
           for arch in amd64 arm64; do
@@ -505,6 +504,15 @@ jobs:
           name: sbom-tumult-mcp
           path: ${{ runner.temp }}/sbom/*
           if-no-files-found: error
+
+      # The index the scan read gets the version and latest.
+      - name: Tag the scanned image
+        env:
+          IMAGE: ghcr.io/${{ github.repository_owner }}/tumult-mcp
+          DIGEST: ${{ steps.push.outputs.digest }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          docker buildx imagetools create -t "$IMAGE:$VERSION" -t "$IMAGE:latest" "$IMAGE@$DIGEST"
 
   release:
     name: Create Release

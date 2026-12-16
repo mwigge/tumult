@@ -32,8 +32,10 @@ on:
 permissions:
   contents: read
 
+# A newer push cancels the run of an older one. The event is in the group,
+# so a push to main never cancels the weekly scan.
 concurrency:
-  group: security-${{ github.ref }}
+  group: security-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 env:

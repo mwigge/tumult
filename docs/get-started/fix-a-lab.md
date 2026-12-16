@@ -32,8 +32,7 @@ flowchart LR
 | What you see | What to do |
 |---|---|
 | The ... is running an experiment | One experiment runs at a time, in any lab, and the message names the lab that runs it. Wait until it ends, or stop it in that lab |
-| Tumult is not ready. Run make demo again. | Run `make demo` again: it starts what is not running |
-| A target of the lab is not ready | Reload the page in a minute. If it stays, run `make lab-reset LAB=<lab>` |
+| Tumult is not ready, or a target of the lab is not ready | Reload the page in a minute. If it stays, run `make lab-reset LAB=<lab>`, as the page says |
 | A lesson card is **Locked** | The card names the lesson to do first |
 | The lab still looks broken after a run | Select **Reset the lab** in the **Your lab** box. See [Reset a lab](reset-a-lab.md) |
 

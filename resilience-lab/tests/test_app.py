@@ -173,3 +173,12 @@ def test_a_lab_with_no_password_of_the_pair_says_how_to_get_it(
     refused = client.post("/api/lessons/payday-failover/runs", json={"choice": 1})
     assert refused.status_code == 409
     assert "Run make demo again" in refused.json()["detail"]
+
+
+def test_a_tumult_that_is_not_ready_says_the_one_way_to_fix_it():
+    # The same words in every lab and in docs/get-started/fix-a-lab.md.
+    script = (WEB_DIR / "resilience.js").read_text()
+    assert (
+        "Tumult is not ready. Reload this page in a minute. "
+        "If it stays, run make lab-reset LAB=resilience."
+    ) in script
