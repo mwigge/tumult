@@ -24,8 +24,7 @@ builds**. Under the description it says **Build 1.1.0** and **Compared with
 build 1.0.0**. The run promises what the baseline promised: p95 at most
 50 ms, at most 1 % failed checkouts, and at least 100 checkouts a second.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/perf-regression.png,
-the lesson with its promises and the build it is compared with. -->
+![The lesson Catch a regression between builds with its promises, compared with build 1.0.0](../images/3.0/screenshots/perf-regression.png)
 
 ## 2. Predict
 
@@ -49,8 +48,7 @@ where your baseline had about 200 a second and 20 ms. **The promises,
 judged** marks every promise met: p95 is far under 50 ms, and no checkout
 failed. Tumult says the run completed.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/perf-regression-numbers.png,
-the promises of the run, all met. -->
+![The promises of the regression run, all met](../images/3.0/screenshots/perf-regression-numbers.png)
 
 ## 5. Read the two builds side by side
 
@@ -70,8 +68,7 @@ The promises did not see it: they catch a build that breaks. The
 regression verdict catches a build that is slower. **Your prediction**
 says whether you were right, and **Journal checks** says **Lesson done**.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/perf-regression-verdict.png,
-the two builds side by side and the verdict. -->
+![The two builds side by side and the verdict Regressed](../images/3.0/screenshots/perf-regression-verdict.png)
 
 ## 6. Run the command yourself
 
