@@ -35,7 +35,7 @@ from typing import Any
 FORMAT = "tumult-lab-table/v1"
 KINDS = ("kit", "tour", "predict")
 AUTHS = ("control", "none")
-METHODS = ("POST",)
+METHODS = ("POST", "GET")
 TAKEN_PATHS = frozenset({"api", "kit"})
 ID = re.compile(r"[a-z][a-z0-9-]{0,30}")
 NAME = re.compile(r"[a-z0-9][a-z0-9_.-]{0,62}")
@@ -58,9 +58,10 @@ CALL_FIELDS = frozenset(
 )
 LESSON_FIELDS = frozenset({"lesson", "experiment", "choice"})
 # How long a reset call may take by default, and at most: a standby of the
-# DR pair copies its primary before it answers.
+# DR pair stops, copies its primary and starts again before it answers,
+# each in up to 120 s.
 RESET_TIMEOUT_S = 5
-MAX_RESET_TIMEOUT_S = 120
+MAX_RESET_TIMEOUT_S = 300
 
 
 class TableError(ValueError):

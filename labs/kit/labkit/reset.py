@@ -7,9 +7,12 @@ under the address in a setting of the shell, such as LAB_TARGET_URL, with
 the `body` of the call as JSON, and waits `timeout_s` for the answer. A
 target that refuses the connection is starting again (the shop does after
 each build call), so the call tries again until `timeout_s` is over. A call
-with `auth: control` carries the control token of the lab. No call runs
-while a lab of the shell runs an experiment, and a redirect is never
-followed, so the token goes to the target alone.
+with `auth: control` carries the control token of the lab. A call with
+`method: GET` is a check, such as the health of the app of the lab after
+its targets were reset: it sends no body, asks again while the app answers
+503, and fails the reset when the app still does not work at the end of
+`timeout_s`. No call runs while a lab of the shell runs an experiment, and
+a redirect is never followed, so the token goes to the target alone.
 
 A hard reset removes the services and the volumes of the lab and starts them
 again: `make lab-reset LAB=<id>` in the clone of Tumult. Each answer names it
@@ -75,10 +78,13 @@ class SoftReset:
 
 def _send(call: ResetCall, base: str) -> None:
     """Send one reset call to `base`, again while the target refuses the
-    connection, until the timeout of the call is over."""
-    body = json.dumps(call.body).encode()
+    connection, until the timeout of the call is over. A check (GET) asks
+    again while the app answers 503: it works again once it answers 200."""
+    check = call.method == "GET"
+    body = None if check else json.dumps(call.body).encode()
     request = Request(base + call.path, data=body, method=call.method)
-    request.add_header("Content-Type", "application/json")
+    if body is not None:
+        request.add_header("Content-Type", "application/json")
     if call.auth == "control":
         try:
             request.add_header("Authorization", "Bearer " + control_token())
@@ -90,12 +96,19 @@ def _send(call: ResetCall, base: str) -> None:
             with OPENER.open(request, timeout=call.timeout_s) as answer:
                 answer.read()
             return
-        except HTTPError:
-            raise
+        except HTTPError as error:
+            error.close()
+            if not (check and error.code == 503) or _late(deadline):
+                raise
         except (URLError, OSError) as error:
-            if not _refused(error) or time.monotonic() + RETRY_S > deadline:
+            if not _refused(error) or _late(deadline):
                 raise
         time.sleep(RETRY_S)
+
+
+def _late(deadline: float) -> bool:
+    """True when one more try would end after `deadline`."""
+    return time.monotonic() + RETRY_S > deadline
 
 
 def _refused(error: OSError) -> bool:
@@ -111,6 +124,11 @@ def call_target(call: ResetCall, environ: Mapping[str, str]) -> None:
     try:
         _send(call, base)
     except HTTPError as error:
+        if call.method == "GET":
+            raise ResetFailed(
+                f"{call.service} still does not work after the reset "
+                f"({call.path} answered HTTP {error.code})."
+            ) from None
         raise ResetFailed(
             f"{call.service} answered the reset with HTTP {error.code}."
         ) from None
@@ -125,7 +143,8 @@ def soft_reset(reset: SoftReset, environ: Mapping[str, str]) -> dict:
     """Make every call of `reset` in order, and say what was reset."""
     for call in reset.calls:
         call_target(call, environ)
-    services = [call.service for call in reset.calls]
+    # A check (GET) resets nothing, so it is named in no message.
+    services = [call.service for call in reset.calls if call.method != "GET"]
     # A target that takes more than one call is named once.
     named = ", ".join(dict.fromkeys(services))
     message = f"Reset done: {named} took the reset." if services else reset.help

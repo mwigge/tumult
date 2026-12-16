@@ -32,6 +32,8 @@ class Target:
         self.seen: list[tuple[str, str, str | None]] = []
         self.bodies: list[object] = []
         self.status = 200
+        # What a GET answers, as the health of an app: the status when None.
+        self.health: int | None = None
         self.location: str | None = None
         self.delay_s = 0.0
         target = self
@@ -44,12 +46,15 @@ class Target:
                 size = int(self.headers.get("Content-Length", "0"))
                 target.bodies.append(json.loads(self.rfile.read(size) or b"null"))
                 time.sleep(target.delay_s)
-                self.send_response(target.status)
+                health = target.health if self.command == "GET" else None
+                self.send_response(target.status if health is None else health)
                 if target.location:
                     self.send_header("Location", target.location)
                 self.send_header("Content-Length", "2")
                 self.end_headers()
                 self.wfile.write(b"{}")
+
+            do_GET = do_POST
 
             def log_message(self, *args) -> None:
                 return
@@ -180,6 +185,36 @@ def test_a_call_waits_for_a_target_that_starts_again_within_its_timeout(
         late.close()
     assert done.status_code == 200
     assert [path for _, path, _ in late.seen] == ["/reset"]
+
+
+# The last step of a reset: the app of the lab works again.
+HEALTH = ResetCall("dr-orders", "LAB_TARGET_URL", "/health", "GET", "none", timeout_s=3)
+
+
+def test_a_check_waits_until_the_app_of_the_lab_works_again(target):
+    # The app answers 503 until it writes again after the reset.
+    target.health = 503
+    threading.Timer(1.0, lambda: setattr(target, "health", 200)).start()
+    with TestClient(shell(RESET, HEALTH), base_url="http://localhost:8088") as client:
+        done = client.post("/chaos/api/reset", json={})
+    assert done.status_code == 200, done.text
+    # The check takes no reset and sends no body: it is named in no message.
+    assert done.json()["message"] == "Reset done: chaos-target took the reset."
+    checks = [seen for seen in target.seen if seen[1] == "/health"]
+    assert checks[0] == ("GET", "/health", None)
+    assert len(checks) >= 2
+
+
+def test_an_app_that_does_not_work_after_the_reset_names_the_hard_reset(target):
+    target.health = 503
+    with TestClient(shell(HEALTH), base_url="http://localhost:8088") as client:
+        refused = client.post("/chaos/api/reset", json={})
+    assert refused.status_code == 502
+    assert refused.json()["detail"] == (
+        "dr-orders still does not work after the reset (/health answered HTTP "
+        "503). To start the lab again, run make lab-reset LAB=chaos in the clone "
+        "of Tumult."
+    )
 
 
 def test_a_lab_with_nothing_to_reset_names_the_hard_reset(target):

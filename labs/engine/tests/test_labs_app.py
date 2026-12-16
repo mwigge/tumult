@@ -90,7 +90,7 @@ def test_the_dr_lab_answers_at_dr_with_its_page_its_lessons_and_its_reset(shell)
     assert status["target"] == {"healthy": False}
     assert shell.get("/dr/api/pair").json()["primary"]["state"] == "unknown"
     plan = shell.get("/dr/api/reset").json()
-    assert (plan["calls"], plan["hard"]) == (3, "make lab-reset LAB=dr")
+    assert (plan["calls"], plan["hard"]) == (4, "make lab-reset LAB=dr")
 
 
 def test_the_resilience_lab_answers_at_resilience_with_its_lesson_and_its_reset(
@@ -120,7 +120,7 @@ def test_the_resilience_lab_answers_at_resilience_with_its_lesson_and_its_reset(
     # Reset puts the shop alone again, ends a fault of the payment provider
     # as the chaos lab does, and resets the pair as the DR lab does.
     plan = shell.get("/resilience/api/reset").json()
-    assert (plan["calls"], plan["hard"]) == (5, "make lab-reset LAB=resilience")
+    assert (plan["calls"], plan["hard"]) == (6, "make lab-reset LAB=resilience")
 
 
 def test_the_performance_lab_answers_at_perf_with_its_page_and_lessons(shell):

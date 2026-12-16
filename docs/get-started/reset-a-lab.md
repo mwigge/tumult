@@ -40,7 +40,9 @@ When the line says something else:
 | The page says | What to do |
 |---|---|
 | The chaos lab is running an experiment | Wait until it ends, or stop it there, then select **Reset the lab** again |
+| The DR lab is being reset | A reset of a lab is running. Wait until it ends, then start your lesson or reset again |
 | chaos-target answered the reset with HTTP ... | Go to step 2 |
+| dr-orders still does not work after the reset ... | The pair is back, and the orders app still cannot write. Go to step 2 |
 | chaos-target did not answer at ... | Go to step 2 |
 | Each lesson rolls its fault back, so there is nothing to reset here | This lab, such as the tour, has no target to set back from its page. Go to step 2 |
 
