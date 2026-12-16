@@ -67,6 +67,7 @@ ledger does not list, in the order of their numbers.
 | 31 | service changes | Keeps each change of a service that a person or a CI job records. Nothing is changed or deleted. |
 | 32 | roi imports | Keeps each import of a register of information, with the rows of the templates B_06.01, B_05.01, B_02.02 and B_07.01, and each time a file was sent again. No row is changed. An operator can remove an import with each of its rows. |
 | 33 | incident submission time | Keeps whether the file of an incident report gives the time it was sent. A report stored before reads as given. |
+| 34 | slo band at start | Keeps the band of the test advice that each SLO a run names had when the run started. A row stored before has none. |
 
 A new lake runs the same steps, from step 26 on. So a new lake and an
 upgraded lake cannot differ.
