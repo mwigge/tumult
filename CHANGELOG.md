@@ -91,6 +91,7 @@ every change and every release image. The lake moves to v34. Read the
 - Every workflow starts with read access only. A job that must write asks for it by itself. No checkout keeps its credential but the one job that pushes. Dependabot auto-merge checks the author of the pull request, not the last actor. Dependabot proposes npm, pip and base image updates each week, seven days after a release. The Cargo Deny job checks the advisories of the demo crates too.
 - Dependencies past known flaws: rustls 0.23.49, rustls-webpki, webpki-roots and ctutils in the demo app and the demo traffic; event-listener, quinn-proto and quinn-udp in `Cargo.lock`; filelock 4.3.0 in forecastd; flask 3.1.3 in the OTel example; minimatch 11.0.10 and semver 7.8.6 in the web UI.
 - The DR lab Postgres image starts from a base pinned by its digest.
+- An AI pentester, Shannon, attacked the running Krönika of the demo stack. The [Pentest](docs/security-assessment.md#pentest) section of the security assessment lists its 18 findings, how we rated each, and what we did. The API reference no longer says that the first change of a one-time password ends the tokens of the user; it keeps them.
 - SECURITY.md says how each change is checked and supports the latest 3.1.x. The [security assessment](docs/security-assessment.md) is checked again for 3.1.1, and lists the lab images as not scanned.
 
 ### Removed
