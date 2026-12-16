@@ -11,8 +11,10 @@ MIN_TOKEN = 32
 
 def main(directory: Path = CONTROL_DIR) -> None:
     token = directory / "token"
-    # A token that a broken start left empty or short is written again.
-    if token.exists() and len(token.read_text().strip()) < MIN_TOKEN:
+    # A token that a broken start left empty or short is written again. Its
+    # size, not its text: setup runs with no DAC capability, and the token
+    # belongs to the lab user with mode 0600.
+    if token.exists() and token.stat().st_size < MIN_TOKEN:
         token.unlink()
     if not token.exists():
         descriptor = os.open(token, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)

@@ -53,3 +53,14 @@ def test_a_token_a_broken_start_left_too_short_is_written_again(tmp_path, owners
     setup.main(tmp_path)
     assert len(token.read_text()) == 64
     assert stat.S_IMODE(token.stat().st_mode) == 0o600
+
+
+def test_a_second_start_keeps_a_token_it_may_not_read(tmp_path, owners):
+    # In the stack setup runs as root with no DAC capability, and the token
+    # belongs to user 10001 with mode 0600, so setup cannot read it.
+    setup.main(tmp_path)
+    token = tmp_path / "token"
+    before = token.read_text()
+    token.chmod(0)
+    setup.main(tmp_path)
+    assert token.read_text() == before
