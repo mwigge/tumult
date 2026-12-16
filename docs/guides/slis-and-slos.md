@@ -479,7 +479,7 @@ policy:
   protect_budget_left: 0.2  # protect under this budget left
   care_burn_rate: 1         # care over this burn rate
   freeze_burn_rate: 14.4    # freeze from this burn rate
-  freeze_holds: false       # hold a scheduled run in freeze
+  freeze_holds: false       # hold a scheduled or autopilot run in freeze
 ```
 
 - A budget threshold is a share above 0 and at most 1.
@@ -497,10 +497,19 @@ or MCP. In freeze, `tumult run` warns, and then runs:
 warning: the SLO orders-availability is in freeze: The error budget is spent: inject no fault in this environment and only verify fixes. The run starts: a run you start is never held.
 ```
 
-A scheduled run is held when an SLO it names is in freeze and the policy of
-that SLO sets `freeze_holds: true`. The daemon does not start it, moves the
-schedule to its next time, and logs the event `schedule.run.held` with the
-SLO and its budget left. Without `freeze_holds`, the scheduled run starts.
+A scheduled run is held when an SLO it names is active, in freeze, and the
+policy of that SLO sets `freeze_holds: true`. The daemon does not start it,
+moves the schedule to its next time, and logs the event `schedule.run.held`
+with the SLO and its budget left. Without `freeze_holds`, the scheduled run
+starts. A draft SLO holds no run.
+
+The autopilot gate holds a run the same way. A tier T3 run runs that gate
+again when it is approved. When an SLO the run names holds it, the approval
+is refused with the rule `slo.no_freeze_hold` and a `reason` that names the
+SLO, and the run keeps waiting. The daemon logs the event
+`approval.run.held`. Only break-glass starts the run then. An MCP autopilot
+playbook is never held: it takes no SLO, so one that names an SLO is refused
+before its first step.
 
 ### An example
 

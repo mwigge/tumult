@@ -65,6 +65,7 @@ mod schedules;
 mod scoped_telemetry;
 mod scopes;
 mod short_ranges;
+mod slo_freeze_approvals;
 mod slo_runs;
 mod slo_suggest;
 mod slo_tests;

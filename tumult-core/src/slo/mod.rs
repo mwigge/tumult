@@ -38,7 +38,7 @@
 //!   protect_budget_left: 0.2  # protect under this budget left; below room_budget_left
 //!   care_burn_rate: 1         # care over this burn rate
 //!   freeze_burn_rate: 14.4    # freeze from this burn rate; above care_burn_rate
-//!   freeze_holds: false       # the daemon holds a scheduled run in freeze
+//!   freeze_holds: false       # the daemon holds a scheduled or autopilot run in freeze
 //! ```
 //!
 //! [`SloSpec`](crate::slo::SloSpec) is the file as written.

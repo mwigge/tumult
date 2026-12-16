@@ -29,7 +29,7 @@ use axum::{Extension, Json};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use tumult_ingest::approvals::{evaluate_t3_gate, introspect, GateOutcome};
-use tumult_ingest::runs::DispatchError;
+use tumult_ingest::runs::{held_by, DispatchError, Held};
 use tumult_ingest::{Batch, RunQueue};
 use tumult_lake::approvals::decision;
 use tumult_lake::{
@@ -140,7 +140,11 @@ enum GateCheck {
     /// The approval TTL lapsed; the run is flipped terminal before the 409.
     Expired,
     /// The gate vetoed — no approval can override this (break-glass only).
-    Veto(String),
+    /// The reason is there when an SLO the run names holds it.
+    Veto {
+        rule: String,
+        reason: Option<String>,
+    },
     /// The gate returned a non-Enact verdict (fail closed).
     NotEnact(String),
     /// No policy loaded (or another gate failure) — fail closed.
@@ -156,7 +160,7 @@ enum GateCheck {
 fn gate_verdict(outcome: GateOutcome) -> GateCheck {
     match outcome {
         GateOutcome::Enact { policy_hash, .. } => GateCheck::Clear(Some(policy_hash)),
-        GateOutcome::Veto { rule } => GateCheck::Veto(rule),
+        GateOutcome::Veto { rule } => GateCheck::Veto { rule, reason: None },
         GateOutcome::NotEnact { verdict } => GateCheck::NotEnact(verdict),
         GateOutcome::Unavailable { reason } => GateCheck::Unavailable(reason),
     }
@@ -173,6 +177,34 @@ fn refusal_check(outcome: GateOutcome, bound: bool, env: String) -> GateCheck {
         return gate_verdict(outcome);
     }
     GateCheck::Unbound(env)
+}
+
+/// A veto by the SLO rule of the gate carries the reason of `hold`, and is
+/// logged as a held run; every other check is as the gate said.
+fn held_veto(check: GateCheck, hold: Option<Held>, run_id: &str) -> GateCheck {
+    let GateCheck::Veto { rule, reason: None } = &check else {
+        return check;
+    };
+    if rule != tumult_autopilot::gate::RULE_SLO_FREEZE {
+        return check;
+    }
+    let Some(held) = hold else {
+        return check;
+    };
+    tracing::warn!(
+        name: "approval.run.held",
+        {
+            run.id = run_id,
+            slo.id = %held.slo_id,
+            slo.budget_left = held.advice.budget_left,
+            slo.burn_rate = held.advice.burn_rate,
+        },
+        "an autopilot run is held: an SLO it names is in freeze and its policy holds such runs"
+    );
+    GateCheck::Veto {
+        rule: rule.clone(),
+        reason: Some(held.reason()),
+    }
 }
 
 /// Log a refused approval with the structured logger; the HTTP body carries
@@ -237,6 +269,8 @@ async fn gate_check(state: &ApiState, id: &str, run: &Value) -> Result<GateCheck
         let intro = introspect(&experiment);
         let runs_today = runs_today(reader, now_ns())?;
         let concurrent_experiments = reader.active_runs().map_err(|e| e.to_string())?.len() as u32;
+        // Fail closed: an SLO that cannot be read refuses the approval.
+        let hold = held_by(reader, &experiment, now_ns()).map_err(|e| e.to_string())?;
         let ambient = tumult_autopilot::AmbientContext {
             open_deviation_for_target: false,
             runs_today,
@@ -244,6 +278,7 @@ async fn gate_check(state: &ApiState, id: &str, run: &Value) -> Result<GateCheck
             within_business_hours: within_business_hours(),
             concurrent_experiments,
             guard_telemetry_ok: None,
+            slo_freeze_hold: hold.as_ref().map(Held::reason),
         };
         let env = approval["env"].as_str().unwrap_or("dev").to_string();
         let target = approval["target"].as_str().map(str::to_string);
@@ -262,7 +297,7 @@ async fn gate_check(state: &ApiState, id: &str, run: &Value) -> Result<GateCheck
             &env,
             target.as_deref(),
         )?;
-        Ok(refusal_check(outcome, bound, env))
+        Ok(held_veto(refusal_check(outcome, bound, env), hold, &lookup))
     })
     .await
 }
@@ -376,7 +411,7 @@ pub async fn approve(
                 json!({"error": "approval expired", "state": run_state::EXPIRED}),
             ));
         }
-        GateCheck::Veto(rule) => {
+        GateCheck::Veto { rule, reason } => {
             let id2 = id.clone();
             let actor = principal.actor();
             let rule2 = rule.clone();
@@ -387,10 +422,14 @@ pub async fn approve(
             if let Err(e) = result {
                 return Err(internal(e.to_string()));
             }
-            return Err(unprocessable(json!({
+            let mut body = json!({
                 "error": "autopilot gate vetoed this run — an approval cannot override a veto (break-glass only)",
                 "rule": rule,
-            })));
+            });
+            if let Some(reason) = reason {
+                body["reason"] = json!(reason);
+            }
+            return Err(unprocessable(body));
         }
         GateCheck::NotEnact(verdict) => {
             log_refusal(&id, "autopilot_not_enact", &verdict);

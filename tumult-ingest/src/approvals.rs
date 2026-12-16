@@ -528,6 +528,7 @@ rollbacks[1]:
             within_business_hours: true,
             concurrent_experiments: 0,
             guard_telemetry_ok: None,
+            slo_freeze_hold: None,
         };
         let outcome = evaluate_t3_gate(
             None,
@@ -556,6 +557,7 @@ rollbacks[1]:
             within_business_hours: true,
             concurrent_experiments: 0,
             guard_telemetry_ok: None,
+            slo_freeze_hold: None,
         }
     }
 
