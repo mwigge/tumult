@@ -1250,6 +1250,17 @@ async function learnerRunsALab(base) {
       await page.locator("#prediction-result").textContent(),
       "Tumult judges it when the run ends.",
     );
+    // The track says in words which phases are measured and which one runs.
+    const phases = page.getByRole("list", { name: "Experiment phases" });
+    assert.deepEqual(await phases.getByRole("listitem").allTextContents(), [
+      "Baseline (done)",
+      "Fault active (done)",
+      "Recovery",
+    ]);
+    assert.equal(
+      await phases.locator('[aria-current="step"]').textContent(),
+      "Fault active (done)",
+    );
     assert.equal(await page.locator("#checks-panel").isHidden(), true);
     assert.equal(await page.locator("#kronika-panel").isHidden(), true);
     // While the run goes on, the SLO check says when it comes.
@@ -1530,6 +1541,80 @@ test("learner reads why Reset is not there, and a lab alone shows no Reset", asy
     await page.reload();
     await page.waitForLoadState("networkidle");
     assert.equal(await page.locator("#reset-panel").isHidden(), true);
+  } finally {
+    await browser?.close();
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+// A page with the track of the steps of a run, drawn by the kit shell.
+const stepsPage = `<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Steps</title>
+<link rel="stylesheet" href="kit/shell.css"></head>
+<body><main>
+<ol id="phase-track" class="phase-track" aria-label="Run steps"></ol>
+</main>
+<script type="module">
+import { renderSteps } from "./kit/shell.js";
+const steps = [
+  { id: "baseline", title: "Baseline" },
+  { id: "load", title: "Load" },
+  { id: "compare", title: "Compare the builds" },
+];
+window.draw = (at, active) =>
+  renderSteps(document.getElementById("phase-track"), steps, at, active);
+window.ready = true;
+</script>
+</body></html>`;
+
+test("learner hears which step of a run is done and which one runs now", async () => {
+  const server = createServer(async (req, res) => {
+    if (req.url === "/") {
+      res.setHeader("Content-Type", "text/html");
+      res.end(stepsPage);
+      return;
+    }
+    await send(res, assets[req.url.slice(1)]);
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  let browser;
+  try {
+    browser = await chromium.launch({
+      headless: true,
+      ...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE
+        ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE }
+        : {}),
+    });
+    const page = await browser.newPage();
+    await page.goto(`http://127.0.0.1:${server.address().port}/`);
+    await page.waitForFunction(() => window.ready);
+    const items = page.locator("#phase-track li");
+    // A run at its second step: the first is done, the second runs now.
+    await page.evaluate(() => window.draw("load", true));
+    assert.deepEqual(await items.allTextContents(), [
+      "Baseline (done)",
+      "Load",
+      "Compare the builds",
+    ]);
+    assert.deepEqual(
+      await items.evaluateAll((list) =>
+        list.map((item) => item.getAttribute("aria-current")),
+      ),
+      [null, "step", null],
+    );
+    // The word done is for a screen reader: the page shows it by colour.
+    const said = page.locator("#phase-track .visually-hidden");
+    assert.equal(await said.count(), 1);
+    const box = await said.boundingBox();
+    assert.ok(box.width <= 1 && box.height <= 1, JSON.stringify(box));
+    // A run that ended: every step is done, and none runs.
+    await page.evaluate(() => window.draw("compare", false));
+    assert.deepEqual(await items.allTextContents(), [
+      "Baseline (done)",
+      "Load (done)",
+      "Compare the builds (done)",
+    ]);
+    assert.equal(await page.locator('[aria-current="step"]').count(), 0);
   } finally {
     await browser?.close();
     await new Promise((resolve) => server.close(resolve));

@@ -73,6 +73,33 @@ export function isActive(run) {
   return !!run && !terminalStates.has(String(run.status).toLowerCase());
 }
 
+// Mark an item of the track of a run as done, current or to come. The
+// colour shows it; a screen reader hears it: the current item is the
+// current step, and a done item ends with the hidden words "(done)".
+export function markStep(item, done, current) {
+  item.classList.toggle("done", done);
+  item.classList.toggle("current", current);
+  if (current) item.setAttribute("aria-current", "step");
+  else item.removeAttribute("aria-current");
+  item.querySelector(".step-done")?.remove();
+  if (done) item.append(node("span", " (done)", "visually-hidden step-done"));
+}
+
+// Draw the steps of a run in `track`, each `{ id, title }`. The step `at`
+// runs now while the run is `active`; the steps before it are done, and
+// every step is done once the run ended.
+export function renderSteps(track, steps, at, active) {
+  const current = steps.findIndex((step) => step.id === at);
+  track.replaceChildren(
+    ...steps.map((step, index) => {
+      const item = node("li", step.title);
+      item.dataset.phase = step.id;
+      markStep(item, !active || index < current, active && index === current);
+      return item;
+    }),
+  );
+}
+
 // The address of a run in Krönika, with the address of this page as `lab`,
 // so the page of the run in Krönika links back to this lab.
 export function withLabLink(url) {

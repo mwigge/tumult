@@ -21,6 +21,7 @@ import {
   renderLessons,
   renderReadLesson,
   renderSloCheck,
+  renderSteps,
   withLabLink,
 } from "./kit/shell.js";
 import { setUpReset } from "./kit/reset.js";
@@ -518,16 +519,7 @@ function renderComparison(run) {
 // The steps of the run, from the lesson: done, current or to come.
 function renderPhases(run, active) {
   const steps = state.scenarios.get(run.scenario_id)?.phases || defaultPhases;
-  const current = steps.findIndex((step) => step.id === run.phase);
-  $("phase-track").replaceChildren(
-    ...steps.map((step, index) => {
-      const item = node("li", step.title);
-      item.dataset.phase = step.id;
-      item.classList.toggle("done", !active || index < current);
-      item.classList.toggle("current", active && index === current);
-      return item;
-    }),
-  );
+  renderSteps($("phase-track"), steps, run.phase, active);
 }
 
 function factValue(value) {

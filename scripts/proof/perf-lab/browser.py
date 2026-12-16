@@ -150,7 +150,9 @@ def regression(browser: Browser, page: Page, out: Path) -> None:
     expect(page.locator("#lesson-compare")).to_have_text("Compared with build 1.0.0")
     page.locator("#lesson-detail").screenshot(path=str(out / "perf-regression.png"))
     expect(page.locator("#phase-track li")).to_have_count(4)
-    expect(page.locator("#phase-track li").last).to_have_text("Compare the builds")
+    expect(page.locator("#phase-track li").last).to_have_text(
+        "Compare the builds (done)"
+    )
     expect(page.locator("#run-objectives li.pass")).to_have_count(3)
     page.locator("#objectives-panel").screenshot(
         path=str(out / "perf-regression-numbers.png")

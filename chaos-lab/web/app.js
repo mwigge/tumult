@@ -5,6 +5,7 @@ import {
   formatTime,
   inLabsShell,
   isActive,
+  markStep,
   node,
   notice,
   readable,
@@ -314,8 +315,11 @@ function renderRun(run) {
     : `Experiment ${readable(run.status)}${run.finished_at ? ` · ${formatTime(run.finished_at, true)}` : ""}.`;
   const phaseIndex = phases.findIndex(([key]) => key === run.phase);
   document.querySelectorAll("[data-phase]").forEach((element, index) => {
-    element.classList.toggle("done", !!run[element.dataset.phase]);
-    element.classList.toggle("current", active && index === phaseIndex);
+    markStep(
+      element,
+      !!run[element.dataset.phase],
+      active && index === phaseIndex,
+    );
   });
   renderMetrics(run);
   $("verdict-panel").hidden = !run.verdict && !run.explanation;
