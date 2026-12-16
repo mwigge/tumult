@@ -55,8 +55,7 @@ the terminal open: you need the password in step 5.
 Open <http://localhost:8088/>. The page has three parts: **The tour**, **The
 labs** and **Krönika**. Nothing runs yet.
 
-<!-- Screenshot to come: light-1440-01-shell.png of the walk-through, the
-labs shell with the tour first. -->
+![The labs shell with the tour first](../images/3.0/screenshots/light-1440-01-shell.png)
 
 ## 3. Take the tour
 
@@ -64,8 +63,7 @@ Under **The tour**, select **Take the tour**. The first lesson, **Run your
 first experiment**, is open. The **Your tour** box says that tumult-mcp is
 ready and that each run is saved in Krönika.
 
-<!-- Screenshot to come: light-1440-02-tour.png of the walk-through, the
-first lesson of the tour. -->
+![The first lesson of the tour](../images/3.0/screenshots/light-1440-02-tour.png)
 
 ## 4. Run the first lesson
 
@@ -76,8 +74,7 @@ The run takes up to a minute. **What happened** then lists the three calls
 to tumult-mcp, each with **Pass**, and says that the run went as planned.
 Below them, **Saved in Krönika** has the link to the run.
 
-<!-- Screenshot to come: light-1440-03-tour-run.png of the walk-through,
-the calls of the lesson and Saved in Krönika. -->
+![The calls of the lesson and Saved in Krönika](../images/3.0/screenshots/light-1440-03-tour-run.png)
 
 ## 5. Open the run in Krönika
 
@@ -92,14 +89,12 @@ walk-through, the sign-in page of Krönika. -->
 3. The first sign-in asks for a new password of 12 characters or more. Set
    it, and keep it: it is not stored anywhere else.
 
-<!-- Screenshot to come: light-1440-05-kronika-new-password.png of the
-walk-through, the form for a new password. -->
+![The form for a new password](../images/3.0/screenshots/light-1440-05-kronika-new-password.png)
 
 4. Sign in with the new password. Krönika opens the page of your run, with
    its status, its target and its journal.
 
-<!-- Screenshot to come: light-1440-06-kronika-run.png of the walk-through,
-the run of the tour in Krönika, with Back to the lab. -->
+![The run of the tour in Krönika, with Back to the lab](../images/3.0/screenshots/light-1440-06-kronika-run.png)
 
 Sign in as `admin` for the tour. The user `learner` sees the runs of the
 labs only, not the runs of the tour.
@@ -117,8 +112,7 @@ the tour again. -->
 Select **All labs** at the top of the tour, then **Chaos lab**. The **Your
 lab** box says that Tumult is ready and that the sandbox is responding.
 
-<!-- Screenshot to come: light-1440-08-chaos.png of the walk-through, the
-chaos lab with its lessons. -->
+![The chaos lab with its lessons](../images/3.0/screenshots/light-1440-08-chaos.png)
 
 ## 8. Predict what the fault does
 
@@ -127,8 +121,7 @@ chaos lab with its lessons. -->
    request succeeds within 200 ms.** or **It breaks while the fault is on.**
 3. Tick **I understand this changes only the bundled sandbox**.
 
-<!-- Screenshot to come: light-1440-09-chaos-predict.png of the
-walk-through, the two predictions and Run experiment. -->
+![The two predictions and Run experiment](../images/3.0/screenshots/light-1440-09-chaos-predict.png)
 
 ## 9. Run the lesson
 
@@ -153,8 +146,7 @@ When the run ends you see:
 - **Saved in Krönika**, with the link to the run;
 - one next step, such as **Next lesson: HTTP failures**.
 
-<!-- Screenshot to come: light-1440-11-chaos-verdict.png of the
-walk-through, the verdict, the prediction and the journal checks. -->
+![The verdict, the prediction and the journal checks](../images/3.0/screenshots/light-1440-11-chaos-verdict.png)
 
 ## 11. See the lesson run in Krönika
 
@@ -163,8 +155,7 @@ of the run opens at once. Its name starts with `lab `, and it counts for
 Tumult Learning Lab, not for Demo Firm. **Back to the lab** opens the chaos
 lab again.
 
-<!-- Screenshot to come: light-1440-12-chaos-kronika.png of the
-walk-through, the run of the lesson in Krönika. -->
+![The run of the lesson in Krönika](../images/3.0/screenshots/light-1440-12-chaos-kronika.png)
 
 ## 12. Reset the lab
 
@@ -172,15 +163,13 @@ In the **Your lab** box, select **Reset the lab**. The line below says
 **Reset done: chaos-target took the reset.** The small API of the lab has
 no fault now.
 
-<!-- Screenshot to come: light-1440-13-reset.png of the walk-through, the
-Your lab box after the reset. -->
+![The Your lab box after the reset](../images/3.0/screenshots/light-1440-13-reset.png)
 
 ## 13. Pick what to learn next
 
 Select **All labs**. The labs shell lists every lab, and Krönika.
 
-<!-- Screenshot to come: light-1440-14-next.png of the walk-through, the
-labs of the shell. -->
+![The labs of the shell](../images/3.0/screenshots/light-1440-14-next.png)
 
 - Run the other lessons of the chaos lab: [Open the learn labs](open-the-learn-labs.md).
 - Put a small shop under load: [The performance lab](performance-lab.md).

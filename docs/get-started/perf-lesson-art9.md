@@ -34,8 +34,7 @@ On <http://localhost:8088/perf/>, select **Read your runs as DORA
 evidence**. Its card says **Read and answer. Nothing runs.** The panel
 **Read and answer** shows what to read and the five questions.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/perf-art9.png,
-the lesson with what to read and its questions. -->
+![The lesson Read your runs as DORA evidence with what to read and its five questions](../images/3.0/screenshots/perf-art9.png)
 
 ## 2. Open the DORA view of the lab
 
@@ -46,8 +45,7 @@ maturity**, for the legal entity Tumult Learning Lab. Sign in as
 [See your lab runs in Krönika](see-lab-runs-in-kronika.md#3-sign-in-as-learner).
 As `learner`, Tumult Learning Lab is the one legal entity of this view.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/kronika-art9-view.png,
-the DORA view of Tumult Learning Lab, profile full. -->
+![The DORA view of Tumult Learning Lab in Krönika, profile full](../images/3.0/screenshots/kronika-art9-view.png)
 
 ## 3. Find the row `rts1774.art9`
 
@@ -61,8 +59,7 @@ Its column **Actual** reads **insufficient**, and its column **Gap** names
 `lab-0002, lab-0003`. A row takes the weakest of its functions: your runs
 count for Checkout, and Lab orders and Teaching API have no load test.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/kronika-art9-row.png,
-the row of RTS 2024/1774 Art. 9 in the table. -->
+![The row of RTS 2024/1774 Art. 9 in the table, insufficient with a gap for lab-0002 and lab-0003](../images/3.0/screenshots/kronika-art9-row.png)
 
 ## 4. Open the evidence of the row
 
@@ -92,8 +89,7 @@ Five lessons break a promise on purpose, so their runs deviated. A run
 that deviated is a failed test, and a failed test still counts for half:
 it shows that the shop was tested under load, and what broke.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/kronika-art9-panel.png,
-the panel of the row with the runs of the shop. -->
+![The evidence panel of the Art. 9 row with the runs of the shop under lab-0001](../images/3.0/screenshots/kronika-art9-panel.png)
 
 ## 5. Answer the questions
 
@@ -102,8 +98,7 @@ panel shows, then select **Check my answers**. A right answer shows why
 it is right. A wrong one says **Not yet**: look at the panel again, and
 change it.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/perf-art9-answers.png,
-the questions with one answer right and one not yet. -->
+![The questions after Check my answers, four answers right and one not yet](../images/3.0/screenshots/perf-art9-answers.png)
 
 ## 6. Finish the lab
 
@@ -111,8 +106,7 @@ When each answer is right, the page says **Lesson done. Every answer is
 right.**, and the card of the lesson says **Done**. This is the last
 lesson: **Back to all labs** takes you to the labs shell.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/perf-art9-done.png,
-the lesson done, with Back to all labs. -->
+![The lesson done, every answer right, with Back to all labs](../images/3.0/screenshots/perf-art9-done.png)
 
 ## When the row does not show your runs
 

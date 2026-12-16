@@ -416,9 +416,7 @@ it, or brings a retired SLO back as a draft.
 
 ![The page of one SLO: its numbers, its days, its alerts and its versions](../images/3.0/screenshots/slo-detail.png)
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/slo-tests.png, the
-page of one SLO with its test advice, the button Test this SLI and the
-table Tests of this SLO. -->
+![The page of one SLO with its test advice, Test this SLI and Tests of this SLO](../images/3.0/screenshots/slo-tests.png)
 
 <!-- Screenshot to come: docs/images/3.0/screenshots/slo-no-tests.png, the
 page of an SLO that no run named, with the panel that says how to name it.

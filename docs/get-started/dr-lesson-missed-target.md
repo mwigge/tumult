@@ -23,8 +23,7 @@ On <http://localhost:8088/dr/>, select **A missed target**. **What the
 run does** lists the steps of the second lesson. The orders after the
 backup now go on for 15 seconds.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/dr-missed.png, the
-lesson with its steps and its targets. -->
+![The lesson A missed target with its steps and its targets](../images/3.0/screenshots/dr-missed.png)
 
 ## 2. Predict
 
@@ -32,15 +31,13 @@ Under **Predict first**, answer the question: the restore works and the
 orders app comes back in time, so what does Tumult say of the run?
 Choose one answer.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/dr-missed-predict.png,
-the question of the lesson. -->
+![The question of the lesson, what Tumult says of the run, with one answer chosen](../images/3.0/screenshots/dr-missed-predict.png)
 
 ## 3. Run the lesson
 
 Select **Run the lesson**. The run takes less than a minute.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/dr-missed-run.png,
-the run going on. -->
+![The run of A missed target going on](../images/3.0/screenshots/dr-missed-run.png)
 
 ## 4. Read the miss
 
@@ -57,8 +54,7 @@ seconds of orders than the target allows. The restore worked. The
 backup was too old. The RPO promise is blocking, so Tumult marks the run
 deviated.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/dr-missed-result.png,
-the promises and the target the run missed. -->
+![The promises with the RPO breached and the target the run missed in plain words](../images/3.0/screenshots/dr-missed-result.png)
 
 ## 5. Read the checks and what an auditor reads
 
@@ -82,8 +78,7 @@ Under **Saved in Krönika**, select **Open the run in Krönika**. Its
 status there is deviated, as in the journal. **Open the DR page** shows
 the run as a DR test of the orders app with the verdict breached.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/dr-missed-saved.png,
-the panel Saved in Krönika with its two links. -->
+![The panel Saved in Krönika with its links to the run and to the DR page](../images/3.0/screenshots/dr-missed-saved.png)
 
 ## Next
 

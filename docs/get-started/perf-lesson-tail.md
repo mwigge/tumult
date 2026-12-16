@@ -19,8 +19,7 @@ You need the lesson [Measure a baseline](perf-lesson-baseline.md) done.
 On <http://localhost:8088/perf/>, select **Find the slow tail with p99**.
 The run promises p50 and p95 at most 50 ms, and p99 at most 200 ms.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/perf-tail.png, the
-lesson with its promises. -->
+![The lesson Find the slow tail with p99 with its three promises](../images/3.0/screenshots/perf-tail.png)
 
 ## 2. Predict
 

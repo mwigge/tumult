@@ -43,8 +43,7 @@ or select the card **Read it like an auditor** on
 fix. Nothing runs.** The panel has two steps: plan the fix of the missed
 target, then read the evidence and answer.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/dr-auditor.png, the
-lesson with its two steps. -->
+![The lesson Read it like an auditor open with its two steps, plan the fix and read the evidence](../images/3.0/screenshots/dr-auditor.png)
 
 ## 2. Read the target that was missed
 
@@ -53,8 +52,7 @@ missed target, its day and what it missed, such as **RPO: the run lost
 17.0 s of orders, and the target is 10 s.** Select **Open the run in
 Krönika** to read the run there: its steps, its RTO and its RPO.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/dr-auditor-missed.png,
-the run that missed its target, with its link to Krönika. -->
+![The run of A missed target that lost 15.6 s of orders against a 10 s target, with its link to Krönika](../images/3.0/screenshots/dr-auditor-missed.png)
 
 ## 3. Plan the fix
 
@@ -80,8 +78,7 @@ to see the plan on the page **Manual evidence**.
 If the due date passes and no verified record of a new test fulfils the
 plan, Krönika marks it overdue, and the panel says so.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/dr-auditor-planned.png,
-the plan in Krönika with its owner and due date. -->
+![The panel says the fix is planned in Krönika with owner learner and its due date](../images/3.0/screenshots/dr-auditor-planned.png)
 
 ## 4. Sign in to Krönika as learner
 
@@ -99,8 +96,7 @@ grep LAB_LEARNER_PASSWORD .env
 The first sign-in asks for a new password of 12 characters or more. Then
 sign in again with the new one.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/dr-auditor-sign-in.png,
-the sign-in page of Krönika as learner. -->
+![The sign-in page of Krönika with the user learner filled in](../images/3.0/screenshots/dr-auditor-sign-in.png)
 
 ## 5. Read the DR page
 
@@ -114,8 +110,7 @@ every DR test of the orders app, newest first:
 - The due register of the orders app, with your plan as the plan that
   covers it, and its due date.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/dr-auditor-dr-page.png,
-the DR page with the breached run, the drill and the plan. -->
+![The DR page of the orders app with the breached run, the manual drill and the plan in the due register](../images/3.0/screenshots/dr-auditor-dr-page.png)
 
 ## 6. Read the DORA view
 
@@ -134,8 +129,7 @@ table **Expected and actual evidence status**:
    re-tested. Under its gap it shows `lab-0002` short. The page does not
    say why: the questions ask you to work it out.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/dr-auditor-dora.png,
-the evidence of Art. 12(2) with the failed run at 50 %. -->
+![The evidence of Art. 12(2) for Lab orders with the failed run of A missed target counted at 50 %](../images/3.0/screenshots/dr-auditor-dora.png)
 
 ## 7. Read your record and your plan
 
@@ -145,8 +139,7 @@ Select **Verify audit trail** to check that nobody changed it. Then
 select **Open the plans of the orders app in Krönika**: your plan, its
 owner and its due date.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/dr-auditor-plans.png,
-the plan of the fix on the tab Plans. -->
+![The tab Plans in Krönika with the plan of the fix, owner learner and due date 2027-01-15](../images/3.0/screenshots/dr-auditor-plans.png)
 
 ## 8. Answer the questions
 
@@ -156,8 +149,7 @@ tests, which test missed a target, what sets the drill apart, how Art.
 closes that finding. Select **Check my answers**. When each answer is
 right, the lesson is done.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/dr-auditor-done.png,
-the questions answered and the lesson done. -->
+![The six questions answered right and the lesson done](../images/3.0/screenshots/dr-auditor-done.png)
 
 ## When something goes wrong
 

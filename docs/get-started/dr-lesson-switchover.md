@@ -34,8 +34,7 @@ the title the page shows **RTO target 30 s** and **RPO target 10 s**.
 **Stop the primary**, **Orders app lost the primary**, **Promote the
 standby** and **Orders app writes to the standby**.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/dr-switchover.png,
-the lesson with its five steps and its targets. -->
+![The lesson A planned switchover with its five steps and its targets](../images/3.0/screenshots/dr-switchover.png)
 
 ## 2. Predict
 
@@ -44,8 +43,7 @@ planned and the standby is promoted, so how many of the orders the
 primary confirmed does the switchover lose? Choose one answer. **Run the
 lesson** stays off until you choose.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/dr-switchover-predict.png,
-the question of the lesson. -->
+![The question of the lesson, how many confirmed orders the switchover loses, with one answer chosen](../images/3.0/screenshots/dr-switchover-predict.png)
 
 ## 3. Run the lesson
 
@@ -53,8 +51,7 @@ Select **Run the lesson**. First the lab resets the pair, as **Reset the
 lab** does, so the standby is a fresh copy of the primary that streams.
 Then Tumult runs the five steps. The run takes less than a minute.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/dr-switchover-run.png,
-the run going on. -->
+![The run of the switchover going on, while the lab resets the pair](../images/3.0/screenshots/dr-switchover-run.png)
 
 ## 4. Read the RTO and the RPO
 
@@ -71,8 +68,7 @@ RPO is 0. A fast stop is a planned stop: the primary sends the last of
 its changes to the standby and waits until the standby has them. So the
 standby holds every marker the primary confirmed.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/dr-switchover-numbers.png,
-the RTO and the RPO of the run. -->
+![The RTO of 2.7 s and the RPO of 0 s of the switchover with their targets](../images/3.0/screenshots/dr-switchover-numbers.png)
 
 ## 5. Read which server takes the orders
 
@@ -83,8 +79,7 @@ address names both servers and asks for the one that takes writes. The
 other checks say the run completed, the RTO and the RPO are met, and
 nothing was lost.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/dr-switchover-checks.png,
-the journal checks with the server the orders app writes to. -->
+![The journal checks of the switchover, with the orders app writing to lab-pg-standby:5432](../images/3.0/screenshots/dr-switchover-checks.png)
 
 ## 6. See the pair put back
 

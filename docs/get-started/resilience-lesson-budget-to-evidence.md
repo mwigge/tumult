@@ -48,8 +48,7 @@ evidence**. Under the title the page shows **4 users for 30 s, or 1 user
 for 20 s** and **Shop build 1.5.0**. The panel **Read the test advice
 first** lists the two tests, with the bands that allow each.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/resilience-budget.png,
-the lesson with the panel Read the test advice first. -->
+![The lesson with the panel Read the test advice first](../images/3.0/screenshots/resilience-budget.png)
 
 ## 2. Read the test advice in Krönika
 
@@ -95,8 +94,7 @@ and has the shop pay there on build 1.5.0. Above the numbers of the run,
 **The test advice when the run started** says the band, care, and why.
 The run takes under a minute.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/resilience-budget-run.png,
-the run with the test advice at its start. -->
+![The run with the test advice at its start](../images/3.0/screenshots/resilience-budget-run.png)
 
 ## 5. Read what the run cost the SLO
 
@@ -107,8 +105,7 @@ budget. **Journal checks** shows the eight checks of the lesson. Two of them
 read the SLO: the run counted events of the SLO, and it burned at most 1 %
 of the budget.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/resilience-budget-checks.png,
-the journal checks of the run. -->
+![The journal checks of the run](../images/3.0/screenshots/resilience-budget-checks.png)
 
 ## 6. Find the run in the DORA view
 

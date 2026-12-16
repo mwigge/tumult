@@ -45,8 +45,7 @@ s, shared by 2 runs**, **RTO target 30 s**, **RPO target 5 s** and **Bar
 0.90**. **What the run does** lists the two runs in order. **What the run
 promises** lists the bar of the day and the promise of each run.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/resilience-gameday.png,
-the lesson with its runs and its promises. -->
+![The lesson with its runs and its promises](../images/3.0/screenshots/resilience-gameday.png)
 
 ## 2. Read the run sheet
 
@@ -69,8 +68,7 @@ its own, so no run has windows of its own, and the failover cannot say
 what it cost the SLO, as [Payday failover](resilience-lesson-payday-failover.md)
 does.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/resilience-gameday-sheet.png,
-the run sheet with its runs, roles and the trade. -->
+![The run sheet with its runs, roles and the trade](../images/3.0/screenshots/resilience-gameday-sheet.png)
 
 ## 3. Forecast the failover
 
@@ -79,8 +77,7 @@ under the shared load. The lab writes your forecast into the failover run
 as its `estimate` block: an RTO of about 15 s, or over 30 s, and whether
 orders are lost. Tumult compares it with what the run measures.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/resilience-gameday-forecast.png,
-the forecast with its three choices. -->
+![The forecast with its three choices](../images/3.0/screenshots/resilience-gameday-forecast.png)
 
 ## 4. Run the GameDay
 
@@ -91,8 +88,7 @@ run. When the first run ends, the second one has the shop call the orders
 app instead. **Your lab** shows the shop switch. The day takes about two
 and a half minutes.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/resilience-gameday-run.png,
-Your lab during the day. -->
+![Your lab during the day](../images/3.0/screenshots/resilience-gameday-run.png)
 
 ## 5. Read the score of the day
 
@@ -111,8 +107,7 @@ The score is about 0.97, at or above the bar of 0.90, so
 `pass_threshold` of the GameDay, the share of runs that must pass, decides
 whether Krönika marks the campaign passed.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/resilience-gameday-score.png,
-the score of the day with its four parts. -->
+![The score of the day with its four parts](../images/3.0/screenshots/resilience-gameday-score.png)
 
 ## 6. Read the windows of the day
 
@@ -123,8 +118,7 @@ working. A few windows of run 2 fail almost every checkout: the outage
 of the failover. The last windows come after the runs: the load runs to
 the end of its plan. These windows belong to the day, not to a run.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/resilience-gameday-windows.png,
-the windows of the day by run. -->
+![The windows of the day by run](../images/3.0/screenshots/resilience-gameday-windows.png)
 
 ## 7. Read each run and your forecast
 
@@ -136,8 +130,7 @@ run 2 your forecast stands next to what Tumult measured: an RTO of about
 11 s, faster than the 15 s you forecast, and the outcome you forecast,
 recovered.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/resilience-gameday-runs.png,
-each run of the day and the forecast. -->
+![Each run of the day and the forecast](../images/3.0/screenshots/resilience-gameday-runs.png)
 
 ## 8. Read the checks
 
@@ -147,8 +140,7 @@ or more, and `exit_code` is 0. Then `run.1` and `run.2`: each completed,
 each met its promises, and each has `load_result` false: no load of its
 own.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/resilience-gameday-checks.png,
-the journal checks of the GameDay. -->
+![The journal checks of the GameDay](../images/3.0/screenshots/resilience-gameday-checks.png)
 
 ## 9. Open the GameDay in Krönika
 
@@ -158,8 +150,7 @@ GameDays page shows the GameDay with its score, its medal and the source
 never for a team of Demo Firm. The links **Run 1 in Krönika** and **Run 2
 in Krönika** open each run, under Tumult Learning Lab.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/resilience-gameday-kronika.png,
-the GameDay on the GameDays page of Krönika. -->
+![The GameDay on the GameDays page of Krönika](../images/3.0/screenshots/resilience-gameday-kronika.png)
 
 ## 10. See the targets put back
 

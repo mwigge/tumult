@@ -37,8 +37,7 @@ probe fail, at most 1 % of the checkouts of the load fail, and at least
 300 checkouts a second. The panel **Set the SLO first** comes before the
 prediction.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/perf-slo.png,
-the lesson with its promises and the panel Set the SLO first. -->
+![The lesson Set an SLO and spend its budget with its promises and the panel Set the SLO first](../images/3.0/screenshots/perf-slo.png)
 
 ## 2. Pick the journey
 
@@ -47,8 +46,7 @@ Users buy, so the SLO is for the checkout. Users never call `/health` or
 the control API. A wrong choice says why, and the run waits until you pick
 the checkout.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/perf-slo-journey.png,
-the journey picked, with why. -->
+![The journey Buy in the shop picked, with why it is right](../images/3.0/screenshots/perf-slo-journey.png)
 
 ## 3. Read the candidate SLIs
 
@@ -64,8 +62,7 @@ Measure a baseline:
 USE explains the numbers: the 8 workers are the utilisation, the queue of
 32 is the saturation, and a full queue gives the errors.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/perf-slo-red.png,
-the three cards of rate, errors and duration. -->
+![The three cards of rate, errors and duration from your baseline](../images/3.0/screenshots/perf-slo-red.png)
 
 ## 4. Read the SLO file
 
@@ -75,8 +72,7 @@ the three cards of rate, errors and duration. -->
 minutes of full outage. Each sample of the probe `checkout` of a run is
 one event: one checkout, as a user buys.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/perf-slo-file.png,
-the SLO file in the lesson. -->
+![The SLO file of the shop as the lesson shows it](../images/3.0/screenshots/perf-slo-file.png)
 
 ## 5. Predict
 
@@ -88,8 +84,7 @@ Select **Run the lesson**. The run sets the shop to build 1.0.0 and sends
 48 users for 30 seconds. The run gets the SLO file
 (`tumult run --slo`), so its journal says what the run cost the budget.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/perf-slo-run.png,
-the run under load. -->
+![The SLO lesson run in progress under load, with your prediction](../images/3.0/screenshots/perf-slo-run.png)
 
 ## 7. Read what the run cost the SLO
 

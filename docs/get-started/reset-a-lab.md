@@ -32,8 +32,7 @@ The line below the button says **Reset done: chaos-target took the
 reset.** The small API of the lab has no fault now, and the next lesson
 starts from a clean API.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/labs-chaos-reset.png,
-the Your lab box with Reset the lab and its answer. -->
+![The Your lab box with Reset the lab and its answer](../images/3.0/screenshots/labs-chaos-reset.png)
 
 When the line says something else:
 

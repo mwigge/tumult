@@ -80,8 +80,7 @@ when you reload the page or restart the stack.
 3. Tick **I understand this changes only the bundled sandbox**.
 4. Select **Run experiment**. It waits until you made a prediction.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/labs-chaos-predict.png,
-the lesson with the two predictions and the run button. -->
+![The lesson with the two predictions and the run button](../images/3.0/screenshots/labs-chaos-predict.png)
 
 The run panel follows the baseline, the fault and the recovery. A run
 takes less than a minute.
@@ -105,8 +104,7 @@ measured it:
   window with your prediction.
 - **Not judged**: the run stopped before Tumult could judge it.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/labs-chaos-prediction.png,
-the verdict of the run with your prediction next to it. -->
+![The verdict of the run with your prediction next to it](../images/3.0/screenshots/labs-chaos-prediction.png)
 
 ## 6. Read the journal checks
 
@@ -122,8 +120,7 @@ did to the SLO of the teaching API, from `tumult slo check` on its file
 `steady` is one event. A fault misses the SLO on purpose; the checks of
 the lesson decide whether it is done.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/labs-chaos-checks.png,
-the journal checks of the run. -->
+![The journal checks of the run](../images/3.0/screenshots/labs-chaos-checks.png)
 
 Below the checks, **Saved in Krönika** links to the run in Krönika, the
 web UI of Tumult. The card of the lesson now reads **Done**.
