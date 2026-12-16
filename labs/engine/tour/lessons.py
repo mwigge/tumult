@@ -269,8 +269,8 @@ LESSONS = (
         ),
         advice=(JOBS_AVAILABILITY, JOBS_LATENCY),
         why="Jobs are accepted still has budget to spend, so a small fault on "
-        "availability fits now. Jobs within 300 ms has almost none left, so a "
-        "test of latency now would spend the rest. So you test availability "
-        "now, and latency once its budget recovers.",
+        "availability fits now. Jobs are accepted within 300 ms has almost "
+        "none left, so a test of latency now would spend the rest. So you test "
+        "availability now, and latency once its budget recovers.",
     ),
 )

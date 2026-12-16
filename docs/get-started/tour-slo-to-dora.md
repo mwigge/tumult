@@ -15,7 +15,7 @@ on the page of the SLO and in the DORA view.
 ```mermaid
 flowchart LR
   accTitle: From the error budget of an SLO to the DORA evidence
-  accDescr: The lesson reads the test advice of two SLOs in Krönika. Jobs are accepted reads care and Jobs within 300 ms reads protect, so the lesson tests availability. tumult-mcp runs the experiment with the file of the SLO, keeps the band at the start of the run and sends the journal to Krönika. The page of the SLO lists the run, and the DORA view of Demo Firm lists it as evidence of Art. 25.
+  accDescr: The lesson reads the test advice of two SLOs in Krönika. Jobs are accepted reads care and Jobs are accepted within 300 ms reads protect, so the lesson tests availability. tumult-mcp runs the experiment with the file of the SLO, keeps the band at the start of the run and sends the journal to Krönika. The page of the SLO lists the run, and the DORA view of Demo Firm lists it as evidence of Art. 25.
   advice["Test advice<br/>care and protect"] --> run["tumult-mcp runs<br/>api-worker-jobs-slo.toon"]
   run -->|the journal| kronika["Krönika"]
   kronika --> slo["The page of the SLO<br/>lists the run"]
@@ -45,7 +45,7 @@ SLO and shows it as a word:
 | SLO | Band in a new demo | What it means |
 |---|---|---|
 | **Jobs are accepted** (`api-worker-jobs-availability`) | care | About a quarter of the budget is left: test it now, with a small fault, off peak |
-| **Jobs within 300 ms** (`api-worker-jobs-latency`) | protect | Almost no budget is left: run only safe tests until it recovers |
+| **Jobs are accepted within 300 ms** (`api-worker-jobs-latency`) | protect | Almost no budget is left: run only safe tests until it recovers |
 
 Each line has the reason in plain words and a link to the page of the SLO.
 See [Test advice](../guides/slis-and-slos.md#test-advice) for the four
@@ -108,8 +108,7 @@ and sign in as `admin` with the password that `make demo` printed. The page
 of **Jobs are accepted** lists the runs that named it, with the band at the
 start of each and the budget it burned. Your run is at the top.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/tour-slo-page.png, the
-page of the SLO with the run of the lesson. -->
+![The page of the SLO with the run of the lesson](../images/3.0/screenshots/tour-slo-page.png)
 
 ## 7. Find the run in the DORA view
 
@@ -119,8 +118,7 @@ evidence lists your run, with the SLO it named, the band at its start and
 the budget it burned. The experiment cites `dora.art25.1` in its
 `regulatory` block.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/tour-slo-dora.png, the
-evidence of Art. 25(1) with the run of the lesson. -->
+![The evidence of Art. 25(1) with the run of the lesson](../images/3.0/screenshots/tour-slo-dora.png)
 
 ## How the demo check walks the same path
 

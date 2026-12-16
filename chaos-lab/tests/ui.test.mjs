@@ -438,7 +438,7 @@ test("learner reads the test advice, runs the SLO lesson and follows the run to 
         },
         {
           id: "api-worker-jobs-latency",
-          name: "Jobs within 300 ms",
+          name: "Jobs are accepted within 300 ms",
           band: "protect",
           reason: protect,
           decision:
@@ -449,10 +449,10 @@ test("learner reads the test advice, runs the SLO lesson and follows the run to 
       reason: null,
     };
     await page.reload();
-    await items.filter({ hasText: "Jobs within 300 ms" }).waitFor();
+    await items.filter({ hasText: "Jobs are accepted within 300 ms" }).waitFor();
     assert.deepEqual(await items.allTextContents(), [
       `careJobs are accepted${care} Test it now, with care: a small fault, off peak.Open the SLO in Krönika`,
-      `protectJobs within 300 ms${protect} Leave it alone now: run only safe tests until its budget recovers.Open the SLO in Krönika`,
+      `protectJobs are accepted within 300 ms${protect} Leave it alone now: run only safe tests until its budget recovers.Open the SLO in Krönika`,
     ]);
     assert.deepEqual(
       await items.evaluateAll((lines) => lines.map((line) => line.className)),

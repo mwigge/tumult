@@ -470,7 +470,9 @@ def test_the_slo_lesson_names_both_slos_and_links_the_slo_and_the_dora_view(shel
 def test_the_slo_lesson_reads_the_test_advice_of_each_slo_from_krönika(shell, daemon):
     client, _ = shell
     daemon.slos[JOBS] = slo_page("Jobs are accepted", "care", CARE, 0.24)
-    daemon.slos[LATENCY] = slo_page("Jobs within 300 ms", "protect", PROTECT, 0.06)
+    daemon.slos[LATENCY] = slo_page(
+        "Jobs are accepted within 300 ms", "protect", PROTECT, 0.06
+    )
 
     answer = client.get("/tour/api/lessons/slo-to-dora/advice")
 
@@ -487,7 +489,7 @@ def test_the_slo_lesson_reads_the_test_advice_of_each_slo_from_krönika(shell, d
             },
             {
                 "id": LATENCY,
-                "name": "Jobs within 300 ms",
+                "name": "Jobs are accepted within 300 ms",
                 "band": "protect",
                 "reason": PROTECT,
                 "decision": "Leave it alone now: run only safe tests until its "
@@ -514,7 +516,9 @@ def test_the_slo_lesson_reads_the_test_advice_of_each_slo_from_krönika(shell, d
 def test_each_band_of_the_advice_has_its_decision(shell, daemon, band, decision):
     client, _ = shell
     daemon.slos[JOBS] = slo_page("Jobs are accepted", band, "Why.", None)
-    daemon.slos[LATENCY] = slo_page("Jobs within 300 ms", band, "Why.", None)
+    daemon.slos[LATENCY] = slo_page(
+        "Jobs are accepted within 300 ms", band, "Why.", None
+    )
 
     advice = client.get("/tour/api/lessons/slo-to-dora/advice").json()["advice"]
 
@@ -524,7 +528,9 @@ def test_each_band_of_the_advice_has_its_decision(shell, daemon, band, decision)
 
 def test_an_slo_krönika_does_not_keep_says_how_to_get_it(shell, daemon):
     client, _ = shell
-    daemon.slos[LATENCY] = slo_page("Jobs within 300 ms", "protect", PROTECT, 0.06)
+    daemon.slos[LATENCY] = slo_page(
+        "Jobs are accepted within 300 ms", "protect", PROTECT, 0.06
+    )
 
     advice = client.get("/tour/api/lessons/slo-to-dora/advice").json()["advice"]
 
