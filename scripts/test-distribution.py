@@ -2919,6 +2919,23 @@ def tags_an_image(step):
     return bool(re.search(r"^\s+(tags:|push: true)", step, re.M))
 
 
+def npm_audited_folders():
+    """The folders whose packages a step of a workflow audits with npm at
+    the moderate level: the working directory of the step, or of its job."""
+    found = set()
+    for workflow in workflow_files():
+        for job in jobs_of(workflow.read_text()).values():
+            head = re.split(r"^    steps:\n", job, maxsplit=1, flags=re.M)[0]
+            default = re.search(r"^        working-directory: (\S+)$", head, re.M)
+            for step in steps_of(job):
+                if "npm audit --audit-level=moderate" not in run_of(step):
+                    continue
+                own = re.search(r"^        working-directory: (\S+)$", step, re.M)
+                folder = own or default
+                found.add(folder[1] if folder else ".")
+    return found
+
+
 def files_named(pattern):
     """The files under the root whose name matches `pattern`, relative,
     outside hidden, built and installed folders."""
@@ -2979,6 +2996,13 @@ class WorkflowSecurityTests(unittest.TestCase):
                 self.assertIsNotNone(granted, "no permissions at the top")
                 writes = {k: v for k, v in granted.items() if v not in ("read", "none")}
                 self.assertEqual(writes, {})
+
+    def test_npm_audits_the_packages_of_every_lock_file(self):
+        # The web UI, the pages of the labs and the diagram tools, each at
+        # the level of the web UI.
+        locks = {str(Path(lock).parent) for lock in files_named(r"package-lock\.json")}
+        self.assertEqual(locks, {"web", "chaos-lab", "scripts/diagrams"})
+        self.assertLessEqual(locks, npm_audited_folders())
 
     def test_a_push_to_main_does_not_cancel_the_weekly_scan(self):
         # The weekly scan and a push to main run on the same ref. The name

@@ -16,9 +16,9 @@ Every release gets a security pass, and CI checks every change. The
 [security assessment](docs/security-assessment.md) says what was found and
 what was not checked.
 
-- Dependencies: `cargo deny` for Rust, `npm audit` for the web UI and
-  `pip-audit` for the Python of the labs and services, on every pull
-  request.
+- Dependencies: `cargo deny` for Rust, `npm audit` for the web UI, the
+  lab pages and the diagram tools, and `pip-audit` for the Python of the
+  labs and services, on every pull request.
 - Code: CodeQL over the Rust, TypeScript and Python, and bandit over the
   lab packages.
 - Secrets: gitleaks over every new commit, and over the whole history each

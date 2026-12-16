@@ -117,6 +117,11 @@ jobs:
           npm ci
           npx playwright install --with-deps chromium
 
+      # The packages of the diagram tools, at the level of the web UI.
+      - name: Audit the diagram tools
+        working-directory: scripts/diagrams
+        run: npm audit --audit-level=moderate
+
       - name: Tests of the render command
         run: python3 scripts/test-render-diagrams.py
 

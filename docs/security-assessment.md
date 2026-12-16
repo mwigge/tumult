@@ -110,7 +110,7 @@ the code.
 | Check | Where | What it reads | It fails on |
 |---|---|---|---|
 | Cargo Deny | `.github/workflows/ci.yml` | Advisories, licenses, bans and sources of `Cargo.lock`; advisories of the two demo locks | An advisory that `deny.toml` does not list |
-| npm audit | `.github/workflows/ci.yml` | The packages of the web UI | Moderate severity or more |
+| npm audit | `.github/workflows/ci.yml`, `.github/workflows/labs.yml`, `.github/workflows/site-preview.yml` | The packages of the web UI, of the lab pages (`chaos-lab/`) and of the diagram tools (`scripts/diagrams/`) | Moderate severity or more |
 | Secret scan | `.github/workflows/security.yml` | gitleaks over the new commits of a pull request or a push; the whole history each week | A finding that `.gitleaks.toml` does not let through |
 | Code scan | `.github/workflows/security.yml` | CodeQL over the Rust, the JavaScript and TypeScript, and the Python | A new alert of high severity in a pull request |
 | Python dependencies | `.github/workflows/security.yml` | pip-audit over every requirements file | An advisory that the job does not ignore with a reason |
