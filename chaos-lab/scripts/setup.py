@@ -4,10 +4,16 @@ import os
 import secrets
 from pathlib import Path
 
+CONTROL_DIR = Path("/control")
+# The labs refuse a control token of fewer characters (labkit.runs).
+MIN_TOKEN = 32
 
-def main() -> None:
-    directory = Path("/control")
+
+def main(directory: Path = CONTROL_DIR) -> None:
     token = directory / "token"
+    # A token that a broken start left empty or short is written again.
+    if token.exists() and len(token.read_text().strip()) < MIN_TOKEN:
+        token.unlink()
     if not token.exists():
         descriptor = os.open(token, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         with os.fdopen(descriptor, "w") as handle:
