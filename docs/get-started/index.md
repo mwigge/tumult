@@ -26,7 +26,9 @@ see [other ways to run](other-ways-to-run.md).
 
 ## 1. Install
 
-You need Git, Make, Docker and [Rust](https://rustup.rs/) 1.92.0 or newer.
+You need Git, Make, Docker with Compose v2 and the Buildx plugin (Docker
+Desktop has both), and [Rust](https://rustup.rs/) 1.92.0 or newer. Check
+them with `docker compose version` and `docker buildx version`.
 
 ```bash
 curl -sSL https://raw.githubusercontent.com/mwigge/tumult/main/install.sh | sh

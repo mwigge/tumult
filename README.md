@@ -19,7 +19,8 @@ curl -sSL https://raw.githubusercontent.com/mwigge/tumult/main/install.sh | sh
 
 It builds the `tumult` CLI, starts test targets and the demo stack in
 Docker and runs a check. Its last lines give the addresses and the password
-of the web UI. It needs Git, Make, Docker and Rust 1.92.0 or newer.
+of the web UI. It needs Git, Make, Docker with Compose v2 and the Buildx
+plugin (Docker Desktop has both), and Rust 1.92.0 or newer.
 
 ## What the install starts
 

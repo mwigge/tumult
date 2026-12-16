@@ -520,6 +520,45 @@ class DistributionTests(unittest.TestCase):
         command = service.split("    command:", 1)[1].split("\n", 1)[0]
         self.assertIn('"--transport", "http"', command)
 
+    def test_the_demo_proof_sends_the_token_of_tumult_mcp_that_make_demo_wrote(self):
+        spec = importlib.util.spec_from_file_location(
+            "demo_proof", ROOT / "demo/proof/validate.py"
+        )
+        proof = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(proof)
+        with tempfile.TemporaryDirectory() as directory:
+            env_file = Path(directory) / ".env"
+            env_file.write_text("TUMULT_MCP_TOKEN=old\nTUMULT_MCP_TOKEN=of-env\n")
+            self.assertEqual(proof.mcp_token({}, env_file), "of-env")
+            given = {"TUMULT_MCP_TOKEN": "of-the-shell"}
+            self.assertEqual(proof.mcp_token(given, env_file), "of-the-shell")
+            env_file.write_text("TUMULT_MCP_TOKEN=\n")
+            # No public default token: the proof says how to get one.
+            with self.assertRaises(SystemExit) as stopped:
+                proof.mcp_token({}, env_file)
+            self.assertEqual(
+                str(stopped.exception),
+                "TUMULT_MCP_TOKEN is not set, and .env has none. Run make demo: "
+                "it writes the token of tumult-mcp to .env.",
+            )
+
+    def test_the_install_docs_name_compose_v2_and_buildx(self):
+        # The labs image builds with a second build context: Buildx.
+        for path in (ROOT / "README.md", ROOT / "docs/get-started/index.md"):
+            with self.subTest(file=path.name):
+                text = " ".join(path.read_text().split())
+                self.assertIn("Docker with Compose v2 and the Buildx plugin", text)
+
+    def test_the_demo_compose_files_give_tumult_mcp_no_public_token(self):
+        for path in (DEMO, LABS):
+            with self.subTest(file=path.name):
+                text = path.read_text()
+                self.assertNotIn("TUMULT_MCP_TOKEN:-", text)
+                self.assertIn(
+                    "${TUMULT_MCP_TOKEN:?required - run make demo, which writes .env}",
+                    text,
+                )
+
     def test_authenticated_demo_healthcheck_can_reach_the_api(self):
         compose = (ROOT / "docker/docker-compose.kronika.yml").read_text()
         healthcheck = compose.split("    healthcheck:", 1)[1].split("    restart:", 1)[
@@ -1248,6 +1287,36 @@ class DemoLauncherTests(unittest.TestCase):
                 self.assertNotIn(shell, line)
         self.assertEqual(env_value(env, "TUMULT_MCP_DAEMON_TOKEN"), MADE_TOKEN)
 
+    def test_a_start_writes_a_token_of_its_own_for_tumult_mcp_and_keeps_it(self):
+        # An .env of an earlier start has no token of tumult-mcp yet.
+        result, env, calls = run_demo_up(SET_ENV)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        token = env_value(env, "TUMULT_MCP_TOKEN")
+        self.assertRegex(token or "", r"^[0-9a-f]{32}$")
+        self.assertIn("Generated TUMULT_MCP_TOKEN in .env", result.stdout)
+        # The token is in .env before anything starts.
+        self.assertLess(
+            result.stdout.index("Generated TUMULT_MCP_TOKEN"),
+            result.stdout.index("Starting the demo stack"),
+        )
+        self.assertIn(UP, calls)
+        again, kept, _ = run_demo_up(env)
+        self.assertEqual(again.returncode, 0, again.stderr)
+        self.assertEqual(env_value(kept, "TUMULT_MCP_TOKEN"), token)
+        self.assertNotIn("Generated TUMULT_MCP_TOKEN", again.stdout)
+
+    def test_a_docker_without_buildx_stops_the_start_and_says_what_to_install(self):
+        result, _, calls = run_demo_up(SET_ENV, env={"MOCK_DOCKER_FAILS": "buildx"})
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(
+            "The demo stack builds its images with Docker Buildx, and this Docker "
+            "has no buildx. Install the Buildx plugin (Docker Desktop has it), "
+            "check it with: docker buildx version. Then run make demo again.",
+            result.stderr,
+        )
+        # The check comes before any build or start.
+        self.assertEqual(calls, "docker info\ndocker buildx version\n")
+
     def test_a_start_runs_the_fault_sweep_once_and_imports_the_dashboards(self):
         result, _, calls = run_demo_up(SET_ENV)
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -1309,7 +1378,7 @@ class DemoLauncherTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 2)
                 self.assertIn(name, result.stderr)
                 self.assertNotIn("docker compose", calls)
-                self.assertNotIn("docker build", calls)
+                self.assertNotIn("docker build ", calls)
 
     def test_it_stops_an_old_kronika_project_and_keeps_its_data(self):
         # make demo-check starts the stack with --check, so that mode stops
@@ -1917,9 +1986,18 @@ class OneStackTests(unittest.TestCase):
     def test_the_demo_file_alone_still_starts_the_targets_of_the_examples(self):
         # The examples proof starts demo-postgres and demo-app from this
         # file alone, with no .env: a required value, or a dependency on a
-        # service of Krönika, would stop it.
+        # service of Krönika, would stop it. The one required value is the
+        # token of tumult-mcp, which has no public default; the proof gives
+        # the file one in each step that loads it.
         demo = DEMO.read_text()
-        self.assertNotRegex(demo, r"\$\{\w+:?\?")
+        required = re.findall(r"\$\{(\w+):?\?", demo)
+        self.assertEqual(required, ["TUMULT_MCP_TOKEN"])
+        proof = (ROOT / ".github/workflows/examples-proof.yml").read_text()
+        steps = proof.split("      - name: ")
+        loads = [step for step in steps if "-f docker-compose.demo.yml" in step]
+        self.assertEqual(len(loads), 2)
+        for step in loads:
+            self.assertIn("          TUMULT_MCP_TOKEN: ", step)
         names = set(service_names(demo))
         for name in names:
             block = service(demo, name)

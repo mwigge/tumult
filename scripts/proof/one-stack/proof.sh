@@ -72,6 +72,7 @@ secret() { python3 -c 'import secrets; print(secrets.token_hex(16))'; }
         echo "KRONIKA_BOOTSTRAP_ADMIN_PASSWORD=$(secret)"
         echo "KRONIKA_BOOTSTRAP_TOKEN=kro_proof_$(secret)"
         echo "KRONIKA_INGEST_TOKEN=kro_proof_ingest_$(secret)"
+        echo "TUMULT_MCP_TOKEN=$(secret)"
         echo "TUMULT_MCP_DAEMON_TOKEN="
     } >"$envfile"
 )

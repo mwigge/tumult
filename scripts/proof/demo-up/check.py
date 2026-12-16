@@ -52,6 +52,7 @@ SECRETS = (
     "KRONIKA_BOOTSTRAP_ADMIN_PASSWORD",
     "KRONIKA_BOOTSTRAP_TOKEN",
     "KRONIKA_INGEST_TOKEN",
+    "TUMULT_MCP_TOKEN",
     "TUMULT_MCP_DAEMON_TOKEN",
 )
 
@@ -198,6 +199,11 @@ def check_mcp_token(clone):
         timeout=30,
         check=False,
     ).stdout
+    own = clone.value("TUMULT_MCP_TOKEN") or ""
+    clone.line(
+        own not in {"", "tumult-demo"} and f"TUMULT_MCP_TOKEN={own}\n" in shown,
+        "tumult-mcp takes the token make demo wrote to .env, not a public default",
+    )
     clone.line(
         f"TUMULT_DAEMON_TOKEN={token}\n" in shown,
         "tumult-mcp runs with the token of .env",

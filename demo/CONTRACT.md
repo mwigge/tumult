@@ -97,8 +97,9 @@ of them; `SIGNOZ=0` leaves about 7.4 GB. They are limits, not what the stack
 uses; round 3.1.1 measures that.
 
 ## Auth / env
-- `TUMULT_MCP_TOKEN=tumult-demo` (dev-only token, same everywhere): the
-  operator token of `tumult-mcp`. `labs` gets it as `LAB_MCP_TOKEN`, with
+- `TUMULT_MCP_TOKEN` of `.env`: the operator token of `tumult-mcp`.
+  `make demo` writes a random one when `.env` has none, and the stack does
+  not start without it. `labs` gets it as `LAB_MCP_TOKEN`, with
   `LAB_MCP_URL=http://tumult-mcp:3100`, for the Tour
 - `.env` (mode 0600) holds `KRONIKA_BOOTSTRAP_ADMIN_PASSWORD`,
   `KRONIKA_BOOTSTRAP_TOKEN`, `KRONIKA_INGEST_TOKEN`,

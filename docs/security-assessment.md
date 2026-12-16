@@ -200,8 +200,10 @@ code, and no lint asks for the safety comment.
   write the folders of the tokens; the other services run as user 10001.
   The labs shell listens on 127.0.0.1 only.
 - `docker/docker-compose.demo.yml` and `docker/docker-compose.tumult.yml`
-  mount the Docker socket, writable, into the MCP container. Without
-  `TUMULT_MCP_TOKEN` they use a fixed token (`tumult-demo`, `tumult-dev`).
+  mount the Docker socket, writable, into the MCP container. The demo takes
+  `TUMULT_MCP_TOKEN` of `.env`, which `make demo` writes at random, and does
+  not start without it. Without `TUMULT_MCP_TOKEN`,
+  `docker/docker-compose.tumult.yml` uses the fixed token `tumult-dev`.
   The demo publishes port 3100 on 127.0.0.1 only, and
   `docker/docker-compose.tumult.yml` publishes it on every address of the
   host. Whoever reaches that port with the token controls Docker on the

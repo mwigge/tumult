@@ -116,7 +116,8 @@ tool call:
 
 The tour runs the files of this folder, and the SLO example of the Krönika
 demo, one run at a time with the other labs. The labs get the token of tumult-mcp, `TUMULT_MCP_TOKEN` of
-`.env` (default `tumult-demo`), as `LAB_MCP_TOKEN`. See
+`.env`, as `LAB_MCP_TOKEN`. `make demo` writes a random token there when
+`.env` has none. See
 [Take the tour](../docs/get-started/take-the-tour.md).
 
 ## Fault domains
@@ -164,8 +165,8 @@ check makes the pair again before and after each example. To do it by
 hand:
 
 ```bash
-docker compose -f docker/docker-compose.demo.yml rm -sfv demo-postgres-standby
-docker compose -f docker/docker-compose.demo.yml up -d --wait demo-postgres demo-postgres-standby
+docker compose --env-file .env -f docker/docker-compose.demo.yml rm -sfv demo-postgres-standby
+docker compose --env-file .env -f docker/docker-compose.demo.yml up -d --wait demo-postgres demo-postgres-standby
 ```
 
 The new standby copies the primary when it starts.
