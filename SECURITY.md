@@ -14,7 +14,9 @@ Only the latest 3.1.x release gets security fixes.
 
 Every release gets a security pass, and CI checks every change. The
 [security assessment](docs/security-assessment.md) says what was found and
-what was not checked.
+what was not checked. Its [Pentest](docs/security-assessment.md#pentest)
+section lists what an AI pentester found in the running Krönika, and what
+we did about each.
 
 - Dependencies: `cargo deny` for Rust, `npm audit` for the web UI, the
   lab pages and the diagram tools, and `pip-audit` for the Python of the

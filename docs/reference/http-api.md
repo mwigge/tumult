@@ -57,7 +57,7 @@ The web pages that use a route are in the
 |---|---|---|
 | `POST /api/auth/login` | viewer | Sign in with `username` and `password`. Needs no token. Sets a session cookie for 12 hours. |
 | `POST /api/auth/logout` | viewer | End the session. |
-| `POST /api/auth/change-password` | viewer | Change your own password. Ends every session and token of the user. |
+| `POST /api/auth/change-password` | viewer | Change your own password. Ends every session of the user, and every token too, except at the first change of a one-time password, which keeps the tokens. |
 | `GET /api/me` | viewer | Who you are: your user name, role and scopes, and whether sign-in is on. |
 | `GET /api/users` | admin | The users. |
 | `POST /api/users` | admin | Make a user. |

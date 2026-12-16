@@ -483,7 +483,8 @@ Each pull request is scanned for secrets, code flaws, flawed dependencies
 and unsafe workflows. Each image is scanned before a release tags it, and
 the release ships SBOMs. Read [SECURITY.md](SECURITY.md) to report a flaw,
 and the [security assessment](docs/security-assessment.md) for what was
-checked and what was not.
+checked and what was not. Its [Pentest](docs/security-assessment.md#pentest)
+section says what an AI pentester found in Krönika, and what we did.
 
 ## Documentation
 

@@ -57,6 +57,8 @@ installed for the pass. A scanner the machine did not have now runs in CI
   the shapes of private keys and of cloud, API and Krönika tokens.
 - A review by hand of the code that the 3.1.1 round added with a token in
   it (see [Review of the 3.1.1 changes](#review-of-the-311-changes)).
+- An attack on the running Krönika by an AI pentester (see
+  [Pentest](#pentest)).
 
 ## What the scans found
 
@@ -78,6 +80,37 @@ in the SigV4 tests, and the fixed demo tokens that
 `docker/docker-compose.kronika.yml` held for one day in July 2026. That
 file now needs every token set in `.env`. The weekly secret scan reads the
 whole history and shows them.
+
+## Pentest
+
+On 2026-12-16 the AI pentester [Shannon](https://github.com/KeygraphHQ/shannon)
+3.7.0 attacked Krönika of the demo stack, built from the 3.1.1 branch. It
+read the source, signed in as the admin, and tried injection, cross-site
+scripting, authentication, authorization and server-side request forgery
+through the API and the web UI. It ran on a stack of its own, with no
+other user.
+
+Shannon reported 18 findings it could exploit. We ran each again as a test
+against the real router of Krönika and rated it by who the attacker must
+be. An Admin is trusted with every account. An Operator is a member of the
+team: records belong to the team, Tumult notes who did each act, and the
+one who entered, edited or added to a record may not sign it off.
+
+| Finding | Shannon | Ours | What we did |
+|---|---|---|---|
+| XSS-01: a `javascript:` link in an attachment runs script when clicked | High | High | Fixed in 3.1.1: Krönika takes only http and https links, and the web UI shows any other link as text |
+| AUTH-03: a flood of 4096 user names clears the login throttle | Medium | Low | Planned for 3.2.1 |
+| MISC-01: no throttle on a change of password | Medium | Low | Planned for 3.2.1 |
+| AUTH-01: a token an Admin makes for a user lives on after that user first changes the one-time password | High | Low | By design, so the demo and lab tokens live on. The API reference said otherwise and is fixed |
+| AUTHZ-01, 02 and 06: an Operator adds to, edits or submits a record another entered | High, High, Medium | Low | By design. Planned for 3.2.1: an edit keeps the old values |
+| AUTHZ-03: an Operator removes a register import another made | High | Low | By design. Planned for 3.2.1: the lake records the removal |
+| AUTHZ-04: an Admin makes a token for another user | High | Info | By design. Planned for 3.2.1: the log names the Admin |
+| AUTHZ-08: an Operator removes a schedule another made | Medium | Low | By design. Planned for 3.2.1: the log names who did it |
+| AUTH-02, AUTH-04, AUTH-05, AUTHZ-07, AUTHZ-10, MISC-02 | Low to Medium | Info | By design and in the docs: tokens skip the first change of password, need no expiry, a user may hold many sessions, every Operator may stop a run, a token follows the scopes of its user, and the Ask page shows its SQL |
+| AUTHZ-05 and AUTHZ-09: a scoped user reads DORA exports and the impact of any run | Medium | None | Did not hold: those exports hold no lake data, and a run outside the scope answers 404 |
+
+Shannon found nothing in injection or server-side request forgery. Not
+attacked: the MCP server, the labs shell and the chaos lab.
 
 ## Review of the 3.1.1 changes
 
@@ -244,7 +277,8 @@ gate, but not for their intent. So:
 
 ## Not assessed
 
-- No penetration test, and no test against a running deployment.
+- The MCP server, the labs shell and the chaos lab were not attacked by
+  the pentest. A deployment other than the demo stack was not attacked.
 - The code of the 927 packages in `Cargo.lock`, unsafe code included,
   beyond what `cargo deny` and `cargo audit` report.
 - The images were not scanned by hand: the machine of this pass has no
