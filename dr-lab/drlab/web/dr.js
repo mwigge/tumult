@@ -83,7 +83,7 @@ function renderStatus() {
   const engine = state.status?.engine || {};
   $("engine-status").textContent = engine.available
     ? `✓ Tumult ${(engine.version || "").replace(/^tumult\s+/i, "")} ready`
-    : "⚠ Tumult is not ready. Run make demo again.";
+    : "⚠ Tumult is not ready. Reload this page in a minute. If it stays, run make lab-reset LAB=dr.";
   renderPair();
   updateRunControls();
   updateDrillControls();

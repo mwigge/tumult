@@ -236,3 +236,12 @@ def test_in_the_stack_each_lesson_links_to_the_performance_page_of_krönika(
 
 def test_the_lab_page_is_where_the_shell_serves_it():
     assert WEB_DIR == Path(__file__).resolve().parents[1] / "perflab" / "web"
+
+
+def test_a_tumult_that_is_not_ready_says_the_one_way_to_fix_it():
+    # The same words in every lab and in docs/get-started/fix-a-lab.md.
+    script = (WEB_DIR / "perf.js").read_text()
+    assert (
+        "Tumult is not ready. Reload this page in a minute. "
+        "If it stays, run make lab-reset LAB=perf."
+    ) in script

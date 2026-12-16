@@ -719,11 +719,11 @@ test("learner reads what to do when Tumult or the sandbox is not ready", async (
     await page.locator("#engine-status", { hasText: "⚠" }).waitFor();
     assert.equal(
       await page.locator("#engine-status").textContent(),
-      "⚠ Tumult is not ready. Reload this page in a minute. If it stays, start the lab again.",
+      "⚠ Tumult is not ready. Reload this page in a minute. If it stays, run make lab-reset LAB=chaos.",
     );
     assert.equal(
       await page.locator("#target-status").textContent(),
-      "⚠ The sandbox is not ready. Reload this page in a minute. If it stays, start the lab again.",
+      "⚠ The sandbox is not ready. Reload this page in a minute. If it stays, run make lab-reset LAB=chaos.",
     );
   } finally {
     await browser?.close();
