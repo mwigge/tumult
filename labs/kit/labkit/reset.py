@@ -28,7 +28,7 @@ from urllib.request import Request
 from fastapi import FastAPI, HTTPException
 
 from labkit.kronika import OPENER
-from labkit.runs import RunSlot, control_token
+from labkit.runs import LabBusy, RunSlot, control_token
 from labkit.table import ResetCall
 
 # How long a call waits before it tries a target that refused it once more.
@@ -132,14 +132,26 @@ def soft_reset(reset: SoftReset, environ: Mapping[str, str]) -> dict:
     return {"lab": reset.lab, "reset": services, "message": message}
 
 
+def _busy(slot: RunSlot) -> str:
+    """Why a reset does not start: another reset, or a run of a lab."""
+    if slot.resetting:
+        return slot.busy()
+    return (
+        f"The {slot.holder} is running an experiment. Wait until it ends, then "
+        "reset the lab."
+    )
+
+
 def add_reset_routes(
-    app: FastAPI, prefix: str, reset: SoftReset, slot: RunSlot
+    app: FastAPI, prefix: str, reset: SoftReset, slot: RunSlot, title: str
 ) -> None:
     """Answer `<prefix>/api/reset`: what Reset does, and the reset itself.
 
     The shell adds these routes before it mounts the lab at `prefix`, so they
     answer first. The access guard of the shell already refused a request
-    from another host or site.
+    from another host or site. A reset holds the run slot of the shell under
+    `title`, the title of the lab, so no lesson and no other reset starts
+    while it runs.
     """
 
     @app.get(f"{prefix}/api/reset")
@@ -148,12 +160,10 @@ def add_reset_routes(
 
     @app.post(f"{prefix}/api/reset")
     async def reset_lab():
-        if slot.holder is not None:
-            raise HTTPException(
-                409,
-                f"The {slot.holder} is running an experiment. Wait until it "
-                "ends, then reset the lab.",
-            )
+        try:
+            slot.take_for_reset(title)
+        except LabBusy:
+            raise HTTPException(409, _busy(slot)) from None
         try:
             return await asyncio.to_thread(soft_reset, reset, os.environ)
         except ResetFailed as failed:
@@ -162,3 +172,5 @@ def add_reset_routes(
                 f"{failed} To start the lab again, run {reset.hard} in the clone "
                 "of Tumult.",
             ) from None
+        finally:
+            slot.release()

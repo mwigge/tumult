@@ -286,6 +286,81 @@ def test_no_reset_runs_while_a_lab_of_the_shell_runs_an_experiment(
     assert target.seen == [("POST", "/reset", f"Bearer {TOKEN}")]
 
 
+def test_no_lesson_and_no_other_reset_starts_while_a_reset_runs(
+    tmp_path, fake_tumult, target
+):
+    web = tmp_path / "web"
+    web.mkdir()
+    slots = []
+
+    def make(slot):
+        slots.append(slot)
+        return make_app(
+            DemoLab(tmp_path / "dr", fake_tumult, slot=slot, name="DR lab"), web
+        )
+
+    labs = [
+        Lab("dr", "DR lab", "Fail over.", make),
+        Lab(
+            "chaos",
+            "Chaos lab",
+            "Break a small API.",
+            lambda _slot: FastAPI(),
+            reset=SoftReset("chaos", (RESET,)),
+        ),
+    ]
+    target.delay_s = 1.0
+    busy_words = "The Chaos lab is being reset. Wait until the reset ends."
+    with TestClient(create_shell(labs), base_url="http://localhost:8088") as client:
+        client.get("/dr/api/status")
+        answers = []
+        first = threading.Thread(
+            target=lambda: answers.append(client.post("/chaos/api/reset", json={}))
+        )
+        first.start()
+        for _ in range(200):
+            if target.seen:
+                break
+            time.sleep(0.01)
+        run = client.post("/dr/api/runs", json={"scenario_id": "steady", "armed": True})
+        again = client.post("/chaos/api/reset", json={})
+        first.join()
+        assert run.status_code == 409
+        assert run.json() == {"detail": busy_words}
+        assert again.status_code == 409
+        assert again.json() == {"detail": busy_words}
+        assert answers[0].status_code == 200
+        # The reset let go of the slot, so a lesson starts again.
+        assert slots[0].holder is None
+        started = client.post(
+            "/dr/api/runs", json={"scenario_id": "steady", "armed": True}
+        )
+        assert started.status_code == 202
+    assert len(target.seen) == 1
+
+
+def test_a_reset_that_fails_lets_go_of_the_slot(tmp_path, fake_tumult, target):
+    slots = []
+
+    def make(slot):
+        slots.append(slot)
+        return FastAPI()
+
+    labs = [
+        Lab(
+            "chaos",
+            "Chaos lab",
+            "Break a small API.",
+            make,
+            reset=SoftReset("chaos", (RESET,)),
+        )
+    ]
+    target.status = 500
+    with TestClient(create_shell(labs), base_url="http://localhost:8088") as client:
+        assert client.post("/chaos/api/reset", json={}).status_code == 502
+    assert slots[0].holder is None
+
+
 def test_a_reset_from_another_site_or_host_is_refused(client, target):
     other = client.post(
         "/chaos/api/reset", json={}, headers={"Origin": "http://evil.example"}

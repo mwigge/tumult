@@ -109,6 +109,7 @@ class RunSlot:
         self.holder: str | None = None
         self.lesson: str | None = None
         self.stoppable = True
+        self.resetting = False
 
     def take(
         self, lab: str, lesson: str | None = None, *, stoppable: bool = True
@@ -122,15 +123,23 @@ class RunSlot:
             raise LabBusy(self.busy())
         self.holder, self.lesson, self.stoppable = lab, lesson, stoppable
 
+    def take_for_reset(self, lab: str) -> None:
+        """Hold the slot while the Reset of `lab` runs, or raise `LabBusy`."""
+        self.take(lab, stoppable=False)
+        self.resetting = True
+
     def busy(self) -> str:
         """What a learner reads while the slot is held: the lab, its lesson
         and what to do."""
+        if self.resetting:
+            return f"The {self.holder} is being reset. Wait until the reset ends."
         running = f"the lesson {self.lesson}" if self.lesson else "an experiment"
         stop = ", or stop it there" if self.stoppable else ""
         return f"The {self.holder} is running {running}. Wait until it ends{stop}."
 
     def release(self) -> None:
         self.holder, self.lesson, self.stoppable = None, None, True
+        self.resetting = False
 
 
 class RunLifecycle:
