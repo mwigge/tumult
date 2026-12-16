@@ -107,8 +107,7 @@ A run that names an SLO keeps two facts of it:
 The page of the SLO lists the run under **Tests of this SLO**. The run
 page shows both facts in its panel **SLO budget**.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/run-slo-band.png, the
-panel SLO budget of a run page with the column Band at start. -->
+![The panel SLO budget of a run page with the column Band at start](../images/3.0/screenshots/run-slo-band.png)
 
 ## How DORA cites the run
 
@@ -160,8 +159,7 @@ Demo Firm. The step-by-step how-to is
    and the budget it burned. Select its date to open the run and its panel
    **SLO budget**.
 
-   <!-- Screenshot to come: docs/images/3.0/screenshots/tour-slo-page.png,
-   the page of the SLO with the run of the lesson. -->
+   ![The page of the SLO with the run of the lesson](../images/3.0/screenshots/tour-slo-page.png)
 
 7. Open
    <http://localhost:14318/scores?view=dora&lei=529900T8BM49AURSDO55>, the
@@ -169,8 +167,7 @@ Demo Firm. The step-by-step how-to is
    evidence. Under Order processing (`cif-0001`), your run has the line of
    its SLO.
 
-   <!-- Screenshot to come: docs/images/3.0/screenshots/tour-slo-dora.png,
-   the evidence of Art. 25(1) with the run of the lesson. -->
+   ![The evidence of Art. 25(1) with the run of the lesson](../images/3.0/screenshots/tour-slo-dora.png)
 
 8. Under **Reporting readiness**, download the OSCAL results of Demo Firm.
    When your run sets the value of the cell of Art. 25(1) and
@@ -208,8 +205,7 @@ how-to is [From budget to evidence](../get-started/resilience-lesson-budget-to-e
    The page of `lab-checkout-availability` reads care: about 40 % of the
    budget is left, under 50 %.
 
-   <!-- Screenshot to come: docs/images/3.0/screenshots/kronika-budget-slo.png,
-   the page of the SLO lab-checkout-availability with its test advice. -->
+   ![The page of the SLO lab-checkout-availability with its test advice](../images/3.0/screenshots/kronika-budget-slo.png)
 
 5. Pick the heavy test and select **Run the lesson**. The lab reads the
    same advice and does not start it: the heavy test runs only in room.
@@ -222,8 +218,7 @@ how-to is [From budget to evidence](../get-started/resilience-lesson-budget-to-e
    under Checkout, `lab-0001`, your run has the SLO, band at start care,
    and the budget it burned. Demo Firm does not list it.
 
-   <!-- Screenshot to come: docs/images/3.0/screenshots/kronika-budget-art25.png,
-   the evidence of Art. 25 with the run of the small test. -->
+   ![The evidence of Art. 25 with the run of the small test](../images/3.0/screenshots/kronika-budget-art25.png)
 
 ## Next
 

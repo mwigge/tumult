@@ -70,8 +70,7 @@ A stack that could not send that traffic gives the SLO no band: "The window
 holds no event yet, so its error budget cannot be read." With no band,
 nothing shows room either.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/kronika-budget-slo.png,
-the page of the SLO lab-checkout-availability with its test advice. -->
+![The page of the SLO lab-checkout-availability with its test advice](../images/3.0/screenshots/kronika-budget-slo.png)
 
 ## 3. Pick a test
 
@@ -123,8 +122,7 @@ it burned. `tumult run` read that band from Krönika before its first step,
 and its journal keeps it. Demo Firm does not list it: a lab run counts for
 Tumult Learning Lab only.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/kronika-budget-art25.png,
-the evidence of Art. 25 with the run of the small test. -->
+![The evidence of Art. 25 with the run of the small test](../images/3.0/screenshots/kronika-budget-art25.png)
 
 ## When the lab does not start your test
 

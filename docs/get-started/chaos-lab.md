@@ -38,8 +38,7 @@ SLO of the teaching API. The other lessons work the same way. The
 the [learning guide](https://github.com/mwigge/tumult/blob/main/chaos-lab/docs/learning-guide.md)
 in the repository.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/labs-chaos.png, the
-chaos lab with its four lesson cards and the progress of each. -->
+![The chaos lab with its four lesson cards and the progress of each](../images/3.0/screenshots/labs-chaos.png)
 
 Each run is saved in Krönika: see
 [See your lab runs in Krönika](see-lab-runs-in-kronika.md). To set the

@@ -52,8 +52,7 @@ first step for a new learner, **The labs**, each card with what the lab
 teaches, and **Krönika**, where every run is saved. New here? Take the
 tour first: [Take the tour](take-the-tour.md).
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/labs-home.png, the home
-page of the labs shell, taken from the live stack by scripts/docs-shots. -->
+![The home page of the labs shell, taken from the live stack by scripts/docs-shots](../images/3.0/screenshots/labs-home.png)
 
 The page says "The labs did not answer" when the shell is up but cannot
 list its labs. Reload it. If nothing answers on 8088, run `make demo` again:
@@ -70,8 +69,7 @@ that did not pass), **Done** (a run that passed the checks of the lesson),
 or **Locked**, with the lesson to finish first. The lab keeps your progress
 when you reload the page or restart the stack.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/labs-chaos.png, the
-chaos lab with its four lesson cards and the progress of each. -->
+![The chaos lab with its four lesson cards and the progress of each](../images/3.0/screenshots/labs-chaos.png)
 
 ## 4. Predict, then run the first lesson
 

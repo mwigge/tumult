@@ -71,8 +71,7 @@ The page of the run shows its steps and its journal. Its name starts with
 `lab `, such as `lab chaos latency on the teaching API`, and its
 environment is `lab`.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/kronika-lab-run.png,
-the run of the lesson in Krönika, environment lab. -->
+![The run of the lesson in Krönika, environment lab](../images/3.0/screenshots/kronika-lab-run.png)
 
 As `learner` you see the environment `lab` only: **Experiments** lists the
 runs of the labs, and no run of the demo.

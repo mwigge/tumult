@@ -265,9 +265,7 @@ demo stack:
 make demo   # then open http://localhost:8088/ and take the tour first
 ```
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/labs-home.png, the
-home page of the labs shell: the tour first, a card for each lab, and
-Krönika. -->
+![The home page of the labs shell: the tour first, a card for each lab, and Krönika](docs/images/3.0/screenshots/labs-home.png)
 
 | Lab | What it teaches | Address | `make lab-reset` | Its targets |
 |---|---|---|---|---|
@@ -295,8 +293,7 @@ flowchart LR
   alone["Chaos lab alone<br/>127.0.0.1:8089"] -.->|"--no-ingest"| none["No run saved"]
 ```
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/kronika-lab-run.png, a
-lab run in Krönika, in the environment lab. -->
+![A lab run in Krönika, in the environment lab](docs/images/3.0/screenshots/kronika-lab-run.png)
 
 Read [Learn labs](https://tumult.rs/get-started/learn-labs.html): a page
 for each lab, reset and troubleshooting.

@@ -27,9 +27,7 @@ first. [Open the learn labs](open-the-learn-labs.md) walks it step by
 step, and [Your first hour with Tumult](first-hour.md) is the whole path
 for a new learner.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/labs-home.png, the
-home page of the labs shell: the tour first, a card for each lab, and
-Krönika. -->
+![The home page of the labs shell: the tour first, a card for each lab, and Krönika](../images/3.0/screenshots/labs-home.png)
 
 ## The labs
 

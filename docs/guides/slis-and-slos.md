@@ -625,8 +625,7 @@ each objective. A purge of the run removes them with it. The page of the
 SLO lists the run among its tests, and `GET /api/slos/{id}/runs` gives
 them.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/run-slo-band.png, the
-panel SLO budget of a run page with the column Band at start. -->
+![The panel SLO budget of a run page with the column Band at start](../images/3.0/screenshots/run-slo-band.png)
 
 ## Check an SLO against a run
 
