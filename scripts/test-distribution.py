@@ -793,6 +793,33 @@ class DistributionTests(unittest.TestCase):
                 self.assertIn("make demo", hints)
                 self.assertNotIn("Password:", hints)
 
+    def test_installer_that_skips_the_demo_starts_no_container_and_needs_no_docker(
+        self,
+    ):
+        for flag in ("TUMULT_SKIP_DEMO", "TUMULT_SKIP_UI"):
+            with self.subTest(flag=flag):
+                # Any call of docker fails: the install does not make one.
+                result, calls = self.run_installer(
+                    "docker", on_path=[".cargo/bin"], env={flag: "1"}
+                )
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertNotIn("docker ", calls)
+                self.assertNotIn("make up-targets", calls)
+                self.assertNotIn("make ssh-key", calls)
+                hints = result.stdout.split("Tumult is ready!", 1)[1]
+                self.assertNotIn("PostgreSQL:  localhost:15432", hints)
+                self.assertIn(
+                    "make up-targets                              # start the "
+                    "Docker targets of the examples",
+                    hints,
+                )
+        readme = " ".join((ROOT / "README.md").read_text().split())
+        self.assertIn(
+            "`TUMULT_SKIP_DEMO=1`: the install starts no container: no demo "
+            "stack and no targets, and it needs no Docker",
+            readme,
+        )
+
     def test_a_demo_that_does_not_start_keeps_the_install(self):
         result, _ = self.run_installer(
             "", on_path=[".cargo/bin"], env={"MOCK_DOCKER_FAILS": "kronika.yml"}

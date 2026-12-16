@@ -90,7 +90,8 @@ Leave parts out:
 
 - `SIGNOZ=0 make demo`, or `SIGNOZ=0` in `.env`: no SigNoz, and 4 GB less.
   `SIGNOZ=1 make demo` brings it back.
-- `TUMULT_SKIP_DEMO=1`: the install starts no demo stack
+- `TUMULT_SKIP_DEMO=1`: the install starts no container: no demo stack
+  and no targets, and it needs no Docker
   (`curl ... | TUMULT_SKIP_DEMO=1 sh`). `TUMULT_SKIP_UI=1` works too.
 
 Stop and reset:

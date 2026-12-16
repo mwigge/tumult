@@ -16,7 +16,8 @@
 #   4. Extracts the SSH test key
 #   5. Runs a sample experiment to verify everything works
 #   6. Starts the demo stack: the demo, the web UI Krönika and SigNoz
-#      (TUMULT_SKIP_DEMO=1 skips it; so does TUMULT_SKIP_UI=1). A clone at
+#      (TUMULT_SKIP_DEMO=1 skips it, and steps 3 and 4, so no container
+#      starts and Docker is not needed; so does TUMULT_SKIP_UI=1). A clone at
 #      the tag of a release pulls the images of that release; any other
 #      clone builds them, and so does TUMULT_BUILD=1
 #
@@ -55,17 +56,26 @@ fail()  { printf "${RED}[tumult] error:${NC} %s\n" "$1"; exit 1; }
 
 # ── Prerequisites ──────────────────────────────────────────────
 
+# TUMULT_SKIP_DEMO=1 installs the CLI alone: no container starts, so Docker
+# is not needed. TUMULT_SKIP_UI is the old name.
+SKIP_FLAG=""
+[ "${TUMULT_SKIP_UI:-0}" != 1 ] || SKIP_FLAG=TUMULT_SKIP_UI
+[ "${TUMULT_SKIP_DEMO:-0}" != 1 ] || SKIP_FLAG=TUMULT_SKIP_DEMO
+
 info "Checking prerequisites..."
 
 command -v git >/dev/null 2>&1 || fail "git is required. Install it first."
 command -v cargo >/dev/null 2>&1 || fail "Rust toolchain required. Install from https://rustup.rs"
-command -v docker >/dev/null 2>&1 || fail "Docker is required. Install Docker Desktop or Colima."
 command -v make >/dev/null 2>&1 || fail "make is required. Install your system's build tools."
 
-# Check Docker is running
-docker info >/dev/null 2>&1 || fail "Docker daemon is not running. Start Docker Desktop or 'colima start'."
-
-ok "Prerequisites: git, cargo, docker and make are present"
+if [ -n "$SKIP_FLAG" ]; then
+    ok "Prerequisites: git, cargo and make are present ($SKIP_FLAG=1 starts no container, so Docker is not needed)"
+else
+    command -v docker >/dev/null 2>&1 || fail "Docker is required. Install Docker Desktop or Colima."
+    # Check Docker is running
+    docker info >/dev/null 2>&1 || fail "Docker daemon is not running. Start Docker Desktop or 'colima start'."
+    ok "Prerequisites: git, cargo, docker and make are present"
+fi
 
 # ── Clone or detect repo ───────────────────────────────────────
 
@@ -144,16 +154,20 @@ FOUND_BIN="$(command -v "$BINARY_NAME" 2>/dev/null || true)"
 
 # ── Start Docker infrastructure ────────────────────────────────
 
-info "Starting chaos targets and waiting for readiness..."
-make up-targets || fail "Docker targets failed to start; verification was not run"
+if [ -n "$SKIP_FLAG" ]; then
+    info "Skipping the Docker targets ($SKIP_FLAG=1)"
+else
+    info "Starting chaos targets and waiting for readiness..."
+    make up-targets || fail "Docker targets failed to start; verification was not run"
 
-ok "Docker targets started"
+    ok "Docker targets started"
 
-# ── Extract SSH key ────────────────────────────────────────────
+    # ── Extract SSH key ────────────────────────────────────────
 
-info "Extracting SSH test key..."
-sleep 5
-make ssh-key 2>/dev/null || warn "SSH key extraction failed — sshd container may still be starting"
+    info "Extracting SSH test key..."
+    sleep 5
+    make ssh-key 2>/dev/null || warn "SSH key extraction failed — sshd container may still be starting"
+fi
 
 # ── Verify ─────────────────────────────────────────────────────
 #
@@ -180,12 +194,9 @@ rm -rf "$VERIFY_DIR"
 # The demo, Krönika (the web UI) with demo data and SigNoz: one stack, as
 # `make demo` starts it. scripts/demo-up.sh says whether it pulls the
 # images of a release or builds them from this clone. A failure here does
-# not undo the install of the CLI. TUMULT_SKIP_UI is the old name.
+# not undo the install of the CLI.
 
 DEMO_UP=0
-SKIP_FLAG=""
-[ "${TUMULT_SKIP_UI:-0}" != 1 ] || SKIP_FLAG=TUMULT_SKIP_UI
-[ "${TUMULT_SKIP_DEMO:-0}" != 1 ] || SKIP_FLAG=TUMULT_SKIP_DEMO
 if [ -n "$SKIP_FLAG" ]; then
     info "Skipping the demo stack ($SKIP_FLAG=1)"
 else
@@ -234,11 +245,16 @@ else
     echo "  make demo                                    # build and start it; it prints the addresses and the password"
 fi
 echo ""
-info "Docker targets:"
-echo "  PostgreSQL:  localhost:15432  (tumult/tumult_test)"
-echo "  Redis:       localhost:16379"
-echo "  Kafka:       localhost:19092"
-echo "  SSH:         localhost:12222  (key: /tmp/tumult-test-key)"
+if [ -n "$SKIP_FLAG" ]; then
+    info "Docker targets: not started ($SKIP_FLAG=1)"
+    echo "  make up-targets                              # start the Docker targets of the examples"
+else
+    info "Docker targets:"
+    echo "  PostgreSQL:  localhost:15432  (tumult/tumult_test)"
+    echo "  Redis:       localhost:16379"
+    echo "  Kafka:       localhost:19092"
+    echo "  SSH:         localhost:12222  (key: /tmp/tumult-test-key)"
+fi
 echo ""
 info "Docs: https://tumult.rs"
 echo ""
