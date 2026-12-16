@@ -100,7 +100,8 @@ ORDER BY v.rowid",
 
 /// What the run cost each SLO its objectives name, in the order the run
 /// stored them. The RTS 2024/1772 reading is an object, and `null` for a
-/// run that saw no outage.
+/// run that saw no outage. The band of the test advice of the SLO at the
+/// start of the run is `null` for a run that kept none.
 const SLOS: &str = "\
 SELECT
     slo_id,
@@ -108,7 +109,8 @@ SELECT
     budget_burned,
     downtime_seen_s,
     projected_downtime_s,
-    CAST(rts_json AS JSON) AS rts
+    CAST(rts_json AS JSON) AS rts,
+    band_at_start
 FROM run_slo_impacts
 WHERE experiment_id = $1
 ORDER BY rowid";

@@ -78,7 +78,13 @@ def pairs(root: Path) -> list[Pair]:
         found.append(
             Pair(orders, dr / f"{journal}.journal.toon", dr / f"{lesson}.slo-check.txt")
         )
-    for lesson in ("payday-failover", "slow-third-party", "timeout-and-fallback"):
+    for lesson in (
+        "payday-failover",
+        "slow-third-party",
+        "timeout-and-fallback",
+        "budget-small",
+        "budget-heavy",
+    ):
         found.append(
             Pair(
                 shop,

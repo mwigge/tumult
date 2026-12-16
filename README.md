@@ -116,7 +116,12 @@ the learn labs only; its password is `LAB_LEARNER_PASSWORD` in `.env`. See
 [See your lab runs in Krönika](docs/get-started/see-lab-runs-in-kronika.md).
 The user `reviewer` verifies the record of the drill by hand in the DR
 lab; its password is `LAB_REVIEWER_PASSWORD` in `.env`. See
-[A drill by hand](docs/get-started/dr-lesson-manual-drill.md).
+[A drill by hand](docs/get-started/dr-lesson-manual-drill.md). At the
+start of the stack, `reviewer` also activates the SLOs of the labs, so the
+last lesson of the resilience lab can follow a test from its SLO to the
+DORA view. Before that, the stack sends 14 days of made-up traffic for each
+lab SLO, with one bad day, so the SLO of the shop reads care. See
+[From budget to evidence](docs/get-started/resilience-lesson-budget-to-evidence.md).
 
 ### Pulled or built
 
@@ -175,7 +180,9 @@ make demo   # prints the addresses, the password of admin and what to try
 
 **Take the tour** at <http://localhost:8088/tour/>, in the same stack: run
 your first experiment through the MCP server, step by step, and open it in
-Krönika. See [Take the tour](docs/get-started/take-the-tour.md).
+Krönika. See [Take the tour](docs/get-started/take-the-tour.md). Its last
+lesson follows one test from the error budget of an SLO to the DORA
+evidence: [From SLO to DORA](docs/get-started/tour-slo-to-dora.md).
 
 **Learn chaos testing in your browser** at <http://localhost:8089>, or at
 <http://localhost:8088/chaos/> in the same stack: predict what a fault
@@ -250,24 +257,46 @@ Read [Star Map data](https://tumult.rs/guides/star-map-data.html) and the
 
 ## Learn labs
 
-```mermaid
-flowchart LR
-  accTitle: The learn labs in 3.1.0 and 3.1.1
-  accDescr: The lab kit holds what every lab shares. The chaos lab runs on it in 3.1.0. The DR, performance and resilience labs come in 3.1.1 and build on the kit and on the lab targets of 3.1.0.
-  kit["Lab kit<br/>shared by every lab"] --> chaos["Chaos lab<br/>in 3.1.0"]
-  kit --> next["DR, performance and<br/>resilience labs<br/>in 3.1.1"]
-  targets["Lab targets<br/>in 3.1.0"] --> next
+Learn resilience testing in your browser, with the real Tumult engine, on
+small systems made to be broken. One command starts every lab, in the
+demo stack:
+
+```bash
+make demo   # then open http://localhost:8088/ and take the tour first
 ```
 
-- **The chaos lab** teaches fault injection in four lessons at
-  <http://localhost:8089>. It now runs on a shared lab kit.
-- **Parts for the next labs:** the lab kit, the DR lab targets (a Postgres
-  pair and an orders app) and the shop of the performance lab, with its
-  downstream mode.
-- **Coming in 3.1.1:** the labs join the demo stack, one page opens every
-  lab, and new lessons teach DR, performance and load, and resilience.
+![The home page of the labs shell: the tour first, a card for each lab, and Krönika](docs/images/3.0/screenshots/labs-home.png)
 
-Read [Learn labs](https://tumult.rs/get-started/learn-labs.html).
+| Lab | What it teaches | Address | `make lab-reset` | Its targets |
+|---|---|---|---|---|
+| Tour | Your first experiment through the MCP server, your run in Krönika, a guardrail that halts a run, and one test from the error budget of an SLO to the DORA evidence | `127.0.0.1:8088/tour/` | `LAB=tour` | `demo-postgres`, `demo-postgres-standby`, `demo-app`, `demo-sshd`, `demo-traffic` |
+| Chaos lab | Predict what one fault of a small API does, run it, and see if you were right: slow responses, HTTP failures, a lost cache and a slow database | `127.0.0.1:8088/chaos/`, alone on `127.0.0.1:8089` | `LAB=chaos` | `chaos-setup`, `chaos-target` |
+| Performance lab | Put a small shop under load: a baseline, the slow tail, a leak, the capacity, a fault under load, a regression between builds, an SLO, and the DORA evidence of Art. 9 | `127.0.0.1:8088/perf/` | `LAB=perf` | `shop` |
+| DR lab | Back up, lose and restore a Postgres pair: the RTO and the RPO, a missed target, a switchover, a failover, a drill by hand, and the evidence as an auditor reads it | `127.0.0.1:8088/dr/` | `LAB=dr` | `dr-setup`, `lab-pg-primary`, `lab-pg-standby`, `dr-orders` |
+| Resilience lab | Faults under load: a failover on payday, a slow third party, a timeout and a fallback, a GameDay, the evidence, and the test the error budget allows | `127.0.0.1:8088/resilience/` | `LAB=resilience` | The targets of the Performance lab, the DR lab and the Chaos lab |
+
+Each lab runs in the `labs` service of the stack, with the memory limit of
+[What the install starts](#what-the-install-starts). Each run lands in
+Krönika as evidence:
+
+```mermaid
+flowchart LR
+  accTitle: Where a lab run goes
+  accDescr: You open the labs shell on port 8088. The tour runs its experiments through tumult-mcp, and its runs count for Demo Firm in the environment demo. The chaos, performance, DR and resilience labs run tumult run with the token of lab-runner, and their runs count for Tumult Learning Lab in the environment lab. The user learner sees the lab runs only. The chaos lab alone, on port 8089, saves no run.
+  you["You, in a browser"] --> shell["Labs shell<br/>127.0.0.1:8088"]
+  shell --> tour["Tour"]
+  shell --> labs["Chaos, performance,<br/>DR and resilience labs"]
+  tour -->|"tumult_run_experiment"| mcp["tumult-mcp"]
+  mcp -->|"journal"| demo["Krönika: Demo Firm<br/>environment demo"]
+  labs -->|"tumult run,<br/>token of lab-runner"| lab["Krönika: Tumult Learning Lab<br/>environment lab"]
+  learner["User learner"] -.->|"sees only"| lab
+  alone["Chaos lab alone<br/>127.0.0.1:8089"] -.->|"--no-ingest"| none["No run saved"]
+```
+
+![A lab run in Krönika, in the environment lab](docs/images/3.0/screenshots/kronika-lab-run.png)
+
+Read [Learn labs](https://tumult.rs/get-started/learn-labs.html): a page
+for each lab, reset and troubleshooting.
 
 ## DORA data exchange
 
@@ -422,6 +451,14 @@ From 3.0.9 or earlier, read the
 [3.0.10 notes](https://tumult.rs/releases/3.0.10.html) too: 3.0.10 moves
 the lake from v28 to v33, after a copy. Read
 [the lake and its upgrades](https://tumult.rs/operate/lake.html).
+
+## Security
+
+Each pull request is scanned for secrets, code flaws, flawed dependencies
+and unsafe workflows. Each image is scanned before a release tags it, and
+the release ships SBOMs. Read [SECURITY.md](SECURITY.md) to report a flaw,
+and the [security assessment](docs/security-assessment.md) for what was
+checked and what was not.
 
 ## Documentation
 

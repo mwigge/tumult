@@ -1,7 +1,7 @@
 ---
 title: Payday failover
 parent: The resilience lab
-grand_parent: Get started
+grand_parent: Learn labs
 nav_order: 1
 summary: "Load the checkout while the primary of the orders database crashes, promote the standby, and read what the outage cost the users and the SLO"
 ---

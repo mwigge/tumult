@@ -237,6 +237,12 @@ const EXPECTED: Record<ToneKind, [string, Tone][]> = {
         ['draft', 'warn'],
         ['retired', 'neutral'],
     ],
+    advice: [
+        ['room', 'ok'],
+        ['care', 'warn'],
+        ['protect', 'fail'],
+        ['freeze', 'fail'],
+    ],
     medal: [
         ['gold', 'ok'],
         ['silver', 'warn'],

@@ -2218,3 +2218,79 @@ async fn a_daemon_run_that_names_a_retired_or_unknown_slo_fails_before_its_first
         assert!(fx.executed.lock().unwrap().is_empty(), "{status:?}");
     }
 }
+
+/// The band at its start that `run_slo_impacts` keeps for the run `run_id`.
+fn bands_at_start(fx: &Fixture, run_id: &str) -> Vec<serde_json::Value> {
+    let experiment_id = run_row(fx, run_id)["experiment_id"].clone();
+    Store::at(&fx.db_path)
+        .read_only()
+        .unwrap()
+        .query_json_rows("SELECT experiment_id, band_at_start FROM run_slo_impacts")
+        .unwrap()
+        .into_iter()
+        .filter(|row| row["experiment_id"] == experiment_id)
+        .map(|row| row["band_at_start"].clone())
+        .collect()
+}
+
+#[tokio::test]
+async fn a_daemon_run_keeps_the_band_its_slo_had_at_its_start_and_is_never_held() {
+    let fx = fixture_for(SLO_TOON).await;
+    // A spent budget, and a policy that holds scheduled runs: a run that
+    // a person starts still runs, and keeps the band.
+    exec_write(&fx.ingest, move |writer| {
+        let yaml = format!("{ORDERS_SLO}policy:\n  freeze_holds: true\n");
+        let slo = tumult_core::slo::SloDefinition::from_yaml(&yaml).unwrap();
+        let version = writer
+            .save_slo(&slo, tumult_lake::SloStatus::Active, "alice", 1)
+            .map_err(|e| e.to_string())?;
+        let key = tumult_lake::SloDayKey {
+            slo_id: slo.id().to_string(),
+            version,
+            environment: None,
+        };
+        let day = tumult_lake::SloDay {
+            day: tumult_lake::last_complete_day(now_ns()),
+            counts: tumult_core::slo::EventCounts::new(900, 1_000).unwrap(),
+        };
+        writer
+            .store_slo_days(&key, &[day], now_ns())
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .unwrap();
+    let queue = RunQueue::spawn(
+        fx.ingest.clone(),
+        fx.db_path.clone(),
+        RunQueueConfig::default(),
+        recording_factory(&fx.executed, Duration::ZERO),
+    );
+
+    let run_id = queue
+        .enqueue(
+            RunRequest {
+                definition_toon: SLO_TOON.into(),
+                ..request()
+            },
+            None,
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(
+        await_terminal(&fx, &run_id).await,
+        run_state::PASSED,
+        "{}",
+        run_row(&fx, &run_id)
+    );
+    assert_eq!(bands_at_start(&fx, &run_id), [serde_json::json!("freeze")]);
+}
+
+#[tokio::test]
+async fn a_daemon_run_whose_slo_window_holds_no_event_keeps_no_band() {
+    let (fx, run_id) = slo_run(Some(tumult_lake::SloStatus::Draft)).await;
+
+    assert_eq!(await_terminal(&fx, &run_id).await, run_state::PASSED);
+    assert_eq!(bands_at_start(&fx, &run_id), [serde_json::Value::Null]);
+}

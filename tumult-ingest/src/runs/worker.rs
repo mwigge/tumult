@@ -3,9 +3,11 @@ use std::path::Path;
 
 use tokio_util::sync::CancellationToken;
 use tumult_core::runner::RunConfig;
-use tumult_core::slo::SloDefinition;
+use tumult_core::slo::{named_slos, note_advice_at_start, SloDefinition, TestAdvice};
 use tumult_core::types::{Experiment, ExperimentStatus, Journal};
-use tumult_lake::{approval_pin, rollback_status, run_state, CanonicalPin, Store, StoreError};
+use tumult_lake::{
+    approval_pin, rollback_status, run_state, AdviceAtStart, CanonicalPin, Store, StoreError,
+};
 
 use super::queue::build_controls;
 use super::recovery_plan::{preparation_error, RecoveryPlan};
@@ -137,6 +139,9 @@ pub(super) async fn process(item: WorkItem, shared: &Shared, factory: &ExecutorF
             return;
         }
     };
+    // The band of each SLO the run names, read before its first step: the
+    // evidence says why the test ran then. A run is never held for it here.
+    let advice = advice_at_start(&shared.db_path, &experiment, &run_id);
 
     let plan_json = match serde_json::to_string(&plan) {
         Ok(json) => json,
@@ -183,7 +188,10 @@ pub(super) async fn process(item: WorkItem, shared: &Shared, factory: &ExecutorF
     };
     let result = tokio::task::spawn_blocking(run_experiment).await;
     let journal = match result {
-        Ok(Ok(journal)) => journal,
+        Ok(Ok(mut journal)) => {
+            note_advice_at_start(&mut journal.slo_impacts, &advice);
+            journal
+        }
         Ok(Err(e)) => {
             record_failure(ingest, &run_id, &format!("runner: {e}")).await;
             return;
@@ -221,6 +229,38 @@ fn slos_named(db_path: &Path, experiment: &Experiment) -> Result<Vec<SloDefiniti
         .read_only()
         .map_err(|e| format!("read the SLOs: {e}"))?;
     slos_for_run(&reader, experiment).map_err(|e| e.to_string())
+}
+
+/// The test advice of each SLO the objectives of `experiment` name, read
+/// from the lake at `db_path` when the run `run_id` starts. An SLO without
+/// advice is logged with the reason, and the run starts all the same.
+fn advice_at_start(
+    db_path: &Path,
+    experiment: &Experiment,
+    run_id: &str,
+) -> BTreeMap<String, TestAdvice> {
+    let named = named_slos(&experiment.nfr);
+    if named.is_empty() {
+        return BTreeMap::new();
+    }
+    let found = match Store::at(db_path).read_only() {
+        Ok(reader) => reader.advice_at_start(named, now_ns()),
+        Err(error) => AdviceAtStart {
+            advice: BTreeMap::new(),
+            missing: named
+                .iter()
+                .map(|slo| (slo.to_string(), format!("the lake cannot be read: {error}")))
+                .collect(),
+        },
+    };
+    for (slo, why) in &found.missing {
+        tracing::info!(
+            name: "run.slo_advice.not_read",
+            { resilience.run.id = %run_id, slo.id = %slo, reason = %why },
+            "the run keeps no band at its start for an SLO it names"
+        );
+    }
+    found.advice
 }
 
 /// The check of a stored definition with the template values `vars`, as

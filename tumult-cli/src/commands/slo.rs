@@ -2,9 +2,14 @@
 //! daemon to propose SLIs, or write an SLO as `OpenSLO` and read one back.
 //!
 //! `check` reads an SLO file and a journal, and judges the target of the
-//! SLO on the probe samples of the run. It opens no lake and needs no
-//! daemon. A run lasts minutes and an SLO weeks, so the check says what
-//! the run did to the SLO; it does not say the SLO is met over its window.
+//! SLO on the probe samples of the run, with the test advice of those
+//! events. It opens no lake and needs no daemon. A run lasts minutes and an
+//! SLO weeks, so the check says what the run did to the SLO; it does not
+//! say the SLO is met over its window.
+//!
+//! `at_start.rs` reads the test advice of the SLOs a run names when the
+//! run starts, for its journal: from the daemon of `TUMULT_DAEMON_URL`,
+//! else from the lake.
 //!
 //! `suggest` asks the daemon for the SLIs it proposes, in `suggest.rs`.
 //! `export` and `import` convert files, in `openslo.rs`.
@@ -15,13 +20,15 @@ use std::time::Duration;
 use anyhow::{anyhow, Context, Result};
 use tumult_core::journal::read_journal;
 use tumult_core::slo::{
-    evaluate, metrics_naming, probes_to_read, run_events, AlertReading, Burn, SliKind,
-    SloDefinition,
+    advice_json, evaluate, metrics_naming, probes_to_read, run_events, window_advice, AlertReading,
+    Burn, SliKind, SloDefinition, SloEvaluation, TestAdvice,
 };
 
+mod at_start;
 mod openslo;
 mod suggest;
 
+pub(crate) use at_start::advice_at_start;
 pub use openslo::{cmd_slo_export, cmd_slo_import};
 pub use suggest::cmd_slo_suggest;
 
@@ -53,7 +60,12 @@ pub struct SloCheckFailed {
 ///
 /// Returns an error when a file cannot be read or is not valid, and a
 /// [`SloCheckFailed`] when the events miss the target or there are none.
-pub fn cmd_slo_check(slo_path: &Path, journal_path: &Path, probes: &[String]) -> Result<()> {
+pub fn cmd_slo_check(
+    slo_path: &Path,
+    journal_path: &Path,
+    probes: &[String],
+    json: bool,
+) -> Result<()> {
     let text = std::fs::read_to_string(slo_path)
         .with_context(|| format!("cannot read the SLO file {}", slo_path.display()))?;
     let slo = SloDefinition::from_yaml(&text)
@@ -63,6 +75,12 @@ pub fn cmd_slo_check(slo_path: &Path, journal_path: &Path, probes: &[String]) ->
     let read = probes_to_read(probes, metrics_naming(&journal, slo.id()));
     let events = run_events(&journal, slo.sli(), &read);
     let found = evaluate(&slo, &events.series, events.end_ns);
+    let advice = window_advice(&found, &slo.policy());
+    if json {
+        let check = check_json(&slo, &events.probes, &found, advice.as_ref());
+        crate::outln!("{}", serde_json::to_string_pretty(&check)?);
+        return verdict(&slo, found.met);
+    }
     crate::outln!("{}", slo_line(&slo));
     let Some(attained) = found.attainment else {
         let asked = if read.is_empty() {
@@ -71,11 +89,7 @@ pub fn cmd_slo_check(slo_path: &Path, journal_path: &Path, probes: &[String]) ->
             &read
         };
         crate::outln!("{}", nothing_to_judge(asked, &journal));
-        return Err(failed(
-            &slo,
-            "the run has no sample of the probes the SLO reads",
-            EXIT_NOTHING_TO_JUDGE,
-        ));
+        return verdict(&slo, None);
     };
     crate::outln!(
         "Read {} samples of the probes {}",
@@ -93,6 +107,9 @@ pub fn cmd_slo_check(slo_path: &Path, journal_path: &Path, probes: &[String]) ->
         percent(found.budget_left.unwrap_or_default())
     );
     crate::outln!("Burn rate: {}", burn_text(found.burn));
+    if let Some(advice) = &advice {
+        crate::outln!("Test advice: {}. {}", advice.band.as_str(), advice.reason);
+    }
     for alert in &found.alerts {
         crate::outln!("{}", alert_line(alert));
     }
@@ -109,7 +126,59 @@ pub fn cmd_slo_check(slo_path: &Path, journal_path: &Path, probes: &[String]) ->
         percent(attained),
         percent(slo.target())
     );
-    Err(failed(&slo, "the run missed the target", EXIT_MISSED))
+    verdict(&slo, found.met)
+}
+
+/// Whether the check passed, by whether the events met the target: `None`
+/// when there was no event to judge.
+fn verdict(slo: &SloDefinition, met: Option<bool>) -> Result<()> {
+    match met {
+        Some(true) => Ok(()),
+        Some(false) => Err(failed(slo, "the run missed the target", EXIT_MISSED)),
+        None => Err(failed(
+            slo,
+            "the run has no sample of the probes the SLO reads",
+            EXIT_NOTHING_TO_JUDGE,
+        )),
+    }
+}
+
+/// The check as one JSON object: the events read, how they stand against
+/// the SLO, each alert and the test advice.
+fn check_json(
+    slo: &SloDefinition,
+    probes: &[String],
+    found: &SloEvaluation,
+    advice: Option<&TestAdvice>,
+) -> serde_json::Value {
+    let alerts: Vec<serde_json::Value> = found
+        .alerts
+        .iter()
+        .map(|alert| {
+            serde_json::json!({
+                "name": alert.name,
+                "burn_rate": alert.burn_rate,
+                "firing": alert.firing,
+            })
+        })
+        .collect();
+    serde_json::json!({
+        "slo_id": slo.id(),
+        "target": slo.target(),
+        "window_days": slo.window_days(),
+        "probes": probes,
+        "good": found.counts.good(),
+        "valid": found.counts.valid(),
+        "attainment": found.attainment,
+        "budget_left": found.budget_left,
+        "burn_rate": match found.burn {
+            Burn::Rate(rate) => Some(rate),
+            Burn::NoEvents | Burn::TooShort => None,
+        },
+        "met": found.met,
+        "alerts": alerts,
+        "test_advice": advice_json(advice),
+    })
 }
 
 fn failed(slo: &SloDefinition, reason: &'static str, code: i32) -> anyhow::Error {

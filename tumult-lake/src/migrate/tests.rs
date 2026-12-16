@@ -86,6 +86,10 @@ fn the_checksum_of_each_step_is_pinned() {
                 33,
                 "ddcff47091011067a1a5e1defb211e127a936a6479da245d8a0124c168d1f2c2".to_string()
             ),
+            (
+                34,
+                "e04925b348a71636d6582edccc4eeef12f6a2a998a63c7bc18899713215a2349".to_string()
+            ),
         ]
     );
 }
@@ -142,7 +146,7 @@ fn a_lake_at_v27_runs_step_28_and_its_stored_days_read_with_no_inputs() {
         .iter()
         .map(|row| row.step)
         .collect();
-    assert_eq!(applied, [26, 27, 28, 29, 30, 31, 32, 33]);
+    assert_eq!(applied, [26, 27, 28, 29, 30, 31, 32, 33, 34]);
     let maturity = reader
         .maturity_daily_between("529900T8BM49AURSDO55", 0, 30_000)
         .unwrap();
@@ -190,7 +194,7 @@ fn a_lake_at_v28_runs_step_29_and_its_stored_verdicts_name_no_slo() {
         .iter()
         .map(|row| row.step)
         .collect();
-    assert_eq!(applied, [26, 27, 28, 29, 30, 31, 32, 33]);
+    assert_eq!(applied, [26, 27, 28, 29, 30, 31, 32, 33, 34]);
     let verdicts = reader
         .query_json_rows("SELECT nfr_id, observed, state, slo_id FROM nfr_verdicts")
         .unwrap();
@@ -242,7 +246,7 @@ fn a_lake_at_v29_runs_step_30_and_keeps_its_rows_with_no_incident() {
         .iter()
         .map(|row| row.step)
         .collect();
-    assert_eq!(applied, [26, 27, 28, 29, 30, 31, 32, 33]);
+    assert_eq!(applied, [26, 27, 28, 29, 30, 31, 32, 33, 34]);
     assert_eq!(reader.ict_register_version().unwrap(), Some(1));
     let lei = "529900T8BM49AURSDO55";
     assert!(reader.incident_imports(lei).unwrap().is_empty());
@@ -340,7 +344,7 @@ fn a_lake_at_v31_runs_step_32_and_keeps_its_incidents_with_no_roi_import() {
         .iter()
         .map(|row| row.step)
         .collect();
-    assert_eq!(applied, [26, 27, 28, 29, 30, 31, 32, 33]);
+    assert_eq!(applied, [26, 27, 28, 29, 30, 31, 32, 33, 34]);
     let lei = "529900T8BM49AURSDO55";
     assert_eq!(reader.incident_imports(lei).unwrap().len(), 1);
     assert!(reader.roi_imports(None).unwrap().is_empty());
@@ -393,10 +397,54 @@ fn a_lake_at_v32_runs_step_33_and_its_kept_reports_read_as_given() {
         .iter()
         .map(|row| row.step)
         .collect();
-    assert_eq!(applied, [26, 27, 28, 29, 30, 31, 32, 33]);
+    assert_eq!(applied, [26, 27, 28, 29, 30, 31, 32, 33, 34]);
     let versions = reader.incident_versions("529900T8BM49AURSDO55").unwrap();
     assert_eq!(versions.len(), 1);
     assert!(versions[0].report.time_given);
+    drop(reader);
+    assert_eq!(catalog(&old), catalog(&fresh));
+}
+
+/// A lake that the build of step 33 made runs step 34 alone on its next
+/// open. The impacts it kept read with no band at their start, and its
+/// catalog is the catalog of a new lake.
+#[test]
+fn a_lake_at_v33_runs_step_34_and_its_kept_impacts_have_no_band_at_start() {
+    let v33_rows = "
+        INSERT INTO run_slo_impacts (experiment_id, slo_id, bad_events, budget_burned,
+            downtime_seen_s, projected_downtime_s, rts_json)
+        VALUES ('run-1', 'orders-availability', 3, 0.01, 0.0, NULL, NULL);
+    ";
+    let dir = tempfile::TempDir::new().unwrap();
+    let old = dir.path().join("old.duckdb");
+    {
+        let conn = duckdb::Connection::open(&old).unwrap();
+        super::run_steps(&conn, &STEPS[..8], None).unwrap();
+        conn.execute_batch(v33_rows).unwrap();
+    }
+    let fresh = dir.path().join("fresh.duckdb");
+    crate::Store::open(&fresh).unwrap();
+
+    let store = crate::Store::open(&old).unwrap();
+
+    let reader = store.read_only().unwrap();
+    let applied: Vec<i64> = super::applied(&reader.conn)
+        .unwrap()
+        .iter()
+        .map(|row| row.step)
+        .collect();
+    assert_eq!(applied, [26, 27, 28, 29, 30, 31, 32, 33, 34]);
+    let rows = reader
+        .query_json_rows("SELECT slo_id, bad_events, band_at_start FROM run_slo_impacts")
+        .unwrap();
+    assert_eq!(
+        rows,
+        [serde_json::json!({
+            "slo_id": "orders-availability",
+            "bad_events": 3,
+            "band_at_start": null,
+        })]
+    );
     drop(reader);
     assert_eq!(catalog(&old), catalog(&fresh));
 }

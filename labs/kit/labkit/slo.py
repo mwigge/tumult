@@ -20,15 +20,23 @@ record:
         "command": "tumult slo check checkout.slo.yaml --journal journal.toon",
         "output": [...],               # the lines the command printed
         "words": "Missed by this run: ...",
+        "band": "freeze",              # the test advice of the events
+        "reason": "The error budget is spent: ...",
     }
 
 `result` is None when the command did not run or printed no result; then
 `words` says why. A run lasts minutes and an SLO weeks, so the check says
 what this run did to the SLO, not whether the SLO is met over its window.
+The same goes for the test advice: `band` (room, care, protect or freeze)
+and `reason` come from the line `Test advice:` of the command, the band
+and the reason that `--json` gives as `test_advice`, and say what the
+events of this run alone leave of the error budget. A check with no event
+has no advice: both are None.
 
 `check_facts` gives the facts a lesson check may read: `slo_check.result`,
-`slo_check.attainment`, `slo_check.good_events` and
-`slo_check.valid_events`, all None when the run has no check.
+`slo_check.attainment`, `slo_check.good_events`,
+`slo_check.valid_events`, `slo_check.band` and `slo_check.reason`, all
+None when the run has no check.
 """
 
 import asyncio
@@ -44,6 +52,8 @@ LOGGER = logging.getLogger(__name__)
 # What `tumult slo check` found, by its exit code.
 RESULTS = ("met", "missed", "nothing_to_judge")
 EXIT_CODES = {0: "met", 1: "missed", 4: "nothing_to_judge"}
+# The bands of the test advice of an SLO, from the most room to none.
+BANDS = ("room", "care", "protect", "freeze")
 CHECK_TIMEOUT_S = 30.0
 # The journal of a run of a lab (labkit.runs.JOURNAL_NAME).
 JOURNAL_NAME = "journal.toon"
@@ -55,6 +65,9 @@ SLO_LINE = re.compile(
 READ_LINE = re.compile(r"^Read (?P<valid>[0-9]+) samples of the probes (?P<probes>.+)$")
 ATTAINMENT_LINE = re.compile(
     r"^Attainment: [0-9.]+ % \((?P<good>[0-9]+) good of (?P<valid>[0-9]+)\)$"
+)
+ADVICE_LINE = re.compile(
+    r"^Test advice: (?P<band>" + "|".join(BANDS) + r")\. (?P<reason>.+)$"
 )
 NO_SAMPLE_LINE = re.compile(
     r"^No sample of the probes (?P<asked>.+) in the run\. Its probes: (?P<seen>.+?)\."
@@ -71,6 +84,8 @@ FACTS = (
     "slo_check.attainment",
     "slo_check.good_events",
     "slo_check.valid_events",
+    "slo_check.band",
+    "slo_check.reason",
 )
 
 
@@ -105,6 +120,8 @@ def _empty(slo: Path, code: int | None, lines: list[str]) -> dict[str, Any]:
         "command": f"tumult slo check {slo.name} --journal {JOURNAL_NAME}",
         "output": lines,
         "words": "",
+        "band": None,
+        "reason": None,
     }
 
 
@@ -126,6 +143,8 @@ def _read_lines(check: dict[str, Any], lines: list[str]) -> None:
             check["probes"] = found["probes"].split(", ")
         elif found := ATTAINMENT_LINE.match(line):
             check["good"], check["valid"] = int(found["good"]), int(found["valid"])
+        elif found := ADVICE_LINE.match(line):
+            check["band"], check["reason"] = found["band"], found["reason"]
 
 
 def _shown(result: str | None, lines: list[str]) -> bool:
@@ -207,6 +226,8 @@ def check_facts(check: Mapping[str, Any] | None) -> dict[str, object]:
         "slo_check.attainment": check.get("attainment"),
         "slo_check.good_events": check.get("good"),
         "slo_check.valid_events": check.get("valid"),
+        "slo_check.band": check.get("band"),
+        "slo_check.reason": check.get("reason"),
     }
 
 

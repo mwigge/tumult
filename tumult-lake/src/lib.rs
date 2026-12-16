@@ -218,7 +218,7 @@ pub use sightings::{StoredVersions, VersionSighting, CLOCK_SKEW, EARLIEST_SIGHT_
 #[cfg(feature = "duckdb")]
 pub use slo::{Approval, SloSaved, SloStatus, StoredSlo};
 #[cfg(feature = "duckdb")]
-pub use slo_daily::{last_complete_day, SloDay, SloDayKey, DAY_SETTLE};
+pub use slo_daily::{last_complete_day, AdviceAtStart, SloDay, SloDayKey, SloNow, DAY_SETTLE};
 #[cfg(feature = "duckdb")]
 pub(crate) use store::{query_json_rows_bound, with_tx};
 #[cfg(feature = "duckdb")]

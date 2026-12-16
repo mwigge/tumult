@@ -1,7 +1,7 @@
 ---
 title: The GameDay
 parent: The resilience lab
-grand_parent: Get started
+grand_parent: Learn labs
 nav_order: 3
 summary: "Read the run sheet, forecast the failover, then run a slow third party and Payday failover as one GameDay under one shared load, and read its score"
 ---

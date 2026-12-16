@@ -1,0 +1,32 @@
+# The settings of gitleaks, the secret scan of .github/workflows/security.yml.
+# It runs every rule gitleaks ships. Two rules match the keys and tokens
+# that tests make: a TLS key of a test server, an SSH key of the SSH server
+# a test starts, and the token a stand-in daemon takes. They open nothing
+# outside their test, so those two rules let them through in test files.
+# Every other rule still reads the test files.
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Keys and tokens made for tests"
+targetRules = ["generic-api-key", "private-key"]
+paths = [
+  '''(^|/)tests?/''',
+  '''(^|/)live-tests/''',
+  '''(^|/)testing\.rs$''',
+  '''(^|/)tests\.rs$''',
+  '''(^|/)conftest\.py$''',
+  '''^scripts/test-[\w-]+\.py$''',
+]
+
+# The TLS test keys of three source files, in the commits that added them
+# to a #[cfg(test)] module. They moved to test files later.
+[[allowlists]]
+description = "TLS keys of tests in old commits of source files"
+targetRules = ["private-key"]
+commits = [
+  "f9cd7df1f1a9acf071f8ff9b18e6224558841184",
+  "c58d33539e243ae3841848a81d9dcc2231cf02a5",
+  "193ad6fc6b1a2ae8ed2fe5adf094fb31aa84b97d",
+]

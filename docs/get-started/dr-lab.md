@@ -1,7 +1,7 @@
 ---
 title: The DR lab
-parent: Get started
-nav_order: 10
+parent: Learn labs
+nav_order: 5
 has_children: true
 summary: "Back up the orders database of a small Postgres pair, lose it, restore it, and read the RTO and the RPO"
 ---

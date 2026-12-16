@@ -37,7 +37,7 @@ pub use queue::{
     RunRequest, StopError,
 };
 pub use reconcile::reconcile_orphans;
-pub use slos::{slos_for_run, SlosRefused};
+pub use slos::{held_by, slos_for_run, Held, SlosRefused};
 
 struct Shared {
     db_path: PathBuf,

@@ -2,13 +2,31 @@
 
 ## Supported Versions
 
-Only the latest 3.0.x release gets security fixes.
+Only the latest 3.1.x release gets security fixes.
 
 | Version      | Supported          |
 |--------------|--------------------|
-| latest 3.0.x | :white_check_mark: |
-| older 3.0.x  | :x:                |
-| < 3.0        | :x:                |
+| latest 3.1.x | :white_check_mark: |
+| older 3.1.x  | :x:                |
+| < 3.1        | :x:                |
+
+## How we check
+
+Every release gets a security pass, and CI checks every change. The
+[security assessment](docs/security-assessment.md) says what was found and
+what was not checked.
+
+- Dependencies: `cargo deny` for Rust, `npm audit` for the web UI and
+  `pip-audit` for the Python of the labs and services, on every pull
+  request.
+- Code: CodeQL over the Rust, TypeScript and Python, and bandit over the
+  lab packages.
+- Secrets: gitleaks over every new commit, and over the whole history each
+  week.
+- Workflows: zizmor, with each action pinned to a commit and read access
+  by default.
+- Images: trivy scans each image before a release tags it, and the release
+  ships an SBOM of the source and of each image.
 
 ## Reporting a Vulnerability
 

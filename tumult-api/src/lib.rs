@@ -81,7 +81,8 @@
 //!   the request histogram of each service propose, each as an SLO to
 //!   review, in the environments of the principal. Nothing is stored.
 //! * `GET /api/slos`, `GET /api/slos/{id}`: the SLOs of the lake with how
-//!   each stands over its window. `POST /api/slo/check` (Viewer) checks an
+//!   each stands over its window. `GET /api/slos/{id}/runs`: the runs that
+//!   named one SLO, newest first. `POST /api/slo/check` (Viewer) checks an
 //!   SLO, `POST /api/slos` (Operator) saves it as a draft, and
 //!   `POST /api/slos/{id}/activate` and `/retire` (Approver) decide on it.
 //! * `GET /api/starmap?range=&env=&focus=&depth=&kinds=&budget=&include=` —
@@ -545,6 +546,17 @@ impl ApiState {
         self
     }
 
+    /// Use the autopilot policy `policy` for tier T3 approvals. `None`
+    /// leaves the daemon without one, so they fail closed.
+    #[must_use]
+    pub fn with_autopilot_policy(
+        mut self,
+        policy: Option<Arc<tumult_autopilot::LoadedPolicy>>,
+    ) -> Self {
+        self.autopilot_policy = policy;
+        self
+    }
+
     /// Point the passive risk scanner at a directory of Kubernetes manifests.
     #[must_use]
     pub fn with_manifests_dir(mut self, dir: Option<PathBuf>) -> Self {
@@ -690,6 +702,7 @@ pub fn router(state: ApiState) -> Router {
         )
         .route("/api/slo/check", post(handlers::slos::check))
         .route("/api/slos/{id}", get(handlers::slos::detail))
+        .route("/api/slos/{id}/runs", get(handlers::slo_runs::runs))
         .route("/api/slos/{id}/activate", post(handlers::slos::activate))
         .route("/api/slos/{id}/retire", post(handlers::slos::retire))
         .route("/api/starmap", get(handlers::starmap::starmap))

@@ -242,12 +242,15 @@ fn declared_only(profile: &str, flags: &[&str], feeds_connected: bool) -> Inputs
         // no event: nothing happened, so nothing is credited.
         let quiet = |(id, ..): (&str, Tier, Option<&str>)| Slo {
             id: format!("{id}-availability"),
+            name: format!("{id} answers"),
             function: Some(id.to_string()),
             service: Some(format!("{id}-svc")),
             criticality: SloCriticality::Blocking,
             alerting: true,
             met: None,
             remaining: None,
+            attainment: None,
+            advice: None,
         };
         inputs.slos = SloFeed::Connected {
             slos: functions.into_iter().map(quiet).collect(),

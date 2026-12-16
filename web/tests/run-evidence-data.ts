@@ -81,9 +81,11 @@ export const load = {
 };
 
 // What the run cost the SLO its objective `fast-enough` names: a critical
-// service down for almost two hours, handled as fast as in the run.
+// service down for almost two hours, handled as fast as in the run. The
+// test advice of the SLO said care when the run started.
 export const slo = {
     slo_id: 'checkout-latency',
+    band_at_start: 'care',
     bad_events: 11,
     budget_burned: 2.357922,
     downtime_seen_s: 6600,

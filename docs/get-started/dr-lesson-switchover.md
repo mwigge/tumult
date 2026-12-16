@@ -1,7 +1,7 @@
 ---
 title: A planned switchover
 parent: The DR lab
-grand_parent: Get started
+grand_parent: Learn labs
 nav_order: 4
 summary: "Move the primary role to the standby as planned, lose no data, and read the RTO, the RPO and the new primary from the journal"
 ---

@@ -125,6 +125,7 @@ impl Lcg {
                 NfrCriticality::Minor,
             ][self.pick(3)],
             alerting,
+            policy: None,
         }
     }
 }

@@ -1026,12 +1026,15 @@ mod tests {
         let params = HouseParams::default();
         let slo = |remaining: Option<f64>| Slo {
             id: "payments-availability".into(),
+            name: "Payments answer".into(),
             function: None,
             service: None,
             criticality: SloCriticality::Major,
             alerting: true,
             met: remaining.map(|_| true),
             remaining,
+            attainment: None,
+            advice: None,
         };
         let s = |remaining| slo_attainment(&[(&slo(remaining), 1.0)], &params);
         assert_eq!(s(Some(0.25)), Some(100.0));

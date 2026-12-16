@@ -3,7 +3,7 @@
 // the page of a run. The words are the ones of the report `tumult report`
 // writes (`tumult-cli/src/commands/report/html/slos.rs`).
 
-import type { RtsLimbReading, RtsReading, RunEvidence } from './types';
+import type { RtsLimbReading, RtsReading, RunEvidence, TestBand } from './types';
 
 const DASH = '—';
 const NO_EVENTS = 'no events';
@@ -34,6 +34,13 @@ export interface SloRow {
     bad: string;
     budget: string;
     downtime: string;
+    /** The band of the test advice of the SLO when the run started; `null` when the run kept none. */
+    band: TestBand | null;
+}
+
+/** The share of the error budget of one window a run burned, as a percent with two decimals. */
+export function burnedText(share: number | null): string {
+    return share === null ? NO_EVENTS : `${(share * 100).toFixed(2)} %`;
 }
 
 function downtime(seen: number | null): string {
@@ -51,13 +58,19 @@ export function sloRows(evidence: Pick<RunEvidence, 'slos' | 'objectives'>): Slo
             slo: slo.slo_id,
             objectives: naming.length > 0 ? naming.join(', ') : DASH,
             bad: slo.bad_events === null ? DASH : String(slo.bad_events),
-            budget:
-                slo.budget_burned === null
-                    ? NO_EVENTS
-                    : `${(slo.budget_burned * 100).toFixed(2)} %`,
+            budget: burnedText(slo.budget_burned),
             downtime: downtime(slo.downtime_seen_s),
+            band: slo.band_at_start ?? null,
         };
     });
+}
+
+/**
+ * Whether the panel shows the band at start: when the run kept one for an
+ * SLO. A journal that kept none shows the panel as before.
+ */
+export function showsBand(rows: readonly Pick<SloRow, 'band'>[]): boolean {
+    return rows.some((row) => row.band !== null);
 }
 
 /**

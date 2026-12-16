@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 
+import { NAME_AN_SLO_URL } from '../src/lib/slos';
 import type { SloSpec, StarMap } from '../src/lib/types';
 import { NOW_MS } from './chart-theme-data';
 import {
@@ -9,6 +10,7 @@ import {
     orders,
     ordersDetail,
     ordersSpec,
+    ordersTests,
     proposals,
     sloList,
 } from './slo-data';
@@ -16,19 +18,27 @@ import { PAGES, Refusal, serve } from './style-snapshot-pages';
 import type { SnapshotPage } from './style-snapshot-pages';
 
 // The SLO pages on a mocked API: the list, the guided flow from a proposal
-// to a saved draft, and the decisions of an approver on the page of an
-// SLO. The answers stand in for the daemon; the API tests check the rules
-// on a real lake.
+// to a saved draft, the decisions of an approver on the page of an SLO, and
+// the way from the test advice of an SLO to its tests. The answers stand in
+// for the daemon; the API tests check the rules on a real lake.
 
 const SAVED_ID = 'demo-app-demo-get-orders-availability';
 
+/** The tests of the SLOs, unless a test answers them itself: a new SLO has none. */
+const TESTS: SnapshotPage['api'] = {
+    '/api/slos/orders-availability/runs': ordersTests,
+    '/api/slos/orders-latency/runs': { runs: [] },
+    [`/api/slos/${SAVED_ID}/runs`]: { runs: [] },
+};
+
 /** Open `path` with the answers `api`, as the user `me`. */
 async function open(page: Page, path: string, api: SnapshotPage['api'], me?: unknown) {
+    const answers = { ...TESTS, ...api };
     const target: SnapshotPage = {
         name: 'slos-e2e',
         path,
         heading: null,
-        api: me ? { ...api, '/api/me': me } : api,
+        api: me ? { ...answers, '/api/me': me } : answers,
     };
     const missing = await serve(page, target);
     await page.clock.setFixedTime(NOW_MS);
@@ -36,11 +46,9 @@ async function open(page: Page, path: string, api: SnapshotPage['api'], me?: unk
     return missing;
 }
 
-/** The text of each cell of each row of the first table of the page. */
-async function rows(page: Page): Promise<string[][]> {
-    return page
-        .locator('table.data')
-        .first()
+/** The text of each cell of each row of `table`, by default the first table of the page. */
+async function rows(page: Page, table = page.locator('table.data').first()): Promise<string[][]> {
+    return table
         .locator('tbody tr')
         .evaluateAll((trs) =>
             trs.map((tr) =>
@@ -66,6 +74,7 @@ test('the SLOs page lists each SLO with how it stands, beside the evidence pages
             '99.82 % met',
             '64 % left',
             '1.20×',
+            `room ${orders.test_advice.reason}`,
             '99.50 % 28 days',
             'active',
             'demo-app · demo availability',
@@ -75,6 +84,7 @@ test('the SLOs page lists each SLO with how it stands, beside the evidence pages
             '— not checked',
             'no events',
             '—',
+            `no band ${latency.test_advice.reason}`,
             '99.00 % 28 days',
             'draft',
             'demo-app · demo latency',
@@ -86,6 +96,22 @@ test('the SLOs page lists each SLO with how it stands, beside the evidence pages
     );
     await expect(page.getByRole('link', { name: 'New SLO' })).toHaveAttribute('href', '/slos/new');
     expect(missing).toEqual([]);
+});
+
+test('the SLOs page shows the test advice of each SLO as a chip of words with its reason', async ({
+    page,
+}) => {
+    await open(page, '/slos', { '/api/slos': sloList });
+
+    await expect(page.getByRole('columnheader', { name: 'Test advice' })).toBeVisible();
+    const room = page.locator('tr[data-slo="orders-availability"] [data-testid="slo-advice"]');
+    await expect(room).toHaveText('room');
+    await expect(room).toHaveClass(/\bok\b/);
+    await expect(room).toHaveAttribute('title', orders.test_advice.reason);
+    const none = page.locator('tr[data-slo="orders-latency"] [data-testid="slo-advice"]');
+    await expect(none).toHaveText('no band');
+    await expect(none).toHaveClass(/\bneutral\b/);
+    await expect(none).toHaveAttribute('title', latency.test_advice.reason);
 });
 
 test('on a phone the numbers of each SLO show beside its name without a scroll', async ({
@@ -248,7 +274,8 @@ test('the page of an SLO shows its numbers, its days, its alerts and its version
         /Burn rate\s*0\.36×\s*last day 1\.20×/,
         /Objective\s*99\.50 %\s*availability over 28 days/,
     ]);
-    expect(await rows(page)).toEqual([
+    const days = page.locator('table:has(caption:text("good and valid events"))');
+    expect(await rows(page, days)).toEqual([
         ['2026-11-11', '3560', '3570', '99.72 %'],
         ['2026-11-12', '3571', '3571', '100.00 %'],
         ['2026-11-13', '3540', '3561', '99.41 %'],
@@ -261,6 +288,127 @@ test('the page of an SLO shows its numbers, its days, its alerts and its version
     await expect(page.getByText('id: orders-availability')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Activate' })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Retire' })).toHaveCount(0);
+});
+
+test('the page of an SLO shows its test advice with the reason beside the budget', async ({
+    page,
+}) => {
+    await open(page, '/slos/orders-availability', {
+        '/api/slos/orders-availability': ordersDetail,
+    });
+
+    const advice = page.getByTestId('slo-test-advice');
+    await expect(advice.getByRole('heading', { name: 'Test advice' })).toBeVisible();
+    await expect(advice.locator('.badge')).toHaveText('room');
+    await expect(advice.locator('.badge')).toHaveClass(/\bok\b/);
+    await expect(advice.getByTestId('slo-advice-reason')).toHaveText(orders.test_advice.reason);
+    await expect(advice.getByRole('link', { name: 'Test this SLI' })).toHaveAttribute(
+        'href',
+        '/experiments?slo=orders-availability&range=30d',
+    );
+});
+
+test('the tests of an SLO that two runs named list both, with the budget each burned', async ({
+    page,
+}) => {
+    const missing = await open(page, '/slos/orders-availability', {
+        '/api/slos/orders-availability': ordersDetail,
+    });
+
+    const panel = page.getByTestId('slo-tests');
+    await expect(panel.getByRole('heading', { name: 'Tests of this SLO' })).toBeVisible();
+    const table = panel.getByRole('table');
+    await expect(table.getByRole('columnheader')).toHaveText([
+        'Date',
+        'Experiment',
+        'Verdict',
+        'Band at start',
+        'Budget burned',
+    ]);
+    const cells = (await rows(page, table)).map(([, ...rest]) => rest);
+    expect(cells).toEqual([
+        ['Orders go down', 'fail deviated', 'room', '4.25 %'],
+        ['Orders survive a restart', 'pass completed', 'care', '0.31 %'],
+    ]);
+    const links = table.locator('tbody th a');
+    await expect(links).toHaveCount(2);
+    await expect(links.nth(0)).toHaveAttribute('href', '/experiments/run-orders-2');
+    await expect(links.nth(1)).toHaveAttribute('href', '/experiments/run-orders-1');
+    await expect(table.locator('tbody .badge')).toHaveClass([
+        /\bfail\b/,
+        /\bok\b/,
+        /\bok\b/,
+        /\bwarn\b/,
+    ]);
+    expect(missing).toEqual([]);
+});
+
+test('a row of the tests of an SLO opens its run', async ({ page }) => {
+    await open(page, '/slos/orders-availability', {
+        '/api/slos/orders-availability': ordersDetail,
+    });
+
+    await page.getByTestId('slo-tests').getByRole('cell', { name: 'Orders go down' }).click();
+
+    await expect(page).toHaveURL(/\/experiments\/run-orders-2$/);
+});
+
+test('an SLO that no run named says how to name it, and Test this SLI opens the guide', async ({
+    page,
+}) => {
+    await open(page, '/slos/orders-latency', { '/api/slos/orders-latency': latencyDetail });
+
+    const panel = page.getByTestId('slo-tests');
+    await expect(panel).toContainText(
+        'No run named this SLO yet. Name it in an experiment objective with slo: orders-latency.',
+    );
+    await expect(panel.getByRole('link', { name: 'How to name an SLO' })).toHaveAttribute(
+        'href',
+        NAME_AN_SLO_URL,
+    );
+    const advice = page.getByTestId('slo-test-advice');
+    await expect(advice.locator('.badge')).toHaveText('no band');
+    await expect(advice.getByTestId('slo-advice-reason')).toHaveText(latency.test_advice.reason);
+    await expect(advice.getByRole('link', { name: 'Test this SLI' })).toHaveAttribute(
+        'href',
+        NAME_AN_SLO_URL,
+    );
+});
+
+test('tests of an SLO that do not load say so, and the rest of the page stays', async ({
+    page,
+}) => {
+    await open(page, '/slos/orders-availability', {
+        '/api/slos/orders-availability': ordersDetail,
+        '/api/slos/orders-availability/runs': new Refusal(500, { error: 'the lake is busy' }),
+    });
+
+    await expect(page.getByTestId('slo-tests').getByRole('alert')).toHaveText(
+        'Failed to load the tests of this SLO: the lake is busy',
+    );
+    await expect(page.locator('table:has(caption:text("good and valid events"))')).toBeVisible();
+});
+
+test('the experiments of an SLO are the runs that named it, and the filter clears', async ({
+    page,
+}) => {
+    const asked: string[] = [];
+    await open(page, '/experiments?slo=orders-availability&range=30d', {
+        '/api/experiments': (url: URL) => {
+            asked.push(url.search);
+            return { count: 0, experiments: [] };
+        },
+        '/api/dimensions': { outcomes: [], targets: [], faults: [], experiments: [] },
+    });
+
+    const filter = page.getByTestId('slo-filter');
+    await expect(filter).toContainText('SLO orders-availability');
+    await expect.poll(() => asked.at(-1)).toContain('slo=orders-availability');
+    await page.getByRole('button', { name: /show the runs of every SLO/ }).click();
+
+    await expect(page).not.toHaveURL(/slo=/);
+    await expect(page.getByTestId('slo-filter')).toHaveCount(0);
+    await expect.poll(() => asked.at(-1)).not.toContain('slo=');
 });
 
 test('an SLO that is not there shows the error with the way back', async ({ page }) => {

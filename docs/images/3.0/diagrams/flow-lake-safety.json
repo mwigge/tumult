@@ -107,7 +107,7 @@
       "col": 3,
       "type": "database",
       "label": "Copy the lake",
-      "sublabel": "v28-to-v33.bak",
+      "sublabel": "v33-to-v34.bak",
       "sources": [
         {
           "path": "tumult-lake/src/migrate/mod.rs",
@@ -137,7 +137,7 @@
       "col": 5,
       "type": "database",
       "label": "DuckDB lake",
-      "sublabel": "schema v33",
+      "sublabel": "schema v34",
       "sources": [
         {
           "path": "tumult-lake/src/migrate/mod.rs",

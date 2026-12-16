@@ -5,7 +5,10 @@
 //! - [`dora`]: coverage per article and per function (or org unit), the
 //!   expectation table, the plan scenarios of each critical or important
 //!   function and the reporting-readiness facts;
-//! - [`article`]: one article with every evidence row behind each cell;
+//! - [`article`]: one article with every evidence row behind each cell.
+//!   A run of a row of Art. 24 or Art. 25 that named an active SLO carries
+//!   `slos`: each SLO, the band of its test advice when the run started
+//!   and the share of its error budget the run burned;
 //! - [`maturity()`]: the internal level of the legal entity with its
 //!   pillars and gates, and the per-node roll-up with the cap chain.
 //!
@@ -32,10 +35,12 @@ use super::loader::{
 };
 use super::maturity::{self, Maturity, Pillar, Scope, CONFORMANCE_LABELS};
 use super::model::{
-    day_of, days_from_civil, end_of_day, format_day, FeedRecord, Function, Source, Workload,
+    day_of, days_from_civil, end_of_day, format_day, FeedRecord, Function, SloCost, Source,
+    Workload,
 };
 use super::params::{HouseParams, PillarWeights};
 use super::rollup::{self, Cap, CapRule, Kind, NodeScore, ROOT_ID};
+use super::slo;
 use super::status::{self, RowStatus, Standing, Status, StatusReport};
 
 /// Where the 1–5 scale comes from, printed with every level.
@@ -341,9 +346,12 @@ fn cells(matrix: &Matrix<'_>, groups: &[Group]) -> Vec<Value> {
     out
 }
 
-fn evidence_json(scored: &Scored<'_>) -> Value {
+/// One evidence row. With `costs`, a run that named an active SLO
+/// carries `slos`: what it cost each one. A run that named none is cited
+/// as before.
+fn evidence_json(scored: &Scored<'_>, costs: bool) -> Value {
     let e = scored.evidence;
-    json!({
+    let mut out = json!({
         "evidence_id": e.id,
         "source": e.source.as_str(),
         "kind": e.kind,
@@ -356,6 +364,20 @@ fn evidence_json(scored: &Scored<'_>) -> Value {
         "o": share(scored.o),
         "s": share(scored.s),
         "v": share(scored.v),
+    });
+    if costs && !e.slos.is_empty() {
+        out["slos"] = e.slos.iter().map(slo_cost_json).collect();
+    }
+    out
+}
+
+/// What a run cost an SLO it named, as the API serves it.
+fn slo_cost_json(cost: &SloCost) -> Value {
+    json!({
+        "slo_id": cost.slo_id,
+        "name": cost.name,
+        "band_at_start": cost.band_at_start,
+        "budget_burned": cost.budget_burned,
     })
 }
 
@@ -450,9 +472,10 @@ fn requirement_json(
             let evidence = detail.then(|| {
                 let tests = ctx.evidence_rows(row.req, function, as_of_ns);
                 let records = ctx.feed_records(row.req, function, as_of_ns);
+                let costs = slo::cites_costs(row.req);
                 tests
                     .iter()
-                    .map(evidence_json)
+                    .map(|scored| evidence_json(scored, costs))
                     .chain(records.iter().map(record_json))
                     .collect()
             });
@@ -575,15 +598,18 @@ fn articles(matrix: &Matrix<'_>, report: &StatusReport) -> Vec<Value> {
     out
 }
 
-/// The cell of a row that is furthest below the expectation, heaviest
-/// function first.
+/// Of the cells of a row that hold evidence, the one furthest below the
+/// expectation, heaviest function first. A cell with no evidence has
+/// nothing to open, so a row whose weakest function holds none still links
+/// the evidence that it holds.
 fn weakest_cell<'m, 'a>(
     matrix: &Matrix<'_>,
     row: &'m MatrixRow<'a>,
     expected: u8,
 ) -> Option<&'m MatrixCell<'a>> {
     let params = matrix.ctx.params;
-    row.cells.iter().min_by(|a, b| {
+    let held = row.cells.iter().filter(|c| status::holds_evidence(c));
+    held.min_by(|a, b| {
         let key = |c: &MatrixCell<'_>| {
             let rank = status::cell_status(c, params).rank().unwrap_or(expected);
             (rank, -matrix.weight(c.function))
@@ -2140,6 +2166,46 @@ functions:
             words(cell(&doc, "25", "cif-0002").unwrap()),
             pair("none", "none")
         );
+    }
+
+    /// The critical function holds no run and the important one holds a
+    /// chaos run, so the critical one is the weakest of the row and has
+    /// nothing to open. The column Evidence of the expectation names the
+    /// run the row holds, so its drawer opens. A row that holds no record
+    /// names none.
+    #[test]
+    fn an_expectation_links_the_run_it_holds_when_its_weakest_function_holds_none() {
+        let mut inputs = Inputs::empty(worked_ns(), EntityProfile::full());
+        inputs.functions = vec![
+            Function::new("cif-0001", Tier::Critical),
+            Function::new("cif-0002", Tier::Important),
+        ];
+        inputs.evidence = vec![Evidence::run(
+            "run-chaos",
+            "cif-0002",
+            "chaos",
+            ns("2026-11-01"),
+        )];
+        let doc = dora_of(inputs, DoraBy::Entity);
+        let expectation = |id: &str| {
+            list(&doc["expectations"])
+                .iter()
+                .find(|e| e["id"] == id)
+                .unwrap_or_else(|| panic!("no expectation {id}"))
+                .clone()
+        };
+
+        let tested = expectation("dora.art25.1");
+        assert_eq!(tested["actual_text"], "insufficient", "{tested}");
+        assert_eq!(tested["short"], json!(["cif-0001", "cif-0002"]), "{tested}");
+        assert_eq!(
+            tested["evidence"],
+            json!({"id": "run-chaos", "source": "run"}),
+            "{tested}"
+        );
+        let untested = expectation("rts1774.art9");
+        assert_eq!(untested["actual_text"], "none", "{untested}");
+        assert_eq!(untested["evidence"], Value::Null, "{untested}");
     }
 
     #[test]

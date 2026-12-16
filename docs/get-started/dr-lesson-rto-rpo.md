@@ -1,7 +1,7 @@
 ---
 title: RTO and RPO in depth
 parent: The DR lab
-grand_parent: Get started
+grand_parent: Learn labs
 nav_order: 2
 summary: "Restore the orders database after a wait, and read from the run how Tumult measured the RTO and the RPO"
 ---

@@ -1,7 +1,7 @@
 ---
 title: Find the slow tail with p99
 parent: The performance lab
-grand_parent: Get started
+grand_parent: Learn labs
 nav_order: 2
 summary: "Run the baseline load on a build where 1 checkout in 50 is slow, and see only p99 move"
 ---

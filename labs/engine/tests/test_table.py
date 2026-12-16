@@ -12,6 +12,7 @@ from labkit.manifest import gameday_files
 from labkit.table import load_table
 from labkit.testing import load_compose
 from tour.lessons import LESSONS as TOUR_LESSONS
+from tour.lessons import in_repo
 
 REPO = Path(__file__).resolve().parents[3]
 TABLE = REPO / "labs/labs.json"
@@ -105,15 +106,18 @@ def test_reset_on_the_resilience_page_puts_the_shop_alone_ends_the_fault_and_res
 
 def test_lab_check_runs_the_resilience_lessons_with_the_right_prediction(labs):
     lessons = json.loads((RESILIENCE / "lessons.json").read_text())["lessons"]
-    # lab-check runs each lesson and finds its run in Krönika. The last
-    # lesson runs nothing, so lab-check has no run of it to find: the proof
-    # of the resilience lab answers it and checks its answers in Krönika.
+    lessons = sorted(lessons, key=lambda lesson: lesson["order"])
+    # lab-check runs each lesson and finds its run in Krönika. Read the
+    # evidence runs nothing, so lab-check has no run of it to find, and it
+    # answers no question, so the lesson after it stays locked: the proof
+    # of the resilience lab answers it, checks its answers in Krönika, and
+    # runs From budget to evidence.
     read = [lesson["id"] for lesson in lessons if lesson.get("kind") == "read"]
     assert read == ["read-the-evidence"]
-    lessons = [lesson for lesson in lessons if lesson.get("kind") != "read"]
+    lessons = lessons[: [lesson["id"] for lesson in lessons].index(read[0])]
     right = [
         (lesson["id"], lesson["predict"]["choices"].index(lesson["predict"]["answer"]))
-        for lesson in sorted(lessons, key=lambda lesson: lesson["order"])
+        for lesson in lessons
     ]
     resilience = labs.lab("resilience")
     assert [(lesson.lesson, lesson.choice) for lesson in resilience.check] == right
@@ -271,7 +275,11 @@ def test_lab_check_runs_every_lesson_of_the_perf_lab_with_the_right_prediction(l
 
 def test_lab_check_runs_lessons_of_the_tour_that_run_an_experiment(labs):
     tour = labs.lab("tour")
-    assert tour.check
+    assert [(check.lesson, check.experiment) for check in tour.check] == [
+        ("first-run", "postgres"),
+        ("guardrail", "guard-halt"),
+        ("slo-to-dora", "jobs-slo"),
+    ]
     for check in tour.check:
         lesson = next(item for item in TOUR_LESSONS if item.id == check.lesson)
         assert lesson.steps, check
@@ -286,5 +294,5 @@ def test_the_runs_of_each_lab_land_in_the_environment_of_its_row(labs):
     for check in labs.lab("tour").check:
         lesson = next(item for item in TOUR_LESSONS if item.id == check.lesson)
         experiment = lesson.experiment(check.experiment)
-        text = (REPO / "demo/experiments" / experiment.file).read_text()
+        text = (REPO / in_repo(experiment.path)).read_text()
         assert "  environment: demo\n" in text, check

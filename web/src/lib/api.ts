@@ -70,6 +70,7 @@ import type {
     SloSaved,
     SloSpec,
     SloSummary,
+    SloTestRun,
     StarMap,
     GateVerdict,
     PerfParams,
@@ -329,6 +330,10 @@ export const api = {
     slos: () => get<{ slos: SloSummary[] }>('/api/slos'),
 
     slo: (id: string) => get<SloDetail>(`/api/slos/${encodeURIComponent(id)}`),
+
+    /** The runs that named the SLO `id`, newest first: the tests of the SLO. */
+    sloRuns: (id: string) =>
+        get<{ runs: SloTestRun[] }>(`/api/slos/${encodeURIComponent(id)}/runs`),
 
     /** The SLIs the telemetry of the last `range` proposes, of one service or of all. */
     suggestSlis: (service = '', range = '7d') =>

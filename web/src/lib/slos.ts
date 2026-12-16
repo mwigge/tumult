@@ -1,8 +1,11 @@
 // The SLOs of the lake as the pages show them: the numbers of a window, the
 // error budget a target leaves, and the draft of the guided flow of
 // /slos/new, which turns the fields a person types into the file of an SLO.
-// The API checks every rule of the file; the draft only writes it.
+// The API checks every rule of the file; the draft only writes it. The
+// test advice of an SLO and the runs that named it lead from the SLO to its
+// tests.
 
+import { burnedText } from './slo-budget';
 import type {
     MeResponse,
     Role,
@@ -12,12 +15,68 @@ import type {
     SloEvaluation,
     SloSpec,
     SloSummary,
+    SloTestRun,
     SloUnmatched,
     SliKind,
+    TestBand,
 } from './types';
 
 const DASH = '—';
 const MINUTES_IN_A_DAY = 1440;
+
+/** The section of the SLI and SLO guide on naming an SLO in an objective of an experiment. */
+export const NAME_AN_SLO_URL =
+    'https://tumult.rs/guides/slis-and-slos.html#name-the-slo-in-an-objective';
+
+/** The band of test advice as its chip says it, or `no band` when the window holds no event. */
+export function bandText(band: TestBand | null): string {
+    return band ?? 'no band';
+}
+
+/** A run that named an SLO, as a row of the table "Tests of this SLO". */
+export interface SloTestRow {
+    id: string;
+    /** The page of the run. */
+    href: string;
+    startedNs: number;
+    experiment: string;
+    /** The verdict for the tone of its chip, and the words the chip says. */
+    verdict: string | null;
+    verdictText: string;
+    status: string | null;
+    band: TestBand | null;
+    burned: string;
+    bad: string;
+}
+
+/** The runs that named an SLO, newest first, as the rows of "Tests of this SLO". */
+export function testRows(runs: readonly SloTestRun[]): SloTestRow[] {
+    return runs.map((run) => ({
+        id: run.run_id,
+        href: `/experiments/${encodeURIComponent(run.run_id)}`,
+        startedNs: run.started_at_ns,
+        experiment: run.experiment ?? DASH,
+        verdict: run.verdict,
+        verdictText: run.verdict === null ? DASH : run.verdict.replace('_', ' '),
+        status: run.status,
+        band: run.band_at_start,
+        burned: burnedText(run.budget_burned),
+        bad: run.bad_events === null ? DASH : String(run.bad_events),
+    }));
+}
+
+/**
+ * Where "Test this SLI" leads: the experiments that named the SLO `id`, over
+ * the longest range of the list, or the guide on naming an SLO in an
+ * objective when no run named it yet.
+ */
+export function testThisSli(
+    id: string,
+    tests: readonly SloTestRun[],
+): { href: string; external: boolean } {
+    if (tests.length === 0) return { href: NAME_AN_SLO_URL, external: true };
+    return { href: `/experiments?slo=${encodeURIComponent(id)}&range=30d`, external: false };
+}
 
 /** Whether `me` signed in with one of `roles`, or sign-in is off. */
 function signedInAs(me: MeResponse | null, roles: Role[]): boolean {

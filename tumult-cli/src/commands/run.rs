@@ -10,7 +10,7 @@ use tumult_core::engine::{
 use tumult_core::execution::RollbackStrategy;
 use tumult_core::journal::{encode_journal, ExistingJournal, JournalError, JournalOutput};
 use tumult_core::runner::{run_experiment, RunConfig};
-use tumult_core::slo::{check_named, SloDefinition};
+use tumult_core::slo::{check_named, note_advice_at_start, SloDefinition};
 use tumult_core::types::{Experiment, ExperimentStatus, Journal, RecoveryConfig};
 
 use tumult_exec::ProviderExecutor;
@@ -264,9 +264,16 @@ pub async fn cmd_run_with_baseline_mode<S: ::std::hash::BuildHasher>(
         slos,
     };
 
+    // The band of each SLO the run names, read before its first step from
+    // the daemon of TUMULT_DAEMON_URL, else from the lake: the journal says
+    // why the test ran then. In freeze it warns; a run you start is never
+    // held.
+    let advice = super::slo::advice_at_start(&experiment).await;
+
     crate::outln!("Running experiment: {}", experiment.title);
 
-    let journal = run_experiment(&experiment, &executor_arc, &controls_arc, &run_config)?;
+    let mut journal = run_experiment(&experiment, &executor_arc, &controls_arc, &run_config)?;
+    note_advice_at_start(&mut journal.slo_impacts, &advice);
 
     let encoded = encode_journal(&journal)?;
     output

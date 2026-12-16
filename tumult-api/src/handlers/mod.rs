@@ -21,6 +21,7 @@ pub(crate) mod retest;
 pub mod risks;
 pub(crate) mod roi;
 pub(crate) mod slo;
+pub(crate) mod slo_runs;
 pub(crate) mod slos;
 pub mod starmap;
 pub(crate) mod starmap_cache;
@@ -42,6 +43,7 @@ pub(crate) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
         perf::sql_corpus(),
         recommend::sql_corpus(),
         risks::sql_corpus(),
+        slo_runs::sql_corpus(),
         starmap::sql_corpus(),
         topology::sql_corpus(),
         traces::sql_corpus(),

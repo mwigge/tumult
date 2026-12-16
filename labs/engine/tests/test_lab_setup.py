@@ -1,8 +1,14 @@
 """lab-setup makes the users of the learn labs in Krönika and the token of the labs,
-and saves the SLO of each lab target there as a draft.
+sends 14 days of made-up traffic for each lab SLO, saves the SLO of each lab
+target there as a draft, and has the reviewer activate it.
 
 The daemon here is a small HTTP server on 127.0.0.1 that keeps users,
-tokens and SLOs as tumultd does, for the routes setup calls.
+tokens and SLOs as tumultd does, for the routes setup calls: only admin
+lists and makes users and tokens, an approver activates an SLO of its
+environments, and the one who saved a draft may not activate it. Its
+OTLP/HTTP route takes trace requests with the ingest token only. The
+counts those requests give an SLO in the real daemon are proven by the API
+test tumult-api/tests/api/lab_slo_traffic.rs.
 """
 
 import json
@@ -10,6 +16,7 @@ import os
 import re
 import shutil
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -19,9 +26,19 @@ import yaml
 import lab_setup
 
 ADMIN = "kro_demo_seed_admin_token_for_the_tests"
+# The token of the OTLP routes of the daemon, KRONIKA_INGEST_TOKEN.
+INGEST = "kro_demo_ingest_token_for_the_tests"
+# 2026-12-10T10:00:00Z: the traffic of each day is of the days before it.
+NOW_S = 1796896800
+DAY_S = 86400
 PASSWORDS = {"learner": "learner-first-password", "reviewer": "reviewer-first-pw"}
 OWNER = (os.getuid(), os.getgid())
 USER_PATH = re.compile(r"^/api/users/([^/]+)/(role|scopes)$")
+SLO_PATH = re.compile(r"^/api/slos/([^/]+)(/activate)?$")
+REVOKE_PATH = re.compile(r"^/api/tokens/([^/]+)/revoke$")
+ROLES = ("viewer", "operator", "approver", "admin")
+# The first admin of the daemon, whose bootstrap token setup gets.
+ADMIN_USER = {"id": "id-admin", "username": "admin", "role": "admin", "env_scopes": []}
 REPO = Path(__file__).resolve().parents[3]
 # The one SLO file of each lab target, by the name compose mounts it under.
 LAB_SLOS = {
@@ -29,19 +46,37 @@ LAB_SLOS = {
     "orders.slo.yaml": REPO / "dr-lab/drlab/slos/orders.slo.yaml",
     "teaching-api.slo.yaml": REPO / "chaos-lab/agent/slos/teaching-api.slo.yaml",
 }
+LAB_SLO_IDS = [
+    "lab-checkout-availability",
+    "lab-orders-availability",
+    "lab-teaching-api-availability",
+]
+
+
+def _at_least(user: dict, role: str) -> bool:
+    return ROLES.index(user["role"]) >= ROLES.index(role)
 
 
 class Daemon:
     """tumultd as setup sees it: users, their roles and scopes, tokens and
-    SLOs."""
+    SLOs with their status."""
 
     def __init__(self) -> None:
         self.users: dict[str, dict] = {}
         self.tokens: dict[str, str] = {}
+        # Each minted token: its id, name, owner, expiry and whether it is
+        # revoked.
+        self.minted: dict[str, dict] = {}
         self.slos: dict[str, dict] = {}
+        # Each SLO: its status, who saved its newest draft and who activated it.
+        self.states: dict[str, dict] = {}
         self.calls: list[tuple[str, str]] = []
+        # The body of each trace request the OTLP route took, in order.
+        self.traces: list[bytes] = []
         self.refuse: dict[tuple[str, str], int] = {}
         self.redirect: str | None = None
+        # An activation answers 200 and keeps the draft.
+        self.keep_drafts = False
         daemon = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -79,9 +114,13 @@ class Daemon:
         path = handler.path
         self.calls.append((method, path))
         size = int(handler.headers.get("Content-Length") or 0)
-        body = json.loads(handler.rfile.read(size) or b"{}")
+        raw = handler.rfile.read(size)
         bearer = (handler.headers.get("Authorization") or "").removeprefix("Bearer ")
-        status, answer = self.route(method, path, body, bearer)
+        if path == "/v1/traces":
+            kind = handler.headers.get("Content-Type")
+            status, answer = self.take_traces(method, raw, bearer, kind)
+        else:
+            status, answer = self.route(method, path, json.loads(raw or b"{}"), bearer)
         data = json.dumps(answer).encode()
         handler.send_response(status)
         if status in {301, 302, 307}:
@@ -91,8 +130,32 @@ class Daemon:
         handler.end_headers()
         handler.wfile.write(data)
 
+    def take_traces(self, method: str, raw: bytes, bearer: str, kind: str | None):
+        """The OTLP/HTTP route of traces: protobuf, with the ingest token."""
+        if (method, "/v1/traces") in self.refuse:
+            return self.refuse[(method, "/v1/traces")], {"error": "refused by the test"}
+        if bearer != INGEST:
+            return 401, {"error": "unauthorized"}
+        if method != "POST" or kind != "application/x-protobuf":
+            return 415, {"error": "protobuf only"}
+        self.traces.append(raw)
+        return 200, {}
+
     def by_id(self, user_id: str) -> dict | None:
         return next((u for u in self.users.values() if u["id"] == user_id), None)
+
+    def caller(self, bearer: str) -> dict | None:
+        """The user of a bearer token: admin for the bootstrap token, else
+        the owner of a minted token that is not revoked or past its expiry."""
+        if bearer == ADMIN:
+            return ADMIN_USER
+        row = self.minted.get(bearer)
+        if row is None or row["revoked"]:
+            return None
+        expires = row["expires_at_ns"]
+        if expires is not None and expires <= time.time_ns():
+            return None
+        return self.by_id(row["user_id"])
 
     def route(self, method: str, path: str, body: dict, bearer: str):
         if self.redirect:
@@ -109,8 +172,14 @@ class Daemon:
                 "role": user["role"],
                 "env_scopes": user["env_scopes"],
             }
-        if bearer != ADMIN:
+        caller = self.caller(bearer)
+        if caller is None:
             return 401, {"error": "unauthorized"}
+        matched = SLO_PATH.match(path)
+        if matched:
+            return self.slo_route(method, matched[1], bool(matched[2]), caller)
+        if caller is not ADMIN_USER:
+            return 403, {"error": "admin only"}
         if (method, path) == ("GET", "/api/users"):
             listed = [
                 {k: v for k, v in u.items() if k != "password"}
@@ -127,14 +196,28 @@ class Daemon:
             self.add_user(name, body["role"], body.get("env_scopes") or [], password)
             return 201, {"id": self.users[name]["id"], "username": name}
         if (method, path) == ("POST", "/api/tokens"):
-            token = f"kro_{body['name']}_{len(self.tokens):04d}_minted_by_test"
+            name = body["name"].replace(" ", "-")
+            token = f"kro_{name}_{len(self.tokens):04d}_minted_by_test"
             self.tokens[token] = body["user_id"]
-            return 201, {"token": token}
+            self.minted[token] = {
+                "id": f"token-{len(self.minted)}",
+                "name": body["name"],
+                "user_id": body["user_id"],
+                "expires_at_ns": body.get("expires_at_ns"),
+                "revoked": False,
+            }
+            return 201, {"id": self.minted[token]["id"], "token": token}
         if (method, path) == ("POST", "/api/slos"):
-            # A save that changes nothing adds no version: 200, not 201.
-            added = self.slos.get(body["id"]) != body
-            self.slos[body["id"]] = body
-            return (201 if added else 200), {"id": body["id"], "added": added}
+            return self.save(body, caller)
+        revoked = REVOKE_PATH.match(path)
+        if method == "POST" and revoked:
+            row = next(
+                (row for row in self.minted.values() if row["id"] == revoked[1]), None
+            )
+            if row is None:
+                return 404, {"error": "unknown token"}
+            row["revoked"] = True
+            return 200, {"ok": True}
         matched = USER_PATH.match(path)
         user = self.by_id(matched[1]) if matched else None
         if user is None:
@@ -144,6 +227,42 @@ class Daemon:
         else:
             user["env_scopes"] = body["environments"]
         return 200, {"ok": True}
+
+    def save(self, body: dict, caller: dict):
+        """A save that changes nothing adds no version: 200, not 201. A
+        change, or a save of a retired SLO, is a new draft of the caller."""
+        state = self.states.get(body["id"])
+        if self.slos.get(body["id"]) == body and state["status"] != "retired":
+            return 200, {"id": body["id"], "status": state["status"], "added": False}
+        self.slos[body["id"]] = body
+        self.states[body["id"]] = {
+            "status": "draft",
+            "saved_by": caller["username"],
+            "decided_by": None,
+        }
+        return 201, {"id": body["id"], "status": "draft", "added": True}
+
+    def slo_route(self, method: str, slo_id: str, activate: bool, caller: dict):
+        """GET an SLO, or activate it: an approver of its environment who
+        did not save the draft."""
+        slo = self.slos.get(slo_id)
+        scopes = caller["env_scopes"]
+        if slo is None or (scopes and slo["environment"] not in scopes):
+            return 404, {"error": f"no SLO {slo_id}"}
+        state = self.states[slo_id]
+        if not activate:
+            # As GET /api/slos/{id} of tumultd: the newest version under slo.
+            return 200, {
+                "slo": {"id": slo_id, "environment": slo["environment"], **state},
+                "versions": [],
+            }
+        if method != "POST" or not _at_least(caller, "approver"):
+            return 403, {"error": "approver only"}
+        if state["status"] == "draft" and not self.keep_drafts:
+            if state["saved_by"] == caller["username"]:
+                return 409, {"error": "the one who saved the draft may not activate it"}
+            state.update(status="active", decided_by=caller["username"])
+        return 200, {"id": slo_id, "status": state["status"]}
 
 
 @pytest.fixture
@@ -430,7 +549,7 @@ def test_an_slo_file_setup_cannot_read_stops_setup_and_names_it(tmp_path, daemon
     assert daemon.slos == {}
 
 
-def test_main_saves_the_slos_of_its_folder_after_the_users(
+def test_main_saves_the_slos_of_its_folder_after_the_users_and_the_reviewer_activates_them(
     tmp_path, daemon, monkeypatch, capsys
 ):
     monkeypatch.setattr(lab_setup, "LAB_OWNER", OWNER)
@@ -438,15 +557,29 @@ def test_main_saves_the_slos_of_its_folder_after_the_users(
     monkeypatch.setenv("KRONIKA_URL", daemon.url)
     monkeypatch.setenv("KRONIKA_ADMIN_TOKEN", ADMIN)
     monkeypatch.setenv("LAB_TOKEN_DIR", str(tmp_path / "tokens"))
+    monkeypatch.setenv("LAB_LEARNER_PASSWORD", PASSWORDS["learner"])
+    monkeypatch.setenv("LAB_REVIEWER_PASSWORD", PASSWORDS["reviewer"])
+    monkeypatch.setenv("KRONIKA_INGEST_TOKEN", INGEST)
     (tmp_path / "tokens").mkdir()
     monkeypatch.setenv("LAB_SLO_DIR", str(slo_folder(tmp_path / "slos")))
     lab_setup.main()
     lines = capsys.readouterr().out.splitlines()
-    assert lines[-1] == (
+    # The traffic of each SLO comes before any SLO is saved.
+    assert lines[-7] == (
+        "lab-setup: sent 14 days of made-up traffic of chaos-target for the SLO "
+        "lab-teaching-api-availability, with one bad day 3 days ago"
+    )
+    assert len(daemon.traces) == 3 * 14
+    assert lines[-4] == (
         "lab-setup: saved the SLO lab-teaching-api-availability as a draft in "
         "environment lab"
     )
+    assert lines[-1] == (
+        "lab-setup: reviewer activated the SLO lab-teaching-api-availability "
+        "in environment lab"
+    )
     assert len(daemon.slos) == 3
+    assert {state["status"] for state in daemon.states.values()} == {"active"}
 
 
 def test_main_without_a_folder_of_slos_says_it_saves_none(
@@ -463,3 +596,436 @@ def test_main_without_a_folder_of_slos_says_it_saves_none(
         "lab-setup: saved no SLO: LAB_SLO_DIR names no folder"
     )
     assert daemon.slos == {}
+
+
+def set_up(daemon: Daemon, tmp_path: Path, passwords=PASSWORDS) -> list[str]:
+    """What setup does at a start: the users and tokens, then the made-up
+    traffic of each lab SLO, then the SLOs saved and activated."""
+    tokens = tmp_path / "tokens"
+    tokens.mkdir(exist_ok=True)
+    folder = tmp_path / "slos"
+    if not folder.exists():
+        slo_folder(folder)
+    said = provide(daemon, tokens, passwords)
+    said += lab_setup.send_traffic(daemon.url, ADMIN, INGEST, folder, NOW_S)
+    said += lab_setup.save_slos(daemon.url, ADMIN, folder)
+    return said + lab_setup.activate_slos(daemon.url, ADMIN, folder)
+
+
+def test_the_reviewer_activates_each_lab_slo_that_admin_saved(tmp_path, daemon):
+    said = set_up(daemon, tmp_path)
+    assert {
+        slo_id: (state["status"], state["saved_by"], state["decided_by"])
+        for slo_id, state in daemon.states.items()
+    } == {slo_id: ("active", "admin", "reviewer") for slo_id in LAB_SLO_IDS}
+    assert said[-3:] == [
+        f"reviewer activated the SLO {slo_id} in environment lab"
+        for slo_id in LAB_SLO_IDS
+    ]
+
+
+def test_the_token_of_the_reviewer_is_short_lived_revoked_and_never_written(
+    tmp_path, daemon
+):
+    before = time.time_ns()
+    set_up(daemon, tmp_path)
+    reviewer = daemon.users["reviewer"]["id"]
+    rows = [row for row in daemon.minted.values() if row["user_id"] == reviewer]
+    assert len(rows) == 1
+    assert rows[0]["revoked"] is True
+    assert before < rows[0]["expires_at_ns"] <= time.time_ns() + 300 * 10**9
+    # The labs never get a token of reviewer: the sign-off stays a person's.
+    assert sorted(path.name for path in (tmp_path / "tokens").iterdir()) == [
+        "lab-runner.token",
+        "learner.token",
+    ]
+
+
+def test_a_second_setup_keeps_the_active_slos_and_mints_no_token_of_reviewer(
+    tmp_path, daemon
+):
+    set_up(daemon, tmp_path)
+    minted = len(daemon.minted)
+    daemon.calls.clear()
+    said = set_up(daemon, tmp_path)
+    assert len(daemon.minted) == minted
+    assert not [call for call in daemon.calls if call[1].endswith("/activate")]
+    assert said[-3:] == [f"kept the active SLO {slo_id}" for slo_id in LAB_SLO_IDS]
+    assert {state["status"] for state in daemon.states.values()} == {"active"}
+
+
+def test_setup_after_a_reset_of_krönika_activates_the_slos_again(tmp_path, daemon):
+    set_up(daemon, tmp_path)
+    fresh = Daemon()
+    try:
+        said = set_up(fresh, tmp_path)
+        assert {state["status"] for state in fresh.states.values()} == {"active"}
+        assert said[-1] == (
+            "reviewer activated the SLO lab-teaching-api-availability in "
+            "environment lab"
+        )
+    finally:
+        fresh.close()
+
+
+def test_a_changed_slo_file_is_a_new_draft_that_the_reviewer_activates(
+    tmp_path, daemon
+):
+    set_up(daemon, tmp_path)
+    checkout = tmp_path / "slos" / "checkout.slo.yaml"
+    checkout.write_text(checkout.read_text().replace("target: 0.995", "target: 0.99"))
+    said = set_up(daemon, tmp_path)
+    assert said[-3:] == [
+        "reviewer activated the SLO lab-checkout-availability in environment lab",
+        "kept the active SLO lab-orders-availability",
+        "kept the active SLO lab-teaching-api-availability",
+    ]
+    assert daemon.states["lab-checkout-availability"]["status"] == "active"
+
+
+def test_without_a_user_reviewer_setup_activates_nothing_and_says_so(tmp_path, daemon):
+    said = set_up(daemon, tmp_path, {"learner": PASSWORDS["learner"]})
+    assert {state["status"] for state in daemon.states.values()} == {"draft"}
+    assert said[-1] == (
+        "did not activate the SLOs lab-checkout-availability, "
+        "lab-orders-availability, lab-teaching-api-availability: there is no "
+        "user reviewer (make demo writes LAB_REVIEWER_PASSWORD to .env)"
+    )
+
+
+def test_a_refused_activation_stops_setup_and_the_token_is_still_revoked(
+    tmp_path, daemon
+):
+    daemon.refuse[("POST", "/api/slos/lab-orders-availability/activate")] = 409
+    with pytest.raises(RuntimeError) as refused:
+        set_up(daemon, tmp_path)
+    assert str(refused.value) == (
+        "Krönika refused to activate the SLO lab-orders-availability as "
+        "reviewer: HTTP 409: refused by the test"
+    )
+    assert [row["revoked"] for row in daemon.minted.values()][-1] is True
+
+
+def test_an_activation_whose_answer_does_not_say_active_stops_setup(tmp_path, daemon):
+    daemon.keep_drafts = True
+    with pytest.raises(RuntimeError) as refused:
+        set_up(daemon, tmp_path)
+    assert str(refused.value) == (
+        "Krönika refused to activate the SLO lab-checkout-availability as "
+        "reviewer: HTTP 200: it says draft, not active"
+    )
+
+
+def test_an_slo_file_of_another_environment_is_refused_before_any_save(
+    tmp_path, daemon
+):
+    folder = slo_folder(tmp_path / "slos")
+    orders = folder / "orders.slo.yaml"
+    orders.write_text(
+        orders.read_text().replace("environment: lab", "environment: demo")
+    )
+    for step in (lab_setup.save_slos, lab_setup.activate_slos):
+        with pytest.raises(RuntimeError) as refused:
+            step(daemon.url, ADMIN, folder)
+        assert str(refused.value) == (
+            "cannot read the SLO file orders.slo.yaml: it names the environment "
+            "demo, and a lab SLO is of the environment lab"
+        )
+    assert daemon.slos == {}
+
+
+def test_each_lab_slo_serves_a_function_of_tumult_learning_lab():
+    org = yaml.safe_load((REPO / "demo/kronika/org.yaml").read_text())
+    entities = {item["name"]: item["lei"] for item in org["legal_entities"]}
+    functions = {item["id"]: item["lei"] for item in org["functions"]}
+    for path in LAB_SLOS.values():
+        slo = yaml.safe_load(path.read_text())
+        assert slo["environment"] == "lab"
+        assert functions[slo["function"]] == entities["Tumult Learning Lab"]
+
+
+@pytest.mark.parametrize(
+    "call,status,step",
+    [
+        (("GET", "/api/slos/lab-checkout-availability"), 404, "read the SLO"),
+        (("POST", "/api/tokens"), 403, "mint the token of reviewer"),
+        (("POST", "/api/tokens/token-2/revoke"), 500, "revoke the token of reviewer"),
+    ],
+)
+def test_a_refusal_while_activating_stops_setup_with_the_step(
+    tmp_path, daemon, call, status, step
+):
+    tokens = tmp_path / "tokens"
+    tokens.mkdir()
+    folder = slo_folder(tmp_path / "slos")
+    provide(daemon, tokens)
+    lab_setup.save_slos(daemon.url, ADMIN, folder)
+    daemon.refuse[call] = status
+    with pytest.raises(RuntimeError, match=f"Krönika refused to {step}.*HTTP {status}"):
+        lab_setup.activate_slos(daemon.url, ADMIN, folder)
+
+
+# The made-up traffic of the lab SLOs. Each request is read back from its
+# protobuf bytes here, field by field, as the OTLP/HTTP route reads it.
+
+DAYS = 14
+BAD_DAY = 3
+EVENTS_A_DAY = 288
+
+
+def _varint(data: bytes, at: int) -> tuple[int, int]:
+    value = shift = 0
+    while True:
+        byte = data[at]
+        at += 1
+        value |= (byte & 0x7F) << shift
+        shift += 7
+        if not byte & 0x80:
+            return value, at
+
+
+def fields(data: bytes) -> list[tuple[int, int | bytes]]:
+    """The number and the value of each field of a protobuf message."""
+    at, found = 0, []
+    while at < len(data):
+        tag, at = _varint(data, at)
+        number, wire = tag >> 3, tag & 7
+        value: int | bytes
+        if wire == 0:
+            value, at = _varint(data, at)
+        elif wire == 1:
+            value = int.from_bytes(data[at : at + 8], "little")
+            at += 8
+        else:
+            assert wire == 2, f"wire type {wire}"
+            size, at = _varint(data, at)
+            value = data[at : at + size]
+            assert len(value) == size, "a field runs past the end of the message"
+            at += size
+        found.append((number, value))
+    return found
+
+
+def attributes(pairs: list) -> dict:
+    """The attributes of a list of KeyValue messages."""
+    found = {}
+    for pair in pairs:
+        (_, key), (_, value) = fields(pair)
+        ((_, inner),) = fields(value)
+        found[key.decode()] = inner.decode() if isinstance(inner, bytes) else inner
+    return found
+
+
+def decoded(request: bytes) -> tuple[dict, list[dict]]:
+    """The attributes of the resource and the spans of one trace request."""
+    ((number, resource_spans),) = fields(request)
+    assert number == 1
+    (_, resource), (_, scope_spans) = fields(resource_spans)
+    spans = []
+    for _, span in fields(scope_spans):
+        got: dict[int, list] = {}
+        for key, value in fields(span):
+            got.setdefault(key, []).append(value)
+        spans.append(
+            {
+                "ids": (got[1][0], got[2][0]),
+                "parent": got.get(4),
+                "name": got[5][0].decode(),
+                "kind": got[6][0],
+                "start_ns": got[7][0],
+                "end_ns": got[8][0],
+                "error": 15 in got and fields(got[15][0]) == [(3, 2)],
+                **attributes(got[9]),
+            }
+        )
+    return attributes([value for _, value in fields(resource)]), spans
+
+
+def days_of(daemon: Daemon, slo_id: str) -> dict[int, tuple[dict, list[dict]]]:
+    """The requests setup sent for the SLO `slo_id`, by days ago."""
+    place = LAB_SLO_IDS.index(slo_id) * DAYS
+    sent = daemon.traces[place : place + DAYS]
+    return {
+        ago: decoded(body) for ago, body in zip(range(DAYS, 0, -1), sent, strict=True)
+    }
+
+
+def test_setup_sends_14_days_of_made_up_traffic_for_each_lab_slo_before_it_saves_them(
+    tmp_path, daemon
+):
+    said = set_up(daemon, tmp_path)
+    assert len(daemon.traces) == 3 * DAYS
+    posts = [path for method, path in daemon.calls if method == "POST"]
+    last_traffic = max(at for at, path in enumerate(posts) if path == "/v1/traces")
+    assert last_traffic < posts.index("/api/slos")
+    assert [line for line in said if line.startswith("sent ")] == [
+        f"sent 14 days of made-up traffic of {service} for the SLO {slo_id}, "
+        "with one bad day 3 days ago"
+        for service, slo_id in zip(
+            ["shop", "dr-orders", "chaos-target"], LAB_SLO_IDS, strict=True
+        )
+    ]
+
+
+def test_the_traffic_is_entry_spans_of_the_service_and_operation_of_each_slo_in_the_lab(
+    tmp_path, daemon
+):
+    lab_setup.send_traffic(
+        daemon.url, ADMIN, INGEST, slo_folder(tmp_path / "slos"), NOW_S
+    )
+    ids = set()
+    for path in LAB_SLOS.values():
+        slo = yaml.safe_load(path.read_text())
+        for ago, (resource, spans) in days_of(daemon, slo["id"]).items():
+            # The service and the environment the SLO selects, never demo.
+            assert resource == {
+                "service.name": slo["service"],
+                "deployment.environment.name": "lab",
+            }
+            first_ns = (NOW_S // DAY_S - ago) * DAY_S * 10**9
+            assert len(spans) == EVENTS_A_DAY
+            for span in spans:
+                # A root span of kind server, named as the operation the SLI reads.
+                assert [span["name"]] == slo["sli"]["operations"]
+                assert (span["kind"], span["parent"]) == (2, None)
+                assert first_ns <= span["start_ns"] < span["end_ns"]
+                assert span["start_ns"] < first_ns + DAY_S * 10**9
+                assert span["http.response.status_code"] in {200, 500}
+                assert span["error"] == (span["http.response.status_code"] == 500)
+                ids.add(span["ids"])
+    assert len(ids) == 3 * DAYS * EVENTS_A_DAY
+
+
+@pytest.mark.parametrize(
+    "slo_id,on_the_bad_day",
+    [
+        ("lab-checkout-availability", 12),
+        ("lab-orders-availability", 6),
+        ("lab-teaching-api-availability", 6),
+    ],
+)
+def test_only_the_bad_day_3_days_ago_has_failed_events(
+    tmp_path, daemon, slo_id, on_the_bad_day
+):
+    lab_setup.send_traffic(
+        daemon.url, ADMIN, INGEST, slo_folder(tmp_path / "slos"), NOW_S
+    )
+    found = {
+        ago: sum(span["error"] for span in spans)
+        for ago, (_, spans) in days_of(daemon, slo_id).items()
+    }
+    assert found == {
+        ago: on_the_bad_day if ago == BAD_DAY else 0 for ago in range(1, DAYS + 1)
+    }
+
+
+def test_a_second_setup_sends_no_second_copy_of_the_traffic(tmp_path, daemon):
+    set_up(daemon, tmp_path)
+    said = set_up(daemon, tmp_path)
+    assert len(daemon.traces) == 3 * DAYS
+    assert [line for line in said if line.startswith("sent ")] == [
+        f"sent no made-up traffic for the SLO {slo_id}: Krönika holds the SLO "
+        "already"
+        for slo_id in LAB_SLO_IDS
+    ]
+
+
+def test_setup_after_a_reset_of_krönika_sends_the_same_traffic_again(tmp_path, daemon):
+    set_up(daemon, tmp_path)
+    fresh = Daemon()
+    try:
+        set_up(fresh, tmp_path)
+        assert fresh.traces == daemon.traces
+    finally:
+        fresh.close()
+
+
+def test_without_the_ingest_token_setup_sends_no_traffic_and_says_why(tmp_path, daemon):
+    said = lab_setup.send_traffic(
+        daemon.url, ADMIN, "", slo_folder(tmp_path / "slos"), NOW_S
+    )
+    assert daemon.traces == []
+    assert said == [
+        "sent no made-up traffic: KRONIKA_INGEST_TOKEN is empty, so the window "
+        "of each lab SLO holds no event"
+    ]
+
+
+def test_an_slo_with_no_made_up_traffic_gets_none_and_setup_says_so(tmp_path, daemon):
+    folder = slo_folder(tmp_path / "slos")
+    orders = (folder / "orders.slo.yaml").read_text()
+    (folder / "zz-extra.slo.yaml").write_text(
+        orders.replace("id: lab-orders-availability", "id: lab-extra-availability")
+    )
+    said = lab_setup.send_traffic(daemon.url, ADMIN, INGEST, folder, NOW_S)
+    assert len(daemon.traces) == 3 * DAYS
+    assert said[-1] == (
+        "sent no made-up traffic for the SLO lab-extra-availability: setup makes "
+        "up traffic for the SLOs lab-checkout-availability, "
+        "lab-orders-availability and lab-teaching-api-availability only"
+    )
+
+
+@pytest.mark.parametrize(
+    "call,status,step",
+    [
+        (
+            ("POST", "/v1/traces"),
+            401,
+            "take the made-up traffic of the SLO lab-checkout-availability",
+        ),
+        (
+            ("GET", "/api/slos/lab-checkout-availability"),
+            500,
+            "read the SLO lab-checkout-availability",
+        ),
+    ],
+)
+def test_a_refusal_while_sending_traffic_stops_setup_before_any_slo_is_saved(
+    tmp_path, daemon, call, status, step
+):
+    daemon.refuse[call] = status
+    with pytest.raises(RuntimeError) as refused:
+        set_up(daemon, tmp_path)
+    assert str(refused.value) == (
+        f"Krönika refused to {step}: HTTP {status}: refused by the test"
+    )
+    assert daemon.slos == {}
+
+
+def test_write_traffic_writes_the_requests_setup_sends(tmp_path, daemon):
+    folder = slo_folder(tmp_path / "slos")
+    # An SLO setup makes up no traffic for gets no file.
+    orders = (folder / "orders.slo.yaml").read_text()
+    (folder / "zz-extra.slo.yaml").write_text(
+        orders.replace("id: lab-orders-availability", "id: lab-extra-availability")
+    )
+    out = tmp_path / "traffic"
+    lab_setup.main(["--write-traffic", str(folder), str(out), str(NOW_S)])
+    lab_setup.send_traffic(daemon.url, ADMIN, INGEST, folder, NOW_S)
+    names = [
+        f"{slo_id}.{ago:02d}-days-ago.pb"
+        for slo_id in LAB_SLO_IDS
+        for ago in range(DAYS, 0, -1)
+    ]
+    assert sorted(path.name for path in out.iterdir()) == sorted(names)
+    assert [(out / name).read_bytes() for name in names] == daemon.traces
+
+
+def test_an_slo_that_names_no_operation_gets_spans_named_as_its_service():
+    # Such an SLI reads every entry span of the service, whatever its name.
+    slo = {"id": "x", "service": "shop", "environment": "lab", "sli": {}}
+    request = lab_setup.day_request(slo, 0, BAD_DAY, NOW_S, 0)
+    resource, spans = decoded(request)
+    assert resource["service.name"] == "shop"
+    assert {span["name"] for span in spans} == {"shop"}
+    assert not any(span["error"] for span in spans)
+
+
+def test_setup_named_with_other_arguments_says_how_to_call_it(capsys):
+    with pytest.raises(SystemExit) as stopped:
+        lab_setup.main(["--write-traffic", "only-a-folder"])
+    assert stopped.value.code == 2
+    assert capsys.readouterr().err == (
+        "usage: lab_setup.py [--write-traffic SLO_DIR OUT_DIR NOW_S]\n"
+    )

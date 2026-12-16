@@ -1,14 +1,14 @@
 ---
 title: Read the evidence
 parent: The resilience lab
-grand_parent: Get started
+grand_parent: Learn labs
 nav_order: 4
 summary: "Read in Krönika what the resilience lessons left there: the failovers on the DR page, the SLO budget, the slow third party, the GameDay and the DORA rows"
 ---
 
 # Read the evidence
 
-The fifth and last lesson of [the resilience lab](resilience-lab.md).
+The fifth lesson of [the resilience lab](resilience-lab.md).
 Nothing runs. Evidence is the output of a test: the four lessons before
 left their runs in Krönika, under Tumult Learning Lab. You open the pages
 of Krönika that the lesson links to, read what each run left there, and
@@ -149,11 +149,11 @@ the questions with one answer not yet right. -->
 ## 10. Finish the lab
 
 When each answer is right, the page says **Lesson done. Every answer is
-right.**, and the card of the lesson says **Done**. This is the last
-lesson of the lab: **Back to all labs** takes you to the labs shell.
+right.**, and the card of the lesson says **Done**. **Next lesson: From
+budget to evidence** opens the last lesson of the lab.
 
 <!-- Screenshot to come: docs/images/3.0/screenshots/resilience-evidence-done.png,
-the lesson done, with Back to all labs. -->
+the lesson done, with Next lesson: From budget to evidence. -->
 
 ## When a page does not show your runs
 
@@ -171,6 +171,7 @@ Krönika. `make demo-reset` deletes them: then run the lessons again. See
 
 ## Next
 
-Go to another lab from <http://localhost:8088/>, or read
+Run the last lesson, [From budget to evidence](resilience-lesson-budget-to-evidence.md):
+the test advice of the SLO decides which test you run. Or read
 [GameDays](../guides/gamedays.md) and the
 [DORA score guide](../guides/dora-score.md).

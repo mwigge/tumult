@@ -343,7 +343,8 @@ fn assert_upgrades_to_a_fresh_lake(name: &str) {
             "30 incidents",
             "31 service changes",
             "32 roi imports",
-            "33 incident submission time"
+            "33 incident submission time",
+            "34 slo band at start"
         ],
         "the steps the open of the shape {name} ran"
     );

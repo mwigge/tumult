@@ -1,7 +1,7 @@
 ---
 title: Set an SLO and spend its budget
 parent: The performance lab
-grand_parent: Get started
+grand_parent: Learn labs
 nav_order: 7
 summary: "Pick the journey users care about, find its SLI with RED on your own baseline, and see what a load past the queue costs the SLO of the shop"
 ---
@@ -105,9 +105,11 @@ on a laptop:
 | Burn rate | About 160: at that pace the budget of 30 days is gone in about 4.5 hours |
 
 **The SLO lab-checkout-availability** says the result in words, and the
-command that gave it. The lesson breaks the SLO on purpose, so the run
-deviated; the checks of the lesson decide whether it is done. Every other
-lesson of the lab keeps the SLO: a slow checkout still works.
+command that gave it. Its line **Test advice of this run alone** reads
+freeze: the events of the run alone spent the whole budget. The lesson
+breaks the SLO on purpose, so the run deviated; the checks of the lesson
+decide whether it is done. Every other lesson of the lab keeps the SLO: a
+slow checkout still works.
 
 <!-- Screenshot to come: docs/images/3.0/screenshots/perf-slo-check.png,
 the line of the SLO check, missed, and the journal checks. -->
@@ -133,10 +135,15 @@ the output of tumult slo check in a terminal. -->
 
 Under **Saved in Krönika**, select **Open the run in Krönika**. Its panel
 **SLO budget** shows the share of the budget the run spent. The page
-**SLOs** of Krönika lists `lab-checkout-availability` as a draft of the
+**SLOs** of Krönika lists `lab-checkout-availability` as active in the
 environment `lab`, for Checkout, lab-0001, of Tumult Learning Lab, next
-to the SLOs of the DR lab and the chaos lab. The demo stack saves them at
-its start. The user `learner` sees them; Demo Firm counts none of them.
+to the SLOs of the DR lab and the chaos lab. The demo stack makes them
+active at its start: admin saves each SLO, and the user `reviewer`
+activates it, as the one who saves an SLO may not activate it. So they
+count for the DORA view of Tumult Learning Lab. The user `learner` sees
+them; Demo Firm counts none of them. The numbers of each SLO come from 14
+days of made-up traffic that the stack sends before it saves the SLO, with
+one bad day. A run of a lab does not change them.
 
 <!-- Screenshot to come: docs/images/3.0/screenshots/perf-slo-kronika.png,
 the SLO of the shop on the SLOs page of Krönika. -->

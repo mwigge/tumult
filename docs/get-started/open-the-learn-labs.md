@@ -1,7 +1,7 @@
 ---
 title: Open the learn labs
-parent: Get started
-nav_order: 6
+parent: Learn labs
+nav_order: 1
 summary: "Open the labs shell of the demo stack and run your first chaos lesson"
 ---
 
@@ -52,8 +52,7 @@ first step for a new learner, **The labs**, each card with what the lab
 teaches, and **Krönika**, where every run is saved. New here? Take the
 tour first: [Take the tour](take-the-tour.md).
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/labs-home.png, the home
-page of the labs shell, taken from the live stack by scripts/docs-shots. -->
+![The home page of the labs shell, taken from the live stack by scripts/docs-shots](../images/3.0/screenshots/labs-home.png)
 
 The page says "The labs did not answer" when the shell is up but cannot
 list its labs. Reload it. If nothing answers on 8088, run `make demo` again:
@@ -70,8 +69,7 @@ that did not pass), **Done** (a run that passed the checks of the lesson),
 or **Locked**, with the lesson to finish first. The lab keeps your progress
 when you reload the page or restart the stack.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/labs-chaos.png, the
-chaos lab with its four lesson cards and the progress of each. -->
+![The chaos lab with its four lesson cards and the progress of each](../images/3.0/screenshots/labs-chaos.png)
 
 ## 4. Predict, then run the first lesson
 
@@ -141,6 +139,9 @@ After the last lesson it is **Back to all labs**.
 - Set the lab back to its start: [Reset a lab](reset-a-lab.md).
 - Put a small shop under load: [The performance lab](performance-lab.md),
   at <http://localhost:8088/perf/>.
+- Go from an SLO to DORA evidence: read the test advice of an SLO, pick the
+  test it allows, and find the run in the DORA view, in
+  [From budget to evidence](resilience-lesson-budget-to-evidence.md).
 - Stop the stack and keep its data: `make demo-stop`.
 - Delete all the data of the stack and start again: `make demo-reset`.
 - The chaos lab also runs alone, without the demo stack, on

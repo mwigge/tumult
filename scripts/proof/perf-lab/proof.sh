@@ -32,8 +32,9 @@
 #      than 3 runs of each build). Krönika lists the shop in the environment
 #      lab on its Performance page; the DORA view of Tumult Learning Lab
 #      cites each run and that of Demo Firm does not. Krönika lists the SLO
-#      of each lab target as a draft of the environment lab for its function
-#      of Tumult Learning Lab, learner sees those three and no other, the
+#      of each lab target as active in the environment lab for its function
+#      of Tumult Learning Lab, saved by admin and activated by reviewer,
+#      learner sees those three and no other, the
 #      run of the SLO lesson holds what it cost the SLO, and Demo Firm cites
 #      no SLO of the labs. The last lesson, art9,
 #      runs nothing: it is open, links to the DORA view of Tumult Learning
@@ -41,7 +42,8 @@
 #      view counts each run for Checkout (lab-0001), passed at 100 % or, for
 #      a run that deviated, failed at 50 %, and no run for the other two
 #      functions; it does not apply to Demo Firm; and the user learner,
-#      naming no legal entity, gets the view of Tumult Learning Lab with it.
+#      naming no legal entity, gets the view of Tumult Learning Lab with it,
+#      a gap for the other two functions and a run of the shop to open.
 #      browser.py regression: the run of the regression lesson, opened from
 #      the history, shows its four steps, the two builds side by side, the
 #      verdict in words and the command, also at 390 px, and its next step
@@ -49,7 +51,8 @@
 #      browser.py slo: the SLO lesson, a journey users do not take refused,
 #      the checkout picked, the candidate SLIs of the baseline with RED, the
 #      SLO file of the shop, a prediction, a run of 48 users, and the line
-#      of the SLO check: missed, with its command; the page at 390 px.
+#      of the SLO check: missed, with its command, and the line of the test
+#      advice of the run alone: freeze; the page at 390 px.
 #      browser.py art9: the last lesson, its link to Krönika, the sign in
 #      of learner, the row of Art. 9 and its evidence panel, a wrong answer
 #      then each answer right, the lesson done, and the page at 390 px.

@@ -26,3 +26,6 @@ mod rts_tests;
 
 #[path = "slo_evaluation/impact_tests.rs"]
 mod impact_tests;
+
+#[path = "slo_evaluation/advice_tests.rs"]
+mod advice_tests;

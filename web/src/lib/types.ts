@@ -175,6 +175,11 @@ export interface EvidenceSlo {
     projected_downtime_s: number | null;
     /** `null`: the run saw no outage. */
     rts: RtsReading | null;
+    /**
+     * The band of the test advice of the SLO when the run started. `null`:
+     * the run kept none. Absent from a daemon before 3.1.1.
+     */
+    band_at_start?: TestBand | null;
 }
 
 /** One window of a load. The load tool tells the counts of some windows only. */
@@ -1946,6 +1951,24 @@ export interface DoraEvidenceRow {
     age_days: number;
     outcome: string;
     v: number;
+    /**
+     * What the run cost each active SLO it named, in the rows of Art. 24 and
+     * 25. Absent for a run that named none, and from a daemon older than 3.1.1.
+     */
+    slos?: DoraSloCost[];
+}
+
+/** What a run cost an active SLO it named: why the test ran then, and what it cost. */
+export interface DoraSloCost {
+    slo_id: string;
+    name: string;
+    /**
+     * The test advice band of the SLO when the run started (`room`, `care`,
+     * `protect` or `freeze`); null when it was not kept.
+     */
+    band_at_start: string | null;
+    /** The share of the error budget of one window the run burned; null when not read. */
+    budget_burned: number | null;
 }
 
 export interface DoraRequirementCell {
@@ -2678,6 +2701,41 @@ export interface SloSummary {
     saved_by: string;
     saved_at_ns: number;
     evaluation: SloEvaluation;
+    /** How hard to test the SLO now, read from the error budget of its window. */
+    test_advice: TestAdvice;
+}
+
+/**
+ * How hard an SLO may be tested now, from its error budget: `TestBand` in
+ * `tumult-core/src/slo/advice.rs`.
+ */
+export type TestBand = 'room' | 'care' | 'protect' | 'freeze';
+
+/** The test advice of an SLO over its window, with the numbers it was read from. */
+export interface TestAdvice {
+    /** `null` when the window holds no event; the reason then says so. */
+    band: TestBand | null;
+    /** Why, in one plain sentence with the numbers that chose the band. */
+    reason: string;
+    budget_left: number | null;
+    burn_rate: number | null;
+}
+
+/** A run that named an SLO, with what it cost it: a row of `GET /api/slos/{id}/runs`. */
+export interface SloTestRun {
+    run_id: string;
+    /** The name of the experiment of the run. */
+    experiment: string | null;
+    started_at_ns: number;
+    /** How the run ended, in the spelling of the journal, such as `deviated`. */
+    status: string | null;
+    /** What that ending says about the system: `RunVerdict` of the lake. */
+    verdict: 'pass' | 'fail' | 'no_evidence' | null;
+    /** The band of the test advice of the SLO when the run started; `null` when the run kept none. */
+    band_at_start: TestBand | null;
+    /** The share of the error budget of one window the run spent; `null` with no event. */
+    budget_burned: number | null;
+    bad_events: number | null;
 }
 
 /** The operations of an SLO that match no event of its window. */

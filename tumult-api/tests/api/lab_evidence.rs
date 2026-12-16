@@ -107,15 +107,27 @@ const LATE_DAY_NS: i64 = 1_764_547_200 * NS;
 /// of the lesson, filled in as the lab fills it in. Its run id, and the
 /// body to post.
 fn perf_lab_run(lesson: &str, hours: i64) -> (String, Value) {
+    perf_lab_run_at(lesson, LATE_DAY_NS + hours * 3_600 * NS, None)
+}
+
+/// The run of the performance lesson `lesson` as `perf_lab_run` builds it,
+/// started at `started_at_ns`. With `advice`, each SLO the run names gets
+/// it as its test advice when the run started, as `tumult run` reads it
+/// from Krönika.
+fn perf_lab_run_at(lesson: &str, started_at_ns: i64, advice: Option<&Value>) -> (String, Value) {
     let lab = Path::new(env!("CARGO_MANIFEST_DIR")).join("../perf-lab");
     let path = lab.join(format!("tests/journals/{lesson}.journal.toon"));
     let recorded = tumult_core::journal::read_journal(&path).unwrap();
-    let started_at_ns = LATE_DAY_NS + hours * 3_600 * NS;
-    let journal = tumult_core::types::Journal {
+    let mut journal = tumult_core::types::Journal {
         started_at_ns,
         ended_at_ns: started_at_ns + (recorded.ended_at_ns - recorded.started_at_ns),
         ..recorded
     };
+    if let Some(given) = advice {
+        for impact in &mut journal.slo_impacts {
+            impact.advice_at_start = Some(serde_json::from_value(given.clone()).unwrap());
+        }
+    }
     let text = std::fs::read_to_string(lab.join(format!("perflab/experiments/{lesson}.toon")))
         .unwrap()
         .replace("${shop}", "http://shop:5000")
@@ -484,4 +496,51 @@ async fn a_learner_who_names_no_legal_entity_reads_the_dora_view_of_the_lab() {
         .unwrap_or_else(|| panic!("no Art. 9 row in {view}"));
     let best = art9["evidence"]["id"].as_str().unwrap();
     assert!(runs.iter().any(|(_, id)| id == best), "{art9}");
+}
+
+/// Lesson 7 of the performance lab in the demo stack, as the learner meets
+/// it: `lab-setup` sent the made-up traffic of the three lab targets and
+/// `reviewer` activated their SLOs, then `lab-runner` sent the run of each
+/// lesson that runs, ten minutes apart, the run of the SLO lesson with the
+/// test advice of its SLO at the start. The traffic puts Lab orders and
+/// Teaching API in the view of a user of the environment `lab`. Neither
+/// holds a load run, so the row has a gap for both. Its column Evidence
+/// still opens the runs of the shop, which Checkout holds.
+#[tokio::test]
+async fn the_art_9_row_links_the_runs_of_the_shop_while_the_lab_targets_send_traffic() {
+    let srv = demo_stack_server().await;
+    let pages = crate::lab_slo_traffic::set_up(&srv, now_ns() / NS).await;
+    let checkout = crate::lab_slo_traffic::page(&pages, "lab-checkout-availability");
+    let advice = &checkout["slo"]["test_advice"];
+    let runner = add_scoped_token(&srv, "lab-runner", "operator", &[]).await;
+    let reader = add_scoped_token(&srv, "lab-reader", "operator", &["lab"]).await;
+    let start_ns = now_ns() - 3 * 3_600 * NS;
+    let mut runs = Vec::new();
+    for (step, lesson) in (0_i64..).zip(PERF_LESSONS.iter().chain(&["slo"])) {
+        let started_at_ns = start_ns + step * 10 * 60 * NS;
+        let (id, body) = perf_lab_run_at(lesson, started_at_ns, Some(advice));
+        let (status, answer) = post_auth(&srv.base, "/api/import/journal", &runner, body).await;
+        assert_eq!(
+            (status, &answer["ingested"]),
+            (200, &json!(true)),
+            "{answer}"
+        );
+        runs.push(id);
+    }
+
+    let (status, view) = get_auth(&srv.base, "/api/dora", &reader).await;
+    assert_eq!(status, 200, "{view}");
+    assert_eq!(view["lei"], LAB_LEI);
+    let art9 = view["expectations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["id"] == "rts1774.art9")
+        .unwrap_or_else(|| panic!("no Art. 9 row in {view}"));
+    assert_eq!(art9["short"], json!(["lab-0002", "lab-0003"]), "{art9}");
+    assert_eq!(art9["actual_text"], "insufficient", "{art9}");
+    let linked = art9["evidence"]["id"]
+        .as_str()
+        .unwrap_or_else(|| panic!("no evidence to open in {art9}"));
+    assert!(runs.iter().any(|id| id == linked), "{art9}");
 }

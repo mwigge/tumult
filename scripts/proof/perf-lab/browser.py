@@ -17,7 +17,8 @@ perf-regression-verdict.png and perf-regression-phone.png into OUT.
 journey users do not take and is told so, picks the checkout, reads the
 candidate SLIs of its baseline with RED and the SLO file of the shop,
 predicts, and runs the lesson. The verdict says that the run missed the SLO
-of the shop, with the command that checked it. Then the lesson on a phone.
+of the shop, with the command that checked it, and the test advice of the
+run alone says freeze, as its budget is spent. Then the lesson on a phone.
 It takes perf-slo.png, perf-slo-journey.png, perf-slo-red.png,
 perf-slo-file.png, perf-slo-run.png, perf-slo-check.png and
 perf-slo-phone.png into OUT.
@@ -25,10 +26,11 @@ perf-slo-phone.png into OUT.
 `art9`, after `slo`: the learner opens the last lesson, which runs
 nothing, follows its link to the DORA view of Tumult Learning Lab in
 Krönika, signs in as the user learner, finds the row of RTS 2024/1774
-Art. 9 and opens its evidence: the runs of the shop under Checkout
-(lab-0001), none under the other two functions. Back in the lab it answers
-the questions, one wrong first, then each right, and the lesson is done.
-Then the lesson on a phone. It takes perf-art9.png, kronika-art9-view.png,
+Art. 9, insufficient with a gap for the other two functions, and opens its
+evidence: the runs of the shop under Checkout (lab-0001), none under the
+other two functions. Back in the lab it answers the questions, one wrong
+first, then each right, and the lesson is done. Then the lesson on a
+phone. It takes perf-art9.png, kronika-art9-view.png,
 kronika-art9-row.png, kronika-art9-panel.png, perf-art9-answers.png,
 perf-art9-done.png and perf-art9-phone.png into OUT. To sign in, admin
 gives learner a new one-time password with the token of admin in the .env
@@ -66,6 +68,12 @@ SLO_ANSWER = (
 )
 # How long a run of the SLO lesson may take, in milliseconds.
 SLO_RUN_MS = 240_000
+# The test advice of a run that missed the SLO: the events of the run alone
+# spent the budget.
+FREEZE = (
+    "The error budget is spent: inject no fault in this environment and only "
+    "verify fixes."
+)
 LAB_LEI = "TMLT00LEARNLAB000165"
 MANIFEST = Path(__file__).resolve().parents[3] / "perf-lab/perflab/lessons.json"
 OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -216,7 +224,7 @@ def slo(browser: Browser, page: Page, out: Path) -> None:
     page.locator("#slo-text").screenshot(path=str(out / "perf-slo-file.png"))
     page.locator("#run-start").click()
     expect(page.locator("#run-status")).to_have_text("running")
-    expect(page.locator("#slo-check .tag")).to_have_text("Wait")
+    expect(page.locator("#slo-check .slo-result .tag")).to_have_text("Wait")
     page.locator("#run-panel").screenshot(path=str(out / "perf-slo-run.png"))
     # The run misses the SLO on purpose; its checks say the lesson is done.
     expect(page.locator("#run-status")).to_have_text("completed", timeout=SLO_RUN_MS)
@@ -224,8 +232,12 @@ def slo(browser: Browser, page: Page, out: Path) -> None:
     expect(line.get_by_role("heading")).to_have_text(
         "The SLO lab-checkout-availability"
     )
-    expect(line.locator(".tag")).to_have_text("Missed")
-    expect(line).to_contain_text("below the target of 99.5 %")
+    verdict = line.locator(".slo-result")
+    expect(verdict.locator(".tag")).to_have_text("Missed")
+    expect(verdict).to_contain_text("below the target of 99.5 %")
+    advice = line.locator(".slo-advice")
+    expect(advice.locator(".tag")).to_have_text("freeze")
+    expect(advice).to_have_text(f"freeze Test advice of this run alone: {FREEZE}")
     expect(line.locator("code")).to_have_text(
         "tumult slo check checkout.slo.yaml --journal journal.toon"
     )
@@ -324,6 +336,11 @@ def read_the_row(kronika: Page, out: Path) -> None:
     )
     expect(row).to_contain_text("RTS 2024/1774 Art. 9")
     expect(row).to_contain_text("house scope")
+    # The made-up traffic of lab-setup puts Lab orders and Teaching API in
+    # the view. Neither has a load test, so the row reads insufficient with a
+    # gap for both, and its evidence still opens the runs of the shop.
+    expect(row).to_contain_text("insufficient")
+    expect(row).to_contain_text("lab-0002, lab-0003")
     row.screenshot(path=str(out / "kronika-art9-row.png"))
     row.locator("button.link").click()
     drawer = kronika.get_by_test_id("evidence-drawer")
@@ -340,11 +357,14 @@ def read_the_row(kronika: Page, out: Path) -> None:
         expect(failed.nth(place)).to_contain_text("50 %")
     expect(checkout).to_contain_text("lab perf baseline at 4 users on build 1.0.0")
     # Only Checkout holds the perf runs: no other function of the drawer
-    # lists one, whether the row shows that function or not.
+    # lists one, and the other two have no record at all.
     others = drawer.locator(
         "section", has_not=kronika.locator("h3", has_text="lab-0001")
     )
     expect(others.locator("tbody tr", has_text="lab perf")).to_have_count(0)
+    for function in ("lab-0002", "lab-0003"):
+        empty = drawer.locator("section", has=kronika.locator("h3", has_text=function))
+        expect(empty).to_contain_text("No record on file for this function.")
     drawer.screenshot(path=str(out / "kronika-art9-panel.png"))
 
 

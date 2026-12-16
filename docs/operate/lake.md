@@ -17,7 +17,7 @@ it, how a new build upgrades it, and why only one process writes it.
 |---|---|
 | The lake | `TUMULT_LAKE_PATH`, by default `~/.tumult/lake.duckdb` |
 | The writer lock | The lake path with `.lock` added: `lake.duckdb.lock` |
-| The copy before an upgrade | The lake path with both versions added: `lake.duckdb.v28-to-v33.bak` |
+| The copy before an upgrade | The lake path with both versions added: `lake.duckdb.v33-to-v34.bak` |
 | Files of manual records | The `attachments` folder next to the lake |
 
 Only the owner can read the folder of the lake. DuckDB does not encrypt
@@ -25,7 +25,7 @@ the file, so keep it on an encrypted disk.
 
 ## The schema version
 
-The tables of the lake have a version. Tumult 3.1.0 writes schema v33.
+The tables of the lake have a version. Tumult 3.1.1 writes schema v34.
 
 | Tumult | Schema |
 |---|---|
@@ -37,6 +37,7 @@ The tables of the lake have a version. Tumult 3.1.0 writes schema v33.
 | 3.0.4 to 3.0.6 | v26 |
 | 3.0.7 to 3.0.9 | v28 |
 | 3.0.10 to 3.1.0 | v33 |
+| 3.1.1 | v34 |
 
 `GET /readyz` shows the version as `schema`. Each open logs it in the event
 `lake.store.opened`. Two tables keep it:
@@ -84,7 +85,7 @@ flowchart TD
   ledger -->|"yes"| missing{"Steps missing?"}
   missing -->|"none"| refresh["Make the views again"]
   missing -->|"yes, on a new lake"| steps
-  missing -->|"yes, on an older lake"| copy["Copy the file:<br/>lake.duckdb.v28-to-v33.bak"]
+  missing -->|"yes, on an older lake"| copy["Copy the file:<br/>lake.duckdb.v33-to-v34.bak"]
   copy --> steps["Run each step in one transaction,<br/>with its ledger row and version"]
   steps --> refresh
   refresh --> open(["Lake open"])
@@ -109,7 +110,7 @@ Before you start a new build on a lake you keep:
 2. Back up: `tumult store backup --output <dir>`. The copy is on the same
    disk as the lake, so it does not replace a backup.
 3. Start the new build. Its first open copies the lake, then upgrades it.
-4. Check `GET /readyz`: `"schema": 33`.
+4. Check `GET /readyz`: `"schema": 34`.
 
 ## When an upgrade fails
 
@@ -117,10 +118,10 @@ The daemon and the CLI log the error and stop with exit code `1`.
 
 | The error says | Why | What to do |
 |---|---|---|
-| `lake schema v34 is newer than this build supports (v33)` | A later build upgraded the lake. | Start that build. Or go back to the copy or a backup made before the upgrade. |
+| `lake schema v35 is newer than this build supports (v34)` | A later build upgraded the lake. | Start that build. Or go back to the copy or a backup made before the upgrade. |
 | `lake schema step 28 (score input history) failed, and the lake stays as it was before the step` | The step met an error. Its transaction rolled back. The steps before it are kept. | Read the cause at the end of the message, fix it, and start again. To run the older build, go back to the copy. |
 | `could not copy the lake to ... before the upgrade` | No disk space, or the folder is not writable. | Free space or fix the folder, then start again. No step ran. |
-| `lake schema step 34 (...) is in the ledger, but this build does not know it` | A later build ran a step that this build lacks. | Start the build that upgraded the lake, or restore a backup made before it. |
+| `lake schema step 35 (...) is in the ledger, but this build does not know it` | A later build ran a step that this build lacks. | Start the build that upgraded the lake, or restore a backup made before it. |
 | `lake schema step 27 (break glass default) was applied from other SQL than this build holds` | The build is not a release, or the lake was changed by hand. | Start a released build. A step never changes once it shipped. |
 | `the lake at ... is in use by another Tumult process` | Another process holds the writer lock. | See [one writer per lake](#one-writer-per-lake). |
 

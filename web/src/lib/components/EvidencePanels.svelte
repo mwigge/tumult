@@ -21,7 +21,7 @@
         steadyState,
         stepOffset,
     } from '#lib/evidence.js';
-    import { rtsFacts, rtsLimbRows, rtsVerdict, sloRows } from '#lib/slo-budget.js';
+    import { rtsFacts, rtsLimbRows, rtsVerdict, showsBand, sloRows } from '#lib/slo-budget.js';
     import type { RunEvidence } from '#lib/types.js';
     import Badge from './Badge.svelte';
     import EChart from './EChart.svelte';
@@ -129,17 +129,20 @@
 
     {@const slos = sloRows(evidence)}
     {#if slos.length > 0}
+        {@const band = showsBand(slos)}
         <div class="panel block" data-testid="evidence-slos" data-scroll>
             <h2>SLO budget ({slos.length})</h2>
             <p class="note lead">
                 What this run cost each SLO its objectives name. A run is shorter than the window of
                 an SLO, so it shows the cost, not whether the SLO is met.
+                {#if band}The band at start is the test advice of the SLO when the run started.{/if}
             </p>
             <table class="data" aria-label="SLO budget">
                 <thead>
                     <tr>
                         <th>SLO</th><th>Objectives</th><th>Bad events</th><th>Budget burned</th>
                         <th>Downtime seen</th>
+                        {#if band}<th>Band at start</th>{/if}
                     </tr>
                 </thead>
                 <tbody>
@@ -150,6 +153,15 @@
                             <td class="mono">{row.bad}</td>
                             <td class="mono">{row.budget}</td>
                             <td class="mono">{row.downtime}</td>
+                            {#if band}
+                                <td>
+                                    {#if row.band}
+                                        <Badge kind="advice" value={row.band} />
+                                    {:else}
+                                        —
+                                    {/if}
+                                </td>
+                            {/if}
                         </tr>
                     {/each}
                 </tbody>

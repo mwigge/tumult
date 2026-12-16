@@ -39,7 +39,9 @@ whole outage (`windows.cover_outage`). Each SLO an objective names
 (`slo_impacts`) gives `slo.<SLO id>.budget_burned`, `.downtime_seen_s`,
 `.bad_events`, `.valid_events` and `.rts_met`: whether the outage, handled
 as fast as in the run, meets the criterion of RTS 2024/1772 Art. 9(3),
-None when the run cannot tell.
+None when the run cannot tell. `.band_at_start` is the band of the test
+advice the SLO had when the run started (`advice_at_start`), None when the
+run could not read the budget of the SLO.
 
 A lab that runs `tumult gameday run` judges the journal of the GameDay. It
 gives the score of the day and its parts (`gameday.score`,
@@ -224,6 +226,10 @@ def _slo_costs(journal: dict[str, Any]) -> dict[str, object]:
         rts = impact.get("rts")
         found[f"{name}.rts_met"] = (
             rts.get("criterion_met") if isinstance(rts, dict) else None
+        )
+        advice = impact.get("advice_at_start")
+        found[f"{name}.band_at_start"] = (
+            advice.get("band") if isinstance(advice, dict) else None
         )
     return found
 

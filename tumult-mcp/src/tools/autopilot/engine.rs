@@ -254,6 +254,9 @@ pub(super) fn assemble_candidates(
             } else {
                 None
             },
+            // A playbook is given no SLO, so one that names an SLO is refused
+            // before its first step: no SLO can hold it here.
+            slo_freeze_hold: None,
         };
 
         let key = class_key(&candidate.plugin, &candidate.action, tier.as_deref());
@@ -362,6 +365,9 @@ pub(super) fn assemble_candidates(
                 } else {
                     None
                 },
+                // A playbook is given no SLO, so one that names an SLO is refused
+                // before its first step: no SLO can hold it here.
+                slo_freeze_hold: None,
             };
             let key = class_key(
                 &candidate.plugin,
@@ -467,6 +473,9 @@ pub(super) fn regate_decision(
         } else {
             None
         },
+        // A playbook is given no SLO, so one that names an SLO is refused
+        // before its first step: no SLO can hold it here.
+        slo_freeze_hold: None,
     };
 
     let key = class_key(

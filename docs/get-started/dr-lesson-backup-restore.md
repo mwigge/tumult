@@ -1,7 +1,7 @@
 ---
 title: Back up and restore
 parent: The DR lab
-grand_parent: Get started
+grand_parent: Learn labs
 nav_order: 1
 summary: "Back up the orders database, lose it, restore it, and read the RTO and the RPO of the restore"
 ---

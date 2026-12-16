@@ -1,8 +1,11 @@
+import { readFileSync } from 'node:fs';
+
 import { describe, expect, it } from 'vitest';
 
 import {
     ALERT_PRESETS,
     alertText,
+    bandText,
     blankDraft,
     budgetText,
     budgetTime,
@@ -12,13 +15,16 @@ import {
     keptText,
     mayDecide,
     maySave,
+    NAME_AN_SLO_URL,
     percent,
     sloHref,
     specOf,
+    testRows,
+    testThisSli,
     unmatchedText,
     windowText,
 } from './slos';
-import type { MeResponse, Role, SloSpec } from './types';
+import type { MeResponse, Role, SloSpec, SloTestRun } from './types';
 
 /** A person who signed in with `role`. */
 const signedIn = (role: Role): MeResponse => ({ auth_required: true, authenticated: true, role });
@@ -319,5 +325,107 @@ describe('an SLO whose operations match no event', () => {
                 'and the histogram has no point of the service in the window. Check the ' +
                 'service, the environment and the histogram of the SLO.',
         );
+    });
+});
+
+/** A run that named the SLO, with what it cost it. */
+function tested(run_id: string, more: Partial<SloTestRun> = {}): SloTestRun {
+    return {
+        run_id,
+        experiment: 'Orders go down',
+        started_at_ns: 1_765_000_000_000_000_000,
+        status: 'completed',
+        verdict: 'pass',
+        band_at_start: 'room',
+        budget_burned: 0.0125,
+        bad_events: 3,
+        ...more,
+    };
+}
+
+describe('the test advice of an SLO', () => {
+    it('names the band, and says when the window gives none', () => {
+        const bands = ['room', 'care', 'protect', 'freeze'] as const;
+        expect(bands.map(bandText)).toEqual(['room', 'care', 'protect', 'freeze']);
+        expect(bandText(null)).toBe('no band');
+    });
+});
+
+describe('the tests of an SLO', () => {
+    it('gives each run a row that opens the run, with its verdict, band at start and cost', () => {
+        const rows = testRows([
+            tested('run-2', {
+                status: 'deviated',
+                verdict: 'fail',
+                band_at_start: 'care',
+                budget_burned: 0.25,
+                bad_events: 12,
+            }),
+            tested('run/1 %', {
+                experiment: null,
+                status: 'aborted',
+                verdict: 'no_evidence',
+                band_at_start: null,
+                budget_burned: null,
+                bad_events: null,
+            }),
+        ]);
+
+        expect(rows).toEqual([
+            {
+                id: 'run-2',
+                href: '/experiments/run-2',
+                startedNs: 1_765_000_000_000_000_000,
+                experiment: 'Orders go down',
+                verdict: 'fail',
+                verdictText: 'fail',
+                status: 'deviated',
+                band: 'care',
+                burned: '25.00 %',
+                bad: '12',
+            },
+            {
+                id: 'run/1 %',
+                href: '/experiments/run%2F1%20%25',
+                startedNs: 1_765_000_000_000_000_000,
+                experiment: '—',
+                verdict: 'no_evidence',
+                verdictText: 'no evidence',
+                status: 'aborted',
+                band: null,
+                burned: 'no events',
+                bad: '—',
+            },
+        ]);
+    });
+
+    it('leads Test this SLI to the experiments that named the SLO', () => {
+        expect(testThisSli('orders/availability', [tested('run-1')])).toEqual({
+            href: '/experiments?slo=orders%2Favailability&range=30d',
+            external: false,
+        });
+    });
+
+    it('leads Test this SLI to the guide on naming an SLO when no run named it', () => {
+        expect(testThisSli('orders-availability', [])).toEqual({
+            href: NAME_AN_SLO_URL,
+            external: true,
+        });
+    });
+
+    it('links a section of the SLI and SLO guide that is there', () => {
+        const [page, anchor] = NAME_AN_SLO_URL.replace('https://tumult.rs/', '').split('#');
+        const guide = readFileSync(
+            new URL(`../../../docs/${page.replace(/\.html$/, '.md')}`, import.meta.url),
+            'utf8',
+        );
+        const anchors = [...guide.matchAll(/^#+ (.+)$/gm)].map(([, heading]) =>
+            heading
+                .toLowerCase()
+                .replace(/[^a-z0-9 -]/g, '')
+                .replace(/ /g, '-'),
+        );
+        expect(page).toBe('guides/slis-and-slos.html');
+        expect(anchors).toContain(anchor);
     });
 });

@@ -133,6 +133,35 @@
                 does. The windows of the day are drawn with the run each saw.
               </p>
             </section>
+            <section
+              id="advice-panel"
+              class="run-sheet"
+              hidden
+              aria-labelledby="advice-title"
+            >
+              <h4 id="advice-title">Read the test advice first</h4>
+              <p class="small muted">
+                The error budget of the SLO says how hard you may test now. Open
+                the SLO in Krönika and read its test advice. Then pick the test
+                it allows. When the run starts, the lab reads the same advice
+                and starts only a test it allows. In the demo stack the shop has
+                14 days of made-up traffic with one bad day, so the SLO reads
+                care.
+              </p>
+              <a
+                id="slo-link"
+                class="button secondary"
+                target="_blank"
+                rel="noopener noreferrer"
+                hidden
+                >Open the SLO in Krönika</a
+              >
+              <ul
+                id="advice-tests"
+                class="check-list"
+                aria-labelledby="advice-title"
+              ></ul>
+            </section>
             <h4 id="predict-title">Predict first</h4>
             <p id="predict-note" class="small muted" hidden>
               Your forecast is saved as the estimate block of the failover run,
@@ -195,6 +224,7 @@
               aria-label="Steps of the run"
             ></ol>
             <p id="run-description" class="muted" aria-live="polite"></p>
+            <p id="run-advice" class="question-result" hidden></p>
             <div
               id="recovery"
               class="metrics-grid"
@@ -339,6 +369,13 @@
                 rel="noopener noreferrer"
                 hidden
                 >Open the GameDay in Krönika</a
+              ><a
+                id="dora-link"
+                class="button quiet"
+                target="_blank"
+                rel="noopener noreferrer"
+                hidden
+                >Open the DORA view</a
               >
               <ul id="kronika-runs" class="small" hidden></ul>
             </div>

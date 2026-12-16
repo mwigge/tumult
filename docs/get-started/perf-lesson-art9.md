@@ -1,7 +1,7 @@
 ---
 title: Read your runs as DORA evidence
 parent: The performance lab
-grand_parent: Get started
+grand_parent: Learn labs
 nav_order: 8
 summary: "Find your runs of the shop in the row of RTS 2024/1774 Art. 9, in the DORA view of Tumult Learning Lab"
 ---
@@ -56,6 +56,10 @@ find the row **RTS 2024/1774 Art. 9**, *Capacity and performance of the
 ICT systems tested under load*. Its id is `rts1774.art9`, and it has the
 badge **house scope**: Art. 9 binds every ICT system, and the house checks
 it on the critical and important functions.
+
+Its column **Actual** reads **insufficient**, and its column **Gap** names
+`lab-0002, lab-0003`. A row takes the weakest of its functions: your runs
+count for Checkout, and Lab orders and Teaching API have no load test.
 
 <!-- Screenshot to come: docs/images/3.0/screenshots/kronika-art9-row.png,
 the row of RTS 2024/1774 Art. 9 in the table. -->

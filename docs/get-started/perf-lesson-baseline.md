@@ -1,7 +1,7 @@
 ---
 title: Measure a baseline
 parent: The performance lab
-grand_parent: Get started
+grand_parent: Learn labs
 nav_order: 1
 summary: "Run four users against the shop for 30 seconds and read throughput, p50, p95, p99 and errors"
 ---

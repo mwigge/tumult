@@ -17,7 +17,14 @@ GameDays page in the environment lab, for the team learners and the user
 learner, never under Demo Firm. Then Read the evidence: each answer of the
 lesson is what Krönika shows the user learner on the DR page of the shop,
 the pages of the runs, the GameDays page and the DORA view of Tumult
-Learning Lab, and the right answers finish it. After them the performance
+Learning Lab, and the right answers finish it. Then From budget to
+evidence: lab-setup has saved the three lab SLOs as admin and reviewer has
+activated them; Krönika reads care for the SLO of the checkout, from the 14
+days of made-up traffic lab-setup sent; the lab reads that advice, does not
+start the heavy test and says why, and runs the small test; its run names
+the SLO, keeps what it cost and the advice at its start, and the DORA view
+of Tumult Learning Lab lists it under Art. 25 for Checkout, with the SLO,
+what the run cost it and the band care at its start. After them the performance
 lab, the DR lab and the chaos lab run their first lesson on the targets the
 runs put back. Reset puts back a shop, a pair and a payment provider left broken by
 hand, a stopped run leaves them put back, and make lab-reset
@@ -32,8 +39,8 @@ copy, so a later stage can ask for them.
 
     python3 scripts/proof/resilience-lab/check.py STAGE --clone PATH
 
-STAGE is lesson, slow-third-party, gameday, evidence, other-labs, reset,
-stop or after-reset.
+STAGE is lesson, slow-third-party, gameday, evidence, budget, other-labs,
+reset, stop or after-reset.
 """
 
 import argparse
@@ -74,6 +81,7 @@ SLO_RESULTS = {
     "slow-third-party": ("met", "missed"),
     "timeout-and-fallback": ("met", "missed"),
     "the-gameday": (None,),
+    "budget-to-evidence": ("met",),
 }
 WRITES_TO = "step.orders-app-writes-to-the-standby"
 # The hooks of the lesson, in order: the pair reset and the shop calling
@@ -131,9 +139,22 @@ FALLBACK_P95_MS = 33
 WAITED_MS = 300
 # The lessons of the lab: four that run, and Read the evidence, which reads
 # what they left in Krönika.
-LESSON_COUNT = 5
+LESSON_COUNT = 6
 RUN_LESSON_COUNT = 4
 EVIDENCE_LESSON = "read-the-evidence"
+# From budget to evidence: its tests, the heavy one first, and the place of
+# the lesson in the manifest.
+BUDGET_LESSON = "budget-to-evidence"
+BUDGET_HEAVY, BUDGET_SMALL = 0, 1
+BUDGET_PLACE = 5
+BUDGET_TITLE = "lab resilience the small test of the checkout"
+BUDGET_CHECKS = 8
+# The SLOs lab-setup saves and reviewer activates, one for each lab target.
+LAB_SLOS = (
+    "lab-checkout-availability",
+    "lab-orders-availability",
+    "lab-teaching-api-availability",
+)
 MANIFEST = "resilience-lab/reslab/lessons.json"
 # The GameDay: its right forecast, the RTO that forecast names, its hooks
 # in order (the fault ended, the pair reset and the shop set for the first
@@ -1285,7 +1306,204 @@ def evidence(stack):
     _, lessons = stack.lab("/api/lessons")
     states = [item["state"] for item in lessons.get("lessons", [])]
     stack.line(
-        states == ["done"] * LESSON_COUNT, f"the five lessons are done ({states})"
+        states[:BUDGET_PLACE] == ["done"] * BUDGET_PLACE
+        and len(states) == BUDGET_PLACE + 1
+        and states[BUDGET_PLACE] in {"new", "tried", "done"},
+        f"the five lessons are done, and From budget to evidence is open ({states})",
+    )
+
+
+def manifest_lesson(root, lesson_id):
+    """The lesson `lesson_id` of the manifest of the lab in the copy."""
+    lessons = json.loads((Path(root) / MANIFEST).read_text())["lessons"]
+    return next(item for item in lessons if item["id"] == lesson_id)
+
+
+def check_activated(stack):
+    """lab-setup saved each lab SLO as admin, and reviewer activated it."""
+    for slo_id in LAB_SLOS:
+        status, detail = stack.ask(f"/api/slos/{slo_id}")
+        versions = detail.get("versions") or [{}]
+        steps = [(item.get("saved_by"), item.get("status")) for item in versions]
+        stack.line(
+            status == 200
+            and (detail.get("slo") or {}).get("environment") == "lab"
+            and steps[0] == ("reviewer", "active")
+            and ("admin", "draft") in steps,
+            f"budget: admin saved the SLO {slo_id} and reviewer activated it in "
+            f"the environment lab ({status}, {steps})",
+        )
+
+
+def advice_now(stack, token):
+    """The test advice of the SLO of the checkout as the user learner reads
+    it on its page in Krönika: care, from the made-up traffic of the shop
+    that lab-setup sent."""
+    status, detail = stack.request(f"{stack.kronika}/api/slos/{SLO}", token=token)
+    advice = (detail.get("slo") or {}).get("test_advice") or {}
+    stack.line(
+        status == 200
+        and advice.get("band") == "care"
+        and isinstance(advice.get("reason"), str),
+        f"budget: learner reads the test advice of {SLO} in Krönika: care, from "
+        f"the made-up traffic of lab-setup ({status}, {advice})",
+    )
+    return advice
+
+
+def check_refused(stack, advice, tests):
+    """The lab starts no test the advice does not allow, and says why."""
+    band = advice.get("band") or "none"
+    if band in tests[BUDGET_HEAVY]["bands"]:
+        stack.line(
+            False,
+            f"budget: the band {band} allows the heavy test, so the lab cannot "
+            "refuse it",
+        )
+        return
+    status, answer = stack.lab(
+        f"/api/lessons/{BUDGET_LESSON}/runs", {"choice": BUDGET_HEAVY}
+    )
+    said = str(answer.get("detail", answer))
+    stack.line(
+        status == 400
+        and "does not allow this test now" in said
+        and advice.get("reason", "") in said,
+        f"budget: the lab does not start the heavy test in the band {band}, and "
+        f"says why ({status}: {said})",
+    )
+
+
+def run_budget(stack, advice):
+    """Pick and run the small test through the shell; its finished record."""
+    status, run = stack.lab(
+        f"/api/lessons/{BUDGET_LESSON}/runs", {"choice": BUDGET_SMALL}
+    )
+    if not stack.line(
+        status == 202, f"budget: the small test starts ({status}: {run})"
+    ):
+        return None
+    record = wait_for(stack, run["id"], 300)
+    failed = [c["fact"] for c in record.get("checks") or [] if not c["passed"]]
+    stack.line(
+        record.get("status") == "completed"
+        and len(record.get("checks") or []) == BUDGET_CHECKS
+        and not failed,
+        f"budget: every check of the lesson passed ({record.get('status')}, "
+        f"failed {failed}: {record.get('explanation')})",
+    )
+    kept = record.get("advice") or {}
+    stack.line(
+        kept.get("read") is True
+        and kept.get("band") == advice.get("band")
+        and kept.get("reason") == advice.get("reason"),
+        f"budget: the run keeps the advice Krönika gave at its start ({kept})",
+    )
+    check = record.get("slo_check") or {}
+    stack.line(
+        (check.get("result"), check.get("band")) == ("met", "room"),
+        f"budget: tumult slo check says the run alone left the budget in room "
+        f"({check.get('result')}, {check.get('band')}: {check.get('reason')})",
+    )
+    check_slo_line(stack, "budget", BUDGET_LESSON, record)
+    hooks = [
+        event["message"]
+        for event in record.get("events") or []
+        if event["message"].startswith(("Before the run: ", "After the run: "))
+        and "answered" in event["message"]
+    ]
+    stack.line(
+        hooks == SLOW_HOOKS,
+        f"budget: the lab ended the fault and switched the shop before and after "
+        f"the run ({hooks})",
+    )
+    stack.line(
+        (record.get("prediction") or {}).get("right") is True,
+        f"budget: the pick is judged right ({record.get('prediction')})",
+    )
+    return record
+
+
+def check_slo_cited(stack, token, run_id):
+    """Art. 25 of the DORA view of Tumult Learning Lab lists the run for
+    Checkout, and its evidence cites the SLO the run named with what it
+    cost and the band care it had at the start of the run: tumult run in
+    the lab reads it from Krönika before its first step."""
+    row = row_of(stack, token, "25", "dora.art25.1")
+    held = records_of(row)
+    stack.line(
+        run_id in held,
+        f"budget: Art. 25 of Tumult Learning Lab lists the run for Checkout "
+        f"({held.get(run_id)})",
+    )
+    cited = cited_slo(row, run_id)
+    stack.line(
+        cited.get("band_at_start") == "care"
+        and isinstance(cited.get("budget_burned"), (int, float)),
+        f"budget: Art. 25 cites the SLO {SLO} with the run, with the band at "
+        f"its start {cited.get('band_at_start')} and the budget burned "
+        f"{cited.get('budget_burned')} ({cited})",
+    )
+
+
+def cited_slo(row, run_id, function="lab-0001"):
+    """The SLO of the checkout as the evidence of `run_id` for `function`
+    in the DORA row `row` cites it in its `slos`; {} when it does not."""
+    cell = next(
+        (e for e in row.get("entities", []) if e.get("entity_id") == function), {}
+    )
+    found = next(
+        (e for e in cell.get("evidence") or [] if e.get("evidence_id") == run_id), {}
+    )
+    return next((c for c in found.get("slos") or [] if c.get("slo_id") == SLO), {})
+
+
+def budget(stack):
+    """From budget to evidence: the lab SLOs are active, the lab reads the
+    advice of the SLO of the checkout as Krönika gives it, refuses a test
+    it does not allow, and runs the small test, which the DORA view of
+    Tumult Learning Lab lists under Art. 25."""
+    _, lessons = stack.lab("/api/lessons")
+    states = {item["id"]: item["state"] for item in lessons.get("lessons", [])}
+    stack.line(
+        states.get(BUDGET_LESSON) in {"new", "tried", "done"},
+        f"budget: the lesson is open after Read the evidence "
+        f"({states.get(BUDGET_LESSON)})",
+    )
+    check_activated(stack)
+    token = learner_token(stack)
+    if not stack.line(bool(token), "budget: admin gives the user learner a token"):
+        return
+    advice = advice_now(stack, token)
+    tests = manifest_lesson(stack.path, BUDGET_LESSON)["tests"]
+    _, scenarios = stack.lab("/api/scenarios")
+    scenario = next((item for item in scenarios if item.get("id") == BUDGET_LESSON), {})
+    stack.line(
+        str(scenario.get("slo_url", "")).endswith(f"/slos/{SLO}")
+        and str(scenario.get("dora_url", "")).endswith(f"lei={LAB_LEI}"),
+        f"budget: the lesson links the SLO page and the DORA view "
+        f"({scenario.get('slo_url')}, {scenario.get('dora_url')})",
+    )
+    check_refused(stack, advice, tests)
+    record = run_budget(stack, advice)
+    if record is None:
+        return
+    run_id = check_kept(stack, record, BUDGET_LESSON, BUDGET_TITLE)
+    stack.keep_run("budget", run_id)
+    _, detail = stack.ask(f"/api/experiments/{run_id}")
+    costs = {
+        row.get("slo_id"): row
+        for row in (detail.get("evidence") or {}).get("slos") or []
+    }
+    stack.line(
+        SLO in costs,
+        f"budget: Krönika keeps what the run cost the SLO {SLO} ({costs.get(SLO)})",
+    )
+    check_slo_cited(stack, token, run_id)
+    _, lessons = stack.lab("/api/lessons")
+    states = [item["state"] for item in lessons.get("lessons", [])]
+    stack.line(
+        states == ["done"] * LESSON_COUNT, f"the six lessons are done ({states})"
     )
 
 
@@ -1421,6 +1639,7 @@ STAGES = {
     "slow-third-party": slow_third_party,
     "gameday": gameday,
     "evidence": evidence,
+    "budget": budget,
     "other-labs": other_labs,
     "reset": reset,
     "stop": stop,

@@ -2,25 +2,30 @@
 title: Security assessment
 # Linked from SECURITY.md and the agentic guides; not in the sidebar.
 nav_exclude: true
-summary: "What the source of Tumult does for security, where it does it, and what was not checked"
+summary: "What the source of Tumult does for security, what was scanned for 3.1.1, what CI checks on every change, and what was not checked"
 ---
 
 # Security assessment
 
-This page says what the source of Tumult does for security, where it does
-it, and what was not checked. It was checked on 2026-11-21 against the
-source of Tumult 3.0.3: 35 Rust crates, the images, the compose files and
-the deploy files. To report a flaw, see [SECURITY.md](https://github.com/mwigge/tumult/blob/main/SECURITY.md).
+This page says what the source of Tumult does for security, what was
+scanned, what CI checks on every change, and what was not checked. It was
+checked on 2026-12-15 against the source of Tumult 3.1.1: 35 Rust crates,
+the web UI, the Python of the labs and the services, the images, the
+compose files, the deploy files and the workflows. Every release gets this
+pass again. To report a flaw, see [SECURITY.md](https://github.com/mwigge/tumult/blob/main/SECURITY.md).
 
 ## Who can reach what
 
 ```mermaid
 flowchart TD
     accTitle: Who can reach what
-    accDescr: A user at a shell runs the CLI. Beyond loopback, the MCP server needs a token and the daemon needs a login or a token. All three run steps from experiment files, plugin scripts and policies, which are trusted input. Every step runs with the rights of the Tumult process and reaches the targets.
+    accDescr: A user at a shell runs the CLI. Beyond loopback, the MCP server needs a token and the daemon needs a login or a token. A learner on the host opens the labs shell, which listens on loopback only and has no login; the labs call the MCP server and the daemon with tokens of their own. All of them run steps from experiment files, plugin scripts and policies, which are trusted input. Every step runs with the rights of the Tumult process and reaches the targets.
     shell[A user at a shell] --> cli[tumult CLI]
     client[MCP client] -->|a token beyond loopback| mcp[tumult-mcp]
     browser[Browser or API client] -->|a login or a token beyond loopback| daemon[tumultd and the web UI]
+    learner[A learner at a browser on the host] -->|loopback only, no login| labs[Labs shell and the Tour]
+    labs -->|the operator token of tumult-mcp| mcp
+    labs -->|the token of lab-runner| daemon
     cli --> steps[Steps run with the rights of the process]
     mcp --> steps
     daemon --> steps
@@ -31,6 +36,107 @@ flowchart TD
 Tumult trusts the files it runs. An experiment, a plugin script or an
 autopilot policy can do anything the user that runs Tumult can do. Keep
 them in a reviewed repository.
+
+## How this pass was made
+
+The tools ran on a developer machine, with the versions it had. No tool was
+installed for the pass. A scanner the machine did not have now runs in CI
+(see [Checks on every change](#checks-on-every-change)).
+
+- `cargo deny check` and `cargo audit` over `Cargo.lock`, the locks of
+  `demo/app` and `demo/traffic`, and the lock of the fuzz target. Both
+  read the RustSec database of that day.
+- `npm audit --audit-level=moderate` over `web/` and `chaos-lab/`.
+- `bandit -ll` over every Python package: the lab kit, the labs shell,
+  the chaos, DR, performance and resilience labs, the shop of the
+  performance lab, the stand-in of `scripts/proof/shop-downstream`,
+  forecastd, `scripts/` and the OTel example app.
+- `pip-audit` over every requirements file of the labs and the services.
+  It reads each file as it is pinned and installs nothing.
+- A search of every line that the 3,076 commits of the history added, for
+  the shapes of private keys and of cloud, API and Krönika tokens.
+- A review by hand of the code that the 3.1.1 round added with a token in
+  it (see [Review of the 3.1.1 changes](#review-of-the-311-changes)).
+
+## What the scans found
+
+| Tool | Scope | Found | Fixed | Accepted, and why |
+|---|---|---|---|---|
+| cargo deny 0.20.2 | `Cargo.lock` | No advisory outside `deny.toml` | | The 11 advisories of `deny.toml`, each with its reason there |
+| cargo deny 0.20.2 | The locks of `demo/app` and `demo/traffic` | 7 and 6 advisories: rustls (4), rustls-webpki, webpki-roots or webpki-root-certs, and ctutils in the demo app | All: the locks moved to the fixed versions | |
+| cargo audit 0.22.2 | `Cargo.lock` | 10 advisories: quick-xml (2), quinn-proto (7), quinn-udp (1). Notices: 9 crates no longer maintained, event-listener and lru unsound, serde yanked | quinn-proto 0.11.19, quinn-udp 0.5.16 and event-listener 5.4.2. The quinn crates were in the lock only: no feature of the workspace builds them | quick-xml and the 9 notices: in `deny.toml`. lru 0.12.5: ratatui 0.29 keeps its layout cache in it and calls neither `iter_mut` nor `pop`, and no release of that chain moves on. serde 1.0.229: yanked with no advisory; Dependabot moves it |
+| cargo audit 0.22.2 | `tumult-core/fuzz/Cargo.lock` | 6 advisories: h2, quick-xml (2), serde_json (3) | | The fuzz target is in no release, and no CI job builds it |
+| npm audit | `web/`, `chaos-lab/` | 1 low: minimatch 11.0.8 (GHSA-3924-r96c-gp9w) | | Below the moderate floor of CI. ESLint uses it when the code is checked; it is not in the built UI. Dependabot npm proposes the fix |
+| pip-audit 2.10.1 | 6 requirements files | flask (1), filelock (30), black (1), setuptools (3) | flask 3.1.3 in the OTel example, and filelock 4.3.0 in the lock of forecastd | black: the flaw is in the GitHub Action of black, which no workflow uses. setuptools: it builds Timestral in the forecastd image only. Its flaws are in PackageIndex downloads, sdist builds and wheel installs on Windows, which that build does not use |
+| bandit 1.9.4 | The lab packages and forecastd | Nothing of medium or high severity | | |
+| bandit 1.9.4 | `scripts/`, the OTel example app | 22 of medium severity: `urlopen` (13), a fixed `/tmp` name (4), a bind to every address (3), a name that looks like Django (1), an SQL string (1) | | `urlopen`: scripts that a developer or CI runs, on URLs they give. `/tmp`: two names in a demo recording script, two strings a test compares. Binds: two strings a test compares, and the example app, which binds every address inside its container. Django: a variable named `extra`. SQL: a trace id the script made with `secrets.token_hex` |
+| A search of the history | 3,076 commits | 6 private keys and 3 Krönika tokens, in 9 files | | All made for tests: TLS keys of test servers, SSH keys of the SSH server a test starts, and tokens of a stand-in daemon. `.gitleaks.toml` lets them through, for those two rules only |
+
+The generic rule of gitleaks may match more lines of the history: tokens
+and passwords of tests and smoke scripts, the example key of the AWS docs
+in the SigV4 tests, and the fixed demo tokens that
+`docker/docker-compose.kronika.yml` held for one day in July 2026. That
+file now needs every token set in `.env`. The weekly secret scan reads the
+whole history and shows them.
+
+## Review of the 3.1.1 changes
+
+The 3.1.1 round added calls to the daemon with a bearer token, tokens that
+the lab setup makes, and new routes. Each check below was made by reading
+the code.
+
+| Check | Where | Result |
+|---|---|---|
+| A run sends the token of `TUMULT_DAEMON_TOKEN` only to the daemon of `TUMULT_DAEMON_URL`, which the user sets | `tumult-cli/src/commands/slo/at_start.rs`, `tumult-mcp/src/tools/run_advice.rs` | Pass |
+| The CLI trusts the system store and the web roots, plus the CA file of `TUMULT_DAEMON_CA_FILE`. No certificate check is turned off | `tumult-cli/src/commands/daemon_client.rs` | Pass |
+| Over MCP the request trusts the system store only. A daemon with a private CA is refused, and the run goes on without advice | `tumult-mcp/src/tools/run_advice.rs` | Pass. A gap, not a flaw: it fails closed |
+| Each request times out after 10 seconds, and a run is never held for it | Both files | Pass |
+| No token reaches a log or an error. A reason names the daemon through `sanitize_url`, drops the URL of a reqwest error and holds no answer body | Both files | Pass |
+| A redirect to another host or port loses the token: reqwest drops the `Authorization` header | reqwest 0.12 | Pass |
+| The SLO id in the path can not reach another route. The CLI encodes it. Over MCP the run first checks each named SLO against SLO files, whose ids hold only lower-case letters, digits and hyphens | `tumult-mcp/src/tools/experiment.rs` | Pass |
+| Lab setup sends the admin token only to `KRONIKA_URL`: no proxy, no redirect, and the header is never passed on | `labs/engine/lab_setup.py` | Pass |
+| The token of reviewer lives 300 seconds. Setup activates the drafts with it and revokes it in a `finally` block. It is never written or printed | `labs/engine/lab_setup.py` | Pass |
+| An error of setup prints the status and the `error` field of the answer only, never a token | `labs/engine/lab_setup.py` | Pass |
+| A token file is written with mode 0600 under a new name, then renamed into place. Its folder is 0750 | `labs/engine/lab_setup.py` | Pass |
+| The ingest token goes only to `/v1/traces` of the daemon. With no token, setup sends nothing | `labs/engine/lab_setup.py` | Pass |
+| `GET /api/slos/{id}/runs` needs the viewer role. Every value of its SQL is bound. The runs are those of the environments of the caller, and an SLO outside them is a 404, as one that does not exist | `tumult-api/src/handlers/slo_runs.rs` | Pass |
+| The `slo=` filter of the run list is bound, its length is capped, and the environment scope of the list applies | `tumult-api/src/handlers/experiments.rs` | Pass |
+| The SLOs of the evidence of a run are read only after the run passed the scope check | `tumult-api/src/handlers/evidence.rs` | Pass |
+| The DORA evidence cites the cost of a run only for an active SLO that the entity holds and the caller may see, on a run of that entity | `tumult-compliance/src/dora/loader.rs` | Pass. It reads every row of `run_slo_impacts` and filters them in memory: no leak, but the cost grows with the lake |
+| The advice route of the Tour takes a lesson from a fixed list (404 otherwise), asks only for the SLOs of that lesson, and sends the token of lab-runner to the daemon of the stack only | `labs/engine/tour/app.py`, `labs/engine/tour/advice.py` | Pass. The labs shell has no login; it listens on 127.0.0.1 only |
+
+## Checks on every change
+
+| Check | Where | What it reads | It fails on |
+|---|---|---|---|
+| Cargo Deny | `.github/workflows/ci.yml` | Advisories, licenses, bans and sources of `Cargo.lock`; advisories of the two demo locks | An advisory that `deny.toml` does not list |
+| npm audit | `.github/workflows/ci.yml` | The packages of the web UI | Moderate severity or more |
+| Secret scan | `.github/workflows/security.yml` | gitleaks over the new commits of a pull request or a push; the whole history each week | A finding that `.gitleaks.toml` does not let through |
+| Code scan | `.github/workflows/security.yml` | CodeQL over the Rust, the JavaScript and TypeScript, and the Python | A new alert of high severity in a pull request |
+| Python dependencies | `.github/workflows/security.yml` | pip-audit over every requirements file | An advisory that the job does not ignore with a reason |
+| Workflow scan | `.github/workflows/security.yml` | zizmor over the workflows and the Dependabot settings | A finding that `.github/zizmor.yml` does not accept |
+| Lab Python | `.github/workflows/labs.yml` | bandit over each lab package | Medium severity or more |
+| Images | `.github/workflows/release.yml` | trivy over each image before its tag, for each platform | A known flaw of high or critical severity that has a fix |
+| Published images | `.github/workflows/security.yml` | trivy over the newest images, each week and on demand | The same |
+
+CodeQL and not Semgrep: one tool follows data through the calls of all
+three languages, its queries are versioned with the pinned action, and its
+alerts stay in the Security tab of the repository.
+
+- Every workflow gives its jobs read access only. A job that writes says
+  so itself, and only the code scan may write its alerts.
+- Each action is pinned to a commit, with its tag in a comment. Each tool
+  that a workflow downloads is checked against its SHA-256.
+  `scripts/test-distribution.py` holds both rules.
+- No checkout keeps its credential, except in the job that pushes the
+  recorded journals.
+- A release restores no cache: what another run wrote to a cache can not
+  reach a release binary or image.
+- A release ships a CycloneDX SBOM of the source and of each image and
+  platform. `SHA256SUMS.txt` holds their checksums too.
+- Dependabot proposes updates of Cargo and the actions each month, and of
+  npm, pip and the base images each week. It waits seven days after a
+  release first.
 
 ## What the code does
 
@@ -62,28 +168,22 @@ Counted with `git grep -nw unsafe -- '*.rs'`, with comments, the `tests/`
 folders and the `#[cfg(test)]` modules left out. No crate forbids unsafe
 code, and no lint asks for the safety comment.
 
-## Dependencies and CI
+## Dependencies and releases
 
-- The Cargo Deny job of CI runs `cargo deny check` (advisories, licenses,
-  bans and sources) on every pull request (`.github/workflows/ci.yml`).
 - `deny.toml` ignores 11 advisories, each with its reason. Nine say a crate
   is no longer maintained. Two, RUSTSEC-2026-0194 and RUSTSEC-2026-0195,
   are flaws in quick-xml. It comes in through typst, which renders only the
   bundled report templates, so no outside XML reaches it.
-- The web UI job runs `npm audit --audit-level=moderate`.
-- Each action in `.github/workflows/` is pinned to a commit. The example
-  gate `deploy/ci/github-gate.yml` uses a tag.
-- Dependabot watches Cargo and GitHub Actions (`.github/dependabot.yml`),
-  not npm, pip or Docker images.
-- A release has a `SHA256SUMS.txt` for its archives
-  (`.github/workflows/release.yml`). There is no signature and no SBOM.
+- The example gate `deploy/ci/github-gate.yml` pins its actions by tag.
+- A release has a `SHA256SUMS.txt` for its files and its SBOMs. There is
+  no signature.
 - The fuzz target in `tumult-core/fuzz/` exists, but no CI job runs it.
 
 ## Images and compose files
 
 | Pin | Images |
 |---|---|
-| By digest | `python:3.12-slim` of the Chaos Lab, `alpine:3.20.10` of the SSH test server, the Python base of forecastd |
+| By digest | `python:3.12-slim` of the labs and their targets, `alpine:3.20.10` of the SSH test server, the Python base of forecastd |
 | To a version | `rust:1.92.0-bookworm`, the OpenTelemetry Collector, Jaeger, Grafana, Tempo, Mimir, Loki, Prometheus, Kafka, curl |
 | A tag that moves | `debian:bookworm-slim`, `node:22-bookworm-slim`, `postgres:16-alpine`, `redis:7-alpine`, `mysql:8.0`, `python:3.12-slim` of the OTel example |
 | `latest` | SigNoz in `docker/docker-compose.demo.yml` and `docker/docker-compose.observability.yml`, the Collector in `docker/docker-compose.kronika-collector.yml`, `ghcr.io/mwigge/tumult-mcp` in `docker/docker-compose.tumult.yml`, `ghcr.io/mwigge/tumult` in `deploy/ci/` |
@@ -94,12 +194,18 @@ code, and no lint asks for the safety comment.
   (`docker/Dockerfile.tumult-mcp`), the SSH test server and the OTel
   example app run as root. The CLI and MCP images carry
   the Docker CLI.
+- Every service of the learn labs runs with a read-only root file system,
+  every capability dropped and no new privileges
+  (`docker/docker-compose.labs.yml`). The three setup jobs run as root to
+  write the folders of the tokens; the other services run as user 10001.
+  The labs shell listens on 127.0.0.1 only.
 - `docker/docker-compose.demo.yml` and `docker/docker-compose.tumult.yml`
-  mount the Docker socket, writable, into the MCP container. They publish
-  port 3100 on every address of the host, and without `TUMULT_MCP_TOKEN`
-  they use a fixed token (`tumult-demo`, `tumult-dev`). Whoever reaches
-  that port with the token controls Docker on the host. Run them on a
-  trusted machine, or set a strong token.
+  mount the Docker socket, writable, into the MCP container. Without
+  `TUMULT_MCP_TOKEN` they use a fixed token (`tumult-demo`, `tumult-dev`).
+  The demo publishes port 3100 on 127.0.0.1 only, and
+  `docker/docker-compose.tumult.yml` publishes it on every address of the
+  host. Whoever reaches that port with the token controls Docker on the
+  host. Run them on a trusted machine, or set a strong token.
 - The demo and test compose files use fixed passwords (`demo`, `tumult`,
   `tumult_test`). `docker/docker-compose.kronika.yml` needs its passwords
   and tokens set, and publishes its ports on 127.0.0.1 only.
@@ -137,13 +243,18 @@ gate, but not for their intent. So:
 ## Not assessed
 
 - No penetration test, and no test against a running deployment.
-- The code of the 910 packages in `Cargo.lock`, unsafe code included,
-  beyond what `cargo deny` reports.
-- The built images were not scanned for known flaws.
+- The code of the 927 packages in `Cargo.lock`, unsafe code included,
+  beyond what `cargo deny` and `cargo audit` report.
+- The images were not scanned by hand: the machine of this pass has no
+  trivy. The release scans each image from 3.1.1 on, and the Security
+  workflow scans the published ones each week.
+- CodeQL, gitleaks and zizmor were not run by hand. Their first results
+  come from CI.
+- The CPU build of PyTorch in forecastd: it is not on PyPI, so pip-audit
+  can not look it up.
 - Not every SQL statement was read to check that it binds its values.
-- The web UI code, such as cross-site scripting, beyond the headers above.
+- The web UI code, such as cross-site scripting, beyond CodeQL and the
+  headers above.
 - The cloud, Kubernetes and Windows plugins, ClickHouse, and the scripts
-  in `plugins/`.
-- The Python services (forecastd, the Chaos Lab) beyond their Dockerfiles.
-- The git history was not scanned for secrets.
+  in `plugins/`, beyond CodeQL.
 - `unwrap` calls and integer casts in production code were not counted.

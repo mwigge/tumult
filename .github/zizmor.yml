@@ -1,0 +1,10 @@
+# The settings of zizmor, the workflow scan of .github/workflows/security.yml.
+# Each rule turned off here says why. A finding of a single step is kept
+# out with a `# zizmor: ignore[<rule>]` comment on its line, with the
+# reason on the line above it.
+rules:
+  # The workflows set the Rust toolchain and its components with
+  # dtolnay/rust-toolchain, pinned by its commit. The audit says rustup on
+  # the runner can do the same; it names no flaw.
+  superfluous-actions:
+    disable: true

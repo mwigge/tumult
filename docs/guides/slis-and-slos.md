@@ -378,10 +378,26 @@ The newest version is the SLO. What each part of Tumult reads:
 
 The window of an SLO is its `window_days` days up to the last complete UTC
 day. The list shows, for each SLO, its status, its target, the attainment
-over the window, the error budget left and the burn rate of the last day.
+over the window, the error budget left, the burn rate of the last day and
+the [test advice](#test-advice). The advice is a chip with the band in
+words. Point at it to read the reason.
+
+<!-- Screenshot to come: docs/images/3.0/screenshots/slos-advice.png, the
+list of SLOs with the column Test advice. -->
+
 The page of one SLO adds:
 
 - the error budget as a time, and the burn rate of the whole window;
+- the test advice under the numbers: the band and its reason. The button
+  **Test this SLI** opens the experiments whose objectives named the SLO.
+  When no run named it yet, the button opens
+  [Name the SLO in an objective](#name-the-slo-in-an-objective);
+- **Tests of this SLO**: the runs that named the SLO, newest first. Each
+  row has the date, the experiment, the verdict with how the run ended,
+  the band at start and the budget the run burned. A row opens its run.
+  With no run, the panel says to name the SLO in an experiment objective
+  with `slo: <id>`, and links this guide. You see only the runs of the
+  environments of your scopes;
 - the good and valid events of each day of the window;
 - its alerts, and what each says now. An alert fires when both of its
   windows burn at its rate. Days cannot tell a window under a day, so the
@@ -400,10 +416,124 @@ it, or brings a retired SLO back as a draft.
 
 ![The page of one SLO: its numbers, its days, its alerts and its versions](../images/3.0/screenshots/slo-detail.png)
 
+<!-- Screenshot to come: docs/images/3.0/screenshots/slo-tests.png, the
+page of one SLO with its test advice, the button Test this SLI and the
+table Tests of this SLO. -->
+
+<!-- Screenshot to come: docs/images/3.0/screenshots/slo-no-tests.png, the
+page of an SLO that no run named, with the panel that says how to name it.
+-->
+
 On the [Star Map](star-map.md), each SLO in use is a node that measures
 its service, and the service counts its SLOs. The drawer of an SLO node
 shows its status, its objective, the attainment and the error budget left,
 as its page does, and links the page.
+
+## Test advice
+
+The error budget tells you how hard you may test an SLO now. Tumult reads
+the budget left and the burn rate of the window of the SLO, and gives a
+band with a reason in plain words.
+
+| Band | When, by default | What to do |
+|---|---|---|
+| room | 50 % or more of the budget is left, and the burn rate is 1 or less | Chaos and load tests on this SLI are affordable |
+| care | Under 50 % is left, or the burn rate is over 1 | Test with care: a small blast radius, off peak |
+| protect | Under 20 % is left | Run only safe tests, and fix reliability first |
+| freeze | The budget is spent, or the burn rate is 14.4 or more | Inject no fault in this environment, and only verify fixes |
+
+Freeze wins over protect, and protect wins over care. A window with no
+event has no budget to read, so it has no band.
+
+Where you find the advice:
+
+- The list of SLOs in Krönika shows the band of each SLO, and the page of
+  one SLO shows the band with its reason. See
+  [Follow an SLO](#follow-an-slo).
+- `GET /api/slos` and `GET /api/slos/{id}` give `test_advice` for each
+  SLO: `band`, `reason`, `budget_left` and `burn_rate`.
+- `tumult slo check` prints a line `Test advice:`, and `--json` gives the
+  same `test_advice`. The check reads the events of one run, so its advice
+  is what that run alone says.
+- A run that names an SLO keeps the band the SLO had when the run started,
+  so the evidence says why the test ran then. The journal keeps it as
+  `advice_at_start` in the `slo_impacts` entry, and the lake as
+  `run_slo_impacts.band_at_start`. With `TUMULT_DAEMON_URL` set,
+  `tumult run` asks that daemon for the band before its first step, on
+  `GET /api/slos/{id}` with the token of `TUMULT_DAEMON_TOKEN`. This is how
+  a run of the learn labs keeps the band Krönika gives. Without a daemon,
+  it reads the lake at `TUMULT_LAKE_PATH`. When it cannot, because the
+  daemon does not answer or keeps no such SLO, or there is no lake, the run
+  keeps no band, says why in a notice, and runs. The MCP tool
+  `tumult_run_experiment` asks the daemon of `TUMULT_DAEMON_URL` for the
+  band the same way, and without a daemon it reads the lake of its store
+  path. When it cannot, it logs why, and the run runs.
+
+### Set your own thresholds
+
+Each key of the `policy` block of the SLO file is optional:
+
+```yaml
+policy:
+  room_budget_left: 0.5     # room from this budget left
+  protect_budget_left: 0.2  # protect under this budget left
+  care_burn_rate: 1         # care over this burn rate
+  freeze_burn_rate: 14.4    # freeze from this burn rate
+  freeze_holds: false       # hold a scheduled or autopilot run in freeze
+```
+
+- A budget threshold is a share above 0 and at most 1.
+  `protect_budget_left` is below `room_budget_left`.
+- A burn rate is above 0. `care_burn_rate` is below `freeze_burn_rate`.
+- An export to OpenSLO keeps the block in the annotation
+  `tumult.rs/policy`.
+
+### A run in freeze
+
+A run that a person starts is never held: from the CLI, Krönika, the API
+or MCP. In freeze, `tumult run` warns, and then runs:
+
+```text
+warning: the SLO orders-availability is in freeze: The error budget is spent: inject no fault in this environment and only verify fixes. The run starts: a run you start is never held.
+```
+
+A scheduled run is held when an SLO it names is active, in freeze, and the
+policy of that SLO sets `freeze_holds: true`. The daemon does not start it,
+moves the schedule to its next time, and logs the event `schedule.run.held`
+with the SLO and its budget left. Without `freeze_holds`, the scheduled run
+starts. A draft SLO holds no run.
+
+The autopilot gate holds a run the same way. A tier T3 run runs that gate
+again when it is approved. When an SLO the run names holds it, the approval
+is refused with the rule `slo.no_freeze_hold` and a `reason` that names the
+SLO, and the run keeps waiting. The daemon logs the event
+`approval.run.held`. Only break-glass starts the run then. An MCP autopilot
+playbook is never held: it takes no SLO, so one that names an SLO is refused
+before its first step.
+
+### An example
+
+The SLO `orders-availability` has a target of 99.5 % over 28 days. Its
+window holds 100,000 events, and 450 of them were bad. The target allows
+500, so 10 % of the budget is left, and the burn rate is 0.9:
+
+```json
+{
+  "band": "protect",
+  "reason": "10 % of the error budget is left, under 20 %: run only safe tests and fix reliability first.",
+  "budget_left": 0.1,
+  "burn_rate": 0.9
+}
+```
+
+So run only safe tests on it for now, such as a run with probes and no
+fault, and fix what spends the budget first.
+
+To follow the advice step by step in the demo, from the band of an SLO to
+the DORA evidence of the run, do the tour lesson
+[From SLO to DORA](../get-started/tour-slo-to-dora.md). The whole path,
+with an example in the demo and one in the lab, is on
+[From SLO to DORA evidence](../concepts/slo-to-dora-evidence.md).
 
 ## Use an SLO in a run
 
@@ -478,6 +608,7 @@ one entry for each SLO:
 | `budget_burned` | The share of the budget of one window the run spent: the burn rate, times the time the samples cover, divided by the window. Above 100 % when the run alone spent more than a window allows |
 | `downtime_seen_s` | From the first bad sample to the first good one after the last bad one. It counts only when the share of bad samples in that time is above what the target allows, so a lone error is no outage |
 | `rts` | The outage read against RTS 2024/1772, see below |
+| `advice_at_start` | The [test advice](#test-advice) of the SLO when the run started, when the run could read it |
 
 For example, a 10-minute run with 5 minutes of full outage burns a 99.9 %
 SLO at 500. Over a 28-day window that spends 12 % of the budget.
@@ -486,9 +617,15 @@ The summary that `tumult run` prints has one line for each SLO, such as
 `SLO orders-availability: 6 of 7 events bad, budget burned 0.02 %`. The
 [report](cli-reference.md#tumult-report) of the run has a section
 "SLO budget", and the page of the run in Krönika has a panel of the same
-name. The lake keeps one row of `run_slo_impacts` for each SLO, and
-`nfr_verdicts.slo_id` names the SLO of each objective. A purge of the run
-removes them with it.
+name. When the run kept the test advice of an SLO, the panel has the
+column "Band at start". A journal without it shows the panel as before.
+The lake keeps one row of `run_slo_impacts` for each SLO, with the band at
+the start in `band_at_start`, and `nfr_verdicts.slo_id` names the SLO of
+each objective. A purge of the run removes them with it. The page of the
+SLO lists the run among its tests, and `GET /api/slos/{id}/runs` gives
+them.
+
+![The panel SLO budget of a run page with the column Band at start](../images/3.0/screenshots/run-slo-band.png)
 
 ## Check an SLO against a run
 
@@ -506,9 +643,13 @@ Read 10 samples of the probes orders
 Attainment: 90 % (9 good of 10)
 Error budget left: 0 %
 Burn rate: 1
+Test advice: freeze. The error budget is spent: inject no fault in this environment and only verify fixes.
 Alert page: burn rate 1 over the last 1h and 0 over the last 5m, fires at 5: not firing
 Target met by this run: 90 % is at or above 90 %
 ```
+
+With `--json`, the check prints the same numbers as one JSON object, with
+`test_advice` as the SLO API gives it.
 
 - Each probe sample of the run is one event. An availability event is good
   when the sample passed. A latency event is good when the sample took at
@@ -547,8 +688,9 @@ whether it is done.
 | Performance lab and resilience lab | `perf-lab/perflab/slos/checkout.slo.yaml` | `checkout` |
 | DR lab | `dr-lab/drlab/slos/orders.slo.yaml` | `orders-app` |
 
-The demo stack saves the three as drafts in Krönika, in the environment
-`lab`, for the functions of Tumult Learning Lab. To set the SLO of the shop
+The demo stack saves the three in Krönika, in the environment `lab`, for
+the functions of Tumult Learning Lab, and the user `reviewer` activates
+them. To set the SLO of the shop
 step by step, from its journey to what a run costs it, do the lesson
 [Set an SLO and spend its budget](../get-started/perf-lesson-slo.md).
 
@@ -655,3 +797,8 @@ and `rts_json` in the lake, keep it.
   in time.
 - [Set an SLO and spend its budget](../get-started/perf-lesson-slo.md): a
   lesson of the performance lab that walks the method on a small shop.
+- [From SLO to DORA in the tour](../get-started/tour-slo-to-dora.md): read
+  the advice, run the test and find it in the DORA evidence.
+- [From SLO to DORA evidence](../concepts/slo-to-dora-evidence.md): the
+  whole path from the error budget to the DORA rows, OSCAL and the testing
+  year report.

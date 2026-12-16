@@ -21,6 +21,7 @@ SLOW_LESSON = "slow-third-party"
 FALLBACK_LESSON = "timeout-and-fallback"
 GAMEDAY_LESSON = "the-gameday"
 EVIDENCE_LESSON = "read-the-evidence"
+BUDGET_LESSON = "budget-to-evidence"
 # The calls that reset the pair, in order: the standby stops first, so two
 # servers never take writes at once.
 PAIR_RESET = [
@@ -381,6 +382,7 @@ def test_the_lab_lists_its_lesson_with_its_plan_and_never_its_answer(lab):
         SLOW_LESSON,
         FALLBACK_LESSON,
         GAMEDAY_LESSON,
+        BUDGET_LESSON,
     ]
     assert scenario["id"] == LESSON
     assert scenario["kind"] == "dr"
@@ -804,6 +806,7 @@ def test_in_the_stack_only_the_failover_links_to_the_dr_page(
         SLOW_LESSON: (None, None),
         FALLBACK_LESSON: (None, None),
         GAMEDAY_LESSON: (None, "http://localhost:1/gamedays"),
+        BUDGET_LESSON: (None, None),
     }
     alone = make_lab(tmp_path / "alone", shop, pair, orders_app, fake_tumult, payment)
     assert {item["gamedays_url"] for item in alone.scenarios()} == {None}

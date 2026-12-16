@@ -16,9 +16,9 @@ is stored, with the reasons and the hash of the policy, before anything runs.
 ```mermaid
 flowchart TD
     accTitle: How autopilot decides
-    accDescr: Triggers make candidates. The safety gate checks 14 rules and answers veto, propose, downgrade or enact. Only enact runs the playbook, and only with execute.
+    accDescr: Triggers make candidates. The safety gate checks 15 rules and answers veto, propose, downgrade or enact. Only enact runs the playbook, and only with execute.
     trigger[A broken or untested control, or a change] --> candidate[Candidate experiment]
-    candidate --> gate{Safety gate: 14 rules}
+    candidate --> gate{Safety gate: 15 rules}
     gate -->|a hard rule fails| veto[veto: recorded, never run]
     gate -->|cannot run as is| propose[propose: waits for a person]
     gate -->|a bounded rule fails| downgrade[downgrade: waits for a person]
@@ -110,7 +110,7 @@ experiment = "demo/experiments/demo-topo-recommended.toon"
 | `veto` | The service is not enrolled, it has a broken control, the MCP server already runs an autopilot fault, the daily budget is spent, or the playbook cannot be read or cannot prove anything | Stored with the rule that fired. Never runs |
 | `propose` | The validator found a blocker: no playbook, no rollback, or more than one fault | Waits for a person |
 | `downgrade` | It would enact, but a bounded rule failed: tier, guard, guard telemetry, business hours, cooldown, confidence, or autonomy not earned | Waits for a person, with the exact blocker named |
-| `enact` | All 14 rules pass | With `--execute`, the playbook runs with its guards armed. Its rollbacks run if it deviates |
+| `enact` | All 15 rules pass | With `--execute`, the playbook runs with its guards armed. Its rollbacks run if it deviates |
 
 A broken control on a service vetoes every other candidate on that service.
 The candidate that checks the broken control again is the one exception.

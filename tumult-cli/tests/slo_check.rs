@@ -87,6 +87,8 @@ fn a_run_that_meets_the_target_prints_how_the_slo_stands_and_exits_0() {
          Attainment: 90 % (9 good of 10)\n\
          Error budget left: 0 %\n\
          Burn rate: 1\n\
+         Test advice: freeze. The error budget is spent: inject no fault in this environment \
+         and only verify fixes.\n\
          Alert page: burn rate 1 over the last 1h and 0 over the last 5m, fires at 5: not firing\n\
          Target met by this run: 90 % is at or above 90 %\n"
     );
@@ -104,6 +106,8 @@ fn a_run_that_misses_the_target_exits_1() {
         stdout(&output).ends_with(
             "Error budget left: 0 %\n\
              Burn rate: 10\n\
+             Test advice: freeze. The error budget is spent: inject no fault in this \
+             environment and only verify fixes.\n\
              Alert page: burn rate 10 over the last 1h and 0 over the last 5m, fires at 5: not firing\n\
              Target missed by this run: 90 % is below 99 %\n"
         ),
@@ -180,4 +184,50 @@ fn an_slo_file_that_breaks_a_rule_is_refused_with_the_reason() {
         "slo.yaml is not valid: invalid SLO: objective.target must be above 0 and below 1, got 1.5"
     );
     assert!(output.stdout.is_empty());
+}
+
+fn json_of(output: &std::process::Output) -> serde_json::Value {
+    serde_json::from_slice(&output.stdout).unwrap_or_else(|e| panic!("{e}: {}", stdout(output)))
+}
+
+#[test]
+fn the_json_of_a_check_carries_the_numbers_and_the_test_advice() {
+    let lab = lab_with(SLO_YAML);
+
+    let output = check(&lab, &["--json"]);
+
+    assert_eq!(output.status.code(), Some(0));
+    let found = json_of(&output);
+    assert_eq!(found["slo_id"], "orders-availability");
+    assert_eq!(found["probes"], serde_json::json!(["orders"]));
+    assert_eq!((&found["good"], &found["valid"]), (&9.into(), &10.into()));
+    assert_eq!(found["met"], true);
+    let advice = &found["test_advice"];
+    assert_eq!(advice["band"], "freeze");
+    assert_eq!(
+        advice["reason"],
+        "The error budget is spent: inject no fault in this environment and only verify fixes."
+    );
+    assert_eq!(advice["budget_left"], 0.0);
+    let burn_rate = advice["burn_rate"].as_f64().expect("a burn rate");
+    assert!((burn_rate - 1.0).abs() < 1e-9, "{advice}");
+    assert_eq!(found["alerts"][0]["name"], "page");
+    assert_eq!(found["alerts"][0]["firing"], false);
+}
+
+#[test]
+fn the_json_of_a_check_with_nothing_to_judge_has_advice_with_no_band_and_exits_4() {
+    let lab = lab_with(&SLO_YAML.replace("[orders]", "[GET /orders]"));
+
+    let output = check(&lab, &["--json"]);
+
+    assert_eq!(output.status.code(), Some(4));
+    let found = json_of(&output);
+    assert_eq!(found["valid"], 0);
+    assert_eq!(found["attainment"], serde_json::Value::Null);
+    assert_eq!(found["test_advice"]["band"], serde_json::Value::Null);
+    assert_eq!(
+        found["test_advice"]["reason"],
+        "The window holds no event yet, so its error budget cannot be read."
+    );
 }

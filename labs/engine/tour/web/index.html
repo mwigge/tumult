@@ -70,6 +70,15 @@
             <p id="lesson-summary"></p>
             <h4>What you’ll learn</h4>
             <ul id="lesson-learn"></ul>
+            <div id="lesson-advice-panel" hidden>
+              <h4>Read the test advice</h4>
+              <p class="small muted">
+                Krönika reads the error budget of each SLO and gives it a band:
+                room, care, protect or freeze.
+              </p>
+              <ul id="lesson-advice" class="check-list"></ul>
+              <p id="lesson-why" class="small"></p>
+            </div>
             <div id="lesson-steps-panel" hidden>
               <h4>The calls to tumult-mcp</h4>
               <ol id="lesson-steps"></ol>
@@ -117,6 +126,12 @@
               aria-labelledby="result-title"
             ></ul>
             <p id="run-verdict" class="small" hidden></p>
+            <ul
+              id="run-slos"
+              class="check-list"
+              aria-label="What the run cost each SLO"
+              hidden
+            ></ul>
             <div id="kronika-panel" class="checks" hidden>
               <h4 id="kronika-title">Krönika</h4>
               <p id="kronika-status" class="small"></p>
@@ -128,6 +143,10 @@
                 hidden
                 >Open the run in Krönika</a
               >
+            </div>
+            <div id="result-links-panel" class="checks" hidden>
+              <h4>Follow the run</h4>
+              <ul id="result-links" class="check-list"></ul>
             </div>
             <div class="evidence-actions">
               <button id="next-lesson" class="button primary" hidden></button>

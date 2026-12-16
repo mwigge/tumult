@@ -1,0 +1,13 @@
+name: Tumult code scan
+
+# The code scan of .github/workflows/security.yml. It reads the source of
+# Tumult with the default queries and leaves out code it did not write or
+# that is built from other source:
+# - the asciinema player of the docs site, as its project ships it;
+# - the chart script of the HTML report, built from web/src (its source is
+#   scanned);
+# - test code, which holds made-up passwords and keys on purpose.
+paths-ignore:
+  - '**/tests/**'
+  - docs/demo/asciinema-player.min.js
+  - tumult-cli/src/commands/report/html/report-charts.js

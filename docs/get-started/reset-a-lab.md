@@ -1,7 +1,7 @@
 ---
 title: Reset a lab
-parent: Get started
-nav_order: 9
+parent: Learn labs
+nav_order: 8
 summary: "Set a learn lab back to its start, from its page or from the command line"
 ---
 
@@ -70,6 +70,9 @@ run of the lab. What each lab starts again:
 |---|---|---|
 | Tour | `tour` | `demo-app`, `demo-postgres`, `demo-postgres-standby`, `demo-sshd` and `demo-traffic` |
 | Chaos lab | `chaos` | `chaos-setup` and `chaos-target` |
+| Performance lab | `perf` | `shop` |
+| DR lab | `dr` | `dr-setup`, `lab-pg-primary`, `lab-pg-standby` and `dr-orders`, with the volumes `dr-primary-data` and `dr-standby-data` |
+| Resilience lab | `resilience` | It has no target of its own, so it starts the targets of the performance lab, the DR lab and the chaos lab again |
 
 The labs and their services are in one table, `labs/labs.json`. A name
 that is not in it gets the list of the labs.

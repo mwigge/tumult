@@ -1,0 +1,213 @@
+name: Security
+
+# The security checks of each pull request and of main, and once a week for
+# advisories that are new since the last change
+# (docs/security-assessment.md says what each one covers):
+#
+# - Secret scan: gitleaks over the commits of a pull request or a push, and
+#   over the whole history each week and on demand.
+# - Code scan: CodeQL over the Rust, the JavaScript and TypeScript, and the
+#   Python. Its alerts are in the Security tab. The check of a pull request
+#   fails on a new alert of high severity.
+# - Python dependencies: pip-audit over every requirements file of the
+#   labs and the services.
+# - Workflow scan: zizmor over the workflows and the Dependabot settings.
+# - Published images: trivy over the newest images, each week and on
+#   demand, so a finding shows before the next release scans its images.
+#
+# Each tool is pinned: an action by its commit, a binary by its version
+# and its SHA-256. Every job reads the repository and nothing else. Only
+# the code scan may write: it uploads its alerts.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    # Mondays at 05:17 UTC.
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GITLEAKS_VERSION: "8.30.1"
+  GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+  ZIZMOR_VERSION: "1.33.1"
+  ZIZMOR_SHA256: 3e6a301c7a820a2501915f5a9de8c0486da82bdec7965f068477538a98743d43
+  TRIVY_VERSION: "0.76.2"
+  TRIVY_SHA256: bc0fc726e017b8927a62b2d3531d7a84ee01769daf5c99ed866dced54089fdbf
+
+jobs:
+  secrets:
+    name: Secret scan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      # The whole history: the weekly scan reads every commit.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install gitleaks
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/gitleaks.tar.gz" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "${GITLEAKS_SHA256}  $RUNNER_TEMP/gitleaks.tar.gz" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/gitleaks"
+          tar -xzf "$RUNNER_TEMP/gitleaks.tar.gz" -C "$RUNNER_TEMP/gitleaks"
+      # A pull request: its own commits. A push to main: the commits it
+      # adds. The weekly run and a run by hand: every commit. A finding
+      # names its file, line and rule; --redact keeps the secret out of the
+      # log.
+      - name: Scan the commits for secrets
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+        run: |
+          range=()
+          if [ "$EVENT" = pull_request ]; then
+            range=(--log-opts "$BASE..$HEAD")
+          elif [ "$EVENT" = push ] && [ -n "$BEFORE" ] && [ "${BEFORE//0/}" != "" ]; then
+            range=(--log-opts "$BEFORE..$AFTER")
+          fi
+          "$RUNNER_TEMP/gitleaks/gitleaks" git --redact --no-banner --verbose "${range[@]}" .
+
+  # CodeQL and not Semgrep: one tool follows data through the calls of all
+  # three languages, its queries are versioned with the action this pins,
+  # and its alerts stay in the Security tab of the repository.
+  code:
+    name: Code scan (${{ matrix.language }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      # The scan uploads its alerts to the Security tab.
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [rust, javascript-typescript, python]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934  # v4.39.5
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+          config-file: ./.github/codeql/codeql-config.yml
+      - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934  # v4.39.5
+        with:
+          category: /language:${{ matrix.language }}
+
+  python-deps:
+    name: Python dependencies
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+      # The version chaos-lab/requirements-dev.txt pins.
+      - run: python -m pip install pip-audit==2.10.1
+      # Each file as it is pinned: nothing is installed or resolved. An
+      # advisory that can not reach Tumult is ignored by its id, with the
+      # reason above it; docs/security-assessment.md lists them too.
+      - name: Audit every requirements file of the labs and the services
+        run: |
+          ignored=(
+            # black: the flaw is in the GitHub Action of black, which no
+            # workflow uses. CI installs black from PyPI.
+            --ignore-vuln CVE-2026-114134
+            # setuptools builds Timestral in the forecastd image only. The
+            # flaws are in PackageIndex downloads, sdist builds and wheel
+            # installs on Windows, and that build uses none of them.
+            --ignore-vuln PYSEC-2025-49
+            --ignore-vuln PYSEC-2026-3447
+            --ignore-vuln GHSA-xmj3-9gf7-h52w
+          )
+          status=0
+          for file in \
+            chaos-lab/agent/requirements.txt \
+            chaos-lab/requirements-dev.txt \
+            dr-lab/targets/orders/requirements.txt \
+            examples/otel/python-app/requirements.txt \
+            forecastd/requirements.lock \
+            requirements-quality.txt; do
+            echo "== $file"
+            pip-audit --no-deps --disable-pip --progress-spinner off \
+              "${ignored[@]}" -r "$file" || status=1
+          done
+          exit "$status"
+
+  workflows:
+    name: Workflow scan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install zizmor
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/zizmor.tar.gz" \
+            "https://github.com/zizmorcore/zizmor/releases/download/v${ZIZMOR_VERSION}/zizmor-x86_64-unknown-linux-gnu.tar.gz"
+          echo "${ZIZMOR_SHA256}  $RUNNER_TEMP/zizmor.tar.gz" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/zizmor-dist" "$RUNNER_TEMP/zizmor"
+          tar -xzf "$RUNNER_TEMP/zizmor.tar.gz" -C "$RUNNER_TEMP/zizmor-dist"
+          install -m 0755 "$(find "$RUNNER_TEMP/zizmor-dist" -type f -name zizmor)" \
+            "$RUNNER_TEMP/zizmor/zizmor"
+      # The online audits (impostor commits, actions with known flaws) read
+      # public data of GitHub with the token of this run, which only reads.
+      # .github/zizmor.yml holds the findings it accepts, each with why.
+      - name: Scan the workflows and the Dependabot settings
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          "$RUNNER_TEMP/zizmor/zizmor" .
+
+  # The release scans each image it builds (release.yml). This scans the
+  # images it published last, so a finding shows before the next release.
+  images:
+    name: Scan of the published images
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install trivy
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/trivy.tar.gz" \
+            "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+          echo "${TRIVY_SHA256}  $RUNNER_TEMP/trivy.tar.gz" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/trivy"
+          tar -xzf "$RUNNER_TEMP/trivy.tar.gz" -C "$RUNNER_TEMP/trivy" trivy
+      - name: Scan the newest images
+        env:
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          status=0
+          for image in tumult tumultd tumult-mcp; do
+            for platform in linux/amd64 linux/arm64; do
+              echo "== ghcr.io/$OWNER/$image:latest ($platform)"
+              "$RUNNER_TEMP/trivy/trivy" image --scanners vuln --platform "$platform" \
+                --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 --no-progress \
+                "ghcr.io/$OWNER/$image:latest" || status=1
+            done
+          done
+          exit "$status"

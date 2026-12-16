@@ -1,0 +1,76 @@
+title: api-worker jobs SLO: a short freeze of the worker while the budget allows care
+description: The worked example of the Tour step From SLO to DORA. The SLO api-worker-jobs-availability promises that 99.5 % of the jobs sent to /jobs are accepted. A simulated api-worker takes a job from /jobs every 50 ms and writes when it accepted the last one. The probe jobs reads that time as one request to /jobs: a job accepted within half a second answers 202, an older one 503. SIGSTOP freezes the worker for 3 seconds, so no job is accepted then, and SIGCONT lets it go on. The objective names the SLO, so the run reads its own jobs as the events of the SLO and its journal says what the freeze cost the error budget, with the test advice of the SLO at the start of the run. The api-worker control starts the worker before the run and stops it after. Nothing outside the scratch folder of the worker changes.
+
+tags[4]: availability, slo, resilience, compliance
+kind: chaos
+target:
+  system: api-worker
+  technology: process
+  environment: demo
+
+nfr[1]:
+  - id: jobs-accepted
+    kind: error_rate
+    metric: probe.jobs.error_rate
+    operator: lte
+    threshold: 0.005
+    criticality: minor
+    description: The promise of the SLO, 99.5 % of the jobs accepted. The freeze breaks it for 3 seconds on purpose, so the verdict is breached and only informs. The run is there to say what the freeze cost the error budget.
+    slo: api-worker-jobs-availability
+
+regulatory:
+  frameworks[1]: DORA
+  requirements[1]:
+    - id: dora.art25.1
+      description: The testing programme runs scenario-based tests of the ICT systems of a critical function
+      evidence: The journal of the run, with the jobs of the run as the events of the SLO, the test advice at the start of the run and the share of the error budget the freeze spent
+
+controls[1]:
+  - name: api-worker
+    provider:
+      type: process
+      path: sh
+      arguments[2]: "-c", "d=/tmp/kd-demo/jobs; stop() { [ -f $d/worker.pid ] && kill -CONT $(cat $d/worker.pid) 2>/dev/null; [ -f $d/worker.pid ] && kill $(cat $d/worker.pid) 2>/dev/null; rm -f $d/worker.pid; }; case \"$TUMULT_CONTROL_EVENT\" in before_experiment) mkdir -p $d; stop; (while :; do date +%s%N > $d/accepted.new; mv $d/accepted.new $d/accepted; sleep 0.05; done) >/dev/null 2>&1 < /dev/null & echo $! > $d/worker.pid.new; mv $d/worker.pid.new $d/worker.pid; sleep 0.2; echo started;; after_experiment) stop; echo stopped;; esac"
+      timeout_s: 10.0
+
+steady_state_hypothesis:
+  title: api-worker accepted a job from /jobs in the last half second
+  probes[1]:
+    - name: jobs
+      activity_type: probe
+      provider:
+        type: process
+        path: sh
+        arguments[2]: "-c", "d=/tmp/kd-demo/jobs; now=$(date +%s%N); last=$(cat $d/accepted 2>/dev/null || echo 0); if [ $(( (now - last) / 1000000 )) -le 500 ]; then echo 202; else echo 503; fi"
+        timeout_s: 5.0
+      tolerance:
+        type: regex
+        pattern: "^202$"
+
+method[2]:
+  - name: freeze-worker
+    activity_type: action
+    provider:
+      type: process
+      path: sh
+      arguments[2]: "-c", "d=/tmp/kd-demo/jobs; kill -STOP $(cat $d/worker.pid); sleep 3; kill -CONT $(cat $d/worker.pid); echo froze-for-3s"
+      timeout_s: 10.0
+  - name: jobs-accepted-again
+    activity_type: probe
+    provider:
+      type: process
+      path: sh
+      arguments[2]: "-c", "d=/tmp/kd-demo/jobs; i=0; while [ $i -lt 40 ]; do now=$(date +%s%N); last=$(cat $d/accepted 2>/dev/null || echo 0); if [ $(( (now - last) / 1000000 )) -le 500 ]; then echo 202; exit 0; fi; sleep 0.05; i=$((i+1)); done; echo 503"
+      timeout_s: 15.0
+    tolerance:
+      type: regex
+      pattern: "^202$"
+
+rollbacks[1]:
+  - name: stop-worker
+    activity_type: action
+    provider:
+      type: process
+      path: sh
+      arguments[2]: "-c", "d=/tmp/kd-demo/jobs; [ -f $d/worker.pid ] && kill -CONT $(cat $d/worker.pid) 2>/dev/null; [ -f $d/worker.pid ] && kill $(cat $d/worker.pid) 2>/dev/null; rm -f $d/worker.pid; echo stopped"
+      timeout_s: 5.0

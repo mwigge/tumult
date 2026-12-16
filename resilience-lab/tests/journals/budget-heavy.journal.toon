@@ -1,0 +1,416 @@
+experiment_title: lab resilience the heavy test of the checkout
+experiment_id: "0d0db458-bee6-45f4-bd5a-c9c8822e94f7"
+status: completed
+started_at_ns: 1797334817866526347
+ended_at_ns: 1797334849608640402
+duration_ms: 31742
+steady_state_before:
+  title: Checkouts work
+  met: true
+  probe_results[1]{name,activity_type,status,started_at_ns,duration_ms,output,trace_id,span_id}:
+    checkout,probe,succeeded,1797334817866568878,80,"200","",""
+steady_state_after:
+  title: Checkouts work
+  met: true
+  probe_results[1]{name,activity_type,status,started_at_ns,duration_ms,output,trace_id,span_id}:
+    checkout,probe,succeeded,1797334849448455103,89,"200","",""
+method_results[6]{name,activity_type,status,started_at_ns,duration_ms,output,trace_id,span_id}:
+  "before-the-fault",probe,succeeded,1797334817950221079,4065,"{\"held_s\": 4.0}","",""
+  "slow-payments",action,succeeded,1797334822015878119,59,slow for 15 s,"",""
+  "hold-while-payments-are-slow",probe,succeeded,1797334822075015125,13060,"{\"held_s\": 13.0}","",""
+  "keep-payments-slow",action,succeeded,1797334835135987941,70,slow for 15 s,"",""
+  "hold-for-the-load",probe,succeeded,1797334835206324692,14073,"{\"held_s\": 14.0}","",""
+  "how-the-shop-paid",probe,succeeded,1797334849279971961,66,fallback,"",""
+rollback_results[1]{name,activity_type,status,started_at_ns,duration_ms,output,trace_id,span_id}:
+  "end-the-slow-payments",action,succeeded,1797334849538268341,70,reset,"",""
+rollback_failures: 0
+estimate: null
+baseline_result: null
+during_result:
+  started_at_ns: 1797334817950142639
+  ended_at_ns: 1797334849346676965
+  fault_active_s: 31.396534326
+  sample_interval_s: 1
+  probes[1]{name,samples,mean,max,min,error_rate,breach_count}:
+    checkout,29,92.86206896551724,112,78,0,0
+post_result:
+  started_at_ns: 1797334849346907897
+  ended_at_ns: 1797334849448309072
+  duration_s: 0.101401175
+  samples: 1
+  probes[1]{name,mean,p95,error_rate,returned_to_baseline,recovery_time_s}:
+    checkout,101,101,0,true,0
+  recovery_time_s: 0
+  full_recovery: true
+  impact_observed: false
+load_result:
+  tool: oha
+  started_at_ns: 1797334817950061338
+  ended_at_ns: 1797334849448359652
+  duration_s: 31.498298314
+  vus: 4
+  throughput_rps: 187.87587066396884
+  latency_p50_ms: 20.703504068463605
+  latency_p95_ms: 21.143330639712488
+  latency_p99_ms: 38.573667960467205
+  error_rate: 0
+  total_requests: 5565
+  thresholds_met: true
+  samples[15]:
+    - ts_ns: 1797334817950176939
+      duration_s: 2.01822267
+      vus: 4
+      throughput_rps: 184.32059332680075
+      latency_p50_ms: 21.632903
+      latency_p95_ms: 22.294569
+      latency_p99_ms: 22.632301000000002
+      error_rate: 0
+      requests: 372
+      counts:
+        sent: 372
+        ok: 372
+        timed_out: 0
+        transport: 0
+        http_4xx: 0
+        http_5xx: 0
+        http_other: 0
+        unclassified: 0
+      request_timeout_ms: 2000
+    - ts_ns: 1797334819999376392
+      duration_s: 2.019947783
+      vus: 4
+      throughput_rps: 184.16317645969562
+      latency_p50_ms: 21.625512999999998
+      latency_p95_ms: 22.218028
+      latency_p99_ms: 23.458677
+      error_rate: 0
+      requests: 372
+      counts:
+        sent: 372
+        ok: 372
+        timed_out: 0
+        transport: 0
+        http_4xx: 0
+        http_5xx: 0
+        http_other: 0
+        unclassified: 0
+      request_timeout_ms: 2000
+    - ts_ns: 1797334822048038682
+      duration_s: 1.908342061
+      vus: 4
+      throughput_rps: 163.4927020559969
+      latency_p50_ms: 20.537495
+      latency_p95_ms: 20.948907
+      latency_p99_ms: 321.881629
+      error_rate: 0
+      requests: 312
+      counts:
+        sent: 312
+        ok: 312
+        timed_out: 0
+        transport: 0
+        http_4xx: 0
+        http_5xx: 0
+        http_other: 0
+        unclassified: 0
+      request_timeout_ms: 2000
+    - ts_ns: 1797334823975943710
+      duration_s: 2.019054257
+      vus: 4
+      throughput_rps: 194.1503050950453
+      latency_p50_ms: 20.519185
+      latency_p95_ms: 20.872957
+      latency_p99_ms: 21.376472
+      error_rate: 0
+      requests: 392
+      counts:
+        sent: 392
+        ok: 392
+        timed_out: 0
+        transport: 0
+        http_4xx: 0
+        http_5xx: 0
+        http_other: 0
+        unclassified: 0
+      request_timeout_ms: 2000
+    - ts_ns: 1797334826024226897
+      duration_s: 1.939621467
+      vus: 4
+      throughput_rps: 186.11878974424653
+      latency_p50_ms: 20.556214999999998
+      latency_p95_ms: 20.995728000000003
+      latency_p99_ms: 21.446582
+      error_rate: 0
+      requests: 361
+      counts:
+        sent: 361
+        ok: 361
+        timed_out: 0
+        transport: 0
+        http_4xx: 0
+        http_5xx: 0
+        http_other: 0
+        unclassified: 0
+      request_timeout_ms: 2000
+    - ts_ns: 1797334827992472991
+      duration_s: 2.018251
+      vus: 4
+      throughput_rps: 194.22757625290416
+      latency_p50_ms: 20.531285
+      latency_p95_ms: 20.764247
+      latency_p99_ms: 21.500643
+      error_rate: 0
+      requests: 392
+      counts:
+        sent: 392
+        ok: 392
+        timed_out: 0
+        transport: 0
+        http_4xx: 0
+        http_5xx: 0
+        http_other: 0
+        unclassified: 0
+      request_timeout_ms: 2000
+    - ts_ns: 1797334830040920519
+      duration_s: 1.913879964
+      vus: 4
+      throughput_rps: 194.36955660611116
+      latency_p50_ms: 20.510424
+      latency_p95_ms: 20.850877
+      latency_p99_ms: 21.428111
+      error_rate: 0
+      requests: 372
+      counts:
+        sent: 372
+        ok: 372
+        timed_out: 0
+        transport: 0
+        http_4xx: 0
+        http_5xx: 0
+        http_other: 0
+        unclassified: 0
+      request_timeout_ms: 2000
+    - ts_ns: 1797334831988938230
+      duration_s: 2.013915949
+      vus: 4
+      throughput_rps: 185.70784951859977
+      latency_p50_ms: 20.582716
+      latency_p95_ms: 20.986638
+      latency_p99_ms: 21.347132000000002
+      error_rate: 0
+      requests: 374
+      counts:
+        sent: 374
+        ok: 374
+        timed_out: 0
+        transport: 0
+        http_4xx: 0
+        http_5xx: 0
+        http_other: 0
+        unclassified: 0
+      request_timeout_ms: 2000
+    - ts_ns: 1797334834039058873
+      duration_s: 1.92255347
+      vus: 4
+      throughput_rps: 193.4926678528218
+      latency_p50_ms: 20.566155
+      latency_p95_ms: 21.10924
+      latency_p99_ms: 22.164027
+      error_rate: 0
+      requests: 372
+      counts:
+        sent: 372
+        ok: 372
+        timed_out: 0
+        transport: 0
+        http_4xx: 0
+        http_5xx: 0
+        http_other: 0
+        unclassified: 0
+      request_timeout_ms: 2000
+    - ts_ns: 1797334835987335116
+      duration_s: 2.015717122
+      vus: 4
+      throughput_rps: 185.5419076010607
+      latency_p50_ms: 20.578764999999997
+      latency_p95_ms: 21.077679
+      latency_p99_ms: 21.609453000000002
+      error_rate: 0
+      requests: 374
+      counts:
+        sent: 374
+        ok: 374
+        timed_out: 0
+        transport: 0
+        http_4xx: 0
+        http_5xx: 0
+        http_other: 0
+        unclassified: 0
+      request_timeout_ms: 2000
+    - ts_ns: 1797334838036208809
+      duration_s: 1.920390293
+      vus: 4
+      throughput_rps: 193.71062296866128
+      latency_p50_ms: 20.583675999999997
+      latency_p95_ms: 20.998699
+      latency_p99_ms: 21.456012
+      error_rate: 0
+      requests: 372
+      counts:
+        sent: 372
+        ok: 372
+        timed_out: 0
+        transport: 0
+        http_4xx: 0
+        http_5xx: 0
+        http_other: 0
+        unclassified: 0
+      request_timeout_ms: 2000
+    - ts_ns: 1797334839984430653
+      duration_s: 2.006511384
+      vus: 4
+      throughput_rps: 193.37044538791415
+      latency_p50_ms: 20.605314999999997
+      latency_p95_ms: 21.113369
+      latency_p99_ms: 21.446262
+      error_rate: 0
+      requests: 388
+      counts:
+        sent: 388
+        ok: 388
+        timed_out: 0
+        transport: 0
+        http_4xx: 0
+        http_5xx: 0
+        http_other: 0
+        unclassified: 0
+      request_timeout_ms: 2000
+    - ts_ns: 1797334842013756279
+      duration_s: 1.949853907
+      vus: 4
+      throughput_rps: 185.6549348135342
+      latency_p50_ms: 20.571475
+      latency_p95_ms: 20.903598
+      latency_p99_ms: 21.428102000000003
+      error_rate: 0
+      requests: 362
+      counts:
+        sent: 362
+        ok: 362
+        timed_out: 0
+        transport: 0
+        http_4xx: 0
+        http_5xx: 0
+        http_other: 0
+        unclassified: 0
+      request_timeout_ms: 2000
+    - ts_ns: 1797334843982515558
+      duration_s: 2.002770116
+      vus: 4
+      throughput_rps: 193.73167040005902
+      latency_p50_ms: 20.574375
+      latency_p95_ms: 21.032999
+      latency_p99_ms: 21.555612
+      error_rate: 0
+      requests: 388
+      counts:
+        sent: 388
+        ok: 388
+        timed_out: 0
+        transport: 0
+        http_4xx: 0
+        http_5xx: 0
+        http_other: 0
+        unclassified: 0
+      request_timeout_ms: 2000
+    - ts_ns: 1797334846011424901
+      duration_s: 1.95158977
+      vus: 4
+      throughput_rps: 185.48980198845786
+      latency_p50_ms: 20.569035
+      latency_p95_ms: 20.977958
+      latency_p99_ms: 21.641244
+      error_rate: 0
+      requests: 362
+      counts:
+        sent: 362
+        ok: 362
+        timed_out: 0
+        transport: 0
+        http_4xx: 0
+        http_5xx: 0
+        http_other: 0
+        unclassified: 0
+      request_timeout_ms: 2000
+  execution:
+    planned_windows: 15
+    completed_windows: 15
+    requests:
+      sent: 5565
+      ok: 5565
+      timed_out: 0
+      transport: 0
+      http_4xx: 0
+      http_5xx: 0
+      http_other: 0
+      unclassified: 0
+analysis: null
+regulatory:
+  frameworks[1]: DORA
+  requirements[2]{id,description,evidence}:
+    dora.art25.1,Testing programme spans more than one kind of test,"The journal of the run, with the SLO it names, the test advice of the SLO when the run started, and the share of the error budget the run burned"
+    rts1774.art26,Response and recovery plans tested against each scenario of Art. 26(2),"The journal of the run, under the scenario third_party_failure, with what the users saw while the payment provider was slow and the shop used its fallback"
+  scenarios[1]: third_party_failure
+kind: chaos
+objectives:
+  verdicts[3]{nfr_id,kind,metric,operator,threshold,observed,state,margin,criticality}:
+    "checkouts-work",error_rate,probe.checkout.error_rate,lte,0.005,0,met,0.005,blocking
+    "no-errors",error_rate,load.error_rate,lte,0.01,0,met,0.01,blocking
+    "p95-at-most-50ms",latency,load.latency_p95_ms,lte,50,21.143330639712488,met,28.856669360287512,blocking
+probe_samples[30]{probe,phase,ts_ns,duration_ms,ok}:
+  checkout,during,1797334817950271100,87,true
+  checkout,during,1797334819038305140,88,true
+  checkout,during,1797334820126760713,110,true
+  checkout,during,1797334821237891398,98,true
+  checkout,during,1797334822336432928,90,true
+  checkout,during,1797334823427399251,81,true
+  checkout,during,1797334824508780571,78,true
+  checkout,during,1797334825587425231,101,true
+  checkout,during,1797334826688817042,105,true
+  checkout,during,1797334827794601827,90,true
+  checkout,during,1797334828885432019,89,true
+  checkout,during,1797334829974927301,91,true
+  checkout,during,1797334831066409239,98,true
+  checkout,during,1797334832164916239,94,true
+  checkout,during,1797334833259596210,112,true
+  checkout,during,1797334834372165417,83,true
+  checkout,during,1797334835456307649,95,true
+  checkout,during,1797334836551736646,87,true
+  checkout,during,1797334837639542316,87,true
+  checkout,during,1797334838726924712,107,true
+  checkout,during,1797334839834169529,101,true
+  checkout,during,1797334840935779793,93,true
+  checkout,during,1797334842029748690,91,true
+  checkout,during,1797334843121602050,91,true
+  checkout,during,1797334844212969407,88,true
+  checkout,during,1797334845301969587,88,true
+  checkout,during,1797334846390300741,79,true
+  checkout,during,1797334847470355153,103,true
+  checkout,during,1797334848574235185,88,true
+  checkout,post,1797334849346936677,101,true
+target:
+  system: shop
+  technology: http
+  environment: lab
+  criticality: critical
+slo_impacts[1]:
+  - slo_id: "lab-checkout-availability"
+    objectives[1]: "checkouts-work"
+    target: 0.995
+    window_days: 30
+    probes[1]: checkout
+    valid_events: 30
+    bad_events: 0
+    burn_rate: 0
+    budget_burned: 0
+    downtime_seen_s: 0

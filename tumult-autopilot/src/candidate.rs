@@ -116,6 +116,11 @@ pub struct AmbientContext {
     /// Guard-telemetry pre-flight ("can I see what I'm about to break?"):
     /// `None` = not checked, `Some(false)` = checked and blind.
     pub guard_telemetry_ok: Option<bool>,
+    /// Why an SLO the run names holds it: the SLO is active, in freeze,
+    /// and its policy sets `freeze_holds`. `None` = no SLO holds the run.
+    /// A stored ambient without it reads as `None`.
+    #[serde(default)]
+    pub slo_freeze_hold: Option<String>,
 }
 
 /// Per-fault-class autonomy history; the caller aggregates it from the

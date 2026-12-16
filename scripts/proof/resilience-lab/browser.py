@@ -14,8 +14,13 @@ signs in as learner, reads the DR page of the shop, the SLO budget of
 Payday failover, the p95 of the slow third party, the GameDay, and the
 DORA view of Tumult Learning Lab with the rows of Art. 11(6), second
 subparagraph, and Art. 9 and the plan scenarios, then answers the
-questions, one wrong first, then each right. Then the page at the width
-of a phone.
+questions, one wrong first, then each right. Then From budget to
+evidence: the learner reads the advice panel, opens the SLO of the
+checkout in Krönika, picks the heavy test and reads why the lab does not
+start it in the band care, picks and runs the small test,
+reads the advice at its start and the test advice of its SLO check, and
+finds the run under Art. 25 of the DORA view of Tumult Learning Lab. Then
+the page at the width of a phone.
 
 It takes the pictures the how-tos name into OUT: resilience-payday.png,
 resilience-payday-predict.png, resilience-payday-run.png,
@@ -33,7 +38,10 @@ resilience-evidence.png, kronika-evidence-dr.png, kronika-evidence-slo.png,
 kronika-evidence-p95.png, kronika-evidence-gameday.png,
 kronika-evidence-switchover.png, kronika-evidence-art9.png,
 kronika-evidence-scenarios.png, resilience-evidence-answers.png,
-resilience-evidence-done.png and resilience-phone.png. The picture of the
+resilience-evidence-done.png, resilience-budget.png,
+kronika-budget-slo.png, resilience-budget-refused.png,
+resilience-budget-run.png, resilience-budget-checks.png,
+kronika-budget-art25.png and resilience-phone.png. The picture of the
 GameDay in Krönika, resilience-gameday-kronika.png, is the docs picture of
 the release. To sign in to Krönika, admin gives learner a new one-time
 password with the token of admin in the .env that LAB_ENV_FILE names.
@@ -58,7 +66,13 @@ SHELL = os.environ.get("LABS_URL", "http://127.0.0.1:8088/")
 MANIFEST = Path(__file__).resolve().parents[3] / "resilience-lab/reslab/lessons.json"
 LESSONS = json.loads(MANIFEST.read_text())["lessons"]
 EVIDENCE = "Read the evidence"
-READING = next(item for item in LESSONS if item["title"] == EVIDENCE)["reading"]
+BUDGET = "From budget to evidence"
+BUDGET_LESSON = next(item for item in LESSONS if item["title"] == BUDGET)
+HEAVY, SMALL = BUDGET_LESSON["predict"]["choices"]
+SLO = "lab-checkout-availability"
+EVIDENCE_LESSON = next(item for item in LESSONS if item["title"] == EVIDENCE)
+READING = EVIDENCE_LESSON["reading"]
+EVIDENCE_CARD = f'.lesson-card[data-lesson="{EVIDENCE_LESSON["id"]}"]'
 LAB_LEI = "TMLT00LEARNLAB000165"
 OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 ANSWER = "A small part, well under 1 %"
@@ -463,14 +477,15 @@ def read_kronika(kronika: Page, links: list[str], runs: dict, out: Path) -> None
     scenarios.screenshot(path=str(out / "kronika-evidence-scenarios.png"))
 
 
-def read_the_evidence(page: Page, runs: dict, out: Path) -> None:
-    """The last lesson: nothing runs; the learner reads Krönika as learner,
-    then answers, one wrong first, then each right."""
+def read_the_evidence(page: Page, runs: dict, out: Path) -> Page:
+    """The fifth lesson: nothing runs; the learner reads Krönika as learner,
+    then answers, one wrong first, then each right. The tab of Krönika,
+    signed in as learner."""
     page.locator("#next-step").click()
     expect(page.locator("#read-detail")).to_be_visible()
     expect(page.locator("#lesson-detail")).to_be_hidden()
     expect(page.locator("#read-title")).to_have_text(EVIDENCE)
-    expect(page.locator(".lesson-card", has_text=EVIDENCE)).to_contain_text(
+    expect(page.locator(EVIDENCE_CARD)).to_contain_text(
         "Read and answer. Nothing runs."
     )
     links = page.locator("#read-lesson .reading-list a")
@@ -513,11 +528,83 @@ def read_the_evidence(page: Page, runs: dict, out: Path) -> None:
     expect(lesson.locator(".answer-summary")).to_have_text(
         "Lesson done. Every answer is right."
     )
-    expect(page.locator(".lesson-card", has_text=EVIDENCE)).to_contain_text("Done")
-    expect(page.locator("#read-next")).to_have_text("Back to all labs")
+    expect(page.locator(EVIDENCE_CARD)).to_contain_text("Done")
+    expect(page.locator("#read-next")).to_have_text(f"Next lesson: {BUDGET}")
     page.locator("#read-detail").screenshot(
         path=str(out / "resilience-evidence-done.png")
     )
+    return kronika
+
+
+def budget(page: Page, kronika: Page, out: Path) -> None:
+    """From budget to evidence: read the advice, pick the test it allows,
+    run it, and find it under Art. 25 of the DORA view."""
+    page.locator("#read-next").click()
+    expect(page.locator("#lesson-title")).to_have_text(BUDGET)
+    expect(page.locator("#lesson-load")).to_have_text(
+        "4 users for 30 s, or 1 user for 20 s"
+    )
+    expect(page.locator("#advice-panel")).to_be_visible()
+    expect(page.locator("#advice-tests li")).to_have_count(2)
+    expect(page.locator("#predict-title")).to_have_text(
+        "Pick the test the advice allows"
+    )
+    link = page.locator("#slo-link")
+    expect(link).to_have_attribute("href", re.compile(rf"/slos/{SLO}$"))
+    page.screenshot(path=str(out / "resilience-budget.png"))
+
+    kronika.goto(link.get_attribute("href") or "")
+    expect(kronika.get_by_text(SLO).first).to_be_visible(timeout=60000)
+    kronika.screenshot(path=str(out / "kronika-budget-slo.png"), full_page=True)
+
+    # The made-up traffic of lab-setup puts the SLO in care: no heavy test.
+    page.get_by_label(HEAVY, exact=True).check()
+    page.get_by_role("button", name="Run the lesson").click()
+    notice = page.locator("#notice")
+    expect(notice).to_contain_text("does not allow this test now")
+    expect(notice).to_contain_text("Krönika gives the band care")
+    page.screenshot(path=str(out / "resilience-budget-refused.png"))
+
+    page.get_by_label(SMALL, exact=True).check()
+    page.get_by_role("button", name="Run the lesson").click()
+    expect(page.locator("#run-status")).to_have_text("running")
+    expect(page.locator("#run-advice")).to_contain_text(
+        "The test advice when the run started"
+    )
+    page.locator("#run-panel").screenshot(path=str(out / "resilience-budget-run.png"))
+    expect(page.locator("#run-status")).to_have_text(
+        "completed", timeout=RUN_TIMEOUT_MS
+    )
+    expect(page.locator("#verdict-title")).to_have_text("Lesson done")
+    expect(page.locator("#prediction-result")).to_contain_text("You picked")
+    # The small test kept the SLO, so the run alone leaves the budget in room.
+    check = page.locator("#slo-check")
+    expect(check.locator(".slo-result .tag")).to_have_text("Met")
+    advice = check.locator(".slo-advice")
+    expect(advice.locator(".tag")).to_have_text("room")
+    expect(advice).to_contain_text("Test advice of this run alone: ")
+    expect(advice).to_contain_text("chaos and load tests on this SLI are affordable")
+    expect(page.locator("#run-checks li.pass")).to_have_count(
+        len(BUDGET_LESSON["checks"])
+    )
+    page.locator("#checks-panel").screenshot(
+        path=str(out / "resilience-budget-checks.png")
+    )
+    expect(page.locator("#auditor-reading")).to_contain_text("Art. 25")
+    expect(page.locator("#kronika-title")).to_have_text("Saved in Krönika")
+    dora = page.locator("#dora-link")
+    expect(dora).to_have_attribute("href", re.compile(rf"lei={LAB_LEI}$"))
+    targets_back(page)
+    expect(page.locator("#next-step")).to_have_text("Back to all labs")
+
+    kronika.goto(dora.get_attribute("href") or "")
+    expect(kronika.get_by_test_id("dora-header")).to_contain_text(
+        "Tumult Learning Lab", timeout=60000
+    )
+    drawer = drawer_of(kronika, "dora.art25.1")
+    checkout = drawer.locator("section", has=kronika.locator("h3", has_text="lab-0001"))
+    expect(checkout).to_contain_text("lab resilience the small test of the checkout")
+    drawer.screenshot(path=str(out / "kronika-budget-art25.png"))
 
 
 def main() -> None:
@@ -542,12 +629,13 @@ def main() -> None:
             runs["slow"] = slow_third_party(page, out)
             timeout_and_fallback(page, out)
             gameday(page, out)
-            read_the_evidence(page, runs, out)
+            kronika = read_the_evidence(page, runs, out)
+            budget(page, kronika, out)
 
             phone = browser.new_page(viewport={"width": 390, "height": 844})
             phone.goto(SHELL + "resilience/")
             expect(phone.locator(".lesson-card")).to_have_count(len(LESSONS))
-            expect(phone.locator("#read-title")).to_have_text(EVIDENCE)
+            expect(phone.locator("#lesson-title")).to_have_text(BUDGET)
             width = phone.evaluate("document.documentElement.scrollWidth")
             if width > 390:
                 raise AssertionError(f"the page is {width} px wide on a phone")
@@ -558,8 +646,8 @@ def main() -> None:
             browser.close()
     print(
         "PASS: a learner predicts, runs and reads Payday failover, the slow "
-        "third party and The GameDay, and reads the evidence in Krönika, in "
-        "the browser"
+        "third party and The GameDay, reads the evidence in Krönika, and runs "
+        "the test the advice allows, in the browser"
     )
 
 

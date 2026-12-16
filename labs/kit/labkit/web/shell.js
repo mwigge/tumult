@@ -263,7 +263,9 @@ const sloResults = {
 
 // Draw the check of a run against the SLO of the lab target into
 // `container`: the result in plain words and the command that gave it. A
-// run with no check hides it; a run that goes on says when it comes.
+// run with no check hides it; a run that goes on says when it comes. The
+// result line has the class slo-result and the advice line slo-advice, so
+// a check can name each one.
 export function renderSloCheck(container, run) {
   const check = run?.slo_check;
   const active = isActive(run);
@@ -272,7 +274,11 @@ export function renderSloCheck(container, run) {
   const [tag, colour] = check
     ? sloResults[check.result] || ["Not checked", ""]
     : ["Wait", ""];
-  const line = node("p", undefined, `question-result ${colour}`.trim());
+  const line = node(
+    "p",
+    undefined,
+    `question-result slo-result ${colour}`.trim(),
+  );
   line.append(
     node("span", tag, "tag"),
     ` ${check ? check.words : "The lab checks the run against the SLO when it ends."}`,
@@ -286,6 +292,15 @@ export function renderSloCheck(container, run) {
     ),
     line,
   ];
+  if (check?.band) {
+    // The test advice of the events of this run alone, as the check says it.
+    const advice = node("p", undefined, "question-result slo-advice");
+    advice.append(
+      node("span", check.band, "tag"),
+      ` Test advice of this run alone: ${check.reason}`,
+    );
+    parts.push(advice);
+  }
   if (check?.command) {
     const command = node("p", "The command: ", "small muted");
     command.append(node("code", check.command));

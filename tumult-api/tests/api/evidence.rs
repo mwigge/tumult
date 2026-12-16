@@ -7,7 +7,7 @@
 use std::path::PathBuf;
 
 use serde_json::{json, Value};
-use tumult_core::slo::{read_rts, Outage, SloImpact, TIME_TO_ACT_S};
+use tumult_core::slo::{read_rts, Outage, SloImpact, TestAdvice, TestBand, TIME_TO_ACT_S};
 use tumult_core::types::{
     ActivityResult, ExperimentStatus, Journal, LoadResult, LoadSample, NfrState, NfrVerdict,
     PostResult, ProbeSample, SamplePhase,
@@ -155,7 +155,8 @@ fn objectives(journal: &Journal) -> Vec<Value> {
 }
 
 /// What the run cost each SLO, as the page lists it: the RTS 2024/1772
-/// reading is `null` for a run that saw no outage.
+/// reading is `null` for a run that saw no outage, and the band at the
+/// start is `null` for a run that kept none.
 fn slos(journal: &Journal) -> Vec<Value> {
     journal
         .slo_impacts
@@ -168,6 +169,7 @@ fn slos(journal: &Journal) -> Vec<Value> {
                 "downtime_seen_s": impact.downtime_seen_s,
                 "projected_downtime_s": impact.rts.as_ref().and_then(|r| r.projected_downtime_s),
                 "rts": impact.rts,
+                "band_at_start": impact.advice_at_start.as_ref().map(|a| a.band.as_str()),
             })
         })
         .collect()
@@ -283,6 +285,7 @@ fn impact(slo: &str, objective: &str, downtime_s: f64, outage: bool) -> SloImpac
                 time_to_recover_s: downtime_s,
             })
         }),
+        advice_at_start: None,
     }
 }
 
@@ -306,6 +309,28 @@ async fn the_evidence_of_a_run_says_what_it_cost_each_slo_its_objectives_name() 
     assert_eq!(evidence["slos"][0]["rts"]["detected_by"], "page");
     assert_eq!(evidence["slos"][0]["rts"]["criterion_met"], false);
     assert_eq!(evidence["slos"][1]["rts"], Value::Null);
+}
+
+#[tokio::test]
+async fn the_evidence_of_a_run_gives_the_band_each_slo_had_at_its_start() {
+    let mut journal = recorded_run();
+    let mut held = impact("health-availability", "health-survives", 0.0, false);
+    held.advice_at_start = Some(TestAdvice {
+        band: TestBand::Protect,
+        reason: "10 % of the error budget is left, under 20 %".into(),
+        budget_left: 0.1,
+        burn_rate: 0.9,
+    });
+    journal.slo_impacts = vec![held, impact("health-recovery", "recovers", 0.0, false)];
+    let srv = spawn_server().await;
+    store(&srv, &journal).await;
+
+    let page = page_of(&srv, &journal.experiment_id).await;
+
+    assert_evidence(&page, &journal);
+    let slos = &page["evidence"]["slos"];
+    assert_eq!(slos[0]["band_at_start"], "protect", "{slos}");
+    assert_eq!(slos[1]["band_at_start"], Value::Null, "{slos}");
 }
 
 #[tokio::test]

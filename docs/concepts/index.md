@@ -69,6 +69,14 @@ which framework.
 
 ![DORA coverage per article](../images/3.0/screenshots/scores-dora.png)
 
+## From SLO to DORA evidence
+
+[From SLO to DORA evidence](slo-to-dora-evidence.md) follows one test from
+the error budget of an SLO, through the SLI it watches, to the DORA rows
+that cite it.
+
+![The SLOs page in Krönika: each SLO with its error budget left, its burn rate and its test advice](../images/3.0/screenshots/slos.png)
+
 ## How the Star Map grows
 
 [Ideas from auto-ontology](auto-ontology.md) says why the Star Map grows

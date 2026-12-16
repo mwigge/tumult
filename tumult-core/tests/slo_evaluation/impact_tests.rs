@@ -2,12 +2,13 @@
 //! burned, the outage it saw and how that outage reads against the RTS
 //! 2024/1772 preset.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use tumult_core::journal::{encode_journal, read_journal};
 use tumult_core::slo::{
-    check_named, evaluate, metrics_naming, probes_to_read, run_events, run_impacts, SloDefinition,
-    SloImpact, TIME_TO_ACT_S,
+    check_named, evaluate, metrics_naming, note_advice_at_start, probes_to_read, run_events,
+    run_impacts, test_advice, SloDefinition, SloImpact, TestBand, TestPolicy, TIME_TO_ACT_S,
 };
 use tumult_core::types::{
     Journal, NfrCriticality, NfrKind, NfrObjective, NfrOperator, NfrState, NfrVerdict,
@@ -424,4 +425,56 @@ fn a_journal_keeps_what_its_run_did_to_an_slo() {
     let read: Journal = toon_format::decode_default(&text).expect("the journal decodes");
 
     assert_eq!(read.slo_impacts, journal.slo_impacts);
+}
+
+#[test]
+fn an_impact_has_no_advice_at_start_until_the_caller_notes_one() {
+    let (journal, slo) = two_hour_outage();
+
+    let impact = impact_on(&journal, &slo);
+
+    assert_eq!(impact.advice_at_start, None);
+}
+
+#[test]
+fn the_advice_at_the_start_is_noted_on_the_impact_of_its_slo_and_kept_in_the_journal() {
+    let (mut journal, slo) = two_hour_outage();
+    let other = availability(0.99, 28, &[]);
+    let other = parsed(
+        &other
+            .to_yaml()
+            .expect("the SLO writes")
+            .replace("orders-availability", "checkout-availability"),
+    );
+    journal.slo_impacts = vec![impact_on(&journal, &slo), impact_on(&journal, &other)];
+    let frozen = test_advice(0.0, 3.0, &TestPolicy::default());
+    let advice = BTreeMap::from([(slo.id().to_string(), frozen.clone())]);
+
+    note_advice_at_start(&mut journal.slo_impacts, &advice);
+
+    assert_eq!(journal.slo_impacts[0].advice_at_start, Some(frozen));
+    assert_eq!(journal.slo_impacts[1].advice_at_start, None);
+    let text = encode_journal(&journal).expect("the journal encodes");
+    let read: Journal = toon_format::decode_default(&text).expect("the journal decodes");
+    assert_eq!(read.slo_impacts, journal.slo_impacts);
+    assert_eq!(
+        read.slo_impacts[0]
+            .advice_at_start
+            .as_ref()
+            .map(|advice| advice.band),
+        Some(TestBand::Freeze)
+    );
+}
+
+#[test]
+fn an_impact_kept_before_the_advice_reads_with_no_advice() {
+    let kept = r#"{"slo_id":"orders-availability","objectives":["orders-up"],
+        "target":0.99,"window_days":28,"valid_events":4,"bad_events":1,
+        "burn_rate":25.0,"budget_burned":0.001}"#;
+
+    let impact: SloImpact = serde_json::from_str(kept).expect("an impact of before reads");
+
+    assert_eq!(impact.advice_at_start, None);
+    let written = serde_json::to_string(&impact).expect("the impact writes");
+    assert!(!written.contains("advice_at_start"), "{written}");
 }

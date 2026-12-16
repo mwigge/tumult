@@ -75,8 +75,12 @@ services:
   # passwords of learner and reviewer come from .env, where make demo
   # writes them. lab-runner is an operator of every environment, since
   # tumultd takes a journal only from a token with no environment scope.
-  # Then it saves the one SLO file of each lab target as a draft SLO of
-  # the environment lab; an SLO tumultd holds already is kept.
+  # The lab targets send no telemetry, so for each lab SLO tumultd does not
+  # hold yet it sends 14 days of made-up traffic to the OTLP route, with
+  # the ingest token. Then it saves the one SLO file of each lab target as
+  # a draft SLO of the environment lab, and reviewer activates each draft
+  # with a token that lives five minutes and is never written. An SLO
+  # tumultd holds already is kept, and an active one stays active.
   lab-setup:
     image: python:3.12-slim@sha256:05cda9777409a9c3ffddd94a4c476b79f0769a0b4857f0c7ed9226b6800b0d6f
     user: "0:0"
@@ -88,6 +92,7 @@ services:
       LAB_LEARNER_PASSWORD: ${LAB_LEARNER_PASSWORD:-}
       LAB_REVIEWER_PASSWORD: ${LAB_REVIEWER_PASSWORD:-}
       LAB_SLO_DIR: /lab-slos
+      KRONIKA_INGEST_TOKEN: ${KRONIKA_INGEST_TOKEN:?required - run make demo, which writes .env}
     volumes:
       - lab-daemon:/lab-daemon
       - ../labs/engine/lab_setup.py:/lab_setup.py:ro

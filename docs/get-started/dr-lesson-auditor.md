@@ -1,7 +1,7 @@
 ---
 title: Read it like an auditor
 parent: The DR lab
-grand_parent: Get started
+grand_parent: Learn labs
 nav_order: 7
 summary: "Plan the fix of a missed target in Krönika, then read the evidence of the DR lab as an auditor does"
 ---

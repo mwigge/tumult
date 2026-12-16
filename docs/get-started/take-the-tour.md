@@ -1,7 +1,7 @@
 ---
 title: Take the tour
-parent: Get started
-nav_order: 5
+parent: Learn labs
+nav_order: 2
 summary: "Run your first experiment through the MCP server, step by step, and open it in Krönika"
 ---
 
@@ -117,6 +117,9 @@ Select **Next lesson**: each lesson ends with one next step.
 - **Break one part of the demo**: one fault of each part of the demo
   system.
 - **Watch a guardrail halt a run**: a guard halts the run on purpose.
+- **From SLO to DORA**: read the error budget of two SLOs, test the one
+  that can afford it, and follow the run to the DORA evidence. See
+  [From SLO to DORA in the tour](tour-slo-to-dora.md).
 
 After the last lesson, **Back to all labs** opens the labs shell. Then
 [open the chaos lab](open-the-learn-labs.md#3-open-the-chaos-lab).

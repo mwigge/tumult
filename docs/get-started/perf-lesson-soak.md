@@ -1,7 +1,7 @@
 ---
 title: Find a leak with a soak
 parent: The performance lab
-grand_parent: Get started
+grand_parent: Learn labs
 nav_order: 3
 summary: "Run a 60 second soak on a build that slows a little with each checkout, and read the drift"
 ---

@@ -409,5 +409,106 @@
     "waitFor": "text=open the full experiment view"
    }
   ]
+ },
+ {
+  "name": "slos",
+  "route": "/slos",
+  "height": 900
+ },
+ {
+  "name": "tour-slo-page",
+  "demo": true,
+  "route": "/slos/api-worker-jobs-availability",
+  "height": 1100,
+  "steps": [
+   {
+    "waitFor": "[data-testid=slo-tests] a.row-link"
+   }
+  ]
+ },
+ {
+  "name": "run-slo-band",
+  "demo": true,
+  "route": "/slos/api-worker-jobs-availability",
+  "height": 900,
+  "steps": [
+   {
+    "click": "[data-testid=slo-tests] a.row-link"
+   },
+   {
+    "waitFor": "h2:has-text(\"SLO budget\")"
+   },
+   {
+    "scrollTo": "h2:has-text(\"SLO budget\")",
+    "offset": 40
+   }
+  ]
+ },
+ {
+  "name": "tour-slo-dora",
+  "demo": true,
+  "route": "/scores?view=dora&lei=529900T8BM49AURSDO55",
+  "height": 1000,
+  "steps": [
+   {
+    "click": "[data-testid=dora-expectations] tr:has(div.mono:text-is(\"dora.art25.1\")) button.link"
+   },
+   {
+    "waitFor": "[data-testid=slo-cost]"
+   }
+  ]
+ },
+ {
+  "name": "kronika-budget-slo",
+  "demo": true,
+  "route": "/slos/lab-checkout-availability",
+  "height": 1100,
+  "steps": [
+   {
+    "waitFor": "[data-testid=slo-test-advice]"
+   }
+  ]
+ },
+ {
+  "name": "kronika-budget-art25",
+  "demo": true,
+  "route": "/scores?view=dora&lei=TMLT00LEARNLAB000165",
+  "height": 1000,
+  "steps": [
+   {
+    "click": "[data-testid=dora-expectations] tr:has(div.mono:text-is(\"dora.art25.1\")) button.link"
+   },
+   {
+    "waitFor": "[data-testid=slo-cost]"
+   }
+  ]
+ },
+ {
+  "name": "kronika-lab-run",
+  "demo": true,
+  "route": "/slos/lab-checkout-availability",
+  "height": 1000,
+  "steps": [
+   {
+    "click": "[data-testid=slo-tests] a.row-link"
+   },
+   {
+    "waitFor": "h2:has-text(\"SLO budget\")"
+   }
+  ]
+ },
+ {
+  "name": "labs-home",
+  "demo": true,
+  "base": "labs",
+  "route": "/",
+  "height": 1000
+ },
+ {
+  "name": "labs-chaos",
+  "demo": true,
+  "base": "labs",
+  "route": "/chaos/",
+  "height": 1000
  }
 ]

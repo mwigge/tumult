@@ -390,6 +390,7 @@ impl Draft<'_> {
             },
             criticality: NfrCriticality::default(),
             alerting: Vec::new(),
+            policy: None,
         })?;
         let valid_query = valid_events(traffic);
         let good_events = self.days.iter().map(|d| d.0).sum();

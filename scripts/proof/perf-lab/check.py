@@ -6,8 +6,9 @@ Tumult Learning Lab. The verdict of each run says what tumult slo check
 found against the SLO of the shop: nothing to judge for the six lessons
 that measure the load only, and missed for the SLO lesson, whose run the
 SLO budget panel of Krönika reads too. Krönika lists the SLO of each lab
-target as a draft of the environment lab, for a function of Tumult
-Learning Lab; learner sees the three, and Demo Firm cites none. The
+target as active in the environment lab, for a function of Tumult Learning
+Lab: admin saved it and reviewer activated it. learner sees the three, and
+Demo Firm cites none. The
 regression lesson compares two builds with tumult
 perf: its verdict is regressed, and Krönika itself says so on the runs of
 the lessons. The last lesson runs nothing: it opens once the SLO lesson is
@@ -359,12 +360,24 @@ def check_learning_lab(stack, run_ids):
         stack.line(not demo, f"{lesson_id}: Demo Firm does not cite the run ({demo})")
 
 
+def decided(stack, slo_id):
+    """Who saved the first version of an SLO and its status, then who made
+    the newest version and its status, from the page of the SLO."""
+    _, detail = stack.ask(f"/api/slos/{slo_id}")
+    versions = detail.get("versions") or [{}]
+    first, newest = versions[-1], versions[0]
+    return (
+        (first.get("saved_by"), first.get("status")),
+        (newest.get("saved_by"), newest.get("status")),
+    )
+
+
 def check_slos(stack, run_ids):
-    """Krönika lists the SLO of each lab target, which lab-setup saved, as a
-    draft of the environment lab for a function of Tumult Learning Lab. The
-    user learner sees those three and no other. The run of the SLO lesson
-    names what it cost the SLO of the shop, and Demo Firm cites no SLO of
-    the labs."""
+    """Krönika lists the SLO of each lab target, which lab-setup saved, as
+    active in the environment lab for a function of Tumult Learning Lab:
+    admin saved the draft and reviewer activated it. The user learner sees
+    those three and no other. The run of the SLO lesson names what it cost
+    the SLO of the shop, and Demo Firm cites no SLO of the labs."""
     status, listed = stack.ask("/api/slos")
     slos = {item.get("id"): item for item in listed.get("slos") or []}
     for slo_id, function in LAB_SLOS.items():
@@ -372,10 +385,15 @@ def check_slos(stack, run_ids):
         stack.line(
             status == 200
             and (slo.get("environment"), slo.get("function"), slo.get("status"))
-            == ("lab", function, "draft"),
-            f"Krönika lists the SLO {slo_id} as a draft of the environment lab for "
+            == ("lab", function, "active"),
+            f"Krönika lists the SLO {slo_id} as active in the environment lab for "
             f"{function} ({status}, {slo.get('environment')}, {slo.get('function')}, "
             f"{slo.get('status')})",
+        )
+        steps = decided(stack, slo_id)
+        stack.line(
+            steps == (("admin", "draft"), ("reviewer", "active")),
+            f"admin saved the SLO {slo_id} and reviewer activated it ({steps})",
         )
     token = learner_token(stack, "perf-lab-proof-slos")
     _, seen = stack.request(stack.kronika + "/api/slos", token=token)
@@ -584,7 +602,9 @@ def learner_token(stack, name="perf-lab-proof"):
 def check_art9_elsewhere(stack, run_ids):
     """The row does not apply to Demo Firm. The user learner, who sees the
     environment lab only and names no legal entity, gets the view of Tumult
-    Learning Lab with the row and the runs of the shop."""
+    Learning Lab with the row and the runs of the shop. The made-up traffic
+    puts the other two functions in that view with no load test, and the
+    evidence of the row is still a run of the shop."""
     _, demo = stack.ask(f"/api/dora?lei={DEMO_LEI}")
     na = [item.get("id") for item in (demo.get("na") or {}).get("rows", [])]
     stack.line(
@@ -596,7 +616,7 @@ def check_art9_elsewhere(stack, run_ids):
     if not stack.line(bool(token), "admin gives learner a token for the checks"):
         return
     _, view = stack.request(stack.kronika + "/api/dora", token=token)
-    rows = [item.get("id") for item in view.get("expectations", [])]
+    rows = {item.get("id"): item for item in view.get("expectations", [])}
     stack.line(
         view.get("lei") == LAB_LEI and ART9_ROW in rows,
         f"learner, naming no legal entity, reads the DORA view of Tumult Learning "
@@ -608,6 +628,13 @@ def check_art9_elsewhere(stack, run_ids):
         set(run_ids.values()) <= held,
         f"learner sees each run of the shop in the row {ART9_ROW} "
         f"({len(held)} records)",
+    )
+    row = rows.get(ART9_ROW) or {}
+    linked = (row.get("evidence") or {}).get("id")
+    stack.line(
+        row.get("short") == ["lab-0002", "lab-0003"] and linked in held,
+        f"learner opens the evidence of the row {ART9_ROW} from a run of the "
+        f"shop, with a gap for the other two functions ({linked}, {row.get('short')})",
     )
 
 
