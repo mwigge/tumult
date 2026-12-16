@@ -88,6 +88,9 @@ POLL_S = float(os.environ.get("LAB_CHECK_POLL", "2"))
 # How long the DORA view of Demo Firm must stay the same before the check
 # takes it, so the traces of the runs before have landed.
 SETTLE_S = float(os.environ.get("LAB_CHECK_SETTLE", "15"))
+# How long the token of learner for the checks lives; the check revokes it
+# once it is done with it.
+LEARNER_TOKEN_S = 600
 OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
@@ -470,13 +473,28 @@ def check_learner(check: Check, stack: Stack, demo_runs: list[str]) -> None:
         (u["id"] for u in users.get("users", []) if u.get("username") == "learner"), ""
     )
     status, minted = stack.ask(
-        "/api/tokens", body={"name": "lab-check", "user_id": learner}
+        "/api/tokens",
+        body={
+            "name": "lab-check",
+            "user_id": learner,
+            "expires_at_ns": time.time_ns() + LEARNER_TOKEN_S * 1_000_000_000,
+        },
     )
     token = minted.get("token", "")
     if not check.line(
         status == 201 and bool(token), "admin gives learner a token for the checks"
     ):
         return
+    try:
+        learner_sees(check, stack, token, demo_runs)
+    finally:
+        status, _ = stack.ask(f"/api/tokens/{minted.get('id', '')}/revoke", body={})
+        check.line(status == 200, "the token of learner for the checks is revoked")
+
+
+def learner_sees(check: Check, stack: Stack, token: str, demo_runs: list[str]) -> None:
+    """With the token of learner: the runs of the environment lab, and no run
+    of the demo."""
     _, mine = stack.ask("/api/experiments", token=token)
     envs = sorted(
         {row.get("target_environment") for row in mine.get("experiments", [])}

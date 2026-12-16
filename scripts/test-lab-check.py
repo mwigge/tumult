@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -279,7 +280,14 @@ class Stand:
             return 200, {"users": users}, None
         if path == "/api/tokens":
             assert token == ADMIN and body["user_id"] == "u-learner"
-            return 201, {"token": LEARNER}, None
+            # The token of the checks ends within the hour.
+            left_s = (body.get("expires_at_ns", 0) - time.time_ns()) / 1e9
+            if not 0 < left_s <= 3600:
+                return 400, {"error": "the token of the checks never ends"}, None
+            return 201, {"id": "t-lab-check", "token": LEARNER}, None
+        if path == "/api/tokens/t-lab-check/revoke":
+            assert token == ADMIN
+            return 200, {}, None
         if path == f"/api/dora?lei={DEMO_LEI}":
             moved = "dora-moves" in self.faults and self.lab_runs
             # The view says when it was made: each look gets a later time.
@@ -603,6 +611,24 @@ class LabCheckTests(unittest.TestCase):
         self.assertIn(
             "learner does not see a run of the environment demo (200)", failed
         )
+
+    def test_the_token_of_learner_for_the_checks_ends_soon_and_is_revoked(self):
+        for faults in ((), {"learner-sees-demo"}):
+            with self.subTest(faults=faults):
+                result, _, seen = run_check(faults=faults)
+                self.assertIn(
+                    "admin gives learner a token for the checks",
+                    lines(result, "PASS"),
+                )
+                paths = [path for _, path in seen]
+                # Revoked once the checks of learner are done, also when one fails.
+                revoke = paths.index("/api/tokens/t-lab-check/revoke")
+                self.assertEqual(paths.count("/api/tokens/t-lab-check/revoke"), 1)
+                self.assertGreater(revoke, paths.index("/api/experiments"))
+                self.assertIn(
+                    "the token of learner for the checks is revoked",
+                    lines(result, "PASS"),
+                )
 
     def test_a_lab_run_that_is_not_saved_in_krönika_fails_and_says_why(self):
         result, _, _ = run_check(faults={"lab-not-saved"})
