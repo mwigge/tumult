@@ -181,6 +181,18 @@ def test_a_start_the_lab_does_not_take_says_why(client, fake_tumult):
     client.post(f"/api/runs/{run_id}/stop", json={})
 
 
+@pytest.mark.parametrize("estimate", [None, {"expected_outcome": "deviated"}])
+def test_a_lesson_starts_only_at_its_own_route_with_a_prediction(client, estimate):
+    body = {"scenario_id": "baseline", "armed": True, "estimate": estimate}
+    refused = client.post("/api/runs", json=body)
+    assert (refused.status_code, refused.json()["detail"]) == (
+        404,
+        "Start a lesson of this lab at /api/lessons/<lesson>/runs, with your "
+        "prediction.",
+    )
+    assert client.get("/api/runs").json() == []
+
+
 def test_the_lab_needs_the_control_token_of_the_stack(tmp_path, monkeypatch):
     monkeypatch.delenv("LAB_CONTROL_TOKEN", raising=False)
     monkeypatch.delenv("LAB_CONTROL_TOKEN_FILE", raising=False)
