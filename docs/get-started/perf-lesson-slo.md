@@ -116,12 +116,16 @@ the line of the SLO check, missed, and the journal checks. -->
 
 ## 8. Check the SLO yourself
 
-Select **Tumult journal** to save the journal of the run. Then run the
-check that the lab ran, from the root of your clone of Tumult:
+1. Select **Tumult journal** to save the journal of the run. Your browser
+   saves it as `tumult-<run id>.toon`, with the id of your run, most often
+   in your Downloads folder. The SLO line of the run shows the same name in
+   its command.
+2. From the root of your clone of Tumult, run the check that the lab ran.
+   Give the path of the file you saved:
 
-```sh
-tumult slo check perf-lab/perflab/slos/checkout.slo.yaml --journal journal.toon
-```
+   ```sh
+   tumult slo check perf-lab/perflab/slos/checkout.slo.yaml --journal ~/Downloads/tumult-<run id>.toon
+   ```
 
 It exits 1 because the run missed the target. Open your run of Measure a
 baseline under **Your runs**, save its journal too, and check it the same
