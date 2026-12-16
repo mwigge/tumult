@@ -344,8 +344,9 @@ def check_shell(stack):
     )
     _, plan = stack.lab("/api/reset")
     stack.line(
-        plan.get("calls") == 3 and plan.get("hard") == "make lab-reset LAB=dr",
-        f"Reset of the DR lab makes three calls to the pair ({plan})",
+        plan.get("calls") == 4 and plan.get("hard") == "make lab-reset LAB=dr",
+        "Reset of the DR lab makes three calls to the pair, then checks the "
+        f"orders app ({plan})",
     )
 
 
@@ -644,7 +645,7 @@ def failover(stack):
     """Lesson 5: a crash loses the writes the standby had not copied. Then
     Reset the lab leaves the pair a primary and a streaming standby."""
     switch_lesson(stack, "failover", "crash-the-primary")
-    status, answer = stack.lab("/api/reset", {}, timeout=200)
+    status, answer = stack.lab("/api/reset", {}, timeout=500)
     stack.line(
         status == 200
         and answer.get("reset")
@@ -984,7 +985,7 @@ def reset(stack):
         and (pair.get("primary") or {}).get("state") == "stopped",
         f"the lab shows the standby taking writes and the primary stopped ({pair})",
     )
-    status, answer = stack.lab("/api/reset", {}, timeout=200)
+    status, answer = stack.lab("/api/reset", {}, timeout=500)
     stack.line(
         status == 200
         and answer.get("reset")

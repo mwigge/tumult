@@ -415,7 +415,7 @@ def check_lab(check: Check, stack: Stack, lab: TableLab) -> list[str]:
             False,
             f"{text} (it is in {seen})" if status == 200 else f"{text} ({status})",
         )
-    status, done = stack.lab(lab, "/api/reset", {})
+    status, done = stack.lab(lab, "/api/reset", {}, timeout=500)
     check.line(
         status == 200,
         f"{lab.id}: Reset answers: {done.get('message') or done.get('detail')}",
