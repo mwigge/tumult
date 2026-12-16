@@ -432,18 +432,27 @@ as its page does, and links the page.
 ## Test advice
 
 The error budget tells you how hard you may test an SLO now. Tumult reads
-the budget left and the burn rate of the window of the SLO, and gives a
-band with a reason in plain words.
+the budget left of the window of the SLO and the burn rate of its last
+day, and gives a band with a reason in plain words.
 
 | Band | When, by default | What to do |
 |---|---|---|
-| room | 50 % or more of the budget is left, and the burn rate is 1 or less | Chaos and load tests on this SLI are affordable |
-| care | Under 50 % is left, or the burn rate is over 1 | Test with care: a small blast radius, off peak |
+| room | 50 % or more of the budget is left, and the last day burns at 1 or less | Chaos and load tests on this SLI are affordable |
+| care | Under 50 % is left, or the last day burns at over 1 | Test with care: a small blast radius, off peak |
 | protect | Under 20 % is left | Run only safe tests, and fix reliability first |
-| freeze | The budget is spent, or the burn rate is 14.4 or more | Inject no fault in this environment, and only verify fixes |
+| freeze | The budget is spent, or the last day burns at 14.4 or more | Inject no fault in this environment, and only verify fixes |
+
+The burn rate is that of the last whole day, because the lake counts the
+events of an SLO by the day. So a bad day freezes the SLO even when most
+of the budget of the window is left. A last day with no event burns
+nothing. The burn rate of the whole window does not set the band: the
+budget left already says what it says. `tumult slo check` reads the
+events of one run, and the last day holds the whole run.
 
 Freeze wins over protect, and protect wins over care. A window with no
-event has no budget to read, so it has no band.
+event has no budget to read, so it has no band. A retired SLO is no
+longer in use, so it has no band either, and the reason says it is
+retired.
 
 Where you find the advice:
 
@@ -468,6 +477,13 @@ Where you find the advice:
   `tumult_run_experiment` asks the daemon of `TUMULT_DAEMON_URL` for the
   band the same way, and without a daemon it reads the lake of its store
   path. When it cannot, it logs why, and the run runs.
+- A GameDay does the same for each of its runs. `tumult gameday run` and
+  the MCP tool `tumult_gameday_run` read the band of each SLO a run of the
+  day names before the first step of the day, and the journal of each run
+  keeps it.
+- When the daemon refuses the token, the notice names
+  `TUMULT_DAEMON_TOKEN`. When it answers that it has no such SLO, the SLO
+  is missing, or it is outside the scopes of the token.
 
 ### Set your own thresholds
 
@@ -515,7 +531,8 @@ before its first step.
 
 The SLO `orders-availability` has a target of 99.5 % over 28 days. Its
 window holds 100,000 events, and 450 of them were bad. The target allows
-500, so 10 % of the budget is left, and the burn rate is 0.9:
+500, so 10 % of the budget is left. Its last day held 4,000 events, and 18
+of them were bad, so the burn rate of the last day is 0.9:
 
 ```json
 {

@@ -81,7 +81,8 @@ pub use self::suggest::{
 };
 
 pub use self::advice::{
-    advice_json, test_advice, window_advice, TestAdvice, TestBand, TestPolicy, NO_ADVICE,
+    advice_json, no_advice_json, test_advice, window_advice, TestAdvice, TestBand, TestPolicy,
+    NO_ADVICE, RETIRED_NO_ADVICE,
 };
 pub use self::evaluate::{
     attainment, budget_left, burn_rate, evaluate, AlertReading, Burn, CountSeries, EventCounts,

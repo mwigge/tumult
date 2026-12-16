@@ -619,7 +619,8 @@ async fn an_slo_in_use_is_a_star_map_node_that_measures_its_service() {
 async fn the_list_and_the_page_give_the_test_advice_of_the_window() {
     let srv = spawn_server().await;
     let operator = add_scoped_token(&srv, "ada", "operator", &[]).await;
-    // 19 bad of 200 at a target of 90 %: 5 % of the budget is left.
+    // 19 bad of 200 at a target of 90 %: 5 % of the budget is left. The
+    // spans are of three days ago, so the last day burns nothing.
     insert_spans(&srv, spans("prod", 200, 19)).await;
     post_auth(&srv.base, "/api/slos", &operator, orders("prod", 0.9)).await;
 
@@ -629,7 +630,11 @@ async fn the_list_and_the_page_give_the_test_advice_of_the_window() {
     let advice = &listed[0]["test_advice"];
     assert_eq!(advice["band"], json!("protect"), "{advice}");
     assert!(close(&advice["budget_left"], 0.05), "{advice}");
-    assert!(close(&advice["burn_rate"], 0.95), "{advice}");
+    assert!(close(&advice["burn_rate"], 0.0), "{advice}");
+    assert!(
+        close(&listed[0]["evaluation"]["burn_rate"], 0.95),
+        "{listed:?}"
+    );
     assert_eq!(
         advice["reason"],
         json!(
@@ -664,6 +669,38 @@ async fn the_advice_reads_the_thresholds_of_the_policy_of_the_slo() {
     assert_eq!(policy["freeze_holds"], json!(true), "{detail}");
     let yaml = detail["yaml"].as_str().unwrap();
     assert!(yaml.contains("freeze_holds: true"), "{yaml}");
+}
+
+#[tokio::test]
+async fn a_retired_slo_gives_no_advice_and_says_it_is_retired() {
+    let srv = spawn_server().await;
+    let operator = add_scoped_token(&srv, "ada", "operator", &[]).await;
+    let approver = add_scoped_token(&srv, "bo", "approver", &[]).await;
+    // 19 bad of 200 at a target of 90 %: a band to give while in use.
+    insert_spans(&srv, spans("prod", 200, 19)).await;
+    post_auth(&srv.base, "/api/slos", &operator, orders("prod", 0.9)).await;
+    let (status, retired) = post_auth(
+        &srv.base,
+        "/api/slos/orders-availability/retire",
+        &approver,
+        json!({}),
+    )
+    .await;
+    assert_eq!(status, 200, "{retired}");
+
+    let listed = listed(&srv, &operator).await;
+    let detail = detail_of(&srv, "orders-availability", &operator).await;
+
+    let no_advice = json!({
+        "band": null,
+        "reason": "The SLO is retired, so it gives no test advice.",
+        "budget_left": null,
+        "burn_rate": null,
+    });
+    assert_eq!(listed[0]["status"], json!("retired"), "{listed:?}");
+    assert_eq!(listed[0]["test_advice"], no_advice, "{listed:?}");
+    assert_eq!(detail["slo"]["test_advice"], no_advice, "{detail}");
+    assert_eq!(listed[0]["evaluation"]["valid"], json!(200), "{listed:?}");
 }
 
 #[tokio::test]

@@ -3,8 +3,10 @@
 //! * `GET /api/slos` (Viewer): the newest version of each SLO, with the
 //!   attainment, the error budget left and the burn rate of its window, and
 //!   `test_advice`: the band of the window (room, care, protect or freeze)
-//!   with its reason, by the policy of the SLO. The band is `null` when the
-//!   window holds no event.
+//!   with its reason, by the policy of the SLO. It reads the budget left of
+//!   the window and the burn rate of its last day. The band is `null` when
+//!   the window holds no event, and when the SLO is retired; the reason
+//!   says which.
 //! * `GET /api/slos/{id}` (Viewer): one SLO with its file, the days of its
 //!   window, its alerts and every version, newest first. Each alert says
 //!   whether it fires on the days, `null` when they cannot settle it, and
@@ -43,13 +45,14 @@ use axum::http::StatusCode;
 use axum::{Extension, Json};
 use serde_json::{json, Value};
 use tumult_core::slo::{
-    advice_json, burn_rate, evaluate, window_advice, Burn, CountSeries, SloDefinition,
-    SloEvaluation, SloSpec,
+    advice_json, evaluate, no_advice_json, window_advice, Burn, CountSeries, SloDefinition,
+    SloEvaluation, SloSpec, RETIRED_NO_ADVICE,
 };
 use tumult_graph::starmap::SloStanding;
 use tumult_ingest::Batch;
 use tumult_lake::{
-    last_complete_day, Approval, SloDay, SloDayKey, SloSaved, StoreError, StoredSlo, Writer,
+    last_complete_day, Approval, SloDay, SloDayKey, SloSaved, SloStatus, StoreError, StoredSlo,
+    Writer,
 };
 
 use crate::auth::Principal;
@@ -101,21 +104,15 @@ struct Standing {
     /// The first and the last day of the window.
     window: (i64, i64),
     found: SloEvaluation,
-    /// The burn rate of the last day of the window.
-    last_day: Option<f64>,
 }
 
 /// How `slo` stands on `days`, the days of its window `(first, last)`.
 fn standing(slo: &SloDefinition, days: &[SloDay], window: (i64, i64)) -> Standing {
     let series = CountSeries::daily(days.iter().map(|day| (day.day, day.counts)));
     let end_ns = (window.1 + 1).saturating_mul(DAY_NS);
-    let last_day = series
-        .window(end_ns, DAY)
-        .and_then(|counted| burn_rate(counted.counts, slo.target()));
     Standing {
         window,
         found: evaluate(slo, &series, end_ns),
-        last_day,
     }
 }
 
@@ -132,7 +129,7 @@ fn evaluation(standing: &Standing) -> Value {
         "budget_left": found.budget_left,
         "met": found.met,
         "burn_rate": rate(found.burn),
-        "burn_rate_last_day": standing.last_day,
+        "burn_rate_last_day": rate(found.last_day_burn),
     })
 }
 
@@ -154,11 +151,20 @@ pub(crate) fn standing_on_map(
     })
 }
 
+/// The test advice of the newest version `stored` of an SLO, as JSON: none
+/// for a retired SLO, which is no longer in use.
+fn advice_of(stored: &StoredSlo, standing: &Standing) -> Value {
+    if stored.status == SloStatus::Retired {
+        return no_advice_json(RETIRED_NO_ADVICE);
+    }
+    let advice = window_advice(&standing.found, &stored.definition.policy());
+    advice_json(advice.as_ref())
+}
+
 /// The newest version `stored` of an SLO, with how it stands over its
 /// window and the test advice of that window.
 fn summary(stored: &StoredSlo, standing: &Standing) -> Value {
     let slo = &stored.definition;
-    let advice = window_advice(&standing.found, &slo.policy());
     json!({
         "id": slo.id(),
         "name": slo.name(),
@@ -175,7 +181,7 @@ fn summary(stored: &StoredSlo, standing: &Standing) -> Value {
         "saved_by": stored.created_by,
         "saved_at_ns": stored.created_at_ns,
         "evaluation": evaluation(standing),
-        "test_advice": advice_json(advice.as_ref()),
+        "test_advice": advice_of(stored, standing),
     })
 }
 
