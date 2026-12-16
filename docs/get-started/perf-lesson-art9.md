@@ -39,7 +39,7 @@ the lesson with what to read and its questions. -->
 
 ## 2. Open the DORA view of the lab
 
-Under **Read**, select **Open DORA view of Tumult Learning Lab in
+Under **Read**, select **Open the DORA view of Tumult Learning Lab in
 Krönika**. Krönika opens in a new tab, on **Scores**, view **DORA and
 maturity**, for the legal entity Tumult Learning Lab. Sign in as
 `learner` or as `admin`, as in

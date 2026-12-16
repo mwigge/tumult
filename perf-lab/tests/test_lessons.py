@@ -69,6 +69,8 @@ def test_the_last_lesson_reads_the_art_9_row_of_the_lab_in_krönika(manifest):
     )
     assert lab["profile"] == "full"
     assert page.kronika == f"/scores?view=dora&lei={lab['lei']}"
+    # The link reads "Open the DORA view of ... in Krönika", as in the other labs.
+    assert page.title == "the DORA view of Tumult Learning Lab"
     assert "RTS 2024/1774 Art. 9" in page.summary
     assert [question.id for question in lesson.questions] == [
         "function",

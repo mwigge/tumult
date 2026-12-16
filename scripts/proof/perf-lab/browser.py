@@ -382,7 +382,7 @@ def art9(browser: Browser, page: Page, out: Path) -> None:
         "Read and answer. Nothing runs."
     )
     link = page.get_by_role(
-        "link", name="Open DORA view of Tumult Learning Lab in Krönika"
+        "link", name="Open the DORA view of Tumult Learning Lab in Krönika"
     )
     expect(link).to_have_attribute(
         "href", re.compile(rf"/scores\?view=dora&lei={LAB_LEI}$")
