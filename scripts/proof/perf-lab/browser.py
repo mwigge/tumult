@@ -85,6 +85,8 @@ def first(browser: Browser, page: Page, out: Path) -> None:
     page.wait_for_url(SHELL + "perf/")
     expect(page.locator("#engine-status")).to_contain_text("ready")
     expect(page.locator("#shop-status")).to_contain_text("Shop on build")
+    expect(page.locator("#reset-panel")).to_be_visible()
+    expect(page.locator("#lab-reset")).to_be_visible()
     expect(page.locator(".lesson-card")).to_have_count(LESSONS)
     # The one next step: the first lesson open, the others locked.
     expect(page.locator("#lesson-title")).to_have_text("Measure a baseline")

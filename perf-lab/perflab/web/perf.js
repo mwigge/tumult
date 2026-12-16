@@ -23,6 +23,7 @@ import {
   renderSloCheck,
   withLabLink,
 } from "./kit/shell.js";
+import { setUpReset } from "./kit/reset.js";
 
 const state = {
   lessons: [],
@@ -799,4 +800,5 @@ $("run-stop").addEventListener("click", stopRun);
 $("refresh-history").addEventListener("click", () =>
   refreshHistory().catch((error) => notice(error.message)),
 );
+setUpReset();
 initialize();

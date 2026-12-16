@@ -200,6 +200,20 @@ def test_the_page_names_its_assets_relative_to_itself():
         assert absolute not in page + script
 
 
+def test_the_page_has_the_reset_part_of_the_kit():
+    page = (WEB_DIR / "index.html").read_text()
+    for part in (
+        'id="reset-panel"',
+        'id="reset-help"',
+        'id="lab-reset"',
+        'id="reset-status"',
+    ):
+        assert part in page
+    script = (WEB_DIR / "perf.js").read_text()
+    assert 'import { setUpReset } from "./kit/reset.js";' in script
+    assert "\nsetUpReset();\n" in script
+
+
 def test_alone_the_lab_has_no_krönika_to_link_to(client):
     scenarios = client.get("/api/scenarios").json()
     assert {item["performance_url"] for item in scenarios} == {None}
