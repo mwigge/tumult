@@ -15,9 +15,12 @@
 #   make demo-check  Headless smoke test (delete all data, start, sweep, check Krönika)
 #   SIGNOZ=0 make demo   The same without SigNoz, for a small machine
 #
-# Every host port binds 127.0.0.1. Every service has limits of memory and
-# CPU. The examples proof starts demo-postgres and demo-app from this file
-# alone, so it needs no value of .env and names no service of Krönika.
+# Every host port binds 127.0.0.1. A setting of .env moves each one, such as
+# DEMO_POSTGRES_PORT; without it the port is the one of demo/CONTRACT.md.
+# scripts/demo-up.sh checks that each is free before it deletes or builds
+# anything. Every service has limits of memory and CPU. The examples proof
+# starts demo-postgres and demo-app from this file alone, so it needs no
+# value of .env and names no service of Krönika.
 #
 # All names/ports are pinned by demo/CONTRACT.md — do not change one in
 # isolation. Build contexts are relative to this file's directory (docker/),
@@ -31,7 +34,7 @@ services:
     image: postgres:16-alpine
     container_name: demo-postgres
     ports:
-      - "127.0.0.1:5433:5432"
+      - "127.0.0.1:${DEMO_POSTGRES_PORT:-5433}:5432"
     environment:
       POSTGRES_DB: orders
       POSTGRES_USER: demo
@@ -102,7 +105,7 @@ services:
       dockerfile: docker/Dockerfile.demo-app
     container_name: demo-app
     ports:
-      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:${DEMO_APP_PORT:-8080}:8080"
     environment:
       # App → collector (contract pins OTLP HTTP on 4318)
       OTEL_EXPORTER_OTLP_ENDPOINT: http://tumult-collector:4318
@@ -157,7 +160,7 @@ services:
       - -c
       - "cp /test_key /demo/ssh-key/id_ed25519 && chmod 600 /demo/ssh-key/id_ed25519 && exec /usr/sbin/sshd -D -e"
     ports:
-      - "127.0.0.1:2222:22"
+      - "127.0.0.1:${DEMO_SSH_PORT:-2222}:22"
     volumes:
       - demo-ssh-key:/demo/ssh-key
     healthcheck:
@@ -183,7 +186,7 @@ services:
     container_name: demo-signoz
     ports:
       # SigNoz UI
-      - "127.0.0.1:3301:8080"
+      - "127.0.0.1:${SIGNOZ_PORT:-3301}:8080"
     volumes:
       - signoz-clickhouse-data:/var/lib/clickhouse
       - signoz-data:/var/lib/signoz
@@ -228,7 +231,7 @@ services:
       SIGNOZ_ENDPOINT: "signoz:4317"
     ports:
       # Collector self-telemetry: demo-check counts the spans here.
-      - "127.0.0.1:18888:8888"
+      - "127.0.0.1:${COLLECTOR_METRICS_PORT:-18888}:8888"
     # No healthcheck: the collector-contrib image is distroless (no shell,
     # wget or curl), so an in-container CMD probe can never succeed. Readiness
     # is instead gated by dependents on service_started, and demo-check.sh
@@ -267,7 +270,7 @@ services:
     # bind without a token). /health stays on 3101.
     command: ["--transport", "http", "--host", "0.0.0.0"]
     ports:
-      - "127.0.0.1:3100:3100"
+      - "127.0.0.1:${TUMULT_MCP_PORT:-3100}:3100"
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ../demo/experiments:/demo/experiments:ro

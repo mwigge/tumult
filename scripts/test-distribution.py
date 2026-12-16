@@ -6,6 +6,7 @@ import json
 import os
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import tarfile
@@ -43,13 +44,16 @@ MADE_TOKEN = "kro_made_for_u-new_0123456789abcdef"
 # A stand-in for docker. It logs each call on one line to STUB_LOG, and the
 # environment each compose call sees to STUB_ENV_LOG. It answers the calls
 # whose output the scripts read: the memory of Docker (STUB_MEM), the holder
-# of 14318 (STUB_PS), an old Krönika project (STUB_OLD, STUB_OLD_VOLUMES)
-# and the API of tumultd, asked with curl inside its container. The token of
-# a request comes on stdin, as `curl -H @-` reads it, and goes to
-# STUB_AUTH_LOG with the method and the path.
+# of 14318 (STUB_PS), an old Krönika project (STUB_OLD, STUB_OLD_VOLUMES),
+# the running containers with their ports (STUB_CONTAINERS), the compose
+# config of the stack (STUB_CONFIG, with each ${NAME:-port} filled in as
+# compose does) and the API of tumultd, asked with curl inside its
+# container. The token of a request comes on stdin, as `curl -H @-` reads
+# it, and goes to STUB_AUTH_LOG with the method and the path.
 STUB_DOCKER = r"""
 import json
 import os
+import re
 import sys
 
 ENV = os.environ
@@ -98,6 +102,22 @@ def api(method, path, body, token):
     return 0
 
 
+def interpolate(text):
+    # Each ${NAME:-port}: the environment first, then the .env of the
+    # folder, then the default, as compose fills them in.
+    dotenv = {}
+    if os.path.exists(".env"):
+        for line in open(".env").read().splitlines():
+            key, found, value = line.partition("=")
+            if found:
+                dotenv[key] = value
+    return re.sub(
+        r"\$\{(\w+):-([^}]*)\}",
+        lambda name: ENV.get(name[1]) or dotenv.get(name[1]) or name[2],
+        text,
+    )
+
+
 log("STUB_LOG", "docker " + TEXT)
 fails = ENV.get("MOCK_DOCKER_FAILS")
 if ENV.get("MOCK_FAILURE") == "docker" or (fails and fails in TEXT):
@@ -111,6 +131,9 @@ if ARGS[:1] == ["compose"]:
     if ARGS[-2:] == ["config", "--services"]:
         print("\n".join(ENV.get("STUB_SERVICES", "tumultd seed tumult-mcp").split()))
         sys.exit(0)
+    if ARGS[-3:] == ["config", "--format", "json"]:
+        print(interpolate(ENV.get("STUB_CONFIG", '{"services":{}}')))
+        sys.exit(0)
 if ARGS[:1] == ["info"]:
     if "--format" in ARGS:
         print(ENV.get("STUB_MEM", str(64 << 30)))
@@ -120,6 +143,8 @@ if ARGS[:1] == ["ps"]:
         print(ENV.get("STUB_OLD", ""))
     elif "publish=14318" in TEXT:
         print(ENV.get("STUB_PS", ""))
+    elif "{{.Ports}}" in TEXT:
+        print(ENV.get("STUB_CONTAINERS", ""))
     sys.exit(0)
 if ARGS[:2] == ["volume", "ls"]:
     print(ENV.get("STUB_OLD_VOLUMES", ""))
@@ -854,12 +879,24 @@ class DistributionTests(unittest.TestCase):
 
 
 # What the caller's shell may hold that would change a run of the launcher.
+# The setting of .env that moves each host port of the stack, and the port
+# it has when .env does not set it, by service and port in the container.
+PORT_SETTINGS = {
+    ("demo-postgres", 5432): ("DEMO_POSTGRES_PORT", 5433),
+    ("demo-app", 8080): ("DEMO_APP_PORT", 8080),
+    ("demo-sshd", 22): ("DEMO_SSH_PORT", 2222),
+    ("signoz", 8080): ("SIGNOZ_PORT", 3301),
+    ("tumult-collector", 8888): ("COLLECTOR_METRICS_PORT", 18888),
+    ("tumult-mcp", 3100): ("TUMULT_MCP_PORT", 3100),
+    ("tumultd", 4317): ("KRONIKA_HOST_GRPC_PORT", 14317),
+    ("tumultd", 4318): ("KRONIKA_HOST_HTTP_PORT", 14318),
+    ("labs", 8000): ("LABS_PORT", 8088),
+}
 CALLER_SETTINGS = (
     "SIGNOZ",
     "COMPOSE_PROFILES",
     "TUMULT_MCP_DAEMON_TOKEN",
-    "KRONIKA_HOST_HTTP_PORT",
-    "KRONIKA_HOST_GRPC_PORT",
+    *(setting for setting, _ in PORT_SETTINGS.values()),
     "KRONIKA_IMAGE",
     "TUMULT_BUILD",
     "MAKEFLAGS",
@@ -1083,7 +1120,7 @@ class DemoLauncherTests(unittest.TestCase):
             env={"STUB_PS": "tumult-kronika-tumultd tumult-demo"}
         )
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertNotIn("KRONIKA_HOST_HTTP_PORT=", env)
+        self.assertIsNone(env_value(env, "KRONIKA_HOST_HTTP_PORT"))
         self.assertIn("http://localhost:14318/", result.stdout)
 
     def test_reset_deletes_all_the_data_and_keeps_the_password_of_env(self):
@@ -1541,6 +1578,289 @@ class DemoLauncherTests(unittest.TestCase):
         self.assertEqual(oct(result.env_mode), "0o600")
 
 
+def config_of(ports):
+    """What `docker compose config --format json` prints for a stack whose
+    services publish `ports`, each (service, published, target). A published
+    port may name a setting of .env, as ${NAME:-port}: the stand-in fills it
+    in."""
+    services = {}
+    for name, published, target in ports:
+        services.setdefault(name, {"ports": []})["ports"].append(
+            {
+                "mode": "ingress",
+                "host_ip": "127.0.0.1",
+                "target": target,
+                "published": str(published),
+                "protocol": "tcp",
+            }
+        )
+    return json.dumps({"name": "tumult-demo", "services": services})
+
+
+def stack_port_items():
+    """Each host port of the one stack as its compose file writes it:
+    (service, published, target). Published may be ${NAME:-port}."""
+    found = []
+    for name, block in stack_services().items():
+        for item in list_items(block, "ports"):
+            spec = re.fullmatch(r'"127\.0\.0\.1:(.+):(\d+)"', item)
+            assert spec, item
+            found.append((name, spec[1], int(spec[2])))
+    return found
+
+
+def free_port():
+    """A port of 127.0.0.1 that nothing holds now."""
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        return probe.getsockname()[1]
+
+
+def held_port(test):
+    """A port of 127.0.0.1 that this test listens on until it ends, as a
+    program on the machine that is not a container does."""
+    listener = socket.socket()
+    test.addCleanup(listener.close)
+    listener.bind(("127.0.0.1", 0))
+    listener.listen()
+    return listener.getsockname()[1]
+
+
+def holder(name, project, port, target):
+    """A running container as the start lists it: its name, its compose
+    project and its ports."""
+    return f"{name}|{project}|127.0.0.1:{port}->{target}/tcp"
+
+
+class DemoPortTests(unittest.TestCase):
+    """scripts/demo-up.sh checks the host ports of the stack before it
+    deletes or builds anything: a taken port used to end a start of half an
+    hour at its last step, with the stack half up."""
+
+    def start(
+        self, ports, containers=(), args=(), env_text=SET_ENV, env=None, tree=None
+    ):
+        return run_demo_up(
+            env_text,
+            args=args,
+            tree=tree,
+            env={
+                "STUB_CONFIG": config_of(ports),
+                "STUB_CONTAINERS": "\n".join(containers),
+                **(env or {}),
+            },
+        )
+
+    def assert_nothing_deleted_or_built(self, calls):
+        self.assertNotIn(" down", calls)
+        self.assertNotIn("docker build ", calls)
+        self.assertNotIn(f"{ONE_STACK} build", calls)
+        self.assertNotIn("docker pull", calls)
+        self.assertNotIn(" up -d", calls)
+
+    def test_a_port_of_another_project_stops_each_start_before_it_deletes_or_builds(
+        self,
+    ):
+        ports = [("demo-postgres", 5433, 5432)]
+        other = [holder("other-postgres", "shop", 5433, 5432)]
+        # An old Krönika would stop, too: the check comes first.
+        for args in ((), ("--start-only",), ("--reset",), ("--check",)):
+            with self.subTest(args=args):
+                result, _, calls = self.start(
+                    ports, other, args=args, env={"STUB_OLD": "c0ffee"}
+                )
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assert_nothing_deleted_or_built(calls)
+                self.assertNotIn("-p tumult-kronika", calls)
+                self.assertEqual(
+                    result.stderr,
+                    "The demo stack cannot start: a port it needs is taken. "
+                    "Nothing is deleted or built.\n"
+                    "\n"
+                    "  127.0.0.1:5433 for demo-postgres, the database of the demo app\n"
+                    "    Held by the container other-postgres of the compose project shop.\n"
+                    "    Free it: docker stop other-postgres\n"
+                    "    Or move it: set DEMO_POSTGRES_PORT to a free port in "
+                    f"{result.repo}/.env\n"
+                    "\n"
+                    "Then run the command again. The addresses it prints follow "
+                    "the ports in .env.\n",
+                )
+
+    def test_one_message_names_every_taken_port_and_its_holder(self):
+        busy = held_port(self)
+        ports = [
+            ("demo-postgres", 5433, 5432),
+            ("demo-app", busy, 8080),
+            ("labs", 8088, 8000),
+        ]
+        containers = [
+            holder("old-db", "", 5433, 5432),
+            holder("tumult-demo-labs", "tumult-demo", 8088, 8000),
+        ]
+        result, _, calls = self.start(ports, containers)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assert_nothing_deleted_or_built(calls)
+        self.assertIn("cannot start: 2 ports it needs are taken.", result.stderr)
+        self.assertIn(
+            "  127.0.0.1:5433 for demo-postgres, the database of the demo app\n"
+            "    Held by the container old-db.\n"
+            "    Free it: docker stop old-db\n",
+            result.stderr,
+        )
+        self.assertIn(
+            f"  127.0.0.1:{busy} for demo-app, the demo app\n"
+            "    Held by a program on this machine, not by a container.\n"
+            "    Free it: stop that program. This names it: "
+            f"lsof -nP -iTCP:{busy} -sTCP:LISTEN\n"
+            "    Or move it: set DEMO_APP_PORT to a free port in ",
+            result.stderr,
+        )
+        # The labs shell of this stack holds its own port: the start
+        # replaces it.
+        self.assertNotIn("8088", result.stderr)
+
+    def test_the_ports_of_the_stack_itself_and_of_an_old_kronika_let_it_start(self):
+        ports = [("demo-postgres", 5433, 5432), ("tumultd", 14318, 4318)]
+        ours = [
+            holder("demo-postgres", "tumult-demo", 5433, 5432),
+            holder("tumult-kronika-tumultd", "tumult-kronika", 14318, 4318),
+        ]
+        old = {"STUB_OLD": "c0ffee", "STUB_PS": "tumult-kronika-tumultd tumult-kronika"}
+        result, env, calls = self.start(ports, ours, env=old)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(UP, calls)
+        # The old Krönika stops and gives its ports back: Krönika keeps 14318.
+        self.assertLess(self.at(calls, OLD_KRONIKA + "\n"), self.at(calls, UP))
+        self.assertIsNone(env_value(env, "KRONIKA_HOST_HTTP_PORT"))
+        self.assertIn("http://localhost:14318/", result.stdout)
+
+    def test_a_free_port_lets_it_start(self):
+        result, _, calls = self.start([("demo-app", free_port(), 8080)])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(UP, calls)
+
+    def test_it_checks_the_ports_compose_gives_with_the_values_of_env(self):
+        busy = held_port(self)
+        ports = [("demo-postgres", "${DEMO_POSTGRES_PORT:-5433}", 5432)]
+        other = [holder("other-postgres", "shop", 5433, 5432)]
+        result, _, calls = self.start(
+            ports, other, env_text=SET_ENV + f"DEMO_POSTGRES_PORT={busy}\n"
+        )
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn(f"  127.0.0.1:{busy} for demo-postgres,", result.stderr)
+        self.assertNotIn("5433", result.stderr)
+        # The config of this start: the files, the .env and the profiles.
+        self.assertIn(f"{ONE_STACK} config --format json\n", calls)
+        moved = SET_ENV + f"DEMO_POSTGRES_PORT={free_port()}\n"
+        result, _, calls = self.start(ports, other, env_text=moved)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(UP, calls)
+
+    def test_without_signoz_the_port_of_signoz_is_not_checked(self):
+        ports = [("signoz", 3301, 8080)]
+        other = [holder("signoz", "observe", 3301, 8080)]
+        result, _, calls = self.start(ports, other, env={"SIGNOZ": "0"})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(f"{ONE_STACK} up -d --scale signoz=0\n", calls)
+        result, _, _ = self.start(ports, other, env={"SIGNOZ": "1"})
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("  127.0.0.1:3301 for signoz,", result.stderr)
+        self.assertIn("set SIGNOZ_PORT to a free port", result.stderr)
+
+    def test_the_check_sees_the_port_kronika_moved_to(self):
+        # A collector of another project on 14318 moves Krönika to 24318;
+        # the check then asks about 24318, which the stack holds itself.
+        ports = [("tumultd", "${KRONIKA_HOST_HTTP_PORT:-14318}", 4318)]
+        containers = [
+            holder("tumult-collector", "docker", 14318, 4318),
+            holder("tumult-kronika-tumultd", "tumult-demo", 24318, 4318),
+        ]
+        result, env, calls = self.start(
+            ports, containers, env={"STUB_PS": "tumult-collector docker"}
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(env_value(env, "KRONIKA_HOST_HTTP_PORT"), "24318")
+        self.assertIn(UP, calls)
+
+    def test_the_message_names_the_setting_of_env_of_each_port_of_the_stack(self):
+        items = stack_port_items()
+        defaults = [
+            (name, re.sub(r"\$\{\w+:-(\d+)\}", r"\1", published), target)
+            for name, published, target in items
+        ]
+        others = [
+            holder(f"other-{name}-{target}", "other", port, target)
+            for name, port, target in defaults
+        ]
+        result, _, calls = self.start(items, others)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assert_nothing_deleted_or_built(calls)
+        self.assertIn(
+            f"cannot start: {len(items)} ports it needs are taken.", result.stderr
+        )
+        for name, port, target in defaults:
+            setting, _ = PORT_SETTINGS[(name, target)]
+            with self.subTest(service=name, port=port):
+                block = result.stderr.split(f"  127.0.0.1:{port} for {name}, ", 1)[1]
+                block = block.split("\n\n", 1)[0]
+                self.assertIn(f"docker stop other-{name}-{target}\n", block)
+                self.assertIn(f"Or move it: set {setting} to a free port in ", block)
+
+    def test_a_python3_that_does_not_run_skips_the_check_and_says_so(self):
+        def no_python(repo):
+            python = repo.parent / "bin/python3"
+            python.write_text("#!/bin/sh\nexit 1\n")
+            python.chmod(0o755)
+
+        ports = [("demo-postgres", 5433, 5432)]
+        other = [holder("other-postgres", "shop", 5433, 5432)]
+        result, _, calls = self.start(ports, other, tree=no_python)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(UP, calls)
+        self.assertIn(
+            "python3 does not run here, so the start does not check the ports "
+            "of the stack first.",
+            result.stderr,
+        )
+
+    def test_the_hints_and_the_dashboards_follow_the_ports_of_env(self):
+        moved = SET_ENV + (
+            "KRONIKA_HOST_HTTP_PORT=9318\nLABS_PORT=9088\nSIGNOZ_PORT=9301\n"
+            "DEMO_APP_PORT=9080\nTUMULT_MCP_PORT=9100\n"
+        )
+        result, _, calls = run_demo_up(moved)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for address in (
+            "http://localhost:9318/",
+            "http://localhost:9088/",
+            "http://localhost:9301/",
+            "http://localhost:9080/orders",
+            "http://localhost:9100/mcp",
+        ):
+            with self.subTest(address=address):
+                self.assertIn(address, result.stdout)
+        for default in (":14318", ":8088", ":3301", ":8080", ":3100"):
+            with self.subTest(default=default):
+                self.assertNotIn(f"localhost{default}", result.stdout)
+        self.assertIn(
+            "Start here: open http://localhost:9088/ and select", result.stdout
+        )
+        self.assertIn("import-dashboards http://localhost:9301 SIGNOZ=1\n", calls)
+
+    def test_a_port_of_the_shell_wins_over_env_in_the_hints_as_in_compose(self):
+        result, _, _ = run_demo_up(
+            SET_ENV + "LABS_PORT=9088\n", args=["--hints"], env={"LABS_PORT": "9188"}
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("http://localhost:9188/", result.stdout)
+        self.assertNotIn("9088", result.stdout)
+
+    def at(self, calls, line):
+        self.assertIn(line, calls)
+        return calls.index(line)
+
+
 # What the launcher builds from the tree when it pulls the images of a
 # release: each service the stand-in names, but tumultd and tumult-mcp.
 SERVICES = "tumultd seed tumult-mcp demo-app labs"
@@ -1880,13 +2200,71 @@ class OneStackTests(unittest.TestCase):
                 for port in ports:
                     self.assertRegex(port, r'^"127\.0\.0\.1:[^"]+"$')
 
+    def test_every_host_port_of_the_stack_is_a_setting_of_env_with_its_old_default(
+        self,
+    ):
+        found = {}
+        for name, published, target in stack_port_items():
+            setting = re.fullmatch(r"\$\{(\w+):-(\d+)\}", published)
+            self.assertTrue(setting, f"{name} publishes {published}")
+            found[(name, target)] = (setting[1], int(setting[2]))
+        self.assertEqual(found, PORT_SETTINGS)
+        # .env.example and the ports table of the demo README name each one.
+        example = (ROOT / ".env.example").read_text()
+        readme = (ROOT / "demo/README.md").read_text()
+        for setting, port in PORT_SETTINGS.values():
+            with self.subTest(setting=setting):
+                self.assertRegex(example, rf"(?m)^# {setting}={port}$")
+                self.assertRegex(readme, rf"(?m)^\| {port} \| .+ \| `{setting}` \|$")
+
+    def test_demo_check_asks_tumult_mcp_and_the_collector_on_the_ports_of_env(self):
+        # The lines of demo-check.sh that set the two addresses, run with an
+        # .env that moves both ports.
+        script = (ROOT / "scripts/demo-check.sh").read_text()
+        lines = [
+            re.search(rf"(?ms)^{name}\(\) {{\n.*?^}}\n", script)[0]
+            for name in ("env_value", "host_port")
+        ] + re.findall(r"(?m)^(?:MCP_URL|COLLECTOR_METRICS_URL)=.*\n", script)
+        self.assertEqual(len(lines), 4, lines)
+        env = {
+            key: value
+            for key, value in caller_env().items()
+            if key not in ("MCP_URL", "COLLECTOR_METRICS_URL")
+        }
+
+        def addresses(dotenv_text):
+            with tempfile.TemporaryDirectory() as directory:
+                dotenv = Path(directory) / ".env"
+                dotenv.write_text(dotenv_text)
+                shown = subprocess.run(
+                    [
+                        "bash",
+                        "-c",
+                        "".join(lines) + 'echo "$MCP_URL $COLLECTOR_METRICS_URL"',
+                    ],
+                    env={**env, "ENV_FILE": str(dotenv)},
+                    capture_output=True,
+                    text=True,
+                    timeout=10,
+                )
+            self.assertEqual(shown.returncode, 0, shown.stderr)
+            return shown.stdout
+
+        self.assertEqual(
+            addresses("TUMULT_MCP_PORT=9100\nCOLLECTOR_METRICS_PORT=9888\n"),
+            "http://127.0.0.1:9100 http://localhost:9888/metrics\n",
+        )
+        self.assertEqual(
+            addresses(""), "http://127.0.0.1:3100 http://localhost:18888/metrics\n"
+        )
+
     def test_the_collector_publishes_no_otlp_port(self):
         # tumultd of Krönika takes 14317 and 14318. The collector keeps only
         # its self-telemetry, where demo-check counts the spans.
         services = stack_services()
         self.assertEqual(
             list_items(services["tumult-collector"], "ports"),
-            ['"127.0.0.1:18888:8888"'],
+            ['"127.0.0.1:${COLLECTOR_METRICS_PORT:-18888}:8888"'],
         )
         self.assertEqual(
             list_items(services["tumultd"], "ports"),
@@ -1904,7 +2282,8 @@ class OneStackTests(unittest.TestCase):
         }
         self.assertEqual(profiled, {"forecastd"})
         self.assertEqual(
-            list_items(services["signoz"], "ports"), ['"127.0.0.1:3301:8080"']
+            list_items(services["signoz"], "ports"),
+            ['"127.0.0.1:${SIGNOZ_PORT:-3301}:8080"'],
         )
         # The collector starts once SigNoz is healthy: its ClickHouse
         # exporter needs SigNoz at start.

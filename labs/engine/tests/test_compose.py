@@ -47,8 +47,9 @@ def test_every_lab_service_has_a_name_no_other_file_of_the_stack_has(compose):
 
 
 def test_only_the_shell_is_published_and_only_on_loopback_8088(compose):
-    assert published_ports(compose) == ["127.0.0.1:8088:8000"]
-    assert compose["services"]["labs"]["ports"] == ["127.0.0.1:8088:8000"]
+    # LABS_PORT of .env moves it; 8088 without it.
+    assert published_ports(compose) == ["127.0.0.1:${LABS_PORT:-8088}:8000"]
+    assert compose["services"]["labs"]["ports"] == ["127.0.0.1:${LABS_PORT:-8088}:8000"]
 
 
 def test_no_lab_service_mounts_the_docker_socket(compose):
