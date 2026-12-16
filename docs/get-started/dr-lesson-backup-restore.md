@@ -34,16 +34,14 @@ the orders app takes no orders, and restore the backup. **What the run
 promises** names the two targets: an RTO of at most 30 seconds and an RPO
 of at most 10 seconds.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/dr-steps.png, the
-steps and the promises of the lesson. -->
+![The six steps and the two promises of the lesson Back up and restore](../images/3.0/screenshots/dr-steps.png)
 
 ## 3. Predict
 
 Under **Predict first**, answer the question: which orders does the
 restore lose? **Run the lesson** stays off until you choose.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/dr-predict.png, the
-question of the lesson. -->
+![The question of the lesson, which orders does the restore lose, with one answer chosen](../images/3.0/screenshots/dr-predict.png)
 
 ## 4. Run the lesson
 
@@ -51,8 +49,7 @@ Select **Run the lesson**. The steps **Check the pair**, **Back up, lose,
 restore** and **Read the journal** show how far it is. The run takes
 about half a minute.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/dr-run.png, the run
-going on, with your prediction. -->
+![The run going on, with the progress steps and your prediction](../images/3.0/screenshots/dr-run.png)
 
 ## 5. Read the RTO and the RPO
 
@@ -69,8 +66,7 @@ orders written after the backup: the backup is a copy of one moment, so
 they are nowhere else. **Your prediction** says whether you were right,
 and why.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/dr-numbers.png, the
-RTO and the RPO of the run. -->
+![The RTO of 2.4 s and the RPO of 4.3 s of the run with their targets](../images/3.0/screenshots/dr-numbers.png)
 
 ## 6. Read the promises and the checks
 
@@ -80,8 +76,7 @@ the orders app took orders again, the RTO and the RPO were met, and the
 restore lost the orders written after the backup. When all pass, the
 panel says **Lesson done**.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/dr-checks.png, the
-promises and the journal checks. -->
+![The promises met, the journal checks passed and the lesson done](../images/3.0/screenshots/dr-checks.png)
 
 ## 7. Open the run in Krönika
 
@@ -89,8 +84,7 @@ Under **Saved in Krönika**, select **Open the run in Krönika**. The run is
 in the environment `lab`, under Tumult Learning Lab. **Open the DR page**
 opens the page of Krönika with every DR test of the orders app.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/dr-saved.png, the
-panel Saved in Krönika with its two links. -->
+![The panel Saved in Krönika with its links to the run and to the DR page](../images/3.0/screenshots/dr-saved.png)
 
 ## Next
 

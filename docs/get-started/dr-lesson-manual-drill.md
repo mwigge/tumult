@@ -61,8 +61,7 @@ Below them the page names the newest order of the backup. A real restore
 of this backup loses the orders written after it. This restore went into
 a check database, so it lost nothing, and the record holds no RPO.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/dr-drill-restored.png,
-the three numbers of the lab clock. -->
+![The three numbers of the lab clock, restore, count and RTO, after the restore](../images/3.0/screenshots/dr-drill-restored.png)
 
 ## 3. Record the drill
 
@@ -82,8 +81,7 @@ the people, the action, the requirement it cites (`dora.art12.2`) and the
 plan scenario `backup_restore`. The panel says **Submitted by learner. It
 waits for the reviewer**.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/dr-drill-record.png,
-the form and the record submitted. -->
+![The form of the drill filled in and the record submitted by learner](../images/3.0/screenshots/dr-drill-record.png)
 
 ## 4. Sign in to Krönika as reviewer
 
@@ -101,8 +99,7 @@ grep LAB_REVIEWER_PASSWORD .env
 The first sign-in asks for a new password of 12 characters or more, as
 it does for `admin`. Then sign in again with the new one.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/dr-drill-sign-in.png,
-the sign-in page of Krönika as reviewer. -->
+![The sign-in page of Krönika with the user reviewer filled in](../images/3.0/screenshots/dr-drill-sign-in.png)
 
 ## 5. Approve the record
 
@@ -115,8 +112,7 @@ the record and every row of its audit trail.
 Signed in as `learner`, you see no **Approve**: `learner` is no approver,
 and Krönika refuses a sign-off by the user who entered the record.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/dr-drill-approve.png,
-the record verified by reviewer. -->
+![The record of the drill verified by reviewer, with its sign-off and audit trail ok](../images/3.0/screenshots/dr-drill-approve.png)
 
 ## 6. See the record verified in the lab
 
@@ -125,8 +121,7 @@ reviewer**, that the seal and the audit trail check out, and that the DR
 page of the orders app lists it. **What an auditor reads** says what the
 record shows as evidence.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/dr-drill-verified.png,
-the panel with the record verified. -->
+![The lab panel says the record is verified by reviewer and its seal and audit trail check out](../images/3.0/screenshots/dr-drill-verified.png)
 
 ## 7. See the record counted in Krönika
 
@@ -145,8 +140,7 @@ its sign-off and counts for nothing there yet. Open **Disaster recovery**
 in Krönika too: the orders app lists the record as a manual DR test next
 to the runs of the lessons before it, with `reviewer` as its reviewer.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/dr-drill-dora.png,
-the evidence of Art. 12(2) with the record of the drill. -->
+![The evidence of Art. 12(2) for Lab orders with the record of the drill as manual, dr, restore](../images/3.0/screenshots/dr-drill-dora.png)
 
 ## 8. Answer the questions
 
@@ -155,8 +149,7 @@ verify your record, and when does it count? Choose your answers and
 select **Check my answers**. When each answer is right, the lesson is
 done.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/dr-drill-done.png,
-the questions answered and the lesson done. -->
+![The two questions answered right and the lesson done](../images/3.0/screenshots/dr-drill-done.png)
 
 ## When something goes wrong
 
