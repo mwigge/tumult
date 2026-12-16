@@ -320,9 +320,7 @@ def test_a_run_of_the_chaos_lab_holds_the_one_run_of_the_shell(
         assert run.status_code == 202
         assert client.get("/api/labs").json()["running"] == "chaos lab"
         client.get("/perf/api/status")
-        busy = client.post(
-            "/perf/api/runs", json={"scenario_id": "baseline", "armed": True}
-        )
+        busy = client.post("/perf/api/lessons/baseline/runs", json={"choice": 1})
         assert (busy.status_code, busy.json()["detail"]) == (
             409,
             "The chaos lab is running the lesson Slow responses. Wait until it "
