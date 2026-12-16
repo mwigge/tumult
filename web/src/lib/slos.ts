@@ -66,16 +66,17 @@ export function testRows(runs: readonly SloTestRun[]): SloTestRow[] {
 }
 
 /**
- * Where "Test this SLI" leads: the experiments that named the SLO `id`, over
- * the longest range of the list, or the guide on naming an SLO in an
- * objective when no run named it yet.
+ * Where "Test this SLI" leads: the experiments that named the SLO `id`, of
+ * any age as the page of the SLO lists them, or the guide on naming an SLO
+ * in an objective when no run named it yet. The list names no range, so
+ * its range switch has none chosen until the person picks one.
  */
 export function testThisSli(
     id: string,
     tests: readonly SloTestRun[],
 ): { href: string; external: boolean } {
     if (tests.length === 0) return { href: NAME_AN_SLO_URL, external: true };
-    return { href: `/experiments?slo=${encodeURIComponent(id)}&range=30d`, external: false };
+    return { href: `/experiments?slo=${encodeURIComponent(id)}`, external: false };
 }
 
 /** Whether `me` signed in with one of `roles`, or sign-in is off. */

@@ -399,9 +399,9 @@ describe('the tests of an SLO', () => {
         ]);
     });
 
-    it('leads Test this SLI to the experiments that named the SLO', () => {
+    it('leads Test this SLI to every experiment that named the SLO, of any age', () => {
         expect(testThisSli('orders/availability', [tested('run-1')])).toEqual({
-            href: '/experiments?slo=orders%2Favailability&range=30d',
+            href: '/experiments?slo=orders%2Favailability',
             external: false,
         });
     });

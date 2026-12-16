@@ -14,8 +14,11 @@
     import State from '#lib/components/State.svelte';
     import { onRow } from '#lib/rows.js';
 
+    // The runs of an SLO are of any age until a range is chosen: the page
+    // of the SLO lists its tests, however old.
     const filters = $derived({
-        range: page.url.searchParams.get('range') ?? '24h',
+        range:
+            page.url.searchParams.get('range') ?? (page.url.searchParams.has('slo') ? '' : '24h'),
         outcome: page.url.searchParams.get('outcome') ?? '',
         target: page.url.searchParams.get('target') ?? '',
         fault: page.url.searchParams.get('fault') ?? '',
