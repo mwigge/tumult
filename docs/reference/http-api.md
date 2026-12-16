@@ -336,7 +336,7 @@ the quorum and when no approval can release a run.
 | `POST /api/manual/experiments/{id}/submit` | `{"by"?, "attestation"?}` |
 | `POST /api/manual/experiments/{id}/verify` | `{"reviewer"?, "note"?}` |
 | `POST /api/manual/experiments/{id}/reject` | `{"reviewer"?, "note"}` |
-| `POST /api/manual/experiments/{id}/attachments` | A link: `{"kind": "url"` or `"ticket", "uri", "label"?, "added_by"?}`. A file: its bytes as `application/octet-stream`, with `?name=<file name>`. |
+| `POST /api/manual/experiments/{id}/attachments` | A link: `{"kind": "url"` or `"ticket", "uri", "label"?, "added_by"?}`. The `uri` of a `url` is an absolute http or https address. A `ticket` is a key such as `OPS-7` or an http or https address. Any other address, such as `javascript:`, is a 422 that says why. A file: its bytes as `application/octet-stream`, with `?name=<file name>`. |
 | `POST /api/manual/plans` | The plan, as in [the plan body](../guides/cli-reference.md#the-plan-body) |
 | `PATCH /api/manual/plans/{id}` | The fields of the plan to change |
 | `POST /api/manual/plans/{id}/cancel` | `{"by"?, "reason"?}` |

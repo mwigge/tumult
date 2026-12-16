@@ -819,11 +819,44 @@ pub struct AttachmentRequest {
     added_by: Option<String>,
 }
 
+/// Why a link of `kind` may not have the address `uri`, or `None` when it
+/// may. A person opens the link from the web UI, so a `url` is an absolute
+/// http or https address. A `ticket` is a key such as `OPS-7`, shown as
+/// text, or such an address. No address holds a control character or
+/// starts or ends with a space: a browser drops them, and `java\tscript:`
+/// is then a script.
+fn link_refusal(kind: AttachmentKind, uri: &str) -> Option<String> {
+    if uri.chars().any(char::is_control) {
+        return Some("a link address must not hold a control character".into());
+    }
+    if uri.trim() != uri {
+        return Some("a link address must not start or end with a space".into());
+    }
+    let Ok(url) = reqwest::Url::parse(uri) else {
+        if kind == AttachmentKind::Ticket {
+            return None;
+        }
+        return Some(
+            "a url link needs an absolute http or https address, \
+             such as https://wiki.example/runbook"
+                .into(),
+        );
+    };
+    if matches!(url.scheme(), "http" | "https") {
+        return None;
+    }
+    Some(format!(
+        "a link address may use http or https only, not '{}:'",
+        url.scheme()
+    ))
+}
+
 /// `POST /api/manual/experiments/{id}/attachments`: evidence for a record.
 /// A link (`url` or `ticket`) is a JSON body, while the record is a draft
-/// or submitted. A file is its bytes as an `application/octet-stream` body
-/// with `?name=`, in any status (see [`crate::manual_files`]). Any other
-/// content type is 415.
+/// or submitted. A link whose address a browser would not open as an http
+/// or https page, such as `javascript:`, is 422 with the reason. A file is
+/// its bytes as an `application/octet-stream` body with `?name=`, in any
+/// status (see [`crate::manual_files`]). Any other content type is 415.
 pub async fn attach(
     State(state): State<ApiState>,
     Extension(principal): Extension<Principal>,
@@ -857,6 +890,9 @@ pub async fn attach(
                 .into());
         }
     };
+    if let Some(reason) = link_refusal(kind, &req.uri) {
+        return Err(crate::error::unprocessable(reason));
+    }
     let added_by = actor_or(&principal, req.added_by.clone(), "added_by").map_err(bad_request)?;
     let resource_id = id.clone();
     let attachment_id = exec_manual(&state, &principal, Some(&resource_id), move |w| {
