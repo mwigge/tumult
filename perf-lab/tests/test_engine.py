@@ -293,6 +293,69 @@ def test_a_stopped_run_still_ends_the_fault_of_the_shop(tmp_path, shop, fake_tum
     assert shop.paths() == ["/admin/reset", "/admin/build", "/admin/reset"]
 
 
+async def in_the_after_phase(lab: PerfLab, shop) -> dict:
+    """Start the lesson tail and wait until the shop got the call that puts
+    its build back, so the run waits for the shop to restart."""
+    await lab.initialize()
+    run = await lab.start("tail")
+    for _ in range(400):
+        if shop.calls[-1:] == [("/admin/build", {"build": "1.0.0"})]:
+            return run
+        await asyncio.sleep(0.02)
+    raise AssertionError("the run did not reach its after hooks")
+
+
+def test_a_stop_while_the_shop_gets_its_build_back_ends_the_run_and_frees_the_slot(
+    tmp_path, shop, fake_tumult
+):
+    slot = RunSlot()
+    lab = make_lab(tmp_path, shop, fake_tumult, slot=slot)
+    done(lab, "baseline")
+    shop.restart_s = 1.0
+
+    async def stop_in_the_after_phase() -> tuple[str, dict | None]:
+        run = await in_the_after_phase(lab, shop)
+        status = (await lab.get(run["id"]))["status"]
+        return status, await lab.stop(run["id"])
+
+    status, run = asyncio.run(stop_in_the_after_phase())
+    # Tumult had ended, so the stop waits for the shop to get its build back.
+    assert status == "finalizing"
+    assert run["status"] == "completed", run["explanation"]
+    assert "After the run: the shop runs build 1.0.0." in [
+        event["message"] for event in run["events"]
+    ]
+    assert slot.holder is None
+    assert lab.active_run_id is None
+
+
+def test_a_cancel_that_lands_in_the_after_phase_still_ends_the_run_and_frees_the_slot(
+    tmp_path, shop, fake_tumult
+):
+    slot = RunSlot()
+    lab = make_lab(tmp_path, shop, fake_tumult, slot=slot)
+    done(lab, "baseline")
+    shop.restart_s = 1.0
+
+    async def cancel_in_the_after_phase() -> dict | None:
+        run = await in_the_after_phase(lab, shop)
+        task = lab._task
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        return await lab.get(run["id"])
+
+    run = asyncio.run(cancel_in_the_after_phase())
+    assert run["status"] == "failed"
+    assert run["explanation"] == (
+        "The lab stopped while the shop got its build back. The next lesson "
+        "sets the build it needs."
+    )
+    assert run["finished_at"] is not None
+    assert slot.holder is None
+    assert lab.active_run_id is None
+
+
 def test_a_locked_lesson_does_not_start_and_says_what_to_finish_first(
     tmp_path, shop, fake_tumult
 ):

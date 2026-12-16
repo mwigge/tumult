@@ -97,6 +97,12 @@ NOT_A_JOURNEY = (
 RESET = Hook.model_validate(
     {"target": SHOP, "call": "/admin/reset"}, context={"targets": {SHOP}}
 )
+# Why a run failed that was cancelled after Tumult ended, while the lab put
+# the shop back.
+CUT_SHORT = (
+    "The lab stopped while the shop got its build back. The next lesson sets "
+    "the build it needs."
+)
 # The shop of the stack (`shop`), and a loopback one for tests and proofs.
 SHOP_HOSTS = frozenset({"shop", "localhost", "127.0.0.1", "::1"})
 HEALTH_TIMEOUT_S = 3
@@ -1011,12 +1017,28 @@ class PerfLab(RunLifecycle):
             await self._terminate()
             record["explanation"] = str(error)
         finally:
+            # Tumult ended: a Stop now waits for the shop to be put back.
+            record["status"] = "finalizing"
             try:
-                await self._shop_hooks(record, lesson.after, "after")
-            except HookError as error:
+                outcome = await self._wrap_up(record, lesson, sent, outcome)
+            except asyncio.CancelledError:
                 outcome = "failed"
-                record["explanation"] = str(error)
-            self._judge_prediction(record, lesson)
-            if sent is not None:
-                await self._record_arrival(record, sent)
-            self._finish(record, outcome)
+                record["explanation"] = CUT_SHORT
+                raise
+            finally:
+                self._finish(record, outcome)
+
+    async def _wrap_up(
+        self, record: dict, lesson: PerfLesson, sent: Sending | None, outcome: str
+    ) -> str:
+        """Put the shop back with the after hooks, give the answer and ask
+        Krönika for the run; the outcome of the run."""
+        try:
+            await self._shop_hooks(record, lesson.after, "after")
+        except HookError as error:
+            outcome = "failed"
+            record["explanation"] = str(error)
+        self._judge_prediction(record, lesson)
+        if sent is not None:
+            await self._record_arrival(record, sent)
+        return outcome
