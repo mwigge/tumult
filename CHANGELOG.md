@@ -51,6 +51,7 @@ every change and every release image. The lake moves to v34. Read the
 - Each release has the standalone chaos lab as `tumult-chaos-lab-v<version>.zip` and `.tar.gz`, the lab and the lab kit it builds from, with their checksums in `SHA256SUMS.txt`. Unpack it and run `chaos-lab/start.sh`. CI fails when the lab pins a Tumult more than one release behind.
 - Docs: a section Learn labs with a page for each lab, pages for the lessons of the performance, DR and resilience labs, troubleshooting and where a lab run goes; [Your first hour with Tumult](docs/get-started/first-hour.md), one path from `make demo` to your first chaos lesson and its run in Krönika; and the concept page [From SLO to DORA evidence](docs/concepts/slo-to-dora-evidence.md). The lessons show pictures of the live stack.
 - `scripts/proof/memory/measure.sh` reads `docker stats` after a settled `make demo`. The README table "What the install starts" has a column **Measured use** for it.
+- Each host port of the demo stack is a setting of `.env`, with the port it had as its default: `DEMO_POSTGRES_PORT` (5433), `DEMO_APP_PORT` (8080), `DEMO_SSH_PORT` (2222), `SIGNOZ_PORT` (3301), `COLLECTOR_METRICS_PORT` (18888), `TUMULT_MCP_PORT` (3100), `LABS_PORT` (8088), and `KRONIKA_HOST_GRPC_PORT` (14317) and `KRONIKA_HOST_HTTP_PORT` (14318) as before. The addresses that `make demo` prints, the import of the SigNoz dashboards and `make demo-check` follow them. `.env.example` and the ports table of `demo/README.md` name each one.
 
 ### Changed
 
@@ -81,6 +82,7 @@ every change and every release image. The lake moves to v34. Read the
 - Performance lab shop: a build call under load no longer fails requests. The new build serves on the same socket, so a client waits instead of being refused. The shop also holds a burst of 128 new connections, not 5.
 - `install.sh` works with the newest stable Rust. A deprecation warning of Rust stopped the build, because the workspace denied every warning. CI still denies warnings on Rust 1.92.
 - `install.sh` with `TUMULT_SKIP_DEMO=1` starts no container and needs no Docker.
+- `make demo`, `make demo-reset`, `make demo-check` and `install.sh` check every host port of the stack before they delete or build anything. A port that a container of another project or a program on the machine holds used to end the start at its last step, after a reset had deleted the data and a build of half an hour, with the stack half up ("Bind for 127.0.0.1:5433 failed: port is already allocated"). Now the start stops at once, with one message that names each taken port, what it is for, what holds it, and the fix: `docker stop <name>`, or a free port in `.env`. The ports come from the compose config of the start, so a port set in `.env` is the one checked. The start moves no port by itself, but Krönika to 24317 and 24318 when another container holds 14318, as before. A troubleshooting entry, "A port is already allocated", is in `demo/README.md` and in "When a lab does not work".
 
 ### Security
 
