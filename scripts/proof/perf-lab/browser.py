@@ -242,8 +242,11 @@ def slo(browser: Browser, page: Page, out: Path) -> None:
     advice = line.locator(".slo-advice")
     expect(advice.locator(".tag")).to_have_text("freeze")
     expect(advice).to_have_text(f"freeze Test advice of this run alone: {FREEZE}")
+    # The command names the journal as the page of the run saves it.
     expect(line.locator("code")).to_have_text(
-        "tumult slo check checkout.slo.yaml --journal journal.toon"
+        re.compile(
+            r"^tumult slo check checkout\.slo\.yaml --journal tumult-[0-9a-f]{32}\.toon\s*$"
+        )
     )
     expect(page.locator("#verdict-title")).to_have_text("Lesson done")
     expect(page.locator("#prediction-result .tag")).to_have_text("Right")
