@@ -130,6 +130,10 @@ const GAMEDAY_WAYS_OUT: &str = "pass force: true to replace it";
 /// `tumult gameday run` stores each of its runs, and the report says how
 /// each went.
 ///
+/// The journal of each run keeps the band each SLO it names had when the
+/// day started (`advice_at_start`), from the daemon when one is set, and
+/// else from the lake at `store_path`. An SLO without advice is logged.
+///
 /// # Errors
 ///
 /// Returns a [`ToolError`] if the `GameDay` cannot be read, parsed,
@@ -142,6 +146,7 @@ pub fn gameday_run(
     gameday_path: &str,
     force: bool,
     slo_paths: &[String],
+    store_path: &Path,
 ) -> Result<String, ToolError> {
     use tumult_core::controls::{ControlRegistry, ProviderControl};
     use tumult_core::engine::{
@@ -265,13 +270,23 @@ pub fn gameday_run(
         .map_err(|e| {
             super::experiment::journal_error(&e, "journal preflight failed", GAMEDAY_WAYS_OUT)
         })?;
-    let journal = run_gameday_with_wiring(
+    // The band of each SLO a run of the day names, read before the first
+    // step from where the runs go: the daemon, else the lake of the server.
+    let advice_from = RunStore::daemon().unwrap_or(RunStore::Skipped);
+    let advice: Vec<_> = experiments
+        .iter()
+        .map(|experiment| super::run_advice::advice_at_start(&advice_from, store_path, experiment))
+        .collect();
+    let mut journal = run_gameday_with_wiring(
         &gameday,
         &experiments,
         &|index, _| wirings[index].clone(),
         &config,
     )
     .map_err(|e| ToolError::Execution(format!("gameday failed: {e}")))?;
+    for (run, advice) in journal.experiment_journals.iter_mut().zip(&advice) {
+        tumult_core::slo::note_advice_at_start(&mut run.slo_impacts, advice);
+    }
 
     // Publish the journal to the preflighted destination.
     let toon_out = toon_format::encode_default(&journal)
@@ -720,7 +735,13 @@ mod tests {
         let dir = TempDir::new().unwrap();
         let out = write_runnable_gameday(dir.path());
 
-        let report = gameday_run(out.to_str().unwrap(), false, &[]).unwrap();
+        let report = gameday_run(
+            out.to_str().unwrap(),
+            false,
+            &[],
+            Path::new("unused.duckdb"),
+        )
+        .unwrap();
         assert!(report.contains("GameDay: unit-gd"), "{report}");
         assert!(
             report.contains("\nStatus: score 1.00 is at or above 0.90\n"),
@@ -741,7 +762,13 @@ mod tests {
     fn gameday_analyze_reports_experiment_outcomes() {
         let dir = TempDir::new().unwrap();
         let out = write_runnable_gameday(dir.path());
-        gameday_run(out.to_str().unwrap(), false, &[]).unwrap();
+        gameday_run(
+            out.to_str().unwrap(),
+            false,
+            &[],
+            Path::new("unused.duckdb"),
+        )
+        .unwrap();
 
         let analysis = gameday_analyze(out.to_str().unwrap()).unwrap();
         assert!(analysis.contains("GameDay: unit-gd"), "{analysis}");
@@ -766,8 +793,13 @@ mod tests {
 
     #[test]
     fn gameday_run_missing_file_is_an_io_error() {
-        let err = gameday_run("/nonexistent/unit-gd.gameday.toon", false, &[])
-            .expect_err("a missing gameday file must fail");
+        let err = gameday_run(
+            "/nonexistent/unit-gd.gameday.toon",
+            false,
+            &[],
+            Path::new("unused.duckdb"),
+        )
+        .expect_err("a missing gameday file must fail");
         assert!(matches!(err, ToolError::Io(_)), "got: {err}");
     }
 
@@ -776,8 +808,13 @@ mod tests {
         let dir = TempDir::new().unwrap();
         let out = dir.path().join("bad.gameday.toon");
         std::fs::write(&out, "title: [unterminated").unwrap();
-        let err =
-            gameday_run(out.to_str().unwrap(), false, &[]).expect_err("garbage must not parse");
+        let err = gameday_run(
+            out.to_str().unwrap(),
+            false,
+            &[],
+            Path::new("unused.duckdb"),
+        )
+        .expect_err("garbage must not parse");
         assert!(
             err.to_string().contains("failed to parse gameday"),
             "got: {err}"
@@ -790,8 +827,13 @@ mod tests {
         let out = dir.path().join("unit-gd.gameday.toon");
         let experiments = vec!["no-such-experiment.toon".to_string()];
         gameday_create(&create_request(&out, &experiments, None, None)).unwrap();
-        let err = gameday_run(out.to_str().unwrap(), false, &[])
-            .expect_err("a missing experiment file must fail");
+        let err = gameday_run(
+            out.to_str().unwrap(),
+            false,
+            &[],
+            Path::new("unused.duckdb"),
+        )
+        .expect_err("a missing experiment file must fail");
         assert!(matches!(err, ToolError::Io(_)), "got: {err}");
     }
 
@@ -802,8 +844,13 @@ mod tests {
         let out = dir.path().join("unit-gd.gameday.toon");
         let experiments = vec!["broken.toon".to_string()];
         gameday_create(&create_request(&out, &experiments, None, None)).unwrap();
-        let err = gameday_run(out.to_str().unwrap(), false, &[])
-            .expect_err("an unparseable experiment must fail");
+        let err = gameday_run(
+            out.to_str().unwrap(),
+            false,
+            &[],
+            Path::new("unused.duckdb"),
+        )
+        .expect_err("an unparseable experiment must fail");
         let msg = err.to_string();
         assert!(msg.contains("failed to parse"), "got: {msg}");
         assert!(msg.contains("broken.toon"), "must name the file: {msg}");
@@ -831,8 +878,13 @@ mod tests {
         let experiments = vec!["first.toon".to_string(), "second.toon".to_string()];
         gameday_create(&create_request(&out, &experiments, None, None)).unwrap();
 
-        let err = gameday_run(out.to_str().unwrap(), false, &[])
-            .expect_err("a game day with an experiment that cannot run must fail");
+        let err = gameday_run(
+            out.to_str().unwrap(),
+            false,
+            &[],
+            Path::new("unused.duckdb"),
+        )
+        .expect_err("a game day with an experiment that cannot run must fail");
 
         let msg = err.to_string();
         let second = dir.path().join("second.toon");
@@ -891,8 +943,13 @@ objective:
         let dir = TempDir::new().unwrap();
         let out = two_step_gameday(dir.path(), &naming_the_slo(dir.path()));
 
-        let err = gameday_run(out.to_str().unwrap(), false, &[])
-            .expect_err("a game day that names an SLO it was not given must fail");
+        let err = gameday_run(
+            out.to_str().unwrap(),
+            false,
+            &[],
+            Path::new("unused.duckdb"),
+        )
+        .expect_err("a game day that names an SLO it was not given must fail");
 
         assert_eq!(
             err.to_string(),
@@ -918,6 +975,7 @@ objective:
             out.to_str().unwrap(),
             false,
             &[slo_path.to_str().unwrap().to_string()],
+            Path::new("unused.duckdb"),
         )
         .unwrap();
 
@@ -948,7 +1006,13 @@ objective:
         let mut env = tumult_test_utils::EnvGuard::lock();
         env.set("TUMULT_OHA_BINARY", dir.path().join("no-oha"));
 
-        let report = gameday_run(out.to_str().unwrap(), false, &[]).unwrap();
+        let report = gameday_run(
+            out.to_str().unwrap(),
+            false,
+            &[],
+            Path::new("unused.duckdb"),
+        )
+        .unwrap();
 
         let journal: tumult_core::types::GameDayJournal = toon_format::decode_default(
             &std::fs::read_to_string(out.with_extension("journal.toon")).unwrap(),

@@ -17,6 +17,9 @@
 //!   (all spent). A budget spent more than once is 0, never less.
 //! - burn rate: (bad / valid) / (1 - target). At 1 the budget lasts exactly
 //!   one window.
+//! - burn rate of the last day: the burn rate of the last whole day of
+//!   daily counts, or of the day up to the end for single events. The test
+//!   advice reads it, as the recent rate.
 //! - an alert fires when the burn rate of its long window and that of its
 //!   short window are both at least its burn rate.
 //!
@@ -33,6 +36,9 @@ use super::{BurnRateAlert, SloDefinition};
 
 /// Nanoseconds in a day.
 const DAY_NS: i64 = 86_400 * 1_000_000_000;
+
+/// A day, the window of the recent burn rate.
+const DAY: Duration = Duration::from_secs(86_400);
 
 /// The good and the valid events of an SLI over some time. Good events are
 /// never more than valid ones.
@@ -224,6 +230,9 @@ pub struct SloEvaluation {
     pub met: Option<bool>,
     /// The burn rate of the whole window.
     pub burn: Burn,
+    /// The burn rate of the last day: the last whole UTC day before the
+    /// end for daily counts, or the day up to the end for single events.
+    pub last_day_burn: Burn,
     /// Each alert of the SLO, in the order of its file.
     pub alerts: Vec<AlertReading>,
 }
@@ -256,6 +265,17 @@ fn burn(window: Option<Window>, target: f64) -> Burn {
         return Burn::TooShort;
     };
     burn_rate(window.counts, target).map_or(Burn::NoEvents, Burn::Rate)
+}
+
+/// The burn of the last day of `series` before `end_ns`. Daily counts read
+/// their last whole day, so an end inside a day reads the day before it.
+fn last_day_burn(series: &CountSeries, end_ns: i64, target: f64) -> Burn {
+    let end_ns = if series.step_ns > 0 {
+        end_ns - end_ns.rem_euclid(series.step_ns)
+    } else {
+        end_ns
+    };
+    burn(series.window(end_ns, DAY), target)
 }
 
 /// Whether an alert with the rate `limit` fires on these two windows: both
@@ -312,6 +332,7 @@ pub fn evaluate(slo: &SloDefinition, series: &CountSeries, end_ns: i64) -> SloEv
         budget_left: budget_left(counts, target),
         met: attained.map(|share| share >= target),
         burn: burn(window, target),
+        last_day_burn: last_day_burn(series, end_ns, target),
         alerts: slo
             .alerting()
             .iter()

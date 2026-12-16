@@ -57,7 +57,15 @@ pub(super) fn gameday_run(handler: &TumultHandler, params: &CallToolRequestParam
                 .into(),
         )));
     };
-    let result = tokio::task::block_in_place(|| tools::gameday_run(&path, args.force, &slo_paths));
+    let store_path = crate::handler::schema::default_store_path();
+    let result = tokio::task::block_in_place(|| {
+        tools::gameday_run(
+            &path,
+            args.force,
+            &slo_paths,
+            std::path::Path::new(&store_path),
+        )
+    });
     drop(guard);
     Ok(result.map(ToolOutput::from))
 }

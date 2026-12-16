@@ -1350,3 +1350,84 @@ fn a_run_with_no_ingest_reads_the_band_from_the_lake_it_does_not_write() {
     assert_eq!(band_at_start(&result), "care", "{result}");
     assert_eq!(result["structuredContent"]["ingestion"], "skipped");
 }
+
+/// Make `slo-day.gameday.toon` in the workspace of `server`: one
+/// experiment, `slo-counts.toon`, whose objective names the counted SLO.
+/// Run it with the file of that SLO; the journal of the day.
+fn run_a_gameday_naming_the_slo(
+    setup: &Setup,
+    server: &mut Server,
+) -> tumult_core::types::GameDayJournal {
+    write_experiment_naming_the_slo(&setup.workspace);
+    let created = server.call(
+        "tumult_gameday_create",
+        json!({ "name": "slo-day", "experiments": ["slo-counts.toon"] }),
+    );
+    assert!(!is_error(&created), "{created}");
+    let result = server.call(
+        "tumult_gameday_run",
+        json!({ "gameday_path": "slo-day.gameday.toon", "slo_paths": ["counts.slo.yaml"] }),
+    );
+    assert!(!is_error(&result), "{result}");
+    let toon = std::fs::read_to_string(setup.workspace.join("slo-day.gameday.journal.toon"))
+        .expect("the journal of the day");
+    toon_format::decode_default(&toon).expect("a journal of a day")
+}
+
+/// The band at the start the first run of `day` keeps for its SLO.
+fn band_of_the_day(day: &tumult_core::types::GameDayJournal) -> Option<tumult_core::slo::TestBand> {
+    let impact = &day.experiment_journals[0].slo_impacts[0];
+    assert_eq!(impact.slo_id, "counts-availability", "{impact:?}");
+    impact.advice_at_start.as_ref().map(|advice| advice.band)
+}
+
+#[test]
+fn a_gameday_beside_a_daemon_keeps_the_band_the_daemon_gives_each_named_slo() {
+    let setup = Setup::new();
+    let lake = setup.lake.with_file_name("daemon.duckdb");
+    keep_the_counted_slo(&lake, 7);
+    let daemon = Daemon::hold(&lake);
+    let mut server = setup.server_with(&[
+        ("TUMULT_DAEMON_URL", &daemon.base),
+        ("TUMULT_DAEMON_TOKEN", &daemon.token),
+    ]);
+
+    let day = run_a_gameday_naming_the_slo(&setup, &mut server);
+
+    assert_eq!(
+        band_of_the_day(&day),
+        Some(tumult_core::slo::TestBand::Care)
+    );
+    assert_eq!(daemon.listed_runs().len(), 1);
+}
+
+#[test]
+fn a_gameday_with_no_daemon_keeps_the_band_the_lake_of_the_server_gives() {
+    let setup = Setup::new();
+    keep_the_counted_slo(&setup.lake, 3);
+    let mut server = setup.server();
+
+    let day = run_a_gameday_naming_the_slo(&setup, &mut server);
+
+    assert_eq!(
+        band_of_the_day(&day),
+        Some(tumult_core::slo::TestBand::Room)
+    );
+}
+
+#[test]
+fn a_run_with_an_empty_daemon_url_stores_into_the_free_lake_of_the_server() {
+    let setup = Setup::new();
+    write_counting_experiment(&setup.workspace);
+    let mut server = setup.server_with(&[("TUMULT_DAEMON_URL", "")]);
+
+    let result = server.call(
+        "tumult_run_experiment",
+        json!({ "experiment_path": "counts.toon" }),
+    );
+
+    assert!(!is_error(&result), "{result}");
+    assert_eq!(result["structuredContent"]["ingestion"], "ingested");
+    let lake = tumult_lake::AnalyticsStore::open_read_only(&setup.lake).expect("the lake");
+    assert_eq!(lake.experiment_count().unwrap(), 1);
+}

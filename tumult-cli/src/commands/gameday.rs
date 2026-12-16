@@ -255,14 +255,25 @@ pub async fn cmd_gameday_run(
     let journal_path = gameday_path.with_extension("journal.toon");
     let journal_output = JournalOutput::prepare(&journal_path, ExistingJournal::replace_if(force))
         .map_err(|error| super::run::existing_journal_error(error, GAMEDAY_WAYS_OUT))?;
+
+    // The band of each SLO a run of the day names, read before the first
+    // step as `tumult run` reads it: the journal of each run says why the
+    // test ran then. In freeze it warns; a day you start is never held.
+    let mut advice = Vec::with_capacity(experiments.len());
+    for experiment in &experiments {
+        advice.push(super::slo::advice_at_start(experiment).await);
+    }
     crate::outln!("Running...\n");
 
-    let journal = run_gameday_with_wiring(
+    let mut journal = run_gameday_with_wiring(
         &gameday,
         &experiments,
         &|index, _| wirings[index].clone(),
         &config,
     )?;
+    for (run, advice) in journal.experiment_journals.iter_mut().zip(&advice) {
+        tumult_core::slo::note_advice_at_start(&mut run.slo_impacts, advice);
+    }
 
     // Print summary
     crate::outln!("GameDay: {}", journal.title);

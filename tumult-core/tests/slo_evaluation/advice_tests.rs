@@ -1,10 +1,10 @@
-//! Test advice: the budget left and the burn rate of an SLO put a test in
-//! one of four bands, each with a plain reason. Every edge of the default
-//! policy is checked on its exact value.
+//! Test advice: the budget left of the window of an SLO and the burn rate
+//! of its last day put a test in one of four bands, each with a plain
+//! reason. Every edge of the default policy is checked on its exact value.
 
 use tumult_core::slo::{
-    advice_json, evaluate, test_advice, window_advice, CountSeries, TestAdvice, TestBand,
-    TestPolicy, NO_ADVICE,
+    advice_json, evaluate, no_advice_json, test_advice, window_advice, Burn, CountSeries, Slice,
+    TestAdvice, TestBand, TestPolicy, NO_ADVICE,
 };
 
 use super::common::{availability, counts, DAY, DAY_NS};
@@ -99,8 +99,8 @@ fn each_band_gives_its_reason_with_the_numbers_that_chose_it() {
 
     assert_eq!(
         reason(0.62, 0.4),
-        "62 % of the error budget is left and the burn rate is 0.4: chaos and load tests \
-         on this SLI are affordable."
+        "62 % of the error budget is left and the burn rate of the last day is 0.4: chaos \
+         and load tests on this SLI are affordable."
     );
     assert_eq!(
         reason(0.35, 0.4),
@@ -109,8 +109,8 @@ fn each_band_gives_its_reason_with_the_numbers_that_chose_it() {
     );
     assert_eq!(
         reason(0.8, 2.5),
-        "The burn rate is 2.5, over 1: test with care, with a small blast radius and off \
-         peak."
+        "The burn rate of the last day is 2.5, over 1: test with care, with a small blast \
+         radius and off peak."
     );
     assert_eq!(
         reason(0.0, 0.0),
@@ -119,8 +119,8 @@ fn each_band_gives_its_reason_with_the_numbers_that_chose_it() {
     );
     assert_eq!(
         reason(0.9, 20.0),
-        "The burn rate is 20, at least 14.4: inject no fault in this environment and only \
-         verify fixes."
+        "The burn rate of the last day is 20, at least 14.4: inject no fault in this \
+         environment and only verify fixes."
     );
 }
 
@@ -160,6 +160,116 @@ fn the_advice_of_a_window_reads_its_budget_left_and_burn_rate() {
     assert_eq!(advice.band, TestBand::Care);
     assert!((advice.budget_left - 0.2).abs() < 1e-9, "{advice:?}");
     assert!((advice.burn_rate - 0.8).abs() < 1e-9, "{advice:?}");
+}
+
+#[test]
+fn a_bad_last_day_after_good_days_freezes_while_most_of_the_budget_is_left() {
+    let slo = availability(0.99, 28, &[]);
+    // 28 good days of 10,000 events, then a last day of 1,000 events with
+    // 200 bad: a burn rate of 20 on that day. The window of 28 days keeps
+    // 27 good days and the bad one, so 93 % of its budget is left.
+    let good = (DAY - 28..DAY).map(|day| (day, counts(10_000, 10_000)));
+    let series = CountSeries::daily(good.chain([(DAY, counts(800, 1_000))]));
+    let found = evaluate(&slo, &series, (DAY + 1) * DAY_NS);
+
+    let advice = window_advice(&found, &slo.policy()).expect("events to read");
+
+    assert_eq!(advice.band, TestBand::Freeze, "{advice:?}");
+    assert!((advice.burn_rate - 20.0).abs() < 1e-9, "{advice:?}");
+    assert!(
+        (advice.budget_left - (1.0 - 200.0 / 2_710.0)).abs() < 1e-9,
+        "{advice:?}"
+    );
+    assert_eq!(
+        advice.reason,
+        "The burn rate of the last day is 20, at least 14.4: inject no fault in this \
+         environment and only verify fixes."
+    );
+}
+
+#[test]
+fn a_last_day_over_the_care_rate_asks_for_care_with_room_in_the_budget() {
+    let slo = availability(0.99, 28, &[]);
+    // 27 good days, then 30 bad of 1,000 on the last day: a burn rate of 3.
+    let good = (DAY - 27..DAY).map(|day| (day, counts(10_000, 10_000)));
+    let series = CountSeries::daily(good.chain([(DAY, counts(970, 1_000))]));
+    let found = evaluate(&slo, &series, (DAY + 1) * DAY_NS);
+
+    let advice = window_advice(&found, &slo.policy()).expect("events to read");
+
+    assert_eq!(advice.band, TestBand::Care, "{advice:?}");
+    assert!((advice.burn_rate - 3.0).abs() < 1e-9, "{advice:?}");
+}
+
+#[test]
+fn a_bad_day_before_the_last_one_spends_budget_but_burns_nothing_now() {
+    let slo = availability(0.99, 28, &[]);
+    // The bad day is 3 days back, and the last day is good: the burn rate
+    // of the last day is 0, and the budget alone sets the band.
+    let series = CountSeries::daily([
+        (DAY - 3, counts(990, 1_000)),
+        (DAY - 1, counts(1_000, 1_000)),
+        (DAY, counts(1_000, 1_000)),
+    ]);
+    let found = evaluate(&slo, &series, (DAY + 1) * DAY_NS);
+
+    let advice = window_advice(&found, &slo.policy()).expect("events to read");
+
+    assert_eq!(advice.band, TestBand::Room, "{advice:?}");
+    assert!(advice.burn_rate.abs() < 1e-9, "{advice:?}");
+}
+
+#[test]
+fn a_last_day_with_no_event_burns_nothing() {
+    let slo = availability(0.99, 28, &[]);
+    // 3 bad of 1,000 two days back, and no event on the last day.
+    let series = CountSeries::daily([(DAY - 1, counts(997, 1_000))]);
+    let found = evaluate(&slo, &series, (DAY + 1) * DAY_NS);
+
+    let advice = window_advice(&found, &slo.policy()).expect("events to read");
+
+    assert_eq!(found.last_day_burn, Burn::NoEvents);
+    assert!(advice.burn_rate.abs() < 1e-9, "{advice:?}");
+    assert_eq!(advice.band, TestBand::Room, "{advice:?}");
+}
+
+#[test]
+fn an_end_inside_a_day_reads_the_burn_of_the_last_whole_day() {
+    let slo = availability(0.99, 28, &[]);
+    // At noon of the day after DAY, the last whole day is DAY.
+    let series = CountSeries::daily([(DAY - 1, counts(1_000, 1_000)), (DAY, counts(800, 1_000))]);
+    let found = evaluate(&slo, &series, (DAY + 1) * DAY_NS + DAY_NS / 2);
+
+    let Burn::Rate(rate) = found.last_day_burn else {
+        panic!("the last whole day holds events: {found:?}");
+    };
+    assert!((rate - 20.0).abs() < 1e-9, "{found:?}");
+}
+
+#[test]
+fn the_last_day_of_the_events_of_a_run_is_the_day_up_to_its_end() {
+    let slo = availability(0.99, 28, &[]);
+    let start = DAY * DAY_NS + DAY_NS / 2;
+    // One bad event of ten, the first. One more bad event a day and a
+    // minute before the end.
+    let events = (0..10).map(|n| Slice {
+        start_ns: start + n * 1_000,
+        counts: counts(u64::from(n != 0), 1),
+    });
+    let early = Slice {
+        start_ns: start - DAY_NS - 60_000_000_000,
+        counts: counts(0, 1),
+    };
+    let series = CountSeries::events(std::iter::once(early).chain(events));
+    let found = evaluate(&slo, &series, start + 10_000);
+
+    // The window of 28 days holds 11 events, 2 of them bad; the last day
+    // holds the 10 of the run, 1 of them bad.
+    assert_eq!(found.counts, counts(9, 11));
+    let Burn::Rate(rate) = found.last_day_burn else {
+        panic!("the last day holds events: {found:?}");
+    };
+    assert!((rate - 10.0).abs() < 1e-9, "{found:?}");
 }
 
 #[test]
@@ -222,5 +332,20 @@ fn the_json_of_no_advice_has_no_band_and_says_why() {
     assert_eq!(
         NO_ADVICE,
         "The window holds no event yet, so its error budget cannot be read."
+    );
+}
+
+#[test]
+fn the_json_of_no_advice_for_a_reason_has_no_band_and_gives_that_reason() {
+    let json = no_advice_json("The SLO is retired, so it gives no test advice.");
+
+    assert_eq!(
+        json,
+        serde_json::json!({
+            "band": null,
+            "reason": "The SLO is retired, so it gives no test advice.",
+            "budget_left": null,
+            "burn_rate": null,
+        })
     );
 }

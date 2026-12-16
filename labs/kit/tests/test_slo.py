@@ -189,8 +189,8 @@ def test_the_facts_of_a_check_are_its_result_share_events_and_advice():
             "met",
             0,
             "room",
-            "100 % of the error budget is left and the burn rate is 0: chaos and "
-            "load tests on this SLI are affordable.",
+            "100 % of the error budget is left and the burn rate of the last day "
+            "is 0: chaos and load tests on this SLI are affordable.",
         ),
         (
             "missed",

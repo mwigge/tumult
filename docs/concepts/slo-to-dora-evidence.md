@@ -36,18 +36,19 @@ flowchart LR
 
 The error budget is the share of events an SLO may lose: 1 minus the
 target. A test that breaks something spends some of it. So Tumult reads
-the budget left and the burn rate of the window of the SLO, and gives
-test advice: a band and a reason in plain words.
+the budget left of the window of the SLO and the burn rate of its last
+day, and gives test advice: a band and a reason in plain words.
 
 | Band | When, by default | What to do |
 |---|---|---|
-| room | 50 % or more of the budget is left, and the burn rate is 1 or less | Chaos and load tests on this SLI are affordable |
-| care | Under 50 % is left, or the burn rate is over 1 | Test with care: a small blast radius, off peak |
+| room | 50 % or more of the budget is left, and the last day burns at 1 or less | Chaos and load tests on this SLI are affordable |
+| care | Under 50 % is left, or the last day burns at over 1 | Test with care: a small blast radius, off peak |
 | protect | Under 20 % is left | Run only safe tests, and fix reliability first |
-| freeze | The budget is spent, or the burn rate is 14.4 or more | Inject no fault in this environment, and only verify fixes |
+| freeze | The budget is spent, or the last day burns at 14.4 or more | Inject no fault in this environment, and only verify fixes |
 
-Freeze wins over protect, and protect wins over care. A window with no
-event has no budget to read, so it has no band.
+Freeze wins over protect, and protect wins over care. A bad last day
+freezes the SLO even when most of its budget is left. A window with no
+event has no budget to read, so it has no band. A retired SLO has no band.
 
 An SLO file may move the edges of the bands under `policy:`. Each key is
 optional:
@@ -121,7 +122,7 @@ change the value of a row.
 |---|---|
 | The DORA view, evidence drawer of a row of Art. 24 or 25 | A line under the run: `SLO <name> · band at start <band> · budget burned <share>` |
 | `GET /api/dora/24`, `GET /api/dora/25` | `slos` in the evidence row of the run: `slo_id`, `name`, `band_at_start`, `budget_burned` |
-| The OSCAL results | The run that sets the value of a cell cites each SLO it named, with the props `slo-id`, `band-at-start` and `budget-burned` |
+| The OSCAL results | Each run of a cell cites each SLO it named, with the props `slo-id`, `band-at-start` and `budget-burned` |
 | The testing year report (R6) | A section for each active SLO of the function: its attainment, budget left and test advice, and each test of the year that named it |
 
 More in [What a test cost an SLO](../guides/dora-score.md#what-a-test-cost-an-slo)
