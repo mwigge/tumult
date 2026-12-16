@@ -1820,6 +1820,17 @@ def make_dry_run(*args, env_file=None):
 class OneStackTests(unittest.TestCase):
     """The demo, Krönika and the learn labs are one compose project, tumult-demo."""
 
+    def test_stop_and_down_work_with_an_env_of_before_the_mcp_token(self):
+        # The compose files require TUMULT_MCP_TOKEN, which a .env of 3.1.0
+        # lacks. Stopping needs no token, so the Makefile gives one.
+        for target in ("demo-stop", "demo-down"):
+            with self.subTest(target=target):
+                lines = make_dry_run(target, env_file="KRONIKA_HOST_HTTP_PORT=14318\n")
+                compose = [line for line in lines if "docker compose" in line]
+                self.assertTrue(compose, lines)
+                for line in compose:
+                    self.assertRegex(line, r"^TUMULT_MCP_TOKEN=\S+ docker compose ")
+
     def test_the_demo_kronika_and_the_labs_are_one_compose_project(self):
         for path in (DEMO, KRONIKA, LABS):
             with self.subTest(file=path.name):
@@ -2042,7 +2053,8 @@ class OneStackTests(unittest.TestCase):
 
     def test_demo_stop_stops_every_service_and_keeps_the_data(self):
         self.assertEqual(
-            make_dry_run("demo-stop"), [f"{ONE_STACK} --profile forecast down"]
+            make_dry_run("demo-stop"),
+            [f"TUMULT_MCP_TOKEN=stop {ONE_STACK} --profile forecast down"],
         )
 
     def test_the_ui_targets_are_aliases_of_the_demo_targets(self):
@@ -2098,7 +2110,10 @@ class OneStackTests(unittest.TestCase):
         down = [line for line in make_dry_run("demo-down") if " down " in line]
         self.assertEqual(len(down), 1, down)
         self.assertTrue(
-            down[0].startswith(f"{ONE_STACK} --profile forecast down -v"), down
+            down[0].startswith(
+                f"TUMULT_MCP_TOKEN=stop {ONE_STACK} --profile forecast down -v"
+            ),
+            down,
         )
 
 

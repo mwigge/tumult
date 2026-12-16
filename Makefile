@@ -97,9 +97,10 @@ demo:
 demo-check:
 	@bash scripts/demo-check.sh --mode full
 
-# Stop every service of the stack and keep the data in its volumes.
+# Stop every service of the stack and keep the data in its volumes. Stopping
+# needs no MCP token, so a .env of before the token still stops the stack.
 demo-stop:
-	$(COMPOSE_DEMO) --profile forecast down
+	TUMULT_MCP_TOKEN=stop $(COMPOSE_DEMO) --profile forecast down
 
 # Delete all the data of the stack and start it again. The way back in when
 # the password of admin is lost: admin signs in with the password of .env.
@@ -136,7 +137,7 @@ demo-proof:
 # The profile forecast too, so forecastd goes as well, with all the data of
 # the stack: the demo, SigNoz and Krönika.
 demo-down:
-	$(COMPOSE_DEMO) --profile forecast down -v --remove-orphans 2>/dev/null || true
+	TUMULT_MCP_TOKEN=stop $(COMPOSE_DEMO) --profile forecast down -v --remove-orphans 2>/dev/null || true
 
 down:
 	$(COMPOSE_FULL) --profile classic down 2>/dev/null || true
