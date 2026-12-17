@@ -10,7 +10,7 @@
 # Build: docker build -f Dockerfile.sshd -t tumult-sshd .
 # Test:  ssh -p 12222 -i ./test_key tumult@localhost uname -a
 
-FROM alpine:3.20.10@sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc
+FROM alpine:3.25.0@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
 
 RUN apk add --no-cache openssh-server stress-ng procps coreutils \
     && ln -s /usr/bin/stress-ng /stress-ng \
