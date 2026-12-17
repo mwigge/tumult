@@ -1516,12 +1516,9 @@ fn a_workspace_that_is_no_folder_stops_the_start_and_is_named() {
             .output()
             .expect("run tumult-mcp");
         let stderr = String::from_utf8_lossy(&output.stderr);
-        assert!(!output.status.success(), "{named:?}: {stderr}");
-        assert!(stderr.contains("MCP workspace"), "{named:?}: {stderr}");
-        assert!(
-            stderr.contains(&*named.to_string_lossy()),
-            "{named:?}: {stderr}"
-        );
+        assert!(!output.status.success(), "{stderr}");
+        let reason = format!("MCP workspace {}: ", named.display());
+        assert!(stderr.contains(&reason), "{reason}: {stderr}");
     }
 }
 

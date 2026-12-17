@@ -22,8 +22,12 @@ pub(super) fn workspace(named: Option<PathBuf>) -> Result<PathBuf> {
     let Some(folder) = named.or_else(|| setting().map(PathBuf::from)) else {
         return std::env::current_dir();
     };
-    let refused =
-        |kind, reason: String| Error::new(kind, format!("MCP workspace {folder:?}: {reason}"));
+    let refused = |kind, reason: String| {
+        Error::new(
+            kind,
+            format!("MCP workspace {}: {reason}", folder.display()),
+        )
+    };
     let resolved = folder
         .canonicalize()
         .map_err(|e| refused(e.kind(), e.to_string()))?;
