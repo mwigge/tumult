@@ -18,6 +18,7 @@ use super::default_store_path;
     open_world_hint = false
 )]
 #[derive(Debug, serde::Deserialize, serde::Serialize, macros::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct TopologyImportTool {
     /// Inline topology TOML (`[[service]]` blocks). Exactly one of
     /// `toml_content` and `path` must be given.
@@ -38,6 +39,7 @@ pub struct TopologyImportTool {
     open_world_hint = false
 )]
 #[derive(Debug, serde::Deserialize, serde::Serialize, macros::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct TopologyMapTool {
     /// Optional framework scope: one of `dora`, `nis2`, `pci-dss`,
     /// `iso-22301`, `iso-27001`, `soc2`, `basel-iii`.
@@ -63,6 +65,7 @@ pub struct TopologyMapTool {
     open_world_hint = false
 )]
 #[derive(Debug, serde::Deserialize, serde::Serialize, macros::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct ComplianceLineageTool {
     /// Optional framework scope: one of `dora`, `nis2`, `pci-dss`,
     /// `iso-22301`, `iso-27001`, `soc2`, `basel-iii`.
@@ -85,6 +88,7 @@ pub struct ComplianceLineageTool {
     open_world_hint = false
 )]
 #[derive(Debug, serde::Deserialize, serde::Serialize, macros::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct RecommendInjectionTool {
     /// Optional framework scope: one of `dora`, `nis2`, `pci-dss`,
     /// `iso-22301`, `iso-27001`, `soc2`, `basel-iii`.

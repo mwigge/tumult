@@ -14,6 +14,7 @@ use super::default_list_limit;
     open_world_hint = true
 )]
 #[derive(Debug, serde::Deserialize, serde::Serialize, macros::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct GameDayRunTool {
     /// Path to the `.gameday.toon` file.
     pub gameday_path: String,
@@ -36,6 +37,7 @@ pub struct GameDayRunTool {
     open_world_hint = false
 )]
 #[derive(Debug, serde::Deserialize, serde::Serialize, macros::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct GameDayAnalyzeTool {
     /// Path to the `.gameday.toon` file (reads the .journal.toon alongside it).
     pub gameday_path: String,
@@ -53,6 +55,7 @@ pub struct GameDayAnalyzeTool {
     open_world_hint = false
 )]
 #[derive(Debug, serde::Deserialize, serde::Serialize, macros::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct GameDayCreateTool {
     /// `GameDay` name; the file is written as `<name>.gameday.toon`.
     pub name: String,
@@ -81,6 +84,7 @@ pub struct GameDayCreateTool {
     open_world_hint = false
 )]
 #[derive(Debug, serde::Deserialize, serde::Serialize, macros::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct GameDayListTool {
     /// Optional subdirectory to search within.
     pub path: Option<String>,

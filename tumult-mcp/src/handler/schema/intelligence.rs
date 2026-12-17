@@ -17,6 +17,7 @@ use super::default_store_path;
     open_world_hint = true
 )]
 #[derive(Debug, serde::Deserialize, serde::Serialize, macros::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct RecommendTool {
     #[serde(default = "default_store_path")]
     pub store_path: String,
@@ -61,6 +62,7 @@ fn default_agent_timeout_secs() -> u64 {
     open_world_hint = false
 )]
 #[derive(Debug, serde::Deserialize, serde::Serialize, macros::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct CoverageTool {
     #[serde(default = "default_store_path")]
     pub store_path: String,

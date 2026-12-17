@@ -412,7 +412,7 @@ impl ServerHandler for TumultHandler {
             "tumult_analyze" => analytics::analyze(self, &params)?,
             "tumult_read_journal" => journal::read_journal(self, &params)?,
             "tumult_list_journals" => journal::list_journals(self, &params)?,
-            "tumult_discover" => meta::discover(),
+            "tumult_discover" => meta::discover(&params)?,
             "tumult_create_experiment" => experiment::create_experiment(self, &params)?,
             "tumult_query_traces" => journal::query_traces(self, &params)?,
             "tumult_store_stats" => analytics::store_stats(self, &params, principal_role)?,
@@ -533,11 +533,15 @@ fn finish_tool_call(
     }
 }
 
+/// The arguments of a call as the tool takes them; a call without
+/// `arguments` gives none. A tool refuses a name it does not know (each
+/// schema has `deny_unknown_fields`): a call that asks for something the
+/// server does not do must not run as if it had not asked.
 fn parse_args<T: serde::de::DeserializeOwned>(
     params: &CallToolRequestParams,
 ) -> std::result::Result<T, CallToolError> {
-    let value = serde_json::to_value(&params.arguments).unwrap_or_default();
-    serde_json::from_value(value)
+    let arguments = params.arguments.clone().unwrap_or_default();
+    serde_json::from_value(serde_json::Value::Object(arguments))
         .map_err(|e| CallToolError::invalid_arguments("parse_args", Some(e.to_string())))
 }
 

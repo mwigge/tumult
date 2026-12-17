@@ -19,6 +19,7 @@ use super::{default_list_limit, default_store_path};
     open_world_hint = true
 )]
 #[derive(Debug, serde::Deserialize, serde::Serialize, macros::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct RunExperimentTool {
     /// Path to the experiment `.toon` file.
     pub experiment_path: String,
@@ -63,6 +64,7 @@ fn default_journal_format() -> String {
     open_world_hint = false
 )]
 #[derive(Debug, serde::Deserialize, serde::Serialize, macros::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct ValidateTool {
     /// Path to the experiment `.toon` file.
     pub experiment_path: String,
@@ -77,6 +79,7 @@ pub struct ValidateTool {
     open_world_hint = false
 )]
 #[derive(Debug, serde::Deserialize, serde::Serialize, macros::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct AnalyzeTool {
     /// Journal `.toon` file or directory of journals to query.
     pub journals_path: String,
@@ -95,6 +98,7 @@ pub struct AnalyzeTool {
     open_world_hint = false
 )]
 #[derive(Debug, serde::Deserialize, serde::Serialize, macros::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct ReadJournalTool {
     /// Path to the journal `.toon` file.
     pub journal_path: String,
@@ -115,6 +119,7 @@ pub struct ReadJournalTool {
     open_world_hint = false
 )]
 #[derive(Debug, serde::Deserialize, serde::Serialize, macros::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct ListJournalsTool {
     /// Directory to list. `directory` is accepted as a legacy alias.
     #[serde(alias = "directory")]
@@ -136,6 +141,7 @@ pub struct ListJournalsTool {
     open_world_hint = false
 )]
 #[derive(Debug, serde::Deserialize, serde::Serialize, macros::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct DiscoverTool {}
 
 /// Arguments for the `tumult_create_experiment` tool.
@@ -148,6 +154,7 @@ pub struct DiscoverTool {}
     open_world_hint = false
 )]
 #[derive(Debug, serde::Deserialize, serde::Serialize, macros::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct CreateExperimentTool {
     /// Where to write the new experiment file.
     pub output_path: String,
@@ -165,6 +172,7 @@ pub struct CreateExperimentTool {
     open_world_hint = false
 )]
 #[derive(Debug, serde::Deserialize, serde::Serialize, macros::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct QueryTracesTool {
     /// Path to the journal `.toon` file.
     pub journal_path: String,
@@ -179,6 +187,7 @@ pub struct QueryTracesTool {
     open_world_hint = false
 )]
 #[derive(Debug, serde::Deserialize, serde::Serialize, macros::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct StoreStatsTool {
     #[serde(default = "default_store_path")]
     pub store_path: String,
@@ -193,6 +202,7 @@ pub struct StoreStatsTool {
     open_world_hint = false
 )]
 #[derive(Debug, serde::Deserialize, serde::Serialize, macros::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct AnalyzeStoreTool {
     /// SQL query executed over the analytics store.
     pub query: String,
@@ -209,6 +219,7 @@ pub struct AnalyzeStoreTool {
     open_world_hint = false
 )]
 #[derive(Debug, serde::Deserialize, serde::Serialize, macros::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct ListExperimentsTool {
     /// Optional subdirectory to search within (relative to workspace root).
     pub path: Option<String>,
@@ -232,6 +243,7 @@ pub struct ListExperimentsTool {
     open_world_hint = false
 )]
 #[derive(Debug, serde::Deserialize, serde::Serialize, macros::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct ReportTool {
     /// Path to the journal `.toon` file.
     pub journal_path: String,
@@ -252,6 +264,7 @@ pub struct ReportTool {
     open_world_hint = false
 )]
 #[derive(Debug, serde::Deserialize, serde::Serialize, macros::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct ComplianceTool {
     /// Journal `.toon` file or directory containing journal files.
     pub journals_path: String,
@@ -269,6 +282,7 @@ pub struct ComplianceTool {
     open_world_hint = false
 )]
 #[derive(Debug, serde::Deserialize, serde::Serialize, macros::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct TrendTool {
     /// Journal `.toon` file or directory containing journal files.
     pub journals_path: String,
@@ -296,6 +310,7 @@ fn default_trend_metric() -> String {
     open_world_hint = false
 )]
 #[derive(Debug, serde::Deserialize, serde::Serialize, macros::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct AgentsTool {}
 
 /// Arguments for the `tumult_whoami` tool (takes none).
@@ -307,4 +322,5 @@ pub struct AgentsTool {}
     open_world_hint = false
 )]
 #[derive(Debug, serde::Deserialize, serde::Serialize, macros::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct WhoamiTool {}
