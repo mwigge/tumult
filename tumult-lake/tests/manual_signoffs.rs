@@ -1,7 +1,6 @@
-//! Sign-offs of a manual record and the audit verify: a record needs as
-//! many approvals as its type requires, each sign-off is a row chained to
-//! the one before it, every new audit row links the row before it, and
-//! the verify recomputes all of it from the lake.
+//! Sign-offs of a manual record and the audit verify: one approval of
+//! another user verifies a record, every new audit row links the row before
+//! it, and the verify recomputes all of it from the lake.
 
 #![cfg(feature = "duckdb")]
 
@@ -44,15 +43,6 @@ fn failover(by: &str) -> NewManualExperiment {
     }
 }
 
-/// Two approvals for a failover, one for every other type.
-fn two_for_a_failover(exercise_type: &str) -> u32 {
-    if exercise_type == "failover" {
-        2
-    } else {
-        1
-    }
-}
-
 fn approve(by: &str) -> SignOff<'_> {
     SignOff {
         by,
@@ -62,54 +52,29 @@ fn approve(by: &str) -> SignOff<'_> {
 }
 
 #[test]
-fn a_record_needs_as_many_approvals_from_distinct_users_as_its_type_requires() {
+fn one_approval_of_another_user_verifies_a_record() {
     let (_d, store, writer) = temp_writer();
     let id = writer.create_manual_draft(&failover("alice")).unwrap();
     writer.submit_manual(&id, None, "alice").unwrap();
 
-    let first = writer
-        .sign_off_manual(&id, &approve("bob"), two_for_a_failover)
-        .unwrap();
-    assert_eq!(
-        (first.status.as_str(), first.approvals, first.required),
-        ("submitted", 1, 2)
-    );
-    let err = writer
-        .sign_off_manual(&id, &approve("bob"), two_for_a_failover)
-        .unwrap_err();
-    assert!(
-        matches!(&err, ManualError::AlreadySigned(by) if by == "bob"),
-        "{err:?}"
-    );
-    assert_eq!(err.to_string(), "'bob' has already signed off this record");
-    let err = writer
-        .sign_off_manual(&id, &approve("alice"), two_for_a_failover)
-        .unwrap_err();
+    let err = writer.sign_off_manual(&id, &approve("alice")).unwrap_err();
     assert!(matches!(err, ManualError::SelfReview), "{err:?}");
-
-    let second = writer
-        .sign_off_manual(&id, &approve("carol"), two_for_a_failover)
-        .unwrap();
-    assert_eq!(
-        (second.status.as_str(), second.approvals, second.required),
-        ("verified", 2, 2)
-    );
+    writer.sign_off_manual(&id, &approve("bob")).unwrap();
+    let err = writer.sign_off_manual(&id, &approve("carol")).unwrap_err();
+    assert!(matches!(err, ManualError::WrongStatus { .. }), "{err:?}");
     drop(writer);
 
     let reader = store.read_only().unwrap();
     let detail = reader.manual_experiment_detail(&id).unwrap().unwrap();
-    assert_eq!(detail.experiment["reviewed_by"], "carol");
-    let signoffs = &detail.signoffs;
-    assert_eq!(signoffs.len(), 2);
-    assert_eq!(signoffs[0]["prev_hash"], Value::Null);
-    assert_eq!(signoffs[1]["prev_hash"], signoffs[0]["link_hash"]);
-    let submitted_seal = &detail.audit[1]["new_hash"];
-    for s in signoffs {
-        assert_eq!(&s["signed_hash"], submitted_seal);
-        assert_eq!(s["subject_kind"], "record");
-        assert_eq!(s["role"], "reviewer");
-        assert_eq!(s["link_hash"].as_str().map(str::len), Some(64));
-    }
+    assert_eq!(detail.experiment["status"], "verified");
+    assert_eq!(detail.experiment["reviewed_by"], "bob");
+    assert_eq!(detail.signoffs.len(), 1);
+    let signoff = &detail.signoffs[0];
+    assert_eq!(signoff["prev_hash"], Value::Null);
+    assert_eq!(signoff["signed_hash"], detail.audit[1]["new_hash"]);
+    assert_eq!(signoff["subject_kind"], "record");
+    assert_eq!(signoff["role"], "reviewer");
+    assert_eq!(signoff["link_hash"].as_str().map(str::len), Some(64));
     let verdict = reader.verify_manual_record(&id).unwrap().unwrap();
     assert!(verdict.ok, "{verdict:?}");
     assert_eq!(verdict.legacy_rows, 0);
@@ -222,13 +187,8 @@ fn a_user_who_submitted_or_attached_to_a_record_may_not_sign_it_off() {
         .unwrap();
     writer.submit_manual(&id, None, "carol").unwrap();
     for by in ["carol", "dan"] {
-        let err = writer
-            .sign_off_manual(&id, &approve(by), two_for_a_failover)
-            .unwrap_err();
+        let err = writer.sign_off_manual(&id, &approve(by)).unwrap_err();
         assert!(matches!(err, ManualError::SelfReview), "{by}: {err:?}");
     }
-    let outcome = writer
-        .sign_off_manual(&id, &approve("bob"), two_for_a_failover)
-        .unwrap();
-    assert_eq!(outcome.approvals, 1);
+    writer.sign_off_manual(&id, &approve("bob")).unwrap();
 }

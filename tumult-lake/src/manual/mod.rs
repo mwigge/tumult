@@ -20,12 +20,13 @@
 //! be edited while it is planned; the verified record that names it
 //! fulfils it, and the record stays as it was signed off.
 //!
-//! Verifying a record is a sign-off (schema v22): a record stays
-//! `submitted` until it has the approvals its exercise type needs, each
-//! from another user, and a reject by any reviewer rejects it. Each
-//! sign-off is a `manual_signoffs` row chained to the one before it, and
-//! every audit row links the row before it ([`chain`]), so the audit
-//! verify ([`verify`]) finds a direct edit or a deleted row.
+//! Verifying a record is a sign-off (schema v22): one approval verifies a
+//! record, and a reject rejects it. Each sign-off is a `manual_signoffs`
+//! row chained to the one before it, and every audit row links the row
+//! before it ([`chain`]), so the audit verify ([`verify`]) finds a direct
+//! edit or a deleted row. Versions before 3.1.2 could ask for more than one
+//! approval: their records keep each sign-off, with a `signoff` audit row
+//! for each approval that did not verify the record yet.
 //!
 //! A file may be attached as evidence in any status ([`files`]): it is
 //! stored once in the lake folder by its SHA-256, and its attach audit
@@ -40,6 +41,8 @@
 
 mod chain;
 pub(crate) mod files;
+#[cfg(test)]
+mod half_signed;
 mod hash;
 mod plans;
 mod reader;
@@ -531,6 +534,15 @@ impl SignOffDecision {
             Self::Rejected => "rejected",
         }
     }
+
+    /// The status a submitted record gets by this decision.
+    #[must_use]
+    pub fn record_status(self) -> &'static str {
+        match self {
+            Self::Approved => "verified",
+            Self::Rejected => "rejected",
+        }
+    }
 }
 
 /// One sign-off of a submitted record. A reject needs a note.
@@ -539,18 +551,6 @@ pub struct SignOff<'a> {
     pub by: &'a str,
     pub note: Option<&'a str>,
     pub decision: SignOffDecision,
-}
-
-/// Where a record stands after a sign-off.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SignOffOutcome {
-    /// `submitted` while approvals are missing, else `verified` or
-    /// `rejected`.
-    pub status: String,
-    /// The approving sign-offs the record has now.
-    pub approvals: u32,
-    /// The approvals its exercise type needs.
-    pub required: u32,
 }
 
 /// Errors about a plan. The API layer maps: `Invalid` → 400, `NotFound` →
@@ -582,8 +582,8 @@ impl fmt::Display for PlanError {
 
 /// Errors from the manual-evidence lifecycle. The API layer maps:
 /// `Invalid` → 400, `NotFound` → 404, `WrongStatus` → 409,
-/// `SelfReview`/`AlreadySigned`/`UnknownRequirement`/`UnknownScenario` →
-/// 422, `Plan` as [`PlanError`] says, `Store` → 500.
+/// `SelfReview`/`UnknownRequirement`/`UnknownScenario` → 422, `Plan` as
+/// [`PlanError`] says, `Store` → 500.
 #[derive(Debug)]
 pub enum ManualError {
     /// Bad input (unknown enum value, empty required field).
@@ -594,8 +594,6 @@ pub enum ManualError {
     WrongStatus { status: String, action: String },
     /// Reviewer must not have contributed to the record.
     SelfReview,
-    /// This user has signed the record off already: one user signs once.
-    AlreadySigned(String),
     /// A framework reference names a DORA requirement the registry does
     /// not know.
     UnknownRequirement(UnknownRequirement),
@@ -621,7 +619,6 @@ impl fmt::Display for ManualError {
                     "reviewer must not have created, edited, submitted, or attached evidence to the record"
                 )
             }
-            Self::AlreadySigned(by) => write!(f, "'{by}' has already signed off this record"),
             Self::UnknownRequirement(e) => write!(f, "framework_refs: {e}"),
             Self::UnknownScenario(e) => write!(f, "scenarios: {e}"),
             Self::Plan(e) => write!(f, "{e}"),

@@ -180,8 +180,8 @@ pub use manual::{
     ExerciseDetail, ExerciseLink, ExerciseStep, ExerciseType, FileError, FileUpload, LinkKind,
     ManualDetail, ManualError, ManualOutcome, NewExercisePlan, NewManualExperiment, Participant,
     PlanDetail, PlanEdit, PlanError, PlanFilter, PlanStatus, Retest, RetestKind, Severity, SignOff,
-    SignOffDecision, SignOffOutcome, StagedFile, StepResult, Tester, TesterKind, TlptDetail,
-    MAX_FILE_BYTES, MEDIA_TYPES,
+    SignOffDecision, StagedFile, StepResult, Tester, TesterKind, TlptDetail, MAX_FILE_BYTES,
+    MEDIA_TYPES,
 };
 #[cfg(feature = "duckdb")]
 pub use migrate::MigrationError;
