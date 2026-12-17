@@ -6,6 +6,7 @@
 
 mod hosts;
 mod http;
+mod sessions;
 pub(crate) mod settings;
 
 use std::sync::Arc;

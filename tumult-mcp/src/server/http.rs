@@ -34,6 +34,7 @@ use rmcp::transport::streamable_http_server::{
 };
 
 use super::hosts::{AllowedHosts, ALLOWED_HOSTS_ENV};
+use super::sessions::Sessions;
 use crate::handler::{bearer_token, TumultHandler};
 
 /// The setting that names more origins a browser page may call from.
@@ -88,9 +89,7 @@ fn router(handler: Arc<TumultHandler>, gate: Gate) -> Router {
 
 /// The endpoint of the SDK. Every session and every request without one is
 /// served by the one `handler`.
-fn mcp_service(
-    handler: Arc<TumultHandler>,
-) -> StreamableHttpService<Arc<TumultHandler>, LocalSessionManager> {
+fn mcp_service(handler: Arc<TumultHandler>) -> StreamableHttpService<Arc<TumultHandler>, Sessions> {
     let mut sessions = LocalSessionManager::default();
     sessions.session_config.keep_alive = Some(IDLE_SESSION);
     // No event without data at the start of a stream: the clients of the
@@ -101,7 +100,8 @@ fn mcp_service(
         .with_max_request_body_bytes(MAX_BODY_BYTES)
         // The gate in front checks the host, for both revisions.
         .disable_allowed_hosts();
-    StreamableHttpService::new(move || Ok(handler.clone()), Arc::new(sessions), config)
+    let sessions = Arc::new(Sessions::new(sessions));
+    StreamableHttpService::new(move || Ok(handler.clone()), sessions, config)
 }
 
 /// What a request must show before it reaches the endpoint.

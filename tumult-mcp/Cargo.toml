@@ -42,6 +42,8 @@ axum = { workspace = true }
 clap = { workspace = true }
 tokio = { workspace = true }
 tokio-util = { workspace = true }
+# The streams of the session manager, without a feature of its own.
+tokio-stream = { version = "0.1", default-features = false }
 serde = { workspace = true }
 serde_json = { workspace = true }
 toml = { workspace = true }

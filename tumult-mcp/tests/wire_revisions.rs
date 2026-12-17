@@ -200,31 +200,54 @@ fn a_handshake_for_a_revision_the_server_does_not_know_is_answered_with_one_it_d
 /// another one.
 #[test]
 fn callers_that_share_a_session_each_keep_the_role_of_their_own_token() {
-    let setup = Setup::new();
-    let config = setup.auth_config();
-    let http = setup.http_server(&[NO_RATE_LIMIT, ("TUMULT_MCP_AUTH_CONFIG", &config)]);
-    let session = http.session(Some(&token("viewer")));
-    let wrong = std::sync::atomic::AtomicUsize::new(0);
-
-    std::thread::scope(|scope| {
-        for role in ["viewer", "operator", "viewer", "operator"] {
-            let (session, wrong) = (&session, &wrong);
-            scope.spawn(move || {
-                let token = token(role);
-                for _ in 0..250 {
-                    let who = session.call_as(Some(&token), "tumult_whoami", &json!({}));
-                    if who["structuredContent"]["role"] != role {
-                        wrong.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                    }
-                }
-            });
-        }
-    });
-    let wrong = wrong.into_inner();
+    let next = std::sync::atomic::AtomicU64::new(1);
+    let wrong =
+        roles_of_another_caller(|| json!(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
     assert_eq!(
         wrong, 0,
         "{wrong} of 1000 calls had the role of another caller"
     );
+}
+
+#[test]
+fn callers_that_share_a_session_and_a_request_id_each_get_their_own_answer() {
+    let wrong = roles_of_another_caller(|| json!(7));
+    assert_eq!(
+        wrong, 0,
+        "{wrong} of 1000 calls got the answer of another caller, or none"
+    );
+}
+
+/// Two viewers and two operators call `tumult_whoami` on one session at the
+/// same time, 250 times each, with the request ids of `id`. How many answers
+/// did not name the role of the caller.
+fn roles_of_another_caller(id: impl Fn() -> Value + Sync) -> usize {
+    let setup = Setup::new();
+    let config = setup.auth_config();
+    let http = setup.http_server(&[NO_RATE_LIMIT, ("TUMULT_MCP_AUTH_CONFIG", &config)]);
+    let session = http.session(Some(&token("viewer")));
+
+    std::thread::scope(|scope| {
+        let callers = ["viewer", "operator", "viewer", "operator"].map(|role| {
+            let (session, id) = (&session, &id);
+            scope.spawn(move || {
+                let token = token(role);
+                (0..250)
+                    .filter(|_| {
+                        let id = id();
+                        let call = json!({ "jsonrpc": "2.0", "id": id, "method": "tools/call",
+                            "params": { "name": "tumult_whoami", "arguments": {} } });
+                        let who = session.post_as(Some(&token), &call).message(&id);
+                        who.is_none_or(|who| who["result"]["structuredContent"]["role"] != role)
+                    })
+                    .count()
+            })
+        });
+        callers
+            .map(|caller| caller.join().expect("a caller"))
+            .iter()
+            .sum()
+    })
 }
 
 #[test]
