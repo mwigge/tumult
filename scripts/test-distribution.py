@@ -3538,6 +3538,8 @@ class ReleaseWithoutMacosTests(unittest.TestCase):
         done = run_linux_gate("failure", "v9.9.9", ALL_LINUX)
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         self.assertIn("without the macOS", done.stdout)
+        # The CHANGELOG of the release must say so too: the gate asks for it.
+        self.assertRegex(done.stdout, r"::warning::.*CHANGELOG.*v9\.9\.9")
 
     def test_the_gate_stops_when_a_linux_build_is_missing(self):
         for missing in ALL_LINUX:

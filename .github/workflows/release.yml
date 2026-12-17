@@ -209,6 +209,7 @@ jobs:
           [ "$BUILD" = success ] && exit 0
           if [ "$LINUX_ONLY" = "$TAG" ]; then
             echo "A build failed; $TAG is released without the macOS binaries (RELEASE_LINUX_ONLY)."
+            echo "::warning::Say in the CHANGELOG section of $TAG that it has no macOS binaries, because GitHub had no macOS runner."
             exit 0
           fi
           echo "A build failed. Run the failed jobs again; after three failed macOS attempts, set the repository variable RELEASE_LINUX_ONLY to $TAG and run them once more."
