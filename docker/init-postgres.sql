@@ -11,11 +11,11 @@ CREATE TABLE IF NOT EXISTS app_sessions (
 
 -- Insert sample data for probe testing
 INSERT INTO app_sessions (user_id, active) VALUES
-    ('user-001', TRUE),
-    ('user-002', TRUE),
-    ('user-003', FALSE),
-    ('user-004', TRUE),
-    ('user-005', TRUE);
+('user-001', TRUE),
+('user-002', TRUE),
+('user-003', FALSE),
+('user-004', TRUE),
+('user-005', TRUE);
 
 -- Connection tracking view (used by pool-utilization probe)
 CREATE OR REPLACE VIEW connection_stats AS
