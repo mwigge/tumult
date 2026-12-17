@@ -30,3 +30,18 @@ commits = [
   "c58d33539e243ae3841848a81d9dcc2231cf02a5",
   "193ad6fc6b1a2ae8ed2fe5adf094fb31aa84b97d",
 ]
+
+# The made-up admin password and token of the test that the bootstrap log
+# never carries a secret, in the two commits that wrote it. The test is in
+# the #[cfg(test)] module of the source file, so the paths above miss it.
+[[allowlists]]
+description = "Bootstrap tokens of a test in old commits of admin.rs"
+targetRules = ["generic-api-key"]
+condition = "AND"
+commits = [
+  "56879ff3d33775e49f9d181701e80fc8eaa212aa",
+  "f16fba9318c394729b7f88f92713289470966e1b",
+]
+paths = [
+  '''^tumultd/src/admin\.rs$''',
+]

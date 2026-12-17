@@ -74,12 +74,14 @@ installed for the pass. A scanner the machine did not have now runs in CI
 | bandit 1.9.4 | `scripts/`, the OTel example app | 22 of medium severity: `urlopen` (13), a fixed `/tmp` name (4), a bind to every address (3), a name that looks like Django (1), an SQL string (1) | | `urlopen`: scripts that a developer or CI runs, on URLs they give. `/tmp`: two names in a demo recording script, two strings a test compares. Binds: two strings a test compares, and the example app, which binds every address inside its container. Django: a variable named `extra`. SQL: a trace id the script made with `secrets.token_hex` |
 | A search of the history | 3,076 commits | 6 private keys and 3 Krönika tokens, in 9 files | | All made for tests: TLS keys of test servers, SSH keys of the SSH server a test starts, and tokens of a stand-in daemon. `.gitleaks.toml` lets them through, for those two rules only |
 
-The generic rule of gitleaks may match more lines of the history: tokens
-and passwords of tests and smoke scripts, the example key of the AWS docs
-in the SigV4 tests, and the fixed demo tokens that
-`docker/docker-compose.kronika.yml` held for one day in July 2026. That
-file now needs every token set in `.env`. The weekly secret scan reads the
-whole history and shows them.
+On 2026-12-17, after the release, gitleaks 8.30.1 read the whole history.
+It found 4 matches of its generic rule: the made-up admin password and
+token of one test of `tumultd/src/admin.rs`, in two commits of November
+2026. The test checks that the log never shows them. `.gitleaks.toml` now
+lets them through, for that rule, those commits and that file only, and
+the scan finds nothing. `docker/docker-compose.kronika.yml` held fixed demo
+tokens for one day in July 2026. That file now needs every token set in
+`.env`. The weekly secret scan reads the whole history.
 
 ## Pentest
 
@@ -290,8 +292,7 @@ gate, but not for their intent. So:
   `chaos-lab/targets/api/`, `dr-lab/targets/orders/` and
   `dr-lab/targets/postgres/`, and no release publishes them. The Labs
   workflow has no pinned trivy to scan them with.
-- CodeQL, gitleaks and zizmor were not run by hand. Their first results
-  come from CI.
+- CodeQL and zizmor were not run by hand. Their results come from CI.
 - The CPU build of PyTorch in forecastd: it is not on PyPI, so pip-audit
   can not look it up.
 - Not every SQL statement was read to check that it binds its values.

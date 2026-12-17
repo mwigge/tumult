@@ -9,6 +9,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ### Changed
 
 - The release workflow publishes the images and the GitHub release when the three Linux builds pass, even if GitHub gives the macOS builds no runner, once the repository variable `RELEASE_LINUX_ONLY` names the tag. The rule is three failed macOS attempts in a release first. The release notes then say that the macOS binaries come with the next release, and the CHANGELOG section of that release says that it has none because GitHub had no macOS runner.
+- The standalone chaos lab runs Tumult 3.1.1.
+
+### Security
+
+- The scan of the whole history for secrets passes. It stopped on the made-up tokens of one test in two old commits; `.gitleaks.toml` names those commits and that file.
 
 ## [3.1.1] - 2026-12-17
 
