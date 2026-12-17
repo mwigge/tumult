@@ -131,8 +131,9 @@
 //!   from the runs of each campaign; nothing is stored.
 //! * `GET /api/approvals` — the pending approval queue;
 //!   `POST /api/runs/{id}/approve` / `POST /api/runs/{id}/reject` record an
-//!   approver's decision (Approver role, approver ≠ requester, T3 re-runs
-//!   the autopilot gate fail-closed); `POST /api/runs/{id}/break-glass`
+//!   decision (one approval starts the run; Approver role, Admin for T3,
+//!   approver ≠ requester, and no rule of the autopilot gate may hold a T3
+//!   run); `POST /api/runs/{id}/break-glass`
 //!   (Admin) overrides with a mandatory justification and opens a
 //!   retrospective manual-evidence draft as compliance debt.
 //! * `GET /api/scores?range=` — Gremlin-style compliance scorecard
@@ -339,9 +340,12 @@ pub struct ApiState {
     org: Arc<tumult_compliance::OrgTree>,
     ingest: Option<tumult_ingest::IngestWriter>,
     runs: Option<tumult_ingest::RunQueue>,
-    /// The autopilot policy gating T3 approvals (ADR-013); `None` fails the
-    /// gate closed (T3 approvals are refused 422).
+    /// The autopilot policy whose limits hold T3 approvals (ADR-013);
+    /// `None` on a daemon without one.
     autopilot_policy: Option<Arc<tumult_autopilot::LoadedPolicy>>,
+    /// The daemon is told to use a policy, and it did not load. Its limits
+    /// are not known, so T3 approvals are refused (422).
+    autopilot_policy_broken: bool,
     /// Whether the API is served over TLS: session cookies get `; Secure`.
     secure_cookies: bool,
     /// Kubernetes manifests the passive risk scanner reads (`KRONIKA_MANIFESTS_DIR`).
@@ -388,6 +392,7 @@ impl ApiState {
             ingest,
             runs,
             autopilot_policy,
+            autopilot_policy_broken: false,
             secure_cookies,
             manifests_dir: None,
             // No org file, default parameters, no response cache: the
@@ -546,14 +551,22 @@ impl ApiState {
         self
     }
 
-    /// Use the autopilot policy `policy` for tier T3 approvals. `None`
-    /// leaves the daemon without one, so they fail closed.
+    /// Hold tier T3 approvals to the limits of the autopilot policy
+    /// `policy`. `None` leaves the daemon without one.
     #[must_use]
     pub fn with_autopilot_policy(
         mut self,
         policy: Option<Arc<tumult_autopilot::LoadedPolicy>>,
     ) -> Self {
         self.autopilot_policy = policy;
+        self
+    }
+
+    /// Refuse every tier T3 approval: the daemon is told to use an autopilot
+    /// policy that did not load, so its limits are not known.
+    #[must_use]
+    pub fn with_broken_autopilot_policy(mut self) -> Self {
+        self.autopilot_policy_broken = true;
         self
     }
 
@@ -576,9 +589,9 @@ impl ApiState {
     /// start and on each reload; a missing file means an empty tree
     /// (everything rolls up under `(unassigned)`), and a refused file keeps
     /// the last valid tree (see [`score::ScoreRuntime::org_tree`]). The autopilot
-    /// policy gating T3 approvals loads from `KRONIKA_AUTOPILOT_POLICY`
-    /// (path to a policy TOML); unset or unreadable/invalid means `None` —
-    /// fail closed, T3 approvals are refused.
+    /// policy whose limits hold T3 approvals loads from
+    /// `KRONIKA_AUTOPILOT_POLICY` (path to a policy TOML); unset or empty
+    /// means none, and unreadable or invalid refuses every T3 approval.
     #[must_use]
     pub fn from_env_parts(
         db_path: PathBuf,
@@ -591,23 +604,13 @@ impl ApiState {
             .parent()
             .map_or_else(|| PathBuf::from("reports"), |d| d.join("reports"));
         let score_org_file = org_file_path(&db_path);
-        let autopilot_policy = std::env::var_os("KRONIKA_AUTOPILOT_POLICY").and_then(|p| {
-            let path = PathBuf::from(p);
-            let loaded = std::fs::read_to_string(&path)
-                .map_err(|e| e.to_string())
-                .and_then(|text| {
-                    tumult_autopilot::LoadedPolicy::parse(&text).map_err(|e| e.to_string())
-                });
-            match loaded {
-                Ok(policy) => Some(Arc::new(policy)),
-                Err(e) => {
-                    tracing::error!(path = %path.display(), error = %e, "autopilot policy failed to load; T3 approvals fail closed");
-                    None
-                }
-            }
-        });
+        let policy_path = std::env::var_os("KRONIKA_AUTOPILOT_POLICY")
+            .filter(|path| !path.is_empty())
+            .map(PathBuf::from);
+        let autopilot_policy = policy_path.as_deref().and_then(load_autopilot_policy);
+        let broken_policy = policy_path.is_some() && autopilot_policy.is_none();
         let manifests_dir = std::env::var_os("KRONIKA_MANIFESTS_DIR").map(PathBuf::from);
-        Self::new(
+        let state = Self::new(
             db_path,
             metrics_dir,
             reports_dir,
@@ -628,7 +631,11 @@ impl ApiState {
                 sql_util::now_ns(),
             )
             .with_proof_days(score::proof_days_from_env()),
-        ))
+        ));
+        if broken_policy {
+            return state.with_broken_autopilot_policy();
+        }
+        state
     }
 
     /// Directory the report scheduler writes into and `/api/reports` reads.
@@ -649,16 +656,39 @@ impl ApiState {
         self.runs.as_ref()
     }
 
-    /// The autopilot policy gating T3 approvals (`None` fails closed).
+    /// The autopilot policy whose limits hold T3 approvals (`None` without
+    /// one).
     #[must_use]
     pub fn autopilot_policy(&self) -> Option<Arc<tumult_autopilot::LoadedPolicy>> {
         self.autopilot_policy.clone()
+    }
+
+    /// Whether the daemon is told to use an autopilot policy that did not
+    /// load. It refuses every T3 approval then.
+    #[must_use]
+    pub fn autopilot_policy_broken(&self) -> bool {
+        self.autopilot_policy_broken
     }
 
     /// Whether session cookies are marked `Secure` (TLS deployments).
     #[must_use]
     pub fn secure_cookies(&self) -> bool {
         self.secure_cookies
+    }
+}
+
+/// The autopilot policy in the file `path`, or `None` when it does not load;
+/// the failure is logged.
+fn load_autopilot_policy(path: &std::path::Path) -> Option<Arc<tumult_autopilot::LoadedPolicy>> {
+    let loaded = std::fs::read_to_string(path)
+        .map_err(|e| e.to_string())
+        .and_then(|text| tumult_autopilot::LoadedPolicy::parse(&text).map_err(|e| e.to_string()));
+    match loaded {
+        Ok(policy) => Some(Arc::new(policy)),
+        Err(e) => {
+            tracing::error!(path = %path.display(), error = %e, "autopilot policy failed to load; T3 approvals are refused");
+            None
+        }
     }
 }
 

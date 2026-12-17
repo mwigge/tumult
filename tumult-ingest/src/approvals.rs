@@ -13,14 +13,18 @@
 //!   non-production/staging environment). One approver ≠ requester.
 //! - **T2**: staging environments or destructive-named faults. One approver
 //!   ≠ requester, shorter TTL.
-//! - **T3**: production environments, definitions without rollback, or
-//!   multiple distinct fault kinds. Quorum 2 (two distinct approvers, both
-//!   ≠ requester), shortest TTL, and the tumult-autopilot gate must return
-//!   [`Verdict::Enact`] — an approval NEVER overrides a `Veto`; only
-//!   break-glass does (and it leaves a compliance-debt trail).
+//! - **T3**: production environments, definitions without rollback,
+//!   multiple distinct fault kinds, or no execution binding. One admin
+//!   ≠ requester, shortest TTL, and no rule of [`evaluate_t3_gate`] may hold
+//!   the run. An approval NEVER overrides such a rule; only break-glass does
+//!   (and it leaves a compliance-debt trail).
 
+use tumult_autopilot::gate::{
+    RULE_AUTONOMY, RULE_CONFIDENCE, RULE_COOLDOWN, RULE_ENACTABLE, RULE_GUARD_PRESENT,
+    RULE_SLO_FREEZE, RULE_TELEMETRY, RULE_TIER,
+};
 use tumult_autopilot::{
-    evaluate, validate, AmbientContext, Candidate, ConfidenceTier, LoadedPolicy, Trigger, Verdict,
+    evaluate, validate, AmbientContext, Candidate, ConfidenceTier, LoadedPolicy, Trigger,
 };
 use tumult_core::types::{ActivityType, Experiment, Provider};
 
@@ -43,15 +47,6 @@ impl Tier {
             Self::T1 => "T1",
             Self::T2 => "T2",
             Self::T3 => "T3",
-        }
-    }
-
-    /// Approvals required to dispatch (distinct approvers, all ≠ requester).
-    #[must_use]
-    pub fn quorum_required(self) -> i64 {
-        match self {
-            Self::T3 => 2,
-            Self::T0 | Self::T1 | Self::T2 => 1,
         }
     }
 
@@ -245,36 +240,41 @@ pub fn classify(input: &TierInput) -> Tier {
     tier
 }
 
-/// The outcome of the T3 autopilot gate. Anything other than
-/// [`GateOutcome::Enact`] refuses the approval — the gate is fail-closed by
-/// construction.
-#[derive(Debug, Clone)]
+/// The rules of the autopilot gate that limit what the autopilot may start
+/// on its own. A person asked for the run and an admin approves it, so they
+/// do not hold it. Every other rule does, a rule added later too.
+const RULES_OF_AUTONOMY: [&str; 7] = [
+    RULE_ENACTABLE,
+    RULE_TIER,
+    RULE_GUARD_PRESENT,
+    RULE_TELEMETRY,
+    RULE_COOLDOWN,
+    RULE_CONFIDENCE,
+    RULE_AUTONOMY,
+];
+
+/// What the T3 gate says of a run that a person asked for.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GateOutcome {
-    /// The gate returned [`Verdict::Enact`] — the approval may proceed.
-    Enact {
-        policy_hash: String,
-        rules_evaluated: Vec<(String, bool)>,
-    },
-    /// The gate vetoed. An approval NEVER overrides a Veto; only break-glass
-    /// does (with its compliance-debt trail).
+    /// No rule holds the run. `policy_hash` names the policy the rules came
+    /// from, `None` on a daemon without one.
+    Clear { policy_hash: Option<String> },
+    /// `rule` holds the run. An approval NEVER overrides it; only
+    /// break-glass does (with its compliance-debt trail).
     Veto { rule: String },
-    /// Downgrade / Propose — not an enact verdict; fail closed.
-    NotEnact { verdict: String },
-    /// No policy is loaded on the daemon (the integration boundary —
-    /// ADR-013); fail closed.
-    Unavailable { reason: String },
 }
 
-/// Run the tumult-autopilot gate for a T3 approval. The candidate is
-/// synthesized from the definition's introspection (fault count, rollback,
+/// Run the tumult-autopilot gate for the approval of a T3 run. The candidate
+/// is synthesized from the definition's introspection (fault count, rollback,
 /// guard, steady-state are exactly the fields the gate's validator reads);
 /// `ambient` is caller-frozen current-state facts, like the MCP engine's.
 ///
-/// `policy` is `None` when the daemon has no `KRONIKA_AUTOPILOT_POLICY`
-/// configured — the gate is then unavailable and the outcome is
-/// fail-closed. `autonomy` is `None` for operator-requested runs: no
-/// autonomy has been earned, and a policy that requires earned autonomy
-/// will not Enact.
+/// The verdict of the gate is for a decision of the autopilot: it enacts
+/// only a playbook. A run that a person asked for has none, so this reads
+/// the rules and leaves out [`RULES_OF_AUTONOMY`].
+///
+/// `policy` is `None` on a daemon without `KRONIKA_AUTOPILOT_POLICY`. It has
+/// no limits to apply, so only an SLO in freeze holds the run.
 #[must_use]
 pub fn evaluate_t3_gate(
     policy: Option<&LoadedPolicy>,
@@ -285,8 +285,11 @@ pub fn evaluate_t3_gate(
     ambient: &AmbientContext,
 ) -> GateOutcome {
     let Some(policy) = policy else {
-        return GateOutcome::Unavailable {
-            reason: "no autopilot policy configured (KRONIKA_AUTOPILOT_POLICY)".into(),
+        return match ambient.slo_freeze_hold {
+            Some(_) => GateOutcome::Veto {
+                rule: RULE_SLO_FREEZE.into(),
+            },
+            None => GateOutcome::Clear { policy_hash: None },
         };
     };
     let (plugin, action) = introspection
@@ -315,17 +318,14 @@ pub fn evaluate_t3_gate(
     };
     let validator = validate(&candidate);
     let decision = evaluate(&policy.policy, &candidate, ambient, None, &validator);
-    match decision.verdict {
-        Verdict::Enact => GateOutcome::Enact {
-            policy_hash: policy.policy_hash().to_string(),
-            rules_evaluated: decision.rules_evaluated,
-        },
-        Verdict::Veto { rule } => GateOutcome::Veto { rule },
-        Verdict::Downgrade { .. } => GateOutcome::NotEnact {
-            verdict: "downgrade".into(),
-        },
-        Verdict::Propose { .. } => GateOutcome::NotEnact {
-            verdict: "propose".into(),
+    let held = decision
+        .rules_evaluated
+        .into_iter()
+        .find(|(rule, passed)| !passed && !RULES_OF_AUTONOMY.contains(&rule.as_str()));
+    match held {
+        Some((rule, _)) => GateOutcome::Veto { rule },
+        None => GateOutcome::Clear {
+            policy_hash: Some(policy.policy_hash().to_string()),
         },
     }
 }
@@ -408,8 +408,6 @@ mod tests {
 
     #[test]
     fn tier_metadata() {
-        assert_eq!(Tier::T3.quorum_required(), 2);
-        assert_eq!(Tier::T1.quorum_required(), 1);
         assert_eq!(Tier::T1.ttl_ns(), 72 * 3_600_000_000_000);
         assert_eq!(Tier::T2.ttl_ns(), 24 * 3_600_000_000_000);
         assert_eq!(Tier::T3.ttl_ns(), 4 * 3_600_000_000_000);
@@ -520,28 +518,6 @@ rollbacks[1]:
     }
 
     #[test]
-    fn gate_is_fail_closed_without_a_policy() {
-        let ambient = AmbientContext {
-            open_deviation_for_target: false,
-            runs_today: 0,
-            hours_since_last_run_on_service: None,
-            within_business_hours: true,
-            concurrent_experiments: 0,
-            guard_telemetry_ok: None,
-            slo_freeze_hold: None,
-        };
-        let outcome = evaluate_t3_gate(
-            None,
-            "run-1",
-            &intro(1, true, false),
-            "prod",
-            None,
-            &ambient,
-        );
-        assert!(matches!(outcome, GateOutcome::Unavailable { .. }));
-    }
-
-    #[test]
     fn tier_labels_round_trip() {
         assert_eq!(Tier::T0.as_str(), "T0");
         assert_eq!(Tier::T1.as_str(), "T1");
@@ -561,78 +537,138 @@ rollbacks[1]:
         }
     }
 
-    #[test]
-    fn gate_vetoes_when_the_policy_is_disabled() {
-        let policy = LoadedPolicy::parse("[autopilot]\nenabled = false\n").unwrap();
-        let outcome = evaluate_t3_gate(
-            Some(&policy),
+    /// What the gate says of a T3 run of one fault in `prod`.
+    fn gate(policy: Option<&str>, ambient: &AmbientContext) -> GateOutcome {
+        let policy = policy.map(|text| LoadedPolicy::parse(text).unwrap());
+        evaluate_t3_gate(
+            policy.as_ref(),
             "run-1",
             &intro(1, true, false),
             "prod",
             None,
-            &ambient(),
-        );
-        match outcome {
-            GateOutcome::Veto { rule } => assert_eq!(rule, "policy.enabled"),
-            other => panic!("expected veto, got {other:?}"),
-        }
-    }
-
-    #[test]
-    fn gate_reports_not_enact_when_bounded_rules_fail() {
-        // The candidate carries no playbook experiment, so the validator's
-        // enactability rule caps every operator-requested run at Propose —
-        // the gate is fail-closed even when every veto rule passes.
-        let policy =
-            LoadedPolicy::parse("[autopilot]\nenabled = true\nenact_tiers = [\"staging\"]\n")
-                .unwrap();
-        let outcome = evaluate_t3_gate(
-            Some(&policy),
-            "run-1",
-            &intro(1, true, false),
-            "prod",
-            None,
-            &ambient(),
-        );
-        match outcome {
-            GateOutcome::NotEnact { verdict } => {
-                assert_eq!(verdict, "propose");
-            }
-            other => panic!("expected not-enact, got {other:?}"),
-        }
-    }
-
-    #[test]
-    fn gate_proposes_even_a_fully_clearing_candidate() {
-        // Pretrusted fault class + enact-allowed tier + high operator
-        // confidence: every veto rule passes — but with no playbook
-        // experiment the candidate is never enactable, so the outcome is a
-        // propose (fail closed), never an enact.
-        let policy = LoadedPolicy::parse(
-            "[autopilot]\n\
-             enabled = true\n\
-             enact_tiers = [\"prod\"]\n\
-             require_guard = false\n\
-             \n\
-             [[autopilot.pretrusted]]\n\
-             plugin = \"chaos\"\n\
-             action = \"process_kill\"\n\
-             tier = \"prod\"\n",
+            ambient,
         )
-        .unwrap();
-        let mut introspection = intro(1, true, false);
-        introspection.first_fault = Some(("chaos".into(), "process_kill".into()));
-        let outcome = evaluate_t3_gate(
-            Some(&policy),
-            "run-1",
-            &introspection,
-            "prod",
-            None,
-            &ambient(),
-        );
-        match outcome {
-            GateOutcome::NotEnact { verdict } => assert_eq!(verdict, "propose"),
-            other => panic!("expected propose, got {other:?}"),
+    }
+
+    fn veto(rule: &str) -> GateOutcome {
+        GateOutcome::Veto { rule: rule.into() }
+    }
+
+    const ENABLED: &str = "[autopilot]\nenabled = true\n";
+
+    #[test]
+    fn a_daemon_without_a_policy_holds_no_run_a_person_asked_for() {
+        let busy = AmbientContext {
+            runs_today: 1_000,
+            within_business_hours: false,
+            concurrent_experiments: 9,
+            ..ambient()
+        };
+        assert_eq!(gate(None, &busy), GateOutcome::Clear { policy_hash: None });
+    }
+
+    #[test]
+    fn an_slo_in_freeze_holds_a_run_with_a_policy_and_without_one() {
+        let frozen = AmbientContext {
+            slo_freeze_hold: Some("the SLO is in freeze".into()),
+            ..ambient()
+        };
+        for policy in [None, Some(ENABLED)] {
+            assert_eq!(gate(policy, &frozen), veto("slo.no_freeze_hold"));
         }
+    }
+
+    #[test]
+    fn each_limit_of_the_policy_holds_a_run_a_person_asked_for() {
+        let with = |line: &str| format!("{ENABLED}{line}\n");
+        let cases = [
+            (
+                "[autopilot]\nenabled = false\n".to_string(),
+                ambient(),
+                "policy.enabled",
+            ),
+            (
+                with("require_enrollment = true"),
+                ambient(),
+                "target.enrolled",
+            ),
+            (
+                ENABLED.to_string(),
+                AmbientContext {
+                    open_deviation_for_target: true,
+                    ..ambient()
+                },
+                "ambient.no_open_deviation",
+            ),
+            (
+                ENABLED.to_string(),
+                AmbientContext {
+                    concurrent_experiments: 1,
+                    ..ambient()
+                },
+                "ambient.no_concurrent_experiment",
+            ),
+            (
+                with("max_runs_per_day = 2"),
+                AmbientContext {
+                    runs_today: 2,
+                    ..ambient()
+                },
+                "budget.daily_runs_remaining",
+            ),
+            (
+                with("business_hours_only = true"),
+                AmbientContext {
+                    within_business_hours: false,
+                    ..ambient()
+                },
+                "schedule.business_hours",
+            ),
+        ];
+        for (policy, ambient, rule) in cases {
+            assert_eq!(gate(Some(&policy), &ambient), veto(rule));
+        }
+    }
+
+    /// The autopilot would not start this run on its own: it has no
+    /// playbook, its tier may not be enacted, it has no guard and the fault
+    /// class earned no autonomy.
+    #[test]
+    fn what_limits_the_autopilot_does_not_hold_a_run_a_person_asked_for() {
+        let policy = "[autopilot]\nenabled = true\nenact_tiers = []\nrequire_guard = true\n\
+                      cooldown_hours = 24\n";
+        let just_ran = AmbientContext {
+            hours_since_last_run_on_service: Some(1.0),
+            guard_telemetry_ok: Some(false),
+            ..ambient()
+        };
+        let hash = LoadedPolicy::parse(policy).unwrap().policy_hash().into();
+        assert_eq!(
+            gate(Some(policy), &just_ran),
+            GateOutcome::Clear {
+                policy_hash: Some(hash)
+            }
+        );
+    }
+
+    #[test]
+    fn a_rule_of_the_gate_holds_a_run_unless_it_limits_the_autopilot() {
+        let holds: Vec<&str> = tumult_autopilot::gate::RULE_ORDER
+            .into_iter()
+            .filter(|rule| !RULES_OF_AUTONOMY.contains(rule))
+            .collect();
+        assert_eq!(
+            holds,
+            [
+                "policy.enabled",
+                "target.enrolled",
+                "ambient.no_open_deviation",
+                "ambient.no_concurrent_experiment",
+                "budget.daily_runs_remaining",
+                "slo.no_freeze_hold",
+                "validator.not_hollow",
+                "schedule.business_hours",
+            ]
+        );
     }
 }

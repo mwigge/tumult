@@ -29,7 +29,7 @@ pub mod run_state {
     pub const ABORTED: &str = "aborted";
     pub const ORPHANED: &str = "orphaned";
     pub const ROLLBACK_PENDING: &str = "rollback_pending";
-    /// T10: gated runs wait here until the approval quorum dispatches them.
+    /// T10: gated runs wait here until one person approves them.
     pub const PENDING_APPROVAL: &str = "pending_approval";
     /// T10 terminal: an approver rejected the request.
     pub const REJECTED: &str = "rejected";

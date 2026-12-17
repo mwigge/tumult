@@ -42,7 +42,7 @@ fn default_env() -> String {
 /// enqueues directly onto the daemon's bounded run queue: 202 with the run
 /// id, 429 when the waiting queue is at capacity (backpressure, never
 /// silent unbounded queueing). T1–T3 park in `pending_approval` (202 with
-/// the tier) until the approval quorum dispatches them — see
+/// the tier) until one person approves them — see
 /// [`crate::approvals`]. The definition is re-validated here, so an invalid
 /// definition now fails with 400 at request time instead of failing the run
 /// at dispatch; so does one whose objective names a retired SLO, or one the

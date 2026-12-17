@@ -1,9 +1,9 @@
 //! A tier T3 run re-runs the autopilot gate at approval. The gate holds it
 //! when an SLO it names is active, in freeze, and sets `freeze_holds`: the
 //! approval is refused with the rule and the reason, and the run stays
-//! pending. Every other case goes past that rule: the gate then answers
-//! propose, as an operator run has no playbook. Each test runs on a real
-//! lake in a temp dir.
+//! pending. It does so with an autopilot policy and without one. In every
+//! other case the approval starts the run. Each test runs on a real lake
+//! in a temp dir.
 
 use serde_json::{json, Value};
 use tumult_core::slo::{EventCounts, SloDefinition};
@@ -38,8 +38,7 @@ rollbacks[1]:
       function: noop
 ";
 
-/// A policy that lets every veto rule pass for an operator run. The gate
-/// still answers propose for such a run, as it has no playbook.
+/// A policy that lets every rule pass for a run that a person asked for.
 const POLICY: &str = "[autopilot]\nenabled = true\n";
 
 /// The rule that holds a run in a frozen budget.
@@ -118,22 +117,14 @@ async fn t3_run(base: &str, toon: &str) -> String {
     body["run_id"].as_str().unwrap().to_string()
 }
 
-/// Approve `run_id`; the answer, after checking the run still waits.
 async fn approve(base: &str, run_id: &str) -> (u16, Value) {
-    let answer = post(base, &format!("/api/runs/{run_id}/approve"), json!({})).await;
-    let (_, run) = get(base, &format!("/api/runs/{run_id}")).await;
-    assert_eq!(run["run"]["state"], "pending_approval", "{run}");
-    answer
+    post(base, &format!("/api/runs/{run_id}/approve"), json!({})).await
 }
 
-#[tokio::test]
-async fn an_approval_is_held_by_an_active_slo_in_freeze_that_holds_and_names_it() {
-    let srv = spawn_server_with_autopilot_policy(POLICY, &[NAMING]).await;
-    keep_orders_slo(&srv, FREEZE_HOLDS, SloStatus::Active, SPENT).await;
-    let run_id = t3_run(&srv.base, NAMING).await;
-
-    let (status, body) = approve(&srv.base, &run_id).await;
-
+/// The approval of `run_id` is refused by the freeze rule, with a reason
+/// that names the SLO, and the run still waits.
+async fn assert_held(base: &str, run_id: &str) {
+    let (status, body) = approve(base, run_id).await;
     assert_eq!(status, 422, "{body}");
     assert_eq!(body["rule"], RULE, "{body}");
     let reason = body["reason"].as_str().unwrap_or_default();
@@ -142,6 +133,33 @@ async fn an_approval_is_held_by_an_active_slo_in_freeze_that_holds_and_names_it(
         "{body}"
     );
     assert!(reason.contains("The error budget is spent"), "{body}");
+    let (_, run) = get(base, &format!("/api/runs/{run_id}")).await;
+    assert_eq!(run["run"]["state"], "pending_approval", "{run}");
+}
+
+/// The approval of `run_id` starts it.
+async fn assert_started(base: &str, run_id: &str) {
+    let (status, body) = approve(base, run_id).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["state"], "queued", "{body}");
+}
+
+#[tokio::test]
+async fn an_approval_is_held_by_an_active_slo_in_freeze_that_holds_and_names_it() {
+    let srv = spawn_server_with_autopilot_policy(POLICY, &[NAMING]).await;
+    keep_orders_slo(&srv, FREEZE_HOLDS, SloStatus::Active, SPENT).await;
+    let run_id = t3_run(&srv.base, NAMING).await;
+
+    assert_held(&srv.base, &run_id).await;
+}
+
+#[tokio::test]
+async fn an_approval_is_held_by_an_slo_in_freeze_on_a_daemon_without_an_autopilot_policy() {
+    let srv = spawn_server_with_definitions(&[NAMING]).await;
+    keep_orders_slo(&srv, FREEZE_HOLDS, SloStatus::Active, SPENT).await;
+    let run_id = t3_run(&srv.base, NAMING).await;
+
+    assert_held(&srv.base, &run_id).await;
 }
 
 #[tokio::test]
@@ -150,10 +168,7 @@ async fn an_approval_is_not_held_by_an_slo_in_freeze_without_freeze_holds() {
     keep_orders_slo(&srv, "", SloStatus::Active, SPENT).await;
     let run_id = t3_run(&srv.base, NAMING).await;
 
-    let (status, body) = approve(&srv.base, &run_id).await;
-
-    assert_eq!(status, 422, "{body}");
-    assert_eq!(body["verdict"], "propose", "{body}");
+    assert_started(&srv.base, &run_id).await;
 }
 
 #[tokio::test]
@@ -162,10 +177,7 @@ async fn an_approval_is_not_held_by_an_slo_in_care() {
     keep_orders_slo(&srv, FREEZE_HOLDS, SloStatus::Active, CARE).await;
     let run_id = t3_run(&srv.base, NAMING).await;
 
-    let (status, body) = approve(&srv.base, &run_id).await;
-
-    assert_eq!(status, 422, "{body}");
-    assert_eq!(body["verdict"], "propose", "{body}");
+    assert_started(&srv.base, &run_id).await;
 }
 
 #[tokio::test]
@@ -174,10 +186,7 @@ async fn an_approval_is_not_held_by_a_draft_slo_in_freeze() {
     keep_orders_slo(&srv, FREEZE_HOLDS, SloStatus::Draft, SPENT).await;
     let run_id = t3_run(&srv.base, NAMING).await;
 
-    let (status, body) = approve(&srv.base, &run_id).await;
-
-    assert_eq!(status, 422, "{body}");
-    assert_eq!(body["verdict"], "propose", "{body}");
+    assert_started(&srv.base, &run_id).await;
 }
 
 #[tokio::test]
@@ -186,8 +195,5 @@ async fn an_approval_of_a_run_that_names_no_slo_is_not_held() {
     keep_orders_slo(&srv, FREEZE_HOLDS, SloStatus::Active, SPENT).await;
     let run_id = t3_run(&srv.base, RUN_TOON).await;
 
-    let (status, body) = approve(&srv.base, &run_id).await;
-
-    assert_eq!(status, 422, "{body}");
-    assert_eq!(body["verdict"], "propose", "{body}");
+    assert_started(&srv.base, &run_id).await;
 }

@@ -564,6 +564,18 @@ pub async fn spawn_server_with_real_executor(definitions: &[&str]) -> TestServer
     spawn(factory, ORG_YAML, definitions, |state| state).await
 }
 
+/// The test server without an autopilot policy. `definitions` are the
+/// experiments its bindings let run.
+pub async fn spawn_server_with_definitions(definitions: &[&str]) -> TestServer {
+    spawn(
+        Arc::new(|_env| Arc::new(SlowNoopExecutor)),
+        ORG_YAML,
+        definitions,
+        |state| state,
+    )
+    .await
+}
+
 /// The test server with the autopilot policy `policy_toml`, so a tier T3
 /// approval runs the gate. `definitions` are the experiments its policy
 /// lets run.
@@ -577,6 +589,18 @@ pub async fn spawn_server_with_autopilot_policy(
         ORG_YAML,
         definitions,
         move |state| state.with_autopilot_policy(Some(policy)),
+    )
+    .await
+}
+
+/// The test server of a daemon that is told to use an autopilot policy
+/// that did not load.
+pub async fn spawn_server_with_a_broken_autopilot_policy() -> TestServer {
+    spawn(
+        Arc::new(|_env| Arc::new(SlowNoopExecutor)),
+        ORG_YAML,
+        &[],
+        tumult_api::ApiState::with_broken_autopilot_policy,
     )
     .await
 }
