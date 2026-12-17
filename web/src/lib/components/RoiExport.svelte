@@ -45,9 +45,9 @@
 {:else}
     <div class="roi-export">
         <button class="btn" disabled={busy} onclick={download}>Download B_06.01</button>
-        <span class="dim"
-            >The functions as template B_06.01 of the register of information (CSV).</span
-        >
+        <span class="dim">
+            The functions as template B_06.01 of the register of information (CSV).
+        </span>
     </div>
 {/if}
 {#if refusal}

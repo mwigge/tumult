@@ -74,9 +74,9 @@
         <div class="panel meta">
             <span>Duration</span><b class="mono">{fmtDuration(ranNs)}</b>
             {#if exp.duration_ns !== null && exp.duration_ns !== ranNs}
-                <small title="The trace span also covers the wait that seals the run."
-                    >trace span {fmtDuration(exp.duration_ns)}</small
-                >
+                <small title="The trace span also covers the wait that seals the run.">
+                    trace span {fmtDuration(exp.duration_ns)}
+                </small>
             {/if}
         </div>
         <Panel variant="meta" title="Deviations">
@@ -119,9 +119,9 @@
                     {#each detail.logs as log, i (i)}
                         <div class="log">
                             <span class="mono ts">{fmtTs(log.ts_ns)}</span>
-                            <span class="mono sev {toneOf('severity', log.severity_text)}"
-                                >{log.severity_text ?? 'LOG'}</span
-                            >
+                            <span class="mono sev {toneOf('severity', log.severity_text)}">
+                                {log.severity_text ?? 'LOG'}
+                            </span>
                             <span>{log.body}</span>
                         </div>
                     {/each}

@@ -50,7 +50,7 @@ name: tumult-demo
 
 services:
   chaos-setup:
-    image: python:3.12-slim@sha256:05cda9777409a9c3ffddd94a4c476b79f0769a0b4857f0c7ed9226b6800b0d6f
+    image: python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
     user: "0:0"
     command: ["python", "/setup.py"]
     volumes:
@@ -82,7 +82,7 @@ services:
   # with a token that lives five minutes and is never written. An SLO
   # tumultd holds already is kept, and an active one stays active.
   lab-setup:
-    image: python:3.12-slim@sha256:05cda9777409a9c3ffddd94a4c476b79f0769a0b4857f0c7ed9226b6800b0d6f
+    image: python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
     user: "0:0"
     command: ["python", "/lab_setup.py"]
     environment:
@@ -279,7 +279,7 @@ services:
   # the role orders_app of the orders app, each in a file of dr-secrets that
   # only user 10001 reads. A second start keeps them.
   dr-setup:
-    image: python:3.12-slim@sha256:05cda9777409a9c3ffddd94a4c476b79f0769a0b4857f0c7ed9226b6800b0d6f
+    image: python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
     user: "0:0"
     command: ["python", "/setup.py"]
     volumes:

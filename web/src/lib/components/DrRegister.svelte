@@ -58,8 +58,9 @@
                 </td>
                 <td class="last">
                     {#if last}
-                        <a class="mono" href={lastTestHref(last)}>{localDay(last.executed_at_ns)}</a
-                        >
+                        <a class="mono" href={lastTestHref(last)}>
+                            {localDay(last.executed_at_ns)}
+                        </a>
                         <Badge tone="neutral" label={last.origin} />
                         <Badge
                             kind="verdict"

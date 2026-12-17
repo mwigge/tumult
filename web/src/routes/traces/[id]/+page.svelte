@@ -57,9 +57,9 @@
     back={{ href: keepRange('/traces', range), label: 'traces' }}
 >
     {#if shown && experiment?.experiment_id}
-        <a href="/experiments/{experiment.experiment_id}"
-            >experiment {experiment.experiment_name ?? experiment.experiment_id}</a
-        >
+        <a href="/experiments/{experiment.experiment_id}">
+            experiment {experiment.experiment_name ?? experiment.experiment_id}
+        </a>
     {/if}
 </PageHeader>
 {#if error}
@@ -97,9 +97,9 @@
                 {#each detail.logs as log, i (i)}
                     <div class="log">
                         <span class="mono ts">{fmtTs(log.ts_ns)}</span>
-                        <span class="mono sev {toneOf('severity', log.severity_text)}"
-                            >{log.severity_text ?? 'LOG'}</span
-                        >
+                        <span class="mono sev {toneOf('severity', log.severity_text)}">
+                            {log.severity_text ?? 'LOG'}
+                        </span>
                         <span>{log.body}</span>
                     </div>
                 {/each}

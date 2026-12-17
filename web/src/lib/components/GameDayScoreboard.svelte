@@ -54,9 +54,9 @@
                         <Badge kind="medal" value="gold" label="Best yet" />
                     {/if}
                     {#if delta.text}
-                        <span class="delta {delta.cls}" title="since the campaign before"
-                            >{delta.text}</span
-                        >
+                        <span class="delta {delta.cls}" title="since the campaign before">
+                            {delta.text}
+                        </span>
                     {/if}
                 </div>
                 <div class="goal">
@@ -108,19 +108,19 @@
                 <tbody>
                     {#each latest.steps as step (step.run_id)}
                         <tr>
-                            <td
-                                ><a href="/runs/{step.run_id}"
-                                    >{step.experiment ?? step.run_id.slice(0, 8)}</a
-                                ></td
-                            >
+                            <td>
+                                <a href="/runs/{step.run_id}">
+                                    {step.experiment ?? step.run_id.slice(0, 8)}
+                                </a>
+                            </td>
                             <td>{step.team}</td>
                             <td><Badge kind="verdict" value={step.verdict} /></td>
                             <td>
                                 {RECOVERY_WORDS[step.recovery] ?? step.recovery}
                                 {#if step.recovery_s !== null}
-                                    <span class="dim mono"
-                                        >{step.recovery_s.toFixed(1)}s / {step.target_s}s</span
-                                    >
+                                    <span class="dim mono">
+                                        {step.recovery_s.toFixed(1)}s / {step.target_s}s
+                                    </span>
                                 {/if}
                             </td>
                         </tr>
@@ -148,8 +148,8 @@
                         {a.how}
                         {#if a.earned && a.first_at_ns}
                             <span title={fmtTs(a.first_at_ns)}>
-                                First earned {fmtAgo(a.first_at_ns)}.</span
-                            >
+                                First earned {fmtAgo(a.first_at_ns)}.
+                            </span>
                         {/if}
                     </div>
                 </div>
@@ -162,10 +162,11 @@
     <Panel title="Campaign history" style="margin-bottom: var(--space-4)" scroll>
         <table class="data">
             <thead>
-                <tr
-                    ><th>Campaign</th><th>Ended</th><th>Environment</th><th>Source</th><th>Score</th
-                    ><th>Medal</th><th>Change</th><th>Earned</th></tr
-                >
+                <tr>
+                    <th>Campaign</th><th>Ended</th><th>Environment</th><th>Source</th><th>
+                        Score
+                    </th><th>Medal</th><th>Change</th><th>Earned</th>
+                </tr>
             </thead>
             <tbody>
                 {#each board.campaigns as c (c.run_id)}
@@ -190,8 +191,9 @@
                             {#if c.stopped}<span class="dim">{c.stopped}</span>{/if}
                         </td>
                         <td>
-                            {#if change.text}<span class="delta {change.cls}">{change.text}</span
-                                >{/if}
+                            {#if change.text}<span class="delta {change.cls}">
+                                    {change.text}
+                                </span>{/if}
                         </td>
                         <td>{c.earned.map((id) => titles.get(id) ?? id).join(', ')}</td>
                     </tr>

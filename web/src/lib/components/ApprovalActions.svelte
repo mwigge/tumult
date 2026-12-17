@@ -121,9 +121,9 @@
                 </b>
             </div>
             <div>
-                <span class="label-caps">Quorum</span><b class="mono" data-testid="approval-quorum"
-                    >{req.approved_count}/{req.quorum_required}</b
-                >
+                <span class="label-caps">Quorum</span><b class="mono" data-testid="approval-quorum">
+                    {req.approved_count}/{req.quorum_required}
+                </b>
             </div>
             <div>
                 <span class="label-caps">Pin</span>
@@ -161,17 +161,17 @@
                     bind:value={approvalNote}
                 />
                 {#if offersApprove(canDecide, approval.cannot_approve)}
-                    <button class="btn" onclick={() => decide(true)} disabled={approvalBusy}
-                        >Approve</button
-                    >
+                    <button class="btn" onclick={() => decide(true)} disabled={approvalBusy}>
+                        Approve
+                    </button>
                 {/if}
                 <button class="btn danger" onclick={() => decide(false)} disabled={approvalBusy}>
                     Reject
                 </button>
                 {#if isAdmin && !breakGlassOpen}
-                    <button class="btn glass" onclick={() => (breakGlassOpen = true)}
-                        >Break glass</button
-                    >
+                    <button class="btn glass" onclick={() => (breakGlassOpen = true)}>
+                        Break glass
+                    </button>
                 {/if}
             </div>
             {#if approvalError}

@@ -514,9 +514,9 @@
                     <Badge tone="ok" label="0 malformed ict.entity.id" />
                     <span class="muted">
                         every id received matches
-                        <span class="mono"
-                            >{conformance.entity_id_pattern ?? 'the canonical form'}</span
-                        >
+                        <span class="mono">
+                            {conformance.entity_id_pattern ?? 'the canonical form'}
+                        </span>
                     </span>
                 {:else}
                     <Badge

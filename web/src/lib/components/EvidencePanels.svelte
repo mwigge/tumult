@@ -182,9 +182,9 @@
                         <table class="data" aria-label={`Limbs of RTS 2024/1772 for ${slo.slo_id}`}>
                             <thead>
                                 <tr>
-                                    <th>Limb</th><th>Limit</th><th>Holds</th><th
-                                        >Time left to act</th
-                                    >
+                                    <th>Limb</th><th>Limit</th><th>Holds</th><th>
+                                        Time left to act
+                                    </th>
                                     <th>Met</th>
                                 </tr>
                             </thead>

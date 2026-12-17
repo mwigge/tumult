@@ -15,7 +15,7 @@ use russh::{Channel, ChannelId};
 use tokio::net::TcpListener;
 
 use tumult_plugin::native::{NativeArgs, NativeError, NativeExecutor};
-use tumult_ssh::{HostKeyPolicy, SshConfig, SshError, SshExecutor, SshSession};
+use tumult_ssh::{AuthMethod, HostKeyPolicy, SshConfig, SshError, SshExecutor, SshSession};
 
 // Throwaway ed25519 keys generated for this test suite only.
 const CLIENT_KEY: &str = "-----BEGIN OPENSSH PRIVATE KEY-----
@@ -33,6 +33,30 @@ QyNTUxOQAAACBfVCuqvZencLa0RiSSBUK8Fte3ZeWNvNA665Tf+cXUqgAAAJj0e4Ic9HuC
 HAAAAAtzc2gtZWQyNTUxOQAAACBfVCuqvZencLa0RiSSBUK8Fte3ZeWNvNA665Tf+cXUqg
 AAAEAxvXRBUnx7Jcin5D2271AJtMlLOev8LVHrd47wJIIPR19UK6q9l6dwtrRGJJIFQrwW
 17dl5Y280DrrlN/5xdSqAAAAEHR1bXVsdC10ZXN0LWhvc3QBAgMEBQ==
+-----END OPENSSH PRIVATE KEY-----
+";
+
+// Throwaway keys of the other kinds a user may have: one with a passphrase,
+// and an ECDSA one.
+const CLIENT_KEY_PASSPHRASE: &str = "test-passphrase";
+const ENCRYPTED_CLIENT_KEY: &str = "-----BEGIN OPENSSH PRIVATE KEY-----
+b3BlbnNzaC1rZXktdjEAAAAACmFlczI1Ni1jdHIAAAAGYmNyeXB0AAAAGAAAABA+D2A0bN
+K3ayE1eYqXwgLqAAAAIAAAAAEAAAAzAAAAC3NzaC1lZDI1NTE5AAAAIP7rZmohu5invHvd
+bRjd6lan/+6V5lmPVLRODpW6P+wBAAAAkDOoXV/Wb7oQF3lMp1nCQWYUmoLb0DMni/ldCv
+NIf+8lGF9rbDW5gzoh1tZxmWJP8mgNAuOo3Zl8U26BbUzRsKRYVV4XDbBgrlq4Ea5tkpYx
+3K0RcIYcaQYr18aKYSOpGMvYnBeZoPqM3QHPniRO3EsNbc8+cjiew5AKn3LTaIGmv322bn
+mHnp39m/eXj4y/hg==
+-----END OPENSSH PRIVATE KEY-----
+";
+
+const ECDSA_CLIENT_KEY: &str = "-----BEGIN OPENSSH PRIVATE KEY-----
+b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAaAAAABNlY2RzYS
+1zaGEyLW5pc3RwMjU2AAAACG5pc3RwMjU2AAAAQQSkx6k1tjv7PuyiSppfY3sbve9A9us6
+kDamgeI2rJlR3gL/5aZcr/GlGIWbxZH2Xv3uXe+QT8ZZfWMh84hBS6wYAAAAqHWfqCR1n6
+gkAAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBKTHqTW2O/s+7KJK
+ml9jexu970D26zqQNqaB4jasmVHeAv/lplyv8aUYhZvFkfZe/e5d75BPxll9YyHziEFLrB
+gAAAAhAM4QvRE+voS8QD1vMTfizIVZDpE37rsWCkXRRnSMJ1hdAAAAC3R1bXVsdC10ZXN0
+AQIDBA==
 -----END OPENSSH PRIVATE KEY-----
 ";
 
@@ -141,18 +165,25 @@ impl TestHandler {
 
 /// Spawn a test SSH server on an ephemeral loopback port; the bound port.
 async fn spawn_server(reject_auth: bool) -> u16 {
+    spawn_server_with(reject_auth, |_| {}).await
+}
+
+/// As [`spawn_server`], with the settings `change` makes to the server.
+async fn spawn_server_with(reject_auth: bool, change: impl FnOnce(&mut server::Config)) -> u16 {
     let listener = TcpListener::bind("127.0.0.1:0")
         .await
         .expect("bind loopback");
     let port = listener.local_addr().expect("local addr").port();
 
     let host_key = russh::keys::decode_secret_key(HOST_KEY, None).expect("parse host key");
-    let config = Arc::new(server::Config {
+    let mut config = server::Config {
         auth_rejection_time: Duration::ZERO,
         auth_rejection_time_initial: Some(Duration::ZERO),
         keys: vec![host_key],
         ..Default::default()
-    });
+    };
+    change(&mut config);
+    let config = Arc::new(config);
 
     tokio::spawn(async move {
         loop {
@@ -174,8 +205,13 @@ async fn spawn_server(reject_auth: bool) -> u16 {
 
 /// Write the embedded client key into `dir` with 0600 permissions.
 fn write_client_key(dir: &tempfile::TempDir) -> PathBuf {
-    let path = dir.path().join("id_ed25519");
-    std::fs::write(&path, CLIENT_KEY).expect("write key");
+    write_key(dir, CLIENT_KEY)
+}
+
+/// Write `key` into `dir` with 0600 permissions.
+fn write_key(dir: &tempfile::TempDir, key: &str) -> PathBuf {
+    let path = dir.path().join("id_client");
+    std::fs::write(&path, key).expect("write key");
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -404,6 +440,60 @@ async fn owner_only_key_passes_the_permission_check() {
 
         let result = session.execute("true").await.expect("execute");
         assert_eq!(result.exit_code, 0);
+    }
+}
+
+#[tokio::test]
+async fn a_key_with_a_passphrase_logs_in() {
+    let port = spawn_server(false).await;
+    let dir = tempfile::TempDir::new().unwrap();
+    let mut config = config_for(port, write_key(&dir, ENCRYPTED_CLIENT_KEY));
+    let AuthMethod::Key { passphrase, .. } = &mut config.auth else {
+        panic!("the config names a key");
+    };
+    *passphrase = Some(CLIENT_KEY_PASSPHRASE.to_string().into());
+
+    let session = SshSession::connect(config).await.expect("connect");
+
+    let result = session.execute("greet").await.expect("execute");
+    assert_eq!(result.stdout, "hello from tumult");
+}
+
+#[tokio::test]
+async fn an_ecdsa_key_logs_in() {
+    let port = spawn_server(false).await;
+    let dir = tempfile::TempDir::new().unwrap();
+    let config = config_for(port, write_key(&dir, ECDSA_CLIENT_KEY));
+
+    let session = SshSession::connect(config).await.expect("connect");
+
+    let result = session.execute("greet").await.expect("execute");
+    assert_eq!(result.stdout, "hello from tumult");
+}
+
+/// A server that takes only AES, or no Curve25519, as a hardened host may, is
+/// within reach.
+#[tokio::test]
+async fn a_server_with_only_aes_or_a_classic_key_exchange_is_reached() {
+    for (cipher, kex) in [
+        (russh::cipher::AES_256_GCM, russh::kex::CURVE25519),
+        (russh::cipher::AES_256_CTR, russh::kex::DH_G16_SHA512),
+        (russh::cipher::AES_128_CTR, russh::kex::DH_G14_SHA256),
+        (russh::cipher::AES_256_GCM, russh::kex::MLKEM768X25519_SHA256),
+    ] {
+        let port = spawn_server_with(false, |config| {
+            config.preferred.cipher = vec![cipher].into();
+            config.preferred.kex = vec![kex].into();
+        })
+        .await;
+        let dir = tempfile::TempDir::new().unwrap();
+
+        let session = SshSession::connect(config_for(port, write_client_key(&dir)))
+            .await
+            .unwrap_or_else(|err| panic!("{cipher:?} with {kex:?}: {err:?}"));
+
+        let result = session.execute("greet").await.expect("execute");
+        assert_eq!(result.stdout, "hello from tumult");
     }
 }
 

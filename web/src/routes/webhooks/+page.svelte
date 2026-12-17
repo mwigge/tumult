@@ -142,10 +142,10 @@
         {:else}
             <table class="data">
                 <thead>
-                    <tr
-                        ><th>Name</th><th>URL</th><th>Events</th><th>Status</th><th>Created</th><th
-                        ></th></tr
-                    >
+                    <tr>
+                        <th>Name</th><th>URL</th><th>Events</th><th>Status</th><th>Created</th><th
+                        ></th>
+                    </tr>
                 </thead>
                 <tbody>
                     {#each hooks as w (w.id)}
@@ -153,12 +153,9 @@
                             <td>{w.name}</td>
                             <td class="mono dim">{w.url}</td>
                             <td>{eventsText(w.events)}</td>
-                            <td
-                                ><Badge
-                                    kind="switch"
-                                    value={w.enabled ? 'enabled' : 'disabled'}
-                                /></td
-                            >
+                            <td>
+                                <Badge kind="switch" value={w.enabled ? 'enabled' : 'disabled'} />
+                            </td>
                             <td title={fmtTs(w.created_at_ns)}>{fmtAgo(w.created_at_ns)}</td>
                             <td class="actions">
                                 <button

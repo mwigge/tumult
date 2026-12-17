@@ -21,4 +21,7 @@ export default ts.config(
     ...svelte.configs['flat/prettier'],
     { languageOptions: { globals: { ...globals.browser, ...globals.node } } },
     { files: ['**/*.svelte'], languageOptions: { parserOptions: { parser: ts.parser } } },
+    // Krönika is served from the root of its host and has no base path, which is
+    // all resolve() would add to a link.
+    { rules: { 'svelte/no-navigation-without-resolve': 'off' } },
 );

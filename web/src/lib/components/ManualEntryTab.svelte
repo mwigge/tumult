@@ -106,8 +106,8 @@
     <div class="grid cols-2">
         <Panel title="Exercise">
             <div class="form">
-                <label
-                    >Experiment name
+                <label>
+                    Experiment name
                     <input
                         type="text"
                         bind:value={form.experiment_name}
@@ -115,52 +115,52 @@
                     />
                 </label>
                 <div class="row2">
-                    <label
-                        >Exercise type
+                    <label>
+                        Exercise type
                         <select bind:value={form.exercise_type}>
                             {#each EXERCISE_TYPES as t (t)}<option value={t}>{t}</option>{/each}
                         </select>
                     </label>
-                    <label
-                        >Executed at
+                    <label>
+                        Executed at
                         <input type="datetime-local" bind:value={form.executed} />
                     </label>
                 </div>
                 <div class="row2">
-                    <label
-                        >Target system <input type="text" bind:value={form.target_system} /></label
-                    >
-                    <label
-                        >Target environment <input
+                    <label>
+                        Target system <input type="text" bind:value={form.target_system} />
+                    </label>
+                    <label>
+                        Target environment <input
                             type="text"
                             bind:value={form.target_environment}
-                        /></label
-                    >
+                        />
+                    </label>
                 </div>
                 <ManualPlanPicker bind:form {plans} />
-                <label
-                    >Hypothesis
+                <label>
+                    Hypothesis
                     <textarea
                         rows="2"
                         bind:value={form.hypothesis}
                         placeholder="What steady state did you expect?"></textarea>
                 </label>
-                <label
-                    >Method
+                <label>
+                    Method
                     <textarea
                         rows="3"
                         bind:value={form.method}
                         placeholder="How was the test executed?"></textarea>
                 </label>
                 <div class="row2">
-                    <label
-                        >Outcome
+                    <label>
+                        Outcome
                         <select bind:value={form.outcome_status}>
                             {#each OUTCOMES as o (o)}<option value={o}>{o}</option>{/each}
                         </select>
                     </label>
-                    <label
-                        >Hypothesis held
+                    <label>
+                        Hypothesis held
                         <select bind:value={form.hypothesis_met}>
                             <option value="unknown">not recorded</option>
                             <option value="met">met</option>
@@ -168,12 +168,12 @@
                         </select>
                     </label>
                 </div>
-                <label
-                    >Findings
+                <label>
+                    Findings
                     <textarea rows="2" bind:value={form.findings}></textarea>
                 </label>
-                <label
-                    >Findings severity
+                <label>
+                    Findings severity
                     <select bind:value={form.findings_severity}>
                         <option value="">not set</option>
                         {#each SEVERITIES as s (s)}<option value={s}>{s}</option>{/each}
@@ -181,28 +181,24 @@
                 </label>
                 <div class="row2">
                     <label>Blast radius <input type="text" bind:value={form.blast_radius} /></label>
-                    <label
-                        >Duration (s) <input
-                            type="number"
-                            step="1"
-                            bind:value={form.duration_s}
-                        /></label
-                    >
+                    <label>
+                        Duration (s) <input type="number" step="1" bind:value={form.duration_s} />
+                    </label>
                 </div>
-                <label
-                    >Framework refs (comma-sep) <input
+                <label>
+                    Framework refs (comma-sep) <input
                         type="text"
                         bind:value={form.framework_refs}
                         placeholder="dora.art24.6, ISO 27001 A.5.30"
-                    /></label
-                >
-                <label
-                    >Plan scenarios (comma-sep) <input
+                    />
+                </label>
+                <label>
+                    Plan scenarios (comma-sep) <input
                         type="text"
                         bind:value={form.scenarios}
                         placeholder="premises_loss, power_outage"
-                    /></label
-                >
+                    />
+                </label>
             </div>
         </Panel>
         <div class="stack">
@@ -231,12 +227,12 @@
     <div class="grid cols-2">
         <Panel title="Attestation">
             <div class="form">
-                <label
-                    >Renewal due (optional)
+                <label>
+                    Renewal due (optional)
                     <input type="date" bind:value={form.renewal} />
                 </label>
-                <label
-                    >Attestation text
+                <label>
+                    Attestation text
                     <textarea
                         rows="5"
                         bind:value={form.attestation}
@@ -250,12 +246,12 @@
                     drafts and submitted records count toward coverage as pending.
                 </p>
                 <div class="actions">
-                    <button class="btn" disabled={busy} onclick={() => save(false)}
-                        >Save draft</button
-                    >
-                    <button class="btn primary" disabled={busy} onclick={() => save(true)}
-                        >Save &amp; submit</button
-                    >
+                    <button class="btn" disabled={busy} onclick={() => save(false)}>
+                        Save draft
+                    </button>
+                    <button class="btn primary" disabled={busy} onclick={() => save(true)}>
+                        Save &amp; submit
+                    </button>
                 </div>
                 {#if entryMsg}
                     <State kind={entryMsg.ok ? 'empty' : 'error'} role="status">

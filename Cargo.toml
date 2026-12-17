@@ -137,7 +137,21 @@ indexmap = { version = "2", features = ["serde"] }
 
 # SSH
 # rsa feature disabled: RUSTSEC-2023-0071 (Marvin Attack) has no fix; RSA keys not used in tumult-ssh
-russh = { version = "0.66", default-features = false, features = ["flate2", "aws-lc-rs"] }
+# Since 0.66 each algorithm is a feature. These are the ones 0.65 always had: without them an
+# encrypted key, an ECDSA key or a server without Curve25519 and ChaCha20 no longer works.
+russh = { version = "0.66", default-features = false, features = [
+    "flate2",
+    "aws-lc-rs",
+    "cipher-aes-cbc",
+    "cipher-aes-ctr",
+    "cipher-aes-gcm",
+    "kex-dh",
+    "kex-ecdh",
+    "kex-mlkem",
+    "key-ecdsa",
+    "key-encryption",
+    "hash-sha1",
+] }
 async-trait = "0.1"
 
 # Kubernetes

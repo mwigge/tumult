@@ -76,8 +76,8 @@
                     <td class="nowrap">
                         {test.target_system ?? 'no target'}
                         {#if test.target_environment}<span class="dim">
-                                · {test.target_environment}</span
-                            >{/if}
+                                · {test.target_environment}
+                            </span>{/if}
                     </td>
                     <td>
                         <Badge

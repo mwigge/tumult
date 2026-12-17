@@ -112,7 +112,7 @@ jobs:
       # The Python of the lab images (chaos-lab/agent/Dockerfile).
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
-          python-version: "3.12"
+          python-version: "3.13"
       # The pinned tools and libraries of the lab checks. The tests of the
       # chaos lab that need the real Tumult skip here; the Chaos Lab
       # workflow runs them with the Tumult of the lab.

@@ -61,8 +61,9 @@
                 <tbody>
                     {#each d.actions as a (`${a.plugin}::${a.name}`)}
                         <tr class="clickable" onclick={onRow(() => void goto(formHref(a)))}>
-                            <td class="mono"><a class="row-link" href={formHref(a)}>{a.name}</a></td
-                            >
+                            <td class="mono">
+                                <a class="row-link" href={formHref(a)}>{a.name}</a>
+                            </td>
                             <td><Badge kind="catalog" value={a.kind} /></td>
                             <td style="color: var(--text-dim)">{a.description}</td>
                             <td style="color: var(--accent)">Use →</td>

@@ -163,27 +163,23 @@
         {#if !advanced}
             <fieldset>
                 <legend><span class="num">1</span> The day and its goal</legend>
-                <label
-                    >Title<input
-                        type="text"
-                        bind:value={title}
-                        placeholder="Q1 checkout drill"
-                    /></label
-                >
-                <label
-                    >Goal of the day
+                <label>
+                    Title<input type="text" bind:value={title} placeholder="Q1 checkout drill" />
+                </label>
+                <label>
+                    Goal of the day
                     <textarea
                         rows="2"
                         bind:value={description}
                         placeholder="Can checkout take orders while the queue is down?"></textarea>
                 </label>
-                <label
-                    >Tags, comma separated<input
+                <label>
+                    Tags, comma separated<input
                         type="text"
                         bind:value={tags}
                         placeholder="gameday, payments"
-                    /></label
-                >
+                    />
+                </label>
             </fieldset>
 
             <fieldset>
@@ -199,8 +195,8 @@
                     </State>
                 {:else}
                     <div class="pick">
-                        <label
-                            >Experiment
+                        <label>
+                            Experiment
                             <select bind:value={pick}>
                                 <option value="">Choose an experiment…</option>
                                 {#each definitions as d (d.id)}
@@ -216,31 +212,37 @@
                         {#each steps as step, i (i)}
                             <li>
                                 <span class="step-name">{step.name}</span>
-                                <label class="maps"
-                                    >Requirements it covers<input
+                                <label class="maps">
+                                    Requirements it covers<input
                                         type="text"
                                         bind:value={step.complianceMaps}
                                         placeholder="Art. 25, Art. 11"
-                                    /></label
-                                >
+                                    />
+                                </label>
                                 <span class="moves">
                                     <button
                                         type="button"
                                         aria-label="Move {step.name} up"
                                         disabled={i === 0}
-                                        onclick={() => move(i, -1)}>↑</button
+                                        onclick={() => move(i, -1)}
                                     >
+                                        ↑
+                                    </button>
                                     <button
                                         type="button"
                                         aria-label="Move {step.name} down"
                                         disabled={i === steps.length - 1}
-                                        onclick={() => move(i, 1)}>↓</button
+                                        onclick={() => move(i, 1)}
                                     >
+                                        ↓
+                                    </button>
                                     <button
                                         type="button"
                                         aria-label="Remove {step.name}"
-                                        onclick={() => remove(i)}>✕</button
+                                        onclick={() => remove(i)}
                                     >
+                                        ✕
+                                    </button>
                                 </span>
                             </li>
                         {/each}
@@ -255,27 +257,27 @@
             <fieldset>
                 <legend><span class="num">3</span> The targets</legend>
                 <div class="targets">
-                    <label
-                        >Pass threshold (share of steps that must pass)<input
+                    <label>
+                        Pass threshold (share of steps that must pass)<input
                             type="number"
                             min="0"
                             max="1"
                             step="0.05"
                             bind:value={passThreshold}
-                        /></label
-                    >
-                    <label
-                        >Recovery target in seconds<input
+                        />
+                    </label>
+                    <label>
+                        Recovery target in seconds<input
                             type="number"
                             min="1"
                             step="1"
                             bind:value={mttrTargetS}
-                        /></label
-                    >
-                    <label class="check"
-                        ><input type="checkbox" bind:checked={recoveryRequired} /> Every step must show
-                        a recovery</label
-                    >
+                        />
+                    </label>
+                    <label class="check">
+                        <input type="checkbox" bind:checked={recoveryRequired} /> Every step must show
+                        a recovery
+                    </label>
                 </div>
                 <p class="hint">
                     The campaign passes when {Math.round(passThreshold * 100)}% of its steps pass. A
@@ -315,23 +317,23 @@
                 <legend><span class="num">5</span> The frame of the day</legend>
                 <div class="targets">
                     <label>Starts<input type="datetime-local" bind:value={startLocal} /></label>
-                    <label
-                        >Length in minutes<input
+                    <label>
+                        Length in minutes<input
                             type="number"
                             min="15"
                             step="15"
                             bind:value={durationMin}
-                        /></label
-                    >
-                    <label
-                        >Where<input
+                        />
+                    </label>
+                    <label>
+                        Where<input
                             type="text"
                             bind:value={location}
                             placeholder="Room 4, or the drill call"
-                        /></label
-                    >
-                    <label
-                        >Medal to aim for
+                        />
+                    </label>
+                    <label>
+                        Medal to aim for
                         <select bind:value={aim}>
                             <option value="gold">🥇 gold</option>
                             <option value="silver">🥈 silver</option>
@@ -340,14 +342,14 @@
                         </select>
                     </label>
                 </div>
-                <label
-                    >Teams that play, comma separated<input
+                <label>
+                    Teams that play, comma separated<input
                         type="text"
                         bind:value={teams}
                         placeholder={board?.teams.map((t) => t.team).join(', ') ||
                             'runtime-team, data-team'}
-                    /></label
-                >
+                    />
+                </label>
                 <div class="pairs" data-testid="plan-roles">
                     <span class="pairs-head">Roles</span>
                     {#each roles as r, i (i)}
@@ -362,14 +364,18 @@
                             <button
                                 type="button"
                                 aria-label="Remove the role {r.role}"
-                                onclick={() => (roles = roles.filter((_, j) => j !== i))}>✕</button
+                                onclick={() => (roles = roles.filter((_, j) => j !== i))}
                             >
+                                ✕
+                            </button>
                         </div>
                     {/each}
                     <button
                         type="button"
-                        onclick={() => (roles = [...roles, { role: '', who: '' }])}>Add role</button
+                        onclick={() => (roles = [...roles, { role: '', who: '' }])}
                     >
+                        Add role
+                    </button>
                 </div>
                 <div class="pairs" data-testid="plan-agenda">
                     <span class="pairs-head">Agenda, minutes from the start</span>
@@ -390,8 +396,9 @@
                                 type="button"
                                 aria-label="Remove the agenda item {a.title}"
                                 onclick={() => (agenda = agenda.filter((_, j) => j !== i))}
-                                >✕</button
                             >
+                                ✕
+                            </button>
                         </div>
                     {/each}
                     <button
@@ -400,8 +407,10 @@
                             (agenda = [
                                 ...agenda,
                                 { atMin: (agenda.at(-1)?.atMin ?? 0) + 15, title: '' },
-                            ])}>Add item</button
+                            ])}
                     >
+                        Add item
+                    </button>
                 </div>
                 <p class="hint">
                     The plan is saved with the GameDay and shown on its page. A role with no one in

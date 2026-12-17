@@ -57,13 +57,13 @@
                 and nothing of the batch is kept.
             </p>
             <div class="row2">
-                <label
-                    >JSON file <input type="file" onchange={(e) => load(e.currentTarget)} /></label
-                >
+                <label>
+                    JSON file <input type="file" onchange={(e) => load(e.currentTarget)} />
+                </label>
                 <label>Batch label <input type="text" bind:value={label} /></label>
             </div>
-            <label
-                >Records as JSON
+            <label>
+                Records as JSON
                 <textarea rows="12" class="mono" bind:value={raw}></textarea>
             </label>
             <div class="actions">

@@ -19,9 +19,9 @@
 <Panel tag="section" title="Plan scenarios per function" data-testid="dora-scenarios" scroll>
     <p>
         The scenarios of
-        <a href={scenarios.source_url} rel="external noopener noreferrer" target="_blank"
-            >{scenarios.source}</a
-        >
+        <a href={scenarios.source_url} rel="external noopener noreferrer" target="_blank">
+            {scenarios.source}
+        </a>
         that each critical or important function was tested against. {one ? 'Row' : 'Rows'}
         <span class="mono">{listOf(scenarios.rows)}</span>
         {one ? 'is' : 'are'} scored from them.

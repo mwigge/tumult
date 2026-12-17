@@ -107,9 +107,9 @@
             {#if experimentId}
                 <dt>Experiment</dt>
                 <dd class="mono">
-                    <a href="/experiments/{encodeURIComponent(experimentId)}"
-                        >{run?.name ?? span.experiment_name ?? experimentId} ↗</a
-                    >
+                    <a href="/experiments/{encodeURIComponent(experimentId)}">
+                        {run?.name ?? span.experiment_name ?? experimentId} ↗
+                    </a>
                 </dd>
             {/if}
         </dl>
@@ -127,12 +127,16 @@
                             <td class="facets">
                                 <button
                                     title="filter traces for {k}={v}"
-                                    onclick={() => filterFor(k, v)}>⊕</button
+                                    onclick={() => filterFor(k, v)}
                                 >
+                                    ⊕
+                                </button>
                                 <button
                                     title="filter traces out {k}={v}"
-                                    onclick={() => filterOut(k, v)}>⊖</button
+                                    onclick={() => filterOut(k, v)}
                                 >
+                                    ⊖
+                                </button>
                             </td>
                         </tr>
                     {/each}
@@ -155,16 +159,18 @@
         {:else}
             {#each correlated as log, i (i)}
                 <div class="log">
-                    <span class="mono sev {toneOf('severity', log.severity_text)}"
-                        >{log.severity_text ?? 'LOG'}</span
-                    >
+                    <span class="mono sev {toneOf('severity', log.severity_text)}">
+                        {log.severity_text ?? 'LOG'}
+                    </span>
                     <span class="body">{log.body}</span>
                     {#if log.trace_id}
                         <a
                             class="corr"
                             href={keepRange(`/traces/${encodeURIComponent(log.trace_id)}`, range)}
-                            title="open trace">↗</a
+                            title="open trace"
                         >
+                            ↗
+                        </a>
                     {/if}
                 </div>
             {/each}
