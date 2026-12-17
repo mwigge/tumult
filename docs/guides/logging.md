@@ -62,7 +62,7 @@ stderr and in OTLP. A closed stderr never stops the process.
 
 Without `RUST_LOG`, `tumultd` and `tumult-net-proxyd` log at `info`, and
 `tumult` and `tumult-mcp` at `warn` (`info` when an OTLP endpoint is set). The
-default filter caps the HTTP, gRPC, TLS and OpenTelemetry libraries at `warn`,
+default filter caps the HTTP, gRPC, TLS, MCP and OpenTelemetry libraries at `warn`,
 and the exporter's own events are never exported. `tumultd` exports to its own
 ingest, so the events of its ingest and store path stay on stderr only.
 
