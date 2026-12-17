@@ -1,6 +1,7 @@
 // k6 load script — real PostgreSQL queries under chaos.
 //
-// Requires: k6 v1.7+ (auto-provisions xk6-sql and postgres driver)
+// Requires: a k6 with the xk6-sql module and its postgres driver. Build one
+// with build-k6.sh in this folder and name it in TUMULT_K6_BINARY.
 // Target: PostgreSQL on localhost:15432 (Tumult Docker stack)
 //
 // Creates a test table, inserts rows, and queries them continuously.

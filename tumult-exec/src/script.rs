@@ -7,6 +7,7 @@ use std::collections::HashMap;
 use tokio_util::sync::CancellationToken;
 use tumult_core::runner::ActivityOutcome;
 use tumult_core::sync_bridge::sync_await;
+use tumult_plugin::arguments::arguments_of_a_step;
 use tumult_plugin::discovery::discover_all_report;
 use tumult_plugin::executor::execute_script_until;
 
@@ -18,7 +19,8 @@ use super::{fired, timeout_of};
 /// paths (`./plugins`, `~/.tumult/plugins`, `TUMULT_PLUGIN_PATH`);
 /// `function` names an entry in its `actions` (falling back to `probes`).
 /// The text values in `arguments` reach the script as `TUMULT_*`
-/// environment variables (`dns_domain` → `TUMULT_DNS_DOMAIN`).
+/// environment variables (`dns_domain` → `TUMULT_DNS_DOMAIN`), as the rules
+/// of [`tumult_plugin::arguments`] give them.
 ///
 /// Lookup failures name what is available, mirroring the native registry's
 /// `UnknownPlugin`/`UnknownFunction` style, and append any discovery
@@ -109,12 +111,23 @@ pub(super) fn execute_script_provider(
         };
     };
 
+    let arguments = match arguments_of_a_step(plugin, arguments) {
+        Ok(arguments) => arguments,
+        Err(refused) => {
+            return ActivityOutcome {
+                success: false,
+                output: None,
+                error: Some(refused.to_string()),
+                duration_ms: u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX),
+            };
+        }
+    };
     let script_path = discovered.root.join(script_rel);
 
     let result = sync_await(execute_script_until(
         &script_path,
         &discovered.root,
-        arguments,
+        &arguments,
         timeout,
         fired(stop),
     ));

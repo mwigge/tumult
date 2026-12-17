@@ -76,7 +76,7 @@ method[5]:
         pg_user: demo
         pg_password: demo
         pg_database: orders
-        ledger_path: /tmp/postgres-failover.ledger
+        ledger_path: postgres-failover.ledger
         marker_count: 3
         interval_ms: 200
       timeout_s: 30.0
@@ -91,7 +91,7 @@ method[5]:
         pg_user: demo
         pg_password: demo
         pg_database: orders
-        ledger_path: /tmp/postgres-failover.ledger
+        ledger_path: postgres-failover.ledger
       timeout_s: 30.0
     tolerance:
       type: range

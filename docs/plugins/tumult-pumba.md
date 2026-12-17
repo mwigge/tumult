@@ -25,7 +25,8 @@ Pumba image `ghcr.io/alexei-led/pumba:1.6.0`, pinned by digest.
 
 ## Functions
 
-Every function takes `container` (a name or an ID, required).
+Every function takes `container` (a name or an ID, required). A fault also
+takes a pattern, such as `re2:^web`.
 
 | Function | What it does | More arguments |
 |---|---|---|
@@ -38,7 +39,7 @@ Every function takes `container` (a name or an ID, required).
 | `kill-container` | Sends a signal to the container | `signal` (`SIGKILL`), `interval` (such as `10s`, to repeat), `random` (`false`) |
 | `pause-container` | Freezes the container for a while | `duration` (`10s`) |
 | `stop-container` | Stops the container | `duration` (`30s`), `restart` (`false`) |
-| `stress-container` | Loads CPU, memory or disk inside the container with stress-ng | `stress_type`: `cpu`, `memory`, `io` or `all` (`cpu`); `cpu_workers`, `mem_workers`, `io_workers` (1 each); `duration` (`30s`); `stress_image` |
+| `stress-container` | Loads CPU, memory or disk inside the container with stress-ng | `stress_type`: `cpu`, `memory`, `io` or `all` (`cpu`); `cpu_workers`, `mem_workers`, `io_workers` (1 each); `duration` (`30s`) |
 | `container-running` | Probe: `true` or `false` | |
 | `container-latency` | Probe: the mean ping time in milliseconds from inside the container | `ping_host` (`8.8.8.8`), `ping_count` (3) |
 | `container-packet-stats` | Probe: JSON with packets, errors and drops in and out | `interface` (`eth0`) |
@@ -52,9 +53,10 @@ fault ends even when the run is stopped. `kill-container`, and
 
 ## Images
 
-`pumba_image` sets another Pumba image. `stress_image` sets the stress-ng
-image of `stress-container`; the default is
-`ghcr.io/alexei-led/stress-ng:0.20.01`, pinned by digest. That stress-ng
+The operator can name another Pumba image in `TUMULT_PUMBA_IMAGE`, and
+another stress-ng image for `stress-container` in `TUMULT_STRESS_IMAGE`. An
+experiment [cannot](index.md#what-only-the-operator-names). The default
+stress-ng is `ghcr.io/alexei-led/stress-ng:0.20.01`, pinned by digest. It
 picks its code by CPU model and can stop with `SIGILL` on a VM without
 AVX-512. A stress-ng built on Alpine does not. That is why the lab
 examples use the SSH server image of the lab, `tumult-sshd:lab`.

@@ -25,13 +25,22 @@ flowchart LR
 
 | Function | Kind | What it does | Arguments |
 |---|---|---|---|
-| `k6-start` | action | Starts k6 in the background and returns | `k6_script` (required), `k6_vus` (10), `k6_duration` (`30s`), `k6_binary` (`k6`), `k6_pidfile` (`/tmp/tumult-k6.pid`), `k6_out` (`json=/tmp/tumult-k6-results.json`), `otel_endpoint` |
+| `k6-start` | action | Starts k6 in the background and returns | `k6_script` (required), `k6_vus` (10), `k6_duration` (`30s`), `k6_pidfile` (`/tmp/tumult-k6.pid`), `k6_out` (`json=/tmp/tumult-k6-results.json`), `otel_endpoint` |
 | `k6-stop` | action | Stops the k6 that `k6-start` started | `k6_pidfile` |
 | `k6-metrics` | probe | JSON with `avg`, `min`, `max` and `count` of each k6 metric | `k6_results` (`/tmp/tumult-k6-results.json`) |
 
 With `otel_endpoint` set, k6 also sends its metrics over OTLP, so they sit
 next to the traces of the run. Install k6 first:
 [k6 installation](https://grafana.com/docs/k6/latest/set-up/install-k6/).
+The operator can name another k6 in `TUMULT_K6_BINARY`, and needs to for a
+[script with an extension](../guides/load-testing-guide.md#a-k6-script-with-an-extension).
+
+The files that you name stay in the
+[folder for files](index.md#files-of-a-step). `k6_out` takes `json=` or
+`csv=` and a file name, or an output that writes no file: `cloud`,
+`influxdb`, `json`, `opentelemetry`, `experimental-opentelemetry` or
+`experimental-prometheus-rw`. The operator can name any other output in
+`TUMULT_K6_OUT`. `k6-stop` removes a PID file only when `k6-start` wrote it.
 
 ## Example
 

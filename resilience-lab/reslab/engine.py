@@ -1278,6 +1278,8 @@ class ResilienceLab(RunLifecycle):
             # The PATH of the image has the PostgreSQL 16 client first.
             "PATH": os.environ.get("PATH", os.defpath),
             "HOME": str(folder),
+            # The ledger of a run and the one of a GameDay are in here.
+            "TUMULT_FILES_DIR": str(self.data_dir.resolve()),
             "NO_COLOR": "1",
             "TUMULT_PG_PASSWORD": password,
             "PGPASSWORD": password,

@@ -58,7 +58,7 @@ method[3]:
     ...
 ```
 
-Run it:
+Run it with a [k6 that has the SQL extension](../guides/load-testing-guide.md#a-k6-script-with-an-extension):
 
 ```bash
 tumult run examples/pg-load-chaos.toon

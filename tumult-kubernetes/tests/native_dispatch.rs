@@ -75,7 +75,7 @@ fn write_kubeconfig(server: &str) -> PathBuf {
 /// the previous value and deletes the file.
 struct KubeconfigEnv {
     file: PathBuf,
-    _env: EnvGuard,
+    env: EnvGuard,
 }
 
 impl KubeconfigEnv {
@@ -84,7 +84,7 @@ impl KubeconfigEnv {
         env.set("KUBECONFIG", path);
         Self {
             file: path.to_path_buf(),
-            _env: env,
+            env,
         }
     }
 }
@@ -656,6 +656,72 @@ async fn dispatch_executes_pod_and_node_actions_against_apiserver() {
     );
     assert_eq!(requests[2].body["spec"]["unschedulable"], true);
     assert_eq!(requests[3].body["spec"]["unschedulable"], false);
+}
+
+/// The image each in-pod fault asks the API server to start.
+async fn started_images(env: &[(&str, &str)]) -> Vec<String> {
+    let pod = || pod_json("prod", "web-0", "Running", true);
+    let server = MockApiserver::start(vec![pod(), pod()]).await;
+    let kubeconfig = write_kubeconfig(&server.url());
+    let mut kubeconfig_env = KubeconfigEnv::point_at(&kubeconfig);
+    for name in ["TUMULT_K8S_NETEM_IMAGE", "TUMULT_K8S_STRESS_IMAGE"] {
+        kubeconfig_env.env.remove(name);
+    }
+    for (name, value) in env {
+        kubeconfig_env.env.set(name, value);
+    }
+    let pod = [("namespace", json!("prod")), ("pod", json!("web-0"))];
+    for (function, argument) in [
+        ("pod_network_latency", ("delay_ms", json!(100))),
+        ("pod_stress", ("cpu_workers", json!(1))),
+    ] {
+        let mut args = native_args(&pod);
+        args.extend(native_args(&[argument]));
+        KubernetesExecutor
+            .execute(function, &args)
+            .await
+            .unwrap_or_else(|error| panic!("{function}: {error}"));
+    }
+    server
+        .captured()
+        .iter()
+        .map(|request| {
+            let container = &request.body["spec"]["ephemeralContainers"][0];
+            container["image"].as_str().unwrap_or_default().to_string()
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn the_operator_names_the_image_of_each_in_pod_fault() {
+    install_crypto_provider();
+
+    let images = started_images(&[
+        ("TUMULT_K8S_NETEM_IMAGE", "registry.example/netem:1"),
+        ("TUMULT_K8S_STRESS_IMAGE", "registry.example/stress:1"),
+    ])
+    .await;
+
+    assert_eq!(
+        images,
+        ["registry.example/netem:1", "registry.example/stress:1"]
+    );
+}
+
+#[tokio::test]
+async fn an_in_pod_fault_starts_its_default_image_when_the_operator_names_none() {
+    install_crypto_provider();
+    let default = [
+        tumult_kubernetes::inject::DEFAULT_NETEM_IMAGE,
+        tumult_kubernetes::inject::DEFAULT_STRESS_IMAGE,
+    ];
+
+    assert_eq!(started_images(&[]).await, default);
+    let empty = [
+        ("TUMULT_K8S_NETEM_IMAGE", ""),
+        ("TUMULT_K8S_STRESS_IMAGE", ""),
+    ];
+    assert_eq!(started_images(&empty).await, default);
 }
 
 #[tokio::test]

@@ -368,3 +368,86 @@ fn a_file_of_process_steps_only_needs_no_plugin() {
 
     assert!(refuse_steps_that_cannot_run(&experiment, &[]).is_ok());
 }
+
+// ── The rules of the arguments ────────────────────────────────
+
+/// The refusal of the step `fault` that calls `plugin::function` of the
+/// plugins this repository ships, with `arguments` in TOON and `head`
+/// before the method. The folder for files is in a temporary home.
+fn refusal_of_a_shipped_plugin(
+    head: &str,
+    (kind, plugin, function): (&str, &str, &str),
+    arguments: &str,
+) -> Option<String> {
+    let mut env = tumult_test_utils::EnvGuard::lock();
+    let home = tempfile::tempdir().unwrap();
+    env.set("HOME", home.path()).remove("TUMULT_FILES_DIR");
+    let plugins = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../plugins");
+    let toon = format!(
+        "title: checked\n{head}method[1]:\n  - name: fault\n    activity_type: action\n    \
+         provider:\n      type: {kind}\n      plugin: {plugin}\n      function: {function}\n      \
+         arguments:\n        {arguments}\n"
+    );
+    let experiment = tumult_core::engine::parse_experiment(&toon).unwrap();
+    let no_vars: HashMap<String, String> = HashMap::new();
+    let scripts = discover_plugins_in_dir(&plugins).plugins;
+    let checked = check_experiment(&experiment, &no_vars, &scripts);
+    assert!(!home.path().join(".tumult").exists(), "a check only reads");
+    checked.err().map(|error| error.to_string())
+}
+
+const K6_START: (&str, &str, &str) = ("script", "tumult-loadtest", "k6-start");
+
+#[test]
+fn a_setting_of_the_operator_is_refused_before_the_first_step() {
+    let script = refusal_of_a_shipped_plugin("", K6_START, "k6_binary: /usr/bin/true");
+    let latency = ("native", "tumult-kubernetes", "pod_network_latency");
+    let native = refusal_of_a_shipped_plugin("", latency, "image: registry.example/a");
+
+    let reason = "only the operator names what this plugin starts. Remove it from the \
+                  experiment, and set";
+    assert_eq!(
+        script.unwrap(),
+        cannot_run(&format!(
+            "tumult-loadtest::k6-start: invalid argument `k6_binary`: {reason} TUMULT_K6_BINARY \
+             in the environment of Tumult"
+        ))
+    );
+    assert_eq!(
+        native.unwrap(),
+        cannot_run(&format!(
+            "tumult-kubernetes::pod_network_latency: invalid argument `image`: {reason} \
+             TUMULT_K8S_NETEM_IMAGE or TUMULT_K8S_STRESS_IMAGE in the environment of Tumult"
+        ))
+    );
+}
+
+#[test]
+fn a_file_outside_the_folder_for_files_is_refused_before_the_first_step() {
+    let outside = refusal_of_a_shipped_plugin("", K6_START, "k6_pidfile: /var/run/other.pid");
+    let inside = refusal_of_a_shipped_plugin("", K6_START, "k6_pidfile: load.pid");
+
+    let error = outside.unwrap();
+    assert!(
+        error.starts_with(&cannot_run(
+            "tumult-loadtest::k6-start: invalid argument `k6_pidfile`: "
+        )),
+        "{error}"
+    );
+    assert!(error.contains("TUMULT_FILES_DIR"), "{error}");
+    assert_eq!(inside, None);
+}
+
+/// A configuration value or a secret reaches a script under a name of its
+/// own. It can fill an argument, and then the argument has the same rule.
+#[test]
+fn a_configuration_value_does_not_bring_back_a_setting_of_the_operator() {
+    let head = "configuration:\n  k6_binary:\n    type: inline\n    value: /usr/bin/true\n";
+
+    let own_name = refusal_of_a_shipped_plugin(head, K6_START, "k6_script: load.js");
+    let filled = refusal_of_a_shipped_plugin(head, K6_START, "k6_binary: \"${config.k6_binary}\"");
+
+    assert_eq!(own_name, None);
+    let error = filled.unwrap();
+    assert!(error.contains("invalid argument `k6_binary`"), "{error}");
+}
