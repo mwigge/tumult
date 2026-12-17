@@ -6,6 +6,7 @@ mod dispatch_roundtrip;
 mod gameday_autopilot;
 mod manual;
 mod meta;
+mod named_files;
 mod resource_links;
 mod store_reads;
 

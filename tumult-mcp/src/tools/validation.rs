@@ -125,7 +125,7 @@ pub fn validate_action_name(name: &str) -> Result<(), ToolError> {
 ///
 /// Returns [`ToolError::Path`] if the path cannot be canonicalized or if the
 /// resolved path escapes the base directory.
-pub fn safe_resolve_path(base: &Path, user_path: &str) -> Result<PathBuf, ToolError> {
+pub fn safe_resolve_path(base: &Path, user_path: impl AsRef<Path>) -> Result<PathBuf, ToolError> {
     let candidate = base.join(user_path);
     let resolved = candidate
         .canonicalize()

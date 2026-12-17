@@ -1,0 +1,252 @@
+//! A file a call names may name other files: the experiments and the load
+//! script of a `GameDay`, the playbooks of an autopilot policy. They are in
+//! the workspace too, links included, or nothing runs.
+
+use std::path::{Path, PathBuf};
+
+use super::*;
+
+/// A workspace with a folder next to it that no call may reach. Both hold
+/// the experiment `test.toon`, which adds a line to a file when it runs.
+struct Fenced {
+    _tmp: tempfile::TempDir,
+    _env: tumult_test_utils::EnvGuard,
+    workspace: PathBuf,
+    outside: PathBuf,
+    ran_inside: PathBuf,
+    ran_outside: PathBuf,
+}
+
+impl Fenced {
+    fn new() -> Self {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut env = private_home(tmp.path());
+        let workspace = tmp.path().join("workspace");
+        let outside = tmp.path().join("outside");
+        std::fs::create_dir(&workspace).unwrap();
+        std::fs::create_dir(&outside).unwrap();
+        let ran_inside = tmp.path().join("ran-inside");
+        let ran_outside = tmp.path().join("ran-outside");
+        crate::tools::test_support::write_marking_experiment(&workspace, &ran_inside);
+        crate::tools::test_support::write_marking_experiment(&outside, &ran_outside);
+        // A k6 that only writes down its arguments.
+        let k6 = tumult_test_utils::fake_bin(
+            tmp.path(),
+            "k6",
+            &format!("echo \"$@\" >> '{}'", tmp.path().join("k6.log").display()),
+        );
+        env.set("TUMULT_K6_BINARY", k6);
+        Self {
+            workspace,
+            outside,
+            ran_inside,
+            ran_outside,
+            _env: env,
+            _tmp: tmp,
+        }
+    }
+
+    fn k6_log(&self) -> PathBuf {
+        self.workspace.with_file_name("k6.log")
+    }
+
+    /// Write `content` as `day.gameday.toon` and run it.
+    async fn run_day(&self, content: &str) -> CallToolResult {
+        std::fs::write(self.workspace.join("day.gameday.toon"), content).unwrap();
+        open_handler(&self.workspace)
+            .handle_call_tool_request(
+                call_params(
+                    "tumult_gameday_run",
+                    serde_json::json!({"gameday_path": "day.gameday.toon", "force": true}),
+                    None,
+                ),
+                stub_runtime(),
+            )
+            .await
+            .expect("a GameDay gives a result")
+    }
+
+    /// The day was refused and the reason holds `because`; no experiment
+    /// and no load started, and no journal was written.
+    fn assert_nothing_ran(&self, result: &CallToolResult, because: &str) {
+        let text = result_text(result);
+        for started in [&self.ran_inside, &self.ran_outside, &self.k6_log()] {
+            assert!(!started.exists(), "{} is there: {text}", started.display());
+        }
+        assert_eq!(result.is_error, Some(true), "{text}");
+        assert!(text.contains(because), "{because:?} is not in: {text}");
+        assert!(!self.workspace.join("day.gameday.journal.toon").exists());
+    }
+}
+
+/// A `GameDay` of `experiments`, with `head` before them.
+fn day(head: &str, experiments: &[&str]) -> String {
+    let steps: Vec<String> = experiments
+        .iter()
+        .map(|path| format!("  - path: {path}\n    compliance_maps[0]:\n"))
+        .collect();
+    format!(
+        "title: A day\n{head}experiments[{}]:\n{}",
+        experiments.len(),
+        steps.concat()
+    )
+}
+
+/// The load block of a day whose `tool` gets `script`.
+fn load(tool: &str, script: &str) -> String {
+    format!("load:\n  tool: {tool}\n  script: \"{script}\"\n  vus: 1\n  duration_s: 1.0\n")
+}
+
+fn link(from: &Path, to: &Path) {
+    std::os::unix::fs::symlink(to, from).unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_gameday_that_names_an_experiment_outside_the_workspace_runs_nothing() {
+    let fenced = Fenced::new();
+    let outside = fenced.outside.join("test.toon");
+    link(&fenced.workspace.join("linked.toon"), &outside);
+    link(&fenced.workspace.join("linked-folder"), &fenced.outside);
+
+    for named in [
+        outside.to_str().unwrap(),
+        "../outside/test.toon",
+        "linked.toon",
+        "linked-folder/test.toon",
+    ] {
+        let result = fenced.run_day(&day("", &["test.toon", named])).await;
+        fenced.assert_nothing_ran(&result, &format!("experiment {named}"));
+        assert!(
+            result_text(&result).contains("outside"),
+            "{named}: {}",
+            result_text(&result)
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_gameday_runs_an_experiment_by_an_absolute_path_in_the_workspace() {
+    let fenced = Fenced::new();
+    let inside = fenced.workspace.join("test.toon");
+
+    let result = fenced
+        .run_day(&day("", &["test.toon", inside.to_str().unwrap()]))
+        .await;
+
+    assert!(result.is_error.is_none(), "{}", result_text(&result));
+    assert_eq!(
+        std::fs::read_to_string(&fenced.ran_inside).unwrap(),
+        "run\nrun\n"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_gameday_with_a_load_script_outside_the_workspace_runs_nothing() {
+    let fenced = Fenced::new();
+    let outside = fenced.outside.join("load.js");
+    std::fs::write(&outside, "// a load").unwrap();
+    link(&fenced.workspace.join("linked.js"), &outside);
+
+    for script in [outside.to_str().unwrap(), "../outside/load.js", "linked.js"] {
+        let result = fenced
+            .run_day(&day(&load("k6", script), &["test.toon"]))
+            .await;
+        fenced.assert_nothing_ran(&result, &format!("load script {script}"));
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_load_script_of_a_gameday_starts_at_the_workspace() {
+    let fenced = Fenced::new();
+    std::fs::create_dir(fenced.workspace.join("k6")).unwrap();
+    let script = fenced.workspace.join("k6/load.js");
+    std::fs::write(&script, "// a load").unwrap();
+
+    fenced
+        .run_day(&day(&load("k6", "k6/load.js"), &["test.toon"]))
+        .await;
+
+    let log = std::fs::read_to_string(fenced.k6_log()).expect("k6 was started");
+    let script = script.canonicalize().unwrap();
+    assert!(
+        log.trim_end().ends_with(script.to_str().unwrap()),
+        "k6 got: {log}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_gameday_whose_oha_load_names_no_web_address_runs_nothing() {
+    let fenced = Fenced::new();
+    for script in ["--urls-from-file", "/etc/hostname", "file:///etc/hostname"] {
+        let result = fenced
+            .run_day(&day(&load("oha", script), &["test.toon"]))
+            .await;
+        fenced.assert_nothing_ran(&result, &format!("load script {script}"));
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_gameday_with_a_plan_or_a_requirement_that_is_not_valid_runs_nothing() {
+    let fenced = Fenced::new();
+    let unknown_requirement = "regulatory:\n  frameworks[1]: DORA\n  requirements[1]:\n    \
+                               - id: Art. 999\n      description: none\n      evidence: none\n";
+    for (head, because) in [
+        ("plan:\n  aim: platinum\n", "plan.aim"),
+        (unknown_requirement, "Art. 999"),
+    ] {
+        let result = fenced.run_day(&day(head, &["test.toon"])).await;
+        fenced.assert_nothing_ran(&result, because);
+    }
+
+    let unknown_map = "title: A day\nexperiments[1]:\n  - path: test.toon\n    \
+                       compliance_maps[1]: DORA Art. 999\n";
+    let result = fenced.run_day(unknown_map).await;
+    fenced.assert_nothing_ran(&result, "Art. 999");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn gameday_create_refuses_a_line_break_in_every_name_it_writes_down() {
+    let fenced = Fenced::new();
+    let handler = open_handler(&fenced.workspace);
+    let injected = "x\ndescription: not what the caller was shown";
+    for (argument, arguments) in [
+        (
+            "name",
+            serde_json::json!({"name": injected, "experiments": ["test.toon"]}),
+        ),
+        (
+            "experiments",
+            serde_json::json!({"name": "day", "experiments": ["test.toon", injected]}),
+        ),
+        (
+            "load_script",
+            serde_json::json!({
+                "name": "day",
+                "experiments": ["test.toon"],
+                "load_tool": "k6",
+                "load_script": injected,
+            }),
+        ),
+        (
+            "name",
+            serde_json::json!({"name": "x\rtitle: y", "experiments": ["test.toon"]}),
+        ),
+    ] {
+        let result = handler
+            .handle_call_tool_request(
+                call_params("tumult_gameday_create", arguments, None),
+                stub_runtime(),
+            )
+            .await
+            .expect("create gives a result");
+        let text = result_text(&result);
+        assert_eq!(result.is_error, Some(true), "{argument}: {text}");
+        assert!(text.contains(&format!("{argument} ")), "{argument}: {text}");
+        assert!(text.contains("line break"), "{argument}: {text}");
+    }
+    let written: Vec<_> = std::fs::read_dir(&fenced.workspace)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    assert_eq!(written, ["test.toon"]);
+}
