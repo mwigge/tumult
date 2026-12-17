@@ -92,6 +92,10 @@ login only) to `/tmp/tumult-test-key`.
 ./start.sh tumult                              # then http://localhost:3100/mcp
 ```
 
+The tools read and write files in `/workspace`: the examples, the GameDays
+and the journals of the runs. A relative path starts there, such as
+`examples/postgres-failover.toon`.
+
 The MCP server and Agentic QE send their spans to `tumult-collector`, the
 collector of the observe bundle. `OTEL_EXPORTER_OTLP_ENDPOINT` changes it
 for the MCP server. The compose file reads it from your shell, so unset a

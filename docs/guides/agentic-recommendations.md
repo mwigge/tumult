@@ -47,6 +47,25 @@ the limit (default 120 seconds).
 The agent inherits your environment, so `ANTHROPIC_API_KEY` or
 `OPENAI_API_KEY` reach it when set.
 
+### Over MCP
+
+`tumult_recommend` takes the same `agent`. There the agent CLI works for the
+callers of a server, so it gets less of that server:
+
+- Of the environment it gets what it needs to start, to reach the network
+  and to log in: `PATH`, `HOME`, the language, the proxy and certificate
+  settings, and the variables that begin with `ANTHROPIC_` or `CLAUDE_`
+  (`OPENAI_` or `CODEX_` for codex). The tokens of the server and the
+  passwords of your targets stay out. When your agent needs one more
+  variable, let `CLAUDE_CODE_BIN` or `CODEX_BIN` name a script that sets it
+  and starts the agent.
+- It starts in an empty folder, which is removed afterwards.
+- `agent_timeout_secs` is 600 at most. The programs the agent starts end
+  with it.
+
+The agent still runs as the user of the server, and can read what that user
+can read.
+
 ## What the agent sees
 
 One prompt with everything it needs, so it opens no file:

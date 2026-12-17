@@ -102,6 +102,8 @@ experiment = "demo/experiments/demo-topo-recommended.toon"
 - `evidence_ttl_days` and `[autopilot.evidence_ttl_days_by_framework]` are
   accepted, but autopilot does not use them yet.
 - A relative `experiment` path is read from the folder you run the command in.
+  Over MCP it starts at the workspace of the server, and the file must be in
+  the workspace. One that is not is vetoed as unreadable.
 
 ## The verdicts
 
