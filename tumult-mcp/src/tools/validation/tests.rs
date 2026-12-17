@@ -298,3 +298,37 @@ fn safe_resolve_output_path_rejects_dangling_symlink_leaf() {
     let result = safe_resolve_output_path(dir.path(), "evil.toon");
     assert!(result.is_err(), "dangling symlink leaf must be rejected");
 }
+
+#[cfg(unix)]
+#[test]
+fn the_files_of_the_lake_are_known_by_its_name_and_by_the_name_it_links_to() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    for folder in ["ws", "data", "other"] {
+        std::fs::create_dir(root.join(folder)).unwrap();
+    }
+    let lake = root.join("ws/store.duckdb");
+    let of_lake = |path: &str| is_file_of_lake(&root.join(path), &lake);
+
+    assert!(of_lake("ws/store.duckdb"), "a lake that is not made yet");
+
+    std::fs::write(root.join("data/real.duckdb"), "").unwrap();
+    std::os::unix::fs::symlink(root.join("data/real.duckdb"), &lake).unwrap();
+    for path in [
+        "ws/store.duckdb",
+        "ws/store.duckdb.wal",
+        "data/real.duckdb",
+        "data/real.duckdb.wal",
+    ] {
+        assert!(of_lake(path), "{path}");
+    }
+    for path in [
+        "ws/store.duckdb2",
+        "ws/store.toon",
+        "data/store.duckdb",
+        "other/real.duckdb",
+        "other/real.duckdb.wal",
+    ] {
+        assert!(!of_lake(path), "{path}");
+    }
+}

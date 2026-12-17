@@ -4,7 +4,7 @@
 use std::fmt::Write as _;
 use std::path::Path;
 
-use tumult_core::types::{DayPlan, GameDay, LoadConfig, LoadTool};
+use tumult_core::types::{DayPlan, GameDay, GameDayJournal, LoadConfig, LoadTool};
 
 use crate::error::ToolError;
 use crate::tools::listing::extract_title;
@@ -320,6 +320,9 @@ pub fn gameday_run(
     // The journal of an earlier run is kept unless `force` is set, and the
     // refusal comes before any experiment runs.
     let journal_path = path.with_extension("journal.toon");
+    if force {
+        super::experiment::check_replaces::<GameDayJournal>(&journal_path, "a GameDay journal")?;
+    }
     let journal_output = JournalOutput::prepare(&journal_path, ExistingJournal::replace_if(force))
         .map_err(|e| {
             super::experiment::journal_error(&e, "journal preflight failed", GAMEDAY_WAYS_OUT)
@@ -415,8 +418,6 @@ pub fn gameday_run(
 ///
 /// Returns a [`ToolError`] if the journal cannot be read or parsed.
 pub fn gameday_analyze(gameday_path: &str) -> Result<String, ToolError> {
-    use tumult_core::types::GameDayJournal;
-
     let path = Path::new(gameday_path);
     let journal_path = path.with_extension("journal.toon");
     let content = std::fs::read_to_string(&journal_path)?;

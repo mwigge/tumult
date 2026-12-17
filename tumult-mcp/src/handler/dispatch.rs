@@ -169,15 +169,27 @@ impl TumultHandler {
     /// Validate and resolve a user-supplied *output* path against the
     /// workspace root. Unlike `resolve_path`, the leaf file may not exist
     /// yet — only the parent directory is canonicalized and containment
-    /// checked (see `tools::safe_resolve_output_path`).
+    /// checked (see `tools::safe_resolve_output_path`). The files of the
+    /// configured lake are refused: a lake may be in the workspace, and no
+    /// tool writes another file there.
     ///
     /// # Errors
     ///
-    /// Returns `CallToolError` if the path escapes the workspace root or
-    /// the resolved path contains non-UTF-8 characters.
+    /// Returns `CallToolError` if the path escapes the workspace root, is
+    /// one of the lake, or contains non-UTF-8 characters once resolved.
     fn resolve_output_path(&self, user_path: &str) -> std::result::Result<String, CallToolError> {
         let resolved = tools::safe_resolve_output_path(&self.workspace_root, user_path)
             .map_err(|e| CallToolError::invalid_arguments("path", Some(e.to_string())))?;
+        let lake = super::schema::default_store_path();
+        if tools::is_file_of_lake(&resolved, std::path::Path::new(&lake)) {
+            return Err(CallToolError::invalid_arguments(
+                "path",
+                Some(format!(
+                    "{} is a file of the lake of the server; choose another path",
+                    resolved.display()
+                )),
+            ));
+        }
         resolved
             .to_str()
             .map(std::string::ToString::to_string)
