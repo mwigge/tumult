@@ -6,7 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
-## [3.1.1] - 2026-12-16
+## [3.1.1] - 2026-12-17
 
 This release brings the learn labs. The tour and four labs, for chaos,
 performance and load, DR and resilience, open in one labs shell of the
