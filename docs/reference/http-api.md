@@ -85,9 +85,9 @@ The web pages that use a route are in the
 | `POST /api/runs/{id}/stop` | operator | Stop a run. Its rollbacks run. |
 | `POST /api/runs/stop-all` | operator | Stop every active run. |
 | `GET /api/approvals` | viewer | The runs that wait for approval. |
-| `POST /api/runs/{id}/approve` | approver | Approve a run. You cannot approve your own run. |
+| `POST /api/runs/{id}/approve` | approver | Approve a run, and start it: one approval is enough. Tier T3 needs the admin role. You cannot approve your own run. |
 | `POST /api/runs/{id}/reject` | approver | Reject a run. |
-| `POST /api/runs/{id}/break-glass` | admin | Start a waiting run without its approvals. |
+| `POST /api/runs/{id}/break-glass` | admin | Start a waiting run without an approval. |
 | `GET /api/events` | viewer | The audit events of every run, newest first. Query: `run_id`, `event`, `limit`, `before`. |
 | `GET /api/schedules` | viewer | The schedules. |
 | `POST /api/schedules` | operator | Make a schedule. |
@@ -323,9 +323,20 @@ the dry run answer `valid: false` with the reason. `POST /api/runs` and
 `POST /api/gamedays/validate` answer `400`. See
 [which runs take an SLO](../guides/slis-and-slos.md#which-runs-take-an-slo).
 
-A tier T3 approval also asks the autopilot policy. Read
+One person approves a run. The request of a run, in `GET /api/runs/{id}` and
+in each row of `GET /api/approvals`, says which role with `approver_role`:
+`admin` for tier T3, else `approver`. `quorum_required` is 1, and a run that
+ended before version 3.1.2 may show 2. Read
 [Runs and approvals](../architecture/runs-and-approvals.md) for the tiers,
-the quorum and when no approval can release a run.
+what can hold a T3 approval and when no approval can release a run.
+
+| Answer of `approve` | Why |
+|---|---|
+| 200, `"state": "queued"` | The run starts. |
+| 403 | You asked for the run, you lack the role or the environment, or the run has no execution binding and your access has environment scopes. Nothing is recorded. |
+| 409 | The run does not wait for approval, or its request changed or expired. |
+| 422 with `rule` and `reason` | A rule of a tier T3 run holds it. The run keeps waiting. |
+| 429 | The run queue is full. Approve again later. |
 
 ### Evidence, risks and reports
 

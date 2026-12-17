@@ -266,10 +266,9 @@ post /api/runs/dry-run "{\"registry_id\":\"$REG\",\"env\":\"dev\"}" >"$WORK/dry-
 HASH=$(py 'print(d["execution_hash"])' <"$WORK/dry-run.json")
 post /api/runs "{\"registry_id\":\"$REG\",\"env\":\"dev\",\"execution_hash\":\"$HASH\"}" >"$WORK/run.json"
 RUN_ID=$(py 'print(d["run_id"])' <"$WORK/run.json")
-# A definition with an action and no rollback waits for approval, and this
-# daemon has no autopilot policy to approve against. The proof daemon is
-# private and the "fault" is a flag file, so release the run by break-glass,
-# which the daemon audits.
+# A definition with an action and no rollback waits for approval. The proof
+# daemon is private and the "fault" is a flag file, so release the run by
+# break-glass, which the daemon audits.
 owns "$DPID" "${DAEMON_PORTS[1]}" || fail "the daemon on ${DAEMON_PORTS[1]} is no longer the one this run started"
 if [[ "$(py 'print(d["state"])' <"$WORK/run.json")" == pending_approval ]]; then
     post "/api/runs/$RUN_ID/break-glass" '{"justification":"forecast proof run on a private throwaway daemon"}' >"$WORK/break-glass.json"

@@ -9,38 +9,53 @@ summary: "Which targets the daemon may touch"
 
 A binding says that one reviewed experiment, with its resolved inputs, may run
 in one environment and on one target. The daemon does not trust the `env`
-label of a request: without a binding a run is tier T3.
+label of a request: without a binding a run is tier T3, and one admin
+approves it. You need no binding to start a run. A binding saves the admin
+the approval of each run.
 
 ```mermaid
 flowchart TD
   accTitle: How a binding sets the tier of a run
-  accDescr: The daemon fingerprints the resolved run. Without a binding for that fingerprint, environment and target the run is tier T3, and a scoped user is refused. Without an autopilot policy that answers Enact, the approval queue cannot release a T3 run. With a binding the normal tier rules apply.
+  accDescr: The daemon fingerprints the resolved run. Without a binding for that fingerprint, environment and target the run is tier T3, and a scoped user is refused. One admin approves the T3 run, and the approval binds the plan to the environment and the target for that run only. With a binding the normal tier rules apply.
   req["Run request: definition, env, target"] --> fp["Fingerprint of the resolved run"]
   fp --> bound{"A binding with this<br/>fingerprint, env and target?"}
   bound -->|no| t3["Tier T3.<br/>A user with environment scopes is refused."]
   bound -->|yes| tier["Normal tier rules:<br/>probe only T0, production faults T3"]
-  t3 --> queue["Without an autopilot policy that answers Enact,<br/>the approval queue cannot release it:<br/>add a binding, or use break-glass"]
+  t3 --> queue["One admin approves it.<br/>The approval binds this plan to the<br/>environment and target, for this run."]
 ```
 
 ## What a binding changes
 
 - **Unbound:** tier T3, also for a `dev` label or a run that says it only has
-  probes. A T3 approval asks the autopilot policy (`KRONIKA_AUTOPILOT_POLICY`).
-  On a daemon with no policy, the approval queue cannot release T3:
-  **Approve** answers `422` with `"missing": "execution_binding"`. With a
-  policy, an approval counts only when the policy answers Enact, and T3
-  needs two approvals; when the policy does not answer Enact, **Approve** of
-  an unbound run gives the same `422`. Add the binding, reject the request
-  and start the run again, or use break-glass.
+  probes. One admin who did not ask for the run approves it. See
+  [an approval is a binding for one run](#an-approval-is-a-binding-for-one-run).
 - **Bound:** the normal tier rules apply. A probe-only plan can be T0; faults
   in production stay T3, and the other risk rules still count. A request for
   another environment or target than its binding is refused.
-- **Users with environment scopes** cannot start an unbound run at all.
+- **Users with environment scopes** cannot start an unbound run at all, and an
+  admin with environment scopes cannot approve one. The environment of an
+  unbound run is only what the request says, so it proves no limit. Both can
+  use a bound plan in their environments.
 - **Schedules and GameDays** follow the same rules. A scheduled run keeps the
   identity of its author, and each fire checks again that the author is
   enabled, is still an operator and may use the environment.
 
-## Add a binding
+## An approval is a binding for one run
+
+When an admin approves an unbound run, the approval binds that plan to the
+environment and the target of the request. No one edits a file.
+
+- It holds for **that run only**. The next run of the same plan waits again.
+- It holds for **that plan only**. The plan is the definition with every value,
+  configuration and secret filled in. When any of it changes after the
+  request, the run ends `failed` and no step starts. Ask for a new run.
+- It is written to the audit trail of the run, with the name of the admin.
+
+Add a binding to the file when the same plan runs again and again, when a
+schedule or a GameDay starts it, or when a user with environment scopes
+needs it.
+
+## Add a binding to the file
 
 1. Register the experiment, then open **Runs**, **New run**. Pick the
    environment and target, fill in the parameters and run a dry run. The
