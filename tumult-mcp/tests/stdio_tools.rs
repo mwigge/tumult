@@ -1524,3 +1524,19 @@ fn a_workspace_that_is_no_folder_stops_the_start_and_is_named() {
         );
     }
 }
+
+#[test]
+fn over_stdio_a_run_takes_the_rollback_strategy_never_and_no_ingest() {
+    let setup = Setup::new();
+    write_experiment(&setup.workspace, "quiet.toon");
+    let mut server = setup.server();
+
+    let run = server.call(
+        "tumult_run_experiment",
+        json!({ "experiment_path": "quiet.toon", "rollback_strategy": "never", "no_ingest": true }),
+    );
+
+    assert!(!is_error(&run), "{}", text(&run));
+    assert!(setup.workspace.join("journal.toon").exists());
+    assert!(!setup.lake.exists(), "nothing is stored");
+}

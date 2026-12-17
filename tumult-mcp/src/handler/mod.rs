@@ -27,6 +27,23 @@ use crate::tools;
 /// Maximum concurrent tool calls allowed.
 pub(crate) const MAX_CONCURRENT_TOOL_CALLS: usize = 10;
 
+/// The options of `tumult_run_experiment` that take a safeguard away, and
+/// whether the server allows them: the rollback strategy `never` leaves a
+/// fault in place, and `no_ingest` a run with no record in the store.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct RunOptions {
+    pub(crate) never: bool,
+    pub(crate) no_ingest: bool,
+}
+
+impl RunOptions {
+    /// Every option: the server speaks to one local client over stdio.
+    const ALL: Self = Self {
+        never: true,
+        no_ingest: true,
+    };
+}
+
 /// MCP request handler: lists the tool surface and dispatches `tools/call`
 /// requests to the per-family dispatch bodies, enforcing rate limiting,
 /// bearer-token auth, role gating, and a concurrency cap along the way.
@@ -37,6 +54,9 @@ pub struct TumultHandler {
     pub(crate) workspace_root: std::path::PathBuf,
     /// Bearer token authentication configuration.
     pub(crate) auth: McpAuth,
+    /// The options that take a safeguard away from a run, as far as this
+    /// server allows them to its callers.
+    pub(crate) run_options: RunOptions,
     /// Server-wide enactment ledger: at most one fault-injection enactment
     /// runs at a time, and the autopilot gate sees the in-flight count.
     pub(crate) enact_lock: enact::EnactLock,
@@ -50,6 +70,7 @@ impl Default for TumultHandler {
             semaphore: tokio::sync::Semaphore::new(MAX_CONCURRENT_TOOL_CALLS),
             workspace_root: std::env::current_dir().unwrap_or_else(|_| "/".into()),
             auth: McpAuth::from_env(),
+            run_options: RunOptions::ALL,
             enact_lock: enact::EnactLock::new(),
             rate_limiter: rate_limit::RateLimiter::from_env(),
         }
@@ -64,6 +85,7 @@ impl TumultHandler {
             semaphore: tokio::sync::Semaphore::new(MAX_CONCURRENT_TOOL_CALLS),
             workspace_root,
             auth: McpAuth::from_env(),
+            run_options: RunOptions::ALL,
             enact_lock: enact::EnactLock::new(),
             rate_limiter: rate_limit::RateLimiter::from_env(),
         }
@@ -76,6 +98,7 @@ impl TumultHandler {
             semaphore: tokio::sync::Semaphore::new(MAX_CONCURRENT_TOOL_CALLS),
             workspace_root,
             auth,
+            run_options: RunOptions::ALL,
             enact_lock: enact::EnactLock::new(),
             rate_limiter: rate_limit::RateLimiter::from_env(),
         }

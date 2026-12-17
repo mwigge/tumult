@@ -5,7 +5,7 @@
 //! single server implementation rather than duplicating transport wiring.
 
 mod http;
-mod settings;
+pub(crate) mod settings;
 
 use std::sync::Arc;
 
@@ -262,8 +262,11 @@ pub async fn serve(opts: ServeOptions) -> SdkResult<()> {
     // Captured before `auth` moves into the handler: the HTTP transport
     // requires a bearer token only when authentication is configured.
     let auth_configured = auth.is_configured();
-    let handler =
-        crate::handler::TumultHandler::with_auth(workspace_root, auth).to_mcp_server_handler();
+    let mut handler = crate::handler::TumultHandler::with_auth(workspace_root, auth);
+    if matches!(opts.transport, Transport::Http) {
+        handler.run_options = settings::http_run_options()?;
+    }
+    let handler = handler.to_mcp_server_handler();
 
     // Determine health port: explicit flag, or MCP port + 1.
     let health_port = opts.health_port.unwrap_or(opts.port.saturating_add(1));
