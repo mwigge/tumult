@@ -336,6 +336,7 @@ what can hold a T3 approval and when no approval can release a run.
 | 403 | You asked for the run, you lack the role or the environment, or the run has no execution binding and your access has environment scopes. Nothing is recorded. |
 | 409 | The run does not wait for approval, or its request changed or expired. |
 | 422 with `rule` and `reason` | A rule of a tier T3 run holds it. The run keeps waiting. |
+| 422 without a `rule` | The autopilot policy file of the daemon did not load, so no T3 run can be approved. |
 | 429 | The run queue is full. Approve again later. |
 
 ### Evidence, risks and reports
