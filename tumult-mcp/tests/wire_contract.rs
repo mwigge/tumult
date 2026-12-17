@@ -594,6 +594,15 @@ fn the_health_port_answers_beside_both_transports() {
     }
 }
 
+#[test]
+fn a_request_just_under_two_mebibytes_is_read() {
+    let setup = Setup::new();
+    let http = setup.http_server(&[]);
+    let long = json!({ "long": "a".repeat(2 * 1024 * 1024 - 200) });
+    let answer = http.session(None).request("ping", &long);
+    assert_eq!(answer["result"], json!({}), "{answer}");
+}
+
 #[cfg(unix)]
 #[test]
 fn a_signal_ends_the_server_with_success_while_a_client_is_connected() {

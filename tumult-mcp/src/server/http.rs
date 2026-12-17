@@ -43,9 +43,9 @@ const ALLOWED_ORIGINS_ENV: &str = "TUMULT_MCP_ALLOWED_ORIGINS";
 const MCP_PATH: &str = "/mcp";
 /// The longest request body the server reads.
 const MAX_BODY_BYTES: usize = 2 * 1024 * 1024;
-/// How long a session without a request stays open. A client that waits for
-/// an answer or holds a stream keeps its session for longer.
-const IDLE_SESSION: Duration = Duration::from_secs(24 * 60 * 60);
+/// How long a session without a request stays open: 24 hours. A client that
+/// waits for an answer or holds a stream keeps its session for longer.
+const IDLE_SESSION: Duration = Duration::from_secs(86_400);
 /// The code of a refusal in front of the endpoint, where there is no request
 /// id to answer yet.
 const REFUSED: i32 = -32015;
