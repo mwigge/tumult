@@ -77,9 +77,13 @@ pub(super) fn trend(handler: &TumultHandler, params: &CallToolRequestParams) -> 
 
 /// Dispatch `tumult_coverage`: report which plugins, actions, and targets
 /// have been tested vs available, from the analytics store.
-pub(super) fn coverage(handler: &TumultHandler, params: &CallToolRequestParams) -> Dispatched {
+pub(super) fn coverage(
+    handler: &TumultHandler,
+    params: &CallToolRequestParams,
+    role: Option<Role>,
+) -> Dispatched {
     let args: CoverageTool = parse_args(params)?;
-    let store_path = handler.confined_store_path(&args.store_path)?;
+    let store_path = handler.store_path_for(role, &args.store_path)?;
     Ok(tokio::task::block_in_place(|| tools::coverage(&store_path)).map(ToolOutput::from))
 }
 
@@ -105,7 +109,6 @@ pub(super) fn recommend(handler: &TumultHandler, params: &CallToolRequestParams)
             agent_model: args.agent_model.as_deref(),
             agent_timeout_secs: args.agent_timeout_secs,
             generate_dir: generate_dir.as_deref().map(std::path::Path::new),
-            workspace_root: &handler.workspace_root,
         })
     })
     .map(ToolOutput::from))

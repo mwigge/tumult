@@ -263,9 +263,9 @@
             </label>
         </div>
         <p class="hint">
-            An administrator binds the reviewed execution fingerprint to its environment and target.
-            A run without a binding waits at tier T3, and the dry run says whether anyone can
-            approve it.
+            An administrator can bind the reviewed execution fingerprint to its environment and
+            target. A run without a binding waits at tier T3 for one administrator, and that
+            approval binds the plan to this environment and target for that run.
         </p>
         {#if defError}
             <State kind="error">Failed to load the definition: {defError}</State>

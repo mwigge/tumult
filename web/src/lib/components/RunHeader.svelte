@@ -90,7 +90,7 @@
             {#if blockedHint}
                 {blockedHint}
             {:else}
-                Awaiting approval (tier {awaitingTier}) — the run starts once the quorum is met.
+                Awaiting approval (tier {awaitingTier}): the run starts once one person approves it.
             {/if}
         </span>
         <a href="/approvals">view the approvals queue →</a>

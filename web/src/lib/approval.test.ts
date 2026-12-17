@@ -41,19 +41,31 @@ const dryRun = (cannotApprove: CannotApprove | null | undefined): ValidDryRun =>
     execution_context: { env: 'dev', tier: 'T3', error: null, cannot_approve: cannotApprove },
 });
 
+const reader = { canDecide: false, isAdmin: false };
+const approver = { canDecide: true, isAdmin: false };
+const admin = { canDecide: true, isAdmin: true };
+
 describe('the approve button of a gated run', () => {
     it('is offered to a person who may decide, for a run an approval can release', () => {
-        expect(offersApprove(true, null)).toBe(true);
-        expect(offersApprove(true, undefined)).toBe(true);
+        for (const person of [approver, admin]) {
+            expect(offersApprove(person, 'approver', null)).toBe(true);
+            expect(offersApprove(person, 'approver', undefined)).toBe(true);
+        }
+    });
+
+    it('is offered only to an admin for a run an admin approves', () => {
+        expect(offersApprove(admin, 'admin', null)).toBe(true);
+        expect(offersApprove(approver, 'admin', null)).toBe(false);
     });
 
     it('is not offered for a run the API says no approval can release', () => {
-        expect(offersApprove(true, blocked)).toBe(false);
+        expect(offersApprove(admin, 'admin', blocked)).toBe(false);
+        expect(offersApprove(approver, 'approver', blocked)).toBe(false);
     });
 
     it('is not offered to a person who may not decide', () => {
-        expect(offersApprove(false, null)).toBe(false);
-        expect(offersApprove(false, blocked)).toBe(false);
+        expect(offersApprove(reader, 'approver', null)).toBe(false);
+        expect(offersApprove(reader, 'admin', blocked)).toBe(false);
     });
 });
 

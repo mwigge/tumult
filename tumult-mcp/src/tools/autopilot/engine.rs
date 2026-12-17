@@ -6,6 +6,8 @@
 //! policy hash) is persisted with the verdict, so any decision can be
 //! replayed bit-for-bit against the corresponding policy text.
 
+use std::path::{Path, PathBuf};
+
 use tumult_autopilot::{
     class_key, evaluate, validate, AmbientContext, AutonomyRecord, Candidate, ConfidenceTier,
     GateDecision, LoadedPolicy, Trigger, Verdict,
@@ -70,25 +72,42 @@ pub(super) fn confidence_for(score: f64, broken: bool) -> ConfidenceTier {
     }
 }
 
+/// The file of the playbook `named`. With a `workspace`, as the MCP server
+/// has one, a relative path starts there and the file must be in it, links
+/// included. Without one the path is taken as it is.
+pub(super) fn playbook_file(workspace: Option<&Path>, named: &str) -> Result<PathBuf, String> {
+    let Some(workspace) = workspace else {
+        return Ok(PathBuf::from(named));
+    };
+    crate::tools::safe_resolve_path(workspace, named).map_err(|e| e.to_string())
+}
+
 /// Read and parse a playbook experiment file; the error says why not.
-fn load_playbook(path: &str) -> Result<Experiment, String> {
-    let content = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+fn load_playbook(workspace: Option<&Path>, path: &str) -> Result<Experiment, String> {
+    let file = playbook_file(workspace, path)?;
+    let content = std::fs::read_to_string(file).map_err(|e| e.to_string())?;
     tumult_core::engine::parse_experiment(&content).map_err(|e| e.to_string())
 }
 
 /// Inspect a playbook experiment file for the validator's structural facts.
-pub(super) fn inspect_experiment(path: &str) -> Result<StructuralFacts, String> {
-    load_playbook(path).map(|exp| exp.structural_facts())
+pub(super) fn inspect_experiment(
+    workspace: Option<&Path>,
+    path: &str,
+) -> Result<StructuralFacts, String> {
+    load_playbook(workspace, path).map(|exp| exp.structural_facts())
 }
 
 /// The facts a candidate carries for its playbook: those of the file, or
 /// none and the reason the file cannot be read, with the path as the policy
 /// names it. No playbook, no facts and no error.
-fn playbook_facts(path: Option<&str>) -> (StructuralFacts, Option<String>) {
+fn playbook_facts(
+    workspace: Option<&Path>,
+    path: Option<&str>,
+) -> (StructuralFacts, Option<String>) {
     let Some(path) = path else {
         return (StructuralFacts::default(), None);
     };
-    match inspect_experiment(path) {
+    match inspect_experiment(workspace, path) {
         Ok(facts) => (facts, None),
         Err(error) => (StructuralFacts::default(), Some(format!("{path}: {error}"))),
     }
@@ -102,12 +121,14 @@ fn playbook_facts(path: Option<&str>) -> (StructuralFacts, Option<String>) {
 /// - `Some(true)`  — probe executed and met its tolerance
 /// - `Some(false)` — probe failed, errored, or tolerance unmet
 /// - `None`        — no guard/probe to verify (gate downgrades on None)
-pub(super) fn preflight_guard_telemetry(playbook_path: &str) -> Option<bool> {
+pub(super) fn preflight_guard_telemetry(
+    workspace: Option<&Path>,
+    playbook_path: &str,
+) -> Option<bool> {
     use tumult_core::engine::evaluate_tolerance;
     use tumult_core::runner::ActivityExecutor;
 
-    let content = std::fs::read_to_string(playbook_path).ok()?;
-    let experiment = tumult_core::engine::parse_experiment(&content).ok()?;
+    let experiment = load_playbook(workspace, playbook_path).ok()?;
     let guard = experiment.guards.first()?;
 
     let outcome = crate::handler::ProcessExecutor::new().execute(&guard.probe);
@@ -157,6 +178,7 @@ pub(super) fn open_deviation_blocks(
 /// clock: `now_ns` and ambient facts are passed in. `concurrent_experiments`
 /// is the server-wide enactment-ledger reading — while another enactment is
 /// in flight it is 1, so the `ambient.no_concurrent_experiment` veto fires.
+/// `workspace` says where a playbook may be (see [`playbook_file`]).
 #[allow(clippy::too_many_lines)]
 pub(super) fn assemble_candidates(
     store: &tumult_lake::AnalyticsStore,
@@ -165,6 +187,7 @@ pub(super) fn assemble_candidates(
     within_business_hours: bool,
     limit: usize,
     concurrent_experiments: u32,
+    workspace: Option<&Path>,
 ) -> Result<Vec<Assembled>, ToolError> {
     let inputs = gather_inputs(store)?;
     let lineage = compute_lineage(&inputs.lineage_input(), None, None);
@@ -212,7 +235,7 @@ pub(super) fn assemble_candidates(
             .policy
             .playbook_for(&rec.plugin, &rec.action, Some(service_name))
             .map(|p| p.experiment.clone());
-        let (facts, playbook_error) = playbook_facts(playbook.as_deref());
+        let (facts, playbook_error) = playbook_facts(workspace, playbook.as_deref());
 
         let tier = tier_of(&rec.service_id);
         let candidate = Candidate {
@@ -250,7 +273,7 @@ pub(super) fn assemble_candidates(
                 candidate
                     .playbook_experiment
                     .as_deref()
-                    .and_then(preflight_guard_telemetry)
+                    .and_then(|playbook| preflight_guard_telemetry(workspace, playbook))
             } else {
                 None
             },
@@ -314,7 +337,7 @@ pub(super) fn assemble_candidates(
             if pb.service.as_deref() != Some(service_name) {
                 continue;
             }
-            let article_id = match playbook_article(&pb.experiment) {
+            let article_id = match playbook_article(workspace, &pb.experiment) {
                 Ok(Some(article_id)) => article_id,
                 Ok(None) => continue,
                 Err(error) => {
@@ -326,7 +349,7 @@ pub(super) fn assemble_candidates(
                     continue;
                 }
             };
-            let (facts, playbook_error) = playbook_facts(Some(&pb.experiment));
+            let (facts, playbook_error) = playbook_facts(workspace, Some(&pb.experiment));
             let candidate = Candidate {
                 id: uuid::Uuid::new_v4().to_string(),
                 service_id: service_id.clone(),
@@ -361,7 +384,7 @@ pub(super) fn assemble_candidates(
                 within_business_hours,
                 concurrent_experiments,
                 guard_telemetry_ok: if facts.has_guard {
-                    preflight_guard_telemetry(&pb.experiment)
+                    preflight_guard_telemetry(workspace, &pb.experiment)
                 } else {
                     None
                 },
@@ -413,7 +436,8 @@ pub(super) fn assemble_candidates(
 /// have changed), the ambient snapshot is re-read from the store, the guard
 /// telemetry pre-flight probe runs once more, and the autonomy record is
 /// re-aggregated. `concurrent_experiments` is the enactment-ledger reading,
-/// exactly as in [`assemble_candidates`]. The trigger is read back from the
+/// and `workspace` the place of the playbook, exactly as in
+/// [`assemble_candidates`]. The trigger is read back from the
 /// record, so a broken-control decision stays exempt from the open
 /// deviation it was recorded to revalidate.
 ///
@@ -426,13 +450,14 @@ pub(super) fn regate_decision(
     now_ns: i64,
     within_business_hours: bool,
     concurrent_experiments: u32,
+    workspace: Option<&Path>,
 ) -> Result<GateDecision, ToolError> {
     let inputs = gather_inputs(store)?;
     let lineage = compute_lineage(&inputs.lineage_input(), None, None);
 
     // Re-inspect the playbook file as it exists NOW — a playbook edited
     // since the decision is gated on its current content, not the original.
-    let (facts, playbook_error) = playbook_facts(record.playbook.as_deref());
+    let (facts, playbook_error) = playbook_facts(workspace, record.playbook.as_deref());
     let candidate = Candidate {
         id: record.id.clone(),
         service_id: record.service_id.clone(),
@@ -469,7 +494,7 @@ pub(super) fn regate_decision(
             candidate
                 .playbook_experiment
                 .as_deref()
-                .and_then(preflight_guard_telemetry)
+                .and_then(|playbook| preflight_guard_telemetry(workspace, playbook))
         } else {
             None
         },
@@ -505,8 +530,11 @@ pub(super) fn regate_decision(
 /// The compliance article a playbook experiment evidences (its first
 /// resolvable regulatory requirement) — what a change-event revalidation
 /// re-proves. The error says why the file cannot be read.
-pub(super) fn playbook_article(experiment_path: &str) -> Result<Option<String>, String> {
-    let exp = load_playbook(experiment_path)?;
+pub(super) fn playbook_article(
+    workspace: Option<&Path>,
+    experiment_path: &str,
+) -> Result<Option<String>, String> {
+    let exp = load_playbook(workspace, experiment_path)?;
     let Some(regulatory) = exp.regulatory.as_ref() else {
         return Ok(None);
     };

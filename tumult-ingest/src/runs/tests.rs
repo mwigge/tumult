@@ -610,6 +610,18 @@ async fn orphan_reconciliation_leaves_gameday_campaign_parents_untouched() {
 /// Insert a gated run directly on the store (bypassing `request_gated`'s
 /// clock so TTL edge cases can be tested).
 async fn insert_gated(fx: &Fixture, run_id: &str, expires_at_ns: i64) {
+    insert_gated_with(fx, run_id, expires_at_ns, "T1", 1).await;
+}
+
+/// [`insert_gated`] in the tier `tier` and with the quorum `quorum` in its
+/// request: versions before 3.1.2 stored two for tier T3.
+async fn insert_gated_with(
+    fx: &Fixture,
+    run_id: &str,
+    expires_at_ns: i64,
+    tier: &'static str,
+    quorum: i64,
+) {
     let id = run_id.to_string();
     let (experiment, injected) = prepare_run(TEST_TOON, &HashMap::new()).unwrap();
     let hash = crate::execution_policy::execution_hash(&experiment, &injected).unwrap();
@@ -628,7 +640,7 @@ async fn insert_gated(fx: &Fixture, run_id: &str, expires_at_ns: i64) {
                 },
                 &tumult_lake::ApprovalRequest {
                     run_id: id.clone(),
-                    tier: "T1".into(),
+                    tier: tier.into(),
                     pin_hash: tumult_lake::approval_pin(&tumult_lake::CanonicalPin {
                         definition_toon: TEST_TOON,
                         params: &params,
@@ -637,7 +649,7 @@ async fn insert_gated(fx: &Fixture, run_id: &str, expires_at_ns: i64) {
                     }),
                     env: "dev".into(),
                     target: None,
-                    quorum_required: 1,
+                    quorum_required: quorum,
                     requested_by: "alice".into(),
                     requested_at_ns: now_ns(),
                     expires_at_ns,
@@ -662,7 +674,7 @@ fn shared(fx: &Fixture) -> Shared {
 }
 
 #[tokio::test]
-async fn gated_run_waits_for_quorum_then_executes_once() {
+async fn gated_run_waits_for_one_approval_then_executes_once() {
     let fx = fixture().await;
     let queue = RunQueue::spawn(
         fx.ingest.clone(),
@@ -685,18 +697,19 @@ async fn gated_run_waits_for_quorum_then_executes_once() {
     );
     assert!(fx.executed.lock().unwrap().is_empty());
 
-    // Quorum 2: one approval is not enough.
-    approve(&fx, &run_id, "bob").await;
-    assert!(matches!(
-        queue.dispatch_approved(&run_id).await,
-        Err(DispatchError::Approval(_))
-    ));
+    // No approval yet: the run waits.
+    let err = queue.dispatch_approved(&run_id).await.unwrap_err();
+    assert!(
+        matches!(&err, DispatchError::Approval(r) if r == "no one approved this run yet"),
+        "{err:?}"
+    );
     assert_eq!(
         read_run_state(&fx.db_path, &run_id).as_deref(),
         Some(run_state::PENDING_APPROVAL)
     );
 
-    approve(&fx, &run_id, "carol").await;
+    // One approval starts it, tier T3 as any other.
+    approve(&fx, &run_id, "bob").await;
     queue.dispatch_approved(&run_id).await.unwrap();
     assert_eq!(await_terminal(&fx, &run_id).await, run_state::PASSED);
     assert_eq!(
@@ -717,7 +730,7 @@ async fn gated_run_waits_for_quorum_then_executes_once() {
         .unwrap()
         .unwrap();
     assert!(req["consumed_at_ns"].is_number(), "{req}");
-    assert_eq!(req["quorum_required"], serde_json::json!(2));
+    assert_eq!(req["quorum_required"], serde_json::json!(1));
 
     let events = audit_events(&fx, &run_id);
     for want in ["requested", "dispatch_queued", "consumed"] {
@@ -729,6 +742,39 @@ async fn gated_run_waits_for_quorum_then_executes_once() {
         .unwrap()
         .verify_run_audit_chain(&run_id)
         .unwrap());
+}
+
+/// A lake of an older version keeps requests that ask for two approvals.
+#[tokio::test]
+async fn one_approval_releases_a_request_that_was_stored_with_a_quorum_of_two() {
+    let fx = fixture().await;
+    let queue = RunQueue::spawn(
+        fx.ingest.clone(),
+        fx.db_path.clone(),
+        RunQueueConfig {
+            concurrency: 1,
+            queue_depth: 4,
+            sweep_interval: Duration::from_secs(3600),
+        },
+        recording_factory(&fx.executed, Duration::from_millis(5)),
+    );
+    insert_gated_with(&fx, "run-old", now_ns() + 3_600_000_000_000, "T3", 2).await;
+    approve(&fx, "run-old", "bob").await;
+
+    queue.dispatch_approved("run-old").await.unwrap();
+
+    assert_eq!(await_terminal(&fx, "run-old").await, run_state::PASSED);
+    let request = Store::at(&fx.db_path)
+        .read_only()
+        .unwrap()
+        .approval_request("run-old")
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        request["quorum_required"],
+        serde_json::json!(2),
+        "the request keeps what it was stored with"
+    );
 }
 
 #[tokio::test]
@@ -808,7 +854,7 @@ async fn expired_approval_refuses_dispatch_and_sweeps_terminal() {
 }
 
 #[tokio::test]
-async fn break_glass_bypasses_quorum_and_ttl_but_not_the_pin() {
+async fn break_glass_bypasses_the_approval_and_the_ttl_but_not_the_pin() {
     let fx = fixture().await;
     let queue = RunQueue::spawn(
         fx.ingest.clone(),

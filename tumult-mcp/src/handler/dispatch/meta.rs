@@ -3,17 +3,19 @@
 
 use rust_mcp_sdk::schema::CallToolRequestParams;
 
-use crate::error::ToolError;
-use crate::handler::schema::{FaultCatalogTool, WhoamiTool};
+use crate::handler::schema::{DiscoverTool, FaultCatalogTool, WhoamiTool};
 use crate::handler::Role;
 use crate::tools;
 
 use super::{parse_args, Dispatched, ToolOutput};
 
 /// Dispatch `tumult_discover`: list all installed plugins, actions, and
-/// probes. Takes no arguments, so it skips `parse_args`.
-pub(super) fn discover() -> Result<ToolOutput, ToolError> {
-    tokio::task::block_in_place(|| Ok(ToolOutput::from(tools::discover_plugins())))
+/// probes.
+pub(super) fn discover(params: &CallToolRequestParams) -> Dispatched {
+    let _args: DiscoverTool = parse_args(params)?;
+    Ok(tokio::task::block_in_place(|| {
+        Ok(ToolOutput::from(tools::discover_plugins()))
+    }))
 }
 
 /// Dispatch `tumult_fault_catalog`: return the live fault catalog derived

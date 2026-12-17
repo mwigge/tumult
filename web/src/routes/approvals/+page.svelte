@@ -16,19 +16,21 @@
 
     let openId = $state<string | null>(null);
     let notes: Record<string, string> = $state({});
-    // Per-row action feedback: errors stick until the next attempt, the quorum
-    // hint is transient (cleared on the next refresh that drops the row).
+    // Per-row action feedback: errors stick until the next attempt.
     let rowErrors: Record<string, string> = $state({});
-    let rowHints: Record<string, string> = $state({});
     let busy = $state(false);
 
-    // Approvers and admins may decide; the server enforces it regardless —
-    // this only hides buttons the role cannot use.
+    // Approvers and admins may decide, and an admin approves tier T3. The
+    // server enforces it regardless; this only hides buttons the role cannot
+    // use.
     const canDecide = $derived(
         me
             ? !me.auth_required ||
                   (me.authenticated && (me.role === 'approver' || me.role === 'admin'))
             : false,
+    );
+    const isAdmin = $derived(
+        me ? !me.auth_required || (me.authenticated && me.role === 'admin') : false,
     );
 
     onMount(() => {
@@ -82,16 +84,7 @@
         rowErrors = errs;
         try {
             const note = notes[runId]?.trim() || undefined;
-            const r = approve
-                ? await api.approveRun(runId, note)
-                : await api.rejectRun(runId, note);
-            if (approve && r.state === 'pending_approval') {
-                rowHints = { ...rowHints, [runId]: 'recorded — waiting for quorum' };
-            } else {
-                const hints = { ...rowHints };
-                delete hints[runId];
-                rowHints = hints;
-            }
+            await (approve ? api.approveRun(runId, note) : api.rejectRun(runId, note));
             await refresh();
         } catch (e) {
             rowErrors = { ...rowErrors, [runId]: String(e) };
@@ -116,7 +109,7 @@
 
 <PageHeader
     title="Approvals"
-    sub={rows ? `${rows.length} pending` : 'gated runs waiting on quorum'}
+    sub={rows ? `${rows.length} pending` : 'gated runs that wait for one approval'}
 />
 
 <Panel scroll>
@@ -137,7 +130,7 @@
                     <th>Env</th>
                     <th>Requested</th>
                     <th>Expires</th>
-                    <th>Quorum</th>
+                    <th>Approver</th>
                     {#if canDecide}
                         <th>Note</th>
                         <th></th>
@@ -187,7 +180,7 @@
                         >
                             {ttl.text}
                         </td>
-                        <td class="mono">{row.approved_count}/{row.quorum_required}</td>
+                        <td>one {row.approver_role}</td>
                         {#if canDecide}
                             <td onclick={(e) => e.stopPropagation()}>
                                 <input
@@ -198,7 +191,7 @@
                                 />
                             </td>
                             <td class="actions" onclick={(e) => e.stopPropagation()}>
-                                {#if offersApprove(canDecide, row.cannot_approve)}
+                                {#if offersApprove({ canDecide, isAdmin }, row.approver_role, row.cannot_approve)}
                                     <button
                                         class="btn"
                                         onclick={() => decide(row.run_id, true)}
@@ -217,7 +210,7 @@
                             </td>
                         {/if}
                     </tr>
-                    {#if rowErrors[row.run_id] || rowHints[row.run_id] || row.cannot_approve}
+                    {#if rowErrors[row.run_id] || row.cannot_approve}
                         <tr class="msg-row">
                             <td colspan={canDecide ? 10 : 8}>
                                 {#if row.cannot_approve}
@@ -225,9 +218,6 @@
                                 {/if}
                                 {#if rowErrors[row.run_id]}
                                     <span class="err-text">{rowErrors[row.run_id]}</span>
-                                {/if}
-                                {#if rowHints[row.run_id]}
-                                    <span class="hint-text">{rowHints[row.run_id]}</span>
                                 {/if}
                             </td>
                         </tr>
@@ -274,10 +264,6 @@
     }
     .blocked-text {
         color: var(--warn);
-        font-size: var(--font-size-xs);
-    }
-    .hint-text {
-        color: var(--ok);
         font-size: var(--font-size-xs);
     }
     .detail {

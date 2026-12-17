@@ -491,7 +491,7 @@ export const api = {
             attestation: attestation ?? null,
         }),
 
-    /** An approving sign-off; the answer says how many are still needed. */
+    /** An approving sign-off: it verifies the record. */
     manualVerify: (id: string, reviewer: string, note?: string) =>
         send<ManualSignOffResult>(
             'POST',
@@ -852,8 +852,8 @@ export function shortId(id: string): string {
  * Run states in which a run can still transition — keep polling. Anything
  * not in this set is treated as terminal, so unknown future terminal states
  * stop the poll loop automatically. `pending_approval` (T10) is active: the
- * run is parked until the quorum is met, the request is rejected, or its TTL
- * lapses.
+ * run is parked until one person approves it, the request is rejected, or
+ * its TTL lapses.
  */
 export const ACTIVE_RUN_STATES: ReadonlySet<string> = new Set([
     'queued',

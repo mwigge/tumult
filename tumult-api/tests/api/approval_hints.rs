@@ -95,7 +95,7 @@ fn assert_names_no_one(hint: &Value, names: &[&str]) {
 }
 
 #[tokio::test]
-async fn a_t3_run_without_a_binding_says_no_one_can_approve_it_and_what_to_do() {
+async fn a_t3_run_without_a_second_admin_says_who_is_missing_until_one_exists() {
     let srv = spawn_server().await;
     let people = [
         ("root", "admin"),
@@ -113,45 +113,67 @@ async fn a_t3_run_without_a_binding_says_no_one_can_approve_it_and_what_to_do() 
             queue_hint(&srv.base, reader, &run_id).await,
             detail_hint(&srv.base, reader, &run_id).await,
         ] {
-            assert_eq!(hint["reason"], "execution_binding", "{hint}");
+            assert_eq!(hint["reason"], "approvers", "{hint}");
             let text = hint["hint"].as_str().unwrap();
-            assert!(text.contains("execution binding"), "{hint}");
+            assert!(text.contains("tier T3"), "{hint}");
+            assert!(text.contains("admin role"), "{hint}");
             assert!(text.contains("\"dev\""), "{hint}");
-            assert!(text.contains("reject this request"), "{hint}");
             assert!(text.contains("break-glass"), "{hint}");
             assert_names_no_one(&hint, &["root", "anna", "boris", "vicky"]);
         }
     }
 
-    // The queue refuses the approval the hint said it would.
-    let (status, body) = post_auth(
-        &srv.base,
-        &format!("/api/runs/{run_id}/approve"),
-        &t[1],
-        json!({}),
-    )
-    .await;
-    assert_eq!(status, 422, "{body}");
+    // An admin for one environment cannot bind an unbound run to it.
+    add_scoped_token(&srv, "petra", "admin", &["dev"]).await;
+    let hint = queue_hint(&srv.base, &t[1], &run_id).await;
+    assert_eq!(hint["reason"], "approvers", "{hint}");
+    let text = hint["hint"].as_str().unwrap();
+    assert!(text.contains("every environment"), "{hint}");
+
+    add_scoped_token(&srv, "ruth", "admin", &[]).await;
+    assert_eq!(queue_hint(&srv.base, &t[1], &run_id).await, Value::Null);
+    assert_eq!(detail_hint(&srv.base, &t[1], &run_id).await, Value::Null);
 }
 
 #[tokio::test]
-async fn a_bound_t3_run_on_a_daemon_without_an_autopilot_policy_says_so() {
+async fn a_bound_t3_run_waits_for_an_admin_of_its_environment() {
     let srv = spawn_server().await;
-    let t = tokens(&srv, &[("root", "admin"), ("anna", "approver")]).await;
+    let t = tokens(&srv, &[("olga", "operator"), ("anna", "approver")]).await;
+    add_scoped_token(&srv, "petra", "admin", &["staging"]).await;
     let registry_id = register(&srv.base, &t[0], RUN_TOON).await;
     let (run_id, tier) = ask(&srv.base, &t[0], &registry_id, "prod").await;
     assert_eq!(tier, "T3");
 
     let hint = queue_hint(&srv.base, &t[1], &run_id).await;
-    assert_eq!(hint["reason"], "autopilot_policy", "{hint}");
-    assert!(
-        hint["hint"]
-            .as_str()
-            .unwrap()
-            .contains("KRONIKA_AUTOPILOT_POLICY"),
-        "{hint}"
-    );
+    assert_eq!(hint["reason"], "approvers", "{hint}");
     assert_eq!(detail_hint(&srv.base, &t[1], &run_id).await, hint);
+
+    add_scoped_token(&srv, "paul", "admin", &["prod"]).await;
+    assert_eq!(queue_hint(&srv.base, &t[1], &run_id).await, Value::Null);
+    assert_eq!(detail_hint(&srv.base, &t[1], &run_id).await, Value::Null);
+}
+
+/// A reader sees who may approve a waiting run: the pages offer Approve
+/// only to them.
+#[tokio::test]
+async fn a_waiting_run_says_which_role_approves_it() {
+    let srv = spawn_server().await;
+    let t = tokens(&srv, &[("olga", "operator"), ("anna", "approver")]).await;
+    let registry_id = register(&srv.base, &t[0], RUN_TOON).await;
+    for (env, tier, role) in [("dev", "T1", "approver"), ("prod", "T3", "admin")] {
+        let (run_id, found) = ask(&srv.base, &t[0], &registry_id, env).await;
+        assert_eq!(found, tier);
+        let (_, queue) = get_auth(&srv.base, "/api/approvals", &t[1]).await;
+        let row = queue["queue"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["run_id"] == run_id.as_str())
+            .unwrap_or_else(|| panic!("{run_id} is not in {queue}"));
+        assert_eq!(row["approver_role"], role, "{row}");
+        let (_, run) = get_auth(&srv.base, &format!("/api/runs/{run_id}"), &t[1]).await;
+        assert_eq!(run["approval"]["request"]["approver_role"], role, "{run}");
+    }
 }
 
 #[tokio::test]
@@ -178,7 +200,7 @@ async fn a_run_with_no_approver_left_but_its_requester_says_so_until_one_exists(
     let hint = queue_hint(&srv.base, &t[1], &run_id).await;
     assert_eq!(hint["reason"], "approvers", "{hint}");
     let text = hint["hint"].as_str().unwrap();
-    assert!(text.contains("1 more approval "), "{hint}");
+    assert!(text.contains("one approval from an approver"), "{hint}");
     assert!(text.contains("\"dev\""), "{hint}");
     assert_names_no_one(&hint, &["root", "vicky", "anna", "boris"]);
 
@@ -216,13 +238,17 @@ async fn a_dry_run_says_before_the_start_when_no_one_could_approve_the_run() {
         }
     };
 
-    let context = dry_run(unbound).await;
+    let context = dry_run(unbound.clone()).await;
     assert_eq!(context["tier"], "T3", "{context}");
     let hint = &context["cannot_approve"];
-    assert_eq!(hint["reason"], "execution_binding", "{context}");
-    let text = hint["hint"].as_str().unwrap();
-    assert!(text.contains("before you start the run"), "{context}");
-    assert!(!text.contains("reject this request"), "{context}");
+    assert_eq!(hint["reason"], "approvers", "{context}");
+    assert!(
+        hint["hint"].as_str().unwrap().contains("admin role"),
+        "{context}"
+    );
+    add_scoped_token(&srv, "root", "admin", &[]).await;
+    let context = dry_run(unbound).await;
+    assert_eq!(context["cannot_approve"], Value::Null, "{context}");
 
     let context = dry_run(bound).await;
     assert_eq!(context["tier"], "T1", "{context}");

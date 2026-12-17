@@ -541,7 +541,7 @@ The kind of each test, and the RTO and the RPO it planned and measured, in the o
 == Approval chain (change management)
 
 
-Approval\-gated runs (tiers T1–T3) execute only after explicit human approval — the change\-management evidence for SOC 2 CC8.1. Each request pins the exact change content by hash, enforces an approver quorum with segregation of duties, and lapses on a TTL; approvals are single\-use and break\-glass overrides carry a mandatory justification. Pin hashes are re\-verified at dispatch, and the full per\-run, hash\-chained \`run\_audit\` trail is available via the API. Runs are shown by their id prefix; the full id and pin hash are available via the run\-detail API.
+Approval\-gated runs (tiers T1–T3) execute only after explicit human approval — the change\-management evidence for SOC 2 CC8.1. Each request pins the exact change content by hash, needs one approval from another person than the one who asked (an approver, or an admin for tier T3), and lapses on a TTL; approvals are single\-use and break\-glass overrides carry a mandatory justification. Pin hashes are re\-verified at dispatch, and the full per\-run, hash\-chained \`run\_audit\` trail is available via the API. Runs are shown by their id prefix; the full id and pin hash are available via the run\-detail API.
 
 
 Approval\-chain appendix: at most the 500 newest installation records are sampled, then filtered to this scope and period. This appendix is not a complete approval export; use the portable run\_audit and approval tables for complete evidence.

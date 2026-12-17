@@ -1,7 +1,7 @@
 // A DR exercise on the Manual page of a real daemon, end to end: a failover
 // is planned, recorded against its plan with steps, people and an action,
-// a PDF is attached, the record is submitted and signed off by two other
-// users, its audit trail verifies, and the plan is fulfilled with the next
+// a PDF is attached, the record is submitted and signed off by one other
+// user, its audit trail verifies, and the plan is fulfilled with the next
 // one planned. Then a stored file is changed behind the API, and the page
 // shows the verify and the download refuse it.
 import { chmodSync, readdirSync, writeFileSync } from 'node:fs';
@@ -11,7 +11,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { startDaemon } from './daemon';
 import type { Daemon } from './daemon';
 
-// A failover needs two sign-offs in this house.
+// A house could ask for two sign-offs before 3.1.2. One is enough.
 const ORG = `nodes:
   - {name: platform, kind: domain}
 score:
@@ -52,7 +52,7 @@ async function openRecord(page: Page, tab: 'Verification queue' | 'All records')
     await expect(page.getByTestId('signoff-summary')).toBeVisible();
 }
 
-test('a failover is planned, recorded, signed off twice and fulfils its plan', async ({ page }) => {
+test('a failover is planned, recorded, signed off once and fulfils its plan', async ({ page }) => {
     test.setTimeout(120_000);
     await page.goto(`${daemon.base}/manual?tab=plans`);
     await actAs(page, 'alice');
@@ -133,25 +133,15 @@ test('a failover is planned, recorded, signed off twice and fulfils its plan', a
 
     await test.step('the enterer cannot sign it off, and the page says why', async () => {
         await openRecord(page, 'Verification queue');
-        await expect(page.getByTestId('signoff-summary')).toHaveText(
-            '0 of 2 approvals. 2 more sign-offs needed.',
-        );
+        await expect(page.getByTestId('signoff-summary')).toHaveText('Waits for one approval.');
         await page.getByRole('button', { name: 'Approve' }).click();
         await expect(page.getByText(/reviewer must not have created/)).toBeVisible();
     });
 
-    await test.step('two other users sign it off', async () => {
+    await test.step('one other user signs it off', async () => {
         await actAs(page, 'bob');
         await page.getByRole('button', { name: 'Approve' }).click();
-        await expect(
-            page.getByText('Approved. 1 of 2 approvals. 1 more sign-off needed.'),
-        ).toBeVisible();
-        await expect(page.getByTestId('signoff-summary')).toHaveText(
-            '1 of 2 approvals. 1 more sign-off needed.',
-        );
-        await actAs(page, 'carol');
-        await page.getByRole('button', { name: 'Approve' }).click();
-        await expect(page.getByText('Approved. Verified with 2 of 2 approvals.')).toBeVisible();
+        await expect(page.getByText('Approved. Verified with 1 approval.')).toBeVisible();
     });
 
     await test.step('its audit trail verifies, and the file downloads as sent', async () => {

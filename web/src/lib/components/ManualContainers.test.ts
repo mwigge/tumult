@@ -25,8 +25,6 @@ const detail: ManualDetail = {
     ] as unknown as ManualDetail['audit'],
     attachments: [],
     signoffs: [],
-    signoffs_required: 2,
-    signoffs_needed: 2,
 };
 
 describe('an opened record', () => {
@@ -34,7 +32,7 @@ describe('an opened record', () => {
         const html = render(ManualRecordDetail, {
             props: { detail, actor: 'bob', canReview: true, canWrite: true },
         }).body;
-        expect(html).toContain('0 of 2 approvals. 2 more sign-offs needed.');
+        expect(html).toContain('Waits for one approval.');
         expect(html).toContain('content hash abcdef0123456789');
         expect(html).toContain('No evidence attached yet.');
         expect(html).toContain('>Verify audit trail<');

@@ -10,11 +10,11 @@ use crate::tools::StructuredReport;
 /// version, and auth state.
 ///
 /// Detection spawns short local version probes (see
-/// `AdapterRegistry::detect_all`); probe failures are reported structurally
-/// per adapter, never as tool errors.
+/// `AdapterRegistry::detect_all`), which get no token of the server; probe
+/// failures are reported structurally per adapter, never as tool errors.
 #[must_use]
 pub fn agents() -> StructuredReport {
-    let registry = AdapterRegistry::builtin();
+    let registry = AdapterRegistry::for_server();
 
     let mut text = String::new();
     writeln!(

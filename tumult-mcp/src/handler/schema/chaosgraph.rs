@@ -13,6 +13,7 @@ use super::default_store_path;
     open_world_hint = false
 )]
 #[derive(Debug, serde::Deserialize, serde::Serialize, macros::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct ChaosGraphQueryTool {
     /// Node kind: `experiment`, `fault`, `service`, `journal`, `deviation`,
     /// `compliance_article`, `coverage_gap`, or `fault_domain`.
@@ -32,6 +33,7 @@ pub struct ChaosGraphQueryTool {
     open_world_hint = false
 )]
 #[derive(Debug, serde::Deserialize, serde::Serialize, macros::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct ChaosGraphNeighborsTool {
     /// The node id to centre on (e.g. `exp:<title>`, `fault:<plugin>::<fn>`).
     pub node_id: String,
@@ -58,6 +60,7 @@ fn default_graph_depth() -> u32 {
     open_world_hint = false
 )]
 #[derive(Debug, serde::Deserialize, serde::Serialize, macros::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct ChaosGraphCoverageGapsTool {
     /// Optional framework filter: one of `dora`, `nis2`, `pci-dss`,
     /// `iso-22301`, `iso-27001`, `soc2`, `basel-iii`. When set, the response
@@ -81,6 +84,7 @@ pub struct ChaosGraphCoverageGapsTool {
     open_world_hint = false
 )]
 #[derive(Debug, serde::Deserialize, serde::Serialize, macros::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct ChaosGraphCypherTool {
     /// The openCypher query (MATCH/RETURN/WHERE/ORDER BY/LIMIT; no mutations).
     pub query: String,

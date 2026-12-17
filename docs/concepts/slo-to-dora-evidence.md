@@ -66,7 +66,7 @@ The advice never stops a person. A run you start from the CLI, Krönika,
 the API or MCP warns in freeze, and runs. The daemon holds a scheduled run
 only when an active SLO it names is in freeze and that SLO sets
 `freeze_holds: true`. It then moves the schedule to its next time. The
-autopilot gate refuses a tier T3 approval the same way, with the rule
+approval of a tier T3 run is refused the same way, with the rule
 `slo.no_freeze_hold`.
 
 ![The SLOs page in Krönika: each SLO with its error budget left, its burn rate and its test advice](../images/3.0/screenshots/slos.png)

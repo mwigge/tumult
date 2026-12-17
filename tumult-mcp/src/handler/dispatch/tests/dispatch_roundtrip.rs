@@ -147,6 +147,7 @@ async fn call_tool_run_experiment_with_force_replaces_the_journal() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn call_tool_run_experiment_rejects_unknown_rollback_strategy() {
     let tmp = tempfile::tempdir().unwrap();
+    let _env = private_home(tmp.path());
     crate::tools::test_support::write_valid_experiment(tmp.path());
     let handler = open_handler(tmp.path());
 
@@ -718,6 +719,7 @@ async fn call_tool_agents_round_trip_lists_builtin_adapters() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn call_tool_recommend_rejects_agent_params_without_agent() {
     let tmp = tempfile::tempdir().unwrap();
+    let _env = private_home(tmp.path());
     let handler = open_handler(tmp.path());
 
     let params = call_params(
@@ -740,6 +742,7 @@ async fn call_tool_recommend_rejects_agent_params_without_agent() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn call_tool_recommend_rejects_unknown_adapter_listing_available() {
     let tmp = tempfile::tempdir().unwrap();
+    let _env = private_home(tmp.path());
     let handler = open_handler(tmp.path());
 
     let params = call_params(

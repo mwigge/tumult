@@ -7,13 +7,14 @@ use super::default_list_limit;
 /// Arguments for the `tumult_gameday_run` tool.
 #[macros::mcp_tool(
     name = "tumult_gameday_run",
-    description = "Run a GameDay: execute all experiments in a .gameday.toon file under shared load. Returns the GameDay score and compliance status. Refuses, before any experiment runs, while the journal of an earlier run (the .journal.toon alongside the file) is there: set force to replace it. An objective that names an SLO needs its SLO file in slo_paths. A GameDay that stops before its last experiment fails, and says where and why. With TUMULT_DAEMON_URL on the server, each run of the day is sent to that daemon, and the report has an Ingestion line per run.",
+    description = "Run a GameDay: execute all experiments in a .gameday.toon file under shared load. Returns the GameDay score and compliance status. Refuses, before any experiment runs, while the journal of an earlier run (the .journal.toon alongside the file) is there: set force to replace it. The experiments and the k6 script the file names must be in the workspace; a relative load script starts there. An objective that names an SLO needs its SLO file in slo_paths. A GameDay that stops before its last experiment fails, and says where and why. With TUMULT_DAEMON_URL on the server, each run of the day is sent to that daemon, and the report has an Ingestion line per run.",
     destructive_hint = true,
     read_only_hint = false,
     idempotent_hint = false,
     open_world_hint = true
 )]
 #[derive(Debug, serde::Deserialize, serde::Serialize, macros::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct GameDayRunTool {
     /// Path to the `.gameday.toon` file.
     pub gameday_path: String,
@@ -36,6 +37,7 @@ pub struct GameDayRunTool {
     open_world_hint = false
 )]
 #[derive(Debug, serde::Deserialize, serde::Serialize, macros::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct GameDayAnalyzeTool {
     /// Path to the `.gameday.toon` file (reads the .journal.toon alongside it).
     pub gameday_path: String,
@@ -53,6 +55,7 @@ pub struct GameDayAnalyzeTool {
     open_world_hint = false
 )]
 #[derive(Debug, serde::Deserialize, serde::Serialize, macros::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct GameDayCreateTool {
     /// `GameDay` name; the file is written as `<name>.gameday.toon`.
     pub name: String,
@@ -81,6 +84,7 @@ pub struct GameDayCreateTool {
     open_world_hint = false
 )]
 #[derive(Debug, serde::Deserialize, serde::Serialize, macros::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct GameDayListTool {
     /// Optional subdirectory to search within.
     pub path: Option<String>,

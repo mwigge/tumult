@@ -21,7 +21,7 @@ flowchart TD
     client[MCP client] --> transport[stdio or Streamable HTTP]
     transport --> auth[Authentication and role check]
     auth --> server[Tumult MCP tools]
-    server --> workspace[Workspace: the folder the server starts in]
+    server --> workspace[Workspace: the one folder the tools work in]
     server -->|operator role and your approval| targets[Target systems]
 ```
 
@@ -43,19 +43,32 @@ Most clients take a block like this for the stdio server:
 { "mcpServers": { "tumult": { "command": "tumult", "args": ["mcp", "serve"] } } }
 ```
 
-File arguments are read from the folder the server starts in; a path that
-leaves it is refused. The `store_path` of a tool follows the same rule, with
-one more choice: the lake the server is set up with (`TUMULT_LAKE_PATH`, or
-`~/.tumult/lake.duckdb`). So a tool reads and writes that lake or a lake in
-the workspace, and no other. `/health` answers on the next port (3101 by
-default, `--health-port` sets it).
+`/health` answers on the next port (3101 by default, `--health-port` sets
+it).
+
+### The workspace
+
+The tools read and write files in one folder, the workspace. `--workspace`
+names it, else `TUMULT_MCP_WORKSPACE`, else it is the folder the server
+starts in. A path that is not a folder stops the start.
+
+Give the workspace a folder of its own, with your experiments in it. Do not
+take `/`: every file of the host is then in reach of the tools. Do not take
+the folder of the lake either. The deployments that Tumult ships do this:
+
+| Deployment | Workspace | Lake |
+|---|---|---|
+| `docker/docker-compose.tumult.yml`, `deploy/k8s/tumult-mcp.yaml` | `/workspace`, a volume of its own | `~/.tumult` |
+| The image `tumult-mcp` | `/workspace`, unless you start it with another `-w` | `~/.tumult` |
+| `deploy/systemd/tumult-mcp.service` | `/var/lib/tumult-workspace` | `/var/lib/tumult/.tumult` |
+| The demo stack | `/demo` | Krönika keeps the runs |
 
 ### File arguments
 
-The workspace is the folder the server starts in. One rule holds for every
-argument that names a file or a folder: it must stay in the workspace. A
-relative path starts at the workspace. A path that leaves it, also through a
-link, is refused before the server reads or writes anything.
+One rule holds for every argument that names a file or a folder: it must
+stay in the workspace. A relative path starts at the workspace. A path that
+leaves it, also through a link, is refused before the server reads or writes
+anything.
 
 | Tool | Argument | The server |
 |------|----------|------------|
@@ -75,8 +88,27 @@ link, is refused before the server reads or writes anything.
 | `tumult_autopilot_export` | `dir` | writes into it |
 
 When the server writes a file or a folder, the folder that holds it must
-already exist in the workspace. The `store_path` of a tool follows the rule above, with the one
-more choice of the lake the server is set up with.
+already exist in the workspace.
+
+The rule also holds for the files that such a file names:
+
+- The experiments of a GameDay file start at the folder of that file.
+- The k6 script of a GameDay file starts at the workspace. With oha the
+  script is the `http` or `https` address to load.
+- A playbook of an autopilot policy starts at the workspace. One that is
+  outside is not read: its decision is a `veto`.
+
+What a tool may write over:
+
+- `force` of `tumult_run_experiment` and `tumult_gameday_run` replaces a
+  journal of that kind, and no other file.
+- `tumult_report` and `tumult_create_experiment` refuse a file that exists.
+- No tool writes a file at the path of the lake, or at one that DuckDB
+  keeps next to it, such as `lake.duckdb.wal`.
+
+The `store_path` of a tool is a lake in the workspace, or the lake the
+server is set up with (`TUMULT_LAKE_PATH`, or `~/.tumult/lake.duckdb`). A
+viewer reads only the lake the server is set up with.
 
 ## The tools
 
@@ -97,6 +129,9 @@ Thirty-four tools return `structuredContent` and advertise its `outputSchema`. A
 `tools/list` when you connect, so the client follows the server you run and
 not this page.
 
+A tool refuses an argument it does not know, and the error names it. So a
+call with `dry_run: true`, which no tool has, starts no fault.
+
 `tumult_trend` takes the metrics of [`tumult trend`](cli-reference.md#tumult-trend),
 the RTO and RPO ones too, and its text has the same table. The point of a run
 that did not recover has `recovered: false` and a `bound`.
@@ -107,6 +142,8 @@ larger margin as `improving`.
 `tumult_run_experiment` stores its journal by default and says if that
 worked: in the daemon of `TUMULT_DAEMON_URL` when the server has one, else
 in the lake. `no_ingest` turns it off, and `store_path` picks another lake.
+Over HTTP the server refuses `no_ingest`, and the rollback strategy `never`,
+unless you [allow them](#options-that-are-off-over-http).
 It and `tumult_gameday_run` refuse to overwrite an earlier journal unless
 `force` is set. An objective that names an SLO needs the SLO file in
 `slo_paths`, as `--slo` of the CLI
@@ -206,11 +243,26 @@ role = "operator"
 ```
 
 A role is `viewer`, `operator`, `approver` or `admin`. A viewer calls the
-read-only tools. An operator, approver or admin calls them all. A file that
+read-only tools. An operator or approver calls every tool but
+`tumult_topology_import`. That one replaces the declared topology, so it
+needs an admin, as `POST /api/topology` of the daemon does. A file that
 cannot be read, or that names an unknown role, stops the start of the server
 with an error. The HTTP transport limits each client session to 20 requests a second, in
 bursts of up to 60: `TUMULT_MCP_RATE_LIMIT_RPS` (`0` turns it off) and
 `TUMULT_MCP_RATE_LIMIT_BURST` change that.
+
+### Options that are off over HTTP
+
+Over HTTP a caller cannot use two options of `tumult_run_experiment`:
+
+| Option | Why it is off |
+|---|---|
+| `rollback_strategy: "never"` | The fault stays in place after the run |
+| `no_ingest: true` | The run leaves no record in the lake |
+
+`TUMULT_MCP_HTTP_ALLOW` allows them, by name and separated by commas:
+`never,no_ingest`. A name it does not know stops the start. Over stdio the
+client runs as you do on your own machine, so both stay.
 
 ## Clients and origins
 
@@ -240,19 +292,21 @@ No origin is allowed beyond these, and there is no wildcard.
 ## Safety
 
 Every tool says whether it is read-only, destructive, idempotent and open
-world. Four tools are destructive: `tumult_run_experiment`,
-`tumult_gameday_run`, `tumult_autopilot_run` with `execute=true`, and
-`tumult_autopilot_respond` with `approve=true`. Make your client ask a person
-before each of them, by name.
+world. Five tools are destructive: `tumult_run_experiment`,
+`tumult_gameday_run`, `tumult_autopilot_run` with `execute=true`,
+`tumult_autopilot_respond` with `approve=true`, and `tumult_topology_import`,
+which replaces the declared topology. Make your client ask a person before
+each of them, by name.
+
+- `tumult_gameday_run` makes the checks of `tumult gameday run` before the
+  first experiment: the plan of the day and the requirements it names.
 
 - An autopilot approval checks the whole policy gate again first, and only
   one autopilot fault runs at a time on a server.
 - `tumult_autopilot_run` with `execute=false` injects nothing, but it runs the
   guard probes once against the target.
-- A viewer cannot pick the store of `tumult_store_stats`,
-  `tumult_analyze_store`, `tumult_chaosgraph_cypher`,
-  `tumult_autopilot_status` or the manual read tools: they read the default
-  store.
+- A viewer cannot pick the store of a tool. Each tool reads the lake of the
+  server, and ignores the `store_path` of a viewer.
 - `tumult_analyze_store` reads only the evidence tables of the lake and the
   views over them: runs, telemetry, experiments, manual records, DORA, SLOs,
   incidents and changes. For every role it refuses SQL that reads a table of
@@ -269,7 +323,9 @@ before each of them, by name.
   may draft, a person signs. The manual tools read and write the lake file,
   so the daemon must not hold it.
 - `tumult_recommend` with an agent may call a model; any experiment it
-  proposes is still parsed and validated before it is written.
+  proposes is still parsed and validated before it is written. The agent CLI
+  gets no token of the server: see
+  [Over MCP](agentic-recommendations.md#over-mcp).
 
 ## Keep the context small
 

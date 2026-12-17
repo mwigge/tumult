@@ -25,8 +25,9 @@ fn every_framework_but_dora_lists_its_clauses_and_dora_reads_the_registry() {
 const BASE_NS: i64 = 1_785_000_000_000_000_000;
 const HOUR_NS: i64 = 3_600_000_000_000;
 
-/// A store with two gated runs: `run-a` (T2, quorum 2, approved×2,
-/// consumed) and `run-b` (T1, overridden by break-glass).
+/// A store with two gated runs: `run-a` (T3, of a version before 3.1.2
+/// that asked for two approvals and got them, consumed) and `run-b` (T1,
+/// overridden by break-glass).
 fn gated_fixture() -> (tempfile::TempDir, tumult_lake::Store) {
     use tumult_lake::approvals::{decision, ApprovalDecision, ApprovalRequest};
     use tumult_lake::{NewRun, RegisteredDefinition};
@@ -56,7 +57,7 @@ fn gated_fixture() -> (tempfile::TempDir, tumult_lake::Store) {
             &gated_run("run-a", "carol", BASE_NS),
             &ApprovalRequest {
                 run_id: "run-a".into(),
-                tier: "T2".into(),
+                tier: "T3".into(),
                 pin_hash: "deadbeef".into(),
                 env: "prod".into(),
                 target: Some("svc-a".into()),
@@ -65,7 +66,7 @@ fn gated_fixture() -> (tempfile::TempDir, tumult_lake::Store) {
                 requested_at_ns: BASE_NS,
                 expires_at_ns: BASE_NS + HOUR_NS,
             },
-            Some("tier T2 quorum 2"),
+            Some("tier T3 quorum 2"),
         )
         .unwrap();
     for approver in ["dave", "erin"] {
@@ -150,16 +151,70 @@ fn evidence_pack_lists_approval_chain() {
     assert!(headers.iter().any(|h| h == "Tier"));
     assert_eq!(rows.len(), 2, "rows: {rows:?}");
     let rows: Vec<String> = rows.iter().map(|r| row_text(r)).collect();
-    let t2 = rows.iter().find(|r| r.contains("T2")).expect("T2 row");
-    assert!(t2.contains("carol"), "{t2}");
-    assert!(t2.contains("2/2"), "{t2}");
-    assert!(t2.contains("yes"), "{t2}"); // consumed
+    // A run of an older version is reported as it was approved.
+    let t3 = rows.iter().find(|r| r.contains("T3")).expect("T3 row");
+    assert!(t3.contains("carol"), "{t3}");
+    assert!(t3.contains("2/2"), "{t3}");
+    assert!(t3.contains("yes"), "{t3}"); // consumed
     let t1 = rows.iter().find(|r| r.contains("T1")).expect("T1 row");
     assert!(t1.contains("frank"), "{t1}");
     assert!(t1.contains("yes — admin"), "{t1}"); // break-glass
 
     let pdf = crate::typst_pdf::render_pdf(&doc).expect("pdf render");
     assert!(pdf.starts_with(b"%PDF"), "missing magic bytes");
+}
+
+/// The text of the approval chain: its paragraphs and its headers.
+fn approval_text(doc: &ReportDoc) -> String {
+    let pos = doc
+        .blocks
+        .iter()
+        .position(|b| matches!(b, Block::H2(t) if t.contains("Approval chain")))
+        .expect("approval chain H2");
+    let mut text = String::new();
+    for block in &doc.blocks[pos..] {
+        match block {
+            Block::Paragraph(p) => text.push_str(p),
+            Block::Table { headers, .. } => {
+                text.push_str(&headers.join("|"));
+                break;
+            }
+            _ => {}
+        }
+        text.push('\n');
+    }
+    text
+}
+
+#[test]
+fn the_evidence_pack_says_one_person_approves_and_explains_the_older_requests_for_two() {
+    let (_d, store) = gated_fixture();
+    let reader = store.read_only().unwrap();
+    let pack = |period_ns: Option<i64>| {
+        build_evidence_pack(
+            &reader,
+            "soc2",
+            period_ns,
+            BASE_NS + DAY_NS + 12 * HOUR_NS,
+            &[],
+            &House::of(&crate::dora::HouseParams::default()),
+        )
+        .unwrap()
+    };
+    const OLDER: &str = "before version 3.1.2, when tier T3 asked for two approvers";
+
+    let both = approval_text(&pack(None));
+    assert!(
+        both.contains("needs one approval from another person than the one who asked"),
+        "{both}"
+    );
+    assert!(both.contains("an admin for tier T3"), "{both}");
+    assert!(!both.to_lowercase().contains("quorum"), "{both}");
+    assert!(both.contains(OLDER), "{both}");
+
+    // A period without an older request does not speak of two.
+    let newer = approval_text(&pack(Some(DAY_NS + 12 * HOUR_NS - 1)));
+    assert!(!newer.contains(OLDER), "{newer}");
 }
 
 #[test]

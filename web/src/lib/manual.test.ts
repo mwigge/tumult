@@ -513,15 +513,17 @@ describe('the words of the page', () => {
         expect(fmtBytes(null)).toBe('—');
     });
 
-    it('say how many sign-offs are still needed', () => {
-        expect(signoffSummary('submitted', 1, 2, 1)).toBe(
-            '1 of 2 approvals. 1 more sign-off needed.',
-        );
-        expect(signoffSummary('submitted', 0, 2, 2)).toBe(
-            '0 of 2 approvals. 2 more sign-offs needed.',
-        );
-        expect(signoffSummary('verified', 2, 2, 0)).toBe('Verified with 2 of 2 approvals.');
-        expect(signoffSummary('rejected', 1, 2, 0)).toBe('Rejected.');
+    it('say that a record waits for one approval, whatever it has', () => {
+        expect(signoffSummary('draft', 0)).toBe('Waits for one approval.');
+        expect(signoffSummary('submitted', 0)).toBe('Waits for one approval.');
+        // Of a version that asked for two.
+        expect(signoffSummary('submitted', 1)).toBe('Waits for one approval.');
+    });
+
+    it('say how many approvals a verified record got', () => {
+        expect(signoffSummary('verified', 1)).toBe('Verified with 1 approval.');
+        expect(signoffSummary('verified', 2)).toBe('Verified with 2 approvals.');
+        expect(signoffSummary('rejected', 1)).toBe('Rejected.');
     });
 
     it('judge a recovery against its target', () => {

@@ -30,7 +30,7 @@ sequenceDiagram
     else T1 to T3
         A->>L: runs row, pending_approval, and the approval request
         A-->>P: 202 pending_approval
-        Note over P,L: Approvers decide. See the states of a run below.
+        Note over P,L: One other person decides. See the states of a run below.
     end
     W->>W: the approval pin again
     W->>L: validating
@@ -83,10 +83,10 @@ The state is in `runs.state`, and each change is in the audit trail.
 ```mermaid
 stateDiagram-v2
     accTitle: The states of a daemon run
-    accDescr: A T0 run starts queued. A T1 to T3 run starts in pending_approval. It goes to queued when its approvals are in or an admin uses break-glass. A reject makes it rejected, the end of its approval time makes it expired, and a stop makes it aborted. A worker takes a queued run to validating, then to running. A queued run whose pin no longer matches, or that the worker cannot claim, fails. A check that fails makes it failed. A run ends passed, deviated, failed or aborted, as its journal says. A stop moves a running run to stopping, then to aborted. A run that ended before it saw the stop keeps the end its journal says. A rollback or a runner that fails leaves rollback_pending. When the daemon starts, a run that was queued, validating, running or stopping becomes orphaned. The rollbacks of a run that started run again, and it ends aborted, or rollback_pending when a rollback fails. A run that had not started ends aborted.
+    accDescr: A T0 run starts queued. A T1 to T3 run starts in pending_approval. It goes to queued when one person approves it or an admin uses break-glass. A reject makes it rejected, the end of its approval time makes it expired, and a stop makes it aborted. A worker takes a queued run to validating, then to running. A queued run whose pin no longer matches, or that the worker cannot claim, fails. A check that fails makes it failed. A run ends passed, deviated, failed or aborted, as its journal says. A stop moves a running run to stopping, then to aborted. A run that ended before it saw the stop keeps the end its journal says. A rollback or a runner that fails leaves rollback_pending. When the daemon starts, a run that was queued, validating, running or stopping becomes orphaned. The rollbacks of a run that started run again, and it ends aborted, or rollback_pending when a rollback fails. A run that had not started ends aborted.
     [*] --> queued: T0
     [*] --> pending_approval: T1 to T3
-    pending_approval --> queued: approvals in, or break-glass
+    pending_approval --> queued: approved, or break-glass
     pending_approval --> rejected: reject
     pending_approval --> expired: approval time ends
     pending_approval --> aborted: stop
@@ -128,38 +128,60 @@ stateDiagram-v2
 
 The highest rule that matches sets the tier.
 
-| Tier | When | Approvers | Approval ends after |
+| Tier | When | Who approves | Approval ends after |
 |---|---|---|---|
-| T0 | The run only reads: no action in it. | none | |
-| T1 | Any other run. | 1 | 72 hours |
-| T2 | A staging environment, or a fault with a destructive name. | 1 | 24 hours |
-| T3 | A production environment, a fault without a rollback, more than one kind of fault, or no [execution binding](../guides/execution-bindings.md). | 2 | 4 hours |
+| T0 | The run only reads: no action in it. | no one | |
+| T1 | Any other run. | one approver | 72 hours |
+| T2 | A staging environment, or a fault with a destructive name. | one approver | 24 hours |
+| T3 | A production environment, a fault without a rollback, more than one kind of fault, or no [execution binding](../guides/execution-bindings.md). | one admin | 4 hours |
 
-- Nobody can approve their own run, and each approver decides once.
+- One approval starts a run. Nobody can approve their own run. An admin can
+  approve every tier, and an approver can reject every tier.
 - An approval is used once. It pins a SHA-256 of the definition, its
   values, the environment and the target. Just before the run starts, the
   worker checks the pin again and refuses the run when anything changed.
-- A T3 approval also asks the autopilot policy (`KRONIKA_AUTOPILOT_POLICY`).
-  Without a policy, or when the policy says no, the approval is refused.
-- Break-glass lets an admin start a run without the approvals. It needs a
+- The approval of a run with no binding binds that plan to the environment
+  and the target, [for that run only](../guides/execution-bindings.md#an-approval-is-a-binding-for-one-run).
+- Break-glass lets an admin start a run without an approval. It needs a
   reason, still checks the pin, and opens a manual evidence record to fill
   in afterwards.
+- A run that a version before 3.1.2 asked two approvers for is released by
+  one. Its page keeps the approvals it got.
 
 ![A run waiting for approval](../images/3.0/screenshots/run-pending-approval.png)
 
 ![The approver reviews the request](../images/3.0/screenshots/approvals.png)
 
+### What can still hold a T3 approval
+
+The approval of a tier T3 run is checked against the rules below. When one
+of them holds the run, **Approve** answers 422 with the `rule` and a
+`reason`, and the run keeps waiting.
+
+| Rule | When it holds the run |
+|---|---|
+| An SLO in freeze | An active SLO that the run names is in freeze, and its policy sets `freeze_holds: true`. It holds with and without an autopilot policy. |
+| The [autopilot policy](../guides/autopilot.md), where `KRONIKA_AUTOPILOT_POLICY` names one | The policy is off. The target is not enrolled. The runs of the day or the runs at one time are used up. It is outside business hours, and the policy asks for them. |
+
+A daemon with no autopilot policy has no rules of that kind, so the approval
+of the admin starts the run. A policy file that is set but does not load
+holds every T3 approval until it is mended.
+
+The other rules of the policy limit what the autopilot may start on its own:
+its tier, its confidence, its telemetry and its playbook. They do not hold a
+run that a person asked for and an admin approved.
+
 ### When no approval can release a run
 
-The queue releases a run when its approvals are in before the request
-expires. An approval counts when it comes from an approver or an admin who
-may act in the environment of the run and who did not ask for it. So no
-approval can release a run when:
+The queue releases a run when one person approves it before the request
+expires. That person has the approver role, or the admin role for tier T3,
+may act in the environment of the run, and did not ask for it. So no approval
+can release a run when:
 
 - its request expired;
-- it is tier T3, and the daemon has no autopilot policy;
-- fewer people may approve it than the approvals it still needs, for
-  example a T3 run with no second approver.
+- no such person exists, for example a T3 run that the only admin asked for;
+- it is tier T3, and the autopilot policy that the daemon is told to use does
+  not load.
 
 The API says so in `cannot_approve`: in each row of `GET /api/approvals`, in
 `approval` of `GET /api/runs/{id}`, and in `execution_context` of the dry
@@ -170,9 +192,8 @@ The hint names no person.
 | `reason` | What to do |
 |---|---|
 | `expired` | Start the run again. |
-| `execution_binding` | An admin adds the [execution binding](../guides/execution-bindings.md). Reject the request and start the run again. |
-| `autopilot_policy` | An admin sets `KRONIKA_AUTOPILOT_POLICY`. |
-| `approvers` | An admin gives the approver role to more users who may act in that environment. |
+| `autopilot_policy` | An admin mends the file that `KRONIKA_AUTOPILOT_POLICY` names and restarts the daemon. |
+| `approvers` | An admin gives one more user the role the hint names, with access to that environment. For a run with no binding, the approver is an admin with access to every environment. |
 
 An admin can also use break-glass for each of them.
 
@@ -191,8 +212,8 @@ The API asks for a login once the first user exists.
 |---|---|
 | `viewer` | Read the evidence, the runs and the reports. |
 | `operator` | Also register, start, stop and schedule runs, and enter manual records. |
-| `approver` | Also approve or reject runs, and verify manual records. |
-| `admin` | Also manage users, tokens and webhooks, and use break-glass. |
+| `approver` | Also approve runs of tier T1 and T2, reject runs, and verify manual records. |
+| `admin` | Also approve runs of tier T3, manage users, tokens and webhooks, and use break-glass. |
 
 - `tumultd create-admin` makes the first admin, with a one-time password
   that must be changed at the first login.

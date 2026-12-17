@@ -180,8 +180,10 @@ alerts stay in the Security tab of the repository.
 | Listeners | The MCP server refuses to serve HTTP beyond loopback without a token or an auth file. `tumultd` refuses to serve its API beyond loopback while it has no user. On loopback with no auth, every caller has full access | `tumult-mcp/src/server.rs`, `tumultd/src/admin.rs` |
 | TLS | `tumultd` serves TLS when `KRONIKA_TLS_CERT` and `KRONIKA_TLS_KEY` are set. The MCP server has no TLS: put a TLS proxy in front of it | `tumult-ingest/src/config.rs` |
 | Logins | Passwords are hashed with argon2id, and tokens are stored as their SHA-256. After 5 failed logins, one more try is allowed every 10 seconds, per address and user name | `tumult-auth/src/lib.rs`, `tumult-api/src/auth/rate_limit.rs` |
-| MCP roles | A read-only tool needs the viewer role. Every other tool, and any unknown tool name, needs the operator role | `tumult-mcp/src/handler/dispatch.rs` |
-| MCP paths | A path that a client sends must stay inside the working directory of the server | `tumult-mcp/src/tools/validation.rs` |
+| MCP roles | A read-only tool needs the viewer role. Every other tool, and any unknown tool name, needs the operator role, and the import of a topology the admin role. A viewer reads only the lake of the server | `tumult-mcp/src/handler/dispatch.rs` |
+| MCP arguments | A tool refuses an argument it does not know. Over HTTP the rollback strategy `never` and `no_ingest` are refused unless the operator of the server allows them | `tumult-mcp/src/handler/dispatch.rs`, `tumult-mcp/src/server/settings.rs` |
+| MCP paths | A path that a client sends, and each file that a GameDay file or an autopilot policy names, must stay inside the workspace of the server. No tool replaces a file that is not a journal, or a file of the lake | `tumult-mcp/src/tools/validation.rs` |
+| Agent CLIs | An agent CLI that the MCP server starts gets a short list of environment variables, an empty folder and at most 10 minutes. It runs as the user of the server | `tumult-agent-cli/src/runner.rs` |
 | Script plugins | The script must sit inside its plugin folder. Arguments reach it as `TUMULT_*` environment variables, never on a command line. A null byte or a bad name is refused. A timeout kills the whole process group. The script inherits the environment of Tumult | `tumult-plugin/src/executor.rs` |
 | Process steps | The program runs without a shell. Each output stream is capped at 8 MiB | `tumult-exec/src/process.rs` |
 | Secrets | Secrets are read from environment variables or files when the run starts | `tumult-core/src/engine/config.rs` |
@@ -190,12 +192,13 @@ alerts stay in the Security tab of the repository.
 
 ## Unsafe code
 
-Outside tests there are 6 `unsafe` blocks. Each one is a Unix call to wait
+Outside tests there are 7 `unsafe` blocks. Each one is a Unix call to wait
 for a process or to signal a process group, and each has a safety comment.
 
 | File | Blocks | What for |
 |---|---|---|
 | `tumult-core/src/runner/oha.rs` | 4 | `waitid` on the oha process (3), `kill` of its process group (1) |
+| `tumult-agent-cli/src/runner.rs` | 1 | `kill` of the process group of an agent CLI |
 | `tumult-exec/src/process.rs` | 1 | `kill` of the process group of a process step |
 | `tumult-plugin/src/executor.rs` | 1 | `kill` of the process group of a script |
 

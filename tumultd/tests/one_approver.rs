@@ -1,0 +1,284 @@
+//! One admin approves a run that another user asked for, and it starts.
+//!
+//! The daemon is the real `tumultd serve`, in a process of its own, on a
+//! lake in a temporary folder and on loopback ports. Sign-in is on: an
+//! operator asks, an admin approves. The step of the run writes a file, so
+//! the test sees whether the daemon ran it.
+
+use std::fs::File;
+use std::net::TcpListener;
+use std::path::Path;
+use std::process::{Child, Command};
+use std::time::{Duration, Instant};
+
+use serde_json::{json, Value};
+use tumult_lake::{run_state, Store, TokenRow, UserRow};
+
+/// How long the daemon has to serve, and a run to end.
+const WITHIN: Duration = Duration::from_secs(60);
+
+/// The file the step of the run writes.
+const MARK: &str = "the-step-ran";
+
+/// A loopback port nobody listens on right now.
+fn free_port() -> u16 {
+    TcpListener::bind("127.0.0.1:0")
+        .and_then(|listener| listener.local_addr())
+        .expect("a free loopback port")
+        .port()
+}
+
+/// An experiment whose one step writes [`MARK`] in `dir`. Nothing binds it
+/// to an environment, so a run of it is tier T3.
+fn definition(dir: &Path) -> String {
+    format!(
+        "title: one approver
+method[1]:
+  - name: write-a-file
+    activity_type: action
+    provider:
+      type: process
+      path: touch
+      arguments[1]: \"{}\"
+rollbacks[0]:
+",
+        dir.join(MARK).display()
+    )
+}
+
+/// Make the user `name` with the role `role` in the lake; its token.
+fn add_user(lake: &Path, name: &str, role: &str) -> String {
+    let token = tumult_auth::new_token();
+    let store = Store::open(lake).expect("a lake");
+    let writer = store.writer().expect("a writer");
+    writer
+        .create_user(&UserRow {
+            id: format!("u-{name}"),
+            username: name.into(),
+            password_hash: "!".into(),
+            role: role.into(),
+            must_change: false,
+            disabled: false,
+            created_at_ns: 1,
+        })
+        .expect("a user");
+    writer
+        .create_token(&TokenRow {
+            id: format!("t-{name}"),
+            user_id: format!("u-{name}"),
+            name: name.into(),
+            token_hash: tumult_auth::sha256_hex(&token),
+            created_at_ns: 1,
+            last_used_at_ns: None,
+            revoked: false,
+            expires_at_ns: None,
+        })
+        .expect("a token");
+    token
+}
+
+/// A running `tumultd serve`.
+struct Daemon {
+    process: Child,
+    base: String,
+    http: reqwest::Client,
+}
+
+impl Daemon {
+    /// Start the daemon on the lake in `dir` and wait until it serves.
+    /// `policy` is its autopilot policy file, when it has one.
+    async fn start(dir: &Path, policy: Option<&Path>) -> Self {
+        std::fs::create_dir_all(dir.join("metrics")).expect("a metrics folder");
+        let log = File::create(dir.join("tumultd.log")).expect("a log file");
+        let http_port = free_port();
+        let mut command = Command::new(env!("CARGO_BIN_EXE_tumultd"));
+        command
+            .arg("serve")
+            .current_dir(dir)
+            .env("HOME", dir)
+            .env("TUMULT_LAKE_PATH", dir.join("lake.duckdb"))
+            .env("KRONIKA_METRICS_DIR", dir.join("metrics"))
+            .env("KRONIKA_LAKE_INTERVAL", "off")
+            .env(
+                "KRONIKA_OTLP_GRPC_ADDR",
+                format!("127.0.0.1:{}", free_port()),
+            )
+            .env("KRONIKA_OTLP_HTTP_ADDR", format!("127.0.0.1:{http_port}"))
+            .env_remove("KRONIKA_AUTOPILOT_POLICY")
+            .env_remove("KRONIKA_DB")
+            .env_remove("KRONIKA_TLS_CERT")
+            .env_remove("KRONIKA_TLS_KEY")
+            .env_remove("KRONIKA_INGEST_TOKEN")
+            .env_remove("KRONIKA_REPORT_INTERVAL")
+            .env_remove("KRONIKA_BOOTSTRAP_ADMIN_PASSWORD")
+            .env_remove("KRONIKA_BOOTSTRAP_TOKEN")
+            .env_remove("TUMULTD_EXECUTION_BINDINGS")
+            .env_remove("OTEL_EXPORTER_OTLP_ENDPOINT")
+            .env_remove("RUST_LOG")
+            .stdout(log.try_clone().expect("a log file"))
+            .stderr(log);
+        if let Some(policy) = policy {
+            command.env("KRONIKA_AUTOPILOT_POLICY", policy);
+        }
+        let mut daemon = Self {
+            process: command.spawn().expect("start tumultd"),
+            base: format!("http://127.0.0.1:{http_port}"),
+            http: reqwest::Client::new(),
+        };
+        let deadline = Instant::now() + WITHIN;
+        loop {
+            let answer = daemon
+                .http
+                .get(format!("{}/api/me", daemon.base))
+                .send()
+                .await;
+            if answer.is_ok_and(|a| a.status().is_success()) {
+                return daemon;
+            }
+            let exited = daemon.process.try_wait().expect("the daemon process");
+            assert!(exited.is_none(), "the daemon exited: {exited:?}");
+            assert!(Instant::now() < deadline, "the daemon did not serve");
+            // sleep: poll interval of a bounded wait for the daemon to serve.
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    }
+
+    async fn post(&self, path: &str, token: &str, body: &Value) -> (u16, Value) {
+        let answer = self
+            .http
+            .post(format!("{}{path}", self.base))
+            .bearer_auth(token)
+            .json(body)
+            .send()
+            .await
+            .expect("the daemon answers");
+        let status = answer.status().as_u16();
+        (status, answer.json().await.expect("a JSON answer"))
+    }
+
+    async fn run(&self, token: &str, id: &str) -> Value {
+        self.http
+            .get(format!("{}/api/runs/{id}", self.base))
+            .bearer_auth(token)
+            .send()
+            .await
+            .expect("the daemon answers")
+            .json()
+            .await
+            .expect("a JSON answer")
+    }
+
+    /// Ask for a run of [`definition`] in `dev` as `token`; it waits.
+    async fn ask(&self, token: &str, dir: &Path) -> String {
+        let toon = definition(dir);
+        let (status, registered) = self
+            .post("/api/runs/validate", token, &json!({"toon": toon}))
+            .await;
+        assert_eq!(status, 200, "{registered}");
+        let request = json!({"registry_id": registered["registry_id"], "env": "dev"});
+        let (status, asked) = self.post("/api/runs", token, &request).await;
+        assert_eq!(status, 202, "{asked}");
+        assert_eq!(asked["tier"], "T3", "{asked}");
+        assert_eq!(asked["state"], run_state::PENDING_APPROVAL, "{asked}");
+        asked["run_id"].as_str().expect("a run id").to_string()
+    }
+
+    /// The run `id` once it ended.
+    async fn ended(&self, token: &str, id: &str) -> Value {
+        let deadline = Instant::now() + WITHIN;
+        loop {
+            let detail = self.run(token, id).await;
+            let state = detail["run"]["state"].as_str().unwrap_or_default();
+            if run_state::TERMINAL.contains(&state) {
+                return detail;
+            }
+            assert!(Instant::now() < deadline, "the run did not end: {detail}");
+            // sleep: poll interval of a bounded wait for the run to end.
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    }
+}
+
+impl Drop for Daemon {
+    fn drop(&mut self) {
+        // Cleanup of a test: a daemon that is gone already is fine.
+        let _ = self.process.kill();
+        let _ = self.process.wait();
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_run_one_user_asks_for_and_one_admin_approves_starts_and_ends_in_the_lake() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let lake = dir.path().join("lake.duckdb");
+    let operator = add_user(&lake, "olga", "operator");
+    let admin = add_user(&lake, "root", "admin");
+    let daemon = Daemon::start(dir.path(), None).await;
+    let id = daemon.ask(&operator, dir.path()).await;
+    assert!(
+        !dir.path().join(MARK).exists(),
+        "nothing runs before approval"
+    );
+
+    let (status, approved) = daemon
+        .post(&format!("/api/runs/{id}/approve"), &admin, &json!({}))
+        .await;
+
+    assert_eq!(status, 200, "{approved}");
+    assert_eq!(approved["state"], run_state::QUEUED, "{approved}");
+    let done = daemon.ended(&operator, &id).await;
+    assert_eq!(done["run"]["state"], run_state::PASSED, "{done}");
+    assert!(dir.path().join(MARK).exists(), "the step ran");
+    assert!(
+        !lake.with_extension("execution-bindings.json").exists(),
+        "no bindings file was needed or written"
+    );
+
+    let reader = Store::at(&lake)
+        .read_only()
+        .expect("a reader beside the daemon");
+    let request = reader
+        .approval_request(&id)
+        .expect("a read")
+        .expect("the request");
+    assert_eq!(request["quorum_required"], 1, "{request}");
+    assert_eq!(request["requested_by"], "olga", "{request}");
+    assert!(request["consumed_at_ns"].is_number(), "{request}");
+    let decisions = reader.approval_decisions(&id).expect("a read");
+    assert_eq!(decisions.len(), 1, "{decisions:?}");
+    assert_eq!(decisions[0]["approver"], "root");
+    assert!(reader.verify_run_audit_chain(&id).expect("a read"));
+}
+
+/// The policy names limits the daemon cannot read, so it does not guess
+/// that there are none.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_autopilot_policy_that_does_not_load_holds_every_t3_approval() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let lake = dir.path().join("lake.duckdb");
+    let operator = add_user(&lake, "olga", "operator");
+    let admin = add_user(&lake, "root", "admin");
+    let policy = dir.path().join("policy.toml");
+    std::fs::write(&policy, "autopilot = [").expect("a broken policy");
+    let daemon = Daemon::start(dir.path(), Some(&policy)).await;
+    let id = daemon.ask(&operator, dir.path()).await;
+
+    let (status, answer) = daemon
+        .post(&format!("/api/runs/{id}/approve"), &admin, &json!({}))
+        .await;
+
+    assert_eq!(status, 422, "{answer}");
+    let error = answer["error"].as_str().expect("an error");
+    assert!(error.contains("KRONIKA_AUTOPILOT_POLICY"), "{answer}");
+    let waiting = daemon.run(&operator, &id).await;
+    assert_eq!(
+        waiting["run"]["state"],
+        run_state::PENDING_APPROVAL,
+        "{waiting}"
+    );
+    assert_eq!(
+        waiting["approval"]["cannot_approve"]["reason"], "autopilot_policy",
+        "{waiting}"
+    );
+    assert!(!dir.path().join(MARK).exists(), "nothing ran");
+}

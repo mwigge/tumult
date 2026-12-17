@@ -982,8 +982,6 @@ export interface ManualSignOffRow {
 export interface ManualSignOffResult {
     ok: boolean;
     status: ManualExperiment['status'];
-    signoffs_required: number;
-    signoffs_needed: number;
 }
 
 export interface ManualAuditProblem {
@@ -1098,9 +1096,6 @@ export interface ManualDetail {
     actions?: ManualAction[];
     links?: ManualLink[];
     signoffs?: ManualSignOffRow[];
-    /** The approvals the exercise type needs, and how many are still needed. */
-    signoffs_required?: number;
-    signoffs_needed?: number;
 }
 
 export interface ManualRecordInput {
@@ -1434,7 +1429,7 @@ export interface Schedule {
 /**
  * `runs.state` values. Active (can still transition): queued / validating /
  * running / stopping / pending_approval (T10); everything else is terminal,
- * including T10's `rejected` (quorum refused) and `expired` (approval TTL
+ * including T10's `rejected` (an approver refused) and `expired` (approval TTL
  * lapsed). (`RunState` above is already taken by the score-freshness enum.)
  */
 export type RunExecState =
@@ -1582,7 +1577,10 @@ export interface ApprovalRequest {
     pin_hash: string;
     env: string;
     target: string | null;
+    /** One. A run of a version before 3.1.2 may have asked for two. */
     quorum_required: number;
+    /** The role that approves it: `admin` for tier T3, else `approver`. */
+    approver_role: Role;
     requested_by: string;
     requested_at_ns: number;
     expires_at_ns: number;
@@ -1596,8 +1594,7 @@ export interface ApprovalRequest {
 
 /**
  * Why no approval can release a gated run, as the API says it: a reason a
- * client can act on (`expired`, `execution_binding`, `autopilot_policy`
- * or `approvers`) and a hint in plain words that says what to do.
+ * client can act on (`expired`, `autopilot_policy` or `approvers`) and a hint in plain words that says what to do.
  */
 export interface CannotApprove {
     reason: string;

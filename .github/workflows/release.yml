@@ -714,7 +714,7 @@ jobs:
             docker run -e TUMULT_MCP_TOKEN=replace-with-a-secret -p 3100:3100 ghcr.io/mwigge/tumult-mcp:${{ steps.version.outputs.version }}
 
             # Or start the MCP server from the CLI image
-            docker run -e TUMULT_MCP_TOKEN=replace-with-a-secret -p 3100:3100 ghcr.io/mwigge/tumult:${{ steps.version.outputs.version }} mcp serve --transport http --host 0.0.0.0
+            docker run -w /workspace -e TUMULT_MCP_TOKEN=replace-with-a-secret -p 3100:3100 ghcr.io/mwigge/tumult:${{ steps.version.outputs.version }} mcp serve --transport http --host 0.0.0.0
             ```
 
             ## Binary Downloads

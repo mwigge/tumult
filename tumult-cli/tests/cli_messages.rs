@@ -394,3 +394,15 @@ fn the_help_describes_every_argument_and_the_deprecated_migrate() {
     let migrate = text(&lab.tumult(&["store", "migrate", "-h"]).stdout);
     assert!(migrate.contains("deprecated"), "{migrate}");
 }
+
+#[test]
+fn mcp_serve_takes_its_workspace_from_the_flag_and_stops_when_it_is_no_folder() {
+    let lab = Lab::with_state("ok");
+
+    let output = lab.tumult(&["mcp", "serve", "--workspace", "no-such-folder"]);
+
+    assert_eq!(output.status.code(), Some(1), "{}", printed(&output));
+    let error = fatal_error(&output.stderr);
+    assert!(error.contains("MCP workspace"), "{error}");
+    assert!(error.contains("no-such-folder"), "{error}");
+}

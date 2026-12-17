@@ -16,9 +16,10 @@ use super::{parse_args, Dispatched, ToolOutput};
 pub(super) fn chaosgraph_query(
     handler: &TumultHandler,
     params: &CallToolRequestParams,
+    role: Option<Role>,
 ) -> Dispatched {
     let args: ChaosGraphQueryTool = parse_args(params)?;
-    let store_path = handler.confined_store_path(&args.store_path)?;
+    let store_path = handler.store_path_for(role, &args.store_path)?;
     Ok(tokio::task::block_in_place(|| {
         tools::chaosgraph_query(&store_path, &args.kind, args.filter.as_deref())
     })
@@ -30,9 +31,10 @@ pub(super) fn chaosgraph_query(
 pub(super) fn chaosgraph_neighbors(
     handler: &TumultHandler,
     params: &CallToolRequestParams,
+    role: Option<Role>,
 ) -> Dispatched {
     let args: ChaosGraphNeighborsTool = parse_args(params)?;
-    let store_path = handler.confined_store_path(&args.store_path)?;
+    let store_path = handler.store_path_for(role, &args.store_path)?;
     Ok(tokio::task::block_in_place(|| {
         tools::chaosgraph_neighbors(&store_path, &args.node_id, args.rel.as_deref(), args.depth)
     })
@@ -46,9 +48,10 @@ pub(super) fn chaosgraph_neighbors(
 pub(super) fn chaosgraph_coverage_gaps(
     handler: &TumultHandler,
     params: &CallToolRequestParams,
+    role: Option<Role>,
 ) -> Dispatched {
     let args: ChaosGraphCoverageGapsTool = parse_args(params)?;
-    let store_path = handler.confined_store_path(&args.store_path)?;
+    let store_path = handler.store_path_for(role, &args.store_path)?;
     Ok(tokio::task::block_in_place(|| {
         // The server must never take the store's write lock from a
         // read tool, so coverage gaps are always derived read-only

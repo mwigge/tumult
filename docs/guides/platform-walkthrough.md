@@ -16,7 +16,10 @@ and sign in as `admin`. The demo runs eight experiments for real, adds three
 manual records, runs one GameDay and defines three SLOs. It also makes a second user, `bob`, who
 may approve runs. You cannot approve your own run, so sign in as `bob`
 (password `demo-bob-permanent-pw`, local demo only) to approve one that
-`admin` started.
+`admin` started. `bob` has the approver role, which is enough for the four
+experiments of the GameDay in `dev`: the demo binds them. Any other run that
+injects a fault is tier T3 and needs an administrator. To try one, make a
+second admin under **Users** and approve the run as that user.
 
 ![Login page](../images/3.0/screenshots/login.png)
 
@@ -97,9 +100,11 @@ The dry run shows the exact steps and rollbacks.
 
 ![New run with a dry-run preview](../images/3.0/screenshots/runs-new.png)
 
-**3. Approval.** Every run gets a risk tier, T0 to T3. Higher tiers wait
-for another person. An administrator must first allow the experiment to
-touch its target with an [execution binding](execution-bindings.md). More in
+**3. Approval.** Every run gets a risk tier, T0 to T3. A run that injects a
+fault waits for one other person. For tier T3 that person is an administrator,
+and the approval binds the plan to its environment and target for that run.
+An [execution binding](execution-bindings.md) does the same for every run of
+a plan. More in
 [runs, approvals and roles](../architecture/runs-and-approvals.md).
 
 ![The approver reviews the request](../images/3.0/screenshots/approvals.png)

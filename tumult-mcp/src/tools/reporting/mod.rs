@@ -7,6 +7,7 @@ mod trend_table;
 pub use compliance::compliance;
 pub use trend::trend;
 
+use std::io::Write as _;
 use std::path::Path;
 
 use crate::error::ToolError;
@@ -26,7 +27,8 @@ use tumult_core::types::Journal;
 /// # Errors
 ///
 /// Returns a [`ToolError`] if the format is unknown, the journal cannot be
-/// read or serialized, or the output file cannot be written.
+/// read or serialized, or the output file cannot be written, and
+/// [`ToolError::AlreadyExists`] when there is a file at `output_path`.
 pub fn report(
     journal_path: &str,
     format: &str,
@@ -53,8 +55,7 @@ pub fn report(
     structured.insert("format".into(), serde_json::json!(format));
 
     if let Some(out) = output_path {
-        std::fs::write(out, &content)
-            .map_err(|e| ToolError::Execution(format!("failed to write report: {e}")))?;
+        write_new(out, &content)?;
         let out_str = out.display().to_string();
         structured.insert("output_path".into(), serde_json::json!(out_str));
         return Ok(StructuredReport {
@@ -69,6 +70,21 @@ pub fn report(
         text: capped,
         structured,
     })
+}
+
+/// Write the report `content` as a new file: a report replaces nothing.
+fn write_new(path: &Path, content: &str) -> Result<(), ToolError> {
+    let failed = |e: std::io::Error| {
+        if e.kind() == std::io::ErrorKind::AlreadyExists {
+            return ToolError::AlreadyExists(format!(
+                "{}; choose another output_path",
+                path.display()
+            ));
+        }
+        ToolError::Execution(format!("failed to write report: {e}"))
+    };
+    let mut file = std::fs::File::create_new(path).map_err(failed)?;
+    file.write_all(content.as_bytes()).map_err(failed)
 }
 
 /// Reports a journal left out of a directory walk, so a result computed

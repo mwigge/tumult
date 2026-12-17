@@ -200,7 +200,14 @@ pub struct Register {
     /// How the register of information binds to the peers Tumult sees.
     /// The lake does not hold it.
     pub binding: Binding,
+    /// What the file sets and Tumult no longer reads, each with what to do.
+    pub ignored: Vec<String>,
 }
+
+/// Said of an org file that asks for more than one approval of a manual
+/// record, as it could before 3.1.2.
+const SIGNOFFS_IGNORED: &str = "score.manual_required_signoffs has no effect: one person \
+     approves a manual record. Remove it from the org file";
 
 fn check_date(what: &str, date: Option<&str>) -> Result<(), RegisterError> {
     let Some(date) = date else {
@@ -390,8 +397,12 @@ fn mapping_rows(spec: &FunctionSpec) -> Vec<IctFunctionService> {
 }
 
 fn build(file: RegisterFile, org: &OrgTree) -> Result<Register, RegisterError> {
-    let params = file.score.unwrap_or_default();
+    let mut params = file.score.unwrap_or_default();
     params.validate().map_err(RegisterError::Invalid)?;
+    let mut ignored = Vec::new();
+    if !std::mem::take(&mut params.manual_required_signoffs).is_empty() {
+        ignored.push(SIGNOFFS_IGNORED.to_string());
+    }
     let mut leis = BTreeSet::new();
     for spec in &file.legal_entities {
         check_entity(spec, &mut leis)?;
@@ -418,6 +429,7 @@ fn build(file: RegisterFile, org: &OrgTree) -> Result<Register, RegisterError> {
         params,
         roi_codes,
         binding,
+        ignored,
     })
 }
 
@@ -527,7 +539,8 @@ fn check_declared(register: &Register) -> Result<(), RegisterError> {
 pub fn check_org_file(text: &str) -> Result<OrgCounts, RegisterError> {
     let (register, org) = parse_with_tree(text)?;
     check_declared(&register)?;
-    let warnings = super::roi::check::register(&register).map_err(RegisterError::Invalid)?;
+    let mut warnings = register.ignored.clone();
+    warnings.extend(super::roi::check::register(&register).map_err(RegisterError::Invalid)?);
     let functions: BTreeSet<&str> = register
         .ict
         .functions
@@ -798,6 +811,42 @@ score:
                 functions: 2,
                 warnings: Vec::new(),
             }
+        );
+    }
+
+    /// A house could ask for more than one approval of a manual record
+    /// before 3.1.2. Its org file is still read: the parameter changes
+    /// nothing, and the check warns of it.
+    #[test]
+    fn an_org_file_that_asks_for_two_approvals_is_read_as_one_that_does_not() {
+        let plain = checked_org();
+        let score = "score:\n";
+        assert!(plain.contains(score), "{plain}");
+        for asked in ["{failover: 2}", "{failover: 0, no-such-type: 99}", "{}"] {
+            let text = plain.replace(
+                score,
+                &format!("{score}  manual_required_signoffs: {asked}\n"),
+            );
+            let read = parse(&text).unwrap_or_else(|e| panic!("{asked}: {e}"));
+            assert_eq!(read.params, parse(&plain).unwrap().params, "{asked}");
+            assert_eq!(
+                read.params.canonical_json().unwrap(),
+                parse(&plain).unwrap().params.canonical_json().unwrap(),
+                "{asked}: the days stored before keep the hash of their parameters"
+            );
+        }
+
+        let text = plain.replace(
+            score,
+            &format!("{score}  manual_required_signoffs: {{failover: 2}}\n"),
+        );
+        let warnings = check_org_file(&text).unwrap().warnings;
+        assert_eq!(
+            warnings,
+            [
+                "score.manual_required_signoffs has no effect: one person approves a manual \
+              record. Remove it from the org file"
+            ]
         );
     }
 

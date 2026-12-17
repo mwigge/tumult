@@ -241,10 +241,10 @@
                 </label>
             </div>
             <p class="hint">
-                An administrator binds the reviewed execution fingerprint of each step to this
-                environment. A step without a binding waits at tier T3, and on a daemon with no
-                autopilot policy no one can approve it. Ask for the bindings before you run the
-                GameDay; an administrator can also use break-glass on a waiting step.
+                An administrator can bind the reviewed execution fingerprint of each step to this
+                environment. A step without a binding waits at tier T3 until one administrator
+                approves it. Ask for the bindings before you run the GameDay, so that its steps do
+                not wait.
             </p>
             <button
                 class="primary"

@@ -276,10 +276,15 @@ services:
       - ../demo/experiments:/demo/experiments:ro
       - ../examples:/demo/examples:ro
       - ../demo/kronika:/demo/kronika:ro
+      # One volume under two names: `tumult run` in this container writes to
+      # /journals, and the tools of the server write in their workspace.
       - demo-journals:/journals
+      - demo-journals:/demo/journals
       - demo-ssh-key:/demo/ssh-key:ro
     environment:
       TUMULT_MCP_TOKEN: ${TUMULT_MCP_TOKEN:?required - run make demo, which writes .env}
+      # The tools read and write files in this folder only.
+      TUMULT_MCP_WORKSPACE: /demo
       TUMULT_PLUGIN_PATH: /opt/tumult/plugins
       DEMO_EXPERIMENTS_DIR: /demo/experiments
       OTEL_EXPORTER_OTLP_ENDPOINT: http://tumult-collector:4317
