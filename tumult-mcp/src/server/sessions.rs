@@ -131,6 +131,8 @@ impl SessionManager for Sessions {
 #[cfg(test)]
 mod tests {
     use rmcp::model::{ErrorData, JsonRpcError};
+    use rmcp::transport::Transport;
+    use serde_json::json;
 
     use super::*;
 
@@ -176,5 +178,31 @@ mod tests {
             };
             assert_eq!(error.id, of_caller);
         }
+    }
+
+    #[tokio::test]
+    async fn a_notice_of_a_client_reaches_the_server() {
+        let message = |value| serde_json::from_value::<ClientJsonRpcMessage>(value).unwrap();
+        let sessions = Sessions::new(LocalSessionManager::default());
+        let (id, mut transport) = sessions.create_session().await.unwrap();
+        let opening = message(json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize",
+            "params": { "protocolVersion": "2025-11-25", "capabilities": {},
+                "clientInfo": { "name": "test", "version": "1" } } }));
+        let answer = async {
+            transport.receive().await.expect("the handshake");
+            let answer = json!({ "jsonrpc": "2.0", "id": 1, "result": {} });
+            let answer = serde_json::from_value(answer).unwrap();
+            transport.send(answer).await.unwrap();
+        };
+        let (opened, ()) = tokio::join!(sessions.initialize_session(&id, opening), answer);
+        opened.unwrap();
+
+        let notice = message(json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }));
+        sessions.accept_message(&id, notice).await.unwrap();
+        let received = transport.receive().await.expect("the notice");
+        assert!(
+            matches!(received, JsonRpcMessage::Notification(_)),
+            "{received:?}"
+        );
     }
 }

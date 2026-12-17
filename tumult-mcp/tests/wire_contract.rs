@@ -595,6 +595,21 @@ fn the_health_port_answers_beside_both_transports() {
 }
 
 #[test]
+fn a_session_that_its_client_ended_answers_no_more() {
+    let setup = Setup::new();
+    let http = setup.http_server(&[]);
+    let session = http.session(None);
+    let named = [("mcp-session-id", session.id.as_str())];
+    let ended = http.send(reqwest::Method::DELETE, &named, None);
+    assert!((200..300).contains(&ended.status), "{}", ended.status);
+
+    let ping = json!({ "jsonrpc": "2.0", "id": 2, "method": "ping" });
+    assert_eq!(session.post_as(None, &ping).status, 404);
+    let again = http.send(reqwest::Method::DELETE, &named, None);
+    assert_eq!(again.status, 404);
+}
+
+#[test]
 fn a_request_just_under_two_mebibytes_is_read() {
     let setup = Setup::new();
     let http = setup.http_server(&[]);
