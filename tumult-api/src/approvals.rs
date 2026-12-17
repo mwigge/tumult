@@ -4,7 +4,7 @@
 //!
 //! Gated runs (tiers T1–T3, classified at request time by `POST /api/runs`)
 //! wait in `pending_approval` with a canonical pin and a TTL. One approval
-//! releases a run. Who may give it is the rule of [`crate::release`]: never
+//! releases a run. Who may give it is the rule of `crate::release`: never
 //! the one who asked (the writer refuses that too), and an admin for T3.
 //!
 //! A T3 run without an execution binding is bound by its approval: the pin

@@ -271,7 +271,7 @@ pub enum GateOutcome {
 ///
 /// The verdict of the gate is for a decision of the autopilot: it enacts
 /// only a playbook. A run that a person asked for has none, so this reads
-/// the rules and leaves out [`RULES_OF_AUTONOMY`].
+/// the rules and leaves out those that limit only the autopilot.
 ///
 /// `policy` is `None` on a daemon without `KRONIKA_AUTOPILOT_POLICY`. It has
 /// no limits to apply, so only an SLO in freeze holds the run.
