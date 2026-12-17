@@ -182,6 +182,6 @@ The fixed catalogue is enforced by the API and the runner; prompts cannot dispat
 
 The browser boundary rejects foreign hosts and cross-origin mutation, requires an existing session and explicit arming, limits actual request bytes, and uses a restrictive content-security policy. Keys are memory-only, scoped to a browser session, absent from status/evidence, and removed from echoed model output. Tutor calls have concurrency, rate, body, token and whole-request time limits. These controls were exercised in tests; this is not a penetration-test certification.
 
-The audits of the lab cover its Python and npm dependencies only. They do not mean the bundled Tumult binary or the base image is free of known flaws. The advisories the bundled Tumult release accepts are in its [release notes](https://github.com/mwigge/tumult/releases/tag/v3.1.0).
+The audits of the lab cover its Python and npm dependencies only. They do not mean the bundled Tumult binary or the base image is free of known flaws. The advisories the bundled Tumult release accepts are in its [release notes](https://github.com/mwigge/tumult/releases/tag/v3.1.1).
 
 This remains a shared local workstation sandbox. It has no customer accounts or tenant isolation. Faults model application responses and simulated dependencies; the results do not establish kernel/network behavior, real database resilience, statistical service objectives, or production readiness.

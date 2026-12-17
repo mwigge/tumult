@@ -1,7 +1,7 @@
 #!/usr/bin/env sh
 set -eu
 cd "$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)"
-: "${TUMULT_TEST_BIN:?Set TUMULT_TEST_BIN to the absolute path of a verified Tumult 3.1.0 Linux binary}"
+: "${TUMULT_TEST_BIN:?Set TUMULT_TEST_BIN to the absolute path of a verified Tumult 3.1.1 Linux binary}"
 .venv/bin/ruff check agent scripts tests targets
 .venv/bin/black --check --workers 1 agent scripts tests targets
 .venv/bin/mypy agent scripts
