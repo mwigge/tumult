@@ -20,8 +20,6 @@ const shown = (props: Record<string, unknown>) =>
             experimentId: 'rec-1',
             status: 'submitted',
             signoffs: [approval],
-            required: 2,
-            needed: 1,
             actor: 'carol',
             canReview: true,
             ...props,
@@ -29,9 +27,9 @@ const shown = (props: Record<string, unknown>) =>
     }).body;
 
 describe('the sign-off of a record', () => {
-    it('says how many sign-offs are still needed, and takes one with a note', () => {
+    it('says the record waits for one approval, and takes it with a note', () => {
         const html = shown({});
-        expect(html).toContain('1 of 2 approvals. 1 more sign-off needed.');
+        expect(html).toContain('Waits for one approval.');
         expect(html).toContain('Sign-off note');
         expect(html).toContain('>Approve<');
         expect(html).toContain('>Reject<');
@@ -45,8 +43,8 @@ describe('the sign-off of a record', () => {
     });
 
     it('takes no sign-off once the record is verified', () => {
-        const html = shown({ status: 'verified', signoffs: [approval, approval], needed: 0 });
-        expect(html).toContain('Verified with 2 of 2 approvals.');
+        const html = shown({ status: 'verified', signoffs: [approval] });
+        expect(html).toContain('Verified with 1 approval.');
         expect(html).not.toContain('>Approve<');
     });
 
@@ -57,7 +55,7 @@ describe('the sign-off of a record', () => {
     });
 
     it('takes no sign-off before the record is submitted', () => {
-        const html = shown({ status: 'draft', signoffs: [], needed: 2 });
+        const html = shown({ status: 'draft', signoffs: [] });
         expect(html).not.toContain('>Approve<');
         expect(html).toContain('A record is signed off once it is submitted.');
     });

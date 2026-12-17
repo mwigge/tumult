@@ -104,7 +104,7 @@ test('a TLPT is recorded with its remediation plan and a retest, and signed off'
     await test.step('another user signs it off, and its audit trail verifies', async () => {
         await actAs(page, 'bob');
         await page.getByRole('button', { name: 'Approve' }).click();
-        await expect(page.getByText('Approved. Verified with 1 of 1 approvals.')).toBeVisible();
+        await expect(page.getByText('Approved. Verified with 1 approval.')).toBeVisible();
         await page.getByRole('button', { name: 'Verify audit trail' }).click();
         await expect(page.getByTestId('audit-verdict')).toContainText(
             'Audit trail ok: no problem found.',
