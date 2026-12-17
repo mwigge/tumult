@@ -31,12 +31,15 @@ FROM debian:bookworm-slim AS runtime
 # on port 80 does not stop the build. This base has no CA certificates, so
 # the bundle of the Rust image (the same Debian) comes first; the package
 # ca-certificates then writes it again. A download that fails, or stalls
-# for 30 seconds, is tried again, up to 5 times.
+# for 30 seconds, is tried again, up to 5 times. apt-get upgrade takes the
+# Debian security updates of the build day: the release scans the image
+# and stops on a flaw that has a fix.
 COPY --from=rust:1.92.0-bookworm /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 RUN printf '%s\n' 'Acquire::Retries "5";' 'Acquire::http::Timeout "30";' \
         'Acquire::https::Timeout "30";' > /etc/apt/apt.conf.d/80-network \
     && sed -i 's|http://|https://|g' /etc/apt/sources.list.d/debian.sources \
     && apt-get update \
+    && apt-get upgrade -y \
     && apt-get install -y --no-install-recommends curl ca-certificates \
         docker.io openssh-client wget psmisc procps stress-ng tini \
     && rm -rf /var/lib/apt/lists/* \

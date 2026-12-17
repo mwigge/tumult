@@ -3119,6 +3119,27 @@ CA_BASES = ("rust:", "python:", "python@")
 CA_BUNDLE = "/etc/ssl/certs/ca-certificates.crt"
 
 
+# The images a release publishes. Its trivy scan stops on a known flaw of
+# high or critical severity that has a fix.
+RELEASED_IMAGES = ("docker/Dockerfile.tumult", "docker/Dockerfile.tumultd")
+
+
+class ReleasedImageTests(unittest.TestCase):
+    """A released image takes the Debian security updates of its build day."""
+
+    def test_the_runtime_of_a_released_image_upgrades_its_debian_packages(self):
+        for name in RELEASED_IMAGES:
+            stages = dockerfile_stages(ROOT / name)
+            _, lines = stages[-1]
+            runs = " ".join(line for line in lines if line.startswith("RUN "))
+            with self.subTest(image=name):
+                self.assertIn("apt-get upgrade -y", runs)
+                update = runs.index("apt-get update")
+                upgrade = runs.index("apt-get upgrade -y")
+                self.assertLess(update, upgrade)
+                self.assertLess(upgrade, runs.index("rm -rf /var/lib/apt/lists/*"))
+
+
 class AptTests(unittest.TestCase):
     """An image build reads Debian over HTTPS, so a network that slows or
     blocks plain HTTP on port 80 does not stop it."""
