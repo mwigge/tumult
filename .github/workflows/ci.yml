@@ -197,6 +197,18 @@ jobs:
           TUMULT_BIN: ${{ github.workspace }}/target/debug/tumult
           TUMULTD_BIN: ${{ github.workspace }}/target/debug/tumultd
         run: npm run test:live
+      # The official conformance suite of the MCP standard, pinned by its
+      # lock file, against the MCP server of this build: once for each
+      # revision the server is held to. Its scripts folder lists each failure
+      # it may show, with the reason.
+      - name: MCP conformance suite
+        working-directory: scripts/mcp-conformance
+        env:
+          TUMULT_MCP_BIN: ${{ github.workspace }}/target/debug/tumult-mcp
+        run: |
+          npm ci --ignore-scripts
+          npm audit --audit-level=moderate
+          bash run.sh
       - name: Show disk use after the test build
         if: always()
         run: df -h /

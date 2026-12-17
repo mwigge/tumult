@@ -71,12 +71,14 @@ updates:
       - dependencies
       - ci
 
-  # The web UI, the pages of the labs and the diagram tools of the docs.
+  # The web UI, the pages of the labs, the diagram tools of the docs and the
+  # conformance suite of the MCP standard.
   - package-ecosystem: npm
     directories:
       - /web
       - /chaos-lab
       - /scripts/diagrams
+      - /scripts/mcp-conformance
     schedule:
       interval: weekly
       day: monday

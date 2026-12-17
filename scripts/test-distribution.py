@@ -3725,10 +3725,13 @@ class WorkflowSecurityTests(unittest.TestCase):
                 self.assertEqual(writes, {})
 
     def test_npm_audits_the_packages_of_every_lock_file(self):
-        # The web UI, the pages of the labs and the diagram tools, each at
-        # the level of the web UI.
+        # The web UI, the pages of the labs, the diagram tools and the MCP
+        # conformance suite, each at the level of the web UI.
         locks = {str(Path(lock).parent) for lock in files_named(r"package-lock\.json")}
-        self.assertEqual(locks, {"web", "chaos-lab", "scripts/diagrams"})
+        self.assertEqual(
+            locks,
+            {"web", "chaos-lab", "scripts/diagrams", "scripts/mcp-conformance"},
+        )
         self.assertLessEqual(locks, npm_audited_folders())
 
     def test_a_push_to_main_does_not_cancel_the_weekly_scan(self):
