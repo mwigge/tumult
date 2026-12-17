@@ -400,7 +400,7 @@ impl NativeExecutorRegistry {
                 executor.functions(),
             ));
         }
-        refuse_operator_settings(plugin, args.keys())?;
+        refuse_operator_settings(plugin, args)?;
         executor.execute(function, args).await
     }
 }

@@ -94,7 +94,7 @@ impl Bench {
         }
         for (tool, then) in STAND_INS {
             let body = format!("#!/bin/sh\necho \"{tool} $*\" >> \"$CALLS\"\n{then}\n");
-            write_executable(&root.join("bin").join(tool), &body);
+            write_executable(root.join("bin").join(tool), &body);
         }
         // A cluster that nothing answers for.
         std::fs::write(root.join("kubeconfig"), KUBECONFIG).expect("kubeconfig");
@@ -159,46 +159,35 @@ impl Bench {
         let _ = std::fs::remove_file(self.path("calls"));
         calls.lines().map(str::to_string).collect()
     }
+}
 
-    /// Run one step of a bundled script plugin.
-    pub fn script(
-        &self,
-        plugin: &str,
-        function: &str,
-        arguments: &[(&str, &str)],
-    ) -> ActivityOutcome {
-        self.script_with(&ProviderExecutor::new(), plugin, function, arguments)
-    }
+/// Run one step of a bundled script plugin.
+pub fn script(plugin: &str, function: &str, arguments: &[(&str, &str)]) -> ActivityOutcome {
+    script_with(&ProviderExecutor::new(), plugin, function, arguments)
+}
 
-    /// Run one step of a bundled script plugin with `executor`.
-    pub fn script_with(
-        &self,
-        executor: &ProviderExecutor,
-        plugin: &str,
-        function: &str,
-        arguments: &[(&str, &str)],
-    ) -> ActivityOutcome {
-        executor.execute(&step(Provider::Script {
-            plugin: plugin.into(),
-            function: function.into(),
-            arguments: values(arguments),
-            timeout_s: Some(20.0),
-        }))
-    }
+/// Run one step of a bundled script plugin with `executor`.
+pub fn script_with(
+    executor: &ProviderExecutor,
+    plugin: &str,
+    function: &str,
+    arguments: &[(&str, &str)],
+) -> ActivityOutcome {
+    executor.execute(&step(Provider::Script {
+        plugin: plugin.into(),
+        function: function.into(),
+        arguments: values(arguments),
+        timeout_s: Some(20.0),
+    }))
+}
 
-    /// Run one step of a native plugin.
-    pub fn native(
-        &self,
-        plugin: &str,
-        function: &str,
-        arguments: &[(&str, &str)],
-    ) -> ActivityOutcome {
-        ProviderExecutor::new().execute(&step(Provider::Native {
-            plugin: plugin.into(),
-            function: function.into(),
-            arguments: values(arguments),
-        }))
-    }
+/// Run one step of a native plugin.
+pub fn native(plugin: &str, function: &str, arguments: &[(&str, &str)]) -> ActivityOutcome {
+    ProviderExecutor::new().execute(&step(Provider::Native {
+        plugin: plugin.into(),
+        function: function.into(),
+        arguments: values(arguments),
+    }))
 }
 
 impl Drop for Bench {

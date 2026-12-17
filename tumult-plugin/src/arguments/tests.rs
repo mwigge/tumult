@@ -62,7 +62,7 @@ fn an_argument_has_one_rule_and_its_name_is_in_small_letters() {
 fn the_refusal_of_a_setting_names_the_argument_and_the_variable() {
     let given = arguments(&[("K6_Binary", "/usr/bin/secret"), ("k6_vus", "3")]);
 
-    let refused = refuse_operator_settings("tumult-loadtest", given.keys()).unwrap_err();
+    let refused = refuse_operator_settings("tumult-loadtest", &given).unwrap_err();
 
     assert_eq!(
         refused.to_string(),
@@ -75,7 +75,7 @@ fn the_refusal_of_a_setting_names_the_argument_and_the_variable() {
 fn a_setting_of_one_plugin_is_a_plain_argument_of_another() {
     let given = arguments(&[("k6_binary", "x"), ("image", "y")]);
 
-    assert_eq!(refuse_operator_settings("other", given.keys()), Ok(()));
+    assert_eq!(refuse_operator_settings("other", &given), Ok(()));
     assert_eq!(arguments_of_a_step("other", &given), Ok(given));
 }
 

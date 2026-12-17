@@ -11,6 +11,7 @@
 
 use std::collections::HashMap;
 use std::ffi::OsString;
+use std::hash::BuildHasher;
 use std::path::{Path, PathBuf};
 
 use thiserror::Error;
@@ -130,22 +131,22 @@ pub struct ArgumentRefused {
     pub reason: String,
 }
 
-/// Refuse the arguments called `names` that only the operator sets for
-/// `plugin`. A name is compared in capitals, as the script gets it.
+/// Refuse the arguments that only the operator sets for `plugin`. A name is
+/// compared in capitals, as the script gets it.
 ///
 /// # Errors
 ///
 /// Returns [`ArgumentRefused`] for the first such argument. It names the
 /// variables that the operator sets.
-pub fn refuse_operator_settings<'a>(
+pub fn refuse_operator_settings<V, S: BuildHasher>(
     plugin: &str,
-    names: impl Iterator<Item = &'a String> + Clone,
+    arguments: &HashMap<String, V, S>,
 ) -> Result<(), ArgumentRefused> {
     for rule in rules_of(plugin) {
         let Bound::Operator(settings) = rule.bound else {
             continue;
         };
-        if let Some(name) = given(rule, names.clone()) {
+        if let Some(name) = given(rule, arguments.keys()) {
             return Err(ArgumentRefused {
                 argument: name.clone(),
                 reason: format!(
@@ -165,11 +166,11 @@ pub fn refuse_operator_settings<'a>(
 /// # Errors
 ///
 /// Returns [`ArgumentRefused`] for the first argument that its rule refuses.
-pub fn check_arguments(
+pub fn check_arguments<S: BuildHasher>(
     plugin: &str,
-    arguments: &HashMap<String, String>,
+    arguments: &HashMap<String, String, S>,
 ) -> Result<(), ArgumentRefused> {
-    refuse_operator_settings(plugin, arguments.keys())?;
+    refuse_operator_settings(plugin, arguments)?;
     let filled = arguments
         .iter()
         .filter(|(_, value)| !value.contains("${"))
@@ -190,13 +191,17 @@ pub fn check_arguments(
 ///
 /// Returns [`ArgumentRefused`] for the first argument that its rule refuses,
 /// or that names a file when the folder cannot be made.
-pub fn arguments_of_a_step(
+pub fn arguments_of_a_step<S: BuildHasher>(
     plugin: &str,
-    arguments: &HashMap<String, String>,
+    arguments: &HashMap<String, String, S>,
 ) -> Result<HashMap<String, String>, ArgumentRefused> {
-    refuse_operator_settings(plugin, arguments.keys())?;
+    refuse_operator_settings(plugin, arguments)?;
+    let given = arguments
+        .iter()
+        .map(|(name, value)| (name.clone(), value.clone()))
+        .collect();
     let folder = files_folder();
-    settled_arguments(plugin, arguments.clone(), &|file| {
+    settled_arguments(plugin, given, &|file| {
         let path = settled_file(file, folder.as_deref())?;
         if let Some(folder) = &folder {
             make_private_folder(folder).map_err(|error| {

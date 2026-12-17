@@ -98,7 +98,7 @@ fn a_file_outside_the_folder_for_files_is_refused_and_keeps_its_text() {
             let mut arguments = others.to_vec();
             arguments.push((argument, &value));
 
-            let outcome = bench.script(plugin, function, &arguments);
+            let outcome = bench::script(plugin, function, &arguments);
 
             let name = format!("{plugin}::{function} {argument} {}", short(&bench, &value));
             let text = std::fs::read_to_string(bench.path("theirs")).unwrap_or_default();
@@ -146,7 +146,7 @@ fn a_state_folder_outside_the_folder_for_files_is_refused_and_keeps_its_files() 
         let none = [("drain_workers", "0"), ("rng_workers", "0")];
         let arguments = [none[0], none[1], ("tw_state_dir", folder.as_str())];
 
-        let outcome = bench.script("tumult-timewarp", function, &arguments);
+        let outcome = bench::script("tumult-timewarp", function, &arguments);
 
         for file in theirs {
             if std::fs::read_to_string(bench.path(file)).unwrap_or_default() != KEPT {
@@ -164,12 +164,12 @@ fn the_files_of_a_run_are_in_the_folder_for_files_of_the_home() {
     let bench = Bench::new();
     let orders = ("pg_database", "orders");
 
-    let backup = bench.script(
+    let backup = bench::script(
         "tumult-db-postgres",
         "backup",
         &[orders, ("backup_path", "orders.dump")],
     );
-    let markers = bench.script(
+    let markers = bench::script(
         "tumult-db-postgres",
         "write-markers",
         &[
@@ -178,7 +178,7 @@ fn the_files_of_a_run_are_in_the_folder_for_files_of_the_home() {
             ("ledger_path", "orders.ledger"),
         ],
     );
-    let lost = bench.script(
+    let lost = bench::script(
         "tumult-db-postgres",
         "markers-lost",
         &[orders, ("ledger_path", "orders.ledger")],
@@ -203,7 +203,7 @@ fn the_operator_names_the_folder_for_files() {
         let _ = std::fs::remove_file(bench.path("backups/orders.dump"));
         let arguments = [("pg_database", "orders"), ("backup_path", path)];
 
-        let outcome = bench.script("tumult-db-postgres", "backup", &arguments);
+        let outcome = bench::script("tumult-db-postgres", "backup", &arguments);
 
         assert!(outcome.success, "{outcome:?}");
         let text = std::fs::read_to_string(bench.path("backups/orders.dump"));
@@ -217,13 +217,13 @@ fn k6_stop_removes_the_pid_file_of_k6_start() {
     bench.write("load.js", "");
     let pidfile = ("k6_pidfile", "load.pid");
 
-    let start = bench.script(
+    let start = bench::script(
         "tumult-loadtest",
         "k6-start",
         &[("k6_script", "load.js"), pidfile],
     );
     let written = bench.path(".tumult/files/load.pid").exists();
-    let stop = bench.script("tumult-loadtest", "k6-stop", &[pidfile]);
+    let stop = bench::script("tumult-loadtest", "k6-stop", &[pidfile]);
 
     assert!(start.success && written, "{start:?}");
     assert!(stop.success, "{stop:?}");
@@ -242,7 +242,7 @@ fn k6_stop_keeps_a_pid_file_that_k6_start_did_not_write() {
     for text in ["not a process id\n", "4194304999\n", &ours, ""] {
         let file = bench.write(".tumult/files/other.pid", text);
 
-        let outcome = bench.script("tumult-loadtest", "k6-stop", &[("k6_pidfile", "other.pid")]);
+        let outcome = bench::script("tumult-loadtest", "k6-stop", &[("k6_pidfile", "other.pid")]);
 
         assert_eq!(
             std::fs::read_to_string(&file).ok().as_deref(),
@@ -266,7 +266,7 @@ fn an_output_of_k6_that_can_write_a_file_of_its_own_choice_is_refused() {
     for output in [page.as_str(), "csv", "some-extension=x", "JSON=x"] {
         let arguments = [("k6_script", "load.js"), ("k6_out", output)];
 
-        let outcome = bench.script("tumult-loadtest", "k6-start", &arguments);
+        let outcome = bench::script("tumult-loadtest", "k6-start", &arguments);
 
         assert!(!outcome.success, "{output}: {outcome:?}");
         let error = outcome.error.unwrap_or_default();
@@ -286,7 +286,7 @@ fn an_output_of_k6_that_writes_no_file_still_reaches_k6() {
     ] {
         let arguments = [("k6_script", "load.js"), ("k6_out", output)];
 
-        let outcome = bench.script("tumult-loadtest", "k6-start", &arguments);
+        let outcome = bench::script("tumult-loadtest", "k6-start", &arguments);
 
         assert!(outcome.success, "{output}: {outcome:?}");
         let calls = bench.calls();

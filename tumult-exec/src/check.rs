@@ -142,7 +142,7 @@ fn steps_that_cannot_run(
                     ..
                 } => {
                     let arguments = executor.script_arguments(arguments);
-                    script_fault(scripts, plugin, function, arguments)
+                    script_fault(scripts, plugin, function, &arguments)
                 }
                 Provider::Process { .. } => None,
             };
@@ -194,7 +194,7 @@ fn native_fault(
             executor.functions().join(", ")
         ));
     }
-    refuse_operator_settings(plugin, arguments.keys())
+    refuse_operator_settings(plugin, arguments)
         .err()
         .map(|refused| format!("{plugin}::{function}: {refused}"))
 }
@@ -206,7 +206,7 @@ fn script_fault(
     scripts: &[DiscoveredPlugin],
     plugin: &str,
     function: &str,
-    arguments: HashMap<String, String>,
+    arguments: &HashMap<String, String>,
 ) -> Option<String> {
     let Some(found) = scripts.iter().find(|p| p.manifest.name == plugin) else {
         let available: Vec<&str> = scripts.iter().map(|p| p.manifest.name.as_str()).collect();
@@ -227,9 +227,9 @@ fn script_fault(
         ));
     };
     check_script_path(&found.root.join(script), &found.root)
-        .and_then(|()| check_argument_names(&arguments))
+        .and_then(|()| check_argument_names(arguments))
         .map_err(|refused| refused.to_string())
-        .and_then(|()| check_arguments(plugin, &arguments).map_err(|refused| refused.to_string()))
+        .and_then(|()| check_arguments(plugin, arguments).map_err(|refused| refused.to_string()))
         .err()
         .map(|refused| format!("{plugin}::{function}: {refused}"))
 }

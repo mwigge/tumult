@@ -131,7 +131,7 @@ fn an_argument_that_names_a_program_or_an_image_is_refused_and_starts_nothing() 
         let mut arguments = step.others.to_vec();
         arguments.push((step.argument, &step.value));
 
-        let outcome = bench.script(step.plugin, step.function, &arguments);
+        let outcome = bench::script(step.plugin, step.function, &arguments);
 
         let name = format!("{}::{} {}", step.plugin, step.function, step.argument);
         if started(&bench) {
@@ -150,7 +150,7 @@ fn the_operator_names_the_program_or_the_image_in_the_environment() {
     for step in steps_that_start_what_an_argument_names(&bench) {
         bench.env.set(step.variable, &step.value);
 
-        let outcome = bench.script(step.plugin, step.function, step.others);
+        let outcome = bench::script(step.plugin, step.function, step.others);
 
         assert!(
             started(&bench),
@@ -173,7 +173,7 @@ fn the_name_of_the_argument_is_read_as_the_script_gets_it() {
     for name in ["K6_BINARY", "K6_Binary", "k6_b\u{131}nary"] {
         let arguments = [("k6_script", "load.js"), (name, program.as_str())];
 
-        let outcome = bench.script("tumult-loadtest", "k6-start", &arguments);
+        let outcome = bench::script("tumult-loadtest", "k6-start", &arguments);
 
         assert!(!bench.planted_ran(), "{name} named the program");
         assert!(refused(&outcome, name, "TUMULT_K6_BINARY"), "{outcome:?}");
@@ -188,7 +188,7 @@ fn the_injected_values_of_an_experiment_set_no_operator_setting() {
     let injected = HashMap::from([("TUMULT_K6_BINARY".to_string(), program)]);
     let executor = ProviderExecutor::with_injected_env(injected);
 
-    let outcome = bench.script_with(
+    let outcome = bench::script_with(
         &executor,
         "tumult-loadtest",
         "k6-start",
@@ -215,7 +215,7 @@ fn a_configuration_value_and_a_secret_set_no_operator_setting() {
     env.extend(build_secret_env(&flatten_secrets(&secrets)).0);
     let executor = ProviderExecutor::with_injected_env(env);
 
-    let outcome = bench.script_with(
+    let outcome = bench::script_with(
         &executor,
         "tumult-loadtest",
         "k6-start",
@@ -232,11 +232,11 @@ fn a_configuration_value_and_a_secret_set_no_operator_setting() {
 
 #[test]
 fn the_image_of_a_kubernetes_fault_is_refused_and_names_both_settings() {
-    let bench = Bench::new();
+    let _bench = Bench::new();
     for function in ["pod_network_latency", "pod_stress"] {
         let arguments = [("namespace", "lab"), ("pod", "web-0"), ("image", IMAGE)];
 
-        let outcome = bench.native("tumult-kubernetes", function, &arguments);
+        let outcome = bench::native("tumult-kubernetes", function, &arguments);
 
         for variable in ["TUMULT_K8S_NETEM_IMAGE", "TUMULT_K8S_STRESS_IMAGE"] {
             assert!(refused(&outcome, "image", variable), "{outcome:?}");
@@ -251,7 +251,7 @@ fn a_container_name_that_reads_as_an_option_starts_no_pumba() {
     for action in PUMBA_ACTIONS {
         let option = format!("--stress-image={IMAGE}");
 
-        let outcome = bench.script("tumult-pumba", action, &[("container", &option)]);
+        let outcome = bench::script("tumult-pumba", action, &[("container", &option)]);
 
         let calls = bench.calls();
         let error = outcome.error.unwrap_or_default();
@@ -266,7 +266,7 @@ fn a_container_name_that_reads_as_an_option_starts_no_pumba() {
 fn a_pattern_of_container_names_still_reaches_pumba() {
     let bench = Bench::new();
     for action in PUMBA_ACTIONS {
-        let outcome = bench.script("tumult-pumba", action, &[("container", "re2:^web-[0-9]+$")]);
+        let outcome = bench::script("tumult-pumba", action, &[("container", "re2:^web-[0-9]+$")]);
 
         assert!(outcome.success, "{action}: {outcome:?}");
         let calls = bench.calls();
@@ -280,7 +280,7 @@ fn k6_gets_no_other_binary_for_an_extension() {
     bench.write("load.js", "");
     bench.env.set("K6_BINARY_PROVISIONING", "true");
 
-    let outcome = bench.script("tumult-loadtest", "k6-start", &[("k6_script", "load.js")]);
+    let outcome = bench::script("tumult-loadtest", "k6-start", &[("k6_script", "load.js")]);
 
     assert!(outcome.success, "{outcome:?}");
     let calls = bench.calls();
