@@ -135,8 +135,10 @@ as data, never as shell code:
   line, so it takes a value whose first line alone is good.
 - Put a value in SQL, a config file or a `sed` program only after such a
   check.
-- When a value is a command on purpose, say so in the README. Give it to
-  the shell that runs it as one argument.
+- Never start a program, an image or a command that a `TUMULT_*` value
+  names: an experiment sets those values. Read such a name from a variable
+  with another first word, such as `NGINX_TOOL`. Only the operator can set
+  that one.
 
 ## 4. Test it
 

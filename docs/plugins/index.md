@@ -68,6 +68,45 @@ it got:
 invalid argument `replicas`: expected a whole number from -2147483648 to 2147483647, got the text "3"
 ```
 
+## What only the operator names
+
+A few values name a program, a command or an image that a plugin starts. An
+experiment cannot set them. The operator sets them in the environment of
+Tumult: the shell of `tumult run`, or the service of the daemon or the MCP
+server.
+
+| Variable | What it names | Default |
+|---|---|---|
+| `TUMULT_K6_BINARY` | The k6 of [tumult-loadtest](tumult-loadtest.md) and of the `load` section | `k6` |
+| `TUMULT_KAFKA_DIR` | The folder of the tools of [tumult-kafka](tumult-kafka.md) | `/opt/kafka` |
+| `TUMULT_FAKETIME_CMD` | The command that `skew-clock` of [tumult-timewarp](tumult-timewarp.md) runs | `date -u +%s` |
+| `TUMULT_TARGET_CMD` | The command that `clock-offset` of tumult-timewarp runs in its target | `date -u +%s` |
+| `TUMULT_PUMBA_IMAGE`, `TUMULT_STRESS_IMAGE` | The images of [tumult-pumba](tumult-pumba.md#images) | Pinned by digest |
+| `TUMULT_K8S_NETEM_IMAGE`, `TUMULT_K8S_STRESS_IMAGE` | The images of [tumult-kubernetes](tumult-kubernetes.md#images) | See there |
+
+A step that gives one of them as an argument is refused before the run:
+
+```text
+invalid argument `k6_binary`: only the operator names what this plugin starts. Remove it from the experiment, and set TUMULT_K6_BINARY in the environment of Tumult
+```
+
+## Files of a step
+
+Some arguments name a file or a folder that a step writes, reads or
+removes. It stays inside one folder, `~/.tumult/files`. The operator sets
+another one in `TUMULT_FILES_DIR`.
+
+| Plugin | Arguments |
+|---|---|
+| `tumult-db-postgres` | `backup_path`, `ledger_path` |
+| `tumult-loadtest` | `k6_pidfile`, `k6_out`, `k6_results` |
+| `tumult-timewarp` | `tw_state_dir` |
+
+A plain name such as `orders.dump` starts in that folder. A full path must
+lead into it. Any other path is refused before the run, also when a link
+leads outside. In a container, name a folder on a volume when a file must
+outlive the container.
+
 ## Where Tumult finds script plugins
 
 Tumult looks in these folders, in this order. When two plugins have the
