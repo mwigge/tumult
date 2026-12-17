@@ -29,13 +29,15 @@ impl Fenced {
         let ran_outside = tmp.path().join("ran-outside");
         crate::tools::test_support::write_marking_experiment(&workspace, &ran_inside);
         crate::tools::test_support::write_marking_experiment(&outside, &ran_outside);
-        // A k6 that only writes down its arguments.
-        let k6 = tumult_test_utils::fake_bin(
-            tmp.path(),
-            "k6",
-            &format!("echo \"$@\" >> '{}'", tmp.path().join("k6.log").display()),
-        );
-        env.set("TUMULT_K6_BINARY", k6);
+        // A k6 and an oha that only write down their arguments.
+        for (tool, setting) in [("k6", "TUMULT_K6_BINARY"), ("oha", "TUMULT_OHA_BINARY")] {
+            let log = tmp.path().join(format!("{tool}.log"));
+            let script = format!("echo \"$@\" >> '{}'", log.display());
+            env.set(
+                setting,
+                tumult_test_utils::fake_bin(tmp.path(), tool, &script),
+            );
+        }
         Self {
             workspace,
             outside,
@@ -46,8 +48,9 @@ impl Fenced {
         }
     }
 
-    fn k6_log(&self) -> PathBuf {
-        self.workspace.with_file_name("k6.log")
+    /// What the load tool `tool` writes down when it starts.
+    fn log_of(&self, tool: &str) -> PathBuf {
+        self.workspace.with_file_name(format!("{tool}.log"))
     }
 
     /// Write `content` as `day.gameday.toon` and run it.
@@ -70,7 +73,8 @@ impl Fenced {
     /// and no load started, and no journal was written.
     fn assert_nothing_ran(&self, result: &CallToolResult, because: &str) {
         let text = result_text(result);
-        for started in [&self.ran_inside, &self.ran_outside, &self.k6_log()] {
+        let [k6, oha] = ["k6", "oha"].map(|tool| self.log_of(tool));
+        for started in [&self.ran_inside, &self.ran_outside, &k6, &oha] {
             assert!(!started.exists(), "{} is there: {text}", started.display());
         }
         assert_eq!(result.is_error, Some(true), "{text}");
@@ -166,7 +170,7 @@ async fn a_load_script_of_a_gameday_starts_at_the_workspace() {
         .run_day(&day(&load("k6", "k6/load.js"), &["test.toon"]))
         .await;
 
-    let log = std::fs::read_to_string(fenced.k6_log()).expect("k6 was started");
+    let log = std::fs::read_to_string(fenced.log_of("k6")).expect("k6 was started");
     let script = script.canonicalize().unwrap();
     assert!(
         log.trim_end().ends_with(script.to_str().unwrap()),
@@ -182,6 +186,19 @@ async fn a_gameday_whose_oha_load_names_no_web_address_runs_nothing() {
             .run_day(&day(&load("oha", script), &["test.toon"]))
             .await;
         fenced.assert_nothing_ran(&result, &format!("load script {script}"));
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_oha_load_of_a_gameday_takes_an_http_and_an_https_address() {
+    let fenced = Fenced::new();
+    for address in ["http://shop.invalid/", "https://shop.invalid/"] {
+        fenced
+            .run_day(&day(&load("oha", address), &["test.toon"]))
+            .await;
+
+        let log = std::fs::read_to_string(fenced.log_of("oha")).expect("oha was started");
+        assert!(log.trim_end().ends_with(address), "oha got: {log}");
     }
 }
 
