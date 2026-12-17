@@ -92,6 +92,21 @@ of its window (at most 30 seconds); `TUMULT_OHA_REQUEST_TIMEOUT_S` sets
 another limit. The error rate counts transport errors and answers outside
 2xx and 3xx.
 
+## A k6 script with an extension
+
+k6 can fetch another k6 binary when a script imports an extension, such as
+`k6/x/sql`. Tumult turns that off: a script never brings a program of its
+own. Build a k6 with the extension and name it in `TUMULT_K6_BINARY`.
+
+`examples/k6/pg-load.js` needs the SQL extension. `examples/pg-load-chaos.toon`
+and the PostgreSQL GameDay use that script. With Go 1.26 or newer:
+
+```bash
+sh examples/k6/build-k6.sh "$HOME/k6-sql"
+export TUMULT_K6_BINARY="$HOME/k6-sql"
+tumult run examples/pg-load-chaos.toon
+```
+
 ## What the load does to the run
 
 | The load | The run |

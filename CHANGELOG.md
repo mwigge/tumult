@@ -15,6 +15,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 - The release workflow publishes the images and the GitHub release when the three Linux builds pass, even if GitHub gives the macOS builds no runner, once the repository variable `RELEASE_LINUX_ONLY` names the tag. The rule is three failed macOS attempts in a release first. The release notes then say that the macOS binaries come with the next release, and the CHANGELOG section of that release says that it has none because GitHub had no macOS runner.
 - The standalone chaos lab runs Tumult 3.1.1.
+- A file that an argument of `tumult-db-postgres`, `tumult-loadtest` or `tumult-timewarp` names stays in the folder for files: `TUMULT_FILES_DIR`, by default `~/.tumult/files`. A relative name starts there, and no longer in the folder of the run. Use a plain name, or set `TUMULT_FILES_DIR` to the folder you used before. A step that names no file does not change.
+- k6 no longer fetches another k6 binary for a script that imports an extension. `examples/k6/build-k6.sh` builds the k6 that `examples/k6/pg-load.js` needs, and `TUMULT_K6_BINARY` names it.
 - Each deployment gives `tumult-mcp` a workspace apart from the lake: `/workspace` in the image, in `docker-compose.tumult.yml` and on Kubernetes (a new claim, `tumult-workspace`), `/var/lib/tumult-workspace` with systemd, and `/demo` in the demo stack. Copy your experiments and journals there when you upgrade: see [the MCP server in production](docs/guides/production-deployment.md#mcp-server).
 - `tumult_topology_import` needs the role `admin`, as `POST /api/topology` does, and has the destructive hint. `TUMULT_MCP_TOKEN` is an operator: name an admin in an auth file.
 - `tumult_report` writes a new file only. `force` of `tumult_run_experiment` and `tumult_gameday_run` replaces a journal and no other file.
@@ -23,6 +25,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ### Security
 
 - The scan of the whole history for secrets passes. It stopped on the made-up tokens of one test in two old commits; `.gitleaks.toml` names those commits and that file.
+- Only the operator names what a plugin starts. A step that gives `k6_binary`, `kafka_dir`, `faketime_cmd`, `target_cmd`, `pumba_image`, `stress_image` or the `image` of a Kubernetes fault is refused before the run. The message names the variable to set in the environment of Tumult. The images of the Kubernetes faults have two new ones, `TUMULT_K8S_NETEM_IMAGE` and `TUMULT_K8S_STRESS_IMAGE`.
+- A container name of `tumult-pumba` that starts with `-` is refused, so Pumba cannot read it as an option.
+- `k6-stop` removes a PID file only when `k6-start` wrote it.
+- A test refuses a bundled script that starts a program, an image or shell code that an experiment names.
 - Every MCP tool refuses an argument it does not know, and names it. Before, the argument was dropped and the tool ran.
 - A GameDay file and an autopilot policy run over MCP can only name files in the workspace, links included. `tumult_gameday_run` makes the plan check and the requirement check of `tumult gameday run`, and `tumult_gameday_create` refuses a line break in a name.
 - Over HTTP the MCP server refuses the rollback strategy `never` and `no_ingest`, unless `TUMULT_MCP_HTTP_ALLOW` allows them. Over stdio both stay.

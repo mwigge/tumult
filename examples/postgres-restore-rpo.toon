@@ -48,19 +48,12 @@ steady_state_hypothesis:
           pg_user: demo
           pg_password: demo
           pg_database: orders
-          ledger_path: /tmp/postgres-restore-rpo.ledger
+          ledger_path: postgres-restore-rpo.ledger
         timeout_s: 30.0
       tolerance:
         type: number
 
-method[7]:
-  - name: start-a-new-ledger
-    activity_type: action
-    provider:
-      type: process
-      path: rm
-      arguments[2]: "-f", /tmp/postgres-restore-rpo.ledger
-      timeout_s: 5.0
+method[6]:
   - name: write-before-the-backup
     activity_type: action
     provider:
@@ -72,7 +65,7 @@ method[7]:
         pg_user: demo
         pg_password: demo
         pg_database: orders
-        ledger_path: /tmp/postgres-restore-rpo.ledger
+        ledger_path: postgres-restore-rpo.ledger
         marker_count: 3
         interval_ms: 200
       timeout_s: 30.0
@@ -87,7 +80,7 @@ method[7]:
         pg_user: demo
         pg_password: demo
         pg_database: orders
-        backup_path: /tmp/postgres-restore-rpo.dump
+        backup_path: postgres-restore-rpo.dump
       timeout_s: 60.0
   - name: write-after-the-backup
     activity_type: action
@@ -100,7 +93,7 @@ method[7]:
         pg_user: demo
         pg_password: demo
         pg_database: orders
-        ledger_path: /tmp/postgres-restore-rpo.ledger
+        ledger_path: postgres-restore-rpo.ledger
         duration: 4
         interval_ms: 500
       timeout_s: 30.0
@@ -135,7 +128,7 @@ method[7]:
         pg_user: demo
         pg_password: demo
         pg_database: orders
-        backup_path: /tmp/postgres-restore-rpo.dump
+        backup_path: postgres-restore-rpo.dump
       timeout_s: 120.0
 
 rollbacks[0]:

@@ -15,7 +15,7 @@
 #   TUMULT_DURATION     — chaos duration in seconds (default: 30)
 #   TUMULT_INTERFACE    — network interface inside container (default: eth0)
 #   TUMULT_TARGET_IP    — optional: only affect traffic to this IP
-#   TUMULT_PUMBA_IMAGE  — Pumba Docker image (default: ghcr.io/alexei-led/pumba:1.6.0, pinned by digest)
+#   TUMULT_PUMBA_IMAGE  — Pumba image, set by the operator only (default: ghcr.io/alexei-led/pumba:1.6.0, pinned by digest)
 
 set -eu
 
@@ -30,6 +30,7 @@ INTERFACE="${TUMULT_INTERFACE:-eth0}"
 TARGET_IP="${TUMULT_TARGET_IP:-}"
 PUMBA_IMAGE="${TUMULT_PUMBA_IMAGE:-ghcr.io/alexei-led/pumba:1.6.0@sha256:11ed15538c7ec688628e2f53917d949e8c16418c146742731c3030ef276b6057}"
 
+validate_container_pattern "TUMULT_CONTAINER" "${CONTAINER}"
 validate_number "TUMULT_DELAY_MS" "$DELAY_MS"
 validate_number "TUMULT_JITTER_MS" "$JITTER_MS"
 validate_number "TUMULT_CORRELATION" "$CORRELATION"

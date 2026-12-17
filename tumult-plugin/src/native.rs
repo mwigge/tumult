@@ -14,6 +14,8 @@ use std::collections::{BTreeMap, HashMap};
 
 use thiserror::Error;
 
+use crate::arguments::{refuse_operator_settings, ArgumentRefused};
+
 /// JSON arguments passed to a native plugin function, as parsed from the
 /// `provider.arguments` map of an experiment activity.
 pub type NativeArgs = HashMap<String, serde_json::Value>;
@@ -120,6 +122,12 @@ impl NativeError {
             message: format!("{context}: {source}"),
             source,
         }
+    }
+}
+
+impl From<ArgumentRefused> for NativeError {
+    fn from(refused: ArgumentRefused) -> Self {
+        Self::invalid_argument(refused.argument, refused.reason)
     }
 }
 
@@ -370,7 +378,9 @@ impl NativeExecutorRegistry {
     ///
     /// Returns [`NativeError::UnknownPlugin`] or
     /// [`NativeError::UnknownFunction`] (each listing what is available)
-    /// when the lookup fails, otherwise whatever the executor returns.
+    /// when the lookup fails, [`NativeError::InvalidArgument`] for an
+    /// argument that only the operator sets, otherwise whatever the executor
+    /// returns.
     pub async fn dispatch(
         &self,
         plugin: &str,
@@ -390,6 +400,7 @@ impl NativeExecutorRegistry {
                 executor.functions(),
             ));
         }
+        refuse_operator_settings(plugin, args)?;
         executor.execute(function, args).await
     }
 }

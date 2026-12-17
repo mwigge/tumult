@@ -10,8 +10,8 @@
 #   TUMULT_CPU_WORKERS  — number of CPU stress workers (default: 1)
 #   TUMULT_MEM_WORKERS  — number of memory stress workers (default: 1)
 #   TUMULT_IO_WORKERS   — number of IO stress workers (default: 1)
-#   TUMULT_PUMBA_IMAGE  — Pumba image (default: ghcr.io/alexei-led/pumba:1.6.0, pinned by digest)
-#   TUMULT_STRESS_IMAGE - stress-ng image that Pumba starts (default:
+#   TUMULT_PUMBA_IMAGE  — Pumba image, set by the operator only (default: ghcr.io/alexei-led/pumba:1.6.0, pinned by digest)
+#   TUMULT_STRESS_IMAGE - stress-ng image that Pumba starts, set by the operator only (default:
 #                         ghcr.io/alexei-led/stress-ng:0.20.01, pinned by digest).
 #                         That stress-ng picks code by CPU model, so it can stop
 #                         with SIGILL on a VM where AVX-512 cannot run. A
@@ -30,6 +30,7 @@ IO_WORKERS="${TUMULT_IO_WORKERS:-1}"
 PUMBA_IMAGE="${TUMULT_PUMBA_IMAGE:-ghcr.io/alexei-led/pumba:1.6.0@sha256:11ed15538c7ec688628e2f53917d949e8c16418c146742731c3030ef276b6057}"
 STRESS_IMAGE="${TUMULT_STRESS_IMAGE:-ghcr.io/alexei-led/stress-ng:0.20.01@sha256:6f5de54261666970ce98abb2d710b6337c44575cd31c5886c63745323a7c12a2}"
 
+validate_container_pattern "TUMULT_CONTAINER" "${CONTAINER}"
 validate_enum "TUMULT_STRESS_TYPE" "$STRESS_TYPE" "cpu memory io all"
 validate_integer "TUMULT_CPU_WORKERS" "$CPU_WORKERS"
 # The stressors below are one argument with words for stress-ng, so each
