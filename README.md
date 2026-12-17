@@ -433,7 +433,8 @@ arguments. Reports are not legal or audit statements.
 
 ## AI agents
 
-Tumult exposes 44 tools over MCP, on stdio or HTTP. Read-only tools need the
+Tumult exposes 44 tools over MCP, on stdio or HTTP, for the revisions
+2025-11-25 and 2026-07-28 of the standard. Read-only tools need the
 `viewer` role, the others `operator`.
 
 ```bash
