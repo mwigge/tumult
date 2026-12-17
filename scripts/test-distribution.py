@@ -3365,7 +3365,7 @@ class ReleaseImageTests(unittest.TestCase):
 
     def test_the_release_is_made_only_after_the_platforms_are_checked(self):
         block = workflow_job("release.yml", "release")
-        self.assertIn("    needs: [build, docker-merge, docker-mcp]\n", block)
+        self.assertIn("    needs: [linux-builds, docker-merge, docker-mcp]\n", block)
         names = step_names("release.yml", "release")
         self.assertLess(names.index(self.VERIFY), names.index("Create GitHub Release"))
 
@@ -3482,6 +3482,112 @@ def dependabot_folders(ecosystem):
         folders += re.findall(r"^    directory: (\S+)$", entry, re.M)
         folders += re.findall(r"^      - (/\S*)$", entry, re.M)
     return folders
+
+
+# The Linux targets of a release. Its images and its GitHub release wait for
+# these, not for the macOS builds, which GitHub may give no runner.
+LINUX_TARGETS = (
+    "x86_64-unknown-linux-gnu",
+    "x86_64-unknown-linux-musl",
+    "aarch64-unknown-linux-musl",
+)
+
+
+def run_linux_gate(build, linux_only, present):
+    """Run the step of the job linux-builds in a folder holding the
+    artifacts in `present`, for the tag v9.9.9."""
+    with tempfile.TemporaryDirectory() as folder:
+        for name in present:
+            (Path(folder) / "artifacts" / name).mkdir(parents=True)
+            (Path(folder) / "artifacts" / name / f"{name}.tar.gz").write_text("")
+        env = dict(os.environ, BUILD=build, LINUX_ONLY=linux_only, TAG="v9.9.9")
+        script = workflow_step("release.yml", "Check the Linux builds")
+        return run_bash(script, folder, env)
+
+
+ALL_LINUX = [
+    f"{name}-{target}" for target in LINUX_TARGETS for name in ("tumult", "tumultd")
+]
+
+
+class ReleaseWithoutMacosTests(unittest.TestCase):
+    """Owner rule: when the macOS builds fail three times in a release, the
+    release ships Linux only. The repository variable RELEASE_LINUX_ONLY,
+    set to the tag, says that the three attempts are done."""
+
+    def test_the_linux_gate_follows_the_builds_whatever_their_result(self):
+        job = workflow_job("release.yml", "linux-builds")
+        self.assertRegex(job, r"\n    needs: build\n")
+        self.assertIn("if: ${{ !cancelled() }}", job)
+        self.assertIn("BUILD: ${{ needs.build.result }}", job)
+        self.assertIn("LINUX_ONLY: ${{ vars.RELEASE_LINUX_ONLY }}", job)
+        self.assertIn("TAG: ${{ github.ref_name }}", job)
+
+    def test_the_gate_passes_when_every_build_passed(self):
+        done = run_linux_gate("success", "", ALL_LINUX)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+
+    def test_the_gate_stops_a_failed_build_the_owner_has_not_released_without(self):
+        done = run_linux_gate("failure", "", ALL_LINUX)
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("RELEASE_LINUX_ONLY", done.stdout + done.stderr)
+        done = run_linux_gate("failure", "v9.9.8", ALL_LINUX)
+        self.assertEqual(done.returncode, 1)
+
+    def test_the_gate_passes_a_failed_macos_build_for_the_tag_the_owner_named(self):
+        done = run_linux_gate("failure", "v9.9.9", ALL_LINUX)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertIn("without the macOS", done.stdout)
+        # The CHANGELOG of the release must say so too: the gate asks for it.
+        self.assertRegex(done.stdout, r"::warning::.*CHANGELOG.*v9\.9\.9")
+
+    def test_the_gate_stops_when_a_linux_build_is_missing(self):
+        for missing in ALL_LINUX:
+            with self.subTest(missing=missing):
+                present = [name for name in ALL_LINUX if name != missing]
+                done = run_linux_gate("failure", "v9.9.9", present)
+                self.assertEqual(done.returncode, 1)
+                self.assertIn(missing, done.stdout + done.stderr)
+
+    def test_images_and_the_release_wait_for_the_linux_gate_not_every_build(self):
+        for job in ("docker", "docker-daemon"):
+            with self.subTest(job=job):
+                self.assertIn(
+                    "    needs: linux-builds\n", workflow_job("release.yml", job)
+                )
+        release = workflow_job("release.yml", "release")
+        self.assertIn("    needs: [linux-builds, docker-merge, docker-mcp]\n", release)
+        # A failed macOS build fails the job build, and GitHub skips every job
+        # after a failed one unless its condition says otherwise.
+        for job in ("docker", "docker-daemon", "docker-merge", "docker-mcp", "release"):
+            text = workflow_job("release.yml", job)
+            needs = re.search(r"^    needs: \[?([^\]\n]+)\]?$", text, re.M)[1]
+            condition = re.search(r"^    if: (.+)$", text, re.M)
+            with self.subTest(job=job):
+                self.assertIsNotNone(condition)
+                self.assertIn("!cancelled()", condition[1])
+                for need in (name.strip() for name in needs.split(",")):
+                    self.assertIn(f"needs.{need}.result == 'success'", condition[1])
+
+    def test_a_release_without_macos_says_so(self):
+        script = workflow_step("release.yml", "Note missing macOS binaries")
+        with tempfile.TemporaryDirectory() as folder:
+            (Path(folder) / "release").mkdir()
+            output = Path(folder) / "output"
+            output.write_text("")
+            env = dict(os.environ, GITHUB_OUTPUT=str(output))
+            done = run_bash(script, folder, env)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            self.assertIn("next release", output.read_text())
+            output.write_text("")
+            (
+                Path(folder) / "release" / "tumult-v9.9.9-aarch64-apple-darwin.tar.gz"
+            ).write_text("")
+            done = run_bash(script, folder, env)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            self.assertNotIn("next release", output.read_text())
+        body = workflow_job("release.yml", "release")
+        self.assertIn("${{ steps.macos.outputs.note }}", body)
 
 
 class WorkflowSecurityTests(unittest.TestCase):
