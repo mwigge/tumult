@@ -176,8 +176,8 @@ flowchart TD
 ```
 
 - The run of `tumult_run_experiment` is a child of the `mcp.tool.call`
-  span. Spans leave the server only when `OTEL_EXPORTER_OTLP_ENDPOINT` is
-  set.
+  span, which joins the trace of a caller that sends a `traceparent`. Spans
+  leave the server only when `OTEL_EXPORTER_OTLP_ENDPOINT` is set.
 - Autopilot opens the lake for writing, so it does not run beside a
   `tumultd` on the same lake. See [Autopilot](autopilot.md).
 - Every way to start a run is in [How a run starts](how-a-run-starts.md).

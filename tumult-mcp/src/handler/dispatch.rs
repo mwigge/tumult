@@ -401,9 +401,10 @@ impl TumultHandler {
         // SpanGuard contains a non-Send OTel context guard. Capture the active
         // context while the span is alive, then drop the guard so the future
         // remains Send. The captured context is passed to run_experiment as
-        // parent_context so the resilience.experiment span is linked here.
+        // parent_context so the resilience.experiment span is linked here, and
+        // to the agentic tools for the span of their own.
         let mcp_context = {
-            let _span = crate::telemetry::begin_tool_call(&params.name);
+            let _span = crate::telemetry::begin_tool_call(&params.name, &sender.trace);
             crate::telemetry::current_context()
         };
 
@@ -430,8 +431,10 @@ impl TumultHandler {
             "tumult_recommend" => analytics::recommend(self, &params)?,
             "tumult_coverage" => analytics::coverage(self, &params, principal_role)?,
             "tumult_agentic_list_scenarios" => agentic::agentic_list_scenarios(&params)?,
-            "tumult_agentic_smoke" => agentic::agentic_smoke(&params)?,
-            "tumult_agentic_run_experiment" => agentic::agentic_run_experiment(&params)?,
+            "tumult_agentic_smoke" => agentic::agentic_smoke(&params, mcp_context)?,
+            "tumult_agentic_run_experiment" => {
+                agentic::agentic_run_experiment(&params, mcp_context)?
+            }
             "tumult_chaosgraph_query" => graph::chaosgraph_query(self, &params, principal_role)?,
             "tumult_chaosgraph_neighbors" => {
                 graph::chaosgraph_neighbors(self, &params, principal_role)?

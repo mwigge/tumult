@@ -1,9 +1,11 @@
 //! What the transport says about the sender of a request.
 
+use std::collections::HashMap;
+
 use axum::http::header::AUTHORIZATION;
 use axum::http::request::Parts;
 use axum::http::HeaderMap;
-use rmcp::model::ProtocolVersion;
+use rmcp::model::{ProtocolVersion, RequestMetaObject};
 use rmcp::service::RequestContext;
 use rmcp::RoleServer;
 
@@ -21,25 +23,29 @@ const NOT_BEARER: &str = "Invalid Authorization header format, expected 'Bearer 
 /// kept on the session.
 #[derive(Default)]
 pub(crate) struct Sender {
-    /// `Bearer <token>`, from the `Authorization` header. A request over
-    /// stdio has no headers.
+    /// `Bearer <token>`, from the `Authorization` header.
     pub(super) authorization: Option<String>,
     /// The id of the session the request belongs to.
     pub(super) session: Option<String>,
+    /// The trace the sender is in, as W3C `traceparent` and `tracestate`.
+    /// Empty when it names none.
+    pub(super) trace: HashMap<String, String>,
 }
 
 impl Sender {
     pub(super) fn of(context: &RequestContext<RoleServer>) -> Self {
-        let Some(parts) = context.extensions.get::<Parts>() else {
-            return Self::default();
-        };
+        // A request over stdio has no headers.
+        let none = HeaderMap::new();
+        let parts = context.extensions.get::<Parts>();
+        let headers = parts.map_or(&none, |parts| &parts.headers);
         Self {
             // The transport has refused a request without a token already,
             // where tokens are configured.
-            authorization: bearer_token(&parts.headers)
+            authorization: bearer_token(headers)
                 .ok()
                 .map(|token| format!("Bearer {token}")),
-            session: session_id(context.protocol_version().as_ref(), &parts.headers),
+            session: session_id(context.protocol_version().as_ref(), headers),
+            trace: trace(&context.meta, headers),
         }
     }
 }
@@ -53,6 +59,20 @@ fn session_id(revision: Option<&ProtocolVersion>, headers: &HeaderMap) -> Option
     }
     let id = headers.get(SESSION_ID)?.to_str().ok()?;
     Some(id.to_owned())
+}
+
+/// The trace in the `_meta` of a request, else the one in the headers of the
+/// HTTP request that carries it.
+fn trace(meta: &RequestMetaObject, headers: &HeaderMap) -> HashMap<String, String> {
+    let header = |name| headers.get(name).and_then(|value| value.to_str().ok());
+    let (parent, state) = match meta.get_traceparent() {
+        Some(parent) => (Some(parent), meta.get_tracestate()),
+        None => (header("traceparent"), header("tracestate")),
+    };
+    [("traceparent", parent), ("tracestate", state)]
+        .into_iter()
+        .filter_map(|(name, value)| Some((name.to_owned(), value?.to_owned())))
+        .collect()
 }
 
 /// The token of an `Authorization: Bearer <token>` header, or the reason
@@ -92,5 +112,26 @@ mod tests {
             session_id(Some(&ProtocolVersion::V_2026_07_28), &headers),
             None
         );
+    }
+
+    #[test]
+    fn the_state_of_a_trace_comes_from_where_its_parent_does() {
+        let mut headers = HeaderMap::new();
+        headers.insert("traceparent", "of-the-header".parse().unwrap());
+        headers.insert("tracestate", "state=header".parse().unwrap());
+        let mut meta = RequestMetaObject::default();
+        let named = |meta: &RequestMetaObject| {
+            let trace = trace(meta, &headers);
+            ["traceparent", "tracestate"].map(|name| trace.get(name).cloned())
+        };
+
+        let header = ["of-the-header", "state=header"].map(|value| Some(value.to_string()));
+        assert_eq!(named(&meta), header);
+        meta.set_traceparent("of-the-call");
+        assert_eq!(named(&meta), [Some("of-the-call".into()), None]);
+        meta.set_tracestate("state=call");
+        let call = ["of-the-call", "state=call"].map(|value| Some(value.to_string()));
+        assert_eq!(named(&meta), call);
+        assert!(super::trace(&RequestMetaObject::default(), &HeaderMap::new()).is_empty());
     }
 }

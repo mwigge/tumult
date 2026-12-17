@@ -13,7 +13,7 @@ pub(crate) fn stub_runtime() -> Sender {
 pub(crate) fn stub_runtime_with_bearer(token: &str) -> Sender {
     Sender {
         authorization: Some(format!("Bearer {token}")),
-        session: None,
+        ..Sender::default()
     }
 }
 

@@ -1,6 +1,7 @@
 //! Dispatch bodies for agentic-adapter tools: `agents`,
 //! `agentic_list_scenarios`, `agentic_smoke`, and `agentic_run_experiment`.
 
+use opentelemetry::Context;
 use rmcp::model::CallToolRequestParams;
 
 use crate::handler::schema::{
@@ -28,11 +29,11 @@ pub(super) fn agentic_list_scenarios(params: &CallToolRequestParams) -> Dispatch
 
 /// Dispatch `tumult_agentic_smoke`: run a deterministic local agentic smoke
 /// check against an adapter scenario (metadata only; no raw payloads).
-pub(super) fn agentic_smoke(params: &CallToolRequestParams) -> Dispatched {
+pub(super) fn agentic_smoke(params: &CallToolRequestParams, call: Context) -> Dispatched {
     let args: AgenticSmokeTool = parse_args(params)?;
-    // Tool-surface span; the experiment span emitted inside nests
-    // under it. The MCP transport hides the inbound traceparent, so
-    // this is the correlate tier (tagged tumult.client=unknown).
+    // Tool-surface span, under the span of the `call`; the experiment span
+    // emitted inside nests under it.
+    let _call = call.attach();
     let tool = tumult_otel::agentic_span::start_tool_span(
         tumult_otel::agentic::TumultClient::Unknown.as_str(),
         "tumult_agentic_smoke",
@@ -51,10 +52,11 @@ pub(super) fn agentic_smoke(params: &CallToolRequestParams) -> Dispatched {
 }
 
 /// Dispatch `tumult_agentic_run_experiment`: run a deterministic bundled
-/// agentic scenario as a chaos experiment. Uses the same correlate-tier tool
-/// span as `agentic_smoke` (the MCP transport hides the inbound traceparent).
-pub(super) fn agentic_run_experiment(params: &CallToolRequestParams) -> Dispatched {
+/// agentic scenario as a chaos experiment. Its tool span nests under the span
+/// of the `call`, as that of `agentic_smoke`.
+pub(super) fn agentic_run_experiment(params: &CallToolRequestParams, call: Context) -> Dispatched {
     let args: AgenticRunExperimentTool = parse_args(params)?;
+    let _call = call.attach();
     let tool = tumult_otel::agentic_span::start_tool_span(
         tumult_otel::agentic::TumultClient::Unknown.as_str(),
         "tumult_agentic_run_experiment",
