@@ -190,8 +190,6 @@ const detail: ManualDetail = {
             signed_hash: 'x',
         },
     ],
-    signoffs_required: 2,
-    signoffs_needed: 1,
 };
 
 /** The verify of the record finds a broken chain; the verify of the plan finds none. */

@@ -517,10 +517,10 @@ moves the schedule to its next time, and logs the event `schedule.run.held`
 with the SLO and its budget left. Without `freeze_holds`, the scheduled run
 starts. A draft SLO holds no run.
 
-The autopilot gate holds a run the same way. A tier T3 run runs that gate
-again when it is approved. When an SLO the run names holds it, the approval
-is refused with the rule `slo.no_freeze_hold` and a `reason` that names the
-SLO, and the run keeps waiting. The daemon logs the event
+The autopilot gate holds a run the same way, and so does the approval of a
+tier T3 run, also on a daemon with no autopilot policy. When an SLO the run
+names holds it, the approval is refused with the rule `slo.no_freeze_hold`
+and a `reason` that names the SLO, and the run keeps waiting. The daemon logs the event
 `approval.run.held`. Only break-glass starts the run then. An MCP autopilot
 playbook is never held: it takes no SLO, so one that names an SLO is refused
 before its first step.

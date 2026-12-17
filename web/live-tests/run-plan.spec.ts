@@ -1,7 +1,7 @@
 // The page of a run the daemon was asked for, read from a real daemon. The
 // definition runs a command, so the daemon holds the run until someone
 // approves it: the run has done nothing, and its page must not read as if
-// it had.
+// it had. One approval then starts it, and it runs to its end.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
@@ -96,21 +96,30 @@ test('a run that waits for approval shows its blast radius as a plan', async ({ 
     expect(readFileSync(join(daemon.home, 'state'), 'utf8')).toBe('ok\n');
 });
 
-test('a run that waits for approval says how many approvals it has', async ({ page }) => {
+test('a run that waits for approval says that one admin approves it', async ({ page }) => {
     await page.goto(`${daemon.base}/runs/${runId}`);
+    // A run of a command needs one approval, and no one gave it yet.
+    await expect(page.getByTestId('approval-count')).toHaveText('0/1');
+    await expect(
+        page.getByText('One approval binds this plan to its environment and target, for this run.'),
+    ).toBeVisible();
 
-    // A run of a command needs two approvals, and no one gave one yet.
-    await expect(page.getByTestId('approval-quorum')).toHaveText('0/2');
+    // The definition has no execution binding, so the run is tier T3.
+    await page.goto(`${daemon.base}/approvals`);
+    const row = page.getByRole('row').filter({ hasText: 'A step breaks the state file' });
+    await expect(row).toContainText('T3');
+    await expect(row).toContainText('one admin');
+    await expect(row.getByRole('button', { name: 'Reject' })).toBeVisible();
 });
 
-test('a run that no approval can release says why and offers no approve', async ({ page }) => {
-    // The definition has no execution binding, so the run is tier T3, and
-    // the daemon has no autopilot policy to approve tier T3.
-    const why = 'No one can approve this run. It has no execution binding for environment "dev"';
-    for (const path of [`/runs/${runId}`, '/approvals']) {
-        await page.goto(`${daemon.base}${path}`);
-        await expect(page.getByText(why)).toBeVisible();
-        await expect(page.getByRole('button', { name: 'Reject' })).toBeVisible();
-        await expect(page.getByRole('button', { name: 'Approve' })).toHaveCount(0);
-    }
+test('one approval starts the run, and it runs to its end', async ({ page }) => {
+    // Once the step broke the file, the run watches 30 s for a recovery.
+    test.setTimeout(120_000);
+    await page.goto(`${daemon.base}/runs/${runId}`);
+    await page.getByRole('button', { name: 'Approve' }).click();
+
+    // The step breaks the file, so the run deviates, and its rollback heals it.
+    await expect(page.locator('.badge').first()).toHaveText('deviated', { timeout: 90_000 });
+    await expect(page.getByTestId('approval-count')).toHaveText('1/1');
+    expect(readFileSync(join(daemon.home, 'state'), 'utf8')).toBe('ok\n');
 });

@@ -562,17 +562,12 @@ export function fmtBytes(n: number | null | undefined): string {
     return `${(n / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-/** Where a record stands in its sign-offs. */
-export function signoffSummary(
-    status: string,
-    approvals: number,
-    required: number,
-    needed: number,
-): string {
-    if (status === 'verified') return `Verified with ${approvals} of ${required} approvals.`;
+/** Where a record stands in its sign-offs: one approval verifies it. */
+export function signoffSummary(status: string, approvals: number): string {
+    if (status === 'verified')
+        return `Verified with ${approvals} ${approvals === 1 ? 'approval' : 'approvals'}.`;
     if (status === 'rejected') return 'Rejected.';
-    const more = needed === 1 ? '1 more sign-off needed' : `${needed} more sign-offs needed`;
-    return `${approvals} of ${required} approvals. ${more}.`;
+    return 'Waits for one approval.';
 }
 
 /** A recovery against its target: `met` at or under it, else `missed`. */

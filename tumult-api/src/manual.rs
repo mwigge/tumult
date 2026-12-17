@@ -13,11 +13,9 @@
 //! Every request body refuses a field it does not know (422, naming the
 //! field), so a client never takes a dropped value for a stored one.
 //!
-//! Verify and reject are sign-offs. A record stays submitted until it has
-//! as many approvals, each from another user, as the house parameter
-//! `manual_required_signoffs` asks for its exercise type (one by
-//! default). A signer who entered or changed the record, or signed it off
-//! before, is refused with 422. `GET .../audit/verify` checks the seal,
+//! Verify and reject are sign-offs. One approval of another user verifies a
+//! submitted record. A signer who entered or changed the record is refused
+//! with 422. `GET .../audit/verify` checks the seal,
 //! the audit trail, the sign-offs and the attachments again.
 //!
 //! Evidence is a link sent as JSON, or the bytes of a file sent as
@@ -33,11 +31,12 @@ use axum::{Extension, Json};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use tumult_ingest::Batch;
+use tumult_lake::approvals::APPROVALS_REQUIRED;
 use tumult_lake::{
     ActionItem, AttachmentKind, ExerciseDetail, ExerciseLink, ExerciseStep, ExerciseType, LinkKind,
     ManualError, ManualOutcome, NewManualExperiment, Participant, PlanError, Reader, Retest,
-    RetestKind, Severity, SignOff, SignOffDecision, SignOffOutcome, StepResult, Store, Tester,
-    TesterKind, TlptDetail, Writer,
+    RetestKind, Severity, SignOff, SignOffDecision, StepResult, Store, Tester, TesterKind,
+    TlptDetail, Writer,
 };
 
 use crate::auth::Principal;
@@ -77,7 +76,6 @@ pub(crate) fn manual_error(err: &ManualError) -> ApiError {
         }
         ManualError::Plan(PlanError::Unusable(_))
         | ManualError::SelfReview
-        | ManualError::AlreadySigned(_)
         | ManualError::UnknownRequirement(_)
         | ManualError::UnknownScenario(_) => StatusCode::UNPROCESSABLE_ENTITY,
         ManualError::Store(_) => StatusCode::INTERNAL_SERVER_ERROR,
@@ -565,33 +563,18 @@ pub async fn list(
     Ok(Json(json!({"records": rows})))
 }
 
-/// The approving sign-offs a record has, and how many its exercise type
-/// needs under the house parameters.
-fn signoff_counts(state: &ApiState, record: &Value, signoffs: &[Value]) -> (u32, u32) {
-    let exercise_type = record["exercise_type"].as_str().unwrap_or_default();
-    let required = state
-        .score_runtime()
-        .params()
-        .required_signoffs(exercise_type);
-    let approvals = signoffs
-        .iter()
-        .filter(|s| s["decision"] == SignOffDecision::Approved.as_str())
-        .count();
-    (u32::try_from(approvals).unwrap_or(u32::MAX), required)
-}
-
-/// The sign-offs still needed to verify a record: none once it is
-/// verified or rejected.
-fn still_needed(status: &str, approvals: u32, required: u32) -> u32 {
+/// The sign-offs still needed to verify a record: one while it waits, and
+/// none once it is verified or rejected.
+fn still_needed(status: &str) -> i64 {
     match status {
-        "draft" | "submitted" => required.saturating_sub(approvals),
+        "draft" | "submitted" => APPROVALS_REQUIRED,
         _ => 0,
     }
 }
 
 /// `GET /api/manual/experiments/{id}`: one record with its audit trail,
-/// attachments and sign-offs, the sign-offs its type needs
-/// (`signoffs_required`) and how many are still needed
+/// attachments and sign-offs, the sign-offs a record needs
+/// (`signoffs_required`, always 1) and how many are still needed
 /// (`signoffs_needed`). Records in an environment outside the principal's
 /// scopes 404 (no existence leak across scopes).
 pub async fn detail(
@@ -615,11 +598,9 @@ pub async fn detail(
             return Err(not_found());
         }
     }
-    let (approvals, required) = signoff_counts(&state, &detail.experiment, &detail.signoffs);
-    let status = detail.experiment["status"].as_str().unwrap_or_default();
-    let needed = still_needed(status, approvals, required);
+    let needed = still_needed(detail.experiment["status"].as_str().unwrap_or_default());
     let mut body = serde_json::to_value(detail).map_err(|e| internal(e.to_string()))?;
-    body["signoffs_required"] = json!(required);
+    body["signoffs_required"] = json!(APPROVALS_REQUIRED);
     body["signoffs_needed"] = json!(needed);
     Ok(Json(body))
 }
@@ -720,18 +701,8 @@ pub async fn submit(
     Ok(Json(json!({"ok": true})))
 }
 
-/// The answer to a sign-off: where the record stands now.
-fn signed(outcome: &SignOffOutcome) -> Json<Value> {
-    Json(json!({
-        "ok": true,
-        "status": outcome.status,
-        "signoffs_required": outcome.required,
-        "signoffs_needed": still_needed(&outcome.status, outcome.approvals, outcome.required),
-    }))
-}
-
-/// Sign record `id` off as `reviewer` on the single writer, with the
-/// approvals the house parameters ask for its type.
+/// Sign record `id` off as `reviewer` on the single writer. The answer says
+/// where the record stands now.
 async fn sign_off(
     state: &ApiState,
     principal: &Principal,
@@ -740,18 +711,23 @@ async fn sign_off(
     note: Option<String>,
     decision: SignOffDecision,
 ) -> Result<Json<Value>, ApiError> {
-    let params = state.score_runtime().params();
+    let status = decision.record_status();
     let resource_id = id.clone();
-    let outcome = exec_manual(state, principal, Some(&resource_id), move |w| {
+    exec_manual(state, principal, Some(&resource_id), move |w| {
         let sign_off = SignOff {
             by: &reviewer,
             note: note.as_deref(),
             decision,
         };
-        w.sign_off_manual(&id, &sign_off, |t| params.required_signoffs(t))
+        w.sign_off_manual(&id, &sign_off)
     })
     .await?;
-    Ok(signed(&outcome))
+    Ok(Json(json!({
+        "ok": true,
+        "status": status,
+        "signoffs_required": APPROVALS_REQUIRED,
+        "signoffs_needed": still_needed(status),
+    })))
 }
 
 #[derive(Deserialize)]
@@ -761,10 +737,9 @@ pub struct VerifyRequest {
     note: Option<String>,
 }
 
-/// `POST /api/manual/experiments/{id}/verify`: an approving sign-off. The
-/// last approval the type needs verifies the record; the answer says the
-/// status and how many sign-offs are still needed. The signer must not
-/// have entered or changed the record, nor signed it off before (422).
+/// `POST /api/manual/experiments/{id}/verify`: an approving sign-off. It
+/// verifies the record. The signer must not have entered or changed the
+/// record (422).
 pub async fn verify(
     State(state): State<ApiState>,
     Extension(principal): Extension<Principal>,
@@ -790,8 +765,8 @@ pub struct RejectRequest {
     note: String,
 }
 
-/// `POST /api/manual/experiments/{id}/reject`: a rejecting sign-off. It
-/// rejects the record whatever approvals it has. The note is mandatory.
+/// `POST /api/manual/experiments/{id}/reject`: a rejecting sign-off. The
+/// note is mandatory.
 pub async fn reject(
     State(state): State<ApiState>,
     Extension(principal): Extension<Principal>,

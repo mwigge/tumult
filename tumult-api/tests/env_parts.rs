@@ -57,6 +57,7 @@ async fn from_env_parts_loads_org_and_policy_falling_back_safely() {
     let state = ApiState::from_env_parts(db_path.clone(), metrics_dir(), None, None, true);
     assert_eq!(state.reports_dir(), &tmp.path().join("reports"));
     assert!(state.autopilot_policy().is_none());
+    assert!(!state.autopilot_policy_broken(), "none is configured");
     assert!(state.ingest_handle().is_none());
     assert!(state.runs_handle().is_none());
     assert!(state.secure_cookies());
@@ -87,15 +88,25 @@ async fn from_env_parts_loads_org_and_policy_falling_back_safely() {
         .unwrap();
     assert_eq!(resp.status(), 200);
 
-    // A valid policy loads; an invalid one fails closed (None).
+    // A valid policy loads. One that is invalid or missing is told apart
+    // from none, so a tier T3 approval can be refused for it.
     let policy_path = tmp.path().join("policy.toml");
     std::fs::write(&policy_path, "[autopilot]\nenabled = true\n").unwrap();
     env.set("KRONIKA_AUTOPILOT_POLICY", &policy_path);
     let state = ApiState::from_env_parts(db_path.clone(), metrics_dir(), None, None, false);
     assert!(state.autopilot_policy().is_some());
+    assert!(!state.autopilot_policy_broken());
     std::fs::write(&policy_path, "autopilot = [").unwrap();
-    let state = ApiState::from_env_parts(db_path, metrics_dir(), None, None, false);
+    let state = ApiState::from_env_parts(db_path.clone(), metrics_dir(), None, None, false);
     assert!(state.autopilot_policy().is_none());
+    assert!(state.autopilot_policy_broken());
+    std::fs::remove_file(&policy_path).unwrap();
+    let state = ApiState::from_env_parts(db_path.clone(), metrics_dir(), None, None, false);
+    assert!(state.autopilot_policy_broken());
+    // A compose file sets a variable without a value to the empty text.
+    env.set("KRONIKA_AUTOPILOT_POLICY", "");
+    let state = ApiState::from_env_parts(db_path, metrics_dir(), None, None, false);
+    assert!(!state.autopilot_policy_broken(), "none is configured");
 }
 
 async fn serve(state: ApiState) -> String {

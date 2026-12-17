@@ -18,7 +18,8 @@ struct Daemon {
     runtime: tokio::runtime::Runtime,
 }
 
-/// The house of the test daemon: a failover needs two sign-offs.
+/// The house of the test daemon. It still asks for two sign-offs of a
+/// failover, as a house could before 3.1.2: one is enough.
 const ORG_FILE: &str = "nodes:
   - {name: platform, kind: domain}
 score:
@@ -288,8 +289,8 @@ fn a_record_from_a_toon_file_is_a_draft_with_every_part_of_it() {
     assert_eq!(detail["steps"].as_array().map(Vec::len), Some(2));
     assert_eq!(detail["actions"][0]["owner"], "carol");
     assert_eq!(detail["links"][0]["linked_id"], "cif-0001");
-    assert_eq!(detail["signoffs_required"], 2);
-    assert_eq!(detail["signoffs_needed"], 2);
+    assert_eq!(detail["signoffs_required"], 1);
+    assert_eq!(detail["signoffs_needed"], 1);
 
     let text = ok(&daemon.tumult(&["manual", "show", &id]));
     for line in [
@@ -302,7 +303,7 @@ fn a_record_from_a_toon_file_is_a_draft_with_every_part_of_it() {
         "2. Promote the replica (bob): done",
         "1. Write the failover runbook down, owner carol, open",
         "function cif-0001",
-        "sign-offs: 0 of 2, 2 still needed",
+        "sign-offs: 0, 1 still needed",
     ] {
         assert!(text.contains(line), "no {line:?} in:\n{text}");
     }
@@ -387,7 +388,7 @@ fn a_field_the_api_does_not_know_is_refused_and_named() {
 }
 
 #[test]
-fn a_record_is_signed_off_by_two_other_users_and_its_trail_verifies() {
+fn a_record_is_signed_off_by_one_other_user_and_its_trail_verifies() {
     let daemon = Daemon::start();
     let id = create(&daemon, "failover.toon", FAILOVER_TOON, "alice");
     let submitted = ok(&daemon.tumult(&["manual", "submit", &id, "--by", "alice"]));
@@ -397,12 +398,7 @@ fn a_record_is_signed_off_by_two_other_users_and_its_trail_verifies() {
     assert_eq!(own.status.code(), Some(1), "{}", stdout(&own));
     assert!(stderr(&own).contains("422"), "{}", stderr(&own));
 
-    let first = ok(&daemon.tumult(&["manual", "sign-off", &id, "--approve", "--by", "bob"]));
-    assert_eq!(
-        first,
-        format!("approved {id}: status submitted, 1 sign-off still needed\n")
-    );
-    let second = ok(&daemon.tumult(&[
+    let signed = ok(&daemon.tumult(&[
         "manual",
         "sign-off",
         &id,
@@ -412,13 +408,13 @@ fn a_record_is_signed_off_by_two_other_users_and_its_trail_verifies() {
         "--note",
         "Checked the log",
     ]));
-    assert_eq!(second, format!("approved {id}: status verified\n"));
+    assert_eq!(signed, format!("approved {id}: status verified\n"));
 
     let detail = show(&daemon, &id);
     assert_eq!(detail["experiment"]["status"], "verified", "{detail}");
     assert_eq!(detail["signoffs_needed"], 0);
     let text = ok(&daemon.tumult(&["manual", "show", &id]));
-    assert!(text.contains("sign-offs: 2 of 2, 0 still needed"), "{text}");
+    assert!(text.contains("sign-offs: 1\n"), "{text}");
     assert!(text.contains("approved by carol"), "{text}");
     assert!(text.contains("Checked the log"), "{text}");
 
@@ -638,7 +634,6 @@ fn with_auth_on_the_token_says_who_acts_and_by_is_not_used() {
     let daemon = Daemon::start();
     let alice = daemon.user_with_token("alice", "operator");
     let bob = daemon.user_with_token("bob", "approver");
-    let carol = daemon.user_with_token("carol", "approver");
     std::fs::write(daemon.path("failover.toon"), FAILOVER_TOON).expect("record file");
 
     let anonymous = daemon.tumult(&["manual", "list"]);
@@ -665,7 +660,6 @@ fn with_auth_on_the_token_says_who_acts_and_by_is_not_used() {
         &bob,
         &["manual", "sign-off", &id, "--approve", "--by", "mallory"],
     ));
-    ok(&daemon.tumult_as(&carol, &["manual", "sign-off", &id, "--approve"]));
 
     let detail = json_of(
         &daemon
@@ -682,7 +676,7 @@ fn with_auth_on_the_token_says_who_acts_and_by_is_not_used() {
         .iter()
         .filter_map(|s| s["signed_by"].as_str())
         .collect();
-    assert_eq!(signers, ["bob", "carol"]);
+    assert_eq!(signers, ["bob"]);
 }
 
 #[test]

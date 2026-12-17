@@ -105,8 +105,8 @@ it does for `admin`. Then sign in again with the new one.
 
 The record opens with its detail: the planned and the actual RTO, the
 data checked, the steps with their times, the people and the action.
-Under **Sign-off**, select **Approve**. Krönika says **Verified with 1 of
-1 approvals**. Select **Verify audit trail** too: it checks the seal of
+Under **Sign-off**, select **Approve**. Krönika says **Verified with
+1 approval**. Select **Verify audit trail** too: it checks the seal of
 the record and every row of its audit trail.
 
 Signed in as `learner`, you see no **Approve**: `learner` is no approver,

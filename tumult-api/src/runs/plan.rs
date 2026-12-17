@@ -52,7 +52,7 @@ pub async fn dry_run(
         Some(_) => with_reader(&state.db_path, crate::release::approvers).await?,
         None => Vec::new(),
     };
-    let policy = state.autopilot_policy().is_some();
+    let broken_policy = state.autopilot_policy_broken();
     let requester = principal
         .actor()
         .unwrap_or_else(|| crate::release::OPEN_REQUESTER.into());
@@ -68,15 +68,15 @@ pub async fn dry_run(
             // Why no one could approve the run this dry run would ask for.
             let cannot_approve = |tier, env: &str| {
                 let bound = || {
-                    crate::release::bound_or_logged(tumult_ingest::execution_policy::is_bound(
+                    tumult_ingest::execution_policy::is_bound(
                         &state.db_path,
                         &resolved,
                         &injected,
                         env,
                         req.target.as_deref(),
-                    ))
+                    )
                 };
-                crate::release::for_request(tier, env, &requester, policy, &approvers, bound)
+                crate::release::for_request(tier, env, &requester, broken_policy, &approvers, bound)
             };
             let context = req.env.as_deref().map(|env| {
                 match tumult_ingest::execution_policy::classify_execution(&state.db_path, &resolved, &injected, env, req.target.as_deref(), !principal.env_scopes.is_empty()) {

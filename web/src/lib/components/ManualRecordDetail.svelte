@@ -45,8 +45,6 @@
             experimentId={rec.id}
             status={rec.status}
             signoffs={detail.signoffs ?? []}
-            required={detail.signoffs_required ?? 1}
-            needed={detail.signoffs_needed ?? 0}
             {actor}
             {canReview}
             onchange={changed}

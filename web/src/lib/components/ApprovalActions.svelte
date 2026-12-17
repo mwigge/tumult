@@ -4,7 +4,7 @@
     // the admin-only two-step break-glass override (open the form, then
     // confirm with a justification).
     import { api, fmtAgo, fmtTs } from '#lib/api.js';
-    import { offersApprove } from '#lib/approval.js';
+    import { needsAdmin, offersApprove } from '#lib/approval.js';
     import type { RunDetail, RunExecState } from '#lib/types.js';
     import Badge from './Badge.svelte';
     import Panel from './Panel.svelte';
@@ -27,7 +27,6 @@
     let approvalNote = $state('');
     let approvalBusy = $state(false);
     let approvalError = $state<string | null>(null);
-    let approvalHint = $state<string | null>(null);
 
     let breakGlassOpen = $state(false);
     let breakGlassJustification = $state('');
@@ -38,15 +37,9 @@
         if (approvalBusy) return;
         approvalBusy = true;
         approvalError = null;
-        approvalHint = null;
         try {
             const note = approvalNote.trim() || undefined;
-            const r = approve
-                ? await api.approveRun(runId, note)
-                : await api.rejectRun(runId, note);
-            if (approve && r.state === 'pending_approval') {
-                approvalHint = 'recorded — waiting for quorum';
-            }
+            await (approve ? api.approveRun(runId, note) : api.rejectRun(runId, note));
             approvalNote = '';
             // Polling continues on its own cadence and picks up the transition.
         } catch (e) {
@@ -121,8 +114,9 @@
                 </b>
             </div>
             <div>
-                <span class="label-caps">Quorum</span><b class="mono" data-testid="approval-quorum"
-                    >{req.approved_count}/{req.quorum_required}</b
+                <span class="label-caps">Approvals</span><b
+                    class="mono"
+                    data-testid="approval-count">{req.approved_count}/{req.quorum_required}</b
                 >
             </div>
             <div>
@@ -150,6 +144,13 @@
 
         {#if runState === 'pending_approval' && approval.cannot_approve}
             <div class="blocked-line" role="status">{approval.cannot_approve.hint}</div>
+        {:else if runState === 'pending_approval' && canDecide}
+            <p class="binds">
+                {#if needsAdmin({ canDecide, isAdmin }, req.approver_role)}
+                    An administrator approves a run of tier {req.tier}.
+                {/if}
+                One approval binds this plan to its environment and target, for this run.
+            </p>
         {/if}
 
         {#if runState === 'pending_approval' && canDecide}
@@ -160,7 +161,7 @@
                     placeholder="decision note…"
                     bind:value={approvalNote}
                 />
-                {#if offersApprove(canDecide, approval.cannot_approve)}
+                {#if offersApprove({ canDecide, isAdmin }, req.approver_role, approval.cannot_approve)}
                     <button class="btn" onclick={() => decide(true)} disabled={approvalBusy}
                         >Approve</button
                     >
@@ -177,17 +178,13 @@
             {#if approvalError}
                 <div class="err-line">{approvalError}</div>
             {/if}
-            {#if approvalHint}
-                <div class="ok-line">{approvalHint}</div>
-            {/if}
         {/if}
 
         {#if runState === 'pending_approval' && isAdmin && breakGlassOpen}
             <div class="glass-form">
                 <p class="warn-copy">
-                    Break glass overrides the quorum and dispatches the run immediately. The
-                    override is audited and creates compliance debt — use it only when the normal
-                    approval path is unavailable.
+                    Break glass starts the run without an approval. The override is audited and
+                    creates compliance debt. Use it only when no one can approve the run.
                 </p>
                 <textarea
                     rows="3"
@@ -311,9 +308,10 @@
         line-height: var(--line-height-body);
         margin-top: var(--space-3);
     }
-    .ok-line {
-        color: var(--ok);
+    .binds {
+        color: var(--text-dim);
         font-size: var(--font-size-xs);
-        margin-top: var(--space-2);
+        line-height: var(--line-height-body);
+        margin: var(--space-3) 0 0;
     }
 </style>

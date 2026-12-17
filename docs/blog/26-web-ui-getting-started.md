@@ -81,10 +81,10 @@ The core flow is registry → approval → run → audit:
 ```mermaid
 flowchart LR
     accTitle: Tumult web UI governance loop
-    accDescr: A definition is validated into the content-hash-deduped registry, classified into a risk tier, parked behind a quorum approval when gated, executed on the daemon's bounded run queue, and recorded in a hash-chained audit trail.
+    accDescr: A definition is validated into the content-hash-deduped registry, classified into a risk tier, parked until one other person approves it when gated, executed on the daemon's bounded run queue, and recorded in a hash-chained audit trail.
     author[author or import TOON] --> reg[registry<br>content-hash deduped]
     reg --> tier[risk tier T0-T3]
-    tier -->|gated| appr[approval: quorum, hash pin,<br>24h TTL, segregation of duties]
+    tier -->|gated| appr[approval: one person, hash pin,<br>time limit, segregation of duties]
     tier -->|ungated| run[run queue: validate,<br>execute, e-stop]
     appr --> run
     run --> audit[hash-chained audit trail<br>+ evidence]
@@ -99,9 +99,10 @@ flowchart LR
   rollbacks, plus a blast-radius `plan.scope` block — before anything
   executes.
 - **Approval gate** — the definition's frozen facts classify the run into a
-  risk tier (T0–T3). Gated runs park in `pending_approval` behind a quorum
-  of approvers, a SHA-256 pin over the resolution inputs, a 24h TTL, and
-  single-use consumption at dispatch. The requester can never approve their
+  risk tier (T0 to T3). Gated runs park in `pending_approval` until one
+  other person approves them (an admin for T3). The approval has a SHA-256
+  pin over the resolution inputs and a time limit, and it is used once at
+  dispatch. The requester can never approve their
   own run; a break-glass override exists and leaves evidence (ADR-013).
 - **Execution** — approved runs dispatch onto the daemon's bounded worker
   pool (`TUMULTD_RUN_CONCURRENCY` / `TUMULTD_RUN_QUEUE_DEPTH`). The run

@@ -17,10 +17,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - The standalone chaos lab runs Tumult 3.1.1.
 - A file that an argument of `tumult-db-postgres`, `tumult-loadtest` or `tumult-timewarp` names stays in the folder for files: `TUMULT_FILES_DIR`, by default `~/.tumult/files`. A relative name starts there, and no longer in the folder of the run. Use a plain name, or set `TUMULT_FILES_DIR` to the folder you used before. A step that names no file does not change.
 - k6 no longer fetches another k6 binary for a script that imports an extension. `examples/k6/build-k6.sh` builds the k6 that `examples/k6/pg-load.js` needs, and `TUMULT_K6_BINARY` names it.
+- One person approves a run, whatever its tier. Tier T3 asked for two approvers; it now needs one admin who did not ask for the run. The approval of a run without an execution binding binds that exact plan to the environment and the target of the request, for that one run, so no bindings file is edited. When the plan changes after the request, the run ends `failed` and no step starts. A run that waits from an earlier version is released by one approval, also when it already has one of two.
+- One person approves a manual record of every exercise type, DR failovers included. The house parameter `manual_required_signoffs` has no effect. An org file that sets it is still read, `tumult org check` warns of it, and the daemon logs it.
+- A daemon without an autopilot policy runs a tier T3 run that a person asked for and an admin approved. Where `KRONIKA_AUTOPILOT_POLICY` names a policy, its limits still hold the approval: the policy is off, the target is not enrolled, another run is active, the daily limit, or the business hours. An SLO in freeze holds the approval with and without a policy. A policy file that does not load refuses every T3 approval. **Approve** answers 422 with the `rule` and a `reason`.
+- The approval request of `GET /api/runs/{id}` and `GET /api/approvals` has `approver_role`, the role that approves it. The Approvals page shows it, and offers **Approve** for a T3 run only to an admin. An approver can still reject it.
+- The evidence pack says that one person approves a change, and shows an older request for two approvers as it was asked and approved.
 - Each deployment gives `tumult-mcp` a workspace apart from the lake: `/workspace` in the image, in `docker-compose.tumult.yml` and on Kubernetes (a new claim, `tumult-workspace`), `/var/lib/tumult-workspace` with systemd, and `/demo` in the demo stack. Copy your experiments and journals there when you upgrade: see [the MCP server in production](docs/guides/production-deployment.md#mcp-server).
 - `tumult_topology_import` needs the role `admin`, as `POST /api/topology` does, and has the destructive hint. `TUMULT_MCP_TOKEN` is an operator: name an admin in an auth file.
 - `tumult_report` writes a new file only. `force` of `tumult_run_experiment` and `tumult_gameday_run` replaces a journal and no other file.
 - `agent_timeout_secs` of `tumult_recommend` is 600 at most.
+
+### Fixed
+
+- The approval of a tier T3 run that a person asked for works. It answered 422 for every such run, so only break-glass could start one.
+- A run whose approval came while the run queue was full starts with the next **Approve** of the same person.
+- An approval whose request was rejected, used or expired in the meantime answers 409 with the reason. It answered 200 with the state `pending_approval`.
 
 ### Security
 

@@ -9,6 +9,7 @@ use tumult_core::compliance::{
     requirement_id, Requirement, EVIDENCE_DISCLAIMER, REQUIREMENTS, REQUIREMENTS_VERSION,
 };
 use tumult_core::types::TesterKind;
+use tumult_lake::approvals::APPROVALS_REQUIRED;
 use tumult_lake::bind::Binds;
 use tumult_lake::{scope, MaturityDailyRow, Reader, ScoreInputs, SqlParam};
 
@@ -739,8 +740,9 @@ pub fn build_evidence_pack(
     blocks.push(Block::Paragraph(
         "Approval-gated runs (tiers T1–T3) execute only after explicit human \
          approval — the change-management evidence for SOC 2 CC8.1. Each request \
-         pins the exact change content by hash, enforces an approver quorum with \
-         segregation of duties, and lapses on a TTL; approvals are single-use and \
+         pins the exact change content by hash, needs one approval from another \
+         person than the one who asked (an approver, or an admin for tier T3), \
+         and lapses on a TTL; approvals are single-use and \
          break-glass overrides carry a mandatory justification. Pin hashes are \
          re-verified at dispatch, and the full per-run, hash-chained `run_audit` \
          trail is available via the API. Runs are shown by their id prefix; the \
@@ -776,6 +778,15 @@ pub fn build_evidence_pack(
     } else {
         let ns_of =
             |row: &serde_json::Value, key: &str| row.get(key).and_then(serde_json::Value::as_i64);
+        let required = |row: &serde_json::Value| ns_of(row, "quorum_required").unwrap_or(0);
+        if approvals.iter().any(|a| required(a) > APPROVALS_REQUIRED) {
+            blocks.push(Block::Paragraph(
+                "A row with more than one approval asked for is a request from before version \
+                 3.1.2, when tier T3 asked for two approvers. It shows what was asked then and \
+                 the approvals it got."
+                    .into(),
+            ));
+        }
         blocks.push(Block::Table {
             headers: vec![
                 "Run".into(),
@@ -783,7 +794,7 @@ pub fn build_evidence_pack(
                 "Tier".into(),
                 "Env".into(),
                 "Requested by".into(),
-                "Quorum".into(),
+                "Approvals".into(),
                 "Decisions".into(),
                 "Break-glass".into(),
                 "Consumed".into(),
@@ -815,10 +826,7 @@ pub fn build_evidence_pack(
                             cell(a, "requested_by").unwrap_or("—"),
                             ns_of(a, "requested_at_ns").map_or("—".into(), fmt_date)
                         )),
-                        Cell::text(format!(
-                            "{approved}/{}",
-                            ns_of(a, "quorum_required").unwrap_or(0)
-                        )),
+                        Cell::text(format!("{approved}/{}", required(a))),
                         Cell::text(format!("approved×{approved}, rejected×{rejected}")),
                         Cell::text(if break_glass {
                             format!("yes — {}", cell(a, "break_glass_by").unwrap_or("?"))

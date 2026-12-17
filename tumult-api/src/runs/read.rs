@@ -101,7 +101,7 @@ fn with_approved_count(request: Option<Value>, decisions: &[Value]) -> Option<Va
 
 /// `GET /api/runs/{id}` — one run plus its audit trail (oldest first) and
 /// its approval chain: `approval.request` (the pinned request with its
-/// `approved_count`, `null` for T0 runs that never gate) and
+/// `approved_count` and `approver_role`, `null` for T0 runs that never gate),
 /// `approval.decisions` (oldest first), and `approval.cannot_approve`: why
 /// no approval can release the waiting run, or `null` (the rule of
 /// `crate::release`).
@@ -117,7 +117,7 @@ pub async fn detail(
     }
     let scopes = principal.env_scopes.clone();
     let lookup = id.clone();
-    let policy = state.autopilot_policy().is_some();
+    let broken_policy = state.autopilot_policy_broken();
     let db_path = state.db_path.clone();
     let body = with_reader(&state.db_path, move |reader| {
         let run = if scopes.is_empty() {
@@ -134,12 +134,12 @@ pub async fn detail(
         let decisions = reader
             .approval_decisions(&lookup)
             .map_err(|e| e.to_string())?;
-        let request = with_approved_count(request, &decisions);
+        let mut request = with_approved_count(request, &decisions);
         let Some(run) = run else {
             return Ok(None);
         };
         let cannot_approve =
-            crate::release::for_run(reader, &db_path, &run, request.as_ref(), &decisions, policy)?;
+            crate::release::for_run(reader, &db_path, &run, request.as_mut(), broken_policy)?;
         Ok(Some(json!({
             "run": run,
             "audit": audit,

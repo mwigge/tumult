@@ -12,9 +12,10 @@ impl RunQueue {
     /// to `queued` and hands the worker a `WorkItem` carrying the approved
     /// pin (re-verified before execution). All approval checks are re-read
     /// from the store here — the approve endpoint and break-glass both funnel
-    /// through this one gate. Break-glass requests bypass quorum and TTL (the
-    /// override's whole point) but never the pin re-verification in the
-    /// worker.
+    /// through this one gate. One approval and no reject release a run,
+    /// whatever quorum an older version stored with the request. Break-glass
+    /// requests bypass the approval and the TTL (the override's whole point)
+    /// but never the pin re-verification in the worker.
     ///
     /// # Errors
     /// See [`DispatchError`].
@@ -47,15 +48,10 @@ impl RunQueue {
                 if decisions.iter().any(|d| d["decision"] == "rejected") {
                     return Err(DispatchError::Approval("request was rejected".into()));
                 }
-                let approved = decisions
-                    .iter()
-                    .filter(|d| d["decision"] == "approved")
-                    .count() as i64;
-                let quorum = approval["quorum_required"].as_i64().unwrap_or(1);
-                if approved < quorum {
-                    return Err(DispatchError::Approval(format!(
-                        "quorum short: {approved}/{quorum} approvals"
-                    )));
+                if !decisions.iter().any(|d| d["decision"] == "approved") {
+                    return Err(DispatchError::Approval(
+                        "no one approved this run yet".into(),
+                    ));
                 }
                 if now_ns() > approval["expires_at_ns"].as_i64().unwrap_or(0) {
                     return Err(DispatchError::Approval(

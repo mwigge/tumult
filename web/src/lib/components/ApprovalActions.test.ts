@@ -16,7 +16,8 @@ const request: ApprovalRequest = {
     pin_hash: 'a'.repeat(64),
     env: 'dev',
     target: null,
-    quorum_required: 2,
+    quorum_required: 1,
+    approver_role: 'admin',
     requested_by: 'dave',
     requested_at_ns: NOW_NS,
     expires_at_ns: NOW_NS + 4 * 3600 * 1e9,
@@ -28,13 +29,17 @@ const request: ApprovalRequest = {
 };
 
 const blocked: CannotApprove = {
-    reason: 'execution_binding',
-    hint: 'No one can approve this run. It has no execution binding for environment "dev".',
+    reason: 'approvers',
+    hint: 'No one can approve this run. An administrator who did not ask for it has to.',
 };
 
-const shown = (cannotApprove: CannotApprove | null, isAdmin = false) => {
+const shown = (
+    cannotApprove: CannotApprove | null,
+    isAdmin: boolean,
+    changes: Partial<ApprovalRequest> = {},
+) => {
     const approval: RunDetail['approval'] = {
-        request,
+        request: { ...request, ...changes },
         decisions: [],
         cannot_approve: cannotApprove,
     };
@@ -45,14 +50,40 @@ const shown = (cannotApprove: CannotApprove | null, isAdmin = false) => {
 
 describe('the approval chain of a run that waits for approval', () => {
     it('offers approve and reject for a run an approval can release', () => {
-        const html = shown(null);
-        expect(html).toContain('>Approve<');
+        for (const html of [
+            shown(null, true),
+            shown(null, false, { tier: 'T2', approver_role: 'approver' }),
+        ]) {
+            expect(html).toContain('>Approve<');
+            expect(html).toContain('>Reject<');
+            expect(html).not.toContain('No one can approve');
+            expect(html).not.toContain('An administrator approves');
+        }
+    });
+
+    it('tells an approver that an administrator approves a tier T3 run', () => {
+        const html = shown(null, false);
+        expect(html).toContain('An administrator approves a run of tier T3.');
+        expect(html).not.toContain('>Approve<');
         expect(html).toContain('>Reject<');
-        expect(html).not.toContain('No one can approve');
+    });
+
+    it('says what one approval binds, and does not speak of a quorum', () => {
+        const html = shown(null, true);
+        expect(html).toContain(
+            'One approval binds this plan to its environment and target, for this run.',
+        );
+        expect(html).toMatch(/data-testid="approval-count"[^>]*>0\/1</);
+        expect(html.toLowerCase()).not.toContain('quorum');
+    });
+
+    it('shows the approvals an older run was started with', () => {
+        const html = shown(null, true, { quorum_required: 2, approved_count: 2 });
+        expect(html).toMatch(/data-testid="approval-count"[^>]*>2\/2</);
     });
 
     it('says why no one can approve the run, and offers reject but not approve', () => {
-        const html = shown(blocked);
+        const html = shown(blocked, true);
         expect(html).toContain('No one can approve this run.');
         expect(html).not.toContain('>Approve<');
         expect(html).toContain('>Reject<');

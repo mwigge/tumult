@@ -845,6 +845,12 @@
       "color": "rgb(59, 71, 81)",
       "display": "block"
     },
+    "div.shell > main[main].main > div.panel #3 > p[paragraph].binds": {
+      "color": "rgb(59, 71, 81)",
+      "font-size": "12px",
+      "display": "block",
+      "margin": "12px 0px 0px"
+    },
     "div.shell > main[main].main > div.panel #3 > div.ap-actions": {
       "display": "flex",
       "margin": "12px 0px 0px",
