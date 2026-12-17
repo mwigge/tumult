@@ -11,8 +11,8 @@ use super::default_store_path;
 /// the previously declared topology.
 #[macros::mcp_tool(
     name = "tumult_topology_import",
-    description = "Topology: import a declared service-topology TOML document (either inline toml_content or a file path — exactly one) into the persistent analytics store, replacing the previous declared topology. Opens the store read-write: the import persists svc: nodes and depends_on edges under a sentinel run id, so re-import is idempotent. The write is brief (one small transaction-sized delta) and the tool is Operator-gated. Structured content is {services, dependencies, service_ids}.",
-    destructive_hint = false,
+    description = "Topology: import a declared service-topology TOML document (either inline toml_content or a file path — exactly one) into the persistent analytics store, replacing the previous declared topology. Opens the store read-write: the import persists svc: nodes and depends_on edges under a sentinel run id, so re-import is idempotent. The write is brief (one small transaction-sized delta). Needs the admin role: a service the document leaves out is no longer declared. Structured content is {services, dependencies, service_ids}.",
+    destructive_hint = true,
     read_only_hint = false,
     idempotent_hint = true,
     open_world_hint = false

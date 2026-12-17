@@ -48,7 +48,8 @@ mod topology;
 /// Derived from each tool's `read_only_hint` (the source of truth): a tool
 /// whose hint is `true` needs [`Role::Viewer`]; everything else — fault
 /// injection, execution, file writes, agent spawning — needs
-/// [`Role::Operator`]. **Fail-closed**: any tool not listed here (including an
+/// [`Role::Operator`], and the import of a topology [`Role::Admin`].
+/// **Fail-closed**: any tool not listed here (including an
 /// unknown name) requires `Operator`. The `required_roles_match_annotations`
 /// test cross-checks this table against every tool's declared `read_only_hint`,
 /// so the two can never silently diverge.
@@ -86,12 +87,13 @@ pub(crate) fn required_role_for_tool(name: &str) -> Role {
         | "tumult_manual_get"
         | "tumult_manual_plans_list"
         | "tumult_whoami" => Role::Viewer,
+        // As POST /api/topology: the import replaces the declared topology.
+        "tumult_topology_import" => Role::Admin,
         // Operator-only (read_only_hint == false), plus any unknown tool:
         // tumult_run_experiment, tumult_create_experiment, tumult_report,
         // tumult_gameday_run, tumult_gameday_create, tumult_recommend,
-        // tumult_topology_import, tumult_autopilot_run,
-        // tumult_autopilot_respond, tumult_autopilot_export,
-        // tumult_manual_create_draft.
+        // tumult_autopilot_run, tumult_autopilot_respond,
+        // tumult_autopilot_export, tumult_manual_create_draft.
         _ => Role::Operator,
     }
 }
@@ -439,20 +441,28 @@ impl ServerHandler for TumultHandler {
             "tumult_gameday_analyze" => gameday::gameday_analyze(self, &params)?,
             "tumult_gameday_list" => gameday::gameday_list(self, &params)?,
             "tumult_recommend" => analytics::recommend(self, &params)?,
-            "tumult_coverage" => analytics::coverage(self, &params)?,
+            "tumult_coverage" => analytics::coverage(self, &params, principal_role)?,
             "tumult_agentic_list_scenarios" => agentic::agentic_list_scenarios(&params)?,
             "tumult_agentic_smoke" => agentic::agentic_smoke(&params)?,
             "tumult_agentic_run_experiment" => agentic::agentic_run_experiment(&params)?,
-            "tumult_chaosgraph_query" => graph::chaosgraph_query(self, &params)?,
-            "tumult_chaosgraph_neighbors" => graph::chaosgraph_neighbors(self, &params)?,
-            "tumult_chaosgraph_coverage_gaps" => graph::chaosgraph_coverage_gaps(self, &params)?,
+            "tumult_chaosgraph_query" => graph::chaosgraph_query(self, &params, principal_role)?,
+            "tumult_chaosgraph_neighbors" => {
+                graph::chaosgraph_neighbors(self, &params, principal_role)?
+            }
+            "tumult_chaosgraph_coverage_gaps" => {
+                graph::chaosgraph_coverage_gaps(self, &params, principal_role)?
+            }
             "tumult_chaosgraph_cypher" => graph::chaosgraph_cypher(self, &params, principal_role)?,
             "tumult_fault_catalog" => meta::fault_catalog(&params)?,
             "tumult_scaffold_experiment" => experiment::scaffold_experiment(&params)?,
             "tumult_topology_import" => topology::topology_import(self, &params)?,
-            "tumult_topology_map" => topology::topology_map(self, &params)?,
-            "tumult_compliance_lineage" => topology::compliance_lineage(self, &params)?,
-            "tumult_recommend_injection" => topology::recommend_injection(self, &params)?,
+            "tumult_topology_map" => topology::topology_map(self, &params, principal_role)?,
+            "tumult_compliance_lineage" => {
+                topology::compliance_lineage(self, &params, principal_role)?
+            }
+            "tumult_recommend_injection" => {
+                topology::recommend_injection(self, &params, principal_role)?
+            }
             "tumult_autopilot_run" => autopilot::autopilot_run(self, &params)?,
             "tumult_autopilot_status" => {
                 autopilot::autopilot_status(self, &params, principal_role)?

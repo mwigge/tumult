@@ -6,7 +6,7 @@ use rust_mcp_sdk::schema::CallToolRequestParams;
 use crate::handler::schema::{
     ComplianceLineageTool, RecommendInjectionTool, TopologyImportTool, TopologyMapTool,
 };
-use crate::handler::TumultHandler;
+use crate::handler::{Role, TumultHandler};
 use crate::tools;
 
 use super::{parse_args, Dispatched, ToolOutput};
@@ -34,9 +34,13 @@ pub(super) fn topology_import(
 
 /// Dispatch `tumult_topology_map`: render the compliance-aware service map as
 /// text, Mermaid, or JSON. Reads the store read-only.
-pub(super) fn topology_map(handler: &TumultHandler, params: &CallToolRequestParams) -> Dispatched {
+pub(super) fn topology_map(
+    handler: &TumultHandler,
+    params: &CallToolRequestParams,
+    role: Option<Role>,
+) -> Dispatched {
     let args: TopologyMapTool = parse_args(params)?;
-    let store_path = handler.confined_store_path(&args.store_path)?;
+    let store_path = handler.store_path_for(role, &args.store_path)?;
     Ok(tokio::task::block_in_place(|| {
         tools::topology_map(
             &store_path,
@@ -55,9 +59,10 @@ pub(super) fn topology_map(handler: &TumultHandler, params: &CallToolRequestPara
 pub(super) fn compliance_lineage(
     handler: &TumultHandler,
     params: &CallToolRequestParams,
+    role: Option<Role>,
 ) -> Dispatched {
     let args: ComplianceLineageTool = parse_args(params)?;
-    let store_path = handler.confined_store_path(&args.store_path)?;
+    let store_path = handler.store_path_for(role, &args.store_path)?;
     Ok(tokio::task::block_in_place(|| {
         tools::compliance_lineage(
             &store_path,
@@ -74,9 +79,10 @@ pub(super) fn compliance_lineage(
 pub(super) fn recommend_injection(
     handler: &TumultHandler,
     params: &CallToolRequestParams,
+    role: Option<Role>,
 ) -> Dispatched {
     let args: RecommendInjectionTool = parse_args(params)?;
-    let store_path = handler.confined_store_path(&args.store_path)?;
+    let store_path = handler.store_path_for(role, &args.store_path)?;
     Ok(tokio::task::block_in_place(|| {
         tools::recommend_injection(&store_path, args.framework.as_deref(), args.limit)
     })

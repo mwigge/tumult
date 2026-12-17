@@ -462,7 +462,9 @@ async fn call_tool_accepts_correct_bearer_token() {
 
 /// The dispatch role table must agree with every tool's declared
 /// `read_only_hint`: read-only ⇒ Viewer, otherwise Operator. This guards
-/// against a hint change silently drifting from the enforced role.
+/// against a hint change silently drifting from the enforced role. The one
+/// exception is the import of a topology, which needs Admin, as POST
+/// /api/topology does.
 #[test]
 fn required_roles_match_annotations() {
     let tools = vec![
@@ -517,7 +519,9 @@ fn required_roles_match_annotations() {
             .as_ref()
             .and_then(|a| a.read_only_hint)
             .unwrap_or(false);
-        let expected = if read_only {
+        let expected = if tool.name == "tumult_topology_import" {
+            Role::Admin
+        } else if read_only {
             Role::Viewer
         } else {
             Role::Operator
@@ -607,7 +611,7 @@ async fn viewer_rejected_on_topology_import() {
         tmp.path().to_path_buf(),
         McpAuth::from_tokens(vec![
             ("view-tok".into(), Role::Viewer),
-            ("op-tok".into(), Role::Operator),
+            ("admin-tok".into(), Role::Admin),
         ]),
     );
 
@@ -626,15 +630,15 @@ async fn viewer_rejected_on_topology_import() {
         .expect_err("viewer must be rejected on topology import");
     let msg = err.to_string();
     assert!(msg.contains("Unauthorized"), "got: {msg}");
-    assert!(msg.contains("requires the 'operator' role"), "got: {msg}");
+    assert!(msg.contains("requires the 'admin' role"), "got: {msg}");
     assert!(msg.contains("token has 'viewer'"), "got: {msg}");
 
-    // The same call succeeds for an operator token.
-    let params = call_params("tumult_topology_import", args, Some("Bearer op-tok"));
+    // The same call succeeds for an admin token.
+    let params = call_params("tumult_topology_import", args, Some("Bearer admin-tok"));
     let result = handler
         .handle_call_tool_request(params, stub_runtime())
         .await
-        .expect("operator must reach topology import");
+        .expect("admin must reach topology import");
     assert!(result.is_error.is_none(), "{}", result_text(&result));
     assert!(result_text(&result).contains("imported 1 services"));
 }

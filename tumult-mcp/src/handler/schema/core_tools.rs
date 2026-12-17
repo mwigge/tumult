@@ -12,7 +12,7 @@ use super::{default_list_limit, default_store_path};
 /// analytics store.
 #[macros::mcp_tool(
     name = "tumult_run_experiment",
-    description = "Execute a Tumult experiment. Persists the journal (journal_path, default journal.toon in the workspace root), stores it unless no_ingest is set (in the daemon of TUMULT_DAEMON_URL when the server has one, else in the analytics store), and returns the run as JSON (format=json, default) or the journal as TOON (format=toon). Refuses, before anything runs, a journal_path that already holds a journal: choose another journal_path, or set force to replace it. An objective that names an SLO needs its SLO file in slo_paths.",
+    description = "Execute a Tumult experiment. Persists the journal (journal_path, default journal.toon in the workspace root), stores it unless no_ingest is set (in the daemon of TUMULT_DAEMON_URL when the server has one, else in the analytics store), and returns the run as JSON (format=json, default) or the journal as TOON (format=toon). Refuses, before anything runs, a journal_path that already holds a journal: choose another journal_path, or set force to replace it. Force replaces a journal and no other file. Over HTTP, rollback_strategy=never and no_ingest are refused unless the operator of the server allows them. An objective that names an SLO needs its SLO file in slo_paths.",
     destructive_hint = true,
     read_only_hint = false,
     idempotent_hint = false,
@@ -23,7 +23,8 @@ use super::{default_list_limit, default_store_path};
 pub struct RunExperimentTool {
     /// Path to the experiment `.toon` file.
     pub experiment_path: String,
-    /// One of `on-deviation` (default), `always`, `never`.
+    /// One of `on-deviation` (default), `always`, `never`. Over HTTP the
+    /// server refuses `never` unless its operator allows it.
     #[serde(default = "default_strategy")]
     pub rollback_strategy: String,
     /// Where to write the journal, relative to the workspace root.
@@ -31,9 +32,11 @@ pub struct RunExperimentTool {
     pub journal_path: Option<String>,
     /// Replace a journal already at `journal_path` (parity with the CLI
     /// `--force`). Without it such a journal is kept and the run refused.
+    /// A file that is not a journal is kept in any case.
     #[serde(default)]
     pub force: bool,
     /// Skip analytics-store ingestion (parity with the CLI `--no-ingest`).
+    /// Over HTTP the server refuses it unless its operator allows it.
     #[serde(default)]
     pub no_ingest: bool,
     /// Analytics store the journal is ingested into, when the server has
@@ -236,10 +239,10 @@ pub struct ListExperimentsTool {
 /// Inline output is capped at 512 KiB; HTML/PDF reports are CLI-only.
 #[macros::mcp_tool(
     name = "tumult_report",
-    description = "Render an experiment journal as a report: format=json (raw journal JSON, default) or format=junit (JUnit XML, one testcase per step, one per check of the steady state and one per objective). With output_path the report is written inside the workspace and the path is returned; otherwise the content is returned inline (capped at 512 KiB). HTML/PDF reports are CLI-only.",
+    description = "Render an experiment journal as a report: format=json (raw journal JSON, default) or format=junit (JUnit XML, one testcase per step, one per check of the steady state and one per objective). With output_path the report is written inside the workspace, as a new file, and the path is returned: a file that exists is refused. Otherwise the content is returned inline (capped at 512 KiB). HTML/PDF reports are CLI-only.",
     destructive_hint = false,
     read_only_hint = false,
-    idempotent_hint = true,
+    idempotent_hint = false,
     open_world_hint = false
 )]
 #[derive(Debug, serde::Deserialize, serde::Serialize, macros::JsonSchema)]
