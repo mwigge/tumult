@@ -29,7 +29,7 @@ pub struct RecommendRequest<'a> {
     pub agent: Option<&'a str>,
     /// Model override passed to the agent CLI (requires `agent`).
     pub agent_model: Option<&'a str>,
-    /// Agent CLI timeout in seconds, at most [`AGENT_TIMEOUT_MAX_SECS`].
+    /// Agent CLI timeout in seconds, at most 600.
     pub agent_timeout_secs: u64,
     /// Directory for validated agent-proposed experiments (already
     /// resolved/contained by the caller; requires `agent`).
