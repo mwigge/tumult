@@ -35,13 +35,14 @@ The network faults need Linux and root. To remove the latency, run
 
 | Probe | Result | Arguments |
 |---|---|---|
-| `consumer-lag` | The lag of a consumer group, summed over all partitions | `consumer_group` (required), `kafka_bootstrap` (`localhost:9092`), `kafka_dir` (`/opt/kafka`) |
-| `under-replicated` | The number of under-replicated partitions, 0 when healthy | `kafka_bootstrap`, `kafka_dir` |
-| `broker-count` | The number of brokers in the cluster | `kafka_bootstrap`, `kafka_dir` |
+| `consumer-lag` | The lag of a consumer group, summed over all partitions | `consumer_group` (required), `kafka_bootstrap` (`localhost:9092`) |
+| `under-replicated` | The number of under-replicated partitions, 0 when healthy | `kafka_bootstrap` |
+| `broker-count` | The number of brokers in the cluster | `kafka_bootstrap` |
 
-A probe looks for the tools in `kafka_dir/bin`, then on the `PATH`. A probe
-whose query fails exits with the message of the Kafka tool and prints no
-number.
+A probe looks for the tools in `/opt/kafka/bin`, then on the `PATH`. The
+operator can name another folder than `/opt/kafka` in `TUMULT_KAFKA_DIR`. An
+experiment [cannot](index.md#what-only-the-operator-names). A probe whose
+query fails exits with the message of the Kafka tool and prints no number.
 
 ## Example: kill a broker
 

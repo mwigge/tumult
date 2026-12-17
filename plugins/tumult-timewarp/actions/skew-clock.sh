@@ -21,6 +21,8 @@
 #   TUMULT_FAKETIME_CMD   - Command to run under skew (default: "date -u +%s").
 #                           A shell command on purpose: it goes as one
 #                           argument to `sh -c`, on the runner or in TARGET.
+#                           Only the operator sets it: Tumult refuses it as an
+#                           argument.
 #   TUMULT_TARGET         - Optional container to docker exec into (default: local)
 #
 # Exit codes: 0 = skew applied and command ran; 1 = faketime unavailable / error.

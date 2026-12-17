@@ -5,9 +5,12 @@
 #   TUMULT_K6_SCRIPT    - Path to k6 test script (required)
 #   TUMULT_K6_VUS       - Number of virtual users (default: 10)
 #   TUMULT_K6_DURATION  - Test duration (default: 30s)
-#   TUMULT_K6_BINARY    - Path to k6 binary (default: k6)
+#   TUMULT_K6_BINARY    - Path to k6 binary (default: k6). Only the operator
+#                         sets it: Tumult refuses it as an argument
 #   TUMULT_K6_PIDFILE   - PID file location (default: /tmp/tumult-k6.pid)
 #   TUMULT_K6_OUT       - Output format (default: json=/tmp/tumult-k6-results.json)
+# Tumult gives the files that an argument names as paths in its folder for
+# files (TUMULT_FILES_DIR).
 #   TUMULT_OTEL_ENDPOINT - If set, k6 exports OTLP metrics for trace correlation
 set -eu
 
@@ -54,12 +57,19 @@ if [ -n "${TUMULT_OTEL_ENDPOINT:-}" ]; then
     export K6_OTEL_EXPORTER_OTLP_ENDPOINT="${TUMULT_OTEL_ENDPOINT}"
 fi
 
+# k6 can fetch another k6 binary for the extensions that a script imports.
+# It does not do so here: the operator gives the binary. The second name is
+# the one that older versions of k6 read.
+export K6_AUTO_EXTENSION_RESOLUTION=false
+export K6_BINARY_PROVISIONING=false
+
 K6_PID=""
-cleanup() { [ -n "${K6_PID}" ] && kill "${K6_PID}" 2>/dev/null; rm -f "${PIDFILE}"; }
+cleanup() { [ -z "${K6_PID}" ] || kill "${K6_PID}" 2>/dev/null; }
 trap cleanup INT TERM
 
 echo "starting k6: ${VUS} VUs, ${DURATION}, script=${SCRIPT}"
 "${K6}" "$@" "${SCRIPT}" &
 K6_PID=$!
-echo "${K6_PID}" > "${PIDFILE}"
+# k6-stop removes the file only when it finds this second line.
+printf '%s\nwritten by k6-start\n' "${K6_PID}" > "${PIDFILE}"
 echo "k6 started (PID: ${K6_PID})"

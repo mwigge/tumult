@@ -414,6 +414,28 @@ fn stop_marks_thresholds_unmet_when_k6_exits_nonzero() {
 }
 
 #[test]
+fn the_load_of_a_run_gets_no_other_k6_binary_for_an_extension() {
+    let mut env = EnvGuard::lock();
+    let dir = tempfile::tempdir().expect("tempdir");
+    let seen = dir.path().join("seen");
+    let body = format!(
+        "#!/bin/sh\necho \"$K6_AUTO_EXTENSION_RESOLUTION,$K6_BINARY_PROVISIONING\" > '{}'\n",
+        seen.display()
+    );
+    install_fake_k6(&mut env, &dir, &body);
+    env.set("K6_AUTO_EXTENSION_RESOLUTION", "true")
+        .set("K6_BINARY_PROVISIONING", "true");
+
+    let handle = K6LoadExecutor.start(&config()).expect("fake k6 starts");
+    K6LoadExecutor.stop(handle).expect("fake k6 stops");
+
+    assert_eq!(
+        std::fs::read_to_string(seen).expect("seen"),
+        "false,false\n"
+    );
+}
+
+#[test]
 fn start_errors_when_the_k6_binary_cannot_be_spawned() {
     let mut env = EnvGuard::lock();
     env.set("TUMULT_K6_BINARY", "/nonexistent/tumult-k6-test-binary");

@@ -33,8 +33,19 @@ or with the service account of its pod. An OIDC login works through the
 | `drain_node` | Cordons a node and evicts every pod that no DaemonSet owns | `name`, `grace_period_seconds` (optional) |
 | `apply_network_policy` | Creates a network policy | `namespace`, `policy` (a NetworkPolicy object) |
 | `delete_network_policy` | Deletes it | `namespace`, `name` |
-| `pod_network_latency` | Adds latency to the traffic out of a pod | `namespace`, `pod` or `label_selector`, `delay_ms`; optional `jitter_ms` (0), `duration_s` (30), `iface` (`eth0`), `image` |
-| `pod_stress` | Loads the CPU or the memory inside a pod | `namespace`, `pod` or `label_selector`, `cpu_workers` or `mem_bytes`; optional `duration_s` (30), `target_container`, `image` |
+| `pod_network_latency` | Adds latency to the traffic out of a pod | `namespace`, `pod` or `label_selector`, `delay_ms`; optional `jitter_ms` (0), `duration_s` (30), `iface` (`eth0`) |
+| `pod_stress` | Loads the CPU or the memory inside a pod | `namespace`, `pod` or `label_selector`, `cpu_workers` or `mem_bytes`; optional `duration_s` (30), `target_container` |
+
+### Images
+
+`pod_network_latency` and `pod_stress` start a container in the pod. The
+operator can name its image, for example from a registry of your own. An
+experiment [cannot](index.md#what-only-the-operator-names).
+
+| Variable | Function | Default |
+|---|---|---|
+| `TUMULT_K8S_NETEM_IMAGE` | `pod_network_latency`, needs `tc` | `ghcr.io/nicolaka/netshoot:latest` |
+| `TUMULT_K8S_STRESS_IMAGE` | `pod_stress`, needs `stress-ng` | `ghcr.io/colinianking/stress-ng:latest` |
 
 ## Probes
 

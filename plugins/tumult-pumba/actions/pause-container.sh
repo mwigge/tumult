@@ -6,7 +6,7 @@
 # Environment variables:
 #   TUMULT_CONTAINER   — target container name or ID (required)
 #   TUMULT_DURATION    — pause duration e.g. "10s", "1m" (default: 10s)
-#   TUMULT_PUMBA_IMAGE — Pumba image (default: ghcr.io/alexei-led/pumba:1.6.0, pinned by digest)
+#   TUMULT_PUMBA_IMAGE — Pumba image, set by the operator only (default: ghcr.io/alexei-led/pumba:1.6.0, pinned by digest)
 
 set -eu
 
@@ -16,6 +16,7 @@ CONTAINER="${TUMULT_CONTAINER:?error: TUMULT_CONTAINER is required}"
 DURATION="${TUMULT_DURATION:-10s}"
 PUMBA_IMAGE="${TUMULT_PUMBA_IMAGE:-ghcr.io/alexei-led/pumba:1.6.0@sha256:11ed15538c7ec688628e2f53917d949e8c16418c146742731c3030ef276b6057}"
 
+validate_container_pattern "TUMULT_CONTAINER" "${CONTAINER}"
 validate_duration "TUMULT_DURATION" "$DURATION"
 
 # The pumba argv as discrete quoted words, never one string that splits.

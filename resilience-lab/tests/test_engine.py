@@ -101,6 +101,8 @@ def test_a_lesson_runs_tumult_with_its_slo_and_the_values_of_the_lab(
     assert env["LAB_CONTROL_TOKEN"] == TOKEN
     assert env["TUMULT_OHA_BINARY"] == "/opt/oha"
     assert env["HOME"] == str(folder)
+    # Tumult refuses a ledger outside this folder.
+    assert env["TUMULT_FILES_DIR"] == str(lab.data_dir.resolve())
     text = (folder / "experiment.toon").read_text()
     assert "${" not in text
     assert PASSWORD not in text and TOKEN not in text

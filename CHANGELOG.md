@@ -10,10 +10,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 - The release workflow publishes the images and the GitHub release when the three Linux builds pass, even if GitHub gives the macOS builds no runner, once the repository variable `RELEASE_LINUX_ONLY` names the tag. The rule is three failed macOS attempts in a release first. The release notes then say that the macOS binaries come with the next release, and the CHANGELOG section of that release says that it has none because GitHub had no macOS runner.
 - The standalone chaos lab runs Tumult 3.1.1.
+- A file that an argument of `tumult-db-postgres`, `tumult-loadtest` or `tumult-timewarp` names stays in the folder for files: `TUMULT_FILES_DIR`, by default `~/.tumult/files`. A relative name starts there, and no longer in the folder of the run. Use a plain name, or set `TUMULT_FILES_DIR` to the folder you used before. A step that names no file does not change.
+- k6 no longer fetches another k6 binary for a script that imports an extension. `examples/k6/build-k6.sh` builds the k6 that `examples/k6/pg-load.js` needs, and `TUMULT_K6_BINARY` names it.
 
 ### Security
 
 - The scan of the whole history for secrets passes. It stopped on the made-up tokens of one test in two old commits; `.gitleaks.toml` names those commits and that file.
+- Only the operator names what a plugin starts. A step that gives `k6_binary`, `kafka_dir`, `faketime_cmd`, `target_cmd`, `pumba_image`, `stress_image` or the `image` of a Kubernetes fault is refused before the run. The message names the variable to set in the environment of Tumult. The images of the Kubernetes faults have two new ones, `TUMULT_K8S_NETEM_IMAGE` and `TUMULT_K8S_STRESS_IMAGE`.
+- A container name of `tumult-pumba` that starts with `-` is refused, so Pumba cannot read it as an option.
+- `k6-stop` removes a PID file only when `k6-start` wrote it.
+- A test refuses a bundled script that starts a program, an image or shell code that an experiment names.
 
 ## [3.1.1] - 2026-12-17
 

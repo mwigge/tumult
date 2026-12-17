@@ -4,6 +4,7 @@
 //! [`crate::probes`]. A `kube` client is built from the ambient credentials
 //! (in-cluster service account, `KUBECONFIG`, or `~/.kube/config`) per call.
 
+use tumult_plugin::arguments::{K8S_NETEM_IMAGE, K8S_STRESS_IMAGE};
 use tumult_plugin::native::{
     arg_num, arg_opt_str, arg_str, NativeArgs, NativeError, NativeExecutor,
 };
@@ -39,6 +40,15 @@ const FUNCTIONS: &[&str] = &[
     "service_has_endpoints",
     "count_pods_in_phase",
 ];
+
+/// The image of an in-pod fault: the one the operator names in `variable`,
+/// else `default`. The registry refuses an `image` argument.
+fn operator_image(variable: &str, default: &str) -> String {
+    std::env::var(variable)
+        .ok()
+        .filter(|image| !image.is_empty())
+        .unwrap_or_else(|| default.to_string())
+}
 
 /// Resolve the target pod for an in-pod fault: use the explicit `pod` argument,
 /// else resolve the first pod matching `label_selector` (reporting how many
@@ -185,9 +195,9 @@ impl NativeExecutor for KubernetesExecutor {
                 let jitter_ms = arg_num::<u32>(args, "jitter_ms")?.unwrap_or(0);
                 let duration_s = arg_num::<u32>(args, "duration_s")?.unwrap_or(30);
                 let iface = arg_opt_str(args, "iface")?.unwrap_or(inject::DEFAULT_IFACE);
-                let image = arg_opt_str(args, "image")?.unwrap_or(inject::DEFAULT_NETEM_IMAGE);
+                let image = operator_image(K8S_NETEM_IMAGE, inject::DEFAULT_NETEM_IMAGE);
                 let out = inject::pod_network_latency(
-                    client, ns, &pod.name, delay_ms, jitter_ms, duration_s, iface, image,
+                    client, ns, &pod.name, delay_ms, jitter_ms, duration_s, iface, &image,
                 )
                 .await
                 .map_err(NativeError::execution)?;
@@ -199,7 +209,7 @@ impl NativeExecutor for KubernetesExecutor {
                 let duration_s = arg_num::<u32>(args, "duration_s")?.unwrap_or(30);
                 let kind = stress_kind(args)?;
                 let target_container = arg_opt_str(args, "target_container")?;
-                let image = arg_opt_str(args, "image")?.unwrap_or(inject::DEFAULT_STRESS_IMAGE);
+                let image = operator_image(K8S_STRESS_IMAGE, inject::DEFAULT_STRESS_IMAGE);
                 let out = inject::pod_stress(
                     client,
                     ns,
@@ -207,7 +217,7 @@ impl NativeExecutor for KubernetesExecutor {
                     kind,
                     duration_s,
                     target_container,
-                    image,
+                    &image,
                 )
                 .await
                 .map_err(NativeError::execution)?;

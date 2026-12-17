@@ -1799,6 +1799,7 @@ fn a_markers_lost_check_through_tumult_reads_the_seconds_a_restore_lost() {
         .run_command(&guarded_by(&lab, MARKERS_LOST_CHECK))
         .env("PATH", path)
         .env("TMPDIR", lab.path(""))
+        .env("TUMULT_FILES_DIR", lab.path(""))
         .output()
         .expect("run tumult");
 
