@@ -126,7 +126,8 @@ flowchart TD
 **A load test with a fault.** `examples/pg-load-chaos.toon` sends queries
 with k6 while Pumba pauses the PostgreSQL container. The journal keeps the
 load result next to the steps of the fault. Add an objective on
-`load.error_rate` to judge it.
+`load.error_rate` to judge it. The script needs a
+[k6 with the SQL extension](../guides/load-testing-guide.md#a-k6-script-with-an-extension).
 
 ```toon
 kind: chaos
