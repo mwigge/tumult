@@ -19,7 +19,7 @@ use tumult_autopilot::{validate, Candidate, LoadedPolicy, Verdict};
 use crate::error::ToolError;
 use crate::tools::StructuredReport;
 
-use engine::{assemble_candidates, persist_decision, regate_decision};
+use engine::{assemble_candidates, persist_decision, playbook_file, regate_decision};
 
 fn now_ns() -> i64 {
     i64::try_from(
@@ -103,14 +103,18 @@ fn line_col_of(text: &str, offset: usize) -> (usize, usize) {
 }
 
 /// Run the playbook experiment for a decision, appending lifecycle events
-/// and the graph `enacted` edge. Returns the journal's terminal status.
+/// and the graph `enacted` edge. `workspace` says where the playbook may be
+/// (see [`playbook_file`]). Returns the journal's terminal status.
 fn run_playbook(
     store: &tumult_lake::AnalyticsStore,
     store_path: &str,
     decision_id: &str,
     playbook: &str,
     journal_dir: &Path,
+    workspace: Option<&Path>,
 ) -> Result<String, ToolError> {
+    let file = playbook_file(workspace, playbook)
+        .map_err(|e| ToolError::InvalidInput(format!("playbook {playbook}: {e}")))?;
     store
         .append_autopilot_event(
             decision_id,
@@ -123,7 +127,7 @@ fn run_playbook(
     std::fs::create_dir_all(journal_dir)?;
     let journal_path = journal_dir.join(format!("{decision_id}.journal.toon"));
     let result = crate::tools::run_experiment(crate::tools::RunExperimentRequest {
-        experiment_path: playbook,
+        experiment_path: &file.to_string_lossy(),
         rollback_strategy: "on-deviation",
         journal_path: &journal_path,
         // Each decision has its own journal: one that is there is kept.
@@ -189,12 +193,17 @@ fn run_playbook(
 /// gate's `ambient.no_concurrent_experiment` rule vets: the caller holding
 /// the enactment slot passes 0, every other pass observes 1 while an
 /// enactment is in flight and its enact verdicts veto.
+///
+/// With a `workspace`, the one of the MCP server, a playbook of the policy
+/// must be in it, links included: one that is not is neither read, probed
+/// nor run. The CLI gives none, and reads the file its user names.
 pub fn autopilot_once(
     store_path: &str,
     policy_path: &str,
     execute: bool,
     limit: Option<u32>,
     concurrent_experiments: u32,
+    workspace: Option<&Path>,
 ) -> Result<StructuredReport, ToolError> {
     let policy = load_policy(policy_path)?;
     if !policy.policy.enabled {
@@ -214,6 +223,7 @@ pub fn autopilot_once(
         within_hours,
         limit,
         concurrent_experiments,
+        workspace,
     )?;
     let mut lines = Vec::new();
     let mut decisions = Vec::new();
@@ -252,7 +262,14 @@ pub fn autopilot_once(
                 .parent()
                 .unwrap_or(Path::new("."))
                 .join("autopilot-journals");
-            let status = run_playbook(&store, store_path, &c.id, &playbook, &journal_dir)?;
+            let status = run_playbook(
+                &store,
+                store_path,
+                &c.id,
+                &playbook,
+                &journal_dir,
+                workspace,
+            )?;
             lines.push(format!("        ran {playbook} -> {status}"));
             enacted += 1;
             run_status = Some(status);
@@ -306,7 +323,8 @@ fn veto_detail(rule: &str, candidate: &Candidate) -> String {
 /// hash-checked against the decision record; enrollment, concurrency,
 /// cooldown, guard telemetry pre-flight and every other rule re-checked).
 /// A veto or downgrade at re-gate refuses execution, records the refusal in
-/// the audit trail, and reports why.
+/// the audit trail, and reports why. `workspace` says where the playbook may
+/// be, as for [`autopilot_once`].
 pub fn autopilot_respond(
     store_path: &str,
     decision_id: &str,
@@ -314,6 +332,7 @@ pub fn autopilot_respond(
     reason: Option<&str>,
     policy_path: Option<&str>,
     concurrent_experiments: u32,
+    workspace: Option<&Path>,
 ) -> Result<StructuredReport, ToolError> {
     let store = open_store(store_path)?;
     let decision_id = resolve_decision_id(&store, decision_id)?;
@@ -390,6 +409,7 @@ pub fn autopilot_respond(
             now_ns(),
             within_business_hours_local(),
             concurrent_experiments,
+            workspace,
         )?;
         if !matches!(decision.verdict, Verdict::Enact) {
             let detail = regate_refusal_detail(&decision);
@@ -421,7 +441,14 @@ pub fn autopilot_respond(
             .parent()
             .unwrap_or(Path::new("."))
             .join("autopilot-journals");
-        let run = run_playbook(&store, store_path, decision_id, &playbook, &journal_dir)?;
+        let run = run_playbook(
+            &store,
+            store_path,
+            decision_id,
+            &playbook,
+            &journal_dir,
+            workspace,
+        )?;
         let _ = write!(text, "\nran {playbook} -> {run}");
     }
 

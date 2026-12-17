@@ -36,6 +36,7 @@ pub fn cmd_autopilot_once(
         execute,
         limit,
         0,
+        None,
     )
     .map_err(|e| anyhow!(e.to_string()))?;
     crate::outln!("{}", report.text);
@@ -94,6 +95,7 @@ pub fn cmd_autopilot_respond(
         reason,
         policy.map(|p| p.to_string_lossy()).as_deref(),
         0,
+        None,
     )
     .map_err(|e| anyhow!(e.to_string()))?;
     crate::outln!("{}", report.text);
