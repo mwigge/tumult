@@ -171,6 +171,49 @@ jobs:
           name: tumultd-${{ matrix.target }}
           path: ${{ env.ARCHIVE_D }}
 
+  # The Linux binaries of the release, whatever the macOS builds did: GitHub
+  # may give the macOS builds no runner. The images and the GitHub release
+  # wait for this job. It passes a failed build only when the repository
+  # variable RELEASE_LINUX_ONLY names this tag, which the owner rule allows
+  # after three failed macOS attempts in a release; the next release builds
+  # macOS again.
+  linux-builds:
+    name: Linux builds
+    needs: build
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Download the Linux builds
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          path: artifacts/
+          pattern: tumult*linux*
+
+      - name: Check the Linux builds
+        env:
+          BUILD: ${{ needs.build.result }}
+          LINUX_ONLY: ${{ vars.RELEASE_LINUX_ONLY }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          missing=0
+          for target in x86_64-unknown-linux-gnu x86_64-unknown-linux-musl aarch64-unknown-linux-musl; do
+            for name in tumult tumultd; do
+              if ! ls "artifacts/$name-$target/"*.tar.gz >/dev/null 2>&1; then
+                echo "The build $name-$target is missing."
+                missing=1
+              fi
+            done
+          done
+          [ "$missing" = 0 ] || exit 1
+          [ "$BUILD" = success ] && exit 0
+          if [ "$LINUX_ONLY" = "$TAG" ]; then
+            echo "A build failed; $TAG is released without the macOS binaries (RELEASE_LINUX_ONLY)."
+            exit 0
+          fi
+          echo "A build failed. Run the failed jobs again; after three failed macOS attempts, set the repository variable RELEASE_LINUX_ONLY to $TAG and run them once more."
+          exit 1
+
   # The images of tumult and tumultd, for linux/amd64 and linux/arm64. Each
   # platform builds on a runner of its own architecture: a Rust build under
   # QEMU takes hours, and GitHub gives public repositories ubuntu-24.04-arm
@@ -178,7 +221,8 @@ jobs:
   # puts the two images of each name under one tag.
   docker:
     name: Build tumult image (${{ matrix.arch }})
-    needs: build
+    needs: linux-builds
+    if: ${{ !cancelled() && needs.linux-builds.result == 'success' }}
     runs-on: ${{ matrix.runner }}
     # The amd64 build took 27 min before bundling extensions. The arm64
     # runner has not been timed yet.
@@ -279,7 +323,8 @@ jobs:
 
   docker-daemon:
     name: Build tumultd image (${{ matrix.arch }})
-    needs: build
+    needs: linux-builds
+    if: ${{ !cancelled() && needs.linux-builds.result == 'success' }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
     permissions:
@@ -374,6 +419,7 @@ jobs:
   docker-merge:
     name: Publish ${{ matrix.image }} image
     needs: [docker, docker-daemon]
+    if: ${{ !cancelled() && needs.docker.result == 'success' && needs.docker-daemon.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -419,6 +465,7 @@ jobs:
   docker-mcp:
     name: Publish tumult-mcp image
     needs: docker-merge
+    if: ${{ !cancelled() && needs.docker-merge.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -516,7 +563,8 @@ jobs:
 
   release:
     name: Create Release
-    needs: [build, docker-merge, docker-mcp]
+    needs: [linux-builds, docker-merge, docker-mcp]
+    if: ${{ !cancelled() && needs.linux-builds.result == 'success' && needs.docker-merge.result == 'success' && needs.docker-mcp.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -592,6 +640,16 @@ jobs:
           sha256sum *.tar.gz *.zip *.cdx.json > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
+      # A release that the owner let go without macOS says so on top.
+      - name: Note missing macOS binaries
+        id: macos
+        run: |
+          if ls release/*-apple-darwin.tar.gz >/dev/null 2>&1; then
+            echo "note=" >> "$GITHUB_OUTPUT"
+          else
+            echo "note=**No macOS binaries in this release:** GitHub gave the macOS builds no runner. They come with the next release; on a Mac, use the images or the binaries of the release before." >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Extract version from tag
         id: version
         run: echo "version=${GITHUB_REF#refs/tags/v}" >> "$GITHUB_OUTPUT"
@@ -627,6 +685,8 @@ jobs:
             release/*.cdx.json
             release/SHA256SUMS.txt
           body: |
+            ${{ steps.macos.outputs.note }}
+
             ## Docker Images
 
             The CLI and MCP images contain the Tumult CLI, MCP server, bundled plugins,
