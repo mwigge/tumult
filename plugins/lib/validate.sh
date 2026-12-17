@@ -121,6 +121,21 @@ validate_container() {
     esac
 }
 
+# Validate that a value names containers for Pumba: a name, an ID or a
+# pattern such as re2:^web, and no '-' first, so that Pumba never reads it as
+# an option
+# Usage: validate_container_pattern "TUMULT_CONTAINER" "$CONTAINER"
+validate_container_pattern() {
+    VAR_NAME="$1"
+    VALUE="$2"
+    case "${VALUE}" in
+        ''|-*)
+            echo "error: ${VAR_NAME} must be a container name, an ID or a pattern ('-' not first), got: '${VALUE}'" >&2
+            exit 1
+            ;;
+    esac
+}
+
 # Validate that a value is a duration such as 30s, 5m, 1h30m or 100ms:
 # digits, '.' and the unit letters n, u, m, s and h
 # Usage: validate_duration "TUMULT_DURATION" "$DURATION"
