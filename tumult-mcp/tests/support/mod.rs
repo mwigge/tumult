@@ -617,6 +617,34 @@ impl<'a> Session<'a> {
         self.server.post(&headers, body)
     }
 
+    /// Resume, with the token `token`, the stream that gave `last_event`,
+    /// and return what it sends in `wait`.
+    pub fn resume_as(&self, token: Option<&str>, last_event: &str, wait: Duration) -> String {
+        let server = self.server;
+        let mut request = server
+            .client
+            .get(format!("http://127.0.0.1:{}/mcp", server.port))
+            .header("accept", "text/event-stream")
+            .header("mcp-session-id", &self.id)
+            .header("mcp-protocol-version", "2025-11-25")
+            .header("last-event-id", last_event);
+        if let Some(token) = token {
+            request = request.bearer_auth(token);
+        }
+        let mut read = String::new();
+        server.runtime.block_on(async {
+            let reading = async {
+                let mut reply = request.send().await.expect("the server replies");
+                while let Some(chunk) = reply.chunk().await.expect("read the stream") {
+                    read.push_str(&String::from_utf8_lossy(&chunk));
+                }
+            };
+            // A stream stays open, so the end of the wait is the usual one.
+            let _ = tokio::time::timeout(wait, reading).await;
+        });
+        read
+    }
+
     /// Send one request with the token `token` and return its answer.
     pub fn request_as(&self, token: Option<&str>, method: &str, params: &Value) -> Value {
         static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);

@@ -8,13 +8,18 @@ use std::time::Duration;
 
 use serde_json::{json, Value};
 
-use support::{is_error, stateless, text, token, HttpServer, Reply, Setup, STATELESS};
+use support::{
+    is_error, stateless, text, token, write_process_experiment, HttpServer, Reply, Setup, STATELESS,
+};
 
 /// No limit on the number of requests, for a test that sends many.
 const NO_RATE_LIMIT: (&str, &str) = ("TUMULT_MCP_RATE_LIMIT_RPS", "0");
 
 /// How long a test waits for an answer before it says there is none.
 const ANSWER: Duration = Duration::from_secs(10);
+
+/// Longer than the run of two seconds takes.
+const SLOW: Duration = Duration::from_secs(5);
 
 /// What a client of any revision does: list the tools, call one that reads,
 /// and get a refusal for an argument the tool does not know.
@@ -216,6 +221,39 @@ fn callers_that_share_a_session_and_a_request_id_each_get_their_own_answer() {
         wrong, 0,
         "{wrong} of 1000 calls got the answer of another caller, or none"
     );
+}
+
+#[test]
+fn a_caller_gets_no_answer_of_another_by_resuming_its_stream() {
+    let setup = Setup::new();
+    let started = setup.workspace.join("started");
+    let script = format!("touch {} && sleep 2", started.display());
+    write_process_experiment(&setup.workspace, "slow.toon", "sh", &["-c", &script]);
+    let config = setup.auth_config();
+    let http = setup.http_server(&[NO_RATE_LIMIT, ("TUMULT_MCP_AUTH_CONFIG", &config)]);
+    let session = http.session(Some(&token("viewer")));
+    let (operator, viewer) = (token("operator"), token("viewer"));
+
+    let (ran, read) = std::thread::scope(|scope| {
+        let run = scope.spawn(|| {
+            let run = json!({ "experiment_path": "slow.toon" });
+            session.call_as(Some(&operator), "tumult_run_experiment", &run)
+        });
+        while !started.exists() {
+            assert!(!run.is_finished(), "the run ended before it started");
+            // sleep: interval of the poll, bounded by the end of the run
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let streams = [0, 1, 2, 3].map(|stream| {
+            let (session, viewer) = (&session, &viewer);
+            let last_event = format!("0/{stream}");
+            scope.spawn(move || session.resume_as(Some(viewer), &last_event, SLOW))
+        });
+        let read = streams.map(|stream| stream.join().expect("a stream"));
+        (run.join().expect("the run answers"), read.concat())
+    });
+    assert!(!is_error(&ran), "{ran}");
+    assert!(!read.contains("jsonrpc"), "{read}");
 }
 
 /// Two viewers and two operators call `tumult_whoami` on one session at the

@@ -5,7 +5,7 @@
 //! on their own, so two of them can use one id at the same time, and one
 //! would get the answer of the other. [`Sessions`] gives each request an id
 //! of its own inside the session, and puts the id of the caller back on the
-//! answer.
+//! answer. It also keeps the stream of a request with the caller that sent it.
 
 use std::sync::{
     atomic::{AtomicU64, Ordering},
@@ -116,12 +116,15 @@ impl SessionManager for Sessions {
         Ok(self.sdk.create_standalone_stream(id).await?.map(for_caller))
     }
 
+    /// A new stream, whatever event the client names. The SDK would hand it
+    /// the stream of the request the event belongs to, also when another
+    /// caller sent that request and still waits for the answer.
     async fn resume(
         &self,
         id: &SessionId,
-        last_event_id: String,
+        _last_event_id: String,
     ) -> Result<impl Stream<Item = ServerSseMessage> + Send + Sync + 'static, Self::Error> {
-        Ok(self.sdk.resume(id, last_event_id).await?.map(for_caller))
+        self.create_standalone_stream(id).await
     }
 }
 
