@@ -12,14 +12,23 @@ if [ ! -f "${PIDFILE}" ]; then
     exit 0
 fi
 
-PID=$(cat "${PIDFILE}")
+PID=$(head -n 1 "${PIDFILE}")
+
+# Remove the PID file when k6-start wrote it. A file of somebody else stays.
+remove_pidfile() {
+    if [ "$(sed -n 2p "${PIDFILE}")" = "written by k6-start" ]; then
+        rm -f "${PIDFILE}"
+        return
+    fi
+    echo "warning: ${PIDFILE} stays: k6-start did not write it" >&2
+}
 
 # The pidfile lives in world-writable /tmp — never signal a PID that cannot
 # be identified as k6 (PID reuse or a planted file).
 case "${PID}" in
     ''|*[!0-9]*)
-        echo "warning: ${PIDFILE} does not contain a numeric PID ('${PID}'); removing stale file" >&2
-        rm -f "${PIDFILE}"
+        echo "warning: ${PIDFILE} does not contain a numeric PID ('${PID}')" >&2
+        remove_pidfile
         exit 0
         ;;
 esac
@@ -27,15 +36,15 @@ esac
 if [ "$(uname -s)" = "Linux" ]; then
     if [ ! -d "/proc/${PID}" ]; then
         echo "k6 process ${PID} already exited"
-        rm -f "${PIDFILE}"
+        remove_pidfile
         exit 0
     fi
     # Identity check: /proc/<pid>/cmdline must mention k6, otherwise the
     # pidfile is stale (or planted) and the current holder of the PID is an
     # unrelated process we must not signal.
     if ! tr '\0' ' ' < "/proc/${PID}/cmdline" 2>/dev/null | grep -q "k6"; then
-        echo "warning: PID ${PID} from ${PIDFILE} is not a k6 process; refusing to kill, removing stale pidfile" >&2
-        rm -f "${PIDFILE}"
+        echo "warning: PID ${PID} from ${PIDFILE} is not a k6 process; refusing to kill" >&2
+        remove_pidfile
         exit 0
     fi
 fi
@@ -57,4 +66,4 @@ else
     echo "k6 process ${PID} already exited"
 fi
 
-rm -f "${PIDFILE}"
+remove_pidfile
