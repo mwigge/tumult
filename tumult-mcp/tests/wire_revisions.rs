@@ -131,6 +131,39 @@ fn discover_names_the_server_and_the_revisions_it_takes() {
 
 /// A client that tries the newest revision first sends `server/discover`
 /// and waits. Without an answer it hangs until its own time limit.
+/// The server lists the same tools until it is started again. Files of the
+/// workspace change at any time. What a caller may see depends on its token,
+/// so no cache may give one caller the result of another.
+#[test]
+fn a_result_of_2026_07_28_says_how_long_its_caller_may_keep_it() {
+    let setup = Setup::new();
+    support::write_process_experiment(&setup.workspace, "kept.toon", "true", &[]);
+    let http = setup.http_server(&[]);
+    let session = http.session(None);
+    let listed = answer(&http.ask(None, &[], "resources/list", &json!({})));
+    let file = json!({ "uri": listed["result"]["resources"][0]["uri"] });
+
+    for (method, params, kept_ms) in [
+        ("server/discover", json!({}), 300_000),
+        ("tools/list", json!({}), 300_000),
+        ("resources/list", json!({}), 0),
+        ("resources/read", file, 0),
+    ] {
+        let result = &answer(&http.ask(None, &[], method, &params))["result"];
+        assert_eq!(result["ttlMs"], kept_ms, "{method}: {result}");
+        assert_eq!(result["cacheScope"], "private", "{method}: {result}");
+
+        // A client of the older revision gets a result without the hints.
+        if method != "server/discover" {
+            let result = &session.request(method, &params)["result"];
+            assert!(result.is_object(), "{method}");
+            for hint in ["ttlMs", "cacheScope", "resultType"] {
+                assert!(result.get(hint).is_none(), "{method}: {result}");
+            }
+        }
+    }
+}
+
 #[test]
 fn each_request_before_the_handshake_gets_an_answer_and_the_handshake_still_works() {
     let setup = Setup::new();

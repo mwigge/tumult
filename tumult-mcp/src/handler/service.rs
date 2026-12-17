@@ -7,8 +7,9 @@
 //! the form of that revision.
 
 use rmcp::model::{
-    CallToolRequestParams, CallToolResponse, CallToolResult, ListResourcesResult, ListToolsResult,
-    PaginatedRequestParams, ReadResourceRequestParams, ReadResourceResponse, ServerConfig,
+    CacheScope, CallToolRequestParams, CallToolResponse, CallToolResult, DiscoverResult,
+    ListResourcesResult, ListToolsResult, PaginatedRequestParams, ReadResourceRequestParams,
+    ReadResourceResponse, ServerConfig,
 };
 use rmcp::service::RequestContext;
 use rmcp::{ErrorData, RoleServer, ServerHandler};
@@ -16,9 +17,24 @@ use rmcp::{ErrorData, RoleServer, ServerHandler};
 use super::sender::Sender;
 use super::TumultHandler;
 
+/// How long a client may keep what the server says about itself and the list
+/// of its tools, in milliseconds. Both change only with another server. The
+/// SDK gives every other result a time of 0.
+const KEPT_MS: u64 = 5 * 60 * 1000;
+
 impl ServerHandler for TumultHandler {
     fn get_info(&self) -> ServerConfig {
         crate::server::server_details()
+    }
+
+    async fn discover(
+        &self,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<DiscoverResult, ErrorData> {
+        let revisions = self.supported_protocol_versions().into_owned();
+        Ok(DiscoverResult::from_server_info(revisions, self.get_info())
+            .with_ttl_ms(KEPT_MS)
+            .with_cache_scope(CacheScope::Private))
     }
 
     async fn list_tools(
@@ -26,8 +42,13 @@ impl ServerHandler for TumultHandler {
         params: Option<PaginatedRequestParams>,
         context: RequestContext<RoleServer>,
     ) -> Result<ListToolsResult, ErrorData> {
-        self.handle_list_tools_request(Some(page(params, &context)), Sender::of(&context))
-            .await
+        let tools = self
+            .handle_list_tools_request(Some(page(params, &context)), Sender::of(&context))
+            .await?;
+        // Private, as every result: the answer depends on the token.
+        Ok(tools
+            .with_ttl_ms(KEPT_MS)
+            .with_cache_scope(CacheScope::Private))
     }
 
     async fn call_tool(
