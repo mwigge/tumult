@@ -43,27 +43,27 @@ flowchart LR
 
 | Service | What it is for | Address | Memory limit | Measured use |
 |---|---|---|---|---|
-| `tumultd` | Krönika: the web UI, the API and the store of Tumult | `127.0.0.1:14318` web UI and API, `127.0.0.1:14317` OTLP | 1.5 GB | measured at release |
-| `seed` | Fills Krönika with demo runs, a GameDay and SLOs, then stops | none | 512 MB | measured at release |
-| `report` | Saves the reports of Krönika in `demo-out/`, then stops | none | 64 MB | measured at release |
-| `forecastd` | Forecasts for Krönika, only with `COMPOSE_PROFILES=forecast` | none | 2 GB | measured at release |
-| `signoz` | SigNoz: traces, metrics and dashboards | `127.0.0.1:3301` | 4 GB | measured at release |
-| `tumult-collector` | Sends the traces to SigNoz and to Krönika | `127.0.0.1:18888` its own metrics | 1 GB | measured at release |
-| `tumult-mcp` | The MCP server of Tumult, which runs the demo experiments of the tour | `127.0.0.1:3100` | 1 GB | measured at release |
-| `demo-app` | An order service to test | `127.0.0.1:8080` | 256 MB | measured at release |
-| `demo-traffic` | Steady load on the order service | none | 128 MB | measured at release |
-| `demo-postgres` | The database of the order service | `127.0.0.1:5433` | 384 MB | measured at release |
-| `demo-postgres-standby` | A standby of that database, for failover tests | none | 384 MB | measured at release |
-| `demo-sshd` | An SSH server to test | `127.0.0.1:2222` | 128 MB | measured at release |
-| `labs` | The learn labs: the labs shell, with the tour at `/tour/`, the chaos lab at `/chaos/`, the performance lab at `/perf/`, the DR lab at `/dr/` and the resilience lab at `/resilience/`. Each run is saved in Krönika | `127.0.0.1:8088` | 768 MB | measured at release |
-| `chaos-target` | The small API the chaos lab breaks. In the resilience lab it is the payment provider of the shop | none | 128 MB | measured at release |
-| `shop` | The small shop the performance lab puts under load. In a run of the resilience lab it also calls `dr-orders`, or `chaos-target` as its payment provider, for each checkout | none | 128 MB | measured at release |
-| `lab-pg-primary` | The Postgres primary the DR lab backs up, breaks and restores | none | 384 MB | measured at release |
-| `lab-pg-standby` | A standby of that primary, for the failover lessons of the DR lab | none | 384 MB | measured at release |
-| `dr-orders` | An orders app that writes to the DR pair, so the DR lab can measure what a loss costs | none | 128 MB | measured at release |
-| `chaos-setup` | Makes the key the labs and their targets share, then stops | none | 64 MB | measured at release |
-| `dr-setup` | Makes the passwords of the DR pair, then stops | none | 64 MB | measured at release |
-| `lab-setup` | Makes the lab users of Krönika (`learner`, `reviewer`), the token the labs save their runs with and a token of `learner` for the drill by hand and the plan of a fix of the DR lab, then stops | none | 64 MB | measured at release |
+| `tumultd` | Krönika: the web UI, the API and the store of Tumult | `127.0.0.1:14318` web UI and API, `127.0.0.1:14317` OTLP | 1.5 GB | 45 MB |
+| `seed` | Fills Krönika with demo runs, a GameDay and SLOs, then stops | none | 512 MB | stops when done |
+| `report` | Saves the reports of Krönika in `demo-out/`, then stops | none | 64 MB | stops when done |
+| `forecastd` | Forecasts for Krönika, only with `COMPOSE_PROFILES=forecast` | none | 2 GB | not started |
+| `signoz` | SigNoz: traces, metrics and dashboards | `127.0.0.1:3301` | 4 GB | 1.9 GB |
+| `tumult-collector` | Sends the traces to SigNoz and to Krönika | `127.0.0.1:18888` its own metrics | 1 GB | 100 MB |
+| `tumult-mcp` | The MCP server of Tumult, which runs the demo experiments of the tour | `127.0.0.1:3100` | 1 GB | 20 MB |
+| `demo-app` | An order service to test | `127.0.0.1:8080` | 256 MB | 6 MB |
+| `demo-traffic` | Steady load on the order service | none | 128 MB | 2 MB |
+| `demo-postgres` | The database of the order service | `127.0.0.1:5433` | 384 MB | 17 MB |
+| `demo-postgres-standby` | A standby of that database, for failover tests | none | 384 MB | 6 MB |
+| `demo-sshd` | An SSH server to test | `127.0.0.1:2222` | 128 MB | 3 MB |
+| `labs` | The learn labs: the labs shell, with the tour at `/tour/`, the chaos lab at `/chaos/`, the performance lab at `/perf/`, the DR lab at `/dr/` and the resilience lab at `/resilience/`. Each run is saved in Krönika | `127.0.0.1:8088` | 768 MB | 11 MB |
+| `chaos-target` | The small API the chaos lab breaks. In the resilience lab it is the payment provider of the shop | none | 128 MB | 5 MB |
+| `shop` | The small shop the performance lab puts under load. In a run of the resilience lab it also calls `dr-orders`, or `chaos-target` as its payment provider, for each checkout | none | 128 MB | 5 MB |
+| `lab-pg-primary` | The Postgres primary the DR lab backs up, breaks and restores | none | 384 MB | 14 MB |
+| `lab-pg-standby` | A standby of that primary, for the failover lessons of the DR lab | none | 384 MB | 9 MB |
+| `dr-orders` | An orders app that writes to the DR pair, so the DR lab can measure what a loss costs | none | 128 MB | 16 MB |
+| `chaos-setup` | Makes the key the labs and their targets share, then stops | none | 64 MB | stops when done |
+| `dr-setup` | Makes the passwords of the DR pair, then stops | none | 64 MB | stops when done |
+| `lab-setup` | Makes the lab users of Krönika (`learner`, `reviewer`), the token the labs save their runs with and a token of `learner` for the drill by hand and the plan of a fix of the DR lab, then stops | none | 64 MB | stops when done |
 
 The memory limits add up to 11.4 GB, 4 GB of it for SigNoz. With `SIGNOZ=0`
 they add up to 7.4 GB. These are limits, not what the stack uses. `make
@@ -72,7 +72,7 @@ is the most each service used after a settled `make demo`, with SigNoz:
 `scripts/proof/memory/measure.sh` reads it from `docker stats` for each
 release.
 
-Measured use in all: measured at release.
+Measured use in all: 2.1 GB.
 
 Each address above has the port the stack takes by default. A setting in
 `.env` moves each port, and `make demo` checks them all before it deletes
