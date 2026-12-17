@@ -112,14 +112,20 @@ fn names(verdict: &Value, table: &str, row: &str, field: Option<&str>) -> bool {
 }
 
 /// A house could ask for two approvals before 3.1.2. Its org file is still
-/// read, and one approval is enough.
+/// read, the log says the setting has no effect, and one approval is enough.
 #[tokio::test]
 async fn one_approval_verifies_a_failover_when_the_org_file_still_asks_for_two() {
     let house = tempfile::TempDir::new().unwrap();
     let org_file = house.path().join("org.yaml");
     let score = "score:\n  manual_required_signoffs: {failover: 2}\n";
     std::fs::write(&org_file, format!("{}{score}", crate::dora::REGISTER)).unwrap();
+    let capture = tumult_otel::logging::testing::LogCapture::start(tracing::Level::WARN);
     let srv = spawn_server_with_score_file(org_file).await;
+    let logs = capture.snapshot().raw;
+    assert!(
+        logs.contains("score.manual_required_signoffs has no effect"),
+        "{logs}"
+    );
     let base = srv.base.as_str();
     let id = submitted(base, &failover_body("alice")).await;
     let pending = detail(base, &id).await;

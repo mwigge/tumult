@@ -408,6 +408,33 @@ async fn an_approval_given_while_the_run_queue_was_full_starts_the_run_when_give
     assert_eq!(decisions.len(), 1, "{done}");
 }
 
+/// The request is used behind the approver, so the queue refuses the run
+/// after the approval is on record.
+#[tokio::test]
+async fn an_approval_that_comes_too_late_says_why_the_run_does_not_start() {
+    let p = people(spawn_server().await).await;
+    let base = &p.srv.base;
+    let registry_id = register(base, &p.olga, RUN_TOON).await;
+    let run_id = ask_t3(base, &p.olga, &registry_id, "prod").await;
+    let id = run_id.clone();
+    exec_write(&p.srv, move |writer| {
+        writer
+            .execute(
+                &format!("UPDATE approval_requests SET consumed_at_ns = 1 WHERE run_id = '{id}'"),
+                [],
+            )
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    })
+    .await;
+
+    let (status, body) = approve(base, &p.root, &run_id).await;
+
+    assert_eq!(status, 409, "{body}");
+    let error = body["error"].as_str().unwrap();
+    assert!(error.contains("already consumed"), "{body}");
+}
+
 /// The environment of an unbound run is only what its requester says, so a
 /// user who may act in some environments cannot bind it.
 #[tokio::test]
