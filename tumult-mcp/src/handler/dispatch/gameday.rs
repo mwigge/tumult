@@ -1,7 +1,7 @@
 //! Dispatch bodies for `GameDay` campaign tools: `gameday_create`,
 //! `gameday_run`, `gameday_analyze`, and `gameday_list`.
 
-use rust_mcp_sdk::schema::CallToolRequestParams;
+use rmcp::model::CallToolRequestParams;
 
 use crate::handler::schema::{
     GameDayAnalyzeTool, GameDayCreateTool, GameDayListTool, GameDayRunTool,

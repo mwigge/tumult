@@ -1,7 +1,7 @@
 //! Dispatch bodies for agentic-adapter tools: `agents`,
 //! `agentic_list_scenarios`, `agentic_smoke`, and `agentic_run_experiment`.
 
-use rust_mcp_sdk::schema::CallToolRequestParams;
+use rmcp::model::CallToolRequestParams;
 
 use crate::handler::schema::{
     AgenticListScenariosTool, AgenticRunExperimentTool, AgenticSmokeTool, AgentsTool,

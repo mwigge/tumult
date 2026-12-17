@@ -3846,6 +3846,7 @@
         "actions": {
           "description": "The actions, each with the person who owns it. The older\n`action_items` list of plain texts is not taken.",
           "items": {
+            "description": "One action that came out of the exercise, with the person who owns it.",
             "properties": {
               "due_at_ns": {
                 "nullable": true,
@@ -3855,6 +3856,7 @@
                 "type": "string"
               },
               "retest": {
+                "description": "The run or the record that retested an action.",
                 "nullable": true,
                 "properties": {
                   "id": {
@@ -3953,6 +3955,7 @@
         "links": {
           "description": "What the exercise tested.",
           "items": {
+            "description": "One link to what the exercise tested.",
             "properties": {
               "kind": {
                 "description": "`function`, `entity`, `registry`, `run` or `gameday`.",
@@ -3984,6 +3987,7 @@
         },
         "participants": {
           "items": {
+            "description": "One person who took part in the exercise, and their role.",
             "properties": {
               "name": {
                 "type": "string"
@@ -4041,6 +4045,7 @@
         "steps": {
           "description": "The timeline, in the order the steps were taken.",
           "items": {
+            "description": "One step of the timeline of the exercise.",
             "properties": {
               "actor": {
                 "nullable": true,

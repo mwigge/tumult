@@ -144,9 +144,11 @@ async-trait = "0.1"
 kube = { version = "4.2", features = ["client", "runtime", "derive"] }
 k8s-openapi = { version = "0.28", features = ["v1_32"] }
 
-# MCP (Model Context Protocol). No default features: tumult-mcp names the
-# ones it uses, and leaves out the older HTTP with SSE transport.
-rust-mcp-sdk = { version = "0.9", default-features = false }
+# MCP (Model Context Protocol): the official SDK. No default features:
+# tumult-mcp names the ones it uses.
+rmcp = { version = "3.15", default-features = false }
+# The JSON Schema of the arguments of each MCP tool, at the version of rmcp.
+schemars = "1"
 
 # Cancellation
 tokio-util = "0.7"

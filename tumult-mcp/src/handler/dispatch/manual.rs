@@ -3,7 +3,7 @@
 //! no body that submits, signs off, verifies or attaches: an agent may
 //! draft, a person signs.
 
-use rust_mcp_sdk::schema::CallToolRequestParams;
+use rmcp::model::CallToolRequestParams;
 use tumult_lake::{
     ActionItem, ExerciseDetail, ExerciseLink, ExerciseStep, ExerciseType, LinkKind, ManualError,
     ManualOutcome, NewManualExperiment, Participant, PlanFilter, Retest, RetestKind, Severity,

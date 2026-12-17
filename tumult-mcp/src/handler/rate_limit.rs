@@ -1,13 +1,10 @@
 //! Per-client request rate limiting for the MCP server.
 //!
-//! A simple token bucket per client key. The key is the MCP session id —
-//! the only client identity the rust-mcp-sdk transport exposes to handlers
-//! (it does not surface the peer IP at any layer we can hook, so true
-//! per-IP limiting is not available; one MCP session maps to one client
-//! connection in the Streamable HTTP transport, which makes per-session a
-//! close proxy). Requests that carry no session (stdio, or pre-initialize)
-//! share one global bucket, so unauthenticated request spam is still
-//! bounded.
+//! A simple token bucket per client key: the session of a request, and the
+//! token of one that has no session, as every request of revision
+//! 2026-07-28. Clients that share a token share its bucket then. Requests
+//! with neither (stdio, or no valid token) share one global bucket, so
+//! unauthenticated request spam is still bounded.
 //!
 //! Configured via environment:
 //! - `TUMULT_MCP_RATE_LIMIT_RPS` — sustained requests per second per

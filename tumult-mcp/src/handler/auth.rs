@@ -197,6 +197,15 @@ impl McpAuth {
     ) -> std::result::Result<(), crate::error::ToolError> {
         self.authenticate(authorization).map(|_| ())
     }
+
+    /// The place of the caller's token in the configuration, or `None` for a
+    /// caller without a valid one. It tells callers apart without their token.
+    pub(crate) fn token_place(&self, authorization: Option<&str>) -> Option<usize> {
+        let AuthMode::Tokens(tokens) = &self.mode else {
+            return None;
+        };
+        matching_token(tokens, authorization?.strip_prefix("Bearer ")?)
+    }
 }
 
 impl Default for McpAuth {
@@ -205,17 +214,22 @@ impl Default for McpAuth {
     }
 }
 
-/// Constant-time resolution of a presented token against the configured map.
+/// The role of a presented token, if it is configured.
+fn resolve_role(tokens: &[(String, Role)], provided: &str) -> Option<Role> {
+    matching_token(tokens, provided).map(|place| tokens[place].1)
+}
+
+/// Constant-time resolution of a presented token to its place in `tokens`.
 ///
 /// Every entry is compared (no early return) so the timing reveals only the
 /// number of configured tokens and the presented length — never *which* token
 /// matched. Comparison uses `subtle::ConstantTimeEq`.
-fn resolve_role(tokens: &[(String, Role)], provided: &str) -> Option<Role> {
-    let mut matched: Option<Role> = None;
-    for (token, role) in tokens {
+fn matching_token(tokens: &[(String, Role)], provided: &str) -> Option<usize> {
+    let mut matched = None;
+    for (place, (token, _)) in tokens.iter().enumerate() {
         let is_match: bool = provided.as_bytes().ct_eq(token.as_bytes()).into();
         if is_match {
-            matched = Some(*role);
+            matched = Some(place);
         }
     }
     matched

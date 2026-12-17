@@ -242,6 +242,20 @@ pub fn initialize_params(protocol: &str) -> Value {
     })
 }
 
+/// The revision of the standard without a handshake and without sessions.
+pub const STATELESS: &str = "2026-07-28";
+
+/// `params` with what each request of the revision [`STATELESS`] says about
+/// itself.
+pub fn stateless(params: &Value) -> Value {
+    let mut params = params.clone();
+    let meta = &mut params["_meta"];
+    meta["io.modelcontextprotocol/protocolVersion"] = json!(STATELESS);
+    meta["io.modelcontextprotocol/clientInfo"] = json!({ "name": "wire-test", "version": "0.0.0" });
+    meta["io.modelcontextprotocol/clientCapabilities"] = json!({});
+    params
+}
+
 /// The text of a tool result.
 pub fn text(result: &Value) -> String {
     result["content"]
@@ -311,13 +325,12 @@ impl Setup {
     /// Write an auth config with one token per role, and give its path. The
     /// token of a role is [`token`].
     pub fn auth_config(&self) -> String {
-        let config: String = ["viewer", "operator", "approver", "admin"]
-            .iter()
+        let config = ["viewer", "operator", "approver", "admin"]
             .map(|role| {
                 let token = token(role);
                 format!("[[tokens]]\ntoken = \"{token}\"\nrole = \"{role}\"\n\n")
             })
-            .collect();
+            .concat();
         let path = self.home.join("mcp-auth.toml");
         std::fs::write(&path, config).expect("write the auth config");
         path.to_str().expect("a UTF-8 path").to_owned()
@@ -459,6 +472,30 @@ impl HttpServer {
     /// Open a session of revision 2025-11-25 with the token `token`.
     pub fn session(&self, token: Option<&str>) -> Session<'_> {
         Session::open(self, token)
+    }
+
+    /// Send one request of the revision [`STATELESS`], which needs no
+    /// session, with the token `token` and the headers `extra`.
+    pub fn ask(
+        &self,
+        token: Option<&str>,
+        extra: &[(&str, &str)],
+        method: &str,
+        params: &Value,
+    ) -> Reply {
+        let bearer = token.map(|token| format!("Bearer {token}"));
+        let mut headers = vec![("mcp-protocol-version", STATELESS), ("mcp-method", method)];
+        let name = params["name"].as_str().or(params["uri"].as_str());
+        headers.extend(name.map(|name| ("mcp-name", name)));
+        headers.extend(
+            bearer
+                .iter()
+                .map(|bearer| ("authorization", bearer.as_str())),
+        );
+        headers.extend_from_slice(extra);
+        let params = stateless(params);
+        let body = json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params });
+        self.post(&headers, &body)
     }
 
     /// The body the health port gives, read over a plain socket.

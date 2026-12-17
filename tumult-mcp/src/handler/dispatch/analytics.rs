@@ -1,7 +1,7 @@
 //! Dispatch bodies for analytics and query tools: `analyze`, `store_stats`,
 //! `analyze_store`, `compliance`, `trend`, `coverage`, and `recommend`.
 
-use rust_mcp_sdk::schema::CallToolRequestParams;
+use rmcp::model::CallToolRequestParams;
 
 use crate::handler::schema::{
     AnalyzeStoreTool, AnalyzeTool, ComplianceTool, CoverageTool, RecommendTool, StoreStatsTool,

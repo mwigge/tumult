@@ -460,9 +460,8 @@ fn a_method_the_server_does_not_have_is_a_protocol_error() {
     let http = setup.http_server(&[]);
     let session = http.session(None);
     for (method, code) in [
-        ("prompts/list", -32603),
-        ("logging/setLevel", -32603),
-        ("resources/templates/list", -32601),
+        ("prompts/list", -32601),
+        ("logging/setLevel", -32601),
         ("no/such/method", -32601),
     ] {
         let params = json!({ "level": "info" });
@@ -472,6 +471,46 @@ fn a_method_the_server_does_not_have_is_a_protocol_error() {
         ] {
             assert_eq!(answer["error"]["code"], code, "{method}: {answer}");
         }
+    }
+}
+
+/// A client may ask a server with resources for its templates. There are
+/// none.
+#[test]
+fn the_server_has_no_resource_templates() {
+    let setup = Setup::new();
+    let answer = setup
+        .server()
+        .request("resources/templates/list", json!({}));
+    assert_eq!(
+        answer["result"],
+        json!({ "resourceTemplates": [] }),
+        "{answer}"
+    );
+}
+
+/// A client of a revision before 2025-11-25 reads every event as a message,
+/// so no event may come without one.
+#[test]
+fn each_event_of_an_answer_over_http_is_a_message() {
+    let setup = Setup::new();
+    let http = setup.http_server(&[]);
+    let opening = json!({
+        "jsonrpc": "2.0", "id": 1, "method": "initialize",
+        "params": support::initialize_params("2024-11-05"),
+    });
+    let opened = http.post(&[], &opening);
+    let id = opened.header("mcp-session-id").expect("a session");
+    let ping = json!({ "jsonrpc": "2.0", "id": 1, "method": "ping" });
+    for reply in [&opened, &http.post(&[("mcp-session-id", id)], &ping)] {
+        let events: Vec<Value> = reply
+            .body
+            .lines()
+            .filter_map(|line| line.strip_prefix("data:"))
+            .map(|data| serde_json::from_str(data).unwrap_or(Value::Null))
+            .collect();
+        assert_eq!(events.len(), 1, "{}", reply.body);
+        assert_eq!(events[0]["id"], 1, "{}", reply.body);
     }
 }
 
@@ -557,9 +596,14 @@ fn the_health_port_answers_beside_both_transports() {
 
 #[cfg(unix)]
 #[test]
-fn a_signal_ends_the_http_server_with_success_while_a_client_holds_a_session() {
+fn a_signal_ends_the_server_with_success_while_a_client_is_connected() {
     let setup = Setup::new();
     for name in ["TERM", "INT"] {
+        let mut stdio = setup.server();
+        support::signal(stdio.pid(), name);
+        let ended = stdio.ended_within(END).expect("the server ends");
+        assert!(ended.success(), "{name}: {ended}");
+
         let mut http = setup.http_server(&[]);
         let _session = http.session(None).id;
         support::signal(http.pid(), name);

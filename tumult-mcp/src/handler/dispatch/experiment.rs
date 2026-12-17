@@ -2,13 +2,13 @@
 //! `run_experiment`, `validate`, `create_experiment`, `scaffold_experiment`,
 //! and `list_experiments`.
 
-use rust_mcp_sdk::schema::{CallToolError, CallToolRequestParams};
+use rmcp::model::CallToolRequestParams;
 
 use crate::handler::schema::{
     CreateExperimentTool, ListExperimentsTool, RunExperimentTool, ScaffoldExperimentTool,
     ValidateTool,
 };
-use crate::handler::{RunOptions, TumultHandler};
+use crate::handler::{CallToolError, RunOptions, TumultHandler};
 use crate::server::settings::HTTP_ALLOW_ENV;
 use crate::tools;
 

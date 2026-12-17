@@ -86,7 +86,7 @@ async fn structured(
     handler: &TumultHandler,
     name: &str,
     arguments: serde_json::Value,
-) -> serde_json::Map<String, serde_json::Value> {
+) -> serde_json::Value {
     let result = call(handler, name, arguments, None)
         .await
         .unwrap_or_else(|e| panic!("{name}: {e}"));
@@ -311,7 +311,7 @@ async fn no_tool_submits_signs_off_verifies_or_attaches() {
     let manual: Vec<&str> = listed
         .tools
         .iter()
-        .map(|t| t.name.as_str())
+        .map(|t| t.name.as_ref())
         .filter(|name| name.contains("manual"))
         .collect();
     assert_eq!(
@@ -423,7 +423,7 @@ async fn the_list_narrows_by_status_type_target_and_time() {
         1_794_000_000_000_000_000,
     );
 
-    let ids = |listed: serde_json::Map<String, serde_json::Value>| -> Vec<String> {
+    let ids = |listed: serde_json::Value| -> Vec<String> {
         listed["items"]
             .as_array()
             .unwrap()
@@ -577,7 +577,7 @@ async fn plans_are_listed_soonest_due_first() {
 /// reads from older clients: a draft names its actions with owners.
 #[test]
 fn the_draft_schema_is_the_record_body_of_the_api_and_nothing_more() {
-    let schema = ManualCreateDraftTool::json_schema();
+    let schema = ManualCreateDraftTool::tool().input_schema;
     let mut fields: Vec<&str> = schema["properties"]
         .as_object()
         .unwrap()

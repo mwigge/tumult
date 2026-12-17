@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use super::*;
 
 // ── resource_link content items ───────────────────────────
@@ -24,7 +26,7 @@ async fn call_tool_run_experiment_attaches_journal_resource_link() {
     assert_eq!(links[0].uri, "tumult://journal/journal.toon");
     assert_eq!(links[0].mime_type.as_deref(), Some("application/json"));
     // Text content is still the first block (backward compat).
-    assert!(matches!(result.content[0], ContentBlock::TextContent(_)));
+    assert!(matches!(result.content[0], ContentBlock::Text(_)));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -971,18 +973,8 @@ async fn list_tools_requires_auth_when_configured() {
     assert!(err.to_string().contains("Unauthorized"), "got: {err}");
 
     // A viewer token suffices (the listing is role-agnostic).
-    let mut extra = serde_json::Map::new();
-    extra.insert(
-        "authorization".into(),
-        serde_json::Value::String("Bearer view-tok".into()),
-    );
-    let params = PaginatedRequestParams {
-        cursor: None,
-        meta: Some(rust_mcp_sdk::schema::PaginatedMeta {
-            progress_token: None,
-            extra: Some(extra),
-        }),
-    };
+    let mut params = PaginatedRequestParams::default();
+    params.meta = Some(meta_with_authorization("Bearer view-tok"));
     let result = handler
         .handle_list_tools_request(Some(params), stub_runtime())
         .await
@@ -1005,9 +997,8 @@ async fn list_tools_open_when_auth_not_configured() {
 
 // ── HTTP Authorization header channel ──────────────────────────
 
-/// A bearer token captured from the HTTP `Authorization` header (carried on
-/// the session runtime as `AuthInfo`) authenticates the call exactly like an
-/// explicit `_meta.authorization`.
+/// The bearer token of the HTTP `Authorization` header authenticates the call
+/// exactly like an explicit `_meta.authorization`.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn http_authorization_header_authenticates_call() {
     let tmp = tempfile::tempdir().unwrap();
@@ -1279,5 +1270,52 @@ async fn rate_limiter_refuses_requests_after_burst() {
     assert!(
         err.to_string().contains("rate limit exceeded"),
         "got: {err}"
+    );
+}
+
+/// A session has its own bucket, and so has the token of a request without
+/// a session. Requests with neither share one, whatever they claim to be.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn each_session_and_each_token_has_its_own_bucket_and_unknown_callers_share_one() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut handler = TumultHandler::with_auth(
+        tmp.path().to_path_buf(),
+        McpAuth::from_tokens(vec![
+            ("view-tok".into(), Role::Viewer),
+            ("op-tok".into(), Role::Operator),
+        ]),
+    );
+    handler.set_rate_limiter(crate::handler::rate_limit::RateLimiter::new(0.001, 1));
+
+    let mut said = Vec::new();
+    for (token, session) in [
+        ("view-tok", None),
+        ("view-tok", None),
+        ("op-tok", None),
+        ("guess-1", None),
+        ("guess-2", None),
+        ("view-tok", Some("s-1")),
+        ("view-tok", Some("s-2")),
+        ("op-tok", Some("s-1")),
+    ] {
+        let mut sender = stub_runtime_with_bearer(token);
+        sender.session = session.map(str::to_owned);
+        let answer = handler.handle_list_tools_request(None, sender).await;
+        said.push(answer.map_or_else(|error| error.message.to_string(), |_| "listed".into()));
+    }
+
+    let slow_down = "rate limit exceeded: too many requests; slow down";
+    assert_eq!(
+        said,
+        [
+            "listed",
+            slow_down,
+            "listed",
+            "Unauthorized: invalid input: invalid bearer token",
+            slow_down,
+            "listed",
+            "listed",
+            slow_down,
+        ]
     );
 }

@@ -1,34 +1,28 @@
-//! `ServerHandler` implementation — lists tools and dispatches tool calls.
+//! Lists tools and dispatches tool calls.
 
-use std::sync::Arc;
-
-use async_trait::async_trait;
-use rust_mcp_sdk::{
-    mcp_server::ServerHandler,
-    schema::{
-        CallToolError, CallToolRequestParams, CallToolResult, ContentBlock, ListResourcesResult,
-        ListToolsResult, PaginatedRequestParams, ReadResourceRequestParams, ReadResourceResult,
-        ResourceLink, RpcError,
-    },
-    McpServer,
+use rmcp::model::{
+    CallToolRequestParams, CallToolResult, ContentBlock, ListResourcesResult, ListToolsResult,
+    PaginatedRequestParams, ReadResourceRequestParams, ReadResourceResult, RequestMetaObject,
+    Resource,
 };
+use rmcp::ErrorData;
 
 use crate::tools;
 
 use super::output_schema::output_schema_for;
 use super::schema::{
-    with_needed_fields, AgenticListScenariosTool, AgenticRunExperimentTool, AgenticSmokeTool,
-    AgentsTool, AnalyzeStoreTool, AnalyzeTool, AutopilotExportTool, AutopilotNotifyTool,
-    AutopilotRespondTool, AutopilotRunTool, AutopilotStatusTool, ChaosGraphCoverageGapsTool,
-    ChaosGraphCypherTool, ChaosGraphNeighborsTool, ChaosGraphQueryTool, ComplianceLineageTool,
-    ComplianceTool, CoverageTool, CreateExperimentTool, DiscoverTool, FaultCatalogTool,
-    GameDayAnalyzeTool, GameDayCreateTool, GameDayListTool, GameDayRunTool, ListExperimentsTool,
-    ListJournalsTool, ManualCreateDraftTool, ManualGetTool, ManualListTool, ManualPlansListTool,
-    QueryTracesTool, ReadJournalTool, RecommendInjectionTool, RecommendTool, ReportTool,
-    RunExperimentTool, ScaffoldExperimentTool, StoreStatsTool, TopologyImportTool, TopologyMapTool,
-    TrendTool, ValidateTool, WhoamiTool,
+    AgenticListScenariosTool, AgenticRunExperimentTool, AgenticSmokeTool, AgentsTool,
+    AnalyzeStoreTool, AnalyzeTool, AutopilotExportTool, AutopilotNotifyTool, AutopilotRespondTool,
+    AutopilotRunTool, AutopilotStatusTool, ChaosGraphCoverageGapsTool, ChaosGraphCypherTool,
+    ChaosGraphNeighborsTool, ChaosGraphQueryTool, ComplianceLineageTool, ComplianceTool,
+    CoverageTool, CreateExperimentTool, DiscoverTool, FaultCatalogTool, GameDayAnalyzeTool,
+    GameDayCreateTool, GameDayListTool, GameDayRunTool, ListExperimentsTool, ListJournalsTool,
+    ManualCreateDraftTool, ManualGetTool, ManualListTool, ManualPlansListTool, QueryTracesTool,
+    ReadJournalTool, RecommendInjectionTool, RecommendTool, ReportTool, RunExperimentTool,
+    ScaffoldExperimentTool, StoreStatsTool, TopologyImportTool, TopologyMapTool, TrendTool,
+    ValidateTool, WhoamiTool,
 };
-use super::{Role, TumultHandler};
+use super::{authorization, CallToolError, Role, Sender, TumultHandler};
 
 // Per-tool-family dispatch bodies. Each module adds `tool_*` methods to
 // `TumultHandler`; `handle_call_tool_request` below routes to them.
@@ -118,12 +112,12 @@ type Dispatched =
 struct ToolOutput {
     text: String,
     structured: Option<serde_json::Map<String, serde_json::Value>>,
-    links: Vec<ResourceLink>,
+    links: Vec<Resource>,
 }
 
 impl ToolOutput {
     /// Attach `resource_link` content items to this output.
-    fn with_links(mut self, links: Vec<ResourceLink>) -> Self {
+    fn with_links(mut self, links: Vec<Resource>) -> Self {
         self.links = links;
         self
     }
@@ -207,21 +201,33 @@ impl TumultHandler {
     }
 
     /// Shed floods cheaply, before authentication or dispatch work: one
-    /// token from the caller's bucket. The key is the MCP session id (the
-    /// SDK does not expose the peer IP at any layer the handler can hook);
-    /// requests without a session (stdio, pre-initialize) share one global
-    /// bucket. Disabled entirely when the limiter is configured with RPS 0.
+    /// token from the caller's bucket. Disabled entirely when the limiter is
+    /// configured with RPS 0.
     fn check_rate_limit(
         &self,
-        runtime: &Arc<dyn rust_mcp_sdk::McpServer>,
-    ) -> std::result::Result<(), RpcError> {
-        let client = runtime.session_id().unwrap_or_default();
-        if self.rate_limiter.check(&client) {
-            Ok(())
-        } else {
-            Err(RpcError::invalid_request()
-                .with_message("rate limit exceeded: too many requests; slow down".to_string()))
+        meta: Option<&RequestMetaObject>,
+        sender: &Sender,
+    ) -> std::result::Result<(), ErrorData> {
+        if self.rate_limiter.check(&self.client_key(meta, sender)) {
+            return Ok(());
         }
+        Err(ErrorData::invalid_request(
+            "rate limit exceeded: too many requests; slow down",
+            None,
+        ))
+    }
+
+    /// The bucket of a request: the one of its session, else the one of its
+    /// token. Every request without a session and without a valid token
+    /// shares one bucket, so a flood of them can not open more.
+    fn client_key(&self, meta: Option<&RequestMetaObject>, sender: &Sender) -> String {
+        if let Some(session) = &sender.session {
+            return format!("session {session}");
+        }
+        self.auth
+            .token_place(authorization(meta, sender))
+            .map(|place| format!("token {place}"))
+            .unwrap_or_default()
     }
 }
 
@@ -278,35 +284,27 @@ impl TumultHandler {
     }
 }
 
-#[async_trait]
-impl ServerHandler for TumultHandler {
-    async fn handle_list_tools_request(
+/// The requests the server answers. The SDK calls these through its trait, in
+/// `super::service`.
+impl TumultHandler {
+    // Part of the shape the edge calls: every request handler is async.
+    #[allow(clippy::unused_async)]
+    pub(crate) async fn handle_list_tools_request(
         &self,
         params: Option<PaginatedRequestParams>,
-        runtime: Arc<dyn McpServer>,
-    ) -> std::result::Result<ListToolsResult, RpcError> {
-        self.check_rate_limit(&runtime)?;
+        sender: Sender,
+    ) -> std::result::Result<ListToolsResult, ErrorData> {
+        let meta = params.as_ref().and_then(|params| params.meta.as_ref());
+        self.check_rate_limit(meta, &sender)?;
         // tools/list reveals the callable surface (including the destructive
         // tools), so it goes through the same bearer gate as resources/list:
         // when auth is configured a valid token (any role) is required; with
         // no auth configured (loopback-only mode) it stays open.
-        let params = params.unwrap_or_default();
-        let meta_authorization = params
-            .meta
-            .as_ref()
-            .and_then(|m| m.extra.as_ref())
-            .and_then(|extra| extra.get("authorization"))
-            .and_then(|v| v.as_str())
-            .map(std::string::ToString::to_string);
-        let authorization = Self::resolve_authorization(meta_authorization, &runtime).await;
-        self.auth
-            .check(authorization.as_deref())
-            .map_err(|e| RpcError::invalid_request().with_message(format!("Unauthorized: {e}")))?;
-        // Each tool as its macro lists it, with only the fields a call needs
-        // marked required.
+        self.role_of(meta, &sender)
+            .map_err(|refusal| ErrorData::invalid_request(refusal, None))?;
         macro_rules! listed {
             ($($tool:ty),* $(,)?) => {
-                vec![$(with_needed_fields::<$tool>(<$tool>::tool())),*]
+                vec![$(<$tool>::tool()),*]
             };
         }
         let mut tools = listed![
@@ -355,38 +353,27 @@ impl ServerHandler for TumultHandler {
             ManualPlansListTool,
             WhoamiTool,
         ];
-        // The mcp_tool macro hardcodes output_schema to None; patch in the
-        // hand-written schemas for tools that return structured content.
+        // The hand-written schemas of the tools that return structured
+        // content.
         for tool in &mut tools {
             tool.output_schema = output_schema_for(&tool.name);
         }
-        Ok(ListToolsResult {
-            tools,
-            meta: None,
-            next_cursor: None,
-        })
+        Ok(ListToolsResult::with_all_items(tools))
     }
 
-    async fn handle_call_tool_request(
+    pub(crate) async fn handle_call_tool_request(
         &self,
         params: CallToolRequestParams,
-        runtime: Arc<dyn McpServer>,
+        sender: Sender,
     ) -> std::result::Result<CallToolResult, CallToolError> {
         // Shed floods cheaply, before any auth or dispatch work.
-        self.check_rate_limit(&runtime)
+        self.check_rate_limit(params.meta.as_ref(), &sender)
             .map_err(|e| CallToolError::from_message(e.message))?;
 
         // Enforce bearer-token authentication and role-based access control.
-        // The Authorization value arrives either via `_meta.authorization`
-        // (stdio, or explicit override) or via the HTTP `Authorization:
-        // Bearer` header captured on the session runtime; explicit `_meta`
-        // takes precedence when both are present.
-        let authorization =
-            Self::resolve_authorization(Self::extract_authorization(&params), &runtime).await;
-        let principal_role = match self.auth.authenticate(authorization.as_deref()) {
-            Ok(role) => role,
-            Err(e) => return Err(CallToolError::from_message(format!("Unauthorized: {e}"))),
-        };
+        let principal_role = self
+            .role_of(params.meta.as_ref(), &sender)
+            .map_err(CallToolError::from_message)?;
         // `None` == open mode (no auth configured) → full access. Otherwise the
         // resolved role must meet the tool's required role (Operator ⊇ Viewer).
         if let Some(role) = principal_role {
@@ -420,7 +407,7 @@ impl ServerHandler for TumultHandler {
             crate::telemetry::current_context()
         };
 
-        let result = match params.name.as_str() {
+        let result = match params.name.as_ref() {
             "tumult_run_experiment" => experiment::run_experiment(self, &params, mcp_context)?,
             "tumult_validate" => experiment::validate(self, &params)?,
             "tumult_analyze" => analytics::analyze(self, &params)?,
@@ -475,54 +462,44 @@ impl ServerHandler for TumultHandler {
             "tumult_manual_create_draft" => manual::manual_create_draft(self, &params)?,
             "tumult_manual_plans_list" => manual::manual_plans_list(self, &params, principal_role)?,
             "tumult_whoami" => meta::whoami(&params, principal_role)?,
-            _ => return Err(CallToolError::unknown_tool(params.name)),
+            _ => return Err(CallToolError::unknown_tool(&params.name)),
         };
 
         Ok(finish_tool_call(&params.name, result))
     }
 
-    async fn handle_list_resources_request(
+    #[allow(clippy::unused_async)] // as `handle_list_tools_request`
+    pub(crate) async fn handle_list_resources_request(
         &self,
         params: Option<PaginatedRequestParams>,
-        runtime: Arc<dyn McpServer>,
-    ) -> std::result::Result<ListResourcesResult, RpcError> {
-        self.check_rate_limit(&runtime)?;
+        sender: Sender,
+    ) -> std::result::Result<ListResourcesResult, ErrorData> {
         let params = params.unwrap_or_default();
-        // Resources go through the same bearer gate as tool calls.
-        let authorization = Self::resolve_authorization(
-            params
-                .meta
-                .as_ref()
-                .and_then(|m| m.extra.as_ref())
-                .and_then(|extra| extra.get("authorization"))
-                .and_then(|v| v.as_str())
-                .map(std::string::ToString::to_string),
-            &runtime,
-        )
-        .await;
-        self.check_resource_auth(authorization.as_deref())?;
+        self.check_resource_access(params.meta.as_ref(), &sender)?;
         tokio::task::block_in_place(|| self.list_resources_page(params.cursor.as_deref()))
     }
 
-    async fn handle_read_resource_request(
+    #[allow(clippy::unused_async)] // as `handle_list_tools_request`
+    pub(crate) async fn handle_read_resource_request(
         &self,
         params: ReadResourceRequestParams,
-        runtime: Arc<dyn McpServer>,
-    ) -> std::result::Result<ReadResourceResult, RpcError> {
-        self.check_rate_limit(&runtime)?;
-        let authorization = Self::resolve_authorization(
-            params
-                .meta
-                .as_ref()
-                .and_then(|m| m.extra.as_ref())
-                .and_then(|extra| extra.get("authorization"))
-                .and_then(|v| v.as_str())
-                .map(std::string::ToString::to_string),
-            &runtime,
-        )
-        .await;
-        self.check_resource_auth(authorization.as_deref())?;
+        sender: Sender,
+    ) -> std::result::Result<ReadResourceResult, ErrorData> {
+        self.check_resource_access(params.meta.as_ref(), &sender)?;
         tokio::task::block_in_place(|| self.read_resource_uri(&params.uri))
+    }
+
+    /// Resources go through the same gate as `tools/list`: the rate limit,
+    /// then a valid token of any role where tokens are configured.
+    fn check_resource_access(
+        &self,
+        meta: Option<&RequestMetaObject>,
+        sender: &Sender,
+    ) -> std::result::Result<(), ErrorData> {
+        self.check_rate_limit(meta, sender)?;
+        self.role_of(meta, sender)
+            .map(|_| ())
+            .map_err(|refusal| ErrorData::invalid_request(refusal, None))
     }
 }
 
@@ -535,8 +512,9 @@ fn finish_tool_call(
     match result {
         Ok(output) => {
             crate::telemetry::event_tool_completed(tool_name, true);
-            let mut result = CallToolResult::text_content(vec![output.text.into()]);
-            result.structured_content = output.structured;
+            let mut result = CallToolResult::default();
+            result.content.push(ContentBlock::text(output.text));
+            result.structured_content = output.structured.map(serde_json::Value::Object);
             // resource_link content items follow the text block so
             // text-only clients keep working unchanged.
             result
@@ -548,9 +526,7 @@ fn finish_tool_call(
             crate::telemetry::event_tool_error(tool_name, &e.to_string());
             // Per MCP spec, tool-level failures are reported inside the
             // result with `isError: true`, not as protocol errors.
-            let mut result = CallToolResult::text_content(vec![format!("Error: {e}").into()]);
-            result.is_error = Some(true);
-            result
+            CallToolResult::error(vec![ContentBlock::text(format!("Error: {e}"))])
         }
     }
 }

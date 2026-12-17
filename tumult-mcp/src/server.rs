@@ -9,15 +9,11 @@ pub(crate) mod settings;
 
 use std::sync::Arc;
 
-use rust_mcp_sdk::{
-    error::SdkResult,
-    mcp_server::{server_runtime, McpServerOptions},
-    schema::{
-        Implementation, InitializeResult, ProtocolVersion, ServerCapabilities,
-        ServerCapabilitiesResources, ServerCapabilitiesTools,
-    },
-    McpServer, StdioTransport, ToMcpServerHandler, TransportOptions,
-};
+use rmcp::model::{Implementation, ServerCapabilities, ServerConfig};
+use rmcp::service::{serve_server, ServerInitializeError};
+use rmcp::transport::stdio_pipes;
+
+use crate::handler::TumultHandler;
 
 /// MCP transport mode.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -58,38 +54,28 @@ impl Default for ServeOptions {
     }
 }
 
-fn server_details() -> InitializeResult {
-    InitializeResult {
-        server_info: Implementation {
-            name: "tumult-mcp".into(),
-            version: env!("CARGO_PKG_VERSION").into(),
-            title: Some("Tumult Resilience Intelligence MCP Server".into()),
-            description: Some(
-                "Run resilience experiments, analyze journals, discover plugins via MCP tools"
-                    .into(),
-            ),
-            icons: vec![],
-            website_url: Some("https://github.com/mwigge/tumult".into()),
-        },
-        capabilities: ServerCapabilities {
-            tools: Some(ServerCapabilitiesTools { list_changed: None }),
-            // Workspace journals/experiments/gamedays as tumult:// resources.
-            // No list-changed notifications or subscriptions yet.
-            resources: Some(ServerCapabilitiesResources {
-                list_changed: None,
-                subscribe: None,
-            }),
-            ..Default::default()
-        },
-        protocol_version: ProtocolVersion::V2025_11_25.into(),
-        instructions: Some(
+/// What the server says about itself, in the handshake and to
+/// `server/discover`.
+pub(crate) fn server_details() -> ServerConfig {
+    let server = Implementation::new("tumult-mcp", env!("CARGO_PKG_VERSION"))
+        .with_title("Tumult Resilience Intelligence MCP Server")
+        .with_description(
+            "Run resilience experiments, analyze journals, discover plugins via MCP tools",
+        )
+        .with_website_url("https://github.com/mwigge/tumult");
+    // Workspace journals/experiments/gamedays as tumult:// resources.
+    // No list-changed notifications or subscriptions yet.
+    let capabilities = ServerCapabilities::builder()
+        .enable_tools()
+        .enable_resources()
+        .build();
+    ServerConfig::new(capabilities)
+        .with_server_info(server)
+        .with_instructions(
             "Tumult is a Rust-native resilience intelligence platform. Use these tools to \
              run resilience experiments, query results with SQL, and discover available \
-             chaos actions and probes."
-                .into(),
-        ),
-        meta: None,
-    }
+             chaos actions and probes.",
+        )
 }
 
 fn allowed_http_origins(host: &str, port: u16) -> Vec<String> {
@@ -224,10 +210,8 @@ fn shutdown_requested(signal: &'static str) {
 /// # Errors
 ///
 /// Returns an error for a setting that is not valid, and any error surfaced
-/// by the underlying transport's `start()`.
-pub async fn serve(opts: ServeOptions) -> SdkResult<()> {
-    let details = server_details();
-
+/// by the underlying transport.
+pub async fn serve(opts: ServeOptions) -> std::io::Result<()> {
     // Resolve authentication up front. A malformed/unreadable auth config is a
     // hard startup error — fail closed rather than run without authentication.
     let auth = crate::handler::McpAuth::load().map_err(|e| {
@@ -254,19 +238,18 @@ pub async fn serve(opts: ServeOptions) -> SdkResult<()> {
                  or bind --host 127.0.0.1 for local-only access",
                 opts.host
             ),
-        )
-        .into());
+        ));
     }
 
     let workspace_root = settings::workspace(opts.workspace)?;
     // Captured before `auth` moves into the handler: the HTTP transport
     // requires a bearer token only when authentication is configured.
     let auth_configured = auth.is_configured();
-    let mut handler = crate::handler::TumultHandler::with_auth(workspace_root, auth);
+    let mut handler = TumultHandler::with_auth(workspace_root, auth);
     if matches!(opts.transport, Transport::Http) {
         handler.run_options = settings::http_run_options()?;
     }
-    let handler = handler.to_mcp_server_handler();
+    let handler = Arc::new(handler);
 
     // Determine health port: explicit flag, or MCP port + 1.
     let health_port = opts.health_port.unwrap_or(opts.port.saturating_add(1));
@@ -279,17 +262,8 @@ pub async fn serve(opts: ServeOptions) -> SdkResult<()> {
 
     match opts.transport {
         Transport::Stdio => {
-            let transport = StdioTransport::new(TransportOptions::default())?;
-            let server = server_runtime::create_server(McpServerOptions {
-                transport,
-                handler,
-                server_details: details,
-                task_store: None,
-                client_task_store: None,
-                message_observer: None,
-            });
             tokio::select! {
-                result = server.start() => {
+                result = serve_stdio(handler) => {
                     flush_telemetry();
                     result
                 }
@@ -318,7 +292,6 @@ pub async fn serve(opts: ServeOptions) -> SdkResult<()> {
             let server = http::serve_http(
                 &opts.host,
                 opts.port,
-                details,
                 handler,
                 allowed_origins,
                 auth_configured,
@@ -334,6 +307,20 @@ pub async fn serve(opts: ServeOptions) -> SdkResult<()> {
                 }
             }
         }
+    }
+}
+
+/// Serve MCP over standard input and output until the client closes them.
+async fn serve_stdio(handler: Arc<TumultHandler>) -> std::io::Result<()> {
+    match serve_server(handler, stdio_pipes()).await {
+        Ok(server) => server
+            .waiting()
+            .await
+            .map(|_| ())
+            .map_err(std::io::Error::other),
+        // The client left before it asked for anything.
+        Err(ServerInitializeError::ConnectionClosed(_)) => Ok(()),
+        Err(error) => Err(std::io::Error::other(error)),
     }
 }
 

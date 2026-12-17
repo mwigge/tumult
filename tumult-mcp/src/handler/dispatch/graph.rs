@@ -1,7 +1,7 @@
 //! Dispatch bodies for `ChaosGraph` tools: `chaosgraph_query`,
 //! `chaosgraph_neighbors`, and `chaosgraph_coverage_gaps`.
 
-use rust_mcp_sdk::schema::CallToolRequestParams;
+use rmcp::model::CallToolRequestParams;
 
 use crate::handler::schema::{
     ChaosGraphCoverageGapsTool, ChaosGraphNeighborsTool, ChaosGraphQueryTool,
