@@ -60,9 +60,10 @@ opentelemetry = { workspace = true }
 subtle = { workspace = true }
 # Sends the journal of a run to the daemon that holds the lake.
 reqwest = { workspace = true }
+# An empty folder for each agent CLI the server starts.
+tempfile = { workspace = true }
 
 [dev-dependencies]
-tempfile = { workspace = true }
 # A real daemon API on loopback, over a lake it holds, for the tests of a
 # run beside the daemon.
 tumult-api = { workspace = true }

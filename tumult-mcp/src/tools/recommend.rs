@@ -29,14 +29,16 @@ pub struct RecommendRequest<'a> {
     pub agent: Option<&'a str>,
     /// Model override passed to the agent CLI (requires `agent`).
     pub agent_model: Option<&'a str>,
-    /// Agent CLI timeout in seconds.
+    /// Agent CLI timeout in seconds, at most [`AGENT_TIMEOUT_MAX_SECS`].
     pub agent_timeout_secs: u64,
     /// Directory for validated agent-proposed experiments (already
     /// resolved/contained by the caller; requires `agent`).
     pub generate_dir: Option<&'a Path>,
-    /// Workspace root used as the agent subprocess working directory.
-    pub workspace_root: &'a Path,
 }
+
+/// The longest time an agent CLI may run for one call, in seconds. The call
+/// holds one of the few places of the server while it waits.
+const AGENT_TIMEOUT_MAX_SECS: u64 = 600;
 
 /// Returns recommendations for what to test next via `tumult-intelligence`
 /// (heuristics plus optional agent-CLI enhancement).
@@ -45,10 +47,14 @@ pub struct RecommendRequest<'a> {
 /// (or a `message` when no store exists), plus an `agent` object when an
 /// adapter ran; `format` selects the text rendering (`text` or `json`).
 ///
+/// The agent gets no token of the server, and starts in an empty folder of
+/// its own that is removed afterwards: what it needs to know is in its
+/// prompt.
+///
 /// # Errors
 ///
 /// Returns a [`ToolError`] for an invalid format, agent parameters without
-/// `agent`, an unknown adapter (listing the available ones), a store that
+/// `agent`, a timeout above the limit, an unknown adapter (listing the available ones), a store that
 /// cannot be read, agent CLI failures, or unwritable experiment output.
 pub fn recommend(request: &RecommendRequest<'_>) -> Result<StructuredReport, ToolError> {
     let format = match request.format {
@@ -67,9 +73,16 @@ pub fn recommend(request: &RecommendRequest<'_>) -> Result<StructuredReport, Too
         ));
     }
 
+    if request.agent_timeout_secs > AGENT_TIMEOUT_MAX_SECS {
+        return Err(ToolError::InvalidInput(format!(
+            "agent_timeout_secs {} is above the limit of {AGENT_TIMEOUT_MAX_SECS}",
+            request.agent_timeout_secs
+        )));
+    }
+
     // Validate the adapter name up front (before the store-missing early
     // return) so a typo'd adapter is reported even without run history.
-    let registry = tumult_agent_cli::AdapterRegistry::builtin();
+    let registry = tumult_agent_cli::AdapterRegistry::for_server();
     let adapter = request
         .agent
         .map(|name| registry.get(name))
@@ -111,11 +124,12 @@ pub fn recommend(request: &RecommendRequest<'_>) -> Result<StructuredReport, Too
         });
     };
 
+    let folder = tempfile::tempdir()?;
     let agent_options = AgentOptions {
         model: request.agent_model.map(str::to_string),
         timeout: Duration::from_secs(request.agent_timeout_secs),
         generate_experiments: request.generate_dir.is_some(),
-        workspace: request.workspace_root.to_path_buf(),
+        workspace: folder.path().to_path_buf(),
     };
     let enhancement = tumult_intelligence::enhance(&heuristic, adapter, &agent_options)
         .map_err(|e| ToolError::Execution(e.to_string()))?;
@@ -281,7 +295,6 @@ mod tests {
             agent_model: None,
             agent_timeout_secs: 30,
             generate_dir: None,
-            workspace_root: Path::new("."),
         }
     }
 

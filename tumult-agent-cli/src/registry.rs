@@ -25,6 +25,19 @@ impl AdapterRegistry {
         }
     }
 
+    /// The built-in adapters for a server that runs an agent CLI for its
+    /// callers: the child gets no token of the server (see
+    /// [`RunFor::Server`](crate::adapter::RunFor::Server)).
+    #[must_use]
+    pub fn for_server() -> Self {
+        Self {
+            adapters: vec![
+                Box::new(ClaudeCodeAdapter::for_server()),
+                Box::new(CodexAdapter::for_server()),
+            ],
+        }
+    }
+
     /// Look up an adapter by [`AgentCliAdapter::name`].
     ///
     /// # Errors

@@ -37,6 +37,9 @@
 //! The runner always sets `NO_COLOR=1` on the child process so output stays
 //! machine-parseable. Everything else is inherited from the parent process,
 //! so API-key auth (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`) flows through.
+//! A server that runs an agent for its callers takes the adapters of
+//! [`AdapterRegistry::for_server`]: their child gets only the variables it
+//! needs to start and to log in, and its helpers end with it.
 
 pub mod adapter;
 pub mod claude;
@@ -46,7 +49,7 @@ pub mod registry;
 pub mod resolver;
 pub mod runner;
 
-pub use adapter::{AgentCliAdapter, CliInvocation, CliProbe, PromptRequest, RawOutput};
+pub use adapter::{AgentCliAdapter, CliInvocation, CliProbe, PromptRequest, RawOutput, RunFor};
 pub use claude::ClaudeCodeAdapter;
 pub use codex::CodexAdapter;
 pub use error::AgentCliError;

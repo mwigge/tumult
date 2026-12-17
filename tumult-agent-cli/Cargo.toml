@@ -15,6 +15,9 @@ tracing = { workspace = true }
 tumult-otel = { path = "../tumult-otel" }
 tumult-spawn = { path = "../tumult-spawn" }
 
+[target.'cfg(unix)'.dependencies]
+libc = { workspace = true }
+
 [dev-dependencies]
 tempfile = { workspace = true }
 tumult-test-utils = { path = "../tumult-test-utils", default-features = false }

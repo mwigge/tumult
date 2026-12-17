@@ -1,6 +1,7 @@
 use super::*;
 use crate::handler::{McpAuth, Role, TumultHandler, MAX_CONCURRENT_TOOL_CALLS};
 
+mod agent_child;
 mod arguments;
 mod dispatch_roundtrip;
 mod gameday_autopilot;

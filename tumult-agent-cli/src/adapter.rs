@@ -10,6 +10,60 @@ use crate::error::AgentCliError;
 /// Default invocation timeout when the caller does not override it.
 pub const DEFAULT_TIMEOUT: Duration = Duration::from_mins(2);
 
+/// Who an agent CLI runs for. It says what the child gets of this process,
+/// and what ends with it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum RunFor {
+    /// The person who started this process. The child gets the whole
+    /// environment of the person, and the Ctrl-C of the terminal.
+    #[default]
+    Person,
+    /// The callers of a server. The child gets only the variables an agent
+    /// CLI needs to start, to reach the network and to log in, so none that
+    /// holds a token of the server. The processes it starts end with it.
+    Server {
+        /// What the names of the login and the settings of this CLI begin
+        /// with, such as `ANTHROPIC_`.
+        login: &'static [&'static str],
+    },
+}
+
+impl RunFor {
+    /// Whether the child gets the variable `name` of this process.
+    pub(crate) fn passes(self, name: &str) -> bool {
+        let Self::Server { login } = self else {
+            return true;
+        };
+        NEEDED.contains(&name)
+            || PROXIES.iter().any(|proxy| name.eq_ignore_ascii_case(proxy))
+            || NEEDED_PREFIXES
+                .iter()
+                .chain(login)
+                .any(|prefix| name.starts_with(prefix))
+    }
+}
+
+/// The variables any program needs: where its files are, the language and
+/// the terminal, and the certificates it trusts.
+const NEEDED: [&str; 13] = [
+    "PATH",
+    "HOME",
+    "USER",
+    "LOGNAME",
+    "SHELL",
+    "LANG",
+    "LANGUAGE",
+    "TZ",
+    "TERM",
+    "TMPDIR",
+    "SSL_CERT_FILE",
+    "SSL_CERT_DIR",
+    "NODE_EXTRA_CA_CERTS",
+];
+const NEEDED_PREFIXES: [&str; 2] = ["LC_", "XDG_"];
+/// In upper and in lower case: programs read both.
+const PROXIES: [&str; 4] = ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY"];
+
 /// A single prompt to run through an agent CLI in one-shot batch mode.
 #[derive(Debug, Clone)]
 pub struct PromptRequest {
@@ -88,6 +142,8 @@ pub struct CliInvocation {
     pub cwd: PathBuf,
     /// Extra environment variables overlaid on the inherited environment.
     pub env: Vec<(String, String)>,
+    /// Who the child runs for: what it inherits, and what ends with it.
+    pub run_for: RunFor,
     /// Deadline after which the child is killed and reaped.
     pub timeout: Duration,
 }
@@ -163,7 +219,39 @@ pub(crate) fn snippet(text: &str, max: usize) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::snippet;
+    use super::{snippet, RunFor};
+
+    #[test]
+    fn a_child_of_a_server_gets_the_variables_it_needs_and_no_other() {
+        let server = RunFor::Server {
+            login: &["OPENAI_"],
+        };
+        for name in [
+            "PATH",
+            "TMPDIR",
+            "LC_ALL",
+            "XDG_CONFIG_HOME",
+            "HTTPS_PROXY",
+            "https_proxy",
+            "NODE_EXTRA_CA_CERTS",
+            "OPENAI_API_KEY",
+        ] {
+            assert!(server.passes(name), "{name}");
+        }
+        for name in [
+            "TUMULT_MCP_TOKEN",
+            "TUMULT_LAKE_PATH",
+            "ANTHROPIC_API_KEY",
+            "MY_OPENAI_API_KEY",
+            "PATH_TO_SECRET",
+            "path",
+            "LD_PRELOAD",
+            "SSH_AUTH_SOCK",
+        ] {
+            assert!(!server.passes(name), "{name}");
+            assert!(RunFor::Person.passes(name), "{name}");
+        }
+    }
 
     #[test]
     fn snippet_truncates_long_text() {
