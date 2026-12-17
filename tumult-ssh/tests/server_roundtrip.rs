@@ -479,7 +479,10 @@ async fn a_server_with_only_aes_or_a_classic_key_exchange_is_reached() {
         (russh::cipher::AES_256_GCM, russh::kex::CURVE25519),
         (russh::cipher::AES_256_CTR, russh::kex::DH_G16_SHA512),
         (russh::cipher::AES_128_CTR, russh::kex::DH_G14_SHA256),
-        (russh::cipher::AES_256_GCM, russh::kex::MLKEM768X25519_SHA256),
+        (
+            russh::cipher::AES_256_GCM,
+            russh::kex::MLKEM768X25519_SHA256,
+        ),
     ] {
         let port = spawn_server_with(false, |config| {
             config.preferred.cipher = vec![cipher].into();
