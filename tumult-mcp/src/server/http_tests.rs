@@ -76,12 +76,15 @@ async fn start(
         None => env.remove(ORIGINS_ENV),
     };
 
+    let workspace = home.path().join("workspace");
+    std::fs::create_dir_all(&workspace).unwrap();
     let port = free_port();
     let options = ServeOptions {
         transport: Transport::Http,
         host: host.to_string(),
         port,
         health_port: Some(free_port()),
+        workspace: Some(workspace),
     };
     tokio::spawn(async move {
         if let Err(error) = serve(options).await {

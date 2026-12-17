@@ -665,6 +665,7 @@ the service files are in [Production deployment](production-deployment.md).
 | `--health-port <HEALTH_PORT>` | port + 1 | Port of `GET /health` |
 | `--token <TOKEN>` | none | Require this bearer token (the `operator` role) |
 | `--auth-config <AUTH_CONFIG>` | none | TOML file that gives each token a role (`viewer`, `operator`, `approver` or `admin`); wins over `--token` |
+| `--workspace <WORKSPACE>` | `TUMULT_MCP_WORKSPACE`, else the start folder | Folder the tools read and write files in, links included. A path that is not a folder stops the start |
 
 ## tumult-mcp
 
@@ -1216,6 +1217,7 @@ command asks the daemon (`GET /api/topology/suggest`) instead.
 | `TUMULT_OTEL_CONSOLE` | `true` also prints spans to the console. Default `false` |
 | `RUST_LOG`, `TUMULT_LOG_FORMAT` | Log level and format; see [Logging](logging.md) |
 | `TUMULT_MCP_TOKEN`, `TUMULT_MCP_AUTH_CONFIG` | Auth of the MCP server; `--token` and `--auth-config` set them |
+| `TUMULT_MCP_WORKSPACE` | Folder the tools of the MCP server read and write files in. Default the folder the server starts in; see [The workspace](mcp-guide.md#the-workspace) |
 | `TUMULT_MCP_ALLOWED_ORIGINS` | More browser origins the MCP server takes over HTTP, separated by commas; see [Clients and origins](mcp-guide.md#clients-and-origins) |
 | `CLAUDE_CODE_BIN`, `CODEX_BIN` | Path of an agent binary for `recommend` and `agents` |
 | `TUMULT_CLICKHOUSE_URL` | Deprecated: `run` writes to ClickHouse instead of the store |

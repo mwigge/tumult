@@ -25,7 +25,19 @@ impl Server {
 
     /// [`Server::start`], with the variables of `env` set as well.
     fn start_with(workspace: &Path, home: &Path, lake: &Path, env: &[(&str, &str)]) -> Self {
+        Self::start_given(workspace, home, lake, env, &[])
+    }
+
+    /// [`Server::start_with`], with the flags `args`.
+    fn start_given(
+        workspace: &Path,
+        home: &Path,
+        lake: &Path,
+        env: &[(&str, &str)],
+        args: &[&str],
+    ) -> Self {
         let mut child = Command::new(env!("CARGO_BIN_EXE_tumult-mcp"))
+            .args(args)
             .current_dir(workspace)
             .env("HOME", home)
             .env("TUMULT_LAKE_PATH", lake)
@@ -33,6 +45,7 @@ impl Server {
             .env_remove("TUMULT_ANALYTICS_PATH")
             .env_remove("TUMULT_MCP_TOKEN")
             .env_remove("TUMULT_MCP_AUTH_CONFIG")
+            .env_remove("TUMULT_MCP_WORKSPACE")
             .env_remove("TUMULT_DAEMON_URL")
             .env_remove("TUMULT_DAEMON_TOKEN")
             .env_remove("OTEL_EXPORTER_OTLP_ENDPOINT")
@@ -1430,4 +1443,84 @@ fn a_run_with_an_empty_daemon_url_stores_into_the_free_lake_of_the_server() {
     assert_eq!(result["structuredContent"]["ingestion"], "ingested");
     let lake = tumult_lake::AnalyticsStore::open_read_only(&setup.lake).expect("the lake");
     assert_eq!(lake.experiment_count().unwrap(), 1);
+}
+
+/// The paths of the experiments `server` lists.
+fn listed_experiments(server: &mut Server) -> Vec<String> {
+    let result = server.call("tumult_list_experiments", json!({}));
+    result["structuredContent"]["items"]
+        .as_array()
+        .unwrap_or_else(|| panic!("no items: {result}"))
+        .iter()
+        .map(|item| item["path"].as_str().unwrap_or_default().to_string())
+        .collect()
+}
+
+#[test]
+fn the_workspace_setting_decides_the_folder_of_the_tools_and_the_flag_wins() {
+    let setup = Setup::new();
+    let set = setup.outside.join("set");
+    let flag = setup.outside.join("flag");
+    for (dir, name) in [
+        (&setup.workspace, "start-folder.toon"),
+        (&set, "set.toon"),
+        (&flag, "flag.toon"),
+    ] {
+        std::fs::create_dir_all(dir).unwrap();
+        write_experiment(dir, name);
+    }
+    let set_env = [("TUMULT_MCP_WORKSPACE", set.to_str().unwrap())];
+    let empty_env = [("TUMULT_MCP_WORKSPACE", "")];
+    let flag_args = ["--workspace", flag.to_str().unwrap()];
+
+    for (env, args, workspace, name) in [
+        (
+            &empty_env[..],
+            &[][..],
+            &setup.workspace,
+            "start-folder.toon",
+        ),
+        (&set_env[..], &[][..], &set, "set.toon"),
+        (&set_env[..], &flag_args[..], &flag, "flag.toon"),
+    ] {
+        let mut server = Server::start_given(&setup.workspace, &setup.home, &setup.lake, env, args);
+
+        let listed = listed_experiments(&mut server);
+        assert_eq!(listed.len(), 1, "{name}: {listed:?}");
+        assert!(listed[0].ends_with(name), "{name}: {listed:?}");
+
+        let run = server.call("tumult_run_experiment", json!({ "experiment_path": name }));
+        assert!(!is_error(&run), "{name}: {}", text(&run));
+        assert!(
+            workspace.join("journal.toon").exists(),
+            "{name}: the journal goes into the workspace"
+        );
+    }
+}
+
+#[test]
+fn a_workspace_that_is_no_folder_stops_the_start_and_is_named() {
+    let setup = Setup::new();
+    let file = setup.outside.join("a-file");
+    std::fs::write(&file, "").unwrap();
+    for named in [setup.outside.join("missing"), file] {
+        let output = Command::new(env!("CARGO_BIN_EXE_tumult-mcp"))
+            .current_dir(&setup.workspace)
+            .env("HOME", &setup.home)
+            .env("TUMULT_LAKE_PATH", &setup.lake)
+            .env("TUMULT_MCP_WORKSPACE", &named)
+            .env_remove("TUMULT_MCP_AUTH_CONFIG")
+            .env_remove("OTEL_EXPORTER_OTLP_ENDPOINT")
+            .env_remove("RUST_LOG")
+            .stdin(Stdio::null())
+            .output()
+            .expect("run tumult-mcp");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(!output.status.success(), "{named:?}: {stderr}");
+        assert!(stderr.contains("MCP workspace"), "{named:?}: {stderr}");
+        assert!(
+            stderr.contains(&*named.to_string_lossy()),
+            "{named:?}: {stderr}"
+        );
+    }
 }

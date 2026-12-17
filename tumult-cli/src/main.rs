@@ -409,13 +409,22 @@ async fn dispatch(command: Commands) -> anyhow::Result<()> {
                 health_port,
                 token,
                 auth_config,
+                workspace,
             } => {
                 let transport = match transport {
                     McpTransport::Stdio => commands::McpTransportKind::Stdio,
                     McpTransport::Http => commands::McpTransportKind::Http,
                 };
-                commands::cmd_mcp_serve(transport, host, port, health_port, token, auth_config)
-                    .await?;
+                commands::cmd_mcp_serve(
+                    transport,
+                    host,
+                    port,
+                    health_port,
+                    token,
+                    auth_config,
+                    workspace,
+                )
+                .await?;
             }
         },
         Commands::ChaosGraph { action } => match action {

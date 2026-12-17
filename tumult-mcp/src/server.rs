@@ -5,6 +5,7 @@
 //! single server implementation rather than duplicating transport wiring.
 
 mod http;
+mod settings;
 
 use std::sync::Arc;
 
@@ -38,6 +39,9 @@ pub struct ServeOptions {
     pub port: u16,
     /// Port for the `/health` endpoint. Defaults to `port + 1` when `None`.
     pub health_port: Option<u16>,
+    /// The folder the tools read and write files in. `None` takes the one of
+    /// `TUMULT_MCP_WORKSPACE`, else the folder the server was started in.
+    pub workspace: Option<std::path::PathBuf>,
 }
 
 impl Default for ServeOptions {
@@ -49,6 +53,7 @@ impl Default for ServeOptions {
             host: String::from("127.0.0.1"),
             port: 3100,
             health_port: None,
+            workspace: None,
         }
     }
 }
@@ -213,11 +218,13 @@ fn shutdown_requested(signal: &'static str) {
 /// then serves MCP requests over the configured transport. Authentication is
 /// resolved via [`crate::handler::McpAuth::load`] (TOML auth config file, or the
 /// legacy `TUMULT_MCP_TOKEN` env var → `operator`); a malformed config aborts
-/// startup rather than running without authentication.
+/// startup rather than running without authentication. So does a workspace
+/// that is not a folder.
 ///
 /// # Errors
 ///
-/// Returns any error surfaced by the underlying transport's `start()`.
+/// Returns an error for a setting that is not valid, and any error surfaced
+/// by the underlying transport's `start()`.
 pub async fn serve(opts: ServeOptions) -> SdkResult<()> {
     let details = server_details();
 
@@ -251,7 +258,7 @@ pub async fn serve(opts: ServeOptions) -> SdkResult<()> {
         .into());
     }
 
-    let workspace_root = std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from("/"));
+    let workspace_root = settings::workspace(opts.workspace)?;
     // Captured before `auth` moves into the handler: the HTTP transport
     // requires a bearer token only when authentication is configured.
     let auth_configured = auth.is_configured();

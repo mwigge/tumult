@@ -17,12 +17,13 @@ use tumult_mcp::server::{serve, ServeOptions};
 /// file takes priority when both are given). With a config file, tokens carry
 /// per-request roles (`viewer` / `operator`); a bare `--token` maps to a single
 /// `operator` token. Without any auth the server runs unauthenticated
-/// (localhost/stdio only — a network HTTP bind is refused).
+/// (localhost/stdio only — a network HTTP bind is refused). `workspace` is
+/// the folder the tools read and write files in.
 ///
 /// # Errors
 ///
-/// Returns an error if the auth config is malformed or the transport fails to
-/// start.
+/// Returns an error if the auth config is malformed, the workspace is not a
+/// folder or the transport fails to start.
 pub async fn cmd_mcp_serve(
     transport: Transport,
     host: String,
@@ -30,6 +31,7 @@ pub async fn cmd_mcp_serve(
     health_port: Option<u16>,
     token: Option<String>,
     auth_config: Option<std::path::PathBuf>,
+    workspace: Option<std::path::PathBuf>,
 ) -> Result<()> {
     if let Some(path) = auth_config {
         std::env::set_var("TUMULT_MCP_AUTH_CONFIG", path);
@@ -42,6 +44,7 @@ pub async fn cmd_mcp_serve(
         host,
         port,
         health_port,
+        workspace,
     })
     .await
     .map_err(|e| anyhow!(e.to_string()))
