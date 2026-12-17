@@ -1,0 +1,578 @@
+//! What an MCP client sees of the server, over both transports: the real
+//! process, spoken to in plain JSON-RPC. No test here names a type of the MCP
+//! SDK, so the file says what stays the same when the SDK changes.
+//!
+//! The tools, as `tools/list` gives them, are kept in
+//! `tests/fixtures/tool_list.json`. When a tool changes on purpose, read the new
+//! text and keep it: `TUMULT_BLESS=1` writes the file.
+
+mod support;
+
+use std::collections::BTreeMap;
+use std::path::Path;
+use std::time::Duration;
+
+use serde_json::{json, Value};
+
+use support::{is_error, text, token, write_process_experiment, Setup};
+
+/// How long a server gets to end by itself.
+const END: Duration = Duration::from_secs(30);
+
+/// No limit on the number of requests, for a test that sends many.
+const NO_RATE_LIMIT: (&str, &str) = ("TUMULT_MCP_RATE_LIMIT_RPS", "0");
+
+/// The tools of a `tools/list` answer.
+fn tools_of(answer: &Value) -> Vec<Value> {
+    answer["result"]["tools"]
+        .as_array()
+        .unwrap_or_else(|| panic!("no tools in {answer}"))
+        .clone()
+}
+
+/// What a schema says, in one form. Two spellings of the same meaning become
+/// one: a value that may be left out is written `"nullable": true` or
+/// `"type": [.., "null"]`, a map `"type": "unknown"` or an object with the
+/// type of its values. The order of `required` and of the keys says nothing.
+fn meaning(schema: &Value) -> Value {
+    let Value::Object(fields) = schema else {
+        return match schema {
+            Value::Array(items) => items.iter().map(meaning).collect(),
+            other => other.clone(),
+        };
+    };
+    let mut said: BTreeMap<String, Value> = fields
+        .iter()
+        .map(|(key, value)| (key.clone(), meaning(value)))
+        .collect();
+    if let Some(Value::Array(types)) = fields.get("type") {
+        let kept: Vec<&Value> = types.iter().filter(|kind| *kind != "null").collect();
+        assert_eq!(kept.len(), 1, "one type and null: {schema}");
+        said.insert("type".into(), kept[0].clone());
+        said.insert("nullable".into(), json!(true));
+    }
+    if said.get("type") == Some(&json!("unknown")) {
+        said.insert("type".into(), json!("object"));
+    }
+    if !said.contains_key("properties") {
+        said.remove("additionalProperties");
+    }
+    if let Some(Value::Array(required)) = said.get_mut("required") {
+        required.sort_by_key(ToString::to_string);
+    }
+    Value::Object(said.into_iter().collect())
+}
+
+#[test]
+fn the_tool_list_is_the_one_kept_in_the_repository() {
+    let setup = Setup::new();
+    let tools: Vec<Value> = setup.server().tools().iter().map(meaning).collect();
+    let mut listed = serde_json::to_string_pretty(&tools).expect("write the tools as JSON");
+    listed.push('\n');
+
+    let kept = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/tool_list.json");
+    tumult_test_utils::assert_kept(&kept, &listed);
+}
+
+#[test]
+fn both_transports_give_the_same_tool_list_each_time() {
+    let setup = Setup::new();
+    let mut stdio = setup.server();
+    let first = stdio.tools();
+    assert_eq!(first, stdio.tools());
+
+    let http = setup.http_server(&[]);
+    assert_eq!(
+        first,
+        tools_of(&http.session(None).request("tools/list", &json!({})))
+    );
+}
+
+#[test]
+fn every_tool_refuses_an_unknown_argument_by_name_over_both_transports() {
+    let setup = Setup::new();
+    let mut stdio = setup.server_with(&[NO_RATE_LIMIT]);
+    let http = setup.http_server(&[NO_RATE_LIMIT]);
+    let session = http.session(None);
+    let arguments = json!({ "no_such_argument": true });
+    for tool in stdio.tools() {
+        let name = tool["name"].as_str().expect("a name");
+        for result in [
+            stdio.call(name, arguments.clone()),
+            session.call(name, &arguments),
+        ] {
+            assert!(is_error(&result), "{name}: {result}");
+            assert!(
+                text(&result).starts_with(
+                    "Invalid arguments for tool 'parse_args': unknown field `no_such_argument`"
+                ),
+                "{name}: {result}"
+            );
+        }
+    }
+}
+
+/// The least role each tool needs. A call that is let through stops at its
+/// unknown argument, so no tool does anything here.
+#[test]
+fn each_tool_takes_the_roles_it_took_before() {
+    let setup = Setup::new();
+    let config = setup.auth_config();
+    let http = setup.http_server(&[NO_RATE_LIMIT, ("TUMULT_MCP_AUTH_CONFIG", &config)]);
+    let roles = ["viewer", "operator", "approver", "admin"];
+    let viewer = token("viewer");
+    let session = http.session(Some(&viewer));
+    let mut needs: BTreeMap<&str, Vec<String>> = BTreeMap::new();
+
+    for tool in tools_of(&session.request("tools/list", &json!({}))) {
+        let name = tool["name"].as_str().expect("a name").to_owned();
+        let mut least = None;
+        for role in roles {
+            let result = session.call_as(
+                Some(&token(role)),
+                &name,
+                &json!({ "no_such_argument": true }),
+            );
+            let said = text(&result);
+            assert!(is_error(&result), "{name} as {role}: {result}");
+            if said.contains("unknown field") {
+                least = least.or(Some(role));
+                continue;
+            }
+            assert_eq!(least, None, "{name} takes a lower role than {role}");
+            assert!(
+                said.starts_with(&format!("Unauthorized: tool {name} requires the '"))
+                    && said.ends_with(&format!("' role; token has '{role}'")),
+                "{name} as {role}: {said}"
+            );
+        }
+        needs
+            .entry(least.expect("an admin may call every tool"))
+            .or_default()
+            .push(name);
+    }
+
+    assert_eq!(needs["admin"], ["tumult_topology_import"]);
+    assert_eq!(
+        needs["operator"],
+        [
+            "tumult_run_experiment",
+            "tumult_create_experiment",
+            "tumult_report",
+            "tumult_gameday_create",
+            "tumult_gameday_run",
+            "tumult_recommend",
+            "tumult_autopilot_run",
+            "tumult_autopilot_respond",
+            "tumult_autopilot_export",
+            "tumult_autopilot_notify",
+            "tumult_manual_create_draft",
+        ]
+    );
+    assert_eq!(needs["viewer"].len(), 32);
+    assert!(!needs.contains_key("approver"));
+}
+
+#[test]
+fn a_tool_result_has_text_structured_content_and_resource_links() {
+    let setup = Setup::new();
+    write_process_experiment(&setup.workspace, "exp.toon", "echo", &["hello"]);
+    let mut stdio = setup.server();
+    let http = setup.http_server(&[]);
+    let session = http.session(None);
+
+    let ran = stdio.call(
+        "tumult_run_experiment",
+        json!({ "experiment_path": "exp.toon" }),
+    );
+    assert!(!is_error(&ran), "{ran}");
+    assert_eq!(
+        ran["content"][1],
+        json!({
+            "type": "resource_link",
+            "uri": "tumult://journal/journal.toon",
+            "name": "journal.toon",
+            "description": "Tumult experiment journal (read as JSON: {summary, journal}).",
+            "mimeType": "application/json",
+        })
+    );
+
+    let journal = setup.workspace.join("journal.toon");
+    let journal = journal.canonicalize().expect("the journal of the run");
+    let listed = json!({
+        "content": [{ "type": "text", "text": journal }, ran["content"][1]],
+        "structuredContent": { "items": [journal], "total": 1, "offset": 0, "limit": 100 },
+    });
+    let journals = json!({ "path": "." });
+    assert_eq!(stdio.call("tumult_list_journals", journals.clone()), listed);
+    assert_eq!(session.call("tumult_list_journals", &journals), listed);
+}
+
+#[test]
+fn what_goes_wrong_in_a_tool_is_a_result_and_not_a_protocol_error() {
+    let setup = Setup::new();
+    let mut stdio = setup.server();
+    let http = setup.http_server(&[]);
+    let session = http.session(None);
+
+    for (tool, arguments, said) in [
+        (
+            "tumult_no_such_tool",
+            json!({}),
+            "Unknown tool: tumult_no_such_tool",
+        ),
+        (
+            "tumult_validate",
+            json!({}),
+            "Invalid arguments for tool 'parse_args': missing field `experiment_path`",
+        ),
+        (
+            "tumult_list_journals",
+            json!({ "path": ".", "limit": 1001 }),
+            "Invalid arguments for tool 'limit': limit 1001 exceeds the maximum of 1000",
+        ),
+    ] {
+        let refused = json!({ "content": [{ "type": "text", "text": said }], "isError": true });
+        assert_eq!(stdio.call(tool, arguments.clone()), refused, "{tool}");
+        assert_eq!(session.call(tool, &arguments), refused, "{tool}");
+    }
+}
+
+#[test]
+fn the_files_of_the_workspace_are_resources_in_pages() {
+    let setup = Setup::new();
+    for number in 0..101 {
+        write_process_experiment(
+            &setup.workspace,
+            &format!("e{number:03}.toon"),
+            "echo",
+            &["hello"],
+        );
+    }
+    let mut stdio = setup.server();
+    let http = setup.http_server(&[]);
+    let session = http.session(None);
+    let mut ask = |method: &str, params: Value| {
+        let answer = stdio.request(method, params.clone());
+        let over_http = session.request(method, &params);
+        assert_eq!(answer["result"], over_http["result"], "{method} {params}");
+        assert_eq!(answer["error"], over_http["error"], "{method} {params}");
+        answer
+    };
+
+    let first = ask("resources/list", json!({}));
+    assert_eq!(
+        first["result"]["resources"].as_array().map(Vec::len),
+        Some(100)
+    );
+    assert_eq!(first["result"]["nextCursor"], "MTAw");
+    let size = std::fs::metadata(setup.workspace.join("e000.toon"))
+        .expect("the file")
+        .len();
+    assert_eq!(
+        first["result"]["resources"][0],
+        json!({
+            "uri": "tumult://experiment/e000.toon",
+            "name": "e000.toon",
+            "description": "Tumult experiment definition (raw TOON).",
+            "mimeType": "application/toon",
+            "size": size,
+        })
+    );
+
+    let last = ask("resources/list", json!({ "cursor": "MTAw" }));
+    assert_eq!(
+        last["result"]["resources"].as_array().map(Vec::len),
+        Some(1)
+    );
+    assert_eq!(last["result"].get("nextCursor"), None);
+
+    let read = ask(
+        "resources/read",
+        json!({ "uri": "tumult://experiment/e100.toon" }),
+    );
+    let written =
+        std::fs::read_to_string(setup.workspace.join("e100.toon")).expect("read the experiment");
+    assert_eq!(
+        read["result"],
+        json!({ "contents": [{
+            "uri": "tumult://experiment/e100.toon",
+            "mimeType": "application/toon",
+            "text": written,
+        }]})
+    );
+
+    for (method, params, said) in [
+        (
+            "resources/list",
+            json!({ "cursor": "no cursor" }),
+            "invalid pagination cursor: no cursor",
+        ),
+        (
+            "resources/read",
+            json!({ "uri": "file:///etc/hostname" }),
+            "unsupported resource URI scheme: file:///etc/hostname",
+        ),
+    ] {
+        let refused = ask(method, params);
+        assert_eq!(refused["error"], json!({ "code": -32602, "message": said }));
+    }
+}
+
+#[test]
+fn with_tokens_set_a_list_and_a_read_need_one_too() {
+    let setup = Setup::new();
+    let config = setup.auth_config();
+    let auth = ("TUMULT_MCP_AUTH_CONFIG", config.as_str());
+    let mut stdio = setup.server_with(&[auth]);
+    let http = setup.http_server(&[auth]);
+    let session = http.session(Some("a-token-no-one-has"));
+    let uri = "tumult://experiment/none.toon";
+
+    for (method, params) in [
+        ("tools/list", json!({})),
+        ("resources/list", json!({})),
+        ("resources/read", json!({ "uri": uri })),
+    ] {
+        let unknown = session.request(method, &params);
+        assert_eq!(unknown["error"]["code"], -32600, "{method}: {unknown}");
+        assert_eq!(
+            unknown["error"]["message"], "Unauthorized: invalid input: invalid bearer token",
+            "{method}"
+        );
+        let none = stdio.request(method, params.clone());
+        assert_eq!(none["error"]["code"], -32600, "{method}: {none}");
+        assert!(
+            none["error"]["message"]
+                .as_str()
+                .is_some_and(|said| said.starts_with("Unauthorized: ")),
+            "{method}: {none}"
+        );
+    }
+
+    let known = token("viewer");
+    assert_eq!(
+        tools_of(&session.request_as(Some(&known), "tools/list", &json!({}))).len(),
+        44
+    );
+    let in_meta = json!({ "_meta": { "authorization": format!("Bearer {known}") } });
+    assert_eq!(
+        tools_of(&stdio.request("tools/list", in_meta.clone())).len(),
+        44
+    );
+    // The token of the request itself wins over the one of the header.
+    assert_eq!(tools_of(&session.request("tools/list", &in_meta)).len(), 44);
+}
+
+#[test]
+fn a_caller_that_sends_too_much_is_told_to_slow_down() {
+    let setup = Setup::new();
+    let limits = [
+        ("TUMULT_MCP_RATE_LIMIT_RPS", "0.001"),
+        ("TUMULT_MCP_RATE_LIMIT_BURST", "2"),
+    ];
+    let said = "rate limit exceeded: too many requests; slow down";
+    let mut stdio = setup.server_with(&limits);
+    let http = setup.http_server(&limits);
+    let (first, second) = (http.session(None), http.session(None));
+    for _ in 0..2 {
+        assert!(!is_error(&stdio.call("tumult_whoami", json!({}))));
+        assert!(!is_error(&first.call("tumult_whoami", &json!({}))));
+    }
+
+    for refused in [
+        stdio.call("tumult_whoami", json!({})),
+        first.call("tumult_whoami", &json!({})),
+    ] {
+        assert!(is_error(&refused), "{refused}");
+        assert_eq!(text(&refused), said);
+    }
+    let refused = stdio.request("tools/list", json!({}));
+    assert_eq!(refused["error"], json!({ "code": -32600, "message": said }));
+
+    // Each session has a limit of its own.
+    assert!(!is_error(&second.call("tumult_whoami", &json!({}))));
+}
+
+#[test]
+fn a_second_run_is_refused_while_one_is_going_also_from_another_session() {
+    let setup = Setup::new();
+    let started = setup.workspace.join("started");
+    let script = format!("touch {} && sleep 3", started.display());
+    write_process_experiment(&setup.workspace, "slow.toon", "sh", &["-c", &script]);
+    write_process_experiment(&setup.workspace, "fast.toon", "echo", &["hello"]);
+    let http = setup.http_server(&[]);
+    let (first, second) = (http.session(None), http.session(None));
+    let run = |experiment: &str| json!({ "experiment_path": experiment, "journal_path": format!("j-{experiment}") });
+
+    std::thread::scope(|scope| {
+        let slow = scope.spawn(|| first.call("tumult_run_experiment", &run("slow.toon")));
+        while !started.exists() {
+            assert!(!slow.is_finished(), "the slow run ended before it started");
+            // sleep: interval of the poll, bounded by the end of the run
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        // The server answers others while a run is going.
+        assert!(!is_error(&second.call("tumult_whoami", &json!({}))));
+        let refused = second.call("tumult_run_experiment", &run("fast.toon"));
+        assert!(is_error(&refused), "{refused}");
+        assert!(text(&refused).contains("already running"), "{refused}");
+        assert!(!setup.workspace.join("j-fast.toon").exists());
+
+        let ran = slow.join().expect("the slow run answers");
+        assert!(!is_error(&ran), "{ran}");
+    });
+    let ran = second.call("tumult_run_experiment", &run("fast.toon"));
+    assert!(!is_error(&ran), "{ran}");
+}
+
+#[test]
+fn the_handshake_names_the_server_and_takes_each_revision_with_sessions() {
+    let setup = Setup::new();
+    for revision in ["2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25"] {
+        let mut stdio = setup.bare_server(&[]);
+        let answer = stdio.initialize(revision);
+        assert_eq!(
+            answer["result"],
+            json!({
+                "protocolVersion": revision,
+                "capabilities": { "resources": {}, "tools": {} },
+                "serverInfo": {
+                    "name": "tumult-mcp",
+                    "title": "Tumult Resilience Intelligence MCP Server",
+                    "version": env!("CARGO_PKG_VERSION"),
+                    "description": "Run resilience experiments, analyze journals, discover plugins via MCP tools",
+                    "websiteUrl": "https://github.com/mwigge/tumult",
+                },
+                "instructions": "Tumult is a Rust-native resilience intelligence platform. Use these tools to run resilience experiments, query results with SQL, and discover available chaos actions and probes.",
+            }),
+            "{revision}"
+        );
+        assert_eq!(stdio.request("ping", json!({}))["result"], json!({}));
+        assert_eq!(stdio.tools().len(), 44, "{revision}");
+    }
+}
+
+#[test]
+fn a_method_the_server_does_not_have_is_a_protocol_error() {
+    let setup = Setup::new();
+    let mut stdio = setup.server();
+    let http = setup.http_server(&[]);
+    let session = http.session(None);
+    for (method, code) in [
+        ("prompts/list", -32603),
+        ("logging/setLevel", -32603),
+        ("resources/templates/list", -32601),
+        ("no/such/method", -32601),
+    ] {
+        let params = json!({ "level": "info" });
+        for answer in [
+            stdio.request(method, params.clone()),
+            session.request(method, &params),
+        ] {
+            assert_eq!(answer["error"]["code"], code, "{method}: {answer}");
+        }
+    }
+}
+
+#[test]
+fn the_http_transport_refuses_with_the_status_and_the_body_it_gave_before() {
+    let setup = Setup::new();
+    let config = setup.auth_config();
+    let http = setup.http_server(&[("TUMULT_MCP_AUTH_CONFIG", &config)]);
+    let opening = json!({
+        "jsonrpc": "2.0", "id": 1, "method": "initialize",
+        "params": support::initialize_params("2025-11-25"),
+    });
+    let bearer = format!("Bearer {}", token("viewer"));
+    let known = ("authorization", bearer.as_str());
+
+    for (headers, said) in [
+        (vec![], "Missing access token in Authorization header"),
+        (
+            vec![("authorization", "Basic dmlld2Vy")],
+            "Invalid Authorization header format, expected 'Bearer TOKEN'",
+        ),
+    ] {
+        let reply = http.post(&headers, &opening);
+        assert_eq!(reply.status, 401, "{}", reply.body);
+        assert_eq!(
+            reply.json(),
+            json!({ "error": "invalid_token", "error_description": said })
+        );
+        assert_eq!(
+            reply.header("www-authenticate"),
+            Some(format!(r#"Bearer error="invalid_token", error_description="{said}""#).as_str())
+        );
+    }
+
+    // The origin is checked before the token.
+    for headers in [vec![], vec![known]] {
+        let origin = ("origin", "http://other.example.test");
+        let reply = http.post(&[headers, vec![origin]].concat(), &opening);
+        assert_eq!(reply.status, 403, "{}", reply.body);
+        assert_eq!(
+            reply.json(),
+            json!({
+                "code": -32015,
+                "message": "Origin \"http://other.example.test\" is not allowed",
+                "data": null,
+            })
+        );
+    }
+
+    let ping = json!({ "jsonrpc": "2.0", "id": 2, "method": "ping" });
+    let reply = http.post(&[known, ("mcp-session-id", "no-such-session")], &ping);
+    assert_eq!(reply.status, 404, "{}", reply.body);
+
+    let long = json!({ "jsonrpc": "2.0", "id": 2, "method": "ping",
+        "params": { "long": "a".repeat(2 * 1024 * 1024) } });
+    let session = http.session(Some(&token("viewer")));
+    let reply = session.post_as(Some(&token("viewer")), &long);
+    assert_eq!(reply.status, 413, "{}", reply.body);
+    assert_eq!(session.request("ping", &json!({}))["result"], json!({}));
+}
+
+#[test]
+fn the_health_port_answers_beside_both_transports() {
+    let setup = Setup::new();
+    let port = support::free_port();
+    let _stdio = support::Server::start_given(
+        &setup.workspace,
+        &setup.home,
+        &setup.lake,
+        &[],
+        &["--health-port", &port.to_string()],
+    );
+    let http = setup.http_server(&[]);
+    for reply in [support::health(port), http.health()] {
+        assert!(reply.starts_with("HTTP/1.1 200 OK\r\n"), "{reply}");
+        let body = format!(
+            r#"{{"status":"ok","version":"{}"}}"#,
+            env!("CARGO_PKG_VERSION")
+        );
+        assert!(reply.ends_with(&body), "{reply}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_signal_ends_the_http_server_with_success_while_a_client_holds_a_session() {
+    let setup = Setup::new();
+    for name in ["TERM", "INT"] {
+        let mut http = setup.http_server(&[]);
+        let _session = http.session(None).id;
+        support::signal(http.pid(), name);
+        let ended = http.ended_within(END).expect("the server ends");
+        assert!(ended.success(), "{name}: {ended}");
+    }
+}
+
+#[test]
+fn the_stdio_server_ends_when_its_client_goes_away() {
+    let setup = Setup::new();
+    let mut stdio = setup.server();
+    stdio.close_input();
+    let ended = stdio.ended_within(END).expect("the server ends");
+    assert!(ended.success(), "{ended}");
+}
