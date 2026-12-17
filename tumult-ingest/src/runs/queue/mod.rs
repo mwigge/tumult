@@ -419,7 +419,7 @@ impl RunQueue {
     }
 
     /// Persist a gated run (tier T1–T3): the run row waits in
-    /// `pending_approval` with its canonical pin and TTL recorded —
+    /// `pending_approval` with its canonical pin and TTL recorded, and
     /// nothing enters the worker channel until [`Self::dispatch_approved`]
     /// (T10, ADR-013). Returns the run id.
     ///

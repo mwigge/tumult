@@ -24,7 +24,7 @@
 //! bypasses the approval and the TTL there and opens a retrospective
 //! manual-evidence draft as compliance debt. All reads run on a fresh
 //! read-only connection, all mutations ride the daemon's single-writer
-//! channel — this module never opens a write connection.
+//! channel: this module never opens a write connection.
 
 use crate::error::{forbidden, store_error, ApiError};
 use std::sync::{Arc, Mutex};
@@ -134,8 +134,8 @@ async fn pending_run(state: &ApiState, id: &str) -> Result<Value, ApiError> {
 /// The hours of a day, in UTC, that the T3 gate takes for business hours.
 const BUSINESS_HOURS: std::ops::Range<i64> = 7..19;
 
-/// Whether `now_ns` is in [`BUSINESS_HOURS`] — the T3 gate's
-/// `within_business_hours` ambient fact.
+/// Whether `now_ns` is in [`BUSINESS_HOURS`]: the ambient fact
+/// `within_business_hours` of the T3 gate.
 fn within_business_hours(now_ns: i64) -> bool {
     let hour = now_ns.div_euclid(3_600 * 1_000_000_000).rem_euclid(24);
     BUSINESS_HOURS.contains(&hour)
@@ -376,8 +376,8 @@ pub struct DecisionRequest {
     note: Option<String>,
 }
 
-/// `POST /api/runs/{id}/approve` — record an approval and dispatch the run.
-/// 404 unknown run, 409 not awaiting approval (or TTL lapsed — the run is
+/// `POST /api/runs/{id}/approve`: record an approval and dispatch the run.
+/// 404 unknown run, 409 not awaiting approval (or TTL lapsed: the run is
 /// then flipped to terminal `expired`), 403 for someone who may not approve
 /// it: the one who asked for it, a user who is no admin for T3, or a user
 /// with environment scopes for a run without a binding. T3 re-runs the
@@ -548,7 +548,7 @@ pub struct BreakGlassRequest {
     justification: String,
 }
 
-/// `POST /api/runs/{id}/break-glass` — admin override of the approval and
+/// `POST /api/runs/{id}/break-glass`: admin override of the approval and
 /// its TTL (ADR-013): stamps the request `break_glass`, audits the
 /// override, opens a retrospective manual-evidence draft (unscored,
 /// status stays `draft`) as compliance debt, then dispatches — the pin
