@@ -131,7 +131,7 @@ services:
     user: "10001:10001"
     init: true
     ports:
-      - "127.0.0.1:8088:8000"
+      - "127.0.0.1:${LABS_PORT:-8088}:8000"
     environment:
       LAB_CONTROL_TOKEN_FILE: /control/token
       LAB_TARGET_URL: http://chaos-target:5000
@@ -163,7 +163,7 @@ services:
       LAB_OTLP_ENDPOINT: http://tumult-collector:4317
       # The Tour calls tumult-mcp, with the token tumult-mcp takes.
       LAB_MCP_URL: http://tumult-mcp:3100
-      LAB_MCP_TOKEN: ${TUMULT_MCP_TOKEN:-tumult-demo}
+      LAB_MCP_TOKEN: ${TUMULT_MCP_TOKEN:?required - run make demo, which writes .env}
     extra_hosts: ["host.docker.internal:host-gateway"]
     volumes:
       - lab-control:/control:ro

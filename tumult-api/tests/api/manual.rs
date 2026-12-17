@@ -622,3 +622,128 @@ async fn the_record_list_refuses_a_status_records_cannot_have() {
         assert_eq!(status, 200, "{known}: {body}");
     }
 }
+
+/// The body of a link of `kind` to `uri`, added by alice.
+fn link_body(kind: &str, uri: &str) -> Value {
+    json!({"kind": kind, "uri": uri, "label": "evidence", "added_by": "alice"})
+}
+
+/// The addresses of the links a record keeps, oldest first.
+async fn stored_links(base: &str, id: &str) -> Vec<String> {
+    let (_, detail) = get(base, &format!("/api/manual/experiments/{id}")).await;
+    detail["attachments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| a["uri"].as_str().unwrap().to_string())
+        .collect()
+}
+
+/// A person opens a url link of the evidence from the web UI. So the API
+/// takes only an absolute http or https address. A script, a data address,
+/// a path or text with no scheme is refused with 422 and a plain reason,
+/// and nothing is stored.
+#[tokio::test]
+async fn a_url_link_that_is_not_an_http_or_https_address_is_refused() {
+    let srv = spawn_server().await;
+    let base = srv.base.clone();
+    let draft = manual_post(&base, "experiments", manual_body("alice"), 201).await;
+    let draft = draft["id"].as_str().unwrap().to_string();
+    let path = format!("experiments/{draft}/attachments");
+    let scheme = "may use http or https only";
+    let absolute = "needs an absolute http or https address";
+    let refused = [
+        ("a script", "javascript:alert(document.domain)", scheme),
+        ("a script in mixed case", "JavaScript:alert(1)", scheme),
+        (
+            "a data address",
+            "data:text/html,<script>alert(1)</script>",
+            scheme,
+        ),
+        ("a vbscript address", "vbscript:msgbox(1)", scheme),
+        ("a file", "file:///etc/passwd", scheme),
+        (
+            "a script after a space",
+            " javascript:alert(1)",
+            "start or end with a space",
+        ),
+        (
+            "an address after a space",
+            " https://wiki.example/x",
+            "start or end with a space",
+        ),
+        (
+            "a script after a control character",
+            "\u{1}javascript:alert(1)",
+            "control character",
+        ),
+        (
+            "a script with a tab in its scheme",
+            "java\tscript:alert(1)",
+            "control character",
+        ),
+        (
+            "an address with a tab",
+            "https://wiki.example/a\tb",
+            "control character",
+        ),
+        ("text with no scheme", "wiki.example/runbook", absolute),
+        ("a path of this site", "/api/users", absolute),
+        ("an address with no scheme", "//wiki.example/x", absolute),
+    ];
+    for (name, uri, reason) in refused {
+        let (status, text) = post_text(&base, &path, &link_body("url", uri)).await;
+        assert_eq!(status, 422, "{name}: {text}");
+        let body: Value = serde_json::from_str(&text).unwrap();
+        assert!(
+            body["error"].as_str().unwrap().contains(reason),
+            "{name}: {text}"
+        );
+    }
+    assert_eq!(stored_links(&base, &draft).await, Vec::<String>::new());
+}
+
+/// An http or an https address is a url link, in any case of its scheme,
+/// and it is kept as it was sent.
+#[tokio::test]
+async fn a_url_link_takes_an_http_or_an_https_address() {
+    let srv = spawn_server().await;
+    let base = srv.base.clone();
+    let draft = manual_post(&base, "experiments", manual_body("alice"), 201).await;
+    let draft = draft["id"].as_str().unwrap().to_string();
+    let path = format!("experiments/{draft}/attachments");
+    let taken = [
+        "https://wiki.example/failover",
+        "http://wiki.example/failover",
+        "HTTPS://Wiki.Example/Runbook",
+    ];
+    for uri in taken {
+        manual_post(&base, &path, link_body("url", uri), 201).await;
+    }
+    assert_eq!(stored_links(&base, &draft).await, taken);
+}
+
+/// A ticket is a key such as `OPS-7`, shown as text, or an http or https
+/// address. A ticket with any other scheme is refused as a url link is.
+#[tokio::test]
+async fn a_ticket_is_a_key_or_an_http_address_and_never_a_script() {
+    let srv = spawn_server().await;
+    let base = srv.base.clone();
+    let draft = manual_post(&base, "experiments", manual_body("alice"), 201).await;
+    let draft = draft["id"].as_str().unwrap().to_string();
+    let path = format!("experiments/{draft}/attachments");
+    for uri in [
+        "javascript:alert(1)",
+        "Data:text/html,x",
+        " OPS-7",
+        "OPS\u{7f}-7",
+    ] {
+        let (status, text) = post_text(&base, &path, &link_body("ticket", uri)).await;
+        assert_eq!(status, 422, "{uri:?}: {text}");
+    }
+    let taken = ["OPS-7", "https://tickets.example/OPS-7"];
+    for uri in taken {
+        manual_post(&base, &path, link_body("ticket", uri), 201).await;
+    }
+    assert_eq!(stored_links(&base, &draft).await, taken);
+}

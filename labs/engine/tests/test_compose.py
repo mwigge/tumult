@@ -47,8 +47,9 @@ def test_every_lab_service_has_a_name_no_other_file_of_the_stack_has(compose):
 
 
 def test_only_the_shell_is_published_and_only_on_loopback_8088(compose):
-    assert published_ports(compose) == ["127.0.0.1:8088:8000"]
-    assert compose["services"]["labs"]["ports"] == ["127.0.0.1:8088:8000"]
+    # LABS_PORT of .env moves it; 8088 without it.
+    assert published_ports(compose) == ["127.0.0.1:${LABS_PORT:-8088}:8000"]
+    assert compose["services"]["labs"]["ports"] == ["127.0.0.1:${LABS_PORT:-8088}:8000"]
 
 
 def test_no_lab_service_mounts_the_docker_socket(compose):
@@ -172,6 +173,11 @@ def test_the_tour_calls_tumult_mcp_of_the_stack_with_its_operator_token(compose)
     assert environment["LAB_MCP_URL"] == "http://tumult-mcp:3100"
     # The token tumult-mcp itself takes, from .env: its operator token.
     assert environment["LAB_MCP_TOKEN"] == demo["environment"]["TUMULT_MCP_TOKEN"]
+    # It has no public default: make demo writes it to .env, and the stack
+    # does not start without it.
+    assert environment["LAB_MCP_TOKEN"] == (
+        "${TUMULT_MCP_TOKEN:?required - run make demo, which writes .env}"
+    )
     # The setting of the lab, not of an MCP client in the container.
     assert "TUMULT_MCP_TOKEN" not in environment
     # The labs shell starts and serves the other labs while tumult-mcp starts.

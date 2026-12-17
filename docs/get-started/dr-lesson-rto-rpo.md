@@ -22,8 +22,7 @@ done.
 On <http://localhost:8088/dr/>, select **RTO and RPO in depth**. Under
 the title the page shows **RTO target 20 s** and **RPO target 10 s**.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/dr-rto-rpo.png, the
-lesson with its targets. -->
+![The lesson RTO and RPO in depth with its targets of 20 s and 10 s](../images/3.0/screenshots/dr-rto-rpo.png)
 
 ## 2. Read what the run does
 
@@ -31,23 +30,20 @@ lesson with its targets. -->
 lesson, with one more before the restore: **Notice the loss**, a wait of
 6 seconds. **What the run promises** names the two targets.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/dr-rto-rpo-steps.png,
-the seven steps and the two promises. -->
+![The seven steps with Notice the loss and the two promises of the lesson](../images/3.0/screenshots/dr-rto-rpo-steps.png)
 
 ## 3. Predict
 
 Under **Predict first**, answer the question: what does the RTO measure?
 Choose one answer. **Run the lesson** stays off until you choose.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/dr-rto-rpo-predict.png,
-the question of the lesson. -->
+![The question of the lesson, what does the RTO measure, with one answer chosen](../images/3.0/screenshots/dr-rto-rpo-predict.png)
 
 ## 4. Run the lesson
 
 Select **Run the lesson**. The run takes about half a minute.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/dr-rto-rpo-run.png,
-the run going on. -->
+![The run of RTO and RPO in depth going on](../images/3.0/screenshots/dr-rto-rpo-run.png)
 
 ## 5. Read how Tumult measured it
 
@@ -68,8 +64,7 @@ starts to fix it.
 The RPO is the newest marker the run wrote, minus the newest marker the
 restored database holds: about 4 seconds, the writes after the backup.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/dr-rto-rpo-timeline.png,
-the steps of the run and the two reads of the RTO clock. -->
+![The steps of the run with the first read that failed and the first read that passed again](../images/3.0/screenshots/dr-rto-rpo-timeline.png)
 
 ## 6. Read the promises, the checks and the auditor
 
@@ -79,8 +74,7 @@ RTO was at least 5 seconds, so the wait counted, and the restore lost the
 writes after the backup. **What an auditor reads** says what this test
 shows as evidence.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/dr-rto-rpo-checks.png,
-the promises, the checks and what an auditor reads. -->
+![The promises met, the journal checks passed and what an auditor reads](../images/3.0/screenshots/dr-rto-rpo-checks.png)
 
 ## Next
 

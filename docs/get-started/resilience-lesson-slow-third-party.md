@@ -47,8 +47,7 @@ Select **A slow third party**. Under the title the page shows
 lists **p95 at most 50 ms** and **Failed checkouts at most 1 %**.
 **Your lab** says the payment provider answers, with no fault.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/resilience-slow.png,
-the lesson with its steps and its promises. -->
+![The lesson with its steps and its promises](../images/3.0/screenshots/resilience-slow.png)
 
 ## 2. Predict
 
@@ -57,8 +56,7 @@ takes 20 ms, then waits for the payment provider as long as it takes. The
 provider gets 400 ms slower. What p95 do the 4 users see? Choose one
 answer.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/resilience-slow-predict.png,
-the question of the lesson. -->
+![The question of the lesson](../images/3.0/screenshots/resilience-slow-predict.png)
 
 ## 3. Run the lesson
 
@@ -68,8 +66,7 @@ and has the shop pay there. Then Tumult runs the load and the six steps.
 seconds that the provider runs the fault latency. The run takes about a
 minute.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/resilience-slow-run.png,
-Your lab during the run. -->
+![Your lab during the run](../images/3.0/screenshots/resilience-slow-run.png)
 
 ## 4. Read the p95 of each window
 
@@ -88,8 +85,7 @@ over the promise of 50 ms. The numbers at the top of the run say the same:
 No checkout fails, so the error rate looks fine. The shop is as slow as
 the slowest service it waits for.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/resilience-slow-windows.png,
-the p95 of each window, most of them over the promise. -->
+![The p95 of each window, most of them over the promise](../images/3.0/screenshots/resilience-slow-windows.png)
 
 ## 5. Read the checks
 
@@ -98,16 +94,14 @@ p95 is breached, the promise of the failed checkouts is met, and the step
 **How the shop paid** says `waited`. **The target the run missed** says
 the p95 in plain words. Select **Next lesson: A timeout and a fallback**.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/resilience-slow-checks.png,
-the journal checks of the run. -->
+![The journal checks of the run](../images/3.0/screenshots/resilience-slow-checks.png)
 
 ## 6. Run A timeout and a fallback
 
 The page shows **Shop build 1.5.0**: the same load and the same slow
 provider. Predict what p95 the users see, then select **Run the lesson**.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/resilience-fallback.png,
-the lesson on build 1.5.0 with its question. -->
+![The lesson on build 1.5.0 with its question](../images/3.0/screenshots/resilience-fallback.png)
 
 ## 7. Compare the two runs
 
@@ -118,8 +112,7 @@ that open the breaker, and one try every 5 seconds, wait 300 ms: far fewer
 than 5 % of the checkouts, so the p95 does not see them. A timeout alone
 would make every checkout wait 300 ms.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/resilience-fallback-windows.png,
-the p95 of each window on build 1.5.0. -->
+![The p95 of each window on build 1.5.0](../images/3.0/screenshots/resilience-fallback-windows.png)
 
 ## 8. See the targets put back
 

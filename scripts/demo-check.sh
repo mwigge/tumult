@@ -79,8 +79,8 @@
 # again before and after each example: it removes the standby with its
 # data, starts the primary, and starts a new standby, which copies the
 # primary. Do the same by hand to set the demo back after a failover:
-#   docker compose -f docker/docker-compose.demo.yml rm -sfv demo-postgres-standby
-#   docker compose -f docker/docker-compose.demo.yml up -d --wait demo-postgres demo-postgres-standby
+#   docker compose --env-file .env -f docker/docker-compose.demo.yml rm -sfv demo-postgres-standby
+#   docker compose --env-file .env -f docker/docker-compose.demo.yml up -d --wait demo-postgres demo-postgres-standby
 
 set -euo pipefail
 
@@ -128,7 +128,6 @@ SEED_EXPECTATIONS="${REPO_ROOT}/demo/kronika/experiments/expectations.json"
 # judged by the same expectations file, under the proof demo-check.
 SLO_DORA_CHECK="${REPO_ROOT}/scripts/slo-dora-check.py"
 SLO_DORA_WAIT="${SLO_DORA_WAIT:-60}"
-MCP_URL="${MCP_URL:-http://127.0.0.1:3100}"
 
 # Journals and run logs of this check. See the header.
 WORK=""
@@ -142,6 +141,16 @@ env_value() {
   sed -n "s/^$1=//p" "$ENV_FILE" | tail -1
 }
 
+# The host port that the setting $1 gives, or the default $2: the shell of
+# the caller first, then .env, as compose reads them.
+host_port() {
+  local port="${!1:-}"
+  [[ -n "$port" ]] || port="$(env_value "$1")"
+  echo "${port:-$2}"
+}
+# tumult-mcp and the metrics of the collector, on the ports of .env.
+MCP_URL="${MCP_URL:-http://127.0.0.1:$(host_port TUMULT_MCP_PORT 3100)}"
+
 # Containers that carry a healthcheck we wait on. demo-collector is excluded:
 # its image is distroless (no in-container probe possible), so its readiness is
 # instead proven by the span-throughput assertion at the end of the sweep.
@@ -151,7 +160,7 @@ SIGNOZ="${SIGNOZ:-$(env_value SIGNOZ)}"
 [[ "${SIGNOZ:-1}" != 0 ]] && HEALTH_CONTAINERS+=(demo-signoz)
 
 HEALTH_TIMEOUT="${HEALTH_TIMEOUT:-240}"
-COLLECTOR_METRICS_URL="${COLLECTOR_METRICS_URL:-http://localhost:18888/metrics}"
+COLLECTOR_METRICS_URL="${COLLECTOR_METRICS_URL:-http://localhost:$(host_port COLLECTOR_METRICS_PORT 18888)/metrics}"
 
 # The Krönika the checks ask, and its token: the one of the stack (see
 # kronika_of_stack), or with --starmap-only the daemon STARMAP_URL names.
@@ -553,7 +562,11 @@ assert_slo_to_dora() {
     return 1
   fi
   token="${TUMULT_MCP_TOKEN:-$(env_value TUMULT_MCP_TOKEN)}"
-  out="$(TUMULT_DAEMON_TOKEN="$KRONIKA_TOKEN" TUMULT_MCP_TOKEN="${token:-tumult-demo}" \
+  if [[ -z "$token" ]]; then
+    fail "slo: .env has no TUMULT_MCP_TOKEN, the token of tumult-mcp. Run make demo: it writes one."
+    return 1
+  fi
+  out="$(TUMULT_DAEMON_TOKEN="$KRONIKA_TOKEN" TUMULT_MCP_TOKEN="$token" \
     python3 "$SLO_DORA_CHECK" "$KRONIKA_URL" --mcp "$MCP_URL" \
     --journal "${WORK}/slo/api-worker-jobs-slo.journal.toon" --wait "$SLO_DORA_WAIT" 2>&1)" || rc=1
   if [[ -z "$out" ]]; then

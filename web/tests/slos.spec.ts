@@ -304,7 +304,7 @@ test('the page of an SLO shows its test advice with the reason beside the budget
     await expect(advice.getByTestId('slo-advice-reason')).toHaveText(orders.test_advice.reason);
     await expect(advice.getByRole('link', { name: 'Test this SLI' })).toHaveAttribute(
         'href',
-        '/experiments?slo=orders-availability&range=30d',
+        '/experiments?slo=orders-availability',
     );
 });
 
@@ -387,6 +387,32 @@ test('tests of an SLO that do not load say so, and the rest of the page stays', 
         'Failed to load the tests of this SLO: the lake is busy',
     );
     await expect(page.locator('table:has(caption:text("good and valid events"))')).toBeVisible();
+});
+
+test('the experiments of an SLO are the runs of any age that named it, and a range narrows them', async ({
+    page,
+}) => {
+    const asked: string[] = [];
+    await open(page, '/experiments?slo=orders-availability', {
+        '/api/experiments': (url: URL) => {
+            asked.push(url.search);
+            return { count: 0, experiments: [] };
+        },
+        '/api/dimensions': { outcomes: [], targets: [], faults: [], experiments: [] },
+    });
+
+    // No range: the list holds the runs the page of the SLO shows, however old.
+    await expect.poll(() => asked.at(-1)).toBe('?slo=orders-availability');
+    const ranges = page.getByRole('group', { name: 'time range' });
+    await expect(ranges.getByRole('button', { pressed: true })).toHaveCount(0);
+    await ranges.getByRole('button', { name: '7d' }).click();
+
+    await expect(page).toHaveURL(/slo=orders-availability&range=7d/);
+    await expect(ranges.getByRole('button', { name: '7d' })).toHaveAttribute(
+        'aria-pressed',
+        'true',
+    );
+    await expect.poll(() => asked.at(-1)).toBe('?range=7d&slo=orders-availability');
 });
 
 test('the experiments of an SLO are the runs that named it, and the filter clears', async ({

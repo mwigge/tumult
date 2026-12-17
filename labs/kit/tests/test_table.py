@@ -152,7 +152,7 @@ def test_a_reset_call_may_send_a_body_and_wait_longer_than_5_seconds(tmp_path):
     )
 
 
-@pytest.mark.parametrize("timeout", [0, 121, 1.5, True, "60"])
+@pytest.mark.parametrize("timeout", [0, 301, 1.5, True, "60"])
 def test_a_reset_call_with_a_body_that_is_no_object_or_a_wrong_wait_is_named(
     tmp_path, timeout
 ):
@@ -165,7 +165,7 @@ def test_a_reset_call_with_a_body_that_is_no_object_or_a_wrong_wait_is_named(
     }
     lines = broken(tmp_path, [lab(reset=[call])]).splitlines()
     assert "- labs[0].reset[0].body: must be a JSON object, such as {}" in lines
-    assert "- labs[0].reset[0].timeout_s: must be whole seconds from 1 to 120" in lines
+    assert "- labs[0].reset[0].timeout_s: must be whole seconds from 1 to 300" in lines
 
 
 def test_an_unknown_lab_names_the_labs_of_the_table(tmp_path):
@@ -226,7 +226,7 @@ def test_a_reset_call_goes_to_a_service_of_its_lab_with_a_known_token(tmp_path):
         "service": "demo-app",
         "base": "TARGET",
         "path": "reset",
-        "method": "GET",
+        "method": "DELETE",
         "auth": "admin",
         "headers": {},
     }
@@ -236,7 +236,7 @@ def test_a_reset_call_goes_to_a_service_of_its_lab_with_a_known_token(tmp_path):
         "- labs[0].reset[0].service: demo-app is not a service of this lab",
         "- labs[0].reset[0].base: must be a setting of the shell such as LAB_TARGET_URL",
         "- labs[0].reset[0].path: must start with /",
-        "- labs[0].reset[0].method: must be one of POST",
+        "- labs[0].reset[0].method: must be one of POST, GET",
         "- labs[0].reset[0].auth: must be one of control, none",
     ):
         assert line in message.splitlines()

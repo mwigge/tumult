@@ -23,8 +23,10 @@ const DAEMON_TOKEN_ENV: &str = "TUMULT_DAEMON_TOKEN";
 /// How long the daemon has to give the advice of one SLO. The run waits
 /// for it before its first step.
 const DAEMON_TIMEOUT: Duration = Duration::from_secs(10);
-/// Why an SLO has no advice: the daemon does not keep it.
-const NOT_KEPT: &str = "the daemon keeps no SLO of that id";
+/// Why an SLO has no advice: the daemon does not keep it, or it is
+/// outside the scopes of the token.
+const NOT_KEPT: &str = "the daemon keeps no SLO of that id, or the SLO is outside the scopes of \
+                        the token in TUMULT_DAEMON_TOKEN";
 
 /// The test advice of each SLO the objectives of `experiment` name, read
 /// when the run starts: from the daemon of `TUMULT_DAEMON_URL`, or else
@@ -112,11 +114,8 @@ async fn advice_of(
         )
     })?;
     let status = answer.status();
-    if status == reqwest::StatusCode::NOT_FOUND {
-        return Err(NOT_KEPT.to_string());
-    }
     if !status.is_success() {
-        return Err(format!("the daemon answered HTTP {status}"));
+        return Err(refused(status));
     }
     let page: serde_json::Value = answer.json().await.map_err(|error| {
         format!(
@@ -125,6 +124,22 @@ async fn advice_of(
         )
     })?;
     advice_in(&page["slo"]["test_advice"])
+}
+
+/// Why the daemon gives no advice when it answers `status`, which is not a
+/// success. A refused token names the variable that holds it.
+fn refused(status: reqwest::StatusCode) -> String {
+    match status {
+        reqwest::StatusCode::NOT_FOUND => NOT_KEPT.to_string(),
+        reqwest::StatusCode::UNAUTHORIZED => format!(
+            "the daemon answered HTTP {status}: set {DAEMON_TOKEN_ENV} to a token the daemon knows"
+        ),
+        reqwest::StatusCode::FORBIDDEN => format!(
+            "the daemon answered HTTP {status}: the token in {DAEMON_TOKEN_ENV} may not read this \
+             SLO"
+        ),
+        _ => format!("the daemon answered HTTP {status}"),
+    }
 }
 
 /// The advice in the `test_advice` of the page of an SLO, or the reason
@@ -176,4 +191,46 @@ fn now_ns() -> i64 {
         .map_or(0, |since| {
             i64::try_from(since.as_nanos()).unwrap_or(i64::MAX)
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use reqwest::StatusCode;
+
+    use super::refused;
+
+    #[test]
+    fn a_token_the_daemon_does_not_know_names_the_variable_of_the_token() {
+        assert_eq!(
+            refused(StatusCode::UNAUTHORIZED),
+            "the daemon answered HTTP 401 Unauthorized: set TUMULT_DAEMON_TOKEN to a token the \
+             daemon knows"
+        );
+    }
+
+    #[test]
+    fn a_token_the_daemon_forbids_names_the_variable_of_the_token() {
+        assert_eq!(
+            refused(StatusCode::FORBIDDEN),
+            "the daemon answered HTTP 403 Forbidden: the token in TUMULT_DAEMON_TOKEN may not \
+             read this SLO"
+        );
+    }
+
+    #[test]
+    fn an_slo_the_daemon_does_not_give_is_missing_or_outside_the_scopes_of_the_token() {
+        assert_eq!(
+            refused(StatusCode::NOT_FOUND),
+            "the daemon keeps no SLO of that id, or the SLO is outside the scopes of the token \
+             in TUMULT_DAEMON_TOKEN"
+        );
+    }
+
+    #[test]
+    fn another_refusal_gives_the_status_of_the_daemon() {
+        assert_eq!(
+            refused(StatusCode::SERVICE_UNAVAILABLE),
+            "the daemon answered HTTP 503 Service Unavailable"
+        );
+    }
 }

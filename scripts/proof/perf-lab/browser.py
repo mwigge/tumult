@@ -85,6 +85,8 @@ def first(browser: Browser, page: Page, out: Path) -> None:
     page.wait_for_url(SHELL + "perf/")
     expect(page.locator("#engine-status")).to_contain_text("ready")
     expect(page.locator("#shop-status")).to_contain_text("Shop on build")
+    expect(page.locator("#reset-panel")).to_be_visible()
+    expect(page.locator("#lab-reset")).to_be_visible()
     expect(page.locator(".lesson-card")).to_have_count(LESSONS)
     # The one next step: the first lesson open, the others locked.
     expect(page.locator("#lesson-title")).to_have_text("Measure a baseline")
@@ -148,7 +150,9 @@ def regression(browser: Browser, page: Page, out: Path) -> None:
     expect(page.locator("#lesson-compare")).to_have_text("Compared with build 1.0.0")
     page.locator("#lesson-detail").screenshot(path=str(out / "perf-regression.png"))
     expect(page.locator("#phase-track li")).to_have_count(4)
-    expect(page.locator("#phase-track li").last).to_have_text("Compare the builds")
+    expect(page.locator("#phase-track li").last).to_have_text(
+        "Compare the builds (done)"
+    )
     expect(page.locator("#run-objectives li.pass")).to_have_count(3)
     page.locator("#objectives-panel").screenshot(
         path=str(out / "perf-regression-numbers.png")
@@ -238,8 +242,11 @@ def slo(browser: Browser, page: Page, out: Path) -> None:
     advice = line.locator(".slo-advice")
     expect(advice.locator(".tag")).to_have_text("freeze")
     expect(advice).to_have_text(f"freeze Test advice of this run alone: {FREEZE}")
+    # The command names the journal as the page of the run saves it.
     expect(line.locator("code")).to_have_text(
-        "tumult slo check checkout.slo.yaml --journal journal.toon"
+        re.compile(
+            r"^tumult slo check checkout\.slo\.yaml --journal tumult-[0-9a-f]{32}\.toon\s*$"
+        )
     )
     expect(page.locator("#verdict-title")).to_have_text("Lesson done")
     expect(page.locator("#prediction-result .tag")).to_have_text("Right")
@@ -378,7 +385,7 @@ def art9(browser: Browser, page: Page, out: Path) -> None:
         "Read and answer. Nothing runs."
     )
     link = page.get_by_role(
-        "link", name="Open DORA view of Tumult Learning Lab in Krönika"
+        "link", name="Open the DORA view of Tumult Learning Lab in Krönika"
     )
     expect(link).to_have_attribute(
         "href", re.compile(rf"/scores\?view=dora&lei={LAB_LEI}$")

@@ -177,12 +177,17 @@ fn an_slo_the_daemon_does_not_keep_has_no_advice_and_says_why() {
     assert!(found.advice.is_empty());
     assert_eq!(
         found.missing,
-        vec![("gone".to_string(), NOT_KEPT.to_string())]
+        vec![(
+            "gone".to_string(),
+            "the daemon keeps no SLO of that id, or the SLO is outside the scopes of the token \
+             in TUMULT_DAEMON_TOKEN"
+                .to_string()
+        )]
     );
 }
 
 #[test]
-fn a_daemon_that_refuses_gives_its_status_as_the_reason() {
+fn a_daemon_that_does_not_know_the_token_names_the_variable_of_the_token() {
     let daemon = Daemon::answering("401 Unauthorized", "{}".into());
 
     let found = from_daemon(&daemon.base, None, &["a"]);
@@ -191,7 +196,41 @@ fn a_daemon_that_refuses_gives_its_status_as_the_reason() {
         found.missing,
         vec![(
             "a".to_string(),
-            "the daemon answered HTTP 401 Unauthorized".to_string()
+            "the daemon answered HTTP 401 Unauthorized: set TUMULT_DAEMON_TOKEN to a token \
+             the daemon knows"
+                .to_string()
+        )]
+    );
+}
+
+#[test]
+fn a_daemon_that_forbids_the_token_names_the_variable_of_the_token() {
+    let daemon = Daemon::answering("403 Forbidden", "{}".into());
+
+    let found = from_daemon(&daemon.base, Some("kro_t"), &["a"]);
+
+    assert_eq!(
+        found.missing,
+        vec![(
+            "a".to_string(),
+            "the daemon answered HTTP 403 Forbidden: the token in TUMULT_DAEMON_TOKEN may not \
+             read this SLO"
+                .to_string()
+        )]
+    );
+}
+
+#[test]
+fn another_refusal_of_the_daemon_gives_its_status_as_the_reason() {
+    let daemon = Daemon::answering("503 Service Unavailable", "{}".into());
+
+    let found = from_daemon(&daemon.base, None, &["a"]);
+
+    assert_eq!(
+        found.missing,
+        vec![(
+            "a".to_string(),
+            "the daemon answered HTTP 503 Service Unavailable".to_string()
         )]
     );
 }

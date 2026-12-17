@@ -30,6 +30,8 @@ OUTPUTS = Path(__file__).with_name("slo-check")
 SHOP_SLO = (
     Path(__file__).resolve().parents[3] / "perf-lab/perflab/slos/checkout.slo.yaml"
 )
+# The id of a run, the name of its folder.
+RUN_ID = "c" * 32
 # A fake `tumult slo check`: it keeps its arguments, prints the output the
 # file `answer` next to it names, and exits with the code in that file.
 FAKE_CHECK = """#!{python}
@@ -96,7 +98,7 @@ def test_a_run_that_met_the_target_says_so_with_its_events():
     assert check["probes"] == ["checkout"]
     assert check["exit_code"] == 0
     assert check["command"] == (
-        "tumult slo check checkout.slo.yaml --journal journal.toon"
+        "tumult slo check checkout.slo.yaml --journal tumult-<run id>.toon"
     )
     assert check["output"] == output("met").splitlines()
     assert check["words"] == (
@@ -187,8 +189,8 @@ def test_the_facts_of_a_check_are_its_result_share_events_and_advice():
             "met",
             0,
             "room",
-            "100 % of the error budget is left and the burn rate is 0: chaos and "
-            "load tests on this SLI are affordable.",
+            "100 % of the error budget is left and the burn rate of the last day "
+            "is 0: chaos and load tests on this SLI are affordable.",
         ),
         (
             "missed",
@@ -261,6 +263,33 @@ async def test_the_real_command_runs_on_the_journal_and_its_result_is_read(
         "--journal",
         str(journal),
     ]
+
+
+async def test_the_check_prints_the_command_on_the_journal_the_learner_saves(
+    tmp_path, fake_check
+):
+    # Tumult journal on the page of a run saves it as tumult-<run id>.toon.
+    answer(fake_check, "missed", 1)
+    folder = tmp_path / RUN_ID
+    folder.mkdir()
+    journal = folder / "journal.toon"
+    journal.write_text("status: completed\n")
+    check = await run_check(str(fake_check), SHOP_SLO, journal, folder)
+    assert check["command"] == (
+        f"tumult slo check checkout.slo.yaml --journal tumult-{RUN_ID}.toon"
+    )
+
+
+async def test_a_check_that_did_not_run_names_the_saved_journal_too(tmp_path):
+    folder = tmp_path / RUN_ID
+    folder.mkdir()
+    check = await run_check(
+        str(tmp_path / "no-tumult"), SHOP_SLO, folder / "journal.toon", folder
+    )
+    assert check["result"] is None
+    assert check["command"] == (
+        f"tumult slo check checkout.slo.yaml --journal tumult-{RUN_ID}.toon"
+    )
 
 
 async def test_a_command_that_fails_gives_its_error_as_the_reason(tmp_path, fake_check):

@@ -30,8 +30,10 @@ setup first sends 14 days of made-up traffic to the OTLP/HTTP route of
 tumultd, with the ingest token: one event every five minutes, as the entry
 spans of the service and operation the SLO reads, in the environment lab,
 with one bad day 3 days ago. With it, the SLO of the checkout reads care
-and the other two read room. An SLO Krönika holds already gets no second
-copy, and a Krönika reset to nothing gets the traffic again.
+and the other two read room. Setup saves each SLO as soon as its traffic
+went in, so an SLO Krönika holds already gets no second copy, also after
+a setup that stopped part way, and a Krönika reset to nothing gets the
+traffic again.
 `--write-traffic` writes those requests to files instead, for the API test
 that counts them as the daemon does.
 
@@ -84,7 +86,9 @@ ACTIVATION_TOKEN_NAME = "lab-setup activates the lab SLOs"
 ACTIVATION_TOKEN_S = 300
 LAB_ENVIRONMENT = "lab"
 # The labs run as 10001; the token is theirs, the folder stays root's.
-LAB_OWNER = (10001, 10001)
+# The labs read a token as its owner, and lab-setup, which runs as root
+# with no DAC capability, reads it back at the next start as its group.
+LAB_OWNER = (10001, 0)
 DIRECTORY_OWNER = (0, 10001)
 TIMEOUT_S = 10
 
@@ -244,7 +248,7 @@ def _token(
     owner: tuple[int, int],
 ) -> str:
     """Keep the token of `user` the daemon knows, or write a new one."""
-    if path.is_file() and client.knows(path.read_text(encoding="utf-8").strip(), user):
+    if path.is_file() and client.knows(_read_token(path), user):
         return f"kept the token of {user.name}"
     status, answer = client.request(
         "/api/tokens", {"name": user.name, "user_id": user_id}
@@ -260,6 +264,18 @@ def _token(
     if user.name == LEARNER:
         return f"made the token of {LEARNER} for the drill of the DR lab"
     return f"made the token of {user.name} for the labs"
+
+
+def _read_token(path: Path) -> str:
+    """The token in `path`, or "" when setup may not read it.
+
+    A token of a start before 3.1.1 was for user 10001 alone; setup writes
+    a new one in its place.
+    """
+    try:
+        return path.read_text(encoding="utf-8").strip()
+    except PermissionError:
+        return ""
 
 
 def _refusal(step: str, status: int, answer: dict) -> str:
@@ -523,7 +539,11 @@ def send_traffic(
 ) -> list[str]:
     """Send the made-up traffic of each SLO of `folder` that Krönika does
     not hold yet to its OTLP/HTTP route, with `ingest_token`; what was
-    done, line by line, in the order of the file names."""
+    done, line by line, in the order of the file names.
+
+    Each SLO is saved as soon as its traffic went in, so a setup that
+    stops part way never sends that traffic twice: the next start finds
+    the SLO and sends none for it."""
     if not ingest_token:
         return [
             "sent no made-up traffic: KRONIKA_INGEST_TOKEN is empty, so the window "
@@ -552,6 +572,7 @@ def send_traffic(
             f"sent {TRAFFIC_DAYS} days of made-up traffic of {slo.get('service')} "
             f"for the SLO {slo_id}, with one bad day {BAD_DAY} days ago"
         )
+        said.append(_save_slo(client, slo))
     return said
 
 
@@ -572,20 +593,21 @@ def save_slos(url: str, admin_token: str, folder: Path) -> list[str]:
     """Save each SLO file of `folder` in Krönika as a draft; what was done,
     line by line, in the order of the file names."""
     client = _Client(url, admin_token)
-    said = []
-    for slo in lab_slos(folder):
-        status, answer = client.request("/api/slos", slo)
-        if status not in {200, 201}:
-            raise RuntimeError(
-                _refusal(f"save the SLO {slo.get('id')}", status, answer)
-            )
-        said.append(
+    return [_save_slo(client, slo) for slo in lab_slos(folder)]
+
+
+def _save_slo(client: "_Client", slo: dict[str, object]) -> str:
+    """Save `slo` in Krönika as a draft, or keep the one it holds; what
+    was done."""
+    status, answer = client.request("/api/slos", slo)
+    if status not in {200, 201}:
+        raise RuntimeError(_refusal(f"save the SLO {slo.get('id')}", status, answer))
+    if status == 201:
+        return (
             f"saved the SLO {slo.get('id')} as a draft in environment "
             f"{slo.get('environment')}"
-            if status == 201
-            else f"kept the SLO {slo.get('id')}"
         )
-    return said
+    return f"kept the SLO {slo.get('id')}"
 
 
 def activate_slos(url: str, admin_token: str, folder: Path) -> list[str]:
@@ -790,13 +812,13 @@ def _json(data: bytes) -> dict:
 
 
 def _publish(path: Path, token: str, owner: tuple[int, int]) -> None:
-    """Write the token for the labs alone, in one step."""
+    """Write the token for the labs and the next setup alone, in one step."""
     temporary = path.with_name(path.name + ".tmp")
     temporary.unlink(missing_ok=True)
-    descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o640)
     with os.fdopen(descriptor, "w") as handle:
         handle.write(token + "\n")
-    os.chmod(temporary, 0o600)
+    os.chmod(temporary, 0o640)
     os.chown(temporary, *owner)
     temporary.replace(path)
 

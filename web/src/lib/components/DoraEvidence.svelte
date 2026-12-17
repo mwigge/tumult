@@ -6,6 +6,7 @@
     // a wide modal Drawer, with no shade, that its requirement names.
     import { api } from '#lib/api.js';
     import { pct } from '#lib/dora.js';
+    import { burnedText } from '#lib/slo-budget.js';
     import type { DoraArticleReport, DoraExpectation, DoraRequirement } from '#lib/types.js';
     import Badge from './Badge.svelte';
     import Drawer from './Drawer.svelte';
@@ -101,9 +102,7 @@
                                             <div class="dim" data-testid="slo-cost">
                                                 SLO <a href={sloPage(cost.slo_id)}>{cost.name}</a>
                                                 · band at start {cost.band_at_start ?? 'not kept'}
-                                                · budget burned {cost.budget_burned === null
-                                                    ? 'not read'
-                                                    : pct(cost.budget_burned)}
+                                                · budget burned {burnedText(cost.budget_burned)}
                                             </div>
                                         {/each}
                                     </td>

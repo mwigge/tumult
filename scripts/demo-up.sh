@@ -27,9 +27,10 @@
 # The stack is docker/docker-compose.demo.yml,
 # docker/docker-compose.kronika.yml and docker/docker-compose.labs.yml, the
 # compose project tumult-demo. .env
-# holds its secrets. The three KRONIKA_* values, and the passwords of the
+# holds its secrets. The three KRONIKA_* values, the passwords of the
 # lab users learner and reviewer (LAB_LEARNER_PASSWORD and
-# LAB_REVIEWER_PASSWORD, which lab-setup gives them), are generated here
+# LAB_REVIEWER_PASSWORD, which lab-setup gives them), and TUMULT_MCP_TOKEN,
+# the token a client of tumult-mcp and the labs send it, are generated here
 # when they are missing or empty, and kept when they are set. TUMULT_MCP_DAEMON_TOKEN
 # is the token tumult-mcp sends the journals of its runs to Krönika with:
 # once tumultd is up, this script asks it for an operator token, and asks
@@ -37,6 +38,12 @@
 # SIGNOZ (1, the default, or 0: no SigNoz) and COMPOSE_PROFILES. A value of
 # the command line goes into .env, so the next start and docker compose by
 # hand use it too. These are credentials for a local demo only.
+#
+# Each host port of the stack is a setting of .env, such as
+# DEMO_POSTGRES_PORT (.env.example names them all). Before it deletes or
+# builds anything, each start checks that every host port of the stack is
+# free, and stops with one message that names each taken port, its holder
+# and the fix.
 
 set -eu
 
@@ -68,6 +75,14 @@ unset TUMULT_MCP_DAEMON_TOKEN
 
 value() { sed -n "s/^$1=//p" "$ENV_FILE" | tail -1; }
 
+# The host port that the setting $1 gives, or the default $2: the shell of
+# the caller first, then .env, as compose reads them.
+host_port() {
+    eval "given=\${$1:-}"
+    [ -n "$given" ] || given="$(value "$1")"
+    echo "${given:-$2}"
+}
+
 # SIGNOZ and COMPOSE_PROFILES: the command line first, then .env.
 read_settings() {
     SIGNOZ="${SIGNOZ:-$(value SIGNOZ)}"
@@ -90,6 +105,11 @@ if [ "$MODE" != "--hints" ]; then
 
 command -v docker >/dev/null 2>&1 || { echo "Docker is required. Install Docker Desktop or Colima." >&2; exit 1; }
 docker info >/dev/null 2>&1 || { echo "The Docker daemon is not running. Start Docker Desktop or 'colima start'." >&2; exit 1; }
+# The labs image builds with a second build context, which needs Buildx.
+docker buildx version >/dev/null 2>&1 || {
+    echo "The demo stack builds its images with Docker Buildx, and this Docker has no buildx. Install the Buildx plugin (Docker Desktop has it), check it with: docker buildx version. Then run make demo again." >&2
+    exit 1
+}
 
 secret() { head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n'; }
 # Set KEY to VALUE in .env. The values are hex, letters, commas and dashes
@@ -140,6 +160,145 @@ stop_old_kronika() {
     volumes="${volumes% }"
     [ -n "$volumes" ] || return 0
     echo "Its data stays in its volumes. To delete it: docker volume rm $volumes"
+}
+
+# What each host port of the stack is for, and the setting of .env that
+# moves it: by service and port in the container. A test keeps it equal to
+# the compose files.
+port_use() {
+    case "$1:$2" in
+        demo-postgres:5432) echo "DEMO_POSTGRES_PORT the database of the demo app" ;;
+        demo-app:8080) echo "DEMO_APP_PORT the demo app" ;;
+        demo-sshd:22) echo "DEMO_SSH_PORT the SSH target of the demo" ;;
+        signoz:8080) echo "SIGNOZ_PORT SigNoz, traces and metrics" ;;
+        tumult-collector:8888) echo "COLLECTOR_METRICS_PORT the metrics of the collector" ;;
+        tumult-mcp:3100) echo "TUMULT_MCP_PORT Tumult MCP" ;;
+        tumultd:4317) echo "KRONIKA_HOST_GRPC_PORT OTLP gRPC of Krönika" ;;
+        tumultd:4318) echo "KRONIKA_HOST_HTTP_PORT Krönika, the web UI of Tumult" ;;
+        labs:8000) echo "LABS_PORT the learn labs" ;;
+    esac
+}
+
+# The host ports of the stack as this start starts it: the compose config
+# with the .env and the profiles of this start, so no list here can drift.
+# One line each: the port, its address, the service and the port in the
+# container.
+stack_ports() {
+    config="$($COMPOSE config --format json)" || return 1
+    printf '%s\n' "$config" | python3 -c '
+import json
+import sys
+
+services = json.load(sys.stdin).get("services") or {}
+for name, service in sorted(services.items()):
+    for port in service.get("ports") or []:
+        if port.get("published"):
+            print(port["published"], port.get("host_ip") or "127.0.0.1", name, port["target"])
+'
+}
+
+# Whether a program on this machine holds the port $2 of the address $1: a
+# bind fails, or it takes a connection. On macOS a bind to 127.0.0.1 works
+# next to a program that listens on every address.
+host_holds() {
+    python3 - "$1" "$2" <<'PY'
+import socket
+import sys
+
+address, port = sys.argv[1], int(sys.argv[2])
+with socket.socket() as probe:
+    # Docker binds over a connection that waits in TIME_WAIT, and so does this.
+    probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    try:
+        probe.bind((address, port))
+    except OSError:
+        sys.exit(0)
+with socket.socket() as probe:
+    probe.settimeout(1)
+    sys.exit(0 if probe.connect_ex((address, port)) == 0 else 1)
+PY
+}
+
+# Who holds the port $1 of the address $2: "name|project" of a running
+# container of $containers, "host" for a program on this machine, or
+# nothing when the port is free for this start. A container of this stack
+# holds its own port, and the start replaces it; an old Krönika stops
+# before the start.
+port_holder() {
+    found="$(printf '%s\n' "$containers" | awk -F'|' -v port=":$1->" '
+        !index($3, port) { next }
+        $2 == "tumult-demo" || $2 == "tumult-kronika" { ours = 1; next }
+        { print $1 "|" $2; other = 1; exit }
+        END { if (ours && !other) print "ours" }')"
+    case "$found" in
+        ours) return 0 ;;
+        ?*) echo "$found"; return 0 ;;
+    esac
+    if host_holds "$2" "$1"; then
+        echo host
+    fi
+}
+
+# The lines of the message of check_ports for the port $1 of the address
+# $2, of the service $3 with the port $4 in the container, that $5 holds.
+taken_port() {
+    use="$(port_use "$3" "$4")"
+    printf '\n  %s:%s for %s, %s\n' "$2" "$1" "$3" "${use#* }"
+    case "$5" in
+        host)
+            echo "    Held by a program on this machine, not by a container."
+            echo "    Free it: stop that program. This names it: lsof -nP -iTCP:$1 -sTCP:LISTEN"
+            ;;
+        *"|")
+            echo "    Held by the container ${5%|}."
+            echo "    Free it: docker stop ${5%|}"
+            ;;
+        *)
+            echo "    Held by the container ${5%%|*} of the compose project ${5#*|}."
+            echo "    Free it: docker stop ${5%%|*}"
+            ;;
+    esac
+    echo "    Or move it: set ${use%% *} to a free port in $(pwd)/$ENV_FILE"
+}
+
+# Stop before anything is deleted or built when a host port of the stack
+# is taken, with one message: each taken port, what it is for, its holder
+# and the fix. The start moves no port by itself, but Krönika above: the
+# addresses change, so the user chooses.
+check_ports() {
+    if ! python3 -c '' >/dev/null 2>&1; then
+        echo "python3 does not run here, so the start does not check the ports of the stack first." >&2
+        return 0
+    fi
+    ports="$(stack_ports)" || {
+        echo "docker compose could not read the stack with the values of $ENV_FILE: see the lines above." >&2
+        exit 1
+    }
+    containers="$(docker ps --format '{{.Names}}|{{.Label "com.docker.compose.project"}}|{{.Ports}}')"
+    report=""
+    count=0
+    while read -r port address service target; do
+        [ -n "$port" ] || continue
+        # SIGNOZ=0 starts no SigNoz, so its port stays free.
+        [ "$service" != signoz ] || [ "$SIGNOZ" = 1 ] || continue
+        held="$(port_holder "$port" "$address")"
+        [ -n "$held" ] || continue
+        count=$((count + 1))
+        report="$report$(taken_port "$port" "$address" "$service" "$target" "$held")
+"
+    done <<EOF
+$ports
+EOF
+    [ "$count" -gt 0 ] || return 0
+    what="$count ports it needs are taken"
+    [ "$count" -gt 1 ] || what="a port it needs is taken"
+    {
+        echo "The demo stack cannot start: $what. Nothing is deleted or built."
+        printf '%s' "$report"
+        echo ""
+        echo "Then run the command again. The addresses it prints follow the ports in .env."
+    } >&2
+    exit 1
 }
 
 # MiB in GB (1024 MiB), with one decimal, as Docker counts. It rounds to the
@@ -311,20 +470,20 @@ set_if_empty KRONIKA_BOOTSTRAP_TOKEN "kro_demo_seed_$(secret)"
 set_if_empty KRONIKA_INGEST_TOKEN "kro_demo_ingest_$(secret)"
 set_if_empty LAB_LEARNER_PASSWORD "$(secret)"
 set_if_empty LAB_REVIEWER_PASSWORD "$(secret)"
+set_if_empty TUMULT_MCP_TOKEN "$(secret)"
 read_settings
 set_value SIGNOZ "$SIGNOZ"
 set_value COMPOSE_PROFILES "$COMPOSE_PROFILES"
 
-stop_old_kronika
-
 # The collector of the observability bundle publishes 14317 and 14318 too,
 # and answers "404 page not found" where the UI should be. When a container
 # of another project holds the port, Krönika takes 24317 and 24318, and
-# .env keeps that choice for the next start.
+# .env keeps that choice for the next start. An old Krönika gives the port
+# back when it stops below.
 if [ -z "${KRONIKA_HOST_HTTP_PORT:-}" ] && [ -z "$(value KRONIKA_HOST_HTTP_PORT)" ]; then
     holder="$(docker ps --filter publish=14318 --format '{{.Names}} {{.Label "com.docker.compose.project"}}' 2>/dev/null | head -1)"
     case "$holder" in
-        ""|*" tumult-demo") ;;
+        ""|*" tumult-demo"|*" tumult-kronika") ;;
         *)
             echo "Port 14318 is taken by the container '${holder% *}'. Krönika takes port 24318."
             set_if_empty KRONIKA_HOST_HTTP_PORT 24318
@@ -333,6 +492,8 @@ if [ -z "${KRONIKA_HOST_HTTP_PORT:-}" ] && [ -z "$(value KRONIKA_HOST_HTTP_PORT)
     esac
 fi
 
+check_ports
+stop_old_kronika
 warn_memory
 
 if [ "$MODE" = "--reset" ] || [ "$MODE" = "--check" ]; then
@@ -356,7 +517,7 @@ echo "Running one fault per domain once, so the dashboards and Krönika have dat
 COMPOSE_DEMO="$COMPOSE" bash scripts/demo-check.sh --mode populate
 if [ "$SIGNOZ" = 1 ]; then
     echo "Importing the SigNoz dashboards..."
-    bash docker/signoz/dashboards/import-dashboards.sh http://localhost:3301 \
+    bash docker/signoz/dashboards/import-dashboards.sh "http://localhost:$(host_port SIGNOZ_PORT 3301)" \
         || echo "  (dashboards not imported: see docker/signoz/README.md, then run 'make dashboards')"
 fi
 
@@ -365,19 +526,20 @@ fi
 [ "$MODE" != "--start-only" ] || exit 0
 
 read_settings
-PORT="${KRONIKA_HOST_HTTP_PORT:-$(value KRONIKA_HOST_HTTP_PORT)}"
-PORT="${PORT:-14318}"
-SIGNOZ_AT="http://localhost:3301/"
+# Each address follows the port of .env, as the stack publishes it.
+PORT="$(host_port KRONIKA_HOST_HTTP_PORT 14318)"
+LABS_AT="http://localhost:$(host_port LABS_PORT 8088)/"
+SIGNOZ_AT="http://localhost:$(host_port SIGNOZ_PORT 3301)/"
 [ "$SIGNOZ" = 1 ] || SIGNOZ_AT="off (SIGNOZ=0 in .env; SIGNOZ=1 make demo starts it)"
 cat <<HINTS
 
 The Tumult demo is up: the demo, Krönika, SigNoz and the learn labs, as one stack.
 
   Krönika, the web UI of Tumult ... http://localhost:$PORT/
-  Learn labs, the tour first ...... http://localhost:8088/
+  Learn labs, the tour first ...... $LABS_AT
   SigNoz, traces and metrics ...... $SIGNOZ_AT
-  Demo app, an order service ...... http://localhost:8080/orders
-  Tumult MCP (HTTP) ............... http://localhost:3100/mcp
+  Demo app, an order service ...... http://localhost:$(host_port DEMO_APP_PORT 8080)/orders
+  Tumult MCP (HTTP) ............... http://localhost:$(host_port TUMULT_MCP_PORT 3100)/mcp
 
 Sign in to Krönika:
   User:      admin
@@ -421,7 +583,7 @@ Lab:     make lab-reset LAB=chaos   (starts one lab again, keeps Krönika)
 Reset:   make demo-reset   (deletes all the data, starts again)
 Delete:  make demo-down    (stops the stack and deletes all its data)
 
-Start here: open http://localhost:8088/ and select Take the tour.
+Start here: open $LABS_AT and select Take the tour.
   It runs your first experiment and links to it in Krönika.
   Your first hour, step by step: https://tumult.rs/get-started/first-hour.html
 HINTS

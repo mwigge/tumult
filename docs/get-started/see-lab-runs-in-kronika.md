@@ -35,8 +35,7 @@ When the run ends, the lesson page asks Krönika for it. Under the journal
 checks it says **Saved in Krönika**, with the link **Open the run in
 Krönika**.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/labs-chaos-saved.png,
-the lesson page with "Saved in Krönika" and its link. -->
+![The lesson page with Saved in Krönika and its link](../images/3.0/screenshots/labs-chaos-saved.png)
 
 When it says **Not saved in Krönika**, the line below says why:
 
@@ -88,8 +87,7 @@ framework, with three functions:
 | Lab orders | critical | The orders app and the database pair of the DR lab |
 | Teaching API | important | The small API of the chaos lab |
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/kronika-lab-dora.png,
-the DORA view of Tumult Learning Lab. -->
+![The DORA view of Tumult Learning Lab](../images/3.0/screenshots/kronika-lab-dora.png)
 
 A lab run counts for Tumult Learning Lab only. The DORA view of Demo Firm,
 the firm of the demo, stays as it is.

@@ -18,6 +18,7 @@ import {
   renderLessons,
   renderReadLesson,
   renderSloCheck,
+  renderSteps,
 } from "./kit/shell.js";
 import { setUpReset } from "./kit/reset.js";
 
@@ -82,7 +83,7 @@ function renderStatus() {
   const engine = state.status?.engine || {};
   $("engine-status").textContent = engine.available
     ? `✓ Tumult ${(engine.version || "").replace(/^tumult\s+/i, "")} ready`
-    : "⚠ Tumult is not ready. Run make demo again.";
+    : "⚠ Tumult is not ready. Reload this page in a minute. If it stays, run make lab-reset LAB=dr.";
   renderPair();
   updateRunControls();
   updateDrillControls();
@@ -643,17 +644,7 @@ function selectLesson(lesson) {
 
 function renderPhases(run) {
   const phases = lessonOf(run.scenario_id)?.phases || [];
-  const active = isActive(run);
-  const current = phases.findIndex((phase) => phase.id === run.phase);
-  $("phase-track").replaceChildren(
-    ...phases.map((phase, index) => {
-      const item = node("li", phase.title);
-      item.dataset.phase = phase.id;
-      item.classList.toggle("done", !active || index < current);
-      item.classList.toggle("current", active && index === current);
-      return item;
-    }),
-  );
+  renderSteps($("phase-track"), phases, run.phase, isActive(run));
 }
 
 function renderRecovery(recovery) {

@@ -1,8 +1,8 @@
 //! Test advice: how hard to test an SLO now, read from its error budget.
 //!
-//! The budget left and the burn rate of the window of an SLO tell whether
-//! a test that may spend more of the budget fits now. [`test_advice`] puts
-//! them in one of four bands, with a plain reason:
+//! The budget left of the window of an SLO and the burn rate of its last
+//! day tell whether a test that may spend more of the budget fits now.
+//! [`test_advice`] puts them in one of four bands, with a plain reason:
 //!
 //! | Band | Default rule | Advice |
 //! |---|---|---|
@@ -10,6 +10,11 @@
 //! | care | budget left under 50 %, or burn rate over 1 | Test with care: a small blast radius, off peak |
 //! | protect | budget left under 20 % | Run only safe tests; fix reliability first |
 //! | freeze | budget spent, or burn rate 14.4 or more | Inject no fault in this environment; only verify fixes |
+//!
+//! The burn rate is that of the last day ([`SloEvaluation::last_day_burn`]):
+//! the lake counts an SLO by the day, so a day is the shortest window it can
+//! read. The burn rate of the whole window cannot tell more than its budget
+//! left does. A last day with no event burns nothing.
 //!
 //! Freeze wins over protect, and protect over care. An SLO file may set
 //! its own thresholds under `policy:` ([`TestPolicy`]). A window with no
@@ -86,7 +91,8 @@ pub struct TestAdvice {
     pub reason: String,
     /// The share of the error budget left, from 0 to 1.
     pub budget_left: f64,
-    /// How many times as fast as the target allows the budget burns.
+    /// How many times as fast as the target allows the budget burned on
+    /// the last day.
     pub burn_rate: f64,
 }
 
@@ -100,8 +106,8 @@ const CARE: &str = "test with care, with a small blast radius and off peak.";
 const PROTECT: &str = "run only safe tests and fix reliability first.";
 const FREEZE: &str = "inject no fault in this environment and only verify fixes.";
 
-/// The advice of `budget_left` and `burn_rate` under `policy`. Freeze
-/// wins over protect, and protect over care.
+/// The advice of `budget_left` of the window and `burn_rate` of the last
+/// day under `policy`. Freeze wins over protect, and protect over care.
 #[must_use]
 pub fn test_advice(budget_left: f64, burn_rate: f64, policy: &TestPolicy) -> TestAdvice {
     let (band, reason) = band_and_reason(budget_left, burn_rate, policy);
@@ -126,7 +132,7 @@ fn band_and_reason(budget_left: f64, burn_rate: f64, policy: &TestPolicy) -> (Te
         let limit = number(policy.freeze_burn_rate);
         return (
             TestBand::Freeze,
-            format!("The burn rate is {rate}, at least {limit}: {FREEZE}"),
+            format!("The burn rate of the last day is {rate}, at least {limit}: {FREEZE}"),
         );
     }
     if budget_left < policy.protect_budget_left - EDGE_TOLERANCE {
@@ -147,12 +153,15 @@ fn band_and_reason(budget_left: f64, burn_rate: f64, policy: &TestPolicy) -> (Te
         let limit = number(policy.care_burn_rate);
         return (
             TestBand::Care,
-            format!("The burn rate is {rate}, over {limit}: {CARE}"),
+            format!("The burn rate of the last day is {rate}, over {limit}: {CARE}"),
         );
     }
     (
         TestBand::Room,
-        format!("{left} of the error budget is left and the burn rate is {rate}: {ROOM}"),
+        format!(
+            "{left} of the error budget is left and the burn rate of the last day is {rate}: \
+             {ROOM}"
+        ),
     )
 }
 
@@ -168,19 +177,45 @@ fn percent(share: f64) -> String {
     format!("{} %", number(share * 100.0))
 }
 
-/// The advice of the window `found` under `policy`; `None` when the window
-/// holds no event, so its budget cannot be read.
+/// The advice of the window `found` under `policy`: its budget left, and
+/// the burn rate of its last day. `None` when the window holds no event,
+/// so its budget cannot be read.
 #[must_use]
 pub fn window_advice(found: &SloEvaluation, policy: &TestPolicy) -> Option<TestAdvice> {
     let budget_left = found.budget_left?;
-    let Burn::Rate(burn_rate) = found.burn else {
-        return None;
-    };
-    Some(test_advice(budget_left, burn_rate, policy))
+    Some(test_advice(
+        budget_left,
+        recent_rate(found.last_day_burn),
+        policy,
+    ))
+}
+
+/// The burn rate of the last day. A last day with no event burned none of
+/// the budget; a day is never shorter than a step of the counts.
+fn recent_rate(burn: Burn) -> f64 {
+    match burn {
+        Burn::Rate(rate) => rate,
+        Burn::NoEvents | Burn::TooShort => 0.0,
+    }
 }
 
 /// Why a window gives no advice.
 pub const NO_ADVICE: &str = "The window holds no event yet, so its error budget cannot be read.";
+
+/// Why a retired SLO gives no advice: it is no longer in use.
+pub const RETIRED_NO_ADVICE: &str = "The SLO is retired, so it gives no test advice.";
+
+/// No advice as JSON, as [`advice_json`] gives it, with `reason` for why:
+/// the band and the numbers are null.
+#[must_use]
+pub fn no_advice_json(reason: &str) -> serde_json::Value {
+    serde_json::json!({
+        "band": null,
+        "reason": reason,
+        "budget_left": null,
+        "burn_rate": null,
+    })
+}
 
 /// The advice as JSON, as the SLO API and `tumult slo check --json` give
 /// it: the band, the reason, the budget left and the burn rate. Without
@@ -188,12 +223,7 @@ pub const NO_ADVICE: &str = "The window holds no event yet, so its error budget 
 #[must_use]
 pub fn advice_json(advice: Option<&TestAdvice>) -> serde_json::Value {
     let Some(advice) = advice else {
-        return serde_json::json!({
-            "band": null,
-            "reason": NO_ADVICE,
-            "budget_left": null,
-            "burn_rate": null,
-        });
+        return no_advice_json(NO_ADVICE);
     };
     serde_json::json!({
         "band": advice.band.as_str(),

@@ -576,9 +576,13 @@ impl<'v, 'a> View<'v, 'a> {
         let mut evidence = Vec::new();
         if let Some(best) = cell.cell.best.as_ref() {
             evidence.push(best_evidence(best, cited));
-            if slo::cites_costs(req) {
-                for cost in &best.evidence.slos {
-                    evidence.push(self.slo_cost(best.evidence, cost, cited));
+        }
+        if slo::cites_costs(req) {
+            // Each run of the cell that named an active SLO, as the
+            // article view lists it, not only the run that sets the value.
+            for run in self.matrix.ctx.evidence_rows(req, function, self.as_of()) {
+                for cost in &run.evidence.slos {
+                    evidence.push(self.slo_cost(run.evidence, cost, cited));
                 }
             }
         }

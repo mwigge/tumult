@@ -284,7 +284,7 @@
       "requires": ["slo"],
       "reading": [
         {
-          "title": "DORA view of Tumult Learning Lab",
+          "title": "the DORA view of Tumult Learning Lab",
           "summary": "In the table Expected and actual evidence status, find the row RTS 2024/1774 Art. 9, and select the id in its column Evidence. The panel that opens lists each function of the row, with the runs that count for it.",
           "kronika": "/scores?view=dora&lei=TMLT00LEARNLAB000165"
         }

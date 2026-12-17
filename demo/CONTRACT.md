@@ -6,7 +6,9 @@ value here without updating every component that references it.
 
 ## One command
 - `make demo` runs `scripts/demo-up.sh`, which `install.sh` runs too: write
-  the secrets to `.env` when they are missing, stop an old `tumult-kronika`
+  the secrets to `.env` when they are missing, check that each host port of
+  the stack is free (or held by the stack itself) and stop with one message
+  when one is not, before anything is deleted or built, stop an old `tumult-kronika`
   project from before 3.1.0 (its data stays), warn when Docker has less memory than
   the limits, bring the whole stack up on a single docker network, the demo
   system, SigNoz and Krönika, make the operator token of `tumult-mcp`, run a
@@ -42,7 +44,9 @@ value here without updating every component that references it.
 - Network name: `tumult-demo`, the default network of the project (external:
   false, single network for all services). No service names a network, so
   the services of Krönika and of the labs join it unchanged.
-- Every host port binds `127.0.0.1`
+- Every host port binds `127.0.0.1`. Each is a setting of `.env`, such as
+  `DEMO_POSTGRES_PORT`, and the port below is its default; the ports table
+  of `demo/README.md` names each setting
 - SigNoz is in the default set. `SIGNOZ=0` leaves it out: `up --scale
   signoz=0`, and the collector reads `signoz-0.yaml`
 - Profile: `forecast` (forecastd of Krönika)
@@ -97,8 +101,9 @@ of them; `SIGNOZ=0` leaves about 7.4 GB. They are limits, not what the stack
 uses; round 3.1.1 measures that.
 
 ## Auth / env
-- `TUMULT_MCP_TOKEN=tumult-demo` (dev-only token, same everywhere): the
-  operator token of `tumult-mcp`. `labs` gets it as `LAB_MCP_TOKEN`, with
+- `TUMULT_MCP_TOKEN` of `.env`: the operator token of `tumult-mcp`.
+  `make demo` writes a random one when `.env` has none, and the stack does
+  not start without it. `labs` gets it as `LAB_MCP_TOKEN`, with
   `LAB_MCP_URL=http://tumult-mcp:3100`, for the Tour
 - `.env` (mode 0600) holds `KRONIKA_BOOTSTRAP_ADMIN_PASSWORD`,
   `KRONIKA_BOOTSTRAP_TOKEN`, `KRONIKA_INGEST_TOKEN`,

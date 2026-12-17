@@ -73,6 +73,9 @@ class Daemon:
         self.calls: list[tuple[str, str]] = []
         # The body of each trace request the OTLP route took, in order.
         self.traces: list[bytes] = []
+        # How many trace requests the OTLP route takes before it answers
+        # 503 to each, as a daemon that stops part way; None for no end.
+        self.traces_until: int | None = None
         self.refuse: dict[tuple[str, str], int] = {}
         self.redirect: str | None = None
         # An activation answers 200 and keeps the draft.
@@ -138,6 +141,8 @@ class Daemon:
             return 401, {"error": "unauthorized"}
         if method != "POST" or kind != "application/x-protobuf":
             return 415, {"error": "protobuf only"}
+        if self.traces_until is not None and len(self.traces) >= self.traces_until:
+            return 503, {"error": "stopped by the test"}
         self.traces.append(raw)
         return 200, {}
 
@@ -302,7 +307,7 @@ def test_a_first_start_makes_the_lab_users_and_the_token_of_lab_runner(
     assert daemon.users["reviewer"]["password"] == PASSWORDS["reviewer"]
     token = (tmp_path / "lab-runner.token").read_text().strip()
     assert daemon.tokens[token] == daemon.users["lab-runner"]["id"]
-    assert (tmp_path / "lab-runner.token").stat().st_mode & 0o777 == 0o600
+    assert (tmp_path / "lab-runner.token").stat().st_mode & 0o777 == 0o640
     assert tmp_path.stat().st_mode & 0o777 == 0o750
     assert not list(tmp_path.glob("*.tmp"))
     assert said == [
@@ -322,7 +327,7 @@ def test_the_drill_of_the_dr_lab_gets_a_token_of_learner_and_none_of_reviewer(
     # The lab enters the record of a drill as learner, with no more power
     # than learner has: an operator of the environment lab.
     assert daemon.tokens[token] == daemon.users["learner"]["id"]
-    assert (tmp_path / "learner.token").stat().st_mode & 0o777 == 0o600
+    assert (tmp_path / "learner.token").stat().st_mode & 0o777 == 0o640
     # The reviewer verifies in Krönika: the labs get no token of reviewer.
     assert sorted(path.name for path in tmp_path.iterdir()) == [
         "lab-runner.token",
@@ -370,6 +375,26 @@ def test_a_user_that_is_there_gets_the_role_and_scope_of_the_lab_again(
     assert roles(daemon)["lab-runner"] == ("operator", [])
     assert daemon.users["learner"]["password"] == "kept-password-1"
     assert "set the role and environments of learner" in said
+
+
+def test_the_tokens_belong_to_the_lab_user_and_the_group_setup_reads_with():
+    # lab-setup runs as root with no DAC capability, so it reads a token at
+    # the next start through the group root, and the labs through the owner.
+    assert lab_setup.LAB_OWNER == (10001, 0)
+
+
+def test_a_token_setup_may_not_read_is_replaced(tmp_path, daemon):
+    # A token of a start before this one was for user 10001 alone.
+    provide(daemon, tmp_path)
+    token = tmp_path / "lab-runner.token"
+    before = token.read_text().strip()
+    token.chmod(0)
+    said = provide(daemon, tmp_path)
+    after = token.read_text().strip()
+    assert after != before
+    assert after in daemon.tokens
+    assert token.stat().st_mode & 0o777 == 0o640
+    assert "made the token of lab-runner for the labs" in said
 
 
 def test_a_token_the_daemon_no_longer_knows_is_replaced(tmp_path, daemon):
@@ -564,16 +589,17 @@ def test_main_saves_the_slos_of_its_folder_after_the_users_and_the_reviewer_acti
     monkeypatch.setenv("LAB_SLO_DIR", str(slo_folder(tmp_path / "slos")))
     lab_setup.main()
     lines = capsys.readouterr().out.splitlines()
-    # The traffic of each SLO comes before any SLO is saved.
-    assert lines[-7] == (
+    # The traffic of each SLO comes before that SLO is saved.
+    assert lines[-8] == (
         "lab-setup: sent 14 days of made-up traffic of chaos-target for the SLO "
         "lab-teaching-api-availability, with one bad day 3 days ago"
     )
     assert len(daemon.traces) == 3 * 14
-    assert lines[-4] == (
+    assert lines[-7] == (
         "lab-setup: saved the SLO lab-teaching-api-availability as a draft in "
         "environment lab"
     )
+    assert lines[-4] == "lab-setup: kept the SLO lab-teaching-api-availability"
     assert lines[-1] == (
         "lab-setup: reviewer activated the SLO lab-teaching-api-availability "
         "in environment lab"
@@ -855,9 +881,14 @@ def test_setup_sends_14_days_of_made_up_traffic_for_each_lab_slo_before_it_saves
 ):
     said = set_up(daemon, tmp_path)
     assert len(daemon.traces) == 3 * DAYS
-    posts = [path for method, path in daemon.calls if method == "POST"]
-    last_traffic = max(at for at, path in enumerate(posts) if path == "/v1/traces")
-    assert last_traffic < posts.index("/api/slos")
+    posts = [
+        path
+        for method, path in daemon.calls
+        if method == "POST" and path in {"/v1/traces", "/api/slos"}
+    ]
+    # The traffic of each SLO, then that SLO is saved; then the three are
+    # kept.
+    assert posts == (["/v1/traces"] * DAYS + ["/api/slos"]) * 3 + ["/api/slos"] * 3
     assert [line for line in said if line.startswith("sent ")] == [
         f"sent 14 days of made-up traffic of {service} for the SLO {slo_id}, "
         "with one bad day 3 days ago"
@@ -928,6 +959,19 @@ def test_a_second_setup_sends_no_second_copy_of_the_traffic(tmp_path, daemon):
         "already"
         for slo_id in LAB_SLO_IDS
     ]
+
+
+def test_a_setup_cut_short_after_the_traffic_of_one_slo_sends_it_once(tmp_path, daemon):
+    # Krönika takes the days of the first SLO, then stops answering.
+    daemon.traces_until = DAYS
+    with pytest.raises(RuntimeError, match="HTTP 503"):
+        set_up(daemon, tmp_path)
+    # The SLO whose traffic went in is saved, so the next start knows.
+    assert list(daemon.slos) == [LAB_SLO_IDS[0]]
+    daemon.traces_until = None
+    set_up(daemon, tmp_path)
+    assert len(daemon.traces) == 3 * DAYS
+    assert len(set(daemon.traces)) == 3 * DAYS
 
 
 def test_setup_after_a_reset_of_krönika_sends_the_same_traffic_again(tmp_path, daemon):

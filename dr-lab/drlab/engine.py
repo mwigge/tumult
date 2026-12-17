@@ -103,6 +103,8 @@ RECOVERY_FIELDS = ("rto_target_s", "rto_measured_s", "rpo_target_s", "rpo_measur
 RESET_HINT = (
     "Press Reset the lab, or run make lab-reset LAB=dr, then run the lesson again."
 )
+# Why a run failed that was cancelled after Tumult ended.
+CUT_SHORT = "The lab stopped before it put the pair back."
 # A value of the lab in an experiment. Any other $, such as the end of a
 # regex, is text.
 VALUE = re.compile(r"\$\{(\w+)\}")
@@ -774,6 +776,11 @@ class DrLab(RunLifecycle):
             process.kill()
             await process.wait()
             out, err = b"", b"the restore took too long"
+        except asyncio.CancelledError:
+            # A check cut short does not run on after the run ended.
+            process.kill()
+            await process.wait()
+            raise
         if process.returncode != 0:
             why = err.decode(errors="replace").strip() or "it failed"
             record["explanation"] = (
@@ -862,8 +869,10 @@ class DrLab(RunLifecycle):
         """The after hooks, the check of the database, the answer, Krönika.
 
         The run ends whatever goes wrong here, so it lets go of the one run
-        of the shell.
+        of the shell. Tumult has ended, so a Stop now waits for this part.
+        A cancel that still lands here fails the run and says to reset.
         """
+        record["status"] = "finalizing"
         try:
             if not await self._put_back(record, lesson):
                 outcome = "failed"
@@ -872,6 +881,10 @@ class DrLab(RunLifecycle):
             self._judge_prediction(record, lesson)
             if sent is not None:
                 await self._record_arrival(record, sent)
+        except asyncio.CancelledError:
+            outcome = "failed"
+            record["explanation"] = f"{CUT_SHORT} {RESET_HINT}"
+            raise
         finally:
             self._finish(record, outcome)
 

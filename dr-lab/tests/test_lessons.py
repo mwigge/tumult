@@ -800,9 +800,11 @@ def test_a_switch_lesson_names_only_values_the_lab_fills_in(manifest, lesson_id)
 def test_a_switch_lesson_resets_the_pair_before_and_after_as_reset_does(
     manifest, lesson_id
 ):
+    # The calls that reset the pair; the check of the orders app is no hook.
     reset = [
         (call.service, call.path, call.body, call.timeout_s)
         for call in load_table(TABLE).lab("dr").reset
+        if call.method == "POST"
     ]
     lesson = manifest.lesson(lesson_id)
     for hooks in (lesson.before, lesson.after):

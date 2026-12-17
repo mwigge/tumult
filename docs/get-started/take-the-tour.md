@@ -32,8 +32,7 @@ Open <http://localhost:8088/>. The page has three parts: **The tour**, **The
 labs** and **Krönika**. Under **The tour**, select **Take the tour**. The
 tour opens at <http://localhost:8088/tour/>.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/labs-home-tour.png, the
-home page of the labs shell with the tour, the labs and Krönika. -->
+![The home page of the labs shell with the tour, the labs and Krönika](../images/3.0/screenshots/labs-home-tour.png)
 
 The **Your tour** box says whether tumult-mcp is ready and whether the runs
 are saved in Krönika.
@@ -72,8 +71,7 @@ lesson while it runs. -->
 tumult-mcp said, such as `completed in 3.2 seconds` for the run. The line
 below says whether the run went as planned.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/tour-result.png, the
-three calls of the lesson, each with Pass. -->
+![The three calls of the lesson, each with Pass](../images/3.0/screenshots/tour-result.png)
 
 A call that fails stops the lesson, and the line says why:
 
@@ -92,8 +90,7 @@ that `make demo` printed. The run is in the environment `demo`, under Demo
 Firm. At the top of the page of the run, **Back to the lab** opens the tour
 again.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/tour-saved.png, Saved
-in Krönika with its link. -->
+![Saved in Krönika with its link](../images/3.0/screenshots/tour-saved.png)
 
 When it says **Not saved in Krönika**, the line below says why:
 

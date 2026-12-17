@@ -61,6 +61,27 @@ describe('the evidence of a record', () => {
         expect(html).toContain('rel="noreferrer"');
     });
 
+    it('shows a link whose address is a script as text, with no href', () => {
+        const script: EvidenceAttachment = {
+            ...link,
+            id: 'att-3',
+            kind: 'url',
+            uri: 'javascript:alert(document.domain)',
+            label: 'write-up',
+        };
+        const html = shown({ attachments: [script] });
+        expect(html).toContain('write-up');
+        expect(html).not.toContain('href=');
+        expect(html).not.toContain('javascript:');
+    });
+
+    it('shows a ticket key as text, with no href', () => {
+        const key: EvidenceAttachment = { ...link, id: 'att-4', uri: 'OPS-9', label: null };
+        const html = shown({ attachments: [key] });
+        expect(html).toContain('OPS-9');
+        expect(html).not.toContain('href=');
+    });
+
     it('takes a file in any status, and a link only before the sign-off', () => {
         const draft = shown({});
         expect(draft).toContain('File to attach');

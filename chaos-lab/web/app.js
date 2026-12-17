@@ -5,6 +5,7 @@ import {
   formatTime,
   inLabsShell,
   isActive,
+  markStep,
   node,
   notice,
   readable,
@@ -33,9 +34,10 @@ const phases = [
   ["recovery", "Recovery"],
 ];
 const tutor = createTutor({ currentRun: () => state.run });
-// What to do when Tumult or the sandbox is not ready.
+// What to do when Tumult or the sandbox is not ready, in the words of
+// every lab and of docs/get-started/fix-a-lab.md.
 const NOT_READY =
-  "Reload this page in a minute. If it stays, start the lab again.";
+  "Reload this page in a minute. If it stays, run make lab-reset LAB=chaos.";
 
 // The outcome the learner predicts, as Tumult names it, or undefined.
 function prediction() {
@@ -314,8 +316,11 @@ function renderRun(run) {
     : `Experiment ${readable(run.status)}${run.finished_at ? ` · ${formatTime(run.finished_at, true)}` : ""}.`;
   const phaseIndex = phases.findIndex(([key]) => key === run.phase);
   document.querySelectorAll("[data-phase]").forEach((element, index) => {
-    element.classList.toggle("done", !!run[element.dataset.phase]);
-    element.classList.toggle("current", active && index === phaseIndex);
+    markStep(
+      element,
+      !!run[element.dataset.phase],
+      active && index === phaseIndex,
+    );
   });
   renderMetrics(run);
   $("verdict-panel").hidden = !run.verdict && !run.explanation;

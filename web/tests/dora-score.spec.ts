@@ -235,8 +235,8 @@ test('a run that named an SLO shows the SLO, its band at start and the budget it
     const drawer = page.getByRole('dialog', { name: 'Requirement dora.art24.1' });
     const costs = drawer.getByTestId('slo-cost');
     await expect(costs).toHaveText([
-        'SLO Payments answer · band at start care · budget burned 4 %',
-        'SLO Payments are fast · band at start not kept · budget burned not read',
+        'SLO Payments answer · band at start care · budget burned 0.02 %',
+        'SLO Payments are fast · band at start not kept · budget burned no events',
     ]);
     await expect(costs.first().getByRole('link', { name: 'Payments answer' })).toHaveAttribute(
         'href',

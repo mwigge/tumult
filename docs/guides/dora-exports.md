@@ -108,9 +108,10 @@ entity:
 - the run or record that sets each value, and a link to the article view
   that lists the rest. A row of incidents, of SLOs or of the register cites
   each incident, SLO or import of the register it reads;
-- in a row of Art. 24 or Art. 25, each active SLO that the run named, with
-  the band of its test advice when the run started and the share of its
-  error budget the run burned. The evidence says why the test ran then and
+- in a row of Art. 24 or Art. 25, each active SLO that each run of the
+  cell named, not only the run that sets the value, with the band of its
+  test advice when the run started and the share of its error budget the
+  run burned. The evidence says why the test ran then and
   what it cost. It gives the cell no value;
 - a risk for each failed test, open until a later run of the same test
   passes.

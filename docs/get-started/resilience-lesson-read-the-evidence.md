@@ -38,8 +38,7 @@ On <http://localhost:8088/resilience/>, select **Read the evidence**. Its
 card says **Read and answer. Nothing runs.** The panel **Read and answer**
 lists four pages of Krönika to read, then the seven questions.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/resilience-evidence.png,
-the lesson with what to read and its questions. -->
+![The lesson with what to read and its questions](../images/3.0/screenshots/resilience-evidence.png)
 
 ## 2. Open the DR page of the shop
 
@@ -55,8 +54,7 @@ failover run of the GameDay. Each has the verdict **met**, an RTO of about
 target of 5 s. The runs of a slow third party are not here: a DR test is a
 run of kind `dr`.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/kronika-evidence-dr.png,
-the DR page of the shop with the two failovers. -->
+![The DR page of the shop with the two failovers](../images/3.0/screenshots/kronika-evidence-dr.png)
 
 ## 3. Read what the outage cost the SLO
 
@@ -66,8 +64,7 @@ error budget the outage burned, under 0.1 %. Below it, the RTS 2024/1772
 reading says that handled as fast as in this run, the outage would not
 meet the duration and downtime criterion.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/kronika-evidence-slo.png,
-the SLO budget of Payday failover and its RTS 2024/1772 reading. -->
+![The SLO budget of Payday failover and its RTS 2024/1772 reading](../images/3.0/screenshots/kronika-evidence-slo.png)
 
 ## 4. Read the p95 of a slow third party
 
@@ -81,8 +78,7 @@ The Performance page of Krönika compares two builds by the version each
 run names, as the runs of the performance lab do. The runs of this lab
 name no version, so read their p95 on the page of each run.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/kronika-evidence-p95.png,
-the objectives of the slow third party on build 1.0.0. -->
+![The objectives of the slow third party on build 1.0.0](../images/3.0/screenshots/kronika-evidence-p95.png)
 
 ## 5. Read the score of the GameDay
 
@@ -105,8 +101,7 @@ the panel lists both failovers: each promoted the standby with the
 promote step of the Postgres plugin, and the register of Tumult Learning
 Lab binds the shop to Checkout.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/kronika-evidence-switchover.png,
-the evidence of Art. 11(6), second subparagraph, with the two failovers. -->
+![The evidence of Art. 11(6), second subparagraph, with the two failovers](../images/3.0/screenshots/kronika-evidence-switchover.png)
 
 ## 7. Find the slow third party in the row `rts1774.art9`
 
@@ -123,8 +118,7 @@ The row counts a run whose load ran its whole plan and judged a promise
 on latency, throughput or capacity. Payday failover had a load too, but
 judged its RTO, its RPO and availability, so it is not in this row.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/kronika-evidence-art9.png,
-the evidence of Art. 9 with the two runs of a slow third party. -->
+![The evidence of Art. 9 with the two runs of a slow third party](../images/3.0/screenshots/kronika-evidence-art9.png)
 
 ## 8. Read the plan scenarios
 
@@ -134,8 +128,7 @@ Close the panel. Scroll to **Plan scenarios per function**. In the column
 `third_party_failure`, which the runs of a slow third party name. No run
 named the other scenarios, so they say **missing**.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/kronika-evidence-scenarios.png,
-the plan scenarios of Checkout. -->
+![The plan scenarios of Checkout](../images/3.0/screenshots/kronika-evidence-scenarios.png)
 
 ## 9. Answer the questions
 
@@ -143,8 +136,7 @@ Go back to the tab of the lab. Answer the seven questions from what you
 read, then select **Check my answers**. A right answer shows why it is
 right. A wrong one says **Not yet**: read the page again, and change it.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/resilience-evidence-answers.png,
-the questions with one answer not yet right. -->
+![The questions with one answer not yet right](../images/3.0/screenshots/resilience-evidence-answers.png)
 
 ## 10. Finish the lab
 
@@ -152,8 +144,7 @@ When each answer is right, the page says **Lesson done. Every answer is
 right.**, and the card of the lesson says **Done**. **Next lesson: From
 budget to evidence** opens the last lesson of the lab.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/resilience-evidence-done.png,
-the lesson done, with Next lesson: From budget to evidence. -->
+![The lesson done, with Next lesson: From budget to evidence](../images/3.0/screenshots/resilience-evidence-done.png)
 
 ## When a page does not show your runs
 

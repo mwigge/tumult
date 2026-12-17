@@ -116,7 +116,8 @@ tool call:
 
 The tour runs the files of this folder, and the SLO example of the Krönika
 demo, one run at a time with the other labs. The labs get the token of tumult-mcp, `TUMULT_MCP_TOKEN` of
-`.env` (default `tumult-demo`), as `LAB_MCP_TOKEN`. See
+`.env`, as `LAB_MCP_TOKEN`. `make demo` writes a random token there when
+`.env` has none. See
 [Take the tour](../docs/get-started/take-the-tour.md).
 
 ## Fault domains
@@ -164,8 +165,8 @@ check makes the pair again before and after each example. To do it by
 hand:
 
 ```bash
-docker compose -f docker/docker-compose.demo.yml rm -sfv demo-postgres-standby
-docker compose -f docker/docker-compose.demo.yml up -d --wait demo-postgres demo-postgres-standby
+docker compose --env-file .env -f docker/docker-compose.demo.yml rm -sfv demo-postgres-standby
+docker compose --env-file .env -f docker/docker-compose.demo.yml up -d --wait demo-postgres demo-postgres-standby
 ```
 
 The new standby copies the primary when it starts.
@@ -250,23 +251,44 @@ with runs, without failing. That warm-up starts and deletes nothing.
 
 ## Ports
 
-Every port is on 127.0.0.1 only.
+Every port is on 127.0.0.1 only. A setting in `.env` moves each one; the
+table gives the port without it. The addresses that `make demo` prints
+follow these settings.
 
-| Port | Service |
-|---|---|
-| 8080 | demo-app |
-| 8088 | labs, the labs shell: the tour at `/tour/`, the chaos lab at `/chaos/`, the performance lab at `/perf/`, the DR lab at `/dr/` |
-| 5433 | demo-postgres |
-| 2222 | demo-sshd |
-| 3100 | tumult-mcp (HTTP) |
-| 3301 | SigNoz UI, not with `SIGNOZ=0` |
-| 14317, 14318 | Krönika (tumultd): OTLP gRPC, and OTLP HTTP with the web UI and API |
-| 18888 | Collector self-telemetry |
+| Port | Service | Setting in `.env` |
+|---|---|---|
+| 8080 | demo-app | `DEMO_APP_PORT` |
+| 8088 | labs, the labs shell: the tour at `/tour/`, the chaos lab at `/chaos/`, the performance lab at `/perf/`, the DR lab at `/dr/` | `LABS_PORT` |
+| 5433 | demo-postgres | `DEMO_POSTGRES_PORT` |
+| 2222 | demo-sshd | `DEMO_SSH_PORT` |
+| 3100 | tumult-mcp (HTTP) | `TUMULT_MCP_PORT` |
+| 3301 | SigNoz UI, not with `SIGNOZ=0` | `SIGNOZ_PORT` |
+| 14317 | Krönika (tumultd): OTLP gRPC | `KRONIKA_HOST_GRPC_PORT` |
+| 14318 | Krönika (tumultd): OTLP HTTP, the web UI and the API | `KRONIKA_HOST_HTTP_PORT` |
+| 18888 | Collector self-telemetry | `COLLECTOR_METRICS_PORT` |
 
 A Krönika that Tumult 3.0.10 or earlier started runs as the
 compose project `tumult-kronika`, and holds 14317, 14318 and the same
 container names. `make demo` stops it first. Its data stays in its own
 volume, and `make demo` prints the `docker volume rm` line that deletes it.
+
+### A port is already allocated
+
+`make demo`, `make demo-reset`, `make demo-check` and `install.sh` check
+every port of the table first. When another container or program holds
+one, they stop before they delete or build anything. The message names
+each taken port, what it is for, what holds it, and two fixes:
+
+1. Free the port: `docker stop <name>` for a container, or stop the
+   program that `lsof -nP -iTCP:<port> -sTCP:LISTEN` names.
+2. Or move the port: set its setting to a free port in `.env`, such as
+   `DEMO_POSTGRES_PORT=5434`.
+
+Then run the command again. The start never moves a port by itself, as
+the address would change. The one exception is Krönika: when another
+container holds 14318, it takes 24317 and 24318 and keeps them in `.env`.
+A port you move changes its address: the lesson pages and the docs give
+the default ports.
 
 ## Limits
 

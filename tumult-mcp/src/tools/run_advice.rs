@@ -23,8 +23,10 @@ use super::run_store::{daemon_token, RunStore};
 /// run waits for it before its first step.
 const DAEMON_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// Why an SLO has no advice: the daemon does not keep it.
-const NOT_KEPT: &str = "the daemon keeps no SLO of that id";
+/// Why an SLO has no advice: the daemon does not keep it, or it is
+/// outside the scopes of the token.
+const NOT_KEPT: &str = "the daemon keeps no SLO of that id, or the SLO is outside the scopes of \
+                        the token in TUMULT_DAEMON_TOKEN";
 
 /// The test advice of each SLO the objectives of `experiment` name, by SLO
 /// id. It comes from the daemon when the journal goes there (`store`), and
@@ -125,11 +127,8 @@ async fn advice_of(
         )
     })?;
     let status = response.status();
-    if status == reqwest::StatusCode::NOT_FOUND {
-        return Err(NOT_KEPT.to_string());
-    }
     if !status.is_success() {
-        return Err(format!("the daemon answered HTTP {status}"));
+        return Err(refused(status));
     }
     let page: serde_json::Value = response.json().await.map_err(|error| {
         format!(
@@ -138,6 +137,23 @@ async fn advice_of(
         )
     })?;
     advice_in(&page["slo"]["test_advice"])
+}
+
+/// Why the daemon gives no advice when it answers `status`, which is not a
+/// success. A refused token names the variable that holds it.
+fn refused(status: reqwest::StatusCode) -> String {
+    match status {
+        reqwest::StatusCode::NOT_FOUND => NOT_KEPT.to_string(),
+        reqwest::StatusCode::UNAUTHORIZED => format!(
+            "the daemon answered HTTP {status}: set TUMULT_DAEMON_TOKEN to a token the daemon \
+             knows"
+        ),
+        reqwest::StatusCode::FORBIDDEN => format!(
+            "the daemon answered HTTP {status}: the token in TUMULT_DAEMON_TOKEN may not read \
+             this SLO"
+        ),
+        _ => format!("the daemon answered HTTP {status}"),
+    }
 }
 
 /// The advice in the `test_advice` of the page of an SLO, or the reason the

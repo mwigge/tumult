@@ -227,6 +227,18 @@ def test_a_lab_with_no_password_of_the_pair_says_how_to_get_it(
     )
 
 
+@pytest.mark.parametrize("estimate", [None, {"expected_outcome": "deviated"}])
+def test_a_lesson_starts_only_at_its_own_route_with_a_prediction(client, estimate):
+    body = {"scenario_id": "backup-restore", "armed": True, "estimate": estimate}
+    refused = client.post("/api/runs", json=body)
+    assert (refused.status_code, refused.json()["detail"]) == (
+        404,
+        "Start a lesson of this lab at /api/lessons/<lesson>/runs, with your "
+        "prediction.",
+    )
+    assert client.get("/api/runs").json() == []
+
+
 def test_the_lab_needs_the_control_token_of_the_stack(tmp_path, monkeypatch):
     monkeypatch.delenv("LAB_CONTROL_TOKEN", raising=False)
     monkeypatch.delenv("LAB_CONTROL_TOKEN_FILE", raising=False)
@@ -326,3 +338,12 @@ def test_the_drill_panel_says_how_the_reviewer_verifies_in_krönika():
     assert "<code>LAB_REVIEWER_PASSWORD</code>" in panel
     assert "select Approve" in panel
     assert "Krönika refuses a sign-off by the user who entered the" in panel
+
+
+def test_a_tumult_that_is_not_ready_says_the_one_way_to_fix_it():
+    # The same words in every lab and in docs/get-started/fix-a-lab.md.
+    script = (WEB_DIR / "dr.js").read_text()
+    assert (
+        "Tumult is not ready. Reload this page in a minute. "
+        "If it stays, run make lab-reset LAB=dr."
+    ) in script

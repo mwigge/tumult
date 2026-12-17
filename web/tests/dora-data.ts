@@ -181,8 +181,8 @@ export const article24 = {
 
 /**
  * `GET /api/dora/24` where the run of the row named two active SLOs: one
- * in the care band that burned 4 % of its budget, and one whose band and
- * budget the run could not read.
+ * in the care band that burned 0.02 % of its budget, less than a whole
+ * percent, and one whose band and budget the run could not read.
  */
 export const article24SloCost = {
     ...article24,
@@ -197,7 +197,7 @@ export const article24SloCost = {
                         slo_id: 'payments-availability',
                         name: 'Payments answer',
                         band_at_start: 'care',
-                        budget_burned: 0.04,
+                        budget_burned: 0.0002,
                     },
                     {
                         slo_id: 'payments-latency',

@@ -49,8 +49,7 @@ Under **Predict first**, answer the question: the SLO of the checkout is
 failover meets its RTO of 30 s. How much of that budget does the outage
 cost? Choose one answer.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/resilience-payday-predict.png,
-the question of the lesson. -->
+![The question of the lesson](../images/3.0/screenshots/resilience-payday-predict.png)
 
 ## 3. Run the lesson
 
@@ -58,8 +57,7 @@ Select **Run the lesson**. The lab resets the pair first and turns on the
 calls of the shop to the orders app. Then Tumult runs the load and the six
 steps. The run takes about 2 minutes.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/resilience-payday-run.png,
-the run going on. -->
+![The run going on](../images/3.0/screenshots/resilience-payday-run.png)
 
 ## 4. Read the windows
 
@@ -69,8 +67,7 @@ checkout works. After about 15 seconds the marked windows show the
 outage: nearly every checkout fails, because the orders app has no
 database to write to. After the promote the bars are flat again.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/resilience-payday-windows.png,
-the windows of the load with the outage marked. -->
+![The windows of the load with the outage marked](../images/3.0/screenshots/resilience-payday-windows.png)
 
 ## 5. Read the RTO, the RPO and the SLO
 
@@ -92,8 +89,7 @@ is far below the 2 hours of service downtime of Art. 9(3)(b), so the
 outage does not cross the duration threshold. A run reads one criterion
 of a major incident and never calls an outage major.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/resilience-payday-slo.png,
-the numbers and what the outage cost the SLO. -->
+![The numbers and what the outage cost the SLO](../images/3.0/screenshots/resilience-payday-slo.png)
 
 ## 6. Read the checks
 
@@ -103,8 +99,7 @@ after the failover, the windows cover the whole outage and at least two
 of them have failed checkouts, the SLO saw the outage, the outage cost at
 most 1 % of the budget, and it does not cross the duration threshold.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/resilience-payday-checks.png,
-the journal checks of the run. -->
+![The journal checks of the run](../images/3.0/screenshots/resilience-payday-checks.png)
 
 ## 7. See the targets put back
 

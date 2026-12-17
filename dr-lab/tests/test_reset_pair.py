@@ -2,6 +2,7 @@
 labs shell, to the real control programs of the pair (a fake postmaster
 stands in for Postgres, as in test_pgctl)."""
 
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -18,9 +19,10 @@ TABLE = ROOT.parent / "labs/labs.json"
 
 
 @pytest.fixture
-def pair(tmp_path, monkeypatch):
+def pair(tmp_path, monkeypatch, orders_app):
     """A running primary and a streaming standby under their control
-    programs, and the labs shell with the reset of the dr row."""
+    programs, the stub orders app, and the labs shell with the reset of the
+    dr row. The check of the orders app waits 2 s here, not its minute."""
     primary = supervisor(tmp_path, "primary")
     standby = supervisor(tmp_path, "standby")
     primary.start()
@@ -28,9 +30,11 @@ def pair(tmp_path, monkeypatch):
     with serving(primary) as primary_url, serving(standby) as standby_url:
         monkeypatch.setenv("LAB_PG_PRIMARY_URL", primary_url)
         monkeypatch.setenv("LAB_PG_STANDBY_URL", standby_url)
+        monkeypatch.setenv("LAB_DR_ORDERS_URL", orders_app.url)
         monkeypatch.setenv("LAB_CONTROL_TOKEN", TOKEN)
         monkeypatch.delenv("LAB_CONTROL_TOKEN_FILE", raising=False)
-        reset = SoftReset("dr", load_table(TABLE).lab("dr").reset)
+        *calls, check = load_table(TABLE).lab("dr").reset
+        reset = SoftReset("dr", (*calls, replace(check, timeout_s=2)))
         lab = Lab(
             "dr", "DR lab", "Back up and restore.", lambda _: FastAPI(), reset=reset
         )
@@ -66,6 +70,24 @@ def test_reset_after_a_failover_makes_the_pair_a_primary_and_a_standby_again(pai
 def test_reset_of_a_pair_that_is_fine_leaves_a_primary_and_a_standby(pair):
     primary, standby, shell = pair
     assert shell.post("/dr/api/reset", json={}).status_code == 200
+    a_primary_and_a_standby(primary, standby)
+
+
+def test_a_reset_after_which_the_orders_app_still_does_not_work_names_the_hard_reset(
+    pair, orders_app
+):
+    # A crash in the middle of a restore lost the orders database: the
+    # pair comes back, and the orders app still cannot write.
+    primary, standby, shell = pair
+    orders_app.status = 503
+    refused = shell.post("/dr/api/reset", json={})
+    assert refused.status_code == 502
+    assert refused.json()["detail"] == (
+        "dr-orders still does not work after the reset (/health answered HTTP "
+        "503). To start the lab again, run make lab-reset LAB=dr in the clone "
+        "of Tumult."
+    )
+    # The pair itself was reset first.
     a_primary_and_a_standby(primary, standby)
 
 

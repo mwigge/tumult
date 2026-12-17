@@ -26,14 +26,14 @@ flowchart LR
 | Nothing answers on <http://localhost:8088/> | Run `make demo` again: it starts what is not running |
 | The labs did not answer | The shell is up but cannot list its labs. Reload the page |
 | `make demo` warns that Docker has less memory than the limits | Give Docker more memory, or leave SigNoz out with `SIGNOZ=0 make demo`. See [What the install starts](https://github.com/mwigge/tumult#what-the-install-starts) |
+| `make demo` stops: a port it needs is taken, or Docker says a port is already allocated | Stop the container or program it names, or set another port in `.env`, then run it again. Nothing was deleted. See [A port is already allocated](https://github.com/mwigge/tumult/blob/main/demo/README.md#a-port-is-already-allocated) |
 
 ## A lab
 
 | What you see | What to do |
 |---|---|
 | The ... is running an experiment | One experiment runs at a time, in any lab, and the message names the lab that runs it. Wait until it ends, or stop it in that lab |
-| Tumult is not ready. Run make demo again. | Run `make demo` again: it starts what is not running |
-| A target of the lab is not ready | Reload the page in a minute. If it stays, run `make lab-reset LAB=<lab>` |
+| Tumult is not ready, or a target of the lab is not ready | Reload the page in a minute. If it stays, run `make lab-reset LAB=<lab>`, as the page says |
 | A lesson card is **Locked** | The card names the lesson to do first |
 | The lab still looks broken after a run | Select **Reset the lab** in the **Your lab** box. See [Reset a lab](reset-a-lab.md) |
 

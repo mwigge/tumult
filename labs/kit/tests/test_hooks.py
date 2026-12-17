@@ -197,6 +197,27 @@ async def test_a_failed_after_hook_fails_the_run(tmp_path, fake_tumult, target):
     assert lab.active_run_id is None
 
 
+async def test_a_failed_after_hook_does_not_stop_the_after_hooks_behind_it(
+    tmp_path, fake_tumult, target
+):
+    target.answers["/admin/reset"] = 503
+    target.answers["/admin/fault"] = 500
+    lab = lab_with(tmp_path, fake_tumult, target, after=[RESET, BUILD, FAULT])
+    run = await finished(lab)
+    # Each hook puts back a part of the targets, so each one runs.
+    assert target.paths == ["/admin/reset", "/admin/build", "/admin/fault"]
+    assert run["status"] == "failed"
+    assert run["explanation"] == (
+        "After the run, shop answered /admin/reset with HTTP 503, and shop "
+        "answered /admin/fault with HTTP 500."
+    )
+    assert events(run)[-3:] == [
+        "After the run: shop answered /admin/reset with HTTP 503.",
+        "After the run: shop answered /admin/build with HTTP 202.",
+        "After the run: shop answered /admin/fault with HTTP 500.",
+    ]
+
+
 @pytest.mark.parametrize("limit,status", [(1, "failed"), (5, "completed")])
 async def test_a_run_keeps_to_the_time_limit_of_its_lesson_and_still_resets(
     tmp_path, fake_tumult, target, limit, status

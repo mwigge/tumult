@@ -137,8 +137,8 @@
           "body": { "mode": "fast" },
           "timeout_s": 30
         },
-        { "target": "lab-pg-primary", "call": "/start", "timeout_s": 60 },
-        { "target": "lab-pg-standby", "call": "/reset", "timeout_s": 60 }
+        { "target": "lab-pg-primary", "call": "/start", "timeout_s": 130 },
+        { "target": "lab-pg-standby", "call": "/reset", "timeout_s": 260 }
       ],
       "after": [
         {
@@ -147,8 +147,8 @@
           "body": { "mode": "fast" },
           "timeout_s": 30
         },
-        { "target": "lab-pg-primary", "call": "/start", "timeout_s": 60 },
-        { "target": "lab-pg-standby", "call": "/reset", "timeout_s": 60 }
+        { "target": "lab-pg-primary", "call": "/start", "timeout_s": 130 },
+        { "target": "lab-pg-standby", "call": "/reset", "timeout_s": 260 }
       ],
       "timeout_s": 300,
       "predict": {
@@ -197,8 +197,8 @@
           "body": { "mode": "fast" },
           "timeout_s": 30
         },
-        { "target": "lab-pg-primary", "call": "/start", "timeout_s": 60 },
-        { "target": "lab-pg-standby", "call": "/reset", "timeout_s": 60 }
+        { "target": "lab-pg-primary", "call": "/start", "timeout_s": 130 },
+        { "target": "lab-pg-standby", "call": "/reset", "timeout_s": 260 }
       ],
       "after": [
         {
@@ -207,8 +207,8 @@
           "body": { "mode": "fast" },
           "timeout_s": 30
         },
-        { "target": "lab-pg-primary", "call": "/start", "timeout_s": 60 },
-        { "target": "lab-pg-standby", "call": "/reset", "timeout_s": 60 }
+        { "target": "lab-pg-primary", "call": "/start", "timeout_s": 130 },
+        { "target": "lab-pg-standby", "call": "/reset", "timeout_s": 260 }
       ],
       "timeout_s": 300,
       "predict": {

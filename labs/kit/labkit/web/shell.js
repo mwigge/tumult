@@ -30,11 +30,14 @@ export async function api(path, options = {}) {
   const data = await response.json().catch(() => null);
   if (!response.ok) {
     const detail = data?.detail ?? data?.error ?? data?.message;
-    throw new Error(
+    const error = new Error(
       typeof detail === "string"
         ? detail
         : `The lab request failed (${response.status}). Please retry.`,
     );
+    // The HTTP status, for a caller that tells a missing route apart.
+    error.status = response.status;
+    throw error;
   }
   return data;
 }
@@ -68,6 +71,33 @@ export function readable(value) {
 
 export function isActive(run) {
   return !!run && !terminalStates.has(String(run.status).toLowerCase());
+}
+
+// Mark an item of the track of a run as done, current or to come. The
+// colour shows it; a screen reader hears it: the current item is the
+// current step, and a done item ends with the hidden words "(done)".
+export function markStep(item, done, current) {
+  item.classList.toggle("done", done);
+  item.classList.toggle("current", current);
+  if (current) item.setAttribute("aria-current", "step");
+  else item.removeAttribute("aria-current");
+  item.querySelector(".step-done")?.remove();
+  if (done) item.append(node("span", " (done)", "visually-hidden step-done"));
+}
+
+// Draw the steps of a run in `track`, each `{ id, title }`. The step `at`
+// runs now while the run is `active`; the steps before it are done, and
+// every step is done once the run ended.
+export function renderSteps(track, steps, at, active) {
+  const current = steps.findIndex((step) => step.id === at);
+  track.replaceChildren(
+    ...steps.map((step, index) => {
+      const item = node("li", step.title);
+      item.dataset.phase = step.id;
+      markStep(item, !active || index < current, active && index === current);
+      return item;
+    }),
+  );
 }
 
 // The address of a run in Krönika, with the address of this page as `lab`,

@@ -181,6 +181,18 @@ def test_a_start_the_lab_does_not_take_says_why(client, fake_tumult):
     client.post(f"/api/runs/{run_id}/stop", json={})
 
 
+@pytest.mark.parametrize("estimate", [None, {"expected_outcome": "deviated"}])
+def test_a_lesson_starts_only_at_its_own_route_with_a_prediction(client, estimate):
+    body = {"scenario_id": "baseline", "armed": True, "estimate": estimate}
+    refused = client.post("/api/runs", json=body)
+    assert (refused.status_code, refused.json()["detail"]) == (
+        404,
+        "Start a lesson of this lab at /api/lessons/<lesson>/runs, with your "
+        "prediction.",
+    )
+    assert client.get("/api/runs").json() == []
+
+
 def test_the_lab_needs_the_control_token_of_the_stack(tmp_path, monkeypatch):
     monkeypatch.delenv("LAB_CONTROL_TOKEN", raising=False)
     monkeypatch.delenv("LAB_CONTROL_TOKEN_FILE", raising=False)
@@ -198,6 +210,20 @@ def test_the_page_names_its_assets_relative_to_itself():
     assert 'from "./kit/shell.js"' in script
     for absolute in ('"/api', "'/api", '"/kit', "`/api"):
         assert absolute not in page + script
+
+
+def test_the_page_has_the_reset_part_of_the_kit():
+    page = (WEB_DIR / "index.html").read_text()
+    for part in (
+        'id="reset-panel"',
+        'id="reset-help"',
+        'id="lab-reset"',
+        'id="reset-status"',
+    ):
+        assert part in page
+    script = (WEB_DIR / "perf.js").read_text()
+    assert 'import { setUpReset } from "./kit/reset.js";' in script
+    assert "\nsetUpReset();\n" in script
 
 
 def test_alone_the_lab_has_no_krönika_to_link_to(client):
@@ -222,3 +248,12 @@ def test_in_the_stack_each_lesson_links_to_the_performance_page_of_krönika(
 
 def test_the_lab_page_is_where_the_shell_serves_it():
     assert WEB_DIR == Path(__file__).resolve().parents[1] / "perflab" / "web"
+
+
+def test_a_tumult_that_is_not_ready_says_the_one_way_to_fix_it():
+    # The same words in every lab and in docs/get-started/fix-a-lab.md.
+    script = (WEB_DIR / "perf.js").read_text()
+    assert (
+        "Tumult is not ready. Reload this page in a minute. "
+        "If it stays, run make lab-reset LAB=perf."
+    ) in script

@@ -27,6 +27,14 @@ def test_the_postgres_image_runs_the_control_program_as_the_lab_user():
     assert str(defaults.pgdata) == "/var/lib/postgresql/data/pgdata"
 
 
+def test_the_postgres_image_starts_from_a_base_pinned_by_its_digest():
+    dockerfile = (POSTGRES / "Dockerfile").read_text()
+    bases = re.findall(r"^FROM (\S+)", dockerfile, re.M)
+    assert bases
+    for base in bases:
+        assert re.fullmatch(r"postgres:16-alpine@sha256:[0-9a-f]{64}", base), base
+
+
 def test_the_server_command_reads_the_rules_the_image_installs():
     dockerfile = (POSTGRES / "Dockerfile").read_text()
     installed = re.search(r"COPY --chmod=0444 lab-hba.conf (\S+)", dockerfile)

@@ -574,7 +574,8 @@ fn a_run_whose_daemon_keeps_no_such_slo_keeps_no_band_and_says_why() {
     assert_eq!(
         advice_notice(&output),
         "notice: the journal keeps no test advice for the SLO lab-availability: \
-         the daemon keeps no SLO of that id"
+         the daemon keeps no SLO of that id, or the SLO is outside the scopes of the token \
+         in TUMULT_DAEMON_TOKEN"
     );
     let journal = lab.journal(&output);
     assert_eq!(journal.method_results.len(), 3, "the run did not run");
@@ -608,7 +609,8 @@ fn a_run_with_a_token_the_daemon_refuses_keeps_no_band_and_says_why() {
     assert_eq!(
         advice_notice(&output),
         "notice: the journal keeps no test advice for the SLO lab-availability: \
-         the daemon answered HTTP 401 Unauthorized"
+         the daemon answered HTTP 401 Unauthorized: set TUMULT_DAEMON_TOKEN to a token the \
+         daemon knows"
     );
     assert_eq!(lab.journal(&output).slo_impacts[0].advice_at_start, None);
 }

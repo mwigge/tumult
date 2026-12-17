@@ -24,7 +24,7 @@ use tumult_core::slo::{
 use crate::error::StoreError;
 use crate::sql;
 use crate::store::with_tx;
-use crate::{Reader, StoredSlo, Writer};
+use crate::{Reader, SloStatus, StoredSlo, Writer};
 
 /// Nanoseconds in a day.
 const DAY_NS: i64 = 86_400 * 1_000_000_000;
@@ -215,7 +215,8 @@ impl Reader {
     }
 
     /// How the newest version of the SLO `slo_id` stands at `now_ns`, for
-    /// a run that names it. `None` when the lake keeps no SLO of that id.
+    /// a run that names it. `None` when the lake keeps no SLO of that id. A
+    /// retired SLO is no longer in use, so it has no advice.
     ///
     /// # Errors
     /// Returns an error if the SLO or its days cannot be read.
@@ -223,6 +224,12 @@ impl Reader {
         let Some(stored) = self.slo_versions(slo_id)?.pop() else {
             return Ok(None);
         };
+        if stored.status == SloStatus::Retired {
+            return Ok(Some(SloNow {
+                stored,
+                advice: None,
+            }));
+        }
         let last = last_complete_day(now_ns);
         let first = last - i64::from(stored.definition.window_days()) + 1;
         let days = self.slo_days(&SloDayKey::of(&stored), first, last)?;
@@ -255,6 +262,7 @@ impl Reader {
                     found.advice.insert(slo_id.to_string(), advice);
                     continue;
                 }
+                Ok(Some(now)) if now.stored.status == SloStatus::Retired => RETIRED.to_string(),
                 Ok(Some(_)) => NO_EVENTS.to_string(),
                 Ok(None) => NOT_KEPT.to_string(),
                 Err(error) => format!("the lake cannot be read: {error}"),
@@ -267,6 +275,9 @@ impl Reader {
 
 /// Why an SLO has no advice: its window holds no event.
 const NO_EVENTS: &str = "its window holds no event yet, so its error budget cannot be read";
+
+/// Why an SLO has no advice: it is no longer in use.
+const RETIRED: &str = "the SLO is retired, so it gives no test advice";
 
 /// Why an SLO has no advice: the lake does not keep it.
 const NOT_KEPT: &str = "the lake keeps no SLO of that id";
@@ -288,7 +299,8 @@ pub struct SloNow {
     /// The newest version of the SLO.
     pub stored: StoredSlo,
     /// The advice of its window, by the policy of the SLO. `None` when the
-    /// window holds no event, so its budget cannot be read.
+    /// window holds no event, so its budget cannot be read, and when the
+    /// SLO is retired.
     pub advice: Option<TestAdvice>,
 }
 

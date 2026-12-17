@@ -21,8 +21,7 @@ Open <http://localhost:8088/perf/>. **Measure a baseline** is selected: it
 is the one lesson that is open. The other five say **Locked** and what to
 finish first.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/perf-lab.png, the
-performance lab with its six lessons, the first one open. -->
+![The performance lab with its eight lessons, the first one open and the others locked](../images/3.0/screenshots/perf-lab.png)
 
 ## 2. Read what the run promises
 
@@ -35,8 +34,7 @@ least 100 checkouts a second.
 Under **Predict first**, answer the question: about how many checkouts a
 second does the shop serve? **Run the lesson** stays off until you choose.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/perf-predict.png, the
-lesson with its promises and the question. -->
+![The lesson Measure a baseline with its promises and the question, About 200 chosen](../images/3.0/screenshots/perf-predict.png)
 
 ## 4. Run the lesson
 
@@ -44,8 +42,7 @@ Select **Run the lesson**. The run sets the shop to build 1.0.0, and oha
 sends checkouts for 30 seconds. The steps **Set the build**, **Under load**
 and **Read the journal** show how far it is.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/perf-run.png, the run
-under load, with your prediction. -->
+![The run going on, with your prediction](../images/3.0/screenshots/perf-run.png)
 
 ## 5. Read the numbers
 
@@ -62,8 +59,7 @@ Each user waits 20 ms for a checkout and then buys again, so 4 users make
 about 200 a second: users = throughput x time (Little's law). **Your
 prediction** says whether you were right, and why.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/perf-numbers.png, the
-numbers of the run. -->
+![The numbers of the run: 197 checkouts a second, p50, p95 and p99 near 20 ms, no failed checkouts](../images/3.0/screenshots/perf-numbers.png)
 
 ## 6. Read the windows and the checks
 
@@ -72,8 +68,7 @@ the same height: the shop is steady. **The promises, judged** marks each
 promise met. **Journal checks** lists each check of the lesson on the
 Tumult journal; when all pass, the panel says **Lesson done**.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/perf-checks.png, the
-windows, the promises and the journal checks. -->
+![The run panel with the windows, the promises met and the journal checks passed](../images/3.0/screenshots/perf-checks.png)
 
 ## 7. Open the run in Krönika
 

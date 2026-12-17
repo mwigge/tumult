@@ -109,7 +109,10 @@ def create_app(*, slot: RunSlot | None = None, web_dir: Path | None = None) -> F
     )
     install_local_boundary(app, SessionStore(COOKIE))
     add_run_routes(
-        app, export_format="tumult-resilience-lab/v1", export_name="resilience-lab"
+        app,
+        export_format="tumult-resilience-lab/v1",
+        export_name="resilience-lab",
+        start=False,
     )
     add_lesson_routes(app)
 

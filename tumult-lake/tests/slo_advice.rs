@@ -46,10 +46,14 @@ objective:
 /// Save `slo` as a draft and keep `days` for its version: (day, good,
 /// valid).
 fn save_with_days(store: &Store, slo: &SloDefinition, days: &[(i64, u64, u64)]) {
+    save_as(store, slo, SloStatus::Draft, days);
+}
+
+/// Save `slo` with `status` and keep `days` for its version: (day, good,
+/// valid).
+fn save_as(store: &Store, slo: &SloDefinition, status: SloStatus, days: &[(i64, u64, u64)]) {
     let writer = store.writer().unwrap();
-    let version = writer
-        .save_slo(slo, SloStatus::Draft, "ada", now_ns())
-        .unwrap();
+    let version = writer.save_slo(slo, status, "ada", now_ns()).unwrap();
     let key = SloDayKey {
         slo_id: slo.id().to_string(),
         version,
@@ -89,6 +93,63 @@ fn the_advice_now_reads_the_days_of_the_window_of_the_newest_version() {
     assert_eq!(advice.band, TestBand::Care);
     assert!((advice.budget_left - 0.2).abs() < 1e-9, "{advice:?}");
     assert!((advice.burn_rate - 0.8).abs() < 1e-9, "{advice:?}");
+}
+
+#[test]
+fn a_bad_last_day_after_good_days_freezes_the_advice_now() {
+    let (_dir, store) = fixture();
+    // 28 good days of 10,000 events, then 200 bad of 1,000 on the last
+    // day: a burn rate of 20 on that day, with 93 % of the budget left.
+    let mut days: Vec<(i64, u64, u64)> = (DAY - 28..DAY).map(|day| (day, 10_000, 10_000)).collect();
+    days.push((DAY, 800, 1_000));
+    save_with_days(&store, &orders(""), &days);
+
+    let now = store
+        .read_only()
+        .unwrap()
+        .slo_now("orders-availability", now_ns())
+        .unwrap()
+        .expect("the lake keeps the SLO");
+
+    let advice = now.advice.expect("events in the window");
+    assert_eq!(advice.band, TestBand::Freeze, "{advice:?}");
+    assert!((advice.burn_rate - 20.0).abs() < 1e-9, "{advice:?}");
+    assert!(advice.budget_left > 0.9, "{advice:?}");
+    assert!(
+        advice
+            .reason
+            .starts_with("The burn rate of the last day is 20, at least 14.4"),
+        "{advice:?}"
+    );
+}
+
+#[test]
+fn a_retired_slo_has_no_advice_now_and_the_start_of_a_run_says_it_is_retired() {
+    let (_dir, store) = fixture();
+    // The budget is spent, but the SLO is no longer in use.
+    save_as(
+        &store,
+        &orders(""),
+        SloStatus::Retired,
+        &[(DAY, 900, 1_000)],
+    );
+    let reader = store.read_only().unwrap();
+
+    let now = reader
+        .slo_now("orders-availability", now_ns())
+        .unwrap()
+        .expect("the lake keeps the SLO");
+    let found = reader.advice_at_start(["orders-availability"], now_ns());
+
+    assert_eq!(now.advice, None);
+    assert!(found.advice.is_empty(), "{found:?}");
+    assert_eq!(
+        found.missing,
+        [(
+            "orders-availability".to_string(),
+            "the SLO is retired, so it gives no test advice".to_string()
+        )]
+    );
 }
 
 #[test]
