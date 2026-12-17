@@ -264,6 +264,31 @@ Over HTTP a caller cannot use two options of `tumult_run_experiment`:
 `never,no_ingest`. A name it does not know stops the start. Over stdio the
 client runs as you do on your own machine, so both stay.
 
+## Host names
+
+Over HTTP the server answers only to names it knows. A web page can point its
+own name at the address of your server, so a request to an unknown name gets a
+403, with or without a token. These names work:
+
+- `localhost`, `127.0.0.1` and `[::1]`
+- the address the server binds, when it is not `0.0.0.0`
+- the hosts of `TUMULT_MCP_ALLOWED_ORIGINS`
+- the hosts of `TUMULT_MCP_ALLOWED_HOSTS`, separated by commas
+
+Name each host or address your clients have in their URL. The port does not
+count, and there is no wildcard. An entry that is not a host name stops the
+start.
+
+```bash
+TUMULT_MCP_TOKEN='replace-with-a-secret' \
+TUMULT_MCP_ALLOWED_HOSTS='mcp.example.org,192.0.2.7' \
+  tumult mcp serve --transport http --host 0.0.0.0 --port 3100
+```
+
+A proxy such as Caddy passes the name its client used: name that one. The
+compose files and the Kubernetes file of this repository already name the hosts
+their own clients use.
+
 ## Clients and origins
 
 A browser adds an `Origin` header to the requests a web page sends. Over HTTP

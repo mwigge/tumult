@@ -31,6 +31,7 @@ fn program(workspace: &Path, home: &Path, lake: &Path, env: &[(&str, &str)]) -> 
         "TUMULT_MCP_TOKEN",
         "TUMULT_MCP_AUTH_CONFIG",
         "TUMULT_MCP_WORKSPACE",
+        "TUMULT_MCP_ALLOWED_HOSTS",
         "TUMULT_MCP_ALLOWED_ORIGINS",
         "TUMULT_MCP_HTTP_ALLOW",
         "TUMULT_MCP_RATE_LIMIT_RPS",

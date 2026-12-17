@@ -35,7 +35,8 @@ flowchart TD
   them unset, bind to `127.0.0.1` and end TLS at a proxy (gRPC needs HTTP/2).
 - **Give the MCP server tokens.** It binds `127.0.0.1` by default and will not
   serve HTTP on another address without auth. Never expose `:3100` to the
-  internet; put a TLS proxy in front.
+  internet; put a TLS proxy in front, and name the hosts your clients use in
+  [`TUMULT_MCP_ALLOWED_HOSTS`](mcp-guide.md#host-names).
 - **Verify SSH host keys** with the default `verify` policy; `accept-any` is
   for throwaway labs only. See [tumult-ssh](../plugins/tumult-ssh.md).
 
@@ -167,6 +168,8 @@ Kubernetes. When you upgrade:
    [auth file](mcp-guide.md#tokens-and-roles).
 4. When a caller over HTTP needs `no_ingest` or the rollback strategy
    `never`, set `TUMULT_MCP_HTTP_ALLOW`.
+5. Set `TUMULT_MCP_ALLOWED_HOSTS` to the [host names](mcp-guide.md#host-names)
+   your clients use. A request to any other name but localhost is refused.
 
 ## Run one writer
 

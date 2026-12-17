@@ -9,7 +9,9 @@
 #             systemctl daemon-reload && systemctl enable --now tumult-mcp
 #
 # The server binds LOCALHOST only; terminate TLS and authenticate ingress at a
-# reverse proxy (nginx/Caddy) in front of it. See docs/guides/production-deployment.md.
+# reverse proxy (nginx/Caddy) in front of it. A proxy that keeps the host name of
+# its clients, as Caddy does, needs that name in TUMULT_MCP_ALLOWED_HOSTS of
+# mcp.env. See docs/guides/production-deployment.md.
 
 [Unit]
 Description=Tumult MCP server

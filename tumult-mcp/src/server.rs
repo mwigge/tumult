@@ -4,6 +4,7 @@
 //! subcommand (in `tumult-cli`) call [`serve`][crate::server::serve], so the two front-ends share a
 //! single server implementation rather than duplicating transport wiring.
 
+mod hosts;
 mod http;
 pub(crate) mod settings;
 
@@ -274,6 +275,11 @@ pub async fn serve(opts: ServeOptions) -> std::io::Result<()> {
             }
         }
         Transport::Http => {
+            // MCP requires the Origin check on Streamable HTTP against DNS
+            // rebinding. The origins of the bind address are allowed, and
+            // those the operator names in the setting.
+            let origins = allowed_http_origins(&opts.host, opts.port);
+            let gate = http::Gate::new(&opts.host, origins, auth_configured)?;
             tracing::info!(
                 name: "mcp.server.listening",
                 {
@@ -283,19 +289,7 @@ pub async fn serve(opts: ServeOptions) -> std::io::Result<()> {
                 },
                 "MCP server listening"
             );
-            // MCP requires the Origin check on Streamable HTTP against DNS
-            // rebinding. The origins of the bind address are allowed, and
-            // those the operator names in the setting.
-            let mut allowed_origins = allowed_http_origins(&opts.host, opts.port);
-            let named = std::env::var_os(http::ALLOWED_ORIGINS_ENV).unwrap_or_default();
-            allowed_origins.extend(http::named_origins(&named.to_string_lossy()));
-            let server = http::serve_http(
-                &opts.host,
-                opts.port,
-                handler,
-                allowed_origins,
-                auth_configured,
-            );
+            let server = http::serve_http(&opts.host, opts.port, handler, gate);
             tokio::select! {
                 result = server => {
                     flush_telemetry();

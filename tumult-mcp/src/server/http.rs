@@ -1,14 +1,17 @@
 //! The Streamable HTTP transport of the MCP server.
 //!
-//! The SDK serves the MCP endpoint, behind two checks of this module, in this
-//! order:
+//! The SDK serves the MCP endpoint, behind three checks of this module, in
+//! this order:
 //!
-//! 1. The origin check. A request with an `Origin` header must name an
+//! 1. The host check. A request must call the server by a name the server
+//!    knows, or it gets 403. A web page can point its own name at the address
+//!    of the server; the `Host` header still carries that name.
+//! 2. The origin check. A request with an `Origin` header must name an
 //!    allowed origin, or it gets 403. This keeps a web page in a browser from
 //!    calling the server, through DNS rebinding or a cross-site request. A
 //!    request without the header does not come from such a page; the token
 //!    check decides.
-//! 2. The token check, when tokens are configured. A request without an
+//! 3. The token check, when tokens are configured. A request without an
 //!    `Authorization: Bearer` header gets 401. Whose token it is, and its
 //!    role, the handler says for each request.
 
@@ -30,10 +33,11 @@ use rmcp::transport::streamable_http_server::{
     session::local::LocalSessionManager, StreamableHttpServerConfig, StreamableHttpService,
 };
 
+use super::hosts::{AllowedHosts, ALLOWED_HOSTS_ENV};
 use crate::handler::{bearer_token, TumultHandler};
 
 /// The setting that names more origins a browser page may call from.
-pub(super) const ALLOWED_ORIGINS_ENV: &str = "TUMULT_MCP_ALLOWED_ORIGINS";
+const ALLOWED_ORIGINS_ENV: &str = "TUMULT_MCP_ALLOWED_ORIGINS";
 
 /// The path of the Streamable HTTP endpoint.
 const MCP_PATH: &str = "/mcp";
@@ -49,7 +53,7 @@ const REFUSED: i32 = -32015;
 /// The origins named in the setting: a comma-separated list of full origins,
 /// such as `https://mcp.example.org`. A trailing `/` is dropped, because a
 /// browser sends an origin without one.
-pub(super) fn named_origins(value: &str) -> Vec<String> {
+fn named_origins(value: &str) -> Vec<String> {
     value
         .split(',')
         .map(|origin| origin.trim().trim_end_matches('/'))
@@ -59,21 +63,14 @@ pub(super) fn named_origins(value: &str) -> Vec<String> {
 }
 
 /// Serve MCP over Streamable HTTP on `host:port` until the listener fails.
-///
-/// `allowed_origins` are the origins a browser page may call from. With
-/// `tokens` set, every request must carry a bearer token.
+/// Every request passes the `gate` first.
 pub(super) async fn serve_http(
     host: &str,
     port: u16,
     handler: Arc<TumultHandler>,
-    allowed_origins: Vec<String>,
-    tokens: bool,
+    gate: Gate,
 ) -> std::io::Result<()> {
     let listener = tokio::net::TcpListener::bind((host, port)).await?;
-    let gate = Gate {
-        allowed_origins: allowed_origins.into(),
-        tokens,
-    };
     axum::serve(listener, router(handler, gate)).await
 }
 
@@ -102,29 +99,62 @@ fn mcp_service(
     let config = StreamableHttpServerConfig::default()
         .with_sse_retry(None)
         .with_max_request_body_bytes(MAX_BODY_BYTES)
+        // The gate in front checks the host, for both revisions.
         .disable_allowed_hosts();
     StreamableHttpService::new(move || Ok(handler.clone()), Arc::new(sessions), config)
 }
 
 /// What a request must show before it reaches the endpoint.
 #[derive(Clone)]
-struct Gate {
+pub(super) struct Gate {
+    allowed_hosts: AllowedHosts,
     allowed_origins: Arc<[String]>,
     tokens: bool,
 }
 
 async fn checked(State(gate): State<Gate>, request: Request, next: Next) -> Response {
-    if let Err(refusal) = gate.check(request.headers()) {
+    if let Err(refusal) = gate.check(&request) {
         return refusal;
     }
     next.run(request).await
 }
 
 impl Gate {
-    /// The refusal of a request with these headers, if it gets one.
+    /// The gate of a server that binds `host`. A browser page may call from
+    /// `origins` and from those the operator names in the setting. With
+    /// `tokens` set, every request must carry a bearer token.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for a setting that is not valid.
+    pub(super) fn new(host: &str, mut origins: Vec<String>, tokens: bool) -> std::io::Result<Self> {
+        let setting = |name| std::env::var_os(name).unwrap_or_default();
+        origins.extend(named_origins(
+            &setting(ALLOWED_ORIGINS_ENV).to_string_lossy(),
+        ));
+        let named = setting(ALLOWED_HOSTS_ENV);
+        Ok(Self {
+            allowed_hosts: AllowedHosts::new(host, &origins, &named.to_string_lossy())?,
+            allowed_origins: origins.into(),
+            tokens,
+        })
+    }
+
+    /// The refusal of a request, if it gets one.
     // A refusal is the whole answer, and it is built at most once a request.
     #[allow(clippy::result_large_err)]
-    fn check(&self, headers: &HeaderMap) -> Result<(), Response> {
+    fn check(&self, request: &Request) -> Result<(), Response> {
+        let headers = request.headers();
+        if let Some(host) = self.allowed_hosts.refused(request.uri(), headers) {
+            tracing::warn!(
+                name: "mcp.http.host_refused",
+                { http.request.header.host = host.as_str() },
+                "request refused: the server does not go by this host name"
+            );
+            return Err(forbidden(&format!(
+                "Host {host:?} is not allowed: the operator names it in {ALLOWED_HOSTS_ENV}"
+            )));
+        }
         if let Some(origin) = self.refused_origin(headers) {
             tracing::warn!(
                 name: "mcp.http.origin_refused",

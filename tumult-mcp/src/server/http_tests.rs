@@ -12,6 +12,7 @@ use super::{serve, ServeOptions, Transport};
 const VIEWER_TOKEN: &str = "viewer-token-of-the-transport-tests-0123456789";
 const OPERATOR_TOKEN: &str = "operator-token-of-the-transport-tests-0123456789";
 const ORIGINS_ENV: &str = "TUMULT_MCP_ALLOWED_ORIGINS";
+const HOSTS_ENV: &str = "TUMULT_MCP_ALLOWED_HOSTS";
 const ALLOW_ENV: &str = "TUMULT_MCP_HTTP_ALLOW";
 
 const INITIALIZE: &str = r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"transport-test","version":"1.0.0"}}}"#;
@@ -62,6 +63,7 @@ async fn start(
     env.set("TUMULT_LAKE_PATH", home.path().join("lake.duckdb"));
     env.remove("TUMULT_DAEMON_URL");
     env.remove("TUMULT_MCP_TOKEN");
+    env.remove(HOSTS_ENV);
     env.remove("TUMULT_MCP_RATE_LIMIT_RPS");
     env.remove("TUMULT_MCP_RATE_LIMIT_BURST");
     match tokens {
@@ -532,14 +534,14 @@ async fn the_setting_allows_over_http_the_options_it_names_and_no_other() {
     }
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_name_the_setting_does_not_know_stops_the_start_over_http() {
+/// The error of a server over HTTP that `setting` with `value` stops.
+async fn refused_start(setting: &str, value: &str) -> String {
     let home = tempfile::tempdir().unwrap();
     let mut env = EnvGuard::lock();
     env.set("HOME", home.path());
     env.remove("TUMULT_MCP_TOKEN");
     env.remove("TUMULT_MCP_AUTH_CONFIG");
-    env.set(ALLOW_ENV, "never,always");
+    env.set(setting, value);
 
     let started = tokio::time::timeout(
         Duration::from_secs(5),
@@ -554,7 +556,21 @@ async fn a_name_the_setting_does_not_know_stops_the_start_over_http() {
     .await
     .expect("the server stops and does not serve");
 
-    let error = started.expect_err("an unknown name").to_string();
+    started
+        .expect_err("a setting that is not valid")
+        .to_string()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_name_the_setting_does_not_know_stops_the_start_over_http() {
+    let error = refused_start(ALLOW_ENV, "never,always").await;
     assert!(error.contains(ALLOW_ENV), "{error}");
     assert!(error.contains("'always'"), "{error}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_allowed_host_that_is_not_a_host_name_stops_the_start_over_http() {
+    let error = refused_start(HOSTS_ENV, "tumult-mcp,https://mcp.example.test").await;
+    assert!(error.contains(HOSTS_ENV), "{error}");
+    assert!(error.contains("https://mcp.example.test"), "{error}");
 }

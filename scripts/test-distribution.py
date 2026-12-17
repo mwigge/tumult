@@ -254,6 +254,35 @@ class DistributionTests(unittest.TestCase):
                     f"{folder} is not one of {kept}",
                 )
 
+    def test_tumult_mcp_answers_to_the_names_its_shipped_clients_use(self):
+        # The server refuses a request to a host name it does not know, so a
+        # deployment must name each one its own clients call it by.
+        manifest = (ROOT / "deploy/k8s/tumult-mcp.yaml").read_text()
+        tumult = ROOT / "docker/docker-compose.tumult.yml"
+        for settings, setting, clients in (
+            (
+                self.compose_service(DEMO, "tumult-mcp"),
+                r"^      TUMULT_MCP_ALLOWED_HOSTS: (.+)$",
+                (ROOT / "docker/docker-compose.labs.yml").read_text(),
+            ),
+            (
+                self.compose_service(tumult, "tumult-mcp"),
+                r"^      TUMULT_MCP_ALLOWED_HOSTS: (.+)$",
+                (ROOT / "docker/docker-compose.aqe.yml").read_text(),
+            ),
+            (
+                manifest,
+                r"- name: TUMULT_MCP_ALLOWED_HOSTS\n\s+value: (.+)$",
+                manifest,
+            ),
+        ):
+            called = set(re.findall(r"http://([\w.-]+):3100\b", clients))
+            with self.subTest(called=called):
+                self.assertTrue(called)
+                named = re.search(setting, settings, re.M)
+                self.assertIsNotNone(named, "no TUMULT_MCP_ALLOWED_HOSTS")
+                self.assertLessEqual(called, set(named[1].split(",")))
+
     def test_the_mcp_server_starts_in_its_workspace(self):
         # An older server has no setting: its workspace is the start folder.
         manifest = (ROOT / "deploy/k8s/tumult-mcp.yaml").read_text()
