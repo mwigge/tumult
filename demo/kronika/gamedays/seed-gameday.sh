@@ -3,13 +3,12 @@
 # the `dev` environment, and run one campaign that a second person approves.
 #
 # Why the binding: the daemon treats every unbound execution as tier T3, and
-# the approval queue cannot release a T3 run that an operator requested (the
-# autopilot gate never enacts it). An administrator must first review each
-# experiment's execution fingerprint and bind it. In this demo the seed is
-# that administrator: the four experiments are the shipped files in
+# an admin other than the one who asked for the run must approve each of
+# those. The demo has one admin, who launches the campaign. So the seed binds
+# the four experiments first: they are the shipped files in
 # demo/kronika/experiments, reviewed with this repository. The binding only
-# restores normal tiering (T1/T2 here); approvals still need a second person
-# (bob), and self-approval is still refused.
+# restores normal tiering (T1/T2 here): one other person (bob, an approver)
+# approves each step, and self-approval is still refused.
 #
 # Usage: seed-gameday.sh <api-base> <admin-auth-header> <approver-auth-header>
 # Env:   TUMULT_LAKE_PATH  daemon store path; the bindings file is written next

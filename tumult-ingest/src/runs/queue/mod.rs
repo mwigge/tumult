@@ -13,6 +13,7 @@ use tokio::sync::{mpsc, Semaphore};
 use tokio_util::sync::CancellationToken;
 use tumult_core::runner::ActivityExecutor;
 use tumult_core::types::Experiment;
+use tumult_lake::approvals::APPROVALS_REQUIRED;
 use tumult_lake::{approval_pin, ApprovalRequest, CanonicalPin, NewRun};
 
 use super::worker::{check_stored, check_stored_slos, process, sweep_expired_approvals};
@@ -132,7 +133,7 @@ pub enum DispatchError {
     /// Waiting queue is at capacity — retry before the approval TTL lapses.
     Full,
     /// The approval itself does not clear dispatch (reason included):
-    /// rejected, quorum short, consumed, or expired.
+    /// rejected, not approved, consumed, or expired.
     Approval(String),
     /// Reading or writing the store failed.
     Store(String),
@@ -418,7 +419,7 @@ impl RunQueue {
     }
 
     /// Persist a gated run (tier T1–T3): the run row waits in
-    /// `pending_approval` with its canonical pin, quorum and TTL recorded —
+    /// `pending_approval` with its canonical pin and TTL recorded, and
     /// nothing enters the worker channel until [`Self::dispatch_approved`]
     /// (T10, ADR-013). Returns the run id.
     ///
@@ -456,7 +457,7 @@ impl RunQueue {
             pin_hash: pin.clone(),
             env: request.env.clone(),
             target: request.target.clone(),
-            quorum_required: tier.quorum_required(),
+            quorum_required: APPROVALS_REQUIRED,
             requested_by: actor.clone().unwrap_or_else(|| "synthetic".into()),
             requested_at_ns: now,
             expires_at_ns: now + tier.ttl_ns(),
@@ -474,9 +475,8 @@ impl RunQueue {
             actor,
         };
         let detail = format!(
-            "tier {} quorum {} ttl {}h pin {}",
+            "tier {} ttl {}h pin {}",
             approval.tier,
-            approval.quorum_required,
             tier.ttl_ns() / 3_600_000_000_000,
             pin
         );

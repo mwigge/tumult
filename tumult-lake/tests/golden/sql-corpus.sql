@@ -2533,17 +2533,11 @@ UPDATE manual_experiments SET
 -- tumult-lake/src/sql/manual.rs:SUBMIT
 UPDATE manual_experiments SET status = 'submitted', attestation = ? WHERE id = ?;
 
--- tumult-lake/src/sql/manual.rs:COUNT_APPROVALS
-SELECT COUNT(*) FROM manual_signoffs WHERE subject_kind = 'record' AND subject_id = ? AND decision = 'approved';
-
 -- tumult-lake/src/sql/manual.rs:REVIEW
 UPDATE manual_experiments SET status = ?, reviewed_by = ?, reviewed_at_ns = ?, review_note = ? WHERE id = ?;
 
 -- tumult-lake/src/sql/manual.rs:COUNT_AUTHORED
 SELECT COUNT(*) FROM manual_experiment_audit WHERE experiment_id = ? AND changed_by = ? AND action IN ('create', 'edit', 'submit', 'attach');
-
--- tumult-lake/src/sql/manual.rs:COUNT_SIGNED
-SELECT COUNT(*) FROM manual_signoffs WHERE subject_kind = 'record' AND subject_id = ? AND signed_by = ?;
 
 -- tumult-lake/src/sql/manual.rs:INSERT_ATTACHMENT
 INSERT INTO evidence_attachments (

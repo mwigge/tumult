@@ -339,18 +339,15 @@ fn attachments(detail: &ManualDetail) -> Vec<Block> {
     blocks
 }
 
-/// The sign-offs, and how many the type of the record needs.
-fn signoffs(detail: &ManualDetail, house: &House<'_>) -> Vec<Block> {
-    let kind = text_or(&detail.experiment, "exercise_type", "exercise");
-    let required = house.params.required_signoffs(kind);
+/// The sign-offs, and how many a record needs.
+fn signoffs(detail: &ManualDetail) -> Vec<Block> {
     let approved = detail
         .signoffs
         .iter()
         .filter(|s| cell(s, "decision") == Some("approved"))
         .count();
-    let needed = usize::try_from(required).unwrap_or(usize::MAX);
     let mut blocks = vec![Block::Paragraph(format!(
-        "{} of the {needed} that a {kind} needs.",
+        "{}. A record needs one.",
         counted(approved, "approval", "approvals"),
     ))];
     if detail.signoffs.is_empty() {
@@ -494,7 +491,7 @@ pub fn build_dr_exercise(
     blocks.push(Block::H2("Attachments".into()));
     blocks.extend(attachments(&detail));
     blocks.push(Block::H2("Sign-offs".into()));
-    blocks.extend(signoffs(&detail, house));
+    blocks.extend(signoffs(&detail));
     blocks.push(Block::H2("Audit verify".into()));
     blocks.extend(audit(verdict.as_ref(), generated_at_ns));
     blocks.push(Block::Footnote(EVIDENCE_DISCLAIMER.into()));

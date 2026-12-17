@@ -269,9 +269,9 @@ services:
         # closed. See the header of the script.
         sh /incidents/seed-incidents.sh "$$API" "$$AUTH" || exit 1
         # GameDay: register the platform campaign, bind its four reviewed
-        # experiments to env dev (unbound executions are T3, which the
-        # approval queue cannot release), then run one campaign that admin
-        # launches and bob approves step by step. See the script header.
+        # experiments to env dev (unbound executions are T3, which an
+        # admin other than the launcher approves), then run one campaign that
+        # admin launches and bob approves step by step. See the script header.
         sh /gamedays/seed-gameday.sh "$$API" "$$AUTH" "$$BOB_AUTH"
         # SLOs: 14 days of made-up requests of api-worker and three SLOs on
         # them. admin saves them and bob activates two; the third stays a

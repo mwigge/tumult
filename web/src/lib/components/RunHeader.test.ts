@@ -35,13 +35,13 @@ const shown = (blockedHint: string | null) =>
     }).body;
 
 describe('the notice of a run that was just asked for', () => {
-    it('says the run starts once the quorum is met when an approval can release it', () => {
-        expect(shown(null)).toContain('the run starts once the quorum is met');
+    it('says the run starts once one person approves it', () => {
+        expect(shown(null)).toContain('the run starts once one person approves it');
     });
 
     it('says why no one can approve the run instead', () => {
         const html = shown('No one can approve this run.');
         expect(html).toContain('No one can approve this run.');
-        expect(html).not.toContain('the run starts once the quorum is met');
+        expect(html).not.toContain('the run starts once one person approves it');
     });
 });

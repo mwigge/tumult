@@ -10,7 +10,7 @@ use super::hash::{fetch_row, now_ns, reseal, status_of, ulid};
 use super::plans::{check_tested, fulfil, usable_plan, Tested};
 use super::{
     AttachmentKind, ExerciseDetail, LinkKind, ManualError, NewManualExperiment, Severity, SignOff,
-    SignOffDecision, SignOffOutcome, StepResult, TlptDetail,
+    SignOffDecision, StepResult, TlptDetail,
 };
 use crate::sql;
 use crate::{with_tx, StoreError, Writer};
@@ -376,9 +376,9 @@ impl Writer {
         })
     }
 
-    /// Verify a submitted record that needs one approval. The reviewer must
-    /// differ from the person who entered, edited, submitted or attached
-    /// its evidence (segregation of duties).
+    /// Verify a submitted record. The reviewer must differ from the person
+    /// who entered, edited, submitted or attached its evidence (segregation
+    /// of duties).
     ///
     /// # Errors
     /// As [`Self::sign_off_manual`].
@@ -393,7 +393,7 @@ impl Writer {
             note,
             decision: SignOffDecision::Approved,
         };
-        self.sign_off_manual(id, &sign_off, |_| 1).map(|_| ())
+        self.sign_off_manual(id, &sign_off)
     }
 
     /// Reject a submitted record (a review note is mandatory). The reviewer
@@ -407,27 +407,21 @@ impl Writer {
             note: Some(note),
             decision: SignOffDecision::Rejected,
         };
-        self.sign_off_manual(id, &sign_off, |_| 1).map(|_| ())
+        self.sign_off_manual(id, &sign_off)
     }
 
-    /// Sign off a submitted record. `required` gives the approvals an
-    /// exercise type needs (at least one). An approval that leaves approvals
-    /// missing keeps the record submitted; the last one verifies it and
-    /// fulfils its plan. A reject rejects it. Each sign-off is a
-    /// `manual_signoffs` row that signs the seal of the record and links the
-    /// sign-off before it, and an audit row.
+    /// Sign off a submitted record: one approval verifies it and fulfils its
+    /// plan, and a reject rejects it. A sign-off is a `manual_signoffs` row
+    /// that signs the seal of the record and links the sign-off before it,
+    /// and an audit row. A record that a version before 3.1.2 left with one
+    /// of two approvals is verified by the next one, of the same user or of
+    /// another.
     ///
     /// # Errors
     /// Returns `NotFound`, `WrongStatus` (not submitted), `SelfReview`
-    /// (the signer entered, edited, submitted or attached to the record),
-    /// `AlreadySigned`, or `Invalid` for an empty signer or a reject
-    /// without a note.
-    pub fn sign_off_manual(
-        &self,
-        id: &str,
-        sign_off: &SignOff<'_>,
-        required: impl Fn(&str) -> u32,
-    ) -> Result<SignOffOutcome, ManualError> {
+    /// (the signer entered, edited, submitted or attached to the record), or
+    /// `Invalid` for an empty signer or a reject without a note.
+    pub fn sign_off_manual(&self, id: &str, sign_off: &SignOff<'_>) -> Result<(), ManualError> {
         let approve = sign_off.decision == SignOffDecision::Approved;
         if !approve && sign_off.note.is_none_or(|n| n.trim().is_empty()) {
             return Err(ManualError::Invalid(
@@ -448,13 +442,6 @@ impl Writer {
             self.may_sign(id, &row, sign_off.by)?;
             let text = |k: &str| row.get(k).and_then(serde_json::Value::as_str);
             let seal = text("content_hash").unwrap_or_default().to_string();
-            let required = required(text("exercise_type").unwrap_or_default()).max(1);
-            let approved_before: i64 =
-                self.conn
-                    .query_row(sql::manual::COUNT_APPROVALS, params![id], |r| r.get(0))?;
-            let approvals = u32::try_from(approved_before)
-                .unwrap_or(u32::MAX)
-                .saturating_add(u32::from(approve));
             let signoff_id = insert_signoff(
                 &self.conn,
                 &NewSignoff {
@@ -467,29 +454,7 @@ impl Writer {
                     signed_hash: &seal,
                 },
             )?;
-            if approve && approvals < required {
-                append_audit(
-                    &self.conn,
-                    id,
-                    sign_off.by,
-                    "signoff",
-                    &serde_json::json!({
-                        "signoff_id": signoff_id,
-                        "decision": sign_off.decision.as_str(),
-                        "approvals": approvals,
-                        "required": required,
-                        "note": sign_off.note,
-                    }),
-                    Some(&seal),
-                    &seal,
-                )?;
-                return Ok(SignOffOutcome {
-                    status: status.clone(),
-                    approvals,
-                    required,
-                });
-            }
-            let to_status = if approve { "verified" } else { "rejected" };
+            let to_status = sign_off.decision.record_status();
             self.conn.execute(
                 sql::manual::REVIEW,
                 params![to_status, sign_off.by, now_ns(), sign_off.note, id],
@@ -514,17 +479,13 @@ impl Writer {
             if let Some(plan_id) = text("plan_id").filter(|_| approve) {
                 fulfil(&self.conn, plan_id, &row, sign_off.by)?;
             }
-            Ok(SignOffOutcome {
-                status: to_status.into(),
-                approvals,
-                required,
-            })
+            Ok(())
         })
     }
 
     /// Refuse `by` as a signer of record `id` (stored as `row`) when the
-    /// name is empty, when they entered, edited, submitted or attached to
-    /// the record, or when they signed it off before.
+    /// name is empty, or when they entered, edited, submitted or attached to
+    /// the record.
     fn may_sign(&self, id: &str, row: &serde_json::Value, by: &str) -> Result<(), ManualError> {
         if by.trim().is_empty() {
             return Err(ManualError::Invalid("reviewer must not be empty".into()));
@@ -540,12 +501,6 @@ impl Writer {
                 })?;
         if by == entered_by || contributed > 0 {
             return Err(ManualError::SelfReview);
-        }
-        let signed: i64 =
-            self.conn
-                .query_row(sql::manual::COUNT_SIGNED, params![id, by], |row| row.get(0))?;
-        if signed > 0 {
-            return Err(ManualError::AlreadySigned(by.to_string()));
         }
         Ok(())
     }

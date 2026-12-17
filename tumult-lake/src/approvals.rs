@@ -1,7 +1,7 @@
 //! Approval storage (schema v7): `approval_requests` pins one run to exactly
-//! one canonical content hash with a TTL and a quorum; `approval_decisions`
-//! holds one row per approver decision. T0 runs never gate and appear in
-//! neither table.
+//! one canonical content hash with a TTL; `approval_decisions` holds one row
+//! per approver decision. T0 runs never gate and appear in neither table.
+//! One approval releases a run ([`APPROVALS_REQUIRED`]).
 //!
 //! The same schema version extends `run_audit` with a per-run hash chain
 //! (`prev_hash` / `new_hash`), making the trail tamper-evident like
@@ -22,6 +22,14 @@ use sha2::{Digest, Sha256};
 use crate::error::{Refusal, StoreError};
 use crate::sql;
 use crate::{Reader, Writer};
+
+/// The approvals that release a gated run or verify a manual record: one,
+/// from another person than the one who asked for the run or wrote the
+/// record. A new request stores it as `quorum_required`. Versions before
+/// 3.1.2 stored 2 for tier T3. Such a request is released by one approval
+/// too, and keeps what it stored, so a report shows how an old run was
+/// approved.
+pub const APPROVALS_REQUIRED: i64 = 1;
 
 /// `approval_decisions.decision` values.
 pub mod decision {
@@ -107,6 +115,7 @@ pub struct ApprovalRequest {
     pub pin_hash: String,
     pub env: String,
     pub target: Option<String>,
+    /// [`APPROVALS_REQUIRED`].
     pub quorum_required: i64,
     pub requested_by: String,
     pub requested_at_ns: i64,
@@ -127,7 +136,7 @@ pub struct ApprovalDecision {
 impl Writer {
     /// Persist a gated run: the run row in `pending_approval` state, its
     /// approval request, and the `requested` audit event (carrying tier,
-    /// quorum, TTL and pin in `detail`), in one transaction. No work item is
+    /// TTL and pin in `detail`), in one transaction. No work item is
     /// queued — dispatch happens via the approval flow (T10).
     ///
     /// # Errors

@@ -105,18 +105,10 @@ pub(crate) const SUBMIT: &str =
     "UPDATE manual_experiments SET status = 'submitted', attestation = ? \
     WHERE id = ?";
 
-pub(crate) const COUNT_APPROVALS: &str =
-    "SELECT COUNT(*) FROM manual_signoffs WHERE subject_kind = 'record' \
-    AND subject_id = ? AND decision = 'approved'";
-
 pub(crate) const REVIEW: &str = "UPDATE manual_experiments SET status = ?, reviewed_by = ?, \
     reviewed_at_ns = ?, review_note = ? WHERE id = ?";
 
 pub(crate) const COUNT_AUTHORED: &str = "SELECT COUNT(*) FROM manual_experiment_audit WHERE experiment_id = ? AND changed_by = ? AND action IN ('create', 'edit', 'submit', 'attach')";
-
-pub(crate) const COUNT_SIGNED: &str =
-    "SELECT COUNT(*) FROM manual_signoffs WHERE subject_kind = 'record' \
-    AND subject_id = ? AND signed_by = ?";
 
 pub(crate) const INSERT_ATTACHMENT: &str = "INSERT INTO evidence_attachments (
        id, experiment_id, kind, uri, label, file_hash, added_by, added_at_ns
@@ -158,10 +150,8 @@ pub(super) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
         INSERT_DRAFT,
         UPDATE_DRAFT,
         SUBMIT,
-        COUNT_APPROVALS,
         REVIEW,
         COUNT_AUTHORED,
-        COUNT_SIGNED,
         INSERT_ATTACHMENT,
         INSERT_FILE,
         INSERT_IMPORT_BATCH
