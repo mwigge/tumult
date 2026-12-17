@@ -203,16 +203,88 @@ class DistributionTests(unittest.TestCase):
         argv = self.kubernetes_mcp_argv()
         self.assertEqual(argv[:3], ["/usr/bin/tini", "--", "tumult-mcp"])
 
-    def test_service_workspaces_are_persisted_and_writable(self):
+    def mcp_deployments(self):
+        """Each way tumult-mcp is shipped to run: its file, the home of the
+        server (the lake is in `.tumult` there), the workspace it sets and
+        the folders that are kept."""
         manifest = (ROOT / "deploy/k8s/tumult-mcp.yaml").read_text()
-        workdir = re.search(r"^\s+workingDir: (.+)$", manifest, re.M)
-        self.assertIsNotNone(workdir, "MCP writes journals in its working directory")
-        mounts = re.findall(r"mountPath: ([^ }]+)", manifest)
-        self.assertIn(workdir[1], mounts)
-        self.assertIn("/tmp", mounts)
+        value = r"- name: {}\n\s+value: (.+)$"
+        yield (
+            "deploy/k8s/tumult-mcp.yaml",
+            re.search(value.format("HOME"), manifest, re.M)[1],
+            re.search(value.format("TUMULT_MCP_WORKSPACE"), manifest, re.M),
+            re.findall(r"mountPath: ([^ }]+)", manifest),
+        )
         unit = (ROOT / "deploy/systemd/tumult-mcp.service").read_text()
-        state = re.search(r"^StateDirectory=(.+)$", unit, re.M)[1]
-        self.assertIn(f"WorkingDirectory=/var/lib/{state}", unit)
+        state = re.search(r"^StateDirectory=(.+)$", unit, re.M)[1].split()
+        yield (
+            "deploy/systemd/tumult-mcp.service",
+            re.search(r"^Environment=HOME=(.+)$", unit, re.M)[1],
+            re.search(r"^Environment=TUMULT_MCP_WORKSPACE=(.+)$", unit, re.M),
+            [f"/var/lib/{folder}" for folder in state],
+        )
+        for path in (DEMO, ROOT / "docker/docker-compose.tumult.yml"):
+            service = self.compose_service(path, "tumult-mcp")
+            yield (
+                path.relative_to(ROOT).as_posix(),
+                "/root",
+                re.search(r"^      TUMULT_MCP_WORKSPACE: (.+)$", service, re.M),
+                re.findall(r"^      - [^\s:]+:(/[^:\s]+)", service, re.M),
+            )
+
+    @staticmethod
+    def compose_service(path, name):
+        """The lines of one service of a compose file."""
+        text = path.read_text().split(f"\n  {name}:\n", 1)[1]
+        return re.split(r"^ {0,2}\S", text, maxsplit=1, flags=re.M)[0]
+
+    def test_each_deployment_gives_tumult_mcp_a_workspace_of_its_own(self):
+        # The tools read and write files in the workspace. `/` would be every
+        # file of the server, and the folder of the lake every evidence.
+        for name, home, workspace, kept in self.mcp_deployments():
+            with self.subTest(file=name):
+                self.assertIsNotNone(workspace, "no TUMULT_MCP_WORKSPACE")
+                folder, lake = Path(workspace[1]), Path(home) / ".tumult"
+                self.assertTrue(folder.is_absolute(), folder)
+                self.assertFalse(lake.is_relative_to(folder), folder)
+                self.assertFalse(folder.is_relative_to(lake), folder)
+                # A journal outlives the container or the service.
+                self.assertTrue(
+                    any(Path(path).is_relative_to(folder) for path in kept),
+                    f"{folder} is not one of {kept}",
+                )
+
+    def test_the_mcp_server_starts_in_its_workspace(self):
+        # An older server has no setting: its workspace is the start folder.
+        manifest = (ROOT / "deploy/k8s/tumult-mcp.yaml").read_text()
+        self.assertRegex(manifest, r"(?m)^\s+workingDir: /workspace$")
+        self.assertIn("/tmp", re.findall(r"mountPath: ([^ }]+)", manifest))
+        unit = (ROOT / "deploy/systemd/tumult-mcp.service").read_text()
+        workspace = re.search(r"TUMULT_MCP_WORKSPACE=(.+)$", unit, re.M)[1]
+        self.assertIn(f"\nWorkingDirectory={workspace}\n", unit)
+        image = (ROOT / "docker/Dockerfile.tumult-mcp").read_text()
+        self.assertRegex(image, r"(?m)^WORKDIR /workspace$")
+        # A container of the CLI image starts in `/`.
+        release = (ROOT / ".github/workflows/release.yml").read_text()
+        for line in release.splitlines():
+            if "TUMULT_MCP_TOKEN=" in line and " mcp serve " in line:
+                self.assertIn(" -w /workspace ", line)
+
+    def test_the_demo_names_only_files_tumult_mcp_has_in_its_workspace(self):
+        service = self.compose_service(DEMO, "tumult-mcp")
+        workspace = re.search(r"TUMULT_MCP_WORKSPACE: (.+)$", service, re.M)[1]
+        mounts = re.findall(r"^      - [^\s:]+:(/[^:\s]+)", service, re.M)
+        callers = {
+            "labs/engine/tour/lessons.py": r'^\w+_DIR = "(/[^"]+)"$',
+            "scripts/slo-dora-check.py": r'^\w+ = "(/[^"]+\.(?:toon|json))"$',
+        }
+        for caller, named in callers.items():
+            paths = re.findall(named, (ROOT / caller).read_text(), re.M)
+            self.assertGreaterEqual(len(paths), 2, caller)
+            for path in map(Path, paths):
+                with self.subTest(file=caller, path=path.as_posix()):
+                    self.assertTrue(path.is_relative_to(workspace))
+                    self.assertTrue(any(path.is_relative_to(m) for m in mounts))
 
     def test_daemon_packages_script_plugins_and_network_helper(self):
         image = (ROOT / "docker/Dockerfile.tumultd").read_text()

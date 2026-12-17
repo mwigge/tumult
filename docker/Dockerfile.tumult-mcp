@@ -10,11 +10,15 @@
 # In CI the base is the GHCR image from the previous job:
 #   --build-arg BASE=ghcr.io/mwigge/tumult:1.0.0
 #
-# Run:
-#   docker run -e TUMULT_MCP_TOKEN=... -p 3100:3100 tumult-mcp
+# Run, with the experiments of this folder in the workspace of the server:
+#   docker run -e TUMULT_MCP_TOKEN=... -p 3100:3100 -v "$PWD:/workspace" tumult-mcp
 
 ARG BASE=tumult
 FROM ${BASE}
+
+# The server takes its start folder as the workspace, unless
+# TUMULT_MCP_WORKSPACE names another: the tools read and write files there only.
+WORKDIR /workspace
 
 # tini comes from the base image and stays PID 1, as in the CLI image.
 ENTRYPOINT ["/usr/bin/tini", "--", "tumult-mcp"]

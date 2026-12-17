@@ -251,7 +251,7 @@ class SloDoraCheckTests(unittest.TestCase):
             {
                 "experiment_path": "/demo/kronika/experiments/api-worker-jobs-slo.toon",
                 "slo_paths": ["/demo/kronika/slos/jobs-availability.json"],
-                "journal_path": "/journals/api-worker-jobs-slo.journal.toon",
+                "journal_path": "/demo/journals/api-worker-jobs-slo.journal.toon",
                 "force": True,
                 "format": "toon",
             },

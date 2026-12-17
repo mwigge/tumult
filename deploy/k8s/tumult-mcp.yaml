@@ -36,13 +36,18 @@ spec:
           # No command: the image entrypoint runs tini as PID 1, then
           # tumult-mcp. The args replace the image CMD.
           args: ["--transport", "http", "--host", "0.0.0.0", "--port", "3100"]
-          workingDir: /home/tumult/.tumult
+          # The tools read and write files in the workspace only: the
+          # experiments you put there and the journals of their runs. It is a
+          # volume of its own, apart from the one that holds the lake.
+          workingDir: /workspace
           ports:
             - { name: mcp, containerPort: 3100 }
             - { name: health, containerPort: 3101 }
           env:
             - name: HOME
               value: /home/tumult
+            - name: TUMULT_MCP_WORKSPACE
+              value: /workspace
             - name: TUMULT_MCP_TOKEN # REQUIRED — server refuses non-loopback HTTP without it
               valueFrom:
                 secretKeyRef: { name: tumult-mcp-token, key: token }
@@ -65,10 +70,13 @@ spec:
             limits: { cpu: "1", memory: "1Gi" }
           volumeMounts:
             - { name: store, mountPath: /home/tumult/.tumult }
+            - { name: workspace, mountPath: /workspace }
             - { name: tmp, mountPath: /tmp }
       volumes:
         - name: store
           persistentVolumeClaim: { claimName: tumult-store }
+        - name: workspace
+          persistentVolumeClaim: { claimName: tumult-workspace }
         - name: tmp
           emptyDir: { sizeLimit: 256Mi }
 ---
@@ -90,3 +98,12 @@ spec:
   accessModes: ["ReadWriteOnce"]
   resources:
     requests: { storage: 5Gi }
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: tumult-workspace
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests: { storage: 1Gi }
