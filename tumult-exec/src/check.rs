@@ -10,9 +10,10 @@ use tumult_core::engine::{
     build_config_env, build_secret_env, check_definition, flatten_secrets, EngineError,
 };
 use tumult_core::types::{Experiment, Provider};
+use tumult_plugin::arguments::{check_arguments, refuse_operator_settings};
 use tumult_plugin::discovery::DiscoveredPlugin;
 use tumult_plugin::executor::{build_env_vars, check_script_path, validate_arguments};
-use tumult_plugin::native::NativeExecutorRegistry;
+use tumult_plugin::native::{NativeArgs, NativeExecutorRegistry};
 
 use crate::ProviderExecutor;
 
@@ -130,8 +131,10 @@ fn steps_that_cannot_run(
         .filter_map(|(owner, provider)| {
             let fault = match provider {
                 Provider::Native {
-                    plugin, function, ..
-                } => native_fault(native, plugin, function),
+                    plugin,
+                    function,
+                    arguments,
+                } => native_fault(native, plugin, function, arguments),
                 Provider::Script {
                     plugin,
                     function,
@@ -171,25 +174,34 @@ fn executor_of(experiment: &Experiment) -> ProviderExecutor {
     ProviderExecutor::with_injected_env(env)
 }
 
-fn native_fault(native: &NativeExecutorRegistry, plugin: &str, function: &str) -> Option<String> {
+/// What stops a native step from starting: its plugin or function is
+/// unknown, or one of its arguments is a setting of the operator.
+fn native_fault(
+    native: &NativeExecutorRegistry,
+    plugin: &str,
+    function: &str,
+    arguments: &NativeArgs,
+) -> Option<String> {
     let Some(executor) = native.get(plugin) else {
         return Some(format!(
             "unknown native plugin '{plugin}' (available: {})",
             native.plugin_names().join(", ")
         ));
     };
-    if executor.functions().contains(&function) {
-        return None;
+    if !executor.functions().contains(&function) {
+        return Some(format!(
+            "unknown function '{plugin}::{function}' (available: {})",
+            executor.functions().join(", ")
+        ));
     }
-    Some(format!(
-        "unknown function '{plugin}::{function}' (available: {})",
-        executor.functions().join(", ")
-    ))
+    refuse_operator_settings(plugin, arguments.keys())
+        .err()
+        .map(|refused| format!("{plugin}::{function}: {refused}"))
 }
 
 /// What stops a script step from starting: its plugin or function is
 /// unknown, its script is missing or outside the plugin folder, or the
-/// executor refuses the names of `arguments`, the arguments it gets.
+/// executor refuses one of `arguments`, the arguments it gets.
 fn script_fault(
     scripts: &[DiscoveredPlugin],
     plugin: &str,
@@ -215,7 +227,9 @@ fn script_fault(
         ));
     };
     check_script_path(&found.root.join(script), &found.root)
-        .and_then(|()| check_argument_names(arguments))
+        .and_then(|()| check_argument_names(&arguments))
+        .map_err(|refused| refused.to_string())
+        .and_then(|()| check_arguments(plugin, &arguments).map_err(|refused| refused.to_string()))
         .err()
         .map(|refused| format!("{plugin}::{function}: {refused}"))
 }
@@ -224,9 +238,9 @@ fn script_fault(
 /// starts. The names go into a map of one fixed order first, so a refusal
 /// names the same two arguments every time.
 fn check_argument_names(
-    arguments: HashMap<String, String>,
+    arguments: &HashMap<String, String>,
 ) -> Result<(), tumult_plugin::executor::ExecutorError> {
-    let mut sorted: Vec<(String, String)> = arguments.into_iter().collect();
+    let mut sorted: Vec<(String, String)> = arguments.clone().into_iter().collect();
     sorted.sort();
     let ordered: HashMap<String, String, BuildHasherDefault<DefaultHasher>> =
         sorted.into_iter().collect();

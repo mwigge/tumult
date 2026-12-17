@@ -1,0 +1,251 @@
+use std::collections::{BTreeSet, HashMap};
+use std::path::PathBuf;
+
+use tumult_test_utils::EnvGuard;
+
+use super::*;
+
+/// A temporary home with no folder for files named by the operator.
+struct Home {
+    env: EnvGuard,
+    dir: tempfile::TempDir,
+}
+
+impl Home {
+    fn new() -> Self {
+        let mut env = EnvGuard::lock();
+        let dir = tempfile::tempdir().unwrap();
+        env.set("HOME", dir.path()).remove(FILES_DIR);
+        Self { env, dir }
+    }
+
+    /// The path `name` in the home, with every link followed.
+    fn path(&self, name: &str) -> PathBuf {
+        self.dir.path().canonicalize().unwrap().join(name)
+    }
+}
+
+fn arguments(pairs: &[(&str, &str)]) -> HashMap<String, String> {
+    pairs
+        .iter()
+        .map(|(name, value)| ((*name).to_string(), (*value).to_string()))
+        .collect()
+}
+
+/// What a step of `tumult-db-postgres` gets for the backup file `value`.
+fn backup_path(value: &str) -> Result<String, ArgumentRefused> {
+    let given = arguments(&[("backup_path", value)]);
+    arguments_of_a_step("tumult-db-postgres", &given)
+        .map(|mut got| got.remove("backup_path").unwrap())
+}
+
+/// What a step of `tumult-loadtest` gets for the k6 output `value`.
+fn k6_out(value: &str) -> Result<String, ArgumentRefused> {
+    let given = arguments(&[("k6_out", value)]);
+    arguments_of_a_step("tumult-loadtest", &given).map(|mut got| got.remove("k6_out").unwrap())
+}
+
+#[test]
+fn an_argument_has_one_rule_and_its_name_is_in_small_letters() {
+    let names: BTreeSet<(&str, &str)> = ARGUMENT_RULES
+        .iter()
+        .map(|rule| (rule.plugin, rule.argument))
+        .collect();
+
+    assert_eq!(names.len(), ARGUMENT_RULES.len(), "a rule is there twice");
+    for (_, argument) in names {
+        assert_eq!(argument, argument.to_lowercase());
+    }
+}
+
+#[test]
+fn the_refusal_of_a_setting_names_the_argument_and_the_variable() {
+    let given = arguments(&[("K6_Binary", "/usr/bin/secret"), ("k6_vus", "3")]);
+
+    let refused = refuse_operator_settings("tumult-loadtest", given.keys()).unwrap_err();
+
+    assert_eq!(
+        refused.to_string(),
+        "invalid argument `K6_Binary`: only the operator names what this plugin starts. Remove it \
+         from the experiment, and set TUMULT_K6_BINARY in the environment of Tumult"
+    );
+}
+
+#[test]
+fn a_setting_of_one_plugin_is_a_plain_argument_of_another() {
+    let given = arguments(&[("k6_binary", "x"), ("image", "y")]);
+
+    assert_eq!(refuse_operator_settings("other", given.keys()), Ok(()));
+    assert_eq!(arguments_of_a_step("other", &given), Ok(given));
+}
+
+#[test]
+fn an_argument_with_no_rule_and_an_empty_file_stay_as_they_are() {
+    let home = Home::new();
+    let given = arguments(&[("pg_database", "/orders"), ("backup_path", "")]);
+
+    let got = arguments_of_a_step("tumult-db-postgres", &given);
+
+    assert_eq!(got, Ok(given));
+    assert!(!home.path(".tumult").exists(), "no step named a file");
+}
+
+#[test]
+fn a_file_gets_its_full_path_in_a_folder_that_only_the_user_reads() {
+    let home = Home::new();
+    let expected = home.path(".tumult/files/db/orders.dump");
+
+    assert_eq!(
+        backup_path("db/orders.dump").unwrap(),
+        expected.display().to_string()
+    );
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let folder = std::fs::metadata(home.path(".tumult/files")).unwrap();
+        assert_eq!(folder.permissions().mode() & 0o777, 0o700);
+    }
+}
+
+#[test]
+fn a_path_inside_the_folder_may_be_written_in_full_or_with_dots() {
+    let home = Home::new();
+    let folder = home.path(".tumult/files");
+    std::fs::create_dir_all(folder.join("db")).unwrap();
+    let dump = folder.join("orders.dump").display().to_string();
+
+    for value in [dump.as_str(), "./orders.dump", "db/../orders.dump"] {
+        assert_eq!(backup_path(value).as_deref(), Ok(dump.as_str()), "{value}");
+    }
+}
+
+#[test]
+fn the_folder_itself_is_no_file_for_a_step() {
+    let home = Home::new();
+    std::fs::create_dir_all(home.path(".tumult/files/db")).unwrap();
+
+    for value in [".", "db/.."] {
+        let refused = backup_path(value).unwrap_err();
+        assert_eq!(
+            refused.to_string(),
+            "invalid argument `backup_path`: it must name a file inside the folder for files. The \
+             operator sets that folder in TUMULT_FILES_DIR (default: ~/.tumult/files)"
+        );
+    }
+}
+
+#[test]
+fn an_empty_name_of_the_folder_reads_as_no_name() {
+    let mut home = Home::new();
+    home.env.set(FILES_DIR, "");
+
+    let path = backup_path("orders.dump").unwrap();
+
+    let expected = home.path(".tumult/files/orders.dump");
+    assert_eq!(path, expected.display().to_string());
+}
+
+#[test]
+fn a_folder_the_operator_names_from_the_current_folder_works() {
+    let mut home = Home::new();
+    home.env.set(FILES_DIR, "target/a-folder-that-is-not-there");
+
+    let folder = files_folder().unwrap();
+
+    assert!(folder.is_absolute(), "{folder:?}");
+    assert!(inside(&folder, "orders.dump").is_some());
+}
+
+#[test]
+fn a_file_is_refused_when_no_variable_names_a_folder() {
+    let mut home = Home::new();
+    home.env.remove("HOME");
+
+    let refused = backup_path("orders.dump").unwrap_err();
+
+    assert_eq!(
+        refused.to_string(),
+        "invalid argument `backup_path`: there is no folder for files: the operator must set \
+         TUMULT_FILES_DIR or HOME"
+    );
+}
+
+#[test]
+fn a_folder_that_cannot_be_made_refuses_the_file() {
+    let mut home = Home::new();
+    std::fs::write(home.path("a-file"), "").unwrap();
+    home.env.set(FILES_DIR, home.path("a-file/files"));
+
+    let refused = backup_path("orders.dump").unwrap_err();
+
+    assert_eq!(refused.argument, "backup_path");
+    let reason = "the folder for files (TUMULT_FILES_DIR) cannot be made: ";
+    assert!(refused.reason.starts_with(reason), "{refused}");
+}
+
+#[test]
+fn an_output_that_writes_a_file_writes_it_in_the_folder() {
+    let home = Home::new();
+    let path = home.path(".tumult/files/load.json").display().to_string();
+
+    assert_eq!(k6_out("json=load.json"), Ok(format!("json={path}")));
+    assert_eq!(k6_out("csv=load.json"), Ok(format!("csv={path}")));
+}
+
+#[test]
+fn an_output_that_writes_no_file_stays_as_it_is() {
+    let home = Home::new();
+    for value in ["cloud", "json", "influxdb=http://localhost:8086/k6"] {
+        assert_eq!(k6_out(value).as_deref(), Ok(value));
+    }
+    assert!(!home.path(".tumult").exists(), "no output named a file");
+}
+
+#[test]
+fn an_output_that_can_write_another_file_is_refused() {
+    let _home = Home::new();
+    for value in [
+        "csv",
+        "csv=fileName=load.csv",
+        "csv=a,b",
+        "json=a=b",
+        "web-dashboard=export=page.html",
+        "cloudy",
+        "=x",
+    ] {
+        let refused = k6_out(value).unwrap_err().to_string();
+        assert_eq!(
+            refused,
+            "invalid argument `k6_out`: it must be json= or csv= and a plain file name, or one of \
+             cloud, experimental-opentelemetry, experimental-prometheus-rw, influxdb, json, \
+             opentelemetry. The operator can name another output in TUMULT_K6_OUT",
+            "{value}"
+        );
+    }
+    let refused = k6_out("json=/orders.json").unwrap_err();
+    assert!(refused.reason.contains(FILES_DIR), "{refused}");
+}
+
+#[test]
+fn a_check_refuses_the_files_a_step_would_and_makes_no_folder() {
+    let home = Home::new();
+    let check = |pairs: &[(&str, &str)]| check_arguments("tumult-db-postgres", &arguments(pairs));
+
+    assert_eq!(check(&[("ledger_path", "orders.ledger")]), Ok(()));
+    assert!(!home.path(".tumult").exists(), "a check only reads");
+
+    let refused = check(&[("ledger_path", "/orders.ledger")]).unwrap_err();
+    assert_eq!(refused.argument, "ledger_path");
+    let refused = check(&[("backup_path", "../orders.dump"), ("pg_port", "${PORT}")]).unwrap_err();
+    assert_eq!(refused.argument, "backup_path");
+}
+
+#[test]
+fn a_check_leaves_a_value_that_is_not_filled_yet_to_the_step() {
+    let _home = Home::new();
+    let unfilled = arguments(&[("k6_out", "${OUT}"), ("k6_pidfile", "/tmp/${NAME}.pid")]);
+
+    assert_eq!(check_arguments("tumult-loadtest", &unfilled), Ok(()));
+    let refused = check_arguments("tumult-loadtest", &arguments(&[("k6_binary", "${K6}")]));
+    assert_eq!(refused.unwrap_err().argument, "k6_binary");
+}
