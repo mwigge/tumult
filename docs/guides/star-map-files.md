@@ -8,10 +8,10 @@ summary: "Put teams, functions, workloads and dependencies on the Star Map with 
 
 # Star Map from files
 
-Some parts of the [Star Map](star-map.md) come from files you keep: your
-teams and functions in `org.yaml`, your Kubernetes manifests and a
-topology file. Each edge they give has the source `declared`. This page
-shows each file, what it adds and how to load it.
+Some parts of the [Star Map](star-map.md) come from files you keep. Each
+edge they give has the source `declared`.
+
+![C4 container view: org.yaml and the manifests on disk, the org file reload every 60 s, the write API for org and topology files, and the lake the Star Map reads](../images/3.0/diagrams/c4-2-star-map-data.svg)
 
 | File | Adds | Load it | Shows |
 |---|---|---|---|
@@ -23,8 +23,7 @@ shows each file, what it adds and how to load it.
 
 ## The org file
 
-The file is `KRONIKA_ORG_FILE`, or `org.yaml` next to the lake file. The
-map reads three parts of it:
+The file is `KRONIKA_ORG_FILE`, or `org.yaml` next to the lake file.
 
 | Part | On the map |
 |---|---|
@@ -43,34 +42,28 @@ assignments:
     entities: ["cif-0002", "cif-0004"]                   # ict.entity.id values
 ```
 
-The owner of an entity is the first of these that names one:
-
-1. `ict.entity.owner` on telemetry;
-2. the `assignments` of `org.yaml`;
-3. the `org_unit` of the function in the register;
-4. the owner of its experiments.
+The owner of an entity is the first that names one: `ict.entity.owner` on
+telemetry, the `assignments`, the `org_unit` of the function, the owner of
+its experiments.
 
 ### Check a file and load it at once
 
-Check a file before you put it in place. `tumult org check` reads it with
-the two parsers of the daemon, the org tree and the function register. It
-opens no lake, so it works next to a running daemon.
+`tumult org check` reads a file with the parsers of the daemon. It opens
+no lake, so it works next to a running daemon.
 
 ```text
 $ tumult org check demo/kronika/org.yaml
 demo/kronika/org.yaml is valid: 9 units, 4 assignments, 6 functions
 ```
 
-A file with an error exits `1` with the reason, such as
-`function 'cif-0042': org unit 'platform/x' is not in the hierarchy`.
-A warning goes to stderr, and the file is still valid. The
-[DORA score](dora-score.md#fields-for-the-register-of-information) lists
-the fields the register of information checks.
+An error exits `1` with the reason, such as
+`function 'cif-0042': org unit 'platform/x' is not in the hierarchy`. A
+warning goes to stderr. The fields the register checks are in the
+[DORA score](dora-score.md#fields-for-the-register-of-information).
 
-Then put the file in place. The daemon reads it again every minute
-(`KRONIKA_REGISTER_RELOAD_INTERVAL`; `off` reads it at start only), so no
-restart is needed. Or skip the wait: an admin sends the file to the
-daemon.
+The daemon reads the file again every minute
+(`KRONIKA_REGISTER_RELOAD_INTERVAL`; `off` reads it at start only). To skip
+the wait, an admin sends it:
 
 ```bash
 curl -X POST --data-binary @org.yaml \
@@ -85,22 +78,19 @@ curl -X POST --data-binary @org.yaml \
 | `403` | The caller is not an admin, or is an admin with environment scopes | Nothing |
 | `409` | The org file is read-only, as in the demo, or is not there | Nothing |
 
-A file with an error is refused as a whole, and the log says
-`org file refused` with the reason. The units, owners and functions of
-the last valid file stay in force. When there is none, as at start, the
-units of the refused file are used if they are valid on their own, else
-the tree is empty.
+A refused file changes nothing: the log says `org file refused`, and the
+last valid file stays in force. With none, as at start, the units of the
+refused file are used if they are valid alone, else the tree is empty.
 
 <!-- Screenshot to come: docs/images/3.1.2/screenshots/terminal-org-check.png, tumult org check demo/kronika/org.yaml and its one line of output. -->
 
 ### Functions
 
-The `functions` of the same file are the register of the
+The `functions` are the register of the
 [DORA score](dora-score.md#declare-your-functions). Each active function
-is an entity on the map with its tier, also when it sends no telemetry. It
-shows as declared, and as a gap when nothing tests it. A function needs
-its legal entity in `legal_entities`, and its `org_unit` must be a path of
-the `nodes`.
+is an entity on the map, also with no telemetry, and a gap when nothing
+tests it. It needs its legal entity in `legal_entities`, and an `org_unit`
+that is a path of the `nodes`.
 
 | Key | Example | On the map |
 |---|---|---|
@@ -110,8 +100,7 @@ the `nodes`.
 | `test_plan` | `[{kind: dr, interval_days: 90}]` | how often the systems of `services` need a DR test. A late test is a risk |
 | `retired: true` | | none: the function leaves the map and the score, and keeps its id in the register |
 
-A worked example from the demo: the function `cif-0002` (Messaging) in
-`demo/kronika/org.yaml` gives these edges, all `declared`:
+The demo function `cif-0002` (Messaging) gives these edges:
 
 | Edge | Why |
 |---|---|
@@ -119,15 +108,14 @@ A worked example from the demo: the function `cif-0002` (Messaging) in
 | `svc:message-queue\|implements\|ent:cif-0002` | `message-queue*` matches a service of the demo topology |
 | `svc:config-service\|implements\|ent:cif-0002` | `config-service*` matches a service of the demo topology |
 
-The demo leaves `cif-0005` (session-cache) out of every assignment, so the
-map shows it under the unassigned unit.
+`cif-0005` is in no assignment, so it shows under the unassigned unit.
 
 ## Workloads
 
-Put the manifests under `KRONIKA_MANIFESTS_DIR`. Each build reads every
-`.yaml` and `.yml` file there: a Deployment, StatefulSet or DaemonSet is a
-workload, `wl:<namespace>/<kind>/<name>`. Its labels name its system,
-environment and entity. From `demo/kronika/manifests/workloads.yaml`:
+Each build reads every `.yaml` and `.yml` file under
+`KRONIKA_MANIFESTS_DIR`. A Deployment, StatefulSet or DaemonSet is a
+workload, `wl:<namespace>/<kind>/<name>`. From
+`demo/kronika/manifests/workloads.yaml`:
 
 ```yaml
 apiVersion: apps/v1
@@ -150,19 +138,14 @@ metadata:
 | `app`, or `app.kubernetes.io/name` | `runs_on` from `svc:api-worker` to `wl:demo/deployment/api-worker`, when that service is on the map. Else `runs_on` comes from the component, else from the system |
 | `ict.entity.id` | `ent:cif-0001`, which the system, the component and the service implement |
 
-A service whose spans name the namespace and the deployment
-(`k8s.namespace.name`, `k8s.deployment.name`) runs on the workload too,
-with the source `telemetry`.
-
-A node that only a manifest names says in its drawer: "Known from a
-declaration only; not seen in telemetry."
+A service whose spans carry `k8s.namespace.name` and `k8s.deployment.name`
+runs on the workload too, with the source `telemetry`.
 
 ![The drawer of a system that only a manifest names](../images/3.0/screenshots/starmap-data-declared.png)
 
 ## Topology and coverage gaps
 
-A topology file declares which service depends on which. It gives the
-`depends_on` edges. Every system a demo experiment tests is a service in
+A topology file gives the `depends_on` edges. From
 `demo/kronika/topology.toml`:
 
 ```toml
@@ -173,11 +156,9 @@ tier = "service"
 owner = "runtime-team"
 ```
 
-While tumultd runs, an admin sends the file to the daemon. It checks the
-file as the command does and replaces the whole declared topology. The
-answer has the counts of `services` and `dependencies`. A file with an
-error is `400` with the reason, and nothing changes. The caller needs the
-Admin role and no environment scopes.
+While tumultd runs, an admin with no environment scopes sends it. It
+replaces the whole declared topology and answers with the counts of
+`services` and `dependencies`; an error is `400` and changes nothing.
 
 ```bash
 curl -X POST --data-binary @topology.toml \
@@ -185,33 +166,31 @@ curl -X POST --data-binary @topology.toml \
   "$TUMULT_DAEMON_URL/api/topology"
 ```
 
-Two commands write the lake file themselves, not through tumultd. A lake
-has one writer: while tumultd runs, both stop at once with an error that
-says the lake is in use. Stop tumultd first, then start it again:
+These two commands write the lake themselves, so stop tumultd first: a
+lake has [one writer](../operate/lake.md#one-writer-per-lake).
 
 ```sh
 tumult topology import topology.toml
 tumult chaosgraph coverage-gaps --refresh
 ```
 
-Both write `TUMULT_LAKE_PATH`, or `~/.tumult/lake.duckdb`. Add `--store`
-when tumultd keeps its lake somewhere else. The keys of a topology file
-are on [ChaosGraph and topology](chaosgraph.md#declare-your-topology).
+Add `--store` when the lake is not at `TUMULT_LAKE_PATH`. The keys of a
+topology file are on
+[ChaosGraph and topology](chaosgraph.md#declare-your-topology).
 
 ### Suggest a topology
 
-To start a topology file from what the spans show, ask for a suggestion.
-It keeps the declared topology and adds each call between services that it
-does not declare, with a comment that counts the calls:
+A suggestion keeps the declared topology and adds each call between
+services the spans show, with a count. Calls to external peers are left
+out.
 
 ```sh
 tumult topology suggest --output suggested.toml   # asks the daemon at TUMULT_DAEMON_URL
 ```
 
-Read the file, keep what is true, then import it as above. Until then the
-map shows none of it: nothing suggested is on the map. Calls to external
-peers are left out, since an import would make each one a service. More
-in [ChaosGraph and topology](chaosgraph.md#suggest-it-from-the-calls).
+Keep what is true, then import it. Nothing suggested is on the map until
+then. More in
+[ChaosGraph and topology](chaosgraph.md#suggest-it-from-the-calls).
 
 ## Next
 
