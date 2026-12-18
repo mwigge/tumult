@@ -44,7 +44,7 @@ pub fn cmd_tools_allow_step<S: BuildHasher>(
     };
     let mut file = read_policy_file(&path)?;
     let added_by = std::env::var("USER").ok().filter(|user| !user.is_empty());
-    let mut added = 0;
+    let before = file.allow_steps.len();
     for step in steps {
         let Some(entry) = AllowedStep::exactly(step) else {
             continue;
@@ -57,9 +57,8 @@ pub fn cmd_tools_allow_step<S: BuildHasher>(
             reason: reason.map(str::to_string),
             ..entry
         });
-        added += 1;
     }
-    if added == 0 {
+    if file.allow_steps.len() == before {
         crate::outln!(
             "The tool policy {} allows activity '{activity}' already.",
             path.display()

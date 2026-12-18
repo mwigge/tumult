@@ -116,8 +116,15 @@ fn a_lab_lesson_run_through_the_cli_is_refused() {
 }
 
 /// `tumult` with `args` in the lab; the exit, stdout and stderr.
+/// The user name of the admin who writes an entry.
+const ADMIN: &str = "lab-admin";
+
 fn tumult(lab: &Lab, args: &[&str]) -> (bool, String, String) {
-    let output = lab.tumult(args);
+    let output = lab
+        .command(args)
+        .env("USER", ADMIN)
+        .output()
+        .expect("run tumult");
     (
         output.status.success(),
         String::from_utf8_lossy(&output.stdout).into_owned(),
@@ -344,6 +351,8 @@ fn allow_step_writes_the_values_a_run_fills_in_once_and_for_the_owner_only() {
         "write-a-file",
         "--var",
         &format!("name={MARK}"),
+        "--reason",
+        "the lab writes its mark",
     ];
 
     let (first, said, _) = tumult(&lab, &allow);
@@ -374,6 +383,11 @@ fn allow_step_writes_the_values_a_run_fills_in_once_and_for_the_owner_only() {
         file.allow_steps[0].arguments,
         [lab.path(MARK).display().to_string()]
     );
+    assert_eq!(
+        file.allow_steps[0].reason.as_deref(),
+        Some("the lab writes its mark")
+    );
+    assert_eq!(file.allow_steps[0].added_by.as_deref(), Some(ADMIN));
     let mode = std::fs::metadata(&policy).unwrap().permissions().mode();
     assert_eq!(mode & 0o777, 0o600);
     assert!(output.status.success(), "{}", fatal_error(&output.stderr));
