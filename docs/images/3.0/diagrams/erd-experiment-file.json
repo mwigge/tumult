@@ -1,0 +1,450 @@
+{
+  "schema_version": 1,
+  "diagram_type": "erd",
+  "meta": {
+    "title": "The parts of an experiment file",
+    "output": "erd-experiment-file.html",
+    "quality_profile": "showcase",
+    "locale": "en",
+    "repository": {
+      "url": "https://github.com/mwigge/tumult",
+      "revision": "890d93bb2f82e6cac31c95e0eb1664f4267f8a16"
+    }
+  },
+  "layout": {
+    "mode": "grid",
+    "gapX": 80,
+    "gapY": 48
+  },
+  "entities": [
+    {
+      "id": "target",
+      "label": "target",
+      "row": 1,
+      "col": 0,
+      "attributes": [
+        {
+          "name": "system",
+          "type": "text"
+        },
+        {
+          "name": "technology",
+          "type": "text"
+        },
+        {
+          "name": "environment",
+          "type": "text"
+        },
+        {
+          "name": "criticality",
+          "type": "text"
+        },
+        {
+          "name": "namespace",
+          "type": "text"
+        },
+        {
+          "name": "version",
+          "type": "text"
+        }
+      ],
+      "sources": [
+        {
+          "path": "tumult-core/src/types/definition.rs",
+          "line": 405,
+          "end_line": 434
+        }
+      ],
+      "sublabel": "the system under test"
+    },
+    {
+      "id": "experiment",
+      "label": "experiment",
+      "row": 1,
+      "col": 1,
+      "attributes": [
+        {
+          "name": "title",
+          "type": "text"
+        },
+        {
+          "name": "kind",
+          "type": "chaos, dr, ..."
+        },
+        {
+          "name": "rto_target_s",
+          "type": "seconds"
+        },
+        {
+          "name": "rpo_target_s",
+          "type": "seconds"
+        },
+        {
+          "name": "blast_radius",
+          "type": "text"
+        },
+        {
+          "name": "max_concurrent_faults",
+          "type": "number"
+        },
+        {
+          "name": "configuration",
+          "type": "map"
+        },
+        {
+          "name": "secrets",
+          "type": "map"
+        }
+      ],
+      "sources": [
+        {
+          "path": "tumult-core/src/types/definition.rs",
+          "line": 449,
+          "end_line": 528
+        }
+      ],
+      "sublabel": "one .toon file",
+      "tag": "root",
+      "width": 250
+    },
+    {
+      "id": "nfr",
+      "label": "nfr objective",
+      "row": 1,
+      "col": 2,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "text"
+        },
+        {
+          "name": "kind",
+          "type": "latency, rto, ..."
+        },
+        {
+          "name": "metric",
+          "type": "text"
+        },
+        {
+          "name": "operator",
+          "type": "lte, gte, eq"
+        },
+        {
+          "name": "threshold",
+          "type": "number"
+        },
+        {
+          "name": "criticality",
+          "type": "blocking, major, minor"
+        },
+        {
+          "name": "slo",
+          "type": "SLO id"
+        }
+      ],
+      "sources": [
+        {
+          "path": "tumult-core/src/types/definition.rs",
+          "line": 371,
+          "end_line": 402
+        }
+      ],
+      "sublabel": "a number to meet",
+      "width": 280
+    },
+    {
+      "id": "hypothesis",
+      "label": "steady_state_hypothesis",
+      "row": 2,
+      "col": 0,
+      "attributes": [
+        {
+          "name": "title",
+          "type": "text"
+        },
+        {
+          "name": "probes",
+          "type": "list of steps"
+        }
+      ],
+      "sources": [
+        {
+          "path": "tumult-core/src/types/definition.rs",
+          "line": 70,
+          "end_line": 79
+        }
+      ],
+      "sublabel": "what healthy is"
+    },
+    {
+      "id": "activity",
+      "label": "step (activity)",
+      "row": 3,
+      "col": 1,
+      "attributes": [
+        {
+          "name": "name",
+          "type": "text"
+        },
+        {
+          "name": "activity_type",
+          "type": "action, probe"
+        },
+        {
+          "name": "provider",
+          "type": "object"
+        },
+        {
+          "name": "tolerance",
+          "type": "object"
+        },
+        {
+          "name": "pause_before_s",
+          "type": "seconds"
+        },
+        {
+          "name": "pause_after_s",
+          "type": "seconds"
+        },
+        {
+          "name": "background",
+          "type": "true, false"
+        },
+        {
+          "name": "label_selector",
+          "type": "map"
+        }
+      ],
+      "sources": [
+        {
+          "path": "tumult-core/src/types/definition.rs",
+          "line": 18,
+          "end_line": 46
+        }
+      ],
+      "sublabel": "in method, rollbacks, probes",
+      "width": 250
+    },
+    {
+      "id": "provider",
+      "label": "provider",
+      "row": 4,
+      "col": 0,
+      "attributes": [
+        {
+          "name": "type",
+          "type": "process, script, native"
+        },
+        {
+          "name": "path",
+          "type": "program"
+        },
+        {
+          "name": "plugin",
+          "type": "name"
+        },
+        {
+          "name": "function",
+          "type": "name"
+        },
+        {
+          "name": "arguments",
+          "type": "list or map"
+        },
+        {
+          "name": "env",
+          "type": "map"
+        },
+        {
+          "name": "timeout_s",
+          "type": "seconds"
+        }
+      ],
+      "sources": [
+        {
+          "path": "tumult-core/src/types/target.rs",
+          "line": 50,
+          "end_line": 87
+        }
+      ],
+      "sublabel": "how the step runs",
+      "width": 250
+    },
+    {
+      "id": "regulatory",
+      "label": "regulatory",
+      "row": 0,
+      "col": 1,
+      "attributes": [
+        {
+          "name": "frameworks",
+          "type": "list"
+        },
+        {
+          "name": "requirements",
+          "type": "id, description, evidence"
+        },
+        {
+          "name": "tester",
+          "type": "name, kind"
+        },
+        {
+          "name": "scenarios",
+          "type": "plan scenario ids"
+        }
+      ],
+      "sources": [
+        {
+          "path": "tumult-core/src/types/definition.rs",
+          "line": 296,
+          "end_line": 367
+        }
+      ],
+      "sublabel": "the evidence it gives",
+      "width": 310
+    },
+    {
+      "id": "guard",
+      "label": "guard",
+      "row": 2,
+      "col": 2,
+      "attributes": [
+        {
+          "name": "name",
+          "type": "text"
+        },
+        {
+          "name": "probe",
+          "type": "one step"
+        },
+        {
+          "name": "min_breaches",
+          "type": "number, 1"
+        }
+      ],
+      "sources": [
+        {
+          "path": "tumult-core/src/types/definition.rs",
+          "line": 82,
+          "end_line": 109
+        }
+      ],
+      "sublabel": "stops an unsafe run"
+    },
+    {
+      "id": "tolerance",
+      "label": "tolerance",
+      "row": 4,
+      "col": 2,
+      "attributes": [
+        {
+          "name": "type",
+          "type": "exact, range, regex, number"
+        },
+        {
+          "name": "value",
+          "type": "exact"
+        },
+        {
+          "name": "from, to",
+          "type": "range"
+        },
+        {
+          "name": "pattern",
+          "type": "regex"
+        }
+      ],
+      "sources": [
+        {
+          "path": "tumult-core/src/types/target.rs",
+          "line": 115,
+          "end_line": 130
+        }
+      ],
+      "sublabel": "what a probe must read",
+      "width": 270
+    }
+  ],
+  "relationships": [
+    {
+      "from": "experiment",
+      "to": "target",
+      "label": "target",
+      "fromCardinality": "one",
+      "toCardinality": "one",
+      "toOptional": true
+    },
+    {
+      "from": "experiment",
+      "to": "nfr",
+      "label": "nfr",
+      "fromCardinality": "one",
+      "toCardinality": "many",
+      "toOptional": true
+    },
+    {
+      "from": "experiment",
+      "to": "hypothesis",
+      "label": "steady_state_hypothesis",
+      "fromCardinality": "one",
+      "toCardinality": "one",
+      "toOptional": true
+    },
+    {
+      "from": "experiment",
+      "to": "activity",
+      "label": "method, rollbacks",
+      "fromCardinality": "one",
+      "toCardinality": "many",
+      "toOptional": true
+    },
+    {
+      "from": "hypothesis",
+      "to": "activity",
+      "label": "probes",
+      "fromCardinality": "one",
+      "toCardinality": "many",
+      "toOptional": true
+    },
+    {
+      "from": "activity",
+      "to": "provider",
+      "label": "provider",
+      "fromCardinality": "one",
+      "toCardinality": "one",
+      "toOptional": false
+    },
+    {
+      "from": "activity",
+      "to": "tolerance",
+      "label": "tolerance",
+      "fromCardinality": "one",
+      "toCardinality": "one",
+      "toOptional": true
+    },
+    {
+      "from": "experiment",
+      "to": "regulatory",
+      "label": "regulatory",
+      "fromCardinality": "one",
+      "toCardinality": "one",
+      "toOptional": true
+    },
+    {
+      "from": "experiment",
+      "to": "guard",
+      "label": "guards",
+      "fromCardinality": "one",
+      "toCardinality": "many",
+      "toOptional": true
+    },
+    {
+      "from": "guard",
+      "to": "activity",
+      "label": "probe",
+      "fromCardinality": "one",
+      "toCardinality": "one",
+      "toOptional": false
+    }
+  ]
+}
