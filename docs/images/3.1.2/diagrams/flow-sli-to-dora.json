@@ -1,0 +1,169 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "From SLI to DORA",
+    "output": "flow-sli-to-dora.html",
+    "quality_profile": "showcase",
+    "locale": "en",
+    "repository": {
+      "url": "https://github.com/mwigge/tumult",
+      "revision": "4c40dc0e4680ccfd725f5c95ac56d5e4f505afb2"
+    },
+    "legend": {
+      "entries": {
+        "frontend": {
+          "label": "Web page or API"
+        },
+        "backend": {
+          "label": "Tumult step"
+        },
+        "security": {
+          "label": "Check or limit"
+        },
+        "database": {
+          "label": "Stored data"
+        },
+        "cloud": {
+          "label": "File for a reader"
+        }
+      }
+    }
+  },
+  "lanes": [
+    {
+      "id": "measure",
+      "label": "Measure"
+    },
+    {
+      "id": "test",
+      "label": "Test"
+    },
+    {
+      "id": "evidence",
+      "label": "Evidence"
+    }
+  ],
+  "mainPath": [
+    "sli",
+    "slo",
+    "advice",
+    "run",
+    "journal",
+    "slopage",
+    "dora",
+    "exports"
+  ],
+  "nodes": [
+    {
+      "id": "sli",
+      "lane": "measure",
+      "col": 0,
+      "type": "backend",
+      "label": "1. Pick an SLI",
+      "sublabel": "what users feel"
+    },
+    {
+      "id": "slo",
+      "lane": "measure",
+      "col": 1,
+      "type": "frontend",
+      "label": "2. Set an SLO",
+      "sublabel": "target, window, budget"
+    },
+    {
+      "id": "advice",
+      "lane": "test",
+      "col": 1,
+      "type": "security",
+      "label": "Test advice",
+      "sublabel": "room, care, protect, freeze"
+    },
+    {
+      "id": "run",
+      "lane": "test",
+      "col": 2,
+      "type": "backend",
+      "label": "3. Test it",
+      "sublabel": "slo: id in an objective"
+    },
+    {
+      "id": "journal",
+      "lane": "test",
+      "col": 3,
+      "type": "database",
+      "label": "4. Read the evidence",
+      "sublabel": "band at start, budget burned"
+    },
+    {
+      "id": "slopage",
+      "lane": "evidence",
+      "col": 3,
+      "type": "frontend",
+      "label": "5. SLO page",
+      "sublabel": "Tests of this SLO"
+    },
+    {
+      "id": "dora",
+      "lane": "evidence",
+      "col": 4,
+      "type": "frontend",
+      "label": "5. DORA view",
+      "sublabel": "Art. 24 and 25"
+    },
+    {
+      "id": "exports",
+      "lane": "evidence",
+      "col": 5,
+      "type": "cloud",
+      "label": "6. Export for DORA",
+      "sublabel": "B_06.01, OSCAL, R6"
+    }
+  ],
+  "edges": [
+    {
+      "id": "sli-slo",
+      "from": "sli",
+      "to": "slo",
+      "variant": "emphasis"
+    },
+    {
+      "id": "slo-advice",
+      "from": "slo",
+      "to": "advice",
+      "label": "error budget",
+      "variant": "emphasis"
+    },
+    {
+      "id": "advice-run",
+      "from": "advice",
+      "to": "run",
+      "label": "a test the band allows",
+      "variant": "emphasis"
+    },
+    {
+      "id": "run-journal",
+      "from": "run",
+      "to": "journal",
+      "variant": "emphasis"
+    },
+    {
+      "id": "journal-slopage",
+      "from": "journal",
+      "to": "slopage",
+      "variant": "emphasis"
+    },
+    {
+      "id": "slopage-dora",
+      "from": "slopage",
+      "to": "dora",
+      "variant": "emphasis"
+    },
+    {
+      "id": "dora-exports",
+      "from": "dora",
+      "to": "exports",
+      "variant": "emphasis"
+    }
+  ]
+}
