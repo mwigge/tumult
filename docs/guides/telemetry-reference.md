@@ -8,10 +8,92 @@ summary: "Spans, attributes, metrics and the ingest limits"
 
 # Telemetry reference
 
-The spans, attributes, events and metrics a run emits, and the limits of
-the daemon's ingest. For setup, see [Observability setup](observability-setup.md).
-The meaning of each `resilience.*` attribute is in the
+What a run sends over OpenTelemetry, and where the daemon stores it. For
+setup, see [Observability setup](observability-setup.md). The meaning of
+each `resilience.*` attribute is in the
 [metadata standard](../resilience-metadata-standard.md).
+
+## Where each signal lands
+
+![Where the telemetry of a run lands: logs link to spans by trace and span id, spans link to the experiment of the run by experiment_id, metric points name the experiment](../images/3.0/diagrams/erd-telemetry-tables.svg)
+
+| Signal | Lake table | Links to |
+|---|---|---|
+| Traces | `spans`: one row a span | `experiments` by `experiment_id`; `logs` by `trace_id` and `span_id` |
+| Logs | `logs`: one row a record | The span it was written in, by `trace_id` and `span_id` |
+| Metrics: counters and sums | `metric_sums` | The experiment by `experiment_name`, when the point has one |
+| Metrics: gauges | `metric_gauges` | As `metric_sums` |
+| Metrics: histograms | `metric_histograms`, with `bucket_counts` and `explicit_bounds` | As `metric_sums` |
+
+The ingest lifts a few attributes into their own columns, so a query can
+filter on them. Every other attribute stays in a map: `span_attrs`,
+`log_attrs` or `attrs`, and `resource_attrs`.
+
+| Column of `spans` | Read from | Falls back to |
+|---|---|---|
+| `service_name`, `service_version` | The resource: `service.name`, `service.version` | `service_name` is empty |
+| `experiment_id` | The span: `resilience.experiment.id` | The same key on the resource |
+| `experiment_name` | The span: `resilience.experiment.name`, then `resilience.experiment.title` | The same keys on the resource |
+| `outcome_status`, `hypothesis_met`, `recovery_time_s` | `resilience.outcome.status`, `.hypothesis_met`, `.recovery_time_s` | none |
+| `fault_type`, `fault_subtype`, `fault_severity`, `blast_radius` | `resilience.fault.type`, `.subtype`, `.severity`, `.blast_radius` | none |
+| `target_system`, `target_technology` | `resilience.target.system`, `.technology` | The same keys on the resource |
+| `target_environment` | `resilience.target.environment` | The resource: that key, then `deployment.environment.name`, then `deployment.environment` |
+| `plugin_name` | `resilience.fault.plugin`, then `resilience.plugin.name` | none |
+
+A metric point fills `experiment_name` from `resilience.experiment.name`,
+`outcome_status` from `resilience.outcome.status`, and `plugin_name` as a
+span does. It has no column for
+the environment: the `resilience.target.environment` of its resource stays
+in `resource_attrs`, and the environment scopes read it there.
+
+### Example: a root span and the row it makes
+
+A runner sends this root span. Its resource has `service.name` `tumult`
+and `service.version` `2.18.0`.
+
+| Field of the span | Value |
+|---|---|
+| name | `resilience.experiment` |
+| trace id, span id | 16 bytes of `0xab`, 8 bytes of `0xcd` |
+| start, end | `1774980000000000000`, `1774980300000000000` |
+| status | `Ok` |
+| `resilience.experiment.id` | `exp-1` |
+| `resilience.experiment.name` | `pg-failover` |
+| `resilience.outcome.status` | `completed` |
+| `resilience.outcome.hypothesis_met` | `true` |
+| `resilience.outcome.recovery_time_s` | `12.5` |
+| `resilience.fault.type` | `termination` |
+| `resilience.target.system` | `database` |
+| `resilience.estimate.rationale` | `primary restart is fast` |
+
+The daemon writes one row to `spans`:
+
+| Column | Value |
+|---|---|
+| `ts_ns` | `1774980000000000000` |
+| `trace_id` | `abababababababababababababababab` |
+| `span_id` | `cdcdcdcdcdcdcdcd` |
+| `span_name`, `span_kind`, `status_code` | `resilience.experiment`, `Internal`, `Ok` |
+| `duration_ns` | `300000000000`: end minus start, 300 s |
+| `service_name`, `service_version` | `tumult`, `2.18.0` |
+| `experiment_id`, `experiment_name` | `exp-1`, `pg-failover` |
+| `outcome_status`, `hypothesis_met`, `recovery_time_s` | `completed`, `true`, `12.5` |
+| `fault_type`, `target_system` | `termination`, `database` |
+| `span_attrs` | `{resilience.estimate.rationale: primary restart is fast}`: the one key no column takes |
+
+Read the runs back with the view `run_roots`, which keeps the root span of
+each run:
+
+```bash
+tumult analyze --query "SELECT experiment_id, experiment_name, outcome_status, recovery_time_s
+  FROM run_roots WHERE target_system = 'database'"
+```
+
+The view `run_completions` keeps the newest `experiment.completed` log
+record of each run. The [SQL guide](../reference/sql-guide.md) shows the
+rules of the lake that read them.
+
+<!-- Screenshot to come: docs/images/3.1.2/screenshots/trace-run-root-span.png, the Traces page with the trace of one run open: the root span resilience.experiment and its children, with the attributes of the root span. -->
 
 ## Spans
 
@@ -40,28 +122,15 @@ resilience.experiment                 root, from the runner
     └── resilience.analytics.export
 ```
 
-After the method, the runner watches for recovery: it reads the probes of
-the hypothesis on the recovery interval until they pass or the recovery
-window ends. Each read is a `resilience.probe` span right under the root.
-A hypothesis with no probe has no recovery watch.
-
-`resilience.analytics.ingest` is in the trace of the run only when the CLI
-writes a local lake. With `TUMULT_DAEMON_URL`, the daemon stores the
-journal, and its `resilience.analytics.ingest` span is in a trace of
-`tumultd`, not of the run.
-
-With a `load` block, `resilience.load` opens after the first hypothesis
-and ends before the second. The method steps and the probe samples of
-that time are its children. Without a load, the method steps hang under
-the root.
-
-A script plugin gets `TRACEPARENT` and `TRACESTATE`, so the spans of the
-script become children of `script.execute`. With telemetry off, there is
-no span and no `TRACEPARENT`.
-
-Over MCP, `tumult_run_experiment` makes the run a child of the server's
-`mcp.tool.call` span. The server reads no `traceparent` from the caller,
-so the trace starts at the tool call.
+| Case | What the trace shows |
+|---|---|
+| The recovery watch | After the method, the runner reads the hypothesis probes on the recovery interval until they pass or the window ends. Each read is a `resilience.probe` span right under the root. No hypothesis probe, no watch |
+| A `load` block | `resilience.load` opens after the first hypothesis and ends before the second. The method steps and the probe samples of that time hang under it. Without a load they hang under the root |
+| The CLI writes a local lake | `resilience.analytics.ingest` is in the trace of the run |
+| The run sends to the daemon (`TUMULT_DAEMON_URL`) | The daemon stores the journal. Its `resilience.analytics.ingest` span is in a trace of `tumultd`, not of the run |
+| A script plugin | The script gets `TRACEPARENT` and `TRACESTATE`, so its spans become children of `script.execute` |
+| Telemetry is off | No span, and no `TRACEPARENT` |
+| A run over MCP | `tumult_run_experiment` makes the run a child of the `mcp.tool.call` span of the server. The server reads no `traceparent` from the caller, so the trace starts at the tool call |
 
 ## Attributes
 
