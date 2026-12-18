@@ -1,0 +1,315 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "Four ways to copy data out of the lake",
+    "output": "model-data-portability.html",
+    "quality_profile": "showcase",
+    "locale": "en",
+    "repository": {
+      "url": "https://github.com/mwigge/tumult",
+      "revision": "890d93bb2f82e6cac31c95e0eb1664f4267f8a16"
+    },
+    "legend": {
+      "entries": {
+        "database": {
+          "label": "Database file"
+        },
+        "backend": {
+          "label": "Tumult step"
+        },
+        "cloud": {
+          "label": "Folder or file"
+        },
+        "messagebus": {
+          "label": "Background job"
+        }
+      }
+    }
+  },
+  "lanes": [
+    {
+      "id": "src",
+      "label": "Live lake"
+    },
+    {
+      "id": "step",
+      "label": "Copy step"
+    },
+    {
+      "id": "out",
+      "label": "What you get"
+    },
+    {
+      "id": "back",
+      "label": "Bring back"
+    }
+  ],
+  "mainPath": [
+    "lake",
+    "backup",
+    "bfolder",
+    "restore"
+  ],
+  "nodes": [
+    {
+      "id": "lake",
+      "lane": "src",
+      "col": 1,
+      "type": "database",
+      "label": "Live lake",
+      "sublabel": "lake.duckdb, schema v34",
+      "sources": [
+        {
+          "path": "tumult-lake/src/schema/mod.rs",
+          "line": 210,
+          "end_line": 210
+        }
+      ]
+    },
+    {
+      "id": "backup",
+      "lane": "step",
+      "col": 1,
+      "type": "backend",
+      "label": "tumult store backup",
+      "sublabel": "writers stopped",
+      "sources": [
+        {
+          "path": "tumult-lake/src/backup.rs",
+          "line": 88,
+          "end_line": 135
+        },
+        {
+          "path": "tumult-cli/src/commands/store.rs",
+          "line": 183,
+          "end_line": 210
+        }
+      ]
+    },
+    {
+      "id": "upg",
+      "lane": "step",
+      "col": 0,
+      "type": "backend",
+      "label": "Open by a newer build",
+      "sublabel": "copy, then upgrade",
+      "sources": [
+        {
+          "path": "tumult-lake/src/backup.rs",
+          "line": 238,
+          "end_line": 262
+        }
+      ]
+    },
+    {
+      "id": "job",
+      "lane": "step",
+      "col": 2,
+      "type": "messagebus",
+      "label": "Lake export",
+      "sublabel": "POST /api/lake/export, daily job",
+      "sources": [
+        {
+          "path": "tumult-lake/src/lake.rs",
+          "line": 267,
+          "end_line": 300
+        },
+        {
+          "path": "tumultd/src/lake_jobs.rs",
+          "line": 15,
+          "end_line": 30
+        }
+      ]
+    },
+    {
+      "id": "sexp",
+      "lane": "step",
+      "col": 3,
+      "type": "backend",
+      "label": "tumult store export",
+      "sublabel": "runs and their evidence",
+      "sources": [
+        {
+          "path": "tumult-cli/src/commands/store.rs",
+          "line": 33,
+          "end_line": 80
+        }
+      ]
+    },
+    {
+      "id": "bfolder",
+      "lane": "out",
+      "col": 1,
+      "type": "cloud",
+      "label": "Backup folder",
+      "sublabel": "store.duckdb, manifest.json",
+      "sources": [
+        {
+          "path": "tumult-lake/src/backup.rs",
+          "line": 25,
+          "end_line": 41
+        }
+      ]
+    },
+    {
+      "id": "copy",
+      "lane": "out",
+      "col": 0,
+      "type": "cloud",
+      "label": "Upgrade copy",
+      "sublabel": "lake.duckdb.v33-to-v34.bak",
+      "sources": [
+        {
+          "path": "tumult-lake/src/backup.rs",
+          "line": 238,
+          "end_line": 246
+        }
+      ]
+    },
+    {
+      "id": "arch",
+      "lane": "out",
+      "col": 2,
+      "type": "cloud",
+      "label": "Portable archive",
+      "sublabel": "_meta.json, Parquet per table",
+      "sources": [
+        {
+          "path": "tumult-lake/src/lake.rs",
+          "line": 1,
+          "end_line": 12
+        },
+        {
+          "path": "tumult-lake/src/lake.rs",
+          "line": 201,
+          "end_line": 222
+        }
+      ]
+    },
+    {
+      "id": "pq",
+      "lane": "out",
+      "col": 3,
+      "type": "cloud",
+      "label": "Parquet of runs",
+      "sublabel": "6 files",
+      "sources": [
+        {
+          "path": "tumult-cli/src/commands/store.rs",
+          "line": 33,
+          "end_line": 38
+        }
+      ]
+    },
+    {
+      "id": "restore",
+      "lane": "back",
+      "col": 1,
+      "type": "backend",
+      "label": "tumult store restore",
+      "sublabel": "into a new file",
+      "sources": [
+        {
+          "path": "tumult-lake/src/backup.rs",
+          "line": 155,
+          "end_line": 230
+        }
+      ]
+    },
+    {
+      "id": "older",
+      "lane": "back",
+      "col": 0,
+      "type": "backend",
+      "label": "Older build",
+      "sublabel": "opens the copy",
+      "sources": [
+        {
+          "path": "tumult-lake/src/backup.rs",
+          "line": 250,
+          "end_line": 262
+        }
+      ]
+    },
+    {
+      "id": "import",
+      "lane": "back",
+      "col": 3,
+      "type": "backend",
+      "label": "tumult import",
+      "sublabel": "into another store",
+      "sources": [
+        {
+          "path": "tumult-cli/src/commands/store.rs",
+          "line": 93,
+          "end_line": 125
+        }
+      ]
+    }
+  ],
+  "edges": [
+    {
+      "id": "l-b",
+      "from": "lake",
+      "to": "backup",
+      "variant": "emphasis"
+    },
+    {
+      "id": "l-u",
+      "from": "lake",
+      "to": "upg"
+    },
+    {
+      "id": "l-j",
+      "from": "lake",
+      "to": "job",
+      "variant": "dashed",
+      "role": "async"
+    },
+    {
+      "id": "l-s",
+      "from": "lake",
+      "to": "sexp"
+    },
+    {
+      "id": "b-f",
+      "from": "backup",
+      "to": "bfolder",
+      "label": "with credentials",
+      "variant": "emphasis"
+    },
+    {
+      "id": "u-c",
+      "from": "upg",
+      "to": "copy"
+    },
+    {
+      "id": "j-a",
+      "from": "job",
+      "to": "arch",
+      "label": "no credentials"
+    },
+    {
+      "id": "s-p",
+      "from": "sexp",
+      "to": "pq"
+    },
+    {
+      "id": "f-r",
+      "from": "bfolder",
+      "to": "restore",
+      "variant": "emphasis"
+    },
+    {
+      "id": "c-o",
+      "from": "copy",
+      "to": "older"
+    },
+    {
+      "id": "p-i",
+      "from": "pq",
+      "to": "import"
+    }
+  ]
+}
