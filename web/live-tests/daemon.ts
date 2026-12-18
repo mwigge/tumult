@@ -1,7 +1,7 @@
 // A real daemon for the tests of Krönika: `tumultd` with a home and a lake
 // of its own, on ports of the loopback that are free.
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -45,6 +45,10 @@ export async function startDaemon(
 ): Promise<Daemon> {
     const home = mkdtempSync(join(tmpdir(), 'tumult-live-'));
     if (org) writeFileSync(join(home, 'org.yaml'), org);
+    // The tool policy file the operator names is there before the daemon
+    // starts; allowSteps adds the entries.
+    mkdirSync(join(home, '.tumult'), { mode: 0o755 });
+    writeFileSync(join(home, '.tumult', 'tools.toon'), '', { mode: 0o600 });
     const env = (more: Record<string, string> = {}) => ({
         PATH: process.env.PATH ?? '',
         HOME: home,
