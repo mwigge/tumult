@@ -506,12 +506,12 @@ fn allow_step_finds_a_guard_by_either_name_and_a_control_by_its_name() {
              type: regex\n        pattern: \"^ok$\"\n    min_breaches: 2\n\
              controls[1]:\n  - name: note\n    provider:\n      {}\n",
             step("printf", "act"),
-            step("echo", "note"),
+            step("cat", "note"),
         ),
     )
     .expect("experiment");
-    let entries = |activity: &str| {
-        let policy = lab.path(&format!("{activity}.toon"));
+    let entries_in = |file: &str, activity: &str| {
+        let policy = lab.path(&format!("{file}.toon"));
         let (ok, said, err) = tumult(
             &lab,
             &[
@@ -531,10 +531,17 @@ fn allow_step_finds_a_guard_by_either_name_and_a_control_by_its_name() {
             .map(|entry| (entry.program, entry.arguments))
             .collect::<Vec<_>>()
     };
+    let entries = |activity: &str| entries_in(activity, activity);
     let program = |name: &str, word: &str| (name.to_string(), vec![word.to_string()]);
 
     assert_eq!(entries("watch"), [program("cat", "state")]);
     assert_eq!(entries("watch-read"), [program("cat", "state")]);
-    assert_eq!(entries("note"), [program("echo", "note")]);
+    assert_eq!(entries("note"), [program("cat", "note")]);
     assert_eq!(entries("act"), [program("printf", "act")]);
+    // Two steps of one program with other arguments are two entries.
+    entries_in("both", "watch");
+    assert_eq!(
+        entries_in("both", "note"),
+        [program("cat", "state"), program("cat", "note")]
+    );
 }
