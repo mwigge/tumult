@@ -1,30 +1,23 @@
 use super::*;
-use crate::handler::test_support::stub_runtime;
+use crate::handler::test_support::{meta_with_authorization, stub_runtime};
 use crate::handler::{McpAuth, TumultHandler};
-use rust_mcp_sdk::mcp_server::ServerHandler;
-use rust_mcp_sdk::schema::{
-    PaginatedMeta, PaginatedRequestParams, ReadResourceContent, ReadResourceMeta,
-    ReadResourceRequestParams,
-};
+use rmcp::model::{PaginatedRequestParams, ReadResourceRequestParams};
 
 fn open_handler(root: &std::path::Path) -> TumultHandler {
     TumultHandler::with_auth(root.to_path_buf(), McpAuth::none())
 }
 
 fn read_params(uri: &str) -> ReadResourceRequestParams {
-    ReadResourceRequestParams {
-        meta: None,
-        uri: uri.into(),
-    }
+    ReadResourceRequestParams::new(uri)
 }
 
-fn contents_text(result: &rust_mcp_sdk::schema::ReadResourceResult) -> (&str, Option<&str>) {
+fn contents_text(result: &ReadResourceResult) -> (&str, Option<&str>) {
     assert_eq!(result.contents.len(), 1, "exactly one contents item");
     match &result.contents[0] {
-        ReadResourceContent::TextResourceContents(text) => {
-            (text.text.as_str(), text.mime_type.as_deref())
-        }
-        ReadResourceContent::BlobResourceContents(_) => panic!("expected text contents"),
+        ResourceContents::TextResourceContents {
+            text, mime_type, ..
+        } => (text.as_str(), mime_type.as_deref()),
+        other => panic!("expected text contents: {other:?}"),
     }
 }
 
@@ -58,7 +51,7 @@ async fn list_resources_classifies_kinds_with_consistent_mime_types() {
         .handle_list_resources_request(None, stub_runtime())
         .await
         .unwrap();
-    let by_uri: std::collections::HashMap<&str, &rust_mcp_sdk::schema::Resource> = result
+    let by_uri: std::collections::HashMap<&str, &Resource> = result
         .resources
         .iter()
         .map(|r| (r.uri.as_str(), r))
@@ -174,10 +167,7 @@ async fn list_resources_paginates_beyond_page_size() {
 
     let second = handler
         .handle_list_resources_request(
-            Some(PaginatedRequestParams {
-                cursor: Some(cursor),
-                meta: None,
-            }),
+            Some(PaginatedRequestParams::default().with_cursor(Some(cursor))),
             stub_runtime(),
         )
         .await
@@ -201,10 +191,7 @@ async fn list_resources_rejects_invalid_cursor() {
 
     let err = handler
         .handle_list_resources_request(
-            Some(PaginatedRequestParams {
-                cursor: Some("not-a-cursor!!".into()),
-                meta: None,
-            }),
+            Some(PaginatedRequestParams::default().with_cursor(Some("not-a-cursor!!".into()))),
             stub_runtime(),
         )
         .await
@@ -352,34 +339,17 @@ async fn resources_enforce_bearer_auth_like_tools() {
     assert!(err.message.contains("Unauthorized"), "got: {err}");
 
     // Correct bearer via _meta.authorization: both succeed.
-    let mut extra = serde_json::Map::new();
-    extra.insert(
-        "authorization".into(),
-        serde_json::Value::String("Bearer resource-secret".into()),
-    );
+    let meta = meta_with_authorization("Bearer resource-secret");
+    let mut params = PaginatedRequestParams::default();
+    params.meta = Some(meta.clone());
     let list = handler
-        .handle_list_resources_request(
-            Some(PaginatedRequestParams {
-                cursor: None,
-                meta: Some(PaginatedMeta {
-                    progress_token: None,
-                    extra: Some(extra.clone()),
-                }),
-            }),
-            stub_runtime(),
-        )
+        .handle_list_resources_request(Some(params), stub_runtime())
         .await
         .expect("authorized list must succeed");
     assert!(!list.resources.is_empty());
     handler
         .handle_read_resource_request(
-            ReadResourceRequestParams {
-                meta: Some(ReadResourceMeta {
-                    progress_token: None,
-                    extra: Some(extra),
-                }),
-                uri: "tumult://journal/journal.toon".into(),
-            },
+            read_params("tumult://journal/journal.toon").with_meta(meta),
             stub_runtime(),
         )
         .await

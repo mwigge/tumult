@@ -1,6 +1,6 @@
 //! Opaque base64 pagination cursor for `resources/list`.
 
-use rust_mcp_sdk::schema::RpcError;
+use rmcp::ErrorData;
 
 const BASE64_ALPHABET: &[u8; 64] =
     b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -33,12 +33,12 @@ pub(super) fn encode_cursor(offset: usize) -> String {
 ///
 /// # Errors
 ///
-/// Returns an invalid-params [`RpcError`] for anything that is not the
+/// Returns an invalid-params [`ErrorData`] for anything that is not the
 /// base64 encoding of a decimal offset (per the MCP spec, invalid cursors
 /// are protocol errors).
-pub(super) fn decode_cursor(cursor: &str) -> Result<usize, RpcError> {
+pub(super) fn decode_cursor(cursor: &str) -> Result<usize, ErrorData> {
     let invalid =
-        || RpcError::invalid_params().with_message(format!("invalid pagination cursor: {cursor}"));
+        || ErrorData::invalid_params(format!("invalid pagination cursor: {cursor}"), None);
     if cursor.is_empty() || !cursor.len().is_multiple_of(4) {
         return Err(invalid());
     }

@@ -2,12 +2,12 @@
 
 use std::path::Path;
 
-use rust_mcp_sdk::schema::RpcError;
+use rmcp::{model::Resource, ErrorData};
 
 use crate::tools;
 
 /// URI prefix shared by every Tumult resource.
-pub(super) const URI_PREFIX: &str = "tumult://";
+const URI_PREFIX: &str = "tumult://";
 
 /// Kind of a workspace resource, deciding its URI scheme tail and MIME type.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -22,7 +22,7 @@ pub(crate) enum ResourceKind {
 
 impl ResourceKind {
     /// URI path segment between `tumult://` and the file name.
-    pub(super) fn uri_kind(self) -> &'static str {
+    fn uri_kind(self) -> &'static str {
         match self {
             Self::Journal => "journal",
             Self::Experiment => "experiment",
@@ -40,12 +40,19 @@ impl ResourceKind {
     }
 
     /// Human-readable blurb shown in `resources/list` for this kind.
-    pub(super) fn description(self) -> &'static str {
+    fn description(self) -> &'static str {
         match self {
             Self::Journal => "Tumult experiment journal (read as JSON: {summary, journal}).",
             Self::Experiment => "Tumult experiment definition (raw TOON).",
             Self::Gameday => "Tumult GameDay campaign definition (raw TOON).",
         }
+    }
+
+    /// The resource of this kind for the file `name` in the workspace root.
+    pub(super) fn resource(self, name: &str) -> Resource {
+        Resource::new(format!("{URI_PREFIX}{}/{name}", self.uri_kind()), name)
+            .with_description(self.description())
+            .with_mime_type(self.mime_type())
     }
 }
 
@@ -65,9 +72,8 @@ pub(crate) fn classify(path: &Path) -> ResourceKind {
 // Resource names are exact, lowercase identifiers we mint ourselves; a
 // case-sensitive `.toon` suffix match is the intended, correct behaviour.
 #[allow(clippy::case_sensitive_file_extension_comparisons)]
-pub(super) fn parse_resource_uri(uri: &str) -> Result<(ResourceKind, &str), RpcError> {
-    let invalid =
-        |message: String| RpcError::invalid_params().with_message(format!("{message}: {uri}"));
+pub(super) fn parse_resource_uri(uri: &str) -> Result<(ResourceKind, &str), ErrorData> {
+    let invalid = |message: String| ErrorData::invalid_params(format!("{message}: {uri}"), None);
     let rest = uri
         .strip_prefix(URI_PREFIX)
         .ok_or_else(|| invalid("unsupported resource URI scheme".into()))?;

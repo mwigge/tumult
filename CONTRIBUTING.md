@@ -22,7 +22,8 @@ and what a change needs before it merges into `main`.
   Build it before the Rust crates: `tumultd` embeds `web/build`.
 - The Python checks: `python3 -m venv .quality-venv`, then
   `.quality-venv/bin/pip install -r requirements-quality.txt`.
-- `make precommit` installs no tools. It needs cargo-nextest, cargo-machete,
+- `make precommit` installs no tools but the MCP conformance suite, in its
+  own folder. It needs cargo-nextest, cargo-machete,
   cargo-deny, cargo-mutants, protoc and the chromium of Playwright
   (`npm --prefix web exec -- playwright install chromium`).
 - On a machine with many CPUs, set `CARGO_BUILD_JOBS=4` and pass
@@ -37,7 +38,7 @@ These jobs run on every pull request to `main`.
 | Job | What it checks |
 |---|---|
 | Format | `cargo fmt --all -- --check` |
-| Test | Clippy with the workspace lints, the lake without default features, `cargo machete`, `cargo nextest run --all-features`, the HTML report and the run page in a browser, the OTel-Arrow code against its proto |
+| Test | Clippy with the workspace lints, the lake without default features, `cargo machete`, `cargo nextest run --all-features`, the HTML report and the run page in a browser, the [MCP conformance suite](#the-mcp-conformance-suite), the OTel-Arrow code against its proto |
 | Test (macOS) | `cargo test --workspace --all-features` |
 | Demo crates | `make demo-test`: format, Clippy and tests of `demo/app` and `demo/traffic` |
 | Cargo Deny | Advisories, licences and sources, with the exceptions in `deny.toml` |
@@ -65,6 +66,20 @@ Documentation checks and the SQL lint, then the mutation tests of the
 changed lines.
 `scripts/test-quality-gates.py` keeps it equal to `ci.yml`. The Clippy lints
 are in `[workspace.lints]` of `Cargo.toml`, and every crate reads them.
+
+### The MCP conformance suite
+
+`scripts/mcp-conformance` runs the official suite of the MCP standard against
+the `tumult-mcp` of your build, for revisions 2025-11-25 and 2026-07-28:
+
+```bash
+cd scripts/mcp-conformance
+npm ci --ignore-scripts
+TUMULT_MCP_BIN=../../target/debug/tumult-mcp bash run.sh
+```
+
+A check that may fail is in `expected-failures-<revision>.yaml`, below its
+reason. Any other failure is an error, and so is an entry that passes.
 
 ### What a test must prove
 

@@ -1,7 +1,7 @@
 //! Dispatch bodies for journal and reporting tools: `read_journal`,
 //! `list_journals`, `query_traces`, and `report`.
 
-use rust_mcp_sdk::schema::CallToolRequestParams;
+use rmcp::model::CallToolRequestParams;
 
 use crate::handler::schema::{ListJournalsTool, QueryTracesTool, ReadJournalTool, ReportTool};
 use crate::handler::TumultHandler;

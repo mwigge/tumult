@@ -1,0 +1,50 @@
+# What the conformance suite may find wrong for revision 2026-07-28. Each
+# entry is <scenario>:<check>, so the other checks of a scenario still count.
+
+server:
+  # tumult-mcp offers tools and resources, and says so in its capabilities.
+  # It has no prompts and no completion. The standard makes both optional.
+  - completion-complete:completion-complete
+  - prompts-list:prompts-list
+  - prompts-get-simple:prompts-get-simple
+  - prompts-get-with-args:prompts-get-with-args
+  - prompts-get-embedded-resource:prompts-get-embedded-resource
+  - prompts-get-with-image:prompts-get-with-image
+  - caching:sep-2549-prompts-list-caching-hints
+  - input-required-result-non-tool-request:sep-2322-non-tool-incomplete
+
+  # These call a tool of the test server of the suite, such as
+  # test_image_content. tumult-mcp has only its own tools, and none of them
+  # returns an image, sound or a file, or reports progress.
+  - tools-call-image:tools-call-image
+  - tools-call-audio:tools-call-audio
+  - tools-call-embedded-resource:tools-call-embedded-resource
+  - tools-call-mixed-content:tools-call-mixed-content
+  - tools-call-with-progress:tools-call-with-progress
+
+  # The same test server has tools that ask the client for an answer before
+  # they finish. No tool of tumult-mcp asks, so there is no answer to wait
+  # for, and no capability of the client to check.
+  - input-required-result-basic-elicitation:sep-2322-elicitation-incomplete
+  - input-required-result-basic-sampling:sep-2322-sampling-incomplete
+  - input-required-result-basic-list-roots:sep-2322-list-roots-incomplete
+  - input-required-result-request-state:sep-2322-request-state-incomplete
+  - input-required-result-multiple-input-requests:sep-2322-multiple-inputs-incomplete
+  - input-required-result-multi-round:sep-2322-multi-round-r1
+  - input-required-result-result-type:sep-2322-result-type-included
+  - input-required-result-tampered-state:sep-2322-reject-tampered-state
+  - input-required-result-missing-input-response:sep-2322-missing-response-rerequests
+  - input-required-result-validate-input:sep-2322-validate-input-responses
+  - input-required-result-capability-check:sep-2322-respect-client-capabilities
+  - server-stateless:sep-2575-server-rejects-undeclared-capability
+  - server-stateless:sep-2575-missing-capability-http-400
+
+  # These read a resource of the same test server, such as
+  # test://static-text. tumult-mcp refuses every scheme but tumult://.
+  - resources-read-text:resources-read-text
+  - resources-read-binary:resources-read-binary
+  - resources-templates-read:resources-templates-read
+
+  # The standard says the error for an unknown resource should have its URI in
+  # a field of its own. tumult-mcp has it in the message, for every revision.
+  - sep-2164-resource-not-found:sep-2164-data-uri

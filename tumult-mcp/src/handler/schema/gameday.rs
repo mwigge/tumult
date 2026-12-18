@@ -1,19 +1,19 @@
 //! `GameDay` tool schemas.
 
-use rust_mcp_sdk::macros;
-
 use super::default_list_limit;
 
-/// Arguments for the `tumult_gameday_run` tool.
-#[macros::mcp_tool(
+tool!(
+    GameDayRunTool,
     name = "tumult_gameday_run",
     description = "Run a GameDay: execute all experiments in a .gameday.toon file under shared load. Returns the GameDay score and compliance status. Refuses, before any experiment runs, while the journal of an earlier run (the .journal.toon alongside the file) is there: set force to replace it. The experiments and the k6 script the file names must be in the workspace; a relative load script starts there. An objective that names an SLO needs its SLO file in slo_paths. A GameDay that stops before its last experiment fails, and says where and why. With TUMULT_DAEMON_URL on the server, each run of the day is sent to that daemon, and the report has an Ingestion line per run.",
     destructive_hint = true,
     read_only_hint = false,
     idempotent_hint = false,
     open_world_hint = true
-)]
-#[derive(Debug, serde::Deserialize, serde::Serialize, macros::JsonSchema)]
+);
+
+/// Arguments for the `tumult_gameday_run` tool.
+#[derive(Debug, serde::Deserialize, serde::Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct GameDayRunTool {
     /// Path to the `.gameday.toon` file.
@@ -28,33 +28,37 @@ pub struct GameDayRunTool {
     pub slo_paths: Option<Vec<String>>,
 }
 
-/// Arguments for the `tumult_gameday_analyze` tool.
-#[macros::mcp_tool(
+tool!(
+    GameDayAnalyzeTool,
     name = "tumult_gameday_analyze",
     description = "Analyze a completed GameDay journal: returns the GameDay score, per-experiment results, and compliance article mapping.",
     read_only_hint = true,
     idempotent_hint = true,
     open_world_hint = false
-)]
-#[derive(Debug, serde::Deserialize, serde::Serialize, macros::JsonSchema)]
+);
+
+/// Arguments for the `tumult_gameday_analyze` tool.
+#[derive(Debug, serde::Deserialize, serde::Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct GameDayAnalyzeTool {
     /// Path to the `.gameday.toon` file (reads the .journal.toon alongside it).
     pub gameday_path: String,
 }
 
-/// Arguments for the `tumult_gameday_create` tool.
-///
-/// Fails if `<name>.gameday.toon` already exists.
-#[macros::mcp_tool(
+tool!(
+    GameDayCreateTool,
     name = "tumult_gameday_create",
     description = "Create a .gameday.toon campaign file (<name>.gameday.toon in the workspace root) from experiment paths, with optional shared load config (load_tool k6 or oha with its load_script, and load_vus) and compliance framework mapping. Fails if the file already exists.",
     destructive_hint = false,
     read_only_hint = false,
     idempotent_hint = false,
     open_world_hint = false
-)]
-#[derive(Debug, serde::Deserialize, serde::Serialize, macros::JsonSchema)]
+);
+
+/// Arguments for the `tumult_gameday_create` tool.
+///
+/// Fails if `<name>.gameday.toon` already exists.
+#[derive(Debug, serde::Deserialize, serde::Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct GameDayCreateTool {
     /// `GameDay` name; the file is written as `<name>.gameday.toon`.
@@ -75,15 +79,17 @@ pub struct GameDayCreateTool {
     pub framework: Option<String>,
 }
 
-/// Arguments for the `tumult_gameday_list` tool.
-#[macros::mcp_tool(
+tool!(
+    GameDayListTool,
     name = "tumult_gameday_list",
     description = "List available GameDay files (.gameday.toon) in the workspace (sorted by path). Supports limit (default 100, max 1000) and offset; structured content is {items, total, offset, limit}.",
     read_only_hint = true,
     idempotent_hint = true,
     open_world_hint = false
-)]
-#[derive(Debug, serde::Deserialize, serde::Serialize, macros::JsonSchema)]
+);
+
+/// Arguments for the `tumult_gameday_list` tool.
+#[derive(Debug, serde::Deserialize, serde::Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct GameDayListTool {
     /// Optional subdirectory to search within.

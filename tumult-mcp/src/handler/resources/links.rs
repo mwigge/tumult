@@ -2,9 +2,9 @@
 
 use std::path::Path;
 
-use rust_mcp_sdk::schema::ResourceLink;
+use rmcp::model::Resource;
 
-use super::uri::{ResourceKind, URI_PREFIX};
+use super::uri::ResourceKind;
 
 /// Build a `resource_link` for a workspace file. Files directly in the
 /// workspace root get a readable `tumult://` URI; anything else (e.g. a
@@ -13,7 +13,7 @@ pub(crate) fn workspace_resource_link(
     workspace_root: &Path,
     kind: ResourceKind,
     path: &Path,
-) -> ResourceLink {
+) -> Resource {
     let in_root = path
         .parent()
         .and_then(|parent| parent.canonicalize().ok())
@@ -21,44 +21,25 @@ pub(crate) fn workspace_resource_link(
         .is_some_and(|(parent, root)| parent == root);
     let name = path.file_name().and_then(|n| n.to_str());
     match (in_root, name) {
-        (true, Some(name)) => ResourceLink::new(
-            vec![],
-            name.to_string(),
-            format!("{URI_PREFIX}{}/{name}", kind.uri_kind()),
-            None,
-            Some(kind.description().to_string()),
-            None,
-            Some(kind.mime_type().to_string()),
-            None,
-            None,
-        ),
+        (true, Some(name)) => kind.resource(name),
         _ => file_resource_link(path),
     }
 }
 
 /// Build a `file://` `resource_link` for a written file that has no
 /// `tumult://` scheme (e.g. reports) or lives outside the workspace root.
-pub(crate) fn file_resource_link(path: &Path) -> ResourceLink {
+pub(crate) fn file_resource_link(path: &Path) -> Resource {
     let mime = match path.extension().and_then(|e| e.to_str()) {
         Some("json") => "application/json",
         Some("xml") => "application/xml",
         Some("toon") => "application/toon",
         _ => "text/plain",
     };
-    ResourceLink::new(
-        vec![],
-        path.file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or("resource")
-            .to_string(),
-        format!("file://{}", path.display()),
-        None,
-        None,
-        None,
-        Some(mime.to_string()),
-        None,
-        None,
-    )
+    let name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("resource");
+    Resource::new(format!("file://{}", path.display()), name).with_mime_type(mime)
 }
 
 #[cfg(test)]

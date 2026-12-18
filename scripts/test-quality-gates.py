@@ -7,6 +7,7 @@ every lab package with the coverage floor it sets, and every workflow pins
 its actions by commit.
 """
 
+import json
 import re
 import tomllib
 import unittest
@@ -90,6 +91,45 @@ class Precommit(unittest.TestCase):
         # its own list would disagree with CI.
         self.assertNotIn("cargo audit", recipe("precommit"))
         self.assertFalse((ROOT / ".cargo/audit.toml").exists())
+
+
+class McpConformance(unittest.TestCase):
+    """CI runs the official conformance suite against tumult-mcp."""
+
+    FOLDER = ROOT / "scripts/mcp-conformance"
+    SUITE = "@modelcontextprotocol/conformance"
+
+    def test_the_suite_is_one_version_and_installs_without_scripts(self):
+        wanted = json.loads((self.FOLDER / "package.json").read_text("utf-8"))
+        version = wanted["devDependencies"][self.SUITE]
+        self.assertRegex(version, r"^\d+\.\d+\.\d+(-[\w.]+)?$")
+        lock = json.loads((self.FOLDER / "package-lock.json").read_text("utf-8"))
+        locked = lock["packages"][f"node_modules/{self.SUITE}"]
+        self.assertEqual(locked["version"], version)
+        self.assertIn("npm ci --ignore-scripts", commands(job("test")))
+        self.assertIn("bash run.sh", commands(job("test")))
+
+    def test_each_revision_has_its_list_of_expected_failures(self):
+        script = (self.FOLDER / "run.sh").read_text("utf-8")
+        revisions = re.search(r"for revision in (.+); do", script)[1].split()
+        self.assertEqual(revisions, ["2025-11-25", "2026-07-28"])
+        lists = sorted(self.FOLDER.glob("expected-failures-*.yaml"))
+        self.assertEqual(
+            [path.name for path in lists],
+            [f"expected-failures-{revision}.yaml" for revision in revisions],
+        )
+
+    def test_an_expected_failure_is_one_check_below_its_reason(self):
+        # A whole scenario in the list would hide its other checks too.
+        for path in self.FOLDER.glob("expected-failures-*.yaml"):
+            text = path.read_text("utf-8").split("\nserver:\n", 1)[1]
+            for group in text.split("\n\n"):
+                reason, *entries = re.split(r"^  (?=- )", group, flags=re.M)
+                with self.subTest(file=path.name, group=group):
+                    self.assertRegex(reason, r"^\s*# \w")
+                    self.assertTrue(entries)
+                    for entry in entries:
+                        self.assertRegex(entry, r"^- [\w-]+:[\w-]+\n?$")
 
 
 class SqlLint(unittest.TestCase):

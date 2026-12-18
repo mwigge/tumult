@@ -3,7 +3,7 @@
 use super::*;
 
 /// Every tool the server lists, in the order of the list.
-async fn listed_tools(handler: &TumultHandler) -> Vec<rust_mcp_sdk::schema::Tool> {
+async fn listed_tools(handler: &TumultHandler) -> Vec<rmcp::model::Tool> {
     handler
         .handle_list_tools_request(None, stub_runtime())
         .await

@@ -46,6 +46,24 @@ Most clients take a block like this for the stdio server:
 `/health` answers on the next port (3101 by default, `--health-port` sets
 it).
 
+### Revisions of the standard
+
+One server speaks the revisions of the MCP standard that clients use today,
+over stdio and over HTTP. It is built on `rmcp`, the official Rust SDK.
+
+| Revision | How a client works |
+|---|---|
+| 2026-07-28 | Each request says by itself which revision it has. There is no handshake and no session. `server/discover` tells what the server offers. |
+| 2025-11-25 | `initialize` first. Over HTTP the server opens a session, which ends after 24 hours without a request. |
+| 2024-11-05 to 2025-06-18 | As 2025-11-25. |
+
+- A client that asks for another revision in `initialize` is offered
+  2025-11-25.
+- In 2026-07-28 each result says how long a client may keep it (`ttlMs`): five
+  minutes for `server/discover` and the list of tools, no time for a resource.
+  `cacheScope` is always `private`, so a shared cache must not keep it.
+- The server does not take a batch, more than one request in one message.
+
 ### The workspace
 
 The tools read and write files in one folder, the workspace. `--workspace`
@@ -176,8 +194,8 @@ flowchart TD
 ```
 
 - The run of `tumult_run_experiment` is a child of the `mcp.tool.call`
-  span. Spans leave the server only when `OTEL_EXPORTER_OTLP_ENDPOINT` is
-  set.
+  span, which joins the trace of a caller that sends a `traceparent`. Spans
+  leave the server only when `OTEL_EXPORTER_OTLP_ENDPOINT` is set.
 - Autopilot opens the lake for writing, so it does not run beside a
   `tumultd` on the same lake. See [Autopilot](autopilot.md).
 - Every way to start a run is in [How a run starts](how-a-run-starts.md).
@@ -247,9 +265,14 @@ read-only tools. An operator or approver calls every tool but
 `tumult_topology_import`. That one replaces the declared topology, so it
 needs an admin, as `POST /api/topology` of the daemon does. A file that
 cannot be read, or that names an unknown role, stops the start of the server
-with an error. The HTTP transport limits each client session to 20 requests a second, in
-bursts of up to 60: `TUMULT_MCP_RATE_LIMIT_RPS` (`0` turns it off) and
-`TUMULT_MCP_RATE_LIMIT_BURST` change that.
+with an error. The role belongs to the request, not to the session: two
+clients in one session each have the role of their own token.
+
+The HTTP transport limits each client to 20 requests a second, in bursts of up
+to 60: `TUMULT_MCP_RATE_LIMIT_RPS` (`0` turns it off) and
+`TUMULT_MCP_RATE_LIMIT_BURST` change that. A client is a session, or a token
+when the revision has no sessions. Without sessions and tokens, all clients
+share one limit.
 
 ### Options that are off over HTTP
 
@@ -263,6 +286,31 @@ Over HTTP a caller cannot use two options of `tumult_run_experiment`:
 `TUMULT_MCP_HTTP_ALLOW` allows them, by name and separated by commas:
 `never,no_ingest`. A name it does not know stops the start. Over stdio the
 client runs as you do on your own machine, so both stay.
+
+## Host names
+
+Over HTTP the server answers only to names it knows. A web page can point its
+own name at the address of your server, so a request to an unknown name gets a
+403, with or without a token. These names work:
+
+- `localhost`, `127.0.0.1` and `[::1]`
+- the address the server binds, when it is not `0.0.0.0`
+- the hosts of `TUMULT_MCP_ALLOWED_ORIGINS`
+- the hosts of `TUMULT_MCP_ALLOWED_HOSTS`, separated by commas
+
+Name each host or address your clients have in their URL. The port does not
+count, and there is no wildcard. An entry that is not a host name stops the
+start.
+
+```bash
+TUMULT_MCP_TOKEN='replace-with-a-secret' \
+TUMULT_MCP_ALLOWED_HOSTS='mcp.example.org,192.0.2.7' \
+  tumult mcp serve --transport http --host 0.0.0.0 --port 3100
+```
+
+A proxy such as Caddy passes the name its client used: name that one. The
+compose files and the Kubernetes file of this repository already name the hosts
+their own clients use.
 
 ## Clients and origins
 
@@ -347,6 +395,6 @@ Every token an agent reads costs time and money. Tumult helps in three ways:
 - [Agentic recommendations](agentic-recommendations.md): an agent suggests
   experiments.
 - [ChaosGraph](chaosgraph.md): the graph the `tumult_chaosgraph_*` tools ask.
-- The MCP [transport](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports)
-  and [authorization](https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization)
-  specifications.
+- The MCP standard: revisions
+  [2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28) and
+  [2025-11-25](https://modelcontextprotocol.io/specification/2025-11-25).

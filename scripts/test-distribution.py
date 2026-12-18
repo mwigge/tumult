@@ -254,6 +254,35 @@ class DistributionTests(unittest.TestCase):
                     f"{folder} is not one of {kept}",
                 )
 
+    def test_tumult_mcp_answers_to_the_names_its_shipped_clients_use(self):
+        # The server refuses a request to a host name it does not know, so a
+        # deployment must name each one its own clients call it by.
+        manifest = (ROOT / "deploy/k8s/tumult-mcp.yaml").read_text()
+        tumult = ROOT / "docker/docker-compose.tumult.yml"
+        for settings, setting, clients in (
+            (
+                self.compose_service(DEMO, "tumult-mcp"),
+                r"^      TUMULT_MCP_ALLOWED_HOSTS: (.+)$",
+                (ROOT / "docker/docker-compose.labs.yml").read_text(),
+            ),
+            (
+                self.compose_service(tumult, "tumult-mcp"),
+                r"^      TUMULT_MCP_ALLOWED_HOSTS: (.+)$",
+                (ROOT / "docker/docker-compose.aqe.yml").read_text(),
+            ),
+            (
+                manifest,
+                r"- name: TUMULT_MCP_ALLOWED_HOSTS\n\s+value: (.+)$",
+                manifest,
+            ),
+        ):
+            called = set(re.findall(r"http://([\w.-]+):3100\b", clients))
+            with self.subTest(called=called):
+                self.assertTrue(called)
+                named = re.search(setting, settings, re.M)
+                self.assertIsNotNone(named, "no TUMULT_MCP_ALLOWED_HOSTS")
+                self.assertLessEqual(called, set(named[1].split(",")))
+
     def test_the_mcp_server_starts_in_its_workspace(self):
         # An older server has no setting: its workspace is the start folder.
         manifest = (ROOT / "deploy/k8s/tumult-mcp.yaml").read_text()
@@ -3696,10 +3725,13 @@ class WorkflowSecurityTests(unittest.TestCase):
                 self.assertEqual(writes, {})
 
     def test_npm_audits_the_packages_of_every_lock_file(self):
-        # The web UI, the pages of the labs and the diagram tools, each at
-        # the level of the web UI.
+        # The web UI, the pages of the labs, the diagram tools and the MCP
+        # conformance suite, each at the level of the web UI.
         locks = {str(Path(lock).parent) for lock in files_named(r"package-lock\.json")}
-        self.assertEqual(locks, {"web", "chaos-lab", "scripts/diagrams"})
+        self.assertEqual(
+            locks,
+            {"web", "chaos-lab", "scripts/diagrams", "scripts/mcp-conformance"},
+        )
         self.assertLessEqual(locks, npm_audited_folders())
 
     def test_a_push_to_main_does_not_cancel_the_weekly_scan(self):

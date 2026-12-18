@@ -1,22 +1,22 @@
 //! Intelligence tool schemas (agent reasoning): recommend and coverage.
 
-use rust_mcp_sdk::macros;
-
 use super::default_store_path;
 
-/// Arguments for the `tumult_recommend` tool.
-///
-/// Setting `agent` enables agent-CLI enhancement, which may call the
-/// agent's model API over the network.
-#[macros::mcp_tool(
+tool!(
+    RecommendTool,
     name = "tumult_recommend",
     description = "Recommend what to test next — deterministic heuristics over coverage gaps, failure patterns, and stale experiments (shared with `tumult recommend`). Optionally enhance with a local agent CLI adapter (agent=claude-code|codex, plus agent_model, agent_timeout_secs, generate_experiments_dir): this spawns the local agent binary, which may call its model API over the network. The agent starts in an empty folder, without the tokens of the server, and ends after agent_timeout_secs (at most 600). Generated experiments pass a parse+validate gate before being written into generate_experiments_dir.",
     destructive_hint = false,
     read_only_hint = false,
     idempotent_hint = false,
     open_world_hint = true
-)]
-#[derive(Debug, serde::Deserialize, serde::Serialize, macros::JsonSchema)]
+);
+
+/// Arguments for the `tumult_recommend` tool.
+///
+/// Setting `agent` enables agent-CLI enhancement, which may call the
+/// agent's model API over the network.
+#[derive(Debug, serde::Deserialize, serde::Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RecommendTool {
     #[serde(default = "default_store_path")]
@@ -54,15 +54,17 @@ fn default_agent_timeout_secs() -> u64 {
     tumult_agent_cli::adapter::DEFAULT_TIMEOUT.as_secs()
 }
 
-/// Arguments for the `tumult_coverage` tool.
-#[macros::mcp_tool(
+tool!(
+    CoverageTool,
     name = "tumult_coverage",
     description = "Coverage report — which plugins, actions, and targets have been tested vs available. Shows per-plugin test status (FULL/PARTIAL/NONE) and store statistics.",
     read_only_hint = true,
     idempotent_hint = true,
     open_world_hint = false
-)]
-#[derive(Debug, serde::Deserialize, serde::Serialize, macros::JsonSchema)]
+);
+
+/// Arguments for the `tumult_coverage` tool.
+#[derive(Debug, serde::Deserialize, serde::Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CoverageTool {
     #[serde(default = "default_store_path")]
