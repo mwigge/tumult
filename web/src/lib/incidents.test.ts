@@ -281,7 +281,7 @@ describe('incidents', () => {
             'Your role reads the ids, stages, dates and links. An Operator also reads the text of each report.',
         );
         expect(INCIDENTS_GUIDE_URL).toBe(
-            'https://tumult.rs/guides/dora-score.html#read-the-incidents',
+            'https://tumult.rs/guides/dora-incidents.html#read-the-incidents',
         );
     });
 });
