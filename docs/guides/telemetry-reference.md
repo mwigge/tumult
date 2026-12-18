@@ -8,9 +8,8 @@ summary: "Spans, attributes, metrics and the ingest limits"
 
 # Telemetry reference
 
-What a run sends over OpenTelemetry, and where the daemon stores it. For
-setup, see [Observability setup](observability-setup.md). The meaning of
-each `resilience.*` attribute is in the
+What a run sends over OpenTelemetry, and where it lands. Setup:
+[Observability setup](observability-setup.md). Attribute meanings:
 [metadata standard](../resilience-metadata-standard.md).
 
 ## Where each signal lands
@@ -25,8 +24,7 @@ each `resilience.*` attribute is in the
 | Metrics: gauges | `metric_gauges` | As `metric_sums` |
 | Metrics: histograms | `metric_histograms`, with `bucket_counts` and `explicit_bounds` | As `metric_sums` |
 
-The ingest lifts a few attributes into their own columns, so a query can
-filter on them. Every other attribute stays in a map: `span_attrs`,
+These attributes get a column; the rest stay in the maps `span_attrs`,
 `log_attrs` or `attrs`, and `resource_attrs`.
 
 | Column of `spans` | Read from | Falls back to |
@@ -40,16 +38,12 @@ filter on them. Every other attribute stays in a map: `span_attrs`,
 | `target_environment` | `resilience.target.environment` | The resource: that key, then `deployment.environment.name`, then `deployment.environment` |
 | `plugin_name` | `resilience.fault.plugin`, then `resilience.plugin.name` | none |
 
-A metric point fills `experiment_name` from `resilience.experiment.name`,
-`outcome_status` from `resilience.outcome.status`, and `plugin_name` as a
-span does. It has no column for
-the environment: the `resilience.target.environment` of its resource stays
-in `resource_attrs`, and the environment scopes read it there.
+A metric point fills `experiment_name`, `outcome_status` and
+`plugin_name` the same way. Its environment stays in `resource_attrs`.
 
 ### Example: a root span and the row it makes
 
-A runner sends this root span. Its resource has `service.name` `tumult`
-and `service.version` `2.18.0`.
+Resource: `service.name` `tumult`, `service.version` `2.18.0`.
 
 | Field of the span | Value |
 |---|---|
@@ -66,7 +60,7 @@ and `service.version` `2.18.0`.
 | `resilience.target.system` | `database` |
 | `resilience.estimate.rationale` | `primary restart is fast` |
 
-The daemon writes one row to `spans`:
+The row in `spans`:
 
 | Column | Value |
 |---|---|
@@ -81,24 +75,19 @@ The daemon writes one row to `spans`:
 | `fault_type`, `target_system` | `termination`, `database` |
 | `span_attrs` | `{resilience.estimate.rationale: primary restart is fast}`: the one key no column takes |
 
-Read the runs back with the view `run_roots`, which keeps the root span of
-each run:
+Read root spans back from the view `run_roots`:
 
 ```bash
 tumult analyze --query "SELECT experiment_id, experiment_name, outcome_status, recovery_time_s
   FROM run_roots WHERE target_system = 'database'"
 ```
 
-The view `run_completions` keeps the newest `experiment.completed` log
-record of each run. The [SQL guide](../reference/sql-guide.md) shows the
-rules of the lake that read them.
 
 <!-- Screenshot to come: docs/images/3.1.2/screenshots/trace-run-root-span.png, the Traces page with the trace of one run open: the root span resilience.experiment and its children, with the attributes of the root span. -->
 
 ## Spans
 
-A run has `resilience.experiment` as its root span. Only the steps that
-run emit spans.
+Only steps that run emit spans.
 
 ```text
 resilience.experiment                 root, from the runner
@@ -170,19 +159,16 @@ resilience.experiment                 root, from the runner
 | `ssh.command.completed` | `ssh.execute` | `ssh.exit_code` |
 | `journal.ingested` | `resilience.analytics.ingest` | `resilience.experiment.id`, `resilience.activity.count` |
 
-`experiment.started` and `experiment.completed` are also log records, for
-a SIEM. `experiment.completed` is written once for every run, however it
-ended. OTLP log records carry the trace and span id. See
-[Logging](logging.md) for the log format.
+`experiment.started` and `experiment.completed` are also log records
+(see [Logging](logging.md)); `experiment.completed` is written once for
+every run, however it ended.
 
 ## Metrics
 
-A `resilience.outcome.status` label is `success` or `failure`. A
-`resilience.target.environment` label is the environment of the target
-of the run. It is there only when the definition names one, and it has
-as many values as you have environments. A user with environment scopes
-sees these points in that environment, see
-[environment scopes](../architecture/runs-and-approvals.md#environment-scopes).
+`resilience.outcome.status` is `success` or `failure`.
+`resilience.target.environment` is set only when the definition names one;
+[environment scopes](../architecture/runs-and-approvals.md#environment-scopes)
+apply to it.
 
 | Metric | Kind | Labels, or what it counts |
 |---|---|---|
@@ -201,14 +187,13 @@ sees these points in that environment, see
 | `resilience.store.size_bytes` | gauge | size of the store file |
 | `tumult.store.disk_usage_pct` | gauge | disk use of the store's volume |
 
-Counters and histograms are deltas, see
-[Delta metrics](observability-setup.md#delta-metrics). For the names in
-Prometheus, see [Grafana stack](grafana-stack.md).
+Counters and histograms are [deltas](observability-setup.md#delta-metrics).
+Prometheus names: [Grafana stack](grafana-stack.md).
 
 ## Ingest limits
 
-A value over its maximum is set to the maximum, and a zero or unreadable
-value to the default, each with a warning at start.
+Over the maximum reads as the maximum; zero or unreadable as the default.
+Both warn at start.
 
 | Variable | Default | Maximum | Bounds |
 |---|---|---|---|
@@ -238,22 +223,14 @@ value to the default, each with a warning at start.
 | `KRONIKA_GRPC_MAX_CONNECTION_AGE_SECS` | 1800 | 604800 | age of a connection |
 | `KRONIKA_GRPC_MAX_CONNECTION_AGE_GRACE_SECS` | 600 | 3600 | time after that age before the connection is cut |
 
-How to read them:
-
-- A peer is an IPv4 address or an IPv6 /64. Behind a proxy or NAT all
-  clients are one peer: raise the three per-peer limits there.
-- With `KRONIKA_INGEST_TOKEN` set, a connection that has not sent the
-  token is closed after the auth timeout, and gives its place to a new
-  one when the listener is full. Without a token the listener cannot tell
-  clients apart. Run without one only where everyone who can reach the
-  port is trusted.
-- Each connection is a file descriptor. Raise the `nofile` limit
-  (`LimitNOFILE=` in systemd) above `KRONIKA_GRPC_MAX_CONNECTIONS`, or
-  lower the variable.
-- Keep the Collector's `max_stream_lifetime` below
-  `KRONIKA_OTAP_STREAM_LIFETIME_SECS`, so the Collector ends long streams.
-- Arrow buffers must be zstd; LZ4 is refused. Span links and metric
-  exemplars are not stored, on OTAP as on OTLP.
+| Point | What to do |
+|---|---|
+| A peer is an IPv4 address or an IPv6 /64 | Behind a proxy or NAT, raise the per-peer limits |
+| With `KRONIKA_INGEST_TOKEN`, a connection without the token closes after the auth timeout | Without a token, expose the port only to trusted senders |
+| Each connection is a file descriptor | Set `LimitNOFILE=` above `KRONIKA_GRPC_MAX_CONNECTIONS` |
+| Long streams | Keep the Collector's `max_stream_lifetime` below `KRONIKA_OTAP_STREAM_LIFETIME_SECS` |
+| Compression | Arrow buffers must be zstd; LZ4 is refused |
+| Not stored | Span links and metric exemplars |
 
 ## What the sender is told
 
@@ -267,6 +244,6 @@ How to read them:
 | Over the retained bytes all streams share | `UNAVAILABLE`, retried | closed with `RESOURCE_EXHAUSTED` |
 | Missing or wrong token | none | refused with `UNAUTHENTICATED` |
 
-Unary OTLP answers a failed write with gRPC `UNAVAILABLE` or HTTP `503`,
-which exporters retry. The daemon logs a refused token with the peer's
-address, never the token.
+Unary OTLP answers a failed write with `UNAVAILABLE` or HTTP `503`
+(retried). A refused token is logged with the peer address, never the
+token.
