@@ -2055,8 +2055,7 @@ fn over_mcp(
     tool: &str,
     arguments: serde_json::Value,
 ) -> (String, bool) {
-    use rust_mcp_sdk::mcp_server::ServerHandler;
-    use rust_mcp_sdk::schema::{CallToolRequestParams, ContentBlock};
+    use rmcp::model::{CallToolRequestParams, ContentBlock};
 
     let handler = crate::handler::TumultHandler::with_auth(
         workspace.to_path_buf(),
@@ -2065,12 +2064,7 @@ fn over_mcp(
     let serde_json::Value::Object(arguments) = arguments else {
         panic!("the arguments are an object");
     };
-    let params = CallToolRequestParams {
-        name: tool.into(),
-        arguments: Some(arguments),
-        meta: None,
-        task: None,
-    };
+    let params = CallToolRequestParams::new(tool.to_owned()).with_arguments(arguments);
     let result = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(1)
         .enable_all()
@@ -2084,7 +2078,7 @@ fn over_mcp(
         .content
         .iter()
         .filter_map(|block| match block {
-            ContentBlock::TextContent(text) => Some(text.text.as_str()),
+            ContentBlock::Text(text) => Some(text.text.as_str()),
             _ => None,
         })
         .collect();

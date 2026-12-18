@@ -11,7 +11,7 @@ const EXPORTER_INTERNAL_CRATES: [&str; 6] =
 
 /// Dependencies that are capped at `warn` by the default filter. They log
 /// per connection or per request at `info` and below.
-const NOISY_CRATES: [&str; 7] = [
+const NOISY_CRATES: [&str; 8] = [
     "opentelemetry",
     "tonic",
     "hyper",
@@ -19,6 +19,7 @@ const NOISY_CRATES: [&str; 7] = [
     "tower",
     "reqwest",
     "rustls",
+    "rmcp",
 ];
 
 /// Whether `target` belongs to the OTLP exporter's own stack
@@ -158,7 +159,7 @@ mod tests {
     fn default_directives_cap_noisy_dependencies_at_warn() {
         assert_eq!(
             default_directives(Level::INFO),
-            "info,opentelemetry=warn,tonic=warn,hyper=warn,h2=warn,tower=warn,reqwest=warn,rustls=warn"
+            "info,opentelemetry=warn,tonic=warn,hyper=warn,h2=warn,tower=warn,reqwest=warn,rustls=warn,rmcp=warn"
         );
     }
 
@@ -166,7 +167,7 @@ mod tests {
     fn a_stricter_default_level_is_never_loosened_for_dependencies() {
         assert_eq!(
             default_directives(Level::ERROR),
-            "error,opentelemetry=error,tonic=error,hyper=error,h2=error,tower=error,reqwest=error,rustls=error"
+            "error,opentelemetry=error,tonic=error,hyper=error,h2=error,tower=error,reqwest=error,rustls=error,rmcp=error"
         );
         assert!(default_directives(Level::DEBUG).starts_with("debug,opentelemetry=warn,"));
     }

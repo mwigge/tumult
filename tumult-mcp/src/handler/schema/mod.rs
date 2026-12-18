@@ -1,5 +1,27 @@
 //! MCP tool schema definitions and their default-value helpers.
 
+use rmcp::model::JsonObject;
+use schemars::generate::SchemaSettings;
+use schemars::transform::RecursiveTransform;
+use schemars::{JsonSchema, Schema};
+
+/// Gives the arguments `$tool` of a tool the function `tool()`: the tool as
+/// `tools/list` shows it, with its name, what it does and its hints.
+macro_rules! tool {
+    ($tool:ty, name = $name:literal, description = $description:literal, $($hint:ident = $value:literal),+ $(,)?) => {
+        impl $tool {
+            /// The tool as `tools/list` shows it.
+            #[must_use]
+            pub fn tool() -> rmcp::model::Tool {
+                let mut hints = rmcp::model::ToolAnnotations::default();
+                $(hints.$hint = Some($value);)+
+                rmcp::model::Tool::new($name, $description, $crate::handler::schema::input_schema::<Self>())
+                    .with_annotations(hints)
+            }
+        }
+    };
+}
+
 mod agentic;
 mod authoring;
 mod autopilot;
@@ -37,49 +59,37 @@ pub(crate) fn default_store_path() -> String {
     )
 }
 
-/// `tool` with the `required` list of its input schema cut to the fields a
-/// call to it cannot leave out.
+/// The JSON Schema (2020-12) of the arguments `T` of a tool: each argument
+/// with its type and what it is for, and the ones a call can not leave out.
 ///
-/// The schema macro marks every field that is not an `Option` as required,
-/// also a field with a serde default. So this asks serde: a field stays
-/// required when the arguments `T` take fail to parse without it. When the
-/// arguments do not parse even with every listed field, every field stays.
-pub(crate) fn with_needed_fields<T: serde::de::DeserializeOwned>(
-    mut tool: rust_mcp_sdk::schema::Tool,
-) -> rust_mcp_sdk::schema::Tool {
-    let listed = tool.input_schema.required.clone();
-    let properties = tool.input_schema.properties.clone().unwrap_or_default();
-    let parses_without = |left_out: &str| {
-        let args: serde_json::Map<String, serde_json::Value> = listed
-            .iter()
-            .filter(|field| field.as_str() != left_out)
-            .map(|field| {
-                let kind = properties
-                    .get(field)
-                    .and_then(|property| property.get("type"))
-                    .and_then(serde_json::Value::as_str);
-                (field.clone(), sample_value(kind))
-            })
-            .collect();
-        serde_json::from_value::<T>(serde_json::Value::Object(args)).is_ok()
-    };
-    tool.input_schema.required = listed
-        .iter()
-        .filter(|field| !parses_without(field))
-        .cloned()
-        .collect();
-    tool
+/// The details in [`UNLISTED`] stay out. The default of a store path is a
+/// path of this host, which a client has no need to know.
+pub(crate) fn input_schema<T: JsonSchema>() -> JsonObject {
+    let settings = SchemaSettings::draft2020_12().with(|settings| {
+        settings.meta_schema = None;
+        settings.inline_subschemas = true;
+    });
+    let mut schema = settings
+        .with_transform(RecursiveTransform(leave_out_unlisted))
+        .into_generator()
+        .into_root_schema_for::<T>();
+    let schema = schema.ensure_object();
+    // The name and the doc comment of the Rust type.
+    schema.remove("title");
+    schema.remove("description");
+    // Some clients take no object without its properties.
+    schema
+        .entry("properties")
+        .or_insert_with(|| JsonObject::new().into());
+    std::mem::take(schema)
 }
 
-/// A value of the JSON Schema type `kind`, to fill a field with. The macro
-/// types a map, such as the arguments of an action, as `unknown`.
-fn sample_value(kind: Option<&str>) -> serde_json::Value {
-    match kind {
-        Some("integer" | "number") => serde_json::json!(0),
-        Some("boolean") => serde_json::json!(false),
-        Some("array") => serde_json::json!([]),
-        Some("unknown") => serde_json::json!({}),
-        _ => serde_json::json!("x"),
+/// What the Rust types say about an argument and the list does not.
+const UNLISTED: [&str; 4] = ["additionalProperties", "default", "format", "minimum"];
+
+fn leave_out_unlisted(schema: &mut Schema) {
+    for key in UNLISTED {
+        schema.remove(key);
     }
 }
 
@@ -88,57 +98,77 @@ mod tests {
     use super::*;
 
     /// Arguments with a field of each JSON type, with and without a default.
-    #[rust_mcp_sdk::macros::mcp_tool(name = "sample_tool", description = "A sample.")]
-    #[derive(Debug, serde::Deserialize, serde::Serialize, rust_mcp_sdk::macros::JsonSchema)]
+    #[derive(serde::Deserialize, JsonSchema)]
     #[serde(deny_unknown_fields)]
+    #[allow(dead_code)] // only its schema is read
     struct SampleTool {
+        /// What the sample is called.
         name: String,
         items: Vec<String>,
-        #[serde(default)]
-        label: String,
+        part: SamplePart,
+        #[serde(default = "default_store_path")]
+        store_path: String,
         #[serde(default)]
         count: u64,
-        #[serde(default)]
-        ratio: f64,
-        #[serde(default)]
-        on: bool,
-        #[serde(default)]
-        tags: Vec<String>,
         #[serde(default)]
         labels: std::collections::HashMap<String, String>,
         note: Option<String>,
     }
 
+    #[derive(serde::Deserialize, JsonSchema)]
+    #[allow(dead_code)] // only its schema is read
+    struct SamplePart {
+        format: String,
+    }
+
+    tool!(
+        SampleTool,
+        name = "sample_tool",
+        description = "A sample.",
+        read_only_hint = true,
+        open_world_hint = false
+    );
+
+    /// A tool without arguments.
+    #[derive(JsonSchema)]
+    struct EmptyTool {}
+
     #[test]
-    fn a_field_with_a_default_is_not_required() {
-        let listed = SampleTool::tool();
-        assert!(
-            listed.input_schema.required.len() > 2,
-            "the macro marks more"
+    fn a_tool_without_arguments_says_so() {
+        assert_eq!(
+            serde_json::Value::Object(input_schema::<EmptyTool>()),
+            serde_json::json!({ "type": "object", "properties": {} })
         );
-
-        let tool = with_needed_fields::<SampleTool>(listed);
-        assert_eq!(tool.input_schema.required, ["name", "items"]);
-    }
-
-    /// Arguments that no filled-in value parses: a field of a closed set.
-    #[rust_mcp_sdk::macros::mcp_tool(name = "closed_tool", description = "A closed set.")]
-    #[derive(Debug, serde::Deserialize, serde::Serialize, rust_mcp_sdk::macros::JsonSchema)]
-    struct ClosedTool {
-        mode: Mode,
-        #[serde(default)]
-        count: u64,
-    }
-
-    #[derive(Debug, serde::Deserialize, serde::Serialize, rust_mcp_sdk::macros::JsonSchema)]
-    enum Mode {
-        On,
     }
 
     #[test]
-    fn every_field_stays_required_when_no_filled_in_value_parses() {
-        let tool = with_needed_fields::<ClosedTool>(ClosedTool::tool());
-        assert_eq!(tool.input_schema.required, ["mode", "count"]);
+    fn a_tool_is_listed_with_its_arguments_and_without_the_details_of_the_host() {
+        let listed = serde_json::to_value(SampleTool::tool()).unwrap();
+        assert_eq!(
+            listed,
+            serde_json::json!({
+                "name": "sample_tool",
+                "description": "A sample.",
+                "annotations": { "readOnlyHint": true, "openWorldHint": false },
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "name": { "type": "string", "description": "What the sample is called." },
+                        "items": { "type": "array", "items": { "type": "string" } },
+                        "part": {
+                            "type": "object",
+                            "properties": { "format": { "type": "string" } },
+                            "required": ["format"],
+                        },
+                        "store_path": { "type": "string" },
+                        "count": { "type": "integer" },
+                        "labels": { "type": "object" },
+                        "note": { "type": ["string", "null"] },
+                    },
+                    "required": ["name", "items", "part"],
+                },
+            })
+        );
     }
 
     #[test]

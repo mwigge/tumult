@@ -5,13 +5,14 @@
 use std::time::Duration;
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tumult_test_utils::EnvGuard;
+use tumult_test_utils::{capture_spans_async, EnvGuard};
 
 use super::{serve, ServeOptions, Transport};
 
 const VIEWER_TOKEN: &str = "viewer-token-of-the-transport-tests-0123456789";
 const OPERATOR_TOKEN: &str = "operator-token-of-the-transport-tests-0123456789";
 const ORIGINS_ENV: &str = "TUMULT_MCP_ALLOWED_ORIGINS";
+const HOSTS_ENV: &str = "TUMULT_MCP_ALLOWED_HOSTS";
 const ALLOW_ENV: &str = "TUMULT_MCP_HTTP_ALLOW";
 
 const INITIALIZE: &str = r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"transport-test","version":"1.0.0"}}}"#;
@@ -62,6 +63,7 @@ async fn start(
     env.set("TUMULT_LAKE_PATH", home.path().join("lake.duckdb"));
     env.remove("TUMULT_DAEMON_URL");
     env.remove("TUMULT_MCP_TOKEN");
+    env.remove(HOSTS_ENV);
     env.remove("TUMULT_MCP_RATE_LIMIT_RPS");
     env.remove("TUMULT_MCP_RATE_LIMIT_BURST");
     match tokens {
@@ -532,14 +534,14 @@ async fn the_setting_allows_over_http_the_options_it_names_and_no_other() {
     }
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_name_the_setting_does_not_know_stops_the_start_over_http() {
+/// The error of a server over HTTP that `setting` with `value` stops.
+async fn refused_start(setting: &str, value: &str) -> String {
     let home = tempfile::tempdir().unwrap();
     let mut env = EnvGuard::lock();
     env.set("HOME", home.path());
     env.remove("TUMULT_MCP_TOKEN");
     env.remove("TUMULT_MCP_AUTH_CONFIG");
-    env.set(ALLOW_ENV, "never,always");
+    env.set(setting, value);
 
     let started = tokio::time::timeout(
         Duration::from_secs(5),
@@ -554,7 +556,101 @@ async fn a_name_the_setting_does_not_know_stops_the_start_over_http() {
     .await
     .expect("the server stops and does not serve");
 
-    let error = started.expect_err("an unknown name").to_string();
+    started
+        .expect_err("a setting that is not valid")
+        .to_string()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_name_the_setting_does_not_know_stops_the_start_over_http() {
+    let error = refused_start(ALLOW_ENV, "never,always").await;
     assert!(error.contains(ALLOW_ENV), "{error}");
     assert!(error.contains("'always'"), "{error}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_allowed_host_that_is_not_a_host_name_stops_the_start_over_http() {
+    let error = refused_start(HOSTS_ENV, "tumult-mcp,https://mcp.example.test").await;
+    assert!(error.contains(HOSTS_ENV), "{error}");
+    assert!(error.contains("https://mcp.example.test"), "{error}");
+}
+
+/// The trace of someone else than the caller of a test.
+const OTHER_TRACE: &str = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01";
+
+/// Calls `tool` from within a trace, and gives the spans the call left in
+/// that trace, each with the name of its parent. The caller names a trace in
+/// the `header` of the request and in the `_meta` of the call: `mine`,
+/// `other`, or none.
+async fn spans_in_the_trace_of_the_caller(
+    port: u16,
+    tool: &str,
+    arguments: serde_json::Value,
+    (header, meta): (&str, &str),
+) -> Vec<(String, String)> {
+    let call = async {
+        let context = opentelemetry::Context::current();
+        let mine = tumult_otel::propagation::current_traceparent(&context).unwrap();
+        let named = |trace: &str| trace.replace("mine", &mine).replace("other", OTHER_TRACE);
+        let (header, meta) = (named(header), named(meta));
+        let mut headers = Vec::new();
+        if !header.is_empty() {
+            headers.push(("traceparent", header.as_str()));
+        }
+        let mut params = serde_json::json!({ "name": tool, "arguments": arguments });
+        if !meta.is_empty() {
+            params["_meta"]["traceparent"] = meta.into();
+        }
+        let call = serde_json::json!({
+            "jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": params,
+        });
+        call_tool(port, &headers, &call.to_string()).await
+    };
+    let (reply, spans) = capture_spans_async(call).await;
+    assert!(reply.body.contains(r#""id":2"#), "{}", reply.body);
+    let name_of = |id| {
+        let span = spans.iter().find(|span| span.span_context.span_id() == id);
+        span.map_or("the caller".to_string(), |span| span.name.to_string())
+    };
+    spans
+        .iter()
+        .map(|span| (span.name.to_string(), name_of(span.parent_span_id)))
+        .collect()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_span_of_a_call_joins_the_trace_its_caller_names() {
+    let mut env = EnvGuard::lock();
+    let server = start(&mut env, "127.0.0.1", Tokens::None, None).await;
+    for (named, joins) in [
+        (("mine", ""), true),
+        (("", "mine"), true),
+        // The call itself says more than the request that carries it.
+        (("other", "mine"), true),
+        (("mine", "other"), false),
+        (("", ""), false),
+        (("not a trace", ""), false),
+    ] {
+        let arguments = serde_json::json!({});
+        let spans =
+            spans_in_the_trace_of_the_caller(server.port, "tumult_whoami", arguments, named).await;
+        let expected = [("mcp.tool.call".to_string(), "the caller".to_string())];
+        assert_eq!(spans, expected[..usize::from(joins)], "{named:?}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_span_of_an_agentic_check_nests_under_the_span_of_its_call() {
+    let mut env = EnvGuard::lock();
+    let server = start(&mut env, "127.0.0.1", Tokens::None, None).await;
+    for tool in ["tumult_agentic_smoke", "tumult_agentic_run_experiment"] {
+        let arguments = serde_json::json!({ "scenario": "tool-timeout-fallback" });
+        let spans =
+            spans_in_the_trace_of_the_caller(server.port, tool, arguments, ("mine", "")).await;
+        let nested = (
+            "tumult.agentic.tool".to_string(),
+            "mcp.tool.call".to_string(),
+        );
+        assert!(spans.contains(&nested), "{tool}: {spans:?}");
+    }
 }

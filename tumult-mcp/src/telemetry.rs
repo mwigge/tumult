@@ -1,5 +1,7 @@
 //! `OTel` instrumentation for MCP tool dispatch.
 
+use std::collections::HashMap;
+
 use opentelemetry::trace::{SpanKind, TraceContextExt, Tracer};
 use opentelemetry::{global, KeyValue};
 use tumult_otel::SpanGuard;
@@ -29,8 +31,10 @@ fn bounded_tool_name(name: &str) -> &str {
     }
 }
 
-/// Start a span for MCP tool invocation.
-pub(crate) fn begin_tool_call(tool_name: &str) -> SpanGuard {
+/// Start a span for MCP tool invocation, in the `trace` its caller names
+/// (W3C `traceparent` and `tracestate`), or in a trace of its own.
+pub(crate) fn begin_tool_call(tool_name: &str, trace: &HashMap<String, String>) -> SpanGuard {
+    let caller = tumult_otel::propagation::parse_traceparent(trace);
     let tracer = global::tracer(TRACER);
     let span = tracer
         .span_builder("mcp.tool.call")
@@ -40,9 +44,8 @@ pub(crate) fn begin_tool_call(tool_name: &str) -> SpanGuard {
             KeyValue::new("rpc.method", "tools/call"),
             KeyValue::new("rpc.system", "mcp"),
         ])
-        .start(&tracer);
-    let cx = opentelemetry::Context::current_with_span(span);
-    SpanGuard::new(cx.attach())
+        .start_with_context(&tracer, &caller);
+    SpanGuard::new(caller.with_span(span).attach())
 }
 
 /// Capture the currently-active OpenTelemetry context so it can be passed across
@@ -96,7 +99,7 @@ mod tests {
     #[test]
     fn a_tool_call_is_a_server_span_named_after_the_rpc_with_the_tool_name() {
         let ((), spans) = capture_spans(|| {
-            let _active = begin_tool_call("tumult_run_experiment");
+            let _active = begin_tool_call("tumult_run_experiment", &HashMap::new());
         });
 
         assert_eq!(spans.len(), 1, "{spans:?}");
@@ -120,7 +123,7 @@ mod tests {
     #[test]
     fn a_completed_tool_call_is_an_event_with_success_and_grpc_status() {
         let ((), spans) = capture_spans(|| {
-            let _active = begin_tool_call("tumult_run_experiment");
+            let _active = begin_tool_call("tumult_run_experiment", &HashMap::new());
             event_tool_completed("tumult_run_experiment", true);
             event_tool_completed("tumult_run_experiment", false);
         });
@@ -147,7 +150,7 @@ mod tests {
     #[test]
     fn a_tool_error_is_an_event_carrying_the_tool_and_the_message() {
         let ((), spans) = capture_spans(|| {
-            let _active = begin_tool_call("tumult_analyze");
+            let _active = begin_tool_call("tumult_analyze", &HashMap::new());
             event_tool_error("tumult_analyze", "query failed: syntax error");
         });
 
@@ -167,7 +170,7 @@ mod tests {
     #[test]
     fn the_context_captured_during_a_tool_call_carries_the_tool_call_span() {
         let (captured, spans) = capture_spans(|| {
-            let _active = begin_tool_call("tumult_run_experiment");
+            let _active = begin_tool_call("tumult_run_experiment", &HashMap::new());
             current_context().span().span_context().clone()
         });
 

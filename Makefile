@@ -229,6 +229,9 @@ precommit:
 	cd web && TUMULT_BIN=$(TARGET_DIR)/debug/tumult npm run test:report
 	cd web && TUMULT_BIN=$(TARGET_DIR)/debug/tumult \
 	  TUMULTD_BIN=$(TARGET_DIR)/debug/tumultd npm run test:live
+	cd scripts/mcp-conformance && npm ci --ignore-scripts && \
+	  npm audit --audit-level=moderate && \
+	  TUMULT_MCP_BIN=$(TARGET_DIR)/debug/tumult-mcp bash run.sh
 	cargo test -p tumult-ingest --test otap_proto_drift -- --ignored
 	$(MAKE) demo-test
 	cargo deny check advisories
