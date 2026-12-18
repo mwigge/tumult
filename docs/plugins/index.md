@@ -1,6 +1,6 @@
 ---
 title: Plugins
-nav_order: 5
+nav_order: 4
 has_children: true
 # The tables below list the plugins, so no list of child pages.
 has_toc: false
