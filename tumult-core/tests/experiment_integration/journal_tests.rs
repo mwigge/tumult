@@ -145,3 +145,76 @@ fn a_run_with_an_executor_that_starts_no_program_records_no_tool_policy() {
 
     assert_eq!(journal.tool_policy, None);
 }
+
+/// An executor that judges the plan: the journal keeps the record of a
+/// plan it clears, and a plan it refuses runs no step.
+struct Judging {
+    plugin: MockPlugin,
+    verdict: Result<Option<tumult_core::tool_policy::ToolPolicyRecord>, String>,
+}
+
+impl ActivityExecutor for Judging {
+    fn execute(&self, activity: &Activity) -> ActivityOutcome {
+        self.plugin.execute(activity)
+    }
+
+    fn clear_plan(
+        &self,
+        _experiment: &Experiment,
+    ) -> Result<Option<tumult_core::tool_policy::ToolPolicyRecord>, String> {
+        self.verdict.clone()
+    }
+}
+
+#[test]
+fn the_journal_keeps_the_tool_policy_record_of_a_plan_the_executor_clears() {
+    let mut exp = experiment_builder();
+    exp.method = vec![action("inject-fault")];
+    let record = tumult_core::tool_policy::ToolPolicyRecord {
+        digest: "ab".repeat(32),
+        admin_steps: vec!["method 'inject-fault' runs under an entry".into()],
+    };
+    let plugin: Arc<dyn ActivityExecutor> = Arc::new(Judging {
+        plugin: MockPlugin::new(),
+        verdict: Ok(Some(record.clone())),
+    });
+
+    let journal = run_experiment(
+        &exp,
+        &plugin,
+        &Arc::new(ControlRegistry::new()),
+        &RunConfig::default(),
+    )
+    .unwrap();
+
+    assert_eq!(journal.tool_policy, Some(record));
+}
+
+#[test]
+fn a_plan_the_executor_refuses_runs_no_step() {
+    let mut exp = experiment_builder();
+    exp.method = vec![action("inject-fault")];
+    exp.rollbacks = vec![action("cleanup-fault")];
+    let judging = Arc::new(Judging {
+        plugin: MockPlugin::new(),
+        verdict: Err("method 'inject-fault': refused".into()),
+    });
+    let plugin: Arc<dyn ActivityExecutor> = judging.clone();
+
+    let refused = run_experiment(
+        &exp,
+        &plugin,
+        &Arc::new(ControlRegistry::new()),
+        &RunConfig::default(),
+    );
+
+    let error = refused
+        .expect_err("a refused plan must not run")
+        .to_string();
+    assert!(error.contains("method 'inject-fault': refused"), "{error}");
+    assert!(
+        judging.plugin.log().is_empty(),
+        "{:?}",
+        judging.plugin.log()
+    );
+}
