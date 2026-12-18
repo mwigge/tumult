@@ -8,11 +8,9 @@ summary: "Test that a system comes back in time and keeps its data: where the ev
 
 # Disaster recovery
 
-A disaster recovery (DR) test shows that a system comes back after you lose
-it, within its RTO (the time it may be down), and loses no more data than
-its RPO (the seconds of writes it may lose). Tumult keeps two kinds of DR
-test, judges both the same way, and shows when each target needs its next
-one.
+A disaster recovery (DR) test shows that a system comes back within its
+RTO (the time it may be down) and loses no more than its RPO (the seconds
+of writes it may lose).
 
 | Task | Page |
 |---|---|
@@ -24,17 +22,9 @@ one.
 
 ![Where the DR evidence lives in the lake: a run in experiments, its objectives in nfr_verdicts and its target in run_roots; a record in manual_experiments with its plan, steps, files and sign-offs; the view dr_tests joins both](../images/3.0/diagrams/erd-dr-evidence.svg)
 
-- A **run** of `kind: dr` is one row of `experiments`. Its target comes
-  from the root of the run (`run_roots`). The verdicts of its objectives
-  are rows of `nfr_verdicts`.
-- A **record** of an exercise people ran is one row of `manual_experiments`.
-  It can fulfil a **plan** (`manual_exercise_plans`), and it holds steps,
-  files and sign-offs.
-- The view **`dr_tests`** puts both in one list, one row a DR test, each
-  with a verdict. The DR page, the risk scan and the reports read it.
-
-In the scores, DR counts as robustness. The DR page and the findings show
-it on its own.
+The view `dr_tests` lists runs and records together, each with a verdict.
+The DR page, the risk scan and the reports read it. In the scores, DR
+counts as robustness.
 
 ## One row of dr_tests
 
@@ -74,14 +64,12 @@ The view reads the rules in this order. The first rule that holds wins.
 | 3 | A target is set, and each target that is set was measured | `met` |
 | 4 | Anything else: no target, or a target that nothing measured | `not_measured` |
 
-A run reads its RTO from `rto_measured_s`, else from `mttr_s`. A stored
-`0` measured nothing, so it reads as empty. A record reads its RTO from
-`recovery_time_s`, and a record with a recovery time counts as recovered.
+| Source | RTO measured | Recovered |
+|---|---|---|
+| A run | `rto_measured_s`, else `mttr_s`. A stored `0` reads as empty | From its `rto` verdict |
+| A record | `recovery_time_s` | `true` when it has a recovery time |
 
 ### Worked example 1: a restore run that met both targets
-
-A restore of the DR lab. The backup was 6.4 s old when the database was
-lost.
 
 | Value | In the journal | In `dr_tests` |
 |---|---|---|
@@ -91,29 +79,23 @@ lost.
 | RPO measured | `rpo_measured_s: 6.427896` | `rpo_measured_s = 6.43` |
 | Recovered | the `rto` verdict has `recovered: true` | `recovered = true` |
 
-1. Rule 1: `recovered` is `true`. Go on.
-2. Rule 2: 3.76 is not over 30, and 6.43 is not over 10. Go on.
-3. Rule 3: both targets are set, and both were measured. The verdict is
-   **`met`**.
-
-The journal of this run is on [Write a DR test](dr-write-a-test.md#what-the-run-writes).
+Rule 1: recovered. Rule 2: 3.76 s is under 30 s, 6.43 s under 10 s. Rule 3: both set and
+measured, so **`met`**. Its journal is on
+[Write a DR test](dr-write-a-test.md#what-the-run-writes).
 
 ### Worked example 2: a restore that lost too much
 
-Lesson 3 of the DR lab, `missed-target`: an RTO target of 20 s, an RPO
-target of 10 s, and a backup that is about 15 s old when the database is
-lost.
+| Lesson 3, `missed-target` | RTO | RPO |
+|---|---|---|
+| Target | 20 s | 10 s |
+| Measured | in time | about 15 s |
 
-1. Rule 1: the app comes back in time, so `recovered` is `true`.
-2. Rule 2: the measured RPO is about 15, over 10. The verdict is
-   **`breached`**.
-
-The RPO objective is `blocking`, so the run itself ends `deviated`. It is
-still a DR test: a miss is evidence too.
+Rule 2 gives **`breached`**. The RPO objective is `blocking`, so the run
+ends `deviated`, and it still counts as a DR test.
 
 ### Worked example 3: the records of the docs demo
 
-The docs demo enters six DR exercises by hand. In SQL:
+The docs demo enters six DR exercises by hand:
 
 ```sql
 SELECT experiment_name, rto_target_s, rto_measured_s,
@@ -131,14 +113,11 @@ LIMIT 4;
 | api-worker queue restore | 1800 | 1500 | 300 | 120 | `met` |
 | config-service restore drill | 30 | 25 | 5 | 3 | `met` |
 
-`message-queue restore` took 2400 s against a target of 1800 s, so rule 2
-gives `breached`, though its RPO was met. More columns of the view are in
-[the analytics guide](analytics-guide.md#dr-tests).
+More columns: [the analytics guide](analytics-guide.md#dr-tests).
 
 ## The DR page
 
-The **Disaster recovery** page (`/dr`) shows the DR tests of each target,
-runs and records together, and a due register: when each target needs its
+The page `/dr` shows the DR tests of each target and when each needs its
 next test.
 
 ![The Disaster recovery page: the due register of each target, and its RTO and RPO over time](../images/3.0/screenshots/dr.png)
@@ -152,32 +131,25 @@ next test.
 | `overdue` | The next test is past its due date |
 | `never tested` | The target declares an RTO or has a planned DR exercise, and has no DR test yet |
 
-The next test is due one interval after the last test. The interval is
-the `interval_days` of a planned DR exercise of the target, else that of
-the DR test plan of its function, else 365 days. Two kinds of test do not
-count as the last test: a run that saw no outage, and a record with the
-outcome `inconclusive`.
+| The next test is due | After the last test, by |
+|---|---|
+| 1st choice | `interval_days` of a planned DR exercise of the target |
+| 2nd choice | `interval_days` of the DR test plan of its function |
+| Else | 365 days, the default of the due register |
 
-Worked example: the last DR test of a target ran on 1 March, and no plan
-gives an interval. The next test is due 365 days later. The state is `ok`
-until 30 days before that date, then `due`, then `overdue`.
-
-The risk scan reads the same facts: see
+A run that saw no outage, or a record with the outcome `inconclusive`, is
+not the last test. Example: last test on 1 March, no plan: due 365 days
+later, `due` 30 days before that. See also
 [Findings about recovery](../reference/kronika-pages.md#findings-about-recovery).
 
 ## Exercises run by hand
 
-A restore test, a failover drill or a tabletop that people run is a manual
-record: plan it, record it, attach files, and one other user signs it off.
 See [Record a DR exercise by hand](dr-exercise-by-hand.md).
 
 ![A manual failover drill: the plan it fulfils, its recovery against its targets, steps, actions, the file it holds and its sign-off](../images/3.0/screenshots/manual.png)
 
 ## Robustness under load
 
-Two load profiles of oha judge robustness. A soak checks that the p95 and
-the error rate do not drift. A spike checks that the p95 comes back after
-the peak.
 
 ![A spike and the recovery after it: the p95 of ten windows is about 100 ms before the spike, rises to about 400 ms during it, and is back below 120 ms, 1.2 times the p95 before, three windows after the spike ends](../images/3.0/charts/dr-spike-recovery.png)
 
@@ -205,9 +177,9 @@ See [Judge a soak or a spike](load-testing-guide.md#judge-a-soak-or-a-spike).
 
 ## Reports for an auditor
 
-Make them on the Reports page or with `POST /api/reports/v2/generate`.
-`tumultd report` makes R4 and R5 too. It only reads the lake, so it works
-while the daemon runs. Each report states the SHA-256 of its PDF.
+Make them on the Reports page, with `POST /api/reports/v2/generate`, or
+with `tumultd report`, which only reads the lake. Each states the SHA-256
+of its PDF.
 
 ![A DR test report: the due state of a target and its DR tests against their RTO and RPO](../images/3.0/screenshots/report-dr-test.png)
 
@@ -225,19 +197,15 @@ More in [Reports](../reference/kronika-pages.md#reports).
 
 ## Plan scenarios of RTS 2024/1774
 
-The DORA ICT risk RTS (Delegated Regulation (EU) 2024/1774) names the
-scenarios that continuity plans must be tested against, such as a cyber
-attack or a power outage. A run names them in `regulatory.scenarios`, a
-record in `scenarios`. The lake keeps those of a run in
-`experiments.dora_scenarios`, such as `["backup_restore"]`.
+A run names the scenarios it tests in `regulatory.scenarios`, a record in
+`scenarios`. The lake keeps them in `experiments.dora_scenarios`, such as
+`["backup_restore"]`.
 
 ![Plan scenarios per function: which scenarios passed, failed, are overdue or were never tested](../images/3.0/screenshots/scores-dora-scenarios.png)
 
-The DORA view shows, for each critical or important function, which
-scenarios passed, failed, are overdue or were never tested. A run counts
-for `backup_restore` only when it ran a backup or restore step. The view
-shows what was tested. It does not say that a plan complies. The ids are
-in [Plan scenarios](dora-score.md#plan-scenarios).
+A run counts for `backup_restore` only when it ran a backup or restore
+step. The view shows what was tested, not that a plan complies. The ids:
+[Plan scenarios](dora-score.md#plan-scenarios).
 
 ## Next
 
