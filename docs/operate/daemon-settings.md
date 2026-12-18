@@ -83,7 +83,7 @@ The `KRONIKA_ENTITY_*` settings are on
 | `KRONIKA_SCORE_SNAPSHOT_INTERVAL` | `24h` | How often the daemon stores the DORA status of the day. |
 | `KRONIKA_SCORE_CACHE_TTL` | `5` | Seconds a score answer is kept. `0` turns the cache off. A value that is not a whole number keeps the default and logs a warning. |
 | `KRONIKA_SCORE_PROOF_DAYS` | off | `1` or `true` counts the past days that the proof tool of the DORA score stored. For proofs only, never in production: every score answer then says that proof days are in use. |
-| `KRONIKA_MANIFESTS_DIR` | unset | A folder of Kubernetes manifests for the [Star Map](../guides/star-map-data.md#workloads) and the score. |
+| `KRONIKA_MANIFESTS_DIR` | unset | A folder of Kubernetes manifests for the [Star Map](../guides/star-map-files.md#workloads) and the score. |
 | `KRONIKA_AUTOPILOT_POLICY` | unset | The [autopilot](../guides/autopilot.md) policy file. Its limits also hold the approval of a tier T3 run. When it is unset, one admin approves a T3 run. When the file does not load, no approval can release a T3 run. See [Runs and approvals](../architecture/runs-and-approvals.md#what-can-still-hold-a-t3-approval). |
 
 ### Reports and questions
