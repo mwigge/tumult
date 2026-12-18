@@ -110,9 +110,9 @@ of the SLO. More in
 The advice never stops a person. A run you start from the CLI, Krönika,
 the API or MCP warns in freeze, and runs.
 
-A scheduled run, an autopilot run and the approval of a tier T3 run are
-held in freeze, but only when the SLO is active and its policy sets
-`freeze_holds: true`. See [A run in freeze](../guides/slis-and-slos.md#a-run-in-freeze).
+Tumult holds a scheduled run, an autopilot run and the approval of a tier
+T3 run in freeze. It does so only when the SLO is active and its policy
+sets `freeze_holds: true`. See [A run in freeze](../guides/slis-and-slos.md#a-run-in-freeze).
 
 ## In the lab
 

@@ -135,8 +135,9 @@ of the performance lab reads the runs of the lab under Art. 9 of RTS
 
 ## What next
 
-You walked the whole path. Keep it going after each change to a system:
+You walked the whole path. Keep it going after each change to a system.
 [Re-test after a change](../guides/retest-after-change.md) records a
-deploy, shows the test it asks for and holds the release until it ran.
+deploy and shows the test it asks for. It can hold the release until that
+test ran.
 
 Back to [From SLI to DORA](index.md).

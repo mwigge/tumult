@@ -45,9 +45,9 @@ The requests of the fault window fail, fast. The p95 can stay low: the API answe
 <!-- Screenshot to come: docs/images/3.1.2/screenshots/chaos-http-errors-verdict.png,
 the verdict of the lesson HTTP failures, your prediction and the journal checks. -->
 
-As in lesson 1, **Your prediction** says **Right** or **Not this time**,
-**Journal checks** lists each check with pass or fail, and **Saved in
-Krönika** links to the run.
+The rest is as in lesson 1. **Your prediction** says **Right** or **Not
+this time**. **Journal checks** lists each check with pass or fail.
+**Saved in Krönika** links to the run.
 
 ## What to learn from it
 

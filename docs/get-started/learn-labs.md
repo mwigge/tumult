@@ -1,6 +1,6 @@
 ---
-# The sidebar name of the section stays Learn labs: every lab page names it
-# as its parent. The page itself is What the labs bring.
+# The title stays the name of the section in the sidebar: every lab page
+# names it as its parent. The heading of the page says what the labs bring.
 title: Learn labs
 nav_order: 1.5
 has_children: true
