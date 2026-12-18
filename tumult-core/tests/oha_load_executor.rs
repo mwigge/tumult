@@ -743,9 +743,10 @@ fn start_errors_when_the_oha_binary_cannot_be_spawned() {
 
 #[test]
 fn adapter_selector_covers_k6_and_oha_but_not_jmeter() {
-    assert!(load_executor_for(&LoadTool::K6).is_ok());
-    assert!(load_executor_for(&LoadTool::Oha).is_ok());
-    let Err(err) = load_executor_for(&LoadTool::Jmeter) else {
+    let policy = tumult_core::tool_policy::ToolPolicy::without_file(Vec::new());
+    assert!(load_executor_for(&LoadTool::K6, &policy).is_ok());
+    assert!(load_executor_for(&LoadTool::Oha, &policy).is_ok());
+    let Err(err) = load_executor_for(&LoadTool::Jmeter, &policy) else {
         panic!("jmeter must have no adapter");
     };
     assert!(err.contains("jmeter"), "{err}");

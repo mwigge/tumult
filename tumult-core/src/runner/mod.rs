@@ -63,6 +63,9 @@ pub enum RunnerError {
     /// No fault ran.
     #[error(transparent)]
     UnknownSlo(#[from] crate::slo::UnknownSlo),
+    /// The tool policy refuses a step of the plan. No step ran.
+    #[error("{0}")]
+    ToolPolicy(String),
 }
 
 /// Probe sampling cadence for during-phase and post-phase collection.
@@ -154,6 +157,26 @@ pub trait ActivityExecutor: Send + Sync {
         let _ = stop;
         self.execute(activity)
     }
+
+    /// The verdict of the tool policy on the whole plan of `experiment`,
+    /// its values filled in, before the first step: what the journal
+    /// records of it, or why the run may not start. The runner asks before
+    /// its first step.
+    ///
+    /// The default judges nothing and records nothing: it is for an
+    /// executor that starts no program, such as a stand-in in a test. The
+    /// executor that starts programs judges each step again when it starts.
+    ///
+    /// # Errors
+    ///
+    /// Returns the refusal, one line for each refused step.
+    fn clear_plan(
+        &self,
+        experiment: &crate::types::Experiment,
+    ) -> Result<Option<crate::tool_policy::ToolPolicyRecord>, String> {
+        let _ = experiment;
+        Ok(None)
+    }
 }
 
 /// Handle to a running load test process.
@@ -201,16 +224,27 @@ pub trait LoadExecutor: Send + Sync {
 /// The adapter for a configured load tool. `jmeter` is accepted by the
 /// definition format but has no adapter, so asking for it is an error
 /// rather than a silent fallback to k6. Validation asks here too, so such
-/// a load is refused before the run.
+/// a load is refused before the run. An adapter starts only if `policy`
+/// clears its tool.
 ///
 /// # Errors
 ///
-/// Returns an error naming the supported tools when `tool` has no adapter.
-pub fn load_executor_for(tool: &LoadTool) -> Result<std::sync::Arc<dyn LoadExecutor>, String> {
-    match tool {
-        LoadTool::K6 => Ok(std::sync::Arc::new(k6::K6LoadExecutor)),
-        LoadTool::Oha => Ok(std::sync::Arc::new(oha::OhaLoadExecutor::default())),
-        LoadTool::Jmeter => Err("no load adapter for jmeter; supported tools: k6, oha".into()),
+/// Returns an error naming the supported tools when `tool` has no adapter,
+/// and the rule when `policy` refuses the tool.
+pub fn load_executor_for(
+    tool: &LoadTool,
+    policy: &crate::tool_policy::ToolPolicy,
+) -> Result<std::sync::Arc<dyn LoadExecutor>, String> {
+    let adapter: std::sync::Arc<dyn LoadExecutor> = match tool {
+        LoadTool::K6 => std::sync::Arc::new(k6::K6LoadExecutor),
+        LoadTool::Oha => std::sync::Arc::new(oha::OhaLoadExecutor::default()),
+        LoadTool::Jmeter => {
+            return Err("no load adapter for jmeter; supported tools: k6, oha".into())
+        }
+    };
+    match policy.judge_load(tool) {
+        crate::tool_policy::Verdict::Refused { rule } => Err(rule.to_string()),
+        crate::tool_policy::Verdict::Cleared { .. } => Ok(adapter),
     }
 }
 
@@ -368,6 +402,9 @@ pub struct RunConfig {
     /// names an SLO that is not here does not start; the journal of one
     /// that does says what it did to each SLO named.
     pub slos: Vec<crate::slo::SloDefinition>,
+    /// The tool policy of the run. The load starts only with a load tool it
+    /// clears.
+    pub tool_policy: std::sync::Arc<crate::tool_policy::ToolPolicy>,
 }
 
 impl Default for RunConfig {
@@ -380,6 +417,9 @@ impl Default for RunConfig {
             load_executor: None,
             version_resolver: None,
             slos: Vec::new(),
+            tool_policy: std::sync::Arc::new(crate::tool_policy::ToolPolicy::without_file(
+                Vec::new(),
+            )),
         }
     }
 }

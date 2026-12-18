@@ -97,6 +97,27 @@ pub fn run_experiment_with_sampling(
     sampling: &SamplingConfig,
 ) -> Result<Journal, RunnerError> {
     crate::slo::check_named(&experiment.nfr, &config.slos)?;
+    // The tool policy judges the whole plan before anything runs: a run
+    // with a refused step, a refused rollback among them, does not start.
+    let tool_policy = executor
+        .clear_plan(experiment)
+        .map_err(RunnerError::ToolPolicy)?;
+    let journal = run_cleared(experiment, executor, controls, config, sampling)?;
+    Ok(Journal {
+        tool_policy,
+        ..journal
+    })
+}
+
+/// [`run_experiment_with_sampling`] once the tool policy cleared the plan.
+#[allow(clippy::too_many_lines)]
+fn run_cleared(
+    experiment: &Experiment,
+    executor: &Arc<dyn ActivityExecutor>,
+    controls: &Arc<ControlRegistry>,
+    config: &RunConfig,
+    sampling: &SamplingConfig,
+) -> Result<Journal, RunnerError> {
     if config.baseline_mode == super::BaselineMode::Only {
         return run_probe_only(experiment, executor, config);
     }

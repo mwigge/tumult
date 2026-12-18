@@ -54,6 +54,7 @@ fn full_experiment_run_produces_complete_journal() {
         parent_context: None,
         load_executor: None,
         slos: Vec::new(),
+        ..RunConfig::default()
     };
 
     let journal = run_experiment(&exp, &plugin, &controls, &config).unwrap();

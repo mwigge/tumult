@@ -439,8 +439,10 @@ impl<'a> LoadSpec<'a> {
             return Ok(None);
         };
         // The runner decides which tools can run, as it does for the
-        // validation of an experiment.
-        crate::runner::load_executor_for(&tool).map_err(LoadSpecError::NoAdapter)?;
+        // validation of an experiment. The verdict on a load tool does not
+        // depend on a policy file.
+        let policy = crate::tool_policy::ToolPolicy::without_file(Vec::new());
+        crate::runner::load_executor_for(&tool, &policy).map_err(LoadSpecError::NoAdapter)?;
         let Some(script) = script else {
             return Err(LoadSpecError::ScriptMissing(tool));
         };
@@ -945,7 +947,10 @@ mod tests {
 
     #[test]
     fn a_load_tool_the_runner_cannot_run_makes_no_load() {
-        let Err(reason) = crate::runner::load_executor_for(&LoadTool::Jmeter) else {
+        let Err(reason) = crate::runner::load_executor_for(
+            &LoadTool::Jmeter,
+            &crate::tool_policy::ToolPolicy::without_file(Vec::new()),
+        ) else {
             panic!("jmeter has no adapter");
         };
 

@@ -281,6 +281,7 @@ pub fn run_gameday_with_wiring(
             load_executor: None,
             version_resolver: config.version_resolver.clone(),
             slos: config.slos.clone(),
+            tool_policy: config.tool_policy.clone(),
         };
         let wiring = wiring(index, experiment);
         match run_experiment(experiment, &wiring.executor, &wiring.controls, &exp_config) {

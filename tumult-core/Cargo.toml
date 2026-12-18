@@ -18,6 +18,8 @@ tracing = { workspace = true }
 opentelemetry = { workspace = true }
 thiserror = { workspace = true }
 chrono = { workspace = true }
+# The digest of the tool policy file (`tool_policy`).
+sha2 = { workspace = true }
 uuid = { workspace = true }
 indexmap = { workspace = true }
 regex-lite = { workspace = true }

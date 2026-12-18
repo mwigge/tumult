@@ -145,6 +145,7 @@ fn runner_emits_resilience_rollback_span() {
         parent_context: None,
         load_executor: None,
         slos: Vec::new(),
+        ..Default::default()
     };
     run_experiment(&exp, &executor, &controls, &config).unwrap();
 

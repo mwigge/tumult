@@ -166,7 +166,9 @@ fn run_in(
     };
     let executor: Arc<dyn ActivityExecutor> = Arc::new(InLab(lab.to_path_buf()));
     let config = RunConfig {
-        load_executor: load.map(|load| load_executor_for(&load.tool).expect("load executor")),
+        load_executor: load.map(|load| {
+            load_executor_for(&load.tool, &RunConfig::default().tool_policy).expect("load executor")
+        }),
         cancellation_token: token,
         ..RunConfig::default()
     };

@@ -51,5 +51,6 @@ pub mod slo;
 pub mod spawn;
 /// Bridge for driving async futures from synchronous code.
 pub mod sync_bridge;
+pub mod tool_policy;
 /// Core data model types for Tumult experiments.
 pub mod types;

@@ -300,6 +300,7 @@ mod tests {
             }),
             regulatory: None,
             slo_impacts: vec![],
+            tool_policy: None,
         }
     }
 

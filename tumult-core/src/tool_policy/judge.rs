@@ -1,0 +1,278 @@
+//! The verdict on one provider.
+
+use std::path::{Path, PathBuf};
+
+use crate::types::{LoadTool, Provider};
+
+use super::file::{expiry_date, AllowedRemote, AllowedStep};
+use super::ToolPolicy;
+
+/// The native plugin whose one function runs a command on a remote host.
+pub(super) const SSH_PLUGIN: &str = "tumult-ssh";
+
+/// The function of [`SSH_PLUGIN`] that runs the command. Any other name is
+/// not a function of the plugin, and the step fails without a connection.
+pub(super) const SSH_FUNCTION: &str = "execute";
+
+/// The variables a control gets from Tumult at each event. They name the
+/// event, so an entry does not hold them.
+pub(super) const CONTROL_VARIABLES: [&str; 2] = ["TUMULT_CONTROL_EVENT", "TUMULT_CONTROL_ACTIVITY"];
+
+/// An image that a step starts.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Image {
+    pub name: String,
+    /// Whether it is the default of Tumult, which needs no entry.
+    pub default: bool,
+}
+
+/// What the judge needs to know of a step that only the executor can find
+/// out: where it finds a script plugin and which images a step starts.
+pub trait StepFacts {
+    /// The folder of the script plugin `plugin`, as the executor finds it,
+    /// or `None` when it finds none.
+    fn plugin_folder(&self, plugin: &str) -> Option<PathBuf>;
+    /// The images that `plugin::function` starts.
+    fn images(&self, plugin: &str, function: &str) -> Vec<Image>;
+}
+
+/// The rule that refuses a step. Its words name no value of the step.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Rule {
+    /// A `process` step that no `allow_steps` entry names exactly.
+    ProcessNotListed,
+    /// The `allow_steps` entry of the step expired.
+    EntryExpired { on: String },
+    /// A script plugin that is neither bundled nor in an `allow_plugins`
+    /// folder.
+    PluginNotProvided,
+    /// An SSH command that no `allow_remote` entry names exactly.
+    RemoteNotListed,
+    /// An image that is not a default of Tumult and not in `images`.
+    ImageNotListed,
+    /// A load tool that Tumult does not provide.
+    LoadToolNotProvided,
+}
+
+impl std::fmt::Display for Rule {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::ProcessNotListed => f.write_str(
+                "a process step runs only under an exact allow_steps entry of the tool policy",
+            ),
+            Self::EntryExpired { on } => {
+                write!(
+                    f,
+                    "its allow_steps entry of the tool policy expired on {on}"
+                )
+            }
+            Self::PluginNotProvided => f.write_str(
+                "a script plugin runs only from the bundled plugin folder or an allow_plugins \
+                 folder of the tool policy",
+            ),
+            Self::RemoteNotListed => f.write_str(
+                "an SSH command runs only under an exact allow_remote entry of the tool policy, \
+                 with its key file and its host key policy",
+            ),
+            Self::ImageNotListed => f.write_str(
+                "an image runs only if it is a default of Tumult or under images in the tool \
+                 policy",
+            ),
+            Self::LoadToolNotProvided => f.write_str(
+                "a load runs only with a load tool that Tumult provides (k6 or oha); see the \
+                 tool policy",
+            ),
+        }
+    }
+}
+
+/// The entry of the admin that lets a step run.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AdminEntry {
+    /// The list of the policy file that holds the entry.
+    pub list: &'static str,
+    /// Who added it, when the entry says.
+    pub added_by: Option<String>,
+}
+
+impl std::fmt::Display for AdminEntry {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "an {} entry of the tool policy", self.list)?;
+        match &self.added_by {
+            Some(who) => write!(f, ", added by {who}"),
+            None => Ok(()),
+        }
+    }
+}
+
+/// The verdict on one provider.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Verdict {
+    /// The step may run: a tool Tumult provides, or under `admin`.
+    Cleared { admin: Option<AdminEntry> },
+    /// The step may not run.
+    Refused { rule: Rule },
+}
+
+impl Verdict {
+    const PROVIDED: Self = Self::Cleared { admin: None };
+
+    fn refused(rule: Rule) -> Self {
+        Self::Refused { rule }
+    }
+
+    fn admin(list: &'static str, added_by: Option<&String>) -> Self {
+        Self::Cleared {
+            admin: Some(AdminEntry {
+                list,
+                added_by: added_by.cloned(),
+            }),
+        }
+    }
+}
+
+impl ToolPolicy {
+    /// The verdict on `provider`, with what the executor knows of it in
+    /// `facts`.
+    #[must_use]
+    pub fn judge(&self, provider: &Provider, facts: &dyn StepFacts) -> Verdict {
+        self.judge_on(provider, facts, chrono::Utc::now().date_naive())
+    }
+
+    /// [`ToolPolicy::judge`] on the day `today`.
+    pub(super) fn judge_on(
+        &self,
+        provider: &Provider,
+        facts: &dyn StepFacts,
+        today: chrono::NaiveDate,
+    ) -> Verdict {
+        match provider {
+            Provider::Process {
+                path,
+                arguments,
+                env,
+                ..
+            } => self.judge_process(path, arguments, env, today),
+            Provider::Script {
+                plugin, function, ..
+            } => {
+                let folder = self.judge_folder(facts.plugin_folder(plugin).as_deref());
+                let images = self.judge_images(&facts.images(plugin, function));
+                first_refusal(folder, images)
+            }
+            Provider::Native {
+                plugin,
+                function,
+                arguments,
+            } => {
+                let remote = if plugin == SSH_PLUGIN && function == SSH_FUNCTION {
+                    self.judge_remote(arguments)
+                } else {
+                    Verdict::PROVIDED
+                };
+                let images = self.judge_images(&facts.images(plugin, function));
+                first_refusal(remote, images)
+            }
+        }
+    }
+
+    /// The verdict on the load block: a load tool Tumult provides.
+    #[must_use]
+    pub fn judge_load(&self, tool: &LoadTool) -> Verdict {
+        match tool {
+            LoadTool::K6 | LoadTool::Oha => Verdict::PROVIDED,
+            LoadTool::Jmeter => Verdict::refused(Rule::LoadToolNotProvided),
+        }
+    }
+
+    fn judge_process(
+        &self,
+        path: &str,
+        arguments: &[String],
+        env: &std::collections::HashMap<String, String>,
+        today: chrono::NaiveDate,
+    ) -> Verdict {
+        let env: std::collections::BTreeMap<&String, &String> = env
+            .iter()
+            .filter(|(name, _)| !CONTROL_VARIABLES.contains(&name.as_str()))
+            .collect();
+        let names = |entry: &AllowedStep| {
+            entry.program == path
+                && entry.arguments == arguments
+                && entry.env.len() == env.len()
+                && entry.env.iter().all(|(k, v)| env.get(k) == Some(&v))
+        };
+        let Some(entry) = self.file.allow_steps.iter().find(|entry| names(entry)) else {
+            return Verdict::refused(Rule::ProcessNotListed);
+        };
+        let expired = entry
+            .expires
+            .as_deref()
+            .filter(|on| expiry_date(on).is_ok_and(|last| last < today));
+        if let Some(on) = expired {
+            return Verdict::refused(Rule::EntryExpired { on: on.to_string() });
+        }
+        Verdict::admin("allow_steps", entry.added_by.as_ref())
+    }
+
+    fn judge_folder(&self, folder: Option<&Path>) -> Verdict {
+        let Some(folder) = folder else {
+            return Verdict::refused(Rule::PluginNotProvided);
+        };
+        if folder
+            .parent()
+            .is_some_and(|parent| self.bundled.iter().any(|bundled| bundled == parent))
+        {
+            return Verdict::PROVIDED;
+        }
+        let allowed = self.file.allow_plugins.iter().find(|entry| {
+            entry
+                .folder
+                .canonicalize()
+                .is_ok_and(|allowed| allowed == folder)
+        });
+        match allowed {
+            Some(entry) => Verdict::admin("allow_plugins", entry.added_by.as_ref()),
+            None => Verdict::refused(Rule::PluginNotProvided),
+        }
+    }
+
+    fn judge_remote(
+        &self,
+        arguments: &std::collections::HashMap<String, serde_json::Value>,
+    ) -> Verdict {
+        let text = |name: &str| arguments.get(name).and_then(serde_json::Value::as_str);
+        let any_key = text("host_key_policy") == Some("accept-any");
+        let names = |entry: &AllowedRemote| {
+            text("host") == Some(entry.host.as_str())
+                && text("command") == Some(entry.command.as_str())
+                && text("key_file") == entry.key_file.as_deref()
+                && (entry.accept_any_host_key || !any_key)
+        };
+        match self.file.allow_remote.iter().find(|entry| names(entry)) {
+            Some(entry) => Verdict::admin("allow_remote", entry.added_by.as_ref()),
+            None => Verdict::refused(Rule::RemoteNotListed),
+        }
+    }
+
+    fn judge_images(&self, images: &[Image]) -> Verdict {
+        let mut verdict = Verdict::PROVIDED;
+        for image in images.iter().filter(|image| !image.default) {
+            if !self.file.images.contains(&image.name) {
+                return Verdict::refused(Rule::ImageNotListed);
+            }
+            verdict = Verdict::admin("images", None);
+        }
+        verdict
+    }
+}
+
+/// The refusal of the two, else the one that names an admin entry.
+fn first_refusal(first: Verdict, second: Verdict) -> Verdict {
+    match (&first, &second) {
+        (Verdict::Refused { .. }, _) => first,
+        (_, Verdict::Refused { .. }) => second,
+        (Verdict::Cleared { admin: Some(_) }, _) => first,
+        _ => second,
+    }
+}

@@ -20,7 +20,7 @@ pub(super) fn executor_for(
     if let Some(executor) = &config.load_executor {
         return Ok(executor.clone());
     }
-    super::load_executor_for(&load.tool).map_err(RunnerError::LoadStart)
+    super::load_executor_for(&load.tool, &config.tool_policy).map_err(RunnerError::LoadStart)
 }
 
 /// Start the background load test (if configured) and open the

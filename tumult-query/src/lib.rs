@@ -70,5 +70,6 @@ pub(crate) fn sample_journal(
         }),
         regulatory: None,
         slo_impacts: vec![],
+        tool_policy: None,
     }
 }

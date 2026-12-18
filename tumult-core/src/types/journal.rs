@@ -294,6 +294,11 @@ pub struct Journal {
     /// SLO, and in a journal written before 3.0.10.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub slo_impacts: Vec<SloImpact>,
+    /// The tool policy the run went under: the digest of the policy file of
+    /// the admin, and each step that ran under an entry of it. Absent when
+    /// the run had no policy file, and in a journal written before 3.1.2.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool_policy: Option<crate::tool_policy::ToolPolicyRecord>,
 }
 
 impl Journal {
@@ -336,6 +341,7 @@ impl Journal {
             target_version: TargetVersion::declared(experiment),
             target: experiment.target.clone(),
             slo_impacts: vec![],
+            tool_policy: None,
         }
     }
 
@@ -500,6 +506,7 @@ mod tests {
             halt: None,
             blast_radius: None,
             slo_impacts: vec![],
+            tool_policy: None,
         };
         let decoded: Journal = toon_round_trip(&journal);
         assert_eq!(decoded, journal);
@@ -677,6 +684,7 @@ mod tests {
             halt: None,
             blast_radius: None,
             slo_impacts: vec![],
+            tool_policy: None,
         };
         let decoded: Journal = toon_round_trip(&journal);
         assert_eq!(decoded, journal);

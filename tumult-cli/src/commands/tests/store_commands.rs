@@ -37,6 +37,7 @@ fn journal(id: &str, started_at_ns: i64) -> Journal {
         halt: None,
         blast_radius: None,
         slo_impacts: vec![],
+        tool_policy: None,
     }
 }
 

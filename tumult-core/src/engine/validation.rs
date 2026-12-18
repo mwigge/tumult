@@ -511,8 +511,10 @@ fn validate_load(experiment: &Experiment) -> Result<(), EngineError> {
         return Ok(());
     };
     // A tool without an adapter can never run: the runner's choice of
-    // adapter decides it, and its reason is the one given here.
-    if let Err(reason) = crate::runner::load_executor_for(&load.tool) {
+    // adapter decides it, and its reason is the one given here. The verdict
+    // on a load tool does not depend on a policy file.
+    let policy = crate::tool_policy::ToolPolicy::without_file(Vec::new());
+    if let Err(reason) = crate::runner::load_executor_for(&load.tool, &policy) {
         return Err(EngineError::LoadProfileInvalid { reason });
     }
     validate_thresholds(load)?;

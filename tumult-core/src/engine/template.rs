@@ -84,6 +84,31 @@ where
     toon_format::decode_default(&substituted).map_err(|e| EngineError::ParseError(e.to_string()))
 }
 
+/// Fill in `experiment` as a run does: with [`apply_template_vars`] when
+/// there is a source of values, and not at all when `vars`, `config` and
+/// `secrets` are all empty. Without a source, a placeholder in a `process`
+/// step goes to the program as written, where a shell can expand it.
+///
+/// # Errors
+///
+/// Same as [`apply_template_vars`].
+pub fn fill_in<S, S1, S2>(
+    experiment: Experiment,
+    vars: &HashMap<String, String, S>,
+    config: &HashMap<String, String, S1>,
+    secrets: &HashMap<String, String, S2>,
+) -> Result<Experiment, EngineError>
+where
+    S: ::std::hash::BuildHasher,
+    S1: ::std::hash::BuildHasher,
+    S2: ::std::hash::BuildHasher,
+{
+    if vars.is_empty() && config.is_empty() && secrets.is_empty() {
+        return Ok(experiment);
+    }
+    apply_template_vars(&experiment, vars, config, secrets)
+}
+
 /// Substitute `${key}` placeholders in `text` using `vars` plus the
 /// namespaced `config`/`secrets` maps. `$${key}` renders as a literal
 /// `${key}`.
