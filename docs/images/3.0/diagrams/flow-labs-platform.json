@@ -56,7 +56,14 @@
       "col": 0,
       "type": "frontend",
       "label": "Labs shell",
-      "sublabel": "localhost:8088"
+      "sublabel": "localhost:8088",
+      "sources": [
+        {
+          "path": "chaos-lab/agent/app.py",
+          "line": 1,
+          "end_line": 20
+        }
+      ]
     },
     {
       "id": "lesson",
@@ -64,7 +71,14 @@
       "col": 1,
       "type": "frontend",
       "label": "A lesson",
-      "sublabel": "predict, then run"
+      "sublabel": "predict, then run",
+      "sources": [
+        {
+          "path": "chaos-lab/agent/lessons.json",
+          "line": 1,
+          "end_line": 20
+        }
+      ]
     },
     {
       "id": "engine",
@@ -72,7 +86,14 @@
       "col": 2,
       "type": "backend",
       "label": "Tumult engine",
-      "sublabel": "the real tumult run"
+      "sublabel": "the real tumult run",
+      "sources": [
+        {
+          "path": "tumult-core/src/runner/mod.rs",
+          "line": 1,
+          "end_line": 30
+        }
+      ]
     },
     {
       "id": "target",
@@ -80,7 +101,14 @@
       "col": 3,
       "type": "external",
       "label": "Lab target",
-      "sublabel": "a small system"
+      "sublabel": "a small system",
+      "sources": [
+        {
+          "path": "chaos-lab/targets/api/app.py",
+          "line": 1,
+          "end_line": 20
+        }
+      ]
     },
     {
       "id": "kronika",
@@ -88,7 +116,14 @@
       "col": 3,
       "type": "database",
       "label": "Krönika",
-      "sublabel": "environment lab"
+      "sublabel": "environment lab",
+      "sources": [
+        {
+          "path": "web/src/routes/runs/[id]/+page.svelte",
+          "line": 1,
+          "end_line": 30
+        }
+      ]
     },
     {
       "id": "slos",
@@ -96,7 +131,14 @@
       "col": 4,
       "type": "frontend",
       "label": "SLO page",
-      "sublabel": "what the run cost"
+      "sublabel": "what the run cost",
+      "sources": [
+        {
+          "path": "web/src/routes/slos/+page.svelte",
+          "line": 1,
+          "end_line": 30
+        }
+      ]
     },
     {
       "id": "dora",
@@ -104,7 +146,14 @@
       "col": 5,
       "type": "frontend",
       "label": "DORA view",
-      "sublabel": "Tumult Learning Lab"
+      "sublabel": "Tumult Learning Lab",
+      "sources": [
+        {
+          "path": "web/src/routes/scores/+page.svelte",
+          "line": 1,
+          "end_line": 30
+        }
+      ]
     }
   ],
   "edges": [

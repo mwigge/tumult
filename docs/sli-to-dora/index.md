@@ -27,20 +27,7 @@ it cost.
 
 ## The whole path
 
-```mermaid
-flowchart LR
-  accTitle: The six steps from an SLI to DORA
-  accDescr: Pick an SLI your users feel. Set an SLO and its error budget. Test it with an experiment or a lab that names the SLO. Read the evidence of the run. See the budget and the DORA score move. Export the files for DORA.
-  s1["1. Pick an SLI"] --> s2["2. Set an SLO<br/>and its budget"]
-  s2 --> s3["3. Test it"]
-  s3 --> s4["4. Read the evidence"]
-  s4 --> s5["5. See the budget<br/>and the score move"]
-  s5 --> s6["6. Export for DORA"]
-```
-
-<!-- Diagram to come: docs/images/3.1.2/diagrams/flow-sli-to-dora.svg,
-drawn from its source flow-sli-to-dora.json. It takes the place of the
-mermaid block above. -->
+![From SLI to DORA in six steps](../images/3.0/diagrams/flow-sli-to-dora.svg)
 
 ![The SLOs page in Krönika: each SLO with its error budget left, its burn rate and its test advice](../images/3.0/screenshots/slos.png)
 

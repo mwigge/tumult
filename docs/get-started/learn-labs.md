@@ -112,21 +112,7 @@ A lab is not a toy copy of Tumult. A lesson runs `tumult run`, the same
 engine you use on your own system. The journal goes to Krönika, so the
 run shows on the pages you use every day.
 
-```mermaid
-flowchart LR
-  accTitle: How the labs fit the platform
-  accDescr: You open the labs shell on port 8088 and pick a lesson. The lesson runs tumult run, which breaks one part of a small lab target. The journal goes to Krönika, in the environment lab. The SLO page says what the run cost, and the DORA view of Tumult Learning Lab cites the run.
-  shell["Labs shell<br/>localhost:8088"] --> lesson["A lesson<br/>predict, then run"]
-  lesson --> engine["tumult run"]
-  engine -->|"one fault"| target["Lab target"]
-  engine -->|"the journal"| kronika["Krönika<br/>environment lab"]
-  kronika --> slo["SLO page"]
-  kronika --> dora["DORA view<br/>Tumult Learning Lab"]
-```
-
-<!-- Diagram to come: docs/images/3.1.2/diagrams/flow-labs-platform.svg,
-drawn from its source flow-labs-platform.json. It takes the place of the
-mermaid block above. -->
+![How the labs fit the platform](../images/3.0/diagrams/flow-labs-platform.svg)
 
 ### Where a lab run goes
 

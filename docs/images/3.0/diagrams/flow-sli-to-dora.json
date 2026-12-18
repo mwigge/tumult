@@ -61,7 +61,14 @@
       "col": 0,
       "type": "backend",
       "label": "1. Pick an SLI",
-      "sublabel": "what users feel"
+      "sublabel": "what users feel",
+      "sources": [
+        {
+          "path": "tumult-api/src/handlers/slo.rs",
+          "line": 29,
+          "end_line": 40
+        }
+      ]
     },
     {
       "id": "slo",
@@ -69,7 +76,14 @@
       "col": 1,
       "type": "frontend",
       "label": "2. Set an SLO",
-      "sublabel": "target, window, budget"
+      "sublabel": "target, window, budget",
+      "sources": [
+        {
+          "path": "tumult-core/src/slo/mod.rs",
+          "line": 1,
+          "end_line": 30
+        }
+      ]
     },
     {
       "id": "advice",
@@ -77,7 +91,14 @@
       "col": 1,
       "type": "security",
       "label": "Test advice",
-      "sublabel": "room, care, protect, freeze"
+      "sublabel": "room, care, protect, freeze",
+      "sources": [
+        {
+          "path": "tumult-api/src/handlers/slos.rs",
+          "line": 156,
+          "end_line": 170
+        }
+      ]
     },
     {
       "id": "run",
@@ -85,7 +106,14 @@
       "col": 2,
       "type": "backend",
       "label": "3. Test it",
-      "sublabel": "slo: id in an objective"
+      "sublabel": "slo: id in an objective",
+      "sources": [
+        {
+          "path": "tumult-core/src/runner/mod.rs",
+          "line": 1,
+          "end_line": 30
+        }
+      ]
     },
     {
       "id": "journal",
@@ -93,7 +121,14 @@
       "col": 3,
       "type": "database",
       "label": "4. Read the evidence",
-      "sublabel": "band at start, budget burned"
+      "sublabel": "band at start, budget burned",
+      "sources": [
+        {
+          "path": "tumult-core/src/journal.rs",
+          "line": 1,
+          "end_line": 30
+        }
+      ]
     },
     {
       "id": "slopage",
@@ -101,7 +136,14 @@
       "col": 3,
       "type": "frontend",
       "label": "5. SLO page",
-      "sublabel": "Tests of this SLO"
+      "sublabel": "Tests of this SLO",
+      "sources": [
+        {
+          "path": "web/src/routes/slos/+page.svelte",
+          "line": 1,
+          "end_line": 30
+        }
+      ]
     },
     {
       "id": "dora",
@@ -109,7 +151,14 @@
       "col": 4,
       "type": "frontend",
       "label": "5. DORA view",
-      "sublabel": "Art. 24 and 25"
+      "sublabel": "Art. 24 and 25",
+      "sources": [
+        {
+          "path": "web/src/routes/scores/+page.svelte",
+          "line": 1,
+          "end_line": 30
+        }
+      ]
     },
     {
       "id": "exports",
@@ -117,7 +166,14 @@
       "col": 5,
       "type": "cloud",
       "label": "6. Export for DORA",
-      "sublabel": "B_06.01, OSCAL, R6"
+      "sublabel": "B_06.01, OSCAL, R6",
+      "sources": [
+        {
+          "path": "tumult-compliance/src/dora/export.rs",
+          "line": 1,
+          "end_line": 30
+        }
+      ]
     }
   ],
   "edges": [
