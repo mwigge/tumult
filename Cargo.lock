@@ -8123,6 +8123,7 @@ dependencies = [
  "chrono",
  "clap",
  "indexmap",
+ "libc",
  "opentelemetry",
  "reqwest 0.12.28",
  "rustls",

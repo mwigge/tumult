@@ -24,5 +24,9 @@ pub(crate) enum ToolsAction {
         /// ~/.tumult/tools.toon
         #[arg(long)]
         policy: Option<PathBuf>,
+        /// Keep in the policy file, in clear, the values the step takes from
+        /// the environment (a configuration value of type env) or from --var
+        #[arg(long)]
+        store_values_in_clear: bool,
     },
 }

@@ -62,7 +62,7 @@ pub use store::{
     cmd_import, cmd_store_backup, cmd_store_export, cmd_store_import_legacy, cmd_store_migrate,
     cmd_store_path, cmd_store_purge, cmd_store_restore, cmd_store_stats,
 };
-pub use tools::cmd_tools_allow_step;
+pub use tools::{cmd_tools_allow_step, AllowStepOptions};
 pub use tumult_exec::ProviderExecutor;
 
 // Re-export the extracted command surface so the crate's public API and every

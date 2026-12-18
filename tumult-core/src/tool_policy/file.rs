@@ -16,9 +16,10 @@ pub const SYSTEM_POLICY: &str = "/etc/tumult/tools.toon";
 #[cfg(any(test, all(feature = "test-system-policy", debug_assertions)))]
 pub const TEST_SYSTEM_POLICY_VARIABLE: &str = "TUMULT_TEST_SYSTEM_POLICY";
 
-/// The policy file of the system.
+/// The policy file of the system: [`SYSTEM_POLICY`].
 #[cfg(not(any(test, all(feature = "test-system-policy", debug_assertions))))]
-fn system_policy() -> Option<PathBuf> {
+#[must_use]
+pub fn system_policy() -> Option<PathBuf> {
     Some(PathBuf::from(SYSTEM_POLICY))
 }
 
@@ -26,7 +27,8 @@ fn system_policy() -> Option<PathBuf> {
 /// [`TEST_SYSTEM_POLICY_VARIABLE`] names, else none, so a test never reads
 /// the file of the machine it runs on.
 #[cfg(any(test, all(feature = "test-system-policy", debug_assertions)))]
-fn system_policy() -> Option<PathBuf> {
+#[must_use]
+pub fn system_policy() -> Option<PathBuf> {
     std::env::var_os(TEST_SYSTEM_POLICY_VARIABLE)
         .filter(|path| !path.is_empty())
         .map(PathBuf::from)

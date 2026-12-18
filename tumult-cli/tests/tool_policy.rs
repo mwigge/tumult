@@ -353,6 +353,7 @@ fn allow_step_writes_the_values_a_run_fills_in_once_and_for_the_owner_only() {
         &format!("name={MARK}"),
         "--reason",
         "the lab writes its mark",
+        "--store-values-in-clear",
     ];
 
     let (first, said, _) = tumult(&lab, &allow);
@@ -571,4 +572,191 @@ fn allow_step_writes_no_policy_it_can_not_read_or_place() {
         said.contains("no home folder for the tool policy: give the file with --policy"),
         "{said}"
     );
+}
+
+/// The uid of the user that runs the test: the owner of a file it makes.
+fn own_uid(lab: &Lab) -> u32 {
+    use std::os::unix::fs::MetadataExt as _;
+    let probe = lab.path("uid-probe");
+    std::fs::write(&probe, "").expect("a file");
+    std::fs::metadata(&probe).expect("metadata").uid()
+}
+
+/// A value from the environment or from `--var` goes into the policy file
+/// only when the caller says it may be kept there in clear. The refusal
+/// names the key, never the value.
+#[test]
+fn allow_step_keeps_no_value_of_the_environment_or_a_var_unless_told() {
+    let lab = Lab::without_admin("ok");
+    let from_env = writes_a_file(lab.path("").as_path())
+        .replace(MARK, "${config.zone}")
+        .replace(
+            "rollbacks[0]:\n",
+            "rollbacks[0]:\nconfiguration:\n  zone:\n    type: env\n    key: LAB_ZONE\n",
+        );
+    std::fs::write(lab.path("from-env.toon"), from_env).expect("experiment");
+    let from_var = writes_a_file(lab.path("").as_path()).replace(MARK, "${name}");
+    std::fs::write(lab.path("from-var.toon"), from_var).expect("experiment");
+    let inline = writes_a_file(lab.path("").as_path())
+        .replace(MARK, "${config.zone}")
+        .replace(
+            "rollbacks[0]:\n",
+            "rollbacks[0]:\nconfiguration:\n  zone:\n    type: inline\n    value: north\n",
+        );
+    std::fs::write(lab.path("inline.toon"), inline).expect("experiment");
+    let run = |args: &[&str]| {
+        let output = lab
+            .command(args)
+            .env("USER", ADMIN)
+            .env("LAB_ZONE", "zone-value-from-env")
+            .output()
+            .expect("run tumult");
+        (output.status.success(), fatal_error(&output.stderr))
+    };
+
+    let (env_kept, env_said) = run(&["tools", "allow-step", "from-env.toon", "write-a-file"]);
+    let (var_kept, var_said) = run(&[
+        "tools",
+        "allow-step",
+        "from-var.toon",
+        "write-a-file",
+        "--var",
+        "name=var-value",
+    ]);
+
+    assert!(!env_kept && !var_kept, "{env_said}{var_said}");
+    assert!(
+        !lab.path(".tumult/tools.toon").exists(),
+        "a policy file was written"
+    );
+    for (said, key, value) in [
+        (&env_said, "config key 'zone'", "zone-value-from-env"),
+        (&var_said, "--var 'name'", "var-value"),
+    ] {
+        assert!(said.contains(key), "{said}");
+        assert!(said.contains("--store-values-in-clear"), "{said}");
+        assert!(!said.contains(value), "{said}");
+    }
+    let (inline_kept, inline_said) = run(&["tools", "allow-step", "inline.toon", "write-a-file"]);
+    assert!(inline_kept, "{inline_said}");
+    let (told, told_said) = run(&[
+        "tools",
+        "allow-step",
+        "from-env.toon",
+        "write-a-file",
+        "--store-values-in-clear",
+    ]);
+    assert!(told, "{told_said}");
+    let file = tumult_core::tool_policy::PolicyFile::from_bytes(
+        &std::fs::read(lab.path(".tumult/tools.toon")).unwrap(),
+    )
+    .unwrap();
+    assert!(file
+        .allow_steps
+        .iter()
+        .any(|entry| entry.arguments == [lab.path("zone-value-from-env").display().to_string()]));
+}
+
+/// A policy file that allow-step writes again keeps its mode; a new file in
+/// the home is the user's own; a new system file is readable by all.
+#[test]
+fn allow_step_keeps_the_mode_of_a_policy_file_and_says_who_owns_a_new_system_file() {
+    use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
+    let lab = Lab::without_admin("ok");
+    std::fs::write(lab.path("experiment.toon"), writes_a_file(&lab.path(""))).expect("experiment");
+    let own = lab.path("own.toon");
+    std::fs::write(&own, "").expect("a policy file");
+    std::fs::set_permissions(&own, std::fs::Permissions::from_mode(0o640)).expect("mode");
+    let system = lab.path("etc/tools.toon");
+    let allow = ["tools", "allow-step", "experiment.toon", "write-a-file"];
+
+    let (kept, said, _) = tumult(&lab, &[&allow[..], &["--policy", "own.toon"]].concat());
+    let output = lab
+        .command(&[&allow[..], &["--policy", system.to_str().unwrap()]].concat())
+        .env("USER", ADMIN)
+        .env("TUMULT_TEST_SYSTEM_POLICY", &system)
+        .output()
+        .expect("run tumult");
+
+    assert!(kept, "{said}");
+    assert_eq!(
+        std::fs::metadata(&own).unwrap().permissions().mode() & 0o7777,
+        0o640
+    );
+    let said = String::from_utf8_lossy(&output.stdout);
+    assert!(output.status.success(), "{}", fatal_error(&output.stderr));
+    let made = std::fs::metadata(&system).unwrap();
+    assert_eq!(made.permissions().mode() & 0o7777, 0o644);
+    assert_eq!(made.uid(), own_uid(&lab));
+    assert!(
+        said.contains("a new system file, readable by all"),
+        "{said}"
+    );
+    assert!(said.contains(&format!("uid {}", own_uid(&lab))), "{said}");
+}
+
+/// allow-step never makes a file in a home of another user.
+#[test]
+fn allow_step_makes_no_policy_file_in_the_home_of_another_user() {
+    use std::os::unix::fs::MetadataExt as _;
+    let lab = Lab::without_admin("ok");
+    std::fs::write(lab.path("experiment.toon"), writes_a_file(&lab.path(""))).expect("experiment");
+    let root_home = Path::new("/");
+    if std::fs::metadata(root_home).unwrap().uid() == own_uid(&lab) {
+        return; // run as root: every home is its own
+    }
+
+    let output = lab
+        .command(&["tools", "allow-step", "experiment.toon", "write-a-file"])
+        .env("HOME", root_home)
+        .output()
+        .expect("run tumult");
+
+    let said = fatal_error(&output.stderr);
+    assert!(!output.status.success(), "{said}");
+    assert!(said.contains("belongs to another user"), "{said}");
+}
+
+/// An SSH step gets an allow_remote entry with its user and its port.
+#[test]
+fn allow_step_writes_the_user_and_the_port_of_an_ssh_step() {
+    let lab = Lab::without_admin("ok");
+    let remote = "title: a remote command
+description: One SSH command
+
+method[1]:
+  - name: uptime
+    activity_type: probe
+    provider:
+      type: native
+      plugin: tumult-ssh
+      function: execute
+      arguments:
+        host: db-1.test
+        user: ops
+        command: uptime
+rollbacks[0]:
+";
+    std::fs::write(lab.path("remote.toon"), remote).expect("experiment");
+
+    let (kept, said, error) = tumult(&lab, &["tools", "allow-step", "remote.toon", "uptime"]);
+
+    assert!(kept, "{said}{error}");
+    let file = tumult_core::tool_policy::PolicyFile::from_bytes(
+        &std::fs::read(lab.path(".tumult/tools.toon")).unwrap(),
+    )
+    .unwrap();
+    let [entry] = file.allow_remote.as_slice() else {
+        panic!("one allow_remote entry: {file:?}");
+    };
+    assert_eq!(
+        (
+            entry.host.as_str(),
+            entry.user.as_deref(),
+            entry.port,
+            entry.command.as_str()
+        ),
+        ("db-1.test", Some("ops"), Some(22), "uptime")
+    );
+    assert_eq!(entry.added_by.as_deref(), Some(ADMIN));
 }

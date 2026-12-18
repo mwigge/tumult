@@ -268,12 +268,16 @@ async fn dispatch(command: Commands) -> anyhow::Result<()> {
                 vars,
                 reason,
                 policy,
+                store_values_in_clear,
             } => commands::cmd_tools_allow_step(
                 &experiment,
                 &activity,
                 &parse_var_args(&vars)?,
-                reason.as_deref(),
-                policy.as_deref(),
+                &commands::AllowStepOptions {
+                    reason: reason.as_deref(),
+                    policy: policy.as_deref(),
+                    store_values_in_clear,
+                },
             )?,
         },
         Commands::Store { action } => match action {
