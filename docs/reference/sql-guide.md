@@ -8,8 +8,9 @@ summary: "For contributors: where the SQL of the lake lives, bound values, the s
 # SQL guide
 
 For contributors. How the code of Tumult reads and writes the lake, and the
-checks that hold it. What the lake is, and how it upgrades, is on
-[The lake and its upgrades](../operate/lake.md).
+checks that hold it. Which tables there are and how they link is on
+[What the lake holds](../operate/lake-tables.md). How the lake upgrades is
+on [The lake and its upgrades](../operate/lake.md).
 
 ```mermaid
 flowchart LR
@@ -167,6 +168,14 @@ flowchart TD
   export --> bless["5. TUMULT_BLESS=1:<br/>catalog and corpus"]
   bless --> shapes["6. Shape tests:<br/>every shipped lake upgrades"]
 ```
+
+A real step, step 34, has three parts:
+
+| Part | Where | What it holds |
+|---|---|---|
+| The SQL | `tumult-lake/migrations/V34__slo_band_at_start.sql` | `ALTER TABLE run_slo_impacts ADD COLUMN IF NOT EXISTS band_at_start VARCHAR;`, with a comment that says why |
+| The step | `STEPS` in `tumult-lake/src/migrate/mod.rs` | `number: 34`, `name: "slo band at start"`, the SQL by `include_str!` |
+| The catalog | `tumult-lake/tests/golden/catalog.txt` | The new line `column run_slo_impacts 8 band_at_start VARCHAR NULL`, and `schema_meta version 34` |
 
 1. Write `tumult-lake/migrations/V29__<name>.sql`: the step name, with `_`
    for each space. A step that must rewrite data is a Rust function
