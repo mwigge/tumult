@@ -805,6 +805,7 @@ mod tests {
                 format: "toon",
                 parent_context: None,
                 slo_paths: &[],
+                tool_policy: crate::tools::test_support::tools_beside(&experiment),
             })
             .unwrap();
         }

@@ -38,6 +38,7 @@ pub(super) fn autopilot_run(handler: &TumultHandler, params: &CallToolRequestPar
     } else {
         handler.enact_lock.in_flight()
     };
+    let tool_policy = handler.tool_policy();
     let result = tokio::task::block_in_place(|| {
         tools::autopilot_once(
             &store_path,
@@ -46,6 +47,7 @@ pub(super) fn autopilot_run(handler: &TumultHandler, params: &CallToolRequestPar
             args.limit,
             concurrent,
             Some(&handler.workspace_root),
+            &tool_policy,
         )
     });
     drop(guard);
@@ -96,6 +98,7 @@ pub(super) fn autopilot_respond(
     } else {
         handler.enact_lock.in_flight()
     };
+    let tool_policy = handler.tool_policy();
     let result = tokio::task::block_in_place(|| {
         tools::autopilot_respond(
             &store_path,
@@ -105,6 +108,7 @@ pub(super) fn autopilot_respond(
             policy_path.as_deref(),
             concurrent,
             Some(&handler.workspace_root),
+            &tool_policy,
         )
     });
     drop(guard);

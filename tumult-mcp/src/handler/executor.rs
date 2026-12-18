@@ -12,50 +12,22 @@ const DEFAULT_EXECUTION_TIMEOUT_SECS: f64 = 300.0;
 /// Executes process, script and native activities through the shared provider registry.
 /// The historical public name is retained for existing MCP integrations.
 ///
-/// Every step is judged by the tool policy of the service: the system file,
-/// else the file of `TUMULT_TOOL_POLICY`. A policy file that can not be
-/// taken leaves the tools Tumult provides only, which never allows more.
+/// Every step is judged by the tool policy its caller took: the server
+/// takes the file of its operator, the CLI the file of its user. A policy
+/// that was not taken refuses the plan and each step.
 pub struct ProcessExecutor {
-    inner: tumult_exec::ProviderExecutor,
-}
-
-impl Default for ProcessExecutor {
-    fn default() -> Self {
-        Self::with_injected_env(HashMap::new())
-    }
+    inner: std::sync::Arc<dyn ActivityExecutor>,
 }
 
 impl ProcessExecutor {
-    /// Creates an executor with no injected configuration.
+    /// An executor under `policy`, with per-run configuration and
+    /// credential injection.
     #[must_use]
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    /// Creates an executor with per-run configuration and credential injection.
-    #[must_use]
-    pub fn with_injected_env(env: HashMap<String, String>) -> Self {
+    pub fn new(policy: &tumult_exec::TakenPolicy, env: HashMap<String, String>) -> Self {
         Self {
-            inner: tumult_exec::ProviderExecutor::new(service_policy(), env),
+            inner: tumult_exec::executor_under(policy, env),
         }
     }
-}
-
-/// The tool policy of MCP as a service.
-fn service_policy() -> std::sync::Arc<tumult_core::tool_policy::ToolPolicy> {
-    use tumult_core::tool_policy::{Reader, ToolPolicy, POLICY_VARIABLE};
-    let operator = std::env::var_os(POLICY_VARIABLE)
-        .filter(|path| !path.is_empty())
-        .map(std::path::PathBuf::from);
-    let policy = ToolPolicy::load(&Reader::Service { operator }).unwrap_or_else(|error| {
-        tracing::error!(
-            name: "mcp.tool_policy.refused",
-            { error.message = %error },
-            "the tool policy file was not taken; only the tools Tumult provides run"
-        );
-        ToolPolicy::without_file(Vec::new())
-    });
-    std::sync::Arc::new(policy)
 }
 
 /// `activity`, with the default timeout when it is a process without one.
@@ -101,7 +73,6 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn process_executor_respects_timeout() {
-        let executor = ProcessExecutor::new();
         let activity = tumult_core::types::Activity {
             name: "timeout-test".into(),
             activity_type: tumult_core::types::ActivityType::Action,
@@ -118,7 +89,7 @@ mod tests {
             label_selector: None,
         };
 
-        let outcome = executor.execute(&activity);
+        let outcome = allowing(&activity, HashMap::new()).execute(&activity);
         assert!(outcome.error.as_ref().unwrap().contains("timed out"));
     }
 
@@ -144,7 +115,7 @@ mod tests {
         };
         let started = std::time::Instant::now();
 
-        let outcome = ProcessExecutor::new().execute_until(&activity, &stop);
+        let outcome = allowing(&activity, HashMap::new()).execute_until(&activity, &stop);
 
         assert_eq!(
             outcome.error.as_deref(),
@@ -159,7 +130,6 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn process_executor_records_duration() {
-        let executor = ProcessExecutor::new();
         let activity = tumult_core::types::Activity {
             name: "duration-test".into(),
             activity_type: tumult_core::types::ActivityType::Action,
@@ -176,7 +146,7 @@ mod tests {
             label_selector: None,
         };
 
-        let outcome = executor.execute(&activity);
+        let outcome = allowing(&activity, HashMap::new()).execute(&activity);
         assert!(outcome.success);
         assert_eq!(outcome.output.as_deref(), Some("hello"));
         // Duration should be recorded (previously was always 0)
@@ -186,13 +156,13 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn injected_env_reaches_subprocess_and_declared_wins() {
-        let executor = ProcessExecutor::with_injected_env(std::collections::HashMap::from([
+        let injected = HashMap::from([
             (
                 "TUMULT_CONFIG_DB_HOST".to_string(),
                 "db.internal".to_string(),
             ),
             ("TUMULT_SECRET_TOKEN".to_string(), "injected".to_string()),
-        ]));
+        ]);
         let activity = tumult_core::types::Activity {
             name: "injection-test".into(),
             activity_type: tumult_core::types::ActivityType::Action,
@@ -216,9 +186,54 @@ mod tests {
             label_selector: None,
         };
 
-        let outcome = executor.execute(&activity);
+        let outcome = allowing(&activity, injected).execute(&activity);
         assert!(outcome.success, "{:?}", outcome.error);
         assert_eq!(outcome.output.as_deref(), Some("db.internal/declared"));
+    }
+
+    /// An executor whose tool policy allows `activity` as it is, and no
+    /// other process step, with `injected` in its environment.
+    fn allowing(activity: &Activity, injected: HashMap<String, String>) -> ProcessExecutor {
+        let folder = tempfile::tempdir().expect("a temp dir");
+        let policy = tumult_test_utils::tool_policy_allowing(folder.path(), [&activity.provider]);
+        ProcessExecutor::new(&Ok(policy), injected)
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_process_step_the_policy_does_not_allow_is_refused_and_does_not_start() {
+        let folder = tempfile::tempdir().expect("a temp dir");
+        let mark = folder.path().join("mark");
+        let step = process_activity("touch", &[mark.to_str().unwrap()]);
+        let other = process_activity("touch", &["elsewhere"]);
+        let strict = std::sync::Arc::new(tumult_core::tool_policy::ToolPolicy::without_file(
+            Vec::new(),
+        ));
+
+        let without_entry = ProcessExecutor::new(&Ok(strict), HashMap::new()).execute(&step);
+        let other_entry = allowing(&other, HashMap::new()).execute(&step);
+        let not_taken = ProcessExecutor::new(&Err("the file is unreadable".into()), HashMap::new())
+            .execute(&step);
+
+        for outcome in [&without_entry, &other_entry, &not_taken] {
+            assert!(!outcome.success, "{outcome:?}");
+            assert!(
+                outcome
+                    .error
+                    .as_deref()
+                    .unwrap_or_default()
+                    .contains("activity 'test' is refused"),
+                "{outcome:?}"
+            );
+        }
+        assert!(
+            not_taken
+                .error
+                .as_deref()
+                .unwrap_or_default()
+                .contains("the file is unreadable"),
+            "{not_taken:?}"
+        );
+        assert!(!mark.exists(), "a refused step started");
     }
 
     /// A process-provider activity with the given path/args/env.
@@ -242,7 +257,6 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn native_provider_uses_the_shared_dispatch_registry() {
-        let executor = ProcessExecutor::new();
         let activity = tumult_core::types::Activity {
             provider: tumult_core::types::Provider::Native {
                 plugin: "tumult-net".into(),
@@ -251,7 +265,7 @@ mod tests {
             },
             ..process_activity("echo", &[])
         };
-        let outcome = executor.execute(&activity);
+        let outcome = allowing(&activity, HashMap::new()).execute(&activity);
         let error = outcome.error.unwrap();
         assert!(error.contains("missing-function-for-review"), "{error}");
         assert!(
@@ -271,7 +285,7 @@ mod tests {
             },
             ..process_activity("echo", &[])
         };
-        let outcome = ProcessExecutor::new().execute(&activity);
+        let outcome = allowing(&activity, HashMap::new()).execute(&activity);
         let error = outcome.error.unwrap();
         assert!(
             error.contains("unknown script plugin: missing-script-plugin-for-review"),
@@ -281,8 +295,8 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn missing_binary_reports_the_spawn_error() {
-        let executor = ProcessExecutor::new();
-        let outcome = executor.execute(&process_activity("tumult-mcp-no-such-binary", &[]));
+        let activity = process_activity("tumult-mcp-no-such-binary", &[]);
+        let outcome = allowing(&activity, HashMap::new()).execute(&activity);
         assert!(!outcome.success);
         assert!(outcome.output.is_none());
         let error = outcome.error.expect("a failed spawn must be reported");
@@ -291,11 +305,8 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn nonzero_exit_is_unsuccessful_and_stderr_is_captured() {
-        let executor = ProcessExecutor::new();
-        let outcome = executor.execute(&process_activity(
-            "sh",
-            &["-c", "echo partial; echo boom >&2; exit 3"],
-        ));
+        let activity = process_activity("sh", &["-c", "echo partial; echo boom >&2; exit 3"]);
+        let outcome = allowing(&activity, HashMap::new()).execute(&activity);
         assert!(!outcome.success, "exit 3 must not be a success");
         assert_eq!(outcome.output.as_deref(), Some("partial"));
         assert_eq!(outcome.error.as_deref(), Some("boom"));
@@ -303,12 +314,9 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn output_beyond_the_capture_cap_is_truncated_and_noted() {
-        let executor = ProcessExecutor::new();
         // ~9 MB of 'a' — beyond the 8 MiB in-memory cap.
-        let outcome = executor.execute(&process_activity(
-            "sh",
-            &["-c", "head -c 9000000 /dev/zero | tr '\\0' 'a'"],
-        ));
+        let activity = process_activity("sh", &["-c", "head -c 9000000 /dev/zero | tr '\\0' 'a'"]);
+        let outcome = allowing(&activity, HashMap::new()).execute(&activity);
         assert!(outcome.success, "{:?}", outcome.error);
         let output = outcome.output.expect("stdout must be captured");
         assert!(

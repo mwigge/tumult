@@ -683,6 +683,7 @@ the service files are in [Production deployment](production-deployment.md).
 | `--token <TOKEN>` | none | Require this bearer token (the `operator` role) |
 | `--auth-config <AUTH_CONFIG>` | none | TOML file that gives each token a role (`viewer`, `operator`, `approver` or `admin`); wins over `--token` |
 | `--workspace <WORKSPACE>` | `TUMULT_MCP_WORKSPACE`, else the start folder | Folder the tools read and write files in, links included. A path that is not a folder stops the start |
+| `--tool-policy <TOOL_POLICY>` | `TUMULT_TOOL_POLICY` | Tool policy file of the operator, read after `/etc/tumult/tools.toon`. A run, a game day and an autopilot playbook use only the tools Tumult provides and the entries of these files. A tool call can not name a file |
 
 ## tumult-mcp
 

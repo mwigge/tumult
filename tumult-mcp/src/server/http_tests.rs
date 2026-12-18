@@ -97,6 +97,8 @@ async fn start(
         port,
         health_port: Some(free_port()),
         workspace: Some(workspace),
+        // The operator names the tool policy file of the test home.
+        tool_policy: Some(home.path().join(".admin/.tumult/tools.toon")),
     };
     tokio::spawn(async move {
         if let Err(error) = serve(options).await {
@@ -470,6 +472,11 @@ async fn run_over_http(server: &TestServer, option: &str) -> (Reply, bool) {
     let mark = server.home.path().join("ran");
     let _ = std::fs::remove_file(&mark);
     crate::tools::test_support::write_marking_experiment(&server.workspace(), &mark);
+    // The operator allows the step of the experiment, as it is now.
+    tumult_test_utils::allow_steps_in_folder(
+        &server.home.path().join(".admin"),
+        &server.workspace(),
+    );
     let bearer = format!("Bearer {OPERATOR_TOKEN}");
     let call = format!(
         r#"{{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{{"name":"tumult_run_experiment","arguments":{{"experiment_path":"test.toon","force":true,{option}}}}}}}"#

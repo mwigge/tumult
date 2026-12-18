@@ -17,15 +17,31 @@ use serde_json::{json, Value};
 /// How long a test waits for an answer that has to come.
 const ANSWER_WAIT: Duration = Duration::from_secs(120);
 
+/// The folder the admin of a test server keeps its tool policy in.
+fn admin_of(home: &Path) -> PathBuf {
+    home.join(".admin")
+}
+
+/// The admin of a test server allows the steps of the experiments in
+/// `workspace` as they are now, in the tool policy file its operator names.
+fn allow_the_steps_in(home: &Path, workspace: &Path) {
+    tumult_test_utils::allow_steps_in_folder(&admin_of(home), workspace);
+}
+
 /// The `tumult-mcp` program with `home` as its home and `lake` as its lake,
-/// and without any setting of the machine the test runs on.
+/// and without any setting of the machine the test runs on. Its operator
+/// names the tool policy file of [`allow_the_steps_in`].
 fn program(workspace: &Path, home: &Path, lake: &Path, env: &[(&str, &str)]) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_tumult-mcp"));
     command
         .current_dir(workspace)
         .env("HOME", home)
         .env("TUMULT_LAKE_PATH", lake)
-        .env("TUMULT_PLUGIN_PATH", home.join("plugins"));
+        .env("TUMULT_PLUGIN_PATH", home.join("plugins"))
+        .env(
+            "TUMULT_TOOL_POLICY",
+            admin_of(home).join(".tumult").join("tools.toon"),
+        );
     for setting in [
         "TUMULT_ANALYTICS_PATH",
         "TUMULT_MCP_TOKEN",
@@ -78,6 +94,8 @@ pub struct Server {
     stdin: Option<ChildStdin>,
     lines: Receiver<String>,
     next_id: u64,
+    home: PathBuf,
+    workspace: PathBuf,
 }
 
 impl Server {
@@ -135,6 +153,8 @@ impl Server {
             stdin,
             lines,
             next_id: 0,
+            home: home.to_path_buf(),
+            workspace: workspace.to_path_buf(),
         }
     }
 
@@ -151,6 +171,7 @@ impl Server {
 
     /// Send one line as it is, also one that is no JSON.
     pub fn send_line(&mut self, line: &str) {
+        allow_the_steps_in(&self.home, &self.workspace);
         let stdin = self.stdin.as_mut().expect("stdin is open");
         writeln!(stdin, "{line}").expect("write a request");
         stdin.flush().expect("flush a request");
@@ -392,6 +413,8 @@ pub fn free_port() -> u16 {
 /// A `tumult-mcp` server on Streamable HTTP, on a loopback port of its own.
 pub struct HttpServer {
     child: Child,
+    home: PathBuf,
+    workspace: PathBuf,
     pub port: u16,
     pub health_port: u16,
     client: reqwest::Client,
@@ -417,6 +440,8 @@ impl HttpServer {
             .expect("a runtime");
         let mut server = Self {
             child,
+            home: setup.home.clone(),
+            workspace: setup.workspace.clone(),
             port,
             health_port,
             client: reqwest::Client::builder()
@@ -455,6 +480,7 @@ impl HttpServer {
         headers: &[(&str, &str)],
         body: Option<&Value>,
     ) -> Reply {
+        allow_the_steps_in(&self.home, &self.workspace);
         let mut request = self
             .client
             .request(method, format!("http://127.0.0.1:{}/mcp", self.port))

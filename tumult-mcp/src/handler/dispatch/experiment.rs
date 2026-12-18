@@ -62,6 +62,7 @@ pub(super) fn run_experiment(
                 .into(),
         )));
     };
+    let tool_policy = handler.tool_policy();
     let result = tokio::task::block_in_place(|| {
         tools::run_experiment(tools::RunExperimentRequest {
             experiment_path: &path,
@@ -73,6 +74,7 @@ pub(super) fn run_experiment(
             format: &args.format,
             parent_context: Some(mcp_context),
             slo_paths: &slo_paths,
+            tool_policy: &tool_policy,
         })
     });
     drop(guard);

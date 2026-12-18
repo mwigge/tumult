@@ -124,6 +124,7 @@ fn playbook_facts(
 pub(super) fn preflight_guard_telemetry(
     workspace: Option<&Path>,
     playbook_path: &str,
+    tool_policy: &tumult_exec::TakenPolicy,
 ) -> Option<bool> {
     use tumult_core::engine::evaluate_tolerance;
     use tumult_core::runner::ActivityExecutor;
@@ -131,7 +132,9 @@ pub(super) fn preflight_guard_telemetry(
     let experiment = load_playbook(workspace, playbook_path).ok()?;
     let guard = experiment.guards.first()?;
 
-    let outcome = crate::handler::ProcessExecutor::new().execute(&guard.probe);
+    let outcome =
+        crate::handler::ProcessExecutor::new(tool_policy, std::collections::HashMap::new())
+            .execute(&guard.probe);
     if !outcome.success {
         return Some(false);
     }
@@ -180,6 +183,10 @@ pub(super) fn open_deviation_blocks(
 /// in flight it is 1, so the `ambient.no_concurrent_experiment` veto fires.
 /// `workspace` says where a playbook may be (see [`playbook_file`]).
 #[allow(clippy::too_many_lines)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "each argument is one fact of the pass, as the callers hold it"
+)]
 pub(super) fn assemble_candidates(
     store: &tumult_lake::AnalyticsStore,
     policy: &LoadedPolicy,
@@ -188,6 +195,7 @@ pub(super) fn assemble_candidates(
     limit: usize,
     concurrent_experiments: u32,
     workspace: Option<&Path>,
+    tool_policy: &tumult_exec::TakenPolicy,
 ) -> Result<Vec<Assembled>, ToolError> {
     let inputs = gather_inputs(store)?;
     let lineage = compute_lineage(&inputs.lineage_input(), None, None);
@@ -273,7 +281,9 @@ pub(super) fn assemble_candidates(
                 candidate
                     .playbook_experiment
                     .as_deref()
-                    .and_then(|playbook| preflight_guard_telemetry(workspace, playbook))
+                    .and_then(|playbook| {
+                        preflight_guard_telemetry(workspace, playbook, tool_policy)
+                    })
             } else {
                 None
             },
@@ -384,7 +394,7 @@ pub(super) fn assemble_candidates(
                 within_business_hours,
                 concurrent_experiments,
                 guard_telemetry_ok: if facts.has_guard {
-                    preflight_guard_telemetry(workspace, &pb.experiment)
+                    preflight_guard_telemetry(workspace, &pb.experiment, tool_policy)
                 } else {
                     None
                 },
@@ -443,6 +453,10 @@ pub(super) fn assemble_candidates(
 ///
 /// The policy is supplied by the caller (the respond tool requires it on
 /// approve); the caller also verifies its hash against the decision record.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "each argument is one fact of the pass, as the callers hold it"
+)]
 pub(super) fn regate_decision(
     store: &tumult_lake::AnalyticsStore,
     policy: &LoadedPolicy,
@@ -451,6 +465,7 @@ pub(super) fn regate_decision(
     within_business_hours: bool,
     concurrent_experiments: u32,
     workspace: Option<&Path>,
+    tool_policy: &tumult_exec::TakenPolicy,
 ) -> Result<GateDecision, ToolError> {
     let inputs = gather_inputs(store)?;
     let lineage = compute_lineage(&inputs.lineage_input(), None, None);
@@ -494,7 +509,7 @@ pub(super) fn regate_decision(
             candidate
                 .playbook_experiment
                 .as_deref()
-                .and_then(|playbook| preflight_guard_telemetry(workspace, playbook))
+                .and_then(|playbook| preflight_guard_telemetry(workspace, playbook, tool_policy))
         } else {
             None
         },

@@ -23,3 +23,13 @@ pub(crate) fn meta_with_authorization(authorization: &str) -> RequestMetaObject 
     meta.0.insert("authorization".into(), authorization.into());
     meta
 }
+
+/// The tool policy file of the operator of a test server at `root`: an
+/// exact entry for each step of the experiments in `root` now, kept in
+/// `root/.admin`. `None` when they have no step to allow.
+pub(crate) fn operator_policy_of(root: &std::path::Path) -> Option<std::path::PathBuf> {
+    let admin = root.join(".admin");
+    tumult_test_utils::allow_steps_in_folder(&admin, root);
+    let file = admin.join(".tumult").join("tools.toon");
+    file.exists().then_some(file)
+}

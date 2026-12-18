@@ -189,7 +189,9 @@ fn checked_load(load: LoadConfig, workspace: &Path) -> Result<LoadConfig, ToolEr
 /// is not valid, if it names a file outside `workspace`, if an SLO file
 /// cannot be read or an objective names an SLO that none of `slo_paths` holds, and
 /// [`ToolError::AlreadyExists`] for the journal of an earlier run without
-/// `force`, before any experiment runs.
+/// `force`, before any experiment runs. `tool_policy`, as the caller took
+/// it, judges every experiment of the day before any of them runs: a
+/// refused step refuses the day.
 #[allow(clippy::too_many_lines)] // GameDay orchestration spans load setup, multi-experiment execution, and result aggregation
 pub fn gameday_run(
     workspace: &Path,
@@ -197,6 +199,7 @@ pub fn gameday_run(
     force: bool,
     slo_paths: &[String],
     store_path: &Path,
+    tool_policy: &tumult_exec::TakenPolicy,
 ) -> Result<String, ToolError> {
     use tumult_core::controls::{ControlRegistry, ProviderControl};
     use tumult_core::engine::{
@@ -292,8 +295,13 @@ pub fn gameday_run(
         let mut injected_env = config_env;
         injected_env.extend(secret_env);
 
+        // Every experiment of the day is judged before any of them runs.
+        super::experiment::clear_before_run(&experiment, tool_policy).map_err(|e| {
+            ToolError::Validation(format!("refused experiment {}: {e}", exp_path.display()))
+        })?;
         let executor: std::sync::Arc<dyn tumult_core::runner::ActivityExecutor> =
-            std::sync::Arc::new(crate::handler::ProcessExecutor::with_injected_env(
+            std::sync::Arc::new(crate::handler::ProcessExecutor::new(
+                tool_policy,
                 injected_env,
             ));
         let mut controls = ControlRegistry::new();
@@ -314,6 +322,9 @@ pub fn gameday_run(
     // `tumult gameday run`.
     let config = RunConfig {
         slos,
+        tool_policy: tool_policy
+            .clone()
+            .map_err(|reason| ToolError::Validation(format!("the run is refused: {reason}")))?,
         ..RunConfig::default()
     };
 
@@ -785,6 +796,40 @@ mod tests {
         out
     }
 
+    /// The second experiment of the day runs a step the policy does not
+    /// allow: the day is refused before its first experiment runs.
+    #[test]
+    fn a_game_day_with_one_refused_experiment_runs_none_of_them() {
+        let dir = TempDir::new().unwrap();
+        let marks = [dir.path().join("ran-a"), dir.path().join("ran-b")];
+        for (name, mark) in ["a", "b"].iter().zip(&marks) {
+            let folder = dir.path().join(name);
+            std::fs::create_dir(&folder).unwrap();
+            crate::tools::test_support::write_marking_experiment(&folder, mark);
+        }
+        let out = dir.path().join("unit-gd.gameday.toon");
+        let experiments = vec!["a/test.toon".to_string(), "b/test.toon".to_string()];
+        gameday_create(&create_request(&out, &experiments, None, None)).unwrap();
+
+        let err = gameday_run(
+            dir.path(),
+            out.to_str().unwrap(),
+            false,
+            &[],
+            Path::new("unused.duckdb"),
+            &crate::tools::test_support::tools_in(&dir.path().join("a")),
+        )
+        .unwrap_err();
+
+        let said = err.to_string();
+        assert!(said.contains("refused experiment"), "{said}");
+        assert!(said.contains("b/test.toon"), "{said}");
+        assert!(said.contains("activity 'mark'"), "{said}");
+        for mark in &marks {
+            assert!(!mark.exists(), "{} ran", mark.display());
+        }
+    }
+
     #[test]
     fn gameday_run_executes_campaign_and_writes_journal() {
         let dir = TempDir::new().unwrap();
@@ -796,6 +841,7 @@ mod tests {
             false,
             &[],
             Path::new("unused.duckdb"),
+            &crate::tools::test_support::tools_in(dir.path()),
         )
         .unwrap();
         assert!(report.contains("GameDay: unit-gd"), "{report}");
@@ -824,6 +870,7 @@ mod tests {
             false,
             &[],
             Path::new("unused.duckdb"),
+            &crate::tools::test_support::tools_in(dir.path()),
         )
         .unwrap();
 
@@ -856,6 +903,7 @@ mod tests {
             false,
             &[],
             Path::new("unused.duckdb"),
+            &Err("no file is read".into()),
         )
         .expect_err("a missing gameday file must fail");
         assert!(matches!(err, ToolError::Io(_)), "got: {err}");
@@ -872,6 +920,7 @@ mod tests {
             false,
             &[],
             Path::new("unused.duckdb"),
+            &crate::tools::test_support::tools_in(dir.path()),
         )
         .expect_err("garbage must not parse");
         assert!(
@@ -892,6 +941,7 @@ mod tests {
             false,
             &[],
             Path::new("unused.duckdb"),
+            &crate::tools::test_support::tools_in(dir.path()),
         )
         .expect_err("a missing experiment file must fail");
         let msg = err.to_string();
@@ -912,6 +962,7 @@ mod tests {
             false,
             &[],
             Path::new("unused.duckdb"),
+            &crate::tools::test_support::tools_in(dir.path()),
         )
         .expect_err("an unparseable experiment must fail");
         let msg = err.to_string();
@@ -947,6 +998,7 @@ mod tests {
             false,
             &[],
             Path::new("unused.duckdb"),
+            &crate::tools::test_support::tools_in(dir.path()),
         )
         .expect_err("a game day with an experiment that cannot run must fail");
 
@@ -1014,6 +1066,7 @@ objective:
             false,
             &[],
             Path::new("unused.duckdb"),
+            &crate::tools::test_support::tools_in(dir.path()),
         )
         .expect_err("a game day that names an SLO it was not given must fail");
 
@@ -1047,6 +1100,7 @@ objective:
             false,
             &[slo_path.to_str().unwrap().to_string()],
             Path::new("unused.duckdb"),
+            &crate::tools::test_support::tools_in(dir.path()),
         )
         .unwrap();
 
@@ -1083,6 +1137,7 @@ objective:
             false,
             &[],
             Path::new("unused.duckdb"),
+            &crate::tools::test_support::tools_in(dir.path()),
         )
         .unwrap();
 

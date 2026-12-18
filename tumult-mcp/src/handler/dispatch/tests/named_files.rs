@@ -224,7 +224,8 @@ async fn a_gameday_with_a_plan_or_a_requirement_that_is_not_valid_runs_nothing()
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn gameday_create_refuses_a_line_break_in_every_name_it_writes_down() {
     let fenced = Fenced::new();
-    let handler = open_handler(&fenced.workspace);
+    // Nothing runs, so the operator names no tool policy file.
+    let handler = TumultHandler::with_auth(fenced.workspace.clone(), McpAuth::none());
     let injected = "x\ndescription: not what the caller was shown";
     for (argument, arguments) in [
         (

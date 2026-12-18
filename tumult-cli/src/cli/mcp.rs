@@ -41,5 +41,10 @@ pub(crate) enum McpAction {
         /// that is not a folder stops the start
         #[arg(long)]
         workspace: Option<std::path::PathBuf>,
+        /// The tool policy file of the operator, read after
+        /// /etc/tumult/tools.toon (default: `TUMULT_TOOL_POLICY`). A run uses
+        /// only the tools Tumult provides and the entries of these files
+        #[arg(long)]
+        tool_policy: Option<std::path::PathBuf>,
     },
 }

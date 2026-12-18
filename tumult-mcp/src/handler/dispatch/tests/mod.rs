@@ -11,6 +11,7 @@ mod named_files;
 mod overwrites;
 mod resource_links;
 mod store_reads;
+mod tool_policy;
 
 use crate::handler::test_support::{
     meta_with_authorization, stub_runtime, stub_runtime_with_bearer,
@@ -59,9 +60,11 @@ fn result_links(result: &CallToolResult) -> Vec<&Resource> {
         .collect()
 }
 
-/// Handler with no auth token, rooted at the given directory.
+/// Handler with no auth token, rooted at the given directory. Its operator
+/// allows the steps of the experiments in the directory now.
 fn open_handler(root: &std::path::Path) -> TumultHandler {
     TumultHandler::with_auth(root.to_path_buf(), McpAuth::none())
+        .with_tool_policy(crate::handler::test_support::operator_policy_of(root))
 }
 
 /// Point the home directory and the store at `dir` for as long as the

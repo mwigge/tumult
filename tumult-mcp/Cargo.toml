@@ -67,7 +67,7 @@ tumult-ingest = { workspace = true }
 tumult-compliance = { workspace = true }
 # EnvGuard: tests change environment variables only through it.
 # capture_spans: tests assert on the spans a tool call emits.
-tumult-test-utils = { path = "../tumult-test-utils", default-features = false, features = ["otel"] }
+tumult-test-utils = { path = "../tumult-test-utils", default-features = false, features = ["otel", "builders"] }
 
 [lints]
 workspace = true

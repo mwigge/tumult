@@ -58,6 +58,7 @@ pub(super) fn gameday_run(handler: &TumultHandler, params: &CallToolRequestParam
         )));
     };
     let store_path = crate::handler::schema::default_store_path();
+    let tool_policy = handler.tool_policy();
     let result = tokio::task::block_in_place(|| {
         tools::gameday_run(
             &handler.workspace_root,
@@ -65,6 +66,7 @@ pub(super) fn gameday_run(handler: &TumultHandler, params: &CallToolRequestParam
             args.force,
             &slo_paths,
             std::path::Path::new(&store_path),
+            &tool_policy,
         )
     });
     drop(guard);

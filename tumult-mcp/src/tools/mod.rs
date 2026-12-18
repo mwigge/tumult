@@ -134,6 +134,31 @@ mod cap_text_tests {
 pub(crate) mod test_support {
     const PLUGIN_PATH_ENV: &str = "TUMULT_PLUGIN_PATH";
 
+    /// The tool policy of the admin of a test: an exact entry for each
+    /// `process` step and SSH command of the experiment and game day files
+    /// in `folder`, as they are now.
+    #[allow(
+        clippy::unnecessary_wraps,
+        reason = "the tools take the policy as a run takes it, also when it was not taken"
+    )]
+    pub(crate) fn tools_in(folder: &std::path::Path) -> tumult_exec::TakenPolicy {
+        Ok(tumult_test_utils::tool_policy_for_folder(folder))
+    }
+
+    /// [`tools_in`] the folder of the experiment at `path`, kept for the
+    /// rest of the test run. An experiment that is not there has no step
+    /// to allow.
+    pub(crate) fn tools_beside(path: &str) -> &'static tumult_exec::TakenPolicy {
+        let path = std::path::Path::new(path);
+        let policy = match path.parent().filter(|_| path.is_file()) {
+            Some(folder) => tools_in(folder),
+            None => Ok(std::sync::Arc::new(
+                tumult_core::tool_policy::ToolPolicy::without_file(Vec::new()),
+            )),
+        };
+        Box::leak(Box::new(policy))
+    }
+
     /// Point plugin discovery at `path` for the life of the returned guard.
     ///
     /// The guard is the process-wide environment lock, so a test that changes
@@ -427,6 +452,7 @@ pub(crate) mod test_support {
             format: "toon",
             parent_context: None,
             slo_paths: &[],
+            tool_policy: crate::tools::test_support::tools_beside(exp_path),
         })
         .unwrap();
     }

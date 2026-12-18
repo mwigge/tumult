@@ -67,6 +67,10 @@ pub struct TumultHandler {
     pub(crate) enact_lock: enact::EnactLock,
     /// Per-client token-bucket rate limiter.
     pub(crate) rate_limiter: rate_limit::RateLimiter,
+    /// Who reads the tool policy of a run: the system file, then the file
+    /// of the operator. It is set when the server starts; no call names
+    /// it.
+    pub(crate) tool_policy: tumult_core::tool_policy::Reader,
 }
 
 impl Default for TumultHandler {
@@ -78,6 +82,7 @@ impl Default for TumultHandler {
             run_options: RunOptions::ALL,
             enact_lock: enact::EnactLock::new(),
             rate_limiter: rate_limit::RateLimiter::from_env(),
+            tool_policy: tumult_core::tool_policy::Reader::Service { operator: None },
         }
     }
 }
@@ -93,6 +98,7 @@ impl TumultHandler {
             run_options: RunOptions::ALL,
             enact_lock: enact::EnactLock::new(),
             rate_limiter: rate_limit::RateLimiter::from_env(),
+            tool_policy: tumult_core::tool_policy::Reader::Service { operator: None },
         }
     }
 
@@ -106,7 +112,22 @@ impl TumultHandler {
             run_options: RunOptions::ALL,
             enact_lock: enact::EnactLock::new(),
             rate_limiter: rate_limit::RateLimiter::from_env(),
+            tool_policy: tumult_core::tool_policy::Reader::Service { operator: None },
         }
+    }
+
+    /// Judge each run under the tool policy file of the operator at
+    /// `operator`, after the system file.
+    #[must_use]
+    pub fn with_tool_policy(mut self, operator: Option<std::path::PathBuf>) -> Self {
+        self.tool_policy = tumult_core::tool_policy::Reader::Service { operator };
+        self
+    }
+
+    /// The tool policy of one run, taken when the run starts: an edit of
+    /// the file holds from the next run on.
+    pub(crate) fn tool_policy(&self) -> tumult_exec::TakenPolicy {
+        tumult_exec::take_policy(&self.tool_policy)
     }
 
     /// Replace the rate limiter (tests need deterministic buckets, not the

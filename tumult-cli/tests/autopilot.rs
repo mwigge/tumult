@@ -118,13 +118,11 @@ impl Autopilot {
     }
 
     fn output(&self, args: &[&str]) -> std::process::Output {
-        // The admin allows the process steps of the playbook. Autopilot
-        // runs it through the engine of the MCP server, which reads the
-        // policy file the operator names.
+        // The admin allows the process steps of the playbook in the tool
+        // policy of the home, which the CLI reads.
         self.lab.allow_the_steps_of(&["playbook.toon"]);
         self.lab
             .command(args)
-            .env("TUMULT_TOOL_POLICY", self.lab.path(".tumult/tools.toon"))
             .env_remove("TUMULT_PLUGIN_PATH")
             .env_remove("TUMULT_CRITICALITY_FILE")
             .output()
@@ -318,6 +316,35 @@ fn an_approved_run_starts_the_cooldown_of_its_service() {
         "the approved run holds back the next one: {next}"
     );
     assert!(!next.contains("ran "), "{next}");
+}
+
+/// `TUMULT_TOOL_POLICY` names the file of a service. Autopilot on the CLI
+/// reads the policy of its user only, so a file that variable names allows
+/// no step of the playbook.
+#[test]
+fn autopilot_on_the_cli_does_not_read_the_policy_of_a_service() {
+    let autopilot = Autopilot::new("", true);
+    autopilot.guard_prints("blind");
+    let held = autopilot.pass(false);
+    assert!(ledger_line(&held).starts_with("[downgrade]"), "{held}");
+    let id = autopilot.newest("downgrade");
+    autopilot.guard_prints("ok");
+    autopilot.lab.allow_the_steps_of(&["playbook.toon"]);
+    let service = autopilot.lab.path("service-tools.toon");
+    std::fs::rename(autopilot.lab.path(".tumult/tools.toon"), &service).expect("the file");
+
+    let output = autopilot
+        .lab
+        .command(&["autopilot", "approve", &id, "--policy", "policy.toml"])
+        .env("TUMULT_TOOL_POLICY", &service)
+        .env_remove("TUMULT_PLUGIN_PATH")
+        .env_remove("TUMULT_CRITICALITY_FILE")
+        .output()
+        .expect("run tumult");
+
+    let said = String::from_utf8_lossy(&output.stdout);
+    assert!(!output.status.success(), "the playbook ran: {said}");
+    assert!(!said.contains("-> completed"), "{said}");
 }
 
 #[test]

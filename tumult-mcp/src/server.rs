@@ -40,6 +40,10 @@ pub struct ServeOptions {
     /// The folder the tools read and write files in. `None` takes the one of
     /// `TUMULT_MCP_WORKSPACE`, else the folder the server was started in.
     pub workspace: Option<std::path::PathBuf>,
+    /// The tool policy file of the operator, read after
+    /// `/etc/tumult/tools.toon`. `None` takes the one `TUMULT_TOOL_POLICY`
+    /// names, else none.
+    pub tool_policy: Option<std::path::PathBuf>,
 }
 
 impl Default for ServeOptions {
@@ -52,6 +56,7 @@ impl Default for ServeOptions {
             port: 3100,
             health_port: None,
             workspace: None,
+            tool_policy: None,
         }
     }
 }
@@ -247,7 +252,8 @@ pub async fn serve(opts: ServeOptions) -> std::io::Result<()> {
     // Captured before `auth` moves into the handler: the HTTP transport
     // requires a bearer token only when authentication is configured.
     let auth_configured = auth.is_configured();
-    let mut handler = TumultHandler::with_auth(workspace_root, auth);
+    let mut handler = TumultHandler::with_auth(workspace_root, auth)
+        .with_tool_policy(settings::tool_policy(opts.tool_policy));
     if matches!(opts.transport, Transport::Http) {
         handler.run_options = settings::http_run_options()?;
     }

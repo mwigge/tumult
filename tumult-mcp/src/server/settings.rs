@@ -37,6 +37,17 @@ pub(super) fn workspace(named: Option<PathBuf>) -> Result<PathBuf> {
     Ok(resolved)
 }
 
+/// The tool policy file of the operator: the one `named` on the command
+/// line, else the one `TUMULT_TOOL_POLICY` names. The server reads it after
+/// `/etc/tumult/tools.toon`; no call can name another.
+pub(super) fn tool_policy(named: Option<PathBuf>) -> Option<PathBuf> {
+    named.or_else(|| {
+        std::env::var_os(tumult_core::tool_policy::POLICY_VARIABLE)
+            .filter(|value| !value.is_empty())
+            .map(PathBuf::from)
+    })
+}
+
 /// The setting that names the options of a run that a caller over HTTP may
 /// use, separated by commas: `never` (the rollback strategy) and `no_ingest`.
 pub(crate) const HTTP_ALLOW_ENV: &str = "TUMULT_MCP_HTTP_ALLOW";

@@ -395,7 +395,8 @@ async fn call_tool_rejects_wrong_bearer_token() {
     let handler = TumultHandler::with_auth(
         tmp.path().to_path_buf(),
         McpAuth::single_operator("dispatch-secret".into()),
-    );
+    )
+    .with_tool_policy(crate::handler::test_support::operator_policy_of(tmp.path()));
 
     let params = call_params(
         "tumult_validate",
@@ -422,7 +423,8 @@ async fn call_tool_rejects_missing_token_when_auth_configured() {
     let handler = TumultHandler::with_auth(
         tmp.path().to_path_buf(),
         McpAuth::single_operator("dispatch-secret".into()),
-    );
+    )
+    .with_tool_policy(crate::handler::test_support::operator_policy_of(tmp.path()));
 
     // No `_meta.authorization` supplied at all.
     let params = call_params("tumult_discover", serde_json::json!({}), None);
@@ -444,7 +446,8 @@ async fn call_tool_accepts_correct_bearer_token() {
     let handler = TumultHandler::with_auth(
         tmp.path().to_path_buf(),
         McpAuth::single_operator("dispatch-secret".into()),
-    );
+    )
+    .with_tool_policy(crate::handler::test_support::operator_policy_of(tmp.path()));
 
     let params = call_params(
         "tumult_validate",
@@ -575,7 +578,8 @@ async fn viewer_rejected_on_operator_tools() {
     let handler = TumultHandler::with_auth(
         tmp.path().to_path_buf(),
         McpAuth::from_tokens(vec![("view-tok".into(), Role::Viewer)]),
-    );
+    )
+    .with_tool_policy(crate::handler::test_support::operator_policy_of(tmp.path()));
 
     for tool in ["tumult_run_experiment", "tumult_gameday_run"] {
         let params = call_params(
@@ -723,7 +727,8 @@ async fn operator_allowed_on_read_only_and_operator_tools() {
             ("view-tok".into(), Role::Viewer),
             ("op-tok".into(), Role::Operator),
         ]),
-    );
+    )
+    .with_tool_policy(crate::handler::test_support::operator_policy_of(tmp.path()));
 
     // Read-only tool.
     let params = call_params(
@@ -761,7 +766,8 @@ async fn unknown_token_rejected() {
     let handler = TumultHandler::with_auth(
         tmp.path().to_path_buf(),
         McpAuth::from_tokens(vec![("view-tok".into(), Role::Viewer)]),
-    );
+    )
+    .with_tool_policy(crate::handler::test_support::operator_policy_of(tmp.path()));
     let params = call_params(
         "tumult_discover",
         serde_json::json!({}),
@@ -788,7 +794,8 @@ async fn legacy_single_token_is_operator() {
     let handler = TumultHandler::with_auth(
         tmp.path().to_path_buf(),
         McpAuth::single_operator("legacy-secret".into()),
-    );
+    )
+    .with_tool_policy(crate::handler::test_support::operator_policy_of(tmp.path()));
 
     let params = call_params(
         "tumult_run_experiment",
@@ -964,7 +971,8 @@ async fn list_tools_requires_auth_when_configured() {
     let handler = TumultHandler::with_auth(
         tmp.path().to_path_buf(),
         McpAuth::from_tokens(vec![("view-tok".into(), Role::Viewer)]),
-    );
+    )
+    .with_tool_policy(crate::handler::test_support::operator_policy_of(tmp.path()));
 
     // No token → refused before any tool is named.
     let err = handler
@@ -1006,7 +1014,8 @@ async fn http_authorization_header_authenticates_call() {
     let handler = TumultHandler::with_auth(
         tmp.path().to_path_buf(),
         McpAuth::from_tokens(vec![("view-tok".into(), Role::Viewer)]),
-    );
+    )
+    .with_tool_policy(crate::handler::test_support::operator_policy_of(tmp.path()));
     let params = call_params("tumult_whoami", serde_json::json!({}), None);
     let result = handler
         .handle_call_tool_request(params, stub_runtime_with_bearer("view-tok"))
@@ -1053,7 +1062,8 @@ async fn http_authorization_header_wrong_token_rejected() {
     let handler = TumultHandler::with_auth(
         tmp.path().to_path_buf(),
         McpAuth::from_tokens(vec![("view-tok".into(), Role::Viewer)]),
-    );
+    )
+    .with_tool_policy(crate::handler::test_support::operator_policy_of(tmp.path()));
     let params = call_params("tumult_whoami", serde_json::json!({}), None);
     let err = handler
         .handle_call_tool_request(params, stub_runtime_with_bearer("not-a-token"))

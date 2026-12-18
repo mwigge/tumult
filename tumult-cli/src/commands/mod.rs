@@ -85,7 +85,7 @@ pub use dora::{
     cmd_dora_export_catalog, cmd_dora_export_oscal, cmd_dora_export_results, ResultsQuery,
 };
 pub use init::cmd_init;
-pub use mcp::{cmd_mcp_serve, Transport as McpTransportKind};
+pub use mcp::{cmd_mcp_serve, ServeOptions as McpServeOptions, Transport as McpTransportKind};
 pub use new::{cmd_new, cmd_templates};
 pub use org::cmd_org_check;
 pub use roi::{cmd_roi_export, cmd_roi_import, cmd_roi_reconcile, cmd_roi_remove};

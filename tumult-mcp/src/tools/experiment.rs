@@ -96,6 +96,30 @@ pub struct RunExperimentRequest<'a> {
     /// The SLO files the objectives may name, as `--slo` of `tumult run`
     /// (already resolved/contained).
     pub slo_paths: &'a [String],
+    /// The tool policy the run is judged by, as the caller took it: the
+    /// file of the operator for the server, the file of its user for the
+    /// CLI. Nothing a call sends names it.
+    pub tool_policy: &'a tumult_exec::TakenPolicy,
+}
+
+/// The verdict of the tool policy on the plan, its values filled in, before
+/// the journal and the first step. It names every refused step and its
+/// rule, never a value.
+///
+/// # Errors
+///
+/// Returns [`ToolError::Validation`] when the policy was not taken or
+/// refuses a step. The `Ok` is the policy, for the load of the run.
+pub(crate) fn clear_before_run(
+    experiment: &tumult_core::types::Experiment,
+    policy: &tumult_exec::TakenPolicy,
+) -> Result<std::sync::Arc<tumult_core::tool_policy::ToolPolicy>, ToolError> {
+    let policy = policy
+        .as_ref()
+        .map_err(|reason| ToolError::Validation(format!("the run is refused: {reason}")))?;
+    tumult_exec::check::clear_plan(experiment, policy)
+        .map_err(|refused| ToolError::Validation(refused.to_string()))?;
+    Ok(policy.clone())
 }
 
 /// Parse a rollback strategy string strictly.
@@ -258,9 +282,11 @@ pub fn run_experiment(request: RunExperimentRequest<'_>) -> Result<StructuredRep
     let mut injected_env = config_env;
     injected_env.extend(secret_env);
 
-    let executor: Arc<dyn ActivityExecutor> = Arc::new(
-        crate::handler::ProcessExecutor::with_injected_env(injected_env),
-    );
+    let tool_policy = clear_before_run(&experiment, request.tool_policy)?;
+    let executor: Arc<dyn ActivityExecutor> = Arc::new(crate::handler::ProcessExecutor::new(
+        request.tool_policy,
+        injected_env,
+    ));
 
     // Wire experiment-declared controls into the registry so they actually
     // execute at lifecycle events (an empty registry would silently drop
@@ -282,7 +308,7 @@ pub fn run_experiment(request: RunExperimentRequest<'_>) -> Result<StructuredRep
         // The runner runs a declared load with the adapter of its tool.
         load_executor: None,
         slos,
-        ..RunConfig::default()
+        tool_policy,
     };
 
     // One writer per lake, as for `tumult run`: where the journal goes is
@@ -474,6 +500,7 @@ mod tests {
             format,
             parent_context: None,
             slo_paths: &[],
+            tool_policy: crate::tools::test_support::tools_beside(experiment_path),
         }
     }
 
