@@ -233,32 +233,57 @@ impl ProviderExecutor {
     }
 }
 
-/// The outcome of a step that the tool policy refuses. It names the step
-/// and the rule, never a value of the step.
+/// The tool policy a run is judged by, as its caller took it: the policy,
+/// or the reason its file was not taken.
+pub type TakenPolicy = Result<Arc<ToolPolicy>, String>;
+
+/// The tool policy that `reader` finds, for a service. A file that is there
+/// but can not be taken gives its reason, and every run under it is
+/// refused.
+///
+/// # Errors
+///
+/// The reason, when the file is there but can not be taken.
+pub fn take_policy(reader: &tumult_core::tool_policy::Reader) -> TakenPolicy {
+    ToolPolicy::load(reader).map(Arc::new).map_err(|error| {
+        tracing::error!(
+            name: "tool_policy.not_taken",
+            { error.message = %error },
+            "the tool policy file was not taken; the run is refused"
+        );
+        error.to_string()
+    })
+}
+
+/// The executor of one run under `policy`, with `injected_env`. When the
+/// policy was not taken, the executor refuses the plan and each step, and
+/// starts nothing.
+#[must_use]
+// The map moves into the executor as it is, as in `ProviderExecutor::new`.
+#[allow(clippy::implicit_hasher)]
+pub fn executor_under(
+    policy: &TakenPolicy,
+    injected_env: HashMap<String, String>,
+) -> Arc<dyn ActivityExecutor> {
+    match policy {
+        Ok(policy) => Arc::new(ProviderExecutor::new(policy.clone(), injected_env)),
+        Err(reason) => Arc::new(PolicyNotTaken {
+            reason: reason.clone(),
+        }),
+    }
+}
+
 /// The executor of a service for one run: the providers under the tool
 /// policy that `reader` finds, with `injected_env`. When a policy file is
 /// there but can not be taken, the executor refuses the run and starts
 /// nothing.
 #[must_use]
-// The map moves into the executor as it is, as in `ProviderExecutor::new`.
 #[allow(clippy::implicit_hasher)]
 pub fn for_service(
     reader: &tumult_core::tool_policy::Reader,
     injected_env: HashMap<String, String>,
 ) -> Arc<dyn ActivityExecutor> {
-    match ToolPolicy::load(reader) {
-        Ok(policy) => Arc::new(ProviderExecutor::new(Arc::new(policy), injected_env)),
-        Err(error) => {
-            tracing::error!(
-                name: "tool_policy.not_taken",
-                { error.message = %error },
-                "the tool policy file was not taken; the run is refused"
-            );
-            Arc::new(PolicyNotTaken {
-                reason: error.to_string(),
-            })
-        }
-    }
+    executor_under(&take_policy(reader), injected_env)
 }
 
 /// The executor of a run whose tool policy file was not taken. It refuses
@@ -285,6 +310,8 @@ impl ActivityExecutor for PolicyNotTaken {
     }
 }
 
+/// The outcome of a step that the tool policy refuses. It names the step
+/// and the rule, never a value of the step.
 fn refused(activity: &str, rule: &tumult_core::tool_policy::Rule) -> ActivityOutcome {
     ActivityOutcome {
         success: false,
