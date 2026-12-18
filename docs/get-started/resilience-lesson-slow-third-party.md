@@ -11,7 +11,7 @@ summary: "Load the checkout while the payment provider of the shop gets slow, on
 The second and the third lesson of [the resilience lab](resilience-lab.md).
 The shop pays at a payment provider for each checkout. The provider is the
 teaching API of the
-[chaos lab](open-the-learn-labs.md#3-open-the-chaos-lab). 4 users buy in the shop for
+[chaos lab](chaos-lab.md). 4 users buy in the shop for
 30 seconds. After 4 seconds the provider gets slow: each payment takes
 400 ms more. You run the same load twice:
 

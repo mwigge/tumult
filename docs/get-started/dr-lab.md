@@ -47,7 +47,7 @@ Each lesson opens once the lesson before it is done.
 
 ## Before you start
 
-You need the demo stack of [Open the learn labs](open-the-learn-labs.md):
+You need the demo stack of [Your first hour with Tumult](first-hour.md#1-start-the-stack):
 `make demo` starts it. Open <http://localhost:8088/dr/>. The box
 **Your lab** says which Tumult runs the lab, whether the primary takes
 writes, whether the standby streams a copy, and which server the orders

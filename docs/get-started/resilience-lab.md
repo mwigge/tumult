@@ -54,7 +54,7 @@ read them.
 
 ## Before you start
 
-You need the demo stack of [Open the learn labs](open-the-learn-labs.md):
+You need the demo stack of [Your first hour with Tumult](first-hour.md#1-start-the-stack):
 `make demo` starts it. Open <http://localhost:8088/resilience/>. The box
 **Your lab** says which Tumult runs the lab, which build the shop runs and
 whether it calls the orders app or the payment provider, whether the

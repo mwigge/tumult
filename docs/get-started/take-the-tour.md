@@ -23,7 +23,7 @@ flowchart LR
 ```
 
 You need the demo stack of
-[Open the learn labs](open-the-learn-labs.md#1-start-the-demo-stack):
+[Your first hour with Tumult](first-hour.md#1-start-the-stack):
 `make demo`, or an install that started it.
 
 ## 1. Open the tour
@@ -119,4 +119,4 @@ Select **Next lesson**: each lesson ends with one next step.
   [From SLO to DORA in the tour](tour-slo-to-dora.md).
 
 After the last lesson, **Back to all labs** opens the labs shell. Then
-[open the chaos lab](open-the-learn-labs.md#3-open-the-chaos-lab).
+[open the chaos lab](chaos-lab.md).

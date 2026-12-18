@@ -112,6 +112,11 @@ the tour again. -->
 Select **All labs** at the top of the tour, then **Chaos lab**. The **Your
 lab** box says that Tumult is ready and that the sandbox is responding.
 
+Each lesson card says how far you got: **Not started**, **Tried** (a run
+that did not pass), **Done** (a run that passed the checks of the lesson),
+or **Locked**, with the lesson to finish first. The lab keeps your
+progress when you reload the page or restart the stack.
+
 ![The chaos lab with its lessons](../images/3.0/screenshots/light-1440-08-chaos.png)
 
 ## 8. Predict what the fault does
@@ -139,8 +144,8 @@ the run while the fault is on. -->
 When the run ends you see:
 
 - the verdict, such as **deviated**: the fault broke the objective;
-- **Your prediction**, and whether Tumult measured it: **Right** or **Not
-  this time**;
+- **Your prediction**, and whether Tumult measured it: **Right**, **Not
+  this time**, or **Not judged** when the run stopped first;
 - **Journal checks**: each check of the lesson, read from the Tumult
   journal of the run;
 - **Saved in Krönika**, with the link to the run;
@@ -171,7 +176,7 @@ Select **All labs**. The labs shell lists every lab, and Krönika.
 
 ![The labs of the shell](../images/3.0/screenshots/light-1440-14-next.png)
 
-- Run the other lessons of the chaos lab: [Open the learn labs](open-the-learn-labs.md).
+- Run the other lessons of the chaos lab, one page each: [The chaos lab](chaos-lab.md).
 - Put a small shop under load: [The performance lab](performance-lab.md).
 - Read every lab run in Krönika: [See your lab runs in Krönika](see-lab-runs-in-kronika.md).
 - Take the rest of the tour: [Take the tour](take-the-tour.md).

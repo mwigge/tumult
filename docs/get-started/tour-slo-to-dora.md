@@ -23,7 +23,7 @@ flowchart LR
 ```
 
 You need the demo stack of
-[Open the learn labs](open-the-learn-labs.md#1-start-the-demo-stack):
+[Your first hour with Tumult](first-hour.md#1-start-the-stack):
 `make demo`, or an install that started it. The seed of the stack saves the
 SLOs of api-worker in Krönika, with 14 days of requests, so the advice has
 a budget to read.
@@ -134,5 +134,5 @@ budget it burned, the page of the SLO and the evidence of Art. 25(1). See
   budget and name it in an objective.
 - [DORA score](../guides/dora-score.md): what the rows of Art. 24 and 25
   read.
-- [Open the learn labs](open-the-learn-labs.md#3-open-the-chaos-lab): the
+- [The chaos lab](chaos-lab.md): the
   chaos lab is the next lab after the tour.

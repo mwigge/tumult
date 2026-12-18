@@ -13,7 +13,7 @@ buy in the shop for 30 seconds on build 1.0.0, and you read the numbers of
 one steady run. The next lessons compare with them.
 
 You need the demo stack: run `make demo` (see
-[Open the learn labs](open-the-learn-labs.md)).
+[Your first hour with Tumult](first-hour.md#1-start-the-stack)).
 
 ## 1. Open the lesson
 
