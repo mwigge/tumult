@@ -81,12 +81,7 @@ fn refuse_a_secret_in(experiment: &Experiment, name: &str) -> Result<()> {
     let Ok(steps) = process_steps_named(experiment, name) else {
         return Ok(());
     };
-    let holds_a_secret = steps.iter().any(|step| {
-        placeholders_in(step)
-            .iter()
-            .any(|placeholder| placeholder.starts_with("${secrets."))
-    });
-    if holds_a_secret {
+    if steps.iter().any(|step| holds_a_secret(step)) {
         bail!(
             "'{name}' holds a secret in its command, which a policy file must not keep: \
              read the secret from its TUMULT_SECRET_* environment variable"
@@ -133,9 +128,9 @@ fn process_steps_named<'a>(experiment: &'a Experiment, name: &str) -> Result<Vec
     Ok(steps)
 }
 
-/// Each `${...}` in the program, the arguments or the environment of a
-/// `process` step.
-fn placeholders_in(provider: &Provider) -> Vec<String> {
+/// Whether the program, an argument or the environment of a `process`
+/// step holds a `${secrets.*}` placeholder.
+fn holds_a_secret(provider: &Provider) -> bool {
     let Provider::Process {
         path,
         arguments,
@@ -143,20 +138,12 @@ fn placeholders_in(provider: &Provider) -> Vec<String> {
         ..
     } = provider
     else {
-        return Vec::new();
+        return false;
     };
-    let mut found = Vec::new();
-    for text in std::iter::once(path).chain(arguments).chain(env.values()) {
-        let mut rest = text.as_str();
-        while let Some(start) = rest.find("${") {
-            let end = rest[start..]
-                .find('}')
-                .map_or(rest.len(), |end| start + end + 1);
-            found.push(rest[start..end].to_string());
-            rest = &rest[end..];
-        }
-    }
-    found
+    std::iter::once(path)
+        .chain(arguments)
+        .chain(env.values())
+        .any(|text| text.contains("${secrets."))
 }
 
 /// Whether two entries name the same command.
