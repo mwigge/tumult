@@ -19,7 +19,7 @@ needs internet access. You do not need Python, Node, Rust or an AI key.
 
 Started Tumult with `make demo` already? The demo stack serves this lab
 too, in the labs shell at <http://localhost:8088/chaos/>. See
-[Open the learn labs](https://github.com/mwigge/tumult/blob/main/docs/get-started/open-the-learn-labs.md).
+[The chaos lab](https://github.com/mwigge/tumult/blob/main/docs/get-started/chaos-lab.md).
 
 ## 1. Start the lab
 

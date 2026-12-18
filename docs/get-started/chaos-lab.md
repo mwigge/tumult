@@ -2,6 +2,9 @@
 title: The chaos lab
 parent: Learn labs
 nav_order: 3
+has_children: true
+# The table of the lessons links each lesson page.
+has_toc: false
 summary: "Predict what one fault of a small API does, turn it on, and see if you were right"
 ---
 
@@ -26,16 +29,16 @@ flowchart LR
 
 | # | Lesson | What you learn |
 |---|---|---|
-| 1 | Slow responses | A service can return HTTP 200 while it breaks a latency objective |
-| 2 | HTTP failures | Compare availability with latency: fast failures are still failures |
-| 3 | Unavailable cache | How a service couples to what it depends on, and when graceful degradation could help |
-| 4 | Database timeout | A slow dependency uses up time before it fails: timeout budgets and isolation |
+| 1 | [Slow responses](chaos-lesson-slow.md) | A service can return HTTP 200 while it breaks a latency objective |
+| 2 | [HTTP failures](chaos-lesson-http-errors.md) | Compare availability with latency: fast failures are still failures |
+| 3 | [Unavailable cache](chaos-lesson-cache.md) | How a service couples to what it depends on, and when graceful degradation could help |
+| 4 | [Database timeout](chaos-lesson-db-timeout.md) | A slow dependency uses up time before it fails: timeout budgets and isolation |
 
-[Open the learn labs](open-the-learn-labs.md#3-open-the-chaos-lab) runs
-lesson 1 step by step: the prediction, the run, the journal checks and the
-SLO of the teaching API. The other lessons work the same way. The
-**Learning guide** of the lab page says how to read each result, as does
-the [learning guide](https://github.com/mwigge/tumult/blob/main/chaos-lab/docs/learning-guide.md)
+Each lesson has a page with its steps. Start with
+[Slow responses](chaos-lesson-slow.md): it shows the prediction, the run,
+the journal checks and the SLO of the teaching API. The **Learning guide**
+of the lab page says how to read each result, as does the
+[learning guide](https://github.com/mwigge/tumult/blob/main/chaos-lab/docs/learning-guide.md)
 in the repository.
 
 ![The chaos lab with its four lesson cards and the progress of each](../images/3.0/screenshots/labs-chaos.png)

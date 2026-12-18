@@ -17,6 +17,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Changed
 
+- The docs have a new series, [From SLI to DORA](docs/sli-to-dora/index.md): six short how-to pages, from the number your users feel to the files for DORA. A new page, [What the labs bring](docs/get-started/learn-labs.md), says what each lab teaches and gives you, and each chaos lesson has a page of its own. The sidebar puts the labs, the series and a Security section first.
 - The release workflow publishes the images and the GitHub release when the three Linux builds pass, even if GitHub gives the macOS builds no runner, once the repository variable `RELEASE_LINUX_ONLY` names the tag. The rule is three failed macOS attempts in a release first. The release notes then say that the macOS binaries come with the next release, and the CHANGELOG section of that release says that it has none because GitHub had no macOS runner.
 - The standalone chaos lab runs Tumult 3.1.1.
 - A file that an argument of `tumult-db-postgres`, `tumult-loadtest` or `tumult-timewarp` names stays in the folder for files: `TUMULT_FILES_DIR`, by default `~/.tumult/files`. A relative name starts there, and no longer in the folder of the run. Use a plain name, or set `TUMULT_FILES_DIR` to the folder you used before. A step that names no file does not change.
@@ -33,6 +34,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - The SSH library `russh` is at 0.66. Keys with a passphrase, ECDSA keys and servers that take only AES or a classic key exchange work as before.
 - The images of the labs run Python 3.13, and the SSH test server of the demo runs Alpine 3.25.
 - The packages of the web UI, the labs, the demo app, the diagrams and the checks are at their current versions. Rust stays at 1.92 and Node at 22, in the images as in CI.
+- The second round of package updates is in: `jsonschema`, `clap`, `hyper-util`, `tonic-prost-build`, Playwright, the test tools, the Node types and two CI actions. TypeScript stays at 6: version 7 is a new compiler that the lint tools do not take yet.
 - The MCP server runs on `rmcp`, the official Rust SDK, in place of `rust-mcp-sdk`. The 44 tools, their arguments, their answers and their roles stay as they were. The list of tools now also describes the items of the lists `tumult_manual_create_draft` takes.
 - What an MCP client sees differently after the move:
   - A request before `initialize` gets an answer: an error that says which fields it lacks, or the result when it is a full request of 2026-07-28. Before, `tools/list` was answered and `server/discover` got no answer.
@@ -48,6 +50,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - The approval of a tier T3 run that a person asked for works. It answered 422 for every such run, so only break-glass could start one.
 - A run whose approval came while the run queue was full starts with the next **Approve** of the same person.
 - An approval whose request was rejected, used or expired in the meantime answers 409 with the reason. It answered 200 with the state `pending_approval`.
+- `k6-stop` checks on every system that the process of its PID file is k6 before it stops it. On macOS it stopped whatever process had that id.
 
 ### Security
 

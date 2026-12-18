@@ -15,7 +15,7 @@ the orders app took no orders, the RTO, and which data the restore lost,
 the RPO.
 
 You need the demo stack: run `make demo` (see
-[Open the learn labs](open-the-learn-labs.md)).
+[Your first hour with Tumult](first-hour.md#1-start-the-stack)).
 
 ## 1. Open the lesson
 

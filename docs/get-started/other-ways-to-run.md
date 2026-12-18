@@ -34,7 +34,7 @@ cd chaos-lab && docker compose up -d --build --wait
 ```
 
 `make demo` also serves the chaos lab, in the labs shell at
-<http://localhost:8088/chaos/>. See [Open the learn labs](open-the-learn-labs.md).
+<http://localhost:8088/chaos/>. See [The chaos lab](chaos-lab.md).
 
 ## The whole platform in the web UI
 

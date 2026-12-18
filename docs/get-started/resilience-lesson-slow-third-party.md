@@ -3,26 +3,19 @@ title: A slow third party
 parent: The resilience lab
 grand_parent: Learn labs
 nav_order: 2
-summary: "Load the checkout while the payment provider of the shop gets slow, once on a build that waits for each payment and once on a build with a timeout, a fallback and a breaker"
+summary: "Load the checkout while the payment provider of the shop gets slow, on a build that waits for each payment"
 ---
 
 # A slow third party
 
-The second and the third lesson of [the resilience lab](resilience-lab.md).
+The second lesson of [the resilience lab](resilience-lab.md).
 The shop pays at a payment provider for each checkout. The provider is the
 teaching API of the
-[chaos lab](open-the-learn-labs.md#3-open-the-chaos-lab). 4 users buy in the shop for
+[chaos lab](chaos-lab.md). 4 users buy in the shop for
 30 seconds. After 4 seconds the provider gets slow: each payment takes
-400 ms more. You run the same load twice:
-
-- **A slow third party**: build 1.0.0 waits for each payment as long as it
-  takes.
-- **A timeout and a fallback**: build 1.5.0 waits at most 300 ms for a
-  payment, then takes the order with its fallback. After 3 slow payments
-  in a row its breaker stops asking the provider for 5 seconds.
-
-You read the p95 of each window of the load, the failed checkouts, and how
-the shop paid.
+400 ms more. Build 1.0.0 of the shop waits for each payment as long as it
+takes. You read the p95 of each window of the load, the failed checkouts,
+and how the shop paid.
 
 ```mermaid
 flowchart LR
@@ -92,41 +85,24 @@ the slowest service it waits for.
 **Journal checks** says Tumult marked the run deviated, the promise of the
 p95 is breached, the promise of the failed checkouts is met, and the step
 **How the shop paid** says `waited`. **The target the run missed** says
-the p95 in plain words. Select **Next lesson: A timeout and a fallback**.
+the p95 in plain words.
 
 ![The journal checks of the run](../images/3.0/screenshots/resilience-slow-checks.png)
 
-## 6. Run A timeout and a fallback
+## 6. Run a timeout and a fallback
 
-The page shows **Shop build 1.5.0**: the same load and the same slow
-provider. Predict what p95 the users see, then select **Run the lesson**.
+The third lesson runs the same load on build 1.5.0, with a timeout, a
+fallback and a breaker. It has a page of its own:
+[A timeout and a fallback](resilience-lesson-timeout-fallback.md).
 
-![The lesson on build 1.5.0 with its question](../images/3.0/screenshots/resilience-fallback.png)
+## 7. See the targets put back
 
-## 7. Compare the two runs
-
-The bars stay low in every window, also while the provider is slow. The
-p95 is about 21 ms: at most 1.5 times the baseline of about 22 ms, and no
-checkout fails. **How the shop paid** says `fallback`. Only the 3 payments
-that open the breaker, and one try every 5 seconds, wait 300 ms: far fewer
-than 5 % of the checkouts, so the p95 does not see them. A timeout alone
-would make every checkout wait 300 ms.
-
-![The p95 of each window on build 1.5.0](../images/3.0/screenshots/resilience-fallback-windows.png)
-
-## 8. See the targets put back
-
-After each run the lab has the shop work alone again on build 1.0.0 and
-ends the fault of the payment provider, as **Reset the lab** does. **Your
-lab** says the shop works alone and the payment provider answers, with no
-fault. **Open the run in Krönika** under **Saved in Krönika** shows each
-run in the environment `lab`.
-
-<!-- Screenshot to come: docs/images/3.0/screenshots/resilience-fallback-after.png,
-the run on build 1.5.0 and the targets put back. -->
+After the run the lab has the shop work alone again on build 1.0.0 and
+ends the fault of the payment provider, as **Reset the lab** does. **Open
+the run in Krönika** under **Saved in Krönika** shows the run in the
+environment `lab`.
 
 ## Next
 
-Select **Next lesson: The GameDay**, and follow
-[The GameDay](resilience-lesson-gameday.md). To start the targets of the lab again from
-nothing, see [Reset a lab](reset-a-lab.md).
+Select **Next lesson: A timeout and a fallback**, and follow
+[A timeout and a fallback](resilience-lesson-timeout-fallback.md).

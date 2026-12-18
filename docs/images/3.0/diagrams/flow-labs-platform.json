@@ -1,0 +1,198 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "How the labs fit the platform",
+    "output": "flow-labs-platform.html",
+    "quality_profile": "showcase",
+    "locale": "en",
+    "repository": {
+      "url": "https://github.com/mwigge/tumult",
+      "revision": "4c40dc0e4680ccfd725f5c95ac56d5e4f505afb2"
+    },
+    "legend": {
+      "entries": {
+        "frontend": {
+          "label": "Web page"
+        },
+        "backend": {
+          "label": "Tumult step"
+        },
+        "database": {
+          "label": "Stored data"
+        },
+        "external": {
+          "label": "Made to be broken"
+        }
+      }
+    }
+  },
+  "lanes": [
+    {
+      "id": "learn",
+      "label": "Learn"
+    },
+    {
+      "id": "run",
+      "label": "Run"
+    },
+    {
+      "id": "keep",
+      "label": "Keep and read"
+    }
+  ],
+  "mainPath": [
+    "shell",
+    "lesson",
+    "engine",
+    "kronika",
+    "slos",
+    "dora"
+  ],
+  "nodes": [
+    {
+      "id": "shell",
+      "lane": "learn",
+      "col": 0,
+      "type": "frontend",
+      "label": "Labs shell",
+      "sublabel": "localhost:8088",
+      "sources": [
+        {
+          "path": "chaos-lab/agent/app.py",
+          "line": 1,
+          "end_line": 20
+        }
+      ]
+    },
+    {
+      "id": "lesson",
+      "lane": "learn",
+      "col": 1,
+      "type": "frontend",
+      "label": "A lesson",
+      "sublabel": "predict, then run",
+      "sources": [
+        {
+          "path": "chaos-lab/agent/lessons.json",
+          "line": 1,
+          "end_line": 20
+        }
+      ]
+    },
+    {
+      "id": "engine",
+      "lane": "run",
+      "col": 2,
+      "type": "backend",
+      "label": "Tumult engine",
+      "sublabel": "the real tumult run",
+      "sources": [
+        {
+          "path": "tumult-core/src/runner/mod.rs",
+          "line": 1,
+          "end_line": 30
+        }
+      ]
+    },
+    {
+      "id": "target",
+      "lane": "run",
+      "col": 3,
+      "type": "external",
+      "label": "Lab target",
+      "sublabel": "a small system",
+      "sources": [
+        {
+          "path": "chaos-lab/targets/api/app.py",
+          "line": 1,
+          "end_line": 20
+        }
+      ]
+    },
+    {
+      "id": "kronika",
+      "lane": "keep",
+      "col": 3,
+      "type": "database",
+      "label": "Krönika",
+      "sublabel": "environment lab",
+      "sources": [
+        {
+          "path": "web/src/routes/runs/[id]/+page.svelte",
+          "line": 1,
+          "end_line": 30
+        }
+      ]
+    },
+    {
+      "id": "slos",
+      "lane": "keep",
+      "col": 4,
+      "type": "frontend",
+      "label": "SLO page",
+      "sublabel": "what the run cost",
+      "sources": [
+        {
+          "path": "web/src/routes/slos/+page.svelte",
+          "line": 1,
+          "end_line": 30
+        }
+      ]
+    },
+    {
+      "id": "dora",
+      "lane": "keep",
+      "col": 5,
+      "type": "frontend",
+      "label": "DORA view",
+      "sublabel": "Tumult Learning Lab",
+      "sources": [
+        {
+          "path": "web/src/routes/scores/+page.svelte",
+          "line": 1,
+          "end_line": 30
+        }
+      ]
+    }
+  ],
+  "edges": [
+    {
+      "id": "shell-lesson",
+      "from": "shell",
+      "to": "lesson",
+      "variant": "emphasis"
+    },
+    {
+      "id": "lesson-engine",
+      "from": "lesson",
+      "to": "engine",
+      "variant": "emphasis"
+    },
+    {
+      "id": "engine-target",
+      "from": "engine",
+      "to": "target",
+      "label": "one fault"
+    },
+    {
+      "id": "engine-kronika",
+      "from": "engine",
+      "to": "kronika",
+      "label": "the journal",
+      "variant": "emphasis"
+    },
+    {
+      "id": "kronika-slos",
+      "from": "kronika",
+      "to": "slos",
+      "variant": "emphasis"
+    },
+    {
+      "id": "slos-dora",
+      "from": "slos",
+      "to": "dora",
+      "variant": "emphasis"
+    }
+  ]
+}

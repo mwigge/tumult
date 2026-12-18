@@ -22,12 +22,12 @@ flowchart LR
   learner["User learner"] -->|sees lab only| run
 ```
 
-You need the demo stack of [Open the learn labs](open-the-learn-labs.md).
+You need the demo stack of [Your first hour with Tumult](first-hour.md#1-start-the-stack).
 
 ## 1. Run a lesson
 
 Open the chaos lab at <http://localhost:8088/chaos/> and run **Slow
-responses**, as in [Open the learn labs](open-the-learn-labs.md#4-predict-then-run-the-first-lesson).
+responses**, as in [Slow responses](chaos-lesson-slow.md#the-steps).
 
 ## 2. Read what the lesson page says
 

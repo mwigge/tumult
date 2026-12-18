@@ -951,7 +951,8 @@ mod tests {
         .expect_err("a game day with an experiment that cannot run must fail");
 
         let msg = err.to_string();
-        let second = dir.path().join("second.toon");
+        // The workspace check resolves links: on macOS the temp folder is a link.
+        let second = dir.path().canonicalize().unwrap().join("second.toon");
         let expected = format!(
             "validation error: invalid experiment {}: 1 step names something this binary \
              cannot run:\n  activity 'step' uses unknown native plugin 'tumult-nope' (available: ",
@@ -1022,7 +1023,11 @@ objective:
                 "validation error: invalid experiment {}: objective health-up names the SLO \
                  health-availability, and the run has no SLO of that id: give its file in \
                  slo_paths",
-                dir.path().join("second.toon").display()
+                dir.path()
+                    .canonicalize()
+                    .unwrap()
+                    .join("second.toon")
+                    .display()
             )
         );
         assert!(!dir.path().join("first-step-ran").exists(), "a step ran");

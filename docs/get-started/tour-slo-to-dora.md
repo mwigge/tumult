@@ -10,7 +10,8 @@ summary: "Read the error budget of two SLOs, test the one that can afford it, an
 The last lesson of [the tour](take-the-tour.md) follows one test from the
 error budget of an SLO to the DORA evidence of Demo Firm. You read the test
 advice of two SLOs, test the one that has budget to spend, and find the run
-on the page of the SLO and in the DORA view.
+on the page of the SLO and in the DORA view. The same path, one step a page
+and with more detail, is [From SLI to DORA](../sli-to-dora/index.md).
 
 ```mermaid
 flowchart LR
@@ -23,7 +24,7 @@ flowchart LR
 ```
 
 You need the demo stack of
-[Open the learn labs](open-the-learn-labs.md#1-start-the-demo-stack):
+[Your first hour with Tumult](first-hour.md#1-start-the-stack):
 `make demo`, or an install that started it. The seed of the stack saves the
 SLOs of api-worker in Krönika, with 14 days of requests, so the advice has
 a budget to read.
@@ -42,14 +43,14 @@ lesson From SLO to DORA with its two calls and its experiment. -->
 Under **Read the test advice**, the tour asks Krönika for the band of each
 SLO and shows it as a word:
 
-| SLO | Band in a new demo | What it means |
-|---|---|---|
-| **Jobs are accepted** (`api-worker-jobs-availability`) | care | About a quarter of the budget is left: test it now, with a small fault, off peak |
-| **Jobs are accepted within 300 ms** (`api-worker-jobs-latency`) | protect | Almost no budget is left: run only safe tests until it recovers |
+- **Jobs are accepted** (`api-worker-jobs-availability`) reads care:
+  about a quarter of the budget is left.
+- **Jobs are accepted within 300 ms** (`api-worker-jobs-latency`) reads
+  protect: almost no budget is left.
 
 Each line has the reason in plain words and a link to the page of the SLO.
-See [Test advice](../guides/slis-and-slos.md#test-advice) for the four
-bands.
+What each band allows is in
+[3. Test it](../sli-to-dora/3-test-it.md#the-test-advice).
 
 <!-- Screenshot to come: docs/images/3.0/screenshots/tour-slo-advice.png, the
 two SLOs with care and protect, each with its reason. -->
@@ -76,7 +77,8 @@ recovers.
 2. Select **Run the lesson**.
 
 The tour calls `tumult_run_experiment` with the file of the SLO in
-`slo_paths`, as an AI agent would. The experiment freezes a simulated
+`slo_paths`, as an AI agent would. Other ways to run a test that names an
+SLO are in [3. Test it](../sli-to-dora/3-test-it.md). The experiment freezes a simulated
 api-worker for 3 seconds while its probe reads the jobs it accepts on
 `/jobs`. Its
 objective names the SLO with `slo: api-worker-jobs-availability`, so the
@@ -96,7 +98,8 @@ verdict is breached, and it only informs: the run is completed.
 
 A line that says **The run kept no band at its start** means tumult-mcp
 could not read the budget when the run started. The run ran all the same,
-and the log of tumult-mcp says why.
+and the log of tumult-mcp says why. How to read the evidence of the run
+is in [4. Read the evidence](../sli-to-dora/4-read-the-evidence.md).
 
 <!-- Screenshot to come: docs/images/3.0/screenshots/tour-slo-cost.png, the
 band at the start and the budget burned of the run. -->
@@ -116,7 +119,8 @@ Select **Open DORA in Krönika**. The DORA view of Demo Firm opens. Open
 the row **Art. 25(1)** of the function Order processing (`cif-0001`): its
 evidence lists your run, with the SLO it named, the band at its start and
 the budget it burned. The experiment cites `dora.art25.1` in its
-`regulatory` block.
+`regulatory` block. More in
+[5. See the budget and the score move](../sli-to-dora/5-see-budget-and-score-move.md).
 
 ![The evidence of Art. 25(1) with the run of the lesson](../images/3.0/screenshots/tour-slo-dora.png)
 
@@ -130,9 +134,6 @@ budget it burned, the page of the SLO and the evidence of Art. 25(1). See
 
 ## Next
 
-- [SLIs and SLOs](../guides/slis-and-slos.md): define an SLO, read its
-  budget and name it in an objective.
-- [DORA score](../guides/dora-score.md): what the rows of Art. 24 and 25
-  read.
-- [Open the learn labs](open-the-learn-labs.md#3-open-the-chaos-lab): the
-  chaos lab is the next lab after the tour.
+- [6. Export for DORA](../sli-to-dora/6-export-for-dora.md): get the
+  register, the OSCAL results and the testing year report with your run.
+- [The chaos lab](chaos-lab.md): the next lab after the tour.

@@ -21,7 +21,7 @@ flowchart LR
 ```
 
 You need the demo stack of
-[Open the learn labs](open-the-learn-labs.md#1-start-the-demo-stack).
+[Your first hour with Tumult](first-hour.md#1-start-the-stack).
 
 ## 1. Reset the lab from its page
 
@@ -94,5 +94,5 @@ the last lines of make demo-reset. -->
 
 ## Next
 
-- Run the lesson again: [Open the learn labs](open-the-learn-labs.md#4-predict-then-run-the-first-lesson).
+- Run the lesson again: [Slow responses](chaos-lesson-slow.md#the-steps).
 - See the runs of the labs: [See your lab runs in Krönika](see-lab-runs-in-kronika.md).
