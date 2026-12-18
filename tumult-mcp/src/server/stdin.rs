@@ -14,7 +14,7 @@ use tokio_stream::wrappers::ReceiverStream;
 use tokio_util::io::StreamReader;
 
 /// The most bytes one read takes.
-const READ_SIZE: usize = 64 * 1024;
+const READ_SIZE: usize = 65_536;
 
 /// How many reads wait for the server before the thread waits as well.
 const WAITING_READS: usize = 16;
