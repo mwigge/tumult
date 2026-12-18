@@ -176,7 +176,7 @@ Select **All labs**. The labs shell lists every lab, and Krönika.
 - Read every lab run in Krönika: [See your lab runs in Krönika](see-lab-runs-in-kronika.md).
 - Take the rest of the tour: [Take the tour](take-the-tour.md).
 - Learn when to test by the error budget, and how a test reaches the DORA
-  evidence: [From SLO to DORA evidence](../concepts/slo-to-dora-evidence.md).
+  evidence: [From SLI to DORA](../sli-to-dora/index.md).
 - See every lab, and what each one teaches: [Learn labs](learn-labs.md).
 - Test your own service: [Your first experiment](first-experiment.md).
 

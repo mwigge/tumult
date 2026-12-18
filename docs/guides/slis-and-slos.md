@@ -10,8 +10,9 @@ summary: "Find the numbers users feel, set targets for them, and read an outage 
 
 An SLI (service level indicator) measures how a service behaves for its
 users. An SLO (service level objective) is a target for an SLI over a time
-window. This page shows how to find good SLIs, pick a target, spend the
-error budget and read an outage against the DORA incident rules.
+window. This page is the reference: the words, the rules and the SLO
+file. To walk the path one step a page, from an SLI to the files for DORA,
+follow [From SLI to DORA](../sli-to-dora/index.md).
 
 ```mermaid
 flowchart LR
@@ -36,25 +37,8 @@ flowchart LR
 
 ## Find the SLIs
 
-Start from what users do, not from what is easy to measure.
-
-1. List the journeys that matter, such as place an order, log in or check
-   a payment.
-2. For each one, ask what the user sees when it goes wrong. That is the SLI.
-3. Write it as good events over valid events. Valid events are the ones the
-   SLI judges: leave out health checks and requests the client cancelled.
-
-Pick the SLI by the kind of service:
-
-| Service | SLI | A good event |
-|---|---|---|
-| Request and answer (API, web page) | Availability | The request did not fail: no error, an HTTP status below 500 |
-| | Latency | The answer came within a threshold, such as 300 ms |
-| | Quality | The answer was complete, not a fallback |
-| Pipeline (batch or stream) | Freshness | The data was updated within a time, such as 10 minutes |
-| | Correctness | The output was right for a known input |
-| | Coverage | The input was processed |
-| Storage | Durability | Data that was written can be read back |
+How to find the SLI your users feel is step 1 of the series:
+[1. Pick an SLI](../sli-to-dora/1-pick-an-sli.md).
 
 Three methods help you find candidates:
 
@@ -75,41 +59,11 @@ For storage, test durability with a DR run that measures the data lost, see
 
 ## Let Tumult propose SLIs
 
-Do you not know where to start? Let Tumult read the telemetry it already
-holds. For the busiest operations of each service, it proposes an
-availability SLI and a latency SLI, each as an SLO with a target the service
-meets today. A proposal is a draft: review it before you save it. Tumult
-stores nothing.
-
-```mermaid
-flowchart LR
-    accTitle: How Tumult proposes SLIs
-    accDescr: Tumult reads the entry spans or the request histogram of each service. It leaves out health checks and keeps the busiest operations. For each one it proposes an availability SLI and a latency SLI with a target the service meets today. A person reviews each proposal before saving it as an SLO.
-    telemetry[Entry spans or request histogram] --> operations[Busiest operations, no health checks]
-    operations --> slis[Availability and latency SLIs]
-    slis --> target[A target met today]
-    target --> review[A person reviews and saves]
-```
-
-Ask from the command line, or call `GET /api/slo/suggest` (a viewer may):
-
-```sh
-tumult slo suggest --service demo-app --range 7d
-```
-
-```text
-Proposed SLIs from the telemetry of the last 7d. Each is an SLO to review before you save it.
-
-demo-app in demo
-  /orders availability: target 99.5 %, from 9962 good of 10000 events in 7 days
-    SLO id: demo-app-demo-orders-availability
-    Good: entry spans of service "demo-app" in environment "demo" with operation "/orders" whose status is not Error and whose HTTP status, when set, is below 500
-    Valid: entry spans of service "demo-app" in environment "demo" with operation "/orders"
-  /orders latency at most 250 ms: target 94 %, from 9530 good of 10000 events in 7 days
-    SLO id: demo-app-demo-orders-latency
-    Good: entry spans of service "demo-app" in environment "demo" with operation "/orders" that took at most 250 ms
-    Valid: entry spans of service "demo-app" in environment "demo" with operation "/orders"
-```
+`tumult slo suggest` and `GET /api/slo/suggest` (a viewer may) read the
+telemetry Tumult holds and propose an availability SLI and a latency SLI
+for the busiest operations of each service. Tumult stores nothing. How to
+ask, on the command line or on the page **New SLO**, is in
+[1. Pick an SLI](../sli-to-dora/1-pick-an-sli.md).
 
 With `--json`, each proposal also has its SLO in the `slo` field, in the
 shape of the SLO file. The rules:
@@ -138,29 +92,17 @@ that time.
 
 ## Pick a target and a window
 
-- Use a rolling window of 28 days. Four whole weeks hold each weekday four
-  times, so the quiet weekends do not move the result.
-- Set a target you meet today. Look at the SLI of each day in the last weeks
-  and pick a value at or below a normal bad day. Raise it later.
-- Each extra nine costs a lot. The budget below is in minutes of full
-  outage in 28 days, when traffic is even.
-
-| Target | Error budget in 28 days | One outage of 2 h uses |
-|---|---|---|
-| 99 % | 6 h 43 min | 30 % of the budget |
-| 99.5 % | 3 h 22 min | 60 % |
-| 99.7 % | 2 h 1 min | 99 % |
-| 99.9 % | 40 min | 3 budgets |
+How to pick a target and a window, with the error budget each target
+gives, is step 2 of the series:
+[2. Set an SLO and its budget](../sli-to-dora/2-set-an-slo.md).
 
 ## Spend the error budget
 
-The budget is there to be used: for releases, maintenance and experiments.
-Agree in advance what the team does when it runs low, for example stop risky
-releases and fix reliability first. This is the error budget policy.
-
-A chaos experiment spends budget on purpose. Keep its blast radius small,
+The budget is there to be used: for releases, maintenance and tests. A
+chaos experiment spends budget on purpose. Keep its blast radius small,
 and stop it when the service suffers too much, with a
-[guard](experiment-format.md#guards-and-controls).
+[guard](experiment-format.md#guards-and-controls). The test advice says
+how hard you may test now: see [Test advice](#test-advice).
 
 ## Alert on the burn rate
 
@@ -252,41 +194,18 @@ Over the valid events of a window:
 ## Define and follow SLOs in Krönika
 
 Krönika has a page for the SLOs of the lake. An operator defines an SLO,
-an approver activates it, and everyone follows it.
-
-![The SLOs page: each SLO with its attainment, error budget left and burn rate](../images/3.0/screenshots/slos.png)
-
-The demo of `make demo` has three SLOs of the service `api-worker` to look
-at, on 14 days of made-up requests with one bad day:
-
-| SLO | Status | What it shows |
-|---|---|---|
-| Jobs are accepted | active | Met, with about a quarter of the error budget left |
-| Jobs are accepted within 300 ms | active | Met, but the bad day spent nearly all of the budget |
-| The status of a job answers | draft | Its target is stricter than the service meets. Sign in as `bob` to activate or retire it |
+an approver activates it, and everyone follows it. The steps, with
+pictures, are in
+[2. Set an SLO and its budget](../sli-to-dora/2-set-an-slo.md).
 
 ### Define an SLO
 
-Open **SLOs** in the sidebar and choose **New SLO**. The page walks the
-method of this guide in five steps:
-
-1. **Start from.** Pick a proposal of the telemetry, as in
-   [Let Tumult propose SLIs](#let-tumult-propose-slis), or a blank SLO.
-2. **SLI.** The service, the environment, the kind (availability or
-   latency), where the events come from, the operations and what makes an
-   event good.
-3. **Target and window.** The page shows the error budget as a time, so
-   you see what a target costs.
-4. **Alerts and DORA.** The criticality, the function the service supports,
-   the user journey, and the two alerts this guide teaches: a page and a
-   ticket.
-5. **Name and review.** Give the SLO an id and a name, then **Check the
-   SLO**. The page shows the file, or the rule the SLO breaks. When the
-   lake keeps an SLO of the same id, the check says so: a save adds a new
-   draft version of it. **Save as draft** saves the file as it stands at
-   the check.
-
-![The new SLO page, with a proposal picked and the file checked](../images/3.0/screenshots/slos-new.png)
+Open **SLOs** in the sidebar and choose **New SLO**. The page has five
+steps: **1 · Start from**, **2 · SLI**, **3 · Target and window**, **4 ·
+Alerts and DORA** and **5 · Name and review**. **Check the SLO** shows the
+file, or the rule the SLO breaks. When the lake keeps an SLO of the same
+id, a save adds a new draft version of it. **Save as draft** saves the
+file as it stands at the check.
 
 To change a saved SLO, choose **Edit** on its page. The flow opens with
 the fields of the SLO, and a save adds a new draft version. To use a
@@ -377,50 +296,14 @@ The newest version is the SLO. What each part of Tumult reads:
 ### Follow an SLO
 
 The window of an SLO is its `window_days` days up to the last complete UTC
-day. The list shows, for each SLO, its status, its target, the attainment
-over the window, the error budget left, the burn rate of the last day and
-the [test advice](#test-advice). The advice is a chip with the band in
-words. Point at it to read the reason.
-
-<!-- Screenshot to come: docs/images/3.0/screenshots/slos-advice.png, the
-list of SLOs with the column Test advice. -->
-
-The page of one SLO adds:
-
-- the error budget as a time, and the burn rate of the whole window;
-- the test advice under the numbers: the band and its reason. The button
-  **Test this SLI** opens the experiments whose objectives named the SLO.
-  When no run named it yet, the button opens
-  [Name the SLO in an objective](#name-the-slo-in-an-objective);
-- **Tests of this SLO**: the runs that named the SLO, newest first. Each
-  row has the date, the experiment, the verdict with how the run ended,
-  the band at start and the budget the run burned. A row opens its run.
-  With no run, the panel says to name the SLO in an experiment objective
-  with `slo: <id>`, and links this guide. You see only the runs of the
-  environments of your scopes;
-- the good and valid events of each day of the window;
-- its alerts, and what each says now. An alert fires when both of its
-  windows burn at its rate. Days cannot tell a window under a day, so the
-  page reads the long window. When it burns below the rate, the alert is
-  quiet. When it burns at the rate or faster, the page says the alert may
-  fire, with the burn rate of the long window. An alert whose long window
-  is under a day, such as a page of 1h and 5m, needs counts finer than a
-  day;
-- the file, and every version with who saved it and when;
-- a warning when the SLO names operations and no event of its window has
-  one of them, with the entry spans the service sent with other
-  operations.
-
-An approver activates or retires the SLO on its page. An operator edits
-it, or brings a retired SLO back as a draft.
-
-![The page of one SLO: its numbers, its days, its alerts and its versions](../images/3.0/screenshots/slo-detail.png)
-
-![The page of one SLO with its test advice, Test this SLI and Tests of this SLO](../images/3.0/screenshots/slo-tests.png)
-
-<!-- Screenshot to come: docs/images/3.0/screenshots/slo-no-tests.png, the
-page of an SLO that no run named, with the panel that says how to name it.
--->
+day. The list of SLOs and the page of one SLO show the attainment, the
+error budget left, the burn rate and the [test advice](#test-advice). The
+page of one SLO also lists the runs that named it, under **Tests of this
+SLO**. What each part says is in
+[2. Set an SLO and its budget](../sli-to-dora/2-set-an-slo.md#what-you-see)
+and [5. See the budget and the score move](../sli-to-dora/5-see-budget-and-score-move.md).
+When no run named the SLO yet, the button **Test this SLI** opens
+[Name the SLO in an objective](#name-the-slo-in-an-objective).
 
 On the [Star Map](star-map.md), each SLO in use is a node that measures
 its service, and the service counts its SLOs. The drawer of an SLO node
@@ -431,14 +314,9 @@ as its page does, and links the page.
 
 The error budget tells you how hard you may test an SLO now. Tumult reads
 the budget left of the window of the SLO and the burn rate of its last
-day, and gives a band with a reason in plain words.
-
-| Band | When, by default | What to do |
-|---|---|---|
-| room | 50 % or more of the budget is left, and the last day burns at 1 or less | Chaos and load tests on this SLI are affordable |
-| care | Under 50 % is left, or the last day burns at over 1 | Test with care: a small blast radius, off peak |
-| protect | Under 20 % is left | Run only safe tests, and fix reliability first |
-| freeze | The budget is spent, or the last day burns at 14.4 or more | Inject no fault in this environment, and only verify fixes |
+day, and gives a band with a reason in plain words: room, care, protect
+or freeze. The four bands, what each allows and how to pick a test, are in
+[3. Test it](../sli-to-dora/3-test-it.md#the-test-advice).
 
 The burn rate is that of the last whole day, because the lake counts the
 events of an SLO by the day. So a bad day freezes the SLO even when most
@@ -545,10 +423,7 @@ So run only safe tests on it for now, such as a run with probes and no
 fault, and fix what spends the budget first.
 
 To follow the advice step by step in the demo, from the band of an SLO to
-the DORA evidence of the run, do the tour lesson
-[From SLO to DORA](../get-started/tour-slo-to-dora.md). The whole path,
-with an example in the demo and one in the lab, is on
-[From SLO to DORA evidence](../concepts/slo-to-dora-evidence.md).
+the DORA evidence of the run, follow [From SLI to DORA](../sli-to-dora/index.md).
 
 ## Use an SLO in a run
 
@@ -652,16 +527,10 @@ lab.
 tumult slo check orders.slo.yaml --journal run.journal.toon
 ```
 
-```text
-SLO orders-availability: availability, target 90 % over 28 days
-Read 10 samples of the probes orders
-Attainment: 90 % (9 good of 10)
-Error budget left: 0 %
-Burn rate: 1
-Test advice: freeze. The error budget is spent: inject no fault in this environment and only verify fixes.
-Alert page: burn rate 1 over the last 1h and 0 over the last 5m, fires at 5: not firing
-Target met by this run: 90 % is at or above 90 %
-```
+It prints the attainment, the budget left, the burn rate, the test advice
+of the events of the run, each alert and whether the run met the target.
+How to read it is in
+[4. Read the evidence](../sli-to-dora/4-read-the-evidence.md).
 
 With `--json`, the check prints the same numbers as one JSON object, with
 `test_advice` as the SLO API gives it.
@@ -814,6 +683,5 @@ and `rts_json` in the lake, keep it.
   lesson of the performance lab that walks the method on a small shop.
 - [From SLO to DORA in the tour](../get-started/tour-slo-to-dora.md): read
   the advice, run the test and find it in the DORA evidence.
-- [From SLO to DORA evidence](../concepts/slo-to-dora-evidence.md): the
-  whole path from the error budget to the DORA rows, OSCAL and the testing
-  year report.
+- [From SLI to DORA](../sli-to-dora/index.md): the whole path, one step
+  a page, from an SLI to the DORA rows, OSCAL and the testing year report.

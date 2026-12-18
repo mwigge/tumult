@@ -111,7 +111,7 @@ flowchart LR
   `regulatory` block says whether the tester is `internal` or `external`
   (Art. 24(4)). A run that names an SLO is cited with the band of its test
   advice at the start and the error budget it burned: see
-  [From SLO to DORA evidence](slo-to-dora-evidence.md).
+  [From SLI to DORA](../sli-to-dora/index.md).
 - **TLPT, Art. 26.** Financial entities that the competent authority
   identifies run a threat-led penetration test (TLPT) on live production
   systems at least every three years. A Tumult run is not a TLPT. It can
@@ -143,5 +143,5 @@ flowchart LR
   strength and the journal field that holds the evidence.
 - [DORA score](../guides/dora-score.md): coverage per article and the
   plan scenarios.
-- [From SLO to DORA evidence](slo-to-dora-evidence.md): why and when to
+- [From SLI to DORA](../sli-to-dora/index.md): why and when to
   test by the error budget, and how the run reaches the DORA rows.

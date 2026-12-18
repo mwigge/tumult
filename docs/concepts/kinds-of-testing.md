@@ -183,6 +183,6 @@ view, not a score. See
 
 - [Regulations and standards](regulations.md): which kind of test gives
   evidence for DORA, NIS2 and five more frameworks.
-- [From SLO to DORA evidence](slo-to-dora-evidence.md): how hard to test
+- [From SLI to DORA](../sli-to-dora/index.md): how hard to test
   now, by the error budget of an SLO, and how the DORA rows cite the run.
 - [Objectives](../guides/objectives.md): every metric a run can judge.

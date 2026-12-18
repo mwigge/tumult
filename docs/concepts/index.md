@@ -69,11 +69,11 @@ which framework.
 
 ![DORA coverage per article](../images/3.0/screenshots/scores-dora.png)
 
-## From SLO to DORA evidence
+## From SLI to DORA
 
-[From SLO to DORA evidence](slo-to-dora-evidence.md) follows one test from
-the error budget of an SLO, through the SLI it watches, to the DORA rows
-that cite it.
+[From SLI to DORA](../sli-to-dora/index.md) follows one test in six steps:
+from the SLI your users feel, through the error budget of its SLO, to the
+DORA rows that cite the run and the files you export.
 
 ![The SLOs page in Krönika: each SLO with its error budget left, its burn rate and its test advice](../images/3.0/screenshots/slos.png)
 
