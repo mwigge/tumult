@@ -1,0 +1,187 @@
+---
+title: Telemetry
+parent: Lake column reference
+grand_parent: Reference
+nav_order: 3
+summary: "The columns of spans, logs, metrics, version sightings, recorded changes and entities"
+---
+
+# Telemetry
+
+What services send to the daemon over OTLP, and what the daemon keeps from it.
+
+![Where the telemetry of a run lands: logs and spans by trace, metrics by name, spans by experiment_id](../../images/3.0/diagrams/erd-telemetry-tables.svg)
+
+**Null**: `yes` when the column can be empty. A time that ends in `_ns`
+is nanoseconds since 1970 in UTC.
+
+<!-- lake-columns: start. Made by scripts/check-lake-docs.py --write from scripts/lake-docs/columns.toml. Do not edit by hand. -->
+
+## `spans`
+
+One row per span that the OTLP ingest received.
+
+| Column | Type | Null | Meaning | Example |
+|---|---|---|---|---|
+| `ts_ns` | `BIGINT` | no | When the span started, in ns since 1970 UTC. | `1766074017688391000` |
+| `trace_id` | `VARCHAR` | no | The trace id, as hex. | `4bf92f3577b34da6a3ce929d0e0e4736` |
+| `span_id` | `VARCHAR` | no | The span id, as hex. | `00f067aa0ba902b7` |
+| `parent_span_id` | `VARCHAR` | yes | The span id of the parent. NULL on a root span. | `NULL` |
+| `span_name` | `VARCHAR` | no | The name of the span. The root span of a run is `resilience.experiment`. | `resilience.experiment` |
+| `span_kind` | `VARCHAR` | no | The OTLP kind: `Unspecified`, `Internal`, `Server`, `Client`, `Producer` or `Consumer`. | `Internal` |
+| `duration_ns` | `BIGINT` | no | End time less start time, in ns. | `1006000000` |
+| `status_code` | `VARCHAR` | no | The OTLP status: `Unset`, `Ok` or `Error`. | `Ok` |
+| `status_message` | `VARCHAR` | no | The status message. Empty when the sender gave none. |  |
+| `service_name` | `VARCHAR` | no | The `service.name` of the resource. Empty when it names none. | `tumult` |
+| `service_version` | `VARCHAR` | yes | The `service.version` of the resource. | `3.1.1` |
+| `experiment_id` | `VARCHAR` | yes | `resilience.experiment.id` of the span, else of its resource. Links to `experiments.experiment_id`. | `b09beb93-c844-4d46-a631-64bdc94d9c75` |
+| `experiment_name` | `VARCHAR` | yes | `resilience.experiment.name`, else `resilience.experiment.title`, of the span, else of its resource. | `Lake tour` |
+| `outcome_status` | `VARCHAR` | yes | `resilience.outcome.status` of the span: the status of the run on its root span. | `completed` |
+| `fault_type` | `VARCHAR` | yes | `resilience.fault.type` of the span. A Tumult run writes `injection` on an action and `observation` on a probe. | `injection` |
+| `fault_subtype` | `VARCHAR` | yes | `resilience.fault.subtype` of the span. A Tumult run does not write it. | `NULL` |
+| `fault_severity` | `VARCHAR` | yes | `resilience.fault.severity` of the span. A Tumult run does not write it. | `NULL` |
+| `blast_radius` | `VARCHAR` | yes | `resilience.fault.blast_radius` of the span. A Tumult run writes the blast radius note of the experiment on the root span. | `NULL` |
+| `target_system` | `VARCHAR` | yes | `resilience.target.system` of the span, else of its resource. | `lake-tour` |
+| `target_technology` | `VARCHAR` | yes | `resilience.target.technology` of the span, else of its resource. | `postgresql` |
+| `target_environment` | `VARCHAR` | yes | `resilience.target.environment` of the span, else of its resource, else `deployment.environment.name` or `deployment.environment` of the resource. | `lab` |
+| `plugin_name` | `VARCHAR` | yes | `resilience.fault.plugin`, else `resilience.plugin.name`, of the span. | `process` |
+| `hypothesis_met` | `BOOLEAN` | yes | `resilience.outcome.hypothesis_met` of the span. | `true` |
+| `recovery_time_s` | `DOUBLE` | yes | `resilience.outcome.recovery_time_s` of the span, in seconds. | `2.5` |
+| `span_attrs` | `MAP(VARCHAR, VARCHAR)` | yes | The other attributes of the span, as text. A malformed `ict.entity.id` is flagged here. | `{resilience.fault.name=restart}` |
+| `resource_attrs` | `MAP(VARCHAR, VARCHAR)` | yes | The attributes of the resource that have no column, as text. | `{host.name=node-1}` |
+| `events` | `JSON` | yes | The events of the span: a JSON array of `time_unix_nano`, `name` and `attributes`. | `[]` |
+
+## `logs`
+
+One row per log record that the OTLP ingest received.
+
+| Column | Type | Null | Meaning | Example |
+|---|---|---|---|---|
+| `ts_ns` | `BIGINT` | no | The time of the record, in ns since 1970 UTC. The event time, else the observed time, else when the daemon received it. | `1766074018694000000` |
+| `severity_text` | `VARCHAR` | no | The severity as the sender wrote it. | `INFO` |
+| `body` | `VARCHAR` | no | The body of the record, as text. | `experiment.completed` |
+| `trace_id` | `VARCHAR` | yes | The trace of the record, as hex. NULL when it has none. | `4bf92f3577b34da6a3ce929d0e0e4736` |
+| `span_id` | `VARCHAR` | yes | The span of the record, as hex. NULL when it has none. | `00f067aa0ba902b7` |
+| `service_name` | `VARCHAR` | no | The `service.name` of the resource. | `tumult` |
+| `log_attrs` | `MAP(VARCHAR, VARCHAR)` | yes | The attributes of the record, as text. | `{experiment_id=b09beb93-c844-4d46-a631-64bdc94d9c75}` |
+| `resource_attrs` | `MAP(VARCHAR, VARCHAR)` | yes | The attributes of the resource that have no column, with `resilience.target.environment`. | `{resilience.target.environment=lab}` |
+| `event_name` | `VARCHAR` | yes | The OTLP `EventName`. NULL when the sender left it empty, and on rows stored before v21. | `entity.state` |
+| `scope_attrs` | `MAP(VARCHAR, VARCHAR)` | yes | The attributes of the instrumentation scope. NULL on rows stored before v21. | `{}` |
+
+## `metric_sums`
+
+One row per data point of a sum metric.
+
+| Column | Type | Null | Meaning | Example |
+|---|---|---|---|---|
+| `ts_ns` | `BIGINT` | no | The time of the point, in ns since 1970 UTC. | `1766074018694000000` |
+| `metric_name` | `VARCHAR` | no | The name of the metric. | `tumult.actions.total` |
+| `value` | `DOUBLE` | no | The value of the point. | `1.0` |
+| `experiment_name` | `VARCHAR` | yes | `resilience.experiment.name` of the point. | `Lake tour` |
+| `outcome_status` | `VARCHAR` | yes | `resilience.outcome.status` of the point. | `completed` |
+| `plugin_name` | `VARCHAR` | yes | `resilience.fault.plugin`, else `resilience.plugin.name`, of the point. | `process` |
+| `attrs` | `MAP(VARCHAR, VARCHAR)` | yes | The other attributes of the point, as text. | `{}` |
+| `resource_attrs` | `MAP(VARCHAR, VARCHAR)` | yes | The attributes of the resource, with `resilience.target.environment`. | `{resilience.target.environment=lab}` |
+
+## `metric_gauges`
+
+One row per data point of a gauge metric.
+
+| Column | Type | Null | Meaning | Example |
+|---|---|---|---|---|
+| `ts_ns` | `BIGINT` | no | The time of the point, in ns since 1970 UTC. | `1766074018694000000` |
+| `metric_name` | `VARCHAR` | no | The name of the metric. | `queue.depth` |
+| `value` | `DOUBLE` | no | The value of the point. | `12.0` |
+| `experiment_name` | `VARCHAR` | yes | `resilience.experiment.name` of the point. | `NULL` |
+| `outcome_status` | `VARCHAR` | yes | `resilience.outcome.status` of the point. | `NULL` |
+| `plugin_name` | `VARCHAR` | yes | `resilience.fault.plugin`, else `resilience.plugin.name`, of the point. | `NULL` |
+| `attrs` | `MAP(VARCHAR, VARCHAR)` | yes | The other attributes of the point, as text. | `{}` |
+| `resource_attrs` | `MAP(VARCHAR, VARCHAR)` | yes | The attributes of the resource, with `resilience.target.environment`. | `{resilience.target.environment=lab}` |
+
+## `metric_histograms`
+
+One row per data point of a histogram metric, with its buckets.
+
+| Column | Type | Null | Meaning | Example |
+|---|---|---|---|---|
+| `ts_ns` | `BIGINT` | no | The time of the point, in ns since 1970 UTC. | `1766074018694000000` |
+| `metric_name` | `VARCHAR` | no | The name of the metric. | `http.server.duration` |
+| `count` | `UBIGINT` | no | How many values the point holds. | `7` |
+| `sum` | `DOUBLE` | no | The sum of the values. | `42.0` |
+| `min` | `DOUBLE` | yes | The smallest value, when the sender gave it. | `1.0` |
+| `max` | `DOUBLE` | yes | The largest value, when the sender gave it. | `9.0` |
+| `bucket_counts` | `BIGINT[]` | yes | The count in each bucket. | `[1, 2, 4]` |
+| `explicit_bounds` | `DOUBLE[]` | yes | The upper bounds of the buckets. | `[5.0, 10.0]` |
+| `attrs` | `MAP(VARCHAR, VARCHAR)` | yes | The other attributes of the point, as text. | `{}` |
+| `resource_attrs` | `MAP(VARCHAR, VARCHAR)` | yes | The attributes of the resource, with `resilience.target.environment`. | `{resilience.target.environment=lab}` |
+| `experiment_name` | `VARCHAR` | yes | `resilience.experiment.name` of the point. | `NULL` |
+| `outcome_status` | `VARCHAR` | yes | `resilience.outcome.status` of the point. | `NULL` |
+| `plugin_name` | `VARCHAR` | yes | `resilience.fault.plugin`, else `resilience.plugin.name`, of the point. | `NULL` |
+
+## `service_version_sightings`
+
+One row per service, environment and `service.version` that the spans of the service carried. The writer keeps it up to date as spans arrive.
+
+| Column | Type | Null | Meaning | Example |
+|---|---|---|---|---|
+| `service_name` | `VARCHAR` | no | The `service.name`. | `payments-api` |
+| `environment` | `VARCHAR` | yes | The environment of the spans. NULL for spans that name none. | `prod` |
+| `service_version` | `VARCHAR` | no | The `service.version`, cut to the bounds every version is held to. | `1.5.0` |
+| `first_seen_ns` | `BIGINT` | no | The first time the spans carried this version, in ns since 1970 UTC. | `1767225600000000000` |
+| `last_seen_ns` | `BIGINT` | no | The last time the spans carried this version, in ns since 1970 UTC. | `1767229200000000000` |
+| `last_deployed_ns` | `BIGINT` | yes | When the latest deployment of this version began: its first sight, or the sight after 10 minutes in which another version spoke. | `1767225600000000000` |
+| `deployments` | `INTEGER` | yes | How many times this version was deployed: 1 unless it came back. | `1` |
+| `sanitized` | `BOOLEAN` | yes | True when the version text broke the bounds and was cut. | `false` |
+| `first_anchor_ns` | `BIGINT` | yes | Where the rollup first put the first sight. It never moves. Late spans move `first_seen_ns` back by at most 10 minutes from here. | `1767225600000000000` |
+
+## `sightings_backfill`
+
+One row: how far the read of old spans into `service_version_sightings` has come.
+
+| Column | Type | Null | Meaning | Example |
+|---|---|---|---|---|
+| `done` | `BOOLEAN` | no | True once every old span was read. | `true` |
+| `cursor_ns` | `BIGINT` | yes | The time of spans the next step reads from, in ns since 1970 UTC. NULL before the first step. | `NULL` |
+
+## `service_changes`
+
+One row per change of a service that a person or a CI job recorded. A row is never changed or removed.
+
+| Column | Type | Null | Meaning | Example |
+|---|---|---|---|---|
+| `id` | `VARCHAR` | no | A UUID. | `0f6d1e7a-3c55-4c1e-9b0c-2f4b7e9a1d21` |
+| `service_name` | `VARCHAR` | no | The `service.name` that changed. | `payments-api` |
+| `environment` | `VARCHAR` | yes | The environment it changed in. NULL when the change names none. | `prod` |
+| `service_version` | `VARCHAR` | no | The `service.version` it runs since the change. | `1.5.0` |
+| `previous_version` | `VARCHAR` | yes | The version it ran before, when the recorder knows it. | `1.4.2` |
+| `changed_at_ns` | `BIGINT` | no | When the change went live, in ns since 1970 UTC. | `1767225600000000000` |
+| `source` | `VARCHAR` | no | Who or what recorded it: `ci`, `deploy`, `manual` or `webhook`. | `ci` |
+| `reference` | `VARCHAR` | yes | A commit, a pull request or a ticket. | `abc123` |
+| `substantive` | `BOOLEAN` | yes | What the recorder declares: true substantive, false not. NULL lets the house rule decide. | `true` |
+| `recorded_by` | `VARCHAR` | no | Who recorded the change. | `ci-bot` |
+| `recorded_at_ns` | `BIGINT` | no | When it was recorded, in ns since 1970 UTC. | `1767225660000000000` |
+
+## `entity_versions`
+
+One row per distinct state of one entity that entity events reported. A repeated state only moves the times of its row.
+
+| Column | Type | Null | Meaning | Example |
+|---|---|---|---|---|
+| `entity_key` | `VARCHAR` | no | The type, `\|`, then the identifying attributes as `name=value` sorted by name and joined with `,`. | `k8s.pod\|k8s.cluster.uid=c-1,k8s.pod.uid=u-1` |
+| `environment` | `VARCHAR` | no | The environment the sending resource names. Empty when it names none. Default `''`. |  |
+| `entity_type` | `VARCHAR` | no | The type of the entity. | `host` |
+| `entity_id` | `MAP(VARCHAR, VARCHAR)` | no | The identifying attributes. | `{host.id=h-1}` |
+| `state_hash` | `VARCHAR` | no | SHA-256, as hex, of the description and the relationships with keys sorted. | `9f86d081884c7d65...0f00a08` |
+| `description` | `JSON` | yes | The descriptive attributes, a JSON object. | `{"host.name": "node-1"}` |
+| `relationships` | `JSON` | yes | The relationships, a JSON array kept as sent. | `[{"relationship.type": "runs_on", "entity.type": "k8s.node"}]` |
+| `valid_from_ns` | `BIGINT` | no | When this state began, by the sender's clock, in ns since 1970 UTC. Grows with each row of an entity. | `1767225600000000000` |
+| `last_seen_ns` | `BIGINT` | no | The newest event time of this state, by the sender's clock. | `1767225660000000000` |
+| `last_received_ns` | `BIGINT` | no | When the daemon last received this state, by its own clock. Liveness counts from here. | `1767225660000000000` |
+| `interval_s` | `BIGINT` | no | Seconds between the reports of the sender. 0 when it sends none, so the entity never expires. Default `0`. | `60` |
+| `deleted_at_ns` | `BIGINT` | yes | When a delete event ended the entity. NULL while it lives. | `NULL` |
+| `delete_reason` | `VARCHAR` | yes | The reason the delete event gave. | `NULL` |
+| `wire_form` | `VARCHAR` | no | The form of the event: `spec` (`EventName` = `entity.state`) or `legacy` (`otel.entity.event.type`). | `spec` |
+| `observer` | `VARCHAR` | no | A name for the ingest token that carried the event, or for the lack of one. A record only. | `tok:test` |
+| `schema_url` | `VARCHAR` | yes | The schema URL of the event, when it has one. | `NULL` |
+
+<!-- lake-columns: end -->
