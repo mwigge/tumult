@@ -211,11 +211,11 @@
             {@const max = Math.max(...data.targets.map((t) => t.experiments))}
             <table class="data">
                 <thead>
-                    <tr
-                        ><th>Target</th><th style="width: 40%">Experiments</th><th>n</th><th
-                            >Pass rate</th
-                        ></tr
-                    >
+                    <tr>
+                        <th>Target</th><th style="width: 40%">Experiments</th><th>n</th><th>
+                            Pass rate
+                        </th>
+                    </tr>
                 </thead>
                 <tbody>
                     {#each data.targets as t (t.target)}

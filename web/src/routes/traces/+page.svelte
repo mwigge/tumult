@@ -228,15 +228,15 @@
             <tbody>
                 {#each rows as row (row.trace_id)}
                     <tr class="clickable" onclick={onRow(() => goto(traceHref(row.trace_id)))}>
-                        <td class="mono" title={row.trace_id}
-                            ><a class="row-link" href={traceHref(row.trace_id)}
-                                >{row.root_name ?? shortId(row.trace_id)}</a
-                            ></td
-                        >
+                        <td class="mono" title={row.trace_id}>
+                            <a class="row-link" href={traceHref(row.trace_id)}>
+                                {row.root_name ?? shortId(row.trace_id)}
+                            </a>
+                        </td>
                         <td class="mono">{row.service_name ?? '—'}</td>
-                        <td title={new Date(row.started_ns / 1e6).toISOString()}
-                            >{fmtAgo(row.started_ns)}</td
-                        >
+                        <td title={new Date(row.started_ns / 1e6).toISOString()}>
+                            {fmtAgo(row.started_ns)}
+                        </td>
                         <td class="mono">{row.span_count}</td>
                         <td
                             class="mono"

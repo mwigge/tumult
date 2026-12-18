@@ -8,43 +8,43 @@
 
 <div class="form">
     <div class="row2">
-        <label
-            >Planned RTO (s) <input
+        <label>
+            Planned RTO (s) <input
                 type="number"
                 min="0"
                 step="any"
                 bind:value={form.rto_target_s}
-            /></label
-        >
-        <label
-            >Actual recovery time (s) <input
+            />
+        </label>
+        <label>
+            Actual recovery time (s) <input
                 type="number"
                 min="0"
                 step="any"
                 bind:value={form.recovery_time_s}
-            /></label
-        >
+            />
+        </label>
     </div>
     <div class="row2">
-        <label
-            >Planned RPO (s) <input
+        <label>
+            Planned RPO (s) <input
                 type="number"
                 min="0"
                 step="any"
                 bind:value={form.rpo_target_s}
-            /></label
-        >
-        <label
-            >Actual RPO (s) <input
+            />
+        </label>
+        <label>
+            Actual RPO (s) <input
                 type="number"
                 min="0"
                 step="any"
                 bind:value={form.rpo_measured_s}
-            /></label
-        >
+            />
+        </label>
     </div>
-    <label
-        >Data verified
+    <label>
+        Data verified
         <select bind:value={form.data_verified}>
             <option value="unknown">not checked</option>
             <option value="yes">complete</option>

@@ -23,8 +23,9 @@
                 <span
                     class="delta {delta.cls}"
                     title="vs previous {kpi.unit === 'ratio' ? 'window' : 'window'}"
-                    >{delta.text}</span
                 >
+                    {delta.text}
+                </span>
             {/if}
         </div>
         <Sparkline points={kpi.spark} color={sparkColor} />

@@ -141,15 +141,17 @@
                 {#each rows as row (row.run_id)}
                     {@const ttl = remaining(row.expires_at_ns)}
                     <tr class="clickable" onclick={onRow(() => toggle(row.run_id))}>
-                        <td style="color: var(--text-faint)">{openId === row.run_id ? '▾' : '▸'}</td
-                        >
+                        <td style="color: var(--text-faint)">
+                            {openId === row.run_id ? '▾' : '▸'}
+                        </td>
                         <td>
                             <button
                                 class="row-button"
                                 aria-expanded={openId === row.run_id}
                                 onclick={() => toggle(row.run_id)}
-                                >{row.definition_name ?? '—'}</button
                             >
+                                {row.definition_name ?? '—'}
+                            </button>
                             {#if row.break_glass}
                                 <Badge
                                     tone="warn"

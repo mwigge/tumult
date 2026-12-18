@@ -49,15 +49,17 @@
                         <button
                             class="row-button"
                             aria-expanded={openId === plan.id}
-                            onclick={() => onopen?.(plan)}>{plan.name}</button
+                            onclick={() => onopen?.(plan)}
                         >
+                            {plan.name}
+                        </button>
                     </td>
                     <td><Badge tone="neutral" label={plan.exercise_type} /></td>
                     <td>
                         {plan.target_system ?? '—'}
                         {#if plan.target_environment}<span class="dim">
-                                · {plan.target_environment}</span
-                            >{/if}
+                                · {plan.target_environment}
+                            </span>{/if}
                     </td>
                     <td>{plan.owner}</td>
                     <td class="nowrap">
@@ -78,16 +80,20 @@
                                     onclick={(e) => {
                                         e.stopPropagation();
                                         onedit?.(plan);
-                                    }}>Edit</button
+                                    }}
                                 >
+                                    Edit
+                                </button>
                                 <button
                                     class="btn danger"
                                     aria-label="Cancel plan {plan.name}"
                                     onclick={(e) => {
                                         e.stopPropagation();
                                         oncancel?.(plan);
-                                    }}>Cancel</button
+                                    }}
                                 >
+                                    Cancel
+                                </button>
                             {/if}
                         </div>
                     </td>

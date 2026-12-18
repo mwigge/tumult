@@ -70,8 +70,9 @@
             kind="empty"
             panel
             action={{ href: INCIDENTS_GUIDE_URL, label: 'How to import incidents' }}
-            >{emptyText(list.feed)}</State
         >
+            {emptyText(list.feed)}
+        </State>
     {:else}
         {@const entity = list.lei ?? ''}
         <Panel title="Incidents" tag="section" scroll>
@@ -92,9 +93,9 @@
                         {@const at = occurred(incident)}
                         <tr>
                             <td>
-                                <a class="mono" href={incidentHref(entity, incident.reference)}
-                                    >{incident.reference}</a
-                                >
+                                <a class="mono" href={incidentHref(entity, incident.reference)}>
+                                    {incident.reference}
+                                </a>
                                 {#if !incident.major}<Badge tone="neutral" label="non-major" />{/if}
                             </td>
                             <td class="one-line">{stageLabel(incident.stage)}</td>

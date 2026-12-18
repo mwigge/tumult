@@ -26,6 +26,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - `tumult_topology_import` needs the role `admin`, as `POST /api/topology` does, and has the destructive hint. `TUMULT_MCP_TOKEN` is an operator: name an admin in an auth file.
 - `tumult_report` writes a new file only. `force` of `tumult_run_experiment` and `tumult_gameday_run` replaces a journal and no other file.
 - `agent_timeout_secs` of `tumult_recommend` is 600 at most.
+- The SSH library `russh` is at 0.66. Keys with a passphrase, ECDSA keys and servers that take only AES or a classic key exchange work as before.
+- The images of the labs run Python 3.13, and the SSH test server of the demo runs Alpine 3.25.
+- The packages of the web UI, the labs, the demo app, the diagrams and the checks are at their current versions. Rust stays at 1.92 and Node at 22, in the images as in CI.
 
 ### Fixed
 

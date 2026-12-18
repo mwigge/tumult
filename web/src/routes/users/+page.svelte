@@ -238,9 +238,9 @@
             <table class="data">
                 <thead>
                     <tr>
-                        <th></th><th>Username</th><th>Role</th><th>Scopes</th><th>Status</th><th
-                            >Created</th
-                        >
+                        <th></th><th>Username</th><th>Role</th><th>Scopes</th><th>Status</th><th>
+                            Created
+                        </th>
                     </tr>
                 </thead>
                 <tbody>
@@ -255,19 +255,21 @@
                                 <button
                                     class="row-button"
                                     aria-expanded={openId === u.id}
-                                    onclick={() => toggle(u)}>{u.username}</button
+                                    onclick={() => toggle(u)}
                                 >
+                                    {u.username}
+                                </button>
                                 {#if me?.username === u.username}<Badge
                                         tone="neutral"
                                         label="you"
                                     />{/if}
                             </td>
                             <td><Badge tone="neutral" label={u.role} /></td>
-                            <td
-                                >{u.env_scopes.length === 0
+                            <td>
+                                {u.env_scopes.length === 0
                                     ? 'all environments'
-                                    : u.env_scopes.join(', ')}</td
-                            >
+                                    : u.env_scopes.join(', ')}
+                            </td>
                             <td>
                                 {#if u.disabled}<Badge tone="fail" label="disabled" />{/if}
                                 {#if u.must_change}<Badge
@@ -295,16 +297,17 @@
                                             {:else}
                                                 <div class="row">
                                                     <select aria-label="Role" bind:value={roleEdit}>
-                                                        {#each ROLES as r (r)}<option value={r}
-                                                                >{r}</option
-                                                            >{/each}
+                                                        {#each ROLES as r (r)}<option value={r}>
+                                                                {r}
+                                                            </option>{/each}
                                                     </select>
                                                     <button
                                                         class="btn"
                                                         onclick={() => saveRole(u)}
                                                         disabled={busy || roleEdit === u.role}
-                                                        >Save</button
                                                     >
+                                                        Save
+                                                    </button>
                                                 </div>
                                             {/if}
                                             <h2>Environment scopes</h2>
@@ -318,8 +321,10 @@
                                                 <button
                                                     class="btn"
                                                     onclick={() => saveScopes(u)}
-                                                    disabled={busy}>Save</button
+                                                    disabled={busy}
                                                 >
+                                                    Save
+                                                </button>
                                             </div>
                                         </div>
                                         <div>
@@ -336,8 +341,9 @@
                                                     class="btn"
                                                     onclick={() => savePassword(u)}
                                                     disabled={busy || passwordEdit.length < 12}
-                                                    >Reset</button
                                                 >
+                                                    Reset
+                                                </button>
                                             </div>
                                             <div class="hint">
                                                 The user must change it at next login.
@@ -396,8 +402,9 @@
                     autocomplete="new-password"
                     placeholder="empty = generate one-time"
                 />
-                <span class="hint">12+ characters if set; empty generates a one-time password.</span
-                >
+                <span class="hint">
+                    12+ characters if set; empty generates a one-time password.
+                </span>
             </label>
             <label>
                 Environment scopes (optional)
@@ -442,11 +449,11 @@
             {#if tokens.length > 0}
                 <table class="data" style="margin-bottom: var(--space-4)">
                     <thead>
-                        <tr
-                            ><th>Name</th><th>Owner</th><th>Created</th><th>Last used</th><th
-                                >Expires</th
-                            ><th>Status</th><th></th></tr
-                        >
+                        <tr>
+                            <th>Name</th><th>Owner</th><th>Created</th><th>Last used</th><th>
+                                Expires
+                            </th><th>Status</th><th></th>
+                        </tr>
                     </thead>
                     <tbody>
                         {#each tokens as t (t.id)}
@@ -473,8 +480,10 @@
                                         <button
                                             class="btn danger"
                                             onclick={() => revoke(t)}
-                                            disabled={busy}>Revoke</button
+                                            disabled={busy}
                                         >
+                                            Revoke
+                                        </button>
                                     {/if}
                                 </td>
                             </tr>

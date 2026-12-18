@@ -208,11 +208,11 @@
     {:else}
         <table class="data">
             <thead>
-                <tr
-                    ><th></th><th>Name</th><th>ID</th><th>Hash</th><th>Registered by</th><th
-                        >Registered</th
-                    ></tr
-                >
+                <tr>
+                    <th></th><th>Name</th><th>ID</th><th>Hash</th><th>Registered by</th><th>
+                        Registered
+                    </th>
+                </tr>
             </thead>
             <tbody>
                 {#each entries as e (e.id)}
@@ -226,13 +226,15 @@
                             <button
                                 class="row-button"
                                 aria-pressed={selectedId === e.id}
-                                onclick={() => select(e.id)}>{e.name}</button
+                                onclick={() => select(e.id)}
                             >
+                                {e.name}
+                            </button>
                         </td>
                         <td class="mono" style="color: var(--text-dim)">{e.id}</td>
-                        <td class="mono" style="color: var(--text-dim)"
-                            >{shortId(e.content_hash)}</td
-                        >
+                        <td class="mono" style="color: var(--text-dim)">
+                            {shortId(e.content_hash)}
+                        </td>
                         <td>{e.registered_by ?? '—'}</td>
                         <td title={fmtTs(e.registered_at_ns)}>{fmtAgo(e.registered_at_ns)}</td>
                     </tr>
@@ -245,20 +247,20 @@
 {#if selectedId}
     <Panel title="2 · Execution context and parameters" style="margin-bottom: var(--space-4)">
         <div class="params">
-            <label
-                >Environment<input
+            <label>
+                Environment<input
                     type="text"
                     bind:value={environment}
                     placeholder="staging or production"
-                /></label
-            >
-            <label
-                >Target<input
+                />
+            </label>
+            <label>
+                Target<input
                     type="text"
                     bind:value={target}
                     placeholder="Optional registered target"
-                /></label
-            >
+                />
+            </label>
         </div>
         <p class="hint">
             An administrator can bind the reviewed execution fingerprint to its environment and
@@ -321,9 +323,9 @@
                     </State>{/if}
             {/if}
             {#if dry.binding_hash}<details>
-                    <summary>Execution fingerprint for administrator review</summary><code
-                        >{dry.binding_hash}</code
-                    >
+                    <summary>Execution fingerprint for administrator review</summary><code>
+                        {dry.binding_hash}
+                    </code>
                 </details>{/if}
             <div class="plan">
                 <div class="plan-head">
@@ -367,11 +369,11 @@
                         {#each plan.method as step, i (i)}
                             <li>
                                 <span class="mono">{step.name}</span>
-                                <span class="meta mono"
-                                    >{step.provider?.type ?? '?'} · {step.activity_type} · timeout {stepTimeout(
+                                <span class="meta mono">
+                                    {step.provider?.type ?? '?'} · {step.activity_type} · timeout {stepTimeout(
                                         step,
-                                    )}</span
-                                >
+                                    )}
+                                </span>
                             </li>
                         {/each}
                     </ol>
@@ -384,11 +386,11 @@
                         {#each plan.rollbacks as step, i (i)}
                             <li>
                                 <span class="mono">{step.name}</span>
-                                <span class="meta mono"
-                                    >{step.provider?.type ?? '?'} · {step.activity_type} · timeout {stepTimeout(
+                                <span class="meta mono">
+                                    {step.provider?.type ?? '?'} · {step.activity_type} · timeout {stepTimeout(
                                         step,
-                                    )}</span
-                                >
+                                    )}
+                                </span>
                             </li>
                         {/each}
                     </ol>

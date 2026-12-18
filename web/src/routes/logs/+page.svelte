@@ -227,8 +227,10 @@
                             <button
                                 class="row-button"
                                 aria-expanded={expanded === i}
-                                onclick={() => toggle(i)}>{fmtAgo(row.ts_ns)}</button
+                                onclick={() => toggle(i)}
                             >
+                                {fmtAgo(row.ts_ns)}
+                            </button>
                         </td>
                         <td>
                             <Badge
@@ -246,17 +248,19 @@
                                 <div class="detail">
                                     <div class="links">
                                         {#if row.experiment_id}
-                                            <a href="/experiments/{row.experiment_id}"
-                                                >experiment {row.experiment_id}</a
-                                            >
+                                            <a href="/experiments/{row.experiment_id}">
+                                                experiment {row.experiment_id}
+                                            </a>
                                         {/if}
                                         {#if row.trace_id}
                                             <a
                                                 href={keepRange(
                                                     `/traces/${row.trace_id}`,
                                                     page.url.searchParams.get('range'),
-                                                )}>trace {row.trace_id}</a
+                                                )}
                                             >
+                                                trace {row.trace_id}
+                                            </a>
                                         {/if}
                                         {#if !row.experiment_id && !row.trace_id}
                                             <span class="sub">no experiment or trace linkage</span>
@@ -273,13 +277,15 @@
                                                             <button
                                                                 title="filter for {k}={v}"
                                                                 onclick={(e) => filterFor(e, k, v)}
-                                                                >⊕</button
                                                             >
+                                                                ⊕
+                                                            </button>
                                                             <button
                                                                 title="filter out {k}={v}"
                                                                 onclick={(e) => filterOut(e, k, v)}
-                                                                >⊖</button
                                                             >
+                                                                ⊖
+                                                            </button>
                                                         </td>
                                                     </tr>
                                                 {/each}

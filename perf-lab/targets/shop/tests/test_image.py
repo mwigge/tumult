@@ -14,7 +14,7 @@ def lines(path: Path) -> list[str]:
 
 def test_the_image_starts_from_the_pinned_base_of_the_chaos_lab_target():
     base = lines(HERE / "Dockerfile")[0]
-    assert base.startswith("FROM python:3.12-slim@sha256:")
+    assert base.startswith("FROM python:3.13-slim@sha256:")
     assert base == lines(CHAOS_TARGET)[0]
 
 

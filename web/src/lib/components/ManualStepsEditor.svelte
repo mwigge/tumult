@@ -10,9 +10,9 @@
     <div class="dim">No steps yet.</div>
 {:else}
     <div class="grid-rows steps" aria-hidden="true">
-        <span>#</span><span>Title</span><span>Actor</span><span>Start</span><span>End</span><span
-            >Result</span
-        ><span>Note</span><span></span>
+        <span>#</span><span>Title</span><span>Actor</span><span>Start</span><span>End</span><span>
+            Result
+        </span><span>Note</span><span></span>
     </div>
     {#each rows as row, i (i)}
         <div class="grid-rows steps">
@@ -39,8 +39,10 @@
             <button
                 class="btn"
                 aria-label="Remove step {i + 1}"
-                onclick={() => (rows = rows.filter((_, j) => j !== i))}>×</button
+                onclick={() => (rows = rows.filter((_, j) => j !== i))}
             >
+                ×
+            </button>
         </div>
     {/each}
 {/if}

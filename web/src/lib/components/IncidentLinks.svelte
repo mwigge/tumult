@@ -39,8 +39,10 @@
                     aria-label={`Remove the ${link.kind} link ${link.target}`}
                     title="Remove this link"
                     disabled={busy}
-                    onclick={() => onremove(link)}>×</button
+                    onclick={() => onremove(link)}
                 >
+                    ×
+                </button>
             </span>
         {:else}
             {@render chip(link)}

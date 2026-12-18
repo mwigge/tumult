@@ -508,8 +508,9 @@
                             >
                                 <span class="kind">{kindOf(n)}</span>
                                 {n.label}
-                                {#if twins.has(n.id)}<span class="kind">· {twins.get(n.id)}</span
-                                    >{/if}
+                                {#if twins.has(n.id)}<span class="kind">
+                                        · {twins.get(n.id)}
+                                    </span>{/if}
                             </button>
                         </li>
                     {/each}

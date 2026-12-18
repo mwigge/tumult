@@ -78,11 +78,11 @@
     {:else}
         <table class="data">
             <thead>
-                <tr
-                    ><th>Title</th><th>Latest score</th><th>Best</th><th>Change</th><th
-                        >Achievements</th
-                    ><th>Source</th><th>Registered</th><th>By</th></tr
-                >
+                <tr>
+                    <th>Title</th><th>Latest score</th><th>Best</th><th>Change</th><th>
+                        Achievements
+                    </th><th>Source</th><th>Registered</th><th>By</th>
+                </tr>
             </thead>
             <tbody>
                 {#each days as d (d.id)}
@@ -92,8 +92,8 @@
                         class="clickable"
                         onclick={onRow(() => (window.location.href = `/gamedays/${d.id}`))}
                     >
-                        <td
-                            ><a class="row-link" href="/gamedays/{d.id}">{d.name}</a>
+                        <td>
+                            <a class="row-link" href="/gamedays/{d.id}">{d.name}</a>
                             {#if s?.starts_at}
                                 <div class="next" title={s.starts_at}>
                                     Next day {untilText(Date.parse(s.starts_at))}{s.aim
@@ -101,14 +101,15 @@
                                         : ''}
                                 </div>
                             {/if}
-                            <div class="mono id">{d.id}</div></td
-                        >
+                            <div class="mono id">{d.id}</div>
+                        </td>
                         <td>
                             {#if s?.latest}
                                 <span class="mono">{fmtScore(s.latest.overall)}</span>
                                 <Badge kind="medal" value={medalWord(s.latest.tier)} />
-                                {#if s.latest.stopped}<span class="dim">{s.latest.stopped}</span
-                                    >{/if}
+                                {#if s.latest.stopped}<span class="dim">
+                                        {s.latest.stopped}
+                                    </span>{/if}
                             {:else if s?.active}
                                 <span class="dim">running…</span>
                             {:else}
@@ -118,14 +119,15 @@
                         <td>
                             {#if s?.best}
                                 <span class="mono">{fmtScore(s.best.overall)}</span>
-                                {#if s.best.tier}<span aria-hidden="true"
-                                        >{MEDAL_ICON[s.best.tier]}</span
-                                    >{/if}
+                                {#if s.best.tier}<span aria-hidden="true">
+                                        {MEDAL_ICON[s.best.tier]}
+                                    </span>{/if}
                             {/if}
                         </td>
                         <td>
-                            {#if change.text}<span class="delta {change.cls}">{change.text}</span
-                                >{/if}
+                            {#if change.text}<span class="delta {change.cls}">
+                                    {change.text}
+                                </span>{/if}
                         </td>
                         <td class="mono">
                             {#if s}{s.achievements}/{s.achievements_total}{/if}
@@ -150,11 +152,11 @@
         {:else}
             <table class="data" data-testid="leaderboard">
                 <thead>
-                    <tr
-                        ><th>Rank</th><th>Team</th><th>Points</th><th>Passed</th><th
-                            >Recovered in time</th
-                        ><th>GameDays</th></tr
-                    >
+                    <tr>
+                        <th>Rank</th><th>Team</th><th>Points</th><th>Passed</th><th>
+                            Recovered in time
+                        </th><th>GameDays</th>
+                    </tr>
                 </thead>
                 <tbody>
                     {#each board.teams as t (t.team)}

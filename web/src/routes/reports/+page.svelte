@@ -244,11 +244,9 @@
                 aria-label="experiment"
             >
                 {#each experiments as e (e.id)}
-                    <option value={e.id}
-                        >{e.name ?? e.id} · {new Date(
-                            e.started_ns / 1e6,
-                        ).toLocaleDateString()}</option
-                    >
+                    <option value={e.id}>
+                        {e.name ?? e.id} · {new Date(e.started_ns / 1e6).toLocaleDateString()}
+                    </option>
                 {/each}
             </select>
         {/if}
@@ -311,27 +309,27 @@
     {:else}
         <table class="data" style="margin-top: var(--space-3)">
             <thead>
-                <tr
-                    ><th>Document</th><th>Type</th><th>Created</th><th>Size</th><th>SHA-256</th><th
-                    ></th></tr
-                >
+                <tr>
+                    <th>Document</th><th>Type</th><th>Created</th><th>Size</th><th>SHA-256</th><th
+                    ></th>
+                </tr>
             </thead>
             <tbody>
                 {#each reportsV2 as r (r.doc_id)}
                     <tr class="clickable" onclick={onRow(() => (preview = r.doc_id))}>
                         <td class="mono">
-                            <button class="row-button" onclick={() => (preview = r.doc_id)}
-                                >{r.doc_id}</button
-                            >
+                            <button class="row-button" onclick={() => (preview = r.doc_id)}>
+                                {r.doc_id}
+                            </button>
                         </td>
                         <td><Badge tone="neutral" label={templateCode(r.type)} /></td>
                         <td>{fmtNs(r.created_ns)}</td>
                         <td class="mono">{fmtSize(r.bytes)}</td>
                         <td class="mono hash" title={r.sha256}>{r.sha256.slice(0, 10)}…</td>
                         <td>
-                            <a href="/api/reports/v2/{r.doc_id}/pdf" target="_blank" rel="noopener"
-                                >PDF ↗</a
-                            >
+                            <a href="/api/reports/v2/{r.doc_id}/pdf" target="_blank" rel="noopener">
+                                PDF ↗
+                            </a>
                         </td>
                     </tr>
                 {/each}
@@ -344,13 +342,13 @@
             <div class="result-head">
                 <span class="mono">{preview}</span>
                 <span>
-                    <a href="/api/reports/v2/{preview}/pdf" target="_blank" rel="noopener"
-                        >download PDF ↗</a
-                    >
+                    <a href="/api/reports/v2/{preview}/pdf" target="_blank" rel="noopener">
+                        download PDF ↗
+                    </a>
                     ·
-                    <a href="/api/reports/v2/{preview}/html" target="_blank" rel="noopener"
-                        >open in new tab ↗</a
-                    >
+                    <a href="/api/reports/v2/{preview}/html" target="_blank" rel="noopener">
+                        open in new tab ↗
+                    </a>
                 </span>
             </div>
             <iframe src="/api/reports/v2/{preview}/html" title="report preview" sandbox=""></iframe>
@@ -379,17 +377,17 @@
     {#if metricsError}
         <State kind="error">Failed to load the metrics: {metricsError}</State>
     {:else if metricsNotice}
-        <State kind="empty" style="text-align: left; margin-top: var(--space-3)"
-            >{metricsNotice}</State
-        >
+        <State kind="empty" style="text-align: left; margin-top: var(--space-3)">
+            {metricsNotice}
+        </State>
     {/if}
     {#if generated}
         <div class="result">
             <div class="result-head">
                 <span class="mono">{generated}</span>
-                <a href="/api/reports/{generated}" target="_blank" rel="noopener"
-                    >open in new tab ↗</a
-                >
+                <a href="/api/reports/{generated}" target="_blank" rel="noopener">
+                    open in new tab ↗
+                </a>
             </div>
             <iframe src="/api/reports/{generated}" title="generated report" sandbox=""></iframe>
         </div>
@@ -408,9 +406,9 @@
                 {#each reports as r (r.name)}
                     <tr class="clickable" onclick={onRow(() => (generated = r.name))}>
                         <td class="mono">
-                            <button class="row-button" onclick={() => (generated = r.name)}
-                                >{r.name}</button
-                            >
+                            <button class="row-button" onclick={() => (generated = r.name)}>
+                                {r.name}
+                            </button>
                         </td>
                         <td>
                             <Badge
@@ -421,8 +419,9 @@
                         <td>{new Date(r.modified_s * 1000).toLocaleString()}</td>
                         <td class="mono">{fmtSize(r.bytes)}</td>
                         <td>
-                            <a href="/api/reports/{r.name}" target="_blank" rel="noopener">open ↗</a
-                            >
+                            <a href="/api/reports/{r.name}" target="_blank" rel="noopener">
+                                open ↗
+                            </a>
                         </td>
                     </tr>
                 {/each}

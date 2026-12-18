@@ -32,7 +32,9 @@
         {i > 0 ? ' ' : ''}<button
             aria-pressed={choice.value === value}
             class={choice.value === value ? selectedClass : undefined}
-            onclick={() => onchange(choice.value)}>{choice.label}</button
+            onclick={() => onchange(choice.value)}
         >
+            {choice.label}
+        </button>
     {/each}
 </div>

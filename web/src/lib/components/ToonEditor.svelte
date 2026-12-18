@@ -43,9 +43,9 @@
     <button class="primary" onclick={validate} disabled={validating || toon.trim() === ''}>
         {validating ? 'Validating…' : 'Validate & register'}
     </button>
-    <span class="hint"
-        >Validation registers the definition (content-hash deduped) and requires the operator role.</span
-    >
+    <span class="hint">
+        Validation registers the definition (content-hash deduped) and requires the operator role.
+    </span>
 </div>
 
 {#if validateError}

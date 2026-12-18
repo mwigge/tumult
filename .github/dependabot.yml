@@ -85,6 +85,10 @@ updates:
     open-pull-requests-limit: 5
     labels:
       - dependencies
+    # The types of Node stay at the major that CI and the images run.
+    ignore:
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
     groups:
       svelte:
         patterns:
@@ -125,6 +129,10 @@ updates:
     open-pull-requests-limit: 5
     labels:
       - dependencies
+    # sqlfluff 4.6.0 can not parse `(a, b) IN (SELECT a, b ...)` of DuckDB.
+    ignore:
+      - dependency-name: "sqlfluff"
+        versions: ["4.6.0"]
     groups:
       web-stack:
         patterns:
@@ -172,6 +180,13 @@ updates:
     open-pull-requests-limit: 5
     labels:
       - dependencies
+    # Rust and Node move by hand, in one change with CI, the release and the
+    # docs, so the images are built with the versions CI tests.
+    ignore:
+      - dependency-name: "rust"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      - dependency-name: "node"
+        update-types: ["version-update:semver-major"]
     groups:
       python:
         patterns:

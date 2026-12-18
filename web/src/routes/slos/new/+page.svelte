@@ -202,8 +202,9 @@
                 <label>
                     <span class="label-caps">Telemetry of the last</span>
                     <select bind:value={range}>
-                        {#each RANGES as choice (choice)}<option value={choice}>{choice}</option
-                            >{/each}
+                        {#each RANGES as choice (choice)}<option value={choice}>
+                                {choice}
+                            </option>{/each}
                     </select>
                 </label>
                 <button class="btn" onclick={propose} disabled={proposing}>
@@ -257,8 +258,10 @@
                                         <button
                                             class="btn"
                                             aria-label="Use {proposal.slo.id}"
-                                            onclick={() => use(proposal)}>Use</button
+                                            onclick={() => use(proposal)}
                                         >
+                                            Use
+                                        </button>
                                     </td>
                                 </tr>
                             {/each}
@@ -319,11 +322,11 @@
                 </label>
             {/if}
             <label class="wide">
-                <span class="label-caps"
-                    >Operations <i
-                        >(one on each line: the http.route, else the span name; none means all)</i
-                    ></span
-                >
+                <span class="label-caps">
+                    Operations <i>
+                        (one on each line: the http.route, else the span name; none means all)
+                    </i>
+                </span>
                 <textarea rows="3" placeholder="/orders" bind:value={draft.operations}></textarea>
             </label>
         </div>
