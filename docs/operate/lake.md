@@ -23,6 +23,16 @@ it, how a new build upgrades it, and why only one process writes it.
 Only the owner can read the folder of the lake. DuckDB does not encrypt
 the file, so keep it on an encrypted disk.
 
+## What is in the file
+
+71 tables and 6 views. A run is the centre: its `experiment_id` ties its
+steps, samples, verdicts and spans together.
+
+![The tables of a run and how they link by experiment_id](../images/3.0/diagrams/erd-lake-runs.svg)
+
+Every table, what one row is, and a run traced through them:
+[What the lake holds](lake-tables.md).
+
 ## The schema version
 
 The tables of the lake have a version. Tumult 3.1.1 writes schema v34.
