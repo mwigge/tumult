@@ -125,7 +125,7 @@ pub fn validate_action_name(name: &str) -> Result<(), ToolError> {
 ///
 /// Returns [`ToolError::Path`] if the path cannot be canonicalized or if the
 /// resolved path escapes the base directory.
-pub fn safe_resolve_path(base: &Path, user_path: &str) -> Result<PathBuf, ToolError> {
+pub fn safe_resolve_path(base: &Path, user_path: impl AsRef<Path>) -> Result<PathBuf, ToolError> {
     let candidate = base.join(user_path);
     let resolved = candidate
         .canonicalize()
@@ -195,6 +195,25 @@ pub fn safe_resolve_output_path(base: &Path, user_path: &str) -> Result<PathBuf,
             base_canonical.display()
         )))
     }
+}
+
+/// Whether `path`, already resolved, is `lake` or a file `DuckDB` keeps next
+/// to it: the name of the lake with an ending, such as `.wal`. The lake need
+/// not be there yet, and may be a link: both its names count.
+#[must_use]
+pub fn is_file_of_lake(path: &Path, lake: &Path) -> bool {
+    let folder_resolved = || Some(lake.parent()?.canonicalize().ok()?.join(lake.file_name()?));
+    let names = [folder_resolved(), lake.canonicalize().ok()];
+    names.into_iter().flatten().any(|lake| {
+        let (Some(name), Some(lake_name)) = (path.file_name(), lake.file_name()) else {
+            return false;
+        };
+        let ending = name
+            .as_encoded_bytes()
+            .strip_prefix(lake_name.as_encoded_bytes());
+        path.parent() == lake.parent()
+            && ending.is_some_and(|ending| ending.is_empty() || ending.starts_with(b"."))
+    })
 }
 
 #[cfg(test)]

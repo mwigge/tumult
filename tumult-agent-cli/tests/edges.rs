@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use tumult_agent_cli::{
     resolver, run, run_prompt, AdapterRegistry, AgentCliAdapter, AgentCliError, ClaudeCodeAdapter,
-    CliInvocation, CliProbe, CodexAdapter, PromptRequest, RawOutput,
+    CliInvocation, CliProbe, CodexAdapter, PromptRequest, RawOutput, RunFor,
 };
 use tumult_test_utils::{fake_bin, EnvGuard};
 
@@ -275,6 +275,7 @@ fn run_rejects_empty_argv() {
         stdin: None,
         cwd: dir.path().to_path_buf(),
         env: Vec::new(),
+        run_for: RunFor::Person,
         timeout: Duration::from_secs(1),
     };
     let err = run("stub", &invocation).expect_err("empty argv");
@@ -299,6 +300,7 @@ fn run_reports_spawn_failure() {
         stdin: None,
         cwd: dir.path().to_path_buf(),
         env: Vec::new(),
+        run_for: RunFor::Person,
         timeout: Duration::from_secs(1),
     };
     let err = run("stub", &invocation).expect_err("spawn must fail");
@@ -327,6 +329,7 @@ fn run_applies_env_overlay_and_closes_stdin_when_absent() {
             ("NO_COLOR".to_string(), "0".to_string()),
             ("EXTRA_VAR".to_string(), "present".to_string()),
         ],
+        run_for: RunFor::Person,
         timeout: Duration::from_secs(4),
     };
     let raw = run("stub", &invocation).expect("run succeeds");
@@ -354,6 +357,7 @@ fn run_starts_the_cli_only_when_no_other_spawn_runs() {
         stdin: None,
         cwd: dir.path().to_path_buf(),
         env: Vec::new(),
+        run_for: RunFor::Person,
         timeout: Duration::from_secs(4),
     };
 
@@ -440,4 +444,41 @@ fn registry_default_matches_builtin_and_debug_lists_names() {
     let debug = format!("{registry:?}");
     assert!(debug.contains("claude-code"), "{debug}");
     assert!(debug.contains("codex"), "{debug}");
+}
+
+/// A helper that the CLI leaves behind keeps the output open. The run does
+/// not wait for it past its time limit.
+#[test]
+fn a_run_ends_at_its_time_limit_when_a_helper_keeps_the_output_open() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let pid = dir.path().join("helper");
+    let bin = fake_bin(
+        dir.path(),
+        "agent",
+        &format!("sleep 20 &\necho $! > '{}'\necho answer", pid.display()),
+    );
+    let invocation = CliInvocation {
+        argv: vec![bin.display().to_string()],
+        stdin: None,
+        cwd: dir.path().to_path_buf(),
+        env: Vec::new(),
+        run_for: RunFor::Person,
+        timeout: Duration::from_secs(1),
+    };
+    let started = std::time::Instant::now();
+
+    let ended = run("stub", &invocation);
+
+    let took = started.elapsed();
+    let helper = std::fs::read_to_string(&pid).expect("the helper started");
+    let stopped = std::process::Command::new("kill")
+        .arg(helper.trim())
+        .status()
+        .expect("stop the helper");
+    assert!(took < Duration::from_secs(10), "{took:?}: {ended:?}");
+    assert!(
+        matches!(ended, Err(AgentCliError::Timeout { .. })),
+        "{ended:?}"
+    );
+    assert!(stopped.success(), "the helper outlived the run");
 }

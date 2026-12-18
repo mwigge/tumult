@@ -36,5 +36,10 @@ pub(crate) enum McpAction {
         /// `TUMULT_MCP_AUTH_CONFIG`. A file that cannot be read stops the start.
         #[arg(long)]
         auth_config: Option<std::path::PathBuf>,
+        /// Folder the tools read and write files in, links included (default:
+        /// `TUMULT_MCP_WORKSPACE`, else the folder the server starts in). A path
+        /// that is not a folder stops the start
+        #[arg(long)]
+        workspace: Option<std::path::PathBuf>,
     },
 }

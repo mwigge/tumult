@@ -18,6 +18,7 @@ use super::default_store_path;
     open_world_hint = true
 )]
 #[derive(Debug, serde::Deserialize, serde::Serialize, macros::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct AutopilotRunTool {
     /// Path to the autopilot policy TOML (`[autopilot]` table). The policy
     /// is the operator's contract with the gate; its sha256 is persisted
@@ -41,6 +42,7 @@ pub struct AutopilotRunTool {
     open_world_hint = false
 )]
 #[derive(Debug, serde::Deserialize, serde::Serialize, macros::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct AutopilotStatusTool {
     /// Optional verdict filter: one of `enact`, `downgrade`, `propose`,
     /// `veto`.
@@ -65,6 +67,7 @@ pub struct AutopilotStatusTool {
     open_world_hint = true
 )]
 #[derive(Debug, serde::Deserialize, serde::Serialize, macros::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct AutopilotRespondTool {
     /// The decision id to respond to (from `tumult_autopilot_status`).
     pub decision_id: String,
@@ -92,6 +95,7 @@ pub struct AutopilotRespondTool {
     open_world_hint = false
 )]
 #[derive(Debug, serde::Deserialize, serde::Serialize, macros::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct AutopilotExportTool {
     /// Output directory for the Parquet files (created if absent).
     pub dir: String,
@@ -111,6 +115,7 @@ pub struct AutopilotExportTool {
     open_world_hint = false
 )]
 #[derive(Debug, serde::Deserialize, serde::Serialize, macros::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct AutopilotNotifyTool {
     /// Service name (bare or `svc:` id) whose evidence the change invalidates.
     pub service: String,

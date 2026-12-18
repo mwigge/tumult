@@ -149,6 +149,25 @@ Create the first admin with `tumultd create-admin` while the service is stopped.
   Service, safe only because the `tumult-mcp-token` secret is required. Its
   health check is `GET /health` on the port plus one.
 
+Both give the server a [workspace](mcp-guide.md#the-workspace) apart from the
+lake: `/var/lib/tumult-workspace`, and the claim `tumult-workspace` at
+`/workspace`. Put your experiments there. Do the same in a deployment of your
+own, with `TUMULT_MCP_WORKSPACE`.
+
+Up to 3.1.1 the workspace was the folder the server started in: `/` in a
+container, `/var/lib/tumult` with systemd and the folder of the lake on
+Kubernetes. When you upgrade:
+
+1. Copy your experiments and journals from the old folder to the workspace.
+   The lake stays where it is.
+2. Change the paths your clients send: a path outside the workspace is
+   refused.
+3. Give the caller of `tumult_topology_import` a token with the role `admin`.
+   `TUMULT_MCP_TOKEN` is an operator: name an admin in an
+   [auth file](mcp-guide.md#tokens-and-roles).
+4. When a caller over HTTP needs `no_ingest` or the rollback strategy
+   `never`, set `TUMULT_MCP_HTTP_ALLOW`.
+
 ## Run one writer
 
 One process writes the lake. The daemon holds its writer lock, so a CLI or

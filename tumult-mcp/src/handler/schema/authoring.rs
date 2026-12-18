@@ -11,6 +11,7 @@ use rust_mcp_sdk::macros;
     open_world_hint = false
 )]
 #[derive(Debug, serde::Deserialize, serde::Serialize, macros::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct FaultCatalogTool {}
 
 /// Arguments for the `tumult_scaffold_experiment` tool.
@@ -25,6 +26,7 @@ pub struct FaultCatalogTool {}
     open_world_hint = false
 )]
 #[derive(Debug, serde::Deserialize, serde::Serialize, macros::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct ScaffoldExperimentTool {
     /// Owning plugin, e.g. `tumult-network`. Optional when `action` is
     /// fully-qualified as `plugin::action`.

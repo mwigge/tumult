@@ -39,7 +39,14 @@ pub(super) fn autopilot_run(handler: &TumultHandler, params: &CallToolRequestPar
         handler.enact_lock.in_flight()
     };
     let result = tokio::task::block_in_place(|| {
-        tools::autopilot_once(&store_path, &policy_path, execute, args.limit, concurrent)
+        tools::autopilot_once(
+            &store_path,
+            &policy_path,
+            execute,
+            args.limit,
+            concurrent,
+            Some(&handler.workspace_root),
+        )
     });
     drop(guard);
     Ok(result.map(ToolOutput::from))
@@ -97,6 +104,7 @@ pub(super) fn autopilot_respond(
             args.reason.as_deref(),
             policy_path.as_deref(),
             concurrent,
+            Some(&handler.workspace_root),
         )
     });
     drop(guard);

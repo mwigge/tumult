@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Added
+
+- The MCP server has a setting for its workspace, the one folder its tools read and write files in: `--workspace`, else `TUMULT_MCP_WORKSPACE`, else the folder the server starts in. A path that is not a folder stops the start.
+- `TUMULT_MCP_HTTP_ALLOW` names the options of a run that a caller over HTTP may use: `never`, `no_ingest`.
+
 ### Changed
 
 - The release workflow publishes the images and the GitHub release when the three Linux builds pass, even if GitHub gives the macOS builds no runner, once the repository variable `RELEASE_LINUX_ONLY` names the tag. The rule is three failed macOS attempts in a release first. The release notes then say that the macOS binaries come with the next release, and the CHANGELOG section of that release says that it has none because GitHub had no macOS runner.
@@ -17,6 +22,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - A daemon without an autopilot policy runs a tier T3 run that a person asked for and an admin approved. Where `KRONIKA_AUTOPILOT_POLICY` names a policy, its limits still hold the approval: the policy is off, the target is not enrolled, another run is active, the daily limit, or the business hours. An SLO in freeze holds the approval with and without a policy. A policy file that does not load refuses every T3 approval. **Approve** answers 422 with the `rule` and a `reason`.
 - The approval request of `GET /api/runs/{id}` and `GET /api/approvals` has `approver_role`, the role that approves it. The Approvals page shows it, and offers **Approve** for a T3 run only to an admin. An approver can still reject it.
 - The evidence pack says that one person approves a change, and shows an older request for two approvers as it was asked and approved.
+- Each deployment gives `tumult-mcp` a workspace apart from the lake: `/workspace` in the image, in `docker-compose.tumult.yml` and on Kubernetes (a new claim, `tumult-workspace`), `/var/lib/tumult-workspace` with systemd, and `/demo` in the demo stack. Copy your experiments and journals there when you upgrade: see [the MCP server in production](docs/guides/production-deployment.md#mcp-server).
+- `tumult_topology_import` needs the role `admin`, as `POST /api/topology` does, and has the destructive hint. `TUMULT_MCP_TOKEN` is an operator: name an admin in an auth file.
+- `tumult_report` writes a new file only. `force` of `tumult_run_experiment` and `tumult_gameday_run` replaces a journal and no other file.
+- `agent_timeout_secs` of `tumult_recommend` is 600 at most.
 
 ### Fixed
 
@@ -31,6 +40,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - A container name of `tumult-pumba` that starts with `-` is refused, so Pumba cannot read it as an option.
 - `k6-stop` removes a PID file only when `k6-start` wrote it.
 - A test refuses a bundled script that starts a program, an image or shell code that an experiment names.
+- Every MCP tool refuses an argument it does not know, and names it. Before, the argument was dropped and the tool ran.
+- A GameDay file and an autopilot policy run over MCP can only name files in the workspace, links included. `tumult_gameday_run` makes the plan check and the requirement check of `tumult gameday run`, and `tumult_gameday_create` refuses a line break in a name.
+- Over HTTP the MCP server refuses the rollback strategy `never` and `no_ingest`, unless `TUMULT_MCP_HTTP_ALLOW` allows them. Over stdio both stay.
+- No MCP tool writes over the lake or a file DuckDB keeps next to it.
+- An agent CLI that the MCP server starts gets no token or password of the server. It starts in an empty folder, and the programs it starts end with it.
+- Every MCP tool a viewer may call reads the lake of the server, and no other.
 
 ## [3.1.1] - 2026-12-17
 

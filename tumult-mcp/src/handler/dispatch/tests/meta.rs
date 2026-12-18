@@ -395,24 +395,25 @@ fn tool_annotations_reflect_tool_behavior() {
         assert_eq!(a.open_world_hint, Some(false), "open_world: {}", tool.name);
     }
 
-    // topology_import writes the declared-topology sub-graph into the
-    // store: not read-only, but idempotent (re-import converges) and
+    // topology_import replaces the declared-topology sub-graph of the
+    // store: destructive, but idempotent (re-import converges) and
     // closed-world.
     let import = TopologyImportTool::tool();
     let a = import.annotations.as_ref().expect("import annotations");
-    assert_eq!(a.destructive_hint, Some(false));
+    assert_eq!(a.destructive_hint, Some(true));
     assert_eq!(a.read_only_hint, Some(false));
     assert_eq!(a.idempotent_hint, Some(true));
     assert_eq!(a.open_world_hint, Some(false));
 
-    // report may write a file (output_path) but re-rendering the same
-    // journal is idempotent and closed-world. Annotations are static, so
-    // the write-capable classification wins over the inline-only path.
+    // report may write a new file (output_path): additive, not idempotent
+    // (a second call on the same path errors), closed-world. Annotations
+    // are static, so the write-capable classification wins over the
+    // inline-only path.
     let report = ReportTool::tool();
     let a = report.annotations.as_ref().expect("report annotations");
     assert_eq!(a.destructive_hint, Some(false));
     assert_eq!(a.read_only_hint, Some(false));
-    assert_eq!(a.idempotent_hint, Some(true));
+    assert_eq!(a.idempotent_hint, Some(false));
     assert_eq!(a.open_world_hint, Some(false));
 
     // recommend can spawn a local agent CLI (which may reach its model
@@ -489,5 +490,61 @@ async fn list_tools_advertises_output_schema_for_exactly_the_structured_tools() 
             "tool '{}' must carry annotations",
             tool.name
         );
+    }
+}
+
+/// An import replaces the whole declared topology, so it takes the role
+/// that `POST /api/topology` of the daemon takes.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn only_an_admin_imports_a_topology() {
+    let tmp = tempfile::tempdir().unwrap();
+    let _env = private_home(tmp.path());
+    let lake = tmp.path().join("lake.duckdb");
+    drop(tumult_lake::AnalyticsStore::open(&lake).unwrap());
+    let roles = [
+        ("op-tok", Role::Operator),
+        ("approve-tok", Role::Approver),
+        ("admin-tok", Role::Admin),
+    ];
+    let handler = TumultHandler::with_auth(
+        tmp.path().to_path_buf(),
+        McpAuth::from_tokens(
+            roles
+                .iter()
+                .map(|(token, role)| ((*token).to_string(), *role))
+                .collect(),
+        ),
+    );
+    let services = || {
+        tumult_query::graph_query(
+            &tumult_lake::AnalyticsStore::open_read_only(&lake).unwrap(),
+            "service",
+            None,
+        )
+        .unwrap()
+        .len()
+    };
+
+    for (token, role) in roles {
+        let answer = handler
+            .handle_call_tool_request(
+                call_params(
+                    "tumult_topology_import",
+                    serde_json::json!({"toml_content": "[[service]]\nname = \"db\"\n"}),
+                    Some(&format!("Bearer {token}")),
+                ),
+                stub_runtime(),
+            )
+            .await;
+        if role == Role::Admin {
+            let result = answer.expect("an admin imports");
+            assert!(result.is_error.is_none(), "{}", result_text(&result));
+            assert_eq!(services(), 1);
+            continue;
+        }
+        let refused = answer.err().map(|error| error.to_string());
+        assert_eq!(services(), 0, "{role:?} replaced the topology");
+        let refused = refused.unwrap_or_else(|| panic!("{role:?} is not refused"));
+        assert!(refused.contains("requires the 'admin' role"), "{refused}");
     }
 }

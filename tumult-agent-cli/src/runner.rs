@@ -7,13 +7,13 @@
 
 use std::io::{Read, Write};
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use tumult_otel::logging::err;
 
-use crate::adapter::{snippet, AgentCliAdapter, CliInvocation, PromptRequest, RawOutput};
+use crate::adapter::{snippet, AgentCliAdapter, CliInvocation, PromptRequest, RawOutput, RunFor};
 use crate::error::AgentCliError;
 
 const POLL_INTERVAL: Duration = Duration::from_millis(50);
@@ -68,7 +68,8 @@ pub fn run_prompt(
 /// [`CliInvocation::env`]) so output stays machine-parseable. Stdin is piped
 /// when [`CliInvocation::stdin`] is `Some`, closed otherwise. On timeout the
 /// child is killed and reaped so it neither keeps running nor becomes a
-/// zombie.
+/// zombie. The deadline also covers a process the child leaves behind with
+/// the output open. [`CliInvocation::run_for`] says what the child inherits.
 ///
 /// # Errors
 ///
@@ -87,6 +88,7 @@ pub fn run(adapter_name: &str, invocation: &CliInvocation) -> Result<RawOutput, 
     };
 
     let mut command = Command::new(program);
+    isolate(&mut command, invocation.run_for);
     command
         .args(args)
         .current_dir(&invocation.cwd)
@@ -131,26 +133,20 @@ pub fn run(adapter_name: &str, invocation: &CliInvocation) -> Result<RawOutput, 
     let stderr_reader = child.stderr.take().map(|err| spawn_reader(err, "stderr"));
 
     let deadline = Instant::now() + invocation.timeout;
+    let timed_out = || AgentCliError::Timeout {
+        name: adapter_name.to_string(),
+        seconds: invocation.timeout.as_secs_f64(),
+    };
     let status = loop {
         match child.try_wait() {
             Ok(Some(status)) => break status,
+            Ok(None) if wait_a_poll(deadline) => {}
             Ok(None) => {
-                let now = Instant::now();
-                if now >= deadline {
-                    // Kill and reap the child so it doesn't keep running (or
-                    // become a zombie) after we return.
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    return Err(AgentCliError::Timeout {
-                        name: adapter_name.to_string(),
-                        seconds: invocation.timeout.as_secs_f64(),
-                    });
-                }
-                thread::sleep(POLL_INTERVAL.min(deadline.saturating_duration_since(now)));
+                end(&mut child, invocation.run_for);
+                return Err(timed_out());
             }
             Err(e) => {
-                let _ = child.kill();
-                let _ = child.wait();
+                end(&mut child, invocation.run_for);
                 return Err(AgentCliError::InvocationFailed {
                     name: adapter_name.to_string(),
                     explain: format!("failed to wait on `{program}`: {e}"),
@@ -158,6 +154,15 @@ pub fn run(adapter_name: &str, invocation: &CliInvocation) -> Result<RawOutput, 
             }
         }
     };
+    end_helpers(&child, invocation.run_for);
+
+    // A process the child left behind may hold its output open.
+    let readers = [&stdout_reader, &stderr_reader];
+    while readers.into_iter().flatten().any(|r| !r.is_finished()) {
+        if !wait_a_poll(deadline) {
+            return Err(timed_out());
+        }
+    }
 
     Ok(RawOutput {
         stdout: join_reader(stdout_reader, "stdout"),
@@ -166,11 +171,57 @@ pub fn run(adapter_name: &str, invocation: &CliInvocation) -> Result<RawOutput, 
     })
 }
 
+/// Give the child what it may have of this process. For a server that is
+/// the variables it needs, and a process group of its own.
+fn isolate(command: &mut Command, run_for: RunFor) {
+    if run_for == RunFor::Person {
+        return;
+    }
+    command.env_clear().envs(
+        std::env::vars_os().filter(|(name, _)| name.to_str().is_some_and(|n| run_for.passes(n))),
+    );
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(command, 0);
+}
+
+/// Sleep for one poll, or until `deadline`. `false` when it has passed.
+fn wait_a_poll(deadline: Instant) -> bool {
+    let left = deadline.saturating_duration_since(Instant::now());
+    thread::sleep(POLL_INTERVAL.min(left));
+    !left.is_zero()
+}
+
+/// Kill and reap the child, so that it does not keep running (or become a
+/// zombie) after the run returns.
+fn end(child: &mut Child, run_for: RunFor) {
+    // Both fail only for a child that has ended already.
+    let _ = child.kill();
+    end_helpers(child, run_for);
+    let _ = child.wait();
+}
+
+/// Kill what a child of a server started and left in its process group. The
+/// child of a person shares the group of this process: it is left alone.
+fn end_helpers(child: &Child, run_for: RunFor) {
+    if run_for == RunFor::Person {
+        return;
+    }
+    #[cfg(unix)]
+    if let Ok(group) = i32::try_from(child.id()) {
+        // Safety: the child was started with process_group(0), so its id is
+        // the id of the group. ESRCH is expected when the group is empty.
+        unsafe {
+            libc::kill(-group, libc::SIGKILL);
+        }
+    }
+}
+
 /// Run `<bin> --version` and return trimmed stdout, or a human-readable
 /// reason the probe failed.
 pub(crate) fn probe_version(
     adapter_name: &str,
     bin: &Path,
+    run_for: RunFor,
     timeout: Duration,
 ) -> Result<String, String> {
     let invocation = CliInvocation {
@@ -178,6 +229,7 @@ pub(crate) fn probe_version(
         stdin: None,
         cwd: std::env::temp_dir(),
         env: Vec::new(),
+        run_for,
         timeout,
     };
     match run(adapter_name, &invocation) {
@@ -388,6 +440,7 @@ mod tests {
             argv: vec!["true".to_string()],
             cwd: std::env::temp_dir(),
             env: Vec::new(),
+            run_for: crate::adapter::RunFor::Person,
             stdin: None,
             timeout: std::time::Duration::from_secs(10),
         };

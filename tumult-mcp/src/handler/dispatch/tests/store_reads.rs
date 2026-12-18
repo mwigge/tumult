@@ -94,3 +94,82 @@ async fn a_viewer_reads_no_password_hash_with_a_table_picked_while_binding() {
     let text = result_text(&result);
     assert!(!text.contains(SECRET_MARK), "{text}");
 }
+
+/// The arguments that a viewer tool cannot leave out. A tool that is not
+/// here is called with none.
+fn needed_arguments(tool: &str) -> serde_json::Value {
+    match tool {
+        "tumult_analyze_store" => serde_json::json!({"query": "SELECT count(*) FROM experiments"}),
+        "tumult_chaosgraph_query" => serde_json::json!({"kind": "service"}),
+        "tumult_chaosgraph_neighbors" => serde_json::json!({"node_id": "svc:pinned"}),
+        "tumult_chaosgraph_cypher" => {
+            serde_json::json!({"query": "MATCH (s:service) RETURN s.id"})
+        }
+        "tumult_manual_get" => serde_json::json!({"id": "no-such-record"}),
+        _ => serde_json::json!({}),
+    }
+}
+
+/// Every viewer tool that takes a `store_path` answers from the store of
+/// the server, whatever store the call names. The list of tools comes from
+/// the server, so a tool that is added later is walked too.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn no_viewer_tool_opens_another_store_than_the_one_of_the_server() {
+    let tmp = tempfile::tempdir().unwrap();
+    let _env = private_home(tmp.path());
+    let workspace = tmp.path().join("workspace");
+    std::fs::create_dir(&workspace).unwrap();
+    for (store, service) in [
+        (tmp.path().join("lake.duckdb"), "pinned"),
+        (workspace.join("other.duckdb"), "other"),
+    ] {
+        drop(tumult_lake::AnalyticsStore::open(&store).unwrap());
+        let topology = format!("[[service]]\nname = \"{service}\"\n");
+        crate::tools::topology_import(store.to_str().unwrap(), Some(&topology), None).unwrap();
+    }
+    // A file that no tool can open as a store.
+    std::fs::write(workspace.join("broken.duckdb"), "not a store").unwrap();
+    let handler = TumultHandler::with_auth(
+        workspace,
+        McpAuth::from_tokens([("view-tok".into(), Role::Viewer)].into_iter().collect()),
+    );
+    let call = async |tool: &str, store: Option<&str>| {
+        let mut arguments = needed_arguments(tool);
+        if let Some(store) = store {
+            arguments["store_path"] = serde_json::json!(store);
+        }
+        let params = call_params(tool, arguments, Some("Bearer view-tok"));
+        let result = handler
+            .handle_call_tool_request(params, stub_runtime())
+            .await
+            .unwrap_or_else(|error| panic!("{tool}: {error}"));
+        result_text(&result)
+    };
+    let listed = open_handler(tmp.path())
+        .handle_list_tools_request(None, stub_runtime())
+        .await
+        .unwrap()
+        .tools;
+
+    let mut walked = Vec::new();
+    for tool in listed {
+        let takes_a_store = tool
+            .input_schema
+            .properties
+            .is_some_and(|properties| properties.contains_key("store_path"));
+        if !takes_a_store || required_role_for_tool(&tool.name) != Role::Viewer {
+            continue;
+        }
+        let pinned = call(&tool.name, None).await;
+        for other in ["other.duckdb", "broken.duckdb"] {
+            assert_eq!(
+                call(&tool.name, Some(other)).await,
+                pinned,
+                "{} opened {other}",
+                tool.name
+            );
+        }
+        walked.push(tool.name);
+    }
+    assert!(walked.len() >= 14, "{} tools: {walked:?}", walked.len());
+}

@@ -2,16 +2,38 @@
 //! `run_experiment`, `validate`, `create_experiment`, `scaffold_experiment`,
 //! and `list_experiments`.
 
-use rust_mcp_sdk::schema::CallToolRequestParams;
+use rust_mcp_sdk::schema::{CallToolError, CallToolRequestParams};
 
 use crate::handler::schema::{
     CreateExperimentTool, ListExperimentsTool, RunExperimentTool, ScaffoldExperimentTool,
     ValidateTool,
 };
-use crate::handler::TumultHandler;
+use crate::handler::{RunOptions, TumultHandler};
+use crate::server::settings::HTTP_ALLOW_ENV;
 use crate::tools;
 
 use super::{parse_args, validate_page, Dispatched, ToolOutput, DEFAULT_JOURNAL_PATH};
+
+/// Refuse an option of a run that the server does not allow its callers. The
+/// refusal names the argument, and what the operator of the server can do.
+fn check_run_options(allowed: RunOptions, args: &RunExperimentTool) -> Result<(), CallToolError> {
+    let refused = |argument: &str, option: &str| {
+        Err(CallToolError::invalid_arguments(
+            argument,
+            Some(format!(
+                "{option} is not allowed over HTTP; the operator of the server allows it \
+                 with {option} in {HTTP_ALLOW_ENV}"
+            )),
+        ))
+    };
+    if args.rollback_strategy == "never" && !allowed.never {
+        return refused("rollback_strategy", "never");
+    }
+    if args.no_ingest && !allowed.no_ingest {
+        return refused("no_ingest", "no_ingest");
+    }
+    Ok(())
+}
 
 /// Dispatch `tumult_run_experiment`: execute an experiment and persist
 /// its journal. An enact path: refuses (as a tool-level error, not a protocol
@@ -24,6 +46,7 @@ pub(super) fn run_experiment(
     mcp_context: opentelemetry::Context,
 ) -> Dispatched {
     let args: RunExperimentTool = parse_args(params)?;
+    check_run_options(handler.run_options, &args)?;
     let path = handler.resolve_path(&args.experiment_path)?;
     let journal_rel = args.journal_path.as_deref().unwrap_or(DEFAULT_JOURNAL_PATH);
     let journal_path = handler.resolve_output_path(journal_rel)?;

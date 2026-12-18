@@ -25,11 +25,14 @@ ExecStart=/usr/local/bin/tumult mcp serve --transport http --host 127.0.0.1 --po
 Restart=on-failure
 RestartSec=5
 
-# Persistent analytics/graph store lives under this state dir (~/.tumult).
-StateDirectory=tumult
+# Persistent analytics/graph store lives under the first state dir
+# (~/.tumult). The second is the workspace: the tools read and write files
+# there only. Put the experiments there; the journals of their runs join them.
+StateDirectory=tumult tumult-workspace
 StateDirectoryMode=0700
-WorkingDirectory=/var/lib/tumult
+WorkingDirectory=/var/lib/tumult-workspace
 Environment=HOME=/var/lib/tumult
+Environment=TUMULT_MCP_WORKSPACE=/var/lib/tumult-workspace
 UMask=0077
 
 # --- Hardening ---
@@ -48,7 +51,8 @@ LockPersonality=yes
 MemoryDenyWriteExecute=yes
 SystemCallFilter=@system-service
 SystemCallErrorNumber=EPERM
-# ReadWritePaths is managed by StateDirectory=tumult (/var/lib/tumult).
+# ReadWritePaths is managed by StateDirectory (/var/lib/tumult and
+# /var/lib/tumult-workspace).
 
 [Install]
 WantedBy=multi-user.target

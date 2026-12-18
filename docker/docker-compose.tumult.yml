@@ -20,9 +20,13 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock
       - tumult-store:/root/.tumult
       - ../plugins:/opt/tumult/plugins:ro
-      - ../examples:/opt/tumult/examples:ro
-      - ../gamedays:/opt/tumult/gamedays:ro
+      # The tools read and write files in the workspace only: the examples,
+      # the GameDays and the journals of the runs.
+      - tumult-workspace:/workspace
+      - ../examples:/workspace/examples:ro
+      - ../gamedays:/workspace/gamedays:ro
     environment:
+      TUMULT_MCP_WORKSPACE: /workspace
       TUMULT_MCP_TOKEN: ${TUMULT_MCP_TOKEN:-tumult-dev}
       TUMULT_PLUGIN_PATH: /opt/tumult/plugins
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-http://tumult-collector:4317}
@@ -32,6 +36,7 @@ services:
 
 volumes:
   tumult-store:
+  tumult-workspace:
 
 networks:
   tumult-e2e:

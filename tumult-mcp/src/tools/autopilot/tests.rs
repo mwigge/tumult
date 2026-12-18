@@ -196,6 +196,7 @@ fn once_without_execute_records_decisions_and_graph_lineage() {
         false,
         None,
         0,
+        None,
     )
     .unwrap();
 
@@ -238,6 +239,7 @@ fn once_with_disabled_policy_is_an_error() {
         false,
         None,
         0,
+        None,
     )
     .unwrap_err();
     assert!(err.to_string().contains("disabled"), "{err}");
@@ -345,6 +347,7 @@ fn respond_deny_appends_the_veto_feedback_event() {
         Some("too risky"),
         None,
         0,
+        None,
     )
     .unwrap();
     assert_eq!(report.structured["decision_id"], "d-prop");
@@ -358,7 +361,8 @@ fn respond_deny_appends_the_veto_feedback_event() {
     drop(store);
 
     // A decision takes exactly one human response.
-    let err = autopilot_respond(db.to_str().unwrap(), "d-prop", false, None, None, 0).unwrap_err();
+    let err =
+        autopilot_respond(db.to_str().unwrap(), "d-prop", false, None, None, 0, None).unwrap_err();
     assert!(err.to_string().contains("already resolved"), "{err}");
 }
 
@@ -366,8 +370,16 @@ fn respond_deny_appends_the_veto_feedback_event() {
 fn respond_on_unknown_decision_is_not_found() {
     let dir = tempfile::TempDir::new().unwrap();
     let db = empty_store(dir.path());
-    let err =
-        autopilot_respond(db.to_str().unwrap(), "no-such-id", true, None, None, 0).unwrap_err();
+    let err = autopilot_respond(
+        db.to_str().unwrap(),
+        "no-such-id",
+        true,
+        None,
+        None,
+        0,
+        None,
+    )
+    .unwrap_err();
     assert!(matches!(err, ToolError::NotFound(_)), "{err}");
     assert_eq!(
         err.to_string(),
@@ -405,7 +417,7 @@ fn respond_takes_the_start_of_an_id_that_names_one_decision() {
     let dir = tempfile::TempDir::new().unwrap();
     let db = store_with_waiting_decisions(dir.path(), &["a1b2c3d4-0001", "e5f6a7b8-0002"]);
 
-    let report = autopilot_respond(db.to_str().unwrap(), "a1b2c3d4", false, None, None, 0)
+    let report = autopilot_respond(db.to_str().unwrap(), "a1b2c3d4", false, None, None, 0, None)
         .expect("the start of one id names that decision");
     assert_eq!(report.text, "human_denied: a1b2c3d4-0001");
     assert_eq!(report.structured["decision_id"], "a1b2c3d4-0001");
@@ -420,7 +432,7 @@ fn respond_takes_a_full_id_that_is_also_the_start_of_another() {
     let dir = tempfile::TempDir::new().unwrap();
     let db = store_with_waiting_decisions(dir.path(), &["d1", "d10"]);
 
-    let report = autopilot_respond(db.to_str().unwrap(), "d1", false, None, None, 0)
+    let report = autopilot_respond(db.to_str().unwrap(), "d1", false, None, None, 0, None)
         .expect("a full id names its own decision");
     assert_eq!(report.structured["decision_id"], "d1");
     assert_eq!(
@@ -434,7 +446,7 @@ fn respond_refuses_a_start_that_two_decisions_share_and_names_both() {
     let dir = tempfile::TempDir::new().unwrap();
     let db = store_with_waiting_decisions(dir.path(), &["ab-new", "ab-old"]);
 
-    let err = autopilot_respond(db.to_str().unwrap(), "ab", false, None, None, 0)
+    let err = autopilot_respond(db.to_str().unwrap(), "ab", false, None, None, 0, None)
         .expect_err("a start of two ids names no decision");
     assert!(matches!(err, ToolError::InvalidInput(_)), "{err}");
     assert_eq!(
@@ -451,7 +463,7 @@ fn respond_names_the_ten_newest_matches_and_counts_the_rest() {
     let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
     let db = store_with_waiting_decisions(dir.path(), &ids);
 
-    let err = autopilot_respond(db.to_str().unwrap(), "ab", false, None, None, 0)
+    let err = autopilot_respond(db.to_str().unwrap(), "ab", false, None, None, 0, None)
         .expect_err("a start of twelve ids names no decision");
     assert_eq!(
         err.to_string(),
@@ -465,7 +477,7 @@ fn respond_refuses_an_empty_id_even_with_one_decision_in_the_store() {
     let dir = tempfile::TempDir::new().unwrap();
     let db = store_with_waiting_decisions(dir.path(), &["d-prop"]);
 
-    let err = autopilot_respond(db.to_str().unwrap(), "", false, None, None, 0)
+    let err = autopilot_respond(db.to_str().unwrap(), "", false, None, None, 0, None)
         .expect_err("an empty id names no decision");
     assert_eq!(err.to_string(), "invalid input: a decision id is required");
     assert_eq!(latest_events(&db, &["d-prop"]), [None]);
@@ -508,6 +520,7 @@ fn once_with_enactment_in_flight_vetoes_enact_verdicts() {
         true,
         None,
         1,
+        None,
     )
     .unwrap();
     let decisions = report.structured["decisions"].as_array().unwrap();
@@ -552,6 +565,7 @@ fn the_line_of_a_veto_on_another_rule_is_the_rule_alone() {
         false,
         None,
         1,
+        None,
     )
     .unwrap();
 
@@ -583,7 +597,8 @@ fn respond_approve_requires_policy_path() {
             .unwrap();
     }
 
-    let err = autopilot_respond(db.to_str().unwrap(), "d-prop", true, None, None, 0).unwrap_err();
+    let err =
+        autopilot_respond(db.to_str().unwrap(), "d-prop", true, None, None, 0, None).unwrap_err();
     assert!(err.to_string().contains("policy_path is required"), "{err}");
 
     // The usage error is validated before any event is appended: the
@@ -622,6 +637,7 @@ fn respond_approve_refused_when_policy_changed() {
         None,
         Some(policy_path.to_str().unwrap()),
         0,
+        None,
     )
     .unwrap_err();
     assert!(err.to_string().contains("approval refused"), "{err}");
@@ -663,6 +679,7 @@ fn respond_approve_refused_when_gate_now_vetoes() {
         Some("looks good"),
         Some(policy_path.to_str().unwrap()),
         1,
+        None,
     )
     .unwrap_err();
     assert!(
@@ -701,6 +718,7 @@ fn load_policy_parse_error_relays_no_file_content() {
         false,
         None,
         0,
+        None,
     )
     .unwrap_err();
     let msg = err.to_string();
@@ -819,6 +837,7 @@ fn respond_approve_with_gate_passing_reruns_gate_and_executes() {
         Some("approved for enact"),
         Some(policy_path.to_str().unwrap()),
         0,
+        None,
     )
     .unwrap();
     assert_eq!(report.structured["action"], "human_approved");
@@ -858,6 +877,7 @@ fn an_approved_run_keeps_a_journal_that_is_already_at_the_path_of_its_decision()
         Some("approved for enact"),
         Some(policy_path.to_str().unwrap()),
         0,
+        None,
     )
     .expect_err("the journal of another run must be kept");
 
@@ -921,7 +941,7 @@ fn record_broken_control_decision(
 ) -> (String, Verdict) {
     let policy = load_policy(policy_path.to_str().unwrap()).unwrap();
     let store = tumult_lake::AnalyticsStore::open(db).unwrap();
-    let assembled = engine::assemble_candidates(&store, &policy, now, true, 3, 0).unwrap();
+    let assembled = engine::assemble_candidates(&store, &policy, now, true, 3, 0, None).unwrap();
     for item in &assembled {
         engine::persist_decision(&store, &policy, item, now).unwrap();
     }
@@ -966,6 +986,7 @@ fn an_approved_broken_control_decision_runs_once_the_hold_that_kept_it_back_has_
         Some("the cooldown has passed"),
         Some(policy_path.to_str().unwrap()),
         0,
+        None,
     )
     .unwrap();
     assert!(report.text.contains("ran "), "{}", report.text);
@@ -997,6 +1018,7 @@ fn an_approved_decision_of_another_trigger_into_a_broken_service_is_vetoed() {
         None,
         Some(policy_path.to_str().unwrap()),
         0,
+        None,
     )
     .expect_err("only the revalidation of the break may inject into a broken service");
     assert!(
@@ -1027,6 +1049,7 @@ fn an_approval_does_not_stand_in_for_the_autonomy_a_broken_control_decision_lack
         None,
         Some(policy_path.to_str().unwrap()),
         0,
+        None,
     )
     .expect_err("an approval clears a hold that has passed, not unearned autonomy");
     let msg = err.to_string();
@@ -1048,6 +1071,7 @@ fn a_new_approve_after_a_refused_re_gate_is_accepted_and_judged_again() {
         None,
         Some(policy_path.to_str().unwrap()),
         1,
+        None,
     )
     .expect_err("the re-gate must refuse while another enactment runs");
     assert!(
@@ -1063,6 +1087,7 @@ fn a_new_approve_after_a_refused_re_gate_is_accepted_and_judged_again() {
         None,
         Some(policy_path.to_str().unwrap()),
         0,
+        None,
     )
     .unwrap();
     assert!(report.text.contains("ran "), "{}", report.text);
@@ -1130,7 +1155,7 @@ fn past_enact(db: &std::path::Path, id: &str, service: &str, hours_ago: i64, sta
 /// The verdict the gate gives the change on `db` now.
 fn verdict_on_db(db: &std::path::Path, policy: &LoadedPolicy) -> Verdict {
     let store = tumult_lake::AnalyticsStore::open(db).unwrap();
-    engine::assemble_candidates(&store, policy, now_ns(), true, 3, 0)
+    engine::assemble_candidates(&store, policy, now_ns(), true, 3, 0, None)
         .unwrap()
         .into_iter()
         .find(|a| a.candidate.service_id == "svc:db")
@@ -1198,6 +1223,7 @@ fn pass_decisions_of_the_catalog_action(
         true,
         None,
         0,
+        None,
     )
     .unwrap();
     let store = tumult_lake::AnalyticsStore::open(db).unwrap();
@@ -1335,7 +1361,7 @@ fn a_change_event_skips_a_playbook_that_cannot_be_read() {
         .record_change_event("db", now - 1_000, "deploy", None)
         .unwrap();
 
-    let out = engine::assemble_candidates(&store, &policy, now, true, 3, 0).unwrap();
+    let out = engine::assemble_candidates(&store, &policy, now, true, 3, 0, None).unwrap();
     assert!(
         out.iter().all(|a| a.candidate.service_id != "svc:db"),
         "a playbook that cannot be read names no article to revalidate"
@@ -1386,19 +1412,19 @@ fn inspect_experiment_reports_structural_facts_or_why_the_file_cannot_be_read() 
     let dir = tempfile::TempDir::new().unwrap();
 
     let missing = dir.path().join("missing.toon");
-    let error = engine::inspect_experiment(missing.to_str().unwrap())
+    let error = engine::inspect_experiment(None, missing.to_str().unwrap())
         .expect_err("a file that is not there has no facts");
     assert!(error.contains("No such file"), "{error}");
     let bad = dir.path().join("bad.toon");
     std::fs::write(&bad, "title: [unterminated").unwrap();
-    let error = engine::inspect_experiment(bad.to_str().unwrap())
+    let error = engine::inspect_experiment(None, bad.to_str().unwrap())
         .expect_err("a file that does not parse has no facts");
     assert!(error.contains("experiment file parse error"), "{error}");
 
     // Plain experiment: one fault, no hypothesis, rollback, or guard.
     let plain = crate::tools::test_support::write_valid_experiment(dir.path());
     assert_eq!(
-        engine::inspect_experiment(&plain),
+        engine::inspect_experiment(None, &plain),
         Ok(StructuralFacts {
             has_steady_state: false,
             has_rollback: false,
@@ -1410,7 +1436,7 @@ fn inspect_experiment_reports_structural_facts_or_why_the_file_cannot_be_read() 
     // Enact-eligible playbook: steady-state, rollback + guard, one fault.
     let guarded = write_guarded_playbook(dir.path());
     assert_eq!(
-        engine::inspect_experiment(&guarded),
+        engine::inspect_experiment(None, &guarded),
         Ok(StructuralFacts {
             has_steady_state: true,
             has_rollback: true,
@@ -1426,7 +1452,7 @@ fn inspect_experiment_reports_structural_facts_or_why_the_file_cannot_be_read() 
     };
     let unguarded = write_playbook(dir.path(), "unguarded.toon", &unguarded);
     assert_eq!(
-        engine::inspect_experiment(&unguarded),
+        engine::inspect_experiment(None, &unguarded),
         Ok(StructuralFacts {
             has_steady_state: true,
             has_rollback: true,
@@ -1458,13 +1484,13 @@ fn preflight_guard_telemetry_is_none_without_a_guard() {
     let dir = tempfile::TempDir::new().unwrap();
     let missing = dir.path().join("missing.toon");
     assert_eq!(
-        engine::preflight_guard_telemetry(missing.to_str().unwrap()),
+        engine::preflight_guard_telemetry(None, missing.to_str().unwrap()),
         None,
         "an unreadable playbook cannot be pre-flighted"
     );
     let plain = crate::tools::test_support::write_valid_experiment(dir.path());
     assert_eq!(
-        engine::preflight_guard_telemetry(&plain),
+        engine::preflight_guard_telemetry(None, &plain),
         None,
         "no guard means no telemetry to verify"
     );
@@ -1474,7 +1500,10 @@ fn preflight_guard_telemetry_is_none_without_a_guard() {
 fn preflight_guard_telemetry_passes_when_the_probe_meets_its_tolerance() {
     let dir = tempfile::TempDir::new().unwrap();
     let playbook = write_playbook_with_guard(dir.path(), echo_probe("guard-probe"));
-    assert_eq!(engine::preflight_guard_telemetry(&playbook), Some(true));
+    assert_eq!(
+        engine::preflight_guard_telemetry(None, &playbook),
+        Some(true)
+    );
 }
 
 #[test]
@@ -1489,7 +1518,7 @@ fn preflight_guard_telemetry_fails_when_the_probe_fails() {
     };
     let playbook = write_playbook_with_guard(dir.path(), failing);
     assert_eq!(
-        engine::preflight_guard_telemetry(&playbook),
+        engine::preflight_guard_telemetry(None, &playbook),
         Some(false),
         "a failing guard probe means the run would be blind"
     );
@@ -1502,7 +1531,7 @@ fn preflight_guard_telemetry_fails_when_the_probe_has_no_tolerance() {
     no_tolerance.tolerance = None;
     let playbook = write_playbook_with_guard(dir.path(), no_tolerance);
     assert_eq!(
-        engine::preflight_guard_telemetry(&playbook),
+        engine::preflight_guard_telemetry(None, &playbook),
         Some(false),
         "a guard without a tolerance cannot be judged"
     );
@@ -1570,7 +1599,7 @@ fn playbook_article_resolves_the_first_regulatory_citation() {
     };
     let path = dir.path().join("regulated.toon");
     std::fs::write(&path, toon_format::encode_default(&exp).unwrap()).unwrap();
-    let article = engine::playbook_article(path.to_str().unwrap())
+    let article = engine::playbook_article(None, path.to_str().unwrap())
         .unwrap()
         .expect("a DORA requirement must resolve to an article");
     assert!(article.starts_with("compliance:DORA/"), "{article}");
@@ -1578,13 +1607,13 @@ fn playbook_article_resolves_the_first_regulatory_citation() {
 
     let missing = dir.path().join("missing.toon");
     assert!(
-        engine::playbook_article(missing.to_str().unwrap()).is_err(),
+        engine::playbook_article(None, missing.to_str().unwrap()).is_err(),
         "a file that is not there is an error, not an experiment with no article"
     );
 
     let plain = crate::tools::test_support::write_valid_experiment(dir.path());
     assert_eq!(
-        engine::playbook_article(&plain),
+        engine::playbook_article(None, &plain),
         Ok(None),
         "an experiment without regulatory mapping evidences no article"
     );
@@ -1825,7 +1854,7 @@ fn change_event_yields_a_revalidation_candidate_for_the_changed_service() {
         .record_change_event("db", now - 1_000, "deploy", Some("v2 rollout"))
         .unwrap();
 
-    let out = engine::assemble_candidates(&store, &policy, now, true, 3, 0).unwrap();
+    let out = engine::assemble_candidates(&store, &policy, now, true, 3, 0, None).unwrap();
     let matching: Vec<_> = out
         .iter()
         .filter(|a| a.candidate.service_id == "svc:db")
@@ -1883,7 +1912,7 @@ fn a_change_recorded_by_ci_yields_a_revalidation_candidate_for_the_changed_servi
     drop(lake);
     let store = tumult_lake::AnalyticsStore::open(&db).unwrap();
 
-    let out = engine::assemble_candidates(&store, &policy, now, true, 3, 0).unwrap();
+    let out = engine::assemble_candidates(&store, &policy, now, true, 3, 0, None).unwrap();
 
     let matching: Vec<_> = out
         .iter()
@@ -1940,7 +1969,7 @@ fn respond_rejects_a_decision_that_is_not_proposable() {
             .unwrap();
     }
 
-    let err = autopilot_respond(db.to_str().unwrap(), "d-enact", false, None, None, 0)
+    let err = autopilot_respond(db.to_str().unwrap(), "d-enact", false, None, None, 0, None)
         .expect_err("an enacted decision takes no human response");
     let msg = err.to_string();
     assert!(msg.contains("enact"), "must name the verdict: {msg}");
@@ -1962,6 +1991,7 @@ fn once_with_a_missing_policy_file_is_not_found() {
         false,
         None,
         0,
+        None,
     )
     .expect_err("a missing policy file must fail before any store work");
     assert!(matches!(err, ToolError::NotFound(_)), "got: {err}");
@@ -1987,6 +2017,7 @@ fn respond_approve_with_a_missing_policy_file_fails_before_any_event() {
         None,
         Some(missing.to_str().unwrap()),
         0,
+        None,
     )
     .expect_err("an unloadable policy must refuse the approval");
     assert!(err.to_string().contains("no-such-policy.toml"), "{err}");
@@ -2013,4 +2044,239 @@ fn status_on_a_missing_store_is_not_found() {
     let err = autopilot_status(missing.to_str().unwrap(), None, None)
         .expect_err("a missing store must be reported");
     assert!(matches!(err, ToolError::NotFound(_)), "got: {err}");
+}
+
+// ── A playbook over MCP stays in the workspace ────────────────
+
+/// Call `tool` of an MCP server whose workspace is `workspace`. Gives the
+/// text of the answer and whether it is an error.
+fn over_mcp(
+    workspace: &std::path::Path,
+    tool: &str,
+    arguments: serde_json::Value,
+) -> (String, bool) {
+    use rust_mcp_sdk::mcp_server::ServerHandler;
+    use rust_mcp_sdk::schema::{CallToolRequestParams, ContentBlock};
+
+    let handler = crate::handler::TumultHandler::with_auth(
+        workspace.to_path_buf(),
+        crate::handler::McpAuth::none(),
+    );
+    let serde_json::Value::Object(arguments) = arguments else {
+        panic!("the arguments are an object");
+    };
+    let params = CallToolRequestParams {
+        name: tool.into(),
+        arguments: Some(arguments),
+        meta: None,
+        task: None,
+    };
+    let result = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(1)
+        .enable_all()
+        .build()
+        .unwrap()
+        .block_on(
+            handler.handle_call_tool_request(params, crate::handler::test_support::stub_runtime()),
+        )
+        .expect("the call gives a result");
+    let text = result
+        .content
+        .iter()
+        .filter_map(|block| match block {
+            ContentBlock::TextContent(text) => Some(text.text.as_str()),
+            _ => None,
+        })
+        .collect();
+    (text, result.is_error == Some(true))
+}
+
+/// A folder `workspace` next to a playbook outside of it, `outside.toon`,
+/// and a link to that playbook in the workspace. The guard and the fault
+/// of the playbook each leave a file next to the workspace.
+struct OutsidePlaybook {
+    dir: tempfile::TempDir,
+}
+
+impl OutsidePlaybook {
+    fn new() -> Self {
+        let dir = tempfile::TempDir::new().unwrap();
+        let mut playbook = guarded_playbook();
+        playbook.guards[0].probe = marking(echo_probe("guard-probe"), &dir.path().join("probed"));
+        playbook.method[0] = marking(playbook.method[0].clone(), &dir.path().join("ran"));
+        playbook.regulatory = Some(RegulatoryMapping {
+            frameworks: vec!["DORA".into()],
+            requirements: vec![RegulatoryRequirement {
+                id: "Art. 25".into(),
+                description: "Testing of ICT tools and systems".into(),
+                evidence: "scenario-based fault injection".into(),
+            }],
+            tester: None,
+            scenarios: Vec::new(),
+        });
+        let outside = write_playbook(dir.path(), "outside.toon", &playbook);
+        let workspace = dir.path().join("workspace");
+        std::fs::create_dir(&workspace).unwrap();
+        std::os::unix::fs::symlink(outside, workspace.join("linked.toon")).unwrap();
+        Self { dir }
+    }
+
+    fn workspace(&self) -> std::path::PathBuf {
+        self.dir.path().join("workspace")
+    }
+
+    /// The ways a policy can name the playbook outside the workspace.
+    fn names(&self) -> [String; 3] {
+        let outside = self.dir.path().join("outside.toon");
+        [
+            outside.to_str().unwrap().to_string(),
+            "../outside.toon".into(),
+            "linked.toon".into(),
+        ]
+    }
+
+    /// Neither the guard probe nor the fault of the playbook ran.
+    fn assert_untouched(&self, answer: &str) {
+        for mark in ["probed", "ran"] {
+            assert!(!self.dir.path().join(mark).exists(), "{mark}: {answer}");
+        }
+    }
+}
+
+/// `activity`, which first leaves the file `mark`.
+fn marking(activity: Activity, mark: &std::path::Path) -> Activity {
+    Activity {
+        provider: Provider::Process {
+            path: "sh".into(),
+            arguments: vec![
+                "-c".into(),
+                format!("touch '{}'; echo hello", mark.display()),
+            ],
+            env: std::collections::HashMap::new(),
+            timeout_s: Some(5.0),
+        },
+        ..activity
+    }
+}
+
+#[test]
+fn a_pass_over_mcp_neither_probes_nor_runs_a_playbook_outside_the_workspace() {
+    for at in 0..3 {
+        let fenced = OutsidePlaybook::new();
+        let name = &fenced.names()[at];
+        let workspace = fenced.workspace();
+        let (db, policy_path, _env) = broken_store_with_policy(&workspace, name, true);
+
+        let (answer, _) = over_mcp(
+            &workspace,
+            "tumult_autopilot_run",
+            serde_json::json!({
+                "policy_path": policy_path, "store_path": db, "execute": true,
+            }),
+        );
+
+        fenced.assert_untouched(&answer);
+        assert!(answer.contains("[veto] svc:db"), "{name}: {answer}");
+        assert!(answer.contains("is outside base"), "{name}: {answer}");
+    }
+}
+
+#[test]
+fn a_change_over_mcp_does_not_read_a_playbook_outside_the_workspace() {
+    for at in 0..3 {
+        let fenced = OutsidePlaybook::new();
+        let name = &fenced.names()[at];
+        let workspace = fenced.workspace();
+        let db = empty_store(&workspace);
+        crate::tools::topology_import(db.to_str().unwrap(), Some(TOPOLOGY_TOML), None).unwrap();
+        tumult_lake::AnalyticsStore::open(&db)
+            .unwrap()
+            .record_change_event("db", now_ns() - HOUR_NS, "deploy", None)
+            .unwrap();
+        let policy_path = workspace.join("autopilot.toml");
+        std::fs::write(
+            &policy_path,
+            format!(
+                "[autopilot]\nenabled = true\nenact_tiers = [\"data\"]\n\n\
+                 [[autopilot.playbook]]\nplugin = \"tumult-db\"\naction = \"kill-primary\"\n\
+                 service = \"db\"\nexperiment = \"{name}\"\n\n\
+                 [[autopilot.pretrusted]]\nplugin = \"tumult-db\"\naction = \"kill-primary\"\n\
+                 tier = \"data\"\n"
+            ),
+        )
+        .unwrap();
+
+        let (answer, _) = over_mcp(
+            &workspace,
+            "tumult_autopilot_run",
+            serde_json::json!({
+                "policy_path": policy_path, "store_path": db, "execute": true,
+            }),
+        );
+
+        fenced.assert_untouched(&answer);
+        assert!(answer.contains("autopilot pass"), "{name}: {answer}");
+        assert!(!answer.contains("svc:db"), "{name}: {answer}");
+    }
+}
+
+/// The decision may come from a pass of the CLI, which reads any file its
+/// user names. An approval over MCP keeps the rule of MCP.
+#[test]
+fn an_approval_over_mcp_does_not_run_a_playbook_outside_the_workspace() {
+    for at in 0..3 {
+        let fenced = OutsidePlaybook::new();
+        let name = &fenced.names()[at];
+        let workspace = fenced.workspace();
+        let (db, policy_path) = approvable_decision(&workspace);
+        let hash = tumult_autopilot::policy_hash(&std::fs::read_to_string(&policy_path).unwrap());
+        tumult_lake::AnalyticsStore::open(&db)
+            .unwrap()
+            .insert_autopilot_decision(&decision_bound("d-outside", "propose", name, &hash))
+            .unwrap();
+
+        let (answer, refused) = over_mcp(
+            &workspace,
+            "tumult_autopilot_respond",
+            serde_json::json!({
+                "decision_id": "d-outside", "approve": true,
+                "policy_path": policy_path, "store_path": db,
+            }),
+        );
+
+        fenced.assert_untouched(&answer);
+        assert!(refused, "{name}: {answer}");
+        assert!(answer.contains("approval refused"), "{name}: {answer}");
+    }
+}
+
+#[test]
+fn a_relative_playbook_over_mcp_starts_at_the_workspace() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let (db, policy_path) = approvable_decision(dir.path());
+    let hash = tumult_autopilot::policy_hash(&std::fs::read_to_string(&policy_path).unwrap());
+    tumult_lake::AnalyticsStore::open(&db)
+        .unwrap()
+        .insert_autopilot_decision(&decision_bound(
+            "d-relative",
+            "propose",
+            "playbook.toon",
+            &hash,
+        ))
+        .unwrap();
+
+    let (answer, refused) = over_mcp(
+        dir.path(),
+        "tumult_autopilot_respond",
+        serde_json::json!({
+            "decision_id": "d-relative", "approve": true,
+            "policy_path": policy_path, "store_path": db,
+        }),
+    );
+
+    assert!(!refused, "{answer}");
+    assert!(
+        answer.contains("ran playbook.toon -> completed"),
+        "{answer}"
+    );
 }

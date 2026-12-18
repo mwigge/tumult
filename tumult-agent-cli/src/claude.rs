@@ -23,7 +23,9 @@
 
 use std::time::Duration;
 
-use crate::adapter::{snippet, AgentCliAdapter, CliInvocation, CliProbe, PromptRequest, RawOutput};
+use crate::adapter::{
+    snippet, AgentCliAdapter, CliInvocation, CliProbe, PromptRequest, RawOutput, RunFor,
+};
 use crate::error::AgentCliError;
 use crate::{resolver, runner};
 
@@ -36,16 +38,29 @@ const BINARY: &str = "claude";
 const BINARY_ENV_KEY: &str = "CLAUDE_CODE_BIN";
 const INSTALL_HINT: &str = "npm i -g @anthropic-ai/claude-code";
 const AUTH_HINT: &str = "Run: claude auth login or set ANTHROPIC_API_KEY";
+/// What the names of the login and the settings of the CLI begin with.
+const LOGIN: &[&str] = &["ANTHROPIC_", "CLAUDE_"];
 
 /// Non-interactive Claude Code CLI adapter.
 #[derive(Debug, Clone, Copy, Default)]
-pub struct ClaudeCodeAdapter;
+pub struct ClaudeCodeAdapter {
+    run_for: RunFor,
+}
 
 impl ClaudeCodeAdapter {
-    /// Create the adapter.
+    /// Create the adapter for the person who started this process.
     #[must_use]
     pub fn new() -> Self {
-        Self
+        Self::default()
+    }
+
+    /// Create the adapter for the callers of a server (see
+    /// [`RunFor::Server`]).
+    #[must_use]
+    pub fn for_server() -> Self {
+        Self {
+            run_for: RunFor::Server { login: LOGIN },
+        }
     }
 
     fn resolve() -> Option<std::path::PathBuf> {
@@ -77,7 +92,7 @@ impl AgentCliAdapter for ClaudeCodeAdapter {
                  or set {BINARY_ENV_KEY}."
             ));
         };
-        match runner::probe_version(NAME, &bin, PROBE_TIMEOUT) {
+        match runner::probe_version(NAME, &bin, self.run_for, PROBE_TIMEOUT) {
             Err(detail) => CliProbe::not_installed(detail),
             Ok(output) => {
                 // `claude auth status` can be slow (it may touch shared CLI
@@ -135,6 +150,7 @@ impl AgentCliAdapter for ClaudeCodeAdapter {
             stdin: Some(req.prompt.clone()),
             cwd: req.workspace_or_current(),
             env: Vec::new(),
+            run_for: self.run_for,
             timeout: req.timeout,
         })
     }

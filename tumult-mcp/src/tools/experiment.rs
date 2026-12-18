@@ -136,6 +136,28 @@ pub(super) fn journal_error(
     ToolError::Execution(format!("{stage}: {error}"))
 }
 
+/// Refuse to replace a file at `path` that does not read as a `J`, which is
+/// `what`. `force` puts a new journal in the place of an earlier one; it
+/// does not write over an experiment, or any other file a call names.
+pub(super) fn check_replaces<J: serde::de::DeserializeOwned>(
+    path: &Path,
+    what: &str,
+) -> Result<(), ToolError> {
+    if !path.exists() {
+        return Ok(());
+    }
+    let refused = |reason: String| {
+        ToolError::InvalidInput(format!(
+            "{} is not {what}, and force replaces only {what}: {reason}",
+            path.display()
+        ))
+    };
+    let content = std::fs::read_to_string(path).map_err(|e| refused(e.to_string()))?;
+    toon_format::decode_default::<J>(&content)
+        .map(drop)
+        .map_err(|e| refused(e.to_string()))
+}
+
 /// Run an experiment, persist the journal, and ingest it into the analytics
 /// store (mirroring `tumult run`'s journal write + auto-ingest behavior).
 ///
@@ -265,6 +287,9 @@ pub fn run_experiment(request: RunExperimentRequest<'_>) -> Result<StructuredRep
     // One writer per lake, as for `tumult run`: where the journal goes is
     // decided before the journal is reserved and before any step.
     let store = RunStore::decide(request.no_ingest, Path::new(request.store_path))?;
+    if request.force {
+        check_replaces::<tumult_core::types::Journal>(request.journal_path, "a journal")?;
+    }
     let output = JournalOutput::prepare(
         request.journal_path,
         ExistingJournal::replace_if(request.force),

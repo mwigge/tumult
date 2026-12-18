@@ -54,7 +54,8 @@ pub use recommend::{coverage, recommend, RecommendRequest};
 pub use reporting::{compliance, report, trend};
 pub use topology::{compliance_lineage, recommend_injection, topology_import, topology_map};
 pub use validation::{
-    safe_resolve_output_path, safe_resolve_path, validate_action_name, validate_select_only,
+    is_file_of_lake, safe_resolve_output_path, safe_resolve_path, validate_action_name,
+    validate_select_only,
 };
 pub use whoami::whoami;
 

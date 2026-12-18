@@ -48,7 +48,8 @@ mod topology;
 /// Derived from each tool's `read_only_hint` (the source of truth): a tool
 /// whose hint is `true` needs [`Role::Viewer`]; everything else — fault
 /// injection, execution, file writes, agent spawning — needs
-/// [`Role::Operator`]. **Fail-closed**: any tool not listed here (including an
+/// [`Role::Operator`], and the import of a topology [`Role::Admin`].
+/// **Fail-closed**: any tool not listed here (including an
 /// unknown name) requires `Operator`. The `required_roles_match_annotations`
 /// test cross-checks this table against every tool's declared `read_only_hint`,
 /// so the two can never silently diverge.
@@ -86,12 +87,13 @@ pub(crate) fn required_role_for_tool(name: &str) -> Role {
         | "tumult_manual_get"
         | "tumult_manual_plans_list"
         | "tumult_whoami" => Role::Viewer,
+        // As POST /api/topology: the import replaces the declared topology.
+        "tumult_topology_import" => Role::Admin,
         // Operator-only (read_only_hint == false), plus any unknown tool:
         // tumult_run_experiment, tumult_create_experiment, tumult_report,
         // tumult_gameday_run, tumult_gameday_create, tumult_recommend,
-        // tumult_topology_import, tumult_autopilot_run,
-        // tumult_autopilot_respond, tumult_autopilot_export,
-        // tumult_manual_create_draft.
+        // tumult_autopilot_run, tumult_autopilot_respond,
+        // tumult_autopilot_export, tumult_manual_create_draft.
         _ => Role::Operator,
     }
 }
@@ -169,15 +171,27 @@ impl TumultHandler {
     /// Validate and resolve a user-supplied *output* path against the
     /// workspace root. Unlike `resolve_path`, the leaf file may not exist
     /// yet — only the parent directory is canonicalized and containment
-    /// checked (see `tools::safe_resolve_output_path`).
+    /// checked (see `tools::safe_resolve_output_path`). The files of the
+    /// configured lake are refused: a lake may be in the workspace, and no
+    /// tool writes another file there.
     ///
     /// # Errors
     ///
-    /// Returns `CallToolError` if the path escapes the workspace root or
-    /// the resolved path contains non-UTF-8 characters.
+    /// Returns `CallToolError` if the path escapes the workspace root, is
+    /// one of the lake, or contains non-UTF-8 characters once resolved.
     fn resolve_output_path(&self, user_path: &str) -> std::result::Result<String, CallToolError> {
         let resolved = tools::safe_resolve_output_path(&self.workspace_root, user_path)
             .map_err(|e| CallToolError::invalid_arguments("path", Some(e.to_string())))?;
+        let lake = super::schema::default_store_path();
+        if tools::is_file_of_lake(&resolved, std::path::Path::new(&lake)) {
+            return Err(CallToolError::invalid_arguments(
+                "path",
+                Some(format!(
+                    "{} is a file of the lake of the server; choose another path",
+                    resolved.display()
+                )),
+            ));
+        }
         resolved
             .to_str()
             .map(std::string::ToString::to_string)
@@ -412,7 +426,7 @@ impl ServerHandler for TumultHandler {
             "tumult_analyze" => analytics::analyze(self, &params)?,
             "tumult_read_journal" => journal::read_journal(self, &params)?,
             "tumult_list_journals" => journal::list_journals(self, &params)?,
-            "tumult_discover" => meta::discover(),
+            "tumult_discover" => meta::discover(&params)?,
             "tumult_create_experiment" => experiment::create_experiment(self, &params)?,
             "tumult_query_traces" => journal::query_traces(self, &params)?,
             "tumult_store_stats" => analytics::store_stats(self, &params, principal_role)?,
@@ -427,20 +441,28 @@ impl ServerHandler for TumultHandler {
             "tumult_gameday_analyze" => gameday::gameday_analyze(self, &params)?,
             "tumult_gameday_list" => gameday::gameday_list(self, &params)?,
             "tumult_recommend" => analytics::recommend(self, &params)?,
-            "tumult_coverage" => analytics::coverage(self, &params)?,
+            "tumult_coverage" => analytics::coverage(self, &params, principal_role)?,
             "tumult_agentic_list_scenarios" => agentic::agentic_list_scenarios(&params)?,
             "tumult_agentic_smoke" => agentic::agentic_smoke(&params)?,
             "tumult_agentic_run_experiment" => agentic::agentic_run_experiment(&params)?,
-            "tumult_chaosgraph_query" => graph::chaosgraph_query(self, &params)?,
-            "tumult_chaosgraph_neighbors" => graph::chaosgraph_neighbors(self, &params)?,
-            "tumult_chaosgraph_coverage_gaps" => graph::chaosgraph_coverage_gaps(self, &params)?,
+            "tumult_chaosgraph_query" => graph::chaosgraph_query(self, &params, principal_role)?,
+            "tumult_chaosgraph_neighbors" => {
+                graph::chaosgraph_neighbors(self, &params, principal_role)?
+            }
+            "tumult_chaosgraph_coverage_gaps" => {
+                graph::chaosgraph_coverage_gaps(self, &params, principal_role)?
+            }
             "tumult_chaosgraph_cypher" => graph::chaosgraph_cypher(self, &params, principal_role)?,
             "tumult_fault_catalog" => meta::fault_catalog(&params)?,
             "tumult_scaffold_experiment" => experiment::scaffold_experiment(&params)?,
             "tumult_topology_import" => topology::topology_import(self, &params)?,
-            "tumult_topology_map" => topology::topology_map(self, &params)?,
-            "tumult_compliance_lineage" => topology::compliance_lineage(self, &params)?,
-            "tumult_recommend_injection" => topology::recommend_injection(self, &params)?,
+            "tumult_topology_map" => topology::topology_map(self, &params, principal_role)?,
+            "tumult_compliance_lineage" => {
+                topology::compliance_lineage(self, &params, principal_role)?
+            }
+            "tumult_recommend_injection" => {
+                topology::recommend_injection(self, &params, principal_role)?
+            }
             "tumult_autopilot_run" => autopilot::autopilot_run(self, &params)?,
             "tumult_autopilot_status" => {
                 autopilot::autopilot_status(self, &params, principal_role)?
@@ -533,11 +555,15 @@ fn finish_tool_call(
     }
 }
 
+/// The arguments of a call as the tool takes them; a call without
+/// `arguments` gives none. A tool refuses a name it does not know (each
+/// schema has `deny_unknown_fields`): a call that asks for something the
+/// server does not do must not run as if it had not asked.
 fn parse_args<T: serde::de::DeserializeOwned>(
     params: &CallToolRequestParams,
 ) -> std::result::Result<T, CallToolError> {
-    let value = serde_json::to_value(&params.arguments).unwrap_or_default();
-    serde_json::from_value(value)
+    let arguments = params.arguments.clone().unwrap_or_default();
+    serde_json::from_value(serde_json::Value::Object(arguments))
         .map_err(|e| CallToolError::invalid_arguments("parse_args", Some(e.to_string())))
 }
 

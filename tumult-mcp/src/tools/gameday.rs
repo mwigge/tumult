@@ -4,10 +4,12 @@
 use std::fmt::Write as _;
 use std::path::Path;
 
+use tumult_core::types::{DayPlan, GameDay, GameDayJournal, LoadConfig, LoadTool};
+
 use crate::error::ToolError;
 use crate::tools::listing::extract_title;
 use crate::tools::run_store::RunStore;
-use crate::tools::StructuredReport;
+use crate::tools::{safe_resolve_path, StructuredReport};
 
 /// Parameters for [`gameday_create`].
 pub struct GameDayCreateRequest<'a> {
@@ -35,10 +37,16 @@ pub struct GameDayCreateRequest<'a> {
 /// # Errors
 ///
 /// Returns a [`ToolError`] if the load tool or framework is invalid, the
-/// load options make no load a game day file can hold, the file already
-/// exists, or it cannot be written.
+/// load options make no load a game day file can hold, a name or a path
+/// holds a line break, the file already exists, or it cannot be written.
 pub fn gameday_create(request: &GameDayCreateRequest<'_>) -> Result<StructuredReport, ToolError> {
-    use tumult_core::types::{gameday_toon_template, GameDayTemplateSpec, LoadSpec, LoadTool};
+    use tumult_core::types::{gameday_toon_template, GameDayTemplateSpec, LoadSpec};
+
+    check_one_line("name", request.name)?;
+    for experiment in request.experiments {
+        check_one_line("experiments", experiment)?;
+    }
+    check_one_line("load_script", request.load_script.unwrap_or_default())?;
 
     let load_tool = match request.load_tool {
         None | Some("none") => None,
@@ -105,6 +113,18 @@ pub fn gameday_create(request: &GameDayCreateRequest<'_>) -> Result<StructuredRe
     Ok(StructuredReport { text, structured })
 }
 
+/// Refuse a line break, and any other control character, in `text`. A game
+/// day file has one field a line, so a break in a name starts a field that
+/// the caller did not name.
+fn check_one_line(argument: &str, text: &str) -> Result<(), ToolError> {
+    if text.chars().any(char::is_control) {
+        return Err(ToolError::InvalidInput(format!(
+            "{argument} holds a line break or another control character: {text:?}"
+        )));
+    }
+    Ok(())
+}
+
 /// The error of `load_tool`, `load_script` and `load_vus` that make no
 /// load, in the names of the arguments.
 fn load_option_error(error: tumult_core::types::LoadSpecError) -> ToolError {
@@ -123,8 +143,36 @@ fn load_option_error(error: tumult_core::types::LoadSpecError) -> ToolError {
 /// What `tumult_gameday_run` can do about the journal of an earlier run.
 const GAMEDAY_WAYS_OUT: &str = "pass force: true to replace it";
 
-/// Runs a `GameDay` — all experiments under shared load. The journal of an
-/// earlier run is replaced only when `force` is set. `slo_paths` are the
+/// The checks `tumult gameday run` makes of a game day before it reads a
+/// file the day names: each requirement is a known one and the plan is
+/// valid.
+fn check_gameday(gameday: &GameDay) -> Result<(), String> {
+    tumult_core::engine::validate_gameday_requirements(gameday).map_err(|e| e.to_string())?;
+    gameday.plan.as_ref().map_or(Ok(()), DayPlan::check)
+}
+
+/// `load` with its script as the load tool may open it. A k6 script is read
+/// from `workspace` and stays in it. For oha the script is the address to
+/// hit, and it must be one: oha takes options and files in that place too.
+fn checked_load(load: LoadConfig, workspace: &Path) -> Result<LoadConfig, ToolError> {
+    let named = load.script.display().to_string();
+    if load.tool != LoadTool::Oha {
+        let script = safe_resolve_path(workspace, &load.script)
+            .map_err(|e| ToolError::InvalidInput(format!("load script {named}: {e}")))?;
+        return Ok(LoadConfig { script, ..load });
+    }
+    if !named.starts_with("http://") && !named.starts_with("https://") {
+        return Err(ToolError::InvalidInput(format!(
+            "load script {named}: oha needs an http or https address"
+        )));
+    }
+    Ok(load)
+}
+
+/// Runs a `GameDay` — all experiments under shared load. Each experiment
+/// and the load script that the file names must be in `workspace`, links
+/// included. The journal of an earlier run is replaced only when `force` is
+/// set. `slo_paths` are the
 /// SLO files the objectives of its experiments may name. With
 /// `TUMULT_DAEMON_URL` set, each run of the day goes to that daemon, as
 /// `tumult gameday run` stores each of its runs, and the report says how
@@ -137,12 +185,14 @@ const GAMEDAY_WAYS_OUT: &str = "pass force: true to replace it";
 /// # Errors
 ///
 /// Returns a [`ToolError`] if the `GameDay` cannot be read, parsed,
-/// or any experiment fails to execute, if an SLO file cannot be read or an
-/// objective names an SLO that none of `slo_paths` holds, and
+/// or any experiment fails to execute, if its plan or a requirement it names
+/// is not valid, if it names a file outside `workspace`, if an SLO file
+/// cannot be read or an objective names an SLO that none of `slo_paths` holds, and
 /// [`ToolError::AlreadyExists`] for the journal of an earlier run without
 /// `force`, before any experiment runs.
 #[allow(clippy::too_many_lines)] // GameDay orchestration spans load setup, multi-experiment execution, and result aggregation
 pub fn gameday_run(
+    workspace: &Path,
     gameday_path: &str,
     force: bool,
     slo_paths: &[String],
@@ -155,13 +205,18 @@ pub fn gameday_run(
     };
     use tumult_core::journal::{ExistingJournal, JournalOutput};
     use tumult_core::runner::{run_gameday_with_wiring, ExperimentWiring, RunConfig};
-    use tumult_core::types::GameDay;
 
     let path = Path::new(gameday_path);
     let content = std::fs::read_to_string(path)?;
 
-    let gameday: GameDay = toon_format::decode_default(&content)
+    let mut gameday: GameDay = toon_format::decode_default(&content)
         .map_err(|e| ToolError::Parse(format!("failed to parse gameday: {e}")))?;
+    check_gameday(&gameday)
+        .map_err(|e| ToolError::Validation(format!("invalid gameday {}: {e}", path.display())))?;
+    gameday.load = gameday
+        .load
+        .map(|load| checked_load(load, workspace))
+        .transpose()?;
 
     let gameday_dir = path.parent().unwrap_or(Path::new("."));
     let slos = super::experiment::read_slos(slo_paths)?;
@@ -174,11 +229,10 @@ pub fn gameday_run(
     let mut experiments = Vec::new();
     let mut wirings = Vec::new();
     for gd_exp in &gameday.experiments {
-        let exp_path = if gd_exp.path.is_absolute() {
-            gd_exp.path.clone()
-        } else {
-            gameday_dir.join(&gd_exp.path)
-        };
+        let exp_path =
+            safe_resolve_path(workspace, gameday_dir.join(&gd_exp.path)).map_err(|e| {
+                ToolError::InvalidInput(format!("experiment {}: {e}", gd_exp.path.display()))
+            })?;
         let exp_content = std::fs::read_to_string(&exp_path)?;
         let experiment = parse_experiment(&exp_content).map_err(|e| {
             ToolError::Parse(format!("failed to parse {}: {e}", exp_path.display()))
@@ -266,6 +320,9 @@ pub fn gameday_run(
     // The journal of an earlier run is kept unless `force` is set, and the
     // refusal comes before any experiment runs.
     let journal_path = path.with_extension("journal.toon");
+    if force {
+        super::experiment::check_replaces::<GameDayJournal>(&journal_path, "a GameDay journal")?;
+    }
     let journal_output = JournalOutput::prepare(&journal_path, ExistingJournal::replace_if(force))
         .map_err(|e| {
             super::experiment::journal_error(&e, "journal preflight failed", GAMEDAY_WAYS_OUT)
@@ -361,8 +418,6 @@ pub fn gameday_run(
 ///
 /// Returns a [`ToolError`] if the journal cannot be read or parsed.
 pub fn gameday_analyze(gameday_path: &str) -> Result<String, ToolError> {
-    use tumult_core::types::GameDayJournal;
-
     let path = Path::new(gameday_path);
     let journal_path = path.with_extension("journal.toon");
     let content = std::fs::read_to_string(&journal_path)?;
@@ -736,6 +791,7 @@ mod tests {
         let out = write_runnable_gameday(dir.path());
 
         let report = gameday_run(
+            dir.path(),
             out.to_str().unwrap(),
             false,
             &[],
@@ -763,6 +819,7 @@ mod tests {
         let dir = TempDir::new().unwrap();
         let out = write_runnable_gameday(dir.path());
         gameday_run(
+            dir.path(),
             out.to_str().unwrap(),
             false,
             &[],
@@ -794,6 +851,7 @@ mod tests {
     #[test]
     fn gameday_run_missing_file_is_an_io_error() {
         let err = gameday_run(
+            Path::new("/nonexistent"),
             "/nonexistent/unit-gd.gameday.toon",
             false,
             &[],
@@ -809,6 +867,7 @@ mod tests {
         let out = dir.path().join("bad.gameday.toon");
         std::fs::write(&out, "title: [unterminated").unwrap();
         let err = gameday_run(
+            dir.path(),
             out.to_str().unwrap(),
             false,
             &[],
@@ -828,13 +887,16 @@ mod tests {
         let experiments = vec!["no-such-experiment.toon".to_string()];
         gameday_create(&create_request(&out, &experiments, None, None)).unwrap();
         let err = gameday_run(
+            dir.path(),
             out.to_str().unwrap(),
             false,
             &[],
             Path::new("unused.duckdb"),
         )
         .expect_err("a missing experiment file must fail");
-        assert!(matches!(err, ToolError::Io(_)), "got: {err}");
+        let msg = err.to_string();
+        assert!(msg.contains("experiment no-such-experiment.toon"), "{msg}");
+        assert!(msg.contains("No such file"), "{msg}");
     }
 
     #[test]
@@ -845,6 +907,7 @@ mod tests {
         let experiments = vec!["broken.toon".to_string()];
         gameday_create(&create_request(&out, &experiments, None, None)).unwrap();
         let err = gameday_run(
+            dir.path(),
             out.to_str().unwrap(),
             false,
             &[],
@@ -879,6 +942,7 @@ mod tests {
         gameday_create(&create_request(&out, &experiments, None, None)).unwrap();
 
         let err = gameday_run(
+            dir.path(),
             out.to_str().unwrap(),
             false,
             &[],
@@ -944,6 +1008,7 @@ objective:
         let out = two_step_gameday(dir.path(), &naming_the_slo(dir.path()));
 
         let err = gameday_run(
+            dir.path(),
             out.to_str().unwrap(),
             false,
             &[],
@@ -972,6 +1037,7 @@ objective:
         std::fs::write(&slo_path, SLO).unwrap();
 
         let report = gameday_run(
+            dir.path(),
             out.to_str().unwrap(),
             false,
             &[slo_path.to_str().unwrap().to_string()],
@@ -1007,6 +1073,7 @@ objective:
         env.set("TUMULT_OHA_BINARY", dir.path().join("no-oha"));
 
         let report = gameday_run(
+            dir.path(),
             out.to_str().unwrap(),
             false,
             &[],

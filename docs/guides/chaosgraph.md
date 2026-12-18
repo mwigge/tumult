@@ -221,7 +221,7 @@ with `fits:` says which rule matched. When no plugin fits a service, it
 gets no recommendation. The answer lists it under `no fault in the catalog
 fits` (`no_fit` in JSON) with what was checked.
 
-Over MCP: `tumult_topology_import` (Operator), `tumult_topology_map`,
+Over MCP: `tumult_topology_import` (Admin), `tumult_topology_map`,
 `tumult_compliance_lineage` and `tumult_recommend_injection` (Viewer).
 
 `make demo-topology` runs the whole loop on the demo stack: a green

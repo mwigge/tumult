@@ -55,7 +55,7 @@ SLO = "api-worker-jobs-availability"
 LATENCY_SLO = "api-worker-jobs-latency"
 EXPERIMENT = "/demo/kronika/experiments/api-worker-jobs-slo.toon"
 SLO_FILE = "/demo/kronika/slos/jobs-availability.json"
-JOURNAL = "/journals/api-worker-jobs-slo.journal.toon"
+JOURNAL = "/demo/journals/api-worker-jobs-slo.journal.toon"
 ENVIRONMENT = "demo"
 # Demo Firm, the function of api-worker and the DORA row the run cites
 # (demo/kronika/org.yaml and the regulatory block of the experiment).
