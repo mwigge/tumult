@@ -14,6 +14,8 @@
 //! only.
 #![cfg(target_os = "linux")]
 
+mod policy;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
@@ -182,7 +184,7 @@ impl Scheduled {
             .map(|probe| probe.name.clone())
             .collect();
         Self {
-            provider: ProviderExecutor::new(),
+            provider: policy::experiment_executor(experiment),
             schedule,
             steady_state,
             samples: Mutex::new(Samples::default()),
@@ -366,7 +368,7 @@ fn run_the_jobs_slo_example(sampling: &SamplingConfig) -> Journal {
     let scratch = tempfile::TempDir::new().expect("temp dir");
     let moved = scratch.path().display().to_string();
     let experiment = shipped(JOBS_SLO, &[(KRONIKA_SCRATCH, &moved)]);
-    let executor: Arc<dyn ActivityExecutor> = Arc::new(ProviderExecutor::new());
+    let executor: Arc<dyn ActivityExecutor> = Arc::new(policy::experiment_executor(&experiment));
     let mut controls = ControlRegistry::new();
     for control in &experiment.controls {
         controls.register(Box::new(ProviderControl::new(

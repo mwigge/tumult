@@ -12,6 +12,7 @@
 //! | [`capture_spans`], [`capture_spans_async`] | `otel` | the spans a piece of code finished, isolated per test |
 //! | [`MetricCapture`] | `otel` | a private meter provider whose counters, gauges and histograms can be read back |
 //! | [`action`], [`background_action`], [`minimal_experiment`] | `builders` (default) | experiment fixtures for runner tests |
+//! | [`write_tool_policy`], [`tool_policy_allowing`], [`tool_policy_for`], [`allow_steps_named_by`] | `builders` (default) | a real tool policy file with an exact entry for each `process` step |
 //! | [`recorded::load`] | `recorded` | the telemetry and journals of real runs, put into a store the way the daemon does |
 //! | [`TestCa`] | `tls` | a private CA and a server certificate it signed, made in the test |
 //! | [`sql_corpus::assert_corpus`], [`sql_statements!`](crate::sql_statements!), [`sql_fragment!`](crate::sql_fragment!) | `sql-corpus` | every SQL statement of a crate, prepared on a fresh lake and kept in a file for the linter |
@@ -33,6 +34,8 @@ pub mod recorded;
 pub mod sql_corpus;
 #[cfg(feature = "tls")]
 mod tls;
+#[cfg(feature = "builders")]
+mod tool_policy;
 
 #[cfg(feature = "builders")]
 pub use builders::{action, background_action, minimal_experiment};
@@ -47,3 +50,7 @@ pub use otel::{
 };
 #[cfg(feature = "tls")]
 pub use tls::{TestCa, TestCaFiles};
+#[cfg(feature = "builders")]
+pub use tool_policy::{
+    allow_steps_named_by, providers_of, tool_policy_allowing, tool_policy_for, write_tool_policy,
+};

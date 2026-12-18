@@ -9,13 +9,12 @@ use std::hash::{BuildHasher, BuildHasherDefault, DefaultHasher};
 use tumult_core::engine::{
     build_config_env, build_secret_env, check_definition, flatten_secrets, EngineError,
 };
+use tumult_core::tool_policy::{Rule, ToolPolicy, Verdict};
 use tumult_core::types::{Experiment, Provider};
 use tumult_plugin::arguments::{check_arguments, refuse_operator_settings};
 use tumult_plugin::discovery::DiscoveredPlugin;
 use tumult_plugin::executor::{build_env_vars, check_script_path, validate_arguments};
 use tumult_plugin::native::{NativeArgs, NativeExecutorRegistry};
-
-use crate::ProviderExecutor;
 
 #[cfg(test)]
 mod tests;
@@ -27,12 +26,19 @@ pub enum CheckError {
     Definition(EngineError),
     /// Steps name something this binary cannot run: one line per step.
     CannotRun(Vec<String>),
+    /// The tool policy refuses steps: one line per step.
+    Refused(Vec<String>),
 }
+
+/// How an admin allows one exact `process` step.
+pub const HOW_TO_ALLOW: &str =
+    "An admin allows one exact process step with: tumult tools allow-step <experiment file> <activity name>";
 
 impl std::fmt::Display for CheckError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let faults = match self {
             Self::Definition(error) => return error.fmt(f),
+            Self::Refused(refused) => return write_refused(f, refused),
             Self::CannotRun(faults) => faults,
         };
         if let [fault] = faults.as_slice() {
@@ -48,6 +54,31 @@ impl std::fmt::Display for CheckError {
             faults.join("\n  ")
         )
     }
+}
+
+/// The refusals of the tool policy, one line each, then how an admin
+/// allows a `process` step when one is refused.
+fn write_refused(f: &mut std::fmt::Formatter<'_>, refused: &[String]) -> std::fmt::Result {
+    let steps = if refused.len() == 1 {
+        "1 step is"
+    } else {
+        "steps are"
+    };
+    let count = if refused.len() == 1 {
+        String::new()
+    } else {
+        format!("{} ", refused.len())
+    };
+    write!(
+        f,
+        "{count}{steps} refused by the tool policy:\n  {}",
+        refused.join("\n  ")
+    )?;
+    let process = Rule::ProcessNotListed.to_string();
+    if refused.iter().any(|line| line.ends_with(&process)) {
+        write!(f, "\n{HOW_TO_ALLOW}")?;
+    }
+    Ok(())
 }
 
 impl std::error::Error for CheckError {}
@@ -125,7 +156,7 @@ fn steps_that_cannot_run(
     native: &NativeExecutorRegistry,
     scripts: &[DiscoveredPlugin],
 ) -> Vec<String> {
-    let executor = executor_of(experiment);
+    let injected = injected_names(experiment);
     named_providers(experiment)
         .into_iter()
         .filter_map(|(owner, provider)| {
@@ -141,7 +172,7 @@ fn steps_that_cannot_run(
                     arguments,
                     ..
                 } => {
-                    let arguments = executor.script_arguments(arguments);
+                    let arguments = crate::script_arguments(&injected, arguments);
                     script_fault(scripts, plugin, function, &arguments)
                 }
                 Provider::Process { .. } => None,
@@ -151,11 +182,11 @@ fn steps_that_cannot_run(
         .collect()
 }
 
-/// The executor a run of `experiment` gives its steps, as far as a check
+/// What a run of `experiment` injects into its steps, as far as a check
 /// needs it: a script step gets the names of the configuration and the
 /// secrets of the file as arguments. A check reads the names only, so every
 /// value is empty.
-fn executor_of(experiment: &Experiment) -> ProviderExecutor {
+fn injected_names(experiment: &Experiment) -> HashMap<String, String> {
     let config: HashMap<String, String> = experiment
         .configuration
         .keys()
@@ -171,7 +202,7 @@ fn executor_of(experiment: &Experiment) -> ProviderExecutor {
         .collect();
     let (mut env, _) = build_config_env(&config);
     env.extend(build_secret_env(&flatten_secrets(&secrets)).0);
-    ProviderExecutor::with_injected_env(env)
+    env
 }
 
 /// What stops a native step from starting: its plugin or function is
@@ -246,4 +277,43 @@ fn check_argument_names(
         sorted.into_iter().collect();
     validate_arguments(&ordered)?;
     build_env_vars(&ordered).map(drop)
+}
+
+/// The verdict of `policy` on every step of `experiment`, its values
+/// filled in: the method, the rollbacks, the probes of the steady state,
+/// the guards, the controls and the load. A run whose rollback is refused
+/// does not start either: its fault could not be undone.
+///
+/// The `Ok` holds one line for each step that runs under an entry of the
+/// admin, not as a tool Tumult provides.
+///
+/// # Errors
+///
+/// Returns [`CheckError::Refused`] with one line for each refused step. A
+/// line names the step and the rule, never a value of the step: a filled-in
+/// value can hold a secret.
+pub fn clear_plan(experiment: &Experiment, policy: &ToolPolicy) -> Result<Vec<String>, CheckError> {
+    let plugins = crate::policy::plugins_of(policy);
+    let steps = named_providers(experiment)
+        .into_iter()
+        .map(|(owner, provider)| (owner, crate::policy::judge(policy, &plugins, provider)));
+    let load = experiment
+        .load
+        .as_ref()
+        .map(|load| ("the load".to_string(), policy.judge_load(&load.tool)));
+    let mut refused = Vec::new();
+    let mut admin = Vec::new();
+    for (owner, verdict) in steps.chain(load) {
+        match verdict {
+            Verdict::Refused { rule } => refused.push(format!("{owner}: {rule}")),
+            Verdict::Cleared { admin: Some(entry) } => {
+                admin.push(format!("{owner} runs under {entry}"));
+            }
+            Verdict::Cleared { admin: None } => {}
+        }
+    }
+    if refused.is_empty() {
+        return Ok(admin);
+    }
+    Err(CheckError::Refused(refused))
 }

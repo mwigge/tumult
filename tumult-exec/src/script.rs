@@ -8,15 +8,15 @@ use tokio_util::sync::CancellationToken;
 use tumult_core::runner::ActivityOutcome;
 use tumult_core::sync_bridge::sync_await;
 use tumult_plugin::arguments::arguments_of_a_step;
-use tumult_plugin::discovery::discover_all_report;
+use tumult_plugin::discovery::DiscoveryReport;
 use tumult_plugin::executor::execute_script_until;
 
 use super::{fired, timeout_of};
 
 /// Dispatch a script provider call to the discovered plugin's script.
 ///
-/// The plugin manifest is resolved through the normal discovery search
-/// paths (`./plugins`, `~/.tumult/plugins`, `TUMULT_PLUGIN_PATH`);
+/// The plugin manifest is resolved among `report`, the plugins the tool
+/// policy lets a step run ([`crate::policy::plugins_of`]);
 /// `function` names an entry in its `actions` (falling back to `probes`).
 /// The text values in `arguments` reach the script as `TUMULT_*`
 /// environment variables (`dns_domain` → `TUMULT_DNS_DOMAIN`), as the rules
@@ -34,6 +34,7 @@ use super::{fired, timeout_of};
 /// Panics if called from outside a Tokio multi-threaded runtime context; see
 /// [`sync_await`].
 pub(super) fn execute_script_provider(
+    report: &DiscoveryReport,
     plugin: &str,
     function: &str,
     arguments: &HashMap<String, String>,
@@ -53,7 +54,6 @@ pub(super) fn execute_script_provider(
         }
     };
 
-    let report = discover_all_report();
     let warnings = if report.warnings.is_empty() {
         String::new()
     } else {
@@ -71,7 +71,9 @@ pub(super) fn execute_script_provider(
             success: false,
             output: None,
             error: Some(format!(
-                "unknown script plugin: {plugin} (available: {available}){warnings}"
+                "unknown script plugin: {plugin} (available: {available}){warnings}; \
+                 script plugins load only from the bundled plugin folder and the \
+                 allow_plugins folders of the tool policy"
             )),
             duration_ms: u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX),
         };

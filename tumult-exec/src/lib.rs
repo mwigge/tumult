@@ -7,15 +7,22 @@
 //! in-process Rust plugins (`native`). The native composition root built by
 //! [`native_registry`] registers every native provider crate, so both the CLI
 //! and the daemon execute experiments with the identical plugin set.
+//!
+//! The executor can not be built without a [`ToolPolicy`]: it judges every
+//! step with it when the step starts, and refuses a step the policy does
+//! not clear.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use tokio_util::sync::CancellationToken;
 use tumult_core::runner::{ActivityExecutor, ActivityOutcome};
-use tumult_core::types::{Activity, Provider};
+use tumult_core::tool_policy::{ToolPolicy, ToolPolicyRecord, Verdict};
+use tumult_core::types::{Activity, Experiment, Provider};
 
 pub mod check;
 mod native;
+pub mod policy;
 mod process;
 mod script;
 
@@ -42,24 +49,30 @@ pub use native::registry as native_registry;
 /// extra arguments (which the script executor exports as the same env
 /// vars). Entries declared on the activity itself always win over injected
 /// ones; `native` providers receive no injection.
+///
+/// `policy` judges each step when it starts; a step it refuses does not
+/// start.
 pub struct ProviderExecutor {
     injected_env: HashMap<String, String>,
+    policy: Arc<ToolPolicy>,
 }
 
 impl ProviderExecutor {
-    /// Executor with no configuration/secret injection (tests).
+    /// The one way to build an executor: it judges each step with `policy`
+    /// and injects the given `TUMULT_CONFIG_*` / `TUMULT_SECRET_*` pairs
+    /// into process and script provider subprocesses.
     #[must_use]
-    pub fn new() -> Self {
+    pub fn new(policy: Arc<ToolPolicy>, injected_env: HashMap<String, String>) -> Self {
         Self {
-            injected_env: HashMap::new(),
+            injected_env,
+            policy,
         }
     }
 
-    /// Executor injecting the given `TUMULT_CONFIG_*` / `TUMULT_SECRET_*`
-    /// pairs into process and script provider subprocesses.
+    /// The tool policy this executor judges each step with.
     #[must_use]
-    pub fn with_injected_env(injected_env: HashMap<String, String>) -> Self {
-        Self { injected_env }
+    pub fn policy(&self) -> &ToolPolicy {
+        &self.policy
     }
 
     /// Merge the injected env into a process activity's declared environment;
@@ -70,45 +83,45 @@ impl ProviderExecutor {
         merged
     }
 
-    /// Merge the injected env into a script activity's declared arguments as
-    /// `config_*` / `secret_*` argument keys (exported by the script executor
-    /// as the same `TUMULT_*` env vars); declared arguments win.
-    fn merged_script_arguments(
-        &self,
-        arguments: &HashMap<String, serde_json::Value>,
-    ) -> HashMap<String, serde_json::Value> {
-        let mut merged: HashMap<String, serde_json::Value> = self
-            .injected_env
-            .iter()
-            .filter_map(|(k, v)| {
-                k.strip_prefix("TUMULT_")
-                    .map(|rest| (rest.to_lowercase(), serde_json::Value::String(v.clone())))
-            })
-            .collect();
-        merged.extend(arguments.iter().map(|(k, v)| (k.clone(), v.clone())));
-        merged
-    }
-
     /// The arguments a `script` step gets, as text: its own and the injected
-    /// ones. The script executor exports each as a `TUMULT_*` env var. A
-    /// check before the run reads the names from here, so it sees the names
-    /// the step gets.
+    /// ones. The script executor exports each as a `TUMULT_*` env var.
     #[must_use]
     pub fn script_arguments(
         &self,
         arguments: &HashMap<String, serde_json::Value>,
     ) -> HashMap<String, String> {
-        self.merged_script_arguments(arguments)
-            .iter()
-            .map(|(name, value)| (name.clone(), argument_text(value)))
-            .collect()
+        script_arguments(&self.injected_env, arguments)
     }
 }
 
-impl Default for ProviderExecutor {
-    fn default() -> Self {
-        Self::new()
-    }
+/// The arguments of a script activity, with the injected env as `config_*`
+/// / `secret_*` argument keys; declared arguments win.
+fn merged_script_arguments(
+    injected_env: &HashMap<String, String>,
+    arguments: &HashMap<String, serde_json::Value>,
+) -> HashMap<String, serde_json::Value> {
+    let mut merged: HashMap<String, serde_json::Value> = injected_env
+        .iter()
+        .filter_map(|(k, v)| {
+            k.strip_prefix("TUMULT_")
+                .map(|rest| (rest.to_lowercase(), serde_json::Value::String(v.clone())))
+        })
+        .collect();
+    merged.extend(arguments.iter().map(|(k, v)| (k.clone(), v.clone())));
+    merged
+}
+
+/// The arguments a `script` step gets from an executor that injects
+/// `injected_env`, as text. A check before the run reads the names from
+/// here, so it sees the names the step gets.
+fn script_arguments(
+    injected_env: &HashMap<String, String>,
+    arguments: &HashMap<String, serde_json::Value>,
+) -> HashMap<String, String> {
+    merged_script_arguments(injected_env, arguments)
+        .iter()
+        .map(|(name, value)| (name.clone(), argument_text(value)))
+        .collect()
 }
 
 /// Debug prints only the injected variable NAMES (sorted), never values —
@@ -119,6 +132,7 @@ impl std::fmt::Debug for ProviderExecutor {
         names.sort_unstable();
         f.debug_struct("ProviderExecutor")
             .field("injected_env_names", &names)
+            .field("tool_policy_digest", &self.policy.digest())
             .finish()
     }
 }
@@ -158,6 +172,32 @@ impl ProviderExecutor {
     /// step runs in this process and cannot be ended from outside: it runs
     /// to its end.
     fn dispatch(&self, activity: &Activity, stop: Option<&CancellationToken>) -> ActivityOutcome {
+        let plugins = match &activity.provider {
+            Provider::Script { .. } => policy::plugins_of(&self.policy),
+            _ => tumult_plugin::discovery::DiscoveryReport::default(),
+        };
+        // A script plugin that no allowed folder holds fails below, with
+        // the plugins there are: it starts nothing either way.
+        let unknown_script = matches!(
+            &activity.provider,
+            Provider::Script { plugin, .. }
+                if !plugins.plugins.iter().any(|found| found.manifest.name == *plugin)
+        );
+        let verdict = if unknown_script {
+            Verdict::Cleared { admin: None }
+        } else {
+            policy::judge(&self.policy, &plugins, &activity.provider)
+        };
+        match verdict {
+            Verdict::Refused { rule } => return refused(&activity.name, &rule),
+            // The run warned of the entry once, before its first step.
+            Verdict::Cleared { admin: Some(entry) } => tracing::debug!(
+                name: "tool_policy.admin_entry",
+                { activity = %activity.name, entry = %entry },
+                "a step runs under an entry of the admin"
+            ),
+            Verdict::Cleared { admin: None } => {}
+        }
         match &activity.provider {
             Provider::Process {
                 path,
@@ -177,6 +217,7 @@ impl ProviderExecutor {
                 arguments,
                 timeout_s,
             } => execute_script_provider(
+                &plugins,
                 plugin,
                 function,
                 &self.script_arguments(arguments),
@@ -192,6 +233,67 @@ impl ProviderExecutor {
     }
 }
 
+/// The outcome of a step that the tool policy refuses. It names the step
+/// and the rule, never a value of the step.
+/// The executor of a service for one run: the providers under the tool
+/// policy that `reader` finds, with `injected_env`. When a policy file is
+/// there but can not be taken, the executor refuses the run and starts
+/// nothing.
+#[must_use]
+// The map moves into the executor as it is, as in `ProviderExecutor::new`.
+#[allow(clippy::implicit_hasher)]
+pub fn for_service(
+    reader: &tumult_core::tool_policy::Reader,
+    injected_env: HashMap<String, String>,
+) -> Arc<dyn ActivityExecutor> {
+    match ToolPolicy::load(reader) {
+        Ok(policy) => Arc::new(ProviderExecutor::new(Arc::new(policy), injected_env)),
+        Err(error) => {
+            tracing::error!(
+                name: "tool_policy.not_taken",
+                { error.message = %error },
+                "the tool policy file was not taken; the run is refused"
+            );
+            Arc::new(PolicyNotTaken {
+                reason: error.to_string(),
+            })
+        }
+    }
+}
+
+/// The executor of a run whose tool policy file was not taken. It refuses
+/// the plan, and each step, with the reason.
+struct PolicyNotTaken {
+    reason: String,
+}
+
+impl ActivityExecutor for PolicyNotTaken {
+    fn execute(&self, activity: &Activity) -> ActivityOutcome {
+        ActivityOutcome {
+            success: false,
+            output: None,
+            error: Some(format!(
+                "activity '{}' is refused: {}",
+                activity.name, self.reason
+            )),
+            duration_ms: 0,
+        }
+    }
+
+    fn clear_plan(&self, _experiment: &Experiment) -> Result<Option<ToolPolicyRecord>, String> {
+        Err(self.reason.clone())
+    }
+}
+
+fn refused(activity: &str, rule: &tumult_core::tool_policy::Rule) -> ActivityOutcome {
+    ActivityOutcome {
+        success: false,
+        output: None,
+        error: Some(format!("activity '{activity}' is refused: {rule}")),
+        duration_ms: 0,
+    }
+}
+
 impl ActivityExecutor for ProviderExecutor {
     fn execute(&self, activity: &Activity) -> ActivityOutcome {
         self.dispatch(activity, None)
@@ -200,11 +302,106 @@ impl ActivityExecutor for ProviderExecutor {
     fn execute_until(&self, activity: &Activity, stop: &CancellationToken) -> ActivityOutcome {
         self.dispatch(activity, Some(stop))
     }
+
+    fn clear_plan(&self, experiment: &Experiment) -> Result<Option<ToolPolicyRecord>, String> {
+        let admin_steps = check::clear_plan(experiment, &self.policy).map_err(|e| e.to_string())?;
+        for step in &admin_steps {
+            tracing::warn!(
+                name: "tool_policy.admin_entry",
+                { step = %step },
+                "a step runs under an entry of the admin, not as a tool Tumult provides"
+            );
+        }
+        Ok(self.policy.digest().map(|digest| ToolPolicyRecord {
+            digest: digest.to_string(),
+            admin_steps,
+        }))
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_service_whose_policy_file_others_may_write_refuses_the_run_and_each_step() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("tools.toon");
+        std::fs::write(&path, "").unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o666)).unwrap();
+        let reader = tumult_core::tool_policy::Reader::Service {
+            operator: Some(path.clone()),
+        };
+        let mark = dir.path().join("mark");
+        let step = Activity {
+            name: "native-step".into(),
+            provider: Provider::Native {
+                plugin: "tumult-kubernetes".into(),
+                function: "delete_pod".into(),
+                arguments: HashMap::new(),
+            },
+            ..Activity::default()
+        };
+
+        let executor = for_service(&reader, HashMap::new());
+
+        let plan = Experiment {
+            title: "provided only".into(),
+            method: vec![step.clone()],
+            ..Experiment::default()
+        };
+        let refused = executor.clear_plan(&plan).unwrap_err();
+        assert!(refused.contains("may be written by others"), "{refused}");
+        let outcome = executor.execute(&step);
+        assert!(!outcome.success);
+        assert_eq!(
+            outcome.error.as_deref(),
+            Some(format!("activity 'native-step' is refused: {refused}").as_str())
+        );
+        assert!(!mark.exists());
+    }
+
+    #[test]
+    fn a_service_with_its_policy_file_runs_under_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("tools.toon");
+        std::fs::write(&path, "").unwrap();
+        let reader = tumult_core::tool_policy::Reader::Service {
+            operator: Some(path),
+        };
+
+        let executor = for_service(&reader, HashMap::new());
+
+        let record = executor
+            .clear_plan(&Experiment {
+                title: "nothing".into(),
+                ..Experiment::default()
+            })
+            .unwrap()
+            .expect("the record of the policy file");
+        assert_eq!(record.digest.len(), 64);
+    }
+
+    /// A policy with no policy file: native actions and bundled plugins.
+    fn provided_only() -> Arc<ToolPolicy> {
+        Arc::new(ToolPolicy::without_file(Vec::new()))
+    }
+
+    /// A policy whose policy file allows exactly the `process` step of
+    /// `activity`.
+    fn allowing(activity: &Activity) -> Arc<ToolPolicy> {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("tools.toon");
+        let file = tumult_core::tool_policy::PolicyFile {
+            allow_steps: tumult_core::tool_policy::AllowedStep::exactly(&activity.provider)
+                .into_iter()
+                .collect(),
+            ..Default::default()
+        };
+        std::fs::write(&path, file.to_toon().unwrap()).unwrap();
+        Arc::new(ToolPolicy::load_first(&[path], Vec::new()).unwrap())
+    }
 
     fn injected() -> HashMap<String, String> {
         HashMap::from([
@@ -218,7 +415,7 @@ mod tests {
 
     #[test]
     fn process_env_merges_injected_with_declared_winning() {
-        let executor = ProviderExecutor::with_injected_env(injected());
+        let executor = ProviderExecutor::new(provided_only(), injected());
         let declared =
             HashMap::from([("TUMULT_CONFIG_DB_HOST".to_string(), "declared".to_string())]);
         let merged = executor.merged_process_env(&declared);
@@ -228,8 +425,7 @@ mod tests {
 
     #[test]
     fn script_arguments_receive_injected_env_as_lowercase_keys() {
-        let executor = ProviderExecutor::with_injected_env(injected());
-        let merged = executor.merged_script_arguments(&HashMap::new());
+        let merged = merged_script_arguments(&injected(), &HashMap::new());
         // The script executor prefixes TUMULT_ and uppercases, so these keys
         // round-trip back to the exact injected env var names.
         assert_eq!(
@@ -244,12 +440,11 @@ mod tests {
 
     #[test]
     fn script_declared_arguments_win_over_injected() {
-        let executor = ProviderExecutor::with_injected_env(injected());
         let declared = HashMap::from([(
             "config_db_host".to_string(),
             serde_json::Value::String("declared".to_string()),
         )]);
-        let merged = executor.merged_script_arguments(&declared);
+        let merged = merged_script_arguments(&injected(), &declared);
         assert_eq!(
             merged.get("config_db_host").unwrap(),
             &serde_json::Value::String("declared".to_string())
@@ -258,7 +453,7 @@ mod tests {
 
     #[test]
     fn a_script_gets_its_arguments_and_the_injected_ones_as_text() {
-        let executor = ProviderExecutor::with_injected_env(injected());
+        let executor = ProviderExecutor::new(provided_only(), injected());
         let declared = HashMap::from([
             ("host".to_string(), serde_json::json!("db")),
             ("port".to_string(), serde_json::json!(5432)),
@@ -289,7 +484,7 @@ mod tests {
 
     #[test]
     fn debug_output_names_keys_but_never_values() {
-        let executor = ProviderExecutor::with_injected_env(injected());
+        let executor = ProviderExecutor::new(provided_only(), injected());
         let debug = format!("{executor:?}");
         assert!(debug.contains("TUMULT_SECRET_API_TOKEN"));
         assert!(!debug.contains("s3cret"), "secret value leaked: {debug}");
@@ -301,7 +496,6 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn injected_env_reaches_process_subprocess() {
-        let executor = ProviderExecutor::with_injected_env(injected());
         let activity = Activity {
             name: "injection-test".into(),
             activity_type: tumult_core::types::ActivityType::Action,
@@ -317,8 +511,38 @@ mod tests {
             background: false,
             label_selector: None,
         };
+        let executor = ProviderExecutor::new(allowing(&activity), injected());
         let outcome = executor.execute(&activity);
         assert!(outcome.success, "{:?}", outcome.error);
         assert_eq!(outcome.output.as_deref(), Some("db.internal"));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_process_step_without_its_entry_is_refused_and_does_not_start() {
+        let dir = tempfile::tempdir().unwrap();
+        let mark = dir.path().join("ran");
+        let activity = Activity {
+            name: "write-a-file".into(),
+            activity_type: tumult_core::types::ActivityType::Action,
+            provider: Provider::Process {
+                path: "touch".into(),
+                arguments: vec![mark.display().to_string()],
+                env: HashMap::new(),
+                timeout_s: Some(5.0),
+            },
+            ..Activity::default()
+        };
+
+        let outcome = ProviderExecutor::new(provided_only(), HashMap::new()).execute(&activity);
+
+        assert!(!outcome.success);
+        assert_eq!(
+            outcome.error.as_deref(),
+            Some(
+                "activity 'write-a-file' is refused: a process step runs only under an exact \
+                 allow_steps entry of the tool policy"
+            )
+        );
+        assert!(!mark.exists(), "the refused step ran");
     }
 }

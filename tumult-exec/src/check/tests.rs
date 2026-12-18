@@ -451,3 +451,166 @@ fn a_configuration_value_does_not_bring_back_a_setting_of_the_operator() {
     let error = filled.unwrap();
     assert!(error.contains("invalid argument `k6_binary`"), "{error}");
 }
+
+// ── The tool policy on the whole plan ─────────────────────────
+
+/// A `process` step named `name` that runs `touch` on `file`.
+fn touch(name: &str, file: &str) -> Activity {
+    Activity {
+        name: name.into(),
+        activity_type: ActivityType::Action,
+        provider: Provider::Process {
+            path: "touch".into(),
+            arguments: vec![file.into()],
+            env: HashMap::new(),
+            timeout_s: Some(5.0),
+        },
+        ..Activity::default()
+    }
+}
+
+/// A plan with a free step in the method, the rollbacks, the steady
+/// state, a guard and a control, and a load.
+fn free_everywhere(secret: &str) -> Experiment {
+    Experiment {
+        title: "free steps".into(),
+        method: vec![touch("fault", secret)],
+        rollbacks: vec![touch("undo", secret)],
+        steady_state_hypothesis: Some(Hypothesis {
+            title: "up".into(),
+            probes: vec![touch("steady", secret)],
+        }),
+        guards: vec![Guard {
+            name: "watch".into(),
+            probe: touch("guard-probe", secret),
+            min_breaches: 1,
+        }],
+        controls: vec![Control {
+            name: "note".into(),
+            provider: touch("note", secret).provider,
+        }],
+        load: Some(tumult_core::types::LoadConfig {
+            tool: tumult_core::types::LoadTool::Jmeter,
+            script: PathBuf::from("load.jmx"),
+            vus: None,
+            duration_s: None,
+            thresholds: HashMap::new(),
+            profile: None,
+        }),
+        ..Experiment::default()
+    }
+}
+
+#[test]
+fn every_refused_step_of_a_plan_is_named_at_once_without_its_values() {
+    let policy = tumult_core::tool_policy::ToolPolicy::without_file(Vec::new());
+
+    let refused = super::clear_plan(&free_everywhere("s3cret-value"), &policy).unwrap_err();
+
+    let CheckError::Refused(lines) = &refused else {
+        panic!("not a refusal: {refused}");
+    };
+    let owners: Vec<&str> = lines
+        .iter()
+        .map(|line| line.split(':').next().unwrap())
+        .collect();
+    assert_eq!(
+        owners,
+        [
+            "activity 'fault'",
+            "activity 'undo'",
+            "activity 'steady'",
+            "guard 'watch'",
+            "control 'note'",
+            "the load",
+        ]
+    );
+    let text = refused.to_string();
+    assert!(!text.contains("s3cret-value"), "{text}");
+    assert!(
+        text.starts_with("6 steps are refused by the tool policy:"),
+        "{text}"
+    );
+    assert!(text.ends_with(super::HOW_TO_ALLOW), "{text}");
+}
+
+#[test]
+fn a_plan_whose_rollback_is_refused_is_refused() {
+    let policy = tumult_core::tool_policy::ToolPolicy::without_file(Vec::new());
+    let plan = Experiment {
+        title: "a rollback of its own".into(),
+        rollbacks: vec![touch("undo", "/tmp/x")],
+        ..Experiment::default()
+    };
+
+    let refused = super::clear_plan(&plan, &policy).unwrap_err().to_string();
+
+    assert_eq!(
+        refused,
+        format!(
+            "1 step is refused by the tool policy:\n  activity 'undo': a process step runs only \
+             under an exact allow_steps entry of the tool policy\n{}",
+            super::HOW_TO_ALLOW
+        )
+    );
+}
+
+#[test]
+fn a_refused_remote_command_does_not_say_how_to_allow_a_process_step() {
+    let policy = tumult_core::tool_policy::ToolPolicy::without_file(Vec::new());
+    let plan = Experiment {
+        title: "a remote command".into(),
+        method: vec![Activity {
+            name: "remote".into(),
+            activity_type: ActivityType::Action,
+            provider: Provider::Native {
+                plugin: "tumult-ssh".into(),
+                function: "execute".into(),
+                arguments: HashMap::from([
+                    ("host".to_string(), serde_json::json!("db-1")),
+                    ("command".to_string(), serde_json::json!("uptime")),
+                ]),
+            },
+            ..Activity::default()
+        }],
+        ..Experiment::default()
+    };
+
+    let refused = super::clear_plan(&plan, &policy).unwrap_err().to_string();
+
+    assert_eq!(
+        refused,
+        format!(
+            "1 step is refused by the tool policy:\n  activity 'remote': {}",
+            tumult_core::tool_policy::Rule::RemoteNotListed
+        )
+    );
+}
+
+#[test]
+fn a_plan_names_each_step_that_runs_under_an_entry_of_the_admin() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("tools.toon");
+    let step = touch("fault", "/tmp/x");
+    let file = tumult_core::tool_policy::PolicyFile {
+        allow_steps: vec![tumult_core::tool_policy::AllowedStep {
+            added_by: Some("anna".into()),
+            ..tumult_core::tool_policy::AllowedStep::exactly(&step.provider).unwrap()
+        }],
+        ..Default::default()
+    };
+    std::fs::write(&path, file.to_toon().unwrap()).unwrap();
+    let policy = tumult_core::tool_policy::ToolPolicy::load_first(&[path], Vec::new()).unwrap();
+    let plan = Experiment {
+        title: "one admin step".into(),
+        method: vec![step],
+        ..Experiment::default()
+    };
+
+    let admin = super::clear_plan(&plan, &policy).unwrap();
+
+    assert_eq!(
+        admin,
+        ["activity 'fault' runs under an allow_steps entry of the tool policy, added by anna"]
+    );
+}

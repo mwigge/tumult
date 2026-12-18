@@ -1,0 +1,181 @@
+//! A real tool policy file for tests that run `process` steps.
+//!
+//! The file holds one exact `allow_steps` entry for each `process` step,
+//! the way `tumult tools allow-step` writes it. It allows nothing more.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use tumult_core::tool_policy::{AllowedRemote, AllowedStep, PolicyFile, Reader, ToolPolicy};
+use tumult_core::types::{Experiment, Provider};
+
+/// Every provider of `experiment`: the method, the rollbacks, the steady
+/// state, the guards and the controls.
+#[must_use]
+pub fn providers_of(experiment: &Experiment) -> Vec<Provider> {
+    let probes = experiment
+        .steady_state_hypothesis
+        .iter()
+        .flat_map(|hypothesis| &hypothesis.probes);
+    experiment
+        .method
+        .iter()
+        .chain(&experiment.rollbacks)
+        .chain(probes)
+        .map(|step| step.provider.clone())
+        .chain(
+            experiment
+                .guards
+                .iter()
+                .map(|guard| guard.probe.provider.clone()),
+        )
+        .chain(
+            experiment
+                .controls
+                .iter()
+                .map(|control| control.provider.clone()),
+        )
+        .collect()
+}
+
+/// Write `tools.toon` in `folder` with an exact entry for each `process`
+/// step of `providers`, readable by its owner only, and return its path.
+///
+/// # Panics
+///
+/// Panics when the file can not be written.
+pub fn write_tool_policy<'a>(
+    folder: &Path,
+    providers: impl IntoIterator<Item = &'a Provider>,
+) -> PathBuf {
+    let file = PolicyFile {
+        allow_steps: providers
+            .into_iter()
+            .filter_map(AllowedStep::exactly)
+            .collect(),
+        ..PolicyFile::default()
+    };
+    let path = folder.join("tools.toon");
+    write_private(&path, &file);
+    path
+}
+
+/// The tool policy of a service whose operator file is `tools.toon` in
+/// `folder`, written by [`write_tool_policy`].
+///
+/// # Panics
+///
+/// Panics when the file can not be written or read back.
+#[must_use]
+pub fn tool_policy_allowing<'a>(
+    folder: &Path,
+    providers: impl IntoIterator<Item = &'a Provider>,
+) -> Arc<ToolPolicy> {
+    let path = write_tool_policy(folder, providers);
+    let reader = Reader::Service {
+        operator: Some(path),
+    };
+    Arc::new(ToolPolicy::load(&reader).expect("load the tool policy"))
+}
+
+/// [`tool_policy_allowing`] the `process` steps of `experiment`.
+#[must_use]
+pub fn tool_policy_for(folder: &Path, experiment: &Experiment) -> Arc<ToolPolicy> {
+    tool_policy_allowing(folder, &providers_of(experiment))
+}
+
+/// Add to `<home>/.tumult/tools.toon` an exact entry for each `process`
+/// step and each SSH command of the experiments `args` name (an experiment file, or a game day
+/// file and its experiments, relative to `folder`), filled in with the
+/// `--var` values, the configuration and the secrets as the run fills them
+/// in. This is what an admin of the test does before the command.
+///
+/// # Panics
+///
+/// Panics when the policy file can not be written.
+pub fn allow_steps_named_by(home: &Path, folder: &Path, args: &[&str]) {
+    let vars: HashMap<String, String> = args
+        .windows(2)
+        .filter(|pair| pair[0] == "--var")
+        .filter_map(|pair| pair[1].split_once('='))
+        .map(|(key, value)| (key.to_string(), value.to_string()))
+        .collect();
+    let providers: Vec<Provider> = args
+        .iter()
+        .filter(|arg| Path::new(arg).extension().is_some_and(|ext| ext == "toon"))
+        .flat_map(|arg| experiments_in(&folder.join(arg)))
+        .filter_map(|experiment| filled_in(&experiment, &vars))
+        .flat_map(|experiment| providers_of(&experiment))
+        .collect();
+    let entries: Vec<AllowedStep> = providers.iter().filter_map(AllowedStep::exactly).collect();
+    let remotes: Vec<AllowedRemote> = providers
+        .iter()
+        .filter_map(AllowedRemote::exactly)
+        .collect();
+    if entries.is_empty() && remotes.is_empty() {
+        return;
+    }
+    let path = home.join(".tumult").join("tools.toon");
+    let mut file = std::fs::read(&path)
+        .ok()
+        .and_then(|bytes| PolicyFile::from_bytes(&bytes).ok())
+        .unwrap_or_default();
+    for entry in entries {
+        if !file.allow_steps.contains(&entry) {
+            file.allow_steps.push(entry);
+        }
+    }
+    for entry in remotes {
+        if !file.allow_remote.contains(&entry) {
+            file.allow_remote.push(entry);
+        }
+    }
+    write_private(&path, &file);
+}
+
+/// Write `file` at `path`, readable by its owner only.
+fn write_private(path: &Path, file: &PolicyFile) {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).expect("the folder of the tool policy");
+    }
+    std::fs::write(path, file.to_toon().expect("the tool policy as TOON"))
+        .expect("write the tool policy");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))
+            .expect("the mode of the tool policy");
+    }
+}
+
+/// The experiment at `path`, or each experiment of the game day at
+/// `path`; none when it is neither.
+fn experiments_in(path: &Path) -> Vec<Experiment> {
+    let Ok(text) = std::fs::read_to_string(path) else {
+        return Vec::new();
+    };
+    if let Ok(experiment) = tumult_core::engine::parse_experiment(&text) {
+        return vec![experiment];
+    }
+    let Ok(gameday) = toon_format::decode_default::<tumult_core::types::GameDay>(&text) else {
+        return Vec::new();
+    };
+    let folder = path.parent().unwrap_or(Path::new("."));
+    gameday
+        .experiments
+        .iter()
+        .filter_map(|entry| std::fs::read_to_string(folder.join(&entry.path)).ok())
+        .filter_map(|text| tumult_core::engine::parse_experiment(&text).ok())
+        .collect()
+}
+
+/// `experiment` with `vars`, its configuration and its secrets filled in;
+/// `None` when a value is missing, for the run to say so.
+fn filled_in(experiment: &Experiment, vars: &HashMap<String, String>) -> Option<Experiment> {
+    let config = tumult_core::engine::resolve_config(&experiment.configuration).unwrap_or_default();
+    let secrets = tumult_core::engine::resolve_secrets(&experiment.secrets)
+        .map(|resolved| tumult_core::engine::flatten_secrets(&resolved))
+        .unwrap_or_default();
+    tumult_core::engine::fill_in(experiment.clone(), vars, &config, &secrets).ok()
+}

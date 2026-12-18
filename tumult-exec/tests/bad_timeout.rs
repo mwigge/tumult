@@ -5,6 +5,8 @@
 //! end with a journal, and a guard must not be switched off.
 #![cfg(unix)]
 
+mod policy;
+
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
@@ -17,7 +19,6 @@ use tumult_core::types::{
     Activity, ActivityStatus, ActivityType, Experiment, ExperimentStatus, Guard, Hypothesis,
     Journal, Provider, Tolerance,
 };
-use tumult_exec::ProviderExecutor;
 
 const PLUGIN: &str = "timeout-plugin";
 
@@ -91,7 +92,7 @@ fn quiet_step() -> Activity {
 
 /// Run `experiment` with the real executor, without validating it first.
 fn run(experiment: &Experiment) -> Journal {
-    let executor: Arc<dyn ActivityExecutor> = Arc::new(ProviderExecutor::new());
+    let executor: Arc<dyn ActivityExecutor> = Arc::new(policy::experiment_executor(experiment));
     let sampling = SamplingConfig {
         interval: Duration::from_millis(10),
         max_during_samples: 50,

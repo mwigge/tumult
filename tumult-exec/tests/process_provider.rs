@@ -4,11 +4,12 @@
 //! [`ProviderExecutor`] API with `/bin/sh`, so these tests are Unix-only.
 #![cfg(unix)]
 
+mod policy;
+
 use std::collections::HashMap;
 
-use tumult_core::runner::ActivityExecutor;
+use tumult_core::runner::{ActivityExecutor, ActivityOutcome};
 use tumult_core::types::{Activity, ActivityType, Provider};
-use tumult_exec::ProviderExecutor;
 
 fn process_activity(path: &str, arguments: &[&str], timeout_s: Option<f64>) -> Activity {
     Activity {
@@ -32,12 +33,24 @@ fn sh(command: &str, timeout_s: Option<f64>) -> Activity {
     process_activity("sh", &["-c", command], timeout_s)
 }
 
+/// Run `activity` under a policy file that allows exactly its step.
+fn execute(activity: &Activity) -> ActivityOutcome {
+    policy::executor(&[activity]).execute(activity)
+}
+
+/// [`execute`], ended early when `stop` fires.
+fn execute_until(
+    activity: &Activity,
+    stop: &tokio_util::sync::CancellationToken,
+) -> ActivityOutcome {
+    policy::executor(&[activity]).execute_until(activity, stop)
+}
+
 // ── Async path (a Tokio runtime is current) ─────────────────
 
 #[tokio::test(flavor = "multi_thread")]
 async fn nonexistent_binary_reports_failed_to_execute() {
-    let executor = ProviderExecutor::new();
-    let outcome = executor.execute(&process_activity(
+    let outcome = execute(&process_activity(
         "/nonexistent/tumult-cov-no-such-binary",
         &[],
         Some(5.0),
@@ -56,9 +69,8 @@ async fn nonexistent_binary_reports_failed_to_execute() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn timed_out_process_reports_timeout_quickly() {
-    let executor = ProviderExecutor::new();
     let start = std::time::Instant::now();
-    let outcome = executor.execute(&sh("sleep 30", Some(0.2)));
+    let outcome = execute(&sh("sleep 30", Some(0.2)));
     assert!(!outcome.success);
     let error = outcome.error.expect("timeout must carry an error");
     assert!(error.contains("timed out"), "unexpected error: {error}");
@@ -77,9 +89,8 @@ async fn timed_out_process_group_is_actually_gone() {
     std::fs::create_dir_all(&dir).unwrap();
     let pid_file = dir.join("child.pid");
 
-    let executor = ProviderExecutor::new();
     let command = format!("echo $$ > '{}'; exec sleep 30", pid_file.display());
-    let outcome = executor.execute(&sh(&command, Some(1.0)));
+    let outcome = execute(&sh(&command, Some(1.0)));
     assert!(outcome
         .error
         .as_deref()
@@ -114,8 +125,7 @@ async fn timed_out_process_group_is_actually_gone() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn stderr_is_captured_on_non_zero_exit() {
-    let executor = ProviderExecutor::new();
-    let outcome = executor.execute(&sh("echo out-line; echo err-line >&2; exit 3", Some(5.0)));
+    let outcome = execute(&sh("echo out-line; echo err-line >&2; exit 3", Some(5.0)));
     assert!(!outcome.success);
     assert_eq!(outcome.output.as_deref(), Some("out-line"));
     let error = outcome.error.expect("stderr must be surfaced");
@@ -124,8 +134,7 @@ async fn stderr_is_captured_on_non_zero_exit() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn non_zero_exit_without_stderr_reports_exit_status() {
-    let executor = ProviderExecutor::new();
-    let outcome = executor.execute(&sh("exit 4", Some(5.0)));
+    let outcome = execute(&sh("exit 4", Some(5.0)));
     assert!(!outcome.success);
     assert_eq!(outcome.output, None);
     let error = outcome
@@ -147,7 +156,7 @@ fn sync_fallback_handles_success_failure_timeout_and_spawn_errors() {
                 tokio::runtime::Handle::try_current().is_err(),
                 "this scenario must run without a Tokio runtime"
             );
-            ProviderExecutor::new().execute(&activity)
+            execute(&activity)
         })
         .join()
         .unwrap()
@@ -197,7 +206,7 @@ fn sync_fallback_handles_success_failure_timeout_and_spawn_errors() {
 
 #[test]
 fn unknown_native_plugin_is_a_failed_outcome_not_a_panic() {
-    let executor = ProviderExecutor::default();
+    let executor = policy::executor(&[]);
     let activity = Activity {
         name: "native-test".into(),
         activity_type: ActivityType::Action,
@@ -223,11 +232,10 @@ fn unknown_native_plugin_is_a_failed_outcome_not_a_panic() {
 
 #[cfg(unix)]
 fn assert_descendant_pipe_timeout() {
-    let executor = ProviderExecutor::new();
     let start = std::time::Instant::now();
     // The shell exits immediately. Its child retains stdout/stderr, so a
     // timeout covering only wait() never bounds the subsequent pipe drain.
-    let outcome = executor.execute(&sh("sleep 2 & exit 0", Some(0.1)));
+    let outcome = execute(&sh("sleep 2 & exit 0", Some(0.1)));
     assert!(
         !outcome.success,
         "an inherited pipe must not bypass the execution timeout"
@@ -266,7 +274,7 @@ fn assert_a_stop_ends_the_process() {
     let stop = stop_after(std::time::Duration::from_millis(200));
     let started = std::time::Instant::now();
 
-    let outcome = ProviderExecutor::new().execute_until(&sh("sleep 30", Some(60.0)), &stop);
+    let outcome = execute_until(&sh("sleep 30", Some(60.0)), &stop);
 
     assert!(!outcome.success);
     assert_eq!(
@@ -298,7 +306,7 @@ fn a_stopped_process_takes_its_children_with_it() {
     let command = format!("( sleep 0.6; touch \"{}\" ) & sleep 30", marker.display());
     let stop = stop_after(std::time::Duration::from_millis(200));
 
-    let outcome = ProviderExecutor::new().execute_until(&sh(&command, None), &stop);
+    let outcome = execute_until(&sh(&command, None), &stop);
 
     assert!(!outcome.success);
     // sleep: there is no event for a file that must stay absent; wait past
@@ -311,7 +319,7 @@ fn a_stopped_process_takes_its_children_with_it() {
 fn a_process_that_ends_before_the_stop_keeps_its_outcome() {
     let stop = tokio_util::sync::CancellationToken::new();
 
-    let outcome = ProviderExecutor::new().execute_until(&sh("echo done", Some(10.0)), &stop);
+    let outcome = execute_until(&sh("echo done", Some(10.0)), &stop);
 
     assert!(outcome.success, "{:?}", outcome.error);
     assert_eq!(outcome.output.as_deref(), Some("done"));
@@ -321,7 +329,7 @@ fn a_process_that_ends_before_the_stop_keeps_its_outcome() {
 fn a_timeout_that_comes_before_the_stop_is_still_a_timeout() {
     let stop = tokio_util::sync::CancellationToken::new();
 
-    let outcome = ProviderExecutor::new().execute_until(&sh("sleep 30", Some(0.2)), &stop);
+    let outcome = execute_until(&sh("sleep 30", Some(0.2)), &stop);
 
     assert_eq!(
         outcome.error.as_deref(),
@@ -341,7 +349,7 @@ fn a_process_starts_only_when_no_other_spawn_runs() {
     let step = sh(&format!("touch {}", marker.display()), Some(5.0));
 
     let ran = tumult_core::spawn::alone(|| {
-        let ran = std::thread::spawn(move || ProviderExecutor::new().execute(&step));
+        let ran = std::thread::spawn(move || execute(&step));
         // sleep: there is no event for a file that must stay absent; wait
         // past the time the step would need to start.
         std::thread::sleep(std::time::Duration::from_millis(500));

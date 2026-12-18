@@ -161,9 +161,33 @@ impl Bench {
     }
 }
 
+/// An executor with no policy file, so the tools Tumult provides only:
+/// the native actions and the plugins of the bundled folder that
+/// `TUMULT_PLUGIN_PATH` names. It injects `injected_env`.
+pub fn provided_only(injected_env: HashMap<String, String>) -> ProviderExecutor {
+    let reader = tumult_core::tool_policy::Reader::Service { operator: None };
+    let policy = tumult_core::tool_policy::ToolPolicy::load(&reader).expect("the policy");
+    ProviderExecutor::new(std::sync::Arc::new(policy), injected_env)
+}
+
+/// An executor whose policy file lists `images`, written in the folder of
+/// `bench`, besides the tools Tumult provides.
+pub fn listing_images(bench: &Bench, images: &[&str]) -> ProviderExecutor {
+    let file = tumult_core::tool_policy::PolicyFile {
+        images: images.iter().map(|image| (*image).to_string()).collect(),
+        ..Default::default()
+    };
+    let path = bench.write("tools.toon", &file.to_toon().expect("the policy as TOON"));
+    let reader = tumult_core::tool_policy::Reader::Service {
+        operator: Some(path),
+    };
+    let policy = tumult_core::tool_policy::ToolPolicy::load(&reader).expect("the policy");
+    ProviderExecutor::new(std::sync::Arc::new(policy), HashMap::new())
+}
+
 /// Run one step of a bundled script plugin.
 pub fn script(plugin: &str, function: &str, arguments: &[(&str, &str)]) -> ActivityOutcome {
-    script_with(&ProviderExecutor::new(), plugin, function, arguments)
+    script_with(&provided_only(HashMap::new()), plugin, function, arguments)
 }
 
 /// Run one step of a bundled script plugin with `executor`.
@@ -183,7 +207,7 @@ pub fn script_with(
 
 /// Run one step of a native plugin.
 pub fn native(plugin: &str, function: &str, arguments: &[(&str, &str)]) -> ActivityOutcome {
-    ProviderExecutor::new().execute(&step(Provider::Native {
+    provided_only(HashMap::new()).execute(&step(Provider::Native {
         plugin: plugin.into(),
         function: function.into(),
         arguments: values(arguments),

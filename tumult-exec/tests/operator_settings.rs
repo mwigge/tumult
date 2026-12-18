@@ -11,7 +11,6 @@ use std::collections::HashMap;
 use bench::Bench;
 use tumult_core::engine::{build_config_env, build_secret_env, flatten_secrets};
 use tumult_core::runner::ActivityOutcome;
-use tumult_exec::ProviderExecutor;
 
 /// The actions of `tumult-pumba`: each one can start the Pumba image.
 const PUMBA_ACTIONS: [&str; 10] = [
@@ -147,10 +146,13 @@ fn an_argument_that_names_a_program_or_an_image_is_refused_and_starts_nothing() 
 #[test]
 fn the_operator_names_the_program_or_the_image_in_the_environment() {
     let mut bench = Bench::new();
+    // The image of the operator is not a default of Tumult, so the admin
+    // lists it in the tool policy.
+    let executor = bench::listing_images(&bench, &[IMAGE]);
     for step in steps_that_start_what_an_argument_names(&bench) {
         bench.env.set(step.variable, &step.value);
 
-        let outcome = bench::script(step.plugin, step.function, step.others);
+        let outcome = bench::script_with(&executor, step.plugin, step.function, step.others);
 
         assert!(
             started(&bench),
@@ -186,7 +188,7 @@ fn the_injected_values_of_an_experiment_set_no_operator_setting() {
     let program = bench.plant("planted");
     bench.write("load.js", "");
     let injected = HashMap::from([("TUMULT_K6_BINARY".to_string(), program)]);
-    let executor = ProviderExecutor::with_injected_env(injected);
+    let executor = bench::provided_only(injected);
 
     let outcome = bench::script_with(
         &executor,
@@ -213,7 +215,7 @@ fn a_configuration_value_and_a_secret_set_no_operator_setting() {
     let secrets = HashMap::from([("k6".to_string(), named.clone())]);
     let (mut env, _) = build_config_env(&named);
     env.extend(build_secret_env(&flatten_secrets(&secrets)).0);
-    let executor = ProviderExecutor::with_injected_env(env);
+    let executor = bench::provided_only(env);
 
     let outcome = bench::script_with(
         &executor,
@@ -228,6 +230,45 @@ fn a_configuration_value_and_a_secret_set_no_operator_setting() {
         "a value of the file named the program"
     );
     assert!(bench.calls()[0].starts_with("k6 run "), "k6 did not start");
+}
+
+#[test]
+fn an_image_of_the_operator_that_the_tool_policy_does_not_list_starts_nothing() {
+    let mut bench = Bench::new();
+    let images = steps_that_start_what_an_argument_names(&bench)
+        .into_iter()
+        .filter(|step| step.plugin == "tumult-pumba");
+    let mut started_one = Vec::new();
+    for step in images {
+        bench.env.set(step.variable, &step.value);
+
+        let outcome = bench::script(step.plugin, step.function, step.others);
+
+        let error = outcome.error.as_deref().unwrap_or_default();
+        if started(&bench) || !error.contains("under images in the tool policy") {
+            started_one.push(format!("{}: {outcome:?}", step.function));
+        }
+        bench.env.remove(step.variable);
+    }
+    for (function, variable) in [
+        ("pod_network_latency", "TUMULT_K8S_NETEM_IMAGE"),
+        ("pod_stress", "TUMULT_K8S_STRESS_IMAGE"),
+    ] {
+        bench.env.set(variable, IMAGE);
+
+        let outcome = bench::native(
+            "tumult-kubernetes",
+            function,
+            &[("namespace", "lab"), ("pod", "web-0")],
+        );
+
+        let error = outcome.error.as_deref().unwrap_or_default();
+        if started(&bench) || !error.contains("under images in the tool policy") {
+            started_one.push(format!("{function}: {outcome:?}"));
+        }
+        bench.env.remove(variable);
+    }
+    assert!(started_one.is_empty(), "{}", started_one.join("\n"));
 }
 
 #[test]
