@@ -9,19 +9,15 @@ summary: "Where the Star Map gets its data, what a node and an edge hold, and ho
 # Star Map data
 
 The [Star Map](star-map.md) keeps nothing of its own. Each request builds
-it again from the lake, `org.yaml` and your Kubernetes manifests. This
-page shows what the map is made of and where each part comes from. One
-page for each kind of source says how to update it.
+it from the lake, `org.yaml` and your Kubernetes manifests.
 
 ## The data model
 
 ![The Star Map: twelve node kinds, from org unit to run, and the relations owns, implements, calls, runs_on, measures, tested_by and covers between them](../images/3.0/diagrams/erd-star-map.svg)
 
-Each node has an id of the form `kind:segment`, such as `sys:demo/shop`.
-Each edge has the id `from|rel|to`, such as
-`svc:checkout|calls|svc:ledger`, so ids stay the same from one answer to
-the next. Each kind and relation next to OpenTelemetry, Backstage,
-Dynatrace and the DORA register is in
+A node id is `kind:segment`, such as `sys:demo/shop`; an edge id is
+`from|rel|to`. Ids stay the same from one answer to the next. Each kind
+next to other vocabularies is in
 [Star Map mapping](../reference/star-map-mapping.md).
 
 ## Where each part comes from
@@ -36,8 +32,7 @@ Dynatrace and the DORA register is in
 | Runs, manual records, risk suppressions | `tested_by`, `broke`, evidence counts, risks | [Star Map from runs and records](star-map-evidence.md) |
 | The SLOs of the lake | `slo` nodes and `measures` | [SLIs and SLOs](slis-and-slos.md) |
 
-Each build also works out these from the sources above, so they change
-when their sources do:
+Each build also works out:
 
 | Worked out | From | Shows |
 |---|---|---|
@@ -45,13 +40,12 @@ when their sources do:
 | Concentration | the functions of the register, `implements`, and `calls` to external peers | the `dora` block of an external peer |
 | Possibly the same | the names, Kubernetes deployments and call neighbours of services and external peers | a list in the drawer, and `possibly_same` |
 
-A suggestion, such as `tumult topology suggest` or a pair that is possibly
-the same, changes nothing on the map.
+A suggestion, such as `tumult topology suggest`, changes nothing on the map.
 
 ## What a node holds
 
-`GET /api/starmap` gives every node with every field, so the shape stays
-the same. A field that does not apply is `null`, `0` or empty.
+Every node has every field. A field that does not apply is `null`, `0` or
+empty.
 
 | Field | Type | What it means | Example |
 |---|---|---|---|
@@ -94,9 +88,9 @@ When two sources give the same edge, the first one in this table wins:
 | `evidence` | runs and manual records |
 | `declared` | `org.yaml` (units, assignments and functions), manifests or a topology file |
 
-In the page, hover an edge: its tooltip ends with its source. Click a node
-that only a declaration names: its drawer says "Known from a declaration
-only; not seen in telemetry."
+In the page, the tooltip of an edge ends with its source. The drawer of a
+node only a declaration names says "Known from a declaration only; not
+seen in telemetry."
 
 ## Ask the API
 
@@ -119,25 +113,18 @@ curl -s -H "Authorization: Bearer $TOKEN" \
 
 ## How fresh it is
 
-- The daemon keeps a built map for 30 seconds.
-- A write through the API (a journal import, a manual record, a
-  suppression) clears it, so the next load shows the change. So does a
-  changed `org.yaml`, once the daemon has read it.
-- The page loads the map again every 30 seconds while you can see it, and
-  at once when you press **Refresh**. So a change shows on an open page
-  within a minute.
+| What | When |
+|---|---|
+| The daemon keeps a built map | 30 seconds |
+| A write through the API, or a changed `org.yaml` once read | clears it at once |
+| An open page loads the map again | every 30 seconds, or on **Refresh** |
 
 ## Inside the build
 
 ![C4 component view: readers of spans and peers with their details, runs, the risk scan, the graph tables with the declared topology, the register and every entity of entity events feed the build; the org tree, read again every 60 s, gives the owner rules; then owners, overlays, scope, reach and pairs, focus and budget, and the 30 second cache](../images/3.0/diagrams/c4-3c-star-map-build.svg)
 
-The readers of spans, client spans, runs and entity events take the range.
-The risk scan takes the latest evidence of each system, also from before
-the range. The build makes the nodes and edges, gives each entity its
-owner, adds risks and gaps, and keeps your environments. Last, it counts
-the critical or important functions that reach each external peer, lists
-the nodes that are possibly the same, and folds what is over the budget
-into clusters.
+The readers take the range. The risk scan takes the latest evidence of
+each system, also from before the range.
 
 ## Next
 
