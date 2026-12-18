@@ -8,10 +8,9 @@ summary: "Plan a restore, failover or drill that people run, record it, attach i
 
 # Record a DR exercise by hand
 
-A restore test, a failover drill or a tabletop that people run is a
-manual record. You plan it, record what happened, attach files, and one
-other user signs it off. Once it is submitted, a record of a DR type is a
-DR test like a run: see [Disaster recovery](disaster-recovery.md).
+A restore, failover or drill that people run is a manual record. Once
+submitted, a record of a DR type is a DR test like a run: see
+[Disaster recovery](disaster-recovery.md).
 
 ## How a plan and a record move
 
@@ -39,29 +38,21 @@ stateDiagram-v2
 | Sign-off | `manual_signoffs` | `approved`, `rejected` |
 | Audit trail | `manual_experiment_audit`, `manual_plan_audit` | one row a change, each linked by hash to the one before |
 
-How these tables link is drawn on [Disaster recovery](disaster-recovery.md#the-data-model).
+The links: [Disaster recovery](disaster-recovery.md#the-data-model).
 
 ## The steps
 
-1. **Plan** the exercise with an owner and a due date:
-   `tumult manual plans create --file plan.json`, or **Manual > Plans** in
-   Krönika.
-2. **Record** it once it ran: `tumult manual create --file drill.json`. It
-   is a draft, and you can change it.
-3. **Attach** files as evidence, such as a runbook log:
-   `tumult manual attach <id> failover-log.txt`. Tumult keeps each file by
-   its SHA-256. A file is a PDF, PNG, JPEG, text, CSV or JSON file of at
-   most 25 MB. `--link <url>` attaches a link instead.
-4. **Submit** it: `tumult manual submit <id>`. Now nobody can change it.
-5. **Sign off**: one user who did not enter, edit, submit or attach to the
-   record runs `tumult manual sign-off <id> --approve`, or
-   `--reject --note "<why>"`. One approval verifies the record.
-6. **Verify** it at any time: `tumult manual verify <id>` checks the seal,
-   the audit trail, the sign-offs and the files. It exits `1` when one of
-   them is changed, moved or deleted.
+| # | Step | Command | Rule |
+|---|---|---|---|
+| 1 | Plan | `tumult manual plans create --file plan.json`, or **Manual > Plans** | Needs an owner and a due date |
+| 2 | Record | `tumult manual create --file drill.json` | A draft you can change |
+| 3 | Attach | `tumult manual attach <id> failover-log.txt`, or `--link <url>` | Kept by SHA-256. PDF, PNG, JPEG, text, CSV or JSON, at most 25 MB |
+| 4 | Submit | `tumult manual submit <id>` | Nobody can change it after |
+| 5 | Sign off | `tumult manual sign-off <id> --approve`, or `--reject --note "<why>"` | By a user who did not enter, edit, submit or attach to it. One approval verifies it |
+| 6 | Verify | `tumult manual verify <id>` | Checks the seal, audit trail, sign-offs and files. Exits `1` on a change |
 
-An agent over MCP may draft a record. Only a person submits and signs it.
-The pages of Krönika are in [Manual](../reference/kronika-pages.md#manual).
+An agent over MCP may draft a record; only a person submits and signs it.
+See also [Manual](../reference/kronika-pages.md#manual).
 
 <!-- Screenshot to come: docs/images/3.1.2/screenshots/manual-plans.png, the plans of the Manual page, with config-db yearly failover fulfilled and checkout database backup planned, with its due date. -->
 
@@ -80,8 +71,8 @@ The pages of Krönika are in [Manual](../reference/kronika-pages.md#manual).
 | `interval_days` | days | 1 to 3650. When a record fulfils the plan, a new plan comes back, due this many days after the exercise ran. Without it, no plan comes back | `365` |
 | `rto_target_s`, `rpo_target_s` | seconds | The targets of the exercise | `900`, `60` |
 
-A plan of a DR type also sets the interval of the due register of its
-target: see [The DR page](disaster-recovery.md#the-dr-page).
+A DR plan also sets the due interval of its target: see
+[The DR page](disaster-recovery.md#the-dr-page).
 
 ## The record
 
@@ -113,8 +104,7 @@ A field the API does not know is refused.
 
 ## Worked example: the failover drill of config-db
 
-The docs demo plans a yearly failover of `config-db`, then records the
-drill that fulfils it. The plan, `plan.json`:
+The docs demo plans a failover of `config-db`. `plan.json`:
 
 ```json
 {
@@ -130,7 +120,7 @@ drill that fulfils it. The plan, `plan.json`:
 }
 ```
 
-The record, `drill.json`, cut short to the DR facts and one step:
+`drill.json`, cut short:
 
 ```json
 {
@@ -170,7 +160,6 @@ The record, `drill.json`, cut short to the DR facts and one step:
 }
 ```
 
-What happens next:
 
 | Step | Result |
 |---|---|
@@ -182,8 +171,8 @@ What happens next:
 ![A manual failover drill: the plan it fulfils, its recovery against its targets, steps, actions, the file it holds and its sign-off](../images/3.0/screenshots/manual.png)
 
 The plan has no `interval_days`, so no new plan comes back. The due
-register then counts 365 days from the drill, unless the function of
-`config-db` has a DR test plan with its own interval.
+register counts 365 days from the drill, unless the function has a DR test
+plan with its own interval.
 
 ## Next
 
