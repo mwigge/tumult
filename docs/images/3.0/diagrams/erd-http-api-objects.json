@@ -1,0 +1,506 @@
+{
+  "schema_version": 1,
+  "diagram_type": "erd",
+  "meta": {
+    "title": "The objects of the HTTP API and how they link",
+    "output": "erd-http-api-objects.html",
+    "quality_profile": "showcase",
+    "locale": "en",
+    "repository": {
+      "url": "https://github.com/mwigge/tumult",
+      "revision": "890d93bb2f82e6cac31c95e0eb1664f4267f8a16"
+    }
+  },
+  "layout": {
+    "mode": "grid",
+    "gapX": 72,
+    "gapY": 44
+  },
+  "entities": [
+    {
+      "id": "token",
+      "label": "token",
+      "sublabel": "/api/tokens",
+      "row": 0,
+      "col": 0,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "key": "pk"
+        },
+        {
+          "name": "user_id",
+          "type": "uuid",
+          "key": "fk",
+          "references": "user.id"
+        },
+        {
+          "name": "name",
+          "type": "text"
+        },
+        {
+          "name": "revoked",
+          "type": "bool"
+        },
+        {
+          "name": "expires_at_ns",
+          "type": "ns"
+        }
+      ],
+      "sources": [
+        {
+          "path": "tumult-lake/src/schema/auth.rs",
+          "line": 27,
+          "end_line": 38
+        }
+      ]
+    },
+    {
+      "id": "user",
+      "label": "user",
+      "sublabel": "/api/users",
+      "row": 0,
+      "col": 1,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "key": "pk"
+        },
+        {
+          "name": "username",
+          "type": "text",
+          "key": "uk"
+        },
+        {
+          "name": "role",
+          "type": "viewer..admin"
+        },
+        {
+          "name": "env_scopes",
+          "type": "list"
+        },
+        {
+          "name": "disabled",
+          "type": "bool"
+        }
+      ],
+      "sources": [
+        {
+          "path": "tumult-lake/src/schema/auth.rs",
+          "line": 12,
+          "end_line": 42
+        }
+      ]
+    },
+    {
+      "id": "definition",
+      "label": "definition",
+      "sublabel": "/api/registry",
+      "row": 0,
+      "col": 2,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "key": "pk"
+        },
+        {
+          "name": "name",
+          "type": "text"
+        },
+        {
+          "name": "definition_toon",
+          "type": "text"
+        },
+        {
+          "name": "content_hash",
+          "type": "sha256",
+          "key": "uk"
+        }
+      ],
+      "sources": [
+        {
+          "path": "tumult-lake/src/schema/runs.rs",
+          "line": 19,
+          "end_line": 26
+        }
+      ]
+    },
+    {
+      "id": "schedule",
+      "label": "schedule",
+      "sublabel": "/api/schedules",
+      "row": 0,
+      "col": 3,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "key": "pk"
+        },
+        {
+          "name": "registry_id",
+          "type": "uuid",
+          "key": "fk",
+          "references": "definition.id"
+        },
+        {
+          "name": "interval_s",
+          "type": "int"
+        },
+        {
+          "name": "env",
+          "type": "text"
+        },
+        {
+          "name": "last_run_id",
+          "type": "uuid",
+          "key": "fk",
+          "references": "run.id"
+        }
+      ],
+      "sources": [
+        {
+          "path": "tumult-lake/src/schema/table_stakes.rs",
+          "line": 10,
+          "end_line": 24
+        }
+      ]
+    },
+    {
+      "id": "decision",
+      "label": "approval decision",
+      "sublabel": "approve, reject",
+      "row": 1,
+      "col": 0,
+      "attributes": [
+        {
+          "name": "run_id",
+          "type": "uuid",
+          "key": "fk",
+          "references": "request.run_id"
+        },
+        {
+          "name": "approver",
+          "type": "text"
+        },
+        {
+          "name": "decision",
+          "type": "approved, rejected"
+        },
+        {
+          "name": "note",
+          "type": "text"
+        }
+      ],
+      "sources": [
+        {
+          "path": "tumult-lake/src/schema/runs.rs",
+          "line": 73,
+          "end_line": 87
+        }
+      ]
+    },
+    {
+      "id": "request",
+      "label": "approval request",
+      "sublabel": "/api/approvals",
+      "row": 1,
+      "col": 1,
+      "attributes": [
+        {
+          "name": "run_id",
+          "type": "uuid",
+          "key": [
+            "pk",
+            "fk"
+          ],
+          "references": "run.id"
+        },
+        {
+          "name": "tier",
+          "type": "T1, T2, T3"
+        },
+        {
+          "name": "env",
+          "type": "text"
+        },
+        {
+          "name": "quorum_required",
+          "type": "int"
+        },
+        {
+          "name": "expires_at_ns",
+          "type": "ns"
+        }
+      ],
+      "sources": [
+        {
+          "path": "tumult-lake/src/schema/runs.rs",
+          "line": 58,
+          "end_line": 72
+        }
+      ]
+    },
+    {
+      "id": "run",
+      "label": "run",
+      "sublabel": "/api/runs",
+      "row": 1,
+      "col": 2,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "key": "pk"
+        },
+        {
+          "name": "registry_id",
+          "type": "uuid",
+          "key": "fk",
+          "references": "definition.id"
+        },
+        {
+          "name": "state",
+          "type": "queued..expired"
+        },
+        {
+          "name": "experiment_id",
+          "type": "uuid",
+          "key": "fk",
+          "references": "experiment.experiment_id"
+        },
+        {
+          "name": "gameday_id",
+          "type": "uuid"
+        }
+      ],
+      "sources": [
+        {
+          "path": "tumult-lake/src/schema/runs.rs",
+          "line": 27,
+          "end_line": 38
+        }
+      ]
+    },
+    {
+      "id": "audit",
+      "label": "audit event",
+      "sublabel": "/api/events, webhooks",
+      "row": 1,
+      "col": 3,
+      "attributes": [
+        {
+          "name": "run_id",
+          "type": "uuid",
+          "key": "fk",
+          "references": "run.id"
+        },
+        {
+          "name": "event",
+          "type": "text"
+        },
+        {
+          "name": "actor",
+          "type": "text"
+        },
+        {
+          "name": "new_hash",
+          "type": "sha256"
+        }
+      ],
+      "sources": [
+        {
+          "path": "tumult-lake/src/schema/runs.rs",
+          "line": 39,
+          "end_line": 48
+        }
+      ]
+    },
+    {
+      "id": "experiment",
+      "label": "experiment",
+      "sublabel": "/api/experiments",
+      "row": 2,
+      "col": 1,
+      "attributes": [
+        {
+          "name": "experiment_id",
+          "type": "uuid",
+          "key": "pk"
+        },
+        {
+          "name": "title",
+          "type": "text"
+        },
+        {
+          "name": "status",
+          "type": "completed..halted"
+        },
+        {
+          "name": "test_kind",
+          "type": "chaos, dr, ..."
+        }
+      ],
+      "sources": [
+        {
+          "path": "tumult-lake/src/schema/analytics.rs",
+          "line": 10,
+          "end_line": 19
+        }
+      ]
+    },
+    {
+      "id": "impact",
+      "label": "SLO impact",
+      "sublabel": "evidence.slos",
+      "row": 2,
+      "col": 2,
+      "attributes": [
+        {
+          "name": "experiment_id",
+          "type": "uuid",
+          "key": "fk",
+          "references": "experiment.experiment_id"
+        },
+        {
+          "name": "slo_id",
+          "type": "text",
+          "key": "fk",
+          "references": "slo.slo_id"
+        },
+        {
+          "name": "budget_burned",
+          "type": "share"
+        },
+        {
+          "name": "band_at_start",
+          "type": "room..freeze"
+        }
+      ],
+      "sources": [
+        {
+          "path": "tumult-lake/migrations/V29__service_level_objectives.sql",
+          "line": 33,
+          "end_line": 41
+        }
+      ]
+    },
+    {
+      "id": "slo",
+      "label": "SLO",
+      "sublabel": "/api/slos",
+      "row": 2,
+      "col": 3,
+      "attributes": [
+        {
+          "name": "slo_id",
+          "type": "text",
+          "key": "pk"
+        },
+        {
+          "name": "version",
+          "type": "int",
+          "key": "pk"
+        },
+        {
+          "name": "status",
+          "type": "draft, active, retired"
+        },
+        {
+          "name": "spec_json",
+          "type": "SLO file"
+        }
+      ],
+      "sources": [
+        {
+          "path": "tumult-lake/migrations/V29__service_level_objectives.sql",
+          "line": 13,
+          "end_line": 21
+        }
+      ],
+      "width": 250
+    }
+  ],
+  "relationships": [
+    {
+      "id": "token-user",
+      "from": "token",
+      "to": "user",
+      "fromCardinality": "many",
+      "toCardinality": "one",
+      "label": "acts as"
+    },
+    {
+      "id": "schedule-def",
+      "from": "schedule",
+      "to": "definition",
+      "fromCardinality": "many",
+      "toCardinality": "one",
+      "label": "fires"
+    },
+    {
+      "id": "run-def",
+      "from": "run",
+      "to": "definition",
+      "fromCardinality": "many",
+      "toCardinality": "one",
+      "label": "runs"
+    },
+    {
+      "id": "request-run",
+      "from": "request",
+      "to": "run",
+      "fromCardinality": "one",
+      "toCardinality": "one",
+      "toOptional": false,
+      "fromOptional": true,
+      "label": "gates"
+    },
+    {
+      "id": "decision-run",
+      "from": "decision",
+      "to": "request",
+      "fromCardinality": "many",
+      "toCardinality": "one",
+      "label": "answers"
+    },
+    {
+      "id": "audit-run",
+      "from": "audit",
+      "to": "run",
+      "fromCardinality": "many",
+      "toCardinality": "one",
+      "label": "trail of"
+    },
+    {
+      "id": "run-exp",
+      "from": "run",
+      "to": "experiment",
+      "fromCardinality": "one",
+      "toCardinality": "one",
+      "toOptional": true,
+      "identifying": false,
+      "variant": "dashed",
+      "label": "stores evidence"
+    },
+    {
+      "id": "impact-exp",
+      "from": "impact",
+      "to": "experiment",
+      "fromCardinality": "many",
+      "toCardinality": "one",
+      "label": "cost of"
+    },
+    {
+      "id": "impact-slo",
+      "from": "impact",
+      "to": "slo",
+      "fromCardinality": "many",
+      "toCardinality": "one",
+      "label": "against"
+    }
+  ]
+}

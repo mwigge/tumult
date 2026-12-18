@@ -1449,7 +1449,7 @@ says.
 - Forecast bands of semantic metrics: `GET /api/forecast`.
 - A new org file, for admins: `POST /api/org` checks it and puts it in
   force at once. See
-  [Star Map data](../guides/star-map-data.md#check-a-file-and-load-it-at-once).
+  [Star Map data](../guides/star-map-files.md#check-a-file-and-load-it-at-once).
 - Every other route without a page, such as `GET /api/lake/status` and
   `POST /api/risks/{id}/recommend`, is in the [HTTP API](http-api.md).
 

@@ -7,9 +7,9 @@ summary: "For contributors: where the SQL of the lake lives, bound values, the s
 
 # SQL guide
 
-For contributors. How the code of Tumult reads and writes the lake, and the
-checks that hold it. What the lake is, and how it upgrades, is on
-[The lake and its upgrades](../operate/lake.md).
+For contributors: how the code reads and writes the lake, and the checks
+that hold it. The tables: [What the lake holds](../operate/lake-tables.md).
+Upgrades: [The lake and its upgrades](../operate/lake.md).
 
 ```mermaid
 flowchart LR
@@ -46,13 +46,11 @@ self.conn
     .execute(sql::runs::SET_GAMEDAY, params![gameday_id, run_id])?;
 ```
 
-Some report queries in other crates, such as tumult-compliance and the jobs
-of `tumultd`, are not in a corpus yet.
+Report queries of tumult-compliance and the jobs of `tumultd` are not in a
+corpus yet.
 
 ## Values are always bound
 
-A value from a request, a row or a file is a bound parameter, never part of
-the text.
 
 | Case | How |
 |---|---|
@@ -69,13 +67,13 @@ let env = scope::in_list("target_environment", &scopes, &mut binds);
 // binds: ["prod", "dev"]
 ```
 
-`scripts/check-sql-quoting.py` fails on a value quoted into SQL by hand. It
-runs in CI and in `make precommit`. A file that must write a value as SQL
-text is listed in the script, with its reason.
+`scripts/check-sql-quoting.py` (CI and `make precommit`) fails on a value
+quoted into SQL by hand. An exception is listed in the script with its
+reason.
 
 ## Shared rules of the lake
 
-Each rule lives once, in tumult-lake. Use it; do not write it again.
+Each rule lives once, in tumult-lake. Use it.
 
 | Rule | Use |
 |---|---|
@@ -105,14 +103,13 @@ let verdict = tumult_lake::run_verdict_sql(&tumult_lake::run_outcome_sql("s", "l
 let pass_rate = tumult_lake::run_pass_rate_sql(&verdict);
 ```
 
-Never count `status = 'completed'` over all runs: an aborted run proves
-nothing, so it is not a failure.
+Never count `status = 'completed'` over all runs: an aborted run is not a
+failure.
 
 ## The builder
 
-A reader whose filters or sort a request chooses builds its statement with
-sea-query 1.0. `tumult_lake::query` renders it for DuckDB and binds its
-values.
+A reader whose filters or sort a request chooses uses sea-query 1.0;
+`tumult_lake::query` renders it for DuckDB.
 
 | Item | What it does |
 |---|---|
@@ -121,10 +118,11 @@ values.
 | `query::ilike(expr, pattern)` | `expr ILIKE $n ESCAPE '\'`, with the pattern bound |
 | `query::table(sql, alias)` | Joins a rule of the lake written as a query, such as `RUN_TELEMETRY_SQL`, as a table |
 
-A rule of the lake joins a built statement in parts: `RUN_COMPLETIONS` on
-`run_completion_on_sql`, `RUN_TELEMETRY_SQL` on `run_telemetry_on_sql`,
-and `run_completions_since_sql` through `query::table`. The
-`sql_corpus()` of a built reader renders it with fixed sample filters.
+| Rule of the lake | Joins a built statement by |
+|---|---|
+| `RUN_COMPLETIONS` | `run_completion_on_sql` |
+| `RUN_TELEMETRY_SQL` | `run_telemetry_on_sql` |
+| `run_completions_since_sql` | `query::table` |
 
 From the experiments list (`tumult-api/src/handlers/experiments.rs`), cut
 short:
@@ -145,17 +143,14 @@ statement.limit(LIST_LIMIT);
 Built::select(&statement)
 ```
 
-Every value of a built statement is bound, the time window and the limit
-too. Run it with `reader.query_json_rows_bound(&built.sql, &built.params)`.
-
-**Read a map with a bound key as `map_extract_value(map, $1)`.** The
-builder reads text in square brackets as a quoted name, so `map[$1]` would
-not be a placeholder. `map_extract_value` reads what `map[key]` reads.
+Run it with `reader.query_json_rows_bound(&built.sql, &built.params)`.
+Read a map with a bound key as `map_extract_value(map, $1)`: the builder
+reads `map[$1]` as a quoted name.
 
 ## Add a schema step
 
-A change to the tables is a new step. A step never changes once it
-shipped: its checksum is in the ledger of every lake that ran it.
+A change to the tables is a new step. A shipped step never changes: its
+checksum is in the ledger of every lake that ran it.
 
 ```mermaid
 flowchart TD
@@ -168,48 +163,40 @@ flowchart TD
   bless --> shapes["6. Shape tests:<br/>every shipped lake upgrades"]
 ```
 
-1. Write `tumult-lake/migrations/V29__<name>.sql`: the step name, with `_`
-   for each space. A step that must rewrite data is a Rust function
-   (`Action::Rust`), with every SQL text it runs listed for the checksum.
-2. Add the step to `STEPS` in `tumult-lake/src/migrate/mod.rs`, and raise
-   `CURRENT_SCHEMA_VERSION` in `tumult-lake/src/schema/mod.rs` to its
-   number. A test fails when the two differ, or when a file under
-   `migrations/` is not the SQL of its step.
-3. Pin the checksum of the step in `the_checksum_of_each_step_is_pinned`
-   (`tumult-lake/src/migrate/tests.rs`).
-4. A new table goes into `TABLES` (the portable export) or `EXCLUDED` in
-   `tumult-lake/src/lake.rs`. A test fails on a table that is in neither.
-5. Write the kept files again and read their diff:
+A real step, step 34, has three parts:
 
-   ```sh
-   TUMULT_BLESS=1 cargo test -p tumult-lake --test lake_shapes   # tests/golden/catalog.txt
-   TUMULT_BLESS=1 cargo test -p tumult-lake -- sql_corpus         # tests/golden/sql-corpus.sql
-   ```
+| Part | Where | What it holds |
+|---|---|---|
+| The SQL | `tumult-lake/migrations/V34__slo_band_at_start.sql` | `ALTER TABLE run_slo_impacts ADD COLUMN IF NOT EXISTS band_at_start VARCHAR;`, with a comment that says why |
+| The step | `STEPS` in `tumult-lake/src/migrate/mod.rs` | `number: 34`, `name: "slo band at start"`, the SQL by `include_str!` |
+| The catalog | `tumult-lake/tests/golden/catalog.txt` | The new line `column run_slo_impacts 8 band_at_start VARCHAR NULL`, and `schema_meta version 34` |
 
-   The diff of `tumult-lake/tests/golden/catalog.txt` is the schema change
-   that review reads.
-6. Run `cargo test -p tumult-lake --test lake_shapes`. Each shape in
-   `tumult-lake/tests/shapes` is a lake that a release made. Each must
-   upgrade to the kept catalog and keep its rows. The tests in
-   `tumult-lake/tests/schema_ledger.rs` name the steps a lake runs: add
-   the new one.
+| # | Do | Where | A test fails when |
+|---|---|---|---|
+| 1 | Write the SQL, the name with `_` for each space. A step that rewrites data is `Action::Rust`, with each SQL text listed for the checksum | `tumult-lake/migrations/V35__<name>.sql` | |
+| 2 | Add the step, raise `CURRENT_SCHEMA_VERSION` | `STEPS` in `tumult-lake/src/migrate/mod.rs`, `tumult-lake/src/schema/mod.rs` | The two differ, or a file is not the SQL of its step |
+| 3 | Pin its checksum | `the_checksum_of_each_step_is_pinned` in `tumult-lake/src/migrate/tests.rs` | The checksum changes |
+| 4 | Place a new table | `TABLES` (export) or `EXCLUDED` in `tumult-lake/src/lake.rs` | A table is in neither |
+| 5 | Write the kept files again, read the diff | `tests/golden/catalog.txt`, `tests/golden/sql-corpus.sql` | |
+| 6 | Run the shape tests; add the step to `tumult-lake/tests/schema_ledger.rs` | `tumult-lake/tests/shapes`: one lake a release made | A shipped lake does not upgrade to the catalog or loses rows |
+
+```sh
+TUMULT_BLESS=1 cargo test -p tumult-lake --test lake_shapes   # catalog.txt
+TUMULT_BLESS=1 cargo test -p tumult-lake -- sql_corpus         # sql-corpus.sql
+cargo test -p tumult-lake --test lake_shapes
+```
 
 ## The SQL corpus
 
-tumult-lake, tumult-api and tumult-graph each keep every statement they run
-in `tests/golden/sql-corpus.sql`, under the file and the item that hold it.
+Each crate keeps every statement it runs in `tests/golden/sql-corpus.sql`.
+A test prepares each one on a fresh lake, then compares the text.
 
-- Each file lists its statements in a `sql_corpus()` function, with
-  `tumult_test_utils::sql_statements!`. A builder is listed with fixed
-  sample arguments. A fragment is listed inside a statement with
-  `sql_fragment!`.
-- A test of the crate prepares every statement on a fresh lake, so a wrong
-  table or column fails with the name of its statement. Then it compares
-  the text with the kept file.
-- `.unlinted(reason)` keeps a statement that sqlfluff cannot parse (ATTACH,
-  DETACH, COPY FROM DATABASE, the MAP literal) as comment lines.
-  `.unprepared(reason)` leaves out of the prepare a statement that cannot
-  run on a fresh lake. The reason is written in the kept file.
+| Item | What it does |
+|---|---|
+| `sql_corpus()` with `tumult_test_utils::sql_statements!` | Lists the statements of a file. A builder with fixed sample arguments |
+| `sql_fragment!` | Lists a fragment inside a statement |
+| `.unlinted(reason)` | Keeps a statement sqlfluff cannot parse (ATTACH, DETACH, COPY FROM DATABASE, the MAP literal) as comments |
+| `.unprepared(reason)` | Leaves out of the prepare a statement that cannot run on a fresh lake |
 
 ```sh
 # Write the kept file again, then read the diff before you commit it.
@@ -219,15 +206,13 @@ TUMULT_BLESS=1 cargo test -p tumult-lake -- sql_corpus
 .quality-venv/bin/sqlfluff lint --config .sqlfluff-corpus */tests/golden/sql-corpus.sql
 ```
 
-`.sqlfluff-corpus` uses a placeholder templater that reads both `?` and
-`$1`. A rule the corpus does not follow is left out there, with its reason.
-Keyword names that are API keys, such as `value` and `name`, are allowed
-in that file, never renamed.
+`.sqlfluff-corpus` reads both `?` and `$1`, and lists each rule it leaves
+out with its reason. Keywords that are API keys, such as `value`, are
+allowed.
 
 ## Store errors
 
-A `StoreError` has a kind. Act on the kind, never on the text of the
-message.
+Act on the kind of a `StoreError`, never on its text.
 
 | `StoreErrorKind` | When |
 |---|---|
@@ -256,11 +241,10 @@ match error.kind() {
 }
 ```
 
-The kind of a DuckDB error is read from the start of its message, in one
-place: `DUCKDB_PREFIXES` in `tumult-lake/src/error.rs`. A new message
-there comes with a test in `tumult-lake/tests/store_errors.rs` that makes
-the error happen on a real lake. A failed schema step is a
-`StoreError::Migration` that names the step.
+The kind is read in one place, `DUCKDB_PREFIXES` in
+`tumult-lake/src/error.rs`. A new prefix comes with a test in
+`tumult-lake/tests/store_errors.rs` on a real lake. A failed schema step is
+a `StoreError::Migration` that names it.
 
 ## See also
 

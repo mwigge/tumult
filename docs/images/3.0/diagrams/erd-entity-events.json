@@ -1,0 +1,243 @@
+{
+  "schema_version": 1,
+  "diagram_type": "erd",
+  "meta": {
+    "title": "Entity events: from event to stored entity",
+    "locale": "en",
+    "output": "erd-entity-events.html",
+    "quality_profile": "showcase",
+    "repository": {
+      "url": "https://github.com/mwigge/tumult",
+      "revision": "890d93bb2f82e6cac31c95e0eb1664f4267f8a16"
+    }
+  },
+  "layout": {
+    "mode": "grid",
+    "gapX": 90,
+    "gapY": 60,
+    "entityW": 260
+  },
+  "entities": [
+    {
+      "id": "event",
+      "label": "entity event (OTLP log)",
+      "row": 0,
+      "col": 0,
+      "attributes": [
+        {
+          "name": "kind",
+          "type": "state or delete"
+        },
+        {
+          "name": "entity_type",
+          "type": "k8s.pod"
+        },
+        {
+          "name": "entity_id",
+          "type": "{k8s.pod.uid: a}"
+        },
+        {
+          "name": "description",
+          "type": "{k8s.pod.name: ...}"
+        },
+        {
+          "name": "relationships",
+          "type": "[...]"
+        },
+        {
+          "name": "interval_s",
+          "type": "3600"
+        },
+        {
+          "name": "environment",
+          "type": "from the resource"
+        }
+      ],
+      "sources": [
+        {
+          "path": "tumult-lake/src/entities.rs",
+          "line": 96,
+          "end_line": 128
+        },
+        {
+          "path": "tumult-otlp/src/entity.rs",
+          "line": 398,
+          "end_line": 434
+        }
+      ]
+    },
+    {
+      "id": "versions",
+      "label": "entity_versions (table)",
+      "row": 0,
+      "col": 1,
+      "attributes": [
+        {
+          "name": "entity_key",
+          "type": "k8s.pod|k8s.pod.uid=a",
+          "key": "pk"
+        },
+        {
+          "name": "environment",
+          "type": "prod",
+          "key": "pk"
+        },
+        {
+          "name": "valid_from_ns",
+          "type": "start of this state",
+          "key": "pk"
+        },
+        {
+          "name": "state_hash",
+          "type": "hash of the state"
+        },
+        {
+          "name": "last_seen_ns",
+          "type": "sender clock"
+        },
+        {
+          "name": "last_received_ns",
+          "type": "daemon clock"
+        },
+        {
+          "name": "deleted_at_ns",
+          "type": "set by a delete"
+        },
+        {
+          "name": "wire_form",
+          "type": "spec or legacy"
+        },
+        {
+          "name": "observer",
+          "type": "token:default"
+        }
+      ],
+      "sources": [
+        {
+          "path": "tumult-lake/src/schema/entities.rs",
+          "line": 8,
+          "end_line": 29
+        }
+      ],
+      "width": 300
+    },
+    {
+      "id": "current",
+      "label": "entities_current (view)",
+      "row": 0,
+      "col": 2,
+      "attributes": [
+        {
+          "name": "entity_key",
+          "type": "newest row",
+          "key": [
+            "pk",
+            "fk"
+          ],
+          "references": "versions.entity_key"
+        },
+        {
+          "name": "environment",
+          "type": "prod",
+          "key": "pk"
+        },
+        {
+          "name": "liveness",
+          "type": "live, expired, gone"
+        }
+      ],
+      "sources": [
+        {
+          "path": "tumult-lake/src/schema/entities.rs",
+          "line": 50,
+          "end_line": 83
+        }
+      ]
+    },
+    {
+      "id": "node",
+      "label": "Star Map node",
+      "row": 1,
+      "col": 2,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "host:<host.id>, wl:...",
+          "key": "pk"
+        },
+        {
+          "name": "liveness",
+          "type": "live, expired, gone"
+        }
+      ],
+      "sources": [
+        {
+          "path": "tumult-graph/src/starmap/build.rs",
+          "line": 847,
+          "end_line": 975
+        }
+      ]
+    },
+    {
+      "id": "api",
+      "label": "GET /api/entities",
+      "row": 1,
+      "col": 1,
+      "attributes": [
+        {
+          "name": "entities",
+          "type": "one row each"
+        },
+        {
+          "name": "next_cursor",
+          "type": "the next page"
+        }
+      ],
+      "sources": [
+        {
+          "path": "tumult-api/src/handlers/entities.rs",
+          "line": 345,
+          "end_line": 384
+        }
+      ]
+    }
+  ],
+  "relationships": [
+    {
+      "id": "ev-ver",
+      "from": "event",
+      "to": "versions",
+      "label": "opens or refreshes",
+      "fromCardinality": "many",
+      "toCardinality": "one"
+    },
+    {
+      "id": "ver-cur",
+      "from": "versions",
+      "to": "current",
+      "label": "newest row",
+      "fromCardinality": "many",
+      "toCardinality": "one"
+    },
+    {
+      "id": "cur-node",
+      "from": "current",
+      "to": "node",
+      "label": "drawn as",
+      "fromCardinality": "one",
+      "toCardinality": "one",
+      "identifying": false,
+      "variant": "dashed"
+    },
+    {
+      "id": "cur-api",
+      "from": "current",
+      "to": "api",
+      "label": "listed by",
+      "fromCardinality": "many",
+      "toCardinality": "one",
+      "identifying": false,
+      "variant": "dashed"
+    }
+  ]
+}

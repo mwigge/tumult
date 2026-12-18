@@ -27,7 +27,7 @@ The map now shows what each thing is, and more things.
   namespaces, each with its liveness.
 - **A topology while the daemon runs.** An admin sends a topology file to
   `POST /api/topology`, and the next map shows its services and what they
-  depend on. See [Topology and coverage gaps](star-map-data.md#topology-and-coverage-gaps).
+  depend on. See [Topology and coverage gaps](star-map-files.md#topology-and-coverage-gaps).
 
 ![The drawer of the service checkout: it runs on node-a and node-b, has two IP addresses and two versions, and was reached at checkout.shop.svc:8080](../images/3.0/screenshots/starmap-details-service.png)
 
@@ -53,7 +53,7 @@ org file and your Kubernetes manifests.
 
 A host, a service and an external peer say what they are in the drawer:
 addresses, ports, versions and identifiers. Read
-[What a host, a service and a peer say about themselves](star-map-data.md#what-a-host-a-service-and-a-peer-say-about-themselves).
+[What a host, a service and a peer say about themselves](star-map-telemetry.md#what-a-host-a-service-and-a-peer-say-about-themselves).
 
 A workload joins the map without telemetry when its manifest has the
 naming labels (`resilience.target.system`, `resilience.target.component`,
@@ -148,7 +148,7 @@ stands instead. Some rows show only on some nodes:
 |---|---|---|
 | technology | an external peer | what it is, such as `postgresql` |
 | critical functions | an external peer | how many critical or important functions reach it, and which |
-| host id, host name, IP address, MAC address, architecture, machine type, operating system, OS version, cloud, region, zone | a host | what the description of its entity says. See [what a host says about itself](star-map-data.md#what-a-host-a-service-and-a-peer-say-about-themselves) |
+| host id, host name, IP address, MAC address, architecture, machine type, operating system, OS version, cloud, region, zone | a host | what the description of its entity says. See [what a host says about itself](star-map-telemetry.md#what-a-host-a-service-and-a-peer-say-about-themselves) |
 | version, runs on, IP address, reached at | a service | its `service.version`, the `host.name` and `k8s.pod.ip` on the resource of its spans, and the address and port of its server spans |
 | address, network peer, transport, protocol, database, database instance | an external peer | where its callers reached it, and the database and instance they name |
 | liveness | a workload or a host that entity events report | `live`, `expired` (no report in three report intervals) or `gone` (deleted). The map draws an expired or a gone node dimmed, with a dashed ring |
@@ -164,7 +164,7 @@ verdicts, manual records and findings.
 A database, a broker or a vendor API that your services call, but that
 sends no spans of its own, is an external peer: `ext:<name>`. It sits on
 the ring of workloads, under the service that calls it most.
-[Star Map data](star-map-data.md#calls-to-databases-and-other-peers) says
+[Star Map data](star-map-telemetry.md#calls-to-databases-and-other-peers) says
 which span keys name it.
 
 ![An external peer selected: its drawer shows the technology postgresql and two critical functions that reach it](../images/3.0/screenshots/starmap-ext-peer.png)

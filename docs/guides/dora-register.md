@@ -70,7 +70,7 @@ warns when Annex II does not list an activity for that type.
   register it had. The page shows the state: `ok`, `stale`, `invalid` or
   `none`.
 - Check a file first with `tumult org check`, or load it at once with
-  `POST /api/org`. See [Star Map data](star-map-data.md#check-a-file-and-load-it-at-once).
+  `POST /api/org`. See [Star Map data](star-map-files.md#check-a-file-and-load-it-at-once).
 - Each active function is also an entity on the [Star Map](star-map.md).
 - Under `simplified`, Art. 16 and RTS 2024/1774 replace Arts. 5 to 15.
 
