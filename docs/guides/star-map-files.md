@@ -92,6 +92,25 @@ is an entity on the map, also with no telemetry, and a gap when nothing
 tests it. It needs its legal entity in `legal_entities`, and an `org_unit`
 that is a path of the `nodes`.
 
+This file passes `tumult org check` and `POST /api/org`:
+
+```yaml
+legal_entities:
+  - lei: 529900T8BM49AURSDO55
+    name: Demo Firm
+    profile: simplified
+nodes:
+  - {name: platform, kind: domain}
+  - {name: data-team, parent: platform}
+functions:
+  - id: cif-0002
+    tier: critical
+    org_unit: platform/data-team
+    services: ["message-queue*", queue-archive]
+    test_plan:
+      - {kind: dr, interval_days: 90}
+```
+
 | Key | Example | On the map |
 |---|---|---|
 | `id`, `tier` | `cif-0002`, `important` | the entity `ent:cif-0002` with its tier |

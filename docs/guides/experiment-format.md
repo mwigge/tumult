@@ -186,7 +186,7 @@ tolerance`:
 | The rollbacks | counts a failed rollback |
 
 A failed action in the method ends the run `failed`, yet the steps after
-it and the steady state after the method still run.
+it still run, and so does the steady state after the method.
 
 ## Guards and controls
 
