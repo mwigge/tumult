@@ -351,6 +351,9 @@ async fn serve_on(bound: Bound) -> Result<()> {
 /// configured address: the daemon exports its own telemetry to the
 /// configured gRPC address.
 async fn serve_with(bound: Bound, tool_policy: tumult_core::tool_policy::Reader) -> Result<()> {
+    // A tool policy file the operator names must be there: no other file
+    // takes its place.
+    tool_policy.candidates()?;
     let config = Config::from_env().map_err(anyhow::Error::msg)?;
     // Fail-closed: refuse a token-less OTLP ingest on a network interface.
     config.ensure_ingest_auth().map_err(anyhow::Error::msg)?;
@@ -751,8 +754,9 @@ fn entity_events(config: &Config) -> Option<tumult_ingest::EntityEvents> {
 /// fire.
 fn run_check(reader: tumult_core::tool_policy::Reader) -> tumult_ingest::runs::RunCheck {
     std::sync::Arc::new(move |experiment, vars| {
-        let policy =
-            tumult_core::tool_policy::ToolPolicy::load(&reader).map_err(|e| e.to_string())?;
+        // The log says which file and why; the caller learns only that the
+        // policy was not taken.
+        let policy = tumult_exec::take_policy(&reader)?;
         let discovery = tumult_exec::policy::plugins_of(&policy);
         for warning in &discovery.warnings {
             tracing::warn!(

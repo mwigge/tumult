@@ -371,3 +371,95 @@ async fn an_approved_run_with_a_free_process_step_is_refused_before_its_first_st
     let log = std::fs::read_to_string(dir.path().join("tumultd.log")).expect("the log");
     assert!(log.contains("tool_policy.none"), "{log}");
 }
+
+/// The tool policy file of the operator may be written by others, so it is
+/// not taken. The approved run fails before its first step; what a caller
+/// of the API reads names neither the file nor why.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_policy_file_that_is_not_taken_refuses_the_run_and_the_api_names_no_path() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let lake = dir.path().join("lake.duckdb");
+    let operator = add_user(&lake, "olga", "operator");
+    let admin = add_user(&lake, "root", "admin");
+    allow_the_step(dir.path(), &definition(dir.path()));
+    let tools = dir.path().join("tools.toon");
+    std::fs::set_permissions(&tools, std::fs::Permissions::from_mode(0o666)).expect("a mode");
+    let daemon = Daemon::start(dir.path(), None).await;
+    let id = daemon.ask(&operator, dir.path()).await;
+
+    let (status, approved) = daemon
+        .post(&format!("/api/runs/{id}/approve"), &admin, &json!({}))
+        .await;
+
+    let done = daemon.ended(&operator, &id).await;
+    let said = format!("{approved}{done}");
+    assert_eq!(done["run"]["state"], run_state::FAILED, "{status} {said}");
+    assert!(!dir.path().join(MARK).exists(), "the step ran");
+    assert!(said.contains(tumult_exec::POLICY_NOT_TAKEN), "{said}");
+    for hidden in [tools.display().to_string(), "written by others".into()] {
+        assert!(!said.contains(&hidden), "{said}");
+    }
+    let log = std::fs::read_to_string(dir.path().join("tumultd.log")).expect("the log");
+    assert!(log.contains("tool_policy.not_taken"), "{log}");
+}
+
+/// A tool policy file the operator names must be there: the daemon does
+/// not start without it.
+#[test]
+fn the_daemon_does_not_start_when_the_named_tool_policy_file_is_missing() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    std::fs::create_dir_all(dir.path().join("metrics")).expect("a metrics folder");
+    let missing = dir.path().join("no-such-tools.toon");
+    let log = dir.path().join("tumultd.log");
+    let out = File::create(&log).expect("a log file");
+    let mut process = Command::new(env!("CARGO_BIN_EXE_tumultd"))
+        .arg("serve")
+        .arg("--tool-policy")
+        .arg(&missing)
+        .current_dir(dir.path())
+        .env("HOME", dir.path())
+        .env("TUMULT_LAKE_PATH", dir.path().join("lake.duckdb"))
+        .env("KRONIKA_METRICS_DIR", dir.path().join("metrics"))
+        .env("KRONIKA_LAKE_INTERVAL", "off")
+        .env(
+            "KRONIKA_OTLP_GRPC_ADDR",
+            format!("127.0.0.1:{}", free_port()),
+        )
+        .env(
+            "KRONIKA_OTLP_HTTP_ADDR",
+            format!("127.0.0.1:{}", free_port()),
+        )
+        .env_remove("TUMULT_TOOL_POLICY")
+        .env_remove("KRONIKA_DB")
+        .env_remove("KRONIKA_TLS_CERT")
+        .env_remove("KRONIKA_TLS_KEY")
+        .env_remove("KRONIKA_INGEST_TOKEN")
+        .env_remove("OTEL_EXPORTER_OTLP_ENDPOINT")
+        .env_remove("RUST_LOG")
+        .stdin(std::process::Stdio::null())
+        .stdout(out.try_clone().expect("a log file"))
+        .stderr(out)
+        .spawn()
+        .expect("start tumultd");
+    let deadline = Instant::now() + WITHIN;
+    let ended = loop {
+        if let Some(status) = process.try_wait().expect("the daemon process") {
+            break Some(status);
+        }
+        if Instant::now() > deadline {
+            let _ = process.kill();
+            let _ = process.wait();
+            break None;
+        }
+        // sleep: poll interval of a bounded wait for the daemon to stop.
+        std::thread::sleep(Duration::from_millis(50));
+    };
+
+    let said = std::fs::read_to_string(&log).expect("the log");
+    assert!(
+        ended.is_some_and(|status| !status.success()),
+        "{ended:?} {said}"
+    );
+    assert!(said.contains("does not exist"), "{said}");
+}
