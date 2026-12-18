@@ -16,8 +16,8 @@
     }
 </script>
 
-<label
-    >Plan it fulfils
+<label>
+    Plan it fulfils
     <select value={form.plan_id} onchange={(e) => pick(e.currentTarget.value)}>
         <option value="">no plan</option>
         {#each fits as p (p.id)}

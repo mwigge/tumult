@@ -221,9 +221,9 @@ code, and no lint asks for the safety comment.
 
 | Pin | Images |
 |---|---|
-| By digest | `python:3.12-slim` of the labs and their targets, `alpine:3.20.10` of the SSH test server, the Python base of forecastd |
+| By digest | `python:3.13-slim` of the labs and their targets, `alpine:3.25.0` of the SSH test server, the Python base of forecastd |
 | To a version | `rust:1.92.0-bookworm`, the OpenTelemetry Collector, Jaeger, Grafana, Tempo, Mimir, Loki, Prometheus, Kafka, curl |
-| A tag that moves | `debian:bookworm-slim`, `node:22-bookworm-slim`, `postgres:16-alpine`, `redis:7-alpine`, `mysql:8.0`, `python:3.12-slim` of the OTel example |
+| A tag that moves | `debian:bookworm-slim`, `node:22-bookworm-slim`, `postgres:16-alpine`, `redis:7-alpine`, `mysql:8.0`, `python:3.13-slim` of the OTel example |
 | `latest` | SigNoz in `docker/docker-compose.demo.yml` and `docker/docker-compose.observability.yml`, the Collector in `docker/docker-compose.kronika-collector.yml`, `ghcr.io/mwigge/tumult-mcp` in `docker/docker-compose.tumult.yml`, `ghcr.io/mwigge/tumult` in `deploy/ci/` |
 
 - The images of `tumultd`, forecastd, the Chaos Lab, the demo app and the

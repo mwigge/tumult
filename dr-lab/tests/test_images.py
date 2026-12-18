@@ -69,7 +69,7 @@ def test_the_first_start_script_runs_and_keeps_passwords_off_the_command_line():
 
 def test_the_orders_image_is_pinned_and_runs_as_the_lab_user():
     dockerfile = (ORDERS / "Dockerfile").read_text()
-    assert re.search(r"^FROM python:3\.12-slim@sha256:[0-9a-f]{64}$", dockerfile, re.M)
+    assert re.search(r"^FROM python:3\.13-slim@sha256:[0-9a-f]{64}$", dockerfile, re.M)
     assert "USER 10001:10001" in dockerfile
     requirements = [
         line

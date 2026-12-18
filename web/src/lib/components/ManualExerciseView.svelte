@@ -147,8 +147,8 @@
                     <li>
                         {a.title} <span class="dim">· {a.owner}</span>
                         {#if a.due_at_ns}<span class="dim">
-                                · due {localDay(a.due_at_ns)}</span
-                            >{/if}
+                                · due {localDay(a.due_at_ns)}
+                            </span>{/if}
                         {#if a.ticket}<span class="dim"> · {a.ticket}</span>{/if}
                         {#if a.severity}<Badge kind="finding" value={a.severity} />{/if}
                         {#if a.status}<Badge tone="neutral" label={a.status} />{/if}

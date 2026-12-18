@@ -266,8 +266,9 @@
                         value={UNTAGGED_VALUE}
                         disabled
                         title="telemetry that names no environment; reachable through auto"
-                        >{UNTAGGED}</option
                     >
+                        {UNTAGGED}
+                    </option>
                 {/if}
             </select>
         </div>
@@ -639,9 +640,9 @@
             {:else if !answer.baseline}
                 <span class="muted">Storing needs two versions to compare.</span>
             {/if}
-            <span class="ok-line" data-testid="store-status" role="status" aria-live="polite"
-                >{storeStatus}</span
-            >
+            <span class="ok-line" data-testid="store-status" role="status" aria-live="polite">
+                {storeStatus}
+            </span>
             {#if storeError}
                 <span class="err-line" data-testid="store-error" role="alert">
                     Not stored: {storeError}

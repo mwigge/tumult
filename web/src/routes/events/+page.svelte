@@ -86,11 +86,11 @@
     {:else}
         <table class="data">
             <thead>
-                <tr
-                    ><th>When</th><th>Event</th><th>Definition</th><th>Run</th><th>Actor</th><th
-                        >Detail</th
-                    ></tr
-                >
+                <tr>
+                    <th>When</th><th>Event</th><th>Definition</th><th>Run</th><th>Actor</th><th>
+                        Detail
+                    </th>
+                </tr>
             </thead>
             <tbody>
                 {#each rows as e, i (keys[i])}

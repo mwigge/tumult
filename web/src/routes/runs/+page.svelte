@@ -171,9 +171,9 @@
                     <tr class="clickable" onclick={onRow(() => goto(`/runs/${row.id}`))}>
                         <td><StatusBadge status={row.state} /></td>
                         <td>
-                            <a class="row-link" href="/runs/{row.id}"
-                                >{row.definition_name ?? row.registry_id}</a
-                            >
+                            <a class="row-link" href="/runs/{row.id}">
+                                {row.definition_name ?? row.registry_id}
+                            </a>
                         </td>
                         <td class="mono" style="color: var(--text-dim)">{shortId(row.id)}</td>
                         <td title={fmtTs(row.queued_at_ns)}>{fmtAgo(row.queued_at_ns)}</td>

@@ -161,14 +161,14 @@
                         <td>{s.name}</td>
                         <td>{s.definition_name ?? s.registry_id}</td>
                         <td class="mono">{fmtInterval(s.interval_s)}</td>
-                        <td title={fmtTs(s.next_run_at_ns)}
-                            >{s.enabled ? fmtIn(s.next_run_at_ns) : '—'}</td
-                        >
+                        <td title={fmtTs(s.next_run_at_ns)}>
+                            {s.enabled ? fmtIn(s.next_run_at_ns) : '—'}
+                        </td>
                         <td>
                             {#if s.last_run_id}
-                                <a href="/runs/{s.last_run_id}"
-                                    >{s.last_run_at_ns ? fmtAgo(s.last_run_at_ns) : 'view'}</a
-                                >
+                                <a href="/runs/{s.last_run_id}">
+                                    {s.last_run_at_ns ? fmtAgo(s.last_run_at_ns) : 'view'}
+                                </a>
                             {:else}
                                 <span style="color: var(--text-faint)">never</span>
                             {/if}

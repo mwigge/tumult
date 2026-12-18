@@ -9,7 +9,7 @@ can change one.
 - Pictures: `<name>.svg` next to each source, drawn by
   `scripts/render-diagrams.mjs`. The pages show the SVG.
 - Tools: archify 3.2.0, pinned to one commit of its repository, and
-  Playwright 1.64.0. Both are pinned in `package.json` and
+  Playwright 1.65.2. Both are pinned in `package.json` and
   `package-lock.json` in this folder.
 
 ## Change a diagram

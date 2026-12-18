@@ -35,9 +35,9 @@
     {#if hasPoints(group, objective)}
         <EChart {option} height={180} {id} {label} />
     {:else}
-        <State kind="empty" style="padding: var(--space-5)"
-            >No {NAME[objective]} measured in this period.</State
-        >
+        <State kind="empty" style="padding: var(--space-5)">
+            No {NAME[objective]} measured in this period.
+        </State>
     {/if}
 </div>
 

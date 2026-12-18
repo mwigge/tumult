@@ -23,9 +23,9 @@
     <p>
         {held} of {types.catalogue.length} types hold evidence in the last {types.window_days} days. The
         types are those of
-        <a href={types.source_url} rel="external noopener noreferrer" target="_blank"
-            >DORA {types.cite}</a
-        >.
+        <a href={types.source_url} rel="external noopener noreferrer" target="_blank">
+            DORA {types.cite}
+        </a>.
     </p>
     <table class="data">
         <caption>{types.cite} test types</caption>

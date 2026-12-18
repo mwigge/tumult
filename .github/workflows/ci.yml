@@ -347,7 +347,7 @@ jobs:
       - run: .forecastd-venv/bin/pip install --require-hashes --no-deps -r forecastd/requirements.lock
       - run: .forecastd-venv/bin/pip check
       # The linter is not part of the runtime, so it is not in the lock.
-      - run: .forecastd-venv/bin/pip install --no-deps ruff==0.16.10
+      - run: .forecastd-venv/bin/pip install --no-deps ruff==0.17.6
       - run: .forecastd-venv/bin/ruff check forecastd
       - name: Unit tests
         working-directory: forecastd

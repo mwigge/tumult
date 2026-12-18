@@ -24,9 +24,9 @@
     <div class="label">{label}</div>
     <div class="row">
         <span class="value mono" class:muted>{value}</span>
-        <span class="unknown" class:some={unknown > 0} data-testid="unknown-share"
-            >{unknownLabel(unknown)}</span
-        >
+        <span class="unknown" class:some={unknown > 0} data-testid="unknown-share">
+            {unknownLabel(unknown)}
+        </span>
     </div>
     {#if hint}<div class="hint">{hint}</div>{/if}
 </div>

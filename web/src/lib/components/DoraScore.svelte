@@ -232,9 +232,9 @@
                         No org units on record. Give each function an
                         <span class="mono">org_unit:</span> in org.yaml.
                     {:else}
-                        No functions on record. Declare them under <span class="mono"
-                            >functions:</span
-                        > in org.yaml.
+                        No functions on record. Declare them under <span class="mono">
+                            functions:
+                        </span> in org.yaml.
                     {/if}
                 </State>
             {:else if heatmap}
@@ -356,8 +356,10 @@
                                             class="link mono"
                                             aria-haspopup="dialog"
                                             title="{e.evidence.source} evidence behind {e.cite}"
-                                            onclick={() => (opened = e)}>{e.evidence.id}</button
+                                            onclick={() => (opened = e)}
                                         >
+                                            {e.evidence.id}
+                                        </button>
                                     {:else}–{/if}
                                 </td>
                             </tr>
@@ -457,9 +459,9 @@
                                         {:else}
                                             <td data-figure>
                                                 <span class="mono">{h.index.toFixed(2)}</span>
-                                                <span class="unk"
-                                                    >{unknownLabel(h.unknown_share ?? 1)}</span
-                                                >
+                                                <span class="unk">
+                                                    {unknownLabel(h.unknown_share ?? 1)}
+                                                </span>
                                             </td>
                                         {/if}
                                         <td class="mono">{historyRegisterText(h)}</td>
@@ -474,12 +476,12 @@
                     <tbody>
                         {#each maturity.gates as g (g.level)}
                             <tr>
-                                <td
-                                    >Level {g.level}
-                                    <span class="dim"
-                                        >{maturity.scale.levels[g.level - 1] ?? ''}</span
-                                    ></td
-                                >
+                                <td>
+                                    Level {g.level}
+                                    <span class="dim">
+                                        {maturity.scale.levels[g.level - 1] ?? ''}
+                                    </span>
+                                </td>
                                 <td>
                                     <Badge kind="verdict" value={g.passed ? 'passed' : 'blocked'} />
                                 </td>

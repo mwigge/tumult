@@ -26,14 +26,16 @@
             <button
                 class="btn"
                 aria-label="Remove participant {i + 1}"
-                onclick={() => (rows = rows.filter((_, j) => j !== i))}>×</button
+                onclick={() => (rows = rows.filter((_, j) => j !== i))}
             >
+                ×
+            </button>
         </div>
     {/each}
 {/if}
-<button class="btn add" onclick={() => (rows = [...rows, emptyParticipant()])}
-    >Add participant</button
->
+<button class="btn add" onclick={() => (rows = [...rows, emptyParticipant()])}>
+    Add participant
+</button>
 
 <style>
     .people {

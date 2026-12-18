@@ -165,9 +165,9 @@
                                 />
                             </td>
                             <td class="mono" style="color: var(--text-dim)">{shortId(row.id)}</td>
-                            <td title={new Date(row.started_ns / 1e6).toISOString()}
-                                >{fmtAgo(row.started_ns)}</td
-                            >
+                            <td title={new Date(row.started_ns / 1e6).toISOString()}>
+                                {fmtAgo(row.started_ns)}
+                            </td>
                             <td class="mono">{fmtDuration(experimentDurationNs(row))}</td>
                             <td class="mono" style="color: var(--warn)">{row.faults ?? ''}</td>
                             <td class="mono">{row.target_system ?? '—'}</td>
@@ -176,9 +176,9 @@
                         <tr class="clickable" onclick={onRow(() => goto(`/experiments/${row.id}`))}>
                             <td><StatusBadge status={row.status} /></td>
                             <td>
-                                <a class="row-link" href="/experiments/{row.id}"
-                                    >{row.name ?? '—'}</a
-                                >
+                                <a class="row-link" href="/experiments/{row.id}">
+                                    {row.name ?? '—'}
+                                </a>
                                 {#if row.journal_only}
                                     <Badge
                                         tone="neutral"
@@ -189,9 +189,9 @@
                                 {/if}
                             </td>
                             <td class="mono" style="color: var(--text-dim)">{shortId(row.id)}</td>
-                            <td title={new Date(row.started_ns / 1e6).toISOString()}
-                                >{fmtAgo(row.started_ns)}</td
-                            >
+                            <td title={new Date(row.started_ns / 1e6).toISOString()}>
+                                {fmtAgo(row.started_ns)}
+                            </td>
                             <td class="mono">{fmtDuration(experimentDurationNs(row))}</td>
                             <td class="mono" style="color: var(--warn)">{row.faults ?? ''}</td>
                             <td class="mono">{row.target_system ?? '—'}</td>

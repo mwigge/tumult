@@ -120,16 +120,18 @@
                     </td>
                     <td class="mono nowrap">{at.media_type ?? ''}</td>
                     <td class="mono nowrap">{at.kind === 'file' ? fmtBytes(at.size_bytes) : ''}</td>
-                    <td class="mono nowrap" title={at.file_hash ? `SHA-256 ${at.file_hash}` : null}
-                        >{at.file_hash ? `${at.file_hash.slice(0, 12)}…` : ''}</td
-                    >
+                    <td class="mono nowrap" title={at.file_hash ? `SHA-256 ${at.file_hash}` : null}>
+                        {at.file_hash ? `${at.file_hash.slice(0, 12)}…` : ''}
+                    </td>
                     <td>
                         {#if at.kind === 'file'}
                             <button
                                 class="btn"
                                 aria-label="Download {at.label ?? 'attachment'}"
-                                onclick={() => download(at)}>Download</button
+                                onclick={() => download(at)}
                             >
+                                Download
+                            </button>
                         {/if}
                     </td>
                 </tr>
@@ -140,8 +142,8 @@
 
 {#if canWrite}
     <div class="attach">
-        <label
-            >File to attach
+        <label>
+            File to attach
             <input
                 type="file"
                 bind:this={fileInput}
@@ -153,8 +155,8 @@
     </div>
     {#if takesLinks}
         <div class="attach">
-            <label
-                >Link kind
+            <label>
+                Link kind
                 <select bind:value={linkKind}>
                     <option value="url">url</option>
                     <option value="ticket">ticket</option>

@@ -91,9 +91,9 @@
                                 <tr>
                                     <td>
                                         {#if e.source === 'slo'}
-                                            <a class="mono" href={sloPage(e.evidence_id)}
-                                                >{e.evidence_id}</a
-                                            >
+                                            <a class="mono" href={sloPage(e.evidence_id)}>
+                                                {e.evidence_id}
+                                            </a>
                                         {:else}
                                             <span class="mono">{e.evidence_id}</span>
                                         {/if}
@@ -106,11 +106,11 @@
                                             </div>
                                         {/each}
                                     </td>
-                                    <td
-                                        >{e.source}{e.kind ? ` · ${e.kind}` : ''}{e.exercise_type
+                                    <td>
+                                        {e.source}{e.kind ? ` · ${e.kind}` : ''}{e.exercise_type
                                             ? ` · ${e.exercise_type}`
-                                            : ''}</td
-                                    >
+                                            : ''}
+                                    </td>
                                     <td class="mono">{day(e.at_ns)} ({e.age_days} d)</td>
                                     <td>{e.outcome}</td>
                                     <td class="mono">{pct(e.v)}</td>

@@ -91,9 +91,9 @@
             <b>AI analytics is not configured.</b><br />
             Point tumultd at an OpenAI-compatible endpoint (Ollama works out of the box):<br /><br
             />
-            <code
-                >KRONIKA_LLM_BASE_URL=http://localhost:11434/v1 KRONIKA_LLM_MODEL=qwen2.5:7b tumultd</code
-            ><br /><br />
+            <code>
+                KRONIKA_LLM_BASE_URL=http://localhost:11434/v1 KRONIKA_LLM_MODEL=qwen2.5:7b tumultd
+            </code><br /><br />
             The example questions above are answered from a curated golden bank and work without an LLM
             — try one.
         </State>
@@ -124,8 +124,9 @@
                         <tbody>
                             {#each result.rows as row, i (i)}
                                 <tr>
-                                    {#each columns as c (c)}<td class="mono">{cell(row[c])}</td
-                                        >{/each}
+                                    {#each columns as c (c)}<td class="mono">
+                                            {cell(row[c])}
+                                        </td>{/each}
                                 </tr>
                             {/each}
                         </tbody>
