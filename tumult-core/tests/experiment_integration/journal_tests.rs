@@ -131,3 +131,17 @@ fn journal_serializes_to_toon_and_back() {
     assert_eq!(decoded.status, journal.status);
     assert_eq!(decoded.method_results.len(), journal.method_results.len());
 }
+
+/// An executor that starts no program judges no plan: the journal records
+/// no tool policy, as a journal of an earlier version does.
+#[test]
+fn a_run_with_an_executor_that_starts_no_program_records_no_tool_policy() {
+    let mut exp = experiment_builder();
+    exp.method = vec![action("inject-fault")];
+    let plugin: Arc<dyn ActivityExecutor> = Arc::new(MockPlugin::new());
+    let controls = Arc::new(ControlRegistry::new());
+
+    let journal = run_experiment(&exp, &plugin, &controls, &RunConfig::default()).unwrap();
+
+    assert_eq!(journal.tool_policy, None);
+}

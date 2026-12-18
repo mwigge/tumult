@@ -596,4 +596,41 @@ mod tests {
             "error should keep the namespaced name; got: {err}"
         );
     }
+
+    // ── fill_in ───────────────────────────────────────────────
+
+    #[test]
+    fn fill_in_with_no_values_keeps_a_placeholder_for_the_shell() {
+        let none: HashMap<String, String> = HashMap::new();
+
+        let kept = fill_in(template_experiment("Deploy ${env}"), &none, &none, &none).unwrap();
+
+        assert_eq!(kept.title, "Deploy ${env}");
+    }
+
+    #[test]
+    fn fill_in_with_values_from_any_one_source_fills_each_placeholder() {
+        let none: HashMap<String, String> = HashMap::new();
+        let env: HashMap<String, String> = HashMap::from([("env".into(), "prod".into())]);
+        let region: HashMap<String, String> = HashMap::from([("region".into(), "eu".into())]);
+
+        let by_var = fill_in(template_experiment("Deploy ${env}"), &env, &none, &none).unwrap();
+        let by_config = fill_in(
+            template_experiment("Deploy ${config.region}"),
+            &none,
+            &region,
+            &none,
+        )
+        .unwrap();
+        let by_secret = fill_in(
+            template_experiment("Deploy ${env} ${secrets.region}"),
+            &none,
+            &none,
+            &region,
+        );
+
+        assert_eq!(by_var.title, "Deploy prod");
+        assert_eq!(by_config.title, "Deploy eu");
+        assert!(by_secret.is_err(), "{by_secret:?}");
+    }
 }

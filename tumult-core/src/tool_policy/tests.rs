@@ -593,3 +593,38 @@ fn a_rule_says_what_runs_and_names_no_value_of_the_step() {
         "an allow_steps entry of the tool policy, added by anna"
     );
 }
+
+#[test]
+fn the_bundled_folders_are_those_that_exist_by_their_canonical_path() {
+    let dir = tempfile::tempdir().unwrap();
+    let bundled = dir.path().join("plugins");
+    std::fs::create_dir_all(&bundled).unwrap();
+    let through_a_dot = dir.path().join(".").join("plugins");
+
+    let policy = ToolPolicy::without_file(vec![through_a_dot, dir.path().join("not-there")]);
+
+    assert_eq!(
+        policy.bundled_folders(),
+        [std::fs::canonicalize(&bundled).unwrap()]
+    );
+}
+
+#[test]
+fn a_policy_file_keeps_the_bundled_folders_by_their_canonical_path() {
+    let dir = tempfile::tempdir().unwrap();
+    let bundled = dir.path().join("plugins");
+    std::fs::create_dir_all(&bundled).unwrap();
+    let path = dir.path().join("tools.toon");
+    std::fs::write(&path, "allow_steps[0]:\n").unwrap();
+
+    let policy = ToolPolicy::load_first(
+        &[path],
+        vec![dir.path().join(".").join("plugins"), dir.path().join("not-there")],
+    )
+    .unwrap();
+
+    assert_eq!(
+        policy.bundled_folders(),
+        [std::fs::canonicalize(&bundled).unwrap()]
+    );
+}

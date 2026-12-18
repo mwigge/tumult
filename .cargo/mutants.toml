@@ -44,4 +44,7 @@ exclude_re = [
     # earlier than that reads more days and the same advice, so no test can
     # tell it apart. A later first day reads too few, and a test sees it.
     "tumult-lake/src/slo_daily\\.rs.*replace (\\+ with [-*]|- with /) in Reader::slo_now",
+    # The default verdict of an executor on a plan is `Ok(None)`: the
+    # mutant is the same code.
+    "tumult-core/src/runner/mod\\.rs.*replace ActivityExecutor::clear_plan -> .* with Ok\\(None\\)",
 ]
