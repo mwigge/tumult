@@ -31,30 +31,26 @@ tumult-agentic = { path = "../tumult-agentic" }
 tumult-agent-cli = { path = "../tumult-agent-cli" }
 tumult-intelligence = { path = "../tumult-intelligence" }
 tumult-auth = { path = "../tumult-auth" }
-# The default features of the SDK without `sse`: over HTTP the server speaks
-# Streamable HTTP only.
-rust-mcp-sdk = { workspace = true, features = [
-    "client",
+rmcp = { workspace = true, features = [
     "server",
-    "auth",
-    "macros",
-    "stdio",
-    "streamable-http",
-    "hyper-server",
-    "ssl",
+    "transport-io",
+    "transport-streamable-http-server",
 ] }
-# The HTTP transport serves the SDK's MCP handler behind checks of its own.
+schemars = { workspace = true }
+# The HTTP transport serves the MCP service of the SDK behind checks of its own.
 axum = { workspace = true }
 clap = { workspace = true }
 tokio = { workspace = true }
-tokio-util = { workspace = true }
+# StreamReader: the input of the stdio transport, read on a thread of its own.
+tokio-util = { workspace = true, features = ["io"] }
+# The streams of the session manager, without a feature of its own.
+tokio-stream = { version = "0.1", default-features = false }
 serde = { workspace = true }
 serde_json = { workspace = true }
 toml = { workspace = true }
 toon-format = { workspace = true }
 dirs-next = { workspace = true }
 tracing = { workspace = true }
-async-trait = { workspace = true }
 thiserror = { workspace = true }
 opentelemetry = { workspace = true }
 subtle = { workspace = true }

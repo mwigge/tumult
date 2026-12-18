@@ -145,7 +145,7 @@ the code.
 | Check | Where | What it reads | It fails on |
 |---|---|---|---|
 | Cargo Deny | `.github/workflows/ci.yml` | Advisories, licenses, bans and sources of `Cargo.lock`; advisories of the two demo locks | An advisory that `deny.toml` does not list |
-| npm audit | `.github/workflows/ci.yml`, `.github/workflows/labs.yml`, `.github/workflows/site-preview.yml` | The packages of the web UI, of the lab pages (`chaos-lab/`) and of the diagram tools (`scripts/diagrams/`) | Moderate severity or more |
+| npm audit | `.github/workflows/ci.yml`, `.github/workflows/labs.yml`, `.github/workflows/site-preview.yml` | The packages of the web UI, of the lab pages (`chaos-lab/`), of the diagram tools (`scripts/diagrams/`) and of the MCP conformance suite (`scripts/mcp-conformance/`) | Moderate severity or more |
 | Secret scan | `.github/workflows/security.yml` | gitleaks over the new commits of a pull request or a push; the whole history each week | A finding that `.gitleaks.toml` does not let through |
 | Code scan | `.github/workflows/security.yml` | CodeQL over the Rust, the JavaScript and TypeScript, and the Python | A new alert of high severity in a pull request |
 | Python dependencies | `.github/workflows/security.yml` | pip-audit over every requirements file | An advisory that the job does not ignore with a reason |
@@ -180,7 +180,8 @@ alerts stay in the Security tab of the repository.
 | Listeners | The MCP server refuses to serve HTTP beyond loopback without a token or an auth file. `tumultd` refuses to serve its API beyond loopback while it has no user. On loopback with no auth, every caller has full access | `tumult-mcp/src/server.rs`, `tumultd/src/admin.rs` |
 | TLS | `tumultd` serves TLS when `KRONIKA_TLS_CERT` and `KRONIKA_TLS_KEY` are set. The MCP server has no TLS: put a TLS proxy in front of it | `tumult-ingest/src/config.rs` |
 | Logins | Passwords are hashed with argon2id, and tokens are stored as their SHA-256. After 5 failed logins, one more try is allowed every 10 seconds, per address and user name | `tumult-auth/src/lib.rs`, `tumult-api/src/auth/rate_limit.rs` |
-| MCP roles | A read-only tool needs the viewer role. Every other tool, and any unknown tool name, needs the operator role, and the import of a topology the admin role. A viewer reads only the lake of the server | `tumult-mcp/src/handler/dispatch.rs` |
+| MCP over HTTP | A request to a host name the server does not know is refused, and so is one from a web page of an origin that is not allowed. Where tokens are set, each request needs one. Then the MCP SDK reads it | `tumult-mcp/src/server/http.rs`, `tumult-mcp/src/server/hosts.rs` |
+| MCP roles | The role comes from the token of the request itself, and nothing of it stays on a session. A read-only tool needs the viewer role. Every other tool, and any unknown tool name, needs the operator role, and the import of a topology the admin role. A viewer reads only the lake of the server | `tumult-mcp/src/handler/dispatch.rs` |
 | MCP arguments | A tool refuses an argument it does not know. Over HTTP the rollback strategy `never` and `no_ingest` are refused unless the operator of the server allows them | `tumult-mcp/src/handler/dispatch.rs`, `tumult-mcp/src/server/settings.rs` |
 | MCP paths | A path that a client sends, and each file that a GameDay file or an autopilot policy names, must stay inside the workspace of the server. No tool replaces a file that is not a journal, or a file of the lake | `tumult-mcp/src/tools/validation.rs` |
 | Agent CLIs | An agent CLI that the MCP server starts gets a short list of environment variables, an empty folder and at most 10 minutes. It runs as the user of the server | `tumult-agent-cli/src/runner.rs` |
@@ -208,7 +209,7 @@ code, and no lint asks for the safety comment.
 
 ## Dependencies and releases
 
-- `deny.toml` ignores 11 advisories, each with its reason. Nine say a crate
+- `deny.toml` ignores 10 advisories, each with its reason. Eight say a crate
   is no longer maintained. Two, RUSTSEC-2026-0194 and RUSTSEC-2026-0195,
   are flaws in quick-xml. It comes in through typst, which renders only the
   bundled report templates, so no outside XML reaches it.

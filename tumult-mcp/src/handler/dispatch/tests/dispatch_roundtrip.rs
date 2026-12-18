@@ -206,8 +206,7 @@ async fn call_tool_read_journal_structured_round_trip() {
     let text_json: serde_json::Value =
         serde_json::from_str(&result_text(&result)).expect("json text content");
     assert_eq!(
-        text_json,
-        serde_json::Value::Object(structured.clone()),
+        &text_json, structured,
         "text content must mirror structuredContent"
     );
 
@@ -223,8 +222,8 @@ async fn call_tool_read_journal_structured_round_trip() {
         .unwrap();
     let structured = result.structured_content.as_ref().unwrap();
     assert_conforms("tumult_read_journal", structured);
-    assert!(structured.contains_key("summary"));
-    assert!(!structured.contains_key("journal"));
+    assert!(structured.get("summary").is_some());
+    assert!(structured.get("journal").is_none());
 }
 
 /// A draft restore test, for the manual read tools.
@@ -523,7 +522,7 @@ async fn call_tool_report_writes_output_file_and_returns_path() {
 
     let structured = result.structured_content.as_ref().unwrap();
     assert_conforms("tumult_report", structured);
-    assert!(!structured.contains_key("content"));
+    assert!(structured.get("content").is_none());
     assert!(result_text(&result).contains("Report generated"));
 }
 

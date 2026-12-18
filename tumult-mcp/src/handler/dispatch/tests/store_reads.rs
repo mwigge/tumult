@@ -155,8 +155,8 @@ async fn no_viewer_tool_opens_another_store_than_the_one_of_the_server() {
     for tool in listed {
         let takes_a_store = tool
             .input_schema
-            .properties
-            .is_some_and(|properties| properties.contains_key("store_path"));
+            .get("properties")
+            .is_some_and(|properties| properties.get("store_path").is_some());
         if !takes_a_store || required_role_for_tool(&tool.name) != Role::Viewer {
             continue;
         }

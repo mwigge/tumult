@@ -1,7 +1,7 @@
 //! Dispatch bodies for autopilot tools: `autopilot_run`, `autopilot_status`,
 //! `autopilot_respond`, and `autopilot_export`.
 
-use rust_mcp_sdk::schema::CallToolRequestParams;
+use rmcp::model::CallToolRequestParams;
 
 use crate::handler::schema::{
     AutopilotExportTool, AutopilotRespondTool, AutopilotRunTool, AutopilotStatusTool,

@@ -2,19 +2,19 @@
 //! and draft a record. No tool submits, signs off, verifies or attaches
 //! evidence: an agent may draft, a person signs (segregation of duties).
 
-use rust_mcp_sdk::macros;
-
 use super::{default_list_limit, default_store_path};
 
-/// Arguments for the `tumult_manual_list` tool.
-#[macros::mcp_tool(
+tool!(
+    ManualListTool,
     name = "tumult_manual_list",
     description = "List the records of the manual registry (DR exercises such as a failover, a restore test or a tabletop, and other manual tests), newest entry first. Filters: status (draft, submitted, verified or rejected), exercise_type, target (the target system), from and to (a date YYYY-MM-DD in UTC or an RFC 3339 time; the record was executed at or after from and before to, and a date as to counts its whole day). Supports limit (default 100, max 1000) and offset; structured content is {items, total, offset, limit}. Reads the lake read-only, so the daemon must not hold it. Segregation of duties: an agent may draft, a person signs. No MCP tool submits, signs off, verifies or attaches evidence; a person does that in the daemon.",
     read_only_hint = true,
     idempotent_hint = true,
     open_world_hint = false
-)]
-#[derive(Debug, serde::Deserialize, serde::Serialize, macros::JsonSchema)]
+);
+
+/// Arguments for the `tumult_manual_list` tool.
+#[derive(Debug, serde::Deserialize, serde::Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ManualListTool {
     /// Only records in this status: `draft`, `submitted`, `verified` or
@@ -38,15 +38,17 @@ pub struct ManualListTool {
     pub store_path: String,
 }
 
-/// Arguments for the `tumult_manual_get` tool.
-#[macros::mcp_tool(
+tool!(
+    ManualGetTool,
     name = "tumult_manual_get",
     description = "Read one record of the manual registry with its audit trail, attachments, steps, actions, links and sign-offs. Structured content is {experiment, audit, attachments, steps, actions, links, signoffs}. Reads the lake read-only, so the daemon must not hold it. Segregation of duties: an agent may draft, a person signs. No MCP tool submits, signs off, verifies or attaches evidence; a person does that in the daemon.",
     read_only_hint = true,
     idempotent_hint = true,
     open_world_hint = false
-)]
-#[derive(Debug, serde::Deserialize, serde::Serialize, macros::JsonSchema)]
+);
+
+/// Arguments for the `tumult_manual_get` tool.
+#[derive(Debug, serde::Deserialize, serde::Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ManualGetTool {
     /// The id of the record (from `tumult_manual_list`).
@@ -56,7 +58,7 @@ pub struct ManualGetTool {
 }
 
 /// One person who took part in the exercise, and their role.
-#[derive(Debug, serde::Deserialize, serde::Serialize, macros::JsonSchema)]
+#[derive(Debug, serde::Deserialize, serde::Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ManualParticipantArg {
     pub name: String,
@@ -64,7 +66,7 @@ pub struct ManualParticipantArg {
 }
 
 /// One step of the timeline of the exercise.
-#[derive(Debug, serde::Deserialize, serde::Serialize, macros::JsonSchema)]
+#[derive(Debug, serde::Deserialize, serde::Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ManualStepArg {
     pub title: String,
@@ -77,7 +79,7 @@ pub struct ManualStepArg {
 }
 
 /// One action that came out of the exercise, with the person who owns it.
-#[derive(Debug, serde::Deserialize, serde::Serialize, macros::JsonSchema)]
+#[derive(Debug, serde::Deserialize, serde::Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ManualActionArg {
     pub title: String,
@@ -91,7 +93,7 @@ pub struct ManualActionArg {
 }
 
 /// The run or the record that retested an action.
-#[derive(Debug, serde::Deserialize, serde::Serialize, macros::JsonSchema)]
+#[derive(Debug, serde::Deserialize, serde::Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ManualRetestArg {
     /// `run` (an automated run, by its experiment id) or `record` (a manual
@@ -101,7 +103,7 @@ pub struct ManualRetestArg {
 }
 
 /// Who ran the test.
-#[derive(Debug, serde::Deserialize, serde::Serialize, macros::JsonSchema)]
+#[derive(Debug, serde::Deserialize, serde::Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ManualTesterArg {
     pub name: String,
@@ -111,7 +113,7 @@ pub struct ManualTesterArg {
 
 /// The TLPT facts of a record of type `tlpt`: the attestation of the TLPT
 /// authority and its date, and the test summary report.
-#[derive(Debug, serde::Deserialize, serde::Serialize, macros::JsonSchema)]
+#[derive(Debug, serde::Deserialize, serde::Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ManualTlptArg {
     pub attestation_ref: Option<String>,
@@ -120,7 +122,7 @@ pub struct ManualTlptArg {
 }
 
 /// One link to what the exercise tested.
-#[derive(Debug, serde::Deserialize, serde::Serialize, macros::JsonSchema)]
+#[derive(Debug, serde::Deserialize, serde::Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ManualLinkArg {
     /// `function`, `entity`, `registry`, `run` or `gameday`.
@@ -129,17 +131,19 @@ pub struct ManualLinkArg {
     pub label: Option<String>,
 }
 
-/// Arguments for the `tumult_manual_create_draft` tool: the record body of
-/// `POST /api/manual/experiments`.
-#[macros::mcp_tool(
+tool!(
+    ManualCreateDraftTool,
     name = "tumult_manual_create_draft",
     description = "Draft a record of the manual registry: the record body the daemon API takes (POST /api/manual/experiments), written to the lake as a draft. A field the body does not have is refused with its name, so a draft cannot carry a status or a reviewer; actions go in actions, each with an owner, and the older action_items list is refused. entered_by names the person the draft is entered for; that person may not sign it off. Structured content is {id, status}. Writes the lake, so the daemon must not hold it. Segregation of duties: an agent may draft, a person signs. No MCP tool submits, signs off, verifies or attaches evidence; a person submits the draft and other people sign it off in the daemon.",
     destructive_hint = false,
     read_only_hint = false,
     idempotent_hint = false,
     open_world_hint = false
-)]
-#[derive(Debug, serde::Deserialize, serde::Serialize, macros::JsonSchema)]
+);
+
+/// Arguments for the `tumult_manual_create_draft` tool: the record body of
+/// `POST /api/manual/experiments`.
+#[derive(Debug, serde::Deserialize, serde::Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ManualCreateDraftTool {
     pub experiment_name: String,
@@ -203,15 +207,17 @@ pub struct ManualCreateDraftTool {
     pub store_path: String,
 }
 
-/// Arguments for the `tumult_manual_plans_list` tool.
-#[macros::mcp_tool(
+tool!(
+    ManualPlansListTool,
     name = "tumult_manual_plans_list",
     description = "List the planned manual exercises (plans with an owner and a due date), the soonest due first. Filters: status (planned, fulfilled or cancelled) and target (the target system). Supports limit (default 100, max 1000) and offset; structured content is {items, total, offset, limit}. Reads the lake read-only, so the daemon must not hold it. Segregation of duties: an agent may draft, a person signs. No MCP tool submits, signs off, verifies or attaches evidence; a person does that in the daemon.",
     read_only_hint = true,
     idempotent_hint = true,
     open_world_hint = false
-)]
-#[derive(Debug, serde::Deserialize, serde::Serialize, macros::JsonSchema)]
+);
+
+/// Arguments for the `tumult_manual_plans_list` tool.
+#[derive(Debug, serde::Deserialize, serde::Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ManualPlansListTool {
     /// Only plans in this status: `planned`, `fulfilled` or `cancelled`.

@@ -27,6 +27,10 @@ services:
       - ../gamedays:/workspace/gamedays:ro
     environment:
       TUMULT_MCP_WORKSPACE: /workspace
+      # The other containers call the server by this name; localhost always
+      # works. To call it from another machine, name the address or the host
+      # of this machine in TUMULT_MCP_ALLOWED_HOSTS.
+      TUMULT_MCP_ALLOWED_HOSTS: tumult-mcp,${TUMULT_MCP_ALLOWED_HOSTS:-}
       TUMULT_MCP_TOKEN: ${TUMULT_MCP_TOKEN:-tumult-dev}
       TUMULT_PLUGIN_PATH: /opt/tumult/plugins
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-http://tumult-collector:4317}

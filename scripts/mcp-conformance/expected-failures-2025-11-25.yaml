@@ -1,0 +1,37 @@
+# What the conformance suite may find wrong for revision 2025-11-25. Each
+# entry is <scenario>:<check>, so the other checks of a scenario still count.
+
+server:
+  # tumult-mcp offers tools and resources, and says so in its capabilities.
+  # It has no prompts, no completion, no log level for a client to set, and
+  # no subscription to a resource. The standard makes each of them optional.
+  - completion-complete:completion-complete
+  - logging-set-level:logging-set-level
+  - prompts-list:prompts-list
+  - prompts-get-simple:prompts-get-simple
+  - prompts-get-with-args:prompts-get-with-args
+  - prompts-get-embedded-resource:prompts-get-embedded-resource
+  - prompts-get-with-image:prompts-get-with-image
+  - resources-subscribe:resources-subscribe
+  - resources-unsubscribe:resources-unsubscribe
+
+  # These call a tool of the test server of the suite, such as
+  # test_image_content or test_elicitation. tumult-mcp has only its own
+  # tools, and none of them returns an image, sound or a file, reports
+  # progress, or asks the client for an answer.
+  - tools-call-image:tools-call-image
+  - tools-call-audio:tools-call-audio
+  - tools-call-embedded-resource:tools-call-embedded-resource
+  - tools-call-mixed-content:tools-call-mixed-content
+  - tools-call-with-logging:tools-call-with-logging
+  - tools-call-with-progress:tools-call-with-progress
+  - tools-call-sampling:tools-call-sampling
+  - tools-call-elicitation:tools-call-elicitation
+  - elicitation-sep1034-defaults:elicitation-sep1034-general
+  - elicitation-sep1330-enums:elicitation-sep1330-general
+
+  # These read a resource of the same test server, such as
+  # test://static-text. tumult-mcp refuses every scheme but tumult://.
+  - resources-read-text:resources-read-text
+  - resources-read-binary:resources-read-binary
+  - resources-templates-read:resources-templates-read

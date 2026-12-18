@@ -1239,6 +1239,7 @@ command asks the daemon (`GET /api/topology/suggest`) instead.
 | `TUMULT_MCP_TOKEN`, `TUMULT_MCP_AUTH_CONFIG` | Auth of the MCP server; `--token` and `--auth-config` set them |
 | `TUMULT_MCP_WORKSPACE` | Folder the tools of the MCP server read and write files in. Default the folder the server starts in; see [The workspace](mcp-guide.md#the-workspace) |
 | `TUMULT_MCP_HTTP_ALLOW` | Options of a run that a caller over HTTP may use: `never`, `no_ingest`, separated by commas. Default none; see [Options that are off over HTTP](mcp-guide.md#options-that-are-off-over-http) |
+| `TUMULT_MCP_ALLOWED_HOSTS` | More host names the MCP server answers to over HTTP, separated by commas; see [Host names](mcp-guide.md#host-names) |
 | `TUMULT_MCP_ALLOWED_ORIGINS` | More browser origins the MCP server takes over HTTP, separated by commas; see [Clients and origins](mcp-guide.md#clients-and-origins) |
 | `CLAUDE_CODE_BIN`, `CODEX_BIN` | Path of an agent binary for `recommend` and `agents` |
 | `TUMULT_CLICKHOUSE_URL` | Deprecated: `run` writes to ClickHouse instead of the store |

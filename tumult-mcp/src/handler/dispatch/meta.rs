@@ -1,7 +1,7 @@
 //! Dispatch bodies for meta/discovery tools: `discover`, `fault_catalog`,
 //! and `whoami`.
 
-use rust_mcp_sdk::schema::CallToolRequestParams;
+use rmcp::model::CallToolRequestParams;
 
 use crate::handler::schema::{DiscoverTool, FaultCatalogTool, WhoamiTool};
 use crate::handler::Role;

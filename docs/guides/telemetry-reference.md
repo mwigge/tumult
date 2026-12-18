@@ -60,8 +60,10 @@ script become children of `script.execute`. With telemetry off, there is
 no span and no `TRACEPARENT`.
 
 Over MCP, `tumult_run_experiment` makes the run a child of the server's
-`mcp.tool.call` span. The server reads no `traceparent` from the caller,
-so the trace starts at the tool call.
+`mcp.tool.call` span. That span joins the trace of the caller when the caller
+names it: in `traceparent` of the `_meta` of the call, or else in the
+`traceparent` header of the HTTP request. With neither, the trace starts at
+the tool call.
 
 ## Attributes
 

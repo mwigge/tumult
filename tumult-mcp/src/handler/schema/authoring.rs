@@ -1,31 +1,33 @@
 //! Authoring tool schemas (fault catalog + scaffolding).
 
-use rust_mcp_sdk::macros;
-
-/// Arguments for the `tumult_fault_catalog` tool (takes none).
-#[macros::mcp_tool(
+tool!(
+    FaultCatalogTool,
     name = "tumult_fault_catalog",
     description = "Return the live fault catalog derived from the installed plugins: fault domains (Network, Database, Resource, State, Process, Container, Time, …), each with their actions/probes and the arguments each script reads. Structured content is {action_count, domains:[{domain, label, actions:[{plugin, name, description, kind, args:[{name, required, description}]}]}]}.",
     read_only_hint = true,
     idempotent_hint = true,
     open_world_hint = false
-)]
-#[derive(Debug, serde::Deserialize, serde::Serialize, macros::JsonSchema)]
+);
+
+/// Arguments for the `tumult_fault_catalog` tool (takes none).
+#[derive(Debug, serde::Deserialize, serde::Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FaultCatalogTool {}
 
-/// Arguments for the `tumult_scaffold_experiment` tool.
-///
-/// Pure generation — the validated TOON is returned, nothing is persisted.
-#[macros::mcp_tool(
+tool!(
+    ScaffoldExperimentTool,
     name = "tumult_scaffold_experiment",
     description = "Scaffold a validated experiment from a chosen fault action. Give `plugin`+`action` (or a fully-qualified `action` as plugin::action), an `args` object, a `target`, an optional steady-state probe (probe_command or probe_url, plus probe_expect), and an optional title. Read-only w.r.t. the store — pure generation. Structured content is {action, toon, valid, validation_error?}: the generated TOON and whether it passes `tumult validate`.",
     destructive_hint = false,
     read_only_hint = true,
     idempotent_hint = true,
     open_world_hint = false
-)]
-#[derive(Debug, serde::Deserialize, serde::Serialize, macros::JsonSchema)]
+);
+
+/// Arguments for the `tumult_scaffold_experiment` tool.
+///
+/// Pure generation — the validated TOON is returned, nothing is persisted.
+#[derive(Debug, serde::Deserialize, serde::Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ScaffoldExperimentTool {
     /// Owning plugin, e.g. `tumult-network`. Optional when `action` is

@@ -229,7 +229,7 @@ async fn list_tools_round_trip_returns_all_registered_tools() {
         "tumult_manual_plans_list",
         "tumult_whoami",
     ];
-    let names: Vec<&str> = result.tools.iter().map(|t| t.name.as_str()).collect();
+    let names: Vec<&str> = result.tools.iter().map(|t| t.name.as_ref()).collect();
     assert_eq!(
         names.len(),
         expected.len(),
@@ -478,7 +478,7 @@ async fn list_tools_advertises_output_schema_for_exactly_the_structured_tools() 
 
     for tool in &result.tools {
         let expected =
-            crate::handler::output_schema::STRUCTURED_TOOLS.contains(&tool.name.as_str());
+            crate::handler::output_schema::STRUCTURED_TOOLS.contains(&tool.name.as_ref());
         assert_eq!(
             tool.output_schema.is_some(),
             expected,

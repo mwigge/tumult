@@ -5,7 +5,8 @@
 #          --from-literal=token="$(openssl rand -hex 32)"
 #   2. kubectl apply -f deploy/k8s/tumult-mcp.yaml
 #   3. Reach it in-cluster at http://tumult-mcp:3100/mcp with the bearer token.
-#      Expose externally only through an Ingress that terminates TLS.
+#      Expose externally only through an Ingress that terminates TLS, and
+#      add its host to TUMULT_MCP_ALLOWED_HOSTS below.
 #
 # The pod binds 0.0.0.0 so the Service can reach it, which is safe ONLY because a
 # bearer token is required (injected from the Secret). See
@@ -48,6 +49,13 @@ spec:
               value: /home/tumult
             - name: TUMULT_MCP_WORKSPACE
               value: /workspace
+            - name: NAMESPACE
+              valueFrom:
+                fieldRef: { fieldPath: metadata.namespace }
+            # The names of the Service. The server refuses a request to any
+            # other host name, but for localhost.
+            - name: TUMULT_MCP_ALLOWED_HOSTS
+              value: tumult-mcp,tumult-mcp.$(NAMESPACE),tumult-mcp.$(NAMESPACE).svc,tumult-mcp.$(NAMESPACE).svc.cluster.local
             - name: TUMULT_MCP_TOKEN # REQUIRED — server refuses non-loopback HTTP without it
               valueFrom:
                 secretKeyRef: { name: tumult-mcp-token, key: token }

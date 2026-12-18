@@ -92,6 +92,10 @@ login only) to `/tmp/tumult-test-key`.
 ./start.sh tumult                              # then http://localhost:3100/mcp
 ```
 
+To call it from another machine, name the host or the address in the URL in
+`TUMULT_MCP_ALLOWED_HOSTS`, as the
+[MCP guide](../docs/guides/mcp-guide.md#host-names) says.
+
 The tools read and write files in `/workspace`: the examples, the GameDays
 and the journals of the runs. A relative path starts there, such as
 `examples/postgres-failover.toon`.
