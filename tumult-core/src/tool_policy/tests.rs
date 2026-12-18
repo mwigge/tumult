@@ -492,6 +492,11 @@ fn the_first_policy_file_that_exists_is_the_policy_and_its_digest_is_kept() {
         found.digest(),
         Some(file::sha256_hex(TOUCH.as_bytes()).as_str())
     );
+    // The SHA-256 of "abc", from FIPS 180-2.
+    assert_eq!(
+        file::sha256_hex(b"abc"),
+        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    );
     assert_eq!(found.file().allow_steps.len(), 1);
     write_policy(&system, "images[1]: x\n", 0o644);
     let first = ToolPolicy::load_first(&[system.clone(), own], vec![]).unwrap();
@@ -643,4 +648,15 @@ fn a_policy_file_keeps_the_bundled_folders_by_their_canonical_path() {
         policy.bundled_folders(),
         [std::fs::canonicalize(&bundled).unwrap()]
     );
+}
+
+#[test]
+fn a_policy_path_that_can_not_be_looked_at_refuses_the_run() {
+    let dir = tempfile::tempdir().unwrap();
+    let not_a_folder = dir.path().join("a-file");
+    std::fs::write(&not_a_folder, "").unwrap();
+
+    let error = ToolPolicy::load_first(&[not_a_folder.join("tools.toon")], vec![]).unwrap_err();
+
+    assert!(matches!(error, PolicyError::Unreadable { .. }), "{error}");
 }

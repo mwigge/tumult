@@ -298,17 +298,19 @@ pub(super) fn read_guarded(path: &Path) -> Result<Option<Vec<u8>>, PolicyError> 
     std::fs::read(path).map(Some).map_err(unreadable)
 }
 
-/// Whether the group or everyone may write the file.
-#[cfg(unix)]
+/// Whether the group or everyone may write the file. Windows has no mode
+/// bits; the access list of the folder guards the file there.
 fn writable_by_others(metadata: &std::fs::Metadata) -> bool {
-    use std::os::unix::fs::PermissionsExt;
-    metadata.permissions().mode() & 0o022 != 0
-}
-
-/// Windows has no mode bits; the access list of the folder guards the file.
-#[cfg(not(unix))]
-fn writable_by_others(_metadata: &std::fs::Metadata) -> bool {
-    false
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        metadata.permissions().mode() & 0o022 != 0
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = metadata;
+        false
+    }
 }
 
 /// The SHA-256 of `bytes`, as hex.
