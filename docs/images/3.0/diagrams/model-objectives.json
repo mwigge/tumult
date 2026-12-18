@@ -1,0 +1,236 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "The data of an objective",
+    "output": "model-objectives.html",
+    "quality_profile": "showcase",
+    "locale": "en",
+    "repository": {
+      "url": "https://github.com/mwigge/tumult",
+      "revision": "890d93bb2f82e6cac31c95e0eb1664f4267f8a16"
+    },
+    "legend": {
+      "entries": {
+        "cloud": {
+          "label": "File"
+        },
+        "backend": {
+          "label": "Tumult step"
+        },
+        "database": {
+          "label": "Stored data"
+        },
+        "frontend": {
+          "label": "Web page or report"
+        }
+      }
+    }
+  },
+  "lanes": [
+    {
+      "id": "in",
+      "label": "Experiment file"
+    },
+    {
+      "id": "run",
+      "label": "The run"
+    },
+    {
+      "id": "keep",
+      "label": "Kept"
+    },
+    {
+      "id": "show",
+      "label": "Show"
+    }
+  ],
+  "mainPath": [
+    "nfr",
+    "measure",
+    "verdict",
+    "journal",
+    "lake",
+    "page"
+  ],
+  "nodes": [
+    {
+      "id": "nfr",
+      "lane": "in",
+      "col": 0,
+      "type": "cloud",
+      "label": "Objectives",
+      "sublabel": "the nfr list",
+      "sources": [
+        {
+          "path": "tumult-core/src/types/definition.rs",
+          "line": 376,
+          "end_line": 402
+        }
+      ]
+    },
+    {
+      "id": "rec",
+      "lane": "in",
+      "col": 1,
+      "type": "cloud",
+      "label": "Recovery targets",
+      "sublabel": "rto_target_s, recovery",
+      "sources": [
+        {
+          "path": "tumult-core/src/types/definition.rs",
+          "line": 170,
+          "end_line": 186
+        }
+      ]
+    },
+    {
+      "id": "measure",
+      "lane": "run",
+      "col": 1,
+      "type": "backend",
+      "label": "Measurements",
+      "sublabel": "load, probes, recovery",
+      "sources": [
+        {
+          "path": "tumult-core/src/runner/nfr.rs",
+          "line": 1,
+          "end_line": 23
+        },
+        {
+          "path": "tumult-core/src/runner/nfr.rs",
+          "line": 440,
+          "end_line": 531
+        }
+      ]
+    },
+    {
+      "id": "verdict",
+      "lane": "run",
+      "col": 2,
+      "type": "backend",
+      "label": "Verdict",
+      "sublabel": "met, breached, inconclusive",
+      "sources": [
+        {
+          "path": "tumult-core/src/runner/nfr.rs",
+          "line": 398,
+          "end_line": 438
+        }
+      ]
+    },
+    {
+      "id": "journal",
+      "lane": "keep",
+      "col": 2,
+      "type": "database",
+      "label": "Journal",
+      "sublabel": "objectives.verdicts",
+      "sources": [
+        {
+          "path": "tumult-core/src/types/results.rs",
+          "line": 401,
+          "end_line": 438
+        }
+      ]
+    },
+    {
+      "id": "lake",
+      "lane": "keep",
+      "col": 3,
+      "type": "database",
+      "label": "nfr_verdicts",
+      "sublabel": "one row an objective",
+      "sources": [
+        {
+          "path": "tumult-lake/src/schema/objectives.rs",
+          "line": 23,
+          "end_line": 29
+        },
+        {
+          "path": "tumult-lake/src/schema/objectives.rs",
+          "line": 39,
+          "end_line": 53
+        }
+      ]
+    },
+    {
+      "id": "page",
+      "lane": "show",
+      "col": 4,
+      "type": "frontend",
+      "label": "Run page",
+      "sublabel": "panel Objectives",
+      "sources": [
+        {
+          "path": "web/src/lib/components/EvidencePanels.svelte",
+          "line": 94,
+          "end_line": 125
+        }
+      ]
+    },
+    {
+      "id": "junit",
+      "lane": "show",
+      "col": 3,
+      "type": "frontend",
+      "label": "JUnit report",
+      "sublabel": "a test case each",
+      "sources": [
+        {
+          "path": "tumult-core/src/report.rs",
+          "line": 140,
+          "end_line": 168
+        }
+      ]
+    }
+  ],
+  "edges": [
+    {
+      "id": "n-m",
+      "from": "nfr",
+      "to": "measure",
+      "label": "metric",
+      "variant": "emphasis"
+    },
+    {
+      "id": "r-m",
+      "from": "rec",
+      "to": "measure",
+      "label": "how long to watch"
+    },
+    {
+      "id": "m-v",
+      "from": "measure",
+      "to": "verdict",
+      "label": "observed",
+      "variant": "emphasis"
+    },
+    {
+      "id": "v-j",
+      "from": "verdict",
+      "to": "journal",
+      "variant": "emphasis"
+    },
+    {
+      "id": "j-l",
+      "from": "journal",
+      "to": "lake",
+      "label": "ingest",
+      "variant": "emphasis"
+    },
+    {
+      "id": "j-u",
+      "from": "journal",
+      "to": "junit",
+      "label": "tumult report"
+    },
+    {
+      "id": "l-p",
+      "from": "lake",
+      "to": "page",
+      "label": "evidence API",
+      "variant": "emphasis"
+    }
+  ]
+}
