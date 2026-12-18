@@ -89,7 +89,7 @@ Three more numbers are shares, not scores:
   the runs that measured a recovery, the share that came back within their
   RTO. Read [Recovery over many runs](../guides/objectives.md#recovery-over-many-runs).
 - **DORA coverage** (the DORA view). How well the evidence covers each DORA
-  requirement, from 0 to 1. Read [Coverage](../guides/dora-score.md#coverage).
+  requirement, from 0 to 1. Read [Coverage](../guides/dora-rows.md#coverage).
 
 ## Time ranges
 
@@ -343,7 +343,7 @@ Routes `/incidents` and `/incidents/{lei}/{ref}`. The major ICT-related
 incidents of a legal entity, from the reports it sent to its authority.
 `?lei=` picks the legal entity; with none, the page shows the first one of
 the register. Read
-[Read the incidents](../guides/dora-score.md#read-the-incidents).
+[Read the incidents](../guides/dora-incidents.md#read-the-incidents).
 
 ![Incidents: the incident feed and one row per incident, with its stage, dates, loop, late reports and links](../images/3.0/screenshots/incidents.png)
 
@@ -372,7 +372,7 @@ the register. Read
 
 Route `/slos`. Each SLO the lake keeps, with how it stands over its window:
 its `window_days` days up to the last complete UTC day. Read
-[Define and follow SLOs in Krönika](../guides/slis-and-slos.md#define-and-follow-slos-in-krönika).
+[Define and follow SLOs in Krönika](../guides/slo-define.md).
 
 ![SLOs: each SLO with its attainment, error budget left and burn rate](../images/3.0/screenshots/slos.png)
 
@@ -757,7 +757,7 @@ failover drill or a tabletop:
 - the plan scenarios of RTS 2024/1774 the exercise tested, in **Plan
   scenarios**, such as `premises_loss, power_outage`. An id that is not one
   is refused with 422 and the nearest id. See
-  [Plan scenarios](../guides/dora-score.md#plan-scenarios).
+  [Plan scenarios](../guides/dora-plan-scenarios.md#plan-scenarios).
 
 The form sends the actions as `actions`. It no longer sends the older
 `action_items` list. Nor do the MCP tool `tumult_manual_create_draft`, the
@@ -772,7 +772,7 @@ submit it with **Save & submit**.
 A record names the requirements it is evidence for in `framework_refs`.
 Name a DORA requirement by its registry id: `dora.art12.1` for Art. 12(1),
 `dora.art12` for the article. The
-[DORA score](../guides/dora-score.md#requirement-ids) explains the ids.
+[DORA score](../guides/dora-rows.md#requirement-ids) explains the ids.
 
 - A DORA id the registry does not know is refused with 422, and nothing is
   stored. The answer names the id it is read as, never another row:
@@ -1291,7 +1291,7 @@ DORA score counts for that year (the `year` parameter of `/api/dora`).
   with its attainment, error budget left and test advice, and the tests of
   the year that named it, each with its band at start and the budget it
   burned. See
-  [What a test cost an SLO](../guides/dora-score.md#what-a-test-cost-an-slo).
+  [What a test cost an SLO](../guides/dora-slo-rows.md#what-a-test-cost-an-slo).
 - The rows of the DORA registry that bind the function and hold no run or
   record of the year.
 - The findings: each test that did not pass, the re-tests of the same
@@ -1338,7 +1338,7 @@ of the function register, the first 12 characters of the hash of the house
 parameters, and the version of the requirement registry. Days with the same
 inputs share a line. A day stored before Tumult 3.0.7 shows `not
 recorded`. See
-[what each stored day keeps](../guides/dora-score.md#what-each-stored-day-keeps).
+[what each stored day keeps](../guides/dora-maturity.md#what-each-stored-day-keeps).
 
 Under Independence, a pack counts the tests of its register that name an
 external tester, as "N of M tests name an external tester". A named tester

@@ -14,7 +14,7 @@ register of information. "None" means there is no match.
 The mapping helps you compare tools. Tumult reads OpenTelemetry. It does not
 read Backstage or Dynatrace data. It imports the register of information
 that you file, and sets it against the peers on the map; see
-[Reconcile the register](../guides/dora-score.md#reconcile-the-register-with-what-tumult-sees).
+[Reconcile the register](../guides/dora-register.md#reconcile-the-register-with-what-tumult-sees).
 
 A suggestion is never evidence: the map draws only what telemetry, runs,
 manual records and your own files say.
@@ -33,7 +33,7 @@ manual records and your own files say.
 | `ext` | a peer that sends no spans: a database, a broker, a vendor API | a [`CLIENT` span](https://opentelemetry.io/docs/specs/otel/trace/api/#spankind) with a peer key, see [ext peers](#ext-peers) | [Resource](https://backstage.io/docs/features/software-catalog/descriptor-format), such as type `database` | a database such as [`DB_DATABASE_POSTGRES`](https://docs.dynatrace.com/docs/semantic-dictionary/model/smartscape/core), only when Dynatrace monitors it | none; see [not a provider](#an-ext-node-is-not-a-provider) |
 | `def` | an experiment definition | none | none | none | none |
 | `run` | one run of an experiment | none; a run is a trace of `resilience.*` spans | none | none | none |
-| `slo` | an [SLO](../guides/slis-and-slos.md#define-and-follow-slos-in-krönika) of the lake, a draft or active, as `slo:<id>`; a retired one is not on the map. Its `slo` field holds its status, target, window, attainment and error budget left | none | none | a [service-level objective](https://docs.dynatrace.com/docs/deliver/service-level-objectives) | none |
+| `slo` | an [SLO](../guides/slo-define.md) of the lake, a draft or active, as `slo:<id>`; a retired one is not on the map. Its `slo` field holds its status, target, window, attainment and error budget left | none | none | a [service-level objective](https://docs.dynatrace.com/docs/deliver/service-level-objectives) | none |
 | `article` | an article of a regulation, such as DORA Art. 25 | none | none | none | none; the article is in the [act](https://eur-lex.europa.eu/eli/reg/2022/2554/oj), not in the register |
 | `gap` | a fault that no stored run injected | none | none | none | none |
 | `cluster` | nodes folded to fit the budget; drawing only | none | none | none | none |
@@ -113,7 +113,7 @@ You can bind ext nodes to the providers of the register of information you
 imported, in the org file. A peer that a function reaches and that no
 provider of the register and no own pattern covers carries the risk
 `peer_not_in_register`. See
-[Reconcile the register](../guides/dora-score.md#reconcile-the-register-with-what-tumult-sees).
+[Reconcile the register](../guides/dora-register.md#reconcile-the-register-with-what-tumult-sees).
 
 ## Next
 

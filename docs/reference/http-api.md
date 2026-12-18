@@ -111,8 +111,8 @@ The web pages that use a route are in the
 | `GET /api/dimensions` | viewer | The values the filters offer. |
 | `POST /api/import/journal` | operator | Store a journal, as `tumult run` does with `TUMULT_DAEMON_URL`. |
 | `POST /api/import/gameday` | operator | Store a GameDay that `tumult gameday run` ran, after the journals of its runs, as a campaign of the GameDays page. It joins a GameDay of the same text, or registers it. Answers `imported` (`false` for a campaign the lake has), `gameday_registry_id` and `campaign_id`. Not for a user with environment scopes. |
-| `POST /api/roi/imports` | operator | Import the register of information in the body: a report package as a zip, or one table file. Query: `name` (the file name), `lei` (needed for a table file). At most 64 MiB. Answers `outcome` (`created` or `duplicate`), the rows of each template, the warnings and the register in force (`in_force`); a refused file is a 400. Not for a user with environment scopes. See [Import the register of information](../guides/dora-score.md#import-the-register-of-information). |
-| `DELETE /api/roi/imports/{id}` | operator | Remove an import of the register of information with each of its rows. Answers the register in force after it (`in_force`); an unknown id is a 404. Not for a user with environment scopes. See [The register in force](../guides/dora-score.md#the-register-in-force). |
+| `POST /api/roi/imports` | operator | Import the register of information in the body: a report package as a zip, or one table file. Query: `name` (the file name), `lei` (needed for a table file). At most 64 MiB. Answers `outcome` (`created` or `duplicate`), the rows of each template, the warnings and the register in force (`in_force`); a refused file is a 400. Not for a user with environment scopes. See [Import the register of information](../guides/dora-register.md#import-the-register-of-information). |
+| `DELETE /api/roi/imports/{id}` | operator | Remove an import of the register of information with each of its rows. Answers the register in force after it (`in_force`); an unknown id is a 404. Not for a user with environment scopes. See [The register in force](../guides/dora-register.md#the-register-in-force). |
 | `GET /api/traces` | viewer | The traces. Query: `range`, `service`, `min_duration_ms`, `outcome`. |
 | `GET /api/traces/durations` | viewer | Root span durations with p50, p95 and p99. |
 | `GET /api/traces/{id}` | viewer | Every span and log of one trace. |
@@ -124,10 +124,10 @@ The web pages that use a route are in the
 | `GET /api/metrics/query` | viewer | A series of one raw metric. Query: `name`, `group_by`, `range`, `interval`. |
 | `GET /api/forecast` | viewer | A forecast of a metric with a band. Query: `metric`, `target`, `env`, `range`, `horizon`. |
 | `GET /api/otel/conformance` | viewer | Which naming attributes the spans of each service carry. |
-| `GET /api/slo/suggest` | viewer | The SLIs the entry spans or the request histogram of each service propose, each as an SLO to review. Query: `service`, `range` (default `7d`). Scoped to the environments of the caller. Stores nothing. See [SLIs and SLOs](../guides/slis-and-slos.md#let-tumult-propose-slis). |
-| `GET /api/slos` | viewer | The newest version of each SLO, with the attainment, the error budget left and the burn rate of its window, and `test_advice`: `{"band", "reason", "budget_left", "burn_rate"}`, with `band` room, care, protect or freeze, and `null` when the window holds no event. Only the SLOs of the environments of the caller. See [Define and follow SLOs in Krönika](../guides/slis-and-slos.md#define-and-follow-slos-in-krönika). |
+| `GET /api/slo/suggest` | viewer | The SLIs the entry spans or the request histogram of each service propose, each as an SLO to review. Query: `service`, `range` (default `7d`). Scoped to the environments of the caller. Stores nothing. See [SLIs and SLOs](../guides/slo-propose-slis.md#ask-for-proposals). |
+| `GET /api/slos` | viewer | The newest version of each SLO, with the attainment, the error budget left and the burn rate of its window, and `test_advice`: `{"band", "reason", "budget_left", "burn_rate"}`, with `band` room, care, protect or freeze, and `null` when the window holds no event. Only the SLOs of the environments of the caller. See [Define and follow SLOs in Krönika](../guides/slo-define.md). |
 | `GET /api/slos/{id}` | viewer | One SLO: how it stands with its `test_advice`, its file, the days of its window, its alerts and every version. Each alert has `firing` (`null` when daily counts cannot settle it) and `long_burn_rate`, the burn rate of its long window (`null` with no event or under a day). `unmatched_operations` is `{"operations", "service_valid"}` when the SLO names operations and no event of its window has one, with the valid events of the service with any operation; else `null`. An SLO outside the environments of the caller is a 404. |
-| `GET /api/slos/{id}/runs` | viewer | The tests of one SLO: the runs that named it, newest first. Query: `limit` (default 50, at most 500). Each run has `run_id`, `experiment`, `started_at_ns`, `status`, `verdict` (`pass`, `fail` or `no_evidence`), `band_at_start` (`null` when the run kept none), `budget_burned` and `bad_events`. Only the runs of the environments of the caller. An SLO outside the environments of the caller is a 404. See [Follow an SLO](../guides/slis-and-slos.md#follow-an-slo). |
+| `GET /api/slos/{id}/runs` | viewer | The tests of one SLO: the runs that named it, newest first. Query: `limit` (default 50, at most 500). Each run has `run_id`, `experiment`, `started_at_ns`, `status`, `verdict` (`pass`, `fail` or `no_evidence`), `band_at_start` (`null` when the run kept none), `budget_burned` and `bad_events`. Only the runs of the environments of the caller. An SLO outside the environments of the caller is a 404. See [Follow an SLO](../guides/slo-define.md#follow-an-slo). |
 | `POST /api/slo/check` | viewer | The file of the SLO in the body as YAML, or a 400 that names the first rule it breaks. Stores nothing. |
 | `POST /api/slos` | operator | Save the SLO in the body as a draft: a 201 when it adds a version, a 200 when the SLO did not change. An SLO that breaks a rule is a 400. |
 | `POST /api/slos/{id}/activate` | approver | Activate a draft, so it counts for DORA. The person who saved the draft may not (403). A retired SLO is a 409. |
@@ -156,9 +156,9 @@ The web pages that use a route are in the
 | `GET /api/dora` | viewer | The DORA score. See [DORA score](../guides/dora-score.md#the-api). |
 | `GET /api/dora/{article}` | viewer | The evidence rows behind one article. |
 | `GET /api/maturity` | viewer | The maturity level, its pillars and gates. |
-| `GET /api/roi/b_06.01.csv` | viewer | The functions of the org file as template B_06.01 of the register of information, as CSV. Query: `lei`. A register the authority would reject is a 409 with the list of `faults`. Not for a user with environment scopes. See [Export template B_06.01](../guides/dora-score.md#export-template-b_0601). |
+| `GET /api/roi/b_06.01.csv` | viewer | The functions of the org file as template B_06.01 of the register of information, as CSV. Query: `lei`. A register the authority would reject is a 409 with the list of `faults`. Not for a user with environment scopes. See [Export template B_06.01](../guides/dora-register.md#export-template-b_0601). |
 | `GET /api/roi/imports` | viewer | Each time a register of information was sent, oldest first: import ids, the reference date, the module, the time it was sent and the rows of each template. A file sent again is listed again under the id of its first import. Query: `lei`. Not for a user with environment scopes. |
-| `GET /api/roi/reconciliation` | viewer | The register in force of each legal entity set against the external peers its functions reached in the last 7 days. Each peer has its `cover`: `provider`, `own` or `not_in_register`, with the `risk_id` of the finding. Query: `lei`. Not for a user with environment scopes. See [Reconcile the register](../guides/dora-score.md#reconcile-the-register-with-what-tumult-sees). |
+| `GET /api/roi/reconciliation` | viewer | The register in force of each legal entity set against the external peers its functions reached in the last 7 days. Each peer has its `cover`: `provider`, `own` or `not_in_register`, with the `risk_id` of the finding. Query: `lei`. Not for a user with environment scopes. See [Reconcile the register](../guides/dora-register.md#reconcile-the-register-with-what-tumult-sees). |
 | `GET /api/dora/export/catalog` | viewer | The DORA catalogue as Tumult JSON, a file to save. See [Exports for auditors and authorities](../guides/dora-exports.md). |
 | `GET /api/dora/export/oscal` | viewer | The DORA catalogue as an OSCAL 1.2.1 catalog, a file to save. Query: `profile` (`core` or `full`) for that profile instead. |
 | `GET /api/dora/export/results` | viewer | The DORA view of one legal entity as OSCAL 1.2.1 assessment results, a file to save. Query: `lei`, `profile`, `env`, `year`, as for `GET /api/dora`. |
@@ -195,7 +195,7 @@ its title. A test that no run or manual record names yet is kept, and
 passes. A removal is not checked, so any kept link can go.
 
 The `state` of an incident is what the
-[DORA score](../guides/dora-score.md#loop-closure) reads of it now, for
+[DORA score](../guides/dora-incidents.md#loop-closure) reads of it now, for
 every role: `closed` (every linked test passed after the incident was
 over), `tested_before` (a linked test ran before it occurred), `late` (a
 sentence for each report sent, or due, after its deadline) and
@@ -321,7 +321,7 @@ A definition whose objective names a retired SLO, or an SLO the lake does
 not keep, is refused before anything is registered or queued. Validate and
 the dry run answer `valid: false` with the reason. `POST /api/runs` and
 `POST /api/gamedays/validate` answer `400`. See
-[which runs take an SLO](../guides/slis-and-slos.md#which-runs-take-an-slo).
+[which runs take an SLO](../guides/slo-in-a-run.md#which-runs-take-an-slo).
 
 One person approves a run. The request of a run, in `GET /api/runs/{id}` and
 in each row of `GET /api/approvals`, says which role with `approver_role`:
@@ -357,7 +357,7 @@ what can hold a T3 approval and when no approval can release a run.
 | `POST /api/risks/{id}/suppress` | `{"reason", "expires_in_days"?}` |
 | `POST /api/risks/{id}/recommend` | none. The answer holds the experiment it registered and, when the daemon has an autopilot policy, the decision of the gate. A finding no experiment fits is a 422. |
 | `POST /api/changes` | `{"service", "version", "source", "environment"?, "previous_version"?, "changed_at_ns"?, "reference"?, "substantive"?, "by"?}`. `source` is `ci`, `deploy`, `manual` or `webhook`. `changed_at_ns` is when the change went live, the time of the request by default. `substantive` is `true` or `false`; left out, the house rule decides. Any other field is a 422. The answer is the stored change with its `id`, `recorded_by` and `recorded_at_ns`. |
-| `POST /api/slos`, `POST /api/slo/check` | The SLO file as JSON, with the keys of [the SLO file](../guides/slis-and-slos.md#the-slo-file). Any other key is a 400. |
+| `POST /api/slos`, `POST /api/slo/check` | The SLO file as JSON, with the keys of [the SLO file](../guides/slo-define.md#the-slo-file). Any other key is a 400. |
 | `POST /api/slos/{id}/activate`, `POST /api/slos/{id}/retire` | none. The answer is `{"id", "version", "status", "added"}`. |
 | `POST /api/reports/v2/generate` | `{"type", ...}`. The fields of each type are in [Reports](kronika-pages.md#reports). |
 | `POST /api/webhooks` | `{"name", "url", "events"?}`. An empty `events` sends every event. |

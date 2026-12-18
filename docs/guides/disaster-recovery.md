@@ -222,7 +222,7 @@ scenarios passed, failed, are overdue or were never tested.
 
 A run counts for `backup_restore` only when it ran a backup or restore
 step. The ids and the rows they count for are in
-[Plan scenarios](dora-score.md#plan-scenarios). The view shows what was
+[Plan scenarios](dora-plan-scenarios.md#plan-scenarios). The view shows what was
 tested. It does not say that a plan complies.
 
 ## Next

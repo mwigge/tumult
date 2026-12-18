@@ -70,7 +70,7 @@ The files hold evidence, not a verdict. No export names a person.
 
    Each peer is covered by a provider, is your own, or is not in the
    register. A peer not in the register is a risk. See
-   [Reconcile the register](../guides/dora-score.md#reconcile-the-register-with-what-tumult-sees).
+   [Reconcile the register](../guides/dora-register.md#reconcile-the-register-with-what-tumult-sees).
 
 ## Task 2: the OSCAL files for an auditor
 
@@ -129,9 +129,9 @@ of the performance lab reads the runs of the lab under Art. 9 of RTS
 
 - Put a `roi_code` and the licensed activities on each function of your
   org file first. See
-  [Export template B_06.01](../guides/dora-score.md#export-template-b_0601).
+  [Export template B_06.01](../guides/dora-register.md#export-template-b_0601).
 - Import the register you file: see
-  [Import the register of information](../guides/dora-score.md#import-the-register-of-information).
+  [Import the register of information](../guides/dora-register.md#import-the-register-of-information).
 
 ## What next
 

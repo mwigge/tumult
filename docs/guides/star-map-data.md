@@ -116,7 +116,7 @@ org.yaml is valid: 3 units, 2 assignments, 2 functions
 A file with an error exits `1` with the reason, such as
 `function 'cif-0042': org unit 'platform/x' is not in the hierarchy`.
 A warning goes to stderr, and the file is still valid. The
-[DORA score](dora-score.md#fields-for-the-register-of-information) lists
+[DORA score](dora-register.md) lists
 the fields the register of information checks.
 
 To skip the wait, an admin sends the file to the daemon:
@@ -142,7 +142,7 @@ next reload.
 ### Functions
 
 The `functions` of the same file are the register of the
-[DORA score](dora-score.md#declare-your-functions). Each active function
+[DORA score](dora-register.md#declare-your-functions). Each active function
 is an entity on the map with its tier, also when it sends no telemetry.
 It shows as declared, and as a gap when nothing tests it.
 

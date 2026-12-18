@@ -88,7 +88,7 @@ Only `method` is required.
 | `load` | Traffic during the method, see [Load testing](load-testing-guide.md) |
 | `estimate` | Your guess before the run: `expected_outcome` (`recovered`, `deviated`, `unaffected`), `expected_recovery_s`, `confidence` and more. See [The estimate](#the-estimate) |
 | `blast_radius`, `max_concurrent_faults` | A note for the audit, and a cap on background faults at once |
-| `regulatory` | The `frameworks` and `requirements` the run gives evidence for, both required. Each requirement has an `id`, a `description` and an `evidence`. Also the `tester` (`name`, and `kind` `internal` or `external`), and the plan `scenarios` the run tests, such as `power_outage`. See [Regulatory mapping](../regulatory-mapping.md#tag-an-experiment) and [Plan scenarios](dora-score.md#plan-scenarios) |
+| `regulatory` | The `frameworks` and `requirements` the run gives evidence for, both required. Each requirement has an `id`, a `description` and an `evidence`. Also the `tester` (`name`, and `kind` `internal` or `external`), and the plan `scenarios` the run tests, such as `power_outage`. See [Regulatory mapping](../regulatory-mapping.md#tag-an-experiment) and [Plan scenarios](dora-plan-scenarios.md#plan-scenarios) |
 | `version` | `v1`, the default |
 | `baseline` | Kept so old files stay valid. A run does not use it |
 
@@ -304,7 +304,7 @@ regulatory:
 
 `tumult validate` refuses an id that is not a plan scenario and names the
 nearest one. The lake keeps the scenarios with the run. The ids, and the
-rows they count for, are in [Plan scenarios](dora-score.md#plan-scenarios).
+rows they count for, are in [Plan scenarios](dora-plan-scenarios.md#plan-scenarios).
 
 ## Write it in the web UI
 

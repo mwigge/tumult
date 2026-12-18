@@ -1,0 +1,341 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "The function register and the register of information",
+    "output": "model-dora-register.html",
+    "quality_profile": "showcase",
+    "locale": "en",
+    "repository": {
+      "url": "https://github.com/mwigge/tumult",
+      "revision": "890d93bb2f82e6cac31c95e0eb1664f4267f8a16"
+    },
+    "legend": {
+      "entries": {
+        "backend": {
+          "label": "Tumult code"
+        },
+        "cloud": {
+          "label": "File you write"
+        },
+        "database": {
+          "label": "Lake table"
+        },
+        "external": {
+          "label": "Outside Tumult"
+        },
+        "frontend": {
+          "label": "Page or API"
+        }
+      }
+    }
+  },
+  "components": [
+    {
+      "id": "org",
+      "type": "cloud",
+      "label": "org.yaml",
+      "sublabel": "functions, providers, own_peers",
+      "pos": [
+        40,
+        40
+      ],
+      "size": [
+        180,
+        64
+      ],
+      "sources": [
+        {
+          "path": "tumult-compliance/src/dora/register.rs",
+          "line": 194,
+          "end_line": 230
+        }
+      ]
+    },
+    {
+      "id": "pkg",
+      "type": "cloud",
+      "label": "RoI package",
+      "sublabel": "zip, folder or one CSV",
+      "pos": [
+        460,
+        40
+      ],
+      "size": [
+        180,
+        64
+      ],
+      "sources": [
+        {
+          "path": "tumult-compliance/src/dora/roi/import.rs",
+          "line": 139,
+          "end_line": 188
+        }
+      ]
+    },
+    {
+      "id": "spans",
+      "type": "external",
+      "label": "Your telemetry",
+      "sublabel": "peers the functions call",
+      "pos": [
+        880,
+        40
+      ],
+      "size": [
+        180,
+        64
+      ],
+      "sources": [
+        {
+          "path": "tumult-compliance/src/dora/roi/reconcile.rs",
+          "line": 157,
+          "end_line": 206
+        }
+      ]
+    },
+    {
+      "id": "ict",
+      "type": "database",
+      "label": "ict_functions",
+      "sublabel": "the functions in force",
+      "pos": [
+        40,
+        220
+      ],
+      "size": [
+        180,
+        64
+      ],
+      "sources": [
+        {
+          "path": "tumult-lake/src/schema/ict.rs",
+          "line": 40,
+          "end_line": 61
+        }
+      ]
+    },
+    {
+      "id": "imp",
+      "type": "database",
+      "label": "roi_imports",
+      "sublabel": "one row per file sent",
+      "pos": [
+        460,
+        220
+      ],
+      "size": [
+        180,
+        64
+      ],
+      "sources": [
+        {
+          "path": "tumult-lake/migrations/V32__roi_imports.sql",
+          "line": 11,
+          "end_line": 28
+        }
+      ]
+    },
+    {
+      "id": "tab",
+      "type": "database",
+      "label": "roi_functions, roi_providers",
+      "sublabel": "roi_service_links, roi_assessments",
+      "pos": [
+        460,
+        400
+      ],
+      "size": [
+        180,
+        64
+      ],
+      "sources": [
+        {
+          "path": "tumult-lake/migrations/V32__roi_imports.sql",
+          "line": 29,
+          "end_line": 101
+        }
+      ]
+    },
+    {
+      "id": "csv",
+      "type": "cloud",
+      "label": "b_06.01.csv",
+      "sublabel": "export for the authority",
+      "pos": [
+        40,
+        400
+      ],
+      "size": [
+        180,
+        64
+      ],
+      "sources": [
+        {
+          "path": "tumult-compliance/src/dora/roi/b0601.rs",
+          "line": 57,
+          "end_line": 101
+        },
+        {
+          "path": "tumult-compliance/src/dora/roi/b0601.rs",
+          "line": 165,
+          "end_line": 200
+        }
+      ]
+    },
+    {
+      "id": "force",
+      "type": "backend",
+      "label": "Register in force",
+      "sublabel": "latest package with providers",
+      "pos": [
+        670,
+        400
+      ],
+      "size": [
+        180,
+        64
+      ],
+      "sources": [
+        {
+          "path": "tumult-api/src/handlers/roi.rs",
+          "line": 189,
+          "end_line": 205
+        }
+      ]
+    },
+    {
+      "id": "rec",
+      "type": "backend",
+      "label": "Reconciliation",
+      "sublabel": "cover of each peer",
+      "pos": [
+        880,
+        220
+      ],
+      "size": [
+        180,
+        64
+      ],
+      "sources": [
+        {
+          "path": "tumult-compliance/src/dora/roi/reconcile.rs",
+          "line": 77,
+          "end_line": 120
+        },
+        {
+          "path": "tumult-compliance/src/dora/roi/reconcile.rs",
+          "line": 207,
+          "end_line": 230
+        }
+      ]
+    },
+    {
+      "id": "risk",
+      "type": "frontend",
+      "label": "Risk list",
+      "sublabel": "peer_not_in_register",
+      "pos": [
+        1090,
+        400
+      ],
+      "size": [
+        180,
+        64
+      ],
+      "sources": [
+        {
+          "path": "tumult-risk/src/rules.rs",
+          "line": 589,
+          "end_line": 640
+        }
+      ]
+    },
+    {
+      "id": "row",
+      "type": "frontend",
+      "label": "Row dora.art28.3",
+      "sublabel": "in the DORA view",
+      "pos": [
+        880,
+        580
+      ],
+      "size": [
+        180,
+        64
+      ],
+      "sources": [
+        {
+          "path": "tumult-api/src/handlers/roi.rs",
+          "line": 404,
+          "end_line": 430
+        }
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "id": "org-ict",
+      "from": "org",
+      "to": "ict",
+      "label": "sync every 60 s",
+      "variant": "emphasis"
+    },
+    {
+      "id": "ict-csv",
+      "from": "ict",
+      "to": "csv",
+      "label": "tumult roi export",
+      "variant": "emphasis"
+    },
+    {
+      "id": "pkg-imp",
+      "from": "pkg",
+      "to": "imp",
+      "label": "tumult roi import",
+      "variant": "emphasis"
+    },
+    {
+      "id": "imp-tab",
+      "from": "imp",
+      "to": "tab",
+      "label": "rows"
+    },
+    {
+      "id": "tab-force",
+      "from": "tab",
+      "to": "force"
+    },
+    {
+      "id": "force-rec",
+      "from": "force",
+      "to": "rec",
+      "label": "providers of B_05.01"
+    },
+    {
+      "id": "org-rec",
+      "from": "org",
+      "to": "rec",
+      "label": "providers, own_peers"
+    },
+    {
+      "id": "spans-rec",
+      "from": "spans",
+      "to": "rec",
+      "label": "peers"
+    },
+    {
+      "id": "rec-risk",
+      "from": "rec",
+      "to": "risk",
+      "label": "not_in_register",
+      "variant": "dashed"
+    },
+    {
+      "id": "rec-row",
+      "from": "rec",
+      "to": "row",
+      "label": "known from the first import"
+    }
+  ]
+}
