@@ -31,6 +31,8 @@ method[5]:
       type: script
       plugin: tumult-db-postgres
       function: stop-primary
+      ...
+  ...
 ```
 
 Tumult writes the target group on the root span, from the `target` block,
