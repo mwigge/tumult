@@ -13,7 +13,7 @@
     "test": "node --test tests/ui.test.mjs"
   },
   "devDependencies": {
-    "@playwright/test": "1.65.2",
+    "@playwright/test": "1.66.0",
     "eslint": "10.16.0",
     "prettier": "3.10.2"
   }
