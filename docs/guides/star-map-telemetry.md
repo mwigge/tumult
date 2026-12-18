@@ -8,17 +8,13 @@ summary: "How spans, client spans and entity events put services, peers, workloa
 
 # Star Map from telemetry
 
-Your services send spans over OTLP, straight or through a Collector. Each
-span puts its service on the [Star Map](star-map.md), with the system, the
-function and the team it belongs to. This page shows which attribute makes
-which node and edge. The other sources are on
-[Star Map data](star-map-data.md).
+Each span your services send puts its service on the
+[Star Map](star-map.md), with its system, function and team. This page
+shows which attribute makes which node and edge.
 
 ![The Star Map: node kinds and how they link](../images/3.0/diagrams/erd-star-map.svg)
 
 ## Set the attributes once
-
-Set the resource attributes at deploy time:
 
 ```sh
 OTEL_SERVICE_NAME=message-queue
@@ -57,9 +53,8 @@ The service `checkout` sends one server span. Its resource says:
 | `ict.entity.tier` | `critical` |
 | `ict.entity.owner` | `db-team` |
 
-The service `ledger` sends a span whose parent is that span of `checkout`.
-The org file has the team `db-team` under the unit `data`. The map then
-holds:
+`ledger` sends a span whose parent is that span. The org file has the team
+`db-team` under `data`. The map then holds:
 
 | Node | Kind | Parent | Why |
 |---|---|---|---|
@@ -76,51 +71,40 @@ holds:
 | `ent:cif-0042\|implements\|sys:demo/shop` | `telemetry` |
 | `svc:checkout\|calls\|svc:ledger` | `observed`, `weight` 1, `errors` 0 |
 
-- The node id of an entity is its id in lower case, so `CIF-0042` and
-  `cif-0042` are one node. The label keeps the id as sent.
-- `CIF-0042` gets the flag `malformed_id`: the agreed form is lower-case
-  letters and digits in two or more parts joined by `-`, such as
-  `cif-0042`, at most 63 characters.
-- An edge id is `from|rel|to`, so it is the same in every answer.
+- An entity id is in lower case on the map; the label keeps it as sent.
+- `malformed_id`: the agreed form is lower-case parts joined by `-`, such
+  as `cif-0042`, at most 63 characters.
 
 <!-- Screenshot to come: docs/images/3.1.2/screenshots/starmap-spine-checkout.png, the Star Map focused on svc:checkout with depth 2: the team, the entity, the system, the component and the call to ledger. -->
 
-When does it show? The daemon answers an export only after it stored the
-spans. The map shows them within 30 seconds, when the kept map runs out.
-A request with `Cache-Control: no-cache` gets a map at most 2 seconds old.
-A service that sent no span in the range is not on the map, unless a
-topology file or a function of the register names it.
+Spans show within 30 seconds; `Cache-Control: no-cache` gets a map at most
+2 seconds old. A service with no span in the range is not on the map,
+unless a topology file or a function names it.
 
 ![The Star Map with the tooltip of a CALLS edge: 1204 calls, 3 errors, source observed](../images/3.0/screenshots/starmap-data-edge.png)
 
 ## Calls to databases and other peers
 
-A client span with no child span is a call to a peer that sends no spans
-of its own: a database, a broker or a vendor API. Most instrumentation
-libraries set these attributes for you:
+A client span with no child span is a call to a peer that sends no spans:
+a database, a broker or a vendor API.
 
 | Span attribute | On the map |
 |---|---|
 | The first of `server.service.name`, `service.peer.name`, `peer.service`, `db.namespace` and `server.address` | an external peer, `ext:<name>`, with a `calls` edge from the service, source `observed`. An address is in lower case, with no port |
 | `db.system.name` | the technology of the peer, such as `postgresql`. Never its name, so two databases stay two nodes |
 
-For example, `checkout` sends a client span with `db.system.name=postgresql`,
-`db.namespace=orders` and `server.address=DB.internal`. `db.namespace`
-comes before `server.address`, so the peer is `ext:orders`, technology
-`postgresql`.
+| Client span of `checkout` | Peer on the map |
+|---|---|
+| `db.system.name=postgresql`, `db.namespace=orders`, `server.address=DB.internal` | `ext:orders`, technology `postgresql`: `db.namespace` comes first |
+| Any client span of `tumult` or `tumult-mcp` | none: these are probes of what Tumult tests |
+| Past 5,000 pairs of caller and peer | the map says `truncated` |
 
-- The client spans of the runner (`tumult`, and `tumult-mcp` in the demo)
-  name no peer: they are probes of what Tumult tests.
-- A map with more than 5,000 pairs of caller and peer says `truncated`.
-- The status of each key, and the keys Tumult does not read, are in
-  [Star Map mapping](../reference/star-map-mapping.md#ext-peers).
+Each key is in [Star Map mapping](../reference/star-map-mapping.md#ext-peers).
 
 ## Deployments and hosts from entity events
 
 With [entity events](entity-events.md) on, the map reads the view
-`entities_current`. Each entity is a node with a `liveness`: `live`,
-`expired` or `gone`. The map draws an expired or a gone node dimmed, and
-the drawer says which.
+`entities_current`. An `expired` or `gone` entity is drawn dimmed.
 
 | Entity type | Node | Linked by |
 |---|---|---|
@@ -134,20 +118,18 @@ the drawer says which.
 - A pod hangs from the workload that `k8s.workload.kind` and
   `k8s.workload.name` name, else from its deployment, stateful set, daemon
   set, cron job, job or replica set: the first that is on the map.
-- An entity with no owner on the map hangs from the unassigned unit.
-- Each of hosts and other entities stops at 5,000 a map, and the map says
-  `truncated`. A cluster reports a pod for every replica: narrow the map
-  with `env`, or leave pods out of the Collector pipeline.
-- With the flag off the map reads no entities, also none stored before.
+- An entity with no owner hangs from the unassigned unit.
+- Hosts, and other entities, stop at 5,000 a map (`truncated`). Narrow with
+  `env`, or leave pods out of the Collector pipeline.
+- With the flag off the map reads no entities, not even stored ones.
 
 ![The Star Map with a stateful set, its pod message-queue-0, the container broker of that pod and the node worker-1 the pod runs on](../images/3.0/screenshots/starmap-entities.png)
 
 ## What a host, a service and a peer say about themselves
 
-The drawer of a host, a service or an external peer lists what telemetry
-says it is. In the API these are the `details` of the node. Nothing checks
-them: they are what the senders said. Each detail lists at most ten
-values, sorted, and sets `more` when there were more.
+The drawer lists what telemetry says a node is: the `details` of the node
+in the API, unchecked. Each detail has at most ten values, sorted, and
+`more` when there were more.
 
 | Detail | Host, from its entity | Service, from its spans | External peer, from the client spans that call it |
 |---|---|---|---|
@@ -163,8 +145,7 @@ values, sorted, and sets `more` when there were more.
 | `database` | | | the first of `db.namespace` and `db.name` |
 | `db_instance` | | | the first of `db.instance.id`, `oracle.db.instance.name`, `db.mssql.instance_name`, `elasticsearch.node.name`, `db.elasticsearch.node.name`, `cassandra.coordinator.id` and `db.cassandra.coordinator.id` |
 
-The service `checkout` above, its host and its database, as the API gives
-them. The answer is cut to some of the `details`:
+`checkout`, its host and its database, cut short:
 
 ```json
 [
@@ -188,17 +169,13 @@ them. The answer is cut to some of the `details`:
 ]
 ```
 
-- An address is in lower case: `Checkout.Internal` reads `checkout.internal`.
-- A port that is not a number is left out, so `db-replica.internal` stands
-  alone.
-- A detail never names a node or joins two. Two addresses of one database
-  stay one node with two values.
-- The semantic conventions have no single attribute for the instance of a
-  database. To show an id of your own, such as the DBID of an Oracle
-  database, set `db.instance.id` on the client spans that call it.
-- `host_metrics` sends a host with no description. The daemon fills it
-  from the resource that gives the host its `host.id`; see
-  [Describe a host](entity-events.md#describe-a-host).
+- Addresses are in lower case. A port that is not a number is left out.
+- A detail never names or joins nodes: two addresses of one database stay
+  one node with two values.
+- To show your own instance id, such as an Oracle DBID, set
+  `db.instance.id` on the client spans.
+- A `host_metrics` host is described from the resource with its `host.id`;
+  see [Describe a host](entity-events.md#describe-a-host).
 
 | Host | Service | External peer |
 |---|---|---|
