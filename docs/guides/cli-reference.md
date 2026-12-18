@@ -434,7 +434,7 @@ The CLI reads `/etc/tumult/tools.toon`, else `~/.tumult/tools.toon`.
 
 | Subcommand | Flags | What it does |
 |---|---|---|
-| `allow-step` | `--var <KEY=VALUE>`, `--reason <REASON>`, `--policy <POLICY>` | Allow one exact process step of an experiment: its program, its arguments and its environment, as the run fills them in |
+| `allow-step` | `--var <KEY=VALUE>`, `--reason <REASON>`, `--policy <POLICY>`, `--store-values-in-clear` | Allow one exact process step of an experiment (its program, its arguments and its environment) or one SSH command (its host, user, port, command, key file and host key check), as the run fills them in. A value from the environment or `--var` goes into the file only with `--store-values-in-clear` |
 
 ```bash
 tumult tools allow-step experiment.toon restart-worker --reason "the worker has no native action"
@@ -442,6 +442,10 @@ tumult tools allow-step experiment.toon restart-worker --reason "the worker has 
 
 A run that uses an entry warns in its log, and the journal records the
 digest of the policy file.
+
+A policy file is taken only when root or the user that reads it owns it,
+and no one else may write it or its folder. `allow-step` keeps the mode and
+the owner of a file it writes again.
 
 ## tumult recommend
 
