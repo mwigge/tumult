@@ -652,8 +652,8 @@ keeps two facts of that SLO: the band of its
 [test advice](slis-and-slos.md#test-advice) when the run started, and the
 share of its error budget the run burned. The testing rows of Art. 24 and
 Art. 25 cite both facts with the run. So the evidence says why the test
-ran then and what it cost. The whole path, from the error budget to these
-rows, is on [From SLO to DORA evidence](../concepts/slo-to-dora-evidence.md).
+ran then and what it cost. How to find the run in these rows, step by
+step, is [5. See the budget and the score move](../sli-to-dora/5-see-budget-and-score-move.md).
 
 | Cited with the run | Where it comes from |
 |---|---|
@@ -673,30 +673,11 @@ rows, is on [From SLO to DORA evidence](../concepts/slo-to-dora-evidence.md).
 - The budget burned has two decimals, as on the run page and the SLO
   page, so a small cost such as `0.02 %` does not read as `0 %`.
 
-An example. A chaos run of `ledger` named the SLO `ledger-availability`.
-When it started, 40 % of the error budget was left, so the advice was
-`care`. The run burned 4 % of the budget. In the evidence drawer of
-Art. 24(6), the run has this line:
-
-```text
-SLO Ledger answers · band at start care · budget burned 4.00 %
-```
-
-<!-- Screenshot to come: docs/images/3.0/screenshots/dora-slo-cost.png, the
-evidence drawer of Art. 24(6) with a run that named an SLO. -->
-
-`GET /api/dora/24` gives the same facts in the evidence row of the run:
-
-```json
-"slos": [
-  {
-    "slo_id": "ledger-availability",
-    "name": "Ledger answers",
-    "band_at_start": "care",
-    "budget_burned": 0.04
-  }
-]
-```
+In the evidence drawer of a row, the run has one more line, such as
+`SLO Ledger answers · band at start care · budget burned 4.00 %`.
+`GET /api/dora/24` and `GET /api/dora/25` give the same facts in `slos`
+of the evidence row of the run: `slo_id`, `name`, `band_at_start` and
+`budget_burned`.
 
 The OSCAL results cite the same facts, as
 [Exports for auditors and authorities](dora-exports.md#the-oscal-results)
@@ -1208,6 +1189,6 @@ shows them. A value out of range refuses the file.
 
 - [Star Map](star-map.md): the same organisation as a graph.
 - [Regulatory mapping](../regulatory-mapping.md): which tests count for which article.
-- [From SLO to DORA evidence](../concepts/slo-to-dora-evidence.md): how a
-  test that names an SLO reaches the rows of Art. 24 and 25.
+- [From SLI to DORA](../sli-to-dora/index.md): how a test that names an
+  SLO reaches the rows of Art. 24 and 25, one step a page.
 - [Data portability](data-portability.md): take a backup before you upgrade.

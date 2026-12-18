@@ -43,7 +43,7 @@ the run, or of the reading for lesson 5.
 |---|---|---|---|---|
 | 1 | [Payday failover](resilience-lesson-payday-failover.md) | A failover can meet its RTO and its RPO and still cost the users something; the SLO turns that cost into a share of the error budget and a reading against RTS 2024/1772 | 2 minutes | The shop works alone, the pair is reset |
 | 2 | [A slow third party](resilience-lesson-slow-third-party.md) | A shop is as slow as the slowest service it waits for: with no timeout, the p95 follows a slow payment provider, while no checkout fails | 1 minute | The shop works alone on build 1.0.0, the fault of the payment provider ends |
-| 3 | [A timeout and a fallback](resilience-lesson-slow-third-party.md#6-run-a-timeout-and-a-fallback) | A timeout bounds each wait, a fallback keeps the checkout working, and a breaker stops the waiting: the p95 stays near the baseline | 1 minute | As after lesson 2 |
+| 3 | [A timeout and a fallback](resilience-lesson-timeout-fallback.md) | A timeout bounds each wait, a fallback keeps the checkout working, and a breaker stops the waiting: the p95 stays near the baseline | 1 minute | As after lesson 2 |
 | 4 | [The GameDay](resilience-lesson-gameday.md) | A GameDay is a plan, not a button: a run sheet and a forecast first, then a slow third party and a failover under one shared load, and one score. A shared load gives the day its load impact, but no run has windows of its own | 3 minutes | As after lessons 1 and 2 |
 | 5 | [Read the evidence](resilience-lesson-read-the-evidence.md) | Evidence is the output of a test: the same runs feed the DR page of the shop, the GameDays page and the DORA view of Tumult Learning Lab, with their targets, what they cost and the rows they count for | 10 minutes of reading | Nothing runs, so nothing is put back |
 | 6 | [From budget to evidence](resilience-lesson-budget-to-evidence.md) | The error budget says how hard you may test now: read the test advice of the SLO, pick the test it allows, run it, and find it under Art. 25 of the DORA view | 1 minute | As after lesson 2 |
@@ -54,7 +54,7 @@ read them.
 
 ## Before you start
 
-You need the demo stack of [Open the learn labs](open-the-learn-labs.md):
+You need the demo stack of [Your first hour with Tumult](first-hour.md#1-start-the-stack):
 `make demo` starts it. Open <http://localhost:8088/resilience/>. The box
 **Your lab** says which Tumult runs the lab, which build the shop runs and
 whether it calls the orders app or the payment provider, whether the

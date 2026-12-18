@@ -35,7 +35,7 @@ flowchart LR
 
 You need the demo stack: run `make demo`, then open
 <http://localhost:8088/resilience/>. Finish
-[A timeout and a fallback](resilience-lesson-slow-third-party.md#6-run-a-timeout-and-a-fallback)
+[A timeout and a fallback](resilience-lesson-timeout-fallback.md)
 first: it opens this lesson.
 
 ## 1. Open the lesson
