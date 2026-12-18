@@ -1402,3 +1402,24 @@ fn the_run_check_reads_the_plugin_folders_each_time() {
     );
     assert_eq!(passed, Ok(()));
 }
+
+/// The flag of the operator names the tool policy file, else
+/// `TUMULT_TOOL_POLICY`; an empty value names none.
+#[test]
+fn the_operator_names_the_tool_policy_by_flag_else_by_its_variable() {
+    use tumult_core::tool_policy::Reader;
+    let mut env = EnvGuard::lock();
+    let operator = |path: &str| Reader::Service {
+        operator: Some(path.into()),
+    };
+
+    env.set("TUMULT_TOOL_POLICY", "");
+    let empty = super::tool_policy_reader(None);
+    env.set("TUMULT_TOOL_POLICY", "/srv/tools.toon");
+    let named = super::tool_policy_reader(None);
+    let flagged = super::tool_policy_reader(Some("/opt/tools.toon".into()));
+
+    assert_eq!(empty, Reader::Service { operator: None });
+    assert_eq!(named, operator("/srv/tools.toon"));
+    assert_eq!(flagged, operator("/opt/tools.toon"));
+}

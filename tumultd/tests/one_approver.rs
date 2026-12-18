@@ -296,6 +296,13 @@ async fn a_run_one_user_asks_for_and_one_admin_approves_starts_and_ends_in_the_l
     assert_eq!(decisions.len(), 1, "{decisions:?}");
     assert_eq!(decisions[0]["approver"], "root");
     assert!(reader.verify_run_audit_chain(&id).expect("a read"));
+    let log = std::fs::read_to_string(dir.path().join("tumultd.log")).expect("the log");
+    let tools = dir.path().join("tools.toon").display().to_string();
+    assert!(
+        log.lines()
+            .any(|line| line.contains("tool_policy.loaded") && line.contains(&tools)),
+        "{log}"
+    );
 }
 
 /// The policy names limits the daemon cannot read, so it does not guess
@@ -361,4 +368,6 @@ async fn an_approved_run_with_a_free_process_step_is_refused_before_its_first_st
         reason.contains("activity 'write-a-file'") && reason.contains("tool policy"),
         "the reason names the step and the rule: {done}"
     );
+    let log = std::fs::read_to_string(dir.path().join("tumultd.log")).expect("the log");
+    assert!(log.contains("tool_policy.none"), "{log}");
 }
