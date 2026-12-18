@@ -717,7 +717,7 @@ fn allow_step_makes_no_policy_file_in_the_home_of_another_user() {
     assert!(said.contains("belongs to another user"), "{said}");
 }
 
-/// An SSH step gets an allow_remote entry with its user and its port.
+/// An SSH step gets an `allow_remote` entry with its user and its port.
 #[test]
 fn allow_step_writes_the_user_and_the_port_of_an_ssh_step() {
     let lab = Lab::without_admin("ok");
