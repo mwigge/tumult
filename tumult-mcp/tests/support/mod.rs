@@ -32,6 +32,13 @@ fn allow_the_steps_in(home: &Path, workspace: &Path) {
 /// and without any setting of the machine the test runs on. Its operator
 /// names the tool policy file of [`allow_the_steps_in`].
 fn program(workspace: &Path, home: &Path, lake: &Path, env: &[(&str, &str)]) -> Command {
+    // The file the operator names is there before the server starts.
+    let policy = admin_of(home).join(".tumult").join("tools.toon");
+    if !policy.exists() {
+        let folder = admin_of(home).join(".tumult");
+        std::fs::create_dir_all(&folder).expect("the folder of the admin");
+        tumult_test_utils::write_tool_policy(&folder, std::iter::empty());
+    }
     let mut command = Command::new(env!("CARGO_BIN_EXE_tumult-mcp"));
     command
         .current_dir(workspace)

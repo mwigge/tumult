@@ -252,8 +252,15 @@ pub async fn serve(opts: ServeOptions) -> std::io::Result<()> {
     // Captured before `auth` moves into the handler: the HTTP transport
     // requires a bearer token only when authentication is configured.
     let auth_configured = auth.is_configured();
-    let mut handler = TumultHandler::with_auth(workspace_root, auth)
-        .with_tool_policy(settings::tool_policy(opts.tool_policy));
+    // A tool policy file the operator names must be there: no other file
+    // takes its place.
+    let tool_policy = settings::tool_policy(opts.tool_policy);
+    tumult_core::tool_policy::Reader::Service {
+        operator: tool_policy.clone(),
+    }
+    .candidates()
+    .map_err(|error| std::io::Error::new(std::io::ErrorKind::NotFound, error.to_string()))?;
+    let mut handler = TumultHandler::with_auth(workspace_root, auth).with_tool_policy(tool_policy);
     if matches!(opts.transport, Transport::Http) {
         handler.run_options = settings::http_run_options()?;
     }

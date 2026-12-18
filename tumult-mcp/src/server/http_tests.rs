@@ -98,7 +98,10 @@ async fn start(
         health_port: Some(free_port()),
         workspace: Some(workspace),
         // The operator names the tool policy file of the test home.
-        tool_policy: Some(home.path().join(".admin/.tumult/tools.toon")),
+        tool_policy: Some(tumult_test_utils::write_tool_policy(
+            &home.path().join(".admin/.tumult"),
+            std::iter::empty(),
+        )),
     };
     tokio::spawn(async move {
         if let Err(error) = serve(options).await {

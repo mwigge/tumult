@@ -62,6 +62,9 @@ async fn a_run_over_mcp_refuses_a_free_process_step_before_its_first_step() {
     std::fs::create_dir_all(own.parent().unwrap()).unwrap();
     std::fs::copy(&allowing, &own).unwrap();
     std::fs::copy(&allowing, tmp.path().join("tools.toon")).unwrap();
+    // The home of the server holds a file that would allow the step too.
+    let _home = private_home(&tmp.path().join("own-home"));
+    assert!(tmp.path().join("own-home/.tumult/tools.toon").exists());
     // The operator names no file.
     let handler = TumultHandler::with_auth(tmp.path().to_path_buf(), McpAuth::none());
 
@@ -104,4 +107,34 @@ async fn a_run_over_mcp_refuses_a_free_process_step_before_its_first_step() {
         "the refusal names the step and the rule: {text}"
     );
     assert!(!text.contains(&own.display().to_string()), "{text}");
+}
+
+/// The operator file others may write is not taken. The caller learns that
+/// much and nothing of the path or of why.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_policy_file_that_is_not_taken_refuses_the_run_and_names_no_path() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let tmp = tempfile::tempdir().unwrap();
+    let _home = private_home(tmp.path());
+    let mark = tmp.path().join("mark");
+    crate::tools::test_support::write_marking_experiment(tmp.path(), &mark);
+    let operator = crate::handler::test_support::operator_policy_of(tmp.path())
+        .expect("a file that allows the step");
+    std::fs::set_permissions(&operator, std::fs::Permissions::from_mode(0o666)).unwrap();
+    let handler = TumultHandler::with_auth(tmp.path().to_path_buf(), McpAuth::none())
+        .with_tool_policy(Some(operator.clone()));
+
+    let result = run(
+        &handler,
+        serde_json::json!({ "experiment_path": "test.toon", "no_ingest": true }),
+    )
+    .await;
+
+    let text = result_text(&result);
+    assert_eq!(result.is_error, Some(true), "{text}");
+    assert!(!mark.exists(), "the step ran");
+    assert!(text.contains(tumult_exec::POLICY_NOT_TAKEN), "{text}");
+    for hidden in [operator.display().to_string(), "written by others".into()] {
+        assert!(!text.contains(&hidden), "{text}");
+    }
 }
