@@ -8,19 +8,17 @@ summary: "Track what exists and for how long"
 
 # Entity events
 
-An OpenTelemetry Collector can report the hosts, pods and deployments it
-sees as *entity events*. `tumultd` stores each one as an entity with a
-history, so you can see what exists, what went silent and what was
-deleted. It is off by default, as the specification is still in
-Development. The scores do not read entities yet.
+An OpenTelemetry Collector can report hosts, pods and deployments as
+*entity events*. `tumultd` keeps each as an entity with a history: what
+exists, what went silent, what was deleted. Off by default (the
+specification is in Development); the scores do not read it yet.
 
 ## The data model
 
 ![An entity event opens or refreshes a row of entity_versions; the view entities_current keeps the newest row of each entity and adds its liveness; the Star Map and GET /api/entities read that view](../images/3.0/diagrams/erd-entity-events.svg)
 
-- A thousand reports of the same state are one row.
-- A new state opens a new row and keeps the old one as history.
-- A delete marks the newest row. It adds no row.
+The same state reported again is one row. A new state opens a row. A
+delete marks the newest row and adds none.
 
 ![How entity events travel from the Collector into the lake: the daemon keeps the allowed types, fills a host from its resource, stores the current state, and the Star Map and the entity list read the same view](../images/3.0/diagrams/flow-entity-events.svg)
 
@@ -46,8 +44,7 @@ Development. The scores do not read entities yet.
 
 ### The view `entities_current`
 
-It has the same columns, for the newest row of each entity in each
-environment, and one more: `liveness`.
+The newest row of each entity in each environment, plus `liveness`:
 
 | `liveness` | When |
 |---|---|
@@ -55,13 +52,11 @@ environment, and one more: `liveness`.
 | `expired` | Not deleted, but silent for more than three report intervals |
 | `gone` | A delete event came |
 
-Silence is counted by the daemon's clock. An entity that is gone or
-expired is removed 30 days after the daemon last heard of it.
+Gone and expired entities are removed 30 days after the last report.
 
 ## A worked example: the life of one pod
 
-A Collector reports the pod with uid `a` in `prod` every hour. Each line is
-one event and what it does to the lake:
+A pod with uid `a` in `prod`, reported every hour:
 
 | Time | Event | Outcome | Rows of `k8s.pod\|k8s.pod.uid=a` |
 |---|---|---|---|
@@ -71,10 +66,9 @@ one event and what it does to the lake:
 | 12:30 | delete, reason `scaled_down` | `tombstoned`: the newest row gets `deleted_at_ns` | 2 |
 | 12:45 | delete again | `delete_repeated`: nothing changes | 2 |
 
-After 12:30 the view says `gone`, and the Star Map draws the pod dimmed.
-A state that comes after the delete opens a new row, and the pod is live
-again. Each outcome is a value of `tumultd_entity_events_total`, see
-[Metrics](#metrics).
+After 12:30 the view says `gone` and the Star Map dims the pod. A later
+state makes it live again. Each outcome is counted in
+[`tumultd_entity_events_total`](#metrics).
 
 <!-- Screenshot to come: docs/images/3.1.2/screenshots/starmap-liveness-dimmed.png, the Star Map with one live workload and one gone workload drawn dimmed, and the drawer of the gone one. -->
 
@@ -87,17 +81,13 @@ again. Each outcome is a value of `tumultd_entity_events_total`, see
 | `KRONIKA_ENTITY_ATTRIBUTE_ALLOW` | empty | More description keys to keep: a whole key, or a start followed by `*` |
 | `KRONIKA_ENTITY_MAX_PER_ENVIRONMENT` | `50000` | Most entities in one environment. The lake holds four times as many |
 
-With the flag off, an entity event is a log record, stored whole in
-`logs`, labels and annotations included. The Krönika demo has it on
-(`docker/docker-compose.kronika.yml`), and the collector of `make demo`
-sends it the host the demo runs on.
-
-To switch it off, unset `KRONIKA_ENTITY_EVENTS` and restart. The stored
-entities stay readable until you remove them.
+Off, an entity event is stored whole in `logs`. The demo has it on
+(`docker/docker-compose.kronika.yml`). Switched off again, stored entities
+stay readable.
 
 ## Collector configuration
 
-Give entity events a logs pipeline of their own:
+A logs pipeline of their own:
 
 ```yaml
 receivers:
@@ -133,23 +123,17 @@ service:
       exporters: [otlp/tumultd]
 ```
 
-- `resourcedetection` gives a host its `host.id`. A host event without one
-  is dropped.
-- `metadata_collection_interval` is how often an entity reports.
-- The daemon reads both the default form of the Collector and the form of
-  the specification (a Collector feature gate).
+A host event without `host.id` (from `resourcedetection`) is dropped.
+`metadata_collection_interval` is the report interval. Both wire forms are
+read.
 
 ### Describe a host
 
-`host_metrics` sends the host with a type and nothing else. So the daemon
-takes the `host.id` from the resource, and with it the `host.*`, `os.*` and
-`cloud.*` attributes of that resource. What the event says itself comes
-first. A host event that carries its own id is described by the event
-alone.
-
-`resourcedetection` writes `host.name` and `os.type` by default. Turn on
-the rest you want to see in the drawer of the
-[Star Map](star-map-telemetry.md#what-a-host-a-service-and-a-peer-say-about-themselves):
+`host_metrics` sends only a type, so the daemon fills `host.id`, `host.*`,
+`os.*` and `cloud.*` from the resource; the event's own values win. Turn
+on what the
+[Star Map](star-map-telemetry.md#what-a-host-a-service-and-a-peer-say-about-themselves)
+drawer should show:
 
 ```yaml
 processors:
@@ -172,20 +156,15 @@ processors:
           enabled: true
 ```
 
-- A cloud detector (`ec2`, `gcp`, `azure`) adds `cloud.provider`,
-  `cloud.region`, `cloud.availability_zone` and `host.type`.
-- A Collector in a container reports the name and the addresses of the
-  container, unless it runs on the network of the host. The demo leaves
-  them off for that reason.
-- The Star Map puts a service on a host only when the spans of the service
-  carry the same `host.id`. Put `resourcedetection` in the traces pipeline
-  too, with `override: false`, so a span that names its own `host.id`
-  keeps it. The demo does this in `docker/tumult-collector/tumultd.yaml`.
+| To | Do |
+|---|---|
+| Add cloud keys | A detector `ec2`, `gcp` or `azure`: `cloud.provider`, `cloud.region`, `cloud.availability_zone`, `host.type` |
+| Avoid container addresses | A Collector in a container reports its own name and addresses unless on the host network; the demo leaves them off |
+| Put a service on its host | The spans need the same `host.id`: `resourcedetection` in the traces pipeline with `override: false`, as `docker/tumult-collector/tumultd.yaml` does |
 
 ## What is stored
 
-The daemon keeps a description key only when it is listed, because labels
-and annotations can hold secrets. The keys kept by default:
+Only listed keys are kept (labels can hold secrets). The defaults:
 
 | Key | What it is |
 |---|---|
@@ -197,15 +176,13 @@ and annotations can hold secrets. The keys kept by default:
 | `k8s.<kind>.phase`, `k8s.<kind>.status_reason`, `k8s.node.condition_*` | Its status |
 | `schedule`, `concurrency_policy`, `current_revision`, `update_revision` | Cron job and stateful set fields |
 
-A key with a segment that starts with `label`, `annotation` or `selector`
-is always removed, unless you name it.
-`tumultd_entity_event_keys_filtered_total` counts removed keys.
+A key with a segment starting `label`, `annotation` or `selector` is
+removed unless you name it.
 
 ## Trust and limits
 
-Nothing in an entity event is checked: anyone with the ingest token can
-create, change or delete any entity in any environment. `org.yaml` stays
-the source of truth. Have senders write a team, not a person, as
+Nothing is checked: the ingest token can change any entity. `org.yaml`
+stays the source of truth. Write a team, not a person, as
 `ict.entity.owner`.
 
 | Limit | Value | When it is reached |
@@ -215,14 +192,12 @@ the source of truth. Have senders write a team, not a person, as
 | Rows kept for one entity | 100 | The oldest go, as `version_cap` |
 | Entities in one environment | `KRONIKA_ENTITY_MAX_PER_ENVIRONMENT` | Gone and expired entities make room. A live entity is never pushed out |
 
-An event that cannot be stored is dropped, counted by reason in
-`tumultd_entity_events_dropped_total` and named in the answer to the
-Collector, which does not retry it.
+A dropped event is counted and named in the answer; the Collector does not
+retry it.
 
 ## Metrics
 
-`GET /metrics` of the daemon has six metrics of entity events. A label
-says what each count is about.
+On `GET /metrics`:
 
 | Metric | Type | Label: values |
 |---|---|---|
@@ -233,8 +208,7 @@ says what each count is about.
 | `tumultd_entity_versions` | gauge | none: the rows in `entity_versions` after the last batch |
 | `tumultd_entity_event_keys_filtered_total` | counter | none: the keys removed from descriptions |
 
-The other metrics of the daemon are on
-[Daemon settings and health](../operate/daemon-settings.md#metrics).
+Other metrics: [Daemon settings](../operate/daemon-settings.md#metrics).
 
 ## Read entities
 
@@ -244,9 +218,8 @@ The other metrics of the daemon are on
 | `GET /api/entities/{key}/history?environment=&limit=&cursor=` | Viewer | Every stored row of one entity, newest first |
 | `DELETE /api/entities?environment=staging&type=k8s.pod` | Admin | Removes the entities of one environment, or of one type in it |
 
-A read shows only your environments. Percent-encode the whole key in the
-path, as `encodeURIComponent` does: `host|host.id=9f2c` is
-`host%7Chost.id=9f2c`. For the next page, send `next_cursor` as `cursor`.
+A read shows only your environments. Encode the key in the path:
+`host%7Chost.id=9f2c`. Page with `next_cursor`.
 
 ```sh
 curl -s -H "Authorization: Bearer $TOKEN" \
@@ -285,10 +258,8 @@ curl -s -H "Authorization: Bearer $TOKEN" \
 }
 ```
 
-The answer also has `valid_from_ns`, `last_seen_ns`, `last_received_ns`,
-`delete_reason` and `schema_url`, cut here. An entity that still reports
-comes back after a delete, with its next report: rotate the ingest token
-to stop a sender.
+Cut here: the time columns, `delete_reason` and `schema_url`. A purged
+entity that still reports comes back; rotate the ingest token to stop it.
 
 ## Next
 
