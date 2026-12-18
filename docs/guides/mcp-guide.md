@@ -147,7 +147,7 @@ unless you [allow them](#options-that-are-off-over-http).
 It and `tumult_gameday_run` refuse to overwrite an earlier journal unless
 `force` is set. An objective that names an SLO needs the SLO file in
 `slo_paths`, as `--slo` of the CLI
-([which runs take an SLO](slis-and-slos.md#which-runs-take-an-slo)).
+([which runs take an SLO](slo-in-a-run.md#which-runs-take-an-slo)).
 
 ### How a run flows
 
