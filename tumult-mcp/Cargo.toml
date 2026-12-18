@@ -60,6 +60,8 @@ reqwest = { workspace = true }
 tempfile = { workspace = true }
 
 [dev-dependencies]
+# Tests read no system tool policy file of the machine.
+tumult-core = { path = "../tumult-core", features = ["test-system-policy"] }
 # A real daemon API on loopback, over a lake it holds, for the tests of a
 # run beside the daemon.
 tumult-api = { workspace = true }

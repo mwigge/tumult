@@ -52,6 +52,8 @@ thiserror = { workspace = true }
 tumult-compliance = { workspace = true }
 
 [dev-dependencies]
+# Tests read no system tool policy file of the machine.
+tumult-core = { path = "../tumult-core", features = ["test-system-policy"] }
 indexmap = { workspace = true }
 tumult-test-utils = { path = "../tumult-test-utils", default-features = false, features = ["builders", "tls"] }
 # The k6 executor's tempfile use moved to tumult-core; the CLI now only

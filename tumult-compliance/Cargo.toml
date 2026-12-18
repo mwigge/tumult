@@ -26,6 +26,8 @@ chrono.workspace = true
 zip.workspace = true
 
 [dev-dependencies]
+# Tests read no system tool policy file of the machine.
+tumult-core = { path = "../tumult-core", features = ["test-system-policy"] }
 tempfile.workspace = true
 jsonschema.workspace = true
 tumult-test-utils = { path = "../tumult-test-utils", features = ["otel", "recorded"] }

@@ -21,6 +21,8 @@ libc = { workspace = true }
 tracing = { workspace = true }
 
 [dev-dependencies]
+# Tests read no system tool policy file of the machine.
+tumult-core = { path = "../tumult-core", features = ["test-system-policy"] }
 opentelemetry = { workspace = true }
 opentelemetry_sdk = { workspace = true, features = ["testing"] }
 tempfile = { workspace = true }

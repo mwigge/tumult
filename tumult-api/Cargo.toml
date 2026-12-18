@@ -35,6 +35,8 @@ tracing.workspace = true
 opentelemetry.workspace = true
 
 [dev-dependencies]
+# Tests read no system tool policy file of the machine.
+tumult-core = { path = "../tumult-core", features = ["test-system-policy"] }
 tokio = { workspace = true, features = ["test-util"] }
 # Builds a request body of many frames, to read the drain of a refused upload.
 http-body = "1"

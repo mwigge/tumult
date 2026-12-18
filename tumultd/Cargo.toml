@@ -40,6 +40,8 @@ sha2.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
+# Tests read no system tool policy file of the machine.
+tumult-core = { path = "../tumult-core", features = ["test-system-policy"] }
 tempfile.workspace = true
 tumult-test-utils = { path = "../tumult-test-utils", default-features = false, features = ["builders", "tls"] }
 # The paused clock, for tests that only wait on tasks.

@@ -614,3 +614,50 @@ fn a_plan_names_each_step_that_runs_under_an_entry_of_the_admin() {
         ["activity 'fault' runs under an allow_steps entry of the tool policy, added by anna"]
     );
 }
+
+#[test]
+fn a_step_that_sets_a_variable_only_tumult_sets_is_refused_also_with_its_entry() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("tools.toon");
+    let mut fault = touch("fault", "/tmp/x");
+    let mut note = touch("note", "/tmp/y");
+    for (step, name) in [
+        (&mut fault, "TUMULT_CONTROL_EVENT"),
+        (&mut note, "TUMULT_CONTROL_ACTIVITY"),
+    ] {
+        let Provider::Process { env, .. } = &mut step.provider else {
+            unreachable!("touch is a process step");
+        };
+        env.insert(name.to_string(), "after_experiment".to_string());
+    }
+    // The entry of each step leaves the variable out, so it would clear
+    // the step whatever the variable holds.
+    let file = tumult_core::tool_policy::PolicyFile {
+        allow_steps: [&fault, &note]
+            .iter()
+            .map(|step| tumult_core::tool_policy::AllowedStep::exactly(&step.provider).unwrap())
+            .collect(),
+        ..Default::default()
+    };
+    std::fs::write(&path, file.to_toon().unwrap()).unwrap();
+    let policy = tumult_core::tool_policy::ToolPolicy::load_first(&[path], Vec::new()).unwrap();
+    let plan = Experiment {
+        title: "a step that says it is a control".into(),
+        method: vec![fault],
+        controls: vec![Control {
+            name: "note".into(),
+            provider: note.provider,
+        }],
+        ..Experiment::default()
+    };
+
+    let refused = super::clear_plan(&plan, &policy).unwrap_err().to_string();
+
+    let rule = tumult_core::tool_policy::Rule::ControlVariableSet;
+    assert_eq!(
+        refused,
+        format!(
+            "2 steps are refused by the tool policy:\n  activity 'fault': {rule}\n  control 'note': {rule}"
+        )
+    );
+}

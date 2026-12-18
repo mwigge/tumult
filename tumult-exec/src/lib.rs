@@ -233,17 +233,21 @@ impl ProviderExecutor {
     }
 }
 
+/// What the caller of a service learns when the tool policy file of the
+/// service was not taken. The path and the reason go to the log only.
+pub const POLICY_NOT_TAKEN: &str = "the tool policy of this server could not be taken";
+
 /// The tool policy a run is judged by, as its caller took it: the policy,
 /// or the reason its file was not taken.
 pub type TakenPolicy = Result<Arc<ToolPolicy>, String>;
 
-/// The tool policy that `reader` finds, for a service. A file that is there
-/// but can not be taken gives its reason, and every run under it is
-/// refused.
+/// The tool policy that `reader` finds, for a service. When a file can not
+/// be taken, every run under it is refused: the log of the service says
+/// which file and why, and the caller gets [`POLICY_NOT_TAKEN`] only.
 ///
 /// # Errors
 ///
-/// The reason, when the file is there but can not be taken.
+/// [`POLICY_NOT_TAKEN`], when the file can not be taken.
 pub fn take_policy(reader: &tumult_core::tool_policy::Reader) -> TakenPolicy {
     ToolPolicy::load(reader).map(Arc::new).map_err(|error| {
         tracing::error!(
@@ -251,7 +255,7 @@ pub fn take_policy(reader: &tumult_core::tool_policy::Reader) -> TakenPolicy {
             { error.message = %error },
             "the tool policy file was not taken; the run is refused"
         );
-        error.to_string()
+        POLICY_NOT_TAKEN.to_string()
     })
 }
 
@@ -355,38 +359,68 @@ mod tests {
         use std::os::unix::fs::PermissionsExt as _;
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("tools.toon");
-        std::fs::write(&path, "").unwrap();
+        let mark = dir.path().join("mark");
+        // A step that writes the mark, and an entry that would allow it.
+        let step = Activity {
+            name: "touch-step".into(),
+            provider: Provider::Process {
+                path: "touch".into(),
+                arguments: vec![mark.display().to_string()],
+                env: HashMap::new(),
+                timeout_s: Some(5.0),
+            },
+            ..Activity::default()
+        };
+        let file = tumult_core::tool_policy::PolicyFile {
+            allow_steps: vec![
+                tumult_core::tool_policy::AllowedStep::exactly(&step.provider).unwrap(),
+            ],
+            ..Default::default()
+        };
+        std::fs::write(&path, file.to_toon().unwrap()).unwrap();
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o666)).unwrap();
         let reader = tumult_core::tool_policy::Reader::Service {
             operator: Some(path.clone()),
-        };
-        let mark = dir.path().join("mark");
-        let step = Activity {
-            name: "native-step".into(),
-            provider: Provider::Native {
-                plugin: "tumult-kubernetes".into(),
-                function: "delete_pod".into(),
-                arguments: HashMap::new(),
-            },
-            ..Activity::default()
         };
 
         let executor = for_service(&reader, HashMap::new());
 
         let plan = Experiment {
-            title: "provided only".into(),
+            title: "one allowed step".into(),
             method: vec![step.clone()],
             ..Experiment::default()
         };
         let refused = executor.clear_plan(&plan).unwrap_err();
-        assert!(refused.contains("may be written by others"), "{refused}");
+        assert_eq!(refused, POLICY_NOT_TAKEN);
         let outcome = executor.execute(&step);
         assert!(!outcome.success);
         assert_eq!(
             outcome.error.as_deref(),
-            Some(format!("activity 'native-step' is refused: {refused}").as_str())
+            Some(format!("activity 'touch-step' is refused: {POLICY_NOT_TAKEN}").as_str())
         );
-        assert!(!mark.exists());
+        assert!(!mark.exists(), "the step ran");
+    }
+
+    /// A caller of a service learns that the policy was not taken, and
+    /// nothing of the path of the file or of why: that goes to the log of
+    /// the service.
+    #[test]
+    fn a_policy_that_was_not_taken_names_no_path_and_no_reason() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("secret-place").join("tools.toon");
+        std::fs::create_dir_all(&path).unwrap();
+        let reader = tumult_core::tool_policy::Reader::Service {
+            operator: Some(path),
+        };
+
+        let taken = take_policy(&reader).unwrap_err();
+
+        assert_eq!(taken, POLICY_NOT_TAKEN);
+        assert!(!taken.contains("secret-place"), "{taken}");
+        assert_eq!(
+            POLICY_NOT_TAKEN,
+            "the tool policy of this server could not be taken"
+        );
     }
 
     #[test]
