@@ -31,6 +31,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - The images of the labs run Python 3.13, and the SSH test server of the demo runs Alpine 3.25.
 - The packages of the web UI, the labs, the demo app, the diagrams and the checks are at their current versions. Rust stays at 1.92 and Node at 22, in the images as in CI.
 - The second round of package updates is in: `jsonschema`, `clap`, `hyper-util`, `tonic-prost-build`, Playwright, the test tools, the Node types and two CI actions. TypeScript stays at 6: version 7 is a new compiler that the lint tools do not take yet.
+- docs: the DORA score page is split by task into eight short pages, each with a data model diagram, field tables and a score worked out step by step. Old links keep working.
+- docs: the SLIs and SLOs guide is split by task into six pages, with a data model of the SLO tables and the demo SLOs counted step by step.
+- docs: objectives, DORA exports, data portability, regulations, the regulatory mapping and the resilience metadata standard each open with a data model diagram, with tables and worked examples from the demo and the shipped examples.
+- scripts: `check-doc-density.py` reports a docs page with no diagram, no table, or more than 300 words of prose with no picture, table or code.
 
 ### Fixed
 
