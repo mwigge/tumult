@@ -31,6 +31,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - The images of the labs run Python 3.13, and the SSH test server of the demo runs Alpine 3.25.
 - The packages of the web UI, the labs, the demo app, the diagrams and the checks are at their current versions. Rust stays at 1.92 and Node at 22, in the images as in CI.
 - The second round of package updates is in: `jsonschema`, `clap`, `hyper-util`, `tonic-prost-build`, Playwright, the test tools, the Node types and two CI actions. TypeScript stays at 6: version 7 is a new compiler that the lint tools do not take yet.
+- docs: Star Map data, ChaosGraph, entity events, disaster recovery, the experiment format, the lake and SQL guide, telemetry and the HTTP API each open with a data model diagram, with field tables and worked examples. Star Map data and disaster recovery are split by task; old links keep working. A new page, What the lake holds, maps every lake table.
 
 ### Fixed
 
