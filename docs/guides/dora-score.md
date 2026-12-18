@@ -61,7 +61,7 @@ file with any error is refused as a whole, and the lake keeps the
 previous register. The page shows the state of the register: `ok`,
 `stale`, `invalid` or `none`. Check a file first with `tumult org check`,
 or load it at once with `POST /api/org`; see
-[Star Map data](star-map-data.md#check-a-file-and-load-it-at-once).
+[Star Map data](star-map-files.md#check-a-file-and-load-it-at-once).
 
 Each active function is also an entity on the [Star Map](star-map.md),
 with its tier, also when it sends no telemetry.

@@ -7,49 +7,221 @@ summary: "Every route of the tumultd API with its role, the bodies of the write 
 
 # HTTP API
 
-`tumultd` serves a JSON API on its HTTP listener, `:4318` by default. The
-web UI uses it, and so can your scripts. This page lists every route, the
-role it needs, the body each write takes, and what a webhook sends.
+`tumultd` serves a JSON API on `:4318` by default: every route, its role
+and the body of each write.
 
-```mermaid
-flowchart LR
-  accTitle: Who calls the API
-  accDescr: The web UI, the CLI and your scripts call the API of tumultd with a session or a token. The API checks the role and the environment scopes, then reads the lake or sends a write to its one writer. Webhooks go the other way, from tumultd to your receiver.
-  ui["Web UI"] --> api["tumultd API<br/>role and scopes"]
-  cli["CLI, scripts, CI"] -->|"Bearer kro_..."| api
-  api --> lake[("Lake")]
-  api -.->|"signed POST"| hook["Your webhook receiver"]
-```
+## The objects and how they link
+
+![The objects of the HTTP API: a token acts as a user; a run runs a definition, has an approval request, its decisions and an audit trail; a run stores an experiment; an SLO impact links an experiment to an SLO](../images/3.0/diagrams/erd-http-api-objects.svg)
+
+| Object | Route | Key | What it is |
+|---|---|---|---|
+| user | `/api/users` | `id` | A person with one role and, maybe, environment scopes |
+| token | `/api/tokens` | `id` | A `kro_` secret that acts as its user |
+| definition | `/api/registry` | `id` | An experiment file, stored once by its `content_hash` |
+| run | `/api/runs` | `id` | One request to run a definition, with its `state` |
+| approval request | `/api/approvals` | `run_id` | Why a run waits, its `tier` and when the request expires |
+| audit event | `/api/events` | `run_id`, `at_ns` | One step in the life of a run, chained by hash. Webhooks send these |
+| schedule | `/api/schedules` | `id` | A definition that runs every `interval_s` seconds |
+| experiment | `/api/experiments` | `experiment_id` | The evidence a run left: journal, spans, logs, verdicts |
+| SLO | `/api/slos` | `slo_id`, `version` | A service level objective, kept in versions |
+| SLO impact | `evidence.slos` of an experiment | `experiment_id`, `slo_id` | What one run cost one SLO |
+
+Ids are UUIDs, except `slo_id`, which you choose. `experiment_id` is
+`null` until a run starts.
 
 ## Calling the API
 
-- **Auth.** While the lake has no user, every route answers anyone. Once a
-  user exists, send a session cookie (from `POST /api/auth/login`) or an
-  API token as `Authorization: Bearer kro_...`. Make tokens on the Users
-  page or with `POST /api/tokens`.
-- **Roles.** Each route needs a role, from low to high: `viewer`,
-  `operator`, `approver`, `admin`. A higher role may do all a lower one
-  may. See [Roles and sign-in](../architecture/runs-and-approvals.md#roles-and-sign-in).
-- **Environment scopes.** A user with scopes sees and starts only runs and
-  telemetry of those environments. Some routes are for every environment at
-  once, such as the users, the org file and the incidents. A user with
-  scopes gets a 403 there.
-- **Bodies** are JSON, except where this page says other. A body field the
-  route does not know is refused where the route says so.
-- **Errors** have one shape, `{"error": "<reason>"}`. The status codes are
-  in [Errors of the API](kronika-pages.md#errors-of-the-api).
-- **Ranges.** A `range` is one of `15m`, `1h`, `6h`, `24h`, `7d`, `14d`
-  and `30d`. See [Time ranges](kronika-pages.md#time-ranges).
+| Topic | Rule |
+|---|---|
+| Auth | While the lake has no user, every route answers anyone. Once a user exists, send a session cookie from `POST /api/auth/login`, or a token as `Authorization: Bearer kro_...` |
+| Roles | From low to high: `viewer`, `operator`, `approver`, `admin`. A higher role may do all a lower one may. See [Roles and sign-in](../architecture/runs-and-approvals.md#roles-and-sign-in) |
+| Environment scopes | A user with scopes sees and starts only runs and telemetry of those environments. Routes for every environment at once, such as users, the org file and incidents, answer such a user `403` |
+| Bodies | JSON, except where a route says other |
+| Errors | One shape: `{"error": "<reason>"}`. The codes are in [Errors of the API](kronika-pages.md#errors-of-the-api) |
+| Ranges | A `range` is `15m`, `1h`, `6h`, `24h`, `7d`, `14d` or `30d`. See [Time ranges](kronika-pages.md#time-ranges) |
+
+## Worked calls
+
+Values from the live tests of the web UI:
+
+```bash
+export TUMULT_DAEMON_URL=http://localhost:4318
+export TUMULT_DAEMON_TOKEN=kro_...   # from the Users page or POST /api/tokens
+```
+
+### Sign in and make a token
+
+```bash
+curl -c jar -X POST "$TUMULT_DAEMON_URL/api/auth/login" \
+  -H 'content-type: application/json' \
+  -d '{"username": "admin", "password": "..."}'
+```
+
+```json
+{"username": "admin", "role": "admin", "must_change": false}
+```
+
+A 12-hour session cookie. Then an admin makes a token:
+
+```bash
+curl -b jar -X POST "$TUMULT_DAEMON_URL/api/tokens" \
+  -H 'content-type: application/json' -d '{"name": "deploy script"}'
+```
+
+```json
+{"id": "5f0c...", "token": "kro_3a9e...", "expires_at_ns": null}
+```
+
+`201`. `token` (`kro_` and 64 hex) is shown once; the lake keeps its
+SHA-256.
+
+<!-- Screenshot to come: docs/images/3.1.2/screenshots/users-token-created.png, the Users page right after a new token is made, with its secret shown once. -->
+
+![The Users page with its users and their roles](../images/3.0/screenshots/users.png)
+
+### Register a definition, start a run, approve it
+
+```mermaid
+stateDiagram-v2
+  accTitle: The states of a run
+  accDescr: A T0 run is queued at once. Any other tier waits in pending_approval until one approval queues it, a rejection ends it rejected, the request expires, or a stop aborts it. A queued run is validated and runs. A run ends passed, deviated, failed or aborted, by the status of its journal. A stop aborts a run that has not started, and moves a running run to stopping.
+  [*] --> queued: tier T0
+  [*] --> pending_approval: tier T1 to T3
+  pending_approval --> queued: approved
+  pending_approval --> rejected
+  pending_approval --> expired
+  pending_approval --> aborted: stop
+  queued --> validating
+  queued --> aborted: stop
+  validating --> running
+  running --> stopping: stop
+  running --> passed: completed
+  running --> deviated: deviated
+  running --> failed: failed
+  running --> aborted: aborted, halted
+  stopping --> aborted: interrupted
+```
+
+| Journal status | Run `state` |
+|---|---|
+| `completed` | `passed` |
+| `deviated` | `deviated` |
+| `failed` | `failed` |
+| `aborted`, `interrupted`, `halted` | `aborted` |
+
+After a daemon restart a left-behind run is `orphaned`, then `aborted`
+once rolled back, or `rollback_pending` when the rollback failed.
+
+1. Register the definition (the TOON text):
+
+   ```bash
+   curl -X POST "$TUMULT_DAEMON_URL/api/runs/validate" \
+     -H "Authorization: Bearer $TUMULT_DAEMON_TOKEN" \
+     -H 'content-type: application/json' \
+     -d "$(jq -n --rawfile toon state.toon '{toon: $toon}')"
+   ```
+
+   ```json
+   {"valid": true, "registry_id": "c1d2...", "name": "A step breaks the state file", "registered": true}
+   ```
+
+   `registered` is `false` for text already held. A bad file answers
+   `{"valid": false, "error": "<reason>"}`.
+
+2. Start a run:
+
+   ```bash
+   curl -X POST "$TUMULT_DAEMON_URL/api/runs" \
+     -H "Authorization: Bearer $TUMULT_DAEMON_TOKEN" \
+     -H 'content-type: application/json' \
+     -d '{"registry_id": "c1d2...", "vars": {}, "env": "dev"}'
+   ```
+
+   ```json
+   {"run_id": "8b7e...", "state": "pending_approval", "tier": "T3"}
+   ```
+
+   `202`. A command with no execution binding is tier T3: one admin
+   approves. A T0 run answers `"state": "queued"`.
+
+   ![A run page that waits for approval](../images/3.0/screenshots/run-pending-approval.png)
+
+3. Another admin: `POST /api/runs/8b7e.../approve` with `{"note": "ok"}`
+   gives `200`, `"state": "queued"`. `GET /api/runs/8b7e...` returns
+   `run`, `audit` and `approval`.
+
+### Save an SLO
+
+```bash
+curl -X POST "$TUMULT_DAEMON_URL/api/slos" \
+  -H "Authorization: Bearer $TUMULT_DAEMON_TOKEN" \
+  -H 'content-type: application/json' \
+  -d '{"id": "live-state", "name": "The state file answers ok", "service": "live-state",
+       "sli": {"kind": "availability", "source": "spans"},
+       "objective": {"target": 0.99, "window_days": 28}}'
+```
+
+```json
+{"id": "live-state", "version": 1, "status": "draft", "added": true}
+```
+
+`201`; the same body again gives `200`, `"added": false`. Another
+approver activates it: `POST /api/slos/live-state/activate`.
+
+### Ask the gate of a target
 
 ```bash
 curl -H "Authorization: Bearer $TUMULT_DAEMON_TOKEN" \
-  "$TUMULT_DAEMON_URL/api/runs?state=running"
+  "$TUMULT_DAEMON_URL/api/gate/database"
 ```
+
+Cut short, without the blocks `functions`, `dora` and `retest`:
+
+```json
+{
+  "target": "database",
+  "score": 87.5,
+  "band": "good",
+  "verdict": "warn",
+  "reasons": ["1 experiment(s) failed on the latest run: cache-stampede"],
+  "thresholds": {"min_score": 70.0, "max_age_days": 30},
+  "evidence": {"runs": 2, "last_run_id": "exp-fail"}
+}
+```
+
+`pg-failover` passed (100, critical, weight 3); `cache-stampede` failed
+(50). (3 x 100 + 50) / 4 = 87.5: over the floor of 70, but a failure keeps
+the verdict at `warn`.
+
+| `verdict` | When |
+|---|---|
+| `pass` | The score is at the floor or above, the newest run is younger than `max_age_days`, and no experiment failed on its latest run |
+| `warn` | The evidence is stale, or an experiment failed on its latest run |
+| `fail` | The score is below `min_score`, or the target has no run |
+
+### Make a webhook
+
+```bash
+curl -X POST "$TUMULT_DAEMON_URL/api/webhooks" \
+  -H "Authorization: Bearer $TUMULT_DAEMON_TOKEN" \
+  -H 'content-type: application/json' \
+  -d '{"name": "chat", "url": "https://hooks.example.com/tumult", "events": ["started", "rollback_failed"]}'
+```
+
+```json
+{"id": "e41a...", "name": "chat", "url": "https://hooks.example.com/tumult",
+ "events": ["started", "rollback_failed"], "enabled": true,
+ "created_by": "admin", "created_at_ns": 1765000000000000000, "secret": "..."}
+```
+
+`201`; `secret` is shown once. An unknown event name is a `422`. Only
+new events are sent.
+
+![The Webhooks page](../images/3.0/screenshots/webhooks.png)
 
 ## Routes
 
-The web pages that use a route are in the
-[Krönika pages](kronika-pages.md) reference.
 
 ### Sign-in, users and tokens
 
@@ -95,10 +267,29 @@ The web pages that use a route are in the
 | `POST /api/schedules/{id}/delete` | operator | Delete a schedule. |
 | `GET /api/gamedays` | viewer | The GameDays, newest first. |
 | `GET /api/gamedays/{id}` | viewer | One GameDay and its plan. |
-| `GET /api/gamedays/{id}/scoreboard` | viewer | The campaigns of one GameDay, newest first, each with its `source`: `cli` for `tumult gameday run`, else `daemon`. A finished campaign has its score against the bar of 0.90, its medal (`gold` from 0.90, `silver` from 0.75, `bronze` from 0.50), its change since the campaign before, whether it is the best one, the achievements it earned and its steps with their team. `reached` is the share of the plan whose steps ran, 1 for a campaign that ran whole, and `score.overall` is the weighted mean of the parts times `reached`; the medal, the change and the best campaign use it. A campaign that was aborted or ran fewer steps than its plan has `stopped`, such as `stopped after 2 of 3 steps`; it is `null` for the others. A declared load is not run by the daemon: its `load_impact_tolerance` is `null`, unless `tumult gameday run` measured it. The answer also lists every achievement, earned or not. |
-| `GET /api/gamedays/board` | viewer | Every GameDay with its latest and its best score and the `sources` of its campaigns, and the teams of the org file ranked by points: 1 for a step that came to a verdict, 2 more when it passed, 1 more when it recovered within its target. In a campaign that stopped, the pass points of each team are times `reached`, rounded down. The latest score of a campaign that stopped has its `stopped` reason. It also lists every achievement a campaign can earn, with how. |
+| `GET /api/gamedays/{id}/scoreboard` | viewer | The campaigns of one GameDay, newest first, with their score, medal and steps. See [GameDay scores](#gameday-scores). The answer also lists every achievement, earned or not. |
+| `GET /api/gamedays/board` | viewer | Every GameDay with its latest and best score and the `sources` of its campaigns, the teams ranked by points, and every achievement a campaign can earn. See [GameDay scores](#gameday-scores). |
 | `POST /api/gamedays/validate` | operator | Check a GameDay and its experiments, and register them. |
 | `POST /api/gamedays/{id}/runs` | operator | Start a GameDay campaign. A second campaign of the same GameDay while one runs is a 409. |
+
+#### GameDay scores
+
+| Field of a campaign | What it says |
+|---|---|
+| `source` | `cli` for `tumult gameday run`, else `daemon` |
+| `reached` | The share of the plan whose steps ran: 1 for a campaign that ran whole |
+| `score.overall` | The weighted mean of the parts, times `reached` |
+| medal | `gold` from 0.90, `silver` from 0.75, `bronze` from 0.50. The bar is 0.90 |
+| change, best | The change since the campaign before, and whether this is the best one. Both use `score.overall` |
+| `stopped` | Why a campaign ended early, such as `stopped after 2 of 3 steps`. `null` for one that ran whole |
+| `load_impact_tolerance` | `null` for a declared load, which the daemon does not run, unless `tumult gameday run` measured it |
+
+| Team points on the board | Points |
+|---|---|
+| A step that came to a verdict | 1 |
+| The step passed | 2 more |
+| It recovered within its target | 1 more |
+| In a campaign that stopped | The pass points times `reached`, rounded down |
 
 ### Evidence and telemetry
 
@@ -168,8 +359,7 @@ The web pages that use a route are in the
 
 ### Incidents
 
-The major ICT-related incidents of a legal entity, from the reports it sent
-to its authority. The file formats are in
+Major ICT incidents of a legal entity. Formats:
 [Incident files](../schemas/incidents.md).
 
 | Route | Role | What it does |
@@ -180,34 +370,34 @@ to its authority. The file formats are in
 | `POST /api/incidents/{lei}/{ref}/links` | operator | Link an incident to a function, service, workload or test. The answer is `{"added", "warnings"}`. |
 | `DELETE /api/incidents/{lei}/{ref}/links` | operator | Remove a link. Query: `kind`, `target`. The answer is `{"removed"}`. |
 
-The text of an incident is for the operator role and up: every field and
-record, with `"view": "full"`. A viewer gets the ids, stages, dates and
-links, with `"view": "outline"`. An incident the lake does not keep is a
-404. The legal entity of an import must be in `legal_entities` of the org
-file. Else the import is a 400 and nothing is stored. So is an import of a
-report sent after now, by a time its file or `submitted_at` gives.
+| Who reads | `view` | What the answer holds |
+|---|---|---|
+| operator and up | `full` | Every field and record of each report |
+| viewer | `outline` | The ids, stages, dates and links |
 
-A link is checked as the file format checks it. A function must be a
-function of the legal entity in the register, else the import or the link
-is a 400 that names the functions it has. A test names an experiment by
-its title. A test that no run or manual record names yet is kept, and
-`warnings` says so: it closes the incident once a run of that title
-passes. A removal is not checked, so any kept link can go.
+| Check on a write | When it fails |
+|---|---|
+| The legal entity is in `legal_entities` of the org file | `400`, nothing stored |
+| No report is sent after now, by the time its file or `submitted_at` gives | `400`, nothing stored |
+| A `function` link names a function of the legal entity in the register | `400` that names the functions it has |
+| A `test` link names an experiment by its title | Kept with a line in `warnings` when no run or manual record has that title yet. It closes the incident once a run of that title passes |
+| A removal of a link | Not checked: any kept link can go |
 
-The `state` of an incident is what the
-[DORA score](../guides/dora-score.md#loop-closure) reads of it now, for
-every role: `closed` (every linked test passed after the incident was
-over), `tested_before` (a linked test ran before it occurred), `late` (a
-sentence for each report sent, or due, after its deadline) and
-`time_not_given` (a sentence for each report that counts as sent after its
-deadline by a time its file does not give, so it is not called late). An
-incident the score does not read has a `state` of `null`, and
-`not_scored` says why. In the `history`, `time_given` is `false` for a
-report whose file gives only the latest time it was sent by. The `feed`
-of the list is the incident feed of the score: `connected`, the `reason`
-when it is not, and the `last_import` of the legal entity, with its time,
-user, format, period and number of incidents. Both are `null` for a legal
-entity that is not in the register.
+An unknown incident is a `404`. `state` is what the
+[DORA score](../guides/dora-score.md#loop-closure) reads:
+
+| Key of `state` | Value |
+|---|---|
+| `closed` | `true` when every linked test passed after the incident was over |
+| `tested_before` | `true` when a linked test ran before the incident occurred |
+| `late` | A sentence for each report sent, or due, after its deadline |
+| `time_not_given` | A sentence for each report that counts as sent after its deadline by a time its file does not give, so it is not called late |
+
+| Other key | Value |
+|---|---|
+| `not_scored` | Why `state` is `null` |
+| `history[].time_given` | `false` when the file gives only a latest time |
+| `feed` | `connected`, `reason`, `last_import` (time, user, format, period, count); `null` with `state` for a legal entity not in the register |
 
 ### Performance and authoring
 
@@ -256,10 +446,9 @@ entity that is not in the register.
 | `GET /api/reports/{name}` | viewer | One digest, by its file name. |
 | `GET /report` | viewer | A digest of one metric of the metrics folder, made now. Query: `metric`. |
 
-A user with environment scopes sees only the reports and digests made for
-environments inside those scopes. A report or digest made by a user with no
-scopes, a scheduled digest among them, covers every environment, so a
-scoped user does not see it: its link is a 404.
+A scoped user sees only reports made inside the scopes. A report of an
+unscoped user (a scheduled digest too) covers all environments, so it is a
+404 to a scoped user.
 
 ### Webhooks, the lake and health
 
@@ -275,13 +464,12 @@ scoped user does not see it: its link is a 404.
 | `GET /readyz` | viewer | Readiness, with the schema version of the lake. |
 | `GET /metrics` | viewer | The metrics of the daemon, in Prometheus text. |
 
-The OTLP routes (`/v1/traces`, `/v1/metrics` and `/v1/logs`) take the
-ingest token, not a user token. See
-[Observability setup](../guides/observability-setup.md#send-your-services-to-the-daemon).
+`/v1/traces`, `/v1/metrics`, `/v1/logs` take the
+[ingest token](../guides/observability-setup.md#send-your-services-to-the-daemon).
 
 ## Request bodies
 
-The bodies of the write routes. A field with `?` may be left out.
+A field with `?` is optional.
 
 ### Users and tokens
 
@@ -296,8 +484,7 @@ The bodies of the write routes. A field with `?` may be left out.
 | `POST /api/users/{id}/scopes` | `{"environments": ["staging"]}`. An empty list means every environment. |
 | `POST /api/tokens` | `{"name", "user_id"?, "expires_at_ns"?}`. By default the token is yours and does not expire. |
 
-`POST /api/users` and `POST /api/users/{id}/scopes` both take the scopes as
-`env_scopes` or as `environments`.
+Scopes are `env_scopes` or `environments`.
 
 ### Runs and approvals
 
@@ -317,18 +504,14 @@ The bodies of the write routes. A field with `?` may be left out.
 | `POST /api/import/journal` | `{"journal", "experiment"?}`: the journal as JSON, and its definition |
 | `POST /api/import/gameday` | `{"toon", "experiments", "campaign"}`: the GameDay and its experiments as for `POST /api/gamedays/validate`, and what ran: `{"id", "started_at_ns", "ended_at_ns", "stopped"?, "load_impact_tolerance"?, "runs"}`, with `id` the id of the GameDay journal and each run `{"experiment_id", "status", "started_at_ns", "ended_at_ns"}` in the order of the GameDay |
 
-A definition whose objective names a retired SLO, or an SLO the lake does
-not keep, is refused before anything is registered or queued. Validate and
-the dry run answer `valid: false` with the reason. `POST /api/runs` and
-`POST /api/gamedays/validate` answer `400`. See
+An objective that names a retired or unknown SLO is refused: `valid: false`
+from validate and the dry run, `400` from `POST /api/runs` and
+`POST /api/gamedays/validate`. See
 [which runs take an SLO](../guides/slis-and-slos.md#which-runs-take-an-slo).
 
-One person approves a run. The request of a run, in `GET /api/runs/{id}` and
-in each row of `GET /api/approvals`, says which role with `approver_role`:
-`admin` for tier T3, else `approver`. `quorum_required` is 1, and a run that
-ended before version 3.1.2 may show 2. Read
-[Runs and approvals](../architecture/runs-and-approvals.md) for the tiers,
-what can hold a T3 approval and when no approval can release a run.
+One person approves a run. `approver_role` is `admin` for T3, else
+`approver`. `quorum_required` is 1 (2 on runs before 3.1.2). See
+[Runs and approvals](../architecture/runs-and-approvals.md).
 
 | Answer of `approve` | Why |
 |---|---|
@@ -363,15 +546,13 @@ what can hold a T3 approval and when no approval can release a run.
 | `POST /api/webhooks` | `{"name", "url", "events"?}`. An empty `events` sends every event. |
 | `POST /api/webhooks/{id}/enable` | `{"enabled": true}` or `false` |
 
-While the daemon has no user, the writes of manual records, risks and
-changes name who acts: `by`, `reviewer`, `added_by`, or `actor` on a
-suppress. With users, the user of the token acts.
+With no user on the daemon, these writes name who acts (`by`, `reviewer`,
+`added_by`, `actor`); with users, the token's user acts.
 
 ## What a webhook sends
 
-A webhook gets one signed JSON `POST` for each run event. The body, the
-event names, how to check the signature, the retries and the address rule
-are in [Webhooks](../operate/daemon-settings.md#webhooks).
+One signed JSON `POST` a run event. Body, signature and retries:
+[Webhooks](../operate/daemon-settings.md#webhooks).
 
 ## Next
 

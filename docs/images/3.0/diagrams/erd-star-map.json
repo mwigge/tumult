@@ -1,0 +1,486 @@
+{
+  "schema_version": 1,
+  "diagram_type": "erd",
+  "meta": {
+    "title": "The Star Map: node kinds and how they link",
+    "locale": "en",
+    "output": "erd-star-map.html",
+    "quality_profile": "showcase",
+    "repository": {
+      "url": "https://github.com/mwigge/tumult",
+      "revision": "890d93bb2f82e6cac31c95e0eb1664f4267f8a16"
+    }
+  },
+  "layout": {
+    "mode": "grid",
+    "gapX": 90,
+    "gapY": 60,
+    "entityW": 250
+  },
+  "entities": [
+    {
+      "id": "org",
+      "label": "org",
+      "sublabel": "a unit of org.yaml",
+      "row": 0,
+      "col": 0,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "org:<path>",
+          "key": "pk"
+        },
+        {
+          "name": "org_kind",
+          "type": "company, team"
+        },
+        {
+          "name": "rollup",
+          "type": "counts below"
+        }
+      ],
+      "sources": [
+        {
+          "path": "tumult-graph/src/starmap/build.rs",
+          "line": 327,
+          "end_line": 389
+        }
+      ]
+    },
+    {
+      "id": "entity",
+      "label": "entity",
+      "sublabel": "an ICT function",
+      "row": 0,
+      "col": 1,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "ent:<ict.entity.id>",
+          "key": "pk"
+        },
+        {
+          "name": "tier",
+          "type": "critical"
+        },
+        {
+          "name": "flags",
+          "type": "malformed_id"
+        }
+      ],
+      "sources": [
+        {
+          "path": "tumult-graph/src/starmap/build.rs",
+          "line": 390,
+          "end_line": 414
+        },
+        {
+          "path": "tumult-graph/src/starmap/build.rs",
+          "line": 1090,
+          "end_line": 1115
+        }
+      ]
+    },
+    {
+      "id": "system",
+      "label": "system",
+      "sublabel": "what a run tests",
+      "row": 1,
+      "col": 2,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "sys:<env>/<system>",
+          "key": "pk"
+        },
+        {
+          "name": "env",
+          "type": "demo"
+        },
+        {
+          "name": "gap",
+          "type": "missing, stale"
+        },
+        {
+          "name": "evidence",
+          "type": "runs, failed"
+        }
+      ],
+      "sources": [
+        {
+          "path": "tumult-graph/src/starmap/build.rs",
+          "line": 124,
+          "end_line": 126
+        },
+        {
+          "path": "tumult-graph/src/starmap/build.rs",
+          "line": 415,
+          "end_line": 429
+        }
+      ]
+    },
+    {
+      "id": "component",
+      "label": "component",
+      "sublabel": "part of a system",
+      "row": 0,
+      "col": 2,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "cmp:<env>/<sys>/<name>",
+          "key": "pk"
+        },
+        {
+          "name": "parent",
+          "type": "sys:..."
+        }
+      ],
+      "sources": [
+        {
+          "path": "tumult-graph/src/starmap/build.rs",
+          "line": 430,
+          "end_line": 442
+        }
+      ]
+    },
+    {
+      "id": "slo",
+      "label": "slo",
+      "sublabel": "a draft or active SLO",
+      "row": 1,
+      "col": 0,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "slo:<id>",
+          "key": "pk"
+        },
+        {
+          "name": "slo",
+          "type": "target, budget_left"
+        }
+      ],
+      "sources": [
+        {
+          "path": "tumult-graph/src/starmap/build.rs",
+          "line": 1116,
+          "end_line": 1141
+        }
+      ]
+    },
+    {
+      "id": "service",
+      "label": "service",
+      "sublabel": "service.name",
+      "row": 1,
+      "col": 1,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "svc:<service.name>",
+          "key": "pk"
+        },
+        {
+          "name": "details",
+          "type": "version, ip"
+        },
+        {
+          "name": "last_seen_ns",
+          "type": "last span"
+        }
+      ],
+      "sources": [
+        {
+          "path": "tumult-graph/src/starmap/build.rs",
+          "line": 128,
+          "end_line": 130
+        },
+        {
+          "path": "tumult-graph/src/starmap/build.rs",
+          "line": 456,
+          "end_line": 533
+        }
+      ]
+    },
+    {
+      "id": "workload",
+      "label": "workload",
+      "sublabel": "Deployment and others",
+      "row": 2,
+      "col": 1,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "wl:<ns>/<kind>/<name>",
+          "key": "pk"
+        },
+        {
+          "name": "liveness",
+          "type": "live, expired, gone"
+        }
+      ],
+      "sources": [
+        {
+          "path": "tumult-graph/src/starmap/build.rs",
+          "line": 165,
+          "end_line": 173
+        },
+        {
+          "path": "tumult-graph/src/starmap/build.rs",
+          "line": 767,
+          "end_line": 846
+        }
+      ]
+    },
+    {
+      "id": "host",
+      "label": "host",
+      "sublabel": "from entity events",
+      "row": 2,
+      "col": 2,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "host:<host.id>",
+          "key": "pk"
+        },
+        {
+          "name": "details",
+          "type": "ip, os, zone"
+        },
+        {
+          "name": "liveness",
+          "type": "live, expired, gone"
+        }
+      ],
+      "sources": [
+        {
+          "path": "tumult-graph/src/starmap/build.rs",
+          "line": 175,
+          "end_line": 178
+        },
+        {
+          "path": "tumult-graph/src/starmap/build.rs",
+          "line": 847,
+          "end_line": 907
+        }
+      ]
+    },
+    {
+      "id": "ext",
+      "label": "ext",
+      "sublabel": "a peer with no spans",
+      "row": 2,
+      "col": 0,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "ext:<peer name>",
+          "key": "pk"
+        },
+        {
+          "name": "technology",
+          "type": "postgresql"
+        },
+        {
+          "name": "dora",
+          "type": "critical_functions"
+        }
+      ],
+      "sources": [
+        {
+          "path": "tumult-graph/src/starmap/build.rs",
+          "line": 139,
+          "end_line": 142
+        },
+        {
+          "path": "tumult-graph/src/starmap/build.rs",
+          "line": 1027,
+          "end_line": 1067
+        }
+      ]
+    },
+    {
+      "id": "def",
+      "label": "def",
+      "sublabel": "an experiment definition",
+      "row": 1,
+      "col": 3,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "def:<registry id>",
+          "key": "pk"
+        },
+        {
+          "name": "evidence",
+          "type": "runs, failed"
+        }
+      ],
+      "sources": [
+        {
+          "path": "tumult-graph/src/starmap/build.rs",
+          "line": 144,
+          "end_line": 153
+        },
+        {
+          "path": "tumult-graph/src/starmap/build.rs",
+          "line": 553,
+          "end_line": 605
+        }
+      ]
+    },
+    {
+      "id": "run",
+      "label": "run",
+      "sublabel": "with include=runs",
+      "row": 2,
+      "col": 3,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "run:<id>, man:<id>",
+          "key": "pk"
+        },
+        {
+          "name": "evidence",
+          "type": "runs or manual"
+        }
+      ],
+      "sources": [
+        {
+          "path": "tumult-graph/src/starmap/build.rs",
+          "line": 155,
+          "end_line": 158
+        },
+        {
+          "path": "tumult-graph/src/starmap/build.rs",
+          "line": 685,
+          "end_line": 711
+        }
+      ]
+    },
+    {
+      "id": "article",
+      "label": "article",
+      "sublabel": "a clause of a regulation",
+      "row": 0,
+      "col": 3,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "compliance:<fw>/<ctl>",
+          "key": "pk"
+        },
+        {
+          "name": "label",
+          "type": "DORA Art. 25"
+        }
+      ],
+      "sources": [
+        {
+          "path": "tumult-graph/src/starmap/build.rs",
+          "line": 1142,
+          "end_line": 1169
+        }
+      ]
+    }
+  ],
+  "relationships": [
+    {
+      "id": "org-owns-entity",
+      "from": "org",
+      "to": "entity",
+      "label": "owns",
+      "fromCardinality": "one",
+      "toCardinality": "many"
+    },
+    {
+      "id": "service-implements-entity",
+      "from": "service",
+      "to": "entity",
+      "label": "implements",
+      "fromCardinality": "many",
+      "toCardinality": "many"
+    },
+    {
+      "id": "entity-implements-system",
+      "from": "entity",
+      "to": "system",
+      "label": "implements",
+      "fromCardinality": "many",
+      "toCardinality": "many"
+    },
+    {
+      "id": "component-implements-entity",
+      "from": "component",
+      "to": "entity",
+      "label": "implements",
+      "fromCardinality": "many",
+      "toCardinality": "many",
+      "identifying": false,
+      "variant": "dashed"
+    },
+    {
+      "id": "slo-measures-service",
+      "from": "slo",
+      "to": "service",
+      "label": "measures",
+      "fromCardinality": "many",
+      "toCardinality": "one"
+    },
+    {
+      "id": "service-runs-on-workload",
+      "from": "service",
+      "to": "workload",
+      "label": "runs_on",
+      "fromCardinality": "many",
+      "toCardinality": "many"
+    },
+    {
+      "id": "service-runs-on-host",
+      "from": "service",
+      "to": "host",
+      "label": "runs_on",
+      "fromCardinality": "many",
+      "toCardinality": "many",
+      "identifying": false,
+      "variant": "dashed"
+    },
+    {
+      "id": "service-calls-ext",
+      "from": "service",
+      "to": "ext",
+      "label": "calls",
+      "fromCardinality": "many",
+      "toCardinality": "many"
+    },
+    {
+      "id": "system-tested-by-def",
+      "from": "system",
+      "to": "def",
+      "label": "tested_by",
+      "fromCardinality": "many",
+      "toCardinality": "many"
+    },
+    {
+      "id": "system-tested-by-run",
+      "from": "system",
+      "to": "run",
+      "label": "tested_by",
+      "fromCardinality": "one",
+      "toCardinality": "many",
+      "identifying": false,
+      "variant": "dashed"
+    },
+    {
+      "id": "def-covers-article",
+      "from": "def",
+      "to": "article",
+      "label": "covers",
+      "fromCardinality": "many",
+      "toCardinality": "many"
+    }
+  ]
+}
