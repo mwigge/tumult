@@ -199,20 +199,16 @@ fn write_policy_file(path: &Path, file: &PolicyFile) -> Result<()> {
     std::fs::rename(&next, path).with_context(|| format!("can not write {}", path.display()))
 }
 
-#[cfg(unix)]
+/// Write `text` to a new file at `path`, readable and writable by its
+/// owner only on unix.
 fn write_private(path: &Path, text: &str) -> std::io::Result<()> {
     use std::io::Write as _;
-    use std::os::unix::fs::OpenOptionsExt as _;
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    // A file left by an earlier write goes first; `create_new` refuses one
+    // that stays.
     let _ = std::fs::remove_file(path);
-    let mut file = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(path)?;
-    file.write_all(text.as_bytes())
-}
-
-#[cfg(not(unix))]
-fn write_private(path: &Path, text: &str) -> std::io::Result<()> {
-    std::fs::write(path, text)
+    options.open(path)?.write_all(text.as_bytes())
 }
