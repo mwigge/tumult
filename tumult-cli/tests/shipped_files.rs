@@ -87,6 +87,23 @@ fn experiment_files() -> Vec<String> {
 /// it ended with, or `None` when it passed.
 fn refusal(lab: &Lab, file: &str, args: &[&str]) -> Option<String> {
     let path = workspace_root().join(file);
+    let vars: Vec<String> = VARS
+        .iter()
+        .filter(|(listed, _)| *listed == file)
+        .flat_map(|(_, var)| ["--var".to_string(), (*var).to_string()])
+        .collect();
+    let named: Vec<&str> = std::iter::once(path.to_str().expect("a path in UTF-8"))
+        .chain(vars.iter().map(String::as_str))
+        .collect();
+    // The admin of the lab allows the process steps of the shipped file:
+    // what this test checks is the file, not the tool policy.
+    // The configuration of the file comes from the environment of the run.
+    let mut env = tumult_test_utils::EnvGuard::lock();
+    for (_, name, value) in CONFIGURATION.iter().filter(|(listed, ..)| *listed == file) {
+        env.set(name, value);
+    }
+    lab.allow_the_steps_of(&named);
+    drop(env);
     let mut command = lab.command(args);
     command
         .arg(&path)

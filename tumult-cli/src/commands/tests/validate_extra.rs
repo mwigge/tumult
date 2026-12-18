@@ -95,6 +95,7 @@ fn validated(experiment: &Experiment) -> (anyhow::Result<()>, String) {
     let dir = TempDir::new().unwrap();
     let path = dir.path().join("exp.toon");
     std::fs::write(&path, toon_format::encode_default(experiment).unwrap()).unwrap();
+    let _admin = as_admin_of(dir.path(), &path);
     let (result, printed) = capture(|| cmd_validate(&path, &std::collections::HashMap::new()));
     (result, printed.stdout)
 }

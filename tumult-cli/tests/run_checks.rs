@@ -4,7 +4,7 @@
 //! its argument names, which a run once checked only when the step started.
 //!
 //! The binary reads real files in a lab: the experiment, and the script
-//! plugin `lab-target` in the `plugins` directory it is started in. The
+//! plugin `lab-target` in the `plugins` directory the operator names. The
 //! steps only touch files in the lab.
 #![cfg(unix)]
 
@@ -105,7 +105,9 @@ struct Ended {
 fn ended(lab: &Lab, args: &[&str]) -> Ended {
     let output = lab
         .command(args)
-        .env_remove("TUMULT_PLUGIN_PATH")
+        // The operator names the plugin folder of the lab: a run never
+        // takes a plugin from the folder it is started in.
+        .env("TUMULT_PLUGIN_PATH", lab.path("plugins"))
         .output()
         .expect("run tumult");
     Ended {

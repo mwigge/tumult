@@ -118,8 +118,13 @@ impl Autopilot {
     }
 
     fn output(&self, args: &[&str]) -> std::process::Output {
+        // The admin allows the process steps of the playbook. Autopilot
+        // runs it through the engine of the MCP server, which reads the
+        // policy file the operator names.
+        self.lab.allow_the_steps_of(&["playbook.toon"]);
         self.lab
             .command(args)
+            .env("TUMULT_TOOL_POLICY", self.lab.path(".tumult/tools.toon"))
             .env_remove("TUMULT_PLUGIN_PATH")
             .env_remove("TUMULT_CRITICALITY_FILE")
             .output()

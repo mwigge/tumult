@@ -30,6 +30,7 @@ fn import_rejects_missing_parquet_files() {
 async fn cmd_run_with_auto_ingest() {
     let d = TempDir::new().unwrap();
     let exp_path = write_valid_experiment(d.path());
+    let _admin = as_admin_of(d.path(), &exp_path);
     let journal_path = d.path().join("out.toon");
 
     // Run with auto-ingest disabled (avoids touching real ~/.tumult)
@@ -52,6 +53,7 @@ async fn cmd_run_with_auto_ingest() {
 async fn cmd_run_dry_run_does_not_ingest() {
     let d = TempDir::new().unwrap();
     let exp_path = write_valid_experiment(d.path());
+    let _admin = as_admin_of(d.path(), &exp_path);
     let journal_path = d.path().join("out.toon");
 
     let result = cmd_run(
@@ -111,6 +113,7 @@ fn store_backup_creates_parquet_files() {
             halt: None,
             blast_radius: None,
             slo_impacts: vec![],
+            tool_policy: None,
         })
         .unwrap();
     drop(store);
@@ -167,6 +170,7 @@ fn store_purge_removes_old_data() {
             halt: None,
             blast_radius: None,
             slo_impacts: vec![],
+            tool_policy: None,
         })
         .unwrap();
 
@@ -202,6 +206,7 @@ fn store_purge_removes_old_data() {
             halt: None,
             blast_radius: None,
             slo_impacts: vec![],
+            tool_policy: None,
         })
         .unwrap();
 
@@ -259,6 +264,7 @@ fn store_stats_reports_counts() {
             halt: None,
             blast_radius: None,
             slo_impacts: vec![],
+            tool_policy: None,
         })
         .unwrap();
 

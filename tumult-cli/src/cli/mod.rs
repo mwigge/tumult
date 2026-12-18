@@ -24,6 +24,7 @@ mod org;
 mod roi;
 mod slo;
 mod store;
+mod tools;
 mod topology;
 
 use std::path::PathBuf;
@@ -47,6 +48,7 @@ pub(crate) use org::OrgAction;
 pub(crate) use roi::{RoiAction, RoiExportArgs};
 pub(crate) use slo::SloAction;
 pub(crate) use store::StoreAction;
+pub(crate) use tools::ToolsAction;
 // Used by the parser tests via `crate::cli::*`; `main.rs` only calls methods
 // on the value, so the bare re-export would warn as unused there.
 pub(crate) use topology::TopologyAction;
@@ -353,6 +355,11 @@ pub(crate) enum Commands {
     Store {
         #[command(subcommand)]
         action: StoreAction,
+    },
+    /// What an experiment may run: the tool policy of the admin
+    Tools {
+        #[command(subcommand)]
+        action: ToolsAction,
     },
     /// AI-assisted recommendation for the next useful experiment
     Recommend {

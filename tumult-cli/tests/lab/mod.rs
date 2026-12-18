@@ -41,14 +41,39 @@ summary
 /// A directory with the state file of the target.
 pub struct Lab {
     dir: tempfile::TempDir,
+    /// Whether the admin of the lab allows the `process` steps of each
+    /// experiment a command names, in `~/.tumult/tools.toon`.
+    admin_allows: bool,
 }
 
 impl Lab {
-    /// A target whose state file says `state`.
+    /// A target whose state file says `state`. Before each command, the
+    /// admin of the lab allows the `process` steps of the experiments the
+    /// command names, each with an exact entry.
     pub fn with_state(state: &str) -> Self {
         let dir = tempfile::tempdir().expect("temp dir");
         std::fs::write(dir.path().join("state"), format!("{state}\n")).expect("state file");
-        Self { dir }
+        Self {
+            dir,
+            admin_allows: true,
+        }
+    }
+
+    /// Like [`Lab::with_state`], with no tool policy file but the one a
+    /// test writes: only the tools Tumult provides run.
+    pub fn without_admin(state: &str) -> Self {
+        Self {
+            admin_allows: false,
+            ..Self::with_state(state)
+        }
+    }
+
+    /// As the admin of the lab, allow the `process` steps of the
+    /// experiments `args` name, unless the lab has no admin.
+    pub fn allow_the_steps_of(&self, args: &[&str]) {
+        if self.admin_allows {
+            tumult_test_utils::allow_steps_named_by(self.dir.path(), self.dir.path(), args);
+        }
     }
 
     pub fn path(&self, name: &str) -> PathBuf {
@@ -57,6 +82,7 @@ impl Lab {
 
     /// `tumult` with `args`, a clean environment and a private store.
     pub fn command(&self, args: &[&str]) -> Command {
+        self.allow_the_steps_of(args);
         let mut command = Command::new(env!("CARGO_BIN_EXE_tumult"));
         command
             .args(args)

@@ -3,10 +3,14 @@
 use std::collections::HashMap;
 use std::hash::BuildHasher;
 use std::path::Path;
+use std::sync::Arc;
 
 use anyhow::{bail, Context, Result};
 
-use tumult_core::engine::{check_definition, parse_experiment, resolve_config, resolve_secrets};
+use tumult_core::engine::{
+    check_definition, fill_in, flatten_secrets, parse_experiment, resolve_config, resolve_secrets,
+};
+use tumult_core::tool_policy::{Reader, ToolPolicy};
 use tumult_core::types::Experiment;
 use tumult_plugin::native::NativeExecutorRegistry;
 use tumult_plugin::registry::PluginRegistry;
@@ -26,11 +30,27 @@ pub fn cmd_validate<S: BuildHasher>(
     vars: &HashMap<String, String, S>,
 ) -> Result<()> {
     let experiment = read_experiment(experiment_path)?;
-    check_experiment(&experiment, vars)?;
+    let policy = tool_policy()?;
+    check_experiment(&experiment, vars, &policy)?;
 
     // Validate configuration references
     let config_result = resolve_config(&experiment.configuration);
     let secrets_result = resolve_secrets(&experiment.secrets);
+    // The tool policy judges the plan as the run fills it in: with the
+    // `--var` values, and the configuration and secrets that resolve.
+    let config = config_result.as_ref().cloned().unwrap_or_default();
+    let secrets = secrets_result
+        .as_ref()
+        .map(flatten_secrets)
+        .unwrap_or_default();
+    // A value that is not there yet leaves the verdict to the run, which
+    // judges the plan once it is filled in.
+    let admin = match fill_in(experiment.clone(), vars, &config, &secrets) {
+        Ok(filled) => Ok(clear_plan(&filled, &policy)?),
+        Err(error) => Err(format!(
+            "Tool policy: WARNING — judged when the run fills in the values: {error}"
+        )),
+    };
 
     crate::outln!("Experiment: {}", experiment.title);
     if let Some(ref desc) = experiment.description {
@@ -76,6 +96,12 @@ pub fn cmd_validate<S: BuildHasher>(
     match secrets_result {
         Ok(_) => crate::outln!("Secrets: all values resolved"),
         Err(e) => crate::outln!("Secrets: WARNING — {e}"),
+    }
+    match &admin {
+        Ok(admin) => tool_verdict_lines(admin)
+            .iter()
+            .for_each(|line| crate::outln!("{line}")),
+        Err(warning) => crate::outln!("{warning}"),
     }
 
     crate::outln!("\nValidation passed.");
@@ -165,16 +191,61 @@ pub(crate) fn read_experiment(experiment_path: &Path) -> Result<Experiment> {
 pub(crate) fn check_experiment<S: BuildHasher>(
     experiment: &Experiment,
     vars: &HashMap<String, String, S>,
+    policy: &ToolPolicy,
 ) -> Result<()> {
     check_definition(experiment, vars)?;
     // Discovery problems are printed so a skipped path or malformed
-    // manifest does not silently shrink the available plugin set.
-    let discovery = tumult_plugin::discovery::discover_all_report();
+    // manifest does not silently shrink the available plugin set. The
+    // plugins are those the tool policy lets a step run.
+    let discovery = tumult_exec::policy::plugins_of(policy);
     for warning in &discovery.warnings {
         crate::errln!("warning: {warning}");
     }
     tumult_exec::check::refuse_steps_that_cannot_run(experiment, &discovery.plugins)?;
     Ok(())
+}
+
+/// The tool policy of the CLI: `/etc/tumult/tools.toon`, else
+/// `~/.tumult/tools.toon`, else none, which allows the tools Tumult
+/// provides only.
+///
+/// # Errors
+///
+/// Returns an error when a policy file exists but can not be read, others
+/// may write it, or it does not parse: no run starts then.
+pub(crate) fn tool_policy() -> Result<Arc<ToolPolicy>> {
+    Ok(Arc::new(ToolPolicy::load(&Reader::Cli)?))
+}
+
+/// The verdict of `policy` on `experiment`, its values filled in, before
+/// the first step: a line for each step that runs under an entry of the
+/// admin. The run warns of each in its log when it starts.
+///
+/// # Errors
+///
+/// Returns the refusal, with one line for each refused step and how an
+/// admin allows a step.
+pub(crate) fn clear_plan(experiment: &Experiment, policy: &ToolPolicy) -> Result<Vec<String>> {
+    Ok(tumult_exec::check::clear_plan(experiment, policy)?)
+}
+
+/// What `tumult validate` and a dry run say of the tool policy: that each
+/// step is a tool Tumult provides, or which steps run under an entry of
+/// the admin.
+pub(crate) fn tool_verdict_lines(admin: &[String]) -> Vec<String> {
+    if admin.is_empty() {
+        return vec!["Tool policy: every step is a tool Tumult provides".to_string()];
+    }
+    std::iter::once(format!(
+        "Tool policy: {} under an entry of the admin:",
+        if admin.len() == 1 {
+            "1 step runs".to_string()
+        } else {
+            format!("{} steps run", admin.len())
+        }
+    ))
+    .chain(admin.iter().map(|line| format!("  {line}")))
+    .collect()
 }
 
 /// `tumult validate` speaks the experiment schema; a `GameDay` file

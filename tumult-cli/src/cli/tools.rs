@@ -1,0 +1,28 @@
+//! `tools` subcommand arguments.
+
+use std::path::PathBuf;
+
+#[derive(clap::Subcommand, Debug)]
+pub(crate) enum ToolsAction {
+    /// Allow one exact process step of an experiment in the tool policy
+    ///
+    /// Writes an `allow_steps` entry with the program, the arguments and the
+    /// environment of the step, as the run fills them in. Run it as the
+    /// admin who owns the policy file.
+    AllowStep {
+        /// Path to experiment .toon file
+        experiment: PathBuf,
+        /// The name of the step (an activity, a guard or a control)
+        activity: String,
+        /// The value the run gives a template variable: KEY=VALUE (may be repeated)
+        #[arg(long = "var", value_name = "KEY=VALUE", action = clap::ArgAction::Append)]
+        vars: Vec<String>,
+        /// Why the step is allowed; the entry keeps it
+        #[arg(long)]
+        reason: Option<String>,
+        /// The policy file to write; by default the one the CLI reads, else
+        /// ~/.tumult/tools.toon
+        #[arg(long)]
+        policy: Option<PathBuf>,
+    },
+}

@@ -15,7 +15,7 @@ use cli::{
     DoraExport, GameDayAction, GateFailOn, GateFormatArg, GateRetestArg, GraphFormat,
     IncidentAction, ManualAction, ManualPlansAction, McpAction, McpTransport, OrgAction,
     OscalProfileArg, OutputFormat, PerfFailOnArg, RoiAction, RoiExportArgs, RollbackStrategy,
-    SloAction, StoreAction, TopologyAction, TrendFormat,
+    SloAction, StoreAction, ToolsAction, TopologyAction, TrendFormat,
 };
 
 mod cli;
@@ -261,6 +261,21 @@ async fn dispatch(command: Commands) -> anyhow::Result<()> {
         Commands::Import { parquet_dir } => {
             commands::cmd_import(&parquet_dir)?;
         }
+        Commands::Tools { action } => match action {
+            ToolsAction::AllowStep {
+                experiment,
+                activity,
+                vars,
+                reason,
+                policy,
+            } => commands::cmd_tools_allow_step(
+                &experiment,
+                &activity,
+                &parse_var_args(&vars)?,
+                reason.as_deref(),
+                policy.as_deref(),
+            )?,
+        },
         Commands::Store { action } => match action {
             StoreAction::Stats => commands::cmd_store_stats()?,
             StoreAction::Backup { output } => commands::cmd_store_backup(&output)?,

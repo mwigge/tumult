@@ -54,7 +54,12 @@ fn a_run_asked_for_json_says_the_rest_on_stderr() {
 
     let output = run_for_json(&lab, &experiment(&method, &leave_marker()));
 
-    let stderr = String::from_utf8_lossy(&output.stderr);
+    // The lines of the log are JSON; the words of the run are the rest.
+    let stderr: String = String::from_utf8_lossy(&output.stderr)
+        .lines()
+        .filter(|line| !line.starts_with('{'))
+        .flat_map(|line| [line, "\n"])
+        .collect();
     for lines in [
         "Running experiment: Probe tolerance\nWatching for recovery for at most 30 s\n\
          Status: Completed\n",

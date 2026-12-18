@@ -65,6 +65,13 @@ Phase 2 — Method (2 steps):
 Rollbacks (1 step):
   - leave-marker (Action)
 
+Tool policy: 5 steps run under an entry of the admin:
+  activity 'inject' runs under an allow_steps entry of the tool policy
+  activity 'heal' runs under an allow_steps entry of the tool policy
+  activity 'leave-marker' runs under an allow_steps entry of the tool policy
+  activity 'steady' runs under an allow_steps entry of the tool policy
+  guard 'watch' runs under an allow_steps entry of the tool policy
+
 === END DRY RUN ===
 ";
 
@@ -242,8 +249,8 @@ const CONTROLS: &str = r#"controls[2]:
   - name: remote
     provider:
       type: native
-      plugin: tumult-ssh
-      function: execute
+      plugin: tumult-kubernetes
+      function: delete_pod
 "#;
 
 #[test]
@@ -255,7 +262,7 @@ fn a_dry_run_shows_the_controls_and_what_each_one_calls() {
 
     assert!(passed, "{stdout}");
     let controls = "\n\nControls (2), called at each event of the run:\n  \
-                    - audit: process true\n  - remote: native tumult-ssh::execute\n\nPhase 2 ";
+                    - audit: process true\n  - remote: native tumult-kubernetes::delete_pod\n\nPhase 2 ";
     assert!(stdout.contains(controls), "no {controls:?} in:\n{stdout}");
 }
 
@@ -299,7 +306,8 @@ fn a_dry_run_runs_no_step_and_leaves_no_journal_and_no_store() {
         })
         .collect();
     left.sort();
-    assert_eq!(left, ["experiment.toon", "state"]);
+    // `.tumult` holds the tool policy of the admin of the lab.
+    assert_eq!(left, [".tumult", "experiment.toon", "state"]);
 }
 
 #[test]

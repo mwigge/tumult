@@ -77,7 +77,9 @@ fn validate_with(lab: &Lab, definition: &str, args: &[&str]) -> (bool, String, S
         .collect();
     let output = lab
         .command(&command)
-        .env_remove("TUMULT_PLUGIN_PATH")
+        // The operator names the plugin folder of the lab: a run never
+        // takes a plugin from the folder it is started in.
+        .env("TUMULT_PLUGIN_PATH", lab.path("plugins"))
         .output()
         .expect("run tumult");
     (

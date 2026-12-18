@@ -282,6 +282,7 @@ pub fn run_experiment(request: RunExperimentRequest<'_>) -> Result<StructuredRep
         // The runner runs a declared load with the adapter of its tool.
         load_executor: None,
         slos,
+        ..RunConfig::default()
     };
 
     // One writer per lake, as for `tumult run`: where the journal goes is

@@ -39,6 +39,8 @@ fn shipped_manifests() -> Vec<ScriptPluginManifest> {
 /// `tumult` with `args` in `dir`: a home of its own, script plugins only
 /// from `plugins`, and no variable of the machine that changes the run.
 fn tumult(dir: &Path, plugins: &Path, args: &[&str]) -> Output {
+    // The admin of the test allows the process steps of a draft it checks.
+    tumult_test_utils::allow_steps_named_by(dir, dir, args);
     Command::new(env!("CARGO_BIN_EXE_tumult"))
         .args(args)
         .current_dir(dir)

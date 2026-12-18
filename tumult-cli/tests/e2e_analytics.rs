@@ -91,7 +91,10 @@ async fn e2e_run_analyze_export() {
 
     // Run experiment
     let executor: std::sync::Arc<dyn tumult_core::runner::ActivityExecutor> =
-        std::sync::Arc::new(tumult_cli::commands::ProviderExecutor::new());
+        std::sync::Arc::new(tumult_cli::commands::ProviderExecutor::new(
+            tumult_test_utils::tool_policy_for(&dir.path().join("policy"), &experiment),
+            std::collections::HashMap::new(),
+        ));
     let controls = std::sync::Arc::new(tumult_core::controls::ControlRegistry::new());
     let config = tumult_core::runner::RunConfig::default();
     let journal =
@@ -186,6 +189,7 @@ fn cmd_export_writes_arrow_ipc_readable_file() {
         halt: None,
         blast_radius: None,
         slo_impacts: vec![],
+        tool_policy: None,
     };
     let journal_path = dir.path().join("arrow-fixture.toon");
     tumult_core::journal::write_journal(&journal, &journal_path).unwrap();

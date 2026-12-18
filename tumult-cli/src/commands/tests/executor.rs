@@ -6,6 +6,13 @@ use tumult_core::types::{Activity, ActivityType};
 
 // ── ProviderExecutor tests ────────────────────────────────
 
+/// An executor under a real policy file that allows `activity` exactly.
+fn allowing(activity: &Activity) -> ProviderExecutor {
+    let folder = tempfile::tempdir().expect("temp dir");
+    let policy = tumult_test_utils::tool_policy_allowing(folder.path(), [&activity.provider]);
+    ProviderExecutor::new(policy, std::collections::HashMap::new())
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn process_executor_runs_echo() {
     let activity = Activity {
@@ -24,7 +31,7 @@ async fn process_executor_runs_echo() {
         label_selector: None,
     };
 
-    let executor = ProviderExecutor::new();
+    let executor = allowing(&activity);
     let outcome = executor.execute(&activity);
 
     assert!(outcome.success);
@@ -49,7 +56,7 @@ async fn process_executor_captures_failure() {
         label_selector: None,
     };
 
-    let executor = ProviderExecutor::new();
+    let executor = allowing(&activity);
     let outcome = executor.execute(&activity);
 
     assert!(!outcome.success);
@@ -73,7 +80,7 @@ async fn process_executor_nonexistent_returns_error() {
         label_selector: None,
     };
 
-    let executor = ProviderExecutor::new();
+    let executor = allowing(&activity);
     let outcome = executor.execute(&activity);
 
     assert!(!outcome.success);
@@ -97,7 +104,7 @@ async fn native_provider_rejects_unknown_plugin() {
         label_selector: None,
     };
 
-    let executor = ProviderExecutor::new();
+    let executor = allowing(&activity);
     let outcome = executor.execute(&activity);
 
     assert!(!outcome.success);
@@ -126,7 +133,7 @@ async fn native_provider_rejects_unknown_function() {
         label_selector: None,
     };
 
-    let executor = ProviderExecutor::new();
+    let executor = allowing(&activity);
     let outcome = executor.execute(&activity);
 
     assert!(!outcome.success);
@@ -162,7 +169,7 @@ async fn async_executor_drains_large_output_without_false_timeout() {
     // ~1.4 MB of stdout — many times the pipe buffer.
     let activity = process_activity("seq", vec!["1".into(), "200000".into()], Some(10.0));
 
-    let outcome = ProviderExecutor::new().execute(&activity);
+    let outcome = allowing(&activity).execute(&activity);
 
     assert!(
         outcome.success,
@@ -180,7 +187,7 @@ async fn async_executor_drains_large_output_without_false_timeout() {
 fn sync_executor_drains_large_output_without_false_timeout() {
     let activity = process_activity("seq", vec!["1".into(), "200000".into()], Some(10.0));
 
-    let outcome = ProviderExecutor::new().execute(&activity);
+    let outcome = allowing(&activity).execute(&activity);
 
     assert!(
         outcome.success,
@@ -197,7 +204,7 @@ fn sync_executor_truncates_output_beyond_cap() {
     // ~12 MB of stdout — beyond the 8 MiB capture cap.
     let activity = process_activity("seq", vec!["1".into(), "1500000".into()], Some(30.0));
 
-    let outcome = ProviderExecutor::new().execute(&activity);
+    let outcome = allowing(&activity).execute(&activity);
 
     assert!(outcome.success);
     let output = outcome.output.expect("output must be captured");
@@ -220,7 +227,7 @@ fn sync_executor_timeout_kills_process_group() {
     let script = format!("sleep 30 & echo $! > {}; wait", pid_file.display());
     let activity = process_activity("sh", vec!["-c".into(), script], Some(2.0));
 
-    let outcome = ProviderExecutor::new().execute(&activity);
+    let outcome = allowing(&activity).execute(&activity);
 
     assert!(!outcome.success, "timed-out process must fail");
     let error = outcome.error.expect("timeout must be reported");

@@ -387,6 +387,7 @@ pub(crate) fn journal_with_failure() -> tumult_core::types::Journal {
         halt: None,
         blast_radius: None,
         slo_impacts: vec![],
+        tool_policy: None,
     }
 }
 
@@ -416,4 +417,22 @@ pub(crate) fn sample_k6_summary() -> serde_json::Value {
             "checks_failed": { "count": 5 }
         }
     })
+}
+
+// ── The tool policy of the admin ────────────────────────────
+
+/// The admin of the test allows the `process` steps of the experiment or
+/// game day at `path`: `HOME` is `dir`, and `dir/.tumult/tools.toon` holds
+/// an exact entry for each step. `env` keeps `HOME` for the test.
+pub(crate) fn admin_allows(env: &mut tumult_test_utils::EnvGuard, dir: &Path, path: &Path) {
+    env.set("HOME", dir);
+    let path = path.to_str().expect("a path in UTF-8");
+    tumult_test_utils::allow_steps_named_by(dir, dir, &[path]);
+}
+
+/// [`admin_allows`] under a lock of its own, kept by the guard it returns.
+pub(crate) fn as_admin_of(dir: &Path, path: &Path) -> tumult_test_utils::EnvGuard {
+    let mut env = tumult_test_utils::EnvGuard::lock();
+    admin_allows(&mut env, dir, path);
+    env
 }

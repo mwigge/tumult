@@ -426,6 +426,23 @@ A backup and a Parquet export are not the same thing; read
 one. With `TUMULT_CLICKHOUSE_URL` set, `tumult run` writes to ClickHouse
 and not to the store, and warns that ClickHouse is deprecated.
 
+## tumult tools
+
+`tumult tools <SUBCOMMAND>` looks after the tool policy: what an experiment
+may run. Without a policy file, a run uses only the tools Tumult provides.
+The CLI reads `/etc/tumult/tools.toon`, else `~/.tumult/tools.toon`.
+
+| Subcommand | Flags | What it does |
+|---|---|---|
+| `allow-step` | `--var <KEY=VALUE>`, `--reason <REASON>`, `--policy <POLICY>` | Allow one exact process step of an experiment: its program, its arguments and its environment, as the run fills them in |
+
+```bash
+tumult tools allow-step experiment.toon restart-worker --reason "the worker has no native action"
+```
+
+A run that uses an entry warns in its log, and the journal records the
+digest of the policy file.
+
 ## tumult recommend
 
 `tumult recommend [OPTIONS]` reads the store and suggests what to do next.

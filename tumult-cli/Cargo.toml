@@ -53,7 +53,7 @@ tumult-compliance = { workspace = true }
 
 [dev-dependencies]
 indexmap = { workspace = true }
-tumult-test-utils = { path = "../tumult-test-utils", default-features = false, features = ["tls"] }
+tumult-test-utils = { path = "../tumult-test-utils", default-features = false, features = ["builders", "tls"] }
 # The k6 executor's tempfile use moved to tumult-core; the CLI now only
 # needs tempfile in tests.
 tempfile = { workspace = true }

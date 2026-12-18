@@ -11,9 +11,18 @@ const DEFAULT_EXECUTION_TIMEOUT_SECS: f64 = 300.0;
 
 /// Executes process, script and native activities through the shared provider registry.
 /// The historical public name is retained for existing MCP integrations.
-#[derive(Default)]
+///
+/// Every step is judged by the tool policy of the service: the system file,
+/// else the file of `TUMULT_TOOL_POLICY`. A policy file that can not be
+/// taken leaves the tools Tumult provides only, which never allows more.
 pub struct ProcessExecutor {
     inner: tumult_exec::ProviderExecutor,
+}
+
+impl Default for ProcessExecutor {
+    fn default() -> Self {
+        Self::with_injected_env(HashMap::new())
+    }
 }
 
 impl ProcessExecutor {
@@ -27,9 +36,26 @@ impl ProcessExecutor {
     #[must_use]
     pub fn with_injected_env(env: HashMap<String, String>) -> Self {
         Self {
-            inner: tumult_exec::ProviderExecutor::with_injected_env(env),
+            inner: tumult_exec::ProviderExecutor::new(service_policy(), env),
         }
     }
+}
+
+/// The tool policy of MCP as a service.
+fn service_policy() -> std::sync::Arc<tumult_core::tool_policy::ToolPolicy> {
+    use tumult_core::tool_policy::{Reader, ToolPolicy, POLICY_VARIABLE};
+    let operator = std::env::var_os(POLICY_VARIABLE)
+        .filter(|path| !path.is_empty())
+        .map(std::path::PathBuf::from);
+    let policy = ToolPolicy::load(&Reader::Service { operator }).unwrap_or_else(|error| {
+        tracing::error!(
+            name: "mcp.tool_policy.refused",
+            { error.message = %error },
+            "the tool policy file was not taken; only the tools Tumult provides run"
+        );
+        ToolPolicy::without_file(Vec::new())
+    });
+    std::sync::Arc::new(policy)
 }
 
 /// `activity`, with the default timeout when it is a process without one.
@@ -58,6 +84,13 @@ impl ActivityExecutor for ProcessExecutor {
 
     fn execute_until(&self, activity: &Activity, stop: &CancellationToken) -> ActivityOutcome {
         self.inner.execute_until(&bounded(activity), stop)
+    }
+
+    fn clear_plan(
+        &self,
+        experiment: &tumult_core::types::Experiment,
+    ) -> Result<Option<tumult_core::tool_policy::ToolPolicyRecord>, String> {
+        self.inner.clear_plan(experiment)
     }
 }
 

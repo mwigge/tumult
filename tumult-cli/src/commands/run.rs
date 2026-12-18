@@ -4,8 +4,8 @@ use anyhow::{bail, Context, Result};
 
 use tumult_core::controls::{ControlHandler, ControlRegistry, LifecycleEvent, ProviderControl};
 use tumult_core::engine::{
-    apply_template_vars, build_config_env, build_secret_env, flatten_secrets, resolve_config,
-    resolve_secrets, validate_experiment,
+    build_config_env, build_secret_env, fill_in, flatten_secrets, resolve_config, resolve_secrets,
+    validate_experiment,
 };
 use tumult_core::execution::RollbackStrategy;
 use tumult_core::journal::{encode_journal, ExistingJournal, JournalError, JournalOutput};
@@ -153,7 +153,8 @@ pub async fn cmd_run_with_baseline_mode<S: ::std::hash::BuildHasher>(
             .window_s = window_s;
     }
     // Every check of `tumult validate`, with its words, before any step.
-    check_experiment(&experiment, &vars)?;
+    let policy = super::tool_policy()?;
+    check_experiment(&experiment, &vars, &policy)?;
 
     // Resolve configuration and secrets: the resolved values feed both
     // template substitution (${config.*} / ${secrets.*}) and the subprocess
@@ -166,21 +167,20 @@ pub async fn cmd_run_with_baseline_mode<S: ::std::hash::BuildHasher>(
     // Apply template substitution when any placeholder source exists: --var
     // values plus the ${config.<name>} / ${secrets.<group>.<key>} namespaces.
     // $${...} escapes to a literal ${...} for shell-style text.
-    let experiment = if vars.is_empty() && config.is_empty() && secrets_flat.is_empty() {
-        experiment
-    } else {
-        apply_template_vars(&experiment, &vars, &config, &secrets_flat)
-            .with_context(|| "failed to apply template variables to experiment")?
-    };
+    let experiment = fill_in(experiment, &vars, &config, &secrets_flat)
+        .with_context(|| "failed to apply template variables to experiment")?;
     // The values filled in must hold as well.
     validate_filled_in(&experiment)?;
+    // The tool policy judges the plan as it runs: every step, the rollbacks
+    // among them, before the first one.
+    let admin = super::clear_plan(&experiment, &policy)?;
     // Each SLO an objective names must be in a file of --slo.
     let slos = read_slo_files(slo_files)?;
     check_slos_named(&experiment, &slos)?;
     notice_unnamed_slos(&slos, std::slice::from_ref(&experiment));
 
     if dry_run {
-        print_dry_run(&experiment);
+        print_dry_run(&experiment, &admin);
         return Ok(());
     }
 
@@ -209,7 +209,7 @@ pub async fn cmd_run_with_baseline_mode<S: ::std::hash::BuildHasher>(
     let mut injected_env = config_env;
     injected_env.extend(secret_env);
 
-    let executor = ProviderExecutor::with_injected_env(injected_env);
+    let executor = ProviderExecutor::new(policy.clone(), injected_env);
     let executor_arc: std::sync::Arc<dyn tumult_core::runner::ActivityExecutor> =
         std::sync::Arc::new(executor);
 
@@ -262,6 +262,7 @@ pub async fn cmd_run_with_baseline_mode<S: ::std::hash::BuildHasher>(
         // The runner runs a declared load with the adapter of its tool.
         load_executor: None,
         slos,
+        tool_policy: policy,
     };
 
     // The band of each SLO the run names, read before its first step from
@@ -703,6 +704,7 @@ mod tests {
             analysis: None,
             regulatory: None,
             slo_impacts: vec![],
+            tool_policy: None,
         }
     }
 

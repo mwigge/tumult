@@ -2,7 +2,7 @@
 //! experiments) and the auto-ingest happy path into a temp analytics store.
 
 use super::super::*;
-use super::helpers::{use_temp_store, write_valid_experiment};
+use super::helpers::{admin_allows, as_admin_of, use_temp_store, write_valid_experiment};
 use tempfile::TempDir;
 use tumult_core::execution::RollbackStrategy;
 use tumult_core::types::{Activity, ActivityType, Experiment, Provider};
@@ -41,6 +41,7 @@ async fn run_auto_ingests_completed_journal_into_store() {
     env.remove("TUMULT_CLICKHOUSE_URL")
         .remove("TUMULT_DAEMON_URL");
     let exp_path = write_valid_experiment(dir.path());
+    admin_allows(&mut env, dir.path(), &exp_path);
     let journal_path = dir.path().join("out.toon");
 
     cmd_run(
@@ -108,6 +109,7 @@ async fn run_bails_when_experiment_does_not_complete() {
     let exp_path = dir.path().join("failing.toon");
     std::fs::write(&exp_path, toon_format::encode_default(&experiment).unwrap()).unwrap();
     let journal_path = dir.path().join("out.toon");
+    let _admin = as_admin_of(dir.path(), &exp_path);
 
     let err = cmd_run(
         &exp_path,

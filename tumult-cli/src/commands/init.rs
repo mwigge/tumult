@@ -157,7 +157,10 @@ fn called(provider: &Provider) -> String {
     }
 }
 
-pub(crate) fn print_dry_run(experiment: &Experiment) {
+/// Print the plan of `experiment` and the verdict of the tool policy on
+/// it: `tool_policy` holds a line for each step that runs under an entry
+/// of the admin.
+pub(crate) fn print_dry_run(experiment: &Experiment, tool_policy: &[String]) {
     crate::outln!("=== DRY RUN ===\n");
     crate::outln!("Experiment: {}", experiment.title);
     if let Some(ref desc) = experiment.description {
@@ -252,5 +255,9 @@ pub(crate) fn print_dry_run(experiment: &Experiment) {
         crate::outln!("Regulatory: {}", regulatory.frameworks.join(", "));
     }
 
+    for line in super::tool_verdict_lines(tool_policy) {
+        crate::outln!("{line}");
+    }
+    crate::outln!();
     crate::outln!("=== END DRY RUN ===");
 }

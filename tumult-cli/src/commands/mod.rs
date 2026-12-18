@@ -31,6 +31,7 @@ mod slo;
 mod store;
 mod summary;
 mod target_version;
+mod tools;
 mod topology;
 mod trend;
 mod types;
@@ -61,6 +62,7 @@ pub use store::{
     cmd_import, cmd_store_backup, cmd_store_export, cmd_store_import_legacy, cmd_store_migrate,
     cmd_store_path, cmd_store_purge, cmd_store_restore, cmd_store_stats,
 };
+pub use tools::cmd_tools_allow_step;
 pub use tumult_exec::ProviderExecutor;
 
 // Re-export the extracted command surface so the crate's public API and every
@@ -100,7 +102,10 @@ pub use validate::{cmd_discover, cmd_validate};
 
 // Crate-internal helpers referenced by sibling submodules via `super::…`.
 pub(crate) use init::print_dry_run;
-pub(crate) use validate::{check_experiment, read_experiment, validate_path_no_symlink};
+pub(crate) use validate::{
+    check_experiment, clear_plan, read_experiment, tool_policy, tool_verdict_lines,
+    validate_path_no_symlink,
+};
 
 #[cfg(test)]
 pub(crate) use tumult_exec::native_registry;

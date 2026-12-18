@@ -13,6 +13,16 @@ use tumult_core::runner::{run_experiment, ActivityExecutor, RunConfig};
 use tumult_core::types::*;
 use tumult_test_utils::{write_executable, EnvGuard};
 
+/// An executor under a real policy file in `dir` that allows the `process`
+/// steps of `experiment` exactly.
+fn executor_for(
+    experiment: &tumult_core::types::Experiment,
+    dir: &std::path::Path,
+) -> tumult_cli::commands::ProviderExecutor {
+    let policy = tumult_test_utils::tool_policy_for(&dir.join("policy"), experiment);
+    tumult_cli::commands::ProviderExecutor::new(policy, std::collections::HashMap::new())
+}
+
 /// Create a script plugin in a temp directory that:
 /// - Has an action that echoes "injected"
 /// - Has a probe that echoes "200"
@@ -155,8 +165,7 @@ async fn e2e_script_plugin_produces_complete_journal() {
     let journal_path = dir.path().join("journal.toon");
 
     // Use the CLI's ProviderExecutor
-    let executor: Arc<dyn ActivityExecutor> =
-        Arc::new(tumult_cli::commands::ProviderExecutor::new());
+    let executor: Arc<dyn ActivityExecutor> = Arc::new(executor_for(&experiment, dir.path()));
     let controls = Arc::new(ControlRegistry::new());
     let config = RunConfig::default();
 
@@ -239,8 +248,7 @@ async fn e2e_failing_script_marks_failed() {
         probe_script.to_str().unwrap(),
     );
 
-    let executor: Arc<dyn ActivityExecutor> =
-        Arc::new(tumult_cli::commands::ProviderExecutor::new());
+    let executor: Arc<dyn ActivityExecutor> = Arc::new(executor_for(&experiment, dir.path()));
     let controls = Arc::new(ControlRegistry::new());
 
     let journal = run_experiment(&experiment, &executor, &controls, &RunConfig::default()).unwrap();
@@ -351,8 +359,7 @@ async fn e2e_script_provider_dispatches_through_discovery() {
     let experiment = script_provider_experiment();
     tumult_core::engine::validate_experiment(&experiment).unwrap();
 
-    let executor: Arc<dyn ActivityExecutor> =
-        Arc::new(tumult_cli::commands::ProviderExecutor::new());
+    let executor: Arc<dyn ActivityExecutor> = Arc::new(executor_for(&experiment, dir.path()));
     let controls = Arc::new(ControlRegistry::new());
     // RollbackStrategy::Always: a clean run still exercises rollback dispatch.
     let config = RunConfig {
@@ -388,7 +395,10 @@ async fn e2e_script_provider_unknown_plugin_and_action_name_available() {
     setup_script_provider_plugin(dir.path());
     env.set("TUMULT_PLUGIN_PATH", dir.path().join("plugins"));
 
-    let executor = tumult_cli::commands::ProviderExecutor::new();
+    let executor = tumult_cli::commands::ProviderExecutor::new(
+        tumult_test_utils::tool_policy_allowing(&dir.path().join("policy"), []),
+        std::collections::HashMap::new(),
+    );
 
     let mut activity = Activity {
         name: "inject".into(),

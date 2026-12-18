@@ -135,6 +135,7 @@ async fn dry_run_renders_all_optional_sections_without_executing() {
     };
     let exp_path = dir.path().join("rich.toon");
     std::fs::write(&exp_path, toon_format::encode_default(&experiment).unwrap()).unwrap();
+    let _admin = super::helpers::as_admin_of(dir.path(), &exp_path);
     let journal_path = dir.path().join("journal.toon");
 
     cmd_run(
@@ -155,7 +156,7 @@ async fn dry_run_renders_all_optional_sections_without_executing() {
 }
 
 fn dry_run_text(experiment: &Experiment) -> String {
-    let ((), printed) = crate::output::testing::capture(|| print_dry_run(experiment));
+    let ((), printed) = crate::output::testing::capture(|| print_dry_run(experiment, &[]));
     printed.stdout
 }
 

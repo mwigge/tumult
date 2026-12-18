@@ -39,6 +39,7 @@ fn quoted(word: &str) -> String {
 /// What a terminal shows when `tumult args` runs in the lab, and the exit
 /// code.
 fn on_a_terminal(lab: &Lab, args: &[&str]) -> (Option<i32>, String) {
+    lab.allow_the_steps_of(args);
     let line: Vec<String> = std::iter::once(env!("CARGO_BIN_EXE_tumult"))
         .chain(args.iter().copied())
         .map(quoted)

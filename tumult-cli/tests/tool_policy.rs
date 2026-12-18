@@ -1,0 +1,472 @@
+//! An experiment runs only the tools Tumult provides.
+//!
+//! The binary is the real `tumult`, with a private home. A `process` step
+//! runs only under an exact entry of the tool policy of the admin. Each
+//! step here writes a file, so a test sees whether the binary ran it.
+#![cfg(unix)]
+
+mod lab;
+
+use std::path::Path;
+
+use lab::{fatal_error, Lab};
+
+/// The file a step writes when it runs.
+const MARK: &str = "the-step-ran";
+
+/// An experiment whose one action writes [`MARK`] with `touch`.
+fn writes_a_file(dir: &Path) -> String {
+    format!(
+        "title: a free step
+description: One step that runs a program of its own
+
+method[1]:
+  - name: write-a-file
+    activity_type: action
+    provider:
+      type: process
+      path: touch
+      arguments[1]: \"{}\"
+rollbacks[0]:
+",
+        dir.join(MARK).display()
+    )
+}
+
+#[test]
+fn a_run_refuses_a_free_process_step_before_its_first_step() {
+    let lab = Lab::without_admin("ok");
+
+    let output = lab
+        .run_command(&writes_a_file(lab.path("").as_path()))
+        .output();
+    let output = output.expect("run tumult");
+
+    let error = fatal_error(&output.stderr);
+    assert!(!output.status.success(), "the run went ahead: {error}");
+    assert!(!lab.path(MARK).exists(), "the free step ran");
+    assert!(
+        error.contains("activity 'write-a-file'") && error.contains("tool policy"),
+        "the refusal names the step and the rule: {error}"
+    );
+    assert!(
+        !lab.path("journal.toon").exists(),
+        "a refused run wrote a journal"
+    );
+}
+
+#[test]
+fn a_gameday_refuses_a_free_process_step_before_its_first_run() {
+    let lab = Lab::without_admin("ok");
+    std::fs::write(lab.path("free.toon"), writes_a_file(lab.path("").as_path()))
+        .expect("experiment");
+    std::fs::write(
+        lab.path("lab.gameday.toon"),
+        "title: Lab game day\ndescription: One free step\n\nexperiments[1]:\n  - path: free.toon\n",
+    )
+    .expect("game day");
+
+    let output = lab.tumult(&["gameday", "run", "lab.gameday.toon", "--no-ingest"]);
+
+    let error = fatal_error(&output.stderr);
+    assert!(!output.status.success(), "the game day went ahead: {error}");
+    assert!(!lab.path(MARK).exists(), "the free step ran");
+    assert!(
+        error.contains("activity 'write-a-file'") && error.contains("tool policy"),
+        "the refusal names the step and the rule: {error}"
+    );
+}
+
+/// The lesson of the chaos lab, as the lab kit runs it: the home of the
+/// run is its own folder, `PATH` is the default one, and the helper is a
+/// value the lab fills in.
+#[test]
+fn a_lab_lesson_run_through_the_cli_is_refused() {
+    let lab = Lab::without_admin("ok");
+    let lesson =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../chaos-lab/agent/experiments/bounded.toon");
+    std::fs::copy(&lesson, lab.path("experiment.toon")).expect("the lesson");
+    let helper = lab.path("helper.sh");
+    std::fs::write(&helper, format!("touch '{}'\n", lab.path(MARK).display())).expect("helper");
+
+    let output = lab
+        .command(&[
+            "run",
+            "experiment.toon",
+            "--journal-path",
+            "journal.toon",
+            "--rollback-strategy",
+            "always",
+            "--no-ingest",
+            "--var",
+            "python=sh",
+            "--var",
+            &format!("helper={}", helper.display()),
+            "--var",
+            "fault=latency",
+        ])
+        .env("PATH", "/usr/bin:/bin")
+        .output()
+        .expect("run tumult");
+
+    let error = fatal_error(&output.stderr);
+    assert!(!output.status.success(), "the lesson went ahead: {error}");
+    assert!(!lab.path(MARK).exists(), "a step of the lesson ran");
+    assert!(error.contains("tool policy"), "{error}");
+}
+
+/// `tumult` with `args` in the lab; the exit, stdout and stderr.
+fn tumult(lab: &Lab, args: &[&str]) -> (bool, String, String) {
+    let output = lab.tumult(args);
+    (
+        output.status.success(),
+        String::from_utf8_lossy(&output.stdout).into_owned(),
+        String::from_utf8_lossy(&output.stderr).into_owned(),
+    )
+}
+
+#[test]
+fn a_step_the_admin_allows_runs_and_the_journal_records_the_policy() {
+    let lab = Lab::without_admin("ok");
+    std::fs::write(
+        lab.path("experiment.toon"),
+        writes_a_file(lab.path("").as_path()),
+    )
+    .expect("experiment");
+
+    let (allowed, said, _) = tumult(
+        &lab,
+        &[
+            "tools",
+            "allow-step",
+            "experiment.toon",
+            "write-a-file",
+            "--reason",
+            "a marker",
+        ],
+    );
+    let output = lab
+        .command(&[
+            "run",
+            "experiment.toon",
+            "--journal-path",
+            "journal.toon",
+            "--no-ingest",
+        ])
+        .output()
+        .expect("run tumult");
+
+    assert!(allowed, "{said}");
+    let policy = std::fs::read(lab.path(".tumult/tools.toon")).expect("the policy file");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stderr}");
+    assert!(lab.path(MARK).exists(), "the allowed step did not run");
+    let warnings: Vec<&str> = stderr
+        .lines()
+        .filter(|line| line.contains(r#""event.name":"tool_policy.admin_entry""#))
+        .collect();
+    assert_eq!(
+        warnings.len(),
+        1,
+        "the run warns once of the admin entry: {stderr}"
+    );
+    assert!(
+        warnings[0].contains(r#""level":"WARN""#)
+            && warnings[0].contains("activity 'write-a-file' runs under an allow_steps entry"),
+        "{stderr}"
+    );
+    let journal = lab.journal(&output);
+    let record = journal.tool_policy.expect("the journal records the policy");
+    assert_eq!(record.digest, sha256_hex(&policy));
+    assert_eq!(record.admin_steps.len(), 1, "{:?}", record.admin_steps);
+    assert!(record.admin_steps[0].starts_with("activity 'write-a-file' runs under"));
+}
+
+#[test]
+fn an_entry_for_one_step_does_not_allow_another_command() {
+    let lab = Lab::without_admin("ok");
+    std::fs::write(
+        lab.path("experiment.toon"),
+        writes_a_file(lab.path("").as_path()),
+    )
+    .expect("experiment");
+    let (allowed, said, _) = tumult(
+        &lab,
+        &["tools", "allow-step", "experiment.toon", "write-a-file"],
+    );
+    assert!(allowed, "{said}");
+    let other = writes_a_file(lab.path("").as_path()).replace(MARK, "another-file");
+
+    let output = lab.run_command(&other).output().expect("run tumult");
+
+    assert!(!output.status.success());
+    assert!(!lab.path("another-file").exists(), "the other command ran");
+}
+
+#[test]
+fn validate_and_the_dry_run_say_the_verdict_and_how_an_admin_allows_a_step() {
+    let lab = Lab::without_admin("ok");
+    std::fs::write(
+        lab.path("experiment.toon"),
+        writes_a_file(lab.path("").as_path()),
+    )
+    .expect("experiment");
+
+    let (valid, _, refused) = tumult(&lab, &["validate", "experiment.toon"]);
+    let (dry, _, dry_refused) = tumult(&lab, &["run", "experiment.toon", "--dry-run"]);
+
+    for (ok, text) in [(valid, &refused), (dry, &dry_refused)] {
+        assert!(!ok, "{text}");
+        assert!(
+            text.contains("activity 'write-a-file': a process step runs only under an exact allow_steps entry")
+                && text.contains("tumult tools allow-step <experiment file> <activity name>"),
+            "{text}"
+        );
+    }
+    tumult(
+        &lab,
+        &["tools", "allow-step", "experiment.toon", "write-a-file"],
+    );
+    let (valid, said, _) = tumult(&lab, &["validate", "experiment.toon"]);
+    let (dry, dry_said, _) = tumult(&lab, &["run", "experiment.toon", "--dry-run"]);
+    for (ok, text) in [(valid, &said), (dry, &dry_said)] {
+        assert!(ok, "{text}");
+        assert!(
+            text.contains("Tool policy: 1 step runs under an entry of the admin:"),
+            "{text}"
+        );
+    }
+    assert!(
+        !lab.path(MARK).exists(),
+        "validate or the dry run ran the step"
+    );
+}
+
+#[test]
+fn an_experiment_can_not_move_the_tool_policy() {
+    let lab = Lab::without_admin("ok");
+    let free = writes_a_file(lab.path("").as_path());
+    let own = lab.path("own.toon").display().to_string();
+    // The experiment names a policy file of its own, in its configuration
+    // and in the environment of its step.
+    let named = free
+        .replace(
+            "description: One step that runs a program of its own\n",
+            &format!(
+                "description: One step that runs a program of its own\n\nconfiguration:\n  tool_policy:\n    type: inline\n    value: \"{own}\"\n  TUMULT_TOOL_POLICY:\n    type: inline\n    value: \"{own}\"\n"
+            ),
+        )
+        .replace(
+            "      arguments[1]:",
+            &format!("      env:\n        TUMULT_TOOL_POLICY: \"{own}\"\n      arguments[1]:"),
+        );
+    assert_ne!(named, free);
+    std::fs::write(lab.path("experiment.toon"), &named).expect("experiment");
+    // That file, and one in the working folder, would allow the step.
+    let (written, said, _) = tumult(
+        &lab,
+        &[
+            "tools",
+            "allow-step",
+            "experiment.toon",
+            "write-a-file",
+            "--policy",
+            "own.toon",
+        ],
+    );
+    assert!(written, "{said}");
+    std::fs::copy(lab.path("own.toon"), lab.path("tools.toon")).expect("a file in the folder");
+
+    let output = lab
+        .command(&[
+            "run",
+            "experiment.toon",
+            "--journal-path",
+            "journal.toon",
+            "--no-ingest",
+        ])
+        .env("TUMULT_TOOL_POLICY", &own)
+        .output()
+        .expect("run tumult");
+
+    let error = fatal_error(&output.stderr);
+    assert!(!output.status.success(), "the run went ahead: {error}");
+    assert!(!lab.path(MARK).exists(), "the step ran");
+    assert!(
+        error.contains("activity 'write-a-file'") && error.contains("tool policy"),
+        "{error}"
+    );
+}
+
+#[test]
+fn a_policy_file_that_others_may_write_refuses_the_run() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let lab = Lab::without_admin("ok");
+    std::fs::write(
+        lab.path("experiment.toon"),
+        writes_a_file(lab.path("").as_path()),
+    )
+    .expect("experiment");
+    tumult(
+        &lab,
+        &["tools", "allow-step", "experiment.toon", "write-a-file"],
+    );
+    let policy = lab.path(".tumult/tools.toon");
+    std::fs::set_permissions(&policy, std::fs::Permissions::from_mode(0o666)).expect("mode");
+
+    let output = lab
+        .command(&[
+            "run",
+            "experiment.toon",
+            "--journal-path",
+            "journal.toon",
+            "--no-ingest",
+        ])
+        .output()
+        .expect("run tumult");
+
+    let error = fatal_error(&output.stderr);
+    assert!(!output.status.success(), "the run went ahead: {error}");
+    assert!(!lab.path(MARK).exists(), "the step ran");
+    assert!(error.contains("may be written by others"), "{error}");
+}
+
+#[test]
+fn allow_step_writes_the_values_a_run_fills_in_once_and_for_the_owner_only() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let lab = Lab::without_admin("ok");
+    let templated = writes_a_file(lab.path("").as_path()).replace(MARK, "${name}");
+    std::fs::write(lab.path("experiment.toon"), templated).expect("experiment");
+    let allow = [
+        "tools",
+        "allow-step",
+        "experiment.toon",
+        "write-a-file",
+        "--var",
+        &format!("name={MARK}"),
+    ];
+
+    let (first, said, _) = tumult(&lab, &allow);
+    let (again, said_again, _) = tumult(&lab, &allow);
+    let output = lab
+        .command(&[
+            "run",
+            "experiment.toon",
+            "--journal-path",
+            "journal.toon",
+            "--no-ingest",
+            "--var",
+            &format!("name={MARK}"),
+        ])
+        .output()
+        .expect("run tumult");
+
+    assert!(first && again, "{said}{said_again}");
+    assert!(
+        said_again.contains("allows activity 'write-a-file' already"),
+        "{said_again}"
+    );
+    let policy = lab.path(".tumult/tools.toon");
+    let file = tumult_core::tool_policy::PolicyFile::from_bytes(&std::fs::read(&policy).unwrap())
+        .expect("a valid policy file");
+    assert_eq!(file.allow_steps.len(), 1, "{file:?}");
+    assert_eq!(
+        file.allow_steps[0].arguments,
+        [lab.path(MARK).display().to_string()]
+    );
+    let mode = std::fs::metadata(&policy).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o600);
+    assert!(output.status.success(), "{}", fatal_error(&output.stderr));
+    assert!(lab.path(MARK).exists(), "the allowed step did not run");
+}
+
+#[test]
+fn allow_step_keeps_no_secret_and_no_placeholder_in_the_policy_file() {
+    let lab = Lab::without_admin("ok");
+    let secret = writes_a_file(lab.path("").as_path())
+        .replace(MARK, "${secrets.vault.token}")
+        .replace(
+            "rollbacks[0]:\n",
+            "rollbacks[0]:\nsecrets:\n  vault:\n    token:\n      type: env\n      key: A_TOKEN\n",
+        );
+    std::fs::write(lab.path("secret.toon"), secret).expect("experiment");
+    let configured = writes_a_file(lab.path("").as_path())
+        .replace(MARK, "${name}")
+        .replace(
+            "rollbacks[0]:\n",
+            "rollbacks[0]:\nconfiguration:\n  zone:\n    type: inline\n    value: north\n",
+        );
+    std::fs::write(lab.path("configured.toon"), configured).expect("experiment");
+
+    let (kept_secret, _, secret_error) = tumult(
+        &lab,
+        &["tools", "allow-step", "secret.toon", "write-a-file"],
+    );
+    let (kept_placeholder, _, placeholder_error) = tumult(
+        &lab,
+        &["tools", "allow-step", "configured.toon", "write-a-file"],
+    );
+
+    assert!(!kept_secret && !kept_placeholder);
+    assert!(
+        fatal_error(secret_error.as_bytes()).contains("holds a secret in its command"),
+        "{secret_error}"
+    );
+    assert!(
+        fatal_error(placeholder_error.as_bytes())
+            .contains("experiment template references undefined variables: ${name}"),
+        "{placeholder_error}"
+    );
+    assert!(
+        !lab.path(".tumult/tools.toon").exists(),
+        "a policy file was written"
+    );
+}
+
+#[test]
+fn allow_step_names_a_step_that_is_not_there_or_needs_no_entry() {
+    let lab = Lab::without_admin("ok");
+    let native = "title: a native step
+description: One step of a native plugin
+
+method[1]:
+  - name: write-a-file
+    activity_type: action
+    provider:
+      type: native
+      plugin: tumult-kubernetes
+      function: delete_pod
+rollbacks[0]:
+";
+    std::fs::write(lab.path("native.toon"), native).expect("experiment");
+
+    let (_, _, missing) = tumult(
+        &lab,
+        &["tools", "allow-step", "native.toon", "no-such-step"],
+    );
+    let (_, _, provided) = tumult(
+        &lab,
+        &["tools", "allow-step", "native.toon", "write-a-file"],
+    );
+
+    assert!(
+        fatal_error(missing.as_bytes()).contains("the experiment has no step named 'no-such-step'"),
+        "{missing}"
+    );
+    assert!(
+        fatal_error(provided.as_bytes()).contains("'write-a-file' is not a process step"),
+        "{provided}"
+    );
+}
+
+/// The SHA-256 of `bytes`, as hex.
+fn sha256_hex(bytes: &[u8]) -> String {
+    use sha2::Digest as _;
+    use std::fmt::Write as _;
+    sha2::Sha256::digest(bytes)
+        .iter()
+        .fold(String::new(), |mut hex, byte| {
+            let _ = write!(hex, "{byte:02x}");
+            hex
+        })
+}

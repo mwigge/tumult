@@ -11,6 +11,7 @@ use tumult_core::execution::RollbackStrategy;
 async fn run_valid_experiment_produces_journal() {
     let dir = TempDir::new().unwrap();
     let exp_path = write_valid_experiment(dir.path());
+    let _admin = as_admin_of(dir.path(), &exp_path);
     let journal_path = dir.path().join("journal.toon");
 
     let result = cmd_run(
@@ -35,6 +36,7 @@ async fn run_valid_experiment_produces_journal() {
 fn run_prints_the_sha256_of_the_journal_it_wrote() {
     let dir = TempDir::new().unwrap();
     let exp_path = write_valid_experiment(dir.path());
+    let _admin = as_admin_of(dir.path(), &exp_path);
     let journal_path = dir.path().join("journal.toon");
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
@@ -66,6 +68,7 @@ fn run_prints_the_sha256_of_the_journal_it_wrote() {
 async fn run_dry_run_does_not_create_journal() {
     let dir = TempDir::new().unwrap();
     let exp_path = write_valid_experiment(dir.path());
+    let _admin = as_admin_of(dir.path(), &exp_path);
     let journal_path = dir.path().join("journal.toon");
 
     let result = cmd_run(
@@ -142,6 +145,7 @@ async fn run_empty_method_returns_error() {
 async fn run_refuses_to_overwrite_existing_journal_without_force() {
     let dir = TempDir::new().unwrap();
     let exp_path = write_valid_experiment(dir.path());
+    let _admin = as_admin_of(dir.path(), &exp_path);
     let journal_path = dir.path().join("journal.toon");
 
     // First run writes the journal.
@@ -193,6 +197,7 @@ async fn run_refuses_to_overwrite_existing_journal_without_force() {
 async fn dry_run_ignores_existing_journal() {
     let dir = TempDir::new().unwrap();
     let exp_path = write_valid_experiment(dir.path());
+    let _admin = as_admin_of(dir.path(), &exp_path);
     let journal_path = dir.path().join("journal.toon");
     std::fs::write(&journal_path, "previous run").unwrap();
 
@@ -228,6 +233,7 @@ async fn run_config_secrets_experiment_injects_env_and_journals_no_secret() {
     env.set(SECRET_ENV_VAR, SECRET_MARKER);
     let dir = TempDir::new().unwrap();
     let exp_path = write_config_secrets_experiment(dir.path());
+    admin_allows(&mut env, dir.path(), &exp_path);
     let journal_path = dir.path().join("journal.toon");
 
     let result = cmd_run(
@@ -315,6 +321,7 @@ async fn run_with_missing_template_vars_fails_naming_all() {
 async fn run_executes_declared_controls_at_lifecycle_events() {
     let dir = TempDir::new().unwrap();
     let (exp_path, events_file) = write_control_experiment(dir.path());
+    let _admin = as_admin_of(dir.path(), &exp_path);
 
     cmd_run(
         &exp_path,
@@ -351,6 +358,7 @@ async fn run_executes_declared_controls_at_lifecycle_events() {
 fn validate_valid_experiment_succeeds() {
     let dir = TempDir::new().unwrap();
     let exp_path = write_valid_experiment(dir.path());
+    let _admin = as_admin_of(dir.path(), &exp_path);
 
     let result = cmd_validate(&exp_path, &std::collections::HashMap::new());
     assert!(result.is_ok());
@@ -659,6 +667,7 @@ rollbacks[1]:
         ),
     )
     .unwrap();
+    let _admin = as_admin_of(dir.path(), &experiment);
     let journal = dir.path().join("journal.toon");
     cmd_run_with_baseline_mode(
         &experiment,
@@ -706,6 +715,7 @@ async fn run_with_version(
 ) -> anyhow::Result<tumult_core::types::Journal> {
     let experiment = dir.join("versioned.toon");
     std::fs::write(&experiment, toon).unwrap();
+    let _admin = as_admin_of(dir, &experiment);
     let journal = dir.join("journal.toon");
     cmd_run_with_baseline_mode(
         &experiment,
@@ -840,6 +850,7 @@ async fn run_outage(
     std::fs::write(&up, "").unwrap();
     let experiment = lab.join("outage.toon");
     std::fs::write(&experiment, outage_toon(&up, 0.5)).unwrap();
+    let _admin = as_admin_of(lab, &experiment);
     let journal = lab.join("journal.toon");
     let ended = cmd_run_with_baseline_mode(
         &experiment,

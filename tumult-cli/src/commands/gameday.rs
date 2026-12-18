@@ -150,6 +150,7 @@ pub async fn cmd_gameday_run(
         .parent()
         .unwrap_or_else(|| std::path::Path::new("."));
     let no_vars: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+    let policy = super::tool_policy()?;
     let slos = super::run::read_slo_files(slo_files)?;
     let mut experiments = Vec::with_capacity(gameday.experiments.len());
     let mut wirings = Vec::with_capacity(gameday.experiments.len());
@@ -171,7 +172,7 @@ pub async fn cmd_gameday_run(
             toon: exp_content,
         });
         // Every check of `tumult run`, before any experiment of the day runs.
-        super::check_experiment(&experiment, &no_vars)
+        super::check_experiment(&experiment, &no_vars, &policy)
             .with_context(|| format!("invalid experiment: {}", exp_path.display()))?;
 
         let config = resolve_config(&experiment.configuration)
@@ -188,6 +189,10 @@ pub async fn cmd_gameday_run(
         };
         super::run::validate_filled_in(&experiment)
             .with_context(|| format!("invalid experiment: {}", exp_path.display()))?;
+        // The tool policy judges each plan as it runs, before the first
+        // experiment of the day.
+        super::clear_plan(&experiment, &policy)
+            .with_context(|| format!("refused experiment: {}", exp_path.display()))?;
         // Each SLO an objective names must be in a file of --slo.
         super::run::check_slos_named(&experiment, &slos)
             .with_context(|| format!("invalid experiment: {}", exp_path.display()))?;
@@ -203,7 +208,7 @@ pub async fn cmd_gameday_run(
         injected_env.extend(secret_env);
 
         let executor: std::sync::Arc<dyn tumult_core::runner::ActivityExecutor> =
-            std::sync::Arc::new(ProviderExecutor::with_injected_env(injected_env));
+            std::sync::Arc::new(ProviderExecutor::new(policy.clone(), injected_env));
         let mut controls = ControlRegistry::new();
         for control in &experiment.controls {
             controls.register(Box::new(ProviderControl::new(
@@ -242,6 +247,7 @@ pub async fn cmd_gameday_run(
         // The runner runs a declared load with the adapter of its tool.
         load_executor: None,
         slos,
+        tool_policy: policy,
     };
 
     // One writer per lake, as for `tumult run`: a day whose runs would go
@@ -643,6 +649,8 @@ method[1]:
             "title: wiring gameday\ndescription: test gameday\n\ntags[1]: test\n\nexperiments[1]:\n  - path: exp.toon\n    compliance_maps[0]:\n\nscoring:\n  pass_threshold: 0.75\n  mttr_target_s: 30.0\n  recovery_required: true\n",
         )
         .unwrap();
+
+        crate::commands::tests::helpers::admin_allows(&mut env, dir.path(), &gameday_path);
 
         cmd_gameday_run(&gameday_path, false, false, &[])
             .await
