@@ -545,3 +545,30 @@ fn allow_step_finds_a_guard_by_either_name_and_a_control_by_its_name() {
         [program("cat", "state"), program("cat", "note")]
     );
 }
+
+/// allow-step writes no file it can not read first, and without a home
+/// folder it asks for the file instead of writing to the system.
+#[test]
+fn allow_step_writes_no_policy_it_can_not_read_or_place() {
+    let lab = Lab::without_admin("ok");
+    std::fs::write(lab.path("experiment.toon"), writes_a_file(&lab.path(""))).expect("experiment");
+    std::fs::create_dir(lab.path("a-folder")).expect("folder");
+    let allow = ["tools", "allow-step", "experiment.toon", "write-a-file"];
+
+    let (into_a_folder, _, unread) =
+        tumult(&lab, &[&allow[..], &["--policy", "a-folder"]].concat());
+    let homeless = lab
+        .command(&allow)
+        .env("HOME", "")
+        .output()
+        .expect("run tumult");
+
+    assert!(!into_a_folder);
+    assert!(unread.contains("can not read"), "{unread}");
+    assert!(!homeless.status.success());
+    let said = fatal_error(&homeless.stderr);
+    assert!(
+        said.contains("no home folder for the tool policy: give the file with --policy"),
+        "{said}"
+    );
+}
