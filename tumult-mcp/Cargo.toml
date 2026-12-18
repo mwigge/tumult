@@ -41,7 +41,8 @@ schemars = { workspace = true }
 axum = { workspace = true }
 clap = { workspace = true }
 tokio = { workspace = true }
-tokio-util = { workspace = true }
+# StreamReader: the input of the stdio transport, read on a thread of its own.
+tokio-util = { workspace = true, features = ["io"] }
 # The streams of the session manager, without a feature of its own.
 tokio-stream = { version = "0.1", default-features = false }
 serde = { workspace = true }

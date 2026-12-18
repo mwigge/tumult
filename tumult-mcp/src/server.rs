@@ -8,12 +8,12 @@ mod hosts;
 mod http;
 mod sessions;
 pub(crate) mod settings;
+mod stdin;
 
 use std::sync::Arc;
 
 use rmcp::model::{Implementation, ServerCapabilities, ServerConfig};
 use rmcp::service::{serve_server, ServerInitializeError};
-use rmcp::transport::stdio_pipes;
 
 use crate::handler::TumultHandler;
 
@@ -307,7 +307,8 @@ pub async fn serve(opts: ServeOptions) -> std::io::Result<()> {
 
 /// Serve MCP over standard input and output until the client closes them.
 async fn serve_stdio(handler: Arc<TumultHandler>) -> std::io::Result<()> {
-    match serve_server(handler, stdio_pipes()).await {
+    let input = stdin::stdin()?;
+    match serve_server(handler, (input, tokio::io::stdout())).await {
         Ok(server) => server
             .waiting()
             .await

@@ -58,7 +58,7 @@ pub fn signal(pid: u32, signal: &str) {
 }
 
 /// How `child` ended, or `None` when it still runs after `wait`.
-fn ended_within(child: &mut Child, wait: Duration) -> Option<ExitStatus> {
+pub fn ended_within(child: &mut Child, wait: Duration) -> Option<ExitStatus> {
     let start = Instant::now();
     loop {
         if let Some(status) = child.try_wait().expect("ask for the exit status") {
@@ -306,6 +306,21 @@ impl Setup {
 
     pub fn server(&self) -> Server {
         Server::start(&self.workspace, &self.home, &self.lake)
+    }
+
+    /// A stdio server whose input is a socket the test holds open. rmcp reads
+    /// a socket with the stdin of Tokio, as it reads every stdin on macOS: a
+    /// read that cannot be cancelled. The server and the other end.
+    #[cfg(unix)]
+    pub fn server_on_a_socket(&self) -> (Child, std::os::unix::net::UnixStream) {
+        let (ours, theirs) = std::os::unix::net::UnixStream::pair().expect("a socket pair");
+        let child = program(&self.workspace, &self.home, &self.lake, &[])
+            .stdin(Stdio::from(std::os::fd::OwnedFd::from(theirs)))
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("start tumult-mcp");
+        (child, ours)
     }
 
     /// [`Setup::server`], with the variables of `env` set as well.

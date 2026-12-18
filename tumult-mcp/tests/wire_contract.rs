@@ -636,6 +636,27 @@ fn a_signal_ends_the_server_with_success_while_a_client_is_connected() {
     }
 }
 
+/// Where stdin cannot be read without blocking, as on macOS, a signal still
+/// ends the server while its client holds the input open.
+#[cfg(unix)]
+#[test]
+fn a_signal_ends_a_server_whose_input_is_not_a_pipe() {
+    let setup = Setup::new();
+    for name in ["TERM", "INT"] {
+        let (mut server, _input) = setup.server_on_a_socket();
+        // sleep: the server sets its signal handlers as it starts
+        std::thread::sleep(Duration::from_secs(1));
+        support::signal(server.id(), name);
+        let ended = support::ended_within(&mut server, END);
+        if ended.is_none() {
+            server.kill().ok();
+            server.wait().ok();
+        }
+        let ended = ended.expect("the server ends");
+        assert!(ended.success(), "{name}: {ended}");
+    }
+}
+
 #[test]
 fn the_stdio_server_ends_when_its_client_goes_away() {
     let setup = Setup::new();
