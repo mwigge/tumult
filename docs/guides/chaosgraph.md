@@ -10,15 +10,10 @@ redirect_from:
 
 # ChaosGraph and topology
 
-ChaosGraph is a small graph of what your experiments did: which fault each
-one injects, which service it hits, how each run ended and which control
-it gives evidence for. Tumult adds to it as runs land in the lake. Agents
-read it over MCP, and you read it with `tumult chaosgraph` and
-`tumult topology`.
-
-A graph answer stays small. "Which fault does this experiment inject?"
-costs the same few lines after ten runs or after a thousand, where reading
-the journals grows with every run.
+ChaosGraph is a graph of what your experiments did: faults, services,
+runs and controls. Agents read it over MCP; you read it with
+`tumult chaosgraph` and `tumult topology`. An answer stays a few lines
+after a thousand runs.
 
 ## The model
 
@@ -52,25 +47,21 @@ the journals grows with every run.
 
 ### Where it is stored
 
-Two tables of the lake hold the graph. The [Star Map](star-map.md) reads
-the same tables, with your organisation.
+The [Star Map](star-map.md) reads the same two tables.
 
 | Table | Columns |
 |---|---|
 | `graph_nodes` | `id` (the key), `kind`, `label`, `attrs` (JSON) |
 | `graph_edges` | `src`, `rel`, `dst`, `run_id` (the run that added it), `ts` (the start of that run), `attrs` (JSON) |
 
-A new run of an experiment adds one `run:` node and its edges, and shares
-the `exp:`, `fault:` and `svc:` nodes. Sending a journal again replaces
-the edges of that run, so nothing is counted twice.
+A new run adds one `run:` node and its edges. Sending a journal again
+replaces the edges of that run.
 
 ## A worked example: one run in the graph
 
-`examples/container-pause-recovery.toon` pauses and unpauses the Redis
-container. Its two actions run `sh -c "docker pause docker-redis-1"` and
-`sh -c "docker unpause docker-redis-1"`. Its recorded run,
-`examples/recorded/container-pause-recovery.journal.toon`, completed.
-Sent with its definition, it adds these rows:
+The recorded run of `examples/container-pause-recovery.toon` (actions
+`sh -c "docker pause docker-redis-1"` and `... unpause ...`) completed. It
+adds:
 
 | `graph_nodes.id` | `kind` | `label` | `attrs` |
 |---|---|---|---|
@@ -89,38 +80,28 @@ Sent with its definition, it adds these rows:
 | `fault:pause-container` | `observed_on` | `svc:docker-redis-1` |
 | `fault:unpause-container` | `observed_on` | `svc:docker-redis-1` |
 
-Every edge has the `run_id` `87a48a0d-b7c4-48d6-8b72-b5d5fd911b8a`. The
-run completed, so it adds no deviation. It has no `regulatory` block, so
-it adds no compliance edge.
+No deviation (it completed), no compliance edge (no `regulatory` block).
 
-A run that fails adds more. The seeded demo run of
-`demo/kronika/experiments/queue-dependency-loss.toon` ends `failed`: its
-one action exits `1`. It adds `dev:<id>` with
-`{"status": "failed", "failing_actions": ["lose-and-restart-dependency"]}`,
-the edge `exhibited` to it, and `caused_by` from it to
-`fault:lose-and-restart-dependency`. Its action runs `rm` in a shell, which
-names no container, URL or host, so it adds no service.
+The demo run of `demo/kronika/experiments/queue-dependency-loss.toon`
+ends `failed`. It also adds:
+
+| Row | Value |
+|---|---|
+| Node `dev:<id>` | `{"status": "failed", "failing_actions": ["lose-and-restart-dependency"]}` |
+| Edge `exhibited` | `run:<id>` to `dev:<id>` |
+| Edge `caused_by` | `dev:<id>` to `fault:lose-and-restart-dependency` |
+| Service | none: its `rm` names no container, URL or host |
 
 ### How a step names its service
 
-A native or script step names a service with the first of its arguments
-`upstream`, `target`, `host`, `service`, `endpoint`, `address`, `url` or
-`pod`, without scheme, path or port. So `upstream = "api:8080"` is
-`svc:api`.
-
-A `process` step names one when its command, or the script of
-`sh -c`, has one of these:
-
-| In the command | Service |
+| Step | Service |
 |---|---|
-| `docker` or `podman` with `exec`, `pause`, `unpause`, `restart`, `kill`, `stop`, `start` and others | the container |
-| an `http://` or `https://` URL | its host |
-| `ssh` | its host |
+| Native or script | The first of the arguments `upstream`, `target`, `host`, `service`, `endpoint`, `address`, `url`, `pod`, without scheme, path or port: `upstream = "api:8080"` is `svc:api` |
+| `process`: `docker` or `podman` with `exec`, `pause`, `unpause`, `restart`, `kill`, `stop`, `start` and others | the container |
+| `process`: an `http://` or `https://` URL, or `ssh` | its host |
 
-Two `process` steps with the same name share one fault node, also in two
-experiments that have nothing else in common. So a fault such as
-`fault:restart` can show on the services of both. Give such steps names
-that say what they break.
+Two `process` steps with the same name share one fault node, across
+experiments. Name steps by what they break.
 
 ## Ask the graph
 
@@ -130,35 +111,31 @@ tumult chaosgraph neighbors --node "exp:My experiment" --depth 1
 tumult chaosgraph coverage-gaps --framework dora
 ```
 
-Add `--format json` for structured output. Over MCP the same questions are
-`tumult_chaosgraph_query`, `tumult_chaosgraph_neighbors` and
-`tumult_chaosgraph_coverage_gaps`. `tumult_chaosgraph_cypher` runs any
-read-only openCypher query, up to 500 rows by default. A relation is the
-type of a relationship, and `run_id` and `ts` are its properties:
+`--format json` gives JSON. Over MCP: `tumult_chaosgraph_query`,
+`_neighbors`, `_coverage_gaps`, and `tumult_chaosgraph_cypher`, a
+read-only openCypher query (500 rows by default; `run_id` and `ts` are
+edge properties):
 
 ```text
 MATCH (e:experiment)-[:injects]->(f:fault)-[:observed_on]->(s:service)
 RETURN e.id, f.id, s.id
 ```
 
-On a lake that holds only the run above, it returns two rows: `fault:pause-container` and
+On the run above: two rows, `fault:pause-container` and
 `fault:unpause-container`, each with `svc:docker-redis-1`.
 
 <!-- Screenshot to come: docs/images/3.1.2/screenshots/terminal-chaosgraph-neighbors.png, tumult chaosgraph neighbors on the experiment node of a demo run, depth 1, with its faults, services and runs. -->
 
 ### The fault catalog
 
-`coverage-gaps` and the recommender read the fault catalog: every action a
-run can call, of the script plugins and the native plugins. It is the list
-`tumult discover` shows under `Actions`. Probes only read, so they are not
-in it. Script plugins are looked for in `./plugins`, `~/.tumult/plugins`
-and the folders in `TUMULT_PLUGIN_PATH`. When none is found there, the
-answer ends with a `hint:` line that names those folders (`hint` in JSON).
+`coverage-gaps` and the recommender read the actions that
+`tumult discover` lists (probes are not faults). With no script plugin in
+`./plugins`, `~/.tumult/plugins` or `TUMULT_PLUGIN_PATH`, the answer ends
+with a `hint:` line.
 
 ## Declare your topology
 
-Services and their dependencies come from a file you review, never from a
-guess:
+Services and their dependencies come from a file you review:
 
 ```toml
 # topology.toml
@@ -188,31 +165,23 @@ tumult topology import topology.toml
 | `tier` | no | Such as `edge` or `data`. The recommender reads it |
 | `owner` | no | The team |
 
-- Any other key, such as `depend_on`, stops the import with an error that
-  names the key, its line and the keys allowed. The topology in the lake
-  stays as it was.
-- An import replaces the whole topology. A service the new file leaves out
-  is no longer declared. Its runs and their evidence stay, and so does the
-  service when a run targets it.
-- `tumult topology discover-k8s` proposes a file from the Services of a
-  cluster, for you to review.
-- To load a file while `tumultd` runs, see
+- An unknown key, such as `depend_on`, stops the import and names it.
+- An import replaces the whole topology. Runs and evidence stay.
+- `tumult topology discover-k8s` proposes a file from a cluster.
+- With `tumultd` running, see
   [Star Map from files](star-map-files.md#topology-and-coverage-gaps).
 
 ### Suggest it from the calls
 
-Your services already show who calls whom: a span whose parent belongs to
-another service is a call. `tumult topology suggest` writes a topology
-file from those calls for you to review:
+`tumult topology suggest` writes a topology file from the calls in your
+spans, for you to review:
 
 ```bash
 tumult topology suggest --output suggested.toml   # asks the daemon at TUMULT_DAEMON_URL
 tumult topology import suggested.toml             # after you have read it
 ```
 
-The file keeps every declared service and dependency as it is, because an
-import replaces the whole topology. Each call that the topology does not
-declare is added to `depends_on`, with a comment that counts it:
+It keeps what is declared, and adds each undeclared call with a count:
 
 ```toml
 [[service]]
@@ -222,18 +191,16 @@ depends_on = [
 ]
 ```
 
-- A suggestion is never evidence. Nothing is stored, and the Star Map
-  shows an edge as declared only after a person imports the file.
-- Calls to external peers, such as a database, are left out: an import
-  would make each one a service.
-- The daemon serves the same file at `GET /api/topology/suggest`
-  (Operator). With no daemon set, the command reads a stopped lake.
-- `--range` takes `15m`, `1h`, `6h`, `24h`, `7d` (the default), `14d` or
-  `30d`.
+| Point | Detail |
+|---|---|
+| Stored | Nothing, until a person imports the file |
+| Left out | Calls to external peers, such as a database |
+| API | `GET /api/topology/suggest` (Operator). With no daemon, a stopped lake is read |
+| `--range` | `15m`, `1h`, `6h`, `24h`, `7d` (default), `14d`, `30d` |
 
 ## See where compliance breaks
 
-For each control and service, the lineage gives one state:
+Each control and service pair gets one state:
 
 | State | Meaning |
 |---|---|
@@ -241,8 +208,7 @@ For each control and service, the lineage gives one state:
 | broken | The latest run declared the control but gave no evidence, and deviated. The cell names the cause when it is clear |
 | untested | No experiment connects the control to the service |
 
-One broken experiment makes the pair broken, even if another gives
-evidence.
+One broken experiment makes the pair broken.
 
 ```bash
 tumult topology lineage --framework dora
@@ -251,14 +217,11 @@ tumult topology map --framework dora --format mermaid # paste into a mermaid vie
 tumult topology recommend --framework dora --limit 3
 ```
 
-The map colours services green (evidenced), red (broken) or amber
-(untested).
+The map is green, red or amber for the three states.
 
 ### How the recommender ranks
 
-The recommender ranks the next faults to inject. The same lake always
-gives the same ranking, and each recommendation lists its reasons. Each
-score is a product of five factors:
+The same lake always gives the same ranking, with reasons:
 
 `score = state × strength × centrality × proximity × novelty`
 
@@ -270,8 +233,7 @@ score is a product of five factors:
 | proximity | `1 / (1 + d)`, with `d` the `depends_on` steps to the nearest broken service. `d` is 0 for the broken service itself, 0 for every service when nothing is broken, and 5 when no broken service can be reached |
 | novelty | 1.25 when no stored run injected the action, else 1 |
 
-Two services worked out, in a topology where the most depended on service
-has two services that depend on it:
+Worked out, where the most depended-on service has 2 dependants:
 
 | | `api`: broken, direct control, 1 service depends on it, a new fault | `gateway`: untested, supporting control, nothing depends on it, 1 step from `api`, a new fault |
 |---|---|---|
@@ -282,8 +244,7 @@ has two services that depend on it:
 | novelty | 1.25 | 1.25 |
 | score | **1.875** | **0.2625** |
 
-Each recommendation names a fault that fits its service. A plugin of the
-catalog fits by the first of these rules that any plugin meets:
+A plugin fits a service by the first rule any plugin meets:
 
 | Rule | The plugin fits when |
 |---|---|
@@ -292,17 +253,12 @@ catalog fits by the first of these rules that any plugin meets:
 | Tier | The tier is `data` and the plugin name has `db`, `postgres`, `mysql` or `redis`, or the tier is `edge` and the plugin name has `net` or `network` |
 | Link | The service has a `depends_on` link and the plugin name has `net` or `network` |
 
-From the plugins that fit, the pick is the first action that no stored run
-used, in the order the plugin lists its actions. The reason that starts
-with `fits:` says which rule matched. When no plugin fits a service, it
-gets no recommendation. The answer lists it under `no fault in the catalog
-fits` (`no_fit` in JSON) with what was checked.
-
-Over MCP: `tumult_topology_import` (Admin), `tumult_topology_map`,
-`tumult_compliance_lineage` and `tumult_recommend_injection` (Viewer).
-
-`make demo-topology` runs the whole loop on the demo stack: a green
-lineage, a break with its cause, then recommend, run and improve.
+The pick is the first action of a fitting plugin that no stored run used;
+the reason `fits:` names the rule. A service with no fit is listed under
+`no fault in the catalog fits` (`no_fit`). Over MCP:
+`tumult_topology_import` (Admin), `tumult_topology_map`,
+`tumult_compliance_lineage`, `tumult_recommend_injection` (Viewer).
+`make demo-topology` runs the whole loop on the demo stack.
 
 <!-- Screenshot to come: docs/images/3.1.2/screenshots/terminal-topology-map.png, tumult topology map --framework dora after make demo-topology, with one broken, one evidenced and one untested service and the recommendations. -->
 
