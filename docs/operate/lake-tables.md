@@ -7,23 +7,19 @@ summary: "The tables of the lake, what one row is, and how the tables link, with
 
 # What the lake holds
 
-The lake is one DuckDB file with 71 tables and 6 views. This page shows
-which table holds what, and how to follow one run from table to table.
-Read it before you write a query, an export job or a report of your own.
+The lake is one DuckDB file with 71 tables and 6 views. Read this before
+you write a query, an export job or a report.
 
 ## How the tables link
 
-A run is the centre. Its id, `experiment_id`, is the thread that ties the
-evidence of the run together.
+A run's `experiment_id` ties its evidence together.
 
 ![The tables of a run: runs and run_registry of the daemon, experiments with its steps, probe samples, verdicts and load results, the spans of its trace and its node in the graph](../images/3.0/diagrams/erd-lake-runs.svg)
 
-The register of functions, the SLOs, the incidents and the manual records
-hang off the legal entity, by its LEI.
+The register, SLOs, incidents and manual records hang off the LEI.
 
 ![The tables of the register and the score, the incidents, the manual exercise plans and records, and the SLOs with the cost of each run to an SLO](../images/3.0/diagrams/erd-lake-dora.svg)
 
-Three rules hold for every table:
 
 | Rule | What it means for a query |
 |---|---|
@@ -31,14 +27,12 @@ Three rules hold for every table:
 | Few unique keys | Only `agentic_runs`, `autopilot_decisions`, `evidence_attachments`, `graph_nodes`, `manual_experiment_audit` and `schema_meta` have a primary key. A table that keeps history, such as `slo_definitions`, has one row for each version |
 | Times are nanoseconds | A column that ends in `_ns` is nanoseconds since 1970 in UTC. A column that ends in `_s` or `_ms` is a length of time. `as_of` is a `DATE` |
 
-Why no keys: a daemon killed in the middle of a write could come back with
-a broken DuckDB index, and every later write would fail. Small tables scan
-fast, so most tables have no index.
+Why so few keys and indexes: a daemon killed mid-write could come back with a broken DuckDB index
+that fails every later write.
 
 ## Follow one run
 
-The example below is one run of a small DR test, stored in an empty lake
-with `tumult run`. Its file:
+One run of a small DR test, stored in an empty lake with `tumult run`:
 
 ```toon
 title: Lake tour
@@ -79,8 +73,8 @@ Objectives: 0 met, 0 breached, 1 inconclusive
   inconclusive: rto: recovery.mttr_s must be at most 5, no outage observed
 ```
 
-Now read each table with `tumult analyze --query`. The id of the run is
-`b09beb93-c844-4d46-a631-64bdc94d9c75`; yours differs.
+Read it back with `tumult analyze --query` (run id
+`b09beb93-c844-4d46-a631-64bdc94d9c75`; yours differs):
 
 | Step | Query | What comes back |
 |---|---|---|
@@ -100,13 +94,11 @@ restart  method             succeeded  1001
 answers  hypothesis_after   succeeded  1
 ```
 
-What the rows say together: the probe never failed, so the run saw no
-outage. With no outage there is no recovery to time. So `rto_measured_s`
-is `NULL`, the objective is `inconclusive`, and the DR verdict is
-`not_measured`. A test that breaks the service, and sees it come back,
-fills them in. See [Disaster recovery](../guides/disaster-recovery.md).
+The probe never failed, so there was no recovery to time: `NULL`,
+`inconclusive`, `not_measured`. See
+[Disaster recovery](../guides/disaster-recovery.md).
 
-One join, the run with its steps, and a time in nanoseconds made readable:
+A join, with a time in nanoseconds made readable:
 
 ```sql
 SELECT e.title, e.status, count(a.name) AS steps,
@@ -121,22 +113,16 @@ title      status     steps  started
 Lake tour  completed  3      2026-12-18 16:26:57.688391
 ```
 
-This run sent no trace, so `spans` holds nothing of it. The view
-`run_roots` still lists it, with `journal_only` `true`. A run with a trace
-has a root span `resilience.experiment` with the same `experiment_id`.
-
-The lake also holds 35 nodes of kind `compliance_article`, such as
-`compliance:DORA/Art.24`. Each open writes them: the articles of the
-regulations Tumult maps.
+The run sent no trace, so `run_roots` lists it with `journal_only` `true`.
+Each open also writes 35 `compliance_article` nodes, such as
+`compliance:DORA/Art.24`.
 
 <!-- Screenshot to come: docs/images/3.1.2/screenshots/terminal-lake-tour.png, tumult analyze --query on the table experiments, then on activity_results, of the run Lake tour. -->
 
 ## The tables, by area
 
-The column **Export** says whether `tumult store export` writes the table
-to Parquet. A table left out holds secrets or state of the daemon. A
-backup (`tumult store backup`) holds every table. See
-[Data portability](../guides/data-portability.md).
+**Export**: whether `tumult store export` writes the table to Parquet. A
+backup holds every table. See [Data portability](../guides/data-portability.md).
 
 ### A run and its evidence
 
@@ -152,8 +138,7 @@ backup (`tumult store backup`) holds every table. See
 | `graph_nodes`, `graph_edges` | Node and edge of the ChaosGraph. A run is the node `run:<experiment_id>` | `id`, `src`, `dst`, `run_id` | yes |
 | `agentic_runs` and three `agentic_*` tables | Run of an AI agent test, its contracts, faults and replays | `run_id`, `experiment_id` | yes |
 
-What the columns hold, with every value they take, is in the
-[Analytics guide](../guides/analytics-guide.md#the-main-tables).
+Columns and values: [Analytics guide](../guides/analytics-guide.md#the-main-tables).
 
 ### Runs the daemon starts
 
@@ -246,13 +231,11 @@ A view is a query the lake keeps. Read it as a table.
 
 ## Ask the lake yourself
 
-`tumult analyze --query` runs one read-only `SELECT` on the lake. To list
-every column of a table:
+List every column of a table:
 
 ```bash
 tumult analyze --query "SELECT column_name, data_type FROM information_schema.columns WHERE table_name = 'run_slo_impacts'"
 ```
 
-More queries are in the [Analytics guide](../guides/analytics-guide.md).
-How the code writes these tables, and how to add one, is in the
+More: [Analytics guide](../guides/analytics-guide.md) and
 [SQL guide](../reference/sql-guide.md).
