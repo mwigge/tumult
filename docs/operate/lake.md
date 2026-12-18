@@ -7,9 +7,8 @@ summary: "The lake file, its schema version, how an upgrade runs and what to do 
 
 # The lake and its upgrades
 
-The lake is one DuckDB file. It holds all the evidence: runs, telemetry,
-manual records, scores, users and tokens. This page says how Tumult opens
-it, how a new build upgrades it, and why only one process writes it.
+The lake is one DuckDB file with all the evidence. This page says how a
+new build upgrades it, and why only one process writes it.
 
 ## The files
 
@@ -25,8 +24,6 @@ the file, so keep it on an encrypted disk.
 
 ## What is in the file
 
-71 tables and 6 views. A run is the centre: its `experiment_id` ties its
-steps, samples, verdicts and spans together.
 
 ![The tables of a run and how they link by experiment_id](../images/3.0/diagrams/erd-lake-runs.svg)
 
@@ -35,7 +32,7 @@ Every table, what one row is, and a run traced through them:
 
 ## The schema version
 
-The tables of the lake have a version. Tumult 3.1.1 writes schema v34.
+Tumult 3.1.1 writes schema v34.
 
 | Tumult | Schema |
 |---|---|
@@ -49,7 +46,7 @@ The tables of the lake have a version. Tumult 3.1.1 writes schema v34.
 | 3.0.10 to 3.1.0 | v33 |
 | 3.1.1 | v34 |
 
-`GET /readyz` shows the version as `schema`. Each open logs it in the event
+`GET /readyz` shows it as `schema`, and each open logs it in
 `lake.store.opened`. Two tables keep it:
 
 | Table | Holds |
@@ -63,9 +60,8 @@ tumult analyze --query "SELECT step, name, tumult_version FROM schema_ledger ORD
 
 ## How an upgrade runs
 
-A build upgrades an older lake when it opens it to write: `tumultd` at
-start, or a CLI command that writes. It runs each schema step that the
-ledger does not list, in the order of their numbers.
+An open to write (`tumultd` at start, or a CLI command that writes) runs
+each step the ledger does not list, in order.
 
 | Step | Name | What it does |
 |---|---|---|
@@ -79,8 +75,8 @@ ledger does not list, in the order of their numbers.
 | 33 | incident submission time | Keeps whether the file of an incident report gives the time it was sent. A report stored before reads as given. |
 | 34 | slo band at start | Keeps the band of the test advice that each SLO a run names had when the run started. A row stored before has none. |
 
-A new lake runs the same steps, from step 26 on. So a new lake and an
-upgraded lake cannot differ.
+A new lake runs the same steps from 26 on, so it cannot differ from an
+upgraded one.
 
 ```mermaid
 flowchart TD
@@ -102,30 +98,23 @@ flowchart TD
   refresh --> open(["Lake open"])
 ```
 
-- **The copy.** Before the first step on a lake that has a version, Tumult
-  writes every change into the file and copies it. The log has the event
-  `lake.upgrade_copy.made`. Tumult keeps one copy: the one before the last
-  upgrade. See [a copy before an upgrade](../guides/data-portability.md#a-copy-before-an-upgrade).
-- **One transaction a step.** A step, its ledger row and the new version in
-  `schema_meta` commit together. A step that fails leaves nothing behind:
-  the lake stays at the step before it.
-- **The ledger is checked.** An open refuses a lake whose ledger has a step
-  this build does not know, or a step whose SQL has changed since it ran.
-- **Every open.** After the steps, each open makes the views again, gives
-  the sightings backfill of an older lake its time, and writes the article
-  nodes of the regulations.
+| Rule | Detail |
+|---|---|
+| The copy | Made before the first step, logged as `lake.upgrade_copy.made`. Only the copy before the last upgrade is kept. See [a copy before an upgrade](../guides/data-portability.md#a-copy-before-an-upgrade) |
+| One transaction a step | The step, its ledger row and the version commit together. A failed step leaves the lake at the step before |
+| Every open | Makes the views again, gives the sightings backfill its time, and writes the article nodes of the regulations |
 
 Before you start a new build on a lake you keep:
 
 1. Stop `tumultd`.
 2. Back up: `tumult store backup --output <dir>`. The copy is on the same
-   disk as the lake, so it does not replace a backup.
+   disk, so it is no backup.
 3. Start the new build. Its first open copies the lake, then upgrades it.
 4. Check `GET /readyz`: `"schema": 34`.
 
 ## When an upgrade fails
 
-The daemon and the CLI log the error and stop with exit code `1`.
+The daemon and the CLI log the error and exit `1`.
 
 | The error says | Why | What to do |
 |---|---|---|
@@ -136,16 +125,14 @@ The daemon and the CLI log the error and stop with exit code `1`.
 | `lake schema step 27 (break glass default) was applied from other SQL than this build holds` | The build is not a release, or the lake was changed by hand. | Start a released build. A step never changes once it shipped. |
 | `the lake at ... is in use by another Tumult process` | Another process holds the writer lock. | See [one writer per lake](#one-writer-per-lake). |
 
-To go back to the build before the upgrade, stop Tumult, copy the `.bak`
-file to a new name in the same folder, point `TUMULT_LAKE_PATH` at it, and
-start the older build. `tumult store restore` also refuses a backup of a
-newer schema than the build knows.
+To go back: stop Tumult, copy the `.bak` file to a new name, point
+`TUMULT_LAKE_PATH` at it, and start the older build. `tumult store restore`
+refuses a backup of a newer schema too.
 
 ## One writer per lake
 
-A lake has one writer at a time. The process that writes it holds a lock
-on the file next to it, `lake.duckdb.lock`. A running `tumultd` holds the
-lock as long as it runs. A reader does not take it.
+The writer holds `lake.duckdb.lock` as long as it runs. A reader does not
+take it.
 
 ```mermaid
 flowchart LR
@@ -173,17 +160,13 @@ The error names the lake:
 the lake at ~/.tumult/lake.duckdb is in use by another Tumult process, most often a running tumultd: a lake has one writer. Stop that process, or send the change through the daemon
 ```
 
-- The system drops the lock when the process ends, also after a crash or
-  a kill. A lock file left behind blocks nothing, so leave it in place.
-- Inside one process, every writer and reader of a lake shares one DuckDB
-  database, so a reader sees each write once it is committed. Only the
-  reader of `/api/ask` opens one of its own, read-only and with no access
-  to files.
-- A shared volume does not make two writers safe. Run one `tumultd` for a
-  lake.
+- The lock drops when the process ends, also after a crash. A lock file
+  left behind blocks nothing.
+- In one process, all readers share one database and see each commit. Only
+  `/api/ask` opens its own, read-only, with no file access.
+- A shared volume does not make two writers safe.
 
-The full list of commands that write is in the
-[CLI reference](../guides/cli-reference.md#one-writer-per-lake).
+Every command that writes: [CLI reference](../guides/cli-reference.md#one-writer-per-lake).
 
 ## Next
 
