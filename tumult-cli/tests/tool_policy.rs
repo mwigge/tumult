@@ -667,6 +667,12 @@ fn allow_step_keeps_the_mode_of_a_policy_file_and_says_who_owns_a_new_system_fil
     let own = lab.path("own.toon");
     std::fs::write(&own, "").expect("a policy file");
     std::fs::set_permissions(&own, std::fs::Permissions::from_mode(0o640)).expect("mode");
+    // The file belongs to another group of the user than its first, when
+    // the user has one: a new file would get the first.
+    let group = other_group();
+    if let Some(group) = group {
+        std::os::unix::fs::chown(&own, None, Some(group)).expect("a group");
+    }
     let system = lab.path("etc/tools.toon");
     let allow = ["tools", "allow-step", "experiment.toon", "write-a-file"];
 
@@ -679,10 +685,11 @@ fn allow_step_keeps_the_mode_of_a_policy_file_and_says_who_owns_a_new_system_fil
         .expect("run tumult");
 
     assert!(kept, "{said}");
-    assert_eq!(
-        std::fs::metadata(&own).unwrap().permissions().mode() & 0o7777,
-        0o640
-    );
+    let kept_as = std::fs::metadata(&own).unwrap();
+    assert_eq!(kept_as.permissions().mode() & 0o7777, 0o640);
+    if let Some(group) = group {
+        assert_eq!(kept_as.gid(), group, "the group of the file");
+    }
     let said = String::from_utf8_lossy(&output.stdout);
     assert!(output.status.success(), "{}", fatal_error(&output.stderr));
     let made = std::fs::metadata(&system).unwrap();
@@ -719,6 +726,18 @@ fn allow_step_keeps_the_mode_of_a_policy_file_and_says_who_owns_a_new_system_fil
         "{said}"
     );
     assert!(!said.contains("new system file"), "{said}");
+}
+
+/// A group of the user that is not its first, if it has one.
+fn other_group() -> Option<u32> {
+    // SAFETY: getegid has no preconditions and can not fail.
+    let first = unsafe { libc::getegid() };
+    let mut groups = vec![0; 64];
+    // SAFETY: getgroups writes at most 64 ids, the length of `groups`.
+    let count = unsafe { libc::getgroups(64, groups.as_mut_ptr()) };
+    let count = usize::try_from(count).ok()?;
+    groups.truncate(count);
+    groups.into_iter().find(|group| *group != first)
 }
 
 /// allow-step never makes a file in a home of another user.
