@@ -1,0 +1,400 @@
+{
+  "schema_version": 1,
+  "diagram_type": "erd",
+  "meta": {
+    "title": "The views of the lake and the tables they read",
+    "output": "erd-lake-views.html",
+    "quality_profile": "showcase",
+    "locale": "en",
+    "repository": {
+      "url": "https://github.com/mwigge/tumult",
+      "revision": "2a0e68071cee63c1f9dd815620ff35ab9a661b1e"
+    }
+  },
+  "layout": {
+    "mode": "grid",
+    "gapX": 80,
+    "gapY": 44
+  },
+  "entities": [
+    {
+      "id": "spans",
+      "label": "spans",
+      "sublabel": "table",
+      "row": 0,
+      "col": 0,
+      "attributes": [
+        {
+          "name": "experiment_id",
+          "type": "VARCHAR"
+        },
+        {
+          "name": "span_name",
+          "type": "VARCHAR"
+        }
+      ],
+      "sources": [
+        {
+          "path": "tumult-lake/src/schema/telemetry.rs",
+          "line": 8,
+          "end_line": 36
+        }
+      ]
+    },
+    {
+      "id": "experiments",
+      "label": "experiments",
+      "sublabel": "table",
+      "row": 1,
+      "col": 0,
+      "attributes": [
+        {
+          "name": "experiment_id",
+          "type": "VARCHAR"
+        },
+        {
+          "name": "status",
+          "type": "VARCHAR"
+        },
+        {
+          "name": "test_kind",
+          "type": "VARCHAR"
+        }
+      ],
+      "sources": [
+        {
+          "path": "tumult-lake/src/schema/analytics.rs",
+          "line": 10,
+          "end_line": 19
+        }
+      ]
+    },
+    {
+      "id": "logs",
+      "label": "logs",
+      "sublabel": "table",
+      "row": 0,
+      "col": 4,
+      "attributes": [
+        {
+          "name": "body",
+          "type": "VARCHAR"
+        },
+        {
+          "name": "log_attrs",
+          "type": "MAP"
+        }
+      ],
+      "sources": [
+        {
+          "path": "tumult-lake/src/schema/telemetry.rs",
+          "line": 41,
+          "end_line": 52
+        }
+      ]
+    },
+    {
+      "id": "run_roots",
+      "label": "run_roots",
+      "sublabel": "view: the root of each run",
+      "row": 0,
+      "col": 1,
+      "attributes": [
+        {
+          "name": "experiment_id",
+          "type": "VARCHAR"
+        },
+        {
+          "name": "journal_only",
+          "type": "BOOLEAN"
+        }
+      ],
+      "sources": [
+        {
+          "path": "tumult-lake/src/schema/mod.rs",
+          "line": 525,
+          "end_line": 600
+        }
+      ]
+    },
+    {
+      "id": "run_completions",
+      "label": "run_completions",
+      "sublabel": "view: the end log of each run",
+      "row": 0,
+      "col": 3,
+      "attributes": [
+        {
+          "name": "experiment_id",
+          "type": "VARCHAR"
+        },
+        {
+          "name": "log_attrs",
+          "type": "MAP"
+        }
+      ],
+      "sources": [
+        {
+          "path": "tumult-lake/src/schema/mod.rs",
+          "line": 610,
+          "end_line": 616
+        }
+      ]
+    },
+    {
+      "id": "experiment_runs",
+      "label": "experiment_runs",
+      "sublabel": "view: each run rolled up",
+      "row": 0,
+      "col": 2,
+      "attributes": [
+        {
+          "name": "experiment_id",
+          "type": "VARCHAR"
+        },
+        {
+          "name": "outcome_status",
+          "type": "VARCHAR"
+        }
+      ],
+      "sources": [
+        {
+          "path": "tumult-lake/src/schema/mod.rs",
+          "line": 660,
+          "end_line": 680
+        }
+      ]
+    },
+    {
+      "id": "dr_tests",
+      "label": "dr_tests",
+      "sublabel": "view: each DR test",
+      "row": 1,
+      "col": 1,
+      "attributes": [
+        {
+          "name": "test_id",
+          "type": "VARCHAR"
+        },
+        {
+          "name": "verdict",
+          "type": "VARCHAR"
+        }
+      ],
+      "sources": [
+        {
+          "path": "tumult-lake/src/schema/dr.rs",
+          "line": 40,
+          "end_line": 45
+        }
+      ]
+    },
+    {
+      "id": "manual",
+      "label": "manual_experiments",
+      "sublabel": "table",
+      "row": 1,
+      "col": 2,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "VARCHAR"
+        },
+        {
+          "name": "exercise_type",
+          "type": "VARCHAR"
+        }
+      ],
+      "sources": [
+        {
+          "path": "tumult-lake/src/schema/manual.rs",
+          "line": 27,
+          "end_line": 56
+        }
+      ]
+    },
+    {
+      "id": "entity_versions",
+      "label": "entity_versions",
+      "sublabel": "table",
+      "row": 2,
+      "col": 0,
+      "attributes": [
+        {
+          "name": "entity_key",
+          "type": "VARCHAR"
+        },
+        {
+          "name": "valid_from_ns",
+          "type": "BIGINT"
+        }
+      ],
+      "sources": [
+        {
+          "path": "tumult-lake/src/schema/entities.rs",
+          "line": 8,
+          "end_line": 26
+        }
+      ]
+    },
+    {
+      "id": "entities_current",
+      "label": "entities_current",
+      "sublabel": "view: each entity now",
+      "row": 2,
+      "col": 1,
+      "attributes": [
+        {
+          "name": "entity_key",
+          "type": "VARCHAR"
+        },
+        {
+          "name": "liveness",
+          "type": "VARCHAR"
+        }
+      ],
+      "sources": [
+        {
+          "path": "tumult-lake/src/schema/entities.rs",
+          "line": 50,
+          "end_line": 83
+        }
+      ]
+    },
+    {
+      "id": "incident_versions",
+      "label": "incident_versions",
+      "sublabel": "table",
+      "row": 2,
+      "col": 2,
+      "attributes": [
+        {
+          "name": "lei",
+          "type": "VARCHAR"
+        },
+        {
+          "name": "incident_ref",
+          "type": "VARCHAR"
+        },
+        {
+          "name": "stage",
+          "type": "VARCHAR"
+        }
+      ],
+      "sources": [
+        {
+          "path": "tumult-lake/migrations/V30__incidents.sql",
+          "line": 20,
+          "end_line": 33
+        }
+      ]
+    },
+    {
+      "id": "incident_latest",
+      "label": "incident_latest",
+      "sublabel": "view: each incident now",
+      "row": 2,
+      "col": 3,
+      "attributes": [
+        {
+          "name": "lei",
+          "type": "VARCHAR"
+        },
+        {
+          "name": "incident_ref",
+          "type": "VARCHAR"
+        },
+        {
+          "name": "major",
+          "type": "BOOLEAN"
+        }
+      ],
+      "sources": [
+        {
+          "path": "tumult-lake/src/schema/incidents.rs",
+          "line": 22,
+          "end_line": 87
+        }
+      ]
+    }
+  ],
+  "relationships": [
+    {
+      "id": "r1",
+      "from": "run_roots",
+      "to": "spans",
+      "fromCardinality": "one",
+      "toCardinality": "one",
+      "toOptional": true,
+      "label": "root span"
+    },
+    {
+      "id": "r2",
+      "from": "run_roots",
+      "to": "experiments",
+      "fromCardinality": "one",
+      "toCardinality": "one",
+      "toOptional": true,
+      "label": "or journal"
+    },
+    {
+      "id": "r3",
+      "from": "run_completions",
+      "to": "logs",
+      "fromCardinality": "one",
+      "toCardinality": "many",
+      "label": "newest end log"
+    },
+    {
+      "id": "r4",
+      "from": "experiment_runs",
+      "to": "run_roots",
+      "fromCardinality": "one",
+      "toCardinality": "many",
+      "label": "rolls up"
+    },
+    {
+      "id": "r5",
+      "from": "experiment_runs",
+      "to": "run_completions",
+      "fromCardinality": "one",
+      "toCardinality": "one",
+      "toOptional": true,
+      "label": "outcome"
+    },
+    {
+      "id": "r6",
+      "from": "dr_tests",
+      "to": "experiments",
+      "fromCardinality": "one",
+      "toCardinality": "one",
+      "toOptional": true,
+      "label": "run of kind dr"
+    },
+    {
+      "id": "r7",
+      "from": "dr_tests",
+      "to": "manual",
+      "fromCardinality": "one",
+      "toCardinality": "one",
+      "toOptional": true,
+      "label": "or DR record"
+    },
+    {
+      "id": "r8",
+      "from": "entities_current",
+      "to": "entity_versions",
+      "fromCardinality": "one",
+      "toCardinality": "many",
+      "label": "newest row"
+    },
+    {
+      "id": "r9",
+      "from": "incident_latest",
+      "to": "incident_versions",
+      "fromCardinality": "one",
+      "toCardinality": "many",
+      "label": "newest version"
+    }
+  ]
+}

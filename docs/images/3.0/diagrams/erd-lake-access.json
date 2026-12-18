@@ -1,0 +1,272 @@
+{
+  "schema_version": 1,
+  "diagram_type": "erd",
+  "meta": {
+    "title": "The lake: users, sign-in, the autopilot and the schema",
+    "output": "erd-lake-access.html",
+    "quality_profile": "showcase",
+    "locale": "en",
+    "repository": {
+      "url": "https://github.com/mwigge/tumult",
+      "revision": "2a0e68071cee63c1f9dd815620ff35ab9a661b1e"
+    }
+  },
+  "layout": {
+    "mode": "grid",
+    "gapX": 80,
+    "gapY": 44
+  },
+  "entities": [
+    {
+      "id": "users",
+      "label": "users",
+      "sublabel": "a person who signs in",
+      "row": 0,
+      "col": 1,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "VARCHAR"
+        },
+        {
+          "name": "username",
+          "type": "VARCHAR"
+        },
+        {
+          "name": "role",
+          "type": "VARCHAR"
+        },
+        {
+          "name": "disabled",
+          "type": "BOOLEAN"
+        }
+      ],
+      "sources": [
+        {
+          "path": "tumult-lake/src/schema/auth.rs",
+          "line": 12,
+          "end_line": 20
+        }
+      ]
+    },
+    {
+      "id": "tokens",
+      "label": "tokens",
+      "sublabel": "an API token, as a hash",
+      "row": 0,
+      "col": 0,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "VARCHAR"
+        },
+        {
+          "name": "user_id",
+          "type": "VARCHAR",
+          "key": "fk",
+          "references": "users.id"
+        },
+        {
+          "name": "token_hash",
+          "type": "VARCHAR"
+        },
+        {
+          "name": "expires_at_ns",
+          "type": "BIGINT"
+        }
+      ],
+      "sources": [
+        {
+          "path": "tumult-lake/src/schema/auth.rs",
+          "line": 27,
+          "end_line": 38
+        }
+      ]
+    },
+    {
+      "id": "sessions",
+      "label": "sessions",
+      "sublabel": "a browser session, as a hash",
+      "row": 1,
+      "col": 0,
+      "attributes": [
+        {
+          "name": "id_hash",
+          "type": "VARCHAR"
+        },
+        {
+          "name": "user_id",
+          "type": "VARCHAR",
+          "key": "fk",
+          "references": "users.id"
+        },
+        {
+          "name": "expires_at_ns",
+          "type": "BIGINT"
+        }
+      ],
+      "sources": [
+        {
+          "path": "tumult-lake/src/schema/auth.rs",
+          "line": 21,
+          "end_line": 26
+        }
+      ]
+    },
+    {
+      "id": "scopes",
+      "label": "user_env_scopes",
+      "sublabel": "an environment a user may see",
+      "row": 1,
+      "col": 1,
+      "attributes": [
+        {
+          "name": "user_id",
+          "type": "VARCHAR",
+          "key": "fk",
+          "references": "users.id"
+        },
+        {
+          "name": "environment",
+          "type": "VARCHAR"
+        }
+      ],
+      "sources": [
+        {
+          "path": "tumult-lake/src/schema/auth.rs",
+          "line": 39,
+          "end_line": 42
+        }
+      ]
+    },
+    {
+      "id": "decisions",
+      "label": "autopilot_decisions",
+      "sublabel": "a decision of the autopilot",
+      "row": 0,
+      "col": 2,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "VARCHAR",
+          "key": "pk"
+        },
+        {
+          "name": "service_id",
+          "type": "VARCHAR"
+        },
+        {
+          "name": "action",
+          "type": "VARCHAR"
+        },
+        {
+          "name": "verdict",
+          "type": "VARCHAR"
+        }
+      ],
+      "sources": [
+        {
+          "path": "tumult-lake/src/schema/analytics.rs",
+          "line": 66,
+          "end_line": 85
+        }
+      ]
+    },
+    {
+      "id": "events",
+      "label": "autopilot_events",
+      "sublabel": "an event of a decision",
+      "row": 1,
+      "col": 2,
+      "attributes": [
+        {
+          "name": "decision_id",
+          "type": "VARCHAR",
+          "key": "fk",
+          "references": "decisions.id"
+        },
+        {
+          "name": "at_ns",
+          "type": "BIGINT"
+        },
+        {
+          "name": "kind",
+          "type": "VARCHAR"
+        }
+      ],
+      "sources": [
+        {
+          "path": "tumult-lake/src/schema/analytics.rs",
+          "line": 86,
+          "end_line": 91
+        }
+      ]
+    },
+    {
+      "id": "ledger",
+      "label": "schema_ledger",
+      "sublabel": "a schema step that ran",
+      "row": 2,
+      "col": 1,
+      "attributes": [
+        {
+          "name": "step",
+          "type": "BIGINT"
+        },
+        {
+          "name": "name",
+          "type": "VARCHAR"
+        },
+        {
+          "name": "checksum",
+          "type": "VARCHAR"
+        },
+        {
+          "name": "tumult_version",
+          "type": "VARCHAR"
+        }
+      ],
+      "sources": [
+        {
+          "path": "tumult-lake/src/migrate/mod.rs",
+          "line": 164,
+          "end_line": 172
+        }
+      ]
+    }
+  ],
+  "relationships": [
+    {
+      "id": "tok-user",
+      "from": "tokens",
+      "to": "users",
+      "fromCardinality": "many",
+      "toCardinality": "one",
+      "label": "belongs to"
+    },
+    {
+      "id": "ses-user",
+      "from": "sessions",
+      "to": "users",
+      "fromCardinality": "many",
+      "toCardinality": "one",
+      "label": "signs in"
+    },
+    {
+      "id": "scope-user",
+      "from": "scopes",
+      "to": "users",
+      "fromCardinality": "many",
+      "toCardinality": "one",
+      "label": "limits"
+    },
+    {
+      "id": "ev-dec",
+      "from": "events",
+      "to": "decisions",
+      "fromCardinality": "many",
+      "toCardinality": "one",
+      "label": "of"
+    }
+  ]
+}
