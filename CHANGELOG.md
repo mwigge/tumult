@@ -30,6 +30,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - The SSH library `russh` is at 0.66. Keys with a passphrase, ECDSA keys and servers that take only AES or a classic key exchange work as before.
 - The images of the labs run Python 3.13, and the SSH test server of the demo runs Alpine 3.25.
 - The packages of the web UI, the labs, the demo app, the diagrams and the checks are at their current versions. Rust stays at 1.92 and Node at 22, in the images as in CI.
+- The second round of package updates is in: `jsonschema`, `clap`, `hyper-util`, `tonic-prost-build`, Playwright, the test tools, the Node types and two CI actions. TypeScript stays at 6: version 7 is a new compiler that the lint tools do not take yet.
 
 ### Fixed
 
