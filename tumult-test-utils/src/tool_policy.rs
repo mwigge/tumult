@@ -179,3 +179,48 @@ fn filled_in(experiment: &Experiment, vars: &HashMap<String, String>) -> Option<
         .unwrap_or_default();
     tumult_core::engine::fill_in(experiment.clone(), vars, &config, &secrets).ok()
 }
+
+/// Add to `<home>/.tumult/tools.toon` an exact entry for each `process`
+/// step and each SSH command of every experiment and game day file under
+/// `folder`, filled in as a run fills it in. A folder that is not there has
+/// none.
+///
+/// # Panics
+///
+/// Panics when the policy file can not be written.
+pub fn allow_steps_in_folder(home: &Path, folder: &Path) {
+    let mut files = Vec::new();
+    let mut pending = vec![folder.to_path_buf()];
+    while let Some(next) = pending.pop() {
+        let Ok(entries) = std::fs::read_dir(&next) else {
+            continue;
+        };
+        for path in entries.flatten().map(|entry| entry.path()) {
+            if path.is_dir() {
+                pending.push(path);
+            } else if path.extension().is_some_and(|ext| ext == "toon") {
+                files.push(path.to_string_lossy().into_owned());
+            }
+        }
+    }
+    let names: Vec<&str> = files.iter().map(String::as_str).collect();
+    allow_steps_named_by(home, Path::new(""), &names);
+}
+
+/// A tool policy that allows each `process` step and each SSH command of
+/// every experiment and game day file under `folder`, as
+/// [`allow_steps_in_folder`] writes it, and nothing else.
+///
+/// # Panics
+///
+/// Panics when the policy can not be written or taken.
+#[must_use]
+pub fn tool_policy_for_folder(folder: &Path) -> Arc<ToolPolicy> {
+    let home = tempfile::tempdir().expect("a home for the policy");
+    allow_steps_in_folder(home.path(), folder);
+    let file = home.path().join(".tumult").join("tools.toon");
+    let reader = Reader::Service {
+        operator: file.exists().then_some(file),
+    };
+    Arc::new(ToolPolicy::load(&reader).expect("the policy of the test"))
+}
