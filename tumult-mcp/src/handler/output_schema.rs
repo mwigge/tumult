@@ -1,8 +1,8 @@
 //! Output schemas advertised for tools that return structured content.
 //!
-//! The `#[mcp_tool]` macro always emits `output_schema: None`, so
-//! `handle_list_tools_request` patches each generated [`Tool`] with the
-//! schema returned by [`output_schema_for`]. Schemas are hand-written,
+//! The arguments of a tool say nothing about its result, so
+//! `handle_list_tools_request` gives each [`rmcp::model::Tool`] the schema
+//! returned by [`output_schema_for`]. Schemas are hand-written,
 //! compact JSON Schemas derived from the serde types that produce the
 //! structured content (`tumult_core::types::Journal` et al.). Free-form
 //! fields (`ActivityResult::output` / `error`) are documented as opaque
@@ -10,7 +10,9 @@
 
 mod schemas;
 
-use rust_mcp_sdk::schema::ToolOutputSchema;
+use std::sync::Arc;
+
+use rmcp::model::JsonObject;
 use serde_json::json;
 
 use schemas::{
@@ -63,7 +65,7 @@ pub(crate) const STRUCTURED_TOOLS: &[&str] = &[
 /// Returns the output schema for `tool_name`, or `None` for tools that only
 /// return unstructured text.
 #[allow(clippy::too_many_lines)] // One schema literal per structured tool; splitting per-tool helpers would not reduce the logical complexity
-pub(crate) fn output_schema_for(tool_name: &str) -> Option<ToolOutputSchema> {
+pub(crate) fn output_schema_for(tool_name: &str) -> Option<Arc<JsonObject>> {
     match tool_name {
         "tumult_run_experiment" => Some(schema_object(
             &["journal", "journal_path", "ingestion"],
@@ -871,6 +873,15 @@ pub(crate) fn output_schema_for(tool_name: &str) -> Option<ToolOutputSchema> {
 mod tests {
     use super::*;
 
+    /// The property names `schema` requires.
+    fn required(schema: &JsonObject) -> impl Iterator<Item = &str> {
+        let names = schema.get("required").and_then(|names| names.as_array());
+        names
+            .into_iter()
+            .flatten()
+            .map(|name| name.as_str().unwrap())
+    }
+
     /// Whether `value` is of the JSON type `declared` names: one name, or
     /// one of several.
     fn is_of(value: &serde_json::Value, declared: &serde_json::Value) -> bool {
@@ -904,8 +915,8 @@ mod tests {
         let result = crate::tools::recommend_injection(db, Some("nis2"), Some(5)).unwrap();
 
         let schema = output_schema_for("tumult_recommend_injection").unwrap();
-        let declared = schema.properties.as_ref().unwrap();
-        for name in &schema.required {
+        let declared = schema["properties"].as_object().unwrap();
+        for name in required(&schema) {
             assert!(result.structured.contains_key(name), "{name}");
         }
         assert!(result.structured.contains_key("hint"));
@@ -940,7 +951,7 @@ mod tests {
             "mysql",
         );
         let schema = output_schema_for("tumult_trend").unwrap();
-        let declared = schema.properties.as_ref().unwrap();
+        let declared = schema["properties"].as_object().unwrap();
 
         for (metric, target) in [
             ("duration_ms", None),
@@ -951,7 +962,7 @@ mod tests {
                 crate::tools::trend(journals.path().to_str().unwrap(), metric, None, target)
                     .unwrap();
 
-            for name in &schema.required {
+            for name in required(&schema) {
                 assert!(result.structured.contains_key(name), "{name}");
             }
             for (name, value) in &result.structured {
@@ -996,7 +1007,7 @@ mod tests {
         });
         tumult_core::journal::write_journal(&journal, &path).unwrap();
         let schema = output_schema_for("tumult_trend").unwrap();
-        let point_schema = &schema.properties.as_ref().unwrap()["points"]["items"];
+        let point_schema = &schema["properties"]["points"]["items"];
 
         let result = crate::tools::trend(
             journals.path().to_str().unwrap(),
@@ -1057,11 +1068,11 @@ mod tests {
     fn schemas_are_object_typed_with_declared_required_properties() {
         for name in STRUCTURED_TOOLS {
             let schema = output_schema_for(name).unwrap();
-            assert_eq!(schema.type_(), "object", "schema for '{name}'");
-            let properties = schema.properties.as_ref().unwrap_or_else(|| {
+            assert_eq!(schema["type"], "object", "schema for '{name}'");
+            let properties = schema["properties"].as_object().unwrap_or_else(|| {
                 panic!("schema for '{name}' must declare properties");
             });
-            for required in &schema.required {
+            for required in required(&schema) {
                 assert!(
                     properties.contains_key(required),
                     "required property '{required}' of '{name}' must be declared"

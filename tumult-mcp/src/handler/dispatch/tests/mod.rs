@@ -12,9 +12,9 @@ mod overwrites;
 mod resource_links;
 mod store_reads;
 
-use rust_mcp_sdk::schema::CallToolMeta;
-
-use crate::handler::test_support::{stub_runtime, stub_runtime_with_bearer};
+use crate::handler::test_support::{
+    meta_with_authorization, stub_runtime, stub_runtime_with_bearer,
+};
 
 /// Build `CallToolRequestParams` from a tool name, JSON arguments, and an
 /// optional `_meta.authorization` value (how stdio clients pass the bearer).
@@ -27,23 +27,10 @@ fn call_params(
         serde_json::Value::Object(map) => Some(map),
         _ => None,
     };
-    let meta = authorization.map(|auth| {
-        let mut extra = serde_json::Map::new();
-        extra.insert(
-            "authorization".into(),
-            serde_json::Value::String(auth.into()),
-        );
-        CallToolMeta {
-            progress_token: None,
-            extra: Some(extra),
-        }
-    });
-    CallToolRequestParams {
-        name: name.into(),
-        arguments,
-        meta,
-        task: None,
-    }
+    let mut params = CallToolRequestParams::new(name.to_owned());
+    params.arguments = arguments;
+    params.meta = authorization.map(meta_with_authorization);
+    params
 }
 
 /// Concatenate all text content blocks of a `CallToolResult`
@@ -53,7 +40,7 @@ fn result_text(result: &CallToolResult) -> String {
         .content
         .iter()
         .filter_map(|block| match block {
-            ContentBlock::TextContent(text) => Some(text.text.clone()),
+            ContentBlock::Text(text) => Some(text.text.clone()),
             _ => None,
         })
         .collect::<Vec<_>>()
@@ -61,7 +48,7 @@ fn result_text(result: &CallToolResult) -> String {
 }
 
 /// Collect the `resource_link` content blocks of a `CallToolResult`.
-fn result_links(result: &CallToolResult) -> Vec<&ResourceLink> {
+fn result_links(result: &CallToolResult) -> Vec<&Resource> {
     result
         .content
         .iter()
@@ -88,11 +75,14 @@ fn private_home(dir: &std::path::Path) -> tumult_test_utils::EnvGuard {
 
 /// Assert `structured` conforms to the schema advertised for `tool_name`:
 /// every required property is present and no undeclared keys appear.
-fn assert_conforms(tool_name: &str, structured: &serde_json::Map<String, serde_json::Value>) {
+fn assert_conforms(tool_name: &str, structured: &serde_json::Value) {
     let schema = output_schema_for(tool_name)
         .unwrap_or_else(|| panic!("'{tool_name}' must advertise an output schema"));
-    let properties = schema.properties.clone().unwrap_or_default();
-    for required in &schema.required {
+    let properties = schema["properties"].as_object().unwrap();
+    let structured = structured.as_object().unwrap();
+    let required = schema.get("required").and_then(|names| names.as_array());
+    for required in required.into_iter().flatten() {
+        let required = required.as_str().unwrap();
         assert!(
             structured.contains_key(required),
             "'{tool_name}' structured content missing required property '{required}'"

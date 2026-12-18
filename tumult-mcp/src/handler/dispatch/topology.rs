@@ -1,7 +1,7 @@
 //! Dispatch bodies for topology tools: `topology_import`, `topology_map`,
 //! `compliance_lineage`, and `recommend_injection`.
 
-use rust_mcp_sdk::schema::CallToolRequestParams;
+use rmcp::model::CallToolRequestParams;
 
 use crate::handler::schema::{
     ComplianceLineageTool, RecommendInjectionTool, TopologyImportTool, TopologyMapTool,

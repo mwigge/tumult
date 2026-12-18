@@ -1,6 +1,7 @@
 //! MCP handler — routes tool calls to implementations.
 
 mod auth;
+mod call_error;
 mod dispatch;
 mod enact;
 mod executor;
@@ -8,6 +9,8 @@ mod output_schema;
 mod rate_limit;
 mod resources;
 mod schema;
+mod sender;
+mod service;
 #[cfg(test)]
 pub(crate) mod test_support;
 
@@ -15,10 +18,12 @@ pub use auth::{host_is_loopback, McpAuth, Role};
 pub use executor::ProcessExecutor;
 pub use schema::*;
 
-use std::sync::Arc;
+pub(crate) use sender::bearer_token;
 
-use rust_mcp_sdk::schema::{CallToolError, CallToolRequestParams};
-use rust_mcp_sdk::McpServer;
+use rmcp::model::RequestMetaObject;
+
+use call_error::CallToolError;
+use sender::Sender;
 
 use crate::tools;
 
@@ -165,44 +170,39 @@ impl TumultHandler {
             })
     }
 
-    /// Extract authorization token from `_meta.authorization` in the call params.
+    /// Who the caller of a request is: the role of its token, or `None` for a
+    /// server without tokens, where every caller has full access.
     ///
-    /// MCP clients using stdio transport pass authentication via the `_meta`
-    /// field since HTTP headers are not available at the handler level.
-    fn extract_authorization(params: &CallToolRequestParams) -> Option<String> {
-        params
-            .meta
-            .as_ref()
-            .and_then(|m| m.extra.as_ref())
-            .and_then(|extra| extra.get("authorization"))
-            .and_then(|v| v.as_str())
-            .map(std::string::ToString::to_string)
+    /// Every request is asked, and only for what it carries itself. A session
+    /// says nothing about a caller.
+    ///
+    /// # Errors
+    ///
+    /// Returns the text of the refusal when the server has tokens and the
+    /// request does not carry one of them.
+    fn role_of(
+        &self,
+        meta: Option<&RequestMetaObject>,
+        sender: &Sender,
+    ) -> std::result::Result<Option<Role>, String> {
+        self.auth
+            .authenticate(authorization(meta, sender))
+            .map_err(|e| format!("Unauthorized: {e}"))
     }
+}
 
-    /// Resolve the caller's Authorization value from the two supported
-    /// channels: an explicit `_meta.authorization` always wins; otherwise
-    /// fall back to the HTTP `Authorization: Bearer` header the transport
-    /// captured onto the session runtime (see `TokenCapture` in `server::http`).
-    /// Stdio runtimes carry no header and yield `None`.
-    async fn resolve_authorization(
-        meta_authorization: Option<String>,
-        runtime: &Arc<dyn McpServer>,
-    ) -> Option<String> {
-        if meta_authorization.is_some() {
-            return meta_authorization;
-        }
-        runtime
-            .auth_info_cloned()
-            .await
-            .map(|info| format!("Bearer {}", info.token_unique_id))
-    }
+/// The `Authorization` value of a request, from the two supported channels.
+/// An explicit `_meta.authorization` always wins: a client over stdio has no
+/// headers to send. Otherwise it is the header of the request over HTTP.
+fn authorization<'a>(meta: Option<&'a RequestMetaObject>, sender: &'a Sender) -> Option<&'a str> {
+    meta.and_then(|meta| meta.0.get("authorization"))
+        .and_then(serde_json::Value::as_str)
+        .or(sender.authorization.as_deref())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rust_mcp_sdk::schema::CallToolMeta;
-
     #[test]
     fn default_handler_allows_full_concurrency_from_a_workspace_root() {
         let handler = TumultHandler::default();
@@ -241,48 +241,20 @@ mod tests {
     }
 
     #[test]
-    fn extract_authorization_reads_only_meta_extra() {
-        let without_meta = CallToolRequestParams {
-            name: "tumult_whoami".into(),
-            arguments: None,
-            meta: None,
-            task: None,
+    fn the_token_of_a_request_is_the_one_in_its_meta_else_the_one_in_its_header() {
+        use crate::handler::test_support::{
+            meta_with_authorization, stub_runtime, stub_runtime_with_bearer,
         };
-        assert_eq!(TumultHandler::extract_authorization(&without_meta), None);
 
-        let mut extra = serde_json::Map::new();
-        extra.insert(
-            "authorization".into(),
-            serde_json::Value::String("Bearer tok".into()),
-        );
-        let with_meta = CallToolRequestParams {
-            meta: Some(CallToolMeta {
-                progress_token: None,
-                extra: Some(extra),
-            }),
-            ..without_meta
-        };
+        let meta = meta_with_authorization("Bearer meta-tok");
+        let http = stub_runtime_with_bearer("http-tok");
+        assert_eq!(authorization(Some(&meta), &http), Some("Bearer meta-tok"));
         assert_eq!(
-            TumultHandler::extract_authorization(&with_meta).as_deref(),
-            Some("Bearer tok")
+            authorization(Some(&RequestMetaObject::default()), &http),
+            Some("Bearer http-tok")
         );
-    }
-
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn resolve_authorization_prefers_meta_then_the_captured_header() {
-        let runtime = crate::handler::test_support::stub_runtime_with_bearer("http-tok");
-        // An explicit `_meta.authorization` always wins.
-        let resolved =
-            TumultHandler::resolve_authorization(Some("Bearer meta-tok".into()), &runtime).await;
-        assert_eq!(resolved.as_deref(), Some("Bearer meta-tok"));
-        // Otherwise fall back to the HTTP header captured on the session.
-        let resolved = TumultHandler::resolve_authorization(None, &runtime).await;
-        assert_eq!(resolved.as_deref(), Some("Bearer http-tok"));
-        // A stdio session carries no header at all.
-        let runtime = crate::handler::test_support::stub_runtime();
-        assert_eq!(
-            TumultHandler::resolve_authorization(None, &runtime).await,
-            None
-        );
+        assert_eq!(authorization(None, &http), Some("Bearer http-tok"));
+        // A request over stdio carries no header at all.
+        assert_eq!(authorization(None, &stub_runtime()), None);
     }
 }

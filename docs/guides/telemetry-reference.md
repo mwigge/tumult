@@ -119,7 +119,7 @@ resilience.experiment                 root, from the runner
 | The run sends to the daemon (`TUMULT_DAEMON_URL`) | The daemon stores the journal. Its `resilience.analytics.ingest` span is in a trace of `tumultd`, not of the run |
 | A script plugin | The script gets `TRACEPARENT` and `TRACESTATE`, so its spans become children of `script.execute` |
 | Telemetry is off | No span, and no `TRACEPARENT` |
-| A run over MCP | `tumult_run_experiment` makes the run a child of the `mcp.tool.call` span of the server. The server reads no `traceparent` from the caller, so the trace starts at the tool call |
+| A run over MCP | `tumult_run_experiment` makes the run a child of the `mcp.tool.call` span of the server. That span joins the trace of the caller when the caller names it: in `traceparent` of the `_meta` of the call, or else in the `traceparent` header of the HTTP request. With neither, the trace starts at the tool call |
 
 ## Attributes
 

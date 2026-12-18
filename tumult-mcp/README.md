@@ -12,6 +12,9 @@ tumult-mcp                                   # stdio, for a local client
 tumult-mcp --transport http --port 3100      # Streamable HTTP
 ```
 
+It is built on `rmcp`, the official Rust SDK, and speaks the revisions
+2025-11-25 and 2026-07-28 of the standard.
+
 `tumult mcp serve` in the CLI does the same. In a client config:
 
 ```json

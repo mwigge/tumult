@@ -5,7 +5,6 @@
 ignore = [
     { id = "RUSTSEC-2024-0320", reason = "transitive through syntect/toon-format; no direct replacement is currently exposed" },
     { id = "RUSTSEC-2024-0436", reason = "transitive through maintained dependencies including parquet and ratatui" },
-    { id = "RUSTSEC-2025-0134", reason = "transitive through axum-server/rust-mcp-sdk" },
     { id = "RUSTSEC-2025-0141", reason = "both versions are transitive through syntect and grafeo; no safe compatible upgrade is available" },
     # quick-xml 0.38 is pinned by citationberg 0.7 -> hayagriva 0.10 -> typst 0.15.
     # All three are already at their latest crates.io releases (verified

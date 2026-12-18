@@ -1,9 +1,9 @@
 //! Reusable JSON Schema fragment builders shared by the output-schema table.
 
-use std::collections::BTreeMap;
+use std::sync::Arc;
 
-use rust_mcp_sdk::schema::ToolOutputSchema;
-use serde_json::{json, Map, Value};
+use rmcp::model::JsonObject;
+use serde_json::{json, Value};
 
 /// Schema for a `ChaosGraph` node summary (`{id, kind, label}`).
 pub(super) fn graph_node_summary_schema() -> Value {
@@ -245,24 +245,16 @@ fn opaque_nullable_object(description: &str) -> Value {
     json!({ "type": ["object", "null"], "description": description })
 }
 
-/// Build a [`ToolOutputSchema`] from required property names and a JSON
-/// object mapping property names to their schemas.
-pub(super) fn schema_object(required: &[&str], properties: Value) -> ToolOutputSchema {
-    let Value::Object(props) = properties else {
-        unreachable!("schema properties are built as a JSON object literal");
+/// The output schema with these required property names, from a JSON object
+/// that maps property names to their schemas.
+// `json!` takes the properties as its own value.
+#[allow(clippy::needless_pass_by_value)]
+pub(super) fn schema_object(required: &[&str], properties: Value) -> Arc<JsonObject> {
+    let Value::Object(mut schema) = json!({ "type": "object", "properties": properties }) else {
+        unreachable!("the literal is a JSON object");
     };
-    let properties: BTreeMap<String, Map<String, Value>> = props
-        .into_iter()
-        .map(|(name, schema)| {
-            let Value::Object(schema) = schema else {
-                unreachable!("each property schema is a JSON object literal");
-            };
-            (name, schema)
-        })
-        .collect();
-    ToolOutputSchema::new(
-        required.iter().map(ToString::to_string).collect(),
-        Some(properties),
-        None,
-    )
+    if !required.is_empty() {
+        schema.insert("required".into(), json!(required));
+    }
+    Arc::new(schema)
 }

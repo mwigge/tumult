@@ -147,9 +147,9 @@ pub const TOOL_SPAN: &str = "tumult.agentic.tool";
 
 /// Start a tool-surface span for an MCP agentic tool call, tagged by `client`.
 ///
-/// The MCP transport does not expose the inbound `traceparent` to tool handlers,
-/// so this span parents under the current context (a standalone root when none
-/// is active) rather than the calling agent's trace — the "correlate" tier.
+/// This span parents under the current context, or is a standalone root when
+/// none is active. The MCP server makes the span of the call current, which is
+/// in the trace of the calling agent when the agent names one.
 /// While its context is attached as current, the experiment span emitted by
 /// [`record_agentic_run`](super::record_agentic_run) nests under it (tool → experiment).
 #[must_use]
