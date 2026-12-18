@@ -28,7 +28,27 @@ the file, so keep it on an encrypted disk.
 ![The tables of a run and how they link by experiment_id](../images/3.0/diagrams/erd-lake-runs.svg)
 
 Every table, what one row is, and a run traced through them:
-[What the lake holds](lake-tables.md).
+[What the lake holds](lake-tables.md). Every column:
+[Lake column reference](../reference/lake/index.md).
+
+## How data gets in and out
+
+![Data enters the lake from telemetry, runs, bulk imports and the files a team sends. It leaves by query, full backup, the portable archive and the Parquet export of runs](../images/3.0/diagrams/flow-lake-in-out.svg)
+
+| Way | Command or endpoint | What moves | Page |
+|---|---|---|---|
+| In: telemetry | OTLP to `tumultd`: gRPC on `:4317`, HTTP `POST /v1/traces`, `/v1/metrics`, `/v1/logs` on `:4318` | `spans`, `logs`, `metric_*`, then `service_version_sightings` and `entity_versions` | [Send your services to the daemon](../guides/observability-setup.md#send-your-services-to-the-daemon) |
+| In: a run | `tumult run`, or `POST /api/import/journal` when `TUMULT_DAEMON_URL` is set | `experiments`, `activity_results`, `probe_samples`, `nfr_verdicts`, `load_results`, the graph | [tumult run](../guides/cli-reference.md#tumult-run) |
+| In: bulk import | `tumult import <folder>`, the folder `tumult store export` wrote | Runs, steps, load samples and version history. A row the lake has is skipped | [Move runs to another store](../guides/data-portability.md#move-runs-to-another-store) |
+| In: incidents | `tumult incident import <file>`, `POST /api/incidents/import` | `incident_imports`, `incident_versions`, `incident_links` | [Incident rows](../guides/dora-score.md#incident-rows) |
+| In: register of information | `tumult roi import <path>`, `POST /api/roi/imports` | `roi_imports` and the four `roi_*` tables | [Import the register of information](../guides/dora-score.md#import-the-register-of-information) |
+| In: manual records | `tumult manual create`, `POST /api/manual/import` | `manual_experiments` and its child tables | [DR exercise by hand](../guides/dr-exercise-by-hand.md) |
+| In: changes | `tumult change record` | `service_changes` | [Record each deploy](../guides/retest-after-change.md#2-record-each-deploy) |
+| Out: query | `tumult analyze --query "<SELECT>"`, read-only | Any table or view | [SQL analytics](../guides/analytics-guide.md) |
+| Out: full backup | `tumult store backup --output <dir>`, then `tumult store restore` | The whole lake, with credentials and attachment files | [Full backup and restore](../guides/data-portability.md#full-backup-and-restore) |
+| Out: portable archive | `POST /api/lake/export`, or the lake job every `KRONIKA_LAKE_INTERVAL` | Parquet a table, no credentials | [Portable archive](../guides/data-portability.md#portable-archive) |
+| Out: runs as Parquet | `tumult store export --output <dir>` | Runs, steps, load results, probe samples, run roots, version history | [Move runs to another store](../guides/data-portability.md#move-runs-to-another-store) |
+| Out: DORA files | `tumult dora export`, `GET /api/dora/export/<export>` | Files for auditors and authorities | [Exports for auditors and authorities](../guides/dora-exports.md) |
 
 ## The schema version
 
