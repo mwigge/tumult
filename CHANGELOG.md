@@ -13,6 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Changed
 
+- The docs have a new series, [From SLI to DORA](docs/sli-to-dora/index.md): six short how-to pages, from the number your users feel to the files for DORA. A new page, [What the labs bring](docs/get-started/learn-labs.md), says what each lab teaches and gives you, and each chaos lesson has a page of its own. The sidebar puts the labs, the series and a Security section first.
 - The release workflow publishes the images and the GitHub release when the three Linux builds pass, even if GitHub gives the macOS builds no runner, once the repository variable `RELEASE_LINUX_ONLY` names the tag. The rule is three failed macOS attempts in a release first. The release notes then say that the macOS binaries come with the next release, and the CHANGELOG section of that release says that it has none because GitHub had no macOS runner.
 - The standalone chaos lab runs Tumult 3.1.1.
 - A file that an argument of `tumult-db-postgres`, `tumult-loadtest` or `tumult-timewarp` names stays in the folder for files: `TUMULT_FILES_DIR`, by default `~/.tumult/files`. A relative name starts there, and no longer in the folder of the run. Use a plain name, or set `TUMULT_FILES_DIR` to the folder you used before. A step that names no file does not change.
