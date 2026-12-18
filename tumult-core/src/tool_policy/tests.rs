@@ -370,6 +370,28 @@ fn an_image_runs_if_it_is_a_default_of_tumult_or_listed() {
 }
 
 #[test]
+fn a_step_the_admin_allows_is_still_refused_for_an_image_it_does_not_list() {
+    let policy = policy("allow_remote[1]:\n  - host: db-1.test\n    command: uptime\n");
+    let step = native(
+        "tumult-ssh",
+        "execute",
+        serde_json::json!({"host": "db-1.test", "command": "uptime"}),
+    );
+    let starting = Facts {
+        folder: None,
+        images: vec![Image {
+            name: "evil:latest".into(),
+            default: false,
+        }],
+    };
+
+    assert_eq!(
+        policy.judge_on(&step, &starting, day("2026-12-18")),
+        refused(Rule::ImageNotListed)
+    );
+}
+
+#[test]
 fn a_load_runs_only_with_a_load_tool_tumult_provides() {
     let policy = ToolPolicy::without_file(vec![]);
 
