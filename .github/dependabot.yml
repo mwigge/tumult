@@ -70,6 +70,12 @@ updates:
     labels:
       - dependencies
       - ci
+    # Every step of a workflow that uses CodeQL must run the same version,
+    # so its parts are bumped in one pull request.
+    groups:
+      codeql:
+        patterns:
+          - "github/codeql-action*"
 
   # The web UI, the pages of the labs and the diagram tools of the docs.
   - package-ecosystem: npm
