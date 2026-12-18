@@ -412,6 +412,19 @@ fn a_policy_file_with_a_bad_date_or_digest_is_refused() {
 }
 
 #[test]
+fn a_policy_file_with_an_empty_program_host_or_command_is_refused() {
+    let refused = |text: &str| PolicyFile::from_bytes(text.as_bytes()).unwrap_err();
+
+    let program = refused("allow_steps[1]:\n  - program: \"\"\n");
+    let host = refused("allow_remote[1]:\n  - host: \"\"\n    command: uptime\n");
+    let command = refused("allow_remote[1]:\n  - host: db-1.test\n    command: \"\"\n");
+
+    assert!(program.contains("an empty program"), "{program}");
+    assert!(host.contains("needs a host and a command"), "{host}");
+    assert!(command.contains("needs a host and a command"), "{command}");
+}
+
+#[test]
 fn an_empty_policy_file_allows_nothing() {
     assert_eq!(
         PolicyFile::from_bytes(b"\n").unwrap(),
