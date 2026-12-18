@@ -484,3 +484,57 @@ fn sha256_hex(bytes: &[u8]) -> String {
             hex
         })
 }
+
+/// A guard and a control are steps of their own: allow-step finds a guard
+/// by its name or by the name of its probe, and a control by its name. Each
+/// writes the entry of that one step and of no other.
+#[test]
+fn allow_step_finds_a_guard_by_either_name_and_a_control_by_its_name() {
+    let lab = Lab::without_admin("ok");
+    let step = |path: &str, word: &str| {
+        format!("type: process\n      path: {path}\n      arguments[1]: {word}")
+    };
+    std::fs::write(
+        lab.path("watched.toon"),
+        format!(
+            "title: a watched step\ndescription: One step, a guard and a control\n\n\
+             method[1]:\n  - name: act\n    activity_type: action\n    provider:\n      {}\n\
+             rollbacks[0]:\n\
+             guards[1]:\n  - name: watch\n    probe:\n      name: watch-read\n      \
+             activity_type: probe\n      provider:\n        type: process\n        \
+             path: cat\n        arguments[1]: state\n      tolerance:\n        \
+             type: regex\n        pattern: \"^ok$\"\n    min_breaches: 2\n\
+             controls[1]:\n  - name: note\n    provider:\n      {}\n",
+            step("printf", "act"),
+            step("echo", "note"),
+        ),
+    )
+    .expect("experiment");
+    let entries = |activity: &str| {
+        let policy = lab.path(&format!("{activity}.toon"));
+        let (ok, said, err) = tumult(
+            &lab,
+            &[
+                "tools",
+                "allow-step",
+                "watched.toon",
+                activity,
+                "--policy",
+                policy.to_str().unwrap(),
+            ],
+        );
+        assert!(ok, "{said}{err}");
+        tumult_core::tool_policy::PolicyFile::from_bytes(&std::fs::read(policy).unwrap())
+            .expect("a valid policy file")
+            .allow_steps
+            .into_iter()
+            .map(|entry| (entry.program, entry.arguments))
+            .collect::<Vec<_>>()
+    };
+    let program = |name: &str, word: &str| (name.to_string(), vec![word.to_string()]);
+
+    assert_eq!(entries("watch"), [program("cat", "state")]);
+    assert_eq!(entries("watch-read"), [program("cat", "state")]);
+    assert_eq!(entries("note"), [program("echo", "note")]);
+    assert_eq!(entries("act"), [program("printf", "act")]);
+}
