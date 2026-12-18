@@ -118,6 +118,12 @@ impl LoadExecutor for K6LoadExecutor {
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::piped());
 
+        // k6 can fetch another k6 binary for the extensions that a script
+        // imports. The operator gives the binary, so it does not do so here.
+        // Versions of k6 before 1.2 read the second name.
+        cmd.env("K6_AUTO_EXTENSION_RESOLUTION", "false")
+            .env("K6_BINARY_PROVISIONING", "false");
+
         // Propagate OTel endpoint to k6 if available
         if let Ok(endpoint) = std::env::var("OTEL_EXPORTER_OTLP_ENDPOINT") {
             cmd.env("K6_OTEL_EXPORTER_OTLP_ENDPOINT", &endpoint);

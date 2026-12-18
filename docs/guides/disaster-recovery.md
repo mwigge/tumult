@@ -147,8 +147,7 @@ record. Open **Manual** in Krönika, or use `tumult manual` from a terminal.
    was checked, the people, the steps and the actions with their owners.
 3. **Attach** files as evidence, such as a runbook log. Tumult keeps each
    file by its SHA-256.
-4. **Sign off.** Another user approves the record. The house can ask for
-   more than one sign-off per exercise type.
+4. **Sign off.** One other user approves the record.
 5. **Verify** the audit trail at any time. It finds a changed, moved or
    deleted row.
 

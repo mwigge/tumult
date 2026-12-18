@@ -11,9 +11,9 @@
     <div class="dim">No actions yet.</div>
 {:else}
     <div class="grid-rows actions-grid" aria-hidden="true">
-        <span>#</span><span>Title</span><span>Owner</span><span>Due</span><span>Severity</span><span
-            >Ticket</span
-        ><span>Retested by</span><span>Retest id</span><span></span>
+        <span>#</span><span>Title</span><span>Owner</span><span>Due</span><span>
+            Severity
+        </span><span>Ticket</span><span>Retested by</span><span>Retest id</span><span></span>
     </div>
     {#each rows as row, i (i)}
         <div class="grid-rows actions-grid">
@@ -39,8 +39,10 @@
             <button
                 class="btn"
                 aria-label="Remove action {i + 1}"
-                onclick={() => (rows = rows.filter((_, j) => j !== i))}>×</button
+                onclick={() => (rows = rows.filter((_, j) => j !== i))}
             >
+                ×
+            </button>
         </div>
     {/each}
 {/if}

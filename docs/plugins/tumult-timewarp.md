@@ -26,7 +26,7 @@ flowchart TD
 
 | Action | What it does | Arguments |
 |---|---|---|
-| `skew-clock` | Runs a command under `faketime`, so it sees a shifted clock. Needs libfaketime on the runner, or in `target`. | `skew_seconds` (3600, may be negative), `faketime_cmd` (`date -u +%s`), `target` (none: the runner) |
+| `skew-clock` | Runs a command under `faketime`, so it sees a shifted clock. Needs libfaketime on the runner, or in `target`. | `skew_seconds` (3600, may be negative), `target` (none: the runner) |
 | `advance-clock-past-cert-expiry` | Makes a certificate, checks it with `openssl verify -attime` now (it must pass) and at now plus the skew (it must fail) | `cert_ttl_seconds` (5), `skew_seconds` (8640000, 100 days) |
 | `token-ttl` | Makes an HMAC token with a short life, checks it now (accepted) and at now plus the skew (refused) | `token_ttl_seconds` (2), `skew_seconds` (3600), `token_secret` (`tumult-timewarp-demo`) |
 | `entropy-drain` | Starts workers in the background that read `/dev/random` | `drain_workers` (4), `drain_duration` in seconds (60) |
@@ -35,7 +35,8 @@ flowchart TD
 | `restore-clock` | Rollback: removes the certificate and token files. Safe to run twice. | `tw_state_dir` |
 
 The certificate, token and worker actions keep their files in
-`tw_state_dir` (`/tmp/tumult-timewarp`). The certificate and token actions
+`tw_state_dir` (`/tmp/tumult-timewarp`). A folder that you name is inside
+the [folder for files](index.md#files-of-a-step). The certificate and token actions
 fail when the skew is too small to expire them. The certificate lives at
 least one day, so its skew must be longer than a day. On Linux 5.6 and
 later, a read of `/dev/random` never blocks, so `entropy-drain` adds load
@@ -47,9 +48,14 @@ but does not empty the pool.
 |---|---|---|
 | `entropy-available` | The entropy of the kernel in bits, from `/proc/sys/kernel/random/entropy_avail` | `target` (none: the runner) |
 | `crypto-throughput` | Milliseconds to make a fixed amount of random bytes. It rises under `rng-pressure`. | `crypto_bytes` (33554432, 32 MiB) |
-| `clock-offset` | Seconds that the clock of `target` is ahead of the runner. 0 when `target` is not set. | `target`, `target_cmd` (`date -u +%s`) |
+| `clock-offset` | Seconds that the clock of `target` is ahead of the runner. 0 when `target` is not set. | `target` |
 
 `target` names a container. The step then runs in it with `docker exec`.
+
+`skew-clock` and `clock-offset` run `date -u +%s`. The operator can name
+another command, such as a real workload, in `TUMULT_FAKETIME_CMD` and
+`TUMULT_TARGET_CMD`. An experiment
+[cannot](index.md#what-only-the-operator-names).
 
 ## Example
 

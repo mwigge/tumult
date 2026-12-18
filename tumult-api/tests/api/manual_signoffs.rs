@@ -1,6 +1,6 @@
 //! Sign-offs of a manual record and the audit verify of records and
 //! plans: `POST /api/manual/experiments/{id}/verify` and `/reject` are
-//! sign-offs, the house sets how many approvals a type needs, and
+//! sign-offs, one approval verifies a record, and
 //! `GET /api/manual/{experiments,plans}/{id}/audit/verify` finds a direct
 //! edit or a deleted row in the lake.
 
@@ -10,16 +10,6 @@ use serde_json::{json, Value};
 use crate::common::*;
 
 const DAY: i64 = 86_400 * NS;
-
-/// The test server with `manual_required_signoffs: {<signoffs>}` in the
-/// `score:` section of its org file.
-async fn spawn_with_signoffs(signoffs: &str) -> (TestServer, tempfile::TempDir) {
-    let house = tempfile::TempDir::new().unwrap();
-    let org_file = house.path().join("org.yaml");
-    let score = format!("score:\n  manual_required_signoffs: {{{signoffs}}}\n");
-    std::fs::write(&org_file, format!("{}{score}", crate::dora::REGISTER)).unwrap();
-    (spawn_server_with_score_file(org_file).await, house)
-}
 
 /// A failover of payments-db with two steps, an action and a function
 /// link, entered by `by`.
@@ -121,88 +111,66 @@ fn names(verdict: &Value, table: &str, row: &str, field: Option<&str>) -> bool {
         .any(|p| p["table"] == table && p["row"] == row && field.is_none_or(|f| p["field"] == f))
 }
 
+/// A house could ask for two approvals before 3.1.2. Its org file is still
+/// read, the log says the setting has no effect, and one approval is enough.
 #[tokio::test]
-async fn a_failover_stays_submitted_until_two_users_have_signed_it_off() {
-    let (srv, _house) = spawn_with_signoffs("failover: 2").await;
+async fn one_approval_verifies_a_failover_when_the_org_file_still_asks_for_two() {
+    let house = tempfile::TempDir::new().unwrap();
+    let org_file = house.path().join("org.yaml");
+    let score = "score:\n  manual_required_signoffs: {failover: 2}\n";
+    std::fs::write(&org_file, format!("{}{score}", crate::dora::REGISTER)).unwrap();
+    let capture = tumult_otel::logging::testing::LogCapture::start(tracing::Level::WARN);
+    let srv = spawn_server_with_score_file(org_file).await;
+    let logs = capture.snapshot().raw;
+    assert!(
+        logs.contains("score.manual_required_signoffs has no effect"),
+        "{logs}"
+    );
     let base = srv.base.as_str();
     let id = submitted(base, &failover_body("alice")).await;
+    let pending = detail(base, &id).await;
+    assert_eq!(pending["signoffs_required"], 1, "{pending}");
+    assert_eq!(pending["signoffs_needed"], 1, "{pending}");
 
-    // The first approval is a sign-off, not yet the verification.
+    // The user who entered the record is not the one who approves it.
+    let (status, body) = sign(base, &id, "verify", "alice").await;
+    assert_eq!(status, 422, "{body}");
+    let error = body["error"].as_str().unwrap();
+    assert!(error.contains("must not have created"), "{error}");
+
     let (status, body) = sign(base, &id, "verify", "bob").await;
+
     assert_eq!(status, 200, "{body}");
-    assert_eq!(body["status"], "submitted", "{body}");
-    assert_eq!(body["signoffs_needed"], 1, "{body}");
-    let first = detail(base, &id).await;
-    assert_eq!(first["experiment"]["status"], "submitted");
-    assert_eq!(first["experiment"]["reviewed_by"], Value::Null);
-    assert_eq!(first["signoffs_required"], 2);
-    assert_eq!(first["signoffs_needed"], 1);
-    let signoffs = first["signoffs"].as_array().unwrap();
-    assert_eq!(signoffs.len(), 1, "{first}");
+    assert_eq!(body["status"], "verified", "{body}");
+    assert_eq!(body["signoffs_required"], 1, "{body}");
+    assert_eq!(body["signoffs_needed"], 0, "{body}");
+    let done = detail(base, &id).await;
+    assert_eq!(done["experiment"]["status"], "verified");
+    assert_eq!(done["experiment"]["reviewed_by"], "bob");
+    let signoffs = done["signoffs"].as_array().unwrap();
+    assert_eq!(signoffs.len(), 1, "{done}");
     assert_eq!(signoffs[0]["signed_by"], "bob");
     assert_eq!(signoffs[0]["decision"], "approved");
     assert_eq!(signoffs[0]["subject_kind"], "record");
     assert_eq!(signoffs[0]["prev_hash"], Value::Null);
-    assert_eq!(
-        signoffs[0]["signed_hash"],
-        first["experiment"]["content_hash"]
-    );
-
-    // The same user twice, and the user who entered the record, are
-    // refused with the reason.
-    for (action, reviewer, reason) in [
-        ("verify", "bob", "has already signed off"),
-        ("reject", "bob", "has already signed off"),
-        ("verify", "alice", "must not have created"),
-    ] {
-        let (status, body) = sign(base, &id, action, reviewer).await;
-        assert_eq!(status, 422, "{action} by {reviewer}: {body}");
-        let error = body["error"].as_str().unwrap();
-        assert!(error.contains(reason), "{action} by {reviewer}: {error}");
-    }
-    assert_eq!(detail(base, &id).await["signoffs"], first["signoffs"]);
-
-    // The second approval, by another user, verifies the record.
-    let (status, body) = sign(base, &id, "verify", "carol").await;
-    assert_eq!(status, 200, "{body}");
-    assert_eq!(body["status"], "verified", "{body}");
-    assert_eq!(body["signoffs_needed"], 0, "{body}");
-    let done = detail(base, &id).await;
-    assert_eq!(done["experiment"]["status"], "verified");
-    assert_eq!(done["experiment"]["reviewed_by"], "carol");
-    assert_eq!(done["signoffs_needed"], 0);
-    let signoffs = done["signoffs"].as_array().unwrap();
-    let signers: Vec<&str> = signoffs
-        .iter()
-        .map(|s| s["signed_by"].as_str().unwrap())
-        .collect();
-    assert_eq!(signers, ["bob", "carol"]);
-    assert_eq!(signoffs[1]["prev_hash"], signoffs[0]["link_hash"]);
-    assert_eq!(signoffs[1]["signed_hash"], signoffs[0]["signed_hash"]);
-    assert_eq!(actions(&done), ["create", "submit", "signoff", "verify"]);
+    assert_eq!(actions(&done), ["create", "submit", "verify"]);
     let verdict = verdict(base, "experiments", &id).await;
     assert_eq!(verdict["ok"], true, "{verdict}");
 }
 
 #[tokio::test]
-async fn a_reject_after_one_approval_rejects_the_record() {
-    let (srv, _house) = spawn_with_signoffs("failover: 2").await;
+async fn a_rejected_record_takes_no_more_sign_offs() {
+    let srv = spawn_server().await;
     let base = srv.base.as_str();
     let id = submitted(base, &failover_body("alice")).await;
-    approve(base, &id, "bob").await;
     let (status, body) = sign(base, &id, "reject", "carol").await;
     assert_eq!(status, 200, "{body}");
     assert_eq!(body["status"], "rejected", "{body}");
+    assert_eq!(body["signoffs_needed"], 0, "{body}");
     let done = detail(base, &id).await;
     assert_eq!(done["experiment"]["status"], "rejected");
     assert_eq!(done["experiment"]["reviewed_by"], "carol");
-    let decisions: Vec<&str> = done["signoffs"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|s| s["decision"].as_str().unwrap())
-        .collect();
-    assert_eq!(decisions, ["approved", "rejected"]);
+    assert_eq!(done["signoffs"][0]["decision"], "rejected", "{done}");
     let (status, _) = sign(base, &id, "verify", "dan").await;
     assert_eq!(status, 409, "a rejected record takes no more sign-offs");
     assert_eq!(verdict(base, "experiments", &id).await["ok"], true);
@@ -257,7 +225,7 @@ async fn edited_plan(base: &str) -> String {
 
 #[tokio::test]
 async fn verify_is_ok_on_an_untouched_record_and_plan() {
-    let (srv, _house) = spawn_with_signoffs("failover: 2").await;
+    let srv = spawn_server().await;
     let base = srv.base.as_str();
     let plan = edited_plan(base).await;
     let mut body = failover_body("alice");
@@ -281,7 +249,6 @@ async fn verify_is_ok_on_an_untouched_record_and_plan() {
     .await;
     assert_eq!(status, 200);
     approve(base, &id, "bob").await;
-    approve(base, &id, "carol").await;
 
     let record = verdict(base, "experiments", &id).await;
     assert_eq!(record["experiment_id"], id.as_str());
@@ -318,7 +285,7 @@ async fn tamper(srv: &TestServer, sql: String) {
 
 #[tokio::test]
 async fn verify_names_the_row_after_a_direct_edit_or_a_deleted_row() {
-    let (srv, _house) = spawn_with_signoffs("failover: 2").await;
+    let srv = spawn_server().await;
     let base = srv.base.as_str();
     // Each case: the statement, given the record and its detail, and the
     // table, row and field the verdict must name.
@@ -354,7 +321,7 @@ async fn verify_names_the_row_after_a_direct_edit_or_a_deleted_row() {
             )
         }),
         ("a deleted audit row", |id, detail| {
-            // The submit row goes; the sign-off row after it breaks.
+            // The submit row goes; the verify row after it breaks.
             let audit = detail["audit"].as_array().unwrap();
             let after = audit[2]["id"].as_str().unwrap().to_string();
             (
@@ -368,9 +335,9 @@ async fn verify_names_the_row_after_a_direct_edit_or_a_deleted_row() {
             )
         }),
         ("the last audit row deleted", |id, detail| {
-            // The verify row goes; the sign-off row is last and did not
+            // The verify row goes; the submit row is last and did not
             // leave the stored seal.
-            let row = detail["audit"][2]["id"].as_str().unwrap().to_string();
+            let row = detail["audit"][1]["id"].as_str().unwrap().to_string();
             (
                 format!(
                     "DELETE FROM manual_experiment_audit \
@@ -382,7 +349,7 @@ async fn verify_names_the_row_after_a_direct_edit_or_a_deleted_row() {
             )
         }),
         ("an audit row", |_, detail| {
-            let row = detail["audit"][3]["id"].as_str().unwrap().to_string();
+            let row = detail["audit"][2]["id"].as_str().unwrap().to_string();
             (
                 format!(
                     "UPDATE manual_experiment_audit SET changed_by = 'mallory' WHERE id = '{row}'"
@@ -402,9 +369,9 @@ async fn verify_names_the_row_after_a_direct_edit_or_a_deleted_row() {
             )
         }),
         ("a deleted sign-off row", |_, detail| {
-            // The last sign-off goes; the verify row still names it.
-            let gone = detail["signoffs"][1]["id"].as_str().unwrap().to_string();
-            let row = detail["audit"][3]["id"].as_str().unwrap().to_string();
+            // The sign-off goes; the verify row still names it.
+            let gone = detail["signoffs"][0]["id"].as_str().unwrap().to_string();
+            let row = detail["audit"][2]["id"].as_str().unwrap().to_string();
             (
                 format!("DELETE FROM manual_signoffs WHERE id = '{gone}'"),
                 "manual_experiment_audit",
@@ -413,7 +380,7 @@ async fn verify_names_the_row_after_a_direct_edit_or_a_deleted_row() {
             )
         }),
         ("a sign-off of another seal", |_, detail| {
-            let row = detail["signoffs"][1]["id"].as_str().unwrap().to_string();
+            let row = detail["signoffs"][0]["id"].as_str().unwrap().to_string();
             (
                 format!(
                     "UPDATE manual_signoffs SET signed_hash = repeat('0', 64) WHERE id = '{row}'"
@@ -427,7 +394,6 @@ async fn verify_names_the_row_after_a_direct_edit_or_a_deleted_row() {
     for (what, case) in cases {
         let id = submitted(base, &failover_body("alice")).await;
         approve(base, &id, "bob").await;
-        approve(base, &id, "carol").await;
         assert_eq!(
             verdict(base, "experiments", &id).await["ok"],
             true,
@@ -440,27 +406,6 @@ async fn verify_names_the_row_after_a_direct_edit_or_a_deleted_row() {
         assert_eq!(verdict["chain_valid"], false, "{what}: {verdict}");
         assert!(names(&verdict, table, &row, field), "{what}: {verdict}");
     }
-
-    // A record with one of its two approvals: its last audit row is the
-    // sign-off row and leaves the seal as it was, so only the sign-off it
-    // names shows that the row was deleted.
-    let id = submitted(base, &failover_body("alice")).await;
-    approve(base, &id, "bob").await;
-    let signoff = detail(base, &id).await["signoffs"][0]["id"]
-        .as_str()
-        .unwrap()
-        .to_string();
-    tamper(
-        &srv,
-        format!(
-            "DELETE FROM manual_experiment_audit \
-             WHERE experiment_id = '{id}' AND action = 'signoff'"
-        ),
-    )
-    .await;
-    let found = verdict(base, "experiments", &id).await;
-    assert_eq!(found["ok"], false, "{found}");
-    assert!(names(&found, "manual_signoffs", &signoff, None), "{found}");
 
     // A plan: a direct edit of a column, and a deleted audit row.
     for (what, sql, table) in [

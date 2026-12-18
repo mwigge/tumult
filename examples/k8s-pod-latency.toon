@@ -38,7 +38,6 @@ method[2]:
         jitter_ms: 40
         duration_s: 30
         iface: eth0
-        image: ghcr.io/nicolaka/netshoot:latest
     pause_after_s: 5.0
   - name: pod-still-ready
     activity_type: probe

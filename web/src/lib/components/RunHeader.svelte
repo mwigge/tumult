@@ -73,9 +73,9 @@
         <button class="estop" onclick={stop} disabled={stopping}>
             {stopping ? 'Stopping…' : 'Confirm stop'}
         </button>
-        <button class="cancel" onclick={() => (confirmingStop = false)} disabled={stopping}
-            >Cancel</button
-        >
+        <button class="cancel" onclick={() => (confirmingStop = false)} disabled={stopping}>
+            Cancel
+        </button>
         {#if stopError}
             <span class="stop-error">{stopError}</span>
         {/if}
@@ -90,7 +90,7 @@
             {#if blockedHint}
                 {blockedHint}
             {:else}
-                Awaiting approval (tier {awaitingTier}) — the run starts once the quorum is met.
+                Awaiting approval (tier {awaitingTier}): the run starts once one person approves it.
             {/if}
         </span>
         <a href="/approvals">view the approvals queue →</a>
@@ -102,18 +102,18 @@
         <b>{fmtTs(run.queued_at_ns)} ({fmtAgo(run.queued_at_ns)})</b>
     </Panel>
     <Panel variant="meta" title="Started">
-        <b
-            >{run.started_at_ns !== null
+        <b>
+            {run.started_at_ns !== null
                 ? `${fmtTs(run.started_at_ns)} (${fmtAgo(run.started_at_ns)})`
-                : '—'}</b
-        >
+                : '—'}
+        </b>
     </Panel>
     <Panel variant="meta" title="Ended">
-        <b
-            >{run.ended_at_ns !== null
+        <b>
+            {run.ended_at_ns !== null
                 ? `${fmtTs(run.ended_at_ns)} (${fmtAgo(run.ended_at_ns)})`
-                : '—'}</b
-        >
+                : '—'}
+        </b>
     </Panel>
     <Panel variant="meta" title="Waited">
         <b class="mono">{fmtDuration(runWaitNs(run, Date.now() * 1e6))}</b>

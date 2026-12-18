@@ -421,8 +421,8 @@ A suggestion is never evidence. No model runs inside: read
 
 ## Safe by design
 
-- Every run gets a risk tier, T0 to T3. Risky runs wait for a second
-  person.
+- Every run gets a risk tier, T0 to T3. A risky run starts when one other
+  person approves it. For the riskiest tier that person is an admin.
 - Two clicks stop all runs and roll them back.
 - An audit trail shows any change.
 - Roles: `viewer`, `operator`, `approver`, `admin`.

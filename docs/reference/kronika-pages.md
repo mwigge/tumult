@@ -660,7 +660,9 @@ through the import route of the [HTTP API](http-api.md); the page only reads it.
 ### Approvals
 
 Route `/approvals`. Pending requests with approve and reject. Each request
-is pinned to the hash of its content.
+is pinned to the hash of its content. One approval starts the run. The
+**Approver** column says who gives it: one approver, or one admin for tier
+T3. The person who asked for the run cannot approve it.
 
 ![Approvals](../images/3.0/screenshots/approvals.png)
 
@@ -911,38 +913,30 @@ day is past, with the cause `change`. A target never tested stays
 
 #### Sign off a record
 
-Verifying a record is a sign-off. A record stays submitted until it has
-enough approving sign-offs, each from another user. The house sets how many
-each exercise type needs, in the `score:` section of the org file. A type it
-does not list needs one, so a house that sets nothing works as before.
-
-```yaml
-score:
-  manual_required_signoffs: {failover: 2, restore: 2}
-```
+Verifying a record is a sign-off. A record stays submitted until one other
+user approves it. That approval verifies the record and fulfils its plan.
 
 ```mermaid
 flowchart LR
-  accTitle: The sign-offs of a record that needs two
-  accDescr: A submitted record gets a first approval and stays submitted. A second approval by another user verifies it. A reject by any reviewer rejects it, also after an approval.
-  submitted["submitted"] -->|approval| one["submitted, 1 of 2"]
-  one -->|approval by another user| verified["verified"]
+  accTitle: The sign-off of a record
+  accDescr: A submitted record is verified by the approval of one other user. A reject by any reviewer rejects it.
+  submitted["submitted"] -->|approval by another user| verified["verified"]
   submitted -->|reject| rejected["rejected"]
-  one -->|reject| rejected
 ```
 
 - On the page, open the record in **Verification queue** and choose
-  **Approve** or **Reject** with a note. The page says how many sign-offs
-  are still needed.
+  **Approve** or **Reject** with a note.
 - Approve with `POST /api/manual/experiments/{id}/verify`. Reject with
   `POST /api/manual/experiments/{id}/reject` and a note. The answer gives
-  the `status` and the sign-offs still needed (`signoffs_needed`).
+  the `status`.
 - The user who entered the record, edited it, submitted it or attached
-  evidence to it may not sign it off. One user signs a record once. The API
-  answers 422 with the reason.
-- The last approval verifies the record and fulfils its plan.
-- `GET /api/manual/experiments/{id}` lists the `signoffs`, with
-  `signoffs_required` and `signoffs_needed`.
+  evidence to it may not sign it off. The API answers 422 with the reason.
+- `GET /api/manual/experiments/{id}` lists the `signoffs`.
+- Before version 3.1.2 a house could ask for more sign-offs with
+  `manual_required_signoffs` in the org file. The file is still read, the
+  parameter has no effect, and `tumult org check` warns of it. A record that
+  waits with one of two approvals needs one more, from the same user or from
+  another. A verified record keeps every sign-off it got.
 - A sign-off is a row of `manual_signoffs`. It keeps the seal of the record
   it signed (`signed_hash`) and links the sign-off before it.
 
@@ -1009,11 +1003,9 @@ trail**: it says ok, or lists each problem.
 flowchart LR
   accTitle: What the audit verify checks
   accDescr: Each audit row links the row before it, and the last one leaves the seal the record holds. Each sign-off links the sign-off before it and signs a seal of the audit trail.
-  create["audit row: create"] --> submit["audit row: submit"] --> signoff["audit row: signoff"] --> verify["audit row: verify"]
+  create["audit row: create"] --> submit["audit row: submit"] --> verify["audit row: verify"]
   verify -->|new_hash| seal["seal of the record"]
-  first["sign-off 1"] --> second["sign-off 2"]
-  first -.->|signed_hash| submit
-  second -.->|signed_hash| submit
+  signoff["sign-off"] -.->|signed_hash| submit
 ```
 
 - The seal is computed again, in the form the record was sealed in
@@ -1071,8 +1063,8 @@ flowchart LR
   takes, and the file of `plans create` the body of `POST /api/manual/plans`.
   A field the API does not know is refused, and the error names it.
 - `list` filters by `--status`, `--type`, `--target`, `--from` and `--to`.
-  `show` prints the steps, actions, links, attachments and sign-offs, and how
-  many sign-offs are still needed. It also prints the severity of the
+  `show` prints the steps, actions, links, attachments and sign-offs, and
+  says when the record still needs one. It also prints the severity of the
   findings and of each action, the tester, the TLPT block and what retested
   an action.
 - Every read takes `--format json` and prints what the API answered.

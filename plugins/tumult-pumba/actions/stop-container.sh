@@ -5,7 +5,7 @@
 #   TUMULT_CONTAINER   — target container name or ID (required)
 #   TUMULT_DURATION    — stop duration before restart e.g. "30s" (default: 30s)
 #   TUMULT_RESTART     — restart after stop: "true"/"false" (default: false)
-#   TUMULT_PUMBA_IMAGE — Pumba image (default: ghcr.io/alexei-led/pumba:1.6.0, pinned by digest)
+#   TUMULT_PUMBA_IMAGE — Pumba image, set by the operator only (default: ghcr.io/alexei-led/pumba:1.6.0, pinned by digest)
 
 set -eu
 
@@ -16,6 +16,7 @@ DURATION="${TUMULT_DURATION:-30s}"
 RESTART="${TUMULT_RESTART:-false}"
 PUMBA_IMAGE="${TUMULT_PUMBA_IMAGE:-ghcr.io/alexei-led/pumba:1.6.0@sha256:11ed15538c7ec688628e2f53917d949e8c16418c146742731c3030ef276b6057}"
 
+validate_container_pattern "TUMULT_CONTAINER" "${CONTAINER}"
 validate_duration "TUMULT_DURATION" "$DURATION"
 # RESTART also lands in the JSON output as a bare true or false.
 validate_enum "TUMULT_RESTART" "${RESTART}" "true false"

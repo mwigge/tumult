@@ -1,8 +1,7 @@
 <script lang="ts">
-    // The sign-offs of a record and how many it still needs. An approval is
-    // a sign-off; the last one the exercise type needs verifies the record.
-    // The API refuses a signer who entered or changed the record, or signed
-    // it before, and the page shows its reason.
+    // The sign-offs of a record. An approval is a sign-off, and one verifies
+    // the record. The API refuses a signer who entered or changed the
+    // record, and the page shows its reason.
     import { api, fmtTs } from '#lib/api.js';
     import { errorText, signoffSummary } from '#lib/manual.js';
     import type { ManualSignOffRow } from '#lib/types.js';
@@ -13,8 +12,6 @@
         experimentId,
         status,
         signoffs,
-        required,
-        needed,
         actor,
         canReview,
         onchange,
@@ -22,8 +19,6 @@
         experimentId: string;
         status: string;
         signoffs: ManualSignOffRow[];
-        required: number;
-        needed: number;
         actor: string;
         canReview: boolean;
         onchange?: () => void;
@@ -42,8 +37,7 @@
             const r = approve
                 ? await api.manualVerify(experimentId, actor.trim(), note.trim() || undefined)
                 : await api.manualReject(experimentId, actor.trim(), note.trim());
-            const after = r.signoffs_required - r.signoffs_needed;
-            const summary = signoffSummary(r.status, after, r.signoffs_required, r.signoffs_needed);
+            const summary = signoffSummary(r.status, approvals + 1);
             message = { ok: true, text: approve ? `Approved. ${summary}` : 'Rejected.' };
             note = '';
             onchange?.();
@@ -56,7 +50,7 @@
 </script>
 
 <p class="summary" data-testid="signoff-summary">
-    {signoffSummary(status, approvals, required, needed)}
+    {signoffSummary(status, approvals)}
 </p>
 {#if signoffs.length > 0}
     <ol class="signoffs">

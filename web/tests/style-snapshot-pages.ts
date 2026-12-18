@@ -281,7 +281,8 @@ const approval: ApprovalRequest = {
     pin_hash: 'a'.repeat(64),
     env: 'production',
     target: 'cluster-a',
-    quorum_required: 2,
+    quorum_required: 1,
+    approver_role: 'approver',
     requested_by: 'operator',
     requested_at_ns: NOW_NS - HOUR_NS,
     expires_at_ns: NOW_NS + DAY_NS,
@@ -289,13 +290,20 @@ const approval: ApprovalRequest = {
     break_glass: false,
     break_glass_by: null,
     break_glass_justification: null,
-    approved_count: 1,
+    approved_count: 0,
 };
 
 /** Why no approval can release a request, as the API says it. */
 const blocked: CannotApprove = {
-    reason: 'execution_binding',
-    hint: 'No one can approve this run. It has no execution binding for environment "production", so it is tier T3, and tier T3 needs an autopilot policy, which this daemon does not have.',
+    reason: 'approvers',
+    hint: 'No one can approve this run. It is tier T3, so it needs one approval from a user with the admin role who did not ask for it and may act in environment "production". There is no such user. An administrator can give one more user that role and access, or use break-glass.',
+};
+
+/** The request no approval can release. */
+const blockedApproval: ApprovalRequest = {
+    ...approval,
+    tier: 'T3',
+    approver_role: 'admin',
 };
 
 const span = (id: string, parent: string | null, name: string, startMs: number, ms: number) =>
@@ -886,7 +894,7 @@ export const STATES: SnapshotPage[] = [
                     },
                 ],
                 approval: {
-                    request: { ...approval, run_id: 'run-1' },
+                    request: { ...approval, run_id: 'run-1', approved_count: 1 },
                     decisions: [
                         {
                             run_id: 'run-1',
@@ -914,7 +922,7 @@ export const STATES: SnapshotPage[] = [
                 },
                 audit: [],
                 approval: {
-                    request: { ...approval, run_id: 'run-1', tier: 'T3', approved_count: 0 },
+                    request: { ...blockedApproval, run_id: 'run-1' },
                     decisions: [],
                     cannot_approve: blocked,
                 },
@@ -957,7 +965,12 @@ export const STATES: SnapshotPage[] = [
         name: 'approvals-blocked',
         path: '/approvals',
         shows: 'a request no approval can release',
-        api: { '/api/approvals': { count: 1, queue: [{ ...approval, cannot_approve: blocked }] } },
+        api: {
+            '/api/approvals': {
+                count: 1,
+                queue: [{ ...blockedApproval, cannot_approve: blocked }],
+            },
+        },
     }),
     stateOf('users', {
         name: 'users-open',

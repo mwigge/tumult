@@ -1,0 +1,242 @@
+//! The bundled script plugins, run by the real executor, with a stand-in
+//! for every tool that could reach a container, a cluster, a database or the
+//! clock. The steps run in a temporary folder that is also their home.
+
+// Each test binary uses its own part of this module.
+#![allow(dead_code)]
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+
+use tumult_core::runner::{ActivityExecutor, ActivityOutcome};
+use tumult_core::types::{Activity, Provider};
+use tumult_exec::ProviderExecutor;
+use tumult_test_utils::{write_executable, EnvGuard};
+
+/// The tools of the machine that the scripts may use: none of them reaches
+/// further than the files it is given.
+const SHELL_TOOLS: [&str; 20] = [
+    "sh",
+    "awk",
+    "cat",
+    "cut",
+    "date",
+    "dirname",
+    "grep",
+    "head",
+    "mkdir",
+    "mktemp",
+    "mv",
+    "rm",
+    "rmdir",
+    "sed",
+    "sha256sum",
+    "sleep",
+    "touch",
+    "tr",
+    "uname",
+    "wc",
+];
+
+/// Every variable the operator can name a program, an image or a folder in.
+const SETTINGS: [&str; 12] = [
+    "TUMULT_FAKETIME_CMD",
+    "TUMULT_TARGET_CMD",
+    "TUMULT_K6_BINARY",
+    "TUMULT_KAFKA_DIR",
+    "TUMULT_PUMBA_IMAGE",
+    "TUMULT_STRESS_IMAGE",
+    "TUMULT_K8S_NETEM_IMAGE",
+    "TUMULT_K8S_STRESS_IMAGE",
+    "TUMULT_FILES_DIR",
+    "DOCKER_HOST",
+    "K6_AUTO_EXTENSION_RESOLUTION",
+    "K6_BINARY_PROVISIONING",
+];
+
+/// What each stand-in does after it wrote its name and its arguments on a
+/// line of `calls`. `docker exec` and `faketime` run the command they are
+/// given, as the real ones do, and `k6` and `pg_dump` write their file.
+const STAND_INS: [(&str, &str); 8] = [
+    ("docker", "[ \"$1\" = exec ] || exit 0\nshift 2\nexec \"$@\""),
+    ("faketime", "shift\nexec \"$@\""),
+    (
+        "k6",
+        "echo \"extensions=$K6_AUTO_EXTENSION_RESOLUTION,$K6_BINARY_PROVISIONING\" >> \"$CALLS\"\nfor word in \"$@\"; do\n  case \"$word\" in json=*|csv=*) echo '{}' > \"${word#*=}\" ;; esac\ndone",
+    ),
+    (
+        "pg_dump",
+        "while [ $# -gt 0 ]; do\n  [ \"$1\" = -f ] && echo dump > \"$2\"\n  shift\ndone",
+    ),
+    ("psql", "echo 101.5"),
+    ("kafka-broker-api-versions.sh", ""),
+    ("kafka-consumer-groups.sh", ""),
+    ("kafka-topics.sh", ""),
+];
+
+/// A temporary folder with the stand-ins, and the environment of the
+/// process set to it until the bench is dropped.
+pub struct Bench {
+    pub env: EnvGuard,
+    dir: tempfile::TempDir,
+    before: PathBuf,
+}
+
+impl Bench {
+    pub fn new() -> Self {
+        let mut env = EnvGuard::lock();
+        let dir = tempfile::tempdir().expect("temp dir");
+        let root = dir.path();
+        std::fs::create_dir_all(root.join("bin")).expect("bin");
+        for tool in SHELL_TOOLS {
+            std::os::unix::fs::symlink(on_the_machine(tool), root.join("bin").join(tool))
+                .expect("link a shell tool");
+        }
+        for (tool, then) in STAND_INS {
+            let body = format!("#!/bin/sh\necho \"{tool} $*\" >> \"$CALLS\"\n{then}\n");
+            write_executable(root.join("bin").join(tool), &body);
+        }
+        // A cluster that nothing answers for.
+        std::fs::write(root.join("kubeconfig"), KUBECONFIG).expect("kubeconfig");
+        for name in SETTINGS {
+            env.remove(name);
+        }
+        env.set("PATH", root.join("bin"))
+            .set("HOME", root)
+            .set("TMPDIR", root)
+            .set("KUBECONFIG", root.join("kubeconfig"))
+            .set("CALLS", root.join("calls"))
+            .set("TUMULT_LAKE_PATH", root.join("lake.duckdb"))
+            .set("TUMULT_PLUGIN_PATH", bundled_plugins());
+        // The files a script writes when no argument names them are in /tmp.
+        // The operator of the bench keeps them here.
+        env.set("TUMULT_K6_PIDFILE", root.join("k6.pid"))
+            .set(
+                "TUMULT_K6_OUT",
+                format!("json={}", root.join("k6.json").display()),
+            )
+            .set("TUMULT_K6_RESULTS", root.join("k6.json"))
+            .set("TUMULT_TW_STATE_DIR", root.join("timewarp"));
+        let before = std::env::current_dir().expect("current folder");
+        std::env::set_current_dir(root).expect("change the folder");
+        Self { env, dir, before }
+    }
+
+    pub fn path(&self, name: &str) -> PathBuf {
+        self.dir.path().join(name)
+    }
+
+    /// The text of the path `name`.
+    pub fn text(&self, name: &str) -> String {
+        self.path(name).display().to_string()
+    }
+
+    /// Write a file of the test, with its folders.
+    pub fn write(&self, name: &str, content: &str) -> PathBuf {
+        let path = self.path(name);
+        std::fs::create_dir_all(path.parent().expect("a folder")).expect("folders");
+        std::fs::write(&path, content).expect("write");
+        path
+    }
+
+    /// A program of the test that leaves the file `ran`.
+    pub fn plant(&self, name: &str) -> String {
+        let path = self.path(name);
+        std::fs::create_dir_all(path.parent().expect("a folder")).expect("folders");
+        let body = format!("#!/bin/sh\necho planted > '{}'\n", self.text("ran"));
+        write_executable(&path, &body);
+        path.display().to_string()
+    }
+
+    /// Whether a planted program ran since the last call of this.
+    pub fn planted_ran(&self) -> bool {
+        std::fs::remove_file(self.path("ran")).is_ok()
+    }
+
+    /// What the stand-ins were called with since the last call of this.
+    pub fn calls(&self) -> Vec<String> {
+        let calls = std::fs::read_to_string(self.path("calls")).unwrap_or_default();
+        let _ = std::fs::remove_file(self.path("calls"));
+        calls.lines().map(str::to_string).collect()
+    }
+}
+
+/// Run one step of a bundled script plugin.
+pub fn script(plugin: &str, function: &str, arguments: &[(&str, &str)]) -> ActivityOutcome {
+    script_with(&ProviderExecutor::new(), plugin, function, arguments)
+}
+
+/// Run one step of a bundled script plugin with `executor`.
+pub fn script_with(
+    executor: &ProviderExecutor,
+    plugin: &str,
+    function: &str,
+    arguments: &[(&str, &str)],
+) -> ActivityOutcome {
+    executor.execute(&step(Provider::Script {
+        plugin: plugin.into(),
+        function: function.into(),
+        arguments: values(arguments),
+        timeout_s: Some(20.0),
+    }))
+}
+
+/// Run one step of a native plugin.
+pub fn native(plugin: &str, function: &str, arguments: &[(&str, &str)]) -> ActivityOutcome {
+    ProviderExecutor::new().execute(&step(Provider::Native {
+        plugin: plugin.into(),
+        function: function.into(),
+        arguments: values(arguments),
+    }))
+}
+
+impl Drop for Bench {
+    fn drop(&mut self) {
+        let _ = std::env::set_current_dir(&self.before);
+    }
+}
+
+const KUBECONFIG: &str = "apiVersion: v1
+kind: Config
+clusters:
+- cluster:
+    server: http://127.0.0.1:1
+  name: none
+contexts:
+- context:
+    cluster: none
+    user: none
+  name: none
+current-context: none
+users:
+- name: none
+  user: {}
+";
+
+fn values(arguments: &[(&str, &str)]) -> HashMap<String, serde_json::Value> {
+    arguments
+        .iter()
+        .map(|(name, value)| ((*name).to_string(), serde_json::json!(value)))
+        .collect()
+}
+
+fn step(provider: Provider) -> Activity {
+    Activity {
+        name: "the-step".into(),
+        provider,
+        ..Default::default()
+    }
+}
+
+/// The folder of the plugins this repository ships.
+pub fn bundled_plugins() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../plugins")
+}
+
+/// Where a tool of the machine is.
+fn on_the_machine(tool: &str) -> PathBuf {
+    std::env::split_paths(&std::env::var_os("PATH").expect("PATH"))
+        .map(|folder| folder.join(tool))
+        .find(|path| path.is_file())
+        .unwrap_or_else(|| panic!("{tool} is not on this machine"))
+}

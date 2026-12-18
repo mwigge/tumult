@@ -510,7 +510,12 @@ impl ScoreRuntime {
             .map_err(|_| "the org file is not UTF-8".to_string())
             .and_then(|text| parse_org(&text));
         match parsed {
-            Ok((declared, tree)) => org.accepted(content, declared, tree),
+            Ok((declared, tree)) => {
+                for warning in &declared.ignored {
+                    tracing::warn!(setting.warning = %warning, "the org file sets what has no effect");
+                }
+                org.accepted(content, declared, tree);
+            }
             Err(reason) => {
                 org.refused(Some(content), reason.clone());
                 log_refused(&reason, &org);

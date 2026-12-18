@@ -71,6 +71,10 @@ flowchart LR
 | `write-markers` | action | Writes a row to the table `tumult_markers` every interval. Once the server has the row, the same time goes to the ledger | `pg_database`, `ledger_path` (both required), `interval_ms` (1000), `duration` in seconds (10), `marker_count` (0, no limit) |
 | `markers-lost` | probe | The newest ledger time minus the newest marker left: the seconds of data lost, 0 when nothing is lost. Fails when the database does not answer | `pg_database`, `ledger_path` (both required) |
 
+`backup_path` and `ledger_path` name a file in the
+[folder for files](index.md#files-of-a-step). To keep backups in another
+folder, such as `/var/backups`, the operator sets `TUMULT_FILES_DIR`.
+
 Only `stop-primary` has a rollback. Do not run `start-primary` after
 `promote-replica`: two primaries would take writes. A promoted standby
 cannot go back. Make the old primary a standby of the new one, with
@@ -188,7 +192,7 @@ method[4]:
       function: backup
       arguments:
         pg_database: orders
-        backup_path: /var/backups/orders.dump
+        backup_path: orders.dump
   - name: markers-after
     activity_type: action
     provider:
@@ -207,7 +211,7 @@ method[4]:
       function: restore
       arguments:
         pg_database: orders
-        backup_path: /var/backups/orders.dump
+        backup_path: orders.dump
 ```
 
 ### Example: read the data lost

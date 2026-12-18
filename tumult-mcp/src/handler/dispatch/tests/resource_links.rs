@@ -7,6 +7,7 @@ use super::*;
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn call_tool_run_experiment_attaches_journal_resource_link() {
     let tmp = tempfile::tempdir().unwrap();
+    let _env = private_home(tmp.path());
     crate::tools::test_support::write_valid_experiment(tmp.path());
     let handler = open_handler(tmp.path());
 
@@ -1203,6 +1204,7 @@ async fn overlapping_enact_attempt_is_vetoed() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn overlapping_run_experiment_is_refused() {
     let tmp = tempfile::tempdir().unwrap();
+    let _env = private_home(tmp.path());
     crate::tools::test_support::write_valid_experiment(tmp.path());
     let handler = open_handler(tmp.path());
     let guard = handler.enact_lock.try_acquire().expect("slot starts free");

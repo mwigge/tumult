@@ -163,8 +163,10 @@
                                 editingId = null;
                                 form = emptyForm();
                                 entryMsg = null;
-                            }}>New entry</button
+                            }}
                         >
+                            New entry
+                        </button>
                     </p>{/if}
                 <ManualEntryTab
                     {actor}

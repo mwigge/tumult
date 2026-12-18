@@ -57,7 +57,9 @@
             tabindex={i === reachable ? 0 : -1}
             class={choice.value === value ? selectedClass : undefined}
             onclick={() => onchange(choice.value)}
-            onkeydown={(event) => move(event, i)}>{choice.label}</button
+            onkeydown={(event) => move(event, i)}
         >
+            {choice.label}
+        </button>
     {/each}
 </div>

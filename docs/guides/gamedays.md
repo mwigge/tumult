@@ -38,7 +38,7 @@ Run the campaign in one of two ways:
 
 - In Krönika: first an admin binds each experiment of the GameDay to the
   environment ([execution bindings](execution-bindings.md)). An unbound
-  step is tier T3 and waits for approval. Then type the **Environment** on
+  step is tier T3 and waits until one admin approves it. Then type the **Environment** on
   the page of the GameDay and press **Run GameDay**.
 - From a terminal: `tumult gameday run <file>`. Set `TUMULT_DAEMON_URL`,
   and an operator token in `TUMULT_DAEMON_TOKEN`, and the GameDay lands in

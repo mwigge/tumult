@@ -12,7 +12,8 @@
 #   TUMULT_TARGET       - container to compare against (default: none -> reads 0)
 #   TUMULT_TARGET_CMD   - command giving target epoch (default: "date -u +%s").
 #                         A shell command on purpose: it goes as one argument
-#                         to `sh -c` in the target.
+#                         to `sh -c` in the target. Only the operator sets
+#                         it: Tumult refuses it as an argument.
 set -eu
 
 . "$(dirname "$0")/../../lib/validate.sh"

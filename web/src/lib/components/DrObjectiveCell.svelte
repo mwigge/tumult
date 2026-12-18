@@ -13,9 +13,9 @@
 </script>
 
 <span class="measured" class:alarm>{measured}</span>
-<span class="target"
-    >{target === null ? 'no target' : `target ${seconds(target)}${alarm ? ', missed' : ''}`}</span
->
+<span class="target">
+    {target === null ? 'no target' : `target ${seconds(target)}${alarm ? ', missed' : ''}`}
+</span>
 
 <style>
     .measured,

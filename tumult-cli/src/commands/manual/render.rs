@@ -234,7 +234,8 @@ fn signoff(s: &Value) -> String {
 }
 
 /// One record as `GET /api/manual/experiments/{id}` gives it: the record,
-/// its parts, and its sign-offs with how many are still needed.
+/// its parts, and its sign-offs. While it waits it says how many are still
+/// needed.
 pub fn record(detail: &Value) -> String {
     let mut out = String::new();
     head(&mut out, &detail["experiment"]);
@@ -253,11 +254,11 @@ pub fn record(detail: &Value) -> String {
         .iter()
         .filter(|s| s["decision"] == "approved")
         .count();
-    let _ = writeln!(
-        out,
-        "sign-offs: {approvals} of {}, {} still needed",
-        detail["signoffs_required"], detail["signoffs_needed"],
-    );
+    let needed = match detail["signoffs_needed"].as_u64() {
+        None | Some(0) => String::new(),
+        Some(needed) => format!(", {needed} still needed"),
+    };
+    let _ = writeln!(out, "sign-offs: {approvals}{needed}");
     for s in signoffs {
         let _ = writeln!(out, "  {}", signoff(s));
     }
@@ -266,16 +267,7 @@ pub fn record(detail: &Value) -> String {
 
 /// The answer to a sign-off of record `id`: where it stands now.
 pub fn signed(id: &str, decision: &str, answer: &Value) -> String {
-    let status = or_dash(answer, "status");
-    let needed = answer["signoffs_needed"].as_u64().unwrap_or_default();
-    if status == "submitted" && needed > 0 {
-        let needed = usize::try_from(needed).unwrap_or(usize::MAX);
-        return format!(
-            "{decision} {id}: status {status}, {} still needed\n",
-            counted(needed, "sign-off")
-        );
-    }
-    format!("{decision} {id}: status {status}\n")
+    format!("{decision} {id}: status {}\n", or_dash(answer, "status"))
 }
 
 /// The verdict of the audit verify of record `id`: ok, or each problem on
@@ -386,22 +378,26 @@ mod tests {
     }
 
     #[test]
-    fn a_sign_off_says_the_status_and_what_is_still_needed() {
-        let one = json!({"status": "submitted", "signoffs_needed": 1});
-        assert_eq!(
-            signed("r1", "approved", &one),
-            "approved r1: status submitted, 1 sign-off still needed\n"
-        );
-        let none_left = json!({"status": "submitted", "signoffs_needed": 0});
-        assert_eq!(
-            signed("r1", "approved", &none_left),
-            "approved r1: status submitted\n"
-        );
+    fn a_sign_off_says_the_status_of_the_record() {
         let done = json!({"status": "verified", "signoffs_needed": 0});
         assert_eq!(
             signed("r1", "approved", &done),
             "approved r1: status verified\n"
         );
+    }
+
+    #[test]
+    fn a_record_says_how_many_sign_offs_it_needs_only_while_it_waits() {
+        let shown = |detail: Value| {
+            let text = record(&detail);
+            text.lines().last().unwrap_or_default().to_string()
+        };
+        let approved = json!([{"decision": "approved"}]);
+        let waits = json!({"signoffs": [], "signoffs_needed": 1});
+        assert_eq!(shown(waits), "sign-offs: 0, 1 still needed");
+        let done = json!({"signoffs": approved, "signoffs_needed": 0});
+        let text = record(&done);
+        assert!(text.contains("sign-offs: 1\n"), "{text}");
     }
 
     #[test]
@@ -491,7 +487,7 @@ mod tests {
             record(&detail),
             "Restore (r1)\n  restore, draft, outcome partial\n  executed 2026-11-06T21:20:00Z, -\n  \
              entered by alice\n  RTO planned not set, actual 90.5 s\n  RPO planned not set, \
-             actual not set, data loss or corruption found\nsign-offs: 0 of 1, 1 still needed\n"
+             actual not set, data loss or corruption found\nsign-offs: 0, 1 still needed\n"
         );
     }
 }

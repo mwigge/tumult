@@ -29,7 +29,7 @@ use tumult_lake::{
     attachments_dir, input_hash, ActionItem, ExerciseDetail, ExerciseStep, ExerciseType,
     FileUpload, IctFunction, IctFunctionService, IctLegalEntity, IctRegister, ManualOutcome,
     MaturityDailyRow, NewExercisePlan, NewManualExperiment, Participant, PlannedTest, ScoreInputs,
-    Severity, SignOff, SignOffDecision, SpanRow, StepResult, Store, Tester, TesterKind, Writer,
+    Severity, SpanRow, StepResult, Store, Tester, TesterKind, Writer,
 };
 
 const S: i64 = 1_000_000_000;
@@ -236,13 +236,6 @@ fn register() -> IctRegister {
     }
 }
 
-/// The house of the lake: a failover needs two approvals.
-fn house_params() -> HouseParams {
-    let mut params = HouseParams::default();
-    params.manual_required_signoffs.insert("failover".into(), 2);
-    params
-}
-
 /// The failover drill of `ledger`, 15 days before [`AS_OF`], fulfilling
 /// the plan `plan_id`. The RPO was planned and not measured. An external
 /// firm ran it; it cites DORA in the older form of a citation.
@@ -321,9 +314,9 @@ fn drill(plan_id: &str) -> NewManualExperiment {
     }
 }
 
-/// Enter the drill with its plan, attach the log, submit it and have bob
-/// and carol sign it off. Returns the id of the record and of the plan.
-fn enter_drill(writer: &Writer, store: &Store, params: &HouseParams) -> (String, String) {
+/// Enter the drill with its plan, attach the log, submit it and have carol
+/// sign it off. Returns the id of the record and of the plan.
+fn enter_drill(writer: &Writer, store: &Store) -> (String, String) {
     let plan = writer
         .create_manual_plan(
             &NewExercisePlan {
@@ -349,16 +342,9 @@ fn enter_drill(writer: &Writer, store: &Store, params: &HouseParams) -> (String,
     let staged = upload.finish("restore.log").unwrap();
     writer.add_manual_file(&id, staged, "alice").unwrap();
     writer.submit_manual(&id, None, "alice").unwrap();
-    for by in ["bob", "carol"] {
-        let sign_off = SignOff {
-            by,
-            note: Some("logs checked"),
-            decision: SignOffDecision::Approved,
-        };
-        writer
-            .sign_off_manual(&id, &sign_off, |t| params.required_signoffs(t))
-            .unwrap();
-    }
+    writer
+        .verify_manual(&id, "carol", Some("logs checked"))
+        .unwrap();
     (id, plan)
 }
 
@@ -404,7 +390,7 @@ impl Lake {
     fn new() -> Self {
         let dir = tempfile::tempdir().unwrap();
         let store = Store::open(&dir.path().join("lake.duckdb")).unwrap();
-        let params = house_params();
+        let params = HouseParams::default();
         let (drill, plan, game_day, draft) = {
             let writer = store.writer().unwrap();
             writer
@@ -414,7 +400,7 @@ impl Lake {
                 assert!(writer.ingest_journal(&journal, Some(&definition)).unwrap());
             }
             writer.insert_spans(&[root_span()]).unwrap();
-            let (drill, plan) = enter_drill(&writer, &store, &params);
+            let (drill, plan) = enter_drill(&writer, &store);
             let (game_day, draft) = enter_others(&writer);
             (drill, plan, game_day, draft)
         };
@@ -849,13 +835,9 @@ fn the_dr_test_report_links_the_evidence_of_each_test() {
     );
     assert_eq!(value(&drill, "SHA-256"), sha256(RESTORE_LOG));
     let signed = values(&drill, "Sign-off");
-    assert_eq!(signed.len(), 2, "{signed:?}");
+    assert_eq!(signed.len(), 1, "{signed:?}");
     assert!(
-        signed[0].starts_with("bob, reviewer, approved on "),
-        "{signed:?}"
-    );
-    assert!(
-        signed[1].starts_with("carol, reviewer, approved on "),
+        signed[0].starts_with("carol, reviewer, approved on "),
         "{signed:?}"
     );
 }
@@ -984,7 +966,7 @@ fn the_dr_test_report_leaves_out_a_run_that_was_aborted_and_says_so() {
             assert!(writer.ingest_journal(&journal, Some(&definition)).unwrap());
         }
     }
-    let params = house_params();
+    let params = HouseParams::default();
     let request = DrTestRequest {
         target: "orders",
         from_ns: FROM,
@@ -1177,10 +1159,10 @@ fn the_dr_exercise_report_shows_the_files_the_sign_offs_and_the_audit_verify() {
     let (headers, signed) = table(&doc, "Sign-offs");
     assert_eq!(headers, ["Role", "Signed by", "Signed", "Decision", "Note"]);
     let by: Vec<&str> = signed.iter().map(|row| row[1].as_str()).collect();
-    assert_eq!(by, ["bob", "carol"]);
+    assert_eq!(by, ["carol"]);
     assert!(section(&doc, "Sign-offs").iter().any(|b| matches!(
         b,
-        Block::Paragraph(p) if p == "2 approvals of the 2 that a failover needs."
+        Block::Paragraph(p) if p == "1 approval. A record needs one."
     )));
     assert!(section(&doc, "Audit verify").iter().any(|b| matches!(
         b,
@@ -1416,7 +1398,7 @@ fn the_attestation_appendix_of_the_evidence_pack_gives_the_dr_detail_of_a_record
         "restore.log, text/plain, 26 bytes"
     );
     assert_eq!(value(&drill, "SHA-256"), sha256(RESTORE_LOG));
-    assert_eq!(values(&drill, "Sign-off").len(), 2);
+    assert_eq!(values(&drill, "Sign-off").len(), 1);
     let game_day = pairs_under_h3(&doc, "ledger game day");
     assert!(
         values(&game_day, "RTO planned / actual").is_empty(),

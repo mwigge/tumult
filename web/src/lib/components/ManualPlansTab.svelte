@@ -137,14 +137,16 @@
                 {#snippet detail(plan)}
                     {#if cancelling}
                         <div class="cancel">
-                            <label class="grow"
-                                >Reason to cancel <input type="text" bind:value={reason} /></label
-                            >
+                            <label class="grow">
+                                Reason to cancel <input type="text" bind:value={reason} />
+                            </label>
                             <button
                                 class="btn danger"
                                 disabled={busy}
-                                onclick={() => cancelPlan(plan)}>Cancel this plan</button
+                                onclick={() => cancelPlan(plan)}
                             >
+                                Cancel this plan
+                            </button>
                             <button class="btn" onclick={() => (openId = null)}>Keep it</button>
                         </div>
                     {:else if opened}

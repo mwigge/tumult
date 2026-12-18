@@ -62,9 +62,9 @@
                     {@const evaluation = slo.evaluation}
                     <tr data-slo={slo.id}>
                         <th scope="row">
-                            <a class="row-link" href="/slos/{encodeURIComponent(slo.id)}"
-                                >{slo.name}</a
-                            >
+                            <a class="row-link" href="/slos/{encodeURIComponent(slo.id)}">
+                                {slo.name}
+                            </a>
                             <span class="line mono dim">{slo.id}</span>
                         </th>
                         <td class="mono">

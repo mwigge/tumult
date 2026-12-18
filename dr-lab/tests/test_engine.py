@@ -158,6 +158,8 @@ def test_a_lesson_runs_tumult_on_its_experiment_with_the_values_of_the_lab(
     # The plugin and psql log in with the password of the environment.
     assert env["TUMULT_PG_PASSWORD"] == env["PGPASSWORD"] == PASSWORD
     assert env["HOME"] == str(folder)
+    # Tumult refuses a ledger or a backup outside this folder.
+    assert env["TUMULT_FILES_DIR"] == str(lab.data_dir.resolve())
     assert env["PATH"].split(":")[0] == str(pg_tools)
     assert env["TUMULT_PLUGIN_PATH"] == str(tmp_path / "plugins")
     text = (folder / "experiment.toon").read_text()

@@ -133,10 +133,11 @@
     {:else}
         <table class="data">
             <thead>
-                <tr
-                    ><th>Status</th><th>Experiment</th><th>Type</th><th>Outcome</th><th>Executed</th
-                    ><th>Entered</th><th>Verifier</th></tr
-                >
+                <tr>
+                    <th>Status</th><th>Experiment</th><th>Type</th><th>Outcome</th><th>
+                        Executed
+                    </th><th>Entered</th><th>Verifier</th>
+                </tr>
             </thead>
             <tbody>
                 {#each shown as rec (rec.id)}
@@ -150,8 +151,10 @@
                             <button
                                 class="row-button"
                                 aria-expanded={openId === rec.id}
-                                onclick={() => toggle(rec.id)}>{rec.experiment_name}</button
+                                onclick={() => toggle(rec.id)}
                             >
+                                {rec.experiment_name}
+                            </button>
                         </td>
                         <td><Badge tone="neutral" label={rec.exercise_type} /></td>
                         <td><Badge kind="status" value={rec.outcome_status} /></td>
@@ -161,20 +164,24 @@
                             {#if actor.trim() === rec.entered_by && rec.status === 'submitted'}
                                 <span
                                     class="warn-text"
-                                    title="a reviewer must differ from the enterer">⚠ you</span
+                                    title="a reviewer must differ from the enterer"
                                 >
+                                    ⚠ you
+                                </span>
                             {/if}
                         </td>
-                        <td
-                            >{rec.reviewed_by ?? '—'}
+                        <td>
+                            {rec.reviewed_by ?? '—'}
                             {#if rec.status === 'draft' && canEdit}
                                 <button
                                     class="btn"
                                     onclick={(event) => {
                                         event.stopPropagation();
                                         void onedit(rec.id);
-                                    }}>Edit draft</button
+                                    }}
                                 >
+                                    Edit draft
+                                </button>
                             {/if}
                         </td>
                     </tr>

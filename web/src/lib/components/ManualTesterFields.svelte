@@ -8,15 +8,15 @@
 
 <div class="form">
     <div class="row2">
-        <label
-            >Tester <input
+        <label>
+            Tester <input
                 type="text"
                 placeholder="person, team or firm"
                 bind:value={form.tester_name}
-            /></label
-        >
-        <label
-            >Tester kind
+            />
+        </label>
+        <label>
+            Tester kind
             <select bind:value={form.tester_kind}>
                 <option value="">not set</option>
                 {#each TESTER_KINDS as k (k)}<option value={k}>{k}</option>{/each}

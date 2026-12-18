@@ -6,7 +6,7 @@
 #   TUMULT_RATE        — bandwidth limit e.g. "100kbit", "1mbit" (default: 100kbit)
 #   TUMULT_DURATION    — chaos duration (default: 30s)
 #   TUMULT_INTERFACE   — network interface inside container (default: eth0)
-#   TUMULT_PUMBA_IMAGE — Pumba image (default: ghcr.io/alexei-led/pumba:1.6.0, pinned by digest)
+#   TUMULT_PUMBA_IMAGE — Pumba image, set by the operator only (default: ghcr.io/alexei-led/pumba:1.6.0, pinned by digest)
 
 set -eu
 
@@ -18,6 +18,7 @@ DURATION="${TUMULT_DURATION:-30s}"
 INTERFACE="${TUMULT_INTERFACE:-eth0}"
 PUMBA_IMAGE="${TUMULT_PUMBA_IMAGE:-ghcr.io/alexei-led/pumba:1.6.0@sha256:11ed15538c7ec688628e2f53917d949e8c16418c146742731c3030ef276b6057}"
 
+validate_container_pattern "TUMULT_CONTAINER" "${CONTAINER}"
 validate_duration "TUMULT_DURATION" "$DURATION"
 validate_interface "TUMULT_INTERFACE" "$INTERFACE"
 

@@ -205,8 +205,10 @@
                 <span class="sep">/</span>
                 <button
                     class:current={i === crumbs.length - 1}
-                    onclick={() => drill(crumbs.slice(0, i + 1).join('/'))}>{seg}</button
+                    onclick={() => drill(crumbs.slice(0, i + 1).join('/'))}
                 >
+                    {seg}
+                </button>
             {/each}
         </nav>
         <div class="controls">
@@ -281,57 +283,59 @@
                     <table class="data">
                         <thead>
                             <tr>
-                                <th>Member</th><th>Score</th><th>Band</th><th>Δ</th><th
-                                    >Sparkline</th
-                                >
+                                <th>Member</th><th>Score</th><th>Band</th><th>Δ</th><th>
+                                    Sparkline
+                                </th>
                                 <th>Coverage</th><th>Weakest member</th>
                             </tr>
                         </thead>
                         <tbody>
                             <tr class="self">
-                                <td
-                                    >{tree.name}
-                                    <span class="kind">({tree.kind}, this node)</span></td
-                                >
+                                <td>
+                                    {tree.name}
+                                    <span class="kind">({tree.kind}, this node)</span>
+                                </td>
                                 <td class="mono">{fmtScore(tree.score)}</td>
-                                <td
-                                    ><span class="bandg" style="color: {bandColor(tree.band)}"
-                                        >{bandGlyph(tree.band)}</span
-                                    >
-                                    {bandLabel(tree.band)}</td
-                                >
-                                <td class="mono delta {deltaClass(tree.delta)}"
-                                    >{fmtDelta(tree.delta)}</td
-                                >
-                                <td
-                                    ><Sparkline
+                                <td>
+                                    <span class="bandg" style="color: {bandColor(tree.band)}">
+                                        {bandGlyph(tree.band)}
+                                    </span>
+                                    {bandLabel(tree.band)}
+                                </td>
+                                <td class="mono delta {deltaClass(tree.delta)}">
+                                    {fmtDelta(tree.delta)}
+                                </td>
+                                <td>
+                                    <Sparkline
                                         points={sparkPoints}
                                         color={bandColor(tree.band)}
                                         width={110}
                                         height={26}
-                                    /></td
-                                >
+                                    />
+                                </td>
                                 <td class="mono">{tree.scored}/{tree.expected}</td>
                                 <td>{tree.weakest ?? '—'}</td>
                             </tr>
                             {#each tree.children as c (c.path)}
                                 <tr class="clickable" onclick={onRow(() => drill(c.path))}>
-                                    <td
-                                        ><span class="indent">└</span>
+                                    <td>
+                                        <span class="indent">└</span>
                                         <a
                                             class="row-link"
                                             href={nodeHref(c.path)}
-                                            data-sveltekit-reset="false">{c.name}</a
+                                            data-sveltekit-reset="false"
                                         >
-                                        <span class="kind">({c.kind})</span></td
-                                    >
+                                            {c.name}
+                                        </a>
+                                        <span class="kind">({c.kind})</span>
+                                    </td>
                                     <td class="mono">{fmtScore(c.score)}</td>
-                                    <td
-                                        ><span class="bandg" style="color: {bandColor(c.band)}"
-                                            >{bandGlyph(c.band)}</span
-                                        >
-                                        {bandLabel(c.band)}</td
-                                    >
+                                    <td>
+                                        <span class="bandg" style="color: {bandColor(c.band)}">
+                                            {bandGlyph(c.band)}
+                                        </span>
+                                        {bandLabel(c.band)}
+                                    </td>
                                     <td class="mono" style="color: var(--text-faint)">—</td>
                                     <td style="color: var(--text-faint)">—</td>
                                     <td class="mono">{c.scored}/{c.expected}</td>

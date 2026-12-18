@@ -1,5 +1,5 @@
 //! Approval storage tests (moved out of `src/approvals.rs`): canonical pin
-//! hashing, request/decision round-trips, quorum guards, consume and
+//! hashing, request/decision round-trips, decision guards, consume and
 //! break-glass stamps, expiry listing, and the run-audit hash chain.
 
 #![cfg(feature = "duckdb")]

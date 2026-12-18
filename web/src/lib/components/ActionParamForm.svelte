@@ -50,10 +50,10 @@
     <div class="grid cols-2">
         {#each action.args as arg (arg.name)}
             <label>
-                <span class="mono label-caps"
-                    >{arg.name}{#if arg.required}
-                        <b class="req">*</b>{/if}</span
-                >
+                <span class="mono label-caps">
+                    {arg.name}{#if arg.required}
+                        <b class="req">*</b>{/if}
+                </span>
                 <input
                     type="text"
                     placeholder={arg.description}
@@ -75,9 +75,9 @@
 <div class="grid cols-2" style="margin-top: var(--space-3)">
     {#if form.probeKind === 'exec'}
         <label>
-            <span class="label-caps"
-                >Probe command <i>(optional — a default health check is used)</i></span
-            >
+            <span class="label-caps">
+                Probe command <i>(optional — a default health check is used)</i>
+            </span>
             <input
                 type="text"
                 placeholder="pg_isready -h demo-postgres"
@@ -86,9 +86,9 @@
         </label>
     {:else}
         <label>
-            <span class="label-caps"
-                >Probe URL <i>(optional — a default health check is used)</i></span
-            >
+            <span class="label-caps">
+                Probe URL <i>(optional — a default health check is used)</i>
+            </span>
             <input
                 type="text"
                 placeholder="http://demo-app:8080/health"

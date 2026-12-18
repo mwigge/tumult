@@ -127,19 +127,21 @@
                         <button
                             class="btn primary"
                             disabled={busy}
-                            onclick={() => bringBack(current)}>Bring back as draft</button
+                            onclick={() => bringBack(current)}
                         >
+                            Bring back as draft
+                        </button>
                     {/if}
                 {/if}
                 {#if mayDecide(me) && slo.status === 'draft' && !saver}
-                    <button class="btn primary" disabled={busy} onclick={() => decide('activate')}
-                        >Activate</button
-                    >
+                    <button class="btn primary" disabled={busy} onclick={() => decide('activate')}>
+                        Activate
+                    </button>
                 {/if}
                 {#if mayDecide(me) && slo.status !== 'retired'}
-                    <button class="btn" disabled={busy} onclick={() => decide('retire')}
-                        >Retire</button
-                    >
+                    <button class="btn" disabled={busy} onclick={() => decide('retire')}>
+                        Retire
+                    </button>
                 {/if}
             </div>
         {/if}
@@ -202,8 +204,10 @@
                         class="btn"
                         href={next.href}
                         target={next.external ? '_blank' : undefined}
-                        rel={next.external ? 'noopener noreferrer' : undefined}>Test this SLI</a
+                        rel={next.external ? 'noopener noreferrer' : undefined}
                     >
+                        Test this SLI
+                    </a>
                 {/if}
             </div>
         </Panel>
@@ -217,9 +221,9 @@
                 <State kind="empty">
                     No run named this SLO yet. Name it in an experiment objective with
                     <code>slo: {slo.id}</code>.
-                    <a href={NAME_AN_SLO_URL} target="_blank" rel="noopener noreferrer"
-                        >How to name an SLO</a
-                    >.
+                    <a href={NAME_AN_SLO_URL} target="_blank" rel="noopener noreferrer">
+                        How to name an SLO
+                    </a>.
                 </State>
             {:else}
                 <p class="summary">
