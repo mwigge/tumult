@@ -8,22 +8,16 @@ summary: "How to write an experiment file: its parts, their fields, and what a r
 
 # Experiment format
 
-An experiment is one TOON file. It says what healthy looks like, which
-fault to inject, and how to undo it. `tumult validate <file>` checks a file
-without running it. `tumult new` asks for a fault and writes a valid file,
-and `tumult init` writes a sample.
+An experiment is one TOON file: what healthy looks like, the fault, and how
+to undo it. `tumult validate <file>` checks it; `tumult new` and
+`tumult init` write one.
 
 ## The parts of a file
 
 ![The parts of an experiment file: the experiment has a target, objectives, a regulatory block, a steady-state hypothesis, guards, and the steps of its method and rollbacks. Each step has a provider and a tolerance. The hypothesis and each guard hold steps too](../images/3.0/diagrams/erd-experiment-file.svg)
 
-- The **experiment** is the root. Only `method` is required.
-- A **step** (`activity`) is the unit of work. Steps sit in `method`,
-  `rollbacks`, `steady_state_hypothesis.probes`, and one in each guard.
-- A step runs through its **provider** and, when it reads, checks its
-  output against a **tolerance**.
-- Not drawn: `estimate`, `controls`, `load`, `recovery`, `configuration`
-  and `secrets`. They are in the tables below.
+Not drawn: `estimate`, `controls`, `load`, `recovery`, `configuration` and
+`secrets`; they are in the tables below.
 
 ## A small experiment
 
@@ -102,7 +96,6 @@ flowchart TD
     after -->|a probe fails: deviated| rollbacks[rollbacks: undo the fault]
 ```
 
-What the run of this file writes is in [What a run writes](#what-a-run-writes).
 
 ## The sections
 
@@ -128,17 +121,12 @@ What the run of this file writes is in [What a run writes](#what-a-run-writes).
 | `regulatory` | object | The evidence the run gives. See [Regulatory block](#regulatory-block) | |
 | `baseline` | object | Kept so old files stay valid. A run does not use it | |
 
-`target.version` is the build the run measures. `tumult run
---target-version` sets it too. Without either, the run reads it from the
-spans of the target.
-
-A key that Tumult does not know is an error, and so is a key written twice
-in one object.
+`target.version`, or `tumult run --target-version`, is the build the run
+measures; else the run reads it from the spans. An unknown key, or a key
+written twice, is an error.
 
 ## Steps
 
-Each entry of `method`, `rollbacks` and `steady_state_hypothesis.probes`
-is a step, and so is the `probe` of a guard.
 
 | Field | Type | What it does | Example |
 |---|---|---|---|
@@ -156,21 +144,17 @@ is a step, and so is the `probe` of a guard.
 | `script` | `plugin`, `function`, `arguments` (map), `timeout_s` | An action or probe of a script plugin, through `/bin/sh` (not on Windows) | `plugin: tumult-db-postgres` |
 | `native` | `plugin`, `function`, `arguments` (map) | A function built into Tumult: `tumult-ssh`, `tumult-net`, `tumult-kubernetes`, `tumult-cloud`, `tumult-windows` | `plugin: tumult-kubernetes` |
 
-- An `env` value of a `process` step may be a number or `true`: it is
-  passed as text, so `WORKERS: 4` needs no quotes.
-- A script plugin is found in `./plugins/`, then `~/.tumult/plugins/`,
-  then each folder of `TUMULT_PLUGIN_PATH`. `tumult discover` lists what
-  it finds. Each argument reaches the script as an environment variable:
-  `dns_domain` becomes `TUMULT_DNS_DOMAIN`.
-- A step runs on the machine that runs Tumult. To reach a remote host, use
-  [tumult-ssh](../plugins/tumult-ssh.md) (function `execute`). For a pod,
-  use [tumult-kubernetes](../plugins/tumult-kubernetes.md).
+| Note | Detail |
+|---|---|
+| `env` of a `process` step | A number or `true` is passed as text: `WORKERS: 4` needs no quotes |
+| Where a script plugin is found | `./plugins/`, then `~/.tumult/plugins/`, then `TUMULT_PLUGIN_PATH`. `tumult discover` lists them |
+| Script arguments | Environment variables: `dns_domain` becomes `TUMULT_DNS_DOMAIN` |
+| Where a step runs | On the machine that runs Tumult. Use [tumult-ssh](../plugins/tumult-ssh.md) (`execute`) or [tumult-kubernetes](../plugins/tumult-kubernetes.md) to reach further |
 
 ### Background steps
 
-The method runs its steps in list order, each when the steps before it
-have ended. A step with `background: true` starts at its place, and the
-next step starts at once, so the two run at the same time.
+A step with `background: true` starts at its place in the list, and the
+next step starts at once.
 
 | Rule | Effect |
 |---|---|
@@ -191,8 +175,8 @@ next step starts at once, so the two run at the same time.
 | `regex` | `pattern` | matches the pattern. The pattern must compile | `pattern: "PONG"` |
 | `number` | none | is one finite number. The journal keeps it, see [Measure the RPO](objectives.md#measure-the-rpo) | |
 
-A probe outside its tolerance is a failed step, with the error `the output
-is outside the tolerance`. What that does depends on where the probe is:
+A probe outside its tolerance fails with `the output is outside the
+tolerance`:
 
 | The probe is in | The run |
 |---|---|
@@ -201,9 +185,8 @@ is outside the tolerance`. What that does depends on where the probe is:
 | The hypothesis, after the method | ends `deviated` |
 | The rollbacks | counts a failed rollback |
 
-A failed action in the method ends the run `failed`: the fault was not
-applied as written. The steps after it still run, and so does the steady
-state after the method.
+A failed action in the method ends the run `failed`, yet the steps after
+it and the steady state after the method still run.
 
 ## Guards and controls
 
@@ -213,8 +196,7 @@ state after the method.
 | `probe` | step | Read once a second while the method runs. It must have a tolerance: the safe range | |
 | `min_breaches` | number | How many reads in a row outside the tolerance stop the run. Default 1, at least 1 | `3` |
 
-When a guard breaches, the run stops the method, runs the rollbacks and
-ends `halted`.
+A breach stops the method, runs the rollbacks and ends the run `halted`.
 
 | Control field | Type | What it means |
 |---|---|---|
@@ -256,18 +238,17 @@ method[1]:
       arguments[2]: "restart", "checkout-cache-1"
 ```
 
-The events of a control, in order: `before_experiment`,
-`before_hypothesis`, `after_hypothesis`, `before_method`,
-`before_activity`, `after_activity`, `after_method`, `before_rollback`,
-`after_rollback` and `after_experiment`.
+Events, in order: `before_experiment`, `before_hypothesis`,
+`after_hypothesis`, `before_method`, `before_activity`, `after_activity`,
+`after_method`, `before_rollback`, `after_rollback`, `after_experiment`.
 
 | Provider of the control | Gets the event as | Gets the step name (at `before_activity`, `after_activity`) as |
 |---|---|---|
 | `process` | `TUMULT_CONTROL_EVENT` | `TUMULT_CONTROL_ACTIVITY` |
 | `script` or `native` | the argument `control_event` | the argument `control_activity` |
 
-A value the file sets for one of these names wins. A control that fails is
-logged, and the run goes on.
+A value the file sets for these names wins. A failing control is logged
+and the run goes on.
 
 ## Rollbacks
 
@@ -279,12 +260,11 @@ logged, and the run goes on.
 | `always` | After every run |
 | `never` | Never |
 
-An aborted run started no fault, yet its rollbacks run. So write rollbacks
-that are safe to run on a healthy system.
+An aborted run started no fault, yet its rollbacks run: make them safe on
+a healthy system.
 
 ## Objectives
 
-`nfr`, `rto_target_s` and `rpo_target_s` set the numbers a run must meet.
 Each entry of `nfr`:
 
 | Field | Type | What it means | Example |
@@ -299,14 +279,13 @@ Each entry of `nfr`:
 | `description` | text | | |
 | `slo` | text | The id of an SLO the objective checks | `api-worker-job-status-availability` |
 
-An objective whose metric the run did not measure is `inconclusive`, never
-met. The metrics and verdicts are in [Objectives](objectives.md).
+An objective whose metric was not measured is `inconclusive`. See
+[Objectives](objectives.md).
 
 ## The estimate
 
-The `estimate` block is your guess before the run. After the run, Tumult
-compares it with what the run measured and writes the result to `analysis`
-in the journal.
+Your guess before the run. Tumult compares it with what the run measured,
+in `analysis` of the journal.
 
 | Field | Type | Judged | Example |
 |---|---|---|---|
@@ -325,7 +304,6 @@ estimate:
   confidence: medium
 ```
 
-The run measured one of three outcomes:
 
 ```mermaid
 flowchart LR
@@ -345,7 +323,7 @@ flowchart LR
 | `estimate_recovery_delta_s` | The measured RTO minus `expected_recovery_s`. Above 0 means slower than you guessed. Empty when the run measured no RTO |
 | `estimate_data_loss_correct` | Whether `expected_data_loss` is what the run measured: data is lost when the measured RPO is above 0. Empty when the run measured no RPO |
 
-Worked example, the payday failover of the resilience lab GameDay:
+The payday failover of the resilience lab GameDay:
 
 | | Value |
 |---|---|
@@ -354,9 +332,8 @@ Worked example, the payday failover of the resilience lab GameDay:
 | `estimate_accuracy` | `recovered` is `recovered`: `1` |
 | `estimate_recovery_delta_s` | 10.43 minus 15 = `-4.57`: 4.57 s faster than the guess |
 
-The HTML report shows the result under **Analysis**. The lake keeps
-`estimate_accuracy` in `experiments`, and
-`tumult trend <journals> --metric estimate_accuracy` follows it over runs.
+The lake keeps `estimate_accuracy` in `experiments`;
+`tumult trend <journals> --metric estimate_accuracy` follows it.
 
 ## Regulatory block
 
@@ -371,9 +348,6 @@ See [Regulatory mapping](../regulatory-mapping.md#tag-an-experiment).
 
 ## Plan scenarios
 
-A DR or continuity test can name the plan scenarios of the DORA ICT risk
-RTS (2024/1774) it tests. The DORA score tracks them for each critical or
-important function.
 
 ```toon
 regulatory:
@@ -385,14 +359,12 @@ regulatory:
   scenarios[2]: premises_loss,power_outage
 ```
 
-`tumult validate` refuses an id that is not a plan scenario and names the
-nearest one. The lake keeps the scenarios with the run. The ids, and the
-rows they count for, are in [Plan scenarios](dora-score.md#plan-scenarios).
+`tumult validate` refuses an unknown id and names the nearest one. The
+ids: [Plan scenarios](dora-score.md#plan-scenarios).
 
 ## What a run writes
 
-A run of the small experiment above writes a journal. Its start, cut
-short:
+The journal of a recorded run of the small experiment, cut short:
 
 ```toon
 experiment_title: Container pause — verify a paused service recovers when unpaused
@@ -415,12 +387,8 @@ probe_samples[2]{probe,phase,ts_ns,duration_ms,ok}:
   "redis-ping",post,1794852712511385054,40,true
 ```
 
-The run `completed`, so with the default strategy `on-deviation` its
-rollback `ensure-unpaused` did not run: `rollback_results` is empty. The
-probe read during the pause failed (`ok: false`) and the read after it
-passed.
-
-When the journal is stored, the lake keeps it like this:
+The run `completed`, so `on-deviation` skipped the rollback. The read
+during the pause failed (`ok: false`); the read after passed.
 
 | File or journal | Lake table | Rows from this run |
 |---|---|---|
@@ -433,8 +401,7 @@ When the journal is stored, the lake keeps it like this:
 
 ## Write it in the web UI
 
-The **Author** page builds the file for you from a fault of the plugin
-catalog, then validates and registers it.
+The **Author** page builds, validates and registers the file.
 
 ![The Author page with the generated TOON](../images/3.0/screenshots/author-new.png)
 
