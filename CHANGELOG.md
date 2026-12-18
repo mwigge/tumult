@@ -36,6 +36,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - The approval of a tier T3 run that a person asked for works. It answered 422 for every such run, so only break-glass could start one.
 - A run whose approval came while the run queue was full starts with the next **Approve** of the same person.
 - An approval whose request was rejected, used or expired in the meantime answers 409 with the reason. It answered 200 with the state `pending_approval`.
+- `k6-stop` checks on every system that the process of its PID file is k6 before it stops it. On macOS it stopped whatever process had that id.
 
 ### Security
 
