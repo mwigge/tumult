@@ -619,7 +619,10 @@ fn a_policy_file_keeps_the_bundled_folders_by_their_canonical_path() {
 
     let policy = ToolPolicy::load_first(
         &[path],
-        vec![dir.path().join(".").join("plugins"), dir.path().join("not-there")],
+        vec![
+            dir.path().join(".").join("plugins"),
+            dir.path().join("not-there"),
+        ],
     )
     .unwrap();
 

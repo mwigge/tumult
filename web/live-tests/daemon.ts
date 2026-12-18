@@ -1,6 +1,6 @@
 // A real daemon for the tests of Krönika: `tumultd` with a home and a lake
 // of its own, on ports of the loopback that are free.
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -56,6 +56,8 @@ export async function startDaemon(
         cwd: home,
         env: env({
             TUMULT_LAKE_PATH: join(home, 'lake.duckdb'),
+            // The operator names the tool policy of the home; allowSteps writes it.
+            TUMULT_TOOL_POLICY: join(home, '.tumult', 'tools.toon'),
             KRONIKA_OTLP_GRPC_ADDR: `127.0.0.1:${grpc}`,
             KRONIKA_OTLP_HTTP_ADDR: `127.0.0.1:${http}`,
             ...settings,
@@ -76,4 +78,18 @@ export async function startDaemon(
         )
         .toBe(200);
     return { home, base, env, stop: () => void child.kill('SIGTERM') };
+}
+
+/** Allow the named process steps of `file` in the home, as its admin does:
+    `tumult tools allow-step` writes the exact entry of each step to the tool
+    policy of the home. The CLI and the daemon both run under that file. */
+export function allowSteps(daemon: Daemon, file: string, activities: string[]): void {
+    for (const activity of activities) {
+        const done = spawnSync(binary('TUMULT_BIN'), ['tools', 'allow-step', file, activity], {
+            cwd: daemon.home,
+            env: daemon.env(),
+            encoding: 'utf8',
+        });
+        expect(done.status, done.stderr).toBe(0);
+    }
 }

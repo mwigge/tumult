@@ -11,7 +11,7 @@ import type { Page } from '@playwright/test';
 
 import { seconds } from '../src/lib/dr';
 import type { DrView } from '../src/lib/types';
-import { binary, startDaemon } from './daemon';
+import { allowSteps, binary, startDaemon } from './daemon';
 import type { Daemon } from './daemon';
 
 const DAY_MS = 86_400_000;
@@ -78,6 +78,7 @@ let daemon: Daemon;
 /** A real run of `toon`, handed to the daemon; its journal as it printed it. */
 function run(name: string, toon: string): Journal {
     writeFileSync(join(daemon.home, `${name}.toon`), toon);
+    allowSteps(daemon, `${name}.toon`, ['ledger', 'fail over']);
     const done = spawnSync(
         binary('TUMULT_BIN'),
         [

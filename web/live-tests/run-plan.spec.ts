@@ -6,7 +6,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 
-import { startDaemon } from './daemon';
+import { allowSteps, startDaemon } from './daemon';
 import type { Daemon } from './daemon';
 
 const NOTE = 'one state file in the home of the daemon';
@@ -65,6 +65,8 @@ async function post(path: string, body: unknown): Promise<Record<string, unknown
 test.beforeAll(async () => {
     daemon = await startDaemon();
     writeFileSync(join(daemon.home, 'state'), 'ok\n');
+    writeFileSync(join(daemon.home, 'experiment.toon'), EXPERIMENT);
+    allowSteps(daemon, 'experiment.toon', ['state', 'break', 'heal']);
     const definition = await post('/api/runs/validate', { toon: EXPERIMENT });
     expect(definition).toMatchObject({ valid: true });
     const asked = await post('/api/runs', {

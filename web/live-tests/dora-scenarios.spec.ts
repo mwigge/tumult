@@ -8,7 +8,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 
-import { binary, startDaemon } from './daemon';
+import { allowSteps, binary, startDaemon } from './daemon';
 import type { Daemon } from './daemon';
 
 // A firm under the simplified framework with one critical function.
@@ -87,6 +87,7 @@ test.afterAll(() => {
 
 function tumult(args: string[], file: string, scenarios: string) {
     writeFileSync(join(daemon.home, file), experiment(scenarios));
+    if (file === 'tagged.toon') allowSteps(daemon, file, ['state', 'look']);
     return spawnSync(binary('TUMULT_BIN'), [...args, file], {
         cwd: daemon.home,
         env: daemon.env({ TUMULT_DAEMON_URL: daemon.base }),

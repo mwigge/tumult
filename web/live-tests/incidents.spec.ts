@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { expect, test } from '@playwright/test';
 
 import type { Incident, IncidentList } from '../src/lib/types';
-import { binary, startDaemon } from './daemon';
+import { allowSteps, binary, startDaemon } from './daemon';
 import type { Daemon } from './daemon';
 
 const DEMO = fileURLToPath(new URL('../../demo/kronika/', import.meta.url));
@@ -122,6 +122,7 @@ test('the demo incident imports, and its page shows its late report and its text
 
 test('a passing run of the linked test closes the incident', async ({ page }) => {
     writeFileSync(join(daemon.home, 'linked.toon'), linkedTest);
+    allowSteps(daemon, 'linked.toon', ['state', 'look']);
     const run = spawnSync(binary('TUMULT_BIN'), ['run', 'linked.toon'], {
         cwd: daemon.home,
         env: daemon.env({ TUMULT_DAEMON_URL: daemon.base }),
