@@ -51,6 +51,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - A run whose approval came while the run queue was full starts with the next **Approve** of the same person.
 - An approval whose request was rejected, used or expired in the meantime answers 409 with the reason. It answered 200 with the state `pending_approval`.
 - `k6-stop` checks on every system that the process of its PID file is k6 before it stops it. On macOS it stopped whatever process had that id.
+- CI: the code scan runs again. Both CodeQL steps use the same version, and Dependabot now moves them together.
 
 ### Security
 
