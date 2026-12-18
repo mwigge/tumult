@@ -143,6 +143,16 @@ pub(super) async fn process(item: WorkItem, shared: &Shared, factory: &ExecutorF
     // evidence says why the test ran then. A run is never held for it here.
     let advice = advice_at_start(&shared.db_path, &experiment, &run_id);
 
+    // The tool policy judges the whole plan, its values filled in, before
+    // the durable start: a refused run ends failed, with nothing to roll
+    // back.
+    // The runner judges it again and records the policy in the journal.
+    let executor = factory(injected_env);
+    if let Err(error) = executor.clear_plan(&experiment) {
+        record_failure(ingest, &run_id, &error).await;
+        return;
+    }
+
     let plan_json = match serde_json::to_string(&plan) {
         Ok(json) => json,
         Err(error) => {
@@ -168,7 +178,6 @@ pub(super) async fn process(item: WorkItem, shared: &Shared, factory: &ExecutorF
     }
     crate::daemon_metrics::run_started();
 
-    let executor = factory(injected_env);
     let controls = build_controls(&experiment, &executor);
     let config = RunConfig {
         cancellation_token: Some(token.clone()),

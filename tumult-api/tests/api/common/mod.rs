@@ -559,8 +559,17 @@ async fn spawn_server_with_factory(factory: tumult_ingest::runs::ExecutorFactory
 /// A server whose runs go through the executor of the daemon: every step is
 /// a real process. `definitions` are the experiments its policy lets run.
 pub async fn spawn_server_with_real_executor(definitions: &[&str]) -> TestServer {
+    // The tool policy of the operator allows the process steps of each
+    // definition exactly.
+    let folder = tempfile::tempdir().expect("temp dir");
+    let providers: Vec<tumult_core::types::Provider> = definitions
+        .iter()
+        .map(|definition| tumult_core::engine::parse_experiment(definition).expect("a definition"))
+        .flat_map(|experiment| tumult_test_utils::providers_of(&experiment))
+        .collect();
+    let policy = tumult_test_utils::tool_policy_allowing(folder.path(), &providers);
     let factory: tumult_ingest::runs::ExecutorFactory =
-        Arc::new(|env| Arc::new(tumult_exec::ProviderExecutor::with_injected_env(env)));
+        Arc::new(move |env| Arc::new(tumult_exec::ProviderExecutor::new(policy.clone(), env)));
     spawn(factory, ORG_YAML, definitions, |state| state).await
 }
 

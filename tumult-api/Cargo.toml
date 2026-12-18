@@ -50,6 +50,7 @@ tumult-exec = { path = "../tumult-exec" }
 # `EnvGuard` for the tests that read configuration from the environment,
 # and the recording of real runs.
 tumult-test-utils = { path = "../tumult-test-utils", default-features = false, features = [
+    "builders",
     "recorded",
     "sql-corpus",
 ] }

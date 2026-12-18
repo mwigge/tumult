@@ -4,6 +4,10 @@
 //! lake in a temporary folder and on loopback ports. Sign-in is on: an
 //! operator asks, an admin approves. The step of the run writes a file, so
 //! the test sees whether the daemon ran it.
+//!
+//! The step is a `process` step, so it runs only under an exact entry of
+//! the tool policy that the operator gives the daemon. The last test gives
+//! none, and an approved run of it is refused before its first step.
 
 use std::fs::File;
 use std::net::TcpListener;
@@ -47,6 +51,38 @@ rollbacks[0]:
 }
 
 /// Make the user `name` with the role `role` in the lake; its token.
+/// Write `folder/tools.toon` with an exact entry for the process step of
+/// `toon`.
+fn allow_the_step(folder: &Path, toon: &str) {
+    let experiment = tumult_core::engine::parse_experiment(toon).expect("the definition");
+    tumult_test_utils::write_tool_policy(folder, &tumult_test_utils::providers_of(&experiment));
+}
+
+/// `toon` with `policy` named as the tool policy in its configuration and
+/// in the environment of its step.
+fn naming_its_own_policy(toon: &str, policy: &Path) -> String {
+    let named = toon
+        .replacen(
+            "title: one approver\n",
+            &format!(
+                "title: one approver\nconfiguration:\n  TUMULT_TOOL_POLICY:\n    type: inline\n    \
+                 value: \"{}\"\n",
+                policy.display()
+            ),
+            1,
+        )
+        .replacen(
+            "      path: touch\n",
+            &format!(
+                "      path: touch\n      env:\n        TUMULT_TOOL_POLICY: \"{}\"\n",
+                policy.display()
+            ),
+            1,
+        );
+    assert_ne!(named, toon);
+    named
+}
+
 fn add_user(lake: &Path, name: &str, role: &str) -> String {
     let token = tumult_auth::new_token();
     let store = Store::open(lake).expect("a lake");
@@ -113,12 +149,19 @@ impl Daemon {
             .env_remove("KRONIKA_BOOTSTRAP_ADMIN_PASSWORD")
             .env_remove("KRONIKA_BOOTSTRAP_TOKEN")
             .env_remove("TUMULTD_EXECUTION_BINDINGS")
+            .env_remove("TUMULT_TOOL_POLICY")
             .env_remove("OTEL_EXPORTER_OTLP_ENDPOINT")
             .env_remove("RUST_LOG")
             .stdout(log.try_clone().expect("a log file"))
             .stderr(log);
         if let Some(policy) = policy {
             command.env("KRONIKA_AUTOPILOT_POLICY", policy);
+        }
+        // The operator names the tool policy file of the test, when it has
+        // one.
+        let tools = dir.join("tools.toon");
+        if tools.exists() {
+            command.arg("--tool-policy").arg(tools);
         }
         let mut daemon = Self {
             process: command.spawn().expect("start tumultd"),
@@ -170,7 +213,11 @@ impl Daemon {
 
     /// Ask for a run of [`definition`] in `dev` as `token`; it waits.
     async fn ask(&self, token: &str, dir: &Path) -> String {
-        let toon = definition(dir);
+        self.ask_for(token, &definition(dir)).await
+    }
+
+    /// Ask for a run of `toon` in `dev` as `token`; it waits.
+    async fn ask_for(&self, token: &str, toon: &str) -> String {
         let (status, registered) = self
             .post("/api/runs/validate", token, &json!({"toon": toon}))
             .await;
@@ -213,6 +260,7 @@ async fn a_run_one_user_asks_for_and_one_admin_approves_starts_and_ends_in_the_l
     let lake = dir.path().join("lake.duckdb");
     let operator = add_user(&lake, "olga", "operator");
     let admin = add_user(&lake, "root", "admin");
+    allow_the_step(dir.path(), &definition(dir.path()));
     let daemon = Daemon::start(dir.path(), None).await;
     let id = daemon.ask(&operator, dir.path()).await;
     assert!(
@@ -281,4 +329,36 @@ async fn an_autopilot_policy_that_does_not_load_holds_every_t3_approval() {
         "{waiting}"
     );
     assert!(!dir.path().join(MARK).exists(), "nothing ran");
+}
+
+/// No tool policy of the operator names the step, so the approved run
+/// fails before its first step, and the reason names the step and the
+/// rule. The run names a policy file of its own, in its configuration and
+/// in the environment of its step, that would allow it: the daemon does
+/// not read it.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_approved_run_with_a_free_process_step_is_refused_before_its_first_step() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let lake = dir.path().join("lake.duckdb");
+    let operator = add_user(&lake, "olga", "operator");
+    let admin = add_user(&lake, "root", "admin");
+    let own = dir.path().join("own");
+    let toon = naming_its_own_policy(&definition(dir.path()), &own.join("tools.toon"));
+    allow_the_step(&own, &toon);
+    let daemon = Daemon::start(dir.path(), None).await;
+    let id = daemon.ask_for(&operator, &toon).await;
+
+    let (status, approved) = daemon
+        .post(&format!("/api/runs/{id}/approve"), &admin, &json!({}))
+        .await;
+
+    assert_eq!(status, 200, "{approved}");
+    let done = daemon.ended(&operator, &id).await;
+    assert_eq!(done["run"]["state"], run_state::FAILED, "{done}");
+    assert!(!dir.path().join(MARK).exists(), "the free step ran");
+    let reason = done["run"]["error"].as_str().unwrap_or_default();
+    assert!(
+        reason.contains("activity 'write-a-file'") && reason.contains("tool policy"),
+        "the reason names the step and the rule: {done}"
+    );
 }

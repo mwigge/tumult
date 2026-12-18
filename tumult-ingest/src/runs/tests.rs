@@ -2037,10 +2037,15 @@ fn real_check(plugins: PathBuf) -> RunCheck {
     })
 }
 
-/// A queue with the real providers and `check`.
-fn real_queue(fx: &Fixture, check: RunCheck) -> RunQueue {
-    let factory: ExecutorFactory = Arc::new(|env| {
-        Arc::new(tumult_exec::ProviderExecutor::with_injected_env(env)) as Arc<dyn ActivityExecutor>
+/// A queue with the real providers and `check`, under a tool policy file
+/// that allows the `process` steps of `allowed` exactly.
+fn real_queue(fx: &Fixture, check: RunCheck, allowed: &str) -> RunQueue {
+    let folder = fx.db_path.parent().unwrap().join("policy");
+    let experiment = tumult_core::engine::parse_experiment(allowed).unwrap();
+    let policy = tumult_test_utils::tool_policy_for(&folder, &experiment);
+    let factory: ExecutorFactory = Arc::new(move |env| {
+        Arc::new(tumult_exec::ProviderExecutor::new(policy.clone(), env))
+            as Arc<dyn ActivityExecutor>
     });
     RunQueue::spawn_with_check(
         fx.ingest.clone(),
@@ -2078,11 +2083,12 @@ async fn a_queued_run_whose_script_is_not_in_its_plugin_folder_fails_with_the_ch
     let dir = fx.db_path.parent().unwrap().to_path_buf();
     let plugins = plugin_without_its_script(&dir);
     let marker = dir.join("first-step-ran");
-    let queue = real_queue(&fx, real_check(plugins.clone()));
     let fault = "      type: script\n      plugin: lab-target\n      function: vanish\n";
+    let definition = touch_then(&marker, fault);
+    let queue = real_queue(&fx, real_check(plugins.clone()), &definition);
 
     let run_id = queue
-        .enqueue(checked_request(touch_then(&marker, fault)), None)
+        .enqueue(checked_request(definition), None)
         .await
         .unwrap();
 
@@ -2104,16 +2110,50 @@ async fn a_queued_run_that_passes_the_check_runs_its_steps() {
     let fx = fixture().await;
     let dir = fx.db_path.parent().unwrap().to_path_buf();
     let marker = dir.join("first-step-ran");
-    let queue = real_queue(&fx, real_check(plugin_without_its_script(&dir)));
     let fault = "      type: process\n      path: \"true\"\n";
+    let definition = touch_then(&marker, fault);
+    let queue = real_queue(
+        &fx,
+        real_check(plugin_without_its_script(&dir)),
+        &definition,
+    );
+
+    let run_id = queue
+        .enqueue(checked_request(definition), None)
+        .await
+        .unwrap();
+
+    assert_eq!(await_terminal(&fx, &run_id).await, run_state::PASSED);
+    assert!(marker.exists(), "the first step did not run");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_queued_run_with_a_free_process_step_fails_before_its_durable_start() {
+    let fx = fixture().await;
+    let dir = fx.db_path.parent().unwrap().to_path_buf();
+    let marker = dir.join("first-step-ran");
+    let fault = "      type: process\n      path: \"true\"\n";
+    // The policy allows the fault, not the first step.
+    let queue = real_queue(
+        &fx,
+        real_check(plugin_without_its_script(&dir)),
+        &format!("title: the fault only\nmethod[1]:\n  - name: fault\n    activity_type: action\n    provider:\n{fault}"),
+    );
 
     let run_id = queue
         .enqueue(checked_request(touch_then(&marker, fault)), None)
         .await
         .unwrap();
 
-    assert_eq!(await_terminal(&fx, &run_id).await, run_state::PASSED);
-    assert!(marker.exists(), "the first step did not run");
+    assert_eq!(await_terminal(&fx, &run_id).await, run_state::FAILED);
+    assert_eq!(
+        run_row(&fx, &run_id)["error"],
+        "1 step is refused by the tool policy:\n  activity 'first': a process step runs only \
+         under an exact allow_steps entry of the tool policy\n\
+         An admin allows one exact process step with: tumult tools allow-step \
+         <experiment file> <activity name>"
+    );
+    assert!(!marker.exists(), "the first step ran");
 }
 
 #[tokio::test]

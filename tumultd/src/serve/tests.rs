@@ -594,9 +594,10 @@ fn daemon() -> Daemon {
     let db = dir.path().join("lake.duckdb");
     let store = tumult_lake::Store::open(&db).unwrap();
     let (ingest, writer) = tumult_ingest::IngestWriter::spawn(store.writer().unwrap(), 16);
-    let factory: tumult_ingest::runs::ExecutorFactory = std::sync::Arc::new(|env| {
-        std::sync::Arc::new(tumult_exec::ProviderExecutor::with_injected_env(env))
-    });
+    // The tool policy of the operator, when the test names one.
+    let reader = super::tool_policy_reader(None);
+    let factory: tumult_ingest::runs::ExecutorFactory =
+        std::sync::Arc::new(move |env| tumult_exec::for_service(&reader, env));
     let run_queue = tumult_ingest::RunQueue::spawn(
         ingest.clone(),
         db,
@@ -1383,7 +1384,7 @@ fn the_run_check_reads_the_plugin_folders_each_time() {
          type: script\n      plugin: lab-target\n      function: take-down\n",
     )
     .unwrap();
-    let check = super::run_check();
+    let check = super::run_check(super::tool_policy_reader(None));
     let no_vars = std::collections::HashMap::new();
 
     let refused = check(&experiment, &no_vars).unwrap_err();

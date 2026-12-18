@@ -299,14 +299,58 @@ struct Bound {
     http: Option<tokio::net::TcpListener>,
 }
 
-pub(crate) async fn serve() -> Result<()> {
-    serve_on(Bound::default()).await
+/// Serve, under the tool policy file of the operator `tool_policy`, else
+/// the one `TUMULT_TOOL_POLICY` names. `/etc/tumult/tools.toon` comes first.
+pub(crate) async fn serve(tool_policy: Option<std::path::PathBuf>) -> Result<()> {
+    serve_with(Bound::default(), tool_policy_reader(tool_policy)).await
+}
+
+/// Who reads the tool policy of the daemon: the system file, then the file
+/// of the operator, given as `flag` or in `TUMULT_TOOL_POLICY`. Nothing a
+/// run sends names the file.
+fn tool_policy_reader(flag: Option<std::path::PathBuf>) -> tumult_core::tool_policy::Reader {
+    let operator = flag.or_else(|| {
+        std::env::var_os(tumult_core::tool_policy::POLICY_VARIABLE)
+            .filter(|path| !path.is_empty())
+            .map(std::path::PathBuf::from)
+    });
+    tumult_core::tool_policy::Reader::Service { operator }
+}
+
+/// Say at the start which tool policy the runs of the daemon use. A file
+/// that can not be taken refuses each run; the daemon still serves.
+fn announce_tool_policy(reader: &tumult_core::tool_policy::Reader) {
+    match tumult_core::tool_policy::ToolPolicy::load(reader) {
+        Ok(policy) => match (policy.path(), policy.digest()) {
+            (Some(path), Some(digest)) => tracing::info!(
+                name: "tool_policy.loaded",
+                { tool_policy.path = %path.display(), tool_policy.digest = %digest },
+                "runs use the tools Tumult provides and the entries of this policy file"
+            ),
+            _ => tracing::info!(
+                name: "tool_policy.none",
+                "no tool policy file; runs use only the tools Tumult provides"
+            ),
+        },
+        Err(error) => tracing::error!(
+            name: "tool_policy.not_taken",
+            { error.message = %error },
+            "the tool policy file was not taken; every run is refused until it is fixed"
+        ),
+    }
+}
+
+/// [`serve`], on the listeners in `bound`, with the tool policy file of
+/// `TUMULT_TOOL_POLICY`.
+#[cfg(test)]
+async fn serve_on(bound: Bound) -> Result<()> {
+    serve_with(bound, tool_policy_reader(None)).await
 }
 
 /// [`serve`], on the listeners in `bound`. Each one must be bound to its
 /// configured address: the daemon exports its own telemetry to the
 /// configured gRPC address.
-async fn serve_on(bound: Bound) -> Result<()> {
+async fn serve_with(bound: Bound, tool_policy: tumult_core::tool_policy::Reader) -> Result<()> {
     let config = Config::from_env().map_err(anyhow::Error::msg)?;
     // Fail-closed: refuse a token-less OTLP ingest on a network interface.
     config.ensure_ingest_auth().map_err(anyhow::Error::msg)?;
@@ -401,10 +445,13 @@ async fn serve_on(bound: Bound) -> Result<()> {
     let ingest = ingest.with_entity_events(entities);
 
     // The run queue's executor: the CLI's providers with the run's
-    // resolved TUMULT_CONFIG_* / TUMULT_SECRET_* environment injected.
-    let run_factory: tumult_ingest::runs::ExecutorFactory = std::sync::Arc::new(|env| {
-        std::sync::Arc::new(tumult_exec::ProviderExecutor::with_injected_env(env))
-    });
+    // resolved TUMULT_CONFIG_* / TUMULT_SECRET_* environment injected,
+    // under the tool policy, read again for each run.
+    announce_tool_policy(&tool_policy);
+    let run_factory: tumult_ingest::runs::ExecutorFactory = {
+        let reader = tool_policy.clone();
+        std::sync::Arc::new(move |env| tumult_exec::for_service(&reader, env))
+    };
 
     // Reconcile runs left active by a previous process lifetime (crash,
     // kill -9) before accepting traffic: mark orphaned, attempt rollbacks,
@@ -428,7 +475,7 @@ async fn serve_on(bound: Bound) -> Result<()> {
         config.db_path.clone(),
         tumult_ingest::RunQueueConfig::from_env(),
         run_factory,
-        run_check(),
+        run_check(tool_policy),
     );
 
     // OTLP/gRPC server (tumult exporter target) — TLS when configured.
@@ -699,11 +746,14 @@ fn entity_events(config: &Config) -> Option<tumult_ingest::EntityEvents> {
 }
 
 /// The check of the run queue: every check of `tumult run`, with the plugins
-/// this daemon finds when the run is dispatched. A plugin removed after a
-/// schedule was stored fails the run of its next fire.
-fn run_check() -> tumult_ingest::runs::RunCheck {
-    std::sync::Arc::new(|experiment, vars| {
-        let discovery = tumult_plugin::discovery::discover_all_report();
+/// the tool policy of `reader` lets a run use when the run is dispatched. A
+/// plugin removed after a schedule was stored fails the run of its next
+/// fire.
+fn run_check(reader: tumult_core::tool_policy::Reader) -> tumult_ingest::runs::RunCheck {
+    std::sync::Arc::new(move |experiment, vars| {
+        let policy =
+            tumult_core::tool_policy::ToolPolicy::load(&reader).map_err(|e| e.to_string())?;
+        let discovery = tumult_exec::policy::plugins_of(&policy);
         for warning in &discovery.warnings {
             tracing::warn!(
                 name: "runs.plugin_discovery.warning",

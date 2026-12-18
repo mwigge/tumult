@@ -88,7 +88,13 @@ struct Cli {
 #[derive(Subcommand)]
 enum Command {
     /// Run the ingest daemon (default when no subcommand is given).
-    Serve,
+    Serve {
+        /// The tool policy file of the operator: what a run may start
+        /// besides the tools Tumult provides. /etc/tumult/tools.toon comes
+        /// first. Without the flag, TUMULT_TOOL_POLICY names the file.
+        #[arg(long, value_name = "FILE")]
+        tool_policy: Option<PathBuf>,
+    },
     /// Manually import a CSV or tumult journal JSON file into the store.
     Import {
         /// Path to the file to import.
@@ -179,8 +185,8 @@ fn run_to_exit<F: std::future::Future>(
 }
 
 async fn run(cli: Cli) -> Result<()> {
-    match cli.command.unwrap_or(Command::Serve) {
-        Command::Serve => serve::serve().await,
+    match cli.command.unwrap_or(Command::Serve { tool_policy: None }) {
+        Command::Serve { tool_policy } => serve::serve(tool_policy).await,
         Command::Import { file, label } => admin::import(file, label),
         Command::Report { metric, dr, out } => match (metric, out) {
             (Some(metric), out) => reports::report(metric, out),
