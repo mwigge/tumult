@@ -693,6 +693,32 @@ fn allow_step_keeps_the_mode_of_a_policy_file_and_says_who_owns_a_new_system_fil
         "{said}"
     );
     assert!(said.contains(&format!("uid {}", own_uid(&lab))), "{said}");
+
+    // Written again, the system file is no longer new.
+    let other = writes_a_file(&lab.path(""))
+        .replace("write-a-file", "write-it-again")
+        .replace(MARK, "another-mark");
+    std::fs::write(lab.path("again.toon"), other).expect("experiment");
+    let again = lab
+        .command(&[
+            "tools",
+            "allow-step",
+            "again.toon",
+            "write-it-again",
+            "--policy",
+            system.to_str().unwrap(),
+        ])
+        .env("USER", ADMIN)
+        .env("TUMULT_TEST_SYSTEM_POLICY", &system)
+        .output()
+        .expect("run tumult");
+    let said = String::from_utf8_lossy(&again.stdout);
+    assert!(again.status.success(), "{}", fatal_error(&again.stderr));
+    assert!(
+        said.contains("now allows activity 'write-it-again'"),
+        "{said}"
+    );
+    assert!(!said.contains("new system file"), "{said}");
 }
 
 /// allow-step never makes a file in a home of another user.
@@ -715,6 +741,23 @@ fn allow_step_makes_no_policy_file_in_the_home_of_another_user() {
     let said = fatal_error(&output.stderr);
     assert!(!output.status.success(), "{said}");
     assert!(said.contains("belongs to another user"), "{said}");
+
+    // A file that is there already is written again as it is.
+    let own = lab.path("own.toon");
+    std::fs::write(&own, "").expect("a policy file");
+    let output = lab
+        .command(&[
+            "tools",
+            "allow-step",
+            "experiment.toon",
+            "write-a-file",
+            "--policy",
+            own.to_str().unwrap(),
+        ])
+        .env("HOME", root_home)
+        .output()
+        .expect("run tumult");
+    assert!(output.status.success(), "{}", fatal_error(&output.stderr));
 }
 
 /// An SSH step gets an `allow_remote` entry with its user and its port.
@@ -739,7 +782,17 @@ rollbacks[0]:
 ";
     std::fs::write(lab.path("remote.toon"), remote).expect("experiment");
 
-    let (kept, said, error) = tumult(&lab, &["tools", "allow-step", "remote.toon", "uptime"]);
+    let (kept, said, error) = tumult(
+        &lab,
+        &[
+            "tools",
+            "allow-step",
+            "remote.toon",
+            "uptime",
+            "--reason",
+            "the load of the database",
+        ],
+    );
 
     assert!(kept, "{said}{error}");
     let file = tumult_core::tool_policy::PolicyFile::from_bytes(
@@ -759,4 +812,34 @@ rollbacks[0]:
         ("db-1.test", Some("ops"), Some(22), "uptime")
     );
     assert_eq!(entry.added_by.as_deref(), Some(ADMIN));
+    assert_eq!(entry.reason.as_deref(), Some("the load of the database"));
+
+    // The same step again adds no second entry; on another port it does.
+    let (kept, said, error) = tumult(&lab, &["tools", "allow-step", "remote.toon", "uptime"]);
+    assert!(kept, "{said}{error}");
+    assert!(said.contains("allows activity 'uptime' already"), "{said}");
+    let other_port = remote.replace(
+        "        command: uptime\n",
+        "        command: uptime\n        port: 2222\n",
+    );
+    std::fs::write(lab.path("port.toon"), other_port).expect("experiment");
+    let (kept, said, error) = tumult(&lab, &["tools", "allow-step", "port.toon", "uptime"]);
+    assert!(kept, "{said}{error}");
+    let file = tumult_core::tool_policy::PolicyFile::from_bytes(
+        &std::fs::read(lab.path(".tumult/tools.toon")).unwrap(),
+    )
+    .unwrap();
+    let ports: Vec<_> = file.allow_remote.iter().map(|entry| entry.port).collect();
+    assert_eq!(ports, [Some(22), Some(2222)]);
+
+    // Another function of the plugin, or another plugin, needs no entry.
+    for (plugin, function) in [("tumult-ssh", "upload"), ("tumult-other", "execute")] {
+        let toon = remote
+            .replace("plugin: tumult-ssh", &format!("plugin: {plugin}"))
+            .replace("function: execute", &format!("function: {function}"));
+        std::fs::write(lab.path("native.toon"), toon).expect("experiment");
+        let (kept, said, error) = tumult(&lab, &["tools", "allow-step", "native.toon", "uptime"]);
+        assert!(!kept, "{plugin} {function}: {said}");
+        assert!(error.contains("needs no entry"), "{error}");
+    }
 }

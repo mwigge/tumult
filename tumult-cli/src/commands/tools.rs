@@ -158,13 +158,13 @@ fn placeholders(text: &str) -> Vec<&str> {
     while let Some(at) = rest.find("${") {
         let escaped = rest[..at].ends_with('$');
         let after = &rest[at + 2..];
-        let Some(end) = after.find('}') else {
+        let Some((name, tail)) = after.split_once('}') else {
             break;
         };
         if !escaped {
-            names.push(&after[..end]);
+            names.push(name);
         }
-        rest = &after[end + 1..];
+        rest = tail;
     }
     names
 }
