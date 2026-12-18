@@ -18,25 +18,29 @@ the peers your services really call.
 ## Declare your functions
 
 The org file is `KRONIKA_ORG_FILE`, or `org.yaml` next to the lake file.
-This is the critical function of the demo, from `demo/kronika/org.yaml`:
+This whole file passes `tumult org check`. It is the critical function of
+the demo:
 
 ```yaml
 legal_entities:
   - lei: 529900T8BM49AURSDO55
     name: Demo Firm
-    profile: simplified          # full or simplified
+    profile: simplified        # full or simplified
+nodes:                         # the org units a function may name
+  - {name: platform, kind: domain}
+  - {name: compute, parent: platform}
 functions:
-  - id: cif-0001                 # the ict.entity.id your telemetry carries
+  - id: cif-0001               # the ict.entity.id your telemetry carries
     name: Order processing
-    lei: 529900T8BM49AURSDO55
-    tier: critical               # critical, important or other
+    tier: critical             # critical, important or other
     licensed_activities: [payment-services]
-    impact: high                 # low, medium, high or not_assessed
-    reasons: Customers cannot pay for their orders while it is down.
-    roi_code: F1
+    impact: high               # low, medium, high or not_assessed
+    roi_code: F1               # its code in your register of information
+    last_assessed: 2026-11-30  # the day of its last assessment
     org_unit: platform/compute
-    rto_s: 3600
-    services: ["api-worker*", order-archive, demo-postgres]
+    rto_s: 3600                # recovery time objective, in seconds
+    rpo_s: 3600                # recovery point objective, in seconds
+    services: ["api-worker*", order-archive]
 ```
 
 | Field | Type | What it means | Example |

@@ -76,8 +76,8 @@ coverage = (3 × 1 + 2 × 0.75 + 1.5 × 0) / (3 + 2 + 1.5) = 4.5 / 6.5 = 0.69
 
 **5. The level** reads five pillars and the gates. For this firm it is
 level 2 with an index of 3.60: the critical function needs 30 more days of
-restore evidence for level 3. See [Maturity and the testing
-year](dora-maturity.md).
+restore evidence for level 3. See
+[Maturity and the testing year](dora-maturity.md).
 
 <!-- Screenshot to come: docs/images/3.1.2/screenshots/dora-row-drawer.png, the evidence drawer of row Art. 40 of RTS 2024/1774 for Demo Firm: each function with its value, status and best record. -->
 
