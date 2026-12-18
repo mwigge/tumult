@@ -47,4 +47,8 @@ exclude_re = [
     # The default verdict of an executor on a plan is `Ok(None)`: the
     # mutant is the same code.
     "tumult-core/src/runner/mod\\.rs.*replace ActivityExecutor::clear_plan -> .* with Ok\\(None\\)",
+    # The game day of the MCP server gives the runner its tool policy for
+    # the load. The verdict on a load depends on the tool only, so the
+    # default policy gives the same verdict as any other.
+    "tumult-mcp/src/tools/gameday\\.rs.*delete field tool_policy from struct RunConfig expression in gameday_run",
 ]
