@@ -427,7 +427,8 @@ pub(super) fn read_guarded(path: &Path) -> Result<Option<Vec<u8>>, PolicyError> 
         return Err(unreadable(std::io::Error::other("it is not a file")));
     }
     guard_file(path, &metadata)?;
-    guard_folder(path, &link)?;
+    // A relative path is judged in the folder it names, the current one.
+    guard_folder(&std::path::absolute(path).map_err(unreadable)?, &link)?;
     guard_folder(&target, &metadata)?;
     let mut bytes = Vec::new();
     file.read_to_end(&mut bytes).map_err(unreadable)?;
@@ -454,16 +455,13 @@ fn guard_file(path: &Path, metadata: &std::fs::Metadata) -> Result<(), PolicyErr
     Ok(())
 }
 
-/// Refuse the file at `path`, with `metadata`, when others may write its
-/// folder.
+/// Refuse the file at the absolute `path`, with `metadata`, when others
+/// may write its folder.
 fn guard_folder(path: &Path, metadata: &std::fs::Metadata) -> Result<(), PolicyError> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::{MetadataExt, PermissionsExt};
-        let folder = match path.parent() {
-            Some(folder) if !folder.as_os_str().is_empty() => folder,
-            _ => Path::new("."),
-        };
+        let folder = path.parent().unwrap_or(Path::new("/"));
         let folder_metadata =
             std::fs::metadata(folder).map_err(|error| PolicyError::Unreadable {
                 path: folder.to_path_buf(),
