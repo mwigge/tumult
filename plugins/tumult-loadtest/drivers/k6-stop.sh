@@ -33,37 +33,40 @@ case "${PID}" in
         ;;
 esac
 
-if [ "$(uname -s)" = "Linux" ]; then
-    if [ ! -d "/proc/${PID}" ]; then
-        echo "k6 process ${PID} already exited"
-        remove_pidfile
-        exit 0
-    fi
-    # Identity check: /proc/<pid>/cmdline must mention k6, otherwise the
-    # pidfile is stale (or planted) and the current holder of the PID is an
-    # unrelated process we must not signal.
-    if ! tr '\0' ' ' < "/proc/${PID}/cmdline" 2>/dev/null | grep -q "k6"; then
+if ! kill -0 "${PID}" 2>/dev/null; then
+    echo "k6 process ${PID} already exited"
+    remove_pidfile
+    exit 0
+fi
+# Identity check, on every system: the command line of the process must
+# mention k6, otherwise the pidfile is stale (or planted) and the current
+# holder of the PID is an unrelated process we must not signal. /proc where
+# there is one, else ps. A command line we cannot read refuses too.
+if [ -r "/proc/${PID}/cmdline" ]; then
+    COMMAND=$(tr '\0' ' ' < "/proc/${PID}/cmdline" 2>/dev/null || true)
+else
+    COMMAND=$(ps -p "${PID}" -o args= 2>/dev/null || true)
+fi
+case "${COMMAND}" in
+    *k6*) ;;
+    *)
         echo "warning: PID ${PID} from ${PIDFILE} is not a k6 process; refusing to kill" >&2
         remove_pidfile
         exit 0
-    fi
-fi
+        ;;
+esac
 
+echo "stopping k6 (PID: ${PID})"
+kill -TERM "${PID}"
+# Wait up to 10 seconds for graceful shutdown
+i=0
+while [ "$i" -lt 10 ] && kill -0 "${PID}" 2>/dev/null; do
+    sleep 1
+    i=$((i + 1))
+done
 if kill -0 "${PID}" 2>/dev/null; then
-    echo "stopping k6 (PID: ${PID})"
-    kill -TERM "${PID}"
-    # Wait up to 10 seconds for graceful shutdown
-    i=0
-    while [ "$i" -lt 10 ] && kill -0 "${PID}" 2>/dev/null; do
-        sleep 1
-        i=$((i + 1))
-    done
-    if kill -0 "${PID}" 2>/dev/null; then
-        kill -KILL "${PID}" 2>/dev/null || true
-    fi
-    echo "k6 stopped"
-else
-    echo "k6 process ${PID} already exited"
+    kill -KILL "${PID}" 2>/dev/null || true
 fi
+echo "k6 stopped"
 
 remove_pidfile
