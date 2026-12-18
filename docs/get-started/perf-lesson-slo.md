@@ -14,6 +14,11 @@ does: pick the journey users care about, find its SLI with RED on your own
 baseline, and read the SLO file. Then 48 users buy at once, more than the
 shop holds, and `tumult slo check` says what the run did to the SLO.
 
+The same steps on your own system are in the series From SLI to DORA:
+[1. Pick an SLI](../sli-to-dora/1-pick-an-sli.md),
+[2. Set an SLO and its budget](../sli-to-dora/2-set-an-slo.md) and
+[4. Read the evidence](../sli-to-dora/4-read-the-evidence.md).
+
 ```mermaid
 flowchart LR
   accTitle: From a journey to what a run cost the SLO

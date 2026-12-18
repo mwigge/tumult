@@ -36,10 +36,9 @@ it opens this lesson.
 | The small test | 1 user buys for 20 seconds on build 1.5.0, with no fault. | room, care, protect, freeze, and no band |
 
 Both tests name the SLO `lab-checkout-availability` in an objective. Each
-sample of the probe `checkout` is one event of the SLO. The bands are
-those of [Test advice](../guides/slis-and-slos.md#test-advice): room allows
-chaos and load, care asks for a small blast radius, protect for safe tests
-only, and freeze for no fault at all.
+sample of the probe `checkout` is one event of the SLO. What each band
+allows is in [3. Test it](../sli-to-dora/3-test-it.md#the-test-advice),
+a step of [From SLI to DORA](../sli-to-dora/index.md).
 
 ## 1. Open the lesson
 
