@@ -51,6 +51,35 @@ impl DiscoveryReport {
     pub fn into_manifests(self) -> Vec<ScriptPluginManifest> {
         self.plugins.into_iter().map(|p| p.manifest).collect()
     }
+
+    /// Add the plugins and warnings of `other` after these.
+    pub fn extend(&mut self, other: Self) {
+        self.plugins.extend(other.plugins);
+        self.warnings.extend(other.warnings);
+    }
+
+    /// Keep the first plugin of each name; a shadowed copy warns. The same
+    /// folder found twice is one plugin, not a shadow: roots are canonical,
+    /// so equal roots are the same folder.
+    pub fn keep_first_of_each_name(&mut self) {
+        let mut seen: std::collections::HashMap<String, PathBuf> = std::collections::HashMap::new();
+        let mut unique = Vec::with_capacity(self.plugins.len());
+        for plugin in std::mem::take(&mut self.plugins) {
+            match seen.get(&plugin.manifest.name) {
+                None => {
+                    seen.insert(plugin.manifest.name.clone(), plugin.root.clone());
+                    unique.push(plugin);
+                }
+                Some(root) if *root == plugin.root => {}
+                Some(_) => self.warnings.push(format!(
+                    "plugin '{}' at {} ignored — shadowed by an earlier discovery path",
+                    plugin.manifest.name,
+                    plugin.root.display()
+                )),
+            }
+        }
+        self.plugins = unique;
+    }
 }
 
 /// Discover script plugins from a single directory.
@@ -129,6 +158,27 @@ pub fn discover_plugins_in_dir(dir: &Path) -> DiscoveryReport {
     report
         .plugins
         .sort_by(|a, b| a.manifest.name.cmp(&b.manifest.name));
+    report
+}
+
+/// The one script plugin whose `plugin.toon` is in `folder`. A folder
+/// without one, or with a manifest that does not parse, gives a warning.
+#[must_use]
+pub fn discover_plugin_folder(folder: &Path) -> DiscoveryReport {
+    let mut report = DiscoveryReport::default();
+    let root = match std::fs::canonicalize(folder) {
+        Ok(root) => root,
+        Err(e) => {
+            report
+                .warnings
+                .push(format!("skipping plugin folder {}: {e}", folder.display()));
+            return report;
+        }
+    };
+    match read_manifest(&root.join("plugin.toon")) {
+        Ok(manifest) => report.plugins.push(DiscoveredPlugin { root, manifest }),
+        Err(e) => report.warnings.push(e.to_string()),
+    }
     report
 }
 
@@ -229,26 +279,8 @@ pub fn discover_report_with_config(config: &PluginDiscoveryConfig) -> DiscoveryR
         report.warnings.extend(found.warnings);
     }
 
-    // Deduplicate by name (first found wins); a shadowed copy warns. The
-    // same folder found through two search paths is one plugin, not a
-    // shadow: roots are canonical, so equal roots are the same folder.
-    let mut seen: std::collections::HashMap<String, PathBuf> = std::collections::HashMap::new();
-    let mut unique = Vec::with_capacity(report.plugins.len());
-    for plugin in report.plugins {
-        match seen.get(&plugin.manifest.name) {
-            None => {
-                seen.insert(plugin.manifest.name.clone(), plugin.root.clone());
-                unique.push(plugin);
-            }
-            Some(root) if *root == plugin.root => {}
-            Some(_) => report.warnings.push(format!(
-                "plugin '{}' at {} ignored — shadowed by an earlier discovery path",
-                plugin.manifest.name,
-                plugin.root.display()
-            )),
-        }
-    }
-    report.plugins = unique;
+    // Deduplicate by name (first found wins); a shadowed copy warns.
+    report.keep_first_of_each_name();
     report
 }
 
@@ -356,6 +388,51 @@ mod tests {
             ours,
             ["discovery-test-from-home", "discovery-test-from-env"]
         );
+    }
+
+    // ── discover_plugin_folder ─────────────────────────────────
+
+    #[test]
+    fn a_plugin_folder_gives_its_one_plugin_and_a_folder_without_a_manifest_warns() {
+        let dir = TempDir::new().unwrap();
+        write_manifest(dir.path(), "own", &sample_manifest("acme-queue"));
+        fs::create_dir_all(dir.path().join("empty")).unwrap();
+
+        let found = discover_plugin_folder(&dir.path().join("own"));
+        let empty = discover_plugin_folder(&dir.path().join("empty"));
+
+        let names: Vec<&str> = found
+            .plugins
+            .iter()
+            .map(|p| p.manifest.name.as_str())
+            .collect();
+        assert_eq!(names, ["acme-queue"]);
+        assert_eq!(
+            found.plugins[0].root,
+            dir.path().join("own").canonicalize().unwrap()
+        );
+        assert!(empty.plugins.is_empty());
+        assert_eq!(empty.warnings.len(), 1, "{:?}", empty.warnings);
+    }
+
+    #[test]
+    fn the_first_plugin_of_a_name_is_kept_and_a_shadow_warns() {
+        let first = TempDir::new().unwrap();
+        let second = TempDir::new().unwrap();
+        write_manifest(first.path(), "a", &sample_manifest("same"));
+        write_manifest(second.path(), "b", &sample_manifest("same"));
+        let mut report = discover_plugins_in_dir(first.path());
+        report.extend(discover_plugins_in_dir(second.path()));
+        report.extend(discover_plugins_in_dir(first.path()));
+
+        report.keep_first_of_each_name();
+
+        assert_eq!(report.plugins.len(), 1);
+        assert_eq!(
+            report.plugins[0].root,
+            first.path().join("a").canonicalize().unwrap()
+        );
+        assert_eq!(report.warnings.len(), 1, "{:?}", report.warnings);
     }
 
     // ── discover_plugins_in_dir ────────────────────────────────
