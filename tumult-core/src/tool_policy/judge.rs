@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use crate::types::{LoadTool, Provider};
 
-use super::file::{expiry_date, AllowedRemote, AllowedStep};
+use super::file::{expiry_date, remote_call, AllowedStep};
 use super::ToolPolicy;
 
 /// The native plugin whose one function runs a command on a remote host.
@@ -52,6 +52,8 @@ pub enum Rule {
     ImageNotListed,
     /// A load tool that Tumult does not provide.
     LoadToolNotProvided,
+    /// A step that sets a variable only Tumult sets.
+    ControlVariableSet,
 }
 
 impl std::fmt::Display for Rule {
@@ -72,11 +74,15 @@ impl std::fmt::Display for Rule {
             ),
             Self::RemoteNotListed => f.write_str(
                 "an SSH command runs only under an exact allow_remote entry of the tool policy, \
-                 with its key file and its host key policy",
+                 with its user, its port, its key file and its host key policy",
             ),
             Self::ImageNotListed => f.write_str(
                 "an image runs only if it is a default of Tumult or under images in the tool \
                  policy",
+            ),
+            Self::ControlVariableSet => f.write_str(
+                "a step may not set TUMULT_CONTROL_EVENT or TUMULT_CONTROL_ACTIVITY; only Tumult \
+                 sets them, for a control",
             ),
             Self::LoadToolNotProvided => f.write_str(
                 "a load runs only with a load tool that Tumult provides (k6 or oha); see the \
@@ -241,15 +247,15 @@ impl ToolPolicy {
         &self,
         arguments: &std::collections::HashMap<String, serde_json::Value>,
     ) -> Verdict {
-        let text = |name: &str| arguments.get(name).and_then(serde_json::Value::as_str);
-        let any_key = text("host_key_policy") == Some("accept-any");
-        let names = |entry: &AllowedRemote| {
-            text("host") == Some(entry.host.as_str())
-                && text("command") == Some(entry.command.as_str())
-                && text("key_file") == entry.key_file.as_deref()
-                && (entry.accept_any_host_key || !any_key)
+        let Some(call) = remote_call(arguments) else {
+            return Verdict::refused(Rule::RemoteNotListed);
         };
-        match self.file.allow_remote.iter().find(|entry| names(entry)) {
+        match self
+            .file
+            .allow_remote
+            .iter()
+            .find(|entry| entry.allows(&call))
+        {
             Some(entry) => Verdict::admin("allow_remote", entry.added_by.as_ref()),
             None => Verdict::refused(Rule::RemoteNotListed),
         }
@@ -265,6 +271,18 @@ impl ToolPolicy {
         }
         verdict
     }
+}
+
+/// Whether `provider` sets in its environment a variable that only Tumult
+/// sets: the event and the activity it gives a control. The judge leaves
+/// them out of an entry, so a step that sets them is refused before the
+/// run.
+#[must_use]
+pub fn sets_a_control_variable(provider: &Provider) -> bool {
+    let Provider::Process { env, .. } = provider else {
+        return false;
+    };
+    CONTROL_VARIABLES.iter().any(|name| env.contains_key(*name))
 }
 
 /// The refusal of the two, else the one that names an admin entry.

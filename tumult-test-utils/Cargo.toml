@@ -28,7 +28,7 @@ sql-corpus = ["dep:duckdb"]
 tls = ["dep:rcgen"]
 
 [dependencies]
-tumult-core = { path = "../tumult-core", optional = true }
+tumult-core = { path = "../tumult-core", optional = true, features = ["test-system-policy"] }
 indexmap = { workspace = true, optional = true }
 toon-format = { workspace = true, optional = true }
 tempfile = { workspace = true, optional = true }

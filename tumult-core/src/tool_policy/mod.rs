@@ -16,11 +16,13 @@ mod judge;
 #[cfg(test)]
 mod tests;
 
+#[cfg(any(test, all(feature = "test-system-policy", debug_assertions)))]
+pub use file::TEST_SYSTEM_POLICY_VARIABLE;
 pub use file::{
     AllowedPlugin, AllowedRemote, AllowedStep, PolicyError, PolicyFile, Reader, POLICY_FILE_NAME,
     POLICY_VARIABLE, SYSTEM_POLICY,
 };
-pub use judge::{AdminEntry, Image, Rule, StepFacts, Verdict};
+pub use judge::{sets_a_control_variable, AdminEntry, Image, Rule, StepFacts, Verdict};
 
 use std::path::{Path, PathBuf};
 

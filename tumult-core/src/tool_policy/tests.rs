@@ -188,12 +188,32 @@ fn the_event_a_control_gets_from_tumult_is_not_part_of_its_entry() {
 }
 
 #[test]
+fn a_step_that_sets_a_variable_only_tumult_sets_is_named() {
+    for name in ["TUMULT_CONTROL_EVENT", "TUMULT_CONTROL_ACTIVITY"] {
+        assert!(
+            sets_a_control_variable(&process("sh", &[], &[(name, "x")])),
+            "{name}"
+        );
+    }
+    assert!(!sets_a_control_variable(&process(
+        "sh",
+        &[],
+        &[("MODE", "x")]
+    )));
+    assert!(!sets_a_control_variable(&script("x")));
+    assert!(Rule::ControlVariableSet
+        .to_string()
+        .contains("TUMULT_CONTROL_EVENT"));
+}
+
+#[test]
 fn the_exact_remote_entry_of_an_ssh_step_clears_it() {
     let step = native(
         "tumult-ssh",
         "execute",
         serde_json::json!({
             "host": "db-1",
+            "user": "ops",
             "command": "uptime",
             "key_file": "/etc/tumult/id",
             "host_key_policy": "accept-any",
@@ -212,7 +232,11 @@ fn the_exact_remote_entry_of_an_ssh_step_clears_it() {
     assert_eq!(judge(&policy, &step), by_admin("allow_remote", None));
     assert!(entry.accept_any_host_key);
     assert_eq!(entry.key_file.as_deref(), Some("/etc/tumult/id"));
-    let no_command = native("tumult-ssh", "execute", serde_json::json!({"host": "db-1"}));
+    let no_command = native(
+        "tumult-ssh",
+        "execute",
+        serde_json::json!({"host": "db-1", "user": "ops"}),
+    );
     assert_eq!(AllowedRemote::exactly(&no_command), None);
     let other = native(
         "tumult-kafka",
@@ -292,8 +316,8 @@ fn a_script_plugin_runs_from_the_bundled_folder_or_an_allowed_folder_only() {
 #[test]
 fn an_ssh_command_runs_under_its_exact_entry_with_its_key_file_and_host_key_policy() {
     let policy = policy(
-        "allow_remote[2]:\n  - host: db-1.test\n    command: systemctl restart postgresql\n  \
-         - host: db-2.test\n    command: uptime\n    key_file: /keys/id\n    accept_any_host_key: true\n",
+        "allow_remote[2]:\n  - host: db-1.test\n    user: ops\n    command: systemctl restart postgresql\n  \
+         - host: db-2.test\n    user: ops\n    command: uptime\n    key_file: /keys/id\n    accept_any_host_key: true\n",
     );
     let ssh = |arguments: serde_json::Value| native("tumult-ssh", "execute", arguments);
     let restart = serde_json::json!({
@@ -339,6 +363,145 @@ fn an_ssh_command_runs_under_its_exact_entry_with_its_key_file_and_host_key_poli
 }
 
 #[test]
+fn an_ssh_entry_holds_the_user_and_the_port_and_a_step_must_match_both() {
+    let ssh = |arguments: serde_json::Value| native("tumult-ssh", "execute", arguments);
+    let step = ssh(serde_json::json!({"host": "db-1", "user": "ops", "command": "uptime"}));
+    let entry = AllowedRemote::exactly(&step).unwrap();
+    assert_eq!(
+        (entry.user.as_deref(), entry.port),
+        (Some("ops"), Some(22)),
+        "the entry keeps the user and the port the plugin uses: {entry:?}"
+    );
+    let policy = ToolPolicy {
+        file: PolicyFile {
+            allow_remote: vec![entry],
+            ..PolicyFile::default()
+        },
+        source: None,
+        bundled: vec![],
+    };
+    let cases = [
+        (
+            serde_json::json!({"host": "db-1", "user": "ops", "command": "uptime"}),
+            true,
+        ),
+        (
+            serde_json::json!({"host": "db-1", "user": "ops", "port": 22, "command": "uptime"}),
+            true,
+        ),
+        (
+            serde_json::json!({"host": "db-1", "user": "root", "command": "uptime"}),
+            false,
+        ),
+        (
+            serde_json::json!({"host": "db-1", "user": "ops", "port": 2222, "command": "uptime"}),
+            false,
+        ),
+        (
+            serde_json::json!({"host": "db-1", "user": "ops", "port": "22", "command": "uptime"}),
+            false,
+        ),
+        (
+            serde_json::json!({"host": "db-1", "command": "uptime"}),
+            false,
+        ),
+    ];
+    for (arguments, cleared) in cases {
+        let verdict = judge(&policy, &ssh(arguments.clone()));
+        let expected = if cleared {
+            by_admin("allow_remote", None)
+        } else {
+            refused(Rule::RemoteNotListed)
+        };
+        assert_eq!(verdict, expected, "{arguments}");
+    }
+    let on_2222 = ssh(serde_json::json!({
+        "host": "db-1", "user": "ops", "port": 2222, "command": "uptime"
+    }));
+    assert_eq!(AllowedRemote::exactly(&on_2222).unwrap().port, Some(2222));
+}
+
+#[test]
+fn an_ssh_entry_without_a_user_clears_no_step_and_without_a_port_only_port_22() {
+    let old = policy("allow_remote[1]:\n  - host: db-1\n    command: uptime\n");
+    let ssh = |arguments: serde_json::Value| native("tumult-ssh", "execute", arguments);
+    for user in ["ops", "root"] {
+        assert_eq!(
+            judge(
+                &old,
+                &ssh(serde_json::json!({"host": "db-1", "user": user, "command": "uptime"}))
+            ),
+            refused(Rule::RemoteNotListed),
+            "{user}"
+        );
+    }
+    let no_port = policy("allow_remote[1]:\n  - host: db-1\n    user: ops\n    command: uptime\n");
+    assert_eq!(
+        judge(
+            &no_port,
+            &ssh(serde_json::json!({"host": "db-1", "user": "ops", "command": "uptime"}))
+        ),
+        by_admin("allow_remote", None)
+    );
+    assert_eq!(
+        judge(
+            &no_port,
+            &ssh(serde_json::json!({
+                "host": "db-1", "user": "ops", "port": 2222, "command": "uptime"
+            }))
+        ),
+        refused(Rule::RemoteNotListed)
+    );
+}
+
+#[test]
+fn only_a_known_hosts_check_needs_no_flag_in_an_ssh_entry() {
+    let ssh = |policy_name: Option<&str>| {
+        let mut arguments = serde_json::json!({"host": "db-1", "user": "ops", "command": "uptime"});
+        if let Some(name) = policy_name {
+            arguments["host_key_policy"] = serde_json::json!(name);
+        }
+        native("tumult-ssh", "execute", arguments)
+    };
+    let plain = policy("allow_remote[1]:\n  - host: db-1\n    user: ops\n    command: uptime\n");
+    let first_use = policy(
+        "allow_remote[1]:\n  - host: db-1\n    user: ops\n    command: uptime\n    trust_on_first_use: true\n",
+    );
+    let any_key = policy(
+        "allow_remote[1]:\n  - host: db-1\n    user: ops\n    command: uptime\n    accept_any_host_key: true\n",
+    );
+    let cases = [
+        (&plain, None, true),
+        (&plain, Some("verify"), true),
+        (&plain, Some("trust-on-first-use"), false),
+        (&plain, Some("accept-any"), false),
+        (&plain, Some("yolo"), false),
+        (&first_use, Some("trust-on-first-use"), true),
+        (&first_use, Some("accept-any"), false),
+        (&any_key, Some("accept-any"), true),
+        (&any_key, Some("trust-on-first-use"), false),
+    ];
+    for (policy, name, cleared) in cases {
+        let expected = if cleared {
+            by_admin("allow_remote", None)
+        } else {
+            refused(Rule::RemoteNotListed)
+        };
+        assert_eq!(
+            judge(policy, &ssh(name)),
+            expected,
+            "{name:?} {:?}",
+            policy.file()
+        );
+    }
+    let entry = AllowedRemote::exactly(&ssh(Some("trust-on-first-use"))).unwrap();
+    assert!(
+        entry.trust_on_first_use && !entry.accept_any_host_key,
+        "{entry:?}"
+    );
+}
+
+#[test]
 fn an_image_runs_if_it_is_a_default_of_tumult_or_listed() {
     let policy = policy("images[1]: registry.test/stress@sha256:00\n");
     let starting = |name: &str, default: bool| Facts {
@@ -371,11 +534,12 @@ fn an_image_runs_if_it_is_a_default_of_tumult_or_listed() {
 
 #[test]
 fn a_step_the_admin_allows_is_still_refused_for_an_image_it_does_not_list() {
-    let policy = policy("allow_remote[1]:\n  - host: db-1.test\n    command: uptime\n");
+    let policy =
+        policy("allow_remote[1]:\n  - host: db-1.test\n    user: ops\n    command: uptime\n");
     let step = native(
         "tumult-ssh",
         "execute",
-        serde_json::json!({"host": "db-1.test", "command": "uptime"}),
+        serde_json::json!({"host": "db-1.test", "user": "ops", "command": "uptime"}),
     );
     let starting = Facts {
         folder: None,
@@ -467,9 +631,12 @@ fn a_policy_file_reads_back_as_it_was_written() {
         }],
         allow_remote: vec![AllowedRemote {
             host: "db-1.test".into(),
+            user: Some("ops".into()),
+            port: Some(2222),
             command: "uptime".into(),
             key_file: None,
             accept_any_host_key: true,
+            trust_on_first_use: true,
             added_by: None,
             reason: None,
         }],
@@ -544,6 +711,83 @@ fn a_policy_file_that_others_may_write_is_refused() {
     }
 }
 
+#[cfg(unix)]
+#[test]
+fn a_policy_file_in_a_folder_others_may_write_is_refused() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    for mode in [0o770, 0o707, 0o1777] {
+        let folder = dir.path().join(format!("etc-{mode:o}"));
+        let path = folder.join("tools.toon");
+        write_policy(&path, TOUCH, 0o600);
+        std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(mode)).unwrap();
+
+        let error = ToolPolicy::load_first(&[path], vec![]).unwrap_err();
+
+        // A sticky folder holds only a file of root; this test is not root.
+        assert!(
+            matches!(error, PolicyError::FolderWritableByOthers { .. }),
+            "{mode:o}: {error}"
+        );
+        assert!(!error.to_string().contains("allow_steps"), "{error}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_policy_file_of_another_user_than_root_or_the_reader_is_refused() {
+    assert!(file::owner_may_hold(0, 1000));
+    assert!(file::owner_may_hold(1000, 1000));
+    assert!(!file::owner_may_hold(1001, 1000));
+    assert!(file::owner_may_hold(0, 0));
+    assert!(!file::owner_may_hold(1000, 0));
+    // A sticky folder that others may write holds a file of root only.
+    assert!(file::folder_may_hold(0o755, 0));
+    assert!(file::folder_may_hold(0o700, 1000));
+    assert!(!file::folder_may_hold(0o775, 0));
+    assert!(file::folder_may_hold(0o1777, 0));
+    assert!(!file::folder_may_hold(0o1777, 1000));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_to_a_policy_file_is_judged_by_its_target() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let good = dir.path().join("good/tools.toon");
+    write_policy(&good, TOUCH, 0o600);
+    let open_folder = dir.path().join("open");
+    let bad = open_folder.join("tools.toon");
+    write_policy(&bad, TOUCH, 0o600);
+    std::fs::set_permissions(&open_folder, std::fs::Permissions::from_mode(0o777)).unwrap();
+    let links = dir.path().join("links");
+    std::fs::create_dir(&links).unwrap();
+    let to_good = links.join("good.toon");
+    let to_bad = links.join("bad.toon");
+    std::os::unix::fs::symlink(&good, &to_good).unwrap();
+    std::os::unix::fs::symlink(&bad, &to_bad).unwrap();
+
+    let taken = ToolPolicy::load_first(std::slice::from_ref(&to_good), vec![]).unwrap();
+    let error = ToolPolicy::load_first(&[to_bad], vec![]).unwrap_err();
+
+    assert_eq!(
+        taken.digest(),
+        Some(file::sha256_hex(TOUCH.as_bytes()).as_str())
+    );
+    assert!(
+        matches!(error, PolicyError::FolderWritableByOthers { .. }),
+        "{error}"
+    );
+    let writable = dir.path().join("good/writable.toon");
+    write_policy(&writable, TOUCH, 0o666);
+    let to_writable = links.join("writable.toon");
+    std::os::unix::fs::symlink(&writable, &to_writable).unwrap();
+    assert!(matches!(
+        ToolPolicy::load_first(&[to_writable], vec![]).unwrap_err(),
+        PolicyError::WritableByOthers { .. }
+    ));
+}
+
 #[test]
 fn a_policy_file_that_can_not_be_read_is_refused() {
     let dir = tempfile::tempdir().unwrap();
@@ -572,21 +816,24 @@ fn a_policy_file_that_does_not_parse_is_refused() {
 }
 
 #[test]
-fn a_policy_file_the_operator_names_must_exist() {
+fn a_policy_file_the_operator_names_must_exist_also_beside_a_system_file() {
     let dir = tempfile::tempdir().unwrap();
+    let system = dir.path().join("etc/tools.toon");
+    write_policy(&system, "", 0o600);
+    let mut env = tumult_test_utils::EnvGuard::lock();
+    env.set(TEST_SYSTEM_POLICY_VARIABLE, &system);
     let named = dir.path().join("tools.toon");
     let reader = Reader::Service {
         operator: Some(named.clone()),
     };
 
     let error = reader.candidates().unwrap_err();
+    let load = ToolPolicy::load(&reader).unwrap_err();
 
     assert!(matches!(error, PolicyError::Missing(_)), "{error}");
+    assert!(matches!(load, PolicyError::Missing(_)), "{load}");
     write_policy(&named, "", 0o600);
-    assert_eq!(
-        reader.candidates().unwrap(),
-        [PathBuf::from(SYSTEM_POLICY), named]
-    );
+    assert_eq!(reader.candidates().unwrap(), [system, named]);
 }
 
 #[test]
@@ -594,20 +841,34 @@ fn the_cli_reads_the_system_file_then_the_file_in_its_home() {
     let dir = tempfile::tempdir().unwrap();
     let mut env = tumult_test_utils::EnvGuard::lock();
     env.set("HOME", dir.path());
+    let system = dir.path().join("etc/tools.toon");
+    env.set(TEST_SYSTEM_POLICY_VARIABLE, &system);
 
     let candidates = Reader::Cli.candidates().unwrap();
 
     assert_eq!(
         candidates,
         [
-            PathBuf::from(SYSTEM_POLICY),
+            system.clone(),
             dir.path().join(".tumult").join(POLICY_FILE_NAME)
         ]
     );
     assert_eq!(
         Reader::Service { operator: None }.candidates().unwrap(),
-        [PathBuf::from(SYSTEM_POLICY)]
+        [system]
     );
+}
+
+#[test]
+fn a_test_reads_no_system_file_unless_it_names_one() {
+    let mut env = tumult_test_utils::EnvGuard::lock();
+    env.remove(TEST_SYSTEM_POLICY_VARIABLE);
+
+    assert_eq!(
+        Reader::Service { operator: None }.candidates().unwrap(),
+        Vec::<PathBuf>::new()
+    );
+    assert_eq!(SYSTEM_POLICY, "/etc/tumult/tools.toon");
 }
 
 #[test]

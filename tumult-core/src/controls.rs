@@ -105,11 +105,15 @@ impl ProviderControl {
                 timeout_s,
             } => {
                 let mut env = env.clone();
-                env.entry("TUMULT_CONTROL_EVENT".to_string())
-                    .or_insert_with(|| event.event_name().to_string());
+                // Only Tumult sets the event identity: a declared value
+                // gives way.
+                env.insert(
+                    "TUMULT_CONTROL_EVENT".to_string(),
+                    event.event_name().to_string(),
+                );
+                env.remove("TUMULT_CONTROL_ACTIVITY");
                 if let Some(name) = event.activity_name() {
-                    env.entry("TUMULT_CONTROL_ACTIVITY".to_string())
-                        .or_insert_with(|| name.to_string());
+                    env.insert("TUMULT_CONTROL_ACTIVITY".to_string(), name.to_string());
                 }
                 Provider::Process {
                     path: path.clone(),
@@ -452,26 +456,32 @@ mod tests {
     }
 
     #[test]
-    fn declared_env_entries_win_over_injected_event_identity() {
+    fn the_engine_sets_the_event_identity_over_a_declared_value() {
         let activities = Arc::new(Mutex::new(Vec::new()));
         let executor: Arc<dyn crate::runner::ActivityExecutor> = Arc::new(RecordingExecutor {
             activities: activities.clone(),
             success: true,
         });
-        let control = process_control(std::collections::HashMap::from([(
-            "TUMULT_CONTROL_EVENT".to_string(),
-            "declared".to_string(),
-        )]));
+        let control = process_control(std::collections::HashMap::from([
+            ("TUMULT_CONTROL_EVENT".to_string(), "declared".to_string()),
+            (
+                "TUMULT_CONTROL_ACTIVITY".to_string(),
+                "declared".to_string(),
+            ),
+        ]));
 
         let mut registry = ControlRegistry::new();
         registry.register(Box::new(ProviderControl::new(control, executor)));
-        registry.emit(&LifecycleEvent::AfterExperiment);
+        registry.emit(&LifecycleEvent::BeforeActivity {
+            name: "kill-pod".into(),
+        });
 
         let recorded = activities.lock().unwrap();
         let crate::types::Provider::Process { env, .. } = &recorded[0].provider else {
             panic!("expected process provider");
         };
-        assert_eq!(env.get("TUMULT_CONTROL_EVENT").unwrap(), "declared");
+        assert_eq!(env.get("TUMULT_CONTROL_EVENT").unwrap(), "before_activity");
+        assert_eq!(env.get("TUMULT_CONTROL_ACTIVITY").unwrap(), "kill-pod");
     }
 
     #[test]

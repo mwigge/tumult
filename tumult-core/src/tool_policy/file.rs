@@ -10,6 +10,28 @@ use sha2::{Digest, Sha256};
 /// The policy file of the system. It comes first, for every caller.
 pub const SYSTEM_POLICY: &str = "/etc/tumult/tools.toon";
 
+/// The variable that names the system policy file in a test build, in
+/// place of [`SYSTEM_POLICY`]. Without it a test build reads no system
+/// file. A release build has no such variable: it reads [`SYSTEM_POLICY`].
+#[cfg(any(test, all(feature = "test-system-policy", debug_assertions)))]
+pub const TEST_SYSTEM_POLICY_VARIABLE: &str = "TUMULT_TEST_SYSTEM_POLICY";
+
+/// The policy file of the system.
+#[cfg(not(any(test, all(feature = "test-system-policy", debug_assertions))))]
+fn system_policy() -> Option<PathBuf> {
+    Some(PathBuf::from(SYSTEM_POLICY))
+}
+
+/// The policy file of the system in a test build: the file
+/// [`TEST_SYSTEM_POLICY_VARIABLE`] names, else none, so a test never reads
+/// the file of the machine it runs on.
+#[cfg(any(test, all(feature = "test-system-policy", debug_assertions)))]
+fn system_policy() -> Option<PathBuf> {
+    std::env::var_os(TEST_SYSTEM_POLICY_VARIABLE)
+        .filter(|path| !path.is_empty())
+        .map(PathBuf::from)
+}
+
 /// The name of the policy file in the `.tumult` folder of the home folder.
 /// Only the CLI reads it.
 pub const POLICY_FILE_NAME: &str = "tools.toon";
@@ -36,25 +58,26 @@ impl Reader {
     /// # Errors
     ///
     /// Returns [`PolicyError::Missing`] when the operator names a file that
-    /// does not exist and the system has none either.
+    /// does not exist. A named file is never replaced by another one.
     pub fn candidates(&self) -> Result<Vec<PathBuf>, PolicyError> {
-        let system = PathBuf::from(SYSTEM_POLICY);
+        let system = system_policy();
         match self {
             Self::Cli => {
                 let home = std::env::var_os("HOME").filter(|home| !home.is_empty());
                 let own =
                     home.map(|home| PathBuf::from(home).join(".tumult").join(POLICY_FILE_NAME));
-                Ok(std::iter::once(system).chain(own).collect())
+                Ok(system.into_iter().chain(own).collect())
             }
-            Self::Service { operator: None } => Ok(vec![system]),
+            Self::Service { operator: None } => Ok(system.into_iter().collect()),
             Self::Service {
                 operator: Some(operator),
             } => {
-                let found = |path: &Path| std::fs::symlink_metadata(path).is_ok();
-                if !found(&system) && !found(operator) {
+                let missing = std::fs::symlink_metadata(operator)
+                    .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound);
+                if missing {
                     return Err(PolicyError::Missing(operator.clone()));
                 }
-                Ok(vec![system, operator.clone()])
+                Ok(system.into_iter().chain([operator.clone()]).collect())
             }
         }
     }
@@ -75,6 +98,19 @@ pub enum PolicyError {
         .path.display()
     )]
     WritableByOthers { path: PathBuf },
+    /// Neither root nor the user that reads the file owns it.
+    #[error(
+        "the tool policy {} is owned by another user than root or the user that reads it",
+        .path.display()
+    )]
+    NotOwned { path: PathBuf },
+    /// Others than its owner may write the folder of the file, which is
+    /// not a sticky folder that holds a file of root.
+    #[error(
+        "the folder {} of the tool policy may be written by others than its owner",
+        .path.display()
+    )]
+    FolderWritableByOthers { path: PathBuf },
     /// The file does not parse, or holds a field it does not know.
     #[error("the tool policy {} is not valid: {reason}", .path.display())]
     Invalid { path: PathBuf, reason: String },
@@ -134,6 +170,12 @@ pub struct AllowedStep {
 #[serde(deny_unknown_fields)]
 pub struct AllowedRemote {
     pub host: String,
+    /// The user the step logs in as.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub user: Option<String>,
+    /// The port of the SSH server.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub port: Option<u16>,
     /// The command, exactly as the step sends it.
     pub command: String,
     /// The key file the step may name. A step that names one needs it here.
@@ -142,6 +184,9 @@ pub struct AllowedRemote {
     /// Whether the step may accept any host key.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub accept_any_host_key: bool,
+    /// Whether the step may trust a host key on first use.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub trust_on_first_use: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub added_by: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -190,10 +235,70 @@ impl AllowedStep {
     }
 }
 
+/// The port the SSH plugin uses when a step names none.
+const SSH_DEFAULT_PORT: u16 = 22;
+
+/// How an SSH step checks the key of its host.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum HostKeys {
+    /// Against the known hosts: the default of the plugin.
+    Known,
+    /// Trust a key the first time, then check it.
+    FirstUse,
+    /// Take any key.
+    Any,
+}
+
+/// An SSH command as the plugin runs it, with the defaults of the plugin
+/// filled in.
+#[derive(Debug)]
+pub(super) struct RemoteCall<'a> {
+    host: &'a str,
+    user: &'a str,
+    port: u16,
+    command: &'a str,
+    key_file: Option<&'a str>,
+    keys: HostKeys,
+}
+
+/// The SSH command of the arguments of an SSH step. `None` when a value the
+/// plugin needs is missing, or a value is not one the plugin takes.
+pub(super) fn remote_call(
+    arguments: &std::collections::HashMap<String, serde_json::Value>,
+) -> Option<RemoteCall<'_>> {
+    let text = |name: &str| arguments.get(name).and_then(serde_json::Value::as_str);
+    let port = match arguments.get("port") {
+        None => SSH_DEFAULT_PORT,
+        Some(port) => u16::try_from(port.as_u64()?).ok()?,
+    };
+    let key_file = match arguments.get("key_file") {
+        None => None,
+        Some(key_file) => Some(key_file.as_str()?),
+    };
+    let keys = match arguments.get("host_key_policy") {
+        None => HostKeys::Known,
+        Some(policy) => match policy.as_str()? {
+            "verify" => HostKeys::Known,
+            "trust-on-first-use" => HostKeys::FirstUse,
+            "accept-any" => HostKeys::Any,
+            _ => return None,
+        },
+    };
+    Some(RemoteCall {
+        host: text("host")?,
+        user: text("user")?,
+        port,
+        command: text("command")?,
+        key_file,
+        keys,
+    })
+}
+
 impl AllowedRemote {
-    /// The exact entry for the SSH step `provider`: its host, its command,
-    /// its key file and whether it accepts any host key. `None` for another
-    /// provider, or an SSH step without a host or a command.
+    /// The exact entry for the SSH step `provider`: its host, its user, its
+    /// port, its command, its key file and how it checks the host key,
+    /// with the defaults of the plugin filled in. `None` for another
+    /// provider, or an SSH step the plugin would not run.
     #[must_use]
     pub fn exactly(provider: &crate::types::Provider) -> Option<Self> {
         let crate::types::Provider::Native {
@@ -207,14 +312,35 @@ impl AllowedRemote {
         if plugin != super::judge::SSH_PLUGIN || function != super::judge::SSH_FUNCTION {
             return None;
         }
-        let text = |name: &str| arguments.get(name).and_then(serde_json::Value::as_str);
+        let call = remote_call(arguments)?;
         Some(Self {
-            host: text("host")?.to_string(),
-            command: text("command")?.to_string(),
-            key_file: text("key_file").map(str::to_string),
-            accept_any_host_key: text("host_key_policy") == Some("accept-any"),
+            host: call.host.to_string(),
+            user: Some(call.user.to_string()),
+            port: Some(call.port),
+            command: call.command.to_string(),
+            key_file: call.key_file.map(str::to_string),
+            accept_any_host_key: call.keys == HostKeys::Any,
+            trust_on_first_use: call.keys == HostKeys::FirstUse,
             ..Self::default()
         })
+    }
+
+    /// Whether the entry names `call` exactly. An entry without a user
+    /// names no call; one without a port names port 22 only. A known-hosts
+    /// check needs no flag; trust on first use and any key each need their
+    /// own.
+    pub(super) fn allows(&self, call: &RemoteCall<'_>) -> bool {
+        let keys = match call.keys {
+            HostKeys::Known => true,
+            HostKeys::FirstUse => self.trust_on_first_use,
+            HostKeys::Any => self.accept_any_host_key,
+        };
+        self.host == call.host
+            && self.user.as_deref() == Some(call.user)
+            && self.port.unwrap_or(SSH_DEFAULT_PORT) == call.port
+            && self.command == call.command
+            && self.key_file.as_deref() == call.key_file
+            && keys
     }
 }
 
@@ -279,23 +405,100 @@ pub(super) fn expiry_date(expires: &str) -> Result<chrono::NaiveDate, String> {
 }
 
 /// The bytes of the policy file at `path`, or `None` when there is none.
-/// A file that others may write is refused.
+/// A link is judged by the file it leads to. The file is opened once: its
+/// checks read the open file, and its bytes come from it.
 pub(super) fn read_guarded(path: &Path) -> Result<Option<Vec<u8>>, PolicyError> {
+    use std::io::Read as _;
     let unreadable = |error: std::io::Error| PolicyError::Unreadable {
         path: path.to_path_buf(),
         reason: error.to_string(),
     };
-    let metadata = match std::fs::metadata(path) {
-        Ok(metadata) => metadata,
+    let link = match std::fs::symlink_metadata(path) {
+        Ok(link) => link,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(unreadable(error)),
     };
-    if writable_by_others(&metadata) {
+    let target = std::fs::canonicalize(path).map_err(unreadable)?;
+    let mut file = std::fs::File::open(&target).map_err(unreadable)?;
+    let metadata = file.metadata().map_err(unreadable)?;
+    if !metadata.is_file() {
+        return Err(unreadable(std::io::Error::other("it is not a file")));
+    }
+    guard_file(path, &metadata)?;
+    guard_folder(path, &link)?;
+    guard_folder(&target, &metadata)?;
+    let mut bytes = Vec::new();
+    file.read_to_end(&mut bytes).map_err(unreadable)?;
+    Ok(Some(bytes))
+}
+
+/// Refuse a file that others may write, or that neither root nor the user
+/// that reads it owns.
+fn guard_file(path: &Path, metadata: &std::fs::Metadata) -> Result<(), PolicyError> {
+    if writable_by_others(metadata) {
         return Err(PolicyError::WritableByOthers {
             path: path.to_path_buf(),
         });
     }
-    std::fs::read(path).map(Some).map_err(unreadable)
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if !owner_may_hold(metadata.uid(), reader_uid()) {
+            return Err(PolicyError::NotOwned {
+                path: path.to_path_buf(),
+            });
+        }
+    }
+    Ok(())
+}
+
+/// Refuse the file at `path`, with `metadata`, when others may write its
+/// folder.
+fn guard_folder(path: &Path, metadata: &std::fs::Metadata) -> Result<(), PolicyError> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        let folder = match path.parent() {
+            Some(folder) if !folder.as_os_str().is_empty() => folder,
+            _ => Path::new("."),
+        };
+        let folder_metadata =
+            std::fs::metadata(folder).map_err(|error| PolicyError::Unreadable {
+                path: folder.to_path_buf(),
+                reason: error.to_string(),
+            })?;
+        if !folder_may_hold(folder_metadata.permissions().mode(), metadata.uid()) {
+            return Err(PolicyError::FolderWritableByOthers {
+                path: folder.to_path_buf(),
+            });
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = (path, metadata);
+    Ok(())
+}
+
+/// The user that reads the policy file.
+#[cfg(unix)]
+fn reader_uid() -> u32 {
+    // SAFETY: geteuid has no preconditions and can not fail.
+    unsafe { libc::geteuid() }
+}
+
+/// Whether a policy file of the user `owner` may be read by the user
+/// `reader`: root owns it, or the reader does.
+#[cfg_attr(not(unix), allow(dead_code))]
+pub(super) fn owner_may_hold(owner: u32, reader: u32) -> bool {
+    owner == 0 || owner == reader
+}
+
+/// Whether a folder with the mode `mode` may hold a policy file of the user
+/// `owner`: no one but its owner may write it, or it is sticky and the file
+/// is root's.
+#[cfg_attr(not(unix), allow(dead_code))]
+pub(super) fn folder_may_hold(mode: u32, owner: u32) -> bool {
+    let sticky = mode & 0o1000 != 0;
+    mode & 0o022 == 0 || (sticky && owner == 0)
 }
 
 /// Whether the group or everyone may write the file. Windows has no mode

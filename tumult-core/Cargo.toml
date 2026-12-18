@@ -31,6 +31,13 @@ tokio-util = { workspace = true }
 tempfile = { workspace = true }
 
 # oha load executor (`runner::oha`) kills a window's whole process group.
+[features]
+# A test build reads the system tool policy file that
+# TUMULT_TEST_SYSTEM_POLICY names, else none, so a test never reads the file
+# of the machine. Only the dev-dependencies of the crates turn it on, and a
+# build without debug assertions (a release build) ignores it.
+test-system-policy = []
+
 [target.'cfg(unix)'.dependencies]
 libc = { workspace = true }
 
