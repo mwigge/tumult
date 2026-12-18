@@ -1023,7 +1023,11 @@ objective:
                 "validation error: invalid experiment {}: objective health-up names the SLO \
                  health-availability, and the run has no SLO of that id: give its file in \
                  slo_paths",
-                dir.path().canonicalize().unwrap().join("second.toon").display()
+                dir.path()
+                    .canonicalize()
+                    .unwrap()
+                    .join("second.toon")
+                    .display()
             )
         );
         assert!(!dir.path().join("first-step-ran").exists(), "a step ran");
