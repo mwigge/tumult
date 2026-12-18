@@ -8,10 +8,9 @@ summary: "A run of kind dr: its targets, how it measures the RTO and the RPO, an
 
 # Write a DR test
 
-A DR test that Tumult runs is an experiment of `kind: dr`. The method takes
-the system down and brings it back. The steady-state probes say when it is
-back. The run measures the RTO and the RPO against their targets. How a DR
-test gets its verdict is on [Disaster recovery](disaster-recovery.md).
+An experiment of `kind: dr`: the method takes the system down and brings it
+back, and the probes say when it is back. The verdict is on
+[Disaster recovery](disaster-recovery.md).
 
 ## The fields of a DR test
 
@@ -29,8 +28,7 @@ All other fields are in the [experiment format](experiment-format.md#the-section
 
 ## A small DR test
 
-The first lesson of the DR lab: `dr-lab/drlab/experiments/backup-restore.toon`.
-Its method has six steps:
+`dr-lab/drlab/experiments/backup-restore.toon`, lesson 1 of the DR lab:
 
 | # | Step | Type | Provider | What it does |
 |---|---|---|---|---|
@@ -96,21 +94,16 @@ steady_state_hypothesis:
         type: number
 ```
 
-The method uses the
-[PostgreSQL steps](../plugins/tumult-db.md#postgresql-disaster-recovery):
-`write-markers`, `backup`, `restore`, `stop-primary` and
-`promote-replica`. `tumult validate` warns when `recovery.window_s` is
-shorter than `rto_target_s`.
+The steps: [PostgreSQL steps](../plugins/tumult-db.md#postgresql-disaster-recovery).
+`tumult validate` warns when `recovery.window_s` is shorter than
+`rto_target_s`.
 
 ![The page of a DR run: its RTO and RPO against their targets, and the verdicts of its objectives](../images/3.0/screenshots/run-dr.png)
 
 ## The RTO starts at the outage
 
-The RTO clock starts at the first probe read that fails after the method
-started. It stops at the first read that passes after the last failure.
-After the method, the run reads the probes every `interval_s` seconds, for
-at most `window_s` seconds. `tumult run --recovery-window 90` sets the
-window for one run.
+After the method the run reads the probes every `interval_s` for at most
+`window_s`. `tumult run --recovery-window 90` sets the window for one run.
 
 ```mermaid
 flowchart LR
@@ -128,7 +121,7 @@ flowchart LR
 | A failed read, and no pass before the window ended | At least the time it watched | `breached`, with `recovered: false` |
 | No failed read | None: the run saw no outage | `inconclusive`. It is no evidence of recovery |
 
-Worked example, from a recorded run of this restore:
+A recorded run of this restore:
 
 | Journal field | Value |
 |---|---|
@@ -140,9 +133,6 @@ Worked example, from a recorded run of this restore:
 
 ## The RPO comes from markers
 
-The RPO of a run is the seconds of written data it lost. A step writes
-markers before the fault and notes each one in a ledger outside the store.
-A probe reads them back after the recovery.
 
 ```mermaid
 sequenceDiagram
@@ -161,13 +151,11 @@ sequenceDiagram
   Note over reader: newest time minus newest marker: the RPO
 ```
 
-The reader has the tolerance `number`. An `rpo` objective reads it as
-`probe.<reader>.lost_s`. In a recorded run of this restore the reader printed
-`6.427896`: the newest marker left after the restore was 6.43 s older than
-the newest time in the ledger. Against `rpo_target_s: 10` that is `met`,
-with a margin of 3.57 s. See [Measure the RPO](objectives.md#measure-the-rpo).
-The demo runs one too: `examples/postgres-restore-rpo.toon`, see
-[the RPO example](../plugins/tumult-db.md#the-rpo-example-of-the-demo).
+The reader has the tolerance `number`; an `rpo` objective reads it as
+`probe.<reader>.lost_s`. The recorded run printed `6.427896`: against
+`rpo_target_s: 10`, `met` with a margin of 3.57 s. See
+[Measure the RPO](objectives.md#measure-the-rpo) and
+[the RPO example of the demo](../plugins/tumult-db.md#the-rpo-example-of-the-demo).
 
 ## What the run writes
 
@@ -207,7 +195,7 @@ objectives:
       recovered: true
 ```
 
-When the run is stored, the lake keeps it like this:
+In the lake:
 
 | Journal | Lake |
 |---|---|
@@ -219,7 +207,7 @@ When the run is stored, the lake keeps it like this:
 | `regulatory.scenarios` | `experiments.dora_scenarios` = `["backup_restore"]` |
 | Each entry of `objectives.verdicts` | One row of `nfr_verdicts` |
 
-The view `dr_tests` then gives the run the verdict `met`: see
+`dr_tests` gives it `met`: see
 [worked example 1](disaster-recovery.md#worked-example-1-a-restore-run-that-met-both-targets).
 
 ## Next
