@@ -106,7 +106,7 @@ fn seed_broken_store(dir: &std::path::Path) -> std::path::PathBuf {
 /// Point script-plugin discovery at a temp catalog with one action so
 /// recommendations have a non-empty catalog regardless of the host machine.
 /// Discovery stays pinned there for as long as the returned guard lives.
-fn with_plugin_catalog(dir: &std::path::Path) -> tumult_test_utils::EnvGuard {
+fn with_plugin_catalog(dir: &std::path::Path) -> crate::tools::test_support::PluginsGuard {
     let plugin_dir = dir.join("catalog").join("test-topology-plugin");
     std::fs::create_dir_all(&plugin_dir).unwrap();
     let manifest = tumult_plugin::manifest::ScriptPluginManifest {
@@ -387,20 +387,24 @@ fn recommend_picks_the_plugin_a_stored_run_used_on_the_service_and_says_so() {
 }
 
 #[test]
-fn recommend_without_script_plugins_says_where_plugins_are_looked_for() {
+fn recommend_with_a_plugin_left_out_says_how_to_allow_it() {
     let dir = tempfile::TempDir::new().unwrap();
-    let _env = crate::tools::test_support::catalog_guard(dir.path(), &[]);
+    let _env = crate::tools::test_support::catalog_guard(dir.path(), &[("p", &["do_thing"])]);
+    crate::tools::test_support::change_after_it_was_allowed(dir.path(), "p");
     let db = seed_broken_thing_store(dir.path());
 
     let report = recommend_injection(&db, Some("dora"), Some(3)).unwrap();
 
     let hint = report.structured["hint"].as_str().expect("a hint");
     assert!(
-        hint.starts_with("hint: no script plugin found in "),
+        hint.starts_with("hint: a script plugin was left out; "),
         "{hint}"
     );
     assert!(
-        hint.contains(&dir.path().join("catalog").display().to_string()),
+        hint.contains(&format!(
+            "tumult tools allow-plugin {}",
+            dir.path().join("catalog").join("p").display()
+        )),
         "{hint}"
     );
     assert!(

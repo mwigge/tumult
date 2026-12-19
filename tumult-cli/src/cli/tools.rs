@@ -37,4 +37,21 @@ pub(crate) enum ToolsAction {
         )]
         store_values_in_clear: Vec<String>,
     },
+    /// Allow the script plugin in a folder in the tool policy
+    ///
+    /// Writes an `allow_plugins` entry with the folder and the digest of
+    /// its tree. A run takes the plugin only from that folder and only
+    /// while its tree has that digest. Run it as the admin who owns the
+    /// policy file.
+    AllowPlugin {
+        /// The folder of the plugin, which holds its plugin.toon
+        folder: PathBuf,
+        /// Why the plugin is allowed; the entry keeps it
+        #[arg(long)]
+        reason: Option<String>,
+        /// The policy file to write; by default the one the CLI reads, else
+        /// ~/.tumult/tools.toon
+        #[arg(long)]
+        policy: Option<PathBuf>,
+    },
 }

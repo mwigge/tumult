@@ -333,11 +333,7 @@ fn a_game_day_that_stops_keeps_a_filled_value_in_the_log_of_the_service() {
         .collect();
     assert!(!holding.is_empty(), "the service log keeps the full text");
     for event in holding {
-        assert_eq!(
-            event["target"],
-            crate::tool_policy::SERVICE_ONLY,
-            "{event}"
-        );
+        assert_eq!(event["target"], crate::tool_policy::SERVICE_ONLY, "{event}");
     }
     for exported in capture.exported() {
         assert_ne!(exported.target, crate::tool_policy::SERVICE_ONLY);

@@ -260,6 +260,13 @@ pub async fn serve(opts: ServeOptions) -> std::io::Result<()> {
     }
     .candidates()
     .map_err(|error| std::io::Error::new(std::io::ErrorKind::NotFound, error.to_string()))?;
+    if let Some(warning) = tumult_plugin::discovery::plugin_path_warning() {
+        tracing::warn!(name: "tool_policy.plugin_path", { warning = %warning }, "a variable is no longer read");
+    }
+    // The listings show the plugins a run under the tool policy may use.
+    tumult_exec::list_plugins_under(tumult_core::tool_policy::Reader::Service {
+        operator: tool_policy.clone(),
+    });
     let mut handler = TumultHandler::with_auth(workspace_root, auth).with_tool_policy(tool_policy);
     if matches!(opts.transport, Transport::Http) {
         handler.run_options = settings::http_run_options()?;

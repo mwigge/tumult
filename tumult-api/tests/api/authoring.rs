@@ -2,9 +2,8 @@ use crate::common::*;
 use serde_json::{json, Value};
 
 // ---------------------------------------------------------------------------
-// /api/authoring* — catalog + scaffold over HTTP. The handlers discover
-// plugins through the standard search paths, so tests point
-// TUMULT_PLUGIN_PATH at the workspace's real `plugins/` directory.
+// /api/authoring* — catalog + scaffold over HTTP. The handlers read the
+// bundled plugins, which hold every shipped action.
 
 async fn post(base: &str, path: &str, body: Value) -> (u16, Value) {
     let resp = reqwest::Client::new()
@@ -130,8 +129,7 @@ async fn scaffold_rejects_unknown_actions_and_missing_plugin() {
 /// Each `plugin::name` of the shipped plugins with the arguments its script
 /// reads, and whether each is required.
 fn shipped_script_reads() -> Vec<(String, Vec<(String, bool)>)> {
-    let shipped = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../plugins");
-    let found = tumult_plugin::discovery::discover_plugins_in_dir(&shipped);
+    let found = tumult_plugin::discovery::bundled();
     assert!(!found.plugins.is_empty());
     let mut entries = Vec::new();
     for plugin in found.plugins {
@@ -147,12 +145,12 @@ fn shipped_script_reads() -> Vec<(String, Vec<(String, bool)>)> {
                     .map(|probe| (&probe.name, &probe.script)),
             );
         for (name, script) in scripts {
-            let reads =
-                tumult_authoring::script_args::read_script_arguments(&plugin.root.join(script))
-                    .unwrap()
-                    .into_iter()
-                    .map(|argument| (argument.name, argument.required))
-                    .collect();
+            let reads = tumult_authoring::script_args::script_arguments(
+                plugin.text_of(script).expect("the script is in the tree"),
+            )
+            .into_iter()
+            .map(|argument| (argument.name, argument.required))
+            .collect();
             entries.push((format!("{}::{name}", manifest.name), reads));
         }
     }

@@ -1,8 +1,6 @@
 //! Tests for `tumult templates` and `tumult new` (template instantiation,
 //! overrides, output handling, and the non-TTY interactive guard).
 
-use std::path::PathBuf;
-
 use super::super::new::{picked_toon, Answers};
 use super::super::*;
 use tempfile::TempDir;
@@ -116,21 +114,20 @@ fn script_reads(
         .iter()
         .find(|action| action.name == function)
         .unwrap_or_else(|| panic!("{} names no script for {function}", plugin.manifest.name));
-    tumult_authoring::script_args::read_script_arguments(&plugin.root.join(&action.script))
-        .unwrap()
-        .into_iter()
-        .map(|argument| argument.name)
-        .collect()
+    tumult_authoring::script_args::script_arguments(
+        plugin
+            .text_of(&action.script)
+            .expect("the script is in the tree"),
+    )
+    .into_iter()
+    .map(|argument| argument.name)
+    .collect()
 }
 
 #[test]
 fn the_picker_writes_only_arguments_the_scripts_read_for_every_shipped_action() {
-    let shipped = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../plugins");
-    let config = tumult_plugin::discovery::PluginDiscoveryConfig {
-        plugin_paths: vec![shipped.clone()],
-    };
-    let catalog = tumult_authoring::catalog::build_catalog_with_config(&config).unwrap();
-    let found = tumult_plugin::discovery::discover_plugins_in_dir(&shipped);
+    let found = tumult_plugin::discovery::bundled();
+    let catalog = tumult_authoring::catalog::catalog_from_plugins(&found.plugins);
     assert!(!found.plugins.is_empty());
 
     for plugin in &found.plugins {

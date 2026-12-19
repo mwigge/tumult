@@ -25,6 +25,7 @@ const PLUGIN: &str = "timeout-plugin";
 /// A plugin in a temp dir whose probe answers `ok`. The plugin search path
 /// and the home directory point at the temp dir while the guard lives.
 struct Plugin {
+    root: std::path::PathBuf,
     _dir: tempfile::TempDir,
     _env: tumult_test_utils::EnvGuard,
 }
@@ -48,9 +49,9 @@ impl Plugin {
         )
         .expect("manifest");
         std::fs::write(root.join("probes/health.sh"), "echo ok\n").expect("script");
-        env.set("TUMULT_PLUGIN_PATH", dir.path());
         env.set("HOME", dir.path());
         Self {
+            root,
             _dir: dir,
             _env: env,
         }
@@ -91,8 +92,11 @@ fn quiet_step() -> Activity {
 }
 
 /// Run `experiment` with the real executor, without validating it first.
-fn run(experiment: &Experiment) -> Journal {
-    let executor: Arc<dyn ActivityExecutor> = Arc::new(policy::experiment_executor(experiment));
+/// The admin allows the folder of `plugin`.
+fn run(plugin: &Plugin, experiment: &Experiment) -> Journal {
+    let policy = policy::allowing_with_plugins(&[&plugin.root], policy::providers_of(experiment));
+    let executor: Arc<dyn ActivityExecutor> =
+        Arc::new(tumult_exec::ProviderExecutor::new(policy, HashMap::new()));
     let sampling = SamplingConfig {
         interval: Duration::from_millis(10),
         max_during_samples: 50,
@@ -111,14 +115,14 @@ fn run(experiment: &Experiment) -> Journal {
 
 #[test]
 fn a_method_step_with_a_negative_timeout_fails_with_its_reason_and_does_not_panic() {
-    let _plugin = Plugin::new();
+    let plugin = Plugin::new();
     let experiment = Experiment {
         title: "bad timeout on a method step".into(),
         method: vec![script_step("inject", ActivityType::Action, -1.0)],
         ..Experiment::default()
     };
 
-    let journal = run(&experiment);
+    let journal = run(&plugin, &experiment);
 
     let step = &journal.method_results[0];
     assert_eq!(step.status, ActivityStatus::Failed);
@@ -128,7 +132,7 @@ fn a_method_step_with_a_negative_timeout_fails_with_its_reason_and_does_not_pani
 
 #[test]
 fn a_steady_state_probe_with_a_negative_timeout_fails_the_hypothesis_and_the_run_has_a_journal() {
-    let _plugin = Plugin::new();
+    let plugin = Plugin::new();
     let experiment = Experiment {
         title: "bad timeout on a steady state probe".into(),
         steady_state_hypothesis: Some(Hypothesis {
@@ -139,7 +143,7 @@ fn a_steady_state_probe_with_a_negative_timeout_fails_the_hypothesis_and_the_run
         ..Experiment::default()
     };
 
-    let journal = run(&experiment);
+    let journal = run(&plugin, &experiment);
 
     assert_eq!(journal.status, ExperimentStatus::Aborted);
     let before = journal.steady_state_before.expect("the hypothesis ran");
@@ -150,7 +154,7 @@ fn a_steady_state_probe_with_a_negative_timeout_fails_the_hypothesis_and_the_run
 
 #[test]
 fn a_guard_whose_probe_has_a_negative_timeout_halts_the_run() {
-    let _plugin = Plugin::new();
+    let plugin = Plugin::new();
     let experiment = Experiment {
         title: "bad timeout on a guard probe".into(),
         guards: vec![Guard {
@@ -162,7 +166,7 @@ fn a_guard_whose_probe_has_a_negative_timeout_halts_the_run() {
         ..Experiment::default()
     };
 
-    let journal = run(&experiment);
+    let journal = run(&plugin, &experiment);
 
     assert_eq!(
         journal.status,

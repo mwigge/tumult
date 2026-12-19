@@ -52,6 +52,7 @@ async fn main() -> ExitCode {
     let _telemetry_guard =
         TelemetryShutdown(tumult_otel::telemetry::TumultTelemetry::new(otel_config));
 
+    commands::list_the_plugins_a_run_may_use();
     match dispatch(cli.command).await {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
@@ -277,6 +278,17 @@ async fn dispatch(command: Commands) -> anyhow::Result<()> {
                     reason: reason.as_deref(),
                     policy: policy.as_deref(),
                     store_values_in_clear: &store_values_in_clear,
+                },
+            )?,
+            ToolsAction::AllowPlugin {
+                folder,
+                reason,
+                policy,
+            } => commands::cmd_tools_allow_plugin(
+                &folder,
+                &commands::AllowPluginOptions {
+                    reason: reason.as_deref(),
+                    policy: policy.as_deref(),
                 },
             )?,
         },

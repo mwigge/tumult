@@ -30,21 +30,25 @@ pub fn validate_experiment(experiment_path: &str) -> Result<String, ToolError> {
 /// Every check of `tumult run` before the first step of `experiment`:
 /// the file, and what its steps, guards and controls call. A run over MCP
 /// gets no template values: nothing but configuration and secrets can fill
-/// a placeholder. Discovery problems are logged, so a skipped path or a
-/// malformed manifest does not silently shrink the plugins there are.
+/// a placeholder. The script plugins are those that may run under the tool
+/// policy of the server. What was left out is logged, so a refused plugin
+/// folder does not silently shrink the plugins there are.
 pub(super) fn check_before_run(
     experiment: &tumult_core::types::Experiment,
 ) -> Result<(), tumult_exec::check::CheckError> {
-    let discovery = tumult_plugin::discovery::discover_all_report();
+    let mut discovery = tumult_plugin::discovery::listed();
+    discovery
+        .warnings
+        .extend(tumult_plugin::discovery::plugin_path_warning());
     for warning in &discovery.warnings {
         tracing::warn!(
             name: "mcp.plugin.discovery.warning",
             { warning = %warning },
-            "plugin discovery skipped a path or a manifest"
+            "a script plugin was left out"
         );
     }
     let no_vars = std::collections::HashMap::<String, String>::new();
-    tumult_exec::check::check_experiment(experiment, &no_vars, &discovery.plugins)
+    tumult_exec::check::check_experiment(experiment, &no_vars, &discovery)
 }
 
 /// Reads the SLO files `paths` of `slo_paths`.
@@ -436,7 +440,9 @@ pub fn run_experiment(request: RunExperimentRequest<'_>) -> Result<StructuredRep
 /// [`ToolError::InvalidInput`] if no installed script plugin `plugin` has
 /// a probe, or [`ToolError::Io`] if the file cannot be written.
 pub fn create_experiment(output_path: &str, plugin: Option<&str>) -> Result<String, ToolError> {
-    create_experiment_from(output_path, plugin, tumult_authoring::build_catalog)
+    create_experiment_from(output_path, plugin, || {
+        Ok::<_, std::convert::Infallible>(tumult_authoring::build_catalog())
+    })
 }
 
 /// [`create_experiment`], with the fault catalog from `catalog`.
@@ -668,7 +674,7 @@ objective:
         let path = dir.path().join("named.toon");
         let journal_path = dir.path().join("journal.toon");
         let no_policy_file: tumult_exec::TakenPolicy = Ok(std::sync::Arc::new(
-            tumult_core::tool_policy::ToolPolicy::without_file(Vec::new()),
+            tumult_core::tool_policy::ToolPolicy::without_file(),
         ));
         for placeholder in ["${secrets.vault.token}", "${config.name}"] {
             // A process step no entry allows, and an objective that names
@@ -715,7 +721,7 @@ objective:
         let path = dir.join("oracle.toon");
         std::fs::write(&path, toon).unwrap();
         let no_policy_file: tumult_exec::TakenPolicy = Ok(std::sync::Arc::new(
-            tumult_core::tool_policy::ToolPolicy::without_file(Vec::new()),
+            tumult_core::tool_policy::ToolPolicy::without_file(),
         ));
         run_experiment(RunExperimentRequest {
             tool_policy: &no_policy_file,
@@ -1216,12 +1222,14 @@ method[1]:
     }
 
     /// The catalog of the script plugins shipped in the repository.
+    #[allow(
+        clippy::unnecessary_wraps,
+        reason = "the tool takes a catalog that may fail to build"
+    )]
     fn shipped_catalog() -> Result<tumult_authoring::FaultCatalog, String> {
-        let plugins = Path::new(env!("CARGO_MANIFEST_DIR")).join("../plugins");
-        let config = tumult_plugin::discovery::PluginDiscoveryConfig {
-            plugin_paths: vec![plugins],
-        };
-        tumult_authoring::build_catalog_with_config(&config).map_err(|e| e.to_string())
+        Ok(tumult_authoring::catalog_from_plugins(
+            &tumult_plugin::discovery::bundled().plugins,
+        ))
     }
 
     #[test]

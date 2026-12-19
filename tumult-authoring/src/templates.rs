@@ -449,6 +449,7 @@ mod tests {
             args: vec![],
         };
         FaultCatalog {
+            plugins: Vec::new(),
             domains: vec![crate::catalog::CatalogDomain {
                 domain: Domain::Other,
                 label: "Other".into(),
@@ -498,7 +499,7 @@ mod tests {
     fn the_starter_for_a_native_plugin_is_the_plain_starter() {
         // Native plugins are compiled in, not in the script catalog: `tumult
         // init --plugin tumult-kubernetes` worked before and still works.
-        let empty = FaultCatalog { domains: vec![] };
+        let empty = FaultCatalog::default();
 
         let experiment = starter_for(&empty, "tumult-kubernetes").unwrap();
 
@@ -514,7 +515,7 @@ mod tests {
             "no script plugin 'lab-cache' with a probe is installed \
              (plugins with a probe: lab-target)"
         );
-        let empty = FaultCatalog { domains: vec![] };
+        let empty = FaultCatalog::default();
         assert!(starter_for(&empty, "lab-target")
             .unwrap_err()
             .to_string()

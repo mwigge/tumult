@@ -105,9 +105,7 @@ fn refusal(lab: &Lab, file: &str, args: &[&str]) -> Option<String> {
     lab.allow_the_steps_of(&named);
     drop(env);
     let mut command = lab.command(args);
-    command
-        .arg(&path)
-        .env("TUMULT_PLUGIN_PATH", workspace_root().join("plugins"));
+    command.arg(&path).env_remove("TUMULT_PLUGIN_PATH");
     for (_, var) in VARS.iter().filter(|(listed, _)| *listed == file) {
         command.args(["--var", var]);
     }

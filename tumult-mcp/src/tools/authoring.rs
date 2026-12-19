@@ -19,8 +19,7 @@ use crate::tools::{cap_text, StructuredReport};
 /// Returns [`ToolError::Execution`] if plugin discovery fails or the catalog
 /// cannot be serialized.
 pub fn fault_catalog() -> Result<StructuredReport, ToolError> {
-    let catalog =
-        tumult_authoring::build_catalog().map_err(|e| ToolError::Execution(e.to_string()))?;
+    let catalog = tumult_authoring::build_catalog();
 
     let structured = tumult_authoring::catalog_summary(&catalog);
     let text = serde_json::to_string_pretty(&serde_json::Value::Object(structured.clone()))
@@ -73,8 +72,7 @@ pub struct ScaffoldArgs<'a> {
 /// the catalog, or [`ToolError::Execution`] if plugin discovery or TOON
 /// encoding fails.
 pub fn scaffold_experiment(args: &ScaffoldArgs<'_>) -> Result<StructuredReport, ToolError> {
-    let catalog =
-        tumult_authoring::build_catalog().map_err(|e| ToolError::Execution(e.to_string()))?;
+    let catalog = tumult_authoring::build_catalog();
     let outcome = tumult_authoring::scaffold_from_catalog(
         &catalog,
         &ScaffoldInput {
@@ -108,13 +106,11 @@ pub fn scaffold_experiment(args: &ScaffoldArgs<'_>) -> Result<StructuredReport, 
 mod tests {
     use super::*;
 
-    /// Scaffolding resolves actions against the live catalog, so tests point
-    /// discovery at the workspace's real `plugins/` directory for as long as
-    /// the returned guard lives.
-    fn point_discovery_at_workspace_plugins() -> tumult_test_utils::EnvGuard {
-        crate::tools::test_support::plugin_path_guard(
-            &crate::tools::test_support::workspace_plugins_dir(),
-        )
+    /// Scaffolding resolves actions against the live catalog, so tests hold
+    /// the listings at the bundled plugins for as long as the returned guard
+    /// lives.
+    fn point_discovery_at_workspace_plugins() -> crate::tools::test_support::PluginsGuard {
+        crate::tools::test_support::bundled_only_guard()
     }
 
     #[test]

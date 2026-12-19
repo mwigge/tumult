@@ -8,8 +8,8 @@ use anyhow::{bail, Context, Result};
 
 use tumult_core::engine::{fill_in, flatten_secrets, resolve_config, resolve_secrets};
 use tumult_core::tool_policy::{
-    guard_place, read_policy_bytes, sets_a_control_variable, AllowedRemote, AllowedStep,
-    PolicyFile, Reader, Rule,
+    guard_place, read_policy_bytes, sets_a_control_variable, AllowedPlugin, AllowedRemote,
+    AllowedStep, PolicyFile, Reader, Rule,
 };
 use tumult_core::types::{ConfigValue, Experiment, Provider};
 
@@ -102,6 +102,89 @@ pub fn cmd_tools_allow_step<S: BuildHasher>(
     );
     if let Some(made) = made {
         crate::outln!("{made}");
+    }
+    Ok(())
+}
+
+/// How `tumult tools allow-plugin` writes its entry.
+#[derive(Debug, Default)]
+pub struct AllowPluginOptions<'a> {
+    /// Why the plugin is allowed; the entry keeps it.
+    pub reason: Option<&'a str>,
+    /// The policy file to write, else the one the CLI reads, else
+    /// `~/.tumult/tools.toon`.
+    pub policy: Option<&'a Path>,
+}
+
+/// Write the `allow_plugins` entry of the script plugin in `folder`: the
+/// folder and the digest its tree has now. An entry of the same folder
+/// with another digest is replaced; one with the same digest is kept as it
+/// is. The file is written with the lock, the temp file, the owner and the
+/// mode rules of `allow-step`.
+///
+/// # Errors
+///
+/// Returns an error when the folder is not there, its tree holds a link, a
+/// device or a FIFO, it has no manifest that parses, it changed while it
+/// was read, or the policy file can not be read or written as it was.
+pub fn cmd_tools_allow_plugin(folder: &Path, options: &AllowPluginOptions<'_>) -> Result<()> {
+    let folder = std::fs::canonicalize(folder)
+        .with_context(|| format!("can not find the plugin folder {}", folder.display()))?;
+    let digest = tumult_plugin::tree::folder_digest(&folder)?;
+    // Read again with the checks of a run: a manifest that parses, and the
+    // same tree.
+    let found = tumult_plugin::discovery::admin_plugin(&folder, &digest)
+        .map_err(|refused| anyhow::anyhow!(refused.reason))?;
+    let name = found.manifest.name;
+    let path = match options.policy {
+        Some(path) => path.to_path_buf(),
+        None => policy_to_write()?,
+    };
+    let added_by = std::env::var("USER").ok().filter(|user| !user.is_empty());
+    let written = update_policy_file(&path, |file| {
+        if file
+            .allow_plugins
+            .iter()
+            .any(|old| old.folder == folder && old.tree_sha256 == digest)
+        {
+            return Ok(false);
+        }
+        file.allow_plugins.retain(|old| old.folder != folder);
+        file.allow_plugins.push(AllowedPlugin {
+            folder: folder.clone(),
+            tree_sha256: digest.clone(),
+            added_by,
+            reason: options.reason.map(str::to_string),
+        });
+        Ok(true)
+    })?;
+    let made = match written {
+        Written::Unchanged => {
+            crate::outln!(
+                "The tool policy {} allows the plugin '{name}' in {} with the tree {digest}                  already.",
+                path.display(),
+                folder.display()
+            );
+            None
+        }
+        Written::Changed { new_system_file } => {
+            crate::outln!(
+                "The tool policy {} now allows the plugin '{name}' in {} with the tree {digest}.",
+                path.display(),
+                folder.display()
+            );
+            new_system_file
+        }
+    };
+    if let Some(made) = made {
+        crate::outln!("{made}");
+    }
+    if tumult_plugin::discovery::bundled().find(&name).is_some() {
+        crate::outln!(
+            "warning: plugin '{name}' of the admin folder {} is not used: the bundled plugin of \
+             that name runs",
+            folder.display()
+        );
     }
     Ok(())
 }

@@ -3,16 +3,37 @@
 #![allow(dead_code)]
 
 use std::collections::HashMap;
+use std::path::Path;
 use std::sync::Arc;
 
-use tumult_core::tool_policy::{AllowedStep, PolicyFile, Reader, ToolPolicy};
+use tumult_core::tool_policy::{AllowedPlugin, AllowedStep, PolicyFile, Reader, ToolPolicy};
 use tumult_core::types::{Activity, Experiment, Provider};
 use tumult_exec::ProviderExecutor;
 
 /// The policy whose file allows exactly the `process` steps among
-/// `providers`. Its bundled plugin folders are those of
-/// `TUMULT_PLUGIN_PATH`, as the test set it.
+/// `providers`.
 pub fn allowing_providers<'a>(
+    providers: impl IntoIterator<Item = &'a Provider>,
+) -> Arc<ToolPolicy> {
+    allowing_with_plugins(&[], providers)
+}
+
+/// An `allow_plugins` entry for the plugin folder `folder`, with the digest
+/// its tree has now, as `tumult tools allow-plugin` writes it.
+pub fn plugin_entry(folder: &Path) -> AllowedPlugin {
+    AllowedPlugin {
+        folder: folder.to_path_buf(),
+        tree_sha256: tumult_plugin::tree::folder_digest(folder).expect("the digest of the tree"),
+        added_by: None,
+        reason: None,
+    }
+}
+
+/// The policy whose file allows the plugin folders `folders`, with the
+/// digests their trees have now, and exactly the `process` steps among
+/// `providers`.
+pub fn allowing_with_plugins<'a>(
+    folders: &[&Path],
     providers: impl IntoIterator<Item = &'a Provider>,
 ) -> Arc<ToolPolicy> {
     let dir = tempfile::tempdir().expect("a temp dir");
@@ -22,6 +43,7 @@ pub fn allowing_providers<'a>(
             .into_iter()
             .filter_map(AllowedStep::exactly)
             .collect(),
+        allow_plugins: folders.iter().map(|folder| plugin_entry(folder)).collect(),
         ..PolicyFile::default()
     };
     std::fs::write(&path, file.to_toon().expect("the policy as TOON")).expect("the policy file");
@@ -57,6 +79,15 @@ pub fn providers_of(experiment: &Experiment) -> Vec<&Provider> {
 /// An executor whose policy allows exactly the `process` steps of `steps`.
 pub fn executor(steps: &[&Activity]) -> ProviderExecutor {
     ProviderExecutor::new(allowing(steps), HashMap::new())
+}
+
+/// An executor whose policy allows the plugin folders `folders` as they
+/// are now, and exactly the `process` steps of `steps`.
+pub fn executor_with_plugins(folders: &[&Path], steps: &[&Activity]) -> ProviderExecutor {
+    ProviderExecutor::new(
+        allowing_with_plugins(folders, steps.iter().map(|step| &step.provider)),
+        HashMap::new(),
+    )
 }
 
 /// An executor whose policy allows exactly the `process` steps of

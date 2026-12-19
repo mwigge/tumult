@@ -1,37 +1,20 @@
 //! Integration tests that build the fault catalog from the repository's
 //! shipped `plugins/` directory and scaffold an experiment from each domain.
 
-use std::path::PathBuf;
-
 use indexmap::IndexMap;
 
 use tumult_authoring::builder::{
     build_experiment, build_experiment_toon, ProbeSpec, ScaffoldRequest,
 };
-use tumult_authoring::catalog::{build_catalog_with_config, ActionKind, Domain, FaultCatalog};
-use tumult_authoring::script_args::read_script_arguments;
+use tumult_authoring::catalog::{catalog_from_plugins, ActionKind, Domain, FaultCatalog};
+use tumult_authoring::script_args::script_arguments;
 use tumult_core::engine::{parse_experiment, validate_experiment};
 use tumult_core::types::{Activity, Provider};
-use tumult_plugin::discovery::{discover_plugins_in_dir, DiscoveredPlugin, PluginDiscoveryConfig};
+use tumult_plugin::discovery::{bundled, DiscoveredPlugin};
 
-/// Discovery config pointing at the repo's shipped plugins directory
-/// (`<workspace>/plugins`), independent of the test's working directory.
-fn shipped_plugins_config() -> PluginDiscoveryConfig {
-    PluginDiscoveryConfig {
-        plugin_paths: vec![shipped_plugins_dir()],
-    }
-}
-
-fn shipped_plugins_dir() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .expect("crate has a parent workspace dir")
-        .join("plugins")
-}
-
-/// The shipped script plugins with their folders.
+/// The shipped script plugins, as the binary holds them.
 fn shipped_plugins() -> Vec<DiscoveredPlugin> {
-    let found = discover_plugins_in_dir(&shipped_plugins_dir());
+    let found = bundled();
     assert!(found.warnings.is_empty(), "{:?}", found.warnings);
     assert!(!found.plugins.is_empty());
     found.plugins
@@ -54,10 +37,9 @@ fn script_reads(plugin: &DiscoveredPlugin, name: &str) -> Vec<(String, bool)> {
         .find(|(candidate, _)| *candidate == name)
         .map_or_else(
             || panic!("{} names no script for {name}", manifest.name),
-            |(_, script)| plugin.root.join(script),
+            |(_, script)| plugin.text_of(script).expect("the script is in the tree"),
         );
-    read_script_arguments(&script)
-        .unwrap()
+    script_arguments(script)
         .into_iter()
         .map(|argument| (argument.name, argument.required))
         .collect()
@@ -82,7 +64,7 @@ fn set_names<'a>(step: &'a Activity, plugin: &str) -> (&'a str, Vec<&'a str>) {
 
 #[test]
 fn every_catalog_entry_lists_the_arguments_its_script_reads() {
-    let catalog = build_catalog_with_config(&shipped_plugins_config()).unwrap();
+    let catalog = catalog_from_plugins(&shipped_plugins());
 
     for plugin in shipped_plugins() {
         let manifest = &plugin.manifest;
@@ -112,7 +94,7 @@ fn every_catalog_entry_lists_the_arguments_its_script_reads() {
 
 #[test]
 fn a_scaffold_of_every_shipped_action_sets_only_what_its_scripts_read() {
-    let catalog: FaultCatalog = build_catalog_with_config(&shipped_plugins_config()).unwrap();
+    let catalog: FaultCatalog = catalog_from_plugins(&shipped_plugins());
     for plugin in shipped_plugins() {
         let manifest = &plugin.manifest;
         for action in &manifest.actions {
@@ -170,7 +152,7 @@ fn a_scaffold_of_every_shipped_action_sets_only_what_its_scripts_read() {
 
 #[test]
 fn catalog_is_non_empty_and_covers_shipped_plugins() {
-    let catalog = build_catalog_with_config(&shipped_plugins_config()).unwrap();
+    let catalog = catalog_from_plugins(&shipped_plugins());
     assert!(!catalog.is_empty(), "catalog must not be empty");
 
     // Covers the first-party plugins shipped in the repo.
@@ -200,7 +182,7 @@ fn catalog_is_non_empty_and_covers_shipped_plugins() {
 
 #[test]
 fn scaffold_from_each_domain_validates() {
-    let catalog = build_catalog_with_config(&shipped_plugins_config()).unwrap();
+    let catalog = catalog_from_plugins(&shipped_plugins());
 
     // Scaffold the first fault (non-probe) action of each domain and confirm
     // the generated TOON parses and validates.
@@ -253,7 +235,7 @@ fn scaffold_carries_target_and_rollback_where_applicable() {
         target: "checkout".to_string(),
         probe: ProbeSpec::default_for("checkout"),
     };
-    let catalog = build_catalog_with_config(&shipped_plugins_config()).unwrap();
+    let catalog = catalog_from_plugins(&shipped_plugins());
     let toon = build_experiment_toon(&request, &catalog).unwrap();
     assert!(toon.contains("checkout"));
     // add-latency has a curated rollback (reset-tc).

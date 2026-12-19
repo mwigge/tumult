@@ -111,7 +111,7 @@ fn seed_broken_store(dir: &std::path::Path) -> std::path::PathBuf {
 /// Point script-plugin discovery at a temp catalog with one action so the
 /// recommender has a non-empty catalog regardless of the host machine.
 /// Discovery stays pinned there for as long as the returned guard lives.
-fn with_plugin_catalog(dir: &std::path::Path) -> tumult_test_utils::EnvGuard {
+fn with_plugin_catalog(dir: &std::path::Path) -> crate::tools::test_support::PluginsGuard {
     let plugin_dir = dir.join("catalog").join("test-topology-plugin");
     std::fs::create_dir_all(&plugin_dir).unwrap();
     let manifest = tumult_plugin::manifest::ScriptPluginManifest {
@@ -983,7 +983,7 @@ fn broken_store_with_policy(
 ) -> (
     std::path::PathBuf,
     std::path::PathBuf,
-    tumult_test_utils::EnvGuard,
+    crate::tools::test_support::PluginsGuard,
 ) {
     let db = seed_broken_store(dir);
     crate::tools::topology_import(db.to_str().unwrap(), Some(TOPOLOGY_TOML), None).unwrap();

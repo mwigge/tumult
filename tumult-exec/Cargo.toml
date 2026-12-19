@@ -20,6 +20,8 @@ tokio = { workspace = true }
 tokio-util = { workspace = true }
 libc = { workspace = true }
 tracing = { workspace = true }
+# The private copy of the plugins of a run lives in a temp folder.
+tempfile = { workspace = true }
 
 [dev-dependencies]
 # Tests read no system tool policy file of the machine.

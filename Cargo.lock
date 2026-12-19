@@ -8236,7 +8236,7 @@ dependencies = [
  "serde",
  "serde_json",
  "serde_yaml",
- "sha2 0.11.0",
+ "sha2 0.11.3",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
@@ -8552,6 +8552,7 @@ dependencies = [
  "opentelemetry_sdk",
  "serde",
  "serde_json",
+ "sha2 0.11.3",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
@@ -8644,6 +8645,7 @@ dependencies = [
  "tumult-core",
  "tumult-lake",
  "tumult-otlp",
+ "tumult-plugin",
 ]
 
 [[package]]

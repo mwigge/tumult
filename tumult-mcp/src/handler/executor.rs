@@ -216,9 +216,7 @@ mod tests {
         let mark = folder.path().join("mark");
         let step = process_activity("touch", &[mark.to_str().unwrap()]);
         let other = process_activity("touch", &["elsewhere"]);
-        let strict = std::sync::Arc::new(tumult_core::tool_policy::ToolPolicy::without_file(
-            Vec::new(),
-        ));
+        let strict = std::sync::Arc::new(tumult_core::tool_policy::ToolPolicy::without_file());
 
         let without_entry = ProcessExecutor::new(&Ok(strict), HashMap::new()).execute(&step);
         let other_entry = allowing(&other, HashMap::new()).execute(&step);
