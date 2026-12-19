@@ -49,7 +49,7 @@ psql and the plugin log in as the superuser postgres with the password of
 the environment of the run (PGPASSWORD and TUMULT_PG_PASSWORD), which the
 lab sets and the experiment never holds. The restore script is read from
 the plugins folder of the image, or from the first folder in
-TUMULT_PLUGIN_PATH when a test names one.
+LAB_PLUGINS_DIR when a test names one.
 """
 
 import json
@@ -224,7 +224,7 @@ def table_state(host: str, database: str) -> tuple[str, str]:
 def restore_script() -> Path:
     """The restore of the Postgres plugin, in the first folder of plugins the
     lab names, else in the plugins of the image."""
-    folders = os.environ.get("TUMULT_PLUGIN_PATH") or PLUGINS_OF_THE_IMAGE
+    folders = os.environ.get("LAB_PLUGINS_DIR") or PLUGINS_OF_THE_IMAGE
     return Path(folders.split(":")[0]) / RESTORE
 
 

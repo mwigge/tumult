@@ -97,7 +97,7 @@ def tools(tmp_path):
     backup.write_text("PGDMP")
     env = {
         "PATH": f"{bin_dir}:{os.defpath}",
-        "TUMULT_PLUGIN_PATH": str(tmp_path / "plugins"),
+        "LAB_PLUGINS_DIR": str(tmp_path / "plugins"),
         "TUMULT_PG_PASSWORD": "superuser-password-of-the-test",
         "PGPASSWORD": "superuser-password-of-the-test",
         "FAKE_LOG": str(tmp_path / "log"),
@@ -388,12 +388,12 @@ def test_restore_check_runs_as_its_own_program(tools):
 
 
 def test_the_restore_is_in_the_plugins_of_the_image_when_no_folder_is_named(monkeypatch):
-    monkeypatch.delenv("TUMULT_PLUGIN_PATH", raising=False)
+    monkeypatch.delenv("LAB_PLUGINS_DIR", raising=False)
 
     assert dr_activity.restore_script() == Path("/opt/tumult/plugins") / dr_activity.RESTORE
 
 
 def test_the_restore_is_in_the_first_folder_the_lab_names(monkeypatch, tmp_path):
-    monkeypatch.setenv("TUMULT_PLUGIN_PATH", f"{tmp_path}:/elsewhere")
+    monkeypatch.setenv("LAB_PLUGINS_DIR", f"{tmp_path}:/elsewhere")
 
     assert dr_activity.restore_script() == tmp_path / dr_activity.RESTORE

@@ -335,7 +335,7 @@ def pg_tools(tmp_path: Path, monkeypatch) -> Path:
     actions.mkdir(parents=True)
     (actions / "restore.sh").write_text(FAKE_RESTORE)
     monkeypatch.setenv("PATH", f"{folder}:{os.environ.get('PATH', os.defpath)}")
-    monkeypatch.setenv("TUMULT_PLUGIN_PATH", str(tmp_path / "plugins"))
+    monkeypatch.setenv("LAB_PLUGINS_DIR", str(tmp_path / "plugins"))
     (folder / "tools.log").write_text("")
     return folder
 

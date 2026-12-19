@@ -1291,9 +1291,6 @@ class ResilienceLab(RunLifecycle):
             "LAB_PG_STANDBY_URL": self.targets[STANDBY].url,
             **sent.environment,
         }
-        plugins = os.environ.get("TUMULT_PLUGIN_PATH")
-        if plugins:
-            environment["TUMULT_PLUGIN_PATH"] = plugins
         return environment
 
     def _values(self, ledger: Path) -> dict[str, str]:
