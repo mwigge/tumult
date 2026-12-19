@@ -21,14 +21,15 @@ const SECRET: &str = "secret-value-of-the-lab";
 /// with the environment `env` (`NAME: value` lines), and the extra
 /// top-level `blocks`.
 fn one_step(name: &str, command: &str, env: &[(&str, &str)], blocks: &str) -> String {
+    use std::fmt::Write as _;
     let env = if env.is_empty() {
         String::new()
     } else {
-        let lines: String = env
-            .iter()
-            .map(|(key, value)| format!("        \"{key}\": \"{value}\"\n"))
-            .collect();
-        format!("      env:\n{lines}")
+        env.iter()
+            .fold("      env:\n".to_string(), |mut lines, (key, value)| {
+                let _ = writeln!(lines, "        \"{key}\": \"{value}\"");
+                lines
+            })
     };
     format!(
         "title: one step

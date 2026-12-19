@@ -67,12 +67,15 @@ pub fn cmd_tools_allow_step<S: BuildHasher>(
         }
         Ok(file.allow_steps.len() + file.allow_remote.len() != before)
     })?;
-    let Some(made) = written else {
-        crate::outln!(
-            "The tool policy {} allows activity '{activity}' already.",
-            path.display()
-        );
-        return Ok(());
+    let made = match written {
+        Written::Unchanged => {
+            crate::outln!(
+                "The tool policy {} allows activity '{activity}' already.",
+                path.display()
+            );
+            return Ok(());
+        }
+        Written::Changed { new_system_file } => new_system_file,
     };
     crate::outln!(
         "The tool policy {} now allows activity '{activity}' of {}.",
@@ -304,9 +307,17 @@ fn policy_to_write() -> Result<PathBuf> {
         .context("no home folder for the tool policy: give the file with --policy")
 }
 
+/// What [`update_policy_file`] did.
+enum Written {
+    /// The change changed nothing; the file is as it was.
+    Unchanged,
+    /// The file was written; the line that says a new system file was
+    /// made, if it was.
+    Changed { new_system_file: Option<String> },
+}
+
 /// Change the policy file at `path` with `change`, under the lock beside
-/// it, in one step. `None` when `change` changes nothing; else the line
-/// that says a new system file was made, if it was.
+/// it, in one step.
 ///
 /// The file is read with the checks of the loader. A link is followed
 /// only when the user that runs the command owns it and the file it leads
@@ -316,7 +327,7 @@ fn policy_to_write() -> Result<PathBuf> {
 fn update_policy_file(
     path: &Path,
     change: impl FnOnce(&mut PolicyFile) -> Result<bool>,
-) -> Result<Option<Option<String>>> {
+) -> Result<Written> {
     let target = writable_target(path)?;
     let system = tumult_core::tool_policy::system_policy().is_some_and(|system| system == target);
     if std::fs::symlink_metadata(&target).is_err() {
@@ -340,7 +351,7 @@ fn update_policy_file(
         None => PolicyFile::default(),
     };
     if !change(&mut file)? {
-        return Ok(None);
+        return Ok(Written::Unchanged);
     }
     let text = file.to_toon().map_err(anyhow::Error::msg)?;
     let mode = match (&was, system) {
@@ -359,14 +370,16 @@ fn update_policy_file(
     std::fs::rename(&next, &target)
         .with_context(|| format!("can not write {}", target.display()))?;
     drop(lock);
-    Ok(Some((was.is_none() && system).then(|| {
-        format!(
-            "{} is a new system file, readable by all (mode 0644), owned by the user that ran \
-             this command (uid {}).",
-            target.display(),
-            reader_uid()
-        )
-    })))
+    Ok(Written::Changed {
+        new_system_file: (was.is_none() && system).then(|| {
+            format!(
+                "{} is a new system file, readable by all (mode 0644), owned by the user that \
+                 ran this command (uid {}).",
+                target.display(),
+                reader_uid()
+            )
+        }),
+    })
 }
 
 /// The file allow-step writes for `path`: the path itself, made absolute,
