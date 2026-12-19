@@ -1060,3 +1060,52 @@ async fn a_followed_redirect_keeps_or_changes_the_method_as_http_says() {
         );
     }
 }
+
+/// A judge that takes longer than the step may ends the step at its
+/// `timeout_s`, on a plain thread as a background step runs: the body is
+/// read at once, and its rule takes about a tenth of a second. Under load
+/// the read itself may pass the timeout first, so the step runs up to
+/// five times; it ends at a timeout each time, and at least once at the
+/// timeout of the step.
+#[test]
+fn a_body_rule_past_the_timeout_ends_the_step_at_its_timeout() {
+    let body = "a".repeat(tumult_core::tool_policy::BODY_REGEX_WINDOW);
+    let server = HttpStub::start(move |_| Reply::text(200, &body));
+    let mut said_by_the_step = false;
+    for _ in 0..5 {
+        let url = server.url("/");
+        let (sent, said) = std::sync::mpsc::channel();
+        let started = Instant::now();
+        std::thread::spawn(move || {
+            let given = args(serde_json::json!({
+                "url": url,
+                "timeout_s": 0.03,
+                "body_regex": "(?:a|aa|aaa|b){12}c",
+            }));
+            let result = tumult_core::sync_bridge::sync_await(run(
+                "check",
+                &given,
+                &cli(),
+                &Names::default(),
+            ));
+            let _ = sent.send(result.map_err(|error| error.to_string()));
+        });
+
+        let failed = said
+            .recv_timeout(Duration::from_secs(20))
+            .expect("the step did not return")
+            .unwrap_err();
+        let took = started.elapsed();
+
+        assert!(
+            failed == PAST_THE_TIMEOUT || failed == "the request did not end within 0.03 s",
+            "{failed}"
+        );
+        assert!(took < Duration::from_secs(2), "{took:?}");
+        said_by_the_step |= failed == PAST_THE_TIMEOUT;
+        if said_by_the_step {
+            break;
+        }
+    }
+    assert!(said_by_the_step, "the timeout of the step never ended it");
+}

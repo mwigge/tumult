@@ -47,12 +47,13 @@ pub const BODY_REGEX_CAP: usize = 1024;
 
 /// The largest compiled size of a `body_regex`, in bytes. The time of a
 /// match grows with this size times the length of the text, so both are
-/// bounded: the worst pattern that compiles, measured on a debug build,
-/// takes about 0.3 s on [`BODY_REGEX_WINDOW`] bytes.
+/// bounded: the worst pattern found that compiles takes about 0.1 s on
+/// [`BODY_REGEX_WINDOW`] bytes in a debug build of the workspace, whose
+/// dependencies build at `opt-level` 2.
 pub const BODY_REGEX_SIZE: usize = 4096;
 
-/// The part of a body that `body_regex` sees: its first 8 KiB.
-pub const BODY_REGEX_WINDOW: usize = 8 * 1024;
+/// The part of a body that `body_regex` sees: its first 64 KiB.
+pub const BODY_REGEX_WINDOW: usize = 64 * 1024;
 
 /// The request headers the client sets itself: a step may not set them.
 /// Every header that starts with `proxy-` is one too.

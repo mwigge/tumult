@@ -42,7 +42,7 @@ flowchart LR
 | `json` | any JSON value | The request body as JSON. It sets `content-type: application/json`. Not with `body` | `delay_ms: 300` |
 | `expect_status` | number, text or list | The status that passes. Default `"2xx"` | `[200, 404]` |
 | `body_contains` | text | The body must hold this text | `ready` |
-| `body_regex` | text | The first 8 KiB of the body must match this regular expression. At most 1024 bytes, and at most 4096 bytes compiled | `"version\":\"3\\."` |
+| `body_regex` | text | The first 64 KiB of the body must match this regular expression. At most 1024 bytes, and at most 4096 bytes compiled | `"version\":\"3\\."` |
 | `json_pointer` | text | A JSON pointer into the body. Goes with `json_equals` | `/status` |
 | `json_equals` | any JSON value | The value at `json_pointer` must equal this | `up` |
 | `response_headers` | list of text | The response headers the output shows. No other header is shown | `[x-version]` |
@@ -73,14 +73,14 @@ name of an argument: the tool policy refuses such a step before the run.
 The output is one JSON object: the host and port, the status, the time in
 milliseconds, and at most 4096 bytes of the body. Tumult reads at most
 1 MiB of a body; `body_contains` and `json_pointer` judge that part, and
-`body_regex` its first 8 KiB. The rules end within `timeout_s` of `check`
+`body_regex` its first 64 KiB. The rules end within `timeout_s` of `check`
 and `send` and within `deadline_s` of `wait_until`.
 
 | Body rule | What it reads | Why its time is bounded |
 |---|---|---|
 | `body_contains` | Up to 1 MiB | A text search takes time in step with the body |
 | `json_pointer` | Up to 1 MiB | A JSON parse takes time in step with the body, at most 128 levels deep |
-| `body_regex` | Up to 8 KiB | A match takes time in step with the body times the compiled pattern, and both are capped. The worst pattern takes well under a second |
+| `body_regex` | Up to 64 KiB | A match takes time in step with the body times the compiled pattern, and both are capped. The worst pattern found takes about 0.1 s |
 
 The tool policy refuses a `body_regex` over its limits before the run,
 and a header name that is not valid. A `body_regex` with a placeholder is
