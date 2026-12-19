@@ -122,6 +122,8 @@ fn with_plugin_catalog(dir: &std::path::Path) -> crate::tools::test_support::Plu
             name: "test-inject".into(),
             script: "actions/test-inject.sh".into(),
             description: "test action".into(),
+            arguments: Vec::new(),
+            programs: Vec::new(),
         }],
         probes: vec![],
     };

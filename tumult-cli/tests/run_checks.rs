@@ -24,6 +24,10 @@ actions[3]:
   - name: take-down
     script: actions/take-down.sh
     description: change the target
+    arguments[1]:
+      - name: worker_pid
+        type: integer
+    programs[1]: touch
   - name: vanish
     script: actions/vanish.sh
     description: a script that is not there
@@ -35,6 +39,7 @@ probes[1]:
   - name: read
     script: probes/read.sh
     description: read the target
+    programs[1]: cat
 ";
 
 /// A lab with the script plugin `lab-target`. Its scripts leave a file in

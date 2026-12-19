@@ -287,6 +287,9 @@ actions[2]:
   - name: inject
     script: actions/inject.sh
     description: Inject fault
+    arguments[1]:
+      - name: broker_id
+        type: integer
   - name: cleanup
     script: actions/cleanup.sh
     description: Clean up

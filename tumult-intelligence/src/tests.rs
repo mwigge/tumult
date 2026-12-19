@@ -220,6 +220,8 @@ fn script_plugin(root: &Path, name: &str, actions: &[(&str, &str)]) -> Discovere
                     name: (*action).to_string(),
                     script: PathBuf::from(format!("{action}.sh")),
                     description: "an action of the test".to_string(),
+                    arguments: Vec::new(),
+                    programs: Vec::new(),
                 })
                 .collect(),
             probes: vec![],

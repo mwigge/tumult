@@ -82,6 +82,8 @@ fn plugin(catalog: &Path, name: &str, actions: &[&str]) {
                 name: (*action).to_string(),
                 script: format!("actions/{action}.sh").into(),
                 description: format!("{action} of the test"),
+                arguments: Vec::new(),
+                programs: Vec::new(),
             })
             .collect(),
         probes: vec![],

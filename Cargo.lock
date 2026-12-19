@@ -8275,6 +8275,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "tokio-util",
+ "toon-format",
  "tracing",
  "tumult-cloud",
  "tumult-core",
