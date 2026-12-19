@@ -52,7 +52,7 @@ The links: [Disaster recovery](disaster-recovery.md#the-data-model).
 | 6 | Verify | `tumult manual verify <id>` | Checks the seal, audit trail, sign-offs and files. Exits `1` on a change |
 
 An agent over MCP may draft a record; only a person submits and signs it.
-See also [Manual](../reference/kronika-pages.md#manual).
+See also [Manual](../reference/kronika-manual.md#manual).
 
 <!-- Screenshot to come: docs/images/3.1.2/screenshots/manual-plans.png, the plans of the Manual page, with config-db yearly failover fulfilled and checkout database backup planned, with its due date. -->
 

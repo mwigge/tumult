@@ -138,7 +138,7 @@ important function in one year:
 
 It gives numbers and ids, no verdict. Make it with the API or
 `tumultd report`, as the
-[reports reference](../reference/kronika-pages.md#testing-year-report-r6)
+[reports reference](../reference/kronika-reports.md#testing-year-report-r6)
 shows.
 
 <!-- Screenshot to come: docs/images/3.1.2/screenshots/maturity-history.png, the history of the maturity on the DORA view of Demo Firm: four quarters with level, index and register version. -->

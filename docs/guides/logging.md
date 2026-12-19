@@ -12,16 +12,7 @@ This page shows how to read and configure them, and the rules for a Tumult
 developer who adds an event. Command results (`tumult run` output, reports,
 the MCP stream) go to stdout; logs never do.
 
-```mermaid
-flowchart TD
-  accTitle: Where log events go
-  accDescr: An event goes through one subscriber to stderr as JSON or text, and, when an OTLP endpoint is set, as OTLP log records to a Collector or to tumultd, which shows them on the Krönika Logs page.
-  event["An event with a name, a message and fields"] --> sub["One subscriber:<br/>tumult_otel::logging::init"]
-  sub --> stderr["stderr: one JSON line per event,<br/>or text on a terminal"]
-  sub -->|"when an OTLP endpoint is set"| otlp["OTLP log records"]
-  otlp --> collector["Your Collector, or tumultd itself"]
-  collector --> page["Krönika Logs page"]
-```
+![Where a log event goes: one subscriber writes it to stderr, and with an OTLP endpoint sends it to tumultd, which stores it in the logs table for the Logs page](../images/3.0/diagrams/model-log-event.svg)
 
 ![The Logs page of Krönika: volume by severity and the log records](../images/3.0/screenshots/logs.png)
 
@@ -60,20 +51,29 @@ stderr and in OTLP. A closed stderr never stops the process.
 | `TUMULT_ENVIRONMENT` | The environment when `OTEL_RESOURCE_ATTRIBUTES` sets none. |
 | `OTEL_SERVICE_NAME` | Replaces `service.name` (`tumultd`, or `tumult` for `tumult` and `tumult-mcp`). |
 
-Without `RUST_LOG`, `tumultd` and `tumult-net-proxyd` log at `info`, and
-`tumult` and `tumult-mcp` at `warn` (`info` when an OTLP endpoint is set). The
-default filter caps the HTTP, gRPC, TLS, MCP and OpenTelemetry libraries at `warn`,
-and the exporter's own events are never exported. `tumultd` exports to its own
-ingest, so the events of its ingest and store path stay on stderr only.
+Without `RUST_LOG`, each binary logs at its own level:
+
+| Binary | Level |
+|---|---|
+| `tumultd`, `tumult-net-proxyd` | `info` |
+| `tumult`, `tumult-mcp` | `warn`, or `info` when an OTLP endpoint is set |
+
+- The default filter caps the HTTP, gRPC, TLS, MCP and OpenTelemetry
+  libraries at `warn`.
+- The exporter's own events are never exported.
+- `tumultd` exports to its own ingest, so the events of its ingest and
+  store path stay on stderr only.
 
 ## When a process ends badly
 
-An error that ends a process is its last event: `process.fatal`, with
-`error.message`, and a non-zero exit code. A panic is `process.panic` with
-`exception.message`. Both reach stderr even when the filter hides them
-(then as one JSON line). If logging cannot start, the binary writes one `logging.init.failed`
-line and exits. The standard panic text and backtrace follow only when
-`RUST_BACKTRACE` is set and not `0`.
+| What happened | Last event | Fields | Also |
+|---|---|---|---|
+| An error ends the process | `process.fatal` | `error.message` | A non-zero exit code |
+| A panic | `process.panic` | `exception.message` | The standard panic text and backtrace, only when `RUST_BACKTRACE` is set and not `0` |
+| Logging cannot start | `logging.init.failed` | | One line, then the binary exits |
+
+Both `process.fatal` and `process.panic` reach stderr even when the filter
+hides them, then as one JSON line.
 
 `tumult` on a terminal is the one exception: a person reads that stderr,
 so the error is a plain `error: <message>` line, or nothing more than the
@@ -83,14 +83,11 @@ stderr keeps the event as it is.
 
 ## Child processes and shutdown
 
-- `tumult-net-proxyd` logs JSON to a private `stderr.log` file while it
-  runs, under `$XDG_RUNTIME_DIR` or the temp folder. The file stops at 1 MiB
-  with one `logging.output.limit_reached` warning, and is removed when the
-  proxy stops.
-- Output of plugin scripts and agent CLIs is data, not log: it is captured
-  and returned to the caller. A script's output is cut at 8 MiB.
-- A stopping `tumultd` exports its last spans, metrics and logs and waits up
-  to 15 seconds (`daemon.telemetry.flush.timed_out` after that).
+| Process | What happens to its output |
+|---|---|
+| `tumult-net-proxyd` | JSON to a private `stderr.log` file under `$XDG_RUNTIME_DIR` or the temp folder. The file stops at 1 MiB with one `logging.output.limit_reached` warning, and is removed when the proxy stops |
+| Plugin scripts and agent CLIs | Data, not log: captured and returned to the caller. A script's output is cut at 8 MiB |
+| A stopping `tumultd` | Exports its last spans, metrics and logs, and waits up to 15 seconds. After that it logs `daemon.telemetry.flush.timed_out` |
 
 ## Event names and fields
 

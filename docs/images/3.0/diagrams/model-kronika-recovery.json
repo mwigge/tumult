@@ -1,0 +1,380 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "The data model of the recovery pages",
+    "output": "model-kronika-recovery.html",
+    "quality_profile": "showcase",
+    "locale": "en",
+    "repository": {
+      "url": "https://github.com/mwigge/tumult",
+      "revision": "38c7a50d26b477e5620facf94c294efcf055f624"
+    },
+    "legend": {
+      "entries": {
+        "backend": {
+          "label": "Tumult code"
+        },
+        "cloud": {
+          "label": "File or outside source"
+        },
+        "database": {
+          "label": "Lake table"
+        },
+        "frontend": {
+          "label": "Page or API"
+        },
+        "messagebus": {
+          "label": "Background job"
+        }
+      }
+    }
+  },
+  "components": [
+    {
+      "id": "exp",
+      "type": "database",
+      "label": "experiments, nfr_verdicts",
+      "sublabel": "DR runs and their RTO",
+      "pos": [
+        40,
+        40
+      ],
+      "size": [
+        230,
+        64
+      ],
+      "sources": [
+        {
+          "path": "tumult-lake/src/schema/analytics.rs",
+          "line": 10,
+          "end_line": 10
+        },
+        {
+          "path": "tumult-lake/src/schema/objectives.rs",
+          "line": 23,
+          "end_line": 23
+        }
+      ]
+    },
+    {
+      "id": "man",
+      "type": "database",
+      "label": "manual_experiments",
+      "sublabel": "manual DR records",
+      "pos": [
+        310,
+        40
+      ],
+      "size": [
+        230,
+        64
+      ],
+      "sources": [
+        {
+          "path": "tumult-lake/src/schema/manual.rs",
+          "line": 27,
+          "end_line": 27
+        }
+      ]
+    },
+    {
+      "id": "plans",
+      "type": "database",
+      "label": "manual_exercise_plans",
+      "sublabel": "planned exercises",
+      "pos": [
+        580,
+        40
+      ],
+      "size": [
+        230,
+        64
+      ],
+      "sources": [
+        {
+          "path": "tumult-lake/src/schema/manual.rs",
+          "line": 115,
+          "end_line": 115
+        }
+      ]
+    },
+    {
+      "id": "inc",
+      "type": "database",
+      "label": "incident_versions, incident_links",
+      "sublabel": "reports and links",
+      "pos": [
+        850,
+        40
+      ],
+      "size": [
+        230,
+        64
+      ],
+      "sources": [
+        {
+          "path": "tumult-lake/migrations/V30__incidents.sql",
+          "line": 20,
+          "end_line": 20
+        },
+        {
+          "path": "tumult-lake/migrations/V30__incidents.sql",
+          "line": 34,
+          "end_line": 34
+        }
+      ]
+    },
+    {
+      "id": "slo",
+      "type": "database",
+      "label": "slo_definitions, slo_daily",
+      "sublabel": "versions and days",
+      "pos": [
+        1120,
+        40
+      ],
+      "size": [
+        230,
+        64
+      ],
+      "sources": [
+        {
+          "path": "tumult-lake/migrations/V29__service_level_objectives.sql",
+          "line": 13,
+          "end_line": 13
+        },
+        {
+          "path": "tumult-lake/migrations/V29__service_level_objectives.sql",
+          "line": 23,
+          "end_line": 23
+        }
+      ]
+    },
+    {
+      "id": "impact",
+      "type": "database",
+      "label": "run_slo_impacts",
+      "sublabel": "what a run cost an SLO",
+      "pos": [
+        1390,
+        40
+      ],
+      "size": [
+        230,
+        64
+      ],
+      "sources": [
+        {
+          "path": "tumult-lake/migrations/V29__service_level_objectives.sql",
+          "line": 33,
+          "end_line": 33
+        }
+      ]
+    },
+    {
+      "id": "drv",
+      "type": "database",
+      "label": "dr_tests (view)",
+      "sublabel": "one row per DR test",
+      "pos": [
+        40,
+        180
+      ],
+      "size": [
+        230,
+        64
+      ],
+      "sources": [
+        {
+          "path": "tumult-lake/src/schema/dr.rs",
+          "line": 42,
+          "end_line": 42
+        }
+      ]
+    },
+    {
+      "id": "reg",
+      "type": "backend",
+      "label": "Due register",
+      "sublabel": "next DR test per target",
+      "pos": [
+        310,
+        180
+      ],
+      "size": [
+        230,
+        64
+      ],
+      "sources": [
+        {
+          "path": "tumult-api/src/handlers/dr.rs",
+          "line": 558,
+          "end_line": 558
+        }
+      ]
+    },
+    {
+      "id": "latest",
+      "type": "database",
+      "label": "incident_latest (view)",
+      "sublabel": "newest stage",
+      "pos": [
+        850,
+        180
+      ],
+      "size": [
+        230,
+        64
+      ],
+      "sources": [
+        {
+          "path": "tumult-lake/src/schema/incidents.rs",
+          "line": 25,
+          "end_line": 25
+        }
+      ]
+    },
+    {
+      "id": "sloh",
+      "type": "backend",
+      "label": "SLO handlers",
+      "sublabel": "attainment, budget, alerts",
+      "pos": [
+        1120,
+        180
+      ],
+      "size": [
+        230,
+        64
+      ],
+      "sources": [
+        {
+          "path": "tumult-api/src/handlers/slos.rs",
+          "line": 202,
+          "end_line": 202
+        },
+        {
+          "path": "tumult-api/src/handlers/slos.rs",
+          "line": 451,
+          "end_line": 451
+        }
+      ]
+    },
+    {
+      "id": "api",
+      "type": "frontend",
+      "label": "The JSON API",
+      "sublabel": "/api/dr, incidents, slos",
+      "pos": [
+        580,
+        320
+      ],
+      "size": [
+        230,
+        64
+      ],
+      "sources": [
+        {
+          "path": "tumult-api/src/handlers/incidents.rs",
+          "line": 850,
+          "end_line": 850
+        }
+      ]
+    },
+    {
+      "id": "pages",
+      "type": "frontend",
+      "label": "Five pages",
+      "sublabel": "DR, incidents, SLOs",
+      "pos": [
+        580,
+        460
+      ],
+      "size": [
+        230,
+        64
+      ],
+      "sources": [
+        {
+          "path": "web/src/routes/dr/+page.svelte",
+          "line": 1,
+          "end_line": 1
+        },
+        {
+          "path": "web/src/routes/incidents/+page.svelte",
+          "line": 1,
+          "end_line": 1
+        },
+        {
+          "path": "web/src/routes/slos/+page.svelte",
+          "line": 1,
+          "end_line": 1
+        }
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "id": "exp-drv",
+      "from": "exp",
+      "to": "drv"
+    },
+    {
+      "id": "man-drv",
+      "from": "man",
+      "to": "drv"
+    },
+    {
+      "id": "drv-reg",
+      "from": "drv",
+      "to": "reg"
+    },
+    {
+      "id": "plans-reg",
+      "from": "plans",
+      "to": "reg",
+      "label": "interval"
+    },
+    {
+      "id": "inc-latest",
+      "from": "inc",
+      "to": "latest"
+    },
+    {
+      "id": "slo-sloh",
+      "from": "slo",
+      "to": "sloh"
+    },
+    {
+      "id": "impact-sloh",
+      "from": "impact",
+      "to": "sloh",
+      "label": "runs of an SLO"
+    },
+    {
+      "id": "reg-api",
+      "from": "reg",
+      "to": "api",
+      "variant": "emphasis"
+    },
+    {
+      "id": "latest-api",
+      "from": "latest",
+      "to": "api",
+      "variant": "emphasis"
+    },
+    {
+      "id": "sloh-api",
+      "from": "sloh",
+      "to": "api",
+      "variant": "emphasis"
+    },
+    {
+      "id": "api-pages",
+      "from": "api",
+      "to": "pages",
+      "variant": "emphasis"
+    }
+  ]
+}

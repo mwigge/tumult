@@ -1,0 +1,252 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Where a log event goes",
+    "output": "model-log-event.html",
+    "quality_profile": "showcase",
+    "locale": "en",
+    "repository": {
+      "url": "https://github.com/mwigge/tumult",
+      "revision": "38c7a50d26b477e5620facf94c294efcf055f624"
+    },
+    "legend": {
+      "entries": {
+        "backend": {
+          "label": "Tumult code"
+        },
+        "cloud": {
+          "label": "File or outside source"
+        },
+        "database": {
+          "label": "Lake table"
+        },
+        "frontend": {
+          "label": "Page or API"
+        },
+        "messagebus": {
+          "label": "Background job"
+        }
+      }
+    }
+  },
+  "components": [
+    {
+      "id": "event",
+      "type": "backend",
+      "label": "An event",
+      "sublabel": "name, message, fields",
+      "pos": [
+        40,
+        40
+      ],
+      "size": [
+        230,
+        64
+      ],
+      "sources": [
+        {
+          "path": "tumult-otel/src/logging/mod.rs",
+          "line": 213,
+          "end_line": 213
+        }
+      ]
+    },
+    {
+      "id": "sub",
+      "type": "backend",
+      "label": "One subscriber",
+      "sublabel": "logging::init",
+      "pos": [
+        310,
+        40
+      ],
+      "size": [
+        230,
+        64
+      ],
+      "sources": [
+        {
+          "path": "tumult-otel/src/logging/mod.rs",
+          "line": 213,
+          "end_line": 213
+        }
+      ]
+    },
+    {
+      "id": "stderr",
+      "type": "cloud",
+      "label": "stderr",
+      "sublabel": "JSON, or text on a terminal",
+      "pos": [
+        580,
+        40
+      ],
+      "size": [
+        230,
+        64
+      ],
+      "sources": [
+        {
+          "path": "tumult-otel/src/logging/format.rs",
+          "line": 1,
+          "end_line": 1
+        }
+      ]
+    },
+    {
+      "id": "otlp",
+      "type": "messagebus",
+      "label": "OTLP log records",
+      "sublabel": "with an OTLP endpoint",
+      "pos": [
+        310,
+        180
+      ],
+      "size": [
+        230,
+        64
+      ],
+      "sources": [
+        {
+          "path": "tumult-otel/src/telemetry.rs",
+          "line": 412,
+          "end_line": 412
+        }
+      ]
+    },
+    {
+      "id": "ingest",
+      "type": "backend",
+      "label": "tumultd ingest",
+      "sublabel": "POST /v1/logs",
+      "pos": [
+        580,
+        180
+      ],
+      "size": [
+        230,
+        64
+      ],
+      "sources": [
+        {
+          "path": "tumult-ingest/src/http.rs",
+          "line": 66,
+          "end_line": 66
+        }
+      ]
+    },
+    {
+      "id": "logs",
+      "type": "database",
+      "label": "logs",
+      "sublabel": "one row per record",
+      "pos": [
+        850,
+        180
+      ],
+      "size": [
+        230,
+        64
+      ],
+      "sources": [
+        {
+          "path": "tumult-lake/src/query.rs",
+          "line": 332,
+          "end_line": 332
+        }
+      ]
+    },
+    {
+      "id": "api",
+      "type": "backend",
+      "label": "GET /api/logs",
+      "sublabel": "and /api/logs/volume",
+      "pos": [
+        850,
+        40
+      ],
+      "size": [
+        230,
+        64
+      ],
+      "sources": [
+        {
+          "path": "tumult-api/src/lib.rs",
+          "line": 714,
+          "end_line": 714
+        },
+        {
+          "path": "tumult-api/src/auth/route_table.rs",
+          "line": 19,
+          "end_line": 20
+        }
+      ]
+    },
+    {
+      "id": "page",
+      "type": "frontend",
+      "label": "Logs page",
+      "sublabel": "Krönika /logs",
+      "pos": [
+        1120,
+        40
+      ],
+      "size": [
+        230,
+        64
+      ],
+      "sources": [
+        {
+          "path": "web/src/routes/logs/+page.svelte",
+          "line": 64,
+          "end_line": 68
+        }
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "id": "event-sub",
+      "from": "event",
+      "to": "sub",
+      "variant": "emphasis"
+    },
+    {
+      "id": "sub-stderr",
+      "from": "sub",
+      "to": "stderr",
+      "label": "always",
+      "variant": "emphasis"
+    },
+    {
+      "id": "sub-otlp",
+      "from": "sub",
+      "to": "otlp",
+      "variant": "dashed"
+    },
+    {
+      "id": "otlp-ingest",
+      "from": "otlp",
+      "to": "ingest",
+      "label": "or your Collector"
+    },
+    {
+      "id": "ingest-logs",
+      "from": "ingest",
+      "to": "logs",
+      "label": "writes"
+    },
+    {
+      "id": "logs-api",
+      "from": "logs",
+      "to": "api",
+      "label": "reads"
+    },
+    {
+      "id": "api-page",
+      "from": "api",
+      "to": "page"
+    }
+  ]
+}

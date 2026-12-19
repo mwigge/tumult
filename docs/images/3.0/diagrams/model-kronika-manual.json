@@ -1,0 +1,353 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "The data model of manual evidence",
+    "output": "model-kronika-manual.html",
+    "quality_profile": "showcase",
+    "locale": "en",
+    "repository": {
+      "url": "https://github.com/mwigge/tumult",
+      "revision": "38c7a50d26b477e5620facf94c294efcf055f624"
+    },
+    "legend": {
+      "entries": {
+        "backend": {
+          "label": "Tumult code"
+        },
+        "cloud": {
+          "label": "File or outside source"
+        },
+        "database": {
+          "label": "Lake table"
+        },
+        "frontend": {
+          "label": "Page or API"
+        },
+        "messagebus": {
+          "label": "Background job"
+        }
+      }
+    }
+  },
+  "components": [
+    {
+      "id": "plan",
+      "type": "database",
+      "label": "manual_exercise_plans",
+      "sublabel": "what is due when",
+      "pos": [
+        40,
+        40
+      ],
+      "size": [
+        230,
+        64
+      ],
+      "sources": [
+        {
+          "path": "tumult-lake/src/schema/manual.rs",
+          "line": 115,
+          "end_line": 115
+        }
+      ]
+    },
+    {
+      "id": "rec",
+      "type": "database",
+      "label": "manual_experiments",
+      "sublabel": "one test by hand",
+      "pos": [
+        310,
+        40
+      ],
+      "size": [
+        230,
+        64
+      ],
+      "sources": [
+        {
+          "path": "tumult-lake/src/schema/manual.rs",
+          "line": 27,
+          "end_line": 27
+        }
+      ]
+    },
+    {
+      "id": "parts",
+      "type": "database",
+      "label": "steps, actions, links",
+      "sublabel": "manual_exercise_steps and more",
+      "pos": [
+        580,
+        40
+      ],
+      "size": [
+        230,
+        64
+      ],
+      "sources": [
+        {
+          "path": "tumult-lake/src/schema/manual.rs",
+          "line": 83,
+          "end_line": 83
+        },
+        {
+          "path": "tumult-lake/src/schema/manual.rs",
+          "line": 94,
+          "end_line": 94
+        },
+        {
+          "path": "tumult-lake/src/schema/manual.rs",
+          "line": 107,
+          "end_line": 107
+        }
+      ]
+    },
+    {
+      "id": "att",
+      "type": "database",
+      "label": "evidence_attachments",
+      "sublabel": "file hash and type",
+      "pos": [
+        850,
+        40
+      ],
+      "size": [
+        230,
+        64
+      ],
+      "sources": [
+        {
+          "path": "tumult-lake/src/schema/manual.rs",
+          "line": 69,
+          "end_line": 69
+        }
+      ]
+    },
+    {
+      "id": "files",
+      "type": "cloud",
+      "label": "attachments folder",
+      "sublabel": "the bytes, by SHA-256",
+      "pos": [
+        1120,
+        40
+      ],
+      "size": [
+        230,
+        64
+      ],
+      "sources": [
+        {
+          "path": "tumult-api/src/manual_files.rs",
+          "line": 199,
+          "end_line": 199
+        }
+      ]
+    },
+    {
+      "id": "paudit",
+      "type": "database",
+      "label": "manual_plan_audit",
+      "sublabel": "each change of a plan",
+      "pos": [
+        40,
+        180
+      ],
+      "size": [
+        230,
+        64
+      ],
+      "sources": [
+        {
+          "path": "tumult-lake/src/schema/manual.rs",
+          "line": 137,
+          "end_line": 137
+        }
+      ]
+    },
+    {
+      "id": "raudit",
+      "type": "database",
+      "label": "manual_experiment_audit",
+      "sublabel": "each change of a record",
+      "pos": [
+        310,
+        180
+      ],
+      "size": [
+        230,
+        64
+      ],
+      "sources": [
+        {
+          "path": "tumult-lake/src/schema/manual.rs",
+          "line": 57,
+          "end_line": 57
+        }
+      ]
+    },
+    {
+      "id": "sign",
+      "type": "database",
+      "label": "manual_signoffs",
+      "sublabel": "one approval or reject",
+      "pos": [
+        580,
+        180
+      ],
+      "size": [
+        230,
+        64
+      ],
+      "sources": [
+        {
+          "path": "tumult-lake/src/schema/manual.rs",
+          "line": 148,
+          "end_line": 148
+        }
+      ]
+    },
+    {
+      "id": "verify",
+      "type": "backend",
+      "label": "Audit verify",
+      "sublabel": "seal, chain, files",
+      "pos": [
+        850,
+        180
+      ],
+      "size": [
+        230,
+        64
+      ],
+      "sources": [
+        {
+          "path": "tumult-api/src/manual.rs",
+          "line": 613,
+          "end_line": 613
+        }
+      ]
+    },
+    {
+      "id": "api",
+      "type": "frontend",
+      "label": "/api/manual/...",
+      "sublabel": "experiments and plans",
+      "pos": [
+        310,
+        320
+      ],
+      "size": [
+        230,
+        64
+      ],
+      "sources": [
+        {
+          "path": "tumult-api/src/manual.rs",
+          "line": 511,
+          "end_line": 511
+        }
+      ]
+    },
+    {
+      "id": "page",
+      "type": "frontend",
+      "label": "Manual",
+      "sublabel": "five tabs",
+      "pos": [
+        310,
+        460
+      ],
+      "size": [
+        230,
+        64
+      ],
+      "sources": [
+        {
+          "path": "web/src/routes/manual/+page.svelte",
+          "line": 1,
+          "end_line": 1
+        }
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "id": "rec-plan",
+      "from": "rec",
+      "to": "plan",
+      "label": "fulfils"
+    },
+    {
+      "id": "rec-parts",
+      "from": "rec",
+      "to": "parts"
+    },
+    {
+      "id": "rec-att",
+      "from": "rec",
+      "to": "att"
+    },
+    {
+      "id": "att-files",
+      "from": "att",
+      "to": "files",
+      "label": "stored once"
+    },
+    {
+      "id": "plan-paudit",
+      "from": "plan",
+      "to": "paudit",
+      "variant": "dashed"
+    },
+    {
+      "id": "rec-raudit",
+      "from": "rec",
+      "to": "raudit",
+      "variant": "dashed"
+    },
+    {
+      "id": "sign-raudit",
+      "from": "sign",
+      "to": "raudit",
+      "label": "signed_hash",
+      "variant": "dashed"
+    },
+    {
+      "id": "raudit-verify",
+      "from": "raudit",
+      "to": "verify"
+    },
+    {
+      "id": "sign-verify",
+      "from": "sign",
+      "to": "verify"
+    },
+    {
+      "id": "files-verify",
+      "from": "files",
+      "to": "verify",
+      "label": "hash again"
+    },
+    {
+      "id": "api-rec",
+      "from": "api",
+      "to": "rec",
+      "label": "writes",
+      "variant": "emphasis"
+    },
+    {
+      "id": "verify-api",
+      "from": "verify",
+      "to": "api"
+    },
+    {
+      "id": "page-api",
+      "from": "page",
+      "to": "api",
+      "variant": "emphasis"
+    }
+  ]
+}

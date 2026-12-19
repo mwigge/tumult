@@ -158,7 +158,7 @@ covers four of the seven frameworks, with clause lists of its own:
 the pack lists it so that an auditor can map it. The pack of SOC 2 lists
 other criteria (A1.2, A1.3) than `tumult compliance` (CC7.x). PCI-DSS,
 ISO 22301 and Basel have no pack. Every pack also lists the tests of its
-period. See [Evidence pack (R2)](reference/kronika-pages.md#evidence-pack-r2).
+period. See [Evidence pack (R2)](reference/kronika-reports.md#evidence-pack-r2).
 
 <!-- Screenshot to come: docs/images/3.1.2/screenshots/report-evidence-pack-dora.png, the evidence pack (R2) of DORA in Krönika Reports, with the matrix rows of Art. 11 and Art. 12 and the runs behind them. -->
 
