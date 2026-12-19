@@ -1401,9 +1401,18 @@ fn the_run_check_reads_the_tool_policy_and_the_plugin_folder_each_time() {
         missing.contains("lab-target::take-down: script not found: actions/take-down.sh"),
         "{missing}"
     );
-    assert!(changed.contains("changed"), "{changed}");
+    // The daemon names no folder of its host to a caller: the plugin, both
+    // digests and the command, with the folder left to the admin.
     assert!(
-        changed.contains(&format!("tumult tools allow-plugin {}", folder.display())),
+        changed.contains("the plugin 'lab-target' of an admin folder changed"),
+        "{changed}"
+    );
+    assert!(
+        changed.contains("tumult tools allow-plugin <folder>"),
+        "{changed}"
+    );
+    assert!(
+        !changed.contains(&dir.path().display().to_string()),
         "{changed}"
     );
     assert_eq!(passed, Ok(()));
