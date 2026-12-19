@@ -86,55 +86,43 @@ where
     // fixed, and the reason is kept for the CLI and the log.
     let mut filled: Experiment = toon_format::decode_default(&substituted)
         .map_err(|e| EngineError::filled_in(EngineError::ParseError(e.to_string())))?;
-    keep_native_names(experiment, &mut filled, vars, config, secrets);
+    keep_native_names(experiment, &mut filled)?;
     mark_server_values(experiment, &mut filled, vars, config, secrets);
     Ok(filled)
 }
 
-/// Keep the function and the argument names of each native step of
-/// `filled` as `written` has them, so that a placeholder in one stays: a
-/// name is structure, so the judge refuses the step on the written name,
-/// and no error of the step names a value filled into it. The values stay
-/// filled.
-fn keep_native_names<S, S1, S2>(
-    written: &Experiment,
-    filled: &mut Experiment,
-    vars: &HashMap<String, String, S>,
-    config: &HashMap<String, String, S1>,
-    secrets: &HashMap<String, String, S2>,
-) where
-    S: ::std::hash::BuildHasher,
-    S1: ::std::hash::BuildHasher,
-    S2: ::std::hash::BuildHasher,
-{
+/// Keep each native step of `filled` that has a placeholder in its
+/// function or in the name of an argument as `written` has it, found by
+/// its place: a name is structure, so the judge refuses the step on the
+/// written name, and no filled value stays in it.
+///
+/// # Errors
+///
+/// Returns an error when the steps of the two do not line up: no step
+/// could then be told from another.
+fn keep_native_names(written: &Experiment, filled: &mut Experiment) -> Result<(), EngineError> {
     let written_steps = crate::tool_policy::Place::providers_of(written);
-    for ((_, step), provider) in written_steps.into_iter().zip(providers_mut(filled)) {
-        let (
-            Provider::Native {
-                function: written_function,
-                arguments: written_arguments,
-                ..
-            },
-            Provider::Native {
-                function,
-                arguments,
-                ..
-            },
-        ) = (step, provider)
+    let filled_steps = providers_mut(filled);
+    if written_steps.len() != filled_steps.len() {
+        return Err(EngineError::filled_in(EngineError::ParseError(
+            "the filled experiment does not line up with the written one".into(),
+        )));
+    }
+    for ((_, step), provider) in written_steps.into_iter().zip(filled_steps) {
+        let Provider::Native {
+            function,
+            arguments,
+            ..
+        } = step
         else {
             continue;
         };
-        // A name without a placeholder fills to itself: it is kept too.
-        function.clone_from(written_function);
-        for (key, value) in written_arguments {
-            let filled_key =
-                substitute_vars(key, vars, config, secrets).unwrap_or_else(|_| key.clone());
-            let value = arguments
-                .remove(&filled_key)
-                .unwrap_or_else(|| value.clone());
-            arguments.insert(key.clone(), value);
+        let placeholder = |text: &str| text.contains("${");
+        if placeholder(function) || arguments.keys().any(|key| placeholder(key)) {
+            provider.clone_from(step);
         }
     }
+    Ok(())
 }
 
 /// The text that stands for a server value in [`mark_server_values`].
@@ -1098,51 +1086,61 @@ mod tests {
         assert!(!arguments.contains_key(crate::tool_policy::CARRIES_SERVER_VALUE));
     }
 
-    /// A name of a native step is structure, not data: the fill keeps the
-    /// function and the argument names as written, so the judge sees the
-    /// placeholder and no error of the step names a filled value.
+    /// A native step with a placeholder in its function or in the name of
+    /// an argument keeps the step as written, found by its place and not
+    /// by its filled text: the judge refuses it on the written name, and
+    /// no filled value stays in it. A secret with a quote, a backslash, or
+    /// the name of another argument changes nothing.
     #[test]
-    fn the_fill_keeps_the_function_and_argument_names_of_a_native_step_as_written() {
+    fn the_fill_keeps_a_native_step_with_a_placeholder_name_as_written() {
         for plugin in ["tumult-http", "tumult-net"] {
-            let exp = with_provider(Provider::Native {
+            let written = Provider::Native {
                 plugin: plugin.into(),
                 function: "${secrets.api.fn}".into(),
                 arguments: HashMap::from([
-                    (
-                        "${secrets.api.key}".into(),
-                        serde_json::json!("${secrets.api.key}"),
-                    ),
+                    ("${secrets.api.quote}".into(), serde_json::json!("one")),
+                    ("${secrets.api.slash}".into(), serde_json::json!("two")),
+                    ("${secrets.api.url}".into(), serde_json::json!("three")),
                     (
                         "url".into(),
                         serde_json::json!("http://a.test/${secrets.api.key}"),
                     ),
                 ]),
-            });
+            };
+            let exp = with_provider(written.clone());
             let secrets = HashMap::from([
                 ("api.key".to_string(), "Q7J9VZK3W8".to_string()),
                 ("api.fn".to_string(), "Q7FUNCTION".to_string()),
+                ("api.quote".to_string(), "Q7\"QUOTE".to_string()),
+                ("api.slash".to_string(), "Q7\\SLASH".to_string()),
+                ("api.url".to_string(), "url".to_string()),
             ]);
+
             let filled = apply_template_vars(&exp, &no_vars(), &no_vars(), &secrets).unwrap();
-            let Provider::Native {
-                function,
-                arguments,
-                ..
-            } = &filled.method[0].provider
-            else {
-                panic!("a native step");
-            };
-            assert_eq!(function, "${secrets.api.fn}", "{plugin}");
-            assert_eq!(
-                arguments.get("${secrets.api.key}"),
-                Some(&serde_json::json!("Q7J9VZK3W8")),
-                "{plugin}: {arguments:?}"
-            );
-            assert_eq!(
-                arguments.get("url"),
-                Some(&serde_json::json!("http://a.test/Q7J9VZK3W8")),
-                "{plugin}"
-            );
-            assert!(!arguments.contains_key("Q7J9VZK3W8"), "{plugin}");
+            let mut kept = filled.method[0].provider.clone();
+            if let Provider::Native { arguments, .. } = &mut kept {
+                // The mark of a server value is set after the fill.
+                arguments.remove(crate::tool_policy::CARRIES_SERVER_VALUE);
+            }
+
+            assert_eq!(kept, written, "{plugin}");
         }
+    }
+
+    /// When the filled experiment does not line up with the written one,
+    /// the fill is refused: no step could be told from another.
+    #[test]
+    fn a_fill_that_does_not_line_up_is_refused() {
+        let written = with_provider(Provider::Native {
+            plugin: "tumult-http".into(),
+            function: "${secrets.api.fn}".into(),
+            arguments: HashMap::new(),
+        });
+        let mut filled = written.clone();
+        filled.rollbacks.push(filled.method[0].clone());
+
+        let kept = keep_native_names(&written, &mut filled);
+
+        assert!(kept.is_err());
     }
 }
