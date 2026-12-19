@@ -117,7 +117,7 @@ with its band at start and the budget it burned.
 
 `tumultd report --template testing-year --function cif-0001 --out year.pdf`
 makes the same report where the daemon runs. See
-[Testing year report (R6)](../reference/kronika-pages.md#testing-year-report-r6).
+[Testing year report (R6)](../reference/kronika-reports.md#testing-year-report-r6).
 
 ## In the lab
 

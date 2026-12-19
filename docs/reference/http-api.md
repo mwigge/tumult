@@ -38,8 +38,8 @@ Ids are UUIDs, except `slo_id`, which you choose. `experiment_id` is
 | Roles | From low to high: `viewer`, `operator`, `approver`, `admin`. A higher role may do all a lower one may. See [Roles and sign-in](../architecture/runs-and-approvals.md#roles-and-sign-in) |
 | Environment scopes | A user with scopes sees and starts only runs and telemetry of those environments. Routes for every environment at once, such as users, the org file and incidents, answer such a user `403` |
 | Bodies | JSON, except where a route says other |
-| Errors | One shape: `{"error": "<reason>"}`. The codes are in [Errors of the API](kronika-pages.md#errors-of-the-api) |
-| Ranges | A `range` is `15m`, `1h`, `6h`, `24h`, `7d`, `14d` or `30d`. See [Time ranges](kronika-pages.md#time-ranges) |
+| Errors | One shape: `{"error": "<reason>"}`. The codes are in [Errors of the API](kronika-shared.md#errors-of-the-api) |
+| Ranges | A `range` is `15m`, `1h`, `6h`, `24h`, `7d`, `14d` or `30d`. See [Time ranges](kronika-shared.md#time-ranges) |
 
 ## Worked calls
 
@@ -334,14 +334,14 @@ new events are sent.
 | `GET /api/starmap` | viewer | The Star Map graph. See [Star Map data](../guides/star-map-data.md). |
 | `GET /api/topology` | viewer | The older call graph of services and targets, kept beside the Star Map. Query: `range`. |
 | `GET /api/topology/suggest` | operator | The declared topology with the calls it does not declare, as a TOML file to review. Stores nothing. |
-| `GET /api/scores` | viewer | The [compliance score](kronika-pages.md#the-scores) of each experiment and target, and `portfolio`, the company score. Query: `range`. |
+| `GET /api/scores` | viewer | The [compliance score](kronika-shared.md#the-scores) of each experiment and target, and `portfolio`, the company score. Query: `range`. |
 | `GET /api/scores/tree` | viewer | The compliance score of each unit of `org.yaml`. Query: `node`, `range`. |
 | `GET /api/gate/{target}` | viewer | The gate of a target: `pass`, `warn` or `fail`, with reasons. Query: `min_score`, `max_age_days`, `env`, `retest` (`off`, `warn` or `fail`, default `warn`: what an open re-test after a change does to the verdict), `version` (a new version of the target: whether it would ask for a re-test). Blocks `functions`, `dora` (the evidence status of the DORA rows of those functions) and `retest` (`setting`, `state`, `open`, `unknown`, `preview`). See [`tumult gate`](../guides/cli-reference.md#tumult-gate). |
 | `GET /api/risks` | viewer | The risk scan: findings, ranked. A re-test after a change that no test answered yet is the finding `retest_after_change`. Query: `env`. |
 | `POST /api/risks/{id}/suppress` | operator | Accept a finding for a while. |
 | `POST /api/risks/{id}/recommend` | operator | Turn a finding into a registered experiment and an autopilot candidate. |
 | `GET /api/posture` | viewer | The resilience score, the risk summary and the top findings. Query: `env`. |
-| `GET /api/dr` | viewer | The DR register and the DR tests. See [Disaster recovery](kronika-pages.md#disaster-recovery). |
+| `GET /api/dr` | viewer | The DR register and the DR tests. See [Disaster recovery](kronika-recovery.md#disaster-recovery). |
 | `GET /api/changes` | viewer | The recorded changes of services, newest first. Query: `service`, `environment`, `from`, `to` (unix nanoseconds, both included), `limit` (100, at most 1000). `truncated` says more match. |
 | `POST /api/changes` | operator | Record a change of a service, such as a new version deployed. See [`tumult change`](../guides/cli-reference.md#tumult-change). |
 | `GET /api/dora` | viewer | The DORA score. See [DORA score](../guides/dora-score.md#the-api). |
@@ -409,7 +409,7 @@ An unknown incident is a `404`. `state` is what the
 | `POST /api/perf/{target}/verdicts` | operator | Work out the verdict and store it. It takes the query of the read. |
 | `GET /api/authoring/catalog` | viewer | The fault catalog of the plugins. |
 | `POST /api/authoring/scaffold` | viewer | Write an experiment from a catalog action. Stores nothing. |
-| `POST /api/ask` | viewer | Answer a question with SQL. See [Ask](kronika-pages.md#ask). |
+| `POST /api/ask` | viewer | Answer a question with SQL. See [Ask](kronika-telemetry.md#ask). |
 
 ### Manual records
 
@@ -438,7 +438,7 @@ An unknown incident is a `404`. `state` is what the
 | Route | Role | What it does |
 |---|---|---|
 | `GET /api/reports/v2` | viewer | The compliance reports R1 to R6 made so far, newest first. |
-| `POST /api/reports/v2/generate` | operator | Make a compliance report. See [Reports](kronika-pages.md#reports). |
+| `POST /api/reports/v2/generate` | operator | Make a compliance report. See [Reports](kronika-reports.md#the-six-reports). |
 | `GET /api/reports/v2/{id}/pdf` | viewer | The PDF of a report. |
 | `GET /api/reports/v2/{id}/html` | viewer | The HTML of a report. |
 | `GET /api/reports` | viewer | The quick digests, newest first. |
@@ -542,7 +542,7 @@ One person approves a run. `approver_role` is `admin` for T3, else
 | `POST /api/changes` | `{"service", "version", "source", "environment"?, "previous_version"?, "changed_at_ns"?, "reference"?, "substantive"?, "by"?}`. `source` is `ci`, `deploy`, `manual` or `webhook`. `changed_at_ns` is when the change went live, the time of the request by default. `substantive` is `true` or `false`; left out, the house rule decides. Any other field is a 422. The answer is the stored change with its `id`, `recorded_by` and `recorded_at_ns`. |
 | `POST /api/slos`, `POST /api/slo/check` | The SLO file as JSON, with the keys of [the SLO file](../guides/slo-define.md#the-slo-file). Any other key is a 400. |
 | `POST /api/slos/{id}/activate`, `POST /api/slos/{id}/retire` | none. The answer is `{"id", "version", "status", "added"}`. |
-| `POST /api/reports/v2/generate` | `{"type", ...}`. The fields of each type are in [Reports](kronika-pages.md#reports). |
+| `POST /api/reports/v2/generate` | `{"type", ...}`. The fields of each type are in [Reports](kronika-reports.md#the-six-reports). |
 | `POST /api/webhooks` | `{"name", "url", "events"?}`. An empty `events` sends every event. |
 | `POST /api/webhooks/{id}/enable` | `{"enabled": true}` or `false` |
 

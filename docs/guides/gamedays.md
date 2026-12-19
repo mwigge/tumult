@@ -99,7 +99,7 @@ GameDay ran: `CLI` or `daemon`.
 
 ## Next
 
-- [GameDays in Krönika](../reference/kronika-pages.md#gamedays): every
+- [GameDays in Krönika](../reference/kronika-runs.md#gamedays): every
   field of the pages and the API they call.
 - [`tumult gameday`](cli-reference.md#tumult-gameday): the file, the
   command and how the CLI scores.
