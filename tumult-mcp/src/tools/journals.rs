@@ -108,34 +108,37 @@ pub fn list_journals(
 
 /// Discover plugins of both kinds and list their actions.
 ///
-/// Script plugins are read from the filesystem search paths; native plugins
-/// come from the shared composition root (`tumult_exec::native_registry`)
-/// that MCP runs steps through, so the plugins it can dispatch to are the
-/// ones reported here.
+/// Script plugins are those that may run under the tool policy of the
+/// server: each is listed with its origin (bundled, or the admin folder)
+/// and the digest of its tree. Native plugins come from the shared
+/// composition root (`tumult_exec::native_registry`) that MCP runs steps
+/// through, so the plugins it can dispatch to are the ones reported here.
 #[must_use]
 pub fn discover_plugins() -> String {
-    use tumult_plugin::discovery::discover_all_plugins;
     use tumult_plugin::registry::PluginRegistry;
 
     let mut registry = PluginRegistry::new();
-    if let Ok(manifests) = discover_all_plugins() {
-        for manifest in manifests {
-            registry.register_script(manifest);
-        }
+    let discovery = tumult_plugin::discovery::listed();
+    // (name, kind) pairs, merged and sorted by name.
+    let mut plugins: Vec<(String, String)> = discovery
+        .plugins
+        .iter()
+        .map(|found| {
+            (
+                found.manifest.name.clone(),
+                format!("script, {}, tree {}", found.origin, found.digest),
+            )
+        })
+        .collect();
+    for found in discovery.plugins {
+        registry.register_script(found.manifest);
     }
     let native = tumult_exec::native_registry();
-
-    // (name, kind) pairs, merged and sorted by name.
-    let mut plugins: Vec<(String, &str)> = registry
-        .list_plugins()
-        .into_iter()
-        .map(|name| (name, "script"))
-        .collect();
     plugins.extend(
         native
             .plugin_names()
             .into_iter()
-            .map(|name| (name.to_string(), "native")),
+            .map(|name| (name.to_string(), "native".to_string())),
     );
     plugins.sort();
 

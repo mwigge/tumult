@@ -2598,7 +2598,7 @@
       "openWorldHint": false,
       "readOnlyHint": true
     },
-    "description": "Return the live fault catalog derived from the installed plugins: fault domains (Network, Database, Resource, State, Process, Container, Time, …), each with their actions/probes and the arguments each script reads. Structured content is {action_count, domains:[{domain, label, actions:[{plugin, name, description, kind, args:[{name, required, description}]}]}]}.",
+    "description": "Return the live fault catalog derived from the plugins a run may use: fault domains (Network, Database, Resource, State, Process, Container, Time, …), each with their actions/probes and the arguments each script reads. Structured content is {action_count, domains:[{domain, label, actions:[{plugin, name, description, kind, args:[{name, required, description}]}]}], plugins:[{name, origin, tree_sha256}]}.",
     "inputSchema": {
       "properties": {},
       "type": "object"
@@ -2682,11 +2682,36 @@
             "type": "object"
           },
           "type": "array"
+        },
+        "plugins": {
+          "description": "Each script plugin a run may use: where it comes from and the digest of its tree.",
+          "items": {
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "origin": {
+                "description": "bundled, or admin folder. The CLI adds the folder.",
+                "type": "string"
+              },
+              "tree_sha256": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "origin",
+              "tree_sha256"
+            ],
+            "type": "object"
+          },
+          "type": "array"
         }
       },
       "required": [
         "action_count",
-        "domains"
+        "domains",
+        "plugins"
       ],
       "type": "object"
     }

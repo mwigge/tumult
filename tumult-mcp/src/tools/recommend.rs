@@ -182,7 +182,7 @@ pub fn coverage(store_path: &str) -> Result<StructuredReport, ToolError> {
     let path = std::path::PathBuf::from(store_path);
 
     // Available capabilities
-    let available_plugins = tumult_plugin::discovery::discover_all_plugins().unwrap_or_default();
+    let available_plugins = tumult_plugin::discovery::listed().into_manifests();
     let mut output = String::new();
 
     writeln!(output, "=== Coverage Report ===").ok();

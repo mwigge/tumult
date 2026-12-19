@@ -161,7 +161,10 @@ def test_a_lesson_runs_tumult_on_its_experiment_with_the_values_of_the_lab(
     # Tumult refuses a ledger or a backup outside this folder.
     assert env["TUMULT_FILES_DIR"] == str(lab.data_dir.resolve())
     assert env["PATH"].split(":")[0] == str(pg_tools)
-    assert env["TUMULT_PLUGIN_PATH"] == str(tmp_path / "plugins")
+    # Tumult reads no plugin folder; the restore of the lab reads the one
+    # the lab names, else the plugins folder of the image.
+    assert "TUMULT_PLUGIN_PATH" not in env
+    assert env["LAB_PLUGINS_DIR"] == str(tmp_path / "plugins")
     text = (folder / "experiment.toon").read_text()
     assert "${" not in text
     assert PASSWORD not in text

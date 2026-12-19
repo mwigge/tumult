@@ -1,5 +1,6 @@
-//! Script plugin dispatch: resolve a `type: script` provider through the
-//! plugin discovery search paths and run the manifest-declared script via
+//! Script plugin dispatch: resolve a `type: script` provider among the
+//! plugins the tool policy lets a step run, and run the manifest-declared
+//! script from the private copy of the run via
 //! [`tumult_plugin::executor::execute_script_until`].
 
 use std::collections::HashMap;
@@ -8,7 +9,7 @@ use tokio_util::sync::CancellationToken;
 use tumult_core::runner::ActivityOutcome;
 use tumult_core::sync_bridge::sync_await;
 use tumult_plugin::arguments::arguments_of_a_step;
-use tumult_plugin::discovery::DiscoveryReport;
+use tumult_plugin::discovery::{DiscoveryReport, ALLOW_PLUGIN};
 use tumult_plugin::executor::execute_script_until;
 
 use super::{fired, timeout_of};
@@ -16,7 +17,8 @@ use super::{fired, timeout_of};
 /// Dispatch a script provider call to the discovered plugin's script.
 ///
 /// The plugin manifest is resolved among `report`, the plugins the tool
-/// policy lets a step run ([`crate::policy::plugins_of`]);
+/// policy lets a step run ([`crate::policy::plugins_of`]), and the script
+/// runs from the private copy `copies` of the run;
 /// `function` names an entry in its `actions` (falling back to `probes`).
 /// The text values in `arguments` reach the script as `TUMULT_*`
 /// environment variables (`dns_domain` → `TUMULT_DNS_DOMAIN`), as the rules
@@ -34,6 +36,7 @@ use super::{fired, timeout_of};
 /// Panics if called from outside a Tokio multi-threaded runtime context; see
 /// [`sync_await`].
 pub(super) fn execute_script_provider(
+    copies: &crate::copies::RunCopies,
     report: &DiscoveryReport,
     plugin: &str,
     function: &str,
@@ -60,7 +63,15 @@ pub(super) fn execute_script_provider(
         format!("; discovery warnings: {}", report.warnings.join("; "))
     };
 
-    let Some(discovered) = report.plugins.iter().find(|p| p.manifest.name == plugin) else {
+    if let Some(refused) = report.refusal_of(plugin) {
+        return ActivityOutcome {
+            success: false,
+            output: None,
+            error: Some(refused.reason.clone()),
+            duration_ms: u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX),
+        };
+    }
+    let Some(discovered) = report.find(plugin) else {
         let available = report
             .plugins
             .iter()
@@ -72,8 +83,8 @@ pub(super) fn execute_script_provider(
             output: None,
             error: Some(format!(
                 "unknown script plugin: {plugin} (available: {available}){warnings}; \
-                 script plugins load only from the bundled plugin folder and the \
-                 allow_plugins folders of the tool policy"
+                 a script plugin runs only if it is bundled in the binary or an admin allows \
+                 its folder with: {ALLOW_PLUGIN} <folder>"
             )),
             duration_ms: u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX),
         };
@@ -124,11 +135,22 @@ pub(super) fn execute_script_provider(
             };
         }
     };
-    let script_path = discovered.root.join(script_rel);
+    let root = match copies.root_of(discovered) {
+        Ok(root) => root,
+        Err(reason) => {
+            return ActivityOutcome {
+                success: false,
+                output: None,
+                error: Some(reason),
+                duration_ms: u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX),
+            };
+        }
+    };
+    let script_path = root.join(script_rel);
 
     let result = sync_await(execute_script_until(
         &script_path,
-        &discovered.root,
+        &root,
         &arguments,
         timeout,
         fired(stop),

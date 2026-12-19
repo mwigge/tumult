@@ -35,11 +35,11 @@ fn executor(policy: ToolPolicy) -> ProviderExecutor {
 }
 
 fn service() -> ToolPolicy {
-    ToolPolicy::without_file(Vec::new())
+    ToolPolicy::without_file()
 }
 
 fn cli() -> ToolPolicy {
-    ToolPolicy::without_file(Vec::new()).on_seat(Seat::Cli)
+    ToolPolicy::without_file().on_seat(Seat::Cli)
 }
 
 #[tokio::test(flavor = "multi_thread")]

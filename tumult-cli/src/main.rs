@@ -52,6 +52,7 @@ async fn main() -> ExitCode {
     let _telemetry_guard =
         TelemetryShutdown(tumult_otel::telemetry::TumultTelemetry::new(otel_config));
 
+    commands::list_the_plugins_a_run_may_use(shows_host_paths(&cli.command));
     match dispatch(cli.command).await {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
@@ -59,6 +60,13 @@ async fn main() -> ExitCode {
             exit_code_for(&error)
         }
     }
+}
+
+/// Whether the texts of `command` name the folder of an admin plugin on
+/// the host. The user of the CLI owns the host, so they do; the MCP server
+/// the CLI runs names none to its callers.
+fn shows_host_paths(command: &Commands) -> bool {
+    !matches!(command, Commands::Mcp { .. })
 }
 
 /// Says why the command failed. Off a terminal, stderr is a log: the
@@ -282,6 +290,17 @@ async fn dispatch(command: Commands) -> anyhow::Result<()> {
             ToolsAction::AllowHost { host, policy } => {
                 commands::cmd_tools_allow_host(&host, policy.as_deref())?;
             }
+            ToolsAction::AllowPlugin {
+                folder,
+                reason,
+                policy,
+            } => commands::cmd_tools_allow_plugin(
+                &folder,
+                &commands::AllowPluginOptions {
+                    reason: reason.as_deref(),
+                    policy: policy.as_deref(),
+                },
+            )?,
         },
         Commands::Store { action } => match action {
             StoreAction::Stats => commands::cmd_store_stats()?,
@@ -1026,3 +1045,26 @@ async fn dispatch_manual_plans(
 
 #[cfg(test)]
 mod dispatch_tests;
+
+#[cfg(test)]
+mod host_path_tests {
+    use clap::Parser as _;
+
+    fn command_of(args: &[&str]) -> crate::cli::Commands {
+        crate::cli::Cli::try_parse_from(args).unwrap().command
+    }
+
+    #[test]
+    fn the_mcp_server_of_the_cli_names_no_folder_of_the_host() {
+        assert!(!super::shows_host_paths(&command_of(&[
+            "tumult", "mcp", "serve"
+        ])));
+    }
+
+    #[test]
+    fn the_other_commands_of_the_cli_name_the_folder_of_an_admin_plugin() {
+        assert!(super::shows_host_paths(&command_of(&[
+            "tumult", "discover"
+        ])));
+    }
+}

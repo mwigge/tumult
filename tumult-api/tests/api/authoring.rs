@@ -2,9 +2,8 @@ use crate::common::*;
 use serde_json::{json, Value};
 
 // ---------------------------------------------------------------------------
-// /api/authoring* — catalog + scaffold over HTTP. The handlers discover
-// plugins through the standard search paths, so tests point
-// TUMULT_PLUGIN_PATH at the workspace's real `plugins/` directory.
+// /api/authoring* — catalog + scaffold over HTTP. The handlers read the
+// bundled plugins, which hold every shipped action.
 
 async fn post(base: &str, path: &str, body: Value) -> (u16, Value) {
     let resp = reqwest::Client::new()
@@ -130,8 +129,7 @@ async fn scaffold_rejects_unknown_actions_and_missing_plugin() {
 /// Each `plugin::name` of the shipped plugins with the arguments its script
 /// reads, and whether each is required.
 fn shipped_script_reads() -> Vec<(String, Vec<(String, bool)>)> {
-    let shipped = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../plugins");
-    let found = tumult_plugin::discovery::discover_plugins_in_dir(&shipped);
+    let found = tumult_plugin::discovery::bundled();
     assert!(!found.plugins.is_empty());
     let mut entries = Vec::new();
     for plugin in found.plugins {
@@ -147,12 +145,12 @@ fn shipped_script_reads() -> Vec<(String, Vec<(String, bool)>)> {
                     .map(|probe| (&probe.name, &probe.script)),
             );
         for (name, script) in scripts {
-            let reads =
-                tumult_authoring::script_args::read_script_arguments(&plugin.root.join(script))
-                    .unwrap()
-                    .into_iter()
-                    .map(|argument| (argument.name, argument.required))
-                    .collect();
+            let reads = tumult_authoring::script_args::script_arguments(
+                plugin.text_of(script).expect("the script is in the tree"),
+            )
+            .into_iter()
+            .map(|argument| (argument.name, argument.required))
+            .collect();
             entries.push((format!("{}::{name}", manifest.name), reads));
         }
     }
@@ -229,4 +227,41 @@ async fn a_scaffold_sets_only_the_arguments_the_scripts_read() {
         assert_eq!(names, ["container_id"], "the {} step", step.name);
     }
     assert_eq!(experiment.rollbacks.len(), 1);
+}
+
+/// The catalog names a plugin of an admin folder by its name and the
+/// digest of its tree, never by the folder on the host of the daemon.
+#[tokio::test]
+async fn the_catalog_names_no_folder_of_the_host_for_an_admin_plugin() {
+    let _env = point_discovery_at_workspace_plugins();
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("acme");
+    std::fs::create_dir_all(folder.join("actions")).unwrap();
+    std::fs::write(
+        folder.join("plugin.toon"),
+        "name: acme-api\nversion: 0.1.0\ndescription: a plugin of the admin\nactions[1]:\n  \
+         - name: act\n    script: actions/act.sh\n    description: act\nprobes[0]:\n",
+    )
+    .unwrap();
+    std::fs::write(folder.join("actions/act.sh"), "echo acted\n").unwrap();
+    let digest = tumult_plugin::tree::folder_digest(&folder).unwrap();
+    tumult_plugin::discovery::set_listed_admin_folders(vec![(folder, digest.clone())]);
+    let srv = spawn_server().await;
+
+    let (status, body) = get(&srv.base, "/api/authoring/catalog").await;
+    tumult_plugin::discovery::set_listed_admin_folders(Vec::new());
+
+    assert_eq!(status, 200);
+    let plugin = body["plugins"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|plugin| plugin["name"] == "acme-api")
+        .unwrap_or_else(|| panic!("acme-api missing from {body}"));
+    assert_eq!(plugin["origin"], "admin folder");
+    assert_eq!(plugin["tree_sha256"], digest.as_str());
+    assert!(
+        !body.to_string().contains(&dir.path().display().to_string()),
+        "{body}"
+    );
 }

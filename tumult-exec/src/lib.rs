@@ -3,7 +3,8 @@
 //!
 //! [`ProviderExecutor`] implements [`tumult_core::runner::ActivityExecutor`]
 //! by dispatching each activity to its declared provider: external processes
-//! (`process`), filesystem-discovered script plugins (`script`), and
+//! (`process`), script plugins bundled in the binary or allowed by the
+//! admin (`script`), and
 //! in-process Rust plugins (`native`). The native composition root built by
 //! [`native_registry`] registers every native provider crate, so both the CLI
 //! and the daemon execute experiments with the identical plugin set.
@@ -13,15 +14,19 @@
 //! not clear.
 
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use tokio_util::sync::CancellationToken;
 use tumult_core::controls::ControlIdentity;
 use tumult_core::runner::{ActivityExecutor, ActivityOutcome};
-use tumult_core::tool_policy::{PlanRefusal, ToolPolicy, ToolPolicyRecord, Verdict};
+use tumult_core::tool_policy::{
+    Place, PlanRefusal, PluginRecord, ToolPolicy, ToolPolicyRecord, Verdict,
+};
 use tumult_core::types::{Activity, Experiment, Provider};
+use tumult_plugin::discovery::{DiscoveredPlugin, DiscoveryReport};
 
 pub mod check;
+mod copies;
 mod hold;
 mod native;
 pub mod policy;
@@ -40,7 +45,8 @@ pub use native::registry as native_registry;
 /// Executes activities by dispatching to the appropriate provider.
 ///
 /// Supports Process, Script, and Native (Rust) providers. Script plugins
-/// resolve through the filesystem discovery search paths and run via
+/// are those the tool policy lets a step run, read once per executor; each
+/// runs from the private copy of the run via
 /// `tumult_plugin::executor::execute_script_until`; native plugins dispatch
 /// through the `tumult_plugin::native::NativeExecutorRegistry` composition
 /// root in the native executor, via async execution on the Tokio runtime.
@@ -54,11 +60,35 @@ pub use native::registry as native_registry;
 /// ones; `native` providers receive no injection.
 ///
 /// `policy` judges each step when it starts; a step it refuses does not
-/// start.
+/// start. An executor serves one run: the private copy of its plugins is
+/// removed when it is dropped.
 pub struct ProviderExecutor {
     injected_env: HashMap<String, String>,
     policy: Arc<ToolPolicy>,
     today: Today,
+    /// The script plugins the policy lets a step run, read once.
+    plugins: OnceLock<DiscoveryReport>,
+    /// The private copy of the plugins the run uses.
+    copies: copies::RunCopies,
+}
+
+/// When the texts of this process name no folder of the host, the record
+/// of a run names an admin plugin by its name and digest: the log of the
+/// service keeps its folder.
+fn log_admin_folder(plugin: &tumult_plugin::discovery::DiscoveredPlugin) {
+    let tumult_plugin::discovery::PluginOrigin::Admin { folder } = &plugin.origin else {
+        return;
+    };
+    if tumult_plugin::discovery::host_paths_shown() {
+        return;
+    }
+    tracing::info!(
+        target: tumult_core::tool_policy::SERVICE_ONLY,
+        plugin = %plugin.manifest.name,
+        tree_sha256 = %plugin.digest,
+        folder = %folder.display(),
+        "a run uses a plugin of an admin folder"
+    );
 }
 
 /// The day an executor judges the expiry of an `allow_steps` entry on.
@@ -90,7 +120,16 @@ impl ProviderExecutor {
             injected_env,
             policy,
             today,
+            plugins: OnceLock::new(),
+            copies: copies::RunCopies::default(),
         }
+    }
+
+    /// The script plugins the policy lets a step run, read the first time
+    /// a plan or a step needs them.
+    fn plugins(&self) -> &DiscoveryReport {
+        self.plugins
+            .get_or_init(|| policy::plugins_of(&self.policy))
     }
 
     /// The tool policy this executor judges each step with.
@@ -158,7 +197,7 @@ impl std::fmt::Debug for ProviderExecutor {
             .field("injected_env_names", &names)
             .field("tool_policy_digest", &self.policy.digest())
             .field("today", &(self.today)())
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 
@@ -209,21 +248,17 @@ impl ProviderExecutor {
         stop: Option<&CancellationToken>,
         identity: Option<&ControlIdentity>,
     ) -> ActivityOutcome {
-        let plugins = match &activity.provider {
-            Provider::Script { .. } => policy::plugins_of(&self.policy),
-            _ => tumult_plugin::discovery::DiscoveryReport::default(),
-        };
-        // A script plugin that no allowed folder holds fails below, with
-        // the plugins there are: it starts nothing either way.
+        let plugins = self.plugins();
+        // A script plugin that may not run fails below, with the plugins
+        // there are: it starts nothing either way.
         let unknown_script = matches!(
             &activity.provider,
-            Provider::Script { plugin, .. }
-                if !plugins.plugins.iter().any(|found| found.manifest.name == *plugin)
+            Provider::Script { plugin, .. } if plugins.find(plugin).is_none()
         );
         let verdict = if unknown_script {
             Verdict::Cleared { admin: None }
         } else {
-            policy::judge_on(&self.policy, &plugins, &activity.provider, (self.today)())
+            policy::judge_on(&self.policy, plugins, &activity.provider, (self.today)())
         };
         match verdict {
             Verdict::Refused { rule } => return refused(&activity.name, &rule),
@@ -255,7 +290,8 @@ impl ProviderExecutor {
                 arguments,
                 timeout_s,
             } => execute_script_provider(
-                &plugins,
+                &self.copies,
+                plugins,
                 plugin,
                 function,
                 &self.script_arguments(arguments),
@@ -295,6 +331,26 @@ pub fn take_policy(reader: &tumult_core::tool_policy::Reader) -> TakenPolicy {
         );
         POLICY_NOT_TAKEN.to_string()
     })
+}
+
+/// Let the listings of this process (the catalog, the recommendations,
+/// `tumult discover` and the discover tool of MCP) show the plugins a run
+/// may use: the bundled ones and those of the admin folders of the tool
+/// policy that `reader` finds, read again each time they list. When the
+/// file can not be taken, a listing holds the bundled plugins only, and
+/// the log says why.
+pub fn list_plugins_under(reader: tumult_core::tool_policy::Reader) {
+    tumult_plugin::discovery::set_listing_source(move || match ToolPolicy::load(&reader) {
+        Ok(policy) => policy.admin_plugin_folders(),
+        Err(error) => {
+            tracing::warn!(
+                name: "tool_policy.not_taken",
+                { error.message = %error },
+                "the tool policy file was not taken; the listings show the bundled plugins only"
+            );
+            Vec::new()
+        }
+    });
 }
 
 /// The executor of one run under `policy`, with `injected_env`. When the
@@ -381,12 +437,29 @@ impl ActivityExecutor for ProviderExecutor {
         self.dispatch_with(activity, None, Some(identity))
     }
 
+    /// The verdict on the plan, then the private copy of each script
+    /// plugin it uses, written before the first step from the bytes that
+    /// were checked. The record names the policy file and each plugin.
     fn clear_plan(&self, experiment: &Experiment) -> Result<Option<ToolPolicyRecord>, PlanRefusal> {
-        let admin_steps = match check::clear_plan_on(experiment, &self.policy, (self.today)()) {
-            Ok(admin_steps) => admin_steps,
-            Err(check::CheckError::Refused { refusal, .. }) => return Err(refusal),
-            Err(other) => return Err(PlanRefusal::NotTaken(other.to_string())),
-        };
+        let plugins = self.plugins();
+        let admin_steps =
+            match check::clear_plan_with(experiment, &self.policy, plugins, (self.today)()) {
+                Ok(admin_steps) => admin_steps,
+                Err(check::CheckError::Refused { refusal, .. }) => return Err(refusal),
+                Err(other) => return Err(PlanRefusal::NotTaken(other.to_string())),
+            };
+        let used = plugins_used(experiment, plugins);
+        for plugin in &used {
+            if let Err(reason) = self.copies.root_of(plugin) {
+                tracing::error!(
+                    name: "tool_policy.private_copy",
+                    target: tumult_core::tool_policy::SERVICE_ONLY,
+                    { reason = %reason },
+                    "the private copy of a plugin of the run could not be made"
+                );
+                return Err(PlanRefusal::NotTaken(PRIVATE_COPY_FAILED.into()));
+            }
+        }
         for step in &admin_steps {
             tracing::warn!(
                 name: "tool_policy.admin_entry",
@@ -395,11 +468,55 @@ impl ActivityExecutor for ProviderExecutor {
                 "a step runs under an entry of the admin, not as a tool Tumult provides"
             );
         }
-        Ok(self.policy.digest().map(|digest| ToolPolicyRecord {
-            digest: digest.to_string(),
+        for plugin in &used {
+            log_admin_folder(plugin);
+        }
+        let plugins: Vec<PluginRecord> = used
+            .iter()
+            .map(|plugin| PluginRecord {
+                name: plugin.manifest.name.clone(),
+                origin: plugin.origin.to_string(),
+                tree_sha256: plugin.digest.clone(),
+            })
+            .collect();
+        if self.policy.digest().is_none() && plugins.is_empty() {
+            return Ok(None);
+        }
+        Ok(Some(ToolPolicyRecord {
+            digest: self.policy.digest().unwrap_or_default().to_string(),
             admin_steps,
+            plugins,
         }))
     }
+}
+
+/// What a run is told when the private copy of its plugins can not be
+/// made. The reason goes to the log of the service.
+pub const PRIVATE_COPY_FAILED: &str =
+    "the private copy of the plugins of the run could not be made; the log says why";
+
+/// Each script plugin of `plugins` that a step of `experiment` names, once,
+/// in the order of the plan.
+fn plugins_used<'a>(
+    experiment: &Experiment,
+    plugins: &'a DiscoveryReport,
+) -> Vec<&'a DiscoveredPlugin> {
+    let mut used: Vec<&DiscoveredPlugin> = Vec::new();
+    for (_, provider) in Place::providers_of(experiment) {
+        let Provider::Script { plugin, .. } = provider else {
+            continue;
+        };
+        let Some(found) = plugins.find(plugin) else {
+            continue;
+        };
+        if !used
+            .iter()
+            .any(|kept| kept.manifest.name == found.manifest.name)
+        {
+            used.push(found);
+        }
+    }
+    used
 }
 
 #[cfg(test)]
@@ -582,7 +699,7 @@ mod tests {
 
     /// A policy with no policy file: native actions and bundled plugins.
     fn provided_only() -> Arc<ToolPolicy> {
-        Arc::new(ToolPolicy::without_file(Vec::new()))
+        Arc::new(ToolPolicy::without_file())
     }
 
     /// A policy whose policy file allows exactly the `process` step of
@@ -597,7 +714,7 @@ mod tests {
             ..Default::default()
         };
         std::fs::write(&path, file.to_toon().unwrap()).unwrap();
-        Arc::new(ToolPolicy::load_first(&[path], Vec::new()).unwrap())
+        Arc::new(ToolPolicy::load_first(&[path]).unwrap())
     }
 
     fn injected() -> HashMap<String, String> {

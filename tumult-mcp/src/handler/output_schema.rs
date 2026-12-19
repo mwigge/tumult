@@ -609,9 +609,22 @@ pub(crate) fn output_schema_for(tool_name: &str) -> Option<Arc<JsonObject>> {
             }),
         )),
         "tumult_fault_catalog" => Some(schema_object(
-            &["action_count", "domains"],
+            &["action_count", "domains", "plugins"],
             json!({
                 "action_count": { "type": "integer", "description": "Total actions and probes across all domains." },
+                "plugins": {
+                    "type": "array",
+                    "description": "Each script plugin a run may use: where it comes from and the digest of its tree.",
+                    "items": {
+                        "type": "object",
+                        "required": ["name", "origin", "tree_sha256"],
+                        "properties": {
+                            "name": { "type": "string" },
+                            "origin": { "type": "string", "description": "bundled, or admin folder. The CLI adds the folder." },
+                            "tree_sha256": { "type": "string" },
+                        },
+                    },
+                },
                 "domains": {
                     "type": "array",
                     "description": "Fault domains, each with their actions and probes.",
@@ -903,8 +916,9 @@ mod tests {
     #[test]
     fn what_recommend_injection_returns_has_the_types_and_item_keys_its_schema_declares() {
         let dir = tempfile::TempDir::new().unwrap();
-        // No script plugin, so the answer carries the hint too.
-        let _env = crate::tools::test_support::catalog_guard(dir.path(), &[]);
+        // A script plugin left out, so the answer carries the hint too.
+        let _env = crate::tools::test_support::catalog_guard(dir.path(), &[("p", &["do_thing"])]);
+        crate::tools::test_support::change_after_it_was_allowed(dir.path(), "p");
         let db = dir.path().join("analytics.duckdb");
         drop(tumult_lake::AnalyticsStore::open(&db).unwrap());
         let db = db.to_str().unwrap();

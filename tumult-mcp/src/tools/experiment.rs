@@ -30,21 +30,25 @@ pub fn validate_experiment(experiment_path: &str) -> Result<String, ToolError> {
 /// Every check of `tumult run` before the first step of `experiment`:
 /// the file, and what its steps, guards and controls call. A run over MCP
 /// gets no template values: nothing but configuration and secrets can fill
-/// a placeholder. Discovery problems are logged, so a skipped path or a
-/// malformed manifest does not silently shrink the plugins there are.
+/// a placeholder. The script plugins are those that may run under the tool
+/// policy of the server. What was left out is logged, so a refused plugin
+/// folder does not silently shrink the plugins there are.
 pub(super) fn check_before_run(
     experiment: &tumult_core::types::Experiment,
 ) -> Result<(), tumult_exec::check::CheckError> {
-    let discovery = tumult_plugin::discovery::discover_all_report();
+    let mut discovery = tumult_plugin::discovery::listed();
+    discovery
+        .warnings
+        .extend(tumult_plugin::discovery::plugin_path_warning());
     for warning in &discovery.warnings {
         tracing::warn!(
             name: "mcp.plugin.discovery.warning",
             { warning = %warning },
-            "plugin discovery skipped a path or a manifest"
+            "a script plugin was left out"
         );
     }
     let no_vars = std::collections::HashMap::<String, String>::new();
-    tumult_exec::check::check_experiment(experiment, &no_vars, &discovery.plugins)
+    tumult_exec::check::check_experiment(experiment, &no_vars, &discovery)
 }
 
 /// Reads the SLO files `paths` of `slo_paths`.
@@ -436,7 +440,9 @@ pub fn run_experiment(request: RunExperimentRequest<'_>) -> Result<StructuredRep
 /// [`ToolError::InvalidInput`] if no installed script plugin `plugin` has
 /// a probe, or [`ToolError::Io`] if the file cannot be written.
 pub fn create_experiment(output_path: &str, plugin: Option<&str>) -> Result<String, ToolError> {
-    create_experiment_from(output_path, plugin, tumult_authoring::build_catalog)
+    create_experiment_from(output_path, plugin, || {
+        Ok::<_, std::convert::Infallible>(tumult_authoring::build_catalog())
+    })
 }
 
 /// [`create_experiment`], with the fault catalog from `catalog`.
@@ -668,7 +674,7 @@ objective:
         let path = dir.path().join("named.toon");
         let journal_path = dir.path().join("journal.toon");
         let no_policy_file: tumult_exec::TakenPolicy = Ok(std::sync::Arc::new(
-            tumult_core::tool_policy::ToolPolicy::without_file(Vec::new()),
+            tumult_core::tool_policy::ToolPolicy::without_file(),
         ));
         for placeholder in ["${secrets.vault.token}", "${config.name}"] {
             // A process step no entry allows, and an objective that names
@@ -709,13 +715,59 @@ objective:
         }
     }
 
+    /// A run of a plugin of an admin folder that changed is refused with
+    /// the name of the plugin; the folder of the host is not named.
+    #[test]
+    fn a_refused_admin_plugin_is_named_to_the_caller_without_its_folder() {
+        let dir = TempDir::new().unwrap();
+        let _env = crate::tools::test_support::catalog_guard(dir.path(), &[("p", &["do_thing"])]);
+        crate::tools::test_support::change_after_it_was_allowed(dir.path(), "p");
+        let toon = "title: admin plugin\ndescription: one step\nmethod[1]:\n  - name: act\n    \
+                    activity_type: action\n    provider:\n      type: script\n      plugin: p\n      \
+                    function: do_thing\nrollbacks[0]:\n";
+
+        let said = refusal_of(dir.path(), toon);
+
+        assert!(
+            said.contains("the plugin 'p' of an admin folder changed: "),
+            "{said}"
+        );
+        assert!(
+            said.contains("tumult tools allow-plugin <folder>"),
+            "{said}"
+        );
+        assert!(!said.contains(&dir.path().display().to_string()), "{said}");
+    }
+
+    /// A plugin folder that was refused because others could write a file
+    /// of it passes the check before a run once the file is fixed.
+    #[cfg(unix)]
+    #[test]
+    fn a_plugin_folder_fixed_after_a_refusal_passes_the_check_before_a_run() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = TempDir::new().unwrap();
+        let _env = crate::tools::test_support::catalog_guard(dir.path(), &[("p", &["do_thing"])]);
+        let manifest = dir.path().join("catalog/p/plugin.toon");
+        let toon = "title: admin plugin\ndescription: one step\nmethod[1]:\n  - name: act\n    \
+                    activity_type: action\n    provider:\n      type: script\n      plugin: p\n      \
+                    function: do_thing\nrollbacks[0]:\n";
+        std::fs::set_permissions(&manifest, std::fs::Permissions::from_mode(0o666)).unwrap();
+
+        let refused = refusal_of(dir.path(), toon);
+        std::fs::set_permissions(&manifest, std::fs::Permissions::from_mode(0o644)).unwrap();
+        let fixed = refusal_of(dir.path(), toon);
+
+        assert!(refused.contains("unknown script plugin 'p'"), "{refused}");
+        assert!(!fixed.contains("unknown script plugin 'p'"), "{fixed}");
+    }
+
     /// What the run tool answers for `toon`, written to a file in `dir`,
     /// under no policy file.
     fn refusal_of(dir: &std::path::Path, toon: &str) -> String {
         let path = dir.join("oracle.toon");
         std::fs::write(&path, toon).unwrap();
         let no_policy_file: tumult_exec::TakenPolicy = Ok(std::sync::Arc::new(
-            tumult_core::tool_policy::ToolPolicy::without_file(Vec::new()),
+            tumult_core::tool_policy::ToolPolicy::without_file(),
         ));
         run_experiment(RunExperimentRequest {
             tool_policy: &no_policy_file,
@@ -948,6 +1000,48 @@ objective:
         );
         assert!(!dir.path().join("first-step-ran").exists(), "a step ran");
         assert!(!journal_path.exists());
+    }
+
+    /// An error of the runner, after every check of the tool passed, comes
+    /// to the caller in the words the runner gives a caller. Its full text
+    /// stays in the log of the service. The tool policy refusal of the
+    /// runner can not be reached here: the tool judges the same filled plan
+    /// with the same policy just before, so a load that does not start
+    /// stands in for it.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn run_gives_the_caller_the_runner_error_in_the_words_for_a_caller() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("no-load.toon");
+        std::fs::write(
+            &path,
+            format!(
+                "title: no load\nload:\n  tool: oha\n  script: \"http://127.0.0.1:9/health\"\n  \
+                 vus: 1\n  duration_s: 1.0\nmethod[1]:\n  - name: mark\n    activity_type: \
+                 action\n    provider:\n      type: process\n      path: touch\n      \
+                 arguments[1]: {}\n",
+                dir.path().join("first-step-ran").display()
+            ),
+        )
+        .unwrap();
+        let journal_path = dir.path().join("journal.toon");
+        let mut env = tumult_test_utils::EnvGuard::lock();
+        env.set("TUMULT_OHA_BINARY", dir.path().join("no-oha"));
+
+        let err = run_experiment(run_request(
+            path.to_str().unwrap(),
+            "on-deviation",
+            &journal_path,
+            "unused",
+            true,
+            "json",
+        ))
+        .unwrap_err();
+
+        assert_eq!(
+            err.to_string(),
+            "execution failed: load startup failed; the log of the service says why"
+        );
+        assert!(!dir.path().join("first-step-ran").exists(), "a step ran");
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -1257,12 +1351,14 @@ method[1]:
     }
 
     /// The catalog of the script plugins shipped in the repository.
+    #[allow(
+        clippy::unnecessary_wraps,
+        reason = "the tool takes a catalog that may fail to build"
+    )]
     fn shipped_catalog() -> Result<tumult_authoring::FaultCatalog, String> {
-        let plugins = Path::new(env!("CARGO_MANIFEST_DIR")).join("../plugins");
-        let config = tumult_plugin::discovery::PluginDiscoveryConfig {
-            plugin_paths: vec![plugins],
-        };
-        tumult_authoring::build_catalog_with_config(&config).map_err(|e| e.to_string())
+        Ok(tumult_authoring::catalog_from_plugins(
+            &tumult_plugin::discovery::bundled().plugins,
+        ))
     }
 
     #[test]

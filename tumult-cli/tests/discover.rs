@@ -1,28 +1,41 @@
 //! `tumult discover` through the real binary, with script plugins in a temp
 //! dir and the native plugins built into the binary.
 //!
-//! Every test has a home of its own and a plugin folder in a temp dir. No
-//! test runs a plugin script: discover only reads the manifests.
+//! Every test has a home of its own. A plugin of a test is in an admin
+//! folder that its tool policy allows with its digest. No test runs a
+//! plugin script: discover only reads the manifests.
 
 use std::path::Path;
 use std::process::{Command, Output};
 
 use tumult_plugin::manifest::{ScriptAction, ScriptPluginManifest, ScriptProbe};
 
-/// `tumult discover` with `args` in `dir`: a home of its own and the script
-/// plugins of `plugin_path` (and of `dir/plugins`) only.
-fn discover(dir: &Path, plugin_path: &str, args: &[&str]) -> Output {
+/// `tumult discover` with `args` in `dir`: a home of its own whose tool
+/// policy allows the plugin folders `admin` as they are now, and no plugin
+/// path.
+fn discover(dir: &Path, admin: &[&Path], args: &[&str]) -> Output {
+    discover_with(dir, admin, args, &[])
+}
+
+/// [`discover`], with the settings `env` too.
+fn discover_with(dir: &Path, admin: &[&Path], args: &[&str], env: &[(&str, &str)]) -> Output {
+    let home = dir.join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    if !admin.is_empty() {
+        tumult_test_utils::allow_plugin_folders(&home, admin);
+    }
     Command::new(env!("CARGO_BIN_EXE_tumult"))
         .arg("discover")
         .args(args)
         .current_dir(dir)
-        .env("HOME", dir.join("home"))
+        .env("HOME", &home)
         .env("TUMULT_LAKE_PATH", dir.join("lake.duckdb"))
-        .env("TUMULT_PLUGIN_PATH", plugin_path)
+        .env_remove("TUMULT_PLUGIN_PATH")
         .env_remove("TUMULT_DAEMON_URL")
         .env_remove("RUST_LOG")
         .env_remove("TUMULT_LOG_FORMAT")
         .env_remove("OTEL_EXPORTER_OTLP_ENDPOINT")
+        .envs(env.iter().copied())
         .output()
         .expect("run tumult")
 }
@@ -73,22 +86,13 @@ fn section(listing: &str, header: &str) -> Vec<String> {
         .collect()
 }
 
-/// The stderr lines of `output` that warn about a shadowed plugin.
-fn shadow_warnings(output: &Output) -> Vec<String> {
-    stderr(output)
-        .lines()
-        .filter(|line| line.contains("shadowed"))
-        .map(str::to_string)
-        .collect()
-}
-
 #[test]
 fn discover_lists_the_probes_of_script_and_native_plugins_as_probes() {
     let dir = tempfile::tempdir().unwrap();
     let catalog = dir.path().join("catalog");
     plugin(&catalog, "tumult-example");
 
-    let output = discover(dir.path(), catalog.to_str().unwrap(), &[]);
+    let output = discover(dir.path(), &[&catalog.join("tumult-example")], &[]);
 
     assert!(output.status.success(), "{}", stderr(&output));
     let listing = stdout(&output);
@@ -120,7 +124,7 @@ fn discover_of_one_plugin_shows_its_probe() {
 
     let output = discover(
         dir.path(),
-        catalog.to_str().unwrap(),
+        &[&catalog.join("tumult-example")],
         &["--plugin", "tumult-example"],
     );
 
@@ -134,31 +138,131 @@ fn discover_of_one_plugin_shows_its_probe() {
 }
 
 #[test]
-fn the_local_folder_named_again_in_the_plugin_path_gives_no_warning() {
+fn discover_shows_the_origin_and_digest_of_each_script_plugin() {
     let dir = tempfile::tempdir().unwrap();
-    plugin(&dir.path().join("plugins"), "tumult-example");
+    let folder = dir.path().join("catalog").join("tumult-example");
+    plugin(&dir.path().join("catalog"), "tumult-example");
+    let digest = tumult_plugin::tree::folder_digest(&folder).unwrap();
+    let bundled = tumult_plugin::discovery::bundled();
+    let process = bundled.find("tumult-process").unwrap();
 
-    let output = discover(dir.path(), "./plugins", &[]);
+    let output = discover(dir.path(), &[&folder], &[]);
 
     assert!(output.status.success(), "{}", stderr(&output));
-    assert!(shadow_warnings(&output).is_empty(), "{}", stderr(&output));
-    assert!(stdout(&output).contains("tumult-example (script)"));
+    let listing = stdout(&output);
+    assert!(
+        listing.contains(&format!(
+            "tumult-example (script; admin folder {}, tree {digest})",
+            folder.display()
+        )),
+        "{listing}"
+    );
+    assert!(
+        listing.contains(&format!(
+            "tumult-process (script; bundled, tree {})",
+            process.digest
+        )),
+        "{listing}"
+    );
 }
 
 #[test]
-fn a_plugin_hidden_by_an_earlier_folder_gives_one_warning() {
+fn a_plugins_folder_in_the_working_folder_is_not_read() {
     let dir = tempfile::tempdir().unwrap();
-    let first = dir.path().join("first");
-    let second = dir.path().join("second");
-    plugin(&first, "tumult-example");
-    plugin(&second, "tumult-example");
-    let path = format!("{}:{}", first.display(), second.display());
+    plugin(&dir.path().join("plugins"), "tumult-example");
+    plugin(&dir.path().join("plugins"), "tumult-process");
 
-    let output = discover(dir.path(), &path, &[]);
+    let output = discover(dir.path(), &[], &[]);
 
-    let warnings = shadow_warnings(&output);
+    assert!(output.status.success(), "{}", stderr(&output));
+    let listing = stdout(&output);
+    assert!(!listing.contains("tumult-example"), "{listing}");
+    assert!(
+        !listing.contains("tumult-process::break-thing"),
+        "{listing}"
+    );
+    assert!(
+        listing.contains("tumult-process (script; bundled"),
+        "{listing}"
+    );
+}
+
+#[test]
+fn an_admin_plugin_with_the_name_of_a_bundled_plugin_gives_one_warning_and_is_not_listed() {
+    let dir = tempfile::tempdir().unwrap();
+    let catalog = dir.path().join("catalog");
+    plugin(&catalog, "tumult-process");
+
+    let output = discover(dir.path(), &[&catalog.join("tumult-process")], &[]);
+
+    assert!(output.status.success(), "{}", stderr(&output));
+    let warnings: Vec<String> = stderr(&output)
+        .lines()
+        .filter(|line| line.contains("the bundled plugin of that name runs"))
+        .map(str::to_string)
+        .collect();
     assert_eq!(warnings.len(), 1, "{}", stderr(&output));
-    assert!(warnings[0].contains("second"), "{}", warnings[0]);
+    let listing = stdout(&output);
+    assert!(
+        !listing.contains("tumult-process::break-thing"),
+        "{listing}"
+    );
+    assert!(
+        listing.contains("tumult-process (script; bundled"),
+        "{listing}"
+    );
+}
+
+#[test]
+fn a_plugin_changed_after_it_was_allowed_is_not_listed_and_says_how_to_allow_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let catalog = dir.path().join("catalog");
+    plugin(&catalog, "tumult-example");
+    let folder = catalog.join("tumult-example");
+    tumult_test_utils::allow_plugin_folders(&dir.path().join("home"), &[&folder]);
+    std::fs::write(folder.join("extra.sh"), "echo changed\n").unwrap();
+
+    let output = discover(dir.path(), &[], &[]);
+
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert!(
+        !stdout(&output).contains("tumult-example"),
+        "{}",
+        stdout(&output)
+    );
+    let error = stderr(&output);
+    assert!(error.contains("tumult-example"), "{error}");
+    assert!(
+        error.contains(&format!("tumult tools allow-plugin {}", folder.display())),
+        "{error}"
+    );
+}
+
+#[test]
+fn a_set_plugin_path_gives_one_warning_that_it_is_no_longer_read() {
+    let dir = tempfile::tempdir().unwrap();
+    let catalog = dir.path().join("catalog");
+    plugin(&catalog, "tumult-example");
+
+    let output = discover_with(
+        dir.path(),
+        &[],
+        &[],
+        &[("TUMULT_PLUGIN_PATH", catalog.to_str().unwrap())],
+    );
+
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert!(
+        !stdout(&output).contains("tumult-example"),
+        "{}",
+        stdout(&output)
+    );
+    let warnings = stderr(&output)
+        .lines()
+        .filter(|line| line.contains("TUMULT_PLUGIN_PATH is set but no longer read"))
+        .count();
+    assert_eq!(warnings, 1, "{}", stderr(&output));
+    assert!(stderr(&output).contains("tumult tools allow-plugin"));
 }
 
 #[test]
@@ -167,7 +271,7 @@ fn a_script_plugin_named_like_a_native_plugin_gives_one_warning() {
     let catalog = dir.path().join("catalog");
     plugin(&catalog, "tumult-ssh");
 
-    let output = discover(dir.path(), catalog.to_str().unwrap(), &[]);
+    let output = discover(dir.path(), &[&catalog.join("tumult-ssh")], &[]);
 
     assert!(output.status.success(), "{}", stderr(&output));
     let warnings = stderr(&output)
@@ -185,15 +289,21 @@ fn an_unknown_plugin_name_gets_the_list_of_known_names() {
 
     let output = discover(
         dir.path(),
-        catalog.to_str().unwrap(),
+        &[&catalog.join("tumult-example")],
         &["--plugin", "tumult-db"],
     );
 
     assert!(!output.status.success());
     let error = stderr(&output);
     assert!(error.contains("plugin 'tumult-db' not found"), "{error}");
-    assert!(
-        error.contains("tumult-cloud, tumult-example, tumult-hold, tumult-http, tumult-kubernetes"),
-        "{error}"
-    );
+    for name in [
+        "tumult-cloud",
+        "tumult-example",
+        "tumult-hold",
+        "tumult-http",
+        "tumult-kubernetes",
+        "tumult-process",
+    ] {
+        assert!(error.contains(name), "{error}");
+    }
 }

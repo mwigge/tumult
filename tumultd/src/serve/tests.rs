@@ -1361,11 +1361,12 @@ fn entity_events_follow_the_environment_flag() {
     assert_eq!(on.options().observer, "anonymous");
 }
 
-/// The check of the run queue is the check of `tumult run`, with the
-/// plugins the daemon finds each time a run is dispatched: a script that
-/// is not there is refused, and once it is there the same run passes.
+/// The check of the run queue reads the tool policy each time a run is
+/// dispatched: a script that is not there is refused, a tree that changed
+/// after the admin allowed it is refused with the command that allows it,
+/// and once the admin allows the new tree the same run passes.
 #[test]
-fn the_run_check_reads_the_plugin_folders_each_time() {
+fn the_run_check_reads_the_tool_policy_and_the_plugin_folder_each_time() {
     let mut env = EnvGuard::lock();
     let dir = tempfile::tempdir().unwrap();
     let folder = dir.path().join("lab-target");
@@ -1377,28 +1378,42 @@ fn the_run_check_reads_the_plugin_folders_each_time() {
          description: change the target\nprobes[0]:\n",
     )
     .unwrap();
-    env.set("HOME", dir.path())
-        .set("TUMULT_PLUGIN_PATH", dir.path());
+    env.set("HOME", dir.path());
+    let admin = dir.path().join("admin");
+    tumult_test_utils::allow_plugin_folders(&admin, &[&folder]);
     let experiment = tumult_core::engine::parse_experiment(
         "title: checked\nmethod[1]:\n  - name: fault\n    activity_type: action\n    provider:\n      \
          type: script\n      plugin: lab-target\n      function: take-down\n",
     )
     .unwrap();
-    let check = super::run_check(super::tool_policy_reader(None));
+    let check = super::run_check(super::tool_policy_reader(Some(
+        admin.join(".tumult").join("tools.toon"),
+    )));
     let no_vars = std::collections::HashMap::new();
 
-    let refused = check(&experiment, &no_vars).unwrap_err();
+    let missing = check(&experiment, &no_vars).unwrap_err();
     std::fs::write(folder.join("actions/take-down.sh"), "true\n").unwrap();
+    let changed = check(&experiment, &no_vars).unwrap_err();
+    tumult_test_utils::allow_plugin_folders(&admin, &[&folder]);
     let passed = check(&experiment, &no_vars);
 
-    let canonical = std::fs::canonicalize(&folder).unwrap();
-    assert_eq!(
-        refused,
-        format!(
-            "1 step names something this binary cannot run:\n  activity 'fault' uses \
-             lab-target::take-down: script not found: {}/actions/take-down.sh",
-            canonical.display()
-        )
+    assert!(
+        missing.contains("lab-target::take-down: script not found: actions/take-down.sh"),
+        "{missing}"
+    );
+    // The daemon names no folder of its host to a caller: the plugin, both
+    // digests and the command, with the folder left to the admin.
+    assert!(
+        changed.contains("the plugin 'lab-target' of an admin folder changed"),
+        "{changed}"
+    );
+    assert!(
+        changed.contains("tumult tools allow-plugin <folder>"),
+        "{changed}"
+    );
+    assert!(
+        !changed.contains(&dir.path().display().to_string()),
+        "{changed}"
     );
     assert_eq!(passed, Ok(()));
 }

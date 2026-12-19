@@ -194,15 +194,24 @@ pub(crate) fn check_experiment<S: BuildHasher>(
     policy: &ToolPolicy,
 ) -> Result<()> {
     check_definition(experiment, vars)?;
-    // Discovery problems are printed so a skipped path or malformed
-    // manifest does not silently shrink the available plugin set. The
-    // plugins are those the tool policy lets a step run.
+    // A plugin folder that was left out is printed, so it does not
+    // silently shrink the plugins there are. The plugins are those the
+    // tool policy lets a step run.
     let discovery = tumult_exec::policy::plugins_of(policy);
     for warning in &discovery.warnings {
         crate::errln!("warning: {warning}");
     }
-    tumult_exec::check::refuse_steps_that_cannot_run(experiment, &discovery.plugins)?;
+    tumult_exec::check::refuse_steps_that_cannot_run(experiment, &discovery)?;
     Ok(())
+}
+
+/// Let the listings of this command (the catalog, the recommendations and
+/// the coverage gaps) show the script plugins a run may use: the bundled
+/// ones and those of the admin folders of the tool policy. The texts name
+/// the folder of an admin plugin on the host when `host_paths`.
+pub fn list_the_plugins_a_run_may_use(host_paths: bool) {
+    tumult_plugin::discovery::set_host_paths_shown(host_paths);
+    tumult_exec::list_plugins_under(Reader::Cli);
 }
 
 /// The tool policy of the CLI: `/etc/tumult/tools.toon`, else
@@ -281,23 +290,34 @@ fn gameday_file_hint(path: &Path, content: &str) -> Option<String> {
 pub fn cmd_discover(plugin_filter: Option<&str>) -> Result<()> {
     let mut registry = PluginRegistry::new();
 
-    // Discover script plugins from filesystem. Discovery is fault-tolerant;
-    // problems (unreadable paths, malformed manifests, shadowed plugins) are
-    // surfaced on stderr instead of silently shrinking the listing.
-    let discovery = tumult_plugin::discovery::discover_all_report();
+    // The script plugins that may run: the bundled ones and those of the
+    // admin folders of the tool policy. A folder that was left out is said
+    // on stderr instead of silently shrinking the listing.
+    let policy = tool_policy()?;
+    let mut discovery = tumult_exec::policy::plugins_of(&policy);
     let native = tumult_exec::native_registry();
     let clashes = native_name_warnings(&discovery.plugins, native);
     for warning in discovery.warnings.iter().chain(&clashes) {
         crate::errln!("warning: {warning}");
     }
-    for discovered in discovery.plugins {
+    let origins: Vec<(String, String)> = discovery
+        .plugins
+        .iter()
+        .map(|found| {
+            (
+                found.manifest.name.clone(),
+                format!("{}, tree {}", found.origin, found.digest),
+            )
+        })
+        .collect();
+    for discovered in std::mem::take(&mut discovery.plugins) {
         registry.register_script(discovered.manifest);
     }
 
     // Native plugins come from the same composition-root registry the
     // experiment runner dispatches through, so discovery and execution
     // can never disagree.
-    let output = render_discover(plugin_filter, &registry, native)?;
+    let output = render_discover(plugin_filter, &registry, native, &origins)?;
     crate::out!("{output}");
     Ok(())
 }
@@ -313,10 +333,9 @@ pub(crate) fn native_name_warnings(
         .filter(|plugin| native.get(&plugin.manifest.name).is_some())
         .map(|plugin| {
             format!(
-                "script plugin '{}' at {} has the name of a native plugin; \
+                "script plugin '{}' of the {} has the name of a native plugin; \
                  plugin names must be unique, so rename it",
-                plugin.manifest.name,
-                plugin.root.display()
+                plugin.manifest.name, plugin.origin
             )
         })
         .collect()
@@ -334,20 +353,28 @@ pub(crate) fn render_discover(
     plugin_filter: Option<&str>,
     registry: &PluginRegistry,
     native: &NativeExecutorRegistry,
+    origins: &[(String, String)],
 ) -> Result<String> {
     use std::fmt::Write as _;
 
-    // (name, kind) pairs, merged and sorted by name.
+    // (name, kind) pairs, merged and sorted by name. A script plugin says
+    // where it comes from and the digest of its tree, when that is known.
     let script_names = registry.list_plugins();
-    let mut plugins: Vec<(String, &str)> = script_names
+    let script_kind = |name: &str| {
+        origins.iter().find(|(of, _)| of == name).map_or_else(
+            || "script".to_string(),
+            |(_, origin)| format!("script; {origin}"),
+        )
+    };
+    let mut plugins: Vec<(String, String)> = script_names
         .iter()
-        .map(|name| (name.clone(), "script"))
+        .map(|name| (name.clone(), script_kind(name)))
         .collect();
     plugins.extend(
         native
             .plugin_names()
             .into_iter()
-            .map(|name| (name.to_string(), "native")),
+            .map(|name| (name.to_string(), "native".to_string())),
     );
     plugins.sort();
 

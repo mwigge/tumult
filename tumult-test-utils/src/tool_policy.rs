@@ -7,7 +7,9 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use tumult_core::tool_policy::{AllowedRemote, AllowedStep, PolicyFile, Reader, ToolPolicy};
+use tumult_core::tool_policy::{
+    AllowedPlugin, AllowedRemote, AllowedStep, PolicyFile, Reader, ToolPolicy,
+};
 use tumult_core::types::{Experiment, Provider};
 
 /// Every provider of `experiment`: the method, the rollbacks, the steady
@@ -77,6 +79,42 @@ pub fn tool_policy_allowing<'a>(
         operator: Some(path),
     };
     Arc::new(ToolPolicy::load(&reader).expect("load the tool policy"))
+}
+
+/// The tool policy of a service whose operator file, `tools.toon` in
+/// `folder`, allows exactly the `process` steps among `providers` and the
+/// plugin folders `plugins` with the digests their trees have now.
+///
+/// # Panics
+///
+/// Panics when a tree can not be read or the file can not be written or
+/// read back.
+#[must_use]
+pub fn tool_policy_allowing_plugins<'a>(
+    folder: &Path,
+    plugins: &[&Path],
+    providers: impl IntoIterator<Item = &'a Provider>,
+) -> Arc<ToolPolicy> {
+    let path = write_tool_policy(folder, providers);
+    let mut file = PolicyFile::from_bytes(&std::fs::read(&path).expect("the policy file"))
+        .expect("the policy file parses");
+    file.allow_plugins = plugins.iter().map(|plugin| plugin_entry(plugin)).collect();
+    write_private(&path, &file);
+    let reader = Reader::Service {
+        operator: Some(path),
+    };
+    Arc::new(ToolPolicy::load(&reader).expect("load the tool policy"))
+}
+
+/// An `allow_plugins` entry for the plugin folder `folder`, with the
+/// digest its tree has now.
+fn plugin_entry(folder: &Path) -> AllowedPlugin {
+    AllowedPlugin {
+        folder: folder.to_path_buf(),
+        tree_sha256: tumult_plugin::tree::folder_digest(folder).expect("the digest of the tree"),
+        added_by: None,
+        reason: None,
+    }
 }
 
 /// [`tool_policy_allowing`] the `process` steps of `experiment`.
@@ -163,6 +201,45 @@ pub fn allow_steps_named_by(home: &Path, folder: &Path, args: &[&str]) {
         }
     }
     write_private(&path, &file);
+}
+
+/// Add to `<home>/.tumult/tools.toon` an `allow_plugins` entry for each
+/// plugin folder of `folders`, with the digest its tree has now, the way
+/// `tumult tools allow-plugin` writes it. This is what an admin of the test
+/// does before the command.
+///
+/// # Panics
+///
+/// Panics when a tree can not be read or the policy file can not be
+/// written.
+pub fn allow_plugin_folders(home: &Path, folders: &[&Path]) {
+    let path = home.join(".tumult").join("tools.toon");
+    let mut file = std::fs::read(&path)
+        .ok()
+        .and_then(|bytes| PolicyFile::from_bytes(&bytes).ok())
+        .unwrap_or_default();
+    for folder in folders {
+        file.allow_plugins.retain(|entry| entry.folder != *folder);
+        file.allow_plugins.push(plugin_entry(folder));
+    }
+    write_private(&path, &file);
+}
+
+/// Each plugin folder in `folder`: each folder in it with a `plugin.toon`.
+///
+/// # Panics
+///
+/// Panics when `folder` can not be read.
+#[must_use]
+pub fn plugin_folders_in(folder: &Path) -> Vec<PathBuf> {
+    let mut found: Vec<PathBuf> = std::fs::read_dir(folder)
+        .expect("the folder of the plugins")
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.join("plugin.toon").is_file())
+        .collect();
+    found.sort();
+    found
 }
 
 /// Write `file` at `path`, readable by its owner only.

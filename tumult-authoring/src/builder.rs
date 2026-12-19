@@ -372,6 +372,7 @@ mod tests {
     /// The network actions of the tests: `add-latency` and its undo.
     fn catalog() -> FaultCatalog {
         FaultCatalog {
+            plugins: Vec::new(),
             domains: vec![CatalogDomain {
                 domain: Domain::Network,
                 label: "Network".into(),
@@ -444,7 +445,7 @@ mod tests {
 
     #[test]
     fn an_undo_action_the_catalog_does_not_list_gets_no_rollback() {
-        let exp = build_experiment(&sample_request(), &FaultCatalog { domains: vec![] }).unwrap();
+        let exp = build_experiment(&sample_request(), &FaultCatalog::default()).unwrap();
 
         assert!(exp.rollbacks.is_empty(), "{:?}", exp.rollbacks);
     }

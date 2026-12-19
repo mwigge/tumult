@@ -231,7 +231,7 @@ fn an_entry_of_http_hosts_is_a_host_with_an_optional_port() {
 struct NoFacts;
 
 impl StepFacts for NoFacts {
-    fn plugin_folder(&self, _plugin: &str) -> Option<std::path::PathBuf> {
+    fn plugin_source(&self, _plugin: &str) -> Option<crate::tool_policy::PluginSource> {
         None
     }
 
@@ -259,8 +259,8 @@ fn verdict(policy: &ToolPolicy, step: &Provider) -> Verdict {
 #[test]
 fn the_judge_of_the_policy_refuses_an_http_step_by_the_host_rules() {
     let file = PolicyFile::from_bytes(b"http_hosts[1]: api.test\n").unwrap();
-    let policy = ToolPolicy::without_file(Vec::new());
-    let cli = ToolPolicy::without_file(Vec::new()).on_seat(Seat::Cli);
+    let policy = ToolPolicy::without_file();
+    let cli = ToolPolicy::without_file().on_seat(Seat::Cli);
     let provided = Verdict::Cleared { admin: None };
     let refused = |rule| Verdict::Refused {
         rule: Rule::Http(rule),
@@ -313,7 +313,7 @@ fn a_policy_takes_its_seat_from_its_reader() {
             .seat(),
         Seat::Cli
     );
-    assert_eq!(ToolPolicy::without_file(Vec::new()).seat(), Seat::Service);
+    assert_eq!(ToolPolicy::without_file().seat(), Seat::Service);
 }
 
 #[test]
@@ -500,12 +500,11 @@ fn native_step(plugin: &str, function: &str, keys: &[&str]) -> Provider {
 fn a_placeholder_in_the_function_or_an_argument_name_of_a_native_step_is_refused() {
     let file = PolicyFile::from_bytes(b"http_hosts[1]: api.test\n").unwrap();
     for policy in [
-        ToolPolicy::without_file(Vec::new()),
-        ToolPolicy::without_file(Vec::new()).on_seat(Seat::Cli),
+        ToolPolicy::without_file(),
+        ToolPolicy::without_file().on_seat(Seat::Cli),
         ToolPolicy {
             file: file.clone(),
             source: None,
-            bundled: vec![],
             seat: Seat::Service,
         },
     ] {
@@ -541,7 +540,7 @@ fn a_header_that_the_client_sets_is_refused_before_the_run() {
             ("headers".to_string(), serde_json::json!({ name: "x" })),
         ]),
     };
-    let cli = ToolPolicy::without_file(Vec::new()).on_seat(Seat::Cli);
+    let cli = ToolPolicy::without_file().on_seat(Seat::Cli);
     for name in [
         "Host",
         "content-length",
@@ -612,7 +611,7 @@ fn http_step_with(extra: serde_json::Value) -> Provider {
 
 #[test]
 fn a_body_regex_too_costly_to_run_is_refused_before_the_run() {
-    let cli = ToolPolicy::without_file(Vec::new()).on_seat(Seat::Cli);
+    let cli = ToolPolicy::without_file().on_seat(Seat::Cli);
     for pattern in [
         "(?:(?:a?){300}){300}b",
         "(?:a?){400}b",
@@ -654,7 +653,7 @@ fn a_body_regex_sees_the_first_64_kib() {
 
 #[test]
 fn a_header_name_that_is_not_an_http_token_is_refused_before_the_run() {
-    let cli = ToolPolicy::without_file(Vec::new()).on_seat(Seat::Cli);
+    let cli = ToolPolicy::without_file().on_seat(Seat::Cli);
     for name in ["x y", "x:y", "x\ny", "", "caf\u{e9}", "a(b)", "x\"y"] {
         let step = http_step_with(serde_json::json!({ "headers": { name: "v" } }));
         assert!(

@@ -1,8 +1,8 @@
 //! The drafts and the catalog of `tumult recommend`, driven through the real
 //! binary over lakes in a temp dir. A draft sets only the arguments its
 //! script reads, and every draft over the shipped plugins passes `tumult
-//! validate`. The catalog holds the native faults too, and the text says
-//! where script plugins are looked for when it finds none.
+//! validate`. The catalog holds the native faults too, and the bundled
+//! plugins are always in it.
 //!
 //! The tests read the shipped manifests and scripts. They never run a
 //! script: `recommend` and `validate` only read files.
@@ -15,30 +15,18 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde_json::Value;
 use tumult_core::types::{Activity, ActivityType, Experiment, ExperimentStatus, Provider};
 use tumult_lake::AnalyticsStore;
-use tumult_plugin::discovery::{discover_all_plugins_with_config, PluginDiscoveryConfig};
 use tumult_plugin::ScriptPluginManifest;
 
 const DAY_NS: i64 = 86_400 * 1_000_000_000;
 
-/// The plugins folder of the repository.
-fn shipped_plugins() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .expect("the crate is in the workspace")
-        .join("plugins")
-}
-
-/// The shipped manifests, by plugin name.
+/// The shipped manifests, as the binary holds them.
 fn shipped_manifests() -> Vec<ScriptPluginManifest> {
-    discover_all_plugins_with_config(&PluginDiscoveryConfig {
-        plugin_paths: vec![shipped_plugins()],
-    })
-    .expect("the shipped manifests read")
+    tumult_plugin::discovery::bundled().into_manifests()
 }
 
-/// `tumult` with `args` in `dir`: a home of its own, script plugins only
-/// from `plugins`, and no variable of the machine that changes the run.
-fn tumult(dir: &Path, plugins: &Path, args: &[&str]) -> Output {
+/// `tumult` with `args` in `dir`: a home of its own, the bundled script
+/// plugins only, and no variable of the machine that changes the run.
+fn tumult(dir: &Path, args: &[&str]) -> Output {
     // The admin of the test allows the process steps of a draft it checks.
     tumult_test_utils::allow_steps_named_by(dir, dir, args);
     Command::new(env!("CARGO_BIN_EXE_tumult"))
@@ -46,7 +34,7 @@ fn tumult(dir: &Path, plugins: &Path, args: &[&str]) -> Output {
         .current_dir(dir)
         .env("HOME", dir)
         .env("TUMULT_LAKE_PATH", dir.join("default-lake.duckdb"))
-        .env("TUMULT_PLUGIN_PATH", plugins)
+        .env_remove("TUMULT_PLUGIN_PATH")
         .env_remove("TUMULT_ANALYTICS_PATH")
         .env_remove("TUMULT_DAEMON_URL")
         .env_remove("RUST_LOG")
@@ -58,8 +46,8 @@ fn tumult(dir: &Path, plugins: &Path, args: &[&str]) -> Output {
 }
 
 /// The stdout of a `tumult` command that must succeed.
-fn stdout_of(dir: &Path, plugins: &Path, args: &[&str]) -> String {
-    let output = tumult(dir, plugins, args);
+fn stdout_of(dir: &Path, args: &[&str]) -> String {
+    let output = tumult(dir, args);
     let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
     assert!(
         output.status.success(),
@@ -71,17 +59,17 @@ fn stdout_of(dir: &Path, plugins: &Path, args: &[&str]) -> String {
 }
 
 /// The JSON advice of `tumult recommend` over `lake`.
-fn advice(dir: &Path, plugins: &Path, lake: &Path) -> Value {
+fn advice(dir: &Path, lake: &Path) -> Value {
     let lake = lake.to_str().expect("a UTF-8 path");
     let args = ["recommend", "--store-path", lake, "--format", "json"];
-    let stdout = stdout_of(dir, plugins, &args);
+    let stdout = stdout_of(dir, &args);
     serde_json::from_str(&stdout).unwrap_or_else(|e| panic!("JSON advice ({e}): {stdout}"))
 }
 
 /// The text advice of `tumult recommend` over `lake`.
-fn text_advice(dir: &Path, plugins: &Path, lake: &Path) -> String {
+fn text_advice(dir: &Path, lake: &Path) -> String {
     let lake = lake.to_str().expect("a UTF-8 path");
-    stdout_of(dir, plugins, &["recommend", "--store-path", lake])
+    stdout_of(dir, &["recommend", "--store-path", lake])
 }
 
 fn items(advice: &Value) -> &Vec<Value> {
@@ -147,7 +135,11 @@ fn script_text(manifests: &[ScriptPluginManifest], plugin: &str, function: &str)
         .iter()
         .find(|a| a.name == function)
         .unwrap_or_else(|| panic!("{plugin} has the action {function}"));
-    std::fs::read_to_string(shipped_plugins().join(plugin).join(&action.script)).expect("a script")
+    tumult_plugin::discovery::bundled()
+        .find(plugin)
+        .and_then(|found| found.text_of(&action.script))
+        .expect("a script")
+        .to_string()
 }
 
 /// Every script step of `draft` sets only arguments its script reads: an
@@ -177,7 +169,6 @@ fn assert_arguments_are_read(manifests: &[ScriptPluginManifest], draft: &Experim
 #[test]
 fn every_draft_over_the_shipped_plugins_passes_validate_and_sets_only_arguments_its_script_reads() {
     let dir = tempfile::tempdir().unwrap();
-    let plugins = shipped_plugins();
     let manifests = shipped_manifests();
     let longest = manifests.iter().map(|m| m.actions.len()).max().unwrap();
     let mut drafted: BTreeSet<(String, String)> = BTreeSet::new();
@@ -194,14 +185,14 @@ fn every_draft_over_the_shipped_plugins_passes_validate_and_sets_only_arguments_
                 .map(|a| (m.name.as_str(), a.name.as_str()))
         }));
         let path = lake(dir.path(), &format!("round-{k}.duckdb"), &injected);
-        let advice = advice(dir.path(), &plugins, &path);
+        let advice = advice(dir.path(), &path);
         for item in items(&advice) {
             let Some(toon) = item["draft_toon"].as_str() else {
                 continue;
             };
             let file = format!("draft-{k}-{}.toon", item["rank"]);
             std::fs::write(dir.path().join(&file), toon).unwrap();
-            let checked = stdout_of(dir.path(), &plugins, &["validate", &file]);
+            let checked = stdout_of(dir.path(), &["validate", &file]);
             assert!(
                 checked.contains("Validation passed."),
                 "{file}:\n{toon}\n{checked}"
@@ -231,7 +222,7 @@ fn the_next_step_of_a_gap_names_the_arguments_its_script_reads() {
     let dir = tempfile::tempdir().unwrap();
     let path = lake(dir.path(), "lake.duckdb", &[("ztest", "none")]);
 
-    let advice = advice(dir.path(), &shipped_plugins(), &path);
+    let advice = advice(dir.path(), &path);
 
     let latency = item_about(&advice, "tumult-network")["next_step"]
         .as_str()
@@ -256,11 +247,9 @@ fn the_next_step_of_a_gap_names_the_arguments_its_script_reads() {
 #[test]
 fn the_catalog_of_recommend_holds_the_native_faults_and_not_the_native_probes() {
     let dir = tempfile::tempdir().unwrap();
-    let no_plugins = dir.path().join("plugins");
-    std::fs::create_dir_all(&no_plugins).unwrap();
     let path = lake(dir.path(), "lake.duckdb", &[("ztest", "none")]);
 
-    let advice = advice(dir.path(), &no_plugins, &path);
+    let advice = advice(dir.path(), &path);
 
     let kubernetes = item_about(&advice, "tumult-kubernetes");
     assert_eq!(kubernetes["kind"], "coverage_gap", "{kubernetes:#}");
@@ -284,16 +273,16 @@ fn the_catalog_of_recommend_holds_the_native_faults_and_not_the_native_probes() 
 }
 
 #[test]
-fn recommend_with_no_script_plugin_says_where_plugins_are_looked_for() {
+fn recommend_without_an_admin_plugin_holds_the_bundled_plugins_and_gives_no_hint() {
     let dir = tempfile::tempdir().unwrap();
-    let no_plugins = dir.path().join("plugins");
-    std::fs::create_dir_all(&no_plugins).unwrap();
-    let path = lake(dir.path(), "lake.duckdb", &[]);
+    let path = lake(dir.path(), "lake.duckdb", &[("ztest", "none")]);
 
-    let text = text_advice(dir.path(), &no_plugins, &path);
+    let text = text_advice(dir.path(), &path);
+    let advice = advice(dir.path(), &path);
 
-    assert!(text.contains("hint: no script plugin found in "), "{text}");
-    assert!(text.contains(no_plugins.to_str().unwrap()), "{text}");
+    assert!(!text.contains("hint: "), "{text}");
+    let process = item_about(&advice, "tumult-process");
+    assert_eq!(process["kind"], "coverage_gap", "{process:#}");
 }
 
 #[test]
@@ -301,7 +290,7 @@ fn the_text_of_recommend_has_a_plain_header_and_says_it_comes_from_rules() {
     let dir = tempfile::tempdir().unwrap();
     let path = lake(dir.path(), "lake.duckdb", &[]);
 
-    let text = text_advice(dir.path(), &shipped_plugins(), &path);
+    let text = text_advice(dir.path(), &path);
 
     assert!(text.starts_with("=== Recommendations ===\n"), "{text}");
     assert!(!text.contains("AI-Powered"), "{text}");

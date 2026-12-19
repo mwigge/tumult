@@ -627,9 +627,8 @@ const DOCUMENTED_LAG_CHECK: &str = "    - name: consumer-lag
 
 /// An experiment whose steady state is `probe` and whose method does
 /// nothing. A `plugins` link in the lab lets the probe name its script by
-/// the path the docs give.
+/// the path the docs give. A script step takes the bundled plugin.
 fn guarded_by(lab: &Lab, probe: &str) -> String {
-    // The operator names this folder in `TUMULT_PLUGIN_PATH`.
     std::os::unix::fs::symlink(ws().join("plugins"), lab.path("plugins"))
         .expect("link the plugins");
     format!(
@@ -661,7 +660,6 @@ fn the_documented_kafka_check_passes_on_a_healthy_cluster() {
 
     let output = lab
         .run_command(&guarded_by(&lab, DOCUMENTED_REPLICA_CHECK))
-        .env("TUMULT_PLUGIN_PATH", lab.path("plugins"))
         .env("TUMULT_KAFKA_DIR", stubs.path("kafka"))
         .output()
         .expect("run tumult");
@@ -691,7 +689,6 @@ fn a_consumer_lag_check_aborts_the_run_when_the_kafka_tool_is_down() {
 
     let output = lab
         .run_command(&guarded_by(&lab, DOCUMENTED_LAG_CHECK))
-        .env("TUMULT_PLUGIN_PATH", lab.path("plugins"))
         .env("TUMULT_KAFKA_DIR", stubs.path("kafka"))
         .output()
         .expect("run tumult");
@@ -1800,7 +1797,6 @@ fn a_markers_lost_check_through_tumult_reads_the_seconds_a_restore_lost() {
 
     let output = lab
         .run_command(&guarded_by(&lab, MARKERS_LOST_CHECK))
-        .env("TUMULT_PLUGIN_PATH", lab.path("plugins"))
         .env("PATH", path)
         .env("TMPDIR", lab.path(""))
         .env("TUMULT_FILES_DIR", lab.path(""))

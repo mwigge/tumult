@@ -257,6 +257,7 @@ impl AnalyticsStore {
     ///     target_version: None,
     ///     target: None,
     ///     slo_impacts: vec![],
+    ///     tool_policy: None,
     /// };
     ///
     /// store.ingest_journal(&journal).unwrap();

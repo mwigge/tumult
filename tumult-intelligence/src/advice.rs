@@ -4,10 +4,10 @@
 //! item: run a first experiment.
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use indexmap::IndexMap;
-use tumult_authoring::script_args::{read_script_arguments, ScriptArgument};
+use tumult_authoring::script_args::{script_arguments, ScriptArgument};
 use tumult_authoring::{
     build_experiment_unvalidated, catalog_from_plugins, encode_experiment, AuthoringError,
     ProbeSpec, ScaffoldRequest,
@@ -146,14 +146,15 @@ impl<'a> Reads<'a> {
     }
 }
 
-/// The path of the script that `found` names for `action`.
+/// The path of the script that `found` names for `action`, from the
+/// folder of the plugin.
 fn script_path(found: &DiscoveredPlugin, action: &str) -> Option<PathBuf> {
     found
         .manifest
         .actions
         .iter()
         .find(|candidate| candidate.name == action)
-        .map(|candidate| found.root.join(&candidate.script))
+        .map(|candidate| candidate.script.clone())
 }
 
 /// The arguments the script that `found` names for `action` reads.
@@ -164,8 +165,15 @@ fn arguments_of(found: &DiscoveredPlugin, action: &str) -> Result<Vec<ScriptArgu
             found.manifest.name
         ));
     };
-    read_script_arguments(&path)
-        .map_err(|e| format!("its script {} could not be read: {e}", path.display()))
+    read_arguments(found, &path)
+}
+
+/// The arguments the script at `path` of `found` reads, from its tree.
+fn read_arguments(found: &DiscoveredPlugin, path: &Path) -> Result<Vec<ScriptArgument>, String> {
+    found
+        .text_of(path)
+        .map(script_arguments)
+        .ok_or_else(|| format!("its script {} could not be read", path.display()))
 }
 
 /// A draft that injects the first untested action of `gap`, built by the
@@ -204,8 +212,7 @@ fn gap_draft(gap: &Gap, reads: &Reads<'_>) -> Result<String, String> {
         let Some(path) = script_function(&step).and_then(|undo| script_path(found, undo)) else {
             continue;
         };
-        let undo = read_script_arguments(&path)
-            .map_err(|e| format!("its script {} could not be read: {e}", path.display()))?;
+        let undo = read_arguments(found, &path)?;
         set_arguments(&mut step, draft_values(&undo, &set));
         rollbacks.push(step);
     }

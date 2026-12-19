@@ -429,7 +429,7 @@ fn discover_nonexistent_plugin_returns_error() {
 #[test]
 fn discover_lists_native_plugins_with_kind_and_functions() {
     let registry = tumult_plugin::registry::PluginRegistry::new();
-    let output = render_discover(None, &registry, native_registry()).unwrap();
+    let output = render_discover(None, &registry, native_registry(), &[]).unwrap();
 
     assert!(output.contains("tumult-kubernetes (native)"));
     assert!(output.contains("tumult-net (native)"));
@@ -453,7 +453,7 @@ fn discover_labels_script_and_native_kinds() {
         probes: vec![],
     });
 
-    let output = render_discover(None, &registry, native_registry()).unwrap();
+    let output = render_discover(None, &registry, native_registry(), &[]).unwrap();
 
     assert!(output.contains("(1 script, 7 native)"));
     assert!(output.contains("tumult-kafka (script)"));
@@ -463,7 +463,7 @@ fn discover_labels_script_and_native_kinds() {
 #[test]
 fn discover_filter_matches_native_plugin() {
     let registry = tumult_plugin::registry::PluginRegistry::new();
-    let output = render_discover(Some("tumult-ssh"), &registry, native_registry()).unwrap();
+    let output = render_discover(Some("tumult-ssh"), &registry, native_registry(), &[]).unwrap();
 
     assert!(output.contains("Plugin: tumult-ssh (native)"));
     assert!(output.contains("- execute"));
@@ -504,7 +504,7 @@ fn discover_lists_each_probe_as_a_probe_and_each_action_as_an_action() {
     let mut registry = tumult_plugin::registry::PluginRegistry::new();
     registry.register_script(example_plugin("tumult-example"));
 
-    let output = render_discover(None, &registry, native_registry()).unwrap();
+    let output = render_discover(None, &registry, native_registry(), &[]).unwrap();
 
     let actions = section(&output, "Actions: ");
     let probes = section(&output, "Probes: ");
@@ -536,7 +536,8 @@ fn discover_of_one_script_plugin_shows_its_actions_and_probes_with_descriptions(
     let mut registry = tumult_plugin::registry::PluginRegistry::new();
     registry.register_script(example_plugin("tumult-example"));
 
-    let output = render_discover(Some("tumult-example"), &registry, native_registry()).unwrap();
+    let output =
+        render_discover(Some("tumult-example"), &registry, native_registry(), &[]).unwrap();
 
     assert_eq!(
         section(&output, "Actions:"),
@@ -552,7 +553,8 @@ fn discover_of_one_script_plugin_shows_its_actions_and_probes_with_descriptions(
 fn discover_of_one_native_plugin_splits_its_actions_and_probes() {
     let registry = tumult_plugin::registry::PluginRegistry::new();
 
-    let output = render_discover(Some("tumult-kubernetes"), &registry, native_registry()).unwrap();
+    let output =
+        render_discover(Some("tumult-kubernetes"), &registry, native_registry(), &[]).unwrap();
 
     let actions = section(&output, "Actions:");
     let probes = section(&output, "Probes:");
@@ -566,8 +568,8 @@ fn discover_of_one_native_plugin_splits_its_actions_and_probes() {
 fn discover_of_a_native_plugin_lists_the_arguments_each_function_declares() {
     let registry = tumult_plugin::registry::PluginRegistry::new();
 
-    let http = render_discover(Some("tumult-http"), &registry, native_registry()).unwrap();
-    let hold = render_discover(Some("tumult-hold"), &registry, native_registry()).unwrap();
+    let http = render_discover(Some("tumult-http"), &registry, native_registry(), &[]).unwrap();
+    let hold = render_discover(Some("tumult-hold"), &registry, native_registry(), &[]).unwrap();
 
     assert!(http.starts_with("Plugin: tumult-http (native)\n"), "{http}");
     assert!(section(&http, "Actions:").contains(&"- send"), "{http}");
@@ -588,7 +590,7 @@ fn discover_of_an_unknown_plugin_lists_the_known_names() {
     let mut registry = tumult_plugin::registry::PluginRegistry::new();
     registry.register_script(example_plugin("tumult-example"));
 
-    let err = render_discover(Some("tumult-db"), &registry, native_registry()).unwrap_err();
+    let err = render_discover(Some("tumult-db"), &registry, native_registry(), &[]).unwrap_err();
 
     let message = err.to_string();
     assert!(
@@ -604,23 +606,26 @@ fn discover_of_an_unknown_plugin_lists_the_known_names() {
 
 #[test]
 fn a_script_plugin_with_the_name_of_a_native_plugin_gets_one_warning() {
-    let found = [
+    let found = ["tumult-ssh", "tumult-example"].map(|name| {
+        let tree = tumult_plugin::tree::PluginTree::from_files(Vec::new(), "");
         tumult_plugin::discovery::DiscoveredPlugin {
-            root: "/plugins/tumult-ssh".into(),
-            manifest: example_plugin("tumult-ssh"),
-        },
-        tumult_plugin::discovery::DiscoveredPlugin {
-            root: "/plugins/tumult-example".into(),
-            manifest: example_plugin("tumult-example"),
-        },
-    ];
+            origin: tumult_plugin::discovery::PluginOrigin::Admin {
+                folder: format!("/plugins/{name}").into(),
+            },
+            digest: tree.digest(),
+            tree: std::sync::Arc::new(tree),
+            manifest: example_plugin(name),
+        }
+    });
 
+    // The CLI names the folder of an admin plugin: its user owns the host.
+    let _shown = HostPathsShown::set(true);
     let warnings = super::super::validate::native_name_warnings(&found, native_registry());
 
     assert_eq!(
         warnings,
         [
-            "script plugin 'tumult-ssh' at /plugins/tumult-ssh has the name of a native plugin; \
+            "script plugin 'tumult-ssh' of the admin folder /plugins/tumult-ssh has the name of a native plugin; \
           plugin names must be unique, so rename it"
         ]
     );
@@ -954,4 +959,26 @@ async fn run_refuses_a_recovery_window_above_an_hour_before_anything_executes() 
     assert!(format!("{error:#}").contains("3600"), "{error:#}");
     assert!(journal.is_none());
     assert!(lab.path().join("up").exists(), "the method ran");
+}
+
+/// The process-wide environment lock, while the texts of this process name
+/// host paths as `shown` says. The old value comes back on drop.
+struct HostPathsShown {
+    old: bool,
+    _env: tumult_test_utils::EnvGuard,
+}
+
+impl HostPathsShown {
+    fn set(shown: bool) -> Self {
+        let env = tumult_test_utils::EnvGuard::lock();
+        let old = tumult_plugin::discovery::host_paths_shown();
+        tumult_plugin::discovery::set_host_paths_shown(shown);
+        Self { old, _env: env }
+    }
+}
+
+impl Drop for HostPathsShown {
+    fn drop(&mut self) {
+        tumult_plugin::discovery::set_host_paths_shown(self.old);
+    }
 }

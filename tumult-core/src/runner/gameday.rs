@@ -289,8 +289,16 @@ pub fn run_gameday_with_wiring(
             Err(e) => {
                 // Stop the campaign but keep the journals already collected —
                 // they are valid results that belong in the gameday output.
-                tracing::error!(error = %e, title = %experiment.title, "gameday experiment failed; stopping campaign");
-                stopped = Some(stop_at(gameday, index, e.to_string()));
+                // The title and the full text can hold a filled value: they
+                // stay in the log of the service. The day stores the words
+                // a caller may read.
+                tracing::error!(
+                    target: crate::tool_policy::SERVICE_ONLY,
+                    error = %e.with_values(experiment),
+                    title = %experiment.title,
+                    "gameday experiment failed; stopping campaign"
+                );
+                stopped = Some(stop_at(gameday, index, e.for_caller(None)));
                 break;
             }
         }

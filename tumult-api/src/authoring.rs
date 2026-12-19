@@ -37,23 +37,14 @@ fn internal(msg: String) -> (StatusCode, Json<Value>) {
     )
 }
 
-/// Load the catalog from the live plugin discovery paths (`./plugins`,
-/// `~/.tumult/plugins`, `TUMULT_PLUGIN_PATH`). Discovery degrades bad
-/// paths/manifests to warnings rather than failing wholesale; if it still
-/// errors, serve an empty catalog — the UI's empty state explains how
-/// plugin discovery is configured.
+/// The catalog of the script plugins that may run: the bundled ones and
+/// those of the admin folders of the tool policy of the daemon.
 pub(crate) fn load_catalog() -> FaultCatalog {
-    match tumult_authoring::build_catalog() {
-        Ok(catalog) => catalog,
-        Err(e) => {
-            tracing::warn!(error = %e, "plugin discovery failed; serving empty catalog");
-            FaultCatalog { domains: vec![] }
-        }
-    }
+    tumult_authoring::build_catalog()
 }
 
 /// The catalog as JSON, mirroring the MCP tool's structured content:
-/// `{action_count, domains}`.
+/// `{action_count, domains, plugins}`.
 #[must_use]
 pub fn catalog_json(catalog: &FaultCatalog) -> Value {
     Value::Object(tumult_authoring::catalog_summary(catalog))

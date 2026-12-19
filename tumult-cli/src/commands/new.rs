@@ -99,7 +99,7 @@ fn cmd_new_interactive(out: Option<&Path>) -> Result<()> {
         );
     }
 
-    let catalog = build_catalog().unwrap_or_else(|_| FaultCatalog { domains: vec![] });
+    let catalog = build_catalog();
     if catalog.is_empty() {
         bail!(
             "no plugins were discovered, so there is no fault catalog to pick from.\n\

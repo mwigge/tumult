@@ -205,16 +205,21 @@ as it may be set when the run starts. A run stops on it.
 
 ## tumult discover
 
-`tumult discover [--plugin <PLUGIN>]` lists the script plugins on disk and
-the native plugins built into the binary, with their actions and probes.
+`tumult discover [--plugin <PLUGIN>]` lists the script plugins a run may
+use and the native plugins built into the binary, with their actions and
+probes.
 `--plugin` shows one plugin in detail, with the description of each script
 action and probe. A name it does not know gets the list of known names.
 
-Script plugins are read from `./plugins/` in the working directory, then
-`~/.tumult/plugins/`, then each folder of `TUMULT_PLUGIN_PATH` (split by
-`:`). The first plugin of a name wins, and the copies it hides get a
-warning. A folder named twice is read once. A script plugin with the name
-of a native plugin gets a warning too. The native plugins are `tumult-ssh`,
+The bundled script plugins are in the binary. An admin adds a plugin with
+`tumult tools allow-plugin <folder>`. Each script plugin shows where it
+comes from (bundled, or its admin folder) and the digest of its tree. No
+folder is searched: not `./plugins/`, not `~/.tumult/plugins/`, and not
+`TUMULT_PLUGIN_PATH`, which gets a warning when it is set. When an admin
+plugin has the name of a bundled plugin, the bundled plugin runs and the
+admin plugin gets a warning. An admin plugin whose tree changed is left
+out, with a warning that says how to allow the new tree. A script plugin
+with the name of a native plugin gets a warning too. The native plugins are `tumult-ssh`,
 `tumult-net`, `tumult-kubernetes`, `tumult-cloud`, `tumult-windows`,
 `tumult-http` and `tumult-hold`. `tumult discover --plugin <name>` lists the
 arguments of each function of a native plugin that declares them.
@@ -438,20 +443,27 @@ The CLI reads `/etc/tumult/tools.toon`, else `~/.tumult/tools.toon`.
 |---|---|---|
 | `allow-step` | `--var <KEY=VALUE>`, `--reason <REASON>`, `--policy <POLICY>`, `--store-values-in-clear <KEY>` | Allow one exact process step of an experiment (its program, its arguments and its environment) or one SSH command (its host, user, port, command, key file and host key check), as the run fills them in. A value from the environment or `--var` goes into the file only when `--store-values-in-clear` names it: `config.<key>` for a configuration value of type env, or the name of a var. A secret never goes into the file |
 | `allow-host` | `--policy <POLICY>` | Allow HTTP steps to reach one host. On the daemon and MCP every HTTP step needs its host here; on the CLI a step that carries a secret or a configuration value of type env does. An exact host may be reached at any address, loopback and metadata too; a name under a wildcard may not. The host is a name, `*.` and a suffix of two labels or more, an IPv4 address or an IPv6 address in brackets, with `:port` or without (every port). See [tumult-http](../plugins/tumult-http.md#where-a-request-may-go) |
+| `allow-plugin` | `--reason <REASON>`, `--policy <POLICY>` | Allow the script plugin in a folder: write the folder and the digest of its tree. A run takes the plugin only from that folder and only while its tree has that digest. A tree with a link, a device or a FIFO is refused |
 
 ```bash
 tumult tools allow-step experiment.toon restart-worker --reason "the worker has no native action"
 tumult tools allow-host api.shop.test:8443
 ```
 
+```bash
+tumult tools allow-plugin /srv/tumult/plugins/acme-queue --reason "the queue of the shop"
+```
+
 A run that uses an entry warns in its log, and the journal records the
-digest of the policy file.
+digest of the policy file and the origin and digest of each plugin it
+uses. A run copies each plugin it uses to a private folder and runs the
+steps from that copy.
 
 A policy file is taken only when it is a regular file, root or the user
 that reads it owns it and each folder on the way to it, and no one else may
-write them. `allow-step` reads the file with the same checks, writes it under
-a lock beside it (`tools.toon.lock`), and keeps the mode and the owner of a
-file it writes again.
+write them. `allow-step` and `allow-plugin` read the file with the same checks, write it under
+a lock beside it (`tools.toon.lock`), and keep the mode and the owner of a
+file they write again.
 
 `allow-step` keeps a value from outside the experiment in clear only when
 `--store-values-in-clear` names it. When it refuses, it says where each
@@ -473,7 +485,7 @@ give it a name written in the experiment.
 It gives one item for each finding, in this order:
 
 1. Untested actions: one item for each plugin with actions that no stored
-   run injected. These are the script plugins that discovery finds and the
+   run injected. These are the script plugins a run may use and the
    native plugins, the faults `tumult discover` lists. A probe is no fault.
 2. Failing experiments: one item for each experiment whose last judged run
    deviated, failed or halted. An aborted or interrupted run is not judged.
@@ -1240,7 +1252,6 @@ command asks the daemon (`GET /api/topology/suggest`) instead.
 | Variable | What it does |
 |---|---|
 | `TUMULT_LAKE_PATH` | Path of the store. Default `~/.tumult/lake.duckdb` |
-| `TUMULT_PLUGIN_PATH` | More script plugin folders, split by `:` |
 | `TUMULT_DAEMON_URL` | Daemon for `run`, `gameday run`, `gate`, `perf`, `manual`, `topology suggest` and `slo suggest`, such as `http://localhost:4318` |
 | `TUMULT_DAEMON_TOKEN` | `kro_` API token sent to that daemon |
 | `TUMULT_DAEMON_CA_FILE` | PEM file of the CA of a daemon on `https://` with a private CA. Trusted as well as the system store; see [Clients of a TLS daemon](production-deployment.md#clients-of-a-tls-daemon) |

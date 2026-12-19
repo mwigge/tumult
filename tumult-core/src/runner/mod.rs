@@ -477,9 +477,7 @@ impl Default for RunConfig {
             load_executor: None,
             version_resolver: None,
             slos: Vec::new(),
-            tool_policy: std::sync::Arc::new(crate::tool_policy::ToolPolicy::without_file(
-                Vec::new(),
-            )),
+            tool_policy: std::sync::Arc::new(crate::tool_policy::ToolPolicy::without_file()),
         }
     }
 }

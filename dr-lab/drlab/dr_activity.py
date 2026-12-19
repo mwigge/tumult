@@ -47,8 +47,9 @@ never prints it.
 
 psql and the plugin log in as the superuser postgres with the password of
 the environment of the run (PGPASSWORD and TUMULT_PG_PASSWORD), which the
-lab sets and the experiment never holds. TUMULT_PLUGIN_PATH names the
-folder of the plugins.
+lab sets and the experiment never holds. The restore script is read from
+the plugins folder of the image, or from the first folder in
+LAB_PLUGINS_DIR when a test names one.
 """
 
 import json
@@ -74,6 +75,9 @@ COUNT_ORDERS = (
 LIVE_DATABASE = "orders"
 DATABASE_NAME = re.compile(r"[a-z_][a-z0-9_]{0,62}")
 RESTORE = Path("tumult-db-postgres") / "actions" / "restore.sh"
+# The plugins folder the labs image copies in. Tumult runs its plugins
+# from the binary; the lab reads the restore script from this folder.
+PLUGINS_OF_THE_IMAGE = "/opt/tumult/plugins"
 POLL_S = 0.5
 TIMEOUT_S = 3
 # A fast stop may take the 10 s grace of the control program, then a kill.
@@ -218,9 +222,10 @@ def table_state(host: str, database: str) -> tuple[str, str]:
 
 
 def restore_script() -> Path:
-    """The restore of the Postgres plugin, in the first folder of plugins."""
-    folders = os.environ.get("TUMULT_PLUGIN_PATH", "").split(":")
-    return Path(folders[0]) / RESTORE
+    """The restore of the Postgres plugin, in the first folder of plugins the
+    lab names, else in the plugins of the image."""
+    folders = os.environ.get("LAB_PLUGINS_DIR") or PLUGINS_OF_THE_IMAGE
+    return Path(folders.split(":")[0]) / RESTORE
 
 
 def restore_if_lost(host: str, database: str, backup: Path) -> int:

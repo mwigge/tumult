@@ -1,752 +1,412 @@
-//! Plugin discovery — find script plugins from filesystem paths.
+//! Script plugins: the bundled ones in the binary, and the folders the
+//! admin allows in the tool policy.
 //!
-//! Discovery order:
-//! 1. `./plugins/` (local to experiment)
-//! 2. `~/.tumult/plugins/` (user-global)
-//! 3. `TUMULT_PLUGIN_PATH` env var (custom paths, colon-separated)
-//!
-//! Discovery is fault-tolerant: one unreadable directory or malformed
-//! manifest is collected as a warning and never aborts the pass — the
-//! remaining search paths are still searched.
+//! No other place is searched: not `./plugins`, not a folder of the home
+//! folder, not `TUMULT_PLUGIN_PATH`. A bundled plugin is read from the
+//! binary only. A plugin of an admin folder is read once, and loads only
+//! when its tree has the digest the policy lists. A name that both have
+//! is the bundled plugin: the copy of the admin folder is not used, and a
+//! warning says so. Two admin folders with one name: the first in the
+//! order of the tool policy runs, and a warning names the other. A refused
+//! admin folder stops a name only when no plugin of that name may run.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError, RwLock};
 
 use crate::manifest::ScriptPluginManifest;
+use crate::tree::PluginTree;
 
-use thiserror::Error;
+/// The command with which an admin allows a plugin folder.
+pub const ALLOW_PLUGIN: &str = "tumult tools allow-plugin";
 
-#[derive(Error, Debug)]
-pub enum DiscoveryError {
-    #[error("failed to read plugin directory: {0}")]
-    ReadDir(#[from] std::io::Error),
-    #[error("failed to parse plugin manifest at {path}: {source}")]
-    ManifestParse {
-        path: PathBuf,
-        #[source]
-        source: Box<dyn std::error::Error + Send + Sync>,
-    },
+/// The variable that named plugin folders before 3.1.2. It is no longer
+/// read.
+pub const PLUGIN_PATH_VARIABLE: &str = "TUMULT_PLUGIN_PATH";
+
+/// Where a script plugin comes from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PluginOrigin {
+    /// In the binary.
+    Bundled,
+    /// From a folder the tool policy of the admin lists.
+    Admin { folder: PathBuf },
 }
 
-/// A script plugin discovered on disk: the canonical directory containing
-/// its `plugin.toon` (the root manifest script paths resolve against) plus
-/// the parsed manifest.
+/// Whether the texts of this process name the folder of an admin plugin
+/// on the host.
+static HOST_PATHS: AtomicBool = AtomicBool::new(false);
+
+/// Let the texts of this process name the folder of an admin plugin on the
+/// host, or not. The CLI does: its user owns the host. The daemon and MCP
+/// do not, which is the default: their callers get the name of a plugin
+/// and its digest, and the log of the service gets the folder.
+pub fn set_host_paths_shown(shown: bool) {
+    HOST_PATHS.store(shown, Ordering::Relaxed);
+}
+
+/// Whether the texts of this process name the folder of an admin plugin.
+#[must_use]
+pub fn host_paths_shown() -> bool {
+    HOST_PATHS.load(Ordering::Relaxed)
+}
+
+impl std::fmt::Display for PluginOrigin {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Bundled => f.write_str("bundled"),
+            Self::Admin { folder } if host_paths_shown() => {
+                write!(f, "admin folder {}", folder.display())
+            }
+            Self::Admin { .. } => f.write_str("admin folder"),
+        }
+    }
+}
+
+/// A script plugin that may run: its manifest, where it comes from, the
+/// digest of its tree and the bytes of its tree, read once.
 #[derive(Debug, Clone)]
 pub struct DiscoveredPlugin {
-    pub root: PathBuf,
     pub manifest: ScriptPluginManifest,
+    pub origin: PluginOrigin,
+    /// The SHA-256 of the tree, as 64 hex digits.
+    pub digest: String,
+    pub tree: Arc<PluginTree>,
 }
 
-/// Outcome of a discovery pass: every usable plugin found, plus one warning
-/// per skipped path or manifest. A single bad entry never aborts the pass.
+impl DiscoveredPlugin {
+    /// The text of the file at `path` from the folder of the plugin, such
+    /// as a script its manifest names, as the tree was read. `None` when
+    /// the tree has no such file or it is not UTF-8.
+    #[must_use]
+    pub fn text_of(&self, path: &Path) -> Option<&str> {
+        self.tree
+            .file(path)
+            .and_then(|file| std::str::from_utf8(&file.bytes).ok())
+    }
+}
+
+/// A plugin of an admin folder that may not run, and why.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RefusedPlugin {
+    /// The name in its manifest, when the manifest could be read.
+    pub name: Option<String>,
+    /// The folder the policy lists.
+    pub folder: PathBuf,
+    /// Why it may not run, and how an admin allows it.
+    pub reason: String,
+}
+
+/// Every script plugin that may run, each plugin of an admin folder that
+/// may not, and one warning per thing that was left out.
 #[derive(Debug, Clone, Default)]
 pub struct DiscoveryReport {
     pub plugins: Vec<DiscoveredPlugin>,
     pub warnings: Vec<String>,
+    pub refused: Vec<RefusedPlugin>,
 }
 
 impl DiscoveryReport {
-    /// Manifests only, dropping roots and warnings — for registry use cases
-    /// that predate the report API.
+    /// Manifests only.
     #[must_use]
     pub fn into_manifests(self) -> Vec<ScriptPluginManifest> {
         self.plugins.into_iter().map(|p| p.manifest).collect()
     }
 
-    /// Add the plugins and warnings of `other` after these.
-    pub fn extend(&mut self, other: Self) {
-        self.plugins.extend(other.plugins);
-        self.warnings.extend(other.warnings);
+    /// The plugin named `name`.
+    #[must_use]
+    pub fn find(&self, name: &str) -> Option<&DiscoveredPlugin> {
+        self.plugins.iter().find(|p| p.manifest.name == name)
     }
 
-    /// Keep the first plugin of each name; a shadowed copy warns. The same
-    /// folder found twice is one plugin, not a shadow: roots are canonical,
-    /// so equal roots are the same folder.
+    /// Why the plugin named `name` may not run, when an admin folder holds
+    /// it and it was refused. `None` when a plugin of that name may run:
+    /// the bundled plugin, or the plugin of another admin folder. Every
+    /// lookup of a name, by the judge, the check, the step and the
+    /// listings, goes through [`Self::find`] first, then this.
+    #[must_use]
+    pub fn refusal_of(&self, name: &str) -> Option<&RefusedPlugin> {
+        if self.find(name).is_some() {
+            return None;
+        }
+        self.refused
+            .iter()
+            .find(|refused| refused.name.as_deref() == Some(name))
+    }
+
+    /// Keep the first plugin of each name; a later copy warns. The bundled
+    /// plugins come first, so a bundled name always wins.
     pub fn keep_first_of_each_name(&mut self) {
-        let mut seen: std::collections::HashMap<String, PathBuf> = std::collections::HashMap::new();
-        let mut unique = Vec::with_capacity(self.plugins.len());
+        let mut unique: Vec<DiscoveredPlugin> = Vec::with_capacity(self.plugins.len());
         for plugin in std::mem::take(&mut self.plugins) {
-            match seen.get(&plugin.manifest.name) {
-                None => {
-                    seen.insert(plugin.manifest.name.clone(), plugin.root.clone());
-                    unique.push(plugin);
-                }
-                Some(root) if *root == plugin.root => {}
-                Some(_) => self.warnings.push(format!(
-                    "plugin '{}' at {} ignored — shadowed by an earlier discovery path",
-                    plugin.manifest.name,
-                    plugin.root.display()
-                )),
+            let Some(kept) = unique
+                .iter()
+                .find(|kept| kept.manifest.name == plugin.manifest.name)
+            else {
+                unique.push(plugin);
+                continue;
+            };
+            if kept.origin == plugin.origin {
+                continue;
             }
+            self.warnings.push(format!(
+                "plugin '{}' of the {} is not used: the {} plugin of that name runs",
+                plugin.manifest.name, plugin.origin, kept.origin
+            ));
         }
         self.plugins = unique;
     }
 }
 
-/// Discover script plugins from a single directory.
-///
-/// Each subdirectory containing a `plugin.toon` file is treated as a plugin.
-/// A directory that simply does not exist yields an empty report (the normal
-/// case for search paths that are not configured); an unreadable directory
-/// or malformed manifest is collected as a warning and skipped.
+/// The bundled script plugins, from the binary. Each tree is checked
+/// against the digest the build took of it.
 #[must_use]
-pub fn discover_plugins_in_dir(dir: &Path) -> DiscoveryReport {
+pub fn bundled() -> DiscoveryReport {
+    static BUNDLED: OnceLock<DiscoveryReport> = OnceLock::new();
+    BUNDLED.get_or_init(read_bundled).clone()
+}
+
+fn read_bundled() -> DiscoveryReport {
+    read_bundled_from(crate::bundled::trees())
+}
+
+/// The bundled plugins of `trees`: each folder, its tree and the digest
+/// the build took. A tree with another digest is not used.
+fn read_bundled_from(trees: Vec<(&str, PluginTree, &str)>) -> DiscoveryReport {
     let mut report = DiscoveryReport::default();
-
-    if !dir.exists() || !dir.is_dir() {
-        return report;
-    }
-
-    // Canonicalize base dir to prevent symlink escapes
-    let canonical_dir = match std::fs::canonicalize(dir) {
-        Ok(canonical) => canonical,
-        Err(e) => {
-            report
-                .warnings
-                .push(format!("skipping plugin directory {}: {e}", dir.display()));
-            return report;
-        }
-    };
-
-    let entries = match std::fs::read_dir(&canonical_dir) {
-        Ok(entries) => entries,
-        Err(e) => {
+    for (folder, tree, digest) in trees {
+        if tree.digest() != digest {
             report.warnings.push(format!(
-                "skipping plugin directory {}: {e}",
-                canonical_dir.display()
+                "the bundled plugin {folder} does not match the digest of its build; it is not \
+                 used"
             ));
-            return report;
-        }
-    };
-
-    for entry in entries {
-        let entry = match entry {
-            Ok(entry) => entry,
-            Err(e) => {
-                report.warnings.push(format!(
-                    "skipping unreadable entry in {}: {e}",
-                    canonical_dir.display()
-                ));
-                continue;
-            }
-        };
-        let path = entry.path();
-        if !path.is_dir() || path.is_symlink() {
             continue;
         }
-
-        // Ensure resolved path stays within plugin directory
-        let Ok(canonical_path) = std::fs::canonicalize(&path) else {
-            continue;
-        };
-        if !canonical_path.starts_with(&canonical_dir) {
-            continue; // symlink escape attempt
-        }
-
-        let manifest_path = canonical_path.join("plugin.toon");
-        if !manifest_path.exists() {
-            continue;
-        }
-        match read_manifest(&manifest_path) {
+        match manifest_of(&tree) {
             Ok(manifest) => report.plugins.push(DiscoveredPlugin {
-                root: canonical_path,
                 manifest,
+                origin: PluginOrigin::Bundled,
+                digest: digest.to_string(),
+                tree: Arc::new(tree),
             }),
-            Err(e) => report.warnings.push(e.to_string()),
+            Err(reason) => report
+                .warnings
+                .push(format!("the bundled plugin {folder}: {reason}")),
         }
     }
-
     report
         .plugins
         .sort_by(|a, b| a.manifest.name.cmp(&b.manifest.name));
     report
 }
 
-/// The one script plugin whose `plugin.toon` is in `folder`. A folder
-/// without one, or with a manifest that does not parse, gives a warning.
-#[must_use]
-pub fn discover_plugin_folder(folder: &Path) -> DiscoveryReport {
-    let mut report = DiscoveryReport::default();
-    let root = match std::fs::canonicalize(folder) {
-        Ok(root) => root,
-        Err(e) => {
-            report
-                .warnings
-                .push(format!("skipping plugin folder {}: {e}", folder.display()));
-            return report;
+/// The plugin of the admin folder `folder`, read once, when its tree has
+/// the digest `listed`.
+///
+/// # Errors
+///
+/// Returns [`RefusedPlugin`] when another user than root or the user that
+/// runs could change the folder, the tree can not be read, holds a link, a
+/// device or a FIFO, has no manifest that parses, or has another digest. A
+/// changed tree is refused with the name, both digests and the command
+/// that allows the new one. When the texts of this process name no folder
+/// of the host ([`set_host_paths_shown`]), the reason names the plugin and
+/// its digest, and the log of the service gets the reason with the folder.
+pub fn admin_plugin(folder: &Path, listed: &str) -> Result<DiscoveredPlugin, RefusedPlugin> {
+    let shown = host_paths_shown();
+    read_admin_plugin(folder, listed).map_err(|(name, full, hidden)| {
+        if !shown {
+            tracing::warn!(
+                target: tumult_otel::logging::SERVICE_ONLY,
+                folder = %folder.display(),
+                reason = %full,
+                "a plugin of an admin folder is refused"
+            );
         }
-    };
-    match read_manifest(&root.join("plugin.toon")) {
-        Ok(manifest) => report.plugins.push(DiscoveredPlugin { root, manifest }),
-        Err(e) => report.warnings.push(e.to_string()),
-    }
-    report
-}
-
-/// Read and parse a single `plugin.toon` manifest.
-fn read_manifest(manifest_path: &Path) -> Result<ScriptPluginManifest, DiscoveryError> {
-    let content =
-        std::fs::read_to_string(manifest_path).map_err(|e| DiscoveryError::ManifestParse {
-            path: manifest_path.to_path_buf(),
-            source: Box::new(e),
-        })?;
-    toon_format::decode_default(&content).map_err(|e| DiscoveryError::ManifestParse {
-        path: manifest_path.to_path_buf(),
-        source: Box::new(e),
+        RefusedPlugin {
+            name,
+            folder: folder.to_path_buf(),
+            reason: if shown { full } else { hidden },
+        }
     })
 }
 
-/// Configuration for plugin discovery paths.
-#[derive(Debug, Clone, Default)]
-pub struct PluginDiscoveryConfig {
-    /// Additional plugin search paths (prepended to defaults).
-    pub plugin_paths: Vec<PathBuf>,
-}
+/// A refusal of an admin folder: the name of its plugin when it is known,
+/// the reason that names the folder, and the reason that does not.
+type Refusal = (Option<String>, String, String);
 
-/// Build the list of plugin search paths in discovery order.
-#[must_use]
-pub fn plugin_search_paths() -> Vec<PathBuf> {
-    plugin_search_paths_with_config(&PluginDiscoveryConfig::default())
-}
-
-/// Build the list of plugin search paths with explicit config.
-///
-/// Discovery order:
-/// 1. Paths from `config.plugin_paths`
-/// 2. `./plugins/` (local to experiment)
-/// 3. `~/.tumult/plugins/` (user-global)
-/// 4. `TUMULT_PLUGIN_PATH` env var (colon-separated)
-#[must_use]
-pub fn plugin_search_paths_with_config(config: &PluginDiscoveryConfig) -> Vec<PathBuf> {
-    search_paths(
-        config,
-        dirs_path().as_deref(),
-        std::env::var("TUMULT_PLUGIN_PATH").ok().as_deref(),
-    )
-}
-
-/// [`plugin_search_paths_with_config`] with the two process-wide inputs (the
-/// home directory and `TUMULT_PLUGIN_PATH`) passed in.
-fn search_paths(
-    config: &PluginDiscoveryConfig,
-    home: Option<&Path>,
-    env_paths: Option<&str>,
-) -> Vec<PathBuf> {
-    let mut paths = Vec::new();
-
-    // 0. Explicit config paths
-    paths.extend(config.plugin_paths.iter().cloned());
-
-    // 1. Local ./plugins/
-    paths.push(PathBuf::from("./plugins"));
-
-    // 2. User-global ~/.tumult/plugins/
-    if let Some(home) = home {
-        paths.push(home.join(".tumult").join("plugins"));
+/// [`admin_plugin`], with both forms of a refusal.
+fn read_admin_plugin(folder: &Path, listed: &str) -> Result<DiscoveredPlugin, Refusal> {
+    let short = listed.get(..12).unwrap_or(listed);
+    let unknown = |full: String| {
+        let hidden = format!(
+            "the plugin of an admin folder with the tree {short} may not be used; the log of \
+             the service says why"
+        );
+        (None, full, hidden)
+    };
+    // The guard and the read see one folder: its real path.
+    let real = std::fs::canonicalize(folder).map_err(|error| {
+        unknown(format!(
+            "the plugin folder {} can not be read: {error}",
+            folder.display()
+        ))
+    })?;
+    crate::tree::guard_folder(&real).map_err(|error| unknown(error.to_string()))?;
+    let tree = PluginTree::read(&real).map_err(|error| unknown(error.to_string()))?;
+    let manifest = manifest_of(&tree)
+        .map_err(|reason| unknown(format!("the plugin folder {}: {reason}", folder.display())))?;
+    let digest = tree.digest();
+    if !digest.eq_ignore_ascii_case(listed) {
+        let changed = |at: &str, command: &str| {
+            format!(
+                "the plugin '{}' {at} changed: the tool policy lists the tree {listed}, the \
+                 folder now has {digest}. An admin allows the new tree with: {ALLOW_PLUGIN} \
+                 {command}",
+                manifest.name
+            )
+        };
+        let shown_at = format!("in the admin folder {}", folder.display());
+        let full = changed(&shown_at, &folder.display().to_string());
+        let hidden = changed("of an admin folder", "<folder>");
+        return Err((Some(manifest.name.clone()), full, hidden));
     }
+    Ok(DiscoveredPlugin {
+        manifest,
+        origin: PluginOrigin::Admin {
+            folder: folder.to_path_buf(),
+        },
+        digest,
+        tree: Arc::new(tree),
+    })
+}
 
-    // 3. TUMULT_PLUGIN_PATH env var (colon-separated)
-    for p in env_paths.unwrap_or_default().split(':') {
-        if !p.is_empty() {
-            paths.push(PathBuf::from(p));
+/// The bundled plugins, then the plugin of each admin folder of `admin`
+/// (its folder and the digest the policy lists). The first plugin of a
+/// name wins.
+#[must_use]
+pub fn with_admin(admin: &[(PathBuf, String)]) -> DiscoveryReport {
+    report_of(admin, admin_plugin)
+}
+
+/// The bundled plugins, then the plugin `read` gives for each admin folder
+/// of `admin`, in the order of the policy. The first plugin of a name
+/// wins.
+fn report_of(
+    admin: &[(PathBuf, String)],
+    read: impl Fn(&Path, &str) -> Result<DiscoveredPlugin, RefusedPlugin>,
+) -> DiscoveryReport {
+    let mut report = bundled();
+    for (folder, digest) in admin {
+        match read(folder, digest) {
+            Ok(plugin) => report.plugins.push(plugin),
+            Err(refused) => {
+                report.warnings.push(refused.reason.clone());
+                report.refused.push(refused);
+            }
         }
     }
-
-    paths
-}
-
-/// Discover all script plugins from all search paths.
-///
-/// Fault-tolerant: every search path is tried even when an earlier one is
-/// unreadable or holds a malformed manifest — problems land in
-/// [`DiscoveryReport::warnings`]. Plugins are deduplicated by name,
-/// first-found-wins; a shadowed copy (e.g. a user-global plugin hidden by a
-/// `./plugins` entry of the same name) produces a warning naming the
-/// shadowed path.
-#[must_use]
-pub fn discover_all_report() -> DiscoveryReport {
-    discover_report_with_config(&PluginDiscoveryConfig::default())
-}
-
-/// Discover all script plugins using explicit config.
-///
-/// See [`discover_all_report`] for the tolerance and dedup semantics.
-#[must_use]
-pub fn discover_report_with_config(config: &PluginDiscoveryConfig) -> DiscoveryReport {
-    let mut report = DiscoveryReport::default();
-    for path in plugin_search_paths_with_config(config) {
-        let found = discover_plugins_in_dir(&path);
-        report.plugins.extend(found.plugins);
-        report.warnings.extend(found.warnings);
-    }
-
-    // Deduplicate by name (first found wins); a shadowed copy warns.
     report.keep_first_of_each_name();
     report
 }
 
-/// Discover all script plugins from all search paths.
-///
-/// Compatibility wrapper over [`discover_all_report`] for callers that only
-/// need manifests; discovery warnings are dropped. Discovery no longer
-/// fails wholesale on a bad path or manifest.
-///
-/// # Errors
-///
-/// Never fails — the `Result` is kept for source compatibility. Use
-/// [`discover_all_report`] when warnings matter.
-#[allow(clippy::unnecessary_wraps)] // `Result` kept for source compatibility
-pub fn discover_all_plugins() -> Result<Vec<ScriptPluginManifest>, DiscoveryError> {
-    Ok(discover_all_report().into_manifests())
+/// Where the listings of this process find the admin folders the tool
+/// policy allows, each its folder and the digest the policy lists.
+type AdminFolders = Arc<dyn Fn() -> Vec<(PathBuf, String)> + Send + Sync>;
+
+/// The admin folders of the tool policy of this process, for the listings:
+/// the catalog, the recommendations and `tumult discover`.
+static LISTED: RwLock<Option<AdminFolders>> = RwLock::new(None);
+
+/// Let the listings of this process take the admin folders from `source`
+/// each time they list, so they follow an edit of the tool policy. A
+/// process sets it once, at its start; until then a listing holds the
+/// bundled plugins only.
+pub fn set_listing_source(source: impl Fn() -> Vec<(PathBuf, String)> + Send + Sync + 'static) {
+    *LISTED.write().unwrap_or_else(PoisonError::into_inner) = Some(Arc::new(source));
 }
 
-/// Discover all script plugins using explicit config.
-///
-/// See [`discover_all_plugins`] — warnings are dropped, never fails.
-///
-/// # Errors
-///
-/// Never fails — the `Result` is kept for source compatibility. Use
-/// [`discover_report_with_config`] when warnings matter.
-#[allow(clippy::unnecessary_wraps)] // `Result` kept for source compatibility
-pub fn discover_all_plugins_with_config(
-    config: &PluginDiscoveryConfig,
-) -> Result<Vec<ScriptPluginManifest>, DiscoveryError> {
-    Ok(discover_report_with_config(config).into_manifests())
+/// Let the listings of this process show the admin folders `admin`, each
+/// its folder and the digest the policy lists.
+pub fn set_listed_admin_folders(admin: Vec<(PathBuf, String)>) {
+    set_listing_source(move || admin.clone());
 }
 
-fn dirs_path() -> Option<PathBuf> {
-    std::env::var("HOME").ok().map(PathBuf::from)
+/// The plugins a run of this process may use, for a listing: the bundled
+/// plugins and those of the admin folders of [`set_listing_source`].
+#[must_use]
+pub fn listed() -> DiscoveryReport {
+    let source = LISTED
+        .read()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone();
+    let admin = source.map_or_else(Vec::new, |source| source());
+    report_of(&admin, listed_admin_plugin)
+}
+
+/// The plugin of the admin folder `folder` with the listed digest
+/// `digest`, for the listings: a tree that loads is read once per process
+/// for the digest the policy lists, and a new digest reads it again. A
+/// refusal is read again each time. A run reads and checks the tree
+/// itself.
+fn listed_admin_plugin(folder: &Path, digest: &str) -> Result<DiscoveredPlugin, RefusedPlugin> {
+    let mut read = listed_reads()
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    if let Some(kept) = read.get(folder).filter(|kept| kept.0 == digest) {
+        return Ok(kept.1.clone());
+    }
+    // A refusal is not kept: a folder fixed after it is listed next time.
+    let plugin = admin_plugin(folder, digest)?;
+    read.insert(folder.to_path_buf(), (digest.to_string(), plugin.clone()));
+    Ok(plugin)
+}
+
+/// One read for each folder, with the digest it was read for: a new
+/// digest takes the place of the old one.
+type ListedReads = HashMap<PathBuf, (String, DiscoveredPlugin)>;
+
+/// The reads the listings keep.
+fn listed_reads() -> &'static Mutex<ListedReads> {
+    static READ: OnceLock<Mutex<ListedReads>> = OnceLock::new();
+    READ.get_or_init(Mutex::default)
+}
+
+/// How many reads of `folder` the listings keep.
+#[cfg(test)]
+fn listed_reads_of(folder: &Path) -> usize {
+    listed_reads()
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .keys()
+        .filter(|kept| *kept == folder)
+        .count()
+}
+
+/// A warning when `TUMULT_PLUGIN_PATH` is set: it is no longer read.
+#[must_use]
+pub fn plugin_path_warning() -> Option<String> {
+    std::env::var_os(PLUGIN_PATH_VARIABLE)
+        .filter(|value| !value.is_empty())
+        .map(|_| {
+            format!(
+                "{PLUGIN_PATH_VARIABLE} is set but no longer read; an admin allows a plugin \
+                 folder with: {ALLOW_PLUGIN} <folder>"
+            )
+        })
+}
+
+/// The manifest in `plugin.toon` of `tree`.
+fn manifest_of(tree: &PluginTree) -> Result<ScriptPluginManifest, String> {
+    let file = tree
+        .file(Path::new("plugin.toon"))
+        .ok_or_else(|| "it has no plugin.toon".to_string())?;
+    let text =
+        std::str::from_utf8(&file.bytes).map_err(|_| "its plugin.toon is not UTF-8".to_string())?;
+    toon_format::decode_default(text)
+        .map_err(|error| format!("its plugin.toon does not parse: {error}"))
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::manifest::{ScriptAction, ScriptProbe};
-    use std::fs;
-    use tempfile::TempDir;
-
-    fn write_manifest(dir: &Path, name: &str, manifest: &ScriptPluginManifest) {
-        let plugin_dir = dir.join(name);
-        fs::create_dir_all(&plugin_dir).unwrap();
-        let toon = toon_format::encode_default(manifest).unwrap();
-        fs::write(plugin_dir.join("plugin.toon"), toon).unwrap();
-    }
-
-    fn sample_manifest(name: &str) -> ScriptPluginManifest {
-        ScriptPluginManifest {
-            name: name.into(),
-            version: "0.1.0".into(),
-            description: format!("{name} plugin"),
-            actions: vec![ScriptAction {
-                name: "action-1".into(),
-                script: PathBuf::from("actions/action-1.sh"),
-                description: "Test action".into(),
-            }],
-            probes: vec![ScriptProbe {
-                name: "probe-1".into(),
-                script: PathBuf::from("probes/probe-1.sh"),
-                description: "Test probe".into(),
-            }],
-        }
-    }
-
-    // ── discover_all_plugins ───────────────────────────────────
-
-    /// The default-path entry point adds nothing to the configured one except
-    /// where it looks: `$HOME/.tumult/plugins` and each `TUMULT_PLUGIN_PATH`
-    /// entry. Names are unique to this test, so whatever `./plugins` holds
-    /// does not matter.
-    #[test]
-    fn discover_all_plugins_reads_the_home_directory_and_the_plugin_path_variable() {
-        let home = TempDir::new().unwrap();
-        let extra = TempDir::new().unwrap();
-        let empty = TempDir::new().unwrap();
-        write_manifest(
-            &home.path().join(".tumult").join("plugins"),
-            "from-home",
-            &sample_manifest("discovery-test-from-home"),
-        );
-        write_manifest(
-            extra.path(),
-            "from-env",
-            &sample_manifest("discovery-test-from-env"),
-        );
-        let mut env = tumult_test_utils::EnvGuard::lock();
-        env.set("HOME", home.path()).set(
-            "TUMULT_PLUGIN_PATH",
-            format!("{}:{}", empty.path().display(), extra.path().display()),
-        );
-
-        let manifests = discover_all_plugins().expect("discovery never fails");
-
-        let ours: Vec<&str> = manifests
-            .iter()
-            .map(|manifest| manifest.name.as_str())
-            .filter(|name| name.starts_with("discovery-test-"))
-            .collect();
-        assert_eq!(
-            ours,
-            ["discovery-test-from-home", "discovery-test-from-env"]
-        );
-    }
-
-    // ── discover_plugin_folder ─────────────────────────────────
-
-    #[test]
-    fn a_plugin_folder_gives_its_one_plugin_and_a_folder_without_a_manifest_warns() {
-        let dir = TempDir::new().unwrap();
-        write_manifest(dir.path(), "own", &sample_manifest("acme-queue"));
-        fs::create_dir_all(dir.path().join("empty")).unwrap();
-
-        let found = discover_plugin_folder(&dir.path().join("own"));
-        let empty = discover_plugin_folder(&dir.path().join("empty"));
-
-        let names: Vec<&str> = found
-            .plugins
-            .iter()
-            .map(|p| p.manifest.name.as_str())
-            .collect();
-        assert_eq!(names, ["acme-queue"]);
-        assert_eq!(
-            found.plugins[0].root,
-            dir.path().join("own").canonicalize().unwrap()
-        );
-        assert!(empty.plugins.is_empty());
-        assert_eq!(empty.warnings.len(), 1, "{:?}", empty.warnings);
-    }
-
-    #[test]
-    fn the_first_plugin_of_a_name_is_kept_and_a_shadow_warns() {
-        let first = TempDir::new().unwrap();
-        let second = TempDir::new().unwrap();
-        write_manifest(first.path(), "a", &sample_manifest("same"));
-        write_manifest(second.path(), "b", &sample_manifest("same"));
-        let mut report = discover_plugins_in_dir(first.path());
-        report.extend(discover_plugins_in_dir(second.path()));
-        report.extend(discover_plugins_in_dir(first.path()));
-
-        report.keep_first_of_each_name();
-
-        assert_eq!(report.plugins.len(), 1);
-        assert_eq!(
-            report.plugins[0].root,
-            first.path().join("a").canonicalize().unwrap()
-        );
-        assert_eq!(report.warnings.len(), 1, "{:?}", report.warnings);
-    }
-
-    // ── discover_plugins_in_dir ────────────────────────────────
-
-    #[test]
-    fn discovers_plugins_in_directory() {
-        let dir = TempDir::new().unwrap();
-        write_manifest(dir.path(), "tumult-kafka", &sample_manifest("tumult-kafka"));
-        write_manifest(dir.path(), "tumult-redis", &sample_manifest("tumult-redis"));
-
-        let report = discover_plugins_in_dir(dir.path());
-        assert!(report.warnings.is_empty(), "{:?}", report.warnings);
-        assert_eq!(report.plugins.len(), 2);
-        assert_eq!(report.plugins[0].manifest.name, "tumult-kafka");
-        assert_eq!(report.plugins[1].manifest.name, "tumult-redis");
-    }
-
-    #[test]
-    fn report_carries_plugin_root() {
-        let dir = TempDir::new().unwrap();
-        write_manifest(dir.path(), "tumult-kafka", &sample_manifest("tumult-kafka"));
-
-        let report = discover_plugins_in_dir(dir.path());
-        assert_eq!(report.plugins.len(), 1);
-        let root = &report.plugins[0].root;
-        assert!(
-            root.ends_with("tumult-kafka"),
-            "root should be the plugin directory, got {}",
-            root.display()
-        );
-        assert!(root.join("plugin.toon").exists());
-    }
-
-    #[test]
-    fn returns_empty_for_nonexistent_dir() {
-        let report = discover_plugins_in_dir(Path::new("/nonexistent/path"));
-        assert!(report.plugins.is_empty());
-        // A missing search path is the normal unconfigured case — no warning.
-        assert!(report.warnings.is_empty());
-    }
-
-    #[test]
-    fn ignores_dirs_without_manifest() {
-        let dir = TempDir::new().unwrap();
-        fs::create_dir(dir.path().join("no-manifest")).unwrap();
-        write_manifest(dir.path(), "has-manifest", &sample_manifest("has-manifest"));
-
-        let report = discover_plugins_in_dir(dir.path());
-        assert_eq!(report.plugins.len(), 1);
-        assert_eq!(report.plugins[0].manifest.name, "has-manifest");
-    }
-
-    #[test]
-    fn ignores_files_in_plugin_dir() {
-        let dir = TempDir::new().unwrap();
-        fs::write(dir.path().join("not-a-dir.txt"), "hello").unwrap();
-        write_manifest(dir.path(), "real-plugin", &sample_manifest("real-plugin"));
-
-        let report = discover_plugins_in_dir(dir.path());
-        assert_eq!(report.plugins.len(), 1);
-    }
-
-    #[test]
-    fn malformed_manifest_warns_and_does_not_abort() {
-        let dir = TempDir::new().unwrap();
-        let plugin_dir = dir.path().join("bad-plugin");
-        fs::create_dir(&plugin_dir).unwrap();
-        fs::write(plugin_dir.join("plugin.toon"), "not valid toon {{{}").unwrap();
-        write_manifest(dir.path(), "good-plugin", &sample_manifest("good-plugin"));
-
-        let report = discover_plugins_in_dir(dir.path());
-        // The good plugin is still discovered; the bad one is a warning.
-        assert_eq!(report.plugins.len(), 1);
-        assert_eq!(report.plugins[0].manifest.name, "good-plugin");
-        assert_eq!(report.warnings.len(), 1);
-        assert!(
-            report.warnings[0].contains("bad-plugin"),
-            "warning should name the manifest path: {}",
-            report.warnings[0]
-        );
-    }
-
-    // ── plugin_search_paths ────────────────────────────────────
-
-    #[test]
-    fn search_paths_are_config_then_local_then_home_then_env_entries() {
-        let config = PluginDiscoveryConfig {
-            plugin_paths: vec![PathBuf::from("/etc/tumult/plugins")],
-        };
-        let paths = search_paths(
-            &config,
-            Some(Path::new("/home/ops")),
-            Some("/opt/a::/opt/b:"),
-        );
-        assert_eq!(
-            paths,
-            [
-                PathBuf::from("/etc/tumult/plugins"),
-                PathBuf::from("./plugins"),
-                PathBuf::from("/home/ops/.tumult/plugins"),
-                PathBuf::from("/opt/a"),
-                PathBuf::from("/opt/b"),
-            ]
-        );
-    }
-
-    #[test]
-    fn search_paths_without_home_or_env_are_only_the_local_directory() {
-        let paths = search_paths(&PluginDiscoveryConfig::default(), None, None);
-        assert_eq!(paths, [PathBuf::from("./plugins")]);
-    }
-
-    // ── discover_report_with_config (dedup + shadow warnings) ──
-
-    #[test]
-    fn shadowed_plugin_warns_naming_shadowed_path() {
-        let local = TempDir::new().unwrap();
-        let global = TempDir::new().unwrap();
-        write_manifest(
-            local.path(),
-            "tumult-kafka",
-            &sample_manifest("tumult-kafka"),
-        );
-        write_manifest(
-            global.path(),
-            "tumult-kafka",
-            &sample_manifest("tumult-kafka"),
-        );
-
-        let config = PluginDiscoveryConfig {
-            plugin_paths: vec![local.path().to_path_buf(), global.path().to_path_buf()],
-        };
-        let report = discover_report_with_config(&config);
-
-        // Discovery canonicalizes plugin roots (symlink-escape guard), so
-        // compare against canonicalized expectations — on macOS tempdirs
-        // live under /var but resolve to /private/var.
-        let local_canon = local.path().canonicalize().unwrap();
-        let global_canon = global.path().canonicalize().unwrap();
-
-        // First path wins; exactly one copy survives.
-        let kafka: Vec<_> = report
-            .plugins
-            .iter()
-            .filter(|p| p.manifest.name == "tumult-kafka")
-            .collect();
-        assert_eq!(kafka.len(), 1);
-        assert!(kafka[0].root.starts_with(&local_canon));
-
-        // The shadowed copy warns, naming the shadowed path.
-        let shadow_warnings: Vec<_> = report
-            .warnings
-            .iter()
-            .filter(|w| w.contains("shadowed"))
-            .collect();
-        assert_eq!(shadow_warnings.len(), 1, "{:?}", report.warnings);
-        assert!(
-            shadow_warnings[0].contains(&global_canon.display().to_string()),
-            "warning should name the shadowed path: {}",
-            shadow_warnings[0]
-        );
-    }
-
-    /// `./plugins` and a `TUMULT_PLUGIN_PATH` of `./plugins` are one folder:
-    /// its plugins are found once and nothing is shadowed.
-    #[test]
-    fn a_folder_named_twice_lists_its_plugins_once_and_warns_nothing() {
-        let dir = TempDir::new().unwrap();
-        write_manifest(dir.path(), "tumult-kafka", &sample_manifest("tumult-kafka"));
-        write_manifest(dir.path(), "tumult-redis", &sample_manifest("tumult-redis"));
-
-        let config = PluginDiscoveryConfig {
-            plugin_paths: vec![dir.path().to_path_buf(), dir.path().join(".")],
-        };
-        let report = discover_report_with_config(&config);
-
-        let ours: Vec<&str> = report
-            .plugins
-            .iter()
-            .map(|p| p.manifest.name.as_str())
-            .filter(|name| ["tumult-kafka", "tumult-redis"].contains(name))
-            .collect();
-        assert_eq!(ours, ["tumult-kafka", "tumult-redis"]);
-        let shadowed: Vec<&String> = report
-            .warnings
-            .iter()
-            .filter(|w| w.contains("shadowed"))
-            .collect();
-        assert!(shadowed.is_empty(), "{shadowed:?}");
-    }
-
-    #[test]
-    fn bad_path_does_not_abort_remaining_paths() {
-        let good = TempDir::new().unwrap();
-        write_manifest(good.path(), "tumult-good", &sample_manifest("tumult-good"));
-        let bad = TempDir::new().unwrap();
-        let bad_plugin = bad.path().join("broken");
-        fs::create_dir(&bad_plugin).unwrap();
-        fs::write(bad_plugin.join("plugin.toon"), "{{{{").unwrap();
-
-        let config = PluginDiscoveryConfig {
-            plugin_paths: vec![bad.path().to_path_buf(), good.path().to_path_buf()],
-        };
-        let report = discover_report_with_config(&config);
-
-        assert!(
-            report
-                .plugins
-                .iter()
-                .any(|p| p.manifest.name == "tumult-good"),
-            "discovery must continue past the bad path"
-        );
-        assert!(!report.warnings.is_empty());
-    }
-
-    // ── PluginDiscoveryConfig ─────────────────────────────────
-
-    #[test]
-    fn config_paths_are_searched_first() {
-        let dir = TempDir::new().unwrap();
-        write_manifest(
-            dir.path(),
-            "tumult-custom",
-            &sample_manifest("tumult-custom"),
-        );
-
-        let config = PluginDiscoveryConfig {
-            plugin_paths: vec![dir.path().to_path_buf()],
-        };
-        let paths = plugin_search_paths_with_config(&config);
-        assert_eq!(paths[0], dir.path().to_path_buf());
-    }
-
-    #[test]
-    fn discover_with_config_finds_plugins() {
-        let dir = TempDir::new().unwrap();
-        write_manifest(
-            dir.path(),
-            "tumult-custom",
-            &sample_manifest("tumult-custom"),
-        );
-
-        let config = PluginDiscoveryConfig {
-            plugin_paths: vec![dir.path().to_path_buf()],
-        };
-        let plugins = discover_all_plugins_with_config(&config).unwrap();
-        assert!(plugins.iter().any(|p| p.name == "tumult-custom"));
-    }
-
-    #[test]
-    fn into_manifests_drops_roots_and_warnings() {
-        let dir = TempDir::new().unwrap();
-        write_manifest(dir.path(), "tumult-kafka", &sample_manifest("tumult-kafka"));
-        let bad_plugin = dir.path().join("broken");
-        fs::create_dir(&bad_plugin).unwrap();
-        fs::write(bad_plugin.join("plugin.toon"), "{{{{").unwrap();
-
-        // One directory, not the search path: the count below must not depend
-        // on what `./plugins`, `$HOME` or `TUMULT_PLUGIN_PATH` hold.
-        let report = discover_plugins_in_dir(dir.path());
-        assert_eq!(report.warnings.len(), 1, "{:?}", report.warnings);
-
-        let manifests = report.into_manifests();
-        assert_eq!(manifests.len(), 1);
-        assert_eq!(manifests[0].name, "tumult-kafka");
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn symlinked_plugin_dirs_are_skipped() {
-        use std::os::unix::fs::symlink;
-
-        let dir = TempDir::new().unwrap();
-        let elsewhere = TempDir::new().unwrap();
-        write_manifest(
-            elsewhere.path(),
-            "tumult-linked",
-            &sample_manifest("tumult-linked"),
-        );
-        symlink(
-            elsewhere.path().join("tumult-linked"),
-            dir.path().join("tumult-linked"),
-        )
-        .unwrap();
-
-        let report = discover_plugins_in_dir(dir.path());
-        assert!(
-            report.plugins.is_empty(),
-            "symlinked plugin dirs must be skipped: {:?}",
-            report.plugins
-        );
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn unreadable_directory_warns_instead_of_aborting() {
-        use std::os::unix::fs::PermissionsExt;
-
-        let dir = TempDir::new().unwrap();
-        fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o000)).unwrap();
-        let report = discover_plugins_in_dir(dir.path());
-        // Restore permissions so TempDir cleanup cannot fail.
-        fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o755)).unwrap();
-
-        assert!(report.plugins.is_empty());
-        // Root can read a 0o000 directory, so only non-root runs see the
-        // permission error that produces the warning.
-        if unsafe { libc::geteuid() } != 0 {
-            assert_eq!(report.warnings.len(), 1);
-            assert!(
-                report.warnings[0].contains("skipping plugin directory"),
-                "unexpected warning: {}",
-                report.warnings[0]
-            );
-        }
-    }
-}
+mod tests;

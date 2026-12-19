@@ -12,8 +12,8 @@ use tumult_core::engine::{
 use tumult_core::tool_policy::{Place, PlanRefusal, RefusedStep, ToolPolicy, Verdict};
 use tumult_core::types::{Experiment, Provider};
 use tumult_plugin::arguments::{check_arguments, refuse_operator_settings};
-use tumult_plugin::discovery::DiscoveredPlugin;
-use tumult_plugin::executor::{build_env_vars, check_script_path, validate_arguments};
+use tumult_plugin::discovery::DiscoveryReport;
+use tumult_plugin::executor::{build_env_vars, validate_arguments, ExecutorError};
 use tumult_plugin::native::{NativeArgs, NativeExecutorRegistry};
 
 #[cfg(test)]
@@ -66,7 +66,7 @@ impl From<EngineError> for CheckError {
 
 /// Every check of `experiment` before its first step: the checks of the
 /// file with the template values `vars`, then what its steps, guards and
-/// controls call, with `scripts` as the script plugins there are.
+/// controls call, with `scripts` as the script plugins that may run.
 ///
 /// # Errors
 ///
@@ -74,7 +74,7 @@ impl From<EngineError> for CheckError {
 pub fn check_experiment<S: BuildHasher>(
     experiment: &Experiment,
     vars: &HashMap<String, String, S>,
-    scripts: &[DiscoveredPlugin],
+    scripts: &DiscoveryReport,
 ) -> Result<(), CheckError> {
     check_definition(experiment, vars)?;
     refuse_steps_that_cannot_run(experiment, scripts)
@@ -83,14 +83,15 @@ pub fn check_experiment<S: BuildHasher>(
 /// Refuse an experiment that names a plugin, function or action this
 /// binary cannot run, or a script step that the executor would refuse when
 /// it starts. Such a step fails only when the run reaches it, which can be
-/// after a fault is in place. `scripts` are the script plugins there are.
+/// after a fault is in place. `scripts` are the script plugins that may
+/// run, and those of an admin folder that were refused.
 ///
 /// # Errors
 ///
 /// Returns [`CheckError::CannotRun`] with one line per such step.
 pub fn refuse_steps_that_cannot_run(
     experiment: &Experiment,
-    scripts: &[DiscoveredPlugin],
+    scripts: &DiscoveryReport,
 ) -> Result<(), CheckError> {
     let faults = steps_that_cannot_run(experiment, crate::native_registry(), scripts);
     if faults.is_empty() {
@@ -104,7 +105,7 @@ pub fn refuse_steps_that_cannot_run(
 fn steps_that_cannot_run(
     experiment: &Experiment,
     native: &NativeExecutorRegistry,
-    scripts: &[DiscoveredPlugin],
+    scripts: &DiscoveryReport,
 ) -> Vec<String> {
     let injected = injected_names(experiment);
     Place::providers_of(experiment)
@@ -180,20 +181,30 @@ fn native_fault(
         .map(|refused| format!("{plugin}::{function}: {refused}"))
 }
 
-/// What stops a script step from starting: its plugin or function is
-/// unknown, its script is missing or outside the plugin folder, or the
-/// executor refuses one of `arguments`, the arguments it gets.
+/// What stops a script step from starting: its plugin was refused or is
+/// unknown, its function is unknown, its script is not in the tree of the
+/// plugin, or the executor refuses one of `arguments`, the arguments it
+/// gets.
 fn script_fault(
-    scripts: &[DiscoveredPlugin],
+    scripts: &DiscoveryReport,
     plugin: &str,
     function: &str,
     arguments: &HashMap<String, String>,
 ) -> Option<String> {
-    let Some(found) = scripts.iter().find(|p| p.manifest.name == plugin) else {
-        let available: Vec<&str> = scripts.iter().map(|p| p.manifest.name.as_str()).collect();
+    if let Some(refused) = scripts.refusal_of(plugin) {
+        return Some(refused.reason.clone());
+    }
+    let Some(found) = scripts.find(plugin) else {
+        let available: Vec<&str> = scripts
+            .plugins
+            .iter()
+            .map(|p| p.manifest.name.as_str())
+            .collect();
         return Some(format!(
-            "unknown script plugin '{plugin}' (available: {})",
-            available.join(", ")
+            "unknown script plugin '{plugin}' (available: {}); a script plugin runs only if it \
+             is bundled in the binary or an admin allows its folder with: {} <folder>",
+            available.join(", "),
+            tumult_plugin::discovery::ALLOW_PLUGIN
         ));
     };
     // Actions first, then probes, as the run looks them up.
@@ -207,12 +218,34 @@ fn script_fault(
             names.join(", ")
         ));
     };
-    check_script_path(&found.root.join(script), &found.root)
+    script_in_tree(found, script)
         .and_then(|()| check_argument_names(arguments))
         .map_err(|refused| refused.to_string())
         .and_then(|()| check_arguments(plugin, arguments).map_err(|refused| refused.to_string()))
         .err()
         .map(|refused| format!("{plugin}::{function}: {refused}"))
+}
+
+/// Whether the tree of `found` holds `script`. A path that climbs out of the
+/// folder of the plugin, or starts at the root, is outside it.
+fn script_in_tree(
+    found: &tumult_plugin::discovery::DiscoveredPlugin,
+    script: &std::path::Path,
+) -> Result<(), ExecutorError> {
+    let shown = script.display().to_string();
+    let climbs = script.components().any(|part| {
+        !matches!(
+            part,
+            std::path::Component::Normal(_) | std::path::Component::CurDir
+        )
+    });
+    if climbs {
+        return Err(ExecutorError::ScriptOutsidePlugin(shown));
+    }
+    match found.tree.file(script) {
+        Some(_) => Ok(()),
+        None => Err(ExecutorError::ScriptNotFound(shown)),
+    }
 }
 
 /// The checks the script executor makes of the arguments of a step when it
@@ -256,13 +289,32 @@ pub fn clear_plan_on(
     policy: &ToolPolicy,
     today: chrono::NaiveDate,
 ) -> Result<Vec<String>, CheckError> {
-    let plugins = crate::policy::plugins_of(policy);
+    clear_plan_with(
+        experiment,
+        policy,
+        &crate::policy::plugins_of(policy),
+        today,
+    )
+}
+
+/// [`clear_plan_on`] with `plugins`, the script plugins the policy lets a
+/// step run, as the run read them.
+///
+/// # Errors
+///
+/// As [`clear_plan`].
+pub fn clear_plan_with(
+    experiment: &Experiment,
+    policy: &ToolPolicy,
+    plugins: &DiscoveryReport,
+    today: chrono::NaiveDate,
+) -> Result<Vec<String>, CheckError> {
     let steps = Place::providers_of(experiment)
         .into_iter()
         .map(|(place, provider)| {
             (
                 place,
-                crate::policy::judge_on(policy, &plugins, provider, today),
+                crate::policy::judge_on(policy, plugins, provider, today),
             )
         });
     let load = experiment

@@ -70,6 +70,7 @@ use tumult_authoring::{
 /// probes share a namespace there, so the fixture must too).
 fn fixture_catalog() -> FaultCatalog {
     FaultCatalog {
+        plugins: Vec::new(),
         domains: vec![CatalogDomain {
             domain: Domain::Container,
             label: "Containers".into(),
@@ -127,8 +128,11 @@ fn catalog_json_mirrors_the_mcp_tool_shape() {
 
 #[test]
 fn catalog_json_empty_catalog_is_a_valid_response() {
-    let body = catalog_json(&FaultCatalog { domains: vec![] });
-    assert_eq!(body, json!({"action_count": 0, "domains": []}));
+    let body = catalog_json(&FaultCatalog::default());
+    assert_eq!(
+        body,
+        json!({"action_count": 0, "domains": [], "plugins": []})
+    );
 }
 
 #[test]

@@ -1078,10 +1078,11 @@ fn a_game_day_that_stops_early_fails_and_names_each_experiment_it_skipped() {
     assert_eq!(output.status.code(), Some(1), "{printed}");
     let stop = journal(&lab).stopped.expect("the journal says it stopped");
     assert_eq!(stop.position, 2);
-    assert!(
-        stop.reason.contains("failed to start oha"),
-        "{}",
-        stop.reason
+    // The journal keeps the words a caller may read; the full text is in
+    // the log.
+    assert_eq!(
+        stop.reason,
+        "load startup failed; the log of the service says why"
     );
     let status = format!(
         "Status:  failed, stopped at experiment 2 (no-load.toon): {}\n",

@@ -27,7 +27,7 @@ pub(crate) fn init_at(path: &Path, plugin: Option<&str>) -> Result<()> {
 
     let experiment = match plugin {
         None => tumult_authoring::starter()?,
-        Some(plugin) => tumult_authoring::starter_for(&build_catalog()?, plugin)?,
+        Some(plugin) => tumult_authoring::starter_for(&build_catalog(), plugin)?,
     };
     std::fs::write(path, encode_experiment(&experiment)?)?;
 

@@ -147,7 +147,7 @@ written twice, is an error.
 | Note | Detail |
 |---|---|
 | `env` of a `process` step | A number or `true` is passed as text: `WORKERS: 4` needs no quotes |
-| Where a script plugin is found | `./plugins/`, then `~/.tumult/plugins/`, then `TUMULT_PLUGIN_PATH`. `tumult discover` lists them |
+| Where a script plugin is found | In the binary, or in a folder an admin allows with `tumult tools allow-plugin`. `tumult discover` lists them |
 | Script arguments | Environment variables: `dns_domain` becomes `TUMULT_DNS_DOMAIN` |
 | Where a step runs | On the machine that runs Tumult. Use [tumult-ssh](../plugins/tumult-ssh.md) (`execute`) or [tumult-kubernetes](../plugins/tumult-kubernetes.md) to reach further |
 

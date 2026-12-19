@@ -10,9 +10,10 @@
 //! - **Native plugins** implement [`NativeExecutor`] in Rust. They are
 //!   compiled into the binary and dispatched through a
 //!   [`NativeExecutorRegistry`].
-//! - **Script plugins** are directories containing a `plugin.toon` manifest
-//!   and shell-script actions/probes. They are discovered at runtime by
-//!   [`discovery`] and registered with [`PluginRegistry::register_script`].
+//! - **Script plugins** are folders with a `plugin.toon` manifest and
+//!   shell-script actions and probes. The bundled ones are in the binary;
+//!   an admin adds others in the tool policy. [`discovery`] gives them, and
+//!   [`PluginRegistry::register_script`] registers them.
 //!
 //! # Key types
 //!
@@ -27,10 +28,12 @@
 //!
 //! # Plugin discovery
 //!
-//! The [`discovery`] module scans configured plugin directories for
-//! `plugin.toon` manifests and auto-registers every valid script plugin.
+//! The [`discovery`] module gives the script plugins that may run: those
+//! bundled in the binary, and those of the folders the admin allows in the
+//! tool policy, each with the digest of its [`tree`].
 
 pub mod arguments;
+mod bundled;
 pub mod catalog;
 pub mod discovery;
 pub mod executor;
@@ -41,6 +44,7 @@ pub mod registry;
 #[cfg(not(windows))]
 pub(crate) mod telemetry;
 pub mod traits;
+pub mod tree;
 
 pub use manifest::ScriptPluginManifest;
 pub use native::{NativeArgs, NativeError, NativeExecutor, NativeExecutorRegistry};

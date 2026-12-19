@@ -139,7 +139,9 @@ sudo install -d -m 0755 /var/lib/tumult/metrics
 sudo install -m 0644 metrics/*.yaml /var/lib/tumult/metrics/
 ```
 
-Put `KRONIKA_INGEST_TOKEN` and `TUMULT_PLUGIN_PATH` in `/etc/tumult/tumultd.env`.
+Put `KRONIKA_INGEST_TOKEN` in `/etc/tumult/tumultd.env`. The bundled
+plugins are in the binary. Allow each plugin of your own in the tool
+policy of the daemon with `tumult tools allow-plugin <folder> --policy <file>`.
 Create the first admin with `tumultd create-admin` while the service is stopped.
 
 ### MCP server

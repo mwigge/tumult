@@ -162,7 +162,7 @@ pub fn scaffold_from_catalog(
     })
 }
 
-/// The catalog as a JSON object (`{action_count, domains}`) — the shared
+/// The catalog as a JSON object (`{action_count, domains, plugins}`) — the shared
 /// shape of the REST catalog endpoint and the MCP catalog tool's
 /// structured content.
 #[must_use]
@@ -170,6 +170,7 @@ pub fn catalog_summary(catalog: &FaultCatalog) -> Map<String, Value> {
     let mut summary = Map::new();
     summary.insert("action_count".into(), json!(catalog.action_count()));
     summary.insert("domains".into(), json!(catalog.domains));
+    summary.insert("plugins".into(), json!(catalog.plugins));
     summary
 }
 
@@ -192,6 +193,7 @@ mod tests {
             }],
         };
         FaultCatalog {
+            plugins: Vec::new(),
             domains: vec![CatalogDomain {
                 domain: Domain::Network,
                 label: "Network".into(),

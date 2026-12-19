@@ -8284,6 +8284,7 @@ dependencies = [
  "tumult-http",
  "tumult-kubernetes",
  "tumult-net",
+ "tumult-otel",
  "tumult-plugin",
  "tumult-ssh",
  "tumult-test-utils",
@@ -8572,6 +8573,7 @@ dependencies = [
  "opentelemetry_sdk",
  "serde",
  "serde_json",
+ "sha2 0.11.3",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
@@ -8664,6 +8666,7 @@ dependencies = [
  "tumult-core",
  "tumult-lake",
  "tumult-otlp",
+ "tumult-plugin",
 ]
 
 [[package]]

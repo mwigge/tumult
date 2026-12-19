@@ -558,11 +558,12 @@ def test_a_target_that_answers_no_json_object_reads_unknown(
     }
 
 
-def test_a_run_finds_the_plugins_of_the_image(lab, monkeypatch, tmp_path):
+def test_a_run_gets_no_plugin_folder(lab, monkeypatch, tmp_path):
+    # Tumult reads no plugin folder and warns when the variable is set.
     monkeypatch.setenv("TUMULT_PLUGIN_PATH", str(tmp_path / "plugins"))
     run = asyncio.run(run_lesson(lab))
     env = json.loads((lab.data_dir / run["id"] / "env").read_text())
-    assert env["TUMULT_PLUGIN_PATH"] == str(tmp_path / "plugins")
+    assert "TUMULT_PLUGIN_PATH" not in env
 
 
 def test_a_restart_marks_a_run_it_cut_short_and_says_to_reset(lab, fake_tumult):

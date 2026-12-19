@@ -878,7 +878,7 @@ mod tests {
                 &[],
                 Path::new("unused.duckdb"),
                 &Ok(std::sync::Arc::new(
-                    tumult_core::tool_policy::ToolPolicy::without_file(Vec::new()),
+                    tumult_core::tool_policy::ToolPolicy::without_file(),
                 )),
             )
             .unwrap_err();
@@ -926,7 +926,7 @@ mod tests {
             &[],
             Path::new("unused.duckdb"),
             &Ok(std::sync::Arc::new(
-                tumult_core::tool_policy::ToolPolicy::without_file(Vec::new()),
+                tumult_core::tool_policy::ToolPolicy::without_file(),
             )),
         )
         .unwrap_err()

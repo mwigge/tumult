@@ -4,7 +4,7 @@
 //! its argument names, which a run once checked only when the step started.
 //!
 //! The binary reads real files in a lab: the experiment, and the script
-//! plugin `lab-target` in the `plugins` directory the operator names. The
+//! plugin `lab-target` in the `plugins` directory, which the admin allows. The
 //! steps only touch files in the lab.
 #![cfg(unix)]
 
@@ -55,12 +55,6 @@ fn lab_with_plugin() -> Lab {
     lab
 }
 
-/// The plugin folder of `lab-target`, as discovery names it.
-fn plugin_folder(lab: &Lab) -> String {
-    let folder = std::fs::canonicalize(lab.path("plugins").join("lab-target"));
-    folder.expect("plugin folder").display().to_string()
-}
-
 /// The first step of each method here. It leaves a file, so a test can
 /// tell whether the run started.
 fn first_step() -> String {
@@ -103,13 +97,10 @@ struct Ended {
 }
 
 fn ended(lab: &Lab, args: &[&str]) -> Ended {
-    let output = lab
-        .command(args)
-        // The operator names the plugin folder of the lab: a run never
-        // takes a plugin from the folder it is started in.
-        .env("TUMULT_PLUGIN_PATH", lab.path("plugins"))
-        .output()
-        .expect("run tumult");
+    // The admin allows the plugin folders of the lab: a run never takes a
+    // plugin from the folder it is started in.
+    lab.allow_the_plugins_in("plugins");
+    let output = lab.command(args).output().expect("run tumult");
     Ended {
         code: output.status.code(),
         stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
@@ -238,10 +229,7 @@ fn a_script_that_is_not_in_its_plugin_folder_stops_the_run_before_its_first_step
 
     assert_eq!(
         error,
-        cannot_run(&format!(
-            "lab-target::vanish: script not found: {}/actions/vanish.sh",
-            plugin_folder(&lab)
-        ))
+        cannot_run("lab-target::vanish: script not found: actions/vanish.sh")
     );
 }
 
@@ -253,10 +241,7 @@ fn a_script_outside_its_plugin_folder_stops_the_run_before_its_first_step() {
 
     assert_eq!(
         error,
-        cannot_run(&format!(
-            "lab-target::escape: script is outside its plugin folder: {}/../escape.sh",
-            plugin_folder(&lab)
-        ))
+        cannot_run("lab-target::escape: script is outside its plugin folder: ../escape.sh")
     );
     assert!(!lab.path("plugins/escaped").exists(), "the script ran");
 }
@@ -381,10 +366,7 @@ fn a_game_day_whose_second_experiment_cannot_run_stops_before_its_first_experime
         gameday.error,
         format!(
             "invalid experiment: second.toon: {}",
-            cannot_run(&format!(
-                "lab-target::vanish: script not found: {}/actions/vanish.sh",
-                plugin_folder(&lab)
-            ))
+            cannot_run("lab-target::vanish: script not found: actions/vanish.sh")
         )
     );
     for left in ["first-step-ran", "rolled-back", "lab.gameday.journal.toon"] {

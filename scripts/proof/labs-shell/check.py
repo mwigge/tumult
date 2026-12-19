@@ -178,8 +178,11 @@ def check_image(stack):
     )
     shown = stack.in_labs("psql --version")
     stack.line(" 16." in shown, f"psql is 16 ({shown})")
-    shown = stack.in_labs('ls "$TUMULT_PLUGIN_PATH" | head -1')
-    stack.line(bool(shown), f"TUMULT_PLUGIN_PATH holds the plugins ({shown})")
+    shown = stack.in_labs("tumult discover | grep -c 'script; bundled, tree '")
+    stack.line(
+        shown.isdigit() and int(shown) > 0,
+        f"tumult discover lists the bundled plugins ({shown})",
+    )
     shown = stack.in_labs("test -e /var/run/docker.sock && echo there || echo none")
     stack.line(shown == "none", "the labs container sees no Docker socket")
     return version

@@ -1,8 +1,7 @@
 //! Behavior tests for the `script` provider dispatch: discovery failures,
 //! action/probe resolution, argument-to-env mapping, and script exit-status
-//! handling. A temporary plugin tree is published through
-//! `TUMULT_PLUGIN_PATH` under the shared environment guard, which restores
-//! the variable when the test ends.
+//! handling. A temporary plugin folder runs as an admin allows it: an
+//! `allow_plugins` entry of the tool policy with the digest of its tree.
 #![cfg(unix)]
 
 mod policy;
@@ -103,10 +102,14 @@ fn script_provider_scenarios() {
     );
     tree.write("cov-quiet-plugin/actions/fail-quietly.sh", "exit 3\n");
 
-    // Publish the tree through the custom search path.
-    let mut env = tumult_test_utils::EnvGuard::lock();
-    env.set("TUMULT_PLUGIN_PATH", &tree.0);
-    let executor = policy::executor(&[]);
+    // The admin allows both plugin folders.
+    let executor = policy::executor_with_plugins(
+        &[
+            &tree.0.join("cov-test-plugin"),
+            &tree.0.join("cov-quiet-plugin"),
+        ],
+        &[],
+    );
 
     // Unknown plugin names what is available instead of failing silently.
     let outcome = executor.execute(&script_activity(
@@ -209,7 +212,7 @@ fn script_provider_scenarios() {
 
 #[test]
 fn a_stop_ends_a_script_and_the_child_it_started() {
-    let mut env = tumult_test_utils::EnvGuard::lock();
+    let _env = tumult_test_utils::EnvGuard::lock();
     let plugins = tempfile::TempDir::new().unwrap();
     let plugin = plugins.path().join("stop-test-plugin");
     std::fs::create_dir_all(plugin.join("actions")).unwrap();
@@ -230,8 +233,7 @@ fn a_stop_ends_a_script_and_the_child_it_started() {
         "( sleep 0.6; touch \"$TUMULT_MARKER\" ) &\nsleep 30\n",
     )
     .unwrap();
-    env.set("TUMULT_PLUGIN_PATH", plugins.path());
-    let executor = policy::executor(&[]);
+    let executor = policy::executor_with_plugins(&[&plugin], &[]);
 
     let marker = plugins.path().join("child-survived");
     let arguments = HashMap::from([(
@@ -286,9 +288,8 @@ fn a_timeout_that_is_not_a_number_of_seconds_fails_the_step_without_a_panic() {
     )
     .unwrap();
     std::fs::write(plugin.join("actions/mark.sh"), "touch \"$TUMULT_MARKER\"\n").unwrap();
-    env.set("TUMULT_PLUGIN_PATH", plugins.path());
     env.set("HOME", plugins.path());
-    let executor = policy::executor(&[]);
+    let executor = policy::executor_with_plugins(&[&plugin], &[]);
 
     let marker = plugins.path().join("script-ran");
     let arguments = HashMap::from([(
@@ -314,9 +315,9 @@ fn a_timeout_that_is_not_a_number_of_seconds_fails_the_step_without_a_panic() {
     assert!(!marker.exists(), "a step with a bad timeout ran its script");
 }
 
-/// A script plugin of the admin, in a folder of its own that no search path
-/// names: it runs from an `allow_plugins` folder of the tool policy, and is
-/// not found without one.
+/// A script plugin of the admin, in a folder of its own: it runs from an
+/// `allow_plugins` folder of the tool policy with the digest of its tree,
+/// and is not found without one.
 #[test]
 fn a_plugin_of_the_admin_runs_only_from_its_allow_plugins_folder() {
     let dir = tempfile::tempdir().unwrap();
@@ -334,15 +335,8 @@ fn a_plugin_of_the_admin_runs_only_from_its_allow_plugins_folder() {
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
         std::fs::write(file, content).unwrap();
     }
-    let mut env = tumult_test_utils::EnvGuard::lock();
-    env.set("TUMULT_PLUGIN_PATH", dir.path().join("bundled"));
     let file = tumult_core::tool_policy::PolicyFile {
-        allow_plugins: vec![tumult_core::tool_policy::AllowedPlugin {
-            folder: folder.clone(),
-            tree_sha256: "0".repeat(64),
-            added_by: None,
-            reason: None,
-        }],
+        allow_plugins: vec![policy::plugin_entry(&folder)],
         ..Default::default()
     };
     let path = dir.path().join("tools.toon");
@@ -374,7 +368,7 @@ fn a_plugin_of_the_admin_runs_only_from_its_allow_plugins_folder() {
 /// itself is refused and starts nothing.
 #[test]
 fn a_script_control_gets_the_event_and_a_step_may_not_pass_it() {
-    let mut env = tumult_test_utils::EnvGuard::lock();
+    let _env = tumult_test_utils::EnvGuard::lock();
     let plugins = tempfile::TempDir::new().unwrap();
     let plugin = plugins.path().join("event-test-plugin");
     std::fs::create_dir_all(plugin.join("actions")).unwrap();
@@ -395,8 +389,7 @@ fn a_script_control_gets_the_event_and_a_step_may_not_pass_it() {
         "echo \"$TUMULT_CONTROL_EVENT:$TUMULT_CONTROL_ACTIVITY\"\n",
     )
     .unwrap();
-    env.set("TUMULT_PLUGIN_PATH", plugins.path());
-    let executor = policy::executor(&[]);
+    let executor = policy::executor_with_plugins(&[&plugin], &[]);
     let identity = tumult_core::controls::ControlIdentity::of(
         &tumult_core::controls::LifecycleEvent::BeforeActivity {
             name: "kill-pod".into(),

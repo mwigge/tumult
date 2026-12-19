@@ -179,6 +179,11 @@ fn the_journal_keeps_the_tool_policy_record_of_a_plan_the_executor_clears() {
     let record = tumult_core::tool_policy::ToolPolicyRecord {
         digest: "ab".repeat(32),
         admin_steps: vec!["method 'inject-fault' runs under an entry".into()],
+        plugins: vec![tumult_core::tool_policy::PluginRecord {
+            name: "tumult-stress".into(),
+            origin: "bundled".into(),
+            tree_sha256: "cd".repeat(32),
+        }],
     };
     let plugin: Arc<dyn ActivityExecutor> = Arc::new(Judging {
         plugin: MockPlugin::new(),

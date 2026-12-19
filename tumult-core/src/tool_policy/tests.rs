@@ -4,17 +4,17 @@ use std::path::{Path, PathBuf};
 use super::*;
 use crate::types::{LoadTool, Provider};
 
-/// What the executor would know: one plugin folder and the images of one
-/// step.
+/// What the executor would know: where it finds one plugin and the
+/// images of one step.
 #[derive(Default)]
 struct Facts {
-    folder: Option<PathBuf>,
+    source: Option<PluginSource>,
     images: Vec<Image>,
 }
 
 impl StepFacts for Facts {
-    fn plugin_folder(&self, _plugin: &str) -> Option<PathBuf> {
-        self.folder.clone()
+    fn plugin_source(&self, _plugin: &str) -> Option<PluginSource> {
+        self.source.clone()
     }
 
     fn images(&self, _plugin: &str, _function: &str) -> Vec<Image> {
@@ -58,12 +58,11 @@ fn script(plugin: &str) -> Provider {
     }
 }
 
-/// The policy of the policy file `text`, with no bundled folder.
+/// The policy of the policy file `text`.
 fn policy(text: &str) -> ToolPolicy {
     ToolPolicy {
         file: PolicyFile::from_bytes(text.as_bytes()).unwrap(),
         source: None,
-        bundled: vec![],
         seat: Seat::Service,
     }
 }
@@ -98,7 +97,7 @@ const TOUCH: &str = r#"allow_steps[1]:
 #[test]
 fn without_a_policy_file_a_process_step_is_refused() {
     let verdict = judge(
-        &ToolPolicy::without_file(vec![]),
+        &ToolPolicy::without_file(),
         &process("touch", &["/tmp/x"], &[]),
     );
 
@@ -171,7 +170,6 @@ fn a_step_that_sets_a_control_variable_is_refused_also_with_its_entry() {
                 ..PolicyFile::default()
             },
             source: None,
-            bundled: vec![],
             seat: Seat::Service,
         };
 
@@ -226,7 +224,6 @@ fn the_exact_remote_entry_of_an_ssh_step_clears_it() {
             ..PolicyFile::default()
         },
         source: None,
-        bundled: vec![],
         seat: Seat::Service,
     };
 
@@ -255,7 +252,7 @@ fn the_exact_remote_entry_of_an_ssh_step_clears_it() {
     // A function the plugin does not have runs nothing: the executor says
     // which functions it has.
     assert_eq!(
-        judge(&ToolPolicy::without_file(vec![]), &typo),
+        judge(&ToolPolicy::without_file(), &typo),
         Verdict::Cleared { admin: None }
     );
 }
@@ -264,40 +261,52 @@ fn the_exact_remote_entry_of_an_ssh_step_clears_it() {
 fn a_native_action_is_a_tool_tumult_provides() {
     let step = native("tumult-net", "stop_proxy", serde_json::json!({}));
 
-    assert_eq!(judge(&ToolPolicy::without_file(vec![]), &step), PROVIDED);
+    assert_eq!(judge(&ToolPolicy::without_file(), &step), PROVIDED);
 }
 
 #[test]
-fn a_script_plugin_runs_from_the_bundled_folder_or_an_allowed_folder_only() {
-    let dir = tempfile::tempdir().unwrap();
-    let bundled = dir.path().join("bundled");
-    let own = dir.path().join("own");
-    for plugin in [
-        bundled.join("ours"),
-        own.join("theirs"),
-        dir.path().join("plugins/local"),
-    ] {
-        std::fs::create_dir_all(plugin).unwrap();
-    }
-    let canonical = |path: PathBuf| path.canonicalize().unwrap();
-    let mut policy = policy(&format!(
+fn the_admin_plugin_folders_are_each_allow_plugins_entry_with_its_digest() {
+    let policy = policy(&format!(
+        "allow_plugins[2]:\n  - folder: /srv/a\n    tree_sha256: {}\n  - folder: /srv/b\n    \
+         tree_sha256: {}\n",
+        "ab".repeat(32),
+        "cd".repeat(32)
+    ));
+
+    assert_eq!(
+        policy.admin_plugin_folders(),
+        [
+            (PathBuf::from("/srv/a"), "ab".repeat(32)),
+            (PathBuf::from("/srv/b"), "cd".repeat(32)),
+        ]
+    );
+    assert_eq!(ToolPolicy::without_file().admin_plugin_folders(), []);
+}
+
+#[test]
+fn a_script_plugin_runs_if_it_is_bundled_or_in_an_allowed_folder_only() {
+    let own = PathBuf::from("/srv/tumult/plugins/theirs");
+    let policy = policy(&format!(
         "allow_plugins[1]:\n  - folder: \"{}\"\n    tree_sha256: {}\n    added_by: anna\n",
-        own.join("theirs").display(),
+        own.display(),
         "ab".repeat(32)
     ));
-    policy.bundled = vec![canonical(bundled.clone())];
-    let in_folder = |folder: PathBuf| Facts {
-        folder: Some(canonical(folder)),
+    let from = |source: PluginSource| Facts {
+        source: Some(source),
         images: vec![],
     };
     let today = day("2026-12-18");
 
     let verdicts = [
-        policy.judge_on(&script("ours"), &in_folder(bundled.join("ours")), today),
-        policy.judge_on(&script("theirs"), &in_folder(own.join("theirs")), today),
+        policy.judge_on(&script("ours"), &from(PluginSource::Bundled), today),
+        policy.judge_on(
+            &script("theirs"),
+            &from(PluginSource::Admin(own.clone())),
+            today,
+        ),
         policy.judge_on(
             &script("local"),
-            &in_folder(dir.path().join("plugins/local")),
+            &from(PluginSource::Admin(PathBuf::from("./plugins/local"))),
             today,
         ),
         policy.judge_on(&script("gone"), &Facts::default(), today),
@@ -358,7 +367,7 @@ fn an_ssh_command_runs_under_its_exact_entry_with_its_key_file_and_host_key_poli
         assert_eq!(judge(&policy, &step), verdict, "{step:?}");
     }
     assert_eq!(
-        judge(&ToolPolicy::without_file(vec![]), &ssh(restart)),
+        judge(&ToolPolicy::without_file(), &ssh(restart)),
         refused(Rule::RemoteNotListed)
     );
 }
@@ -379,7 +388,6 @@ fn an_ssh_entry_holds_the_user_and_the_port_and_a_step_must_match_both() {
             ..PolicyFile::default()
         },
         source: None,
-        bundled: vec![],
         seat: Seat::Service,
     };
     let cases = [
@@ -507,7 +515,7 @@ fn only_a_known_hosts_check_needs_no_flag_in_an_ssh_entry() {
 fn an_image_runs_if_it_is_a_default_of_tumult_or_listed() {
     let policy = policy("images[1]: registry.test/stress@sha256:00\n");
     let starting = |name: &str, default: bool| Facts {
-        folder: None,
+        source: None,
         images: vec![Image {
             name: name.into(),
             default,
@@ -544,7 +552,7 @@ fn a_step_the_admin_allows_is_still_refused_for_an_image_it_does_not_list() {
         serde_json::json!({"host": "db-1.test", "user": "ops", "command": "uptime"}),
     );
     let starting = Facts {
-        folder: None,
+        source: None,
         images: vec![Image {
             name: "evil:latest".into(),
             default: false,
@@ -559,7 +567,7 @@ fn a_step_the_admin_allows_is_still_refused_for_an_image_it_does_not_list() {
 
 #[test]
 fn a_load_runs_only_with_a_load_tool_tumult_provides() {
-    let policy = ToolPolicy::without_file(vec![]);
+    let policy = ToolPolicy::without_file();
 
     assert_eq!(policy.judge_load(&LoadTool::K6), PROVIDED);
     assert_eq!(policy.judge_load(&LoadTool::Oha), PROVIDED);
@@ -577,6 +585,23 @@ fn a_policy_file_with_a_field_it_does_not_know_is_refused() {
     let error =
         PolicyFile::from_bytes(b"allow_steps[1]:\n  - program: sh\n    shell: true\n").unwrap_err();
     assert!(error.contains("shell"), "{error}");
+}
+
+#[test]
+fn a_plugin_folder_that_is_not_absolute_is_refused_with_its_line() {
+    let text = format!(
+        "allow_plugins[2]:\n  - folder: /srv/a\n    tree_sha256: {0}\n  - folder: plugins/b\n    \
+         tree_sha256: {0}\n",
+        "ab".repeat(32)
+    );
+
+    let error = PolicyFile::from_bytes(text.as_bytes()).unwrap_err();
+
+    assert_eq!(
+        error,
+        "line 4: the plugin folder plugins/b is not an absolute path; allow_plugins names each \
+         folder from the root"
+    );
 }
 
 #[test]
@@ -676,7 +701,7 @@ fn the_first_policy_file_that_exists_is_the_policy_and_its_digest_is_kept() {
     write_policy(&own, TOUCH, 0o600);
     let missing = dir.path().join("none.toon");
 
-    let found = ToolPolicy::load_first(&[missing.clone(), own.clone()], vec![]).unwrap();
+    let found = ToolPolicy::load_first(&[missing.clone(), own.clone()]).unwrap();
 
     assert_eq!(found.path(), Some(own.as_path()));
     assert_eq!(
@@ -690,9 +715,9 @@ fn the_first_policy_file_that_exists_is_the_policy_and_its_digest_is_kept() {
     );
     assert_eq!(found.file().allow_steps.len(), 1);
     write_policy(&system, "images[1]: x\n", 0o644);
-    let first = ToolPolicy::load_first(&[system.clone(), own], vec![]).unwrap();
+    let first = ToolPolicy::load_first(&[system.clone(), own]).unwrap();
     assert_eq!(first.path(), Some(system.as_path()));
-    let none = ToolPolicy::load_first(&[missing], vec![]).unwrap();
+    let none = ToolPolicy::load_first(&[missing]).unwrap();
     assert_eq!((none.path(), none.digest()), (None, None));
 }
 
@@ -704,7 +729,7 @@ fn a_policy_file_that_others_may_write_is_refused() {
         let path = dir.path().join(format!("tools-{mode:o}.toon"));
         write_policy(&path, TOUCH, mode);
 
-        let error = ToolPolicy::load_first(&[path], vec![]).unwrap_err();
+        let error = ToolPolicy::load_first(&[path]).unwrap_err();
 
         assert!(
             matches!(error, PolicyError::WritableByOthers { .. }),
@@ -726,7 +751,7 @@ fn a_policy_file_in_a_folder_others_may_write_is_refused() {
         write_policy(&path, TOUCH, 0o600);
         std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(mode)).unwrap();
 
-        let error = ToolPolicy::load_first(&[path], vec![]).unwrap_err();
+        let error = ToolPolicy::load_first(&[path]).unwrap_err();
 
         assert!(
             matches!(error, PolicyError::FolderWritableByOthers { .. }),
@@ -799,7 +824,7 @@ fn a_policy_file_below_a_folder_others_may_write_is_refused() {
         write_policy(&path, TOUCH, 0o600);
         std::fs::set_permissions(&open, std::fs::Permissions::from_mode(mode)).unwrap();
 
-        let loaded = ToolPolicy::load_first(&[path], vec![]);
+        let loaded = ToolPolicy::load_first(&[path]);
 
         if refused {
             assert_eq!(
@@ -829,7 +854,7 @@ fn a_fifo_at_the_policy_path_is_refused_at_once() {
         let (sender, receiver) = std::sync::mpsc::channel();
         let looked_at = at.clone();
         std::thread::spawn(move || {
-            let _ = sender.send(ToolPolicy::load_first(&[looked_at], vec![]));
+            let _ = sender.send(ToolPolicy::load_first(&[looked_at]));
         });
         let loaded = receiver
             .recv_timeout(std::time::Duration::from_secs(5))
@@ -861,8 +886,8 @@ fn a_link_to_a_policy_file_is_judged_by_its_target() {
     std::os::unix::fs::symlink(&good, &to_good).unwrap();
     std::os::unix::fs::symlink(&bad, &to_bad).unwrap();
 
-    let taken = ToolPolicy::load_first(std::slice::from_ref(&to_good), vec![]).unwrap();
-    let error = ToolPolicy::load_first(&[to_bad], vec![]).unwrap_err();
+    let taken = ToolPolicy::load_first(std::slice::from_ref(&to_good)).unwrap();
+    let error = ToolPolicy::load_first(&[to_bad]).unwrap_err();
 
     assert_eq!(
         taken.digest(),
@@ -877,7 +902,7 @@ fn a_link_to_a_policy_file_is_judged_by_its_target() {
     let to_writable = links.join("writable.toon");
     std::os::unix::fs::symlink(&writable, &to_writable).unwrap();
     assert!(matches!(
-        ToolPolicy::load_first(&[to_writable], vec![]).unwrap_err(),
+        ToolPolicy::load_first(&[to_writable]).unwrap_err(),
         PolicyError::WritableByOthers { .. }
     ));
 }
@@ -893,7 +918,7 @@ fn a_policy_file_that_can_not_be_read_is_refused() {
         std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o700)).unwrap();
     }
 
-    let error = ToolPolicy::load_first(&[folder], vec![]).unwrap_err();
+    let error = ToolPolicy::load_first(&[folder]).unwrap_err();
 
     // A folder opens, but it is not a file.
     assert!(matches!(error, PolicyError::NotAFile { .. }), "{error}");
@@ -905,7 +930,7 @@ fn a_policy_file_that_does_not_parse_is_refused() {
     let path = dir.path().join("tools.toon");
     write_policy(&path, "allow_everything: true\n", 0o600);
 
-    let error = ToolPolicy::load_first(&[path], vec![]).unwrap_err();
+    let error = ToolPolicy::load_first(&[path]).unwrap_err();
 
     assert!(matches!(error, PolicyError::Invalid { .. }), "{error}");
 }
@@ -991,50 +1016,12 @@ fn a_rule_says_what_runs_and_names_no_value_of_the_step() {
 }
 
 #[test]
-fn the_bundled_folders_are_those_that_exist_by_their_canonical_path() {
-    let dir = tempfile::tempdir().unwrap();
-    let bundled = dir.path().join("plugins");
-    std::fs::create_dir_all(&bundled).unwrap();
-    let through_a_dot = dir.path().join(".").join("plugins");
-
-    let policy = ToolPolicy::without_file(vec![through_a_dot, dir.path().join("not-there")]);
-
-    assert_eq!(
-        policy.bundled_folders(),
-        [std::fs::canonicalize(&bundled).unwrap()]
-    );
-}
-
-#[test]
-fn a_policy_file_keeps_the_bundled_folders_by_their_canonical_path() {
-    let dir = tempfile::tempdir().unwrap();
-    let bundled = dir.path().join("plugins");
-    std::fs::create_dir_all(&bundled).unwrap();
-    let path = dir.path().join("tools.toon");
-    std::fs::write(&path, "allow_steps[0]:\n").unwrap();
-
-    let policy = ToolPolicy::load_first(
-        &[path],
-        vec![
-            dir.path().join(".").join("plugins"),
-            dir.path().join("not-there"),
-        ],
-    )
-    .unwrap();
-
-    assert_eq!(
-        policy.bundled_folders(),
-        [std::fs::canonicalize(&bundled).unwrap()]
-    );
-}
-
-#[test]
 fn a_policy_path_that_can_not_be_looked_at_refuses_the_run() {
     let dir = tempfile::tempdir().unwrap();
     let not_a_folder = dir.path().join("a-file");
     std::fs::write(&not_a_folder, "").unwrap();
 
-    let error = ToolPolicy::load_first(&[not_a_folder.join("tools.toon")], vec![]).unwrap_err();
+    let error = ToolPolicy::load_first(&[not_a_folder.join("tools.toon")]).unwrap_err();
 
     assert!(matches!(error, PolicyError::Unreadable { .. }), "{error}");
 }
@@ -1086,7 +1073,6 @@ fn a_step_that_passes_the_arguments_of_a_control_is_refused() {
     let policy = ToolPolicy {
         file: PolicyFile::default(),
         source: None,
-        bundled: vec![],
         seat: Seat::Service,
     };
     // A script gets each argument in upper case: any case is the name.
@@ -1138,7 +1124,7 @@ fn a_socket_at_the_policy_path_is_not_a_file() {
     let _socket = std::os::unix::net::UnixListener::bind(&path).unwrap();
 
     assert_eq!(
-        ToolPolicy::load_first(std::slice::from_ref(&path), vec![]).unwrap_err(),
+        ToolPolicy::load_first(std::slice::from_ref(&path)).unwrap_err(),
         PolicyError::NotAFile { path }
     );
 }
@@ -1193,4 +1179,29 @@ fn the_policy_file_is_opened_without_waiting() {
     // SAFETY: F_GETFL on an open descriptor reads its flags only.
     let flags = unsafe { libc::fcntl(file.as_raw_fd(), libc::F_GETFL) };
     assert_ne!(flags & libc::O_NONBLOCK, 0, "{flags:o}");
+}
+
+/// A journal of 3.1.2 records each plugin its run used. A record of an
+/// older journal, with no plugin, reads as before, and a run with no
+/// policy file records its plugins with no digest of a file.
+#[test]
+fn a_record_keeps_the_plugins_of_its_run_and_an_older_record_still_reads() {
+    let older: ToolPolicyRecord =
+        toon_format::decode_default(&format!("digest: {}\n", "ab".repeat(32))).unwrap();
+    let plugins_only = ToolPolicyRecord {
+        plugins: vec![PluginRecord {
+            name: "tumult-stress".into(),
+            origin: "bundled".into(),
+            tree_sha256: "cd".repeat(32),
+        }],
+        ..ToolPolicyRecord::default()
+    };
+
+    let text = toon_format::encode_default(&plugins_only).unwrap();
+    let again: ToolPolicyRecord = toon_format::decode_default(&text).unwrap();
+
+    assert_eq!(older.digest, "ab".repeat(32));
+    assert!(older.plugins.is_empty());
+    assert!(!text.contains("digest"), "{text}");
+    assert_eq!(again, plugins_only);
 }

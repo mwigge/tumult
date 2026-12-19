@@ -106,8 +106,7 @@ impl Bench {
             .set("TMPDIR", root)
             .set("KUBECONFIG", root.join("kubeconfig"))
             .set("CALLS", root.join("calls"))
-            .set("TUMULT_LAKE_PATH", root.join("lake.duckdb"))
-            .set("TUMULT_PLUGIN_PATH", bundled_plugins());
+            .set("TUMULT_LAKE_PATH", root.join("lake.duckdb"));
         // The files a script writes when no argument names them are in /tmp.
         // The operator of the bench keeps them here.
         env.set("TUMULT_K6_PIDFILE", root.join("k6.pid"))
@@ -162,8 +161,8 @@ impl Bench {
 }
 
 /// An executor with no policy file, so the tools Tumult provides only:
-/// the native actions and the plugins of the bundled folder that
-/// `TUMULT_PLUGIN_PATH` names. It injects `injected_env`.
+/// the native actions and the plugins bundled in the binary. It injects
+/// `injected_env`.
 pub fn provided_only(injected_env: HashMap<String, String>) -> ProviderExecutor {
     let reader = tumult_core::tool_policy::Reader::Service { operator: None };
     let policy = tumult_core::tool_policy::ToolPolicy::load(&reader).expect("the policy");

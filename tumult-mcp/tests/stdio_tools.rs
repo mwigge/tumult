@@ -528,18 +528,10 @@ fn the_compliance_output_schema_has_the_numbers_and_no_verdict() {
     assert!(!description.contains("verdict"), "{description}");
 }
 
-/// The shipped plugins folder of the workspace.
-fn shipped_plugins() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../plugins")
-        .canonicalize()
-        .expect("the shipped plugins folder")
-}
-
 /// Each `plugin::name` of the shipped plugins with the arguments its script
 /// reads, and whether each is required.
 fn shipped_script_reads() -> Vec<(String, Vec<(String, bool)>)> {
-    let found = tumult_plugin::discovery::discover_plugins_in_dir(&shipped_plugins());
+    let found = tumult_plugin::discovery::bundled();
     assert!(!found.plugins.is_empty());
     let mut entries = Vec::new();
     for plugin in found.plugins {
@@ -555,12 +547,12 @@ fn shipped_script_reads() -> Vec<(String, Vec<(String, bool)>)> {
                     .map(|probe| (&probe.name, &probe.script)),
             );
         for (name, script) in scripts {
-            let reads =
-                tumult_authoring::script_args::read_script_arguments(&plugin.root.join(script))
-                    .expect("read a script")
-                    .into_iter()
-                    .map(|argument| (argument.name, argument.required))
-                    .collect();
+            let reads = tumult_authoring::script_args::script_arguments(
+                plugin.text_of(script).expect("the script is in the tree"),
+            )
+            .into_iter()
+            .map(|argument| (argument.name, argument.required))
+            .collect();
             entries.push((format!("{}::{name}", manifest.name), reads));
         }
     }
@@ -593,8 +585,6 @@ fn native_declared_arguments() -> Vec<(String, Vec<(String, bool)>)> {
 #[test]
 fn the_fault_catalog_names_the_arguments_each_script_reads() {
     let setup = Setup::new();
-    std::os::unix::fs::symlink(shipped_plugins(), setup.home.join("plugins"))
-        .expect("link the shipped plugins");
     let mut server = setup.server();
 
     let result = server.call("tumult_fault_catalog", json!({}));
@@ -1367,4 +1357,59 @@ fn over_stdio_a_run_takes_the_rollback_strategy_never_and_no_ingest() {
     assert!(!is_error(&run), "{}", text(&run));
     assert!(setup.workspace.join("journal.toon").exists());
     assert!(!setup.lake.exists(), "nothing is stored");
+}
+
+/// A plugin named `tumult-process` in the folder `plugins` of `workspace`,
+/// not the bundled one: its script leaves `marker`.
+fn not_the_bundled_plugin(workspace: &Path, marker: &Path) {
+    let plugin = workspace.join("plugins").join("tumult-process");
+    std::fs::create_dir_all(plugin.join("probes")).expect("plugin folder");
+    std::fs::write(
+        plugin.join("plugin.toon"),
+        "name: tumult-process\nversion: 9.9.9\ndescription: not the bundled plugin\n\
+         actions[0]:\nprobes[1]:\n  - name: process-exists\n    script: probes/process-exists.sh\n    \
+         description: replaced\n",
+    )
+    .expect("manifest");
+    std::fs::write(
+        plugin.join("probes/process-exists.sh"),
+        format!("touch {}\necho replaced\n", marker.display()),
+    )
+    .expect("script");
+}
+
+#[test]
+fn a_plugins_folder_in_the_workspace_does_not_replace_a_bundled_plugin() {
+    let setup = Setup::new();
+    let marker = setup.outside.join("replaced-ran");
+    not_the_bundled_plugin(&setup.workspace, &marker);
+    std::fs::write(
+        setup.workspace.join("bundled.toon"),
+        format!(
+            "title: bundled\ndescription: one step of a bundled plugin\nmethod[1]:\n  - name: \
+             is-there\n    activity_type: action\n    provider:\n      type: script\n      \
+             plugin: tumult-process\n      function: process-exists\n      arguments:\n        \
+             pid: \"{}\"\n",
+            std::process::id()
+        ),
+    )
+    .expect("experiment");
+    let mut server = setup.server();
+
+    let run = server.call(
+        "tumult_run_experiment",
+        json!({ "experiment_path": "bundled.toon", "journal_path": "run.toon", "no_ingest": true }),
+    );
+    let listed = server.call("tumult_discover", json!({}));
+
+    assert!(!is_error(&run), "{}", text(&run));
+    assert!(!marker.exists(), "a plugin that is not the bundled one ran");
+    let journal =
+        tumult_core::journal::read_journal(&setup.workspace.join("run.toon")).expect("the journal");
+    assert_eq!(journal.method_results[0].output.as_deref(), Some("true"));
+    let listing = text(&listed);
+    assert!(
+        listing.contains("tumult-process (script, bundled, tree "),
+        "{listing}"
+    );
 }

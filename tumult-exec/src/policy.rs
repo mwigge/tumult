@@ -1,31 +1,24 @@
-//! The tool policy at the executor: where it finds the script plugins a
-//! step may run, which images a step starts, and the verdict on a step.
+//! The tool policy at the executor: the script plugins a step may run,
+//! which images a step starts, and the verdict on a step.
 
-use std::path::PathBuf;
-
-use tumult_core::tool_policy::{Image, StepFacts, ToolPolicy, Verdict};
+use tumult_core::tool_policy::{Image, PluginSource, StepFacts, ToolPolicy, Verdict};
 use tumult_core::types::Provider;
 use tumult_plugin::arguments::{K8S_NETEM_IMAGE, K8S_STRESS_IMAGE};
-use tumult_plugin::discovery::{discover_plugin_folder, discover_plugins_in_dir, DiscoveryReport};
+use tumult_plugin::discovery::{plugin_path_warning, with_admin, DiscoveryReport, PluginOrigin};
 
 /// The variables in which the operator names the images of `tumult-pumba`.
 /// Its scripts hold the defaults.
 const PUMBA_IMAGES: [&str; 2] = ["TUMULT_PUMBA_IMAGE", "TUMULT_STRESS_IMAGE"];
 
-/// The script plugins that `policy` lets a step run: those of the bundled
-/// folders, then those of the `allow_plugins` folders. The first plugin of
-/// a name wins. No other folder is searched: not `./plugins`, not a folder
-/// of the home folder.
+/// The script plugins that `policy` lets a step run: the bundled ones in
+/// the binary, then those of the `allow_plugins` folders whose tree has the
+/// listed digest, each read once. A bundled name wins. No other folder is
+/// searched: not `./plugins`, not a folder of the home folder, not
+/// `TUMULT_PLUGIN_PATH`, which gives a warning when it is set.
 #[must_use]
 pub fn plugins_of(policy: &ToolPolicy) -> DiscoveryReport {
-    let mut report = DiscoveryReport::default();
-    for folder in policy.bundled_folders() {
-        report.extend(discover_plugins_in_dir(folder));
-    }
-    for allowed in &policy.file().allow_plugins {
-        report.extend(discover_plugin_folder(&allowed.folder));
-    }
-    report.keep_first_of_each_name();
+    let mut report = with_admin(&policy.admin_plugin_folders());
+    report.warnings.extend(plugin_path_warning());
     report
 }
 
@@ -35,12 +28,12 @@ pub(crate) struct Facts<'a> {
 }
 
 impl StepFacts for Facts<'_> {
-    fn plugin_folder(&self, plugin: &str) -> Option<PathBuf> {
-        self.plugins
-            .plugins
-            .iter()
-            .find(|found| found.manifest.name == plugin)
-            .map(|found| found.root.clone())
+    fn plugin_source(&self, plugin: &str) -> Option<PluginSource> {
+        let found = self.plugins.find(plugin)?;
+        Some(match &found.origin {
+            PluginOrigin::Bundled => PluginSource::Bundled,
+            PluginOrigin::Admin { folder } => PluginSource::Admin(folder.clone()),
+        })
     }
 
     fn images(&self, plugin: &str, function: &str) -> Vec<Image> {
