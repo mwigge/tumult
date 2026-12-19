@@ -597,7 +597,7 @@ fn a_script_plugin_with_the_name_of_a_native_plugin_gets_one_warning() {
     });
 
     // The CLI names the folder of an admin plugin: its user owns the host.
-    tumult_plugin::discovery::set_host_paths_shown(true);
+    let _shown = HostPathsShown::set(true);
     let warnings = super::super::validate::native_name_warnings(&found, native_registry());
 
     assert_eq!(
@@ -937,4 +937,26 @@ async fn run_refuses_a_recovery_window_above_an_hour_before_anything_executes() 
     assert!(format!("{error:#}").contains("3600"), "{error:#}");
     assert!(journal.is_none());
     assert!(lab.path().join("up").exists(), "the method ran");
+}
+
+/// The process-wide environment lock, while the texts of this process name
+/// host paths as `shown` says. The old value comes back on drop.
+struct HostPathsShown {
+    old: bool,
+    _env: tumult_test_utils::EnvGuard,
+}
+
+impl HostPathsShown {
+    fn set(shown: bool) -> Self {
+        let env = tumult_test_utils::EnvGuard::lock();
+        let old = tumult_plugin::discovery::host_paths_shown();
+        tumult_plugin::discovery::set_host_paths_shown(shown);
+        Self { old, _env: env }
+    }
+}
+
+impl Drop for HostPathsShown {
+    fn drop(&mut self) {
+        tumult_plugin::discovery::set_host_paths_shown(self.old);
+    }
 }
