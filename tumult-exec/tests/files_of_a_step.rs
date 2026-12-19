@@ -26,14 +26,14 @@ const FILE_STEPS: [FileStep; 6] = [
         "k6-start",
         "k6_out",
         "json={}",
-        &[("k6_script", "load.js")],
+        &[("k6_script", "examples/http-api.js")],
     ),
     (
         "tumult-loadtest",
         "k6-start",
         "k6_out",
         "csv={}",
-        &[("k6_script", "load.js")],
+        &[("k6_script", "examples/http-api.js")],
     ),
     ("tumult-loadtest", "k6-metrics", "k6_results", "{}", &[]),
     (
@@ -234,7 +234,7 @@ fn k6_stop_removes_the_pid_file_that_k6_start_of_the_same_run_wrote() {
         &executor,
         "tumult-loadtest",
         "k6-start",
-        &[("k6_script", "load.js")],
+        &[("k6_script", "examples/http-api.js")],
     );
     let [run] = run_folders(&bench)
         .try_into()
@@ -304,7 +304,7 @@ fn an_output_of_k6_that_can_write_a_file_of_its_own_choice_is_refused() {
     bench.write("load.js", "");
     let page = format!("web-dashboard=export={}", bench.text("theirs"));
     for output in [page.as_str(), "csv", "some-extension=x", "JSON=x"] {
-        let arguments = [("k6_script", "load.js"), ("k6_out", output)];
+        let arguments = [("k6_script", "examples/http-api.js"), ("k6_out", output)];
 
         let outcome = bench::script("tumult-loadtest", "k6-start", &arguments);
 
@@ -324,7 +324,7 @@ fn an_output_of_k6_that_writes_no_file_still_reaches_k6() {
         "influxdb=http://localhost:8086/k6",
         "experimental-prometheus-rw",
     ] {
-        let arguments = [("k6_script", "load.js"), ("k6_out", output)];
+        let arguments = [("k6_script", "examples/http-api.js"), ("k6_out", output)];
 
         let outcome = bench::script("tumult-loadtest", "k6-start", &arguments);
 

@@ -288,6 +288,7 @@ impl ProviderExecutor {
                 timeout_s,
             } => execute_script_provider(
                 &self.copies,
+                &self.policy,
                 plugins,
                 plugin,
                 function,

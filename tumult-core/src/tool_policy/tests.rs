@@ -1364,3 +1364,126 @@ fn the_seat_of_a_policy_is_the_cli_only_for_the_reader_of_the_cli() {
         Seat::Cli
     );
 }
+
+// ── load scripts ───────────────────────────────────────────────
+
+/// A policy of `seat` whose `load_scripts` lists `folders`.
+fn listing_load_folders(seat: Seat, folders: &[&Path]) -> ToolPolicy {
+    ToolPolicy {
+        file: PolicyFile {
+            load_scripts: folders.iter().map(|f| f.to_path_buf()).collect(),
+            ..PolicyFile::default()
+        },
+        source: None,
+        seat,
+    }
+}
+
+/// A folder of the test with the mode `mode`, and a script in it.
+fn script_folder(root: &Path, name: &str, mode: u32) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let folder = root.join(name);
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("load.js"), "export default function () {}\n").unwrap();
+    std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(mode)).unwrap();
+    folder
+}
+
+#[cfg(unix)]
+#[test]
+fn on_a_service_a_load_script_is_a_file_in_a_listed_folder_or_a_bundled_one() {
+    let temp = tempfile::tempdir().unwrap();
+    let listed = script_folder(temp.path(), "listed", 0o755);
+    let other = script_folder(temp.path(), "other", 0o755);
+    let bundled = script_folder(temp.path(), "bundled", 0o755);
+    let open = script_folder(temp.path(), "open", 0o777);
+    std::os::unix::fs::symlink(other.join("load.js"), listed.join("link.js")).unwrap();
+    std::fs::create_dir(listed.join("folder.js")).unwrap();
+    let policy = listing_load_folders(Seat::Service, &[&listed, &open]);
+    let places = LoadPlaces {
+        work: Some(other.clone()),
+        files: Some(other.clone()),
+        bundled: vec![bundled.clone()],
+    };
+    let real = |path: &Path| std::fs::canonicalize(path).unwrap();
+
+    assert_eq!(
+        policy.load_script(Path::new("load.js"), &places),
+        Ok(real(&listed.join("load.js")))
+    );
+    assert_eq!(
+        policy.load_script(&listed.join("load.js"), &places),
+        Ok(real(&listed.join("load.js")))
+    );
+    assert_eq!(
+        policy.load_script(&bundled.join("load.js"), &places),
+        Ok(real(&bundled.join("load.js")))
+    );
+    for refused in [
+        other.join("load.js"),
+        listed.join("link.js"),
+        listed.join("folder.js"),
+        listed.join("../other/load.js"),
+        open.join("load.js"),
+        PathBuf::from("missing.js"),
+    ] {
+        let reason = policy.load_script(&refused, &places).unwrap_err();
+        assert!(
+            reason.contains("tumult tools allow-load-folder <folder>"),
+            "{}: {reason}",
+            refused.display()
+        );
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn on_the_cli_a_load_script_is_a_file_in_the_working_folder_or_the_files_folder() {
+    let temp = tempfile::tempdir().unwrap();
+    let work = script_folder(temp.path(), "work", 0o755);
+    let files = script_folder(temp.path(), "files", 0o755);
+    let other = script_folder(temp.path(), "other", 0o755);
+    std::fs::create_dir(work.join("k6")).unwrap();
+    std::fs::write(work.join("k6/smoke.js"), "export default function () {}\n").unwrap();
+    std::os::unix::fs::symlink(other.join("load.js"), work.join("link.js")).unwrap();
+    let policy = listing_load_folders(Seat::Cli, &[&other]);
+    let places = LoadPlaces {
+        work: Some(work.clone()),
+        files: Some(files.clone()),
+        bundled: Vec::new(),
+    };
+    let real = |path: &Path| std::fs::canonicalize(path).unwrap();
+
+    assert_eq!(
+        policy.load_script(Path::new("k6/smoke.js"), &places),
+        Ok(real(&work.join("k6/smoke.js")))
+    );
+    assert_eq!(
+        policy.load_script(&files.join("load.js"), &places),
+        Ok(real(&files.join("load.js")))
+    );
+    for refused in [
+        PathBuf::from("../other/load.js"),
+        other.join("load.js"),
+        work.join("link.js"),
+        work.join("k6"),
+    ] {
+        let reason = policy.load_script(&refused, &places).unwrap_err();
+        assert!(
+            reason.contains("the working folder of the run or the folder for files"),
+            "{}: {reason}",
+            refused.display()
+        );
+    }
+}
+
+#[test]
+fn a_load_script_folder_of_the_policy_is_absolute() {
+    let refused = PolicyFile::from_bytes(b"load_scripts[1]: load\n").unwrap_err();
+    assert!(
+        refused.contains("load_scripts names each folder from the root"),
+        "{refused}"
+    );
+    let file = PolicyFile::from_bytes(b"load_scripts[1]: /srv/load\n").unwrap();
+    assert_eq!(file.load_scripts, [PathBuf::from("/srv/load")]);
+}

@@ -13,6 +13,7 @@
 
 mod file;
 mod judge;
+mod load_script;
 mod refusal;
 #[cfg(test)]
 mod tests;
@@ -27,6 +28,7 @@ pub use judge::{
     is_a_control_argument, sets_a_control_variable, AdminEntry, Image, PluginSource, Rule,
     StepFacts, Verdict,
 };
+pub use load_script::{files_folder, LoadPlaces, ALLOW_LOAD_FOLDER, LOAD_SCRIPT_RULE};
 pub use refusal::{Place, PlanRefusal, RefusedStep, HOW_TO_ALLOW};
 /// The target of a log event that holds a filled value: it stays in the
 /// log of the service and is never exported.

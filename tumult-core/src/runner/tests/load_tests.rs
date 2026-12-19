@@ -516,3 +516,48 @@ fn a_declared_load_runs_with_the_adapter_of_its_tool() {
     assert_eq!(load.tool, LoadTool::Oha);
     assert_eq!(load.total_requests, 40);
 }
+
+/// On a service the load block of a run starts only a script in a folder
+/// the operator listed. The refusal comes before the tool starts.
+#[test]
+fn on_a_service_a_load_script_outside_the_listed_folders_is_refused_before_k6_starts() {
+    let temp = tempfile::tempdir().unwrap();
+    let script = temp.path().join("load.js");
+    std::fs::write(&script, "export default function () {}\n").unwrap();
+    let mut experiment = minimal_experiment();
+    experiment.load = Some(LoadConfig {
+        tool: LoadTool::K6,
+        script,
+        vus: Some(1),
+        duration_s: Some(1.0),
+        thresholds: HashMap::new(),
+        profile: None,
+    });
+    let config = RunConfig {
+        tool_policy: Arc::new(crate::tool_policy::ToolPolicy::without_file()),
+        ..RunConfig::default()
+    };
+
+    let executor: Arc<dyn ActivityExecutor> = Arc::new(MockExecutor::always_succeed());
+    let controls = Arc::new(ControlRegistry::new());
+
+    let result = run_experiment(&experiment, &executor, &controls, &config);
+
+    let Err(refused) = result else {
+        panic!(
+            "the run went on: {:?}",
+            result.map(|journal| journal.status)
+        );
+    };
+    let reason = refused.to_string();
+    assert!(
+        reason.contains("tumult tools allow-load-folder <folder>"),
+        "{reason}"
+    );
+    let told = refused.for_caller(Some(&experiment));
+    assert!(
+        told.contains("tumult tools allow-load-folder <folder>"),
+        "{told}"
+    );
+    assert!(!told.contains(&temp.path().display().to_string()), "{told}");
+}

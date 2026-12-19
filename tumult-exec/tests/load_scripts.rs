@@ -1,0 +1,101 @@
+//! The k6 script of a `k6-start` step follows the rule of the `load:`
+//! block: on a service a bundled script or a file in a folder of the
+//! `load_scripts` list, on the CLI a file in the working folder of the run
+//! or the folder for files. The bundled script is the real one, and k6 is
+//! a stand-in.
+#![cfg(unix)]
+
+mod bench;
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use bench::Bench;
+use tumult_core::tool_policy::{PolicyFile, Reader, Seat, ToolPolicy};
+use tumult_exec::ProviderExecutor;
+
+/// An executor of `seat` whose policy file lists the folders `listed`.
+fn executor(bench: &Bench, seat: Seat, listed: &[&str]) -> ProviderExecutor {
+    let file = PolicyFile {
+        load_scripts: listed.iter().map(|name| bench.path(name)).collect(),
+        ..PolicyFile::default()
+    };
+    let path = bench.write("admin/tools.toon", &file.to_toon().expect("TOON"));
+    let reader = Reader::Service {
+        operator: Some(path),
+    };
+    let policy = ToolPolicy::load(&reader).expect("the policy").on_seat(seat);
+    ProviderExecutor::new(Arc::new(policy), HashMap::new())
+}
+
+/// Start k6 with the script `script`, and give the outcome and the calls
+/// of k6.
+fn start(bench: &Bench, executor: &ProviderExecutor, script: &str) -> (bool, String, Vec<String>) {
+    let outcome = bench::script_with(
+        executor,
+        "tumult-loadtest",
+        "k6-start",
+        &[("k6_script", script)],
+    );
+    let _ = bench::script_with(executor, "tumult-loadtest", "k6-stop", &[]);
+    let calls = bench
+        .calls()
+        .into_iter()
+        .filter(|call| call.starts_with("k6 "))
+        .collect();
+    (outcome.success, outcome.error.unwrap_or_default(), calls)
+}
+
+#[test]
+fn on_a_service_a_k6_step_starts_a_bundled_script_or_one_in_a_listed_folder() {
+    let bench = Bench::new();
+    let listed = bench.write("listed/load.js", "");
+    bench.write("other.js", "");
+    let service = executor(&bench, Seat::Service, &["listed"]);
+
+    let (bundled, error, calls) = start(&bench, &service, "examples/http-api.js");
+    assert!(bundled, "{error}");
+    assert!(calls[0].ends_with("/examples/http-api.js"), "{calls:?}");
+
+    let (taken, error, calls) = start(&bench, &service, &listed.display().to_string());
+    assert!(taken, "{error}");
+    let real = std::fs::canonicalize(&listed).expect("the real path");
+    assert!(calls[0].ends_with(&real.display().to_string()), "{calls:?}");
+
+    let out_of_listed = format!("{}/../other.js", bench.text("listed"));
+    for refused in ["other.js", out_of_listed.as_str(), "/etc/hostname"] {
+        let (ran, error, calls) = start(&bench, &service, refused);
+        assert!(!ran, "{refused}");
+        assert!(
+            error.contains("tumult tools allow-load-folder <folder>"),
+            "{refused}: {error}"
+        );
+        assert_eq!(calls, Vec::<String>::new(), "{refused}");
+    }
+}
+
+#[test]
+fn on_the_cli_a_k6_step_starts_a_file_in_the_working_folder_or_the_files_folder() {
+    let bench = Bench::new();
+    bench.write("work/load.js", "");
+    bench.write(".tumult/files/kept.js", "");
+    bench.write("other.js", "");
+    std::env::set_current_dir(bench.path("work")).expect("the working folder");
+    let cli = executor(&bench, Seat::Cli, &[]);
+
+    for taken in ["load.js", "kept.js"] {
+        let (ran, error, calls) = start(&bench, &cli, taken);
+        assert!(ran, "{taken}: {error}");
+        assert_eq!(calls.len(), 1, "{taken}: {calls:?}");
+    }
+    let outside = bench.text("other.js");
+    for refused in ["../other.js", outside.as_str()] {
+        let (ran, error, calls) = start(&bench, &cli, refused);
+        assert!(!ran, "{refused}");
+        assert!(
+            error.contains("the working folder of the run or the folder for files"),
+            "{refused}: {error}"
+        );
+        assert_eq!(calls, Vec::<String>::new(), "{refused}");
+    }
+}

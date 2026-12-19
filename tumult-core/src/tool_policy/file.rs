@@ -153,6 +153,9 @@ pub struct PolicyFile {
     /// Where a step may read a secret. Read and kept; no step uses it yet.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub secret_sources: Vec<String>,
+    /// Folders whose files a run on a service may start as a load script.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub load_scripts: Vec<PathBuf>,
 }
 
 /// One `process` step that the admin allows: the whole command.
@@ -400,6 +403,7 @@ impl PolicyFile {
         let file: Self = toon_format::decode_default(text).map_err(|error| error.to_string())?;
         file.check()?;
         file.check_plugin_folders(text)?;
+        file.check_load_folders()?;
         Ok(file)
     }
 
@@ -428,6 +432,23 @@ impl PolicyFile {
             "line {line}: the plugin folder {folder} is not an absolute path; allow_plugins \
              names each folder from the root"
         ))
+    }
+
+    /// Refuse a `load_scripts` folder that is not absolute: a relative
+    /// folder would depend on the working folder of a run.
+    fn check_load_folders(&self) -> Result<(), String> {
+        match self
+            .load_scripts
+            .iter()
+            .find(|folder| !folder.is_absolute())
+        {
+            Some(folder) => Err(format!(
+                "the load script folder {} is not an absolute path; load_scripts names each \
+                 folder from the root",
+                folder.display()
+            )),
+            None => Ok(()),
+        }
     }
 
     /// The file as TOON, as [`PolicyFile::from_bytes`] reads it.
@@ -603,7 +624,7 @@ fn guard_place_with(path: &Path, missing: Missing) -> Result<(), PolicyError> {
 
 /// Refuse a file that others may write, or that neither root nor the user
 /// that reads it owns.
-fn guard_file(path: &Path, metadata: &std::fs::Metadata) -> Result<(), PolicyError> {
+pub(super) fn guard_file(path: &Path, metadata: &std::fs::Metadata) -> Result<(), PolicyError> {
     if writable_by_others(metadata) {
         return Err(PolicyError::WritableByOthers {
             path: path.to_path_buf(),
@@ -662,7 +683,7 @@ pub(super) fn guard_folders(path: &Path, reader: u32, missing: Missing) -> Resul
 
 /// The user that reads the policy file.
 #[cfg(unix)]
-fn reader_uid() -> u32 {
+pub(super) fn reader_uid() -> u32 {
     // SAFETY: geteuid has no preconditions and can not fail.
     unsafe { libc::geteuid() }
 }

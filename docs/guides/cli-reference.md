@@ -441,6 +441,7 @@ The CLI reads `/etc/tumult/tools.toon`, else `~/.tumult/tools.toon`.
 |---|---|---|
 | `allow-step` | `--var <KEY=VALUE>`, `--reason <REASON>`, `--policy <POLICY>`, `--store-values-in-clear <KEY>` | Allow one exact process step of an experiment (its program, its arguments and its environment) or one SSH command (its host, user, port, command, key file and host key check), as the run fills them in. A value from the environment or `--var` goes into the file only when `--store-values-in-clear` names it: `config.<key>` for a configuration value of type env, or the name of a var. A secret never goes into the file |
 | `allow-plugin` | `--reason <REASON>`, `--policy <POLICY>` | Allow the script plugin in a folder: write the folder and the digest of its tree. A run takes the plugin only from that folder and only while its tree has that digest. A tree with a link, a device or a FIFO is refused |
+| `allow-load-folder` | `--policy <POLICY>` | List a folder of k6 scripts in `load_scripts`. On a service, a run starts a load script only from a listed folder, or a bundled one. The folder and each folder above it must belong to root or to you, and no one else may write them |
 
 ```bash
 tumult tools allow-step experiment.toon restart-worker --reason "the worker has no native action"
@@ -448,6 +449,10 @@ tumult tools allow-step experiment.toon restart-worker --reason "the worker has 
 
 ```bash
 tumult tools allow-plugin /srv/tumult/plugins/acme-queue --reason "the queue of the shop"
+```
+
+```bash
+tumult tools allow-load-folder /srv/tumult/load --policy /etc/tumult/tools.toon
 ```
 
 A run that uses an entry warns in its log, and the journal records the

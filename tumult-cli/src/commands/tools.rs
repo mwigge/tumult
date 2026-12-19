@@ -193,6 +193,73 @@ pub fn cmd_tools_allow_plugin(folder: &Path, options: &AllowPluginOptions<'_>) -
     Ok(())
 }
 
+/// How `tumult tools allow-load-folder` writes its entry.
+#[derive(Debug, Default)]
+pub struct AllowLoadFolderOptions<'a> {
+    /// The policy file to write, else the one the CLI reads, else
+    /// `~/.tumult/tools.toon`.
+    pub policy: Option<&'a Path>,
+}
+
+/// Add `folder`, by its full path, to the `load_scripts` list: a run on a
+/// service may start a file in it as a load script. The file is written
+/// with the lock, the temp file, the owner and the mode rules of
+/// `allow-step`.
+///
+/// # Errors
+///
+/// Returns an error when the folder is not there, is not a folder, another
+/// user than root or the user that runs could change it or a folder above
+/// it, or the policy file can not be read or written as it was.
+pub fn cmd_tools_allow_load_folder(
+    folder: &Path,
+    options: &AllowLoadFolderOptions<'_>,
+) -> Result<()> {
+    let folder = std::fs::canonicalize(folder)
+        .with_context(|| format!("can not find the folder {}", folder.display()))?;
+    if !folder.is_dir() {
+        bail!("{} is not a folder", folder.display());
+    }
+    // The same owner and mode rule as a plugin folder: no other user than
+    // root or the user that runs could change the folder or one above it.
+    tumult_core::tool_policy::guard_place(&folder.join("load.js")).map_err(|_| {
+        anyhow::anyhow!(
+            "another user than root or the user that runs could change the folder {} or a \
+             folder above it. Fix it with: chmod go-w <folder>",
+            folder.display()
+        )
+    })?;
+    let path = match options.policy {
+        Some(path) => path.to_path_buf(),
+        None => policy_to_write()?,
+    };
+    let written = update_policy_file(&path, |file| {
+        if file.load_scripts.contains(&folder) {
+            return Ok(false);
+        }
+        file.load_scripts.push(folder.clone());
+        Ok(true)
+    })?;
+    match written {
+        Written::Unchanged => crate::outln!(
+            "The tool policy {} lists the load script folder {} already.",
+            path.display(),
+            folder.display()
+        ),
+        Written::Changed { new_system_file } => {
+            crate::outln!(
+                "The tool policy {} now lists the load script folder {}.",
+                path.display(),
+                folder.display()
+            );
+            if let Some(made) = new_system_file {
+                crate::outln!("{made}");
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Add the exact entry of `step` to `file`, unless an entry names the same
 /// command already.
 fn add_entry(

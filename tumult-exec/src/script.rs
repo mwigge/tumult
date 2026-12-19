@@ -8,9 +8,10 @@ use std::collections::HashMap;
 use tokio_util::sync::CancellationToken;
 use tumult_core::runner::ActivityOutcome;
 use tumult_core::sync_bridge::sync_await;
+use tumult_core::tool_policy::{LoadPlaces, ToolPolicy};
 use tumult_plugin::arguments::arguments_of_a_step;
 use tumult_plugin::declared::RUN_DIR;
-use tumult_plugin::discovery::{DiscoveryReport, ALLOW_PLUGIN};
+use tumult_plugin::discovery::{DiscoveredPlugin, DiscoveryReport, PluginOrigin, ALLOW_PLUGIN};
 use tumult_plugin::executor::execute_script_on;
 
 use super::{fired, timeout_of};
@@ -36,8 +37,10 @@ use super::{fired, timeout_of};
 ///
 /// Panics if called from outside a Tokio multi-threaded runtime context; see
 /// [`sync_await`].
+#[allow(clippy::too_many_arguments)]
 pub(super) fn execute_script_provider(
     copies: &crate::copies::RunCopies,
+    policy: &ToolPolicy,
     report: &DiscoveryReport,
     plugin: &str,
     function: &str,
@@ -126,6 +129,9 @@ pub(super) fn execute_script_provider(
         Ok(root) => root,
         Err(reason) => return refused(reason),
     };
+    if let Err(reason) = settle_load_script(policy, discovered, &root, &mut arguments) {
+        return refused(reason);
+    }
     let missing = tumult_plugin::programs::missing(declared.programs);
     if !missing.is_empty() {
         return refused(missing_programs(plugin, &missing));
@@ -201,4 +207,44 @@ pub(crate) fn missing_programs(plugin: &str, missing: &[String]) -> String {
          Tumult: {}. Install them, or ask an admin to",
         missing.join(", ")
     )
+}
+
+/// The plugin whose `k6-start` step takes a load script.
+const LOAD_PLUGIN: &str = "tumult-loadtest";
+
+/// The argument that names the load script.
+const LOAD_SCRIPT: &str = "k6_script";
+
+/// Give the `k6_script` of a step of the bundled load plugin as the full
+/// path the rule of the tool policy takes
+/// ([`ToolPolicy::load_script`]), the rule of the `load:` block. The files
+/// of the bundled plugin, in the copy `root` of the run, are bundled
+/// scripts.
+fn settle_load_script(
+    policy: &ToolPolicy,
+    discovered: &DiscoveredPlugin,
+    root: &std::path::Path,
+    arguments: &mut HashMap<String, String>,
+) -> Result<(), String> {
+    if discovered.manifest.name != LOAD_PLUGIN || discovered.origin != PluginOrigin::Bundled {
+        return Ok(());
+    }
+    let Some((name, given)) = arguments
+        .iter()
+        .find(|(name, _)| name.eq_ignore_ascii_case(LOAD_SCRIPT))
+        .map(|(name, value)| (name.clone(), value.clone()))
+    else {
+        return Ok(());
+    };
+    let places = LoadPlaces {
+        bundled: vec![root.to_path_buf()],
+        ..LoadPlaces::of_this_process()
+    };
+    let path = policy.load_script(std::path::Path::new(&given), &places)?;
+    let path = path
+        .into_os_string()
+        .into_string()
+        .map_err(|_| format!("the load script {given} is not a UTF-8 path"))?;
+    arguments.insert(name, path);
+    Ok(())
 }

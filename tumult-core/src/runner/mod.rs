@@ -52,6 +52,10 @@ pub enum RunnerError {
     /// fault ran.
     #[error("load startup failed: {0}")]
     LoadStart(String),
+    /// The tool policy refuses the script of a k6 load
+    /// ([`crate::tool_policy::ToolPolicy::load_script`]). No fault ran.
+    #[error("{0}")]
+    LoadScriptRefused(String),
     /// A `GameDay` declares a different number of experiments than were provided.
     #[error("gameday declares {declared} experiments but {provided} were provided")]
     ExperimentCountMismatch { declared: usize, provided: usize },
@@ -91,6 +95,7 @@ impl RunnerError {
                 |written| unknown.as_in(written).to_string(),
             ),
             Self::LoadStart(_) => "load startup failed; the log of the service says why".into(),
+            Self::LoadScriptRefused(_) => crate::tool_policy::LOAD_SCRIPT_RULE.into(),
             Self::InvalidRecovery(_) => {
                 "recovery is invalid; the log of the service says why".into()
             }

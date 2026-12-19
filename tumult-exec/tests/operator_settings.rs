@@ -93,7 +93,7 @@ const FIXED_PROGRAMS: [(&str, &str, &str, Others); 6] = [
         "tumult-loadtest",
         "k6-start",
         "k6_binary",
-        &[("k6_script", "load.js")],
+        &[("k6_script", "examples/http-api.js")],
     ),
     ("tumult-kafka", "broker-count", "kafka_dir", &[]),
     ("tumult-kafka", "under-replicated", "kafka_dir", &[]),
@@ -251,7 +251,7 @@ fn a_configuration_value_and_a_secret_set_no_operator_setting() {
         &executor,
         "tumult-loadtest",
         "k6-start",
-        &[("k6_script", "load.js")],
+        &[("k6_script", "examples/http-api.js")],
     );
 
     assert!(outcome.success, "{outcome:?}");
@@ -351,7 +351,11 @@ fn k6_gets_no_other_binary_for_an_extension() {
     bench.write("load.js", "");
     bench.env.set("K6_BINARY_PROVISIONING", "true");
 
-    let outcome = bench::script("tumult-loadtest", "k6-start", &[("k6_script", "load.js")]);
+    let outcome = bench::script(
+        "tumult-loadtest",
+        "k6-start",
+        &[("k6_script", "examples/http-api.js")],
+    );
 
     assert!(outcome.success, "{outcome:?}");
     let calls = bench.calls();
