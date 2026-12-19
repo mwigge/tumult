@@ -19,10 +19,10 @@ validate_host "TUMULT_TARGET_HOST" "${TARGET}"
 OS="$(uname -s)"
 case "${OS}" in
     Linux)
-        SUMMARY='/^rtt/'
+        SUMMARY='^rtt'
         ;;
     Darwin)
-        SUMMARY='/round-trip/'
+        SUMMARY='round-trip'
         ;;
     *)
         echo "error: unsupported OS: ${OS}" >&2
@@ -39,7 +39,7 @@ OUTPUT=$(ping -c "${COUNT}" -q "${TARGET}") || {
 }
 
 # A ping without a summary line measured nothing either.
-LATENCY=$(printf '%s\n' "${OUTPUT}" | awk -F'/' "${SUMMARY} { print \$5 }")
+LATENCY=$(printf '%s\n' "${OUTPUT}" | awk -F'/' -v summary="${SUMMARY}" '$0 ~ summary { print $5 }')
 if [ -z "${LATENCY}" ]; then
     echo "error: ping ${TARGET} printed no round-trip time" >&2
     printf '%s\n' "${OUTPUT}" >&2

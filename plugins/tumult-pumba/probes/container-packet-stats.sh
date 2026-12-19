@@ -27,7 +27,7 @@ STATS=$(docker exec "${CONTAINER}" sh -c "cat /proc/net/dev" 2>&1) || {
 }
 
 # Parse the interface line: face |bytes packets errs drop fifo frame compressed multicast|...
-LINE=$(echo "${STATS}" | grep "${INTERFACE}:" | sed "s/${INTERFACE}://")
+LINE=$(echo "${STATS}" | grep "${INTERFACE}:" | sed 's/^[^:]*://')
 
 if [ -z "${LINE}" ]; then
     echo "error: interface ${INTERFACE} not found in ${CONTAINER}"

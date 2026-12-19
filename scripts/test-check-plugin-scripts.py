@@ -146,6 +146,139 @@ class DownloadTests(unittest.TestCase):
         self.assertEqual(rules('curl -fsS "$URL" | grep -c ok\n'), [])
 
 
+class ProgramTests(unittest.TestCase):
+    def test_a_value_used_as_a_program_is_found(self):
+        for source in [
+            '"$TOOL" --version\n',
+            "$TOOL run\n",
+            'exec "$X"\n',
+            'if true; then "${CMD}" a; fi\n',
+            'set -- "$X" a\n"$@"\n',
+            "x=1; $(cat f)\n",
+        ]:
+            self.assertIn("value-as-program", rules(source), source)
+
+    def test_a_value_as_a_word_of_a_fixed_program_passes(self):
+        for source in [
+            'k6 run "$@" "$S"\n',
+            'X="$Y"\n',
+            '[ -n "$X" ] && echo "$X"\n',
+            'case "$X" in a) ;; esac\n',
+            'N="$(wc -l < "$F")"\n',
+        ]:
+            self.assertEqual(rules(source), [], source)
+
+
+class ReadingTests(unittest.TestCase):
+    def test_what_the_scan_reads_as_text_or_as_fixed(self):
+        for source in [
+            'R=docker\n[ -x /usr/bin/podman ] && R=podman\n"$R" ps\n',
+            'validate_enum "T" "${R}" "docker podman"\n"${R}" ps\n',
+            'echo "$(( $(date +%s) * 1000 ))"\n',
+            'X="$(printf \'%s\' "${TUMULT_A}")"\necho "$X"\n',
+            'cat <<EOF\n{"a":"${TUMULT_A}"} $TUMULT_A\nEOF\n',
+            'case "\n$(list)\n" in *x*) ;; esac\n',
+            'printf \'%s\' a \\\n    "$(json_text "$X")"\n',
+        ]:
+            self.assertEqual(rules(source), [], source)
+
+
+class PipeTests(unittest.TestCase):
+    def test_a_pipe_into_a_shell_is_found(self):
+        for source in [
+            "printf '%s' \"$X\" | sh\n",
+            "cat f | /bin/sh\n",
+            "cat f | env sh\n",
+            "cat f | bash -s\n",
+            'bash -lc "$X"\n',
+        ]:
+            self.assertIn("pipe-into-shell", rules(source), source)
+
+    def test_a_pipe_into_another_program_passes(self):
+        self.assertEqual(rules("cat f | sha256sum\ncat f | shasum\n"), [])
+
+
+class SourceTests(unittest.TestCase):
+    def test_a_file_named_by_a_value_is_found(self):
+        for source in ['. "$X"\n', "source $F\n", '. "${DIR}/lib.sh"\n']:
+            self.assertEqual(rules(source), ["source-variable"], source)
+
+    def test_a_file_of_the_plugin_passes(self):
+        for source in [
+            '. "$(dirname "$0")/../../lib/validate.sh"\n',
+            'SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"\n. "${SCRIPT_DIR}/../lib/x.sh"\n',
+        ]:
+            self.assertEqual(rules(source), [], source)
+
+
+class TrapTests(unittest.TestCase):
+    def test_trap_code_with_a_value_is_found(self):
+        for source in ['trap "rm -f $F" EXIT\n', "trap $X INT\n", 'trap "$X" TERM\n']:
+            self.assertEqual(rules(source), ["trap-variable"], source)
+
+    def test_trap_with_fixed_code_passes(self):
+        for source in ["trap cleanup INT TERM\n", "trap 'rm -f \"$F\"' EXIT\n"]:
+            self.assertEqual(rules(source), [], source)
+
+
+class ProgramTextTests(unittest.TestCase):
+    def test_a_value_in_the_text_of_a_program_is_found(self):
+        for source in [
+            'awk "BEGIN { print $X }"\n',
+            'awk -F: "{ print \\$$N }" f\n',
+            'sed "s/a/$X/" f\n',
+            "sed 's/a/b/e' f\n",
+            'perl -e "$X"\n',
+            'python3 -c "print($X)"\n',
+        ]:
+            self.assertEqual(rules(source), ["value-in-program-text"], source)
+
+    def test_fixed_program_text_with_values_after_it_passes(self):
+        for source in [
+            "awk -v x=\"$X\" 'BEGIN { print x }'\n",
+            "awk '{ print $1 }' \"$F\"\n",
+            "sed 's/a/b/' \"$F\"\n",
+            "python3 -c 'import sys; print(sys.argv[1])' \"$X\"\n",
+        ]:
+            self.assertEqual(rules(source), [], source)
+
+
+class AbsoluteTests(unittest.TestCase):
+    def test_a_package_manager_by_path_or_rmdir_p_is_found(self):
+        self.assertEqual(rules("/usr/bin/apt-get install x\n"), ["package-manager"])
+        self.assertEqual(rules('rmdir -p "$D"\n'), ["recursive-remove"])
+
+    def test_a_download_saved_then_run_by_its_path_is_found(self):
+        source = 'curl -o "$T/x" https://example.invalid/x\n"$T/x"\n'
+        self.assertIn("download-and-run", rules(source))
+        source = "curl -o ./x https://example.invalid/x\n./x\n"
+        self.assertIn("download-and-run", rules(source))
+
+
+class CopyTests(unittest.TestCase):
+    def test_an_unquoted_copy_of_a_value_is_found(self):
+        for source in [
+            'X="${TUMULT_X:-a}"\necho $X\n',
+            "X=$TUMULT_X\n[ -n ${X} ]\n",
+        ]:
+            self.assertEqual(rules(source), ["unquoted-value"], source)
+
+    def test_a_quoted_copy_or_a_split_after_set_f_passes(self):
+        for source in [
+            'X="${TUMULT_X:-a}"\necho "$X"\n',
+            'set -f\nL="${TUMULT_L}"\nfor I in ${L}; do :; done\n',
+        ]:
+            self.assertEqual(rules(source), [], source)
+
+
+class PatternsBackTests(unittest.TestCase):
+    def test_set_plus_f_before_a_split_is_found(self):
+        source = "set -f\nset +f\nfor X in ${LIST}; do :; done\n"
+        self.assertEqual(rules(source), ["split-without-set-f"])
+        source = "for X in ${LIST}; do :; done\nset -f\n"
+        self.assertEqual(rules(source), ["split-without-set-f"])
+
+
 class FileTests(unittest.TestCase):
     def test_the_bundled_scripts_pass(self):
         result = subprocess.run(

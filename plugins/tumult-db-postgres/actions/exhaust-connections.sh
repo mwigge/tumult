@@ -34,10 +34,11 @@ use_password_file
 
 echo "opening ${COUNT} idle connections to ${DATABASE} for ${DURATION}s"
 
+set -f
 PIDS=""
 # Trap to clean up background processes and pgpass file on signal/exit
 # PIDS holds the process ids that this script started, split on blanks on
-# purpose. No word of it is read as a file pattern (set -f below).
+# purpose. No word of it is read as a file pattern (set -f above).
 cleanup() {
     for PID in ${PIDS}; do
         kill "${PID}" 2>/dev/null || true
@@ -45,7 +46,6 @@ cleanup() {
     rm -f "${PGPASS_FILE}"
 }
 trap cleanup EXIT INT TERM
-set -f
 
 i=0
 while [ "$i" -lt "${COUNT}" ]; do

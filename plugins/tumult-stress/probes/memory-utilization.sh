@@ -15,7 +15,7 @@ case "${OS}" in
         free_pages=$(vm_stat | awk '/Pages free/ { gsub(/\./,""); print $3 }')
         inactive_pages=$(vm_stat | awk '/Pages inactive/ { gsub(/\./,""); print $3 }')
         free_mem=$(( (free_pages + inactive_pages) * page_size ))
-        awk "BEGIN { printf \"%.1f\", (1 - ${free_mem} / ${total_mem}) * 100 }"
+        awk -v free="${free_mem}" -v total="${total_mem}" 'BEGIN { printf "%.1f", (1 - free / total) * 100 }'
         ;;
     *)
         echo "error: unsupported OS: ${OS}" >&2
