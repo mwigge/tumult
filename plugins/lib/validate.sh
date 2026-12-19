@@ -55,6 +55,8 @@ validate_enum() {
     VAR_NAME="$1"
     VALUE="$2"
     ALLOWED="$3"
+    # ALLOWED is the fixed list of words of the script that calls this, and
+    # splits on blanks on purpose.
     for ITEM in ${ALLOWED}; do
         [ "${VALUE}" = "${ITEM}" ] && return 0
     done
@@ -160,6 +162,29 @@ validate_interface() {
         ''|-*|*[!a-zA-Z0-9_.:-]*)
             echo "error: ${VAR_NAME} must be a network interface name, got: '${VALUE}'" >&2
             echo "  allowed: letters, digits, '_', '.', ':', '-' ('-' not first)" >&2
+            exit 1
+            ;;
+    esac
+}
+
+# Validate that a value names processes for pgrep or pkill: letters, digits,
+# spaces and '_', '.', '/', ':', '=', '@', '-', no '-' first, and three
+# letters or digits in a row. So it reads as no option, and holds no pattern
+# that can match every process, such as '.', '.*', '^' or 'a|'
+# Usage: validate_process_name "TUMULT_NAME" "$NAME"
+validate_process_name() {
+    VAR_NAME="$1"
+    VALUE="$2"
+    case "${VALUE}" in
+        ''|-*|*[!a-zA-Z0-9\ _./:=@-]*)
+            echo "error: ${VAR_NAME} must name processes with letters, digits, spaces and '_', '.', '/', ':', '=', '@', '-' ('-' not first), got: '${VALUE}'" >&2
+            exit 1
+            ;;
+    esac
+    case "${VALUE}" in
+        *[a-zA-Z0-9][a-zA-Z0-9][a-zA-Z0-9]*) ;;
+        *)
+            echo "error: ${VAR_NAME} must hold three letters or digits in a row, so that it can not match every process, got: '${VALUE}'" >&2
             exit 1
             ;;
     esac

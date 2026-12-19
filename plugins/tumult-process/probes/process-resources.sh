@@ -19,6 +19,11 @@ TUMULT_PID="${TUMULT_PID:-}"
 TUMULT_NAME="${TUMULT_NAME:-}"
 TUMULT_PATTERN="${TUMULT_PATTERN:-}"
 
+# A name or a pattern reaches pgrep or pkill after `--`, and may not read as
+# an option or match every process.
+[ -z "${TUMULT_NAME}" ] || validate_process_name "TUMULT_NAME" "${TUMULT_NAME}"
+[ -z "${TUMULT_PATTERN}" ] || validate_process_name "TUMULT_PATTERN" "${TUMULT_PATTERN}"
+
 if [ -n "${TUMULT_PID}" ]; then
     validate_integer "TUMULT_PID" "${TUMULT_PID}"
 fi
@@ -26,12 +31,12 @@ fi
 if [ -n "${TUMULT_PID}" ]; then
     PID="${TUMULT_PID}"
 elif [ -n "${TUMULT_NAME}" ]; then
-    PID=$(pgrep -o "${TUMULT_NAME}" 2>/dev/null) || {
+    PID=$(pgrep -o -- "${TUMULT_NAME}" 2>/dev/null) || {
         echo '{"cpu_percent": 0, "mem_percent": 0, "running": false}'
         exit 0
     }
 elif [ -n "${TUMULT_PATTERN}" ]; then
-    PID=$(pgrep -o -f "${TUMULT_PATTERN}" 2>/dev/null) || {
+    PID=$(pgrep -o -f -- "${TUMULT_PATTERN}" 2>/dev/null) || {
         echo '{"cpu_percent": 0, "mem_percent": 0, "running": false}'
         exit 0
     }

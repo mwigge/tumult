@@ -29,6 +29,9 @@ PIDS=$(mysql -h "${HOST}" -P "${PORT}" -u "${USER}" -N -e \
 # A connection can end between the list and its KILL. That KILL fails
 # without failing the action, and only the connections killed are counted.
 COUNT=0
+# The list splits on blanks on purpose: one id a line. Each word is checked
+# as a whole number before it is used, and no word is read as a file pattern.
+set -f
 for PID in ${PIDS}; do
     validate_integer "PID" "${PID}"
     if mysql -h "${HOST}" -P "${PORT}" -u "${USER}" -e "KILL ${PID};"; then

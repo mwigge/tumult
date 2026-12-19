@@ -6,14 +6,12 @@
 # Environment variables:
 #   TUMULT_KAFKA_BOOTSTRAP - Bootstrap servers (default: localhost:9092)
 #   TUMULT_CONSUMER_GROUP  - Consumer group to check (required)
-#   TUMULT_KAFKA_DIR       - Kafka install directory (default: /opt/kafka)
 set -eu
 
 . "$(dirname "$0")/../../lib/validate.sh"
 
 BOOTSTRAP="${TUMULT_KAFKA_BOOTSTRAP:-localhost:9092}"
 GROUP="${TUMULT_CONSUMER_GROUP:?TUMULT_CONSUMER_GROUP is required}"
-KAFKA_DIR="${TUMULT_KAFKA_DIR:-/opt/kafka}"
 
 # Bootstrap servers: host:port list — hostname, IP, port, and separator chars only.
 case "${BOOTSTRAP}" in
@@ -33,13 +31,12 @@ case "${GROUP}" in
         ;;
 esac
 
-# Try kafka-consumer-groups.sh first, then kafka CLI
-if [ -x "${KAFKA_DIR}/bin/kafka-consumer-groups.sh" ]; then
-    CMD="${KAFKA_DIR}/bin/kafka-consumer-groups.sh"
-elif command -v kafka-consumer-groups >/dev/null 2>&1; then
-    CMD="kafka-consumer-groups"
+# The Kafka tool comes from the PATH: the name of the Confluent packages,
+# else the name of the Apache distribution. No value names a folder of tools.
+if command -v kafka-consumer-groups >/dev/null 2>&1; then
+    kafka_consumer_groups() { kafka-consumer-groups "$@"; }
 elif command -v kafka-consumer-groups.sh >/dev/null 2>&1; then
-    CMD="kafka-consumer-groups.sh"
+    kafka_consumer_groups() { kafka-consumer-groups.sh "$@"; }
 else
     echo "error: kafka-consumer-groups not found" >&2
     exit 1
@@ -47,7 +44,7 @@ fi
 
 # The query runs on its own first, so a failed query ends the probe with
 # the status and the message of the tool instead of a lag of zero.
-DESCRIBE=$("${CMD}" --bootstrap-server "${BOOTSTRAP}" --group "${GROUP}" --describe)
+DESCRIBE=$(kafka_consumer_groups --bootstrap-server "${BOOTSTRAP}" --group "${GROUP}" --describe)
 
 # Sum up lag across all partitions
 printf '%s\n' "${DESCRIBE}" \
