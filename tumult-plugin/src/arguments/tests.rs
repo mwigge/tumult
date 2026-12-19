@@ -249,3 +249,21 @@ fn a_check_leaves_a_value_that_is_not_filled_yet_to_the_step() {
     let refused = check_arguments("tumult-loadtest", &arguments(&[("k6_binary", "${K6}")]));
     assert_eq!(refused.unwrap_err().argument, "k6_binary");
 }
+
+/// A setting the operator names a program, an image or an output in reaches
+/// the step by itself: a step does not start with the environment of
+/// Tumult, so a setting missing from the list would be lost without a word.
+#[test]
+fn every_setting_of_the_operator_reaches_a_step() {
+    let passed = tumult_spawn::environment::OPERATOR_SETTINGS;
+    for rule in ARGUMENT_RULES {
+        let settings: &[&str] = match &rule.bound {
+            Bound::Operator(settings) => settings,
+            Bound::Output { setting, .. } => std::slice::from_ref(setting),
+            Bound::File => &[],
+        };
+        for setting in settings {
+            assert!(passed.contains(setting), "{}: {setting}", rule.argument);
+        }
+    }
+}

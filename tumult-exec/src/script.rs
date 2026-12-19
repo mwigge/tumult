@@ -14,6 +14,14 @@ use tumult_plugin::executor::execute_script_until;
 
 use super::{fired, timeout_of};
 
+/// What a script step takes of its run: the private copies of the plugins
+/// and the small environment of its steps.
+#[derive(Clone, Copy)]
+pub(super) struct OfTheRun<'a> {
+    pub(super) copies: &'a crate::copies::RunCopies,
+    pub(super) base: &'a tumult_core::spawn::environment::StepEnvironment,
+}
+
 /// Dispatch a script provider call to the discovered plugin's script.
 ///
 /// The plugin manifest is resolved among `report`, the plugins the tool
@@ -29,6 +37,9 @@ use super::{fired, timeout_of};
 /// warnings so a skipped path or malformed manifest is visible instead of
 /// silently shrinking the available set.
 ///
+/// The script runs from the private copy of its plugin, in the small
+/// environment of its run: both are in `run`.
+///
 /// A `stop` that fires ends the script and the children it started.
 ///
 /// # Panics
@@ -36,7 +47,7 @@ use super::{fired, timeout_of};
 /// Panics if called from outside a Tokio multi-threaded runtime context; see
 /// [`sync_await`].
 pub(super) fn execute_script_provider(
-    copies: &crate::copies::RunCopies,
+    run: &OfTheRun<'_>,
     report: &DiscoveryReport,
     plugin: &str,
     function: &str,
@@ -44,6 +55,7 @@ pub(super) fn execute_script_provider(
     timeout_s: Option<&f64>,
     stop: Option<&CancellationToken>,
 ) -> ActivityOutcome {
+    let OfTheRun { copies, base } = *run;
     let start = std::time::Instant::now();
     let timeout = match timeout_of(timeout_s) {
         Ok(timeout) => timeout,
@@ -152,6 +164,7 @@ pub(super) fn execute_script_provider(
         &script_path,
         &root,
         &arguments,
+        base,
         timeout,
         fired(stop),
     ));

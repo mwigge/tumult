@@ -194,8 +194,9 @@ pub fn check_script_path(script_path: &Path, plugin_root: &Path) -> Result<(), E
     Ok(())
 }
 
-/// Execute a script at the given path with TUMULT_* env vars, ended early
-/// when `stop` completes.
+/// Execute a script at the given path in the small environment
+/// `environment` of the run with TUMULT_* env vars, ended early when `stop`
+/// completes. The script gets no other variable of this process.
 ///
 /// `plugin_root` is the canonical directory the plugin was loaded from.
 /// The script path is resolved relative to `plugin_root` and must remain
@@ -224,6 +225,7 @@ pub async fn execute_script_until<S: std::hash::BuildHasher>(
     script_path: &Path,
     plugin_root: &Path,
     arguments: &HashMap<String, String, S>,
+    environment: &tumult_spawn::environment::StepEnvironment,
     timeout: Option<Duration>,
     stop: impl std::future::Future<Output = ()>,
 ) -> Result<ScriptResult, ExecutorError> {
@@ -254,6 +256,8 @@ pub async fn execute_script_until<S: std::hash::BuildHasher>(
 
     let mut cmd = tokio::process::Command::new("/bin/sh");
     cmd.arg(script_path);
+    cmd.env_clear();
+    cmd.envs(environment.pairs());
     cmd.envs(&env_vars);
     cmd.stdout(std::process::Stdio::piped());
     cmd.stderr(std::process::Stdio::piped());
@@ -365,10 +369,11 @@ pub async fn execute_script_until<S: std::hash::BuildHasher>(
     script_path: &Path,
     plugin_root: &Path,
     arguments: &HashMap<String, String, S>,
+    environment: &tumult_spawn::environment::StepEnvironment,
     timeout: Option<Duration>,
     stop: impl std::future::Future<Output = ()>,
 ) -> Result<ScriptResult, ExecutorError> {
-    let _ = (script_path, plugin_root, arguments, timeout);
+    let _ = (script_path, plugin_root, arguments, environment, timeout);
     drop(stop);
     Err(ExecutorError::UnsupportedPlatform)
 }
@@ -675,7 +680,23 @@ mod tests {
         timeout: Option<Duration>,
     ) -> Result<ScriptResult, ExecutorError> {
         let never = std::future::pending();
-        execute_script_until(script_path, plugin_root, arguments, timeout, never).await
+        let environment = test_environment();
+        execute_script_until(
+            script_path,
+            plugin_root,
+            arguments,
+            &environment,
+            timeout,
+            never,
+        )
+        .await
+    }
+
+    /// The small environment of a step whose home and temp folder are the
+    /// temp folder of the system.
+    fn test_environment() -> tumult_spawn::environment::StepEnvironment {
+        let tmp = std::env::temp_dir();
+        tumult_spawn::environment::StepEnvironment::new(&tmp, &tmp, &[])
     }
 
     // ── build_env_vars ─────────────────────────────────────────
@@ -1313,6 +1334,7 @@ mod tests {
             &script,
             dir.path(),
             &HashMap::new(),
+            &test_environment(),
             Some(Duration::from_secs(60)),
             stop_after(Duration::from_millis(100)),
         )
@@ -1347,6 +1369,7 @@ mod tests {
             &script,
             dir.path(),
             &HashMap::new(),
+            &test_environment(),
             None,
             stop_after(Duration::from_millis(100)),
         )
@@ -1368,6 +1391,7 @@ mod tests {
             &script,
             dir.path(),
             &HashMap::new(),
+            &test_environment(),
             None,
             stop_after(Duration::from_secs(60)),
         )
@@ -1387,6 +1411,7 @@ mod tests {
             &script,
             dir.path(),
             &HashMap::new(),
+            &test_environment(),
             Some(Duration::from_millis(100)),
             stop_after(Duration::from_secs(60)),
         )
@@ -1404,6 +1429,7 @@ mod tests {
             &script,
             dir.path(),
             &HashMap::new(),
+            &test_environment(),
             None,
             stop_after(Duration::from_millis(100)),
         )
