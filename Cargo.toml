@@ -73,7 +73,7 @@ serde = { version = "1", features = ["derive"] }
 # float_roundtrip: a number read back from JSON is the number that was written.
 serde_json = { version = "1", features = ["float_roundtrip"] }
 toml = "1.1"
-toon-format = "0.5"
+toon-format = "0.7"
 
 # Async runtime — library crates should override with minimal features
 tokio = { version = "1", features = ["full"] }
