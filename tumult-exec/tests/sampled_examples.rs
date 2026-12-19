@@ -264,6 +264,14 @@ impl ActivityExecutor for Scheduled {
         self.after_step(activity);
         outcome
     }
+
+    fn execute_control(
+        &self,
+        activity: &Activity,
+        identity: &tumult_core::controls::ControlIdentity,
+    ) -> ActivityOutcome {
+        self.provider.execute_control(activity, identity)
+    }
 }
 
 /// Run `experiment` as `tumult run` does: its controls share the executor

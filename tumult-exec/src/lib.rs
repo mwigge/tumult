@@ -172,6 +172,17 @@ impl ProviderExecutor {
     /// step runs in this process and cannot be ended from outside: it runs
     /// to its end.
     fn dispatch(&self, activity: &Activity, stop: Option<&CancellationToken>) -> ActivityOutcome {
+        self.dispatch_with(activity, stop, &[])
+    }
+
+    /// [`Self::dispatch`], with `identity` added to the environment of a
+    /// `process` step after the judge: the event Tumult gives a control.
+    fn dispatch_with(
+        &self,
+        activity: &Activity,
+        stop: Option<&CancellationToken>,
+        identity: &[(String, String)],
+    ) -> ActivityOutcome {
         let plugins = match &activity.provider {
             Provider::Script { .. } => policy::plugins_of(&self.policy),
             _ => tumult_plugin::discovery::DiscoveryReport::default(),
@@ -204,13 +215,11 @@ impl ProviderExecutor {
                 arguments,
                 env,
                 timeout_s,
-            } => execute_process(
-                path,
-                arguments,
-                &self.merged_process_env(env),
-                timeout_s.as_ref(),
-                stop,
-            ),
+            } => {
+                let mut env = self.merged_process_env(env);
+                env.extend(identity.iter().cloned());
+                execute_process(path, arguments, &env, timeout_s.as_ref(), stop)
+            }
             Provider::Script {
                 plugin,
                 function,
@@ -334,6 +343,16 @@ impl ActivityExecutor for ProviderExecutor {
         self.dispatch(activity, Some(stop))
     }
 
+    /// The step of the control is judged as declared; a `process` step then
+    /// gets the event in its environment.
+    fn execute_control(
+        &self,
+        activity: &Activity,
+        identity: &tumult_core::controls::ControlIdentity,
+    ) -> ActivityOutcome {
+        self.dispatch_with(activity, None, &identity.env())
+    }
+
     fn clear_plan(&self, experiment: &Experiment) -> Result<Option<ToolPolicyRecord>, String> {
         let admin_steps = check::clear_plan(experiment, &self.policy).map_err(|e| e.to_string())?;
         for step in &admin_steps {
@@ -420,6 +439,90 @@ mod tests {
         assert_eq!(
             POLICY_NOT_TAKEN,
             "the tool policy of this server could not be taken"
+        );
+    }
+
+    /// A step that writes the mark in `dir`, with `env`.
+    fn marking(dir: &std::path::Path, env: &[(&str, &str)]) -> Activity {
+        Activity {
+            name: "mark-it".into(),
+            provider: Provider::Process {
+                path: "sh".into(),
+                arguments: vec![
+                    "-c".into(),
+                    format!(
+                        "printf '%s' \"$TUMULT_CONTROL_EVENT\" > '{}'",
+                        dir.join("mark").display()
+                    ),
+                ],
+                env: env
+                    .iter()
+                    .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
+                    .collect(),
+                timeout_s: Some(5.0),
+            },
+            ..Activity::default()
+        }
+    }
+
+    /// A step that sets a variable only Tumult sets is refused when it
+    /// starts, also with an entry that names it, and also as a rollback
+    /// that runs alone, with no check of a plan before it.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_step_that_sets_a_control_variable_is_refused_when_it_starts() {
+        for name in ["TUMULT_CONTROL_EVENT", "TUMULT_CONTROL_ACTIVITY"] {
+            let dir = tempfile::tempdir().unwrap();
+            let step = marking(dir.path(), &[(name, "after_experiment")]);
+            let executor = ProviderExecutor::new(allowing(&step), HashMap::new());
+
+            let outcome = executor.execute(&step);
+            let rollback = Experiment {
+                title: "a rollback alone".into(),
+                rollbacks: vec![step.clone()],
+                ..Experiment::default()
+            };
+            let alone = tumult_core::runner::run_orphan_rollback(
+                &rollback,
+                &(Arc::new(executor) as Arc<dyn ActivityExecutor>),
+                &Arc::new(tumult_core::controls::ControlRegistry::new()),
+            );
+
+            assert!(!outcome.success, "{name}");
+            assert!(
+                outcome
+                    .error
+                    .as_deref()
+                    .is_some_and(|error| error.contains("TUMULT_CONTROL_EVENT")),
+                "{outcome:?}"
+            );
+            assert!(!alone.is_empty(), "the rollback was not tried");
+            assert!(
+                alone
+                    .iter()
+                    .all(|result| result.status != tumult_core::types::ActivityStatus::Succeeded),
+                "{alone:?}"
+            );
+            assert!(!dir.path().join("mark").exists(), "{name}: the step ran");
+        }
+    }
+
+    /// A control is judged as it declares its step, and gets the event
+    /// from Tumult after the judge.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_control_runs_under_the_entry_of_its_step_and_gets_the_event() {
+        let dir = tempfile::tempdir().unwrap();
+        let declared = marking(dir.path(), &[("MODE", "fast")]);
+        let executor = ProviderExecutor::new(allowing(&declared), HashMap::new());
+        let identity = tumult_core::controls::ControlIdentity::of(
+            &tumult_core::controls::LifecycleEvent::AfterExperiment,
+        );
+
+        let outcome = executor.execute_control(&declared, &identity);
+
+        assert!(outcome.success, "{outcome:?}");
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("mark")).unwrap(),
+            "after_experiment"
         );
     }
 

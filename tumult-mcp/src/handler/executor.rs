@@ -58,6 +58,14 @@ impl ActivityExecutor for ProcessExecutor {
         self.inner.execute_until(&bounded(activity), stop)
     }
 
+    fn execute_control(
+        &self,
+        activity: &Activity,
+        identity: &tumult_core::controls::ControlIdentity,
+    ) -> ActivityOutcome {
+        self.inner.execute_control(&bounded(activity), identity)
+    }
+
     fn clear_plan(
         &self,
         experiment: &tumult_core::types::Experiment,
