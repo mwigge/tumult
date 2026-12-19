@@ -100,7 +100,7 @@ SLIs with RED on your own baseline run.
   SLO**.
 - The rules of a proposal, such as how Tumult finds the busiest
   operations, are in
-  [Let Tumult propose SLIs](../guides/slis-and-slos.md#let-tumult-propose-slis).
+  [Let Tumult propose SLIs](../guides/slo-propose-slis.md#ask-for-proposals).
 
 ## What next
 

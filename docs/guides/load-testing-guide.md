@@ -170,7 +170,7 @@ nfr[2]:
 - [Objectives](objectives.md) read the `load.*` metrics, and the
   [performance verdict](performance-regression.md) compares the p95 of each
   window between builds.
-- The [DORA score](dora-score.md#what-counts-as-a-capacity-test) counts a
+- The [DORA score](dora-rows.md#what-counts-as-a-capacity-test) counts a
   load that ran its whole plan, with an objective on latency, throughput
   or capacity judged, for Art. 9 of RTS 2024/1774.
 

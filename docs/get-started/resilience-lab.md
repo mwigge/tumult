@@ -102,4 +102,4 @@ Krönika, in the environment `lab`, under Tumult Learning Lab: see
 
 A run never calls an outage a major incident. RTS 2024/1772 needs two
 criteria for that, and a run reads one of them: duration and service
-downtime. See [SLIs and SLOs](../guides/slis-and-slos.md#read-an-outage-against-rts-20241772).
+downtime. See [SLIs and SLOs](../guides/slo-rts-outage.md).

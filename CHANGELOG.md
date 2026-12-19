@@ -48,6 +48,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   - A session over HTTP ends after 24 hours without a request.
   - A client without a session has the rate limit of its token.
 - docs: Star Map data, ChaosGraph, entity events, disaster recovery, the experiment format, the lake and SQL guide, telemetry and the HTTP API each open with a data model diagram, with field tables and worked examples. Star Map data and disaster recovery are split by task; old links keep working. A new page, What the lake holds, maps every lake table.
+- docs: the DORA score page is split by task into eight short pages, each with a data model diagram, field tables and a score worked out step by step. Old links keep working.
+- docs: the SLIs and SLOs guide is split by task into six pages, with a data model of the SLO tables and the demo SLOs counted step by step.
+- docs: objectives, DORA exports, data portability, regulations, the regulatory mapping and the resilience metadata standard each open with a data model diagram, with tables and worked examples from the demo and the shipped examples.
+- scripts: `check-doc-density.py` reports a docs page with no diagram, no table, or more than 300 words of prose with no picture, table or code.
 - Docs: the SQL analytics guide is rebuilt around worked queries, each with the rows it returns on a lake of seven small runs.
 - The kept catalog of a fresh lake (`tumult-lake/tests/golden/catalog.txt`) lists the columns of each view.
 

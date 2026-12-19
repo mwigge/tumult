@@ -313,7 +313,7 @@ tumult analyze --query "SELECT target_system, executed_at_ns, origin, verdict FR
 | `probe_samples` | Sample of a probe or of a load window | [A run and its evidence](../reference/lake/runs.md#probe_samples) |
 | `nfr_verdicts` | Objective of a run: target, observed value, `state` | [A run and its evidence](../reference/lake/runs.md#nfr_verdicts) |
 | `load_results` | Load test of a run | [A run and its evidence](../reference/lake/runs.md#load_results) |
-| `run_slo_impacts` | SLO a run named: what the run cost it. See [SLIs and SLOs](slis-and-slos.md#what-the-run-cost-the-slo) | [SLOs](../reference/lake/slos.md#run_slo_impacts) |
+| `run_slo_impacts` | SLO a run named: what the run cost it. See [SLIs and SLOs](slo-in-a-run.md#what-the-run-cost-the-slo) | [SLOs](../reference/lake/slos.md#run_slo_impacts) |
 | `run_roots` | Run: its root span, or the same columns from its journal | [The views](../reference/lake/views.md#run_roots) |
 | `dr_tests` | DR test. See [DR tests](#dr-tests) | [The views](../reference/lake/views.md#dr_tests) |
 | `spans`, `logs` | Span and log record the daemon received | [Telemetry](../reference/lake/telemetry.md#spans) |

@@ -85,7 +85,7 @@ the register version each quarter was scored with.
 The SLO also counts on its own. An active SLO with a burn rate alert
 feeds the rows Art. 10(2) and Art. 17(3)(a), and pillar S of the maturity
 reads how each active SLO met its target. See
-[SLO rows and pillar S](../guides/dora-score.md#slo-rows-and-pillar-s).
+[SLO rows and pillar S](../guides/dora-slo-rows.md#slo-rows-and-pillar-s).
 
 ## In the lab
 
@@ -100,7 +100,7 @@ counts for Demo Firm.
 - `GET /api/slos/{id}/runs` lists the runs that named an SLO.
 - `GET /api/dora/24` and `GET /api/dora/25` give `slos` in the evidence
   row of each run: `slo_id`, `name`, `band_at_start` and `budget_burned`.
-- More in [What a test cost an SLO](../guides/dora-score.md#what-a-test-cost-an-slo).
+- More in [What a test cost an SLO](../guides/dora-slo-rows.md#what-a-test-cost-an-slo).
 
 ## What next
 

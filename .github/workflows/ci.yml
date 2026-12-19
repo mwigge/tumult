@@ -430,6 +430,8 @@ jobs:
       # and docs/assets is named by a page or listed in images-allow.txt.
       - run: python3 scripts/test-check-images.py
       - run: python3 scripts/test-check-docs.py
+      # A docs page has a diagram, a table and no long run of prose.
+      - run: python3 scripts/test-check-doc-density.py
       - run: python3 scripts/test-check-kronika-pages.py
       - run: python3 scripts/test-check-pr-body.py
       - run: python3 scripts/test-quality-gates.py

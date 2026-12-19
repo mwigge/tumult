@@ -59,7 +59,7 @@ demo/kronika/org.yaml is valid: 9 units, 4 assignments, 6 functions
 An error exits `1` with the reason, such as
 `function 'cif-0042': org unit 'platform/x' is not in the hierarchy`. A
 warning goes to stderr. The fields the register checks are in the
-[DORA score](dora-score.md#fields-for-the-register-of-information).
+[DORA score](dora-register.md).
 
 The daemon reads the file again every minute
 (`KRONIKA_REGISTER_RELOAD_INTERVAL`; `off` reads it at start only). To skip
@@ -87,7 +87,7 @@ refused file are used if they are valid alone, else the tree is empty.
 ### Functions
 
 The `functions` are the register of the
-[DORA score](dora-score.md#declare-your-functions). Each active function
+[DORA score](dora-register.md#declare-your-functions). Each active function
 is an entity on the map, also with no telemetry, and a gap when nothing
 tests it. It needs its legal entity in `legal_entities`, and an `org_unit`
 that is a path of the `nodes`.

@@ -205,7 +205,7 @@ A run names the scenarios it tests in `regulatory.scenarios`, a record in
 
 A run counts for `backup_restore` only when it ran a backup or restore
 step. The view shows what was tested, not that a plan complies. The ids:
-[Plan scenarios](dora-score.md#plan-scenarios).
+[Plan scenarios](dora-plan-scenarios.md#plan-scenarios).
 
 ## Next
 

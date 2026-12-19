@@ -1,0 +1,277 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "The DORA exports: where each file comes from",
+    "output": "model-dora-exports.html",
+    "quality_profile": "showcase",
+    "locale": "en",
+    "repository": {
+      "url": "https://github.com/mwigge/tumult",
+      "revision": "890d93bb2f82e6cac31c95e0eb1664f4267f8a16"
+    },
+    "legend": {
+      "entries": {
+        "cloud": {
+          "label": "File"
+        },
+        "backend": {
+          "label": "Tumult builds"
+        },
+        "database": {
+          "label": "Stored data"
+        },
+        "frontend": {
+          "label": "Where you get it"
+        }
+      }
+    }
+  },
+  "lanes": [
+    {
+      "id": "in",
+      "label": "Inputs"
+    },
+    {
+      "id": "build",
+      "label": "Built by Tumult"
+    },
+    {
+      "id": "get",
+      "label": "Where you get it"
+    }
+  ],
+  "mainPath": [
+    "lake",
+    "results",
+    "api"
+  ],
+  "nodes": [
+    {
+      "id": "org",
+      "lane": "in",
+      "col": 0,
+      "type": "cloud",
+      "label": "Org file",
+      "sublabel": "org.yaml: entities, functions",
+      "sources": [
+        {
+          "path": "tumult-compliance/src/dora/register.rs",
+          "line": 1,
+          "end_line": 32
+        }
+      ]
+    },
+    {
+      "id": "reg",
+      "lane": "in",
+      "col": 1,
+      "type": "backend",
+      "label": "Registry of rows",
+      "sublabel": "in the binary, 2026.12.5",
+      "sources": [
+        {
+          "path": "tumult-core/src/compliance/requirements.rs",
+          "line": 1,
+          "end_line": 21
+        }
+      ]
+    },
+    {
+      "id": "lake",
+      "lane": "in",
+      "col": 2,
+      "type": "database",
+      "label": "Evidence in the lake",
+      "sublabel": "runs, records, SLOs, incidents",
+      "sources": [
+        {
+          "path": "tumult-compliance/src/dora/loader.rs",
+          "line": 1,
+          "end_line": 70
+        }
+      ]
+    },
+    {
+      "id": "roi",
+      "lane": "build",
+      "col": 0,
+      "type": "backend",
+      "label": "B_06.01 CSV",
+      "sublabel": "one row per function",
+      "sources": [
+        {
+          "path": "tumult-compliance/src/dora/roi/b0601.rs",
+          "line": 1,
+          "end_line": 35
+        }
+      ]
+    },
+    {
+      "id": "cat",
+      "lane": "build",
+      "col": 1,
+      "type": "backend",
+      "label": "Catalogue JSON",
+      "sublabel": "acts, rows, scenarios",
+      "sources": [
+        {
+          "path": "tumult-compliance/src/dora/catalogue.rs",
+          "line": 1,
+          "end_line": 30
+        }
+      ]
+    },
+    {
+      "id": "oscal",
+      "lane": "build",
+      "col": 2,
+      "type": "backend",
+      "label": "OSCAL catalog and profiles",
+      "sublabel": "core, full",
+      "sources": [
+        {
+          "path": "tumult-compliance/src/dora/oscal_catalog.rs",
+          "line": 1,
+          "end_line": 34
+        },
+        {
+          "path": "tumult-compliance/src/dora/oscal_catalog.rs",
+          "line": 550,
+          "end_line": 555
+        }
+      ]
+    },
+    {
+      "id": "results",
+      "lane": "build",
+      "col": 3,
+      "type": "backend",
+      "label": "OSCAL results",
+      "sublabel": "one legal entity",
+      "sources": [
+        {
+          "path": "tumult-compliance/src/dora/oscal_results.rs",
+          "line": 1,
+          "end_line": 80
+        },
+        {
+          "path": "tumult-compliance/src/dora/export.rs",
+          "line": 1,
+          "end_line": 15
+        }
+      ]
+    },
+    {
+      "id": "api",
+      "lane": "get",
+      "col": 3,
+      "type": "frontend",
+      "label": "Routes",
+      "sublabel": "/api/dora/export/*",
+      "sources": [
+        {
+          "path": "tumult-api/src/lib.rs",
+          "line": 765,
+          "end_line": 786
+        }
+      ]
+    },
+    {
+      "id": "cli",
+      "lane": "get",
+      "col": 2,
+      "type": "frontend",
+      "label": "Commands",
+      "sublabel": "tumult dora export",
+      "sources": [
+        {
+          "path": "tumult-cli/src/cli/dora.rs",
+          "line": 1,
+          "end_line": 72
+        },
+        {
+          "path": "tumult-cli/src/cli/roi.rs",
+          "line": 62,
+          "end_line": 77
+        }
+      ]
+    },
+    {
+      "id": "web",
+      "lane": "get",
+      "col": 4,
+      "type": "frontend",
+      "label": "Krönika DORA view",
+      "sublabel": "Reporting readiness",
+      "sources": [
+        {
+          "path": "web/src/lib/dora-exports.ts",
+          "line": 1,
+          "end_line": 27
+        },
+        {
+          "path": "web/src/lib/components/RoiExport.svelte",
+          "line": 47,
+          "end_line": 47
+        }
+      ]
+    }
+  ],
+  "edges": [
+    {
+      "id": "o-r",
+      "from": "org",
+      "to": "roi",
+      "label": "functions"
+    },
+    {
+      "id": "o-res",
+      "from": "org",
+      "to": "results",
+      "label": "who owns what"
+    },
+    {
+      "id": "g-c",
+      "from": "reg",
+      "to": "cat"
+    },
+    {
+      "id": "g-o",
+      "from": "reg",
+      "to": "oscal"
+    },
+    {
+      "id": "g-res",
+      "from": "reg",
+      "to": "results",
+      "label": "rows"
+    },
+    {
+      "id": "l-res",
+      "from": "lake",
+      "to": "results",
+      "label": "proof",
+      "variant": "emphasis"
+    },
+    {
+      "id": "res-a",
+      "from": "results",
+      "to": "api",
+      "variant": "emphasis"
+    },
+    {
+      "id": "a-c",
+      "from": "api",
+      "to": "cli",
+      "label": "asks for results",
+      "variant": "dashed"
+    },
+    {
+      "id": "a-w",
+      "from": "api",
+      "to": "web",
+      "variant": "dashed"
+    }
+  ]
+}

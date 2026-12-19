@@ -44,7 +44,7 @@ A suggestion is never evidence. How each kind gets on the map is on
 | `ext` | `ext:<name>` | a peer that sends no spans: a database, a broker, a vendor API | a [`CLIENT` span](https://opentelemetry.io/docs/specs/otel/trace/api/#spankind) with a peer key, see [ext peers](#ext-peers) | [Resource](https://backstage.io/docs/features/software-catalog/descriptor-format), such as type `database` | a database such as [`DB_DATABASE_POSTGRES`](https://docs.dynatrace.com/docs/semantic-dictionary/model/smartscape/core), only when Dynatrace monitors it | none; see [not a provider](#an-ext-node-is-not-a-provider) |
 | `def` | `def:<registry id>`, or `def:name/<title>` | an experiment definition | none | none | none | none |
 | `run` | `run:<id>`; a manual record `man:<id>` | one run of an experiment, only with `include=runs` | none; a run is a trace of `resilience.*` spans | none | none | none |
-| `slo` | `slo:<id>` | an [SLO](../guides/slis-and-slos.md#define-and-follow-slos-in-krönika) of the lake, a draft or active, as `slo:<id>`; a retired one is not on the map. Its `slo` field holds its status, target, window, attainment and error budget left | none | none | a [service-level objective](https://docs.dynatrace.com/docs/deliver/service-level-objectives) | none |
+| `slo` | `slo:<id>` | an [SLO](../guides/slo-define.md) of the lake, a draft or active, as `slo:<id>`; a retired one is not on the map. Its `slo` field holds its status, target, window, attainment and error budget left | none | none | a [service-level objective](https://docs.dynatrace.com/docs/deliver/service-level-objectives) | none |
 | `article` | `compliance:<framework>/<control>` | an article of a regulation, such as DORA Art. 25 | none | none | none | none; the article is in the [act](https://eur-lex.europa.eu/eli/reg/2022/2554/oj), not in the register |
 | `gap` | `gap:<plugin>::<action>` | a fault that no stored run injected | none | none | none | none |
 | `cluster` | `cluster:<parent>` | nodes folded to fit the budget; drawing only | none | none | none | none |
@@ -112,7 +112,7 @@ Tumult does not read these to name a peer:
 | Not bound in the org file | | The risk `peer_not_in_register`, when a function reaches it |
 
 So Tumult never counts an ext node as a provider. See
-[Reconcile the register](../guides/dora-score.md#reconcile-the-register-with-what-tumult-sees).
+[Reconcile the register](../guides/dora-register.md#reconcile-the-register-with-what-tumult-sees).
 
 ## Next
 

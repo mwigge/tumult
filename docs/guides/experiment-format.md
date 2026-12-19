@@ -360,7 +360,7 @@ regulatory:
 ```
 
 `tumult validate` refuses an unknown id and names the nearest one. The
-ids: [Plan scenarios](dora-score.md#plan-scenarios).
+ids: [Plan scenarios](dora-plan-scenarios.md#plan-scenarios).
 
 ## What a run writes
 
