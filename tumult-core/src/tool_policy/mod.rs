@@ -22,7 +22,9 @@ pub use file::{
     guard_place, read_policy_bytes, system_policy, AllowedPlugin, AllowedRemote, AllowedStep,
     PolicyError, PolicyFile, Reader, POLICY_FILE_NAME, POLICY_VARIABLE, SYSTEM_POLICY,
 };
-pub use judge::{sets_a_control_variable, AdminEntry, Image, Rule, StepFacts, Verdict};
+pub use judge::{
+    is_a_control_argument, sets_a_control_variable, AdminEntry, Image, Rule, StepFacts, Verdict,
+};
 
 use std::path::{Path, PathBuf};
 

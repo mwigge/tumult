@@ -368,3 +368,61 @@ fn a_plugin_of_the_admin_runs_only_from_its_allow_plugins_folder() {
         "{error}"
     );
 }
+
+/// A script control is judged as declared and then gets the event from
+/// Tumult, over a declared value; a script step that passes the event
+/// itself is refused and starts nothing.
+#[test]
+fn a_script_control_gets_the_event_and_a_step_may_not_pass_it() {
+    let mut env = tumult_test_utils::EnvGuard::lock();
+    let plugins = tempfile::TempDir::new().unwrap();
+    let plugin = plugins.path().join("event-test-plugin");
+    std::fs::create_dir_all(plugin.join("actions")).unwrap();
+    std::fs::write(
+        plugin.join("plugin.toon"),
+        "name: event-test-plugin\n\
+         version: 0.1.0\n\
+         description: Plugin whose action says its event\n\
+         actions[1]:\n\
+         \x20 - name: event\n\
+         \x20   script: actions/event.sh\n\
+         \x20   description: Say the event and the activity\n\
+         probes[0]:\n",
+    )
+    .unwrap();
+    std::fs::write(
+        plugin.join("actions/event.sh"),
+        "echo \"$TUMULT_CONTROL_EVENT:$TUMULT_CONTROL_ACTIVITY\"\n",
+    )
+    .unwrap();
+    env.set("TUMULT_PLUGIN_PATH", plugins.path());
+    let executor = policy::executor(&[]);
+    let identity = tumult_core::controls::ControlIdentity::of(
+        &tumult_core::controls::LifecycleEvent::BeforeActivity {
+            name: "kill-pod".into(),
+        },
+    );
+
+    let control = script_activity("event-test-plugin", "event", HashMap::new());
+    let outcome = executor.execute_control(&control, &identity);
+    assert!(outcome.success, "{:?}", outcome.error);
+    assert_eq!(outcome.output.as_deref(), Some("before_activity:kill-pod"));
+
+    let declared = HashMap::from([(
+        "control_event".to_string(),
+        serde_json::Value::String("after_experiment".into()),
+    )]);
+    let step = script_activity("event-test-plugin", "event", declared);
+    for outcome in [
+        executor.execute(&step),
+        executor.execute_control(&step, &identity),
+    ] {
+        assert!(!outcome.success);
+        assert!(outcome.output.is_none(), "{outcome:?}");
+        let error = outcome.error.unwrap();
+        assert!(
+            error.contains("TUMULT_CONTROL_EVENT") || error.contains("control"),
+            "{error}"
+        );
+    }
+}

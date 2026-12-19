@@ -1075,6 +1075,54 @@ fn a_place_is_judged_by_the_folders_that_are_there() {
     ));
 }
 
+/// A script or native step may not pass the arguments Tumult gives a
+/// control: they become the same variables in the script.
+#[test]
+fn a_step_that_passes_the_arguments_of_a_control_is_refused() {
+    let policy = ToolPolicy {
+        file: PolicyFile::default(),
+        source: None,
+        bundled: vec![],
+    };
+    // A script gets each argument in upper case: any case is the name.
+    for name in [
+        "control_event",
+        "control_activity",
+        "Control_Event",
+        "CONTROL_ACTIVITY",
+        "control_act\u{131}vity",
+    ] {
+        let arguments: HashMap<String, serde_json::Value> =
+            HashMap::from([(name.to_string(), serde_json::json!("before_experiment"))]);
+        let steps = [
+            Provider::Script {
+                plugin: "hooks".into(),
+                function: "notify".into(),
+                arguments: arguments.clone(),
+                timeout_s: None,
+            },
+            Provider::Native {
+                plugin: "tumult-http".into(),
+                function: "get".into(),
+                arguments: arguments.clone(),
+            },
+            Provider::Native {
+                plugin: "tumult-ssh".into(),
+                function: "execute".into(),
+                arguments,
+            },
+        ];
+        for step in steps {
+            assert_eq!(
+                judge(&policy, &step),
+                refused(Rule::ControlVariableSet),
+                "{name}: {step:?}"
+            );
+            assert!(sets_a_control_variable(&step), "{name}: {step:?}");
+        }
+    }
+}
+
 /// What is at the path is judged before it is opened: a socket, which no
 /// open can read, is not a file.
 #[cfg(unix)]

@@ -18,6 +18,10 @@ pub(super) const SSH_FUNCTION: &str = "execute";
 /// event, so an entry does not hold them.
 pub(super) const CONTROL_VARIABLES: [&str; 2] = ["TUMULT_CONTROL_EVENT", "TUMULT_CONTROL_ACTIVITY"];
 
+/// The arguments a `script` or `native` control gets from Tumult at each
+/// event; a script reads them as [`CONTROL_VARIABLES`].
+pub(super) const CONTROL_ARGUMENTS: [&str; 2] = ["control_event", "control_activity"];
+
 /// An image that a step starts.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Image {
@@ -52,7 +56,7 @@ pub enum Rule {
     ImageNotListed,
     /// A load tool that Tumult does not provide.
     LoadToolNotProvided,
-    /// A step that sets a variable only Tumult sets.
+    /// A step that sets a variable or an argument only Tumult sets.
     ControlVariableSet,
 }
 
@@ -81,8 +85,9 @@ impl std::fmt::Display for Rule {
                  policy",
             ),
             Self::ControlVariableSet => f.write_str(
-                "a step may not set TUMULT_CONTROL_EVENT or TUMULT_CONTROL_ACTIVITY; only Tumult \
-                 sets them, for a control",
+                "a step may not set TUMULT_CONTROL_EVENT or TUMULT_CONTROL_ACTIVITY, nor pass \
+                 the arguments control_event or control_activity; only Tumult sets them, for a \
+                 control",
             ),
             Self::LoadToolNotProvided => f.write_str(
                 "a load runs only with a load tool that Tumult provides (k6 or oha); see the \
@@ -152,6 +157,11 @@ impl ToolPolicy {
         facts: &dyn StepFacts,
         today: chrono::NaiveDate,
     ) -> Verdict {
+        // Only Tumult gives a control its event, apart from the step it
+        // judges: a step that sets it is refused, with an entry or not.
+        if sets_a_control_variable(provider) {
+            return Verdict::refused(Rule::ControlVariableSet);
+        }
         match provider {
             Provider::Process {
                 path,
@@ -198,11 +208,6 @@ impl ToolPolicy {
         env: &std::collections::HashMap<String, String>,
         today: chrono::NaiveDate,
     ) -> Verdict {
-        // Only Tumult sets the event of a control, apart from the step it
-        // judges: a step that sets it is refused, with an entry or not.
-        if names_a_control_variable(env) {
-            return Verdict::refused(Rule::ControlVariableSet);
-        }
         let env: std::collections::BTreeMap<&String, &String> = env.iter().collect();
         let names = |entry: &AllowedStep| {
             entry.program == path
@@ -275,15 +280,29 @@ impl ToolPolicy {
     }
 }
 
-/// Whether `provider` sets in its environment a variable that only Tumult
-/// sets: the event and the activity it gives a control. The judge refuses
-/// such a step, with an entry or not.
+/// Whether `provider` sets a value that only Tumult sets: the event and
+/// the activity it gives a control, in the environment of a `process`
+/// step or as an argument of a `script` or `native` step. The judge
+/// refuses such a step, with an entry or not.
 #[must_use]
 pub fn sets_a_control_variable(provider: &Provider) -> bool {
-    let Provider::Process { env, .. } = provider else {
-        return false;
-    };
-    names_a_control_variable(env)
+    match provider {
+        Provider::Process { env, .. } => names_a_control_variable(env),
+        Provider::Script { arguments, .. } | Provider::Native { arguments, .. } => {
+            arguments.keys().any(|key| is_a_control_argument(key))
+        }
+    }
+}
+
+/// Whether the argument `key` of a `script` or `native` step names a value
+/// that only Tumult gives a control. A script gets each argument in upper
+/// case, so any case of the name is one.
+#[must_use]
+pub fn is_a_control_argument(key: &str) -> bool {
+    let upper = key.to_uppercase();
+    CONTROL_ARGUMENTS
+        .iter()
+        .any(|name| name.to_uppercase() == upper)
 }
 
 /// Whether `env` names a variable that only Tumult sets.

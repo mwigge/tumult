@@ -16,6 +16,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use tokio_util::sync::CancellationToken;
+use tumult_core::controls::ControlIdentity;
 use tumult_core::runner::{ActivityExecutor, ActivityOutcome};
 use tumult_core::tool_policy::{ToolPolicy, ToolPolicyRecord, Verdict};
 use tumult_core::types::{Activity, Experiment, Provider};
@@ -172,16 +173,16 @@ impl ProviderExecutor {
     /// step runs in this process and cannot be ended from outside: it runs
     /// to its end.
     fn dispatch(&self, activity: &Activity, stop: Option<&CancellationToken>) -> ActivityOutcome {
-        self.dispatch_with(activity, stop, &[])
+        self.dispatch_with(activity, stop, None)
     }
 
-    /// [`Self::dispatch`], with `identity` added to the environment of a
-    /// `process` step after the judge: the event Tumult gives a control.
+    /// [`Self::dispatch`], with `identity`, the event Tumult gives a
+    /// control, added to the step after the judge.
     fn dispatch_with(
         &self,
         activity: &Activity,
         stop: Option<&CancellationToken>,
-        identity: &[(String, String)],
+        identity: Option<&ControlIdentity>,
     ) -> ActivityOutcome {
         let plugins = match &activity.provider {
             Provider::Script { .. } => policy::plugins_of(&self.policy),
@@ -209,15 +210,17 @@ impl ProviderExecutor {
             ),
             Verdict::Cleared { admin: None } => {}
         }
-        match &activity.provider {
+        let given = identity.map(|identity| identity.given_to(activity));
+        match &given.as_ref().unwrap_or(activity).provider {
             Provider::Process {
                 path,
                 arguments,
                 env,
                 timeout_s,
             } => {
-                let mut env = self.merged_process_env(env);
-                env.extend(identity.iter().cloned());
+                // The declared env, with the identity, wins over the
+                // injected env.
+                let env = self.merged_process_env(env);
                 execute_process(path, arguments, &env, timeout_s.as_ref(), stop)
             }
             Provider::Script {
@@ -345,12 +348,8 @@ impl ActivityExecutor for ProviderExecutor {
 
     /// The step of the control is judged as declared; a `process` step then
     /// gets the event in its environment.
-    fn execute_control(
-        &self,
-        activity: &Activity,
-        identity: &tumult_core::controls::ControlIdentity,
-    ) -> ActivityOutcome {
-        self.dispatch_with(activity, None, &identity.env())
+    fn execute_control(&self, activity: &Activity, identity: &ControlIdentity) -> ActivityOutcome {
+        self.dispatch_with(activity, None, Some(identity))
     }
 
     fn clear_plan(&self, experiment: &Experiment) -> Result<Option<ToolPolicyRecord>, String> {

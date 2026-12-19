@@ -201,7 +201,8 @@ A control has a `name` and a `provider`. The run calls it at each event:
 - A `script` or `native` control gets them as the arguments
   `control_event` and `control_activity`. A script reads them as
   `TUMULT_CONTROL_EVENT` and `TUMULT_CONTROL_ACTIVITY`.
-- A value the file sets for one of these names wins.
+- Only Tumult sets these values. A step or a control that sets one of
+  them is refused before it starts.
 - A control that fails is logged, and the run goes on.
 
 ## Tolerances
