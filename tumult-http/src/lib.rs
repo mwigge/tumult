@@ -128,15 +128,25 @@ async fn once(
         .map_err(|_| PAST_THE_TIMEOUT.to_string())?
 }
 
-/// The judge of `answer`, on the blocking pool: a rule on a body of up to
-/// [`BODY_READ_CAP`] bytes can take long, and the caller bounds the time.
+/// The judge of `answer`, on a thread of its own: its rules are bounded,
+/// but take up to a few tenths of a second. The caller bounds the wait. A
+/// thread of its own, not the blocking pool, so that a runtime which ends
+/// at the timeout does not wait for it and no pool of the service is held.
 async fn judged(
     call: &Arc<Call>,
     answer: request::Answer,
     attempts: u32,
 ) -> Result<String, String> {
     let call = Arc::clone(call);
-    tokio::task::spawn_blocking(move || call.judge(&answer, attempts))
+    let (sent, verdict) = tokio::sync::oneshot::channel();
+    std::thread::Builder::new()
+        .name("tumult-http-judge".into())
+        .spawn(move || {
+            // The caller may have gone at its timeout: nothing to do then.
+            let _ = sent.send(call.judge(&answer, attempts));
+        })
+        .map_err(|_| "the rules on the response could not run".to_string())?;
+    verdict
         .await
         .map_err(|_| "the rules on the response could not run".to_string())?
 }

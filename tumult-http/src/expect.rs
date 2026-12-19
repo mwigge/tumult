@@ -6,9 +6,6 @@ use tumult_plugin::native::{NativeArgs, NativeError};
 use crate::arguments::{text, Call, BODY_SHOWN_CAP};
 use crate::request::Answer;
 
-/// The longest regular expression `body_regex` takes, in bytes.
-const REGEX_CAP: usize = 1024;
-
 /// One status that passes: a number, or a class such as `2xx`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum StatusRule {
@@ -89,14 +86,16 @@ impl BodyRules {
     pub(crate) fn parse(args: &NativeArgs) -> Result<Self, NativeError> {
         let regex = text(args, "body_regex")?
             .map(|pattern| {
-                if pattern.len() > REGEX_CAP {
-                    return Err(NativeError::invalid_argument(
+                tumult_core::tool_policy::body_regex(&pattern).map_err(|_| {
+                    NativeError::invalid_argument(
                         "body_regex",
-                        format!("expected at most {REGEX_CAP} bytes"),
-                    ));
-                }
-                regex_lite::Regex::new(&pattern).map_err(|_| {
-                    NativeError::invalid_argument("body_regex", "not a valid regular expression")
+                        format!(
+                            "expected a regular expression of at most {} bytes that compiles \
+                             within {} bytes",
+                            tumult_core::tool_policy::BODY_REGEX_CAP,
+                            tumult_core::tool_policy::BODY_REGEX_SIZE
+                        ),
+                    )
                 })
             })
             .transpose()?;
@@ -128,6 +127,10 @@ impl BodyRules {
     }
 
     /// The rule the body does not pass, named; `None` when all pass.
+    /// `body_contains` and `json_pointer` read the body in time linear in
+    /// its length; `body_regex` sees only its first
+    /// [`BODY_REGEX_WINDOW`](tumult_core::tool_policy::BODY_REGEX_WINDOW)
+    /// bytes, as its time grows with the size of the pattern too.
     fn failed(&self, body: &[u8]) -> Option<&'static str> {
         let text = String::from_utf8_lossy(body);
         if self
@@ -137,10 +140,11 @@ impl BodyRules {
         {
             return Some("body_contains");
         }
+        let window = &body[..body.len().min(tumult_core::tool_policy::BODY_REGEX_WINDOW)];
         if self
             .regex
             .as_ref()
-            .is_some_and(|regex| !regex.is_match(&text))
+            .is_some_and(|regex| !regex.is_match(&String::from_utf8_lossy(window)))
         {
             return Some("body_regex");
         }

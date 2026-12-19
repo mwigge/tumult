@@ -12,7 +12,7 @@ tumult-plugin = { path = "../tumult-plugin" }
 reqwest = { workspace = true }
 # The URL is parsed once, as the client parses it.
 url = "2"
-tokio = { version = "1", features = ["rt", "net", "time", "macros"] }
+tokio = { version = "1", features = ["rt", "net", "time", "macros", "sync"] }
 serde_json = { workspace = true }
 regex-lite = { workspace = true }
 async-trait = { workspace = true }

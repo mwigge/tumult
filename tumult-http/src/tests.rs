@@ -453,8 +453,10 @@ fn a_status_rule_outside_http_or_an_empty_list_is_refused() {
 #[test]
 fn a_regex_is_at_most_its_cap_and_a_pointer_starts_with_a_slash() {
     let url = "http://127.0.0.1:9/";
-    let at_the_cap = "a".repeat(1024);
-    let past_the_cap = "a".repeat(1025);
+    // A class of one letter written many times compiles small: only the
+    // length of the text is at its cap.
+    let at_the_cap = format!("[{}]", "a".repeat(1022));
+    let past_the_cap = format!("[{}]", "a".repeat(1023));
 
     assert!(parsed(
         "check",
@@ -606,33 +608,116 @@ fn a_header_that_the_client_sets_is_refused() {
 
 /// The body rules run within the time of the step: a slow regular
 /// expression on a large body ends the step at its timeout.
+/// The reviewer's two patterns and the worst cases measured for the
+/// bound: nested counted repeats, alternations and long classes. Each is
+/// refused, or ends well within its bound on the largest body.
+const COSTLY_PATTERNS: [&str; 7] = [
+    "(?:(?:a?){300}){300}b",
+    "(?:a?){400}b",
+    "(?:(?:a?){6}){6}b",
+    "(?:a|aa|aaa|b){13}c",
+    "(?:[a-zA-Z0-9_]?){40}!",
+    "(?:a+?){52}b",
+    "(?:a?){17}(?:a?){17}b",
+];
+
 #[test]
-fn a_slow_body_rule_ends_at_the_timeout_of_the_step() {
+fn a_costly_body_regex_is_refused_or_ends_within_its_bound() {
     let body = "a".repeat(BODY_READ_CAP);
     let server = HttpStub::start(move |_| Reply::text(200, &body));
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
         .unwrap();
-    let started = Instant::now();
+    let mut slow = Vec::new();
+    for pattern in COSTLY_PATTERNS {
+        let started = Instant::now();
 
-    let failed = runtime.block_on(call(
-        "check",
-        serde_json::json!({
-            "url": server.url("/"),
-            "timeout_s": 1,
-            "body_regex": "(?:a?){400}b",
-        }),
-    ));
-    let took = started.elapsed();
-    // The rule may still run on its own thread: do not wait for it.
+        let failed = runtime.block_on(call(
+            "check",
+            serde_json::json!({"url": server.url("/"), "timeout_s": 30, "body_regex": pattern}),
+        ));
+        let took = started.elapsed();
+
+        let failed = failed.unwrap_err();
+        assert!(failed.contains("body_regex"), "{pattern}: {failed}");
+        if took > Duration::from_secs(2) {
+            slow.push(format!("{pattern}: {took:?}"));
+        }
+    }
+    // A rule that may still run is not waited for.
     runtime.shutdown_background();
+    assert!(slow.is_empty(), "{slow:?}");
+}
 
-    assert_eq!(
-        failed.unwrap_err(),
-        "the step did not end within its timeout_s"
-    );
-    assert!(took < Duration::from_secs(4), "{took:?}");
+/// A background step runs on a plain thread, with a runtime of its own
+/// that waits for its tasks when it ends: the step still returns at its
+/// timeout, whatever its body rule or its server does.
+#[test]
+fn a_check_on_a_plain_thread_returns_at_its_timeout() {
+    let body = "a".repeat(BODY_READ_CAP);
+    let costly = HttpStub::start(move |_| Reply::text(200, &body));
+    let slow = HttpStub::start(|_| Reply::text(200, "ok").after(Duration::from_secs(6)));
+    let cases = [
+        (costly.url("/"), "(?:a?){300}b"),
+        (costly.url("/"), "(?:a+?){52}b"),
+        (slow.url("/"), "ok"),
+    ];
+    for (url, pattern) in cases {
+        let (sent, said) = std::sync::mpsc::channel();
+        let started = Instant::now();
+        std::thread::spawn(move || {
+            let given =
+                args(serde_json::json!({"url": url, "timeout_s": 1, "body_regex": pattern}));
+            let result = tumult_core::sync_bridge::sync_await(run(
+                "check",
+                &given,
+                &cli(),
+                &Names::default(),
+            ));
+            let _ = sent.send(result.map_err(|error| error.to_string()));
+        });
+
+        let result = said
+            .recv_timeout(Duration::from_secs(20))
+            .unwrap_or_else(|_| panic!("{pattern}: the step did not return"));
+        let took = started.elapsed();
+
+        assert!(took < Duration::from_secs(3), "{pattern}: {took:?}");
+        let failed = result.unwrap_err();
+        assert!(
+            failed == PAST_THE_TIMEOUT
+                || failed.contains("body_regex")
+                || failed == "the request did not end within 1 s",
+            "{pattern}: {failed}"
+        );
+    }
+}
+
+/// On the CLI a name under a wildcard entry is judged at the connect: an
+/// address it resolves to on loopback or a metadata address is refused,
+/// and no request is sent.
+#[tokio::test]
+async fn on_the_cli_a_wildcard_name_at_loopback_or_metadata_is_refused_at_the_connect() {
+    let server = HttpStub::start(|_| Reply::text(200, "reached"));
+    let rules = HttpRules::new(&["*.lab.test".to_string()], Seat::Cli);
+    let names = Names::with(&[
+        ("loop.lab.test", &["127.0.0.1"]),
+        ("meta.lab.test", &["169.254.169.254"]),
+    ]);
+    for (name, rule) in [
+        ("loop.lab.test", HttpRule::LocalAddress),
+        ("meta.lab.test", HttpRule::MetadataAddress),
+    ] {
+        let url = format!("http://{name}:{}/", server.port());
+
+        let refused = call_with("check", serde_json::json!({"url": url}), &rules, &names)
+            .await
+            .unwrap_err();
+
+        assert_eq!(refused, rule.to_string(), "{name}");
+    }
+    assert!(server.requests().is_empty(), "a request was sent");
 }
 
 #[tokio::test]
