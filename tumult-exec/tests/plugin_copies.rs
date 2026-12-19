@@ -249,6 +249,7 @@ fn the_private_copy_is_for_its_owner_only_and_no_file_of_it_may_be_written() {
     let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
     assert_eq!(mode(&private), 0o700);
     let copy = private.join("0");
+    assert_eq!(mode(&copy), 0o700);
     assert!(copy.join("lib/validate.sh").is_file());
     let tree = tumult_plugin::tree::PluginTree::read(&copy).unwrap();
     for file in tree.files() {
