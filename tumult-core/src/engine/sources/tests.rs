@@ -94,6 +94,13 @@ fn a_service_reads_no_variable_the_operator_did_not_list() {
         "{said}"
     );
     assert!(!said.contains(VALUE), "{said}");
+    assert!(
+        said.contains(&SourceRule::VariableNotListed.to_string()),
+        "{said}"
+    );
+    assert!(SourceRule::VariableNotListed
+        .to_string()
+        .contains("env_names"));
     assert_eq!(SourcesError::Refused(refused).to_string(), said);
 }
 
@@ -261,6 +268,7 @@ fn a_fifo_a_folder_or_a_large_file_in_a_secret_folder_is_not_read() {
     assert_eq!(fifo, SourceRule::FileNotReadable);
     assert_eq!(folder, SourceRule::FileNotReadable);
     assert_eq!(large, SourceRule::FileNotReadable);
+    assert_eq!(crate::tool_policy::SECRET_FILE_CAP, 64 * 1024);
 }
 
 #[test]
@@ -343,6 +351,8 @@ fn a_placeholder_a_var_fills_or_an_escaped_one_holds_no_value_of_the_server() {
     let vars = HashMap::from([("config.zone".to_string(), "caller".to_string())]);
     assert!(misplaced_fields("run ${config.zone}", &argument("v"), &vars).is_empty());
     assert!(misplaced_fields("run $${config.zone}", &argument("v"), &no_vars()).is_empty());
+    // The escape copies all up to its first `}`, a placeholder in it too.
+    assert!(misplaced_fields("run $${${config.zone}}", &argument("v"), &no_vars()).is_empty());
 }
 
 #[test]

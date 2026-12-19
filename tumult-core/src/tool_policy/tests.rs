@@ -1244,3 +1244,13 @@ fn the_record_names_the_variables_or_the_files_a_run_read() {
         None
     );
 }
+
+#[test]
+fn a_listed_name_is_the_exact_name_of_a_variable() {
+    for name in ["ZONE", "_ZONE", "Z_1", "z"] {
+        assert!(is_a_variable_name(name), "{name}");
+    }
+    for name in ["", "1ZONE", "ZO-NE", "ZONE*", "ZO NE"] {
+        assert!(!is_a_variable_name(name), "{name}");
+    }
+}
