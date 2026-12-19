@@ -90,15 +90,24 @@ pub async fn run(
     let url = rules
         .judge_url(&call.url, call.carries)
         .map_err(|rule| NativeError::Failed(rule.to_string()))?;
-    if function == "wait_until" {
-        return wait_until(&call, &url, rules, resolver)
-            .await
-            .map_err(NativeError::Failed);
+    match function {
+        "wait_until" => wait_until(&call, &url, rules, resolver).await,
+        _ => once(&call, &url, rules, resolver).await,
     }
-    let answer = request::perform(&call, &url, rules, resolver)
+    .map_err(NativeError::Failed)
+}
+
+/// One request of `call`, judged.
+async fn once(
+    call: &Call,
+    url: &url::Url,
+    rules: &HttpRules,
+    resolver: &dyn Resolve,
+) -> Result<String, String> {
+    let answer = request::perform(call, url, rules, resolver)
         .await
-        .map_err(|failure| NativeError::Failed(failure.to_string()))?;
-    call.judge(&answer, 1).map_err(NativeError::Failed)
+        .map_err(|failure| failure.to_string())?;
+    call.judge(&answer, 1)
 }
 
 /// Repeat the check of `call` every interval until it passes, or fail with
