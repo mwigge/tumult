@@ -223,7 +223,7 @@ fn refuse_values_from_outside<S: BuildHasher>(
     let written = places_of(experiment);
     let places = places_of(&marked);
     // The fill changes no step but its texts: the places are the same.
-    if places.len() != written.len() || at.iter().any(|&at| at >= places.len()) {
+    if !places_line_up(written.len(), places.len(), at) {
         bail!("the steps are not where the experiment has them: nothing is written");
     }
     // The name the person typed may hold the value: the refusal names the
@@ -260,6 +260,13 @@ fn refuse_values_from_outside<S: BuildHasher>(
          in clear. Pass --store-values-in-clear to keep it there",
         keys.join(" and ")
     )
+}
+
+/// Whether the places `at`, picked among `written` steps, are in the
+/// `marked` steps of the same experiment: both passes hold as many steps,
+/// and each place is among them.
+pub(crate) fn places_line_up(written: usize, marked: usize, at: &[usize]) -> bool {
+    written == marked && at.iter().all(|&at| at < marked)
 }
 
 /// A step of an experiment, and the names that pick it.

@@ -64,3 +64,14 @@ fn a_write_leaves_the_text_and_no_temp_file() {
     assert_eq!(std::fs::read_to_string(&target).unwrap(), "new");
     assert!(!temp_beside(&target).exists());
 }
+
+/// The places of the steps line up only when both passes have as many
+/// steps and every place picked is there.
+#[test]
+fn the_places_line_up_only_when_both_passes_hold_them() {
+    use super::super::tools::places_line_up;
+    assert!(places_line_up(3, 3, &[0, 2]));
+    assert!(!places_line_up(3, 2, &[0]));
+    assert!(!places_line_up(3, 3, &[3]));
+    assert!(!places_line_up(2, 3, &[2]));
+}
