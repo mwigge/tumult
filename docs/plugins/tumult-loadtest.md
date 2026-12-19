@@ -77,6 +77,6 @@ method[3]:
 
 `k6_script` follows the rule of the load section:
 [where a k6 script may be](../guides/load-testing-guide.md#where-a-k6-script-may-be).
-The two bundled scripts, `examples/http-api.js` and
-`examples/grpc-service.js`, are allowed everywhere. Copy one to start your
-own.
+The two bundled scripts in `plugins/tumult-loadtest/examples/` are allowed
+everywhere. A step names one from the folder of the plugin, such as
+`k6_script: examples/http-api.js`. Copy one to start your own.
