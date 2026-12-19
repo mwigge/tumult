@@ -1363,6 +1363,13 @@ fn the_seat_of_a_policy_is_the_cli_only_for_the_reader_of_the_cli() {
         ToolPolicy::without_file().on_seat(Seat::Cli).seat(),
         Seat::Cli
     );
+    let dir = tempfile::tempdir().unwrap();
+    let mut env = tumult_test_utils::EnvGuard::lock();
+    env.set("HOME", dir.path());
+    env.remove(TEST_SYSTEM_POLICY_VARIABLE);
+    assert_eq!(ToolPolicy::load(&Reader::Cli).unwrap().seat(), Seat::Cli);
+    let service = Reader::Service { operator: None };
+    assert_eq!(ToolPolicy::load(&service).unwrap().seat(), Seat::Service);
 }
 
 // ── load scripts ───────────────────────────────────────────────
