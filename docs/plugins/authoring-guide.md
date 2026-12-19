@@ -142,10 +142,12 @@ as data, never as shell code:
 
 ## 4. Test it
 
-Put the folder in `./plugins/` next to your experiment and run `tumult`
-from there. See [where Tumult finds plugins](index.md#where-tumult-finds-script-plugins).
+Allow the folder in your tool policy, then run `tumult`. Allow it again
+after each change: a run refuses a plugin whose files changed. See
+[where Tumult finds plugins](index.md#where-tumult-finds-script-plugins).
 
 ```bash
+tumult tools allow-plugin plugins/tumult-nginx  # the admin allows the folder
 tumult discover --plugin tumult-nginx       # Tumult sees the plugin
 TUMULT_WORKER_PID=12345 sh plugins/tumult-nginx/actions/kill-worker.sh
 tumult init --plugin tumult-nginx           # experiment.toon that reads your first probe
@@ -162,8 +164,8 @@ and on the run page of Krönika:
 ## 5. Share it
 
 There is no central registry. Pack the folder as a `.tar.gz`, keep it in a
-git repository that people clone into `~/.tumult/plugins/`, or copy it
-into a container image next to `tumult`. Add a `README.md` that names the
+git repository that people clone, or copy it into a container image next
+to `tumult`. Each admin allows the folder with `tumult tools allow-plugin`. Add a `README.md` that names the
 arguments of each script.
 
 Tips:
@@ -183,8 +185,7 @@ A script in `actions/` or `probes/` loads the file from two folders up:
 . "$(dirname "$0")/../../lib/validate.sh"
 ```
 
-So a bundled plugin works only with the `lib` folder next to its own
-folder. To copy one, for example into `~/.tumult/plugins/`, copy `lib` into
-the same folder. Tumult does not list `lib` as a plugin, because it has no
-`plugin.toon`. Your own plugin can load the file in the same way, or keep
-its checks in its own folder, so that the folder works alone.
+A bundled plugin is in the binary with the `lib` folder, and a run
+copies both. A plugin an admin allows is its own folder only: a run can
+not load a file outside it. Keep the checks of your plugin in its own
+folder.

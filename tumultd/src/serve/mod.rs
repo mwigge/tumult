@@ -320,22 +320,30 @@ fn tool_policy_reader(flag: Option<std::path::PathBuf>) -> tumult_core::tool_pol
 /// Say at the start which tool policy the runs of the daemon use. A file
 /// that can not be taken refuses each run; the daemon still serves.
 fn announce_tool_policy(reader: &tumult_core::tool_policy::Reader) {
-    match tumult_core::tool_policy::ToolPolicy::load(reader) {
-        Ok(policy) => match (policy.path(), policy.digest()) {
-            (Some(path), Some(digest)) => tracing::info!(
-                name: "tool_policy.loaded",
-                { tool_policy.path = %path.display(), tool_policy.digest = %digest },
-                "runs use the tools Tumult provides and the entries of this policy file"
-            ),
-            _ => tracing::info!(
-                name: "tool_policy.none",
-                "no tool policy file; runs use only the tools Tumult provides"
-            ),
-        },
-        Err(error) => tracing::error!(
-            name: "tool_policy.not_taken",
-            { error.message = %error },
-            "the tool policy file was not taken; every run is refused until it is fixed"
+    if let Some(warning) = tumult_plugin::discovery::plugin_path_warning() {
+        tracing::warn!(name: "tool_policy.plugin_path", { warning = %warning }, "a variable is no longer read");
+    }
+    tumult_exec::list_plugins_under(reader.clone());
+    let policy = match tumult_core::tool_policy::ToolPolicy::load(reader) {
+        Ok(policy) => policy,
+        Err(error) => {
+            tracing::error!(
+                name: "tool_policy.not_taken",
+                { error.message = %error },
+                "the tool policy file was not taken; every run is refused until it is fixed"
+            );
+            return;
+        }
+    };
+    match (policy.path(), policy.digest()) {
+        (Some(path), Some(digest)) => tracing::info!(
+            name: "tool_policy.loaded",
+            { tool_policy.path = %path.display(), tool_policy.digest = %digest },
+            "runs use the tools Tumult provides and the entries of this policy file"
+        ),
+        _ => tracing::info!(
+            name: "tool_policy.none",
+            "no tool policy file; runs use only the tools Tumult provides"
         ),
     }
 }
@@ -762,10 +770,10 @@ fn run_check(reader: tumult_core::tool_policy::Reader) -> tumult_ingest::runs::R
             tracing::warn!(
                 name: "runs.plugin_discovery.warning",
                 { warning = %warning },
-                "plugin discovery skipped a path or a manifest"
+                "a script plugin was left out"
             );
         }
-        tumult_exec::check::check_experiment(experiment, vars, &discovery.plugins)
+        tumult_exec::check::check_experiment(experiment, vars, &discovery)
             .map_err(|e| e.to_string())
     })
 }

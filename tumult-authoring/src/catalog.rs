@@ -1,7 +1,7 @@
 //! Fault catalog derived from the live plugin catalog.
 //!
-//! The catalog is built from [`tumult_plugin::discovery::discover_all_plugins`]
-//! so it never drifts from the shipped plugins. Each discovered plugin's
+//! The catalog is built from [`tumult_plugin::discovery::listed`], the script
+//! plugins that may run, so it never drifts from the shipped plugins. Each discovered plugin's
 //! actions and probes are grouped into a fault [`Domain`] via a small curated
 //! `plugin -> domain` map (unknown plugins fall into [`Domain::Other`]).
 //!
@@ -13,12 +13,9 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use tumult_plugin::discovery::{
-    discover_all_report, discover_report_with_config, DiscoveredPlugin, DiscoveryError,
-    PluginDiscoveryConfig,
-};
+use tumult_plugin::discovery::{listed, DiscoveredPlugin};
 
-use crate::script_args::{read_script_arguments, ScriptArgument};
+use crate::script_args::{script_arguments, ScriptArgument};
 
 /// A fault domain groups related plugins (Network, Database, …). The name is
 /// stable and used verbatim in the CLI picker and the MCP catalog tool.
@@ -146,10 +143,26 @@ pub struct CatalogDomain {
     pub actions: Vec<CatalogAction>,
 }
 
-/// The full fault catalog: domains, each with their actions.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// The full fault catalog: domains, each with their actions, and the
+/// script plugins they come from.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FaultCatalog {
     pub domains: Vec<CatalogDomain>,
+    /// Each script plugin of the catalog: where it comes from and the
+    /// digest of its tree.
+    #[serde(default)]
+    pub plugins: Vec<CatalogPlugin>,
+}
+
+/// A script plugin of the catalog.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CatalogPlugin {
+    pub name: String,
+    /// `bundled`, or `admin folder`; the CLI adds the folder:
+    /// `admin folder <folder>`.
+    pub origin: String,
+    /// The SHA-256 of its tree, as 64 hex digits.
+    pub tree_sha256: String,
 }
 
 impl FaultCatalog {
@@ -178,30 +191,12 @@ impl FaultCatalog {
     }
 }
 
-/// Build the fault catalog from the live plugin discovery paths (cwd-relative
-/// `./plugins`, `~/.tumult/plugins`, and `TUMULT_PLUGIN_PATH`).
-///
-/// # Errors
-///
-/// Returns [`DiscoveryError`] if a plugin directory cannot be read or a
-/// manifest is malformed.
-pub fn build_catalog() -> Result<FaultCatalog, DiscoveryError> {
-    Ok(catalog_from_plugins(&discover_all_report().plugins))
-}
-
-/// Build the fault catalog using an explicit discovery config. Used by tests
-/// and callers that know exactly where the shipped `plugins/` directory lives.
-///
-/// # Errors
-///
-/// Returns [`DiscoveryError`] if a plugin directory cannot be read or a
-/// manifest is malformed.
-pub fn build_catalog_with_config(
-    config: &PluginDiscoveryConfig,
-) -> Result<FaultCatalog, DiscoveryError> {
-    Ok(catalog_from_plugins(
-        &discover_report_with_config(config).plugins,
-    ))
+/// Build the fault catalog from the script plugins that may run in this
+/// process: the bundled ones and those of the admin folders of its tool
+/// policy.
+#[must_use]
+pub fn build_catalog() -> FaultCatalog {
+    catalog_from_plugins(&listed().plugins)
 }
 
 /// The fault catalog of `plugins`: each action and probe with the arguments
@@ -250,7 +245,15 @@ pub fn catalog_from_plugins(plugins: &[DiscoveredPlugin]) -> FaultCatalog {
         })
         .collect();
 
-    FaultCatalog { domains }
+    let plugins = plugins
+        .iter()
+        .map(|plugin| CatalogPlugin {
+            name: plugin.manifest.name.clone(),
+            origin: plugin.origin.to_string(),
+            tree_sha256: plugin.digest.clone(),
+        })
+        .collect();
+    FaultCatalog { domains, plugins }
 }
 
 /// Stable ordering weight for a domain, so catalog output is deterministic.
@@ -286,25 +289,25 @@ fn domain_from_order(order: i32) -> Domain {
     }
 }
 
-/// The arguments the script `script` of `plugin` reads. A script that
-/// cannot be read lists none, and a warning names it.
+/// The arguments the script `script` of `plugin` reads, from the tree of
+/// the plugin as it was read. A script that is not in the tree, or is not
+/// text, lists none, and a warning names it.
 fn script_args(plugin: &DiscoveredPlugin, script: &Path) -> Vec<CatalogArg> {
-    let path = plugin.root.join(script);
-    match read_script_arguments(&path) {
-        Ok(arguments) => arguments.into_iter().map(CatalogArg::from).collect(),
-        Err(e) => {
-            tracing::warn!(
-                name: "authoring.catalog.script.read_failed",
-                {
-                    plugin = %plugin.manifest.name,
-                    file.path = %path.display(),
-                    error.message = %e,
-                },
-                "the script could not be read, so the catalog lists no argument for it"
-            );
-            Vec::new()
-        }
-    }
+    let Some(text) = plugin.text_of(script) else {
+        tracing::warn!(
+            name: "authoring.catalog.script.read_failed",
+            {
+                plugin = %plugin.manifest.name,
+                file.path = %script.display(),
+            },
+            "the script is not in the tree of the plugin, so the catalog lists no argument for it"
+        );
+        return Vec::new();
+    };
+    script_arguments(text)
+        .into_iter()
+        .map(CatalogArg::from)
+        .collect()
 }
 
 #[cfg(test)]
@@ -321,22 +324,28 @@ mod tests {
         assert_eq!(domain_for("some-third-party"), Domain::Other);
     }
 
-    /// A network plugin in `root` with one action and one probe. The probe
-    /// names a script that is not there.
-    fn network_plugin(root: &Path) -> DiscoveredPlugin {
+    /// A network plugin with one action and one probe. The probe names a
+    /// script that is not in its tree.
+    fn network_plugin() -> DiscoveredPlugin {
         use std::path::PathBuf;
         use tumult_plugin::manifest::{ScriptAction, ScriptProbe};
+        use tumult_plugin::tree::{PluginTree, TreeFile};
         use tumult_plugin::ScriptPluginManifest;
 
-        std::fs::create_dir_all(root.join("actions")).unwrap();
-        std::fs::write(
-            root.join("actions/add-latency.sh"),
-            "#   TUMULT_DELAY_MS - Latency in milliseconds\n\
-             D=\"${TUMULT_DELAY_MS:?required}\"\n",
-        )
-        .unwrap();
+        let tree = PluginTree::from_files(
+            vec![TreeFile {
+                path: "actions/add-latency.sh".into(),
+                executable: true,
+                bytes: b"#   TUMULT_DELAY_MS - Latency in milliseconds\n\
+                         D=\"${TUMULT_DELAY_MS:?required}\"\n"
+                    .to_vec(),
+            }],
+            "",
+        );
         DiscoveredPlugin {
-            root: root.to_path_buf(),
+            origin: tumult_plugin::discovery::PluginOrigin::Bundled,
+            digest: tree.digest(),
+            tree: std::sync::Arc::new(tree),
             manifest: ScriptPluginManifest {
                 name: "tumult-network".into(),
                 version: "0.1.0".into(),
@@ -357,9 +366,7 @@ mod tests {
 
     #[test]
     fn the_catalog_groups_by_domain_and_lists_what_each_script_reads() {
-        let dir = tempfile::tempdir().unwrap();
-
-        let catalog = catalog_from_plugins(&[network_plugin(dir.path())]);
+        let catalog = catalog_from_plugins(&[network_plugin()]);
 
         assert_eq!(catalog.domains.len(), 1);
         assert_eq!(catalog.domains[0].domain, Domain::Network);
@@ -378,9 +385,7 @@ mod tests {
 
     #[test]
     fn an_entry_whose_script_cannot_be_read_lists_no_argument() {
-        let dir = tempfile::tempdir().unwrap();
-
-        let catalog = catalog_from_plugins(&[network_plugin(dir.path())]);
+        let catalog = catalog_from_plugins(&[network_plugin()]);
 
         let ping = catalog.find("tumult-network", "ping-latency").unwrap();
         assert_eq!(ping.kind, ActionKind::Probe);

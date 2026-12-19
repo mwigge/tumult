@@ -22,16 +22,11 @@ assignments:
     criticality: {pg-failover: critical}
 ";
 
-/// Points plugin discovery at the workspace's real `plugins/` directory,
-/// where every catalog action lives, for as long as the guard is held.
+/// Holds the process-wide environment lock while a test reads the fault
+/// catalog, which holds the bundled plugins, where every catalog action
+/// lives.
 pub fn point_discovery_at_workspace_plugins() -> EnvGuard {
-    let plugins = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../plugins")
-        .canonicalize()
-        .expect("workspace plugins directory");
-    let mut env = EnvGuard::lock();
-    env.set("TUMULT_PLUGIN_PATH", plugins);
-    env
+    EnvGuard::lock()
 }
 
 pub fn now_ns() -> i64 {

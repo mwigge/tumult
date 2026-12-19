@@ -757,7 +757,7 @@ fn with_tool(tool: LoadTool, thresholds: &[(&str, f64)]) -> Experiment {
 /// with the reason the runner gives, which it asks of the same function.
 #[test]
 fn a_load_tool_without_an_adapter_is_refused_with_the_reason_of_the_runner() {
-    let policy = crate::tool_policy::ToolPolicy::without_file(Vec::new());
+    let policy = crate::tool_policy::ToolPolicy::without_file();
     let Err(runner_reason) = crate::runner::load_executor_for(&LoadTool::Jmeter, &policy) else {
         panic!("jmeter has no adapter");
     };

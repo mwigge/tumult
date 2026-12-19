@@ -44,7 +44,6 @@ fn program(workspace: &Path, home: &Path, lake: &Path, env: &[(&str, &str)]) -> 
         .current_dir(workspace)
         .env("HOME", home)
         .env("TUMULT_LAKE_PATH", lake)
-        .env("TUMULT_PLUGIN_PATH", home.join("plugins"))
         .env(
             "TUMULT_TOOL_POLICY",
             admin_of(home).join(".tumult").join("tools.toon"),
@@ -63,6 +62,7 @@ fn program(workspace: &Path, home: &Path, lake: &Path, env: &[(&str, &str)]) -> 
         "TUMULT_DAEMON_TOKEN",
         "OTEL_EXPORTER_OTLP_ENDPOINT",
         "RUST_LOG",
+        "TUMULT_PLUGIN_PATH",
     ] {
         command.env_remove(setting);
     }

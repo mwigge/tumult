@@ -366,7 +366,35 @@ impl PolicyFile {
         }
         let file: Self = toon_format::decode_default(text).map_err(|error| error.to_string())?;
         file.check()?;
+        file.check_plugin_folders(text)?;
         Ok(file)
+    }
+
+    /// Refuse an `allow_plugins` folder that is not absolute, with the line
+    /// of `text` that names it: a relative folder would depend on the
+    /// working folder of a run.
+    fn check_plugin_folders(&self, text: &str) -> Result<(), String> {
+        let Some(relative) = self
+            .allow_plugins
+            .iter()
+            .find(|plugin| !plugin.folder.is_absolute())
+        else {
+            return Ok(());
+        };
+        let folder = relative.folder.display().to_string();
+        let line = text
+            .lines()
+            .position(|line| {
+                line.trim_start()
+                    .trim_start_matches("- ")
+                    .strip_prefix("folder:")
+                    .is_some_and(|value| value.trim().trim_matches('"') == folder)
+            })
+            .map_or(0, |index| index + 1);
+        Err(format!(
+            "line {line}: the plugin folder {folder} is not an absolute path; allow_plugins \
+             names each folder from the root"
+        ))
     }
 
     /// The file as TOON, as [`PolicyFile::from_bytes`] reads it.

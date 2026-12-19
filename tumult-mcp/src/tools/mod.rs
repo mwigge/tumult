@@ -132,8 +132,6 @@ mod cap_text_tests {
 
 #[cfg(test)]
 pub(crate) mod test_support {
-    const PLUGIN_PATH_ENV: &str = "TUMULT_PLUGIN_PATH";
-
     /// The tool policy of the admin of a test: an exact entry for each
     /// `process` step and SSH command of the experiment and game day files
     /// in `folder`, as they are now.
@@ -153,21 +151,61 @@ pub(crate) mod test_support {
         let policy = match path.parent().filter(|_| path.is_file()) {
             Some(folder) => tools_in(folder),
             None => Ok(std::sync::Arc::new(
-                tumult_core::tool_policy::ToolPolicy::without_file(Vec::new()),
+                tumult_core::tool_policy::ToolPolicy::without_file(),
             )),
         };
         Box::leak(Box::new(policy))
     }
 
-    /// Point plugin discovery at `path` for the life of the returned guard.
+    /// The process-wide environment lock, while the listings of the
+    /// process show the bundled plugins and the plugin folders of a test.
+    /// The listings show the bundled plugins only again when it drops.
+    pub(crate) struct PluginsGuard {
+        env: tumult_test_utils::EnvGuard,
+    }
+
+    impl std::ops::Deref for PluginsGuard {
+        type Target = tumult_test_utils::EnvGuard;
+
+        fn deref(&self) -> &Self::Target {
+            &self.env
+        }
+    }
+
+    impl std::ops::DerefMut for PluginsGuard {
+        fn deref_mut(&mut self) -> &mut Self::Target {
+            &mut self.env
+        }
+    }
+
+    impl Drop for PluginsGuard {
+        fn drop(&mut self) {
+            tumult_plugin::discovery::set_listed_admin_folders(Vec::new());
+        }
+    }
+
+    /// Let the listings show each plugin folder in `path`, as an admin
+    /// allows it with its digest now, for the life of the returned guard.
     ///
     /// The guard is the process-wide environment lock, so a test that changes
     /// more variables does it through the returned guard instead of taking a
     /// second one.
-    pub(crate) fn plugin_path_guard(path: &std::path::Path) -> tumult_test_utils::EnvGuard {
-        let mut env = tumult_test_utils::EnvGuard::lock();
-        env.set(PLUGIN_PATH_ENV, path);
-        env
+    pub(crate) fn plugin_path_guard(path: &std::path::Path) -> PluginsGuard {
+        let env = tumult_test_utils::EnvGuard::lock();
+        let admin = if path.is_dir() {
+            tumult_test_utils::plugin_folders_in(path)
+                .into_iter()
+                .map(|folder| {
+                    let digest = tumult_plugin::tree::folder_digest(&folder)
+                        .expect("the digest of a plugin folder");
+                    (folder, digest)
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
+        tumult_plugin::discovery::set_listed_admin_folders(admin);
+        PluginsGuard { env }
     }
 
     /// Point plugin discovery at a catalog written into `dir`, one script
@@ -176,7 +214,7 @@ pub(crate) mod test_support {
     pub(crate) fn catalog_guard(
         dir: &std::path::Path,
         plugins: &[(&str, &[&str])],
-    ) -> tumult_test_utils::EnvGuard {
+    ) -> PluginsGuard {
         let catalog = dir.join("catalog");
         for (name, actions) in plugins {
             let manifest = tumult_plugin::manifest::ScriptPluginManifest {
@@ -334,12 +372,21 @@ pub(crate) mod test_support {
         path
     }
 
-    /// The workspace's real `plugins/` directory (the live fault catalog).
-    pub(crate) fn workspace_plugins_dir() -> std::path::PathBuf {
-        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../plugins")
-            .canonicalize()
-            .unwrap()
+    /// Change the plugin `name` of the catalog of [`catalog_guard`] in
+    /// `dir` after the admin allowed it: the listings leave it out.
+    pub(crate) fn change_after_it_was_allowed(dir: &std::path::Path, name: &str) {
+        let manifest = dir.join("catalog").join(name).join("plugin.toon");
+        let mut text = std::fs::read_to_string(&manifest).unwrap();
+        text.push('\n');
+        std::fs::write(manifest, text).unwrap();
+    }
+
+    /// The process-wide environment lock, while the listings show the
+    /// bundled plugins only.
+    pub(crate) fn bundled_only_guard() -> PluginsGuard {
+        let env = tumult_test_utils::EnvGuard::lock();
+        tumult_plugin::discovery::set_listed_admin_folders(Vec::new());
+        PluginsGuard { env }
     }
 
     /// Write a minimal valid experiment TOON file into `dir` and return its path.

@@ -1,0 +1,126 @@
+//! The private copy of the script plugins of one run.
+//!
+//! Each plugin tree a run uses was read once, and its digest checked. The
+//! run writes those same bytes to a folder of its own, in the temp folder
+//! of the system and never in the working folder: only its owner may use
+//! the folder, and no file in it may be written. Every step runs from the
+//! copy, so a change to the source during the run does nothing. Before
+//! each step the copy is read again and its digest checked. The folder is
+//! removed when the executor of the run is dropped: after the run, a
+//! failed run, an aborted run and a refused run.
+//!
+//! What stays open: a process of the same user can still change the
+//! private folder between the check of a step and the start of its script.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
+
+use tumult_plugin::discovery::DiscoveredPlugin;
+use tumult_plugin::tree::PluginTree;
+
+/// The private copy of the plugins of one run.
+#[derive(Default)]
+pub(crate) struct RunCopies {
+    inner: Mutex<Copies>,
+}
+
+#[derive(Default)]
+struct Copies {
+    /// The private folder of the run, made with the first copy.
+    folder: Option<tempfile::TempDir>,
+    /// For each plugin name: the folder of its tree and its plugin root.
+    made: HashMap<String, (PathBuf, PathBuf)>,
+}
+
+impl RunCopies {
+    /// The folder of `plugin` in the private copy of the run: written the
+    /// first time from the bytes that were checked, then read again and
+    /// checked against the digest of the plugin each time.
+    ///
+    /// # Errors
+    ///
+    /// Returns why the copy can not be made, or that it changed.
+    pub(crate) fn root_of(&self, plugin: &DiscoveredPlugin) -> Result<PathBuf, String> {
+        let mut copies = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
+        let name = &plugin.manifest.name;
+        let (tree, root) = if let Some(made) = copies.made.get(name) {
+            made.clone()
+        } else {
+            let made = copies.write(plugin).map_err(|error| {
+                format!("the private copy of the plugin '{name}' could not be made: {error}")
+            })?;
+            copies.made.insert(name.clone(), made.clone());
+            made
+        };
+        check_copy(&tree, plugin)?;
+        Ok(root)
+    }
+}
+
+impl Copies {
+    /// Write the tree of `plugin` into a new folder of the private folder,
+    /// and return that folder and the plugin root in it.
+    fn write(&mut self, plugin: &DiscoveredPlugin) -> std::io::Result<(PathBuf, PathBuf)> {
+        if self.folder.is_none() {
+            // The temp folder of the system, never the working folder, made
+            // for its owner only.
+            let mut builder = tempfile::Builder::new();
+            builder.prefix("tumult-run-plugins-");
+            #[cfg(unix)]
+            builder.permissions(std::os::unix::fs::PermissionsExt::from_mode(0o700));
+            self.folder = Some(builder.tempdir()?);
+        }
+        // Two folders deeper than the copy itself: a script that climbs
+        // out of its plugin folder with `..`, as the bundled scripts climb
+        // to the shared `lib`, stays in the private folder of the run.
+        let folder = self
+            .folder
+            .as_ref()
+            .map(|folder| {
+                folder
+                    .path()
+                    .join(self.made.len().to_string())
+                    .join("plugin")
+                    .join("tree")
+            })
+            .ok_or_else(|| std::io::Error::other("no private folder"))?;
+        let root = plugin.tree.write_into(&folder)?;
+        Ok((folder, root))
+    }
+}
+
+/// Why the copy of the plugin `name` can not be read. The error names the
+/// private folder; a caller of the daemon or MCP gets the name of the
+/// plugin, and the log of the service gets the path.
+fn unreadable_copy(name: &str, error: &tumult_plugin::tree::TreeError) -> String {
+    let full = format!("the private copy of the plugin '{name}': {error}");
+    if tumult_plugin::discovery::host_paths_shown() {
+        return full;
+    }
+    tracing::warn!(
+        target: tumult_core::tool_policy::SERVICE_ONLY,
+        plugin = %name,
+        reason = %full,
+        "the private copy of a plugin can not be read"
+    );
+    format!(
+        "the private copy of the plugin '{name}' changed during the run; the log of the service \
+         says how"
+    )
+}
+
+/// Read the copy of `plugin` in `tree` again and check its digest.
+fn check_copy(tree: &Path, plugin: &DiscoveredPlugin) -> Result<(), String> {
+    let name = &plugin.manifest.name;
+    let read = PluginTree::read(tree).map_err(|error| unreadable_copy(name, &error))?;
+    let digest = read.digest();
+    if digest != plugin.digest {
+        return Err(format!(
+            "the private copy of the plugin '{name}' changed during the run: it was {}, it is \
+             now {digest}",
+            plugin.digest
+        ));
+    }
+    Ok(())
+}

@@ -9,7 +9,7 @@ use std::path::Path;
 use tumult_graph::{AvailableAction, TestedFaults};
 use tumult_lake::{AnalyticsError, AnalyticsStore, QueryRow, RunVerdict};
 use tumult_plugin::catalog::FaultCatalog;
-use tumult_plugin::discovery::{discover_all_report, plugin_search_paths, DiscoveredPlugin};
+use tumult_plugin::discovery::{listed, DiscoveredPlugin};
 
 use crate::error::RecommendError;
 
@@ -103,13 +103,9 @@ pub(crate) fn read_findings(path: &Path, now_ns: i64) -> Result<Findings, Recomm
     let store = AnalyticsStore::open_read_only(path).map_err(store_error)?;
     let runs = stored_runs(&store).map_err(store_error)?;
     let tested = tumult_query::tested_faults(&store).map_err(store_error)?;
-    let discovery = discover_all_report();
+    let discovery = listed();
     let scripts = discovery.plugins.clone();
-    let catalog = FaultCatalog::new(
-        discovery,
-        plugin_search_paths(),
-        tumult_exec::native_registry(),
-    );
+    let catalog = FaultCatalog::new(discovery, tumult_exec::native_registry());
     let (failing, stale) = experiment_findings(&runs, now_ns);
     Ok(Findings {
         runs: runs.len(),

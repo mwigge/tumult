@@ -14,17 +14,23 @@ use tumult_plugin::manifest::{ScriptAction, ScriptPluginManifest};
 
 const DAY_NS: i64 = 86_400 * 1_000_000_000;
 
-/// `tumult` with `args` in `dir`: a home of its own, the plugin catalog of
-/// `dir/plugins` only, and no variable of the machine that changes the run.
+/// `tumult` with `args` in `dir`: a home of its own, the bundled plugins
+/// and the plugin folders in `dir/plugins`, which the admin allows as they
+/// are now, and no variable of the machine that changes the run.
 fn tumult(dir: &Path, args: &[&str]) -> Output {
     // The admin of the test allows the process steps of a draft it checks.
     tumult_test_utils::allow_steps_named_by(dir, dir, args);
+    if dir.join("plugins").is_dir() {
+        let folders = tumult_test_utils::plugin_folders_in(&dir.join("plugins"));
+        let folders: Vec<&Path> = folders.iter().map(std::path::PathBuf::as_path).collect();
+        tumult_test_utils::allow_plugin_folders(dir, &folders);
+    }
     Command::new(env!("CARGO_BIN_EXE_tumult"))
         .args(args)
         .current_dir(dir)
         .env("HOME", dir)
         .env("TUMULT_LAKE_PATH", dir.join("default-lake.duckdb"))
-        .env("TUMULT_PLUGIN_PATH", dir.join("plugins"))
+        .env_remove("TUMULT_PLUGIN_PATH")
         .env_remove("TUMULT_ANALYTICS_PATH")
         .env_remove("TUMULT_DAEMON_URL")
         .env_remove("RUST_LOG")

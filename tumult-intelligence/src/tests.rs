@@ -197,15 +197,19 @@ fn an_unknown_ending_neither_passes_nor_fails_an_experiment() {
     assert!(stale.is_empty(), "{stale:?}");
 }
 
-/// A script plugin `name` in `root`: one script per `(action, text)`.
+/// A script plugin `name` in `root`: one script per `(action, text)`,
+/// read as an admin plugin is read.
 fn script_plugin(root: &Path, name: &str, actions: &[(&str, &str)]) -> DiscoveredPlugin {
     let folder = root.join(name);
     std::fs::create_dir_all(&folder).unwrap();
     for (action, text) in actions {
         std::fs::write(folder.join(format!("{action}.sh")), text).unwrap();
     }
+    let tree = tumult_plugin::tree::PluginTree::read(&folder).unwrap();
     DiscoveredPlugin {
-        root: folder,
+        origin: tumult_plugin::discovery::PluginOrigin::Admin { folder },
+        digest: tree.digest(),
+        tree: std::sync::Arc::new(tree),
         manifest: ScriptPluginManifest {
             name: name.to_string(),
             version: "0.0.1".to_string(),
@@ -220,6 +224,23 @@ fn script_plugin(root: &Path, name: &str, actions: &[(&str, &str)]) -> Discovere
                 .collect(),
             probes: vec![],
         },
+    }
+}
+
+/// `plugin` with no file `file` in its tree.
+fn without(plugin: DiscoveredPlugin, file: &str) -> DiscoveredPlugin {
+    let files = plugin
+        .tree
+        .files()
+        .iter()
+        .filter(|kept| kept.path != file)
+        .cloned()
+        .collect();
+    let tree = tumult_plugin::tree::PluginTree::from_files(files, "");
+    DiscoveredPlugin {
+        digest: tree.digest(),
+        tree: std::sync::Arc::new(tree),
+        ..plugin
     }
 }
 
@@ -277,8 +298,10 @@ fn the_next_step_of_a_gap_names_the_arguments_its_script_reads() {
         )],
     );
     let nothing = script_plugin(root.path(), "nothing", &[("go", "true\n")]);
-    let unreadable = script_plugin(root.path(), "unreadable", &[("go", "true\n")]);
-    std::fs::remove_file(unreadable.root.join("go.sh")).unwrap();
+    let unreadable = without(
+        script_plugin(root.path(), "unreadable", &[("go", "true\n")]),
+        "go.sh",
+    );
     let native = Gap {
         plugin: "tumult-kubernetes".to_string(),
         actions: vec!["delete_pod".to_string()],
@@ -398,12 +421,14 @@ fn a_draft_leaves_out_a_rollback_its_plugin_does_not_list() {
 #[test]
 fn a_rollback_whose_script_cannot_be_read_leaves_the_draft_out_and_says_why() {
     let root = tempfile::tempdir().unwrap();
-    let network = script_plugin(
-        root.path(),
-        "tumult-network",
-        &[("add-latency", "true\n"), ("reset-tc", "true\n")],
+    let network = without(
+        script_plugin(
+            root.path(),
+            "tumult-network",
+            &[("add-latency", "true\n"), ("reset-tc", "true\n")],
+        ),
+        "reset-tc.sh",
     );
-    std::fs::remove_file(network.root.join("reset-tc.sh")).unwrap();
 
     let advice = advice_of(vec![gap_of(&network)]);
 
@@ -459,9 +484,8 @@ fn the_gaps_hold_the_untested_faults_of_script_and_native_plugins() {
     let catalog = FaultCatalog::new(
         DiscoveryReport {
             plugins: vec![script.clone()],
-            warnings: vec![],
+            ..DiscoveryReport::default()
         },
-        vec![root.path().to_path_buf()],
         tumult_exec::native_registry(),
     );
     let tested = TestedFaults::from_fault_ids([plugin_fault_id("aaa-script", "two")]);
@@ -621,4 +645,25 @@ rollbacks[1]:
       pattern: "ready"
 "#
     .to_string()
+}
+
+#[test]
+fn the_plugin_catalog_of_the_agent_names_each_bundled_plugin_with_its_steps() {
+    let catalog = crate::report::plugin_catalog();
+
+    for plugin in tumult_plugin::discovery::bundled().plugins {
+        let manifest = &plugin.manifest;
+        assert!(
+            catalog.contains(&format!("plugin: {}\n", manifest.name)),
+            "{catalog}"
+        );
+        for action in &manifest.actions {
+            assert!(
+                catalog.contains(&format!("    - {}: {}\n", action.name, action.description)),
+                "{catalog}"
+            );
+        }
+    }
+    assert!(catalog.contains("  actions:\n"), "{catalog}");
+    assert!(catalog.contains("  probes:\n"), "{catalog}");
 }

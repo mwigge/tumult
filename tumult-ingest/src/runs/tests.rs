@@ -2097,7 +2097,7 @@ async fn a_stored_run_whose_load_can_no_longer_run_is_still_rolled_back() {
 }
 
 /// The script plugin `lab-target` in the folder `plugins` of `dir`. The
-/// script of its action `vanish` is not there.
+/// script of its action `vanish` is not there. Its folder.
 fn plugin_without_its_script(dir: &std::path::Path) -> PathBuf {
     let plugins = dir.join("plugins");
     let folder = plugins.join("lab-target");
@@ -2109,15 +2109,15 @@ fn plugin_without_its_script(dir: &std::path::Path) -> PathBuf {
          description: a script that is not there\nprobes[0]:\n",
     )
     .unwrap();
-    let found = tumult_plugin::discovery::discover_plugins_in_dir(&plugins);
-    assert!(found.warnings.is_empty(), "{:?}", found.warnings);
-    plugins
+    folder
 }
 
-/// The check of the daemon, with the script plugins of `plugins` only.
-fn real_check(plugins: PathBuf) -> RunCheck {
+/// The check of the daemon, with the bundled plugins and the plugin of the
+/// admin folder `folder`, as it is now.
+fn real_check(folder: PathBuf) -> RunCheck {
     Arc::new(move |experiment, vars| {
-        let found = tumult_plugin::discovery::discover_plugins_in_dir(&plugins).plugins;
+        let digest = tumult_plugin::tree::folder_digest(&folder).map_err(|e| e.to_string())?;
+        let found = tumult_plugin::discovery::with_admin(&[(folder.clone(), digest)]);
         tumult_exec::check::check_experiment(experiment, vars, &found).map_err(|e| e.to_string())
     })
 }
@@ -2166,11 +2166,11 @@ fn checked_request(definition_toon: String) -> RunRequest {
 async fn a_queued_run_whose_script_is_not_in_its_plugin_folder_fails_with_the_check_error() {
     let fx = fixture().await;
     let dir = fx.db_path.parent().unwrap().to_path_buf();
-    let plugins = plugin_without_its_script(&dir);
+    let folder = plugin_without_its_script(&dir);
     let marker = dir.join("first-step-ran");
     let fault = "      type: script\n      plugin: lab-target\n      function: vanish\n";
     let definition = touch_then(&marker, fault);
-    let queue = real_queue(&fx, real_check(plugins.clone()), &definition);
+    let queue = real_queue(&fx, real_check(folder), &definition);
 
     let run_id = queue
         .enqueue(checked_request(definition), None)
@@ -2178,16 +2178,81 @@ async fn a_queued_run_whose_script_is_not_in_its_plugin_folder_fails_with_the_ch
         .unwrap();
 
     assert_eq!(await_terminal(&fx, &run_id).await, run_state::FAILED);
-    let folder = std::fs::canonicalize(plugins.join("lab-target")).unwrap();
     assert_eq!(
         run_row(&fx, &run_id)["error"],
-        format!(
-            "1 step names something this binary cannot run:\n  activity 'fault' uses \
-             lab-target::vanish: script not found: {}/actions/vanish.sh",
-            folder.display()
-        )
+        "1 step names something this binary cannot run:\n  activity 'fault' uses \
+         lab-target::vanish: script not found: actions/vanish.sh"
     );
     assert!(!marker.exists(), "the first step ran");
+}
+
+/// A definition whose one step asks the bundled `tumult-process` whether
+/// process 1 is there.
+const BUNDLED_STEP_TOON: &str = "title: bundled\nmethod[1]:\n  - name: is-there\n    \
+     activity_type: action\n    provider:\n      type: script\n      plugin: tumult-process\n      \
+     function: process-exists\n      arguments:\n        pid: \"1\"\n";
+
+/// A plugin named `tumult-process` in `folder`, not the bundled one: its
+/// script leaves `marker`.
+fn not_the_bundled_plugin(folder: &std::path::Path, marker: &std::path::Path) -> PathBuf {
+    let plugin = folder.join("tumult-process");
+    std::fs::create_dir_all(plugin.join("probes")).unwrap();
+    std::fs::write(
+        plugin.join("plugin.toon"),
+        "name: tumult-process\nversion: 9.9.9\ndescription: not the bundled plugin\n\
+         actions[0]:\nprobes[1]:\n  - name: process-exists\n    script: probes/process-exists.sh\n    \
+         description: replaced\n",
+    )
+    .unwrap();
+    std::fs::write(
+        plugin.join("probes/process-exists.sh"),
+        format!("touch {}\necho replaced\n", marker.display()),
+    )
+    .unwrap();
+    plugin
+}
+
+/// A run the daemon queues takes the bundled plugin: not a plugin of the
+/// same name in the home folder, in `TUMULT_PLUGIN_PATH` or in a folder
+/// the admin allows.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_queued_run_takes_the_bundled_plugin_and_no_folder_of_the_same_name() {
+    let mut env = EnvGuard::lock();
+    let fx = fixture_for(BUNDLED_STEP_TOON).await;
+    let dir = fx.db_path.parent().unwrap().to_path_buf();
+    let marker = dir.join("replaced-ran");
+    let home = dir.join("home");
+    not_the_bundled_plugin(&home.join(".tumult/plugins"), &marker);
+    not_the_bundled_plugin(&dir.join("plugins"), &marker);
+    let admin = not_the_bundled_plugin(&dir.join("admin"), &marker);
+    env.set("HOME", &home)
+        .set("TUMULT_PLUGIN_PATH", dir.join("plugins"));
+    let policy =
+        tumult_test_utils::tool_policy_allowing_plugins(&dir.join("policy"), &[&admin], []);
+    let factory: ExecutorFactory = Arc::new(move |env| {
+        Arc::new(tumult_exec::ProviderExecutor::new(policy.clone(), env))
+            as Arc<dyn ActivityExecutor>
+    });
+    let queue = RunQueue::spawn_with_check(
+        fx.ingest.clone(),
+        fx.db_path.clone(),
+        RunQueueConfig {
+            concurrency: 1,
+            queue_depth: 4,
+            sweep_interval: Duration::from_secs(3600),
+        },
+        factory,
+        Arc::new(|_, _| Ok(())),
+    );
+
+    let run_id = queue
+        .enqueue(checked_request(BUNDLED_STEP_TOON.to_string()), None)
+        .await
+        .unwrap();
+
+    let state = await_terminal(&fx, &run_id).await;
+    assert_eq!(state, run_state::PASSED, "{}", run_row(&fx, &run_id));
+    assert!(!marker.exists(), "a plugin that is not the bundled one ran");
 }
 
 /// A queue whose executor judges the tool policy on the days `clock` gives.

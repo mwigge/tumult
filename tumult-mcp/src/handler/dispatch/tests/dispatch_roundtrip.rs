@@ -255,10 +255,8 @@ fn conformance_record() -> tumult_lake::NewManualExperiment {
 #[allow(clippy::too_many_lines)]
 async fn structured_content_conforms_to_advertised_schema_for_all_structured_tools() {
     // `tumult_scaffold_experiment` resolves its action against the live
-    // fault catalog; point discovery at the workspace's real `plugins/`.
-    let _plugins = crate::tools::test_support::plugin_path_guard(
-        &crate::tools::test_support::workspace_plugins_dir(),
-    );
+    // fault catalog: the bundled plugins.
+    let _plugins = crate::tools::test_support::bundled_only_guard();
     let tmp = tempfile::tempdir().unwrap();
     crate::tools::test_support::write_valid_experiment(tmp.path());
     let handler = open_handler(tmp.path());

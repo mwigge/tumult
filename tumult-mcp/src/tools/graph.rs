@@ -548,12 +548,14 @@ mod tests {
     /// script plugin. The native faults are in every catalog.
     fn gap_ids(db: &str) -> Vec<String> {
         let native = tumult_exec::native_registry().plugin_names();
+        let bundled = tumult_plugin::discovery::bundled();
         let report = chaosgraph_coverage_gaps(db, None, None, false).unwrap();
         report.structured["gaps"]
             .as_array()
             .unwrap()
             .iter()
             .filter(|gap| !native.contains(&gap["plugin"].as_str().unwrap()))
+            .filter(|gap| bundled.find(gap["plugin"].as_str().unwrap()).is_none())
             .map(|gap| gap["id"].as_str().unwrap().to_string())
             .collect()
     }
@@ -580,27 +582,33 @@ mod tests {
     }
 
     #[test]
-    fn without_script_plugins_the_gaps_say_where_plugins_are_looked_for() {
+    fn a_plugin_left_out_gives_the_gaps_a_hint_that_says_how_to_allow_it() {
         let dir = tempfile::TempDir::new().unwrap();
-        let _env = catalog_guard(dir.path(), &[]);
+        let _env = catalog_guard(dir.path(), &[("p", &["do_thing"])]);
+        crate::tools::test_support::change_after_it_was_allowed(dir.path(), "p");
         let db = store_with(dir.path(), &[]);
 
         let report = chaosgraph_coverage_gaps(&db, None, None, false).unwrap();
 
         let hint = report.structured["hint"].as_str().expect("a hint");
         assert!(
-            hint.starts_with("hint: no script plugin found in "),
+            hint.starts_with("hint: a script plugin was left out; "),
             "{hint}"
         );
+        // A caller of MCP gets the name of the plugin, not the folder of the
+        // host.
         assert!(
-            hint.contains(&dir.path().join("catalog").display().to_string()),
+            hint.contains("the plugin 'p' of an admin folder changed: ")
+                && hint.contains("tumult tools allow-plugin <folder>"),
             "{hint}"
         );
+        assert!(!hint.contains(&dir.path().display().to_string()), "{hint}");
         assert!(
             report.text.ends_with(&format!("{hint}\n")),
             "{}",
             report.text
         );
+        assert!(!gap_ids(&db).contains(&"gap:p::do_thing".to_string()));
     }
 
     /// A drill whose method is `method` and whose rollbacks are `rollbacks`.

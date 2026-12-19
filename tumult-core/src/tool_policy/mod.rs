@@ -2,7 +2,7 @@
 //! adds in one policy file.
 //!
 //! Without a policy file, a step may run a native action or a script plugin
-//! of the bundled plugin folder. A `process` step, an SSH command, a script
+//! bundled in the binary. A `process` step, an SSH command, a script
 //! plugin of another folder and an image of your own each need an exact
 //! entry in the policy file of the admin. There is no switch that turns the
 //! policy off.
@@ -24,7 +24,8 @@ pub use file::{
     PolicyError, PolicyFile, Reader, POLICY_FILE_NAME, POLICY_VARIABLE, SYSTEM_POLICY,
 };
 pub use judge::{
-    is_a_control_argument, sets_a_control_variable, AdminEntry, Image, Rule, StepFacts, Verdict,
+    is_a_control_argument, sets_a_control_variable, AdminEntry, Image, PluginSource, Rule,
+    StepFacts, Verdict,
 };
 pub use refusal::{Place, PlanRefusal, RefusedStep, HOW_TO_ALLOW};
 /// The target of a log event that holds a filled value: it stays in the
@@ -36,44 +37,58 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 /// What a journal records of the tool policy of its run: the digest of the
-/// policy file, and each step that ran under an entry of the admin.
+/// policy file, each step that ran under an entry of the admin, and each
+/// script plugin the plan uses.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ToolPolicyRecord {
-    /// The SHA-256 of the policy file.
+    /// The SHA-256 of the policy file. Empty when the run had no policy
+    /// file.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub digest: String,
     /// One line for each step that ran under an entry of the admin, not as
     /// a tool Tumult provides.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub admin_steps: Vec<String>,
+    /// Each script plugin the plan uses: its name, where it came from and
+    /// the digest of its tree. Empty in a journal written before 3.1.2.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub plugins: Vec<PluginRecord>,
+}
+
+/// One script plugin a run used.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PluginRecord {
+    /// The name in its manifest.
+    pub name: String,
+    /// `bundled`, or `admin folder`; the CLI adds the folder:
+    /// `admin folder <folder>`.
+    pub origin: String,
+    /// The SHA-256 of its tree, as 64 hex digits.
+    pub tree_sha256: String,
 }
 
 /// The tool policy of one run: the policy file of the admin, if there is
-/// one, and the bundled plugin folders.
+/// one. The bundled script plugins are in the binary.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ToolPolicy {
     file: PolicyFile,
     /// Where the policy file was read, and the SHA-256 of its bytes.
     source: Option<(PathBuf, String)>,
-    /// The folders of the bundled script plugins, canonical.
-    bundled: Vec<PathBuf>,
 }
 
 impl ToolPolicy {
     /// The policy when the admin wrote no policy file: native actions and
-    /// the script plugins of `bundled` only.
+    /// the bundled script plugins only.
     #[must_use]
-    pub fn without_file(bundled: Vec<PathBuf>) -> Self {
+    pub fn without_file() -> Self {
         Self {
             file: PolicyFile::default(),
             source: None,
-            bundled: canonical(bundled),
         }
     }
 
     /// The policy that `reader` finds: the first policy file of
-    /// [`Reader::candidates`] that exists, else none. The bundled plugin
-    /// folders are the folders of `TUMULT_PLUGIN_PATH`, which the operator
-    /// sets for Tumult.
+    /// [`Reader::candidates`] that exists, else none.
     ///
     /// # Errors
     ///
@@ -81,29 +96,25 @@ impl ToolPolicy {
     /// read, others can write it, or it does not parse. A run is then
     /// refused.
     pub fn load(reader: &Reader) -> Result<Self, PolicyError> {
-        let bundled = std::env::var_os("TUMULT_PLUGIN_PATH")
-            .map(|paths| std::env::split_paths(&paths).collect())
-            .unwrap_or_default();
-        Self::load_first(&reader.candidates()?, bundled)
+        Self::load_first(&reader.candidates()?)
     }
 
-    /// The policy of the first file of `candidates` that exists, with the
-    /// script plugins of `bundled`.
+    /// The policy of the first file of `candidates` that exists.
     ///
     /// # Errors
     ///
     /// As [`ToolPolicy::load`].
-    pub fn load_first(candidates: &[PathBuf], bundled: Vec<PathBuf>) -> Result<Self, PolicyError> {
+    pub fn load_first(candidates: &[PathBuf]) -> Result<Self, PolicyError> {
         for path in candidates {
-            if let Some(policy) = Self::read(path, &bundled)? {
+            if let Some(policy) = Self::read(path)? {
                 return Ok(policy);
             }
         }
-        Ok(Self::without_file(bundled))
+        Ok(Self::without_file())
     }
 
     /// The policy of the file at `path`, or `None` when there is no file.
-    fn read(path: &Path, bundled: &[PathBuf]) -> Result<Option<Self>, PolicyError> {
+    fn read(path: &Path) -> Result<Option<Self>, PolicyError> {
         let Some(bytes) = file::read_guarded(path)? else {
             return Ok(None);
         };
@@ -114,7 +125,6 @@ impl ToolPolicy {
         Ok(Some(Self {
             file,
             source: Some((path.to_path_buf(), file::sha256_hex(&bytes))),
-            bundled: canonical(bundled.to_vec()),
         }))
     }
 
@@ -137,18 +147,14 @@ impl ToolPolicy {
         self.source.as_ref().map(|(_, digest)| digest.as_str())
     }
 
-    /// The folders of the bundled script plugins.
+    /// Each `allow_plugins` folder of the policy file and the digest it
+    /// lists for its tree.
     #[must_use]
-    pub fn bundled_folders(&self) -> &[PathBuf] {
-        &self.bundled
+    pub fn admin_plugin_folders(&self) -> Vec<(PathBuf, String)> {
+        self.file
+            .allow_plugins
+            .iter()
+            .map(|entry| (entry.folder.clone(), entry.tree_sha256.clone()))
+            .collect()
     }
-}
-
-/// Each folder that exists, as its canonical path, so a plugin root
-/// compares equal.
-fn canonical(folders: Vec<PathBuf>) -> Vec<PathBuf> {
-    folders
-        .into_iter()
-        .filter_map(|folder| folder.canonicalize().ok())
-        .collect()
 }

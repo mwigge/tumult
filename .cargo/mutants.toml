@@ -51,4 +51,7 @@ exclude_re = [
     # the load. The verdict on a load depends on the tool only, so the
     # default policy gives the same verdict as any other.
     "tumult-mcp/src/tools/gameday\\.rs.*delete field tool_policy from struct RunConfig expression in gameday_run",
+    # The open flags of a file of a plugin tree are three different bits:
+    # `^` of them is the same number as `|`.
+    "tumult-plugin/src/tree\\.rs.*replace \\| with \\^ in read_file",
 ]

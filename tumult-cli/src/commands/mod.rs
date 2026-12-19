@@ -62,7 +62,9 @@ pub use store::{
     cmd_import, cmd_store_backup, cmd_store_export, cmd_store_import_legacy, cmd_store_migrate,
     cmd_store_path, cmd_store_purge, cmd_store_restore, cmd_store_stats,
 };
-pub use tools::{cmd_tools_allow_step, AllowStepOptions};
+pub use tools::{
+    cmd_tools_allow_plugin, cmd_tools_allow_step, AllowPluginOptions, AllowStepOptions,
+};
 pub use tumult_exec::ProviderExecutor;
 
 // Re-export the extracted command surface so the crate's public API and every
@@ -98,7 +100,7 @@ pub use types::{
     build_load_override, parse_duration_str, parse_var_args, ComplianceFramework, ExportFormat,
     LoadOverride, LoadToolArg, ReportFormat,
 };
-pub use validate::{cmd_discover, cmd_validate};
+pub use validate::{cmd_discover, cmd_validate, list_the_plugins_a_run_may_use};
 
 // Crate-internal helpers referenced by sibling submodules via `super::…`.
 pub(crate) use init::print_dry_run;

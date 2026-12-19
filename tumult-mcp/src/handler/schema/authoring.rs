@@ -3,7 +3,7 @@
 tool!(
     FaultCatalogTool,
     name = "tumult_fault_catalog",
-    description = "Return the live fault catalog derived from the installed plugins: fault domains (Network, Database, Resource, State, Process, Container, Time, …), each with their actions/probes and the arguments each script reads. Structured content is {action_count, domains:[{domain, label, actions:[{plugin, name, description, kind, args:[{name, required, description}]}]}]}.",
+    description = "Return the live fault catalog derived from the plugins a run may use: fault domains (Network, Database, Resource, State, Process, Container, Time, …), each with their actions/probes and the arguments each script reads. Structured content is {action_count, domains:[{domain, label, actions:[{plugin, name, description, kind, args:[{name, required, description}]}]}], plugins:[{name, origin, tree_sha256}]}.",
     read_only_hint = true,
     idempotent_hint = true,
     open_world_hint = false

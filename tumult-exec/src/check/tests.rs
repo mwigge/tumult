@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use tumult_core::types::{
     Activity, ActivityType, Control, Experiment, Guard, Hypothesis, Provider, Tolerance,
 };
-use tumult_plugin::discovery::{discover_plugins_in_dir, DiscoveredPlugin};
+use tumult_plugin::discovery::{admin_plugin, bundled, DiscoveryReport};
 
 use super::{check_experiment, refuse_steps_that_cannot_run, CheckError};
 
@@ -32,11 +32,10 @@ probes[1]:
     description: read the target
 ";
 
-/// The plugin `lab-target` in a folder of its own, as discovery finds it.
+/// The plugin `lab-target` in a folder of its own, as an admin allows it.
 struct Lab {
     _dir: tempfile::TempDir,
-    folder: PathBuf,
-    plugins: Vec<DiscoveredPlugin>,
+    plugins: DiscoveryReport,
 }
 
 fn lab() -> Lab {
@@ -53,13 +52,14 @@ fn lab() -> Lab {
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
         std::fs::write(file, content).unwrap();
     }
-    let report = discover_plugins_in_dir(&root);
-    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
-    let folder = std::fs::canonicalize(&folder).unwrap();
+    let digest = tumult_plugin::tree::folder_digest(&folder).unwrap();
+    let plugin = admin_plugin(&folder, &digest).unwrap();
     Lab {
         _dir: dir,
-        folder,
-        plugins: report.plugins,
+        plugins: DiscoveryReport {
+            plugins: vec![plugin],
+            ..DiscoveryReport::default()
+        },
     }
 }
 
@@ -207,7 +207,11 @@ fn a_script_plugin_that_is_not_there_is_refused_with_the_plugins_there_are() {
 
     assert_eq!(
         error,
-        cannot_run("unknown script plugin 'no-such-plugin' (available: lab-target)")
+        cannot_run(
+            "unknown script plugin 'no-such-plugin' (available: lab-target); a script plugin \
+             runs only if it is bundled in the binary or an admin allows its folder with: \
+             tumult tools allow-plugin <folder>"
+        )
     );
 }
 
@@ -231,10 +235,7 @@ fn a_script_that_is_not_in_its_plugin_folder_is_refused() {
 
     assert_eq!(
         error,
-        cannot_run(&format!(
-            "lab-target::vanish: script not found: {}/actions/vanish.sh",
-            lab.folder.display()
-        ))
+        cannot_run("lab-target::vanish: script not found: actions/vanish.sh")
     );
 }
 
@@ -246,10 +247,7 @@ fn a_script_outside_its_plugin_folder_is_refused() {
 
     assert_eq!(
         error,
-        cannot_run(&format!(
-            "lab-target::escape: script is outside its plugin folder: {}/../escape.sh",
-            lab.folder.display()
-        ))
+        cannot_run("lab-target::escape: script is outside its plugin folder: ../escape.sh")
     );
 }
 
@@ -366,7 +364,7 @@ fn every_step_that_cannot_run_is_named_with_where_it_is() {
 fn a_file_of_process_steps_only_needs_no_plugin() {
     let experiment = with_step(process());
 
-    assert!(refuse_steps_that_cannot_run(&experiment, &[]).is_ok());
+    assert!(refuse_steps_that_cannot_run(&experiment, &DiscoveryReport::default()).is_ok());
 }
 
 // ── The rules of the arguments ────────────────────────────────
@@ -382,7 +380,6 @@ fn refusal_of_a_shipped_plugin(
     let mut env = tumult_test_utils::EnvGuard::lock();
     let home = tempfile::tempdir().unwrap();
     env.set("HOME", home.path()).remove("TUMULT_FILES_DIR");
-    let plugins = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../plugins");
     let toon = format!(
         "title: checked\n{head}method[1]:\n  - name: fault\n    activity_type: action\n    \
          provider:\n      type: {kind}\n      plugin: {plugin}\n      function: {function}\n      \
@@ -390,7 +387,7 @@ fn refusal_of_a_shipped_plugin(
     );
     let experiment = tumult_core::engine::parse_experiment(&toon).unwrap();
     let no_vars: HashMap<String, String> = HashMap::new();
-    let scripts = discover_plugins_in_dir(&plugins).plugins;
+    let scripts = bundled();
     let checked = check_experiment(&experiment, &no_vars, &scripts);
     assert!(!home.path().join(".tumult").exists(), "a check only reads");
     checked.err().map(|error| error.to_string())
@@ -503,7 +500,7 @@ fn free_everywhere(secret: &str) -> Experiment {
 
 #[test]
 fn every_refused_step_of_a_plan_is_named_at_once_without_its_values() {
-    let policy = tumult_core::tool_policy::ToolPolicy::without_file(Vec::new());
+    let policy = tumult_core::tool_policy::ToolPolicy::without_file();
 
     let refused = super::clear_plan(&free_everywhere("s3cret-value"), &policy).unwrap_err();
 
@@ -538,7 +535,7 @@ fn every_refused_step_of_a_plan_is_named_at_once_without_its_values() {
 
 #[test]
 fn a_plan_whose_rollback_is_refused_is_refused() {
-    let policy = tumult_core::tool_policy::ToolPolicy::without_file(Vec::new());
+    let policy = tumult_core::tool_policy::ToolPolicy::without_file();
     let plan = Experiment {
         title: "a rollback of its own".into(),
         rollbacks: vec![touch("undo", "/tmp/x")],
@@ -559,7 +556,7 @@ fn a_plan_whose_rollback_is_refused_is_refused() {
 
 #[test]
 fn a_refused_remote_command_does_not_say_how_to_allow_a_process_step() {
-    let policy = tumult_core::tool_policy::ToolPolicy::without_file(Vec::new());
+    let policy = tumult_core::tool_policy::ToolPolicy::without_file();
     let plan = Experiment {
         title: "a remote command".into(),
         method: vec![Activity {
@@ -602,7 +599,7 @@ fn a_plan_names_each_step_that_runs_under_an_entry_of_the_admin() {
         ..Default::default()
     };
     std::fs::write(&path, file.to_toon().unwrap()).unwrap();
-    let policy = tumult_core::tool_policy::ToolPolicy::load_first(&[path], Vec::new()).unwrap();
+    let policy = tumult_core::tool_policy::ToolPolicy::load_first(&[path]).unwrap();
     let plan = Experiment {
         title: "one admin step".into(),
         method: vec![step],
@@ -642,7 +639,7 @@ fn a_step_that_sets_a_variable_only_tumult_sets_is_refused_also_with_its_entry()
         ..Default::default()
     };
     std::fs::write(&path, file.to_toon().unwrap()).unwrap();
-    let policy = tumult_core::tool_policy::ToolPolicy::load_first(&[path], Vec::new()).unwrap();
+    let policy = tumult_core::tool_policy::ToolPolicy::load_first(&[path]).unwrap();
     let plan = Experiment {
         title: "a step that says it is a control".into(),
         method: vec![fault],
@@ -682,7 +679,7 @@ fn caller_text(
     if let Err(error) = tumult_core::engine::validate_filled(&filled) {
         return error.to_string();
     }
-    let policy = tumult_core::tool_policy::ToolPolicy::without_file(Vec::new());
+    let policy = tumult_core::tool_policy::ToolPolicy::without_file();
     match super::clear_plan(&filled, &policy) {
         Err(CheckError::Refused { refusal, .. }) => refusal.named_in(&written),
         other => panic!("not refused: {other:?}"),

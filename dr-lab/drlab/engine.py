@@ -694,9 +694,12 @@ class DrLab(RunLifecycle):
             "LAB_PG_STANDBY_URL": self.targets[STANDBY].url,
             **sent.environment,
         }
-        plugins = os.environ.get("TUMULT_PLUGIN_PATH")
+        # The restore of the lab (dr_activity.py) reads the plugins folder
+        # of the image, or the one a test names here. Tumult reads no
+        # plugin folder, so the run gets no TUMULT_PLUGIN_PATH.
+        plugins = os.environ.get("LAB_PLUGINS_DIR")
         if plugins:
-            environment["TUMULT_PLUGIN_PATH"] = plugins
+            environment["LAB_PLUGINS_DIR"] = plugins
         return environment
 
     def _experiment_text(self, lesson: DrLesson, folder: Path) -> str:

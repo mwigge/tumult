@@ -11,7 +11,7 @@ use tempfile::TempDir;
 use tumult_core::controls::ControlRegistry;
 use tumult_core::runner::{run_experiment, ActivityExecutor, RunConfig};
 use tumult_core::types::*;
-use tumult_test_utils::{write_executable, EnvGuard};
+use tumult_test_utils::write_executable;
 
 /// An executor under a real policy file in `dir` that allows the `process`
 /// steps of `experiment` exactly.
@@ -19,7 +19,18 @@ fn executor_for(
     experiment: &tumult_core::types::Experiment,
     dir: &std::path::Path,
 ) -> tumult_cli::commands::ProviderExecutor {
-    let policy = tumult_test_utils::tool_policy_for(&dir.join("policy"), experiment);
+    // The admin allows the plugin of the test, when it has one.
+    let plugin = dir.join("plugins").join("test-chaos");
+    let plugins: Vec<&std::path::Path> = if plugin.is_dir() {
+        vec![&plugin]
+    } else {
+        Vec::new()
+    };
+    let policy = tumult_test_utils::tool_policy_allowing_plugins(
+        &dir.join("policy"),
+        &plugins,
+        &tumult_test_utils::providers_of(experiment),
+    );
     tumult_cli::commands::ProviderExecutor::new(policy, std::collections::HashMap::new())
 }
 
@@ -349,12 +360,8 @@ fn script_provider_experiment() -> Experiment {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn e2e_script_provider_dispatches_through_discovery() {
-    let mut env = EnvGuard::lock();
     let dir = TempDir::new().unwrap();
     setup_script_provider_plugin(dir.path());
-    // Point discovery at the fixture plugin dir (TUMULT_PLUGIN_PATH is one of
-    // the default search paths).
-    env.set("TUMULT_PLUGIN_PATH", dir.path().join("plugins"));
 
     let experiment = script_provider_experiment();
     tumult_core::engine::validate_experiment(&experiment).unwrap();
@@ -390,13 +397,15 @@ async fn e2e_script_provider_dispatches_through_discovery() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn e2e_script_provider_unknown_plugin_and_action_name_available() {
-    let mut env = EnvGuard::lock();
     let dir = TempDir::new().unwrap();
     setup_script_provider_plugin(dir.path());
-    env.set("TUMULT_PLUGIN_PATH", dir.path().join("plugins"));
 
     let executor = tumult_cli::commands::ProviderExecutor::new(
-        tumult_test_utils::tool_policy_allowing(&dir.path().join("policy"), []),
+        tumult_test_utils::tool_policy_allowing_plugins(
+            &dir.path().join("policy"),
+            &[&dir.path().join("plugins").join("test-chaos")],
+            [],
+        ),
         std::collections::HashMap::new(),
     );
 

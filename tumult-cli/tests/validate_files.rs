@@ -75,13 +75,10 @@ fn validate_with(lab: &Lab, definition: &str, args: &[&str]) -> (bool, String, S
         .chain(args)
         .copied()
         .collect();
-    let output = lab
-        .command(&command)
-        // The operator names the plugin folder of the lab: a run never
-        // takes a plugin from the folder it is started in.
-        .env("TUMULT_PLUGIN_PATH", lab.path("plugins"))
-        .output()
-        .expect("run tumult");
+    // The admin allows the plugin folders of the lab: a run never takes a
+    // plugin from the folder it is started in.
+    lab.allow_the_plugins_in("plugins");
+    let output = lab.command(&command).output().expect("run tumult");
     (
         output.status.success(),
         String::from_utf8_lossy(&output.stdout).into_owned(),
@@ -130,7 +127,10 @@ fn a_plugin_that_is_not_installed_is_named_with_the_ones_that_are() {
     assert_eq!(
         error,
         "1 step names something this binary cannot run:\n  \
-         activity 'fault' uses unknown script plugin 'lab-cache' (available: lab-queue, lab-target)"
+         activity 'fault' uses unknown script plugin 'lab-cache' (available: tumult-containers, tumult-db-mysql, tumult-db-postgres, tumult-db-redis, \
+         tumult-kafka, tumult-loadtest, tumult-network, tumult-process, tumult-pumba, tumult-stress, \
+         tumult-timewarp, lab-queue, lab-target); a script plugin runs only if it is bundled in the \
+         binary or an admin allows its folder with: tumult tools allow-plugin <folder>"
     );
 }
 
@@ -467,7 +467,10 @@ fn a_guard_of_a_script_plugin_that_is_not_installed_is_named() {
     assert_eq!(
         error,
         "1 step names something this binary cannot run:\n  \
-         guard 'watch' uses unknown script plugin 'lab-cache' (available: lab-queue, lab-target)"
+         guard 'watch' uses unknown script plugin 'lab-cache' (available: tumult-containers, tumult-db-mysql, tumult-db-postgres, tumult-db-redis, \
+         tumult-kafka, tumult-loadtest, tumult-network, tumult-process, tumult-pumba, tumult-stress, \
+         tumult-timewarp, lab-queue, lab-target); a script plugin runs only if it is bundled in the \
+         binary or an admin allows its folder with: tumult tools allow-plugin <folder>"
     );
 }
 
@@ -506,10 +509,8 @@ fn a_script_plugin_name_that_is_a_path_is_refused_for_a_guard_and_for_a_control(
 /// Run `tumult init` with `args` in `lab`.
 fn init(lab: &Lab, args: &[&str]) -> std::process::Output {
     let all: Vec<&str> = ["init"].iter().chain(args).copied().collect();
-    lab.command(&all)
-        .env_remove("TUMULT_PLUGIN_PATH")
-        .output()
-        .expect("run tumult")
+    lab.allow_the_plugins_in("plugins");
+    lab.command(&all).output().expect("run tumult")
 }
 
 #[test]

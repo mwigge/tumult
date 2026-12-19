@@ -321,8 +321,10 @@ class DistributionTests(unittest.TestCase):
         self.assertRegex(
             image, r"COPY --from=builder .*/tumult-net-proxyd /usr/local/bin/"
         )
+        # The plugins run from the binary; the folder stays for the
+        # clock-skew template, whose plugins_dir names it.
         self.assertRegex(image, r"COPY plugins/ /opt/tumult/plugins/")
-        self.assertIn("TUMULT_PLUGIN_PATH=/opt/tumult/plugins", image)
+        self.assertNotIn("TUMULT_PLUGIN_PATH", image)
 
     def test_daemon_image_runs_an_init_that_reaps_orphans(self):
         # The daemon runs process experiments; a process they leave behind

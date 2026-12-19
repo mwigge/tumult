@@ -1,6 +1,6 @@
 //! The verdict on one provider.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use crate::types::{LoadTool, Provider};
 
@@ -30,12 +30,22 @@ pub struct Image {
     pub default: bool,
 }
 
+/// Where the executor finds a script plugin.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PluginSource {
+    /// In the binary.
+    Bundled,
+    /// In this `allow_plugins` folder of the policy file, with the digest
+    /// the policy lists.
+    Admin(PathBuf),
+}
+
 /// What the judge needs to know of a step that only the executor can find
 /// out: where it finds a script plugin and which images a step starts.
 pub trait StepFacts {
-    /// The folder of the script plugin `plugin`, as the executor finds it,
-    /// or `None` when it finds none.
-    fn plugin_folder(&self, plugin: &str) -> Option<PathBuf>;
+    /// Where the executor finds the script plugin `plugin`, or `None` when
+    /// it finds none.
+    fn plugin_source(&self, plugin: &str) -> Option<PluginSource>;
     /// The images that `plugin::function` starts.
     fn images(&self, plugin: &str, function: &str) -> Vec<Image>;
 }
@@ -48,7 +58,7 @@ pub enum Rule {
     /// The `allow_steps` entry of the step expired.
     EntryExpired { on: String },
     /// A script plugin that is neither bundled nor in an `allow_plugins`
-    /// folder.
+    /// folder with its digest.
     PluginNotProvided,
     /// An SSH command that no `allow_remote` entry names exactly.
     RemoteNotListed,
@@ -73,8 +83,8 @@ impl std::fmt::Display for Rule {
                 )
             }
             Self::PluginNotProvided => f.write_str(
-                "a script plugin runs only from the bundled plugin folder or an allow_plugins \
-                 folder of the tool policy",
+                "a script plugin runs only if it is bundled in the binary or in an \
+                 allow_plugins folder of the tool policy with its digest",
             ),
             Self::RemoteNotListed => f.write_str(
                 "an SSH command runs only under an exact allow_remote entry of the tool policy, \
@@ -174,7 +184,7 @@ impl ToolPolicy {
             Provider::Script {
                 plugin, function, ..
             } => {
-                let folder = self.judge_folder(facts.plugin_folder(plugin).as_deref());
+                let folder = self.judge_source(facts.plugin_source(plugin));
                 let images = self.judge_images(&facts.images(plugin, function));
                 first_refusal(folder, images)
             }
@@ -230,22 +240,17 @@ impl ToolPolicy {
         Verdict::admin("allow_steps", entry.added_by.as_ref())
     }
 
-    fn judge_folder(&self, folder: Option<&Path>) -> Verdict {
-        let Some(folder) = folder else {
-            return Verdict::refused(Rule::PluginNotProvided);
+    fn judge_source(&self, source: Option<PluginSource>) -> Verdict {
+        let folder = match source {
+            None => return Verdict::refused(Rule::PluginNotProvided),
+            Some(PluginSource::Bundled) => return Verdict::PROVIDED,
+            Some(PluginSource::Admin(folder)) => folder,
         };
-        if folder
-            .parent()
-            .is_some_and(|parent| self.bundled.iter().any(|bundled| bundled == parent))
-        {
-            return Verdict::PROVIDED;
-        }
-        let allowed = self.file.allow_plugins.iter().find(|entry| {
-            entry
-                .folder
-                .canonicalize()
-                .is_ok_and(|allowed| allowed == folder)
-        });
+        let allowed = self
+            .file
+            .allow_plugins
+            .iter()
+            .find(|entry| entry.folder == folder);
         match allowed {
             Some(entry) => Verdict::admin("allow_plugins", entry.added_by.as_ref()),
             None => Verdict::refused(Rule::PluginNotProvided),

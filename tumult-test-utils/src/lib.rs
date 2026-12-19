@@ -54,6 +54,7 @@ pub use otel::{
 pub use tls::{TestCa, TestCaFiles};
 #[cfg(feature = "builders")]
 pub use tool_policy::{
-    allow_steps_in_folder, allow_steps_named_by, providers_of, tool_policy_allowing,
-    tool_policy_expiring, tool_policy_for, tool_policy_for_folder, write_tool_policy,
+    allow_plugin_folders, allow_steps_in_folder, allow_steps_named_by, plugin_folders_in,
+    providers_of, tool_policy_allowing, tool_policy_allowing_plugins, tool_policy_expiring,
+    tool_policy_for, tool_policy_for_folder, write_tool_policy,
 };

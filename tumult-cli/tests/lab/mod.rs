@@ -80,6 +80,18 @@ impl Lab {
         self.dir.path().join(name)
     }
 
+    /// As the admin of the lab, allow each plugin folder in the folder
+    /// `name` of the lab, with the digest its tree has now. A lab without
+    /// that folder allows none.
+    pub fn allow_the_plugins_in(&self, name: &str) {
+        if !self.path(name).is_dir() {
+            return;
+        }
+        let folders = tumult_test_utils::plugin_folders_in(&self.path(name));
+        let folders: Vec<&Path> = folders.iter().map(PathBuf::as_path).collect();
+        tumult_test_utils::allow_plugin_folders(self.dir.path(), &folders);
+    }
+
     /// `tumult` with `args`, a clean environment and a private store.
     pub fn command(&self, args: &[&str]) -> Command {
         self.allow_the_steps_of(args);

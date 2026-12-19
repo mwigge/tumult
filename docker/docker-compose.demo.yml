@@ -288,7 +288,6 @@ services:
       # The labs call the server by this name; localhost always works. Name
       # the hosts of a proxy in TUMULT_MCP_ALLOWED_HOSTS of .env.
       TUMULT_MCP_ALLOWED_HOSTS: tumult-mcp,${TUMULT_MCP_ALLOWED_HOSTS:-}
-      TUMULT_PLUGIN_PATH: /opt/tumult/plugins
       DEMO_EXPERIMENTS_DIR: /demo/experiments
       OTEL_EXPORTER_OTLP_ENDPOINT: http://tumult-collector:4317
       OTEL_SERVICE_NAME: tumult-mcp
