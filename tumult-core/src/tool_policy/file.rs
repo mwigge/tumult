@@ -413,14 +413,18 @@ pub(super) fn expiry_date(expires: &str) -> Result<chrono::NaiveDate, String> {
 }
 
 /// The bytes of the policy file at `path`, or `None` when there is none.
-/// A link is judged by the file it leads to. The file is opened once,
-/// without waiting on a FIFO or a device: its checks read the open file,
-/// and its bytes come from it.
+/// A link is judged by the file it leads to. What is there is judged
+/// before it is opened, and the open does not wait on a FIFO or a device
+/// nor take a terminal. The checks read the open file; then the file at
+/// the path must still be the open file, and its bytes come from it.
 pub(super) fn read_guarded(path: &Path) -> Result<Option<Vec<u8>>, PolicyError> {
     use std::io::Read as _;
     let unreadable = |error: std::io::Error| PolicyError::Unreadable {
         path: path.to_path_buf(),
         reason: error.to_string(),
+    };
+    let not_a_file = || PolicyError::NotAFile {
+        path: path.to_path_buf(),
     };
     match std::fs::symlink_metadata(path) {
         Ok(_) => {}
@@ -428,16 +432,25 @@ pub(super) fn read_guarded(path: &Path) -> Result<Option<Vec<u8>>, PolicyError> 
         Err(error) => return Err(unreadable(error)),
     }
     let target = std::fs::canonicalize(path).map_err(unreadable)?;
+    if !std::fs::metadata(&target).map_err(unreadable)?.is_file() {
+        return Err(not_a_file());
+    }
     let mut file = open_without_waiting(&target).map_err(unreadable)?;
     let metadata = file.metadata().map_err(unreadable)?;
     if !metadata.is_file() {
-        return Err(PolicyError::NotAFile {
-            path: path.to_path_buf(),
-        });
+        return Err(not_a_file());
     }
     guard_file(path, &metadata)?;
-    guard_place(path)?;
-    guard_place(&target)?;
+    guard_read_place(path)?;
+    guard_read_place(&target)?;
+    for at in [path, target.as_path()] {
+        if !same_file(&metadata, &std::fs::metadata(at).map_err(unreadable)?) {
+            return Err(PolicyError::Unreadable {
+                path: path.to_path_buf(),
+                reason: "the file changed while it was read".into(),
+            });
+        }
+    }
     let mut bytes = Vec::new();
     file.read_to_end(&mut bytes).map_err(unreadable)?;
     Ok(Some(bytes))
@@ -454,13 +467,48 @@ pub fn read_policy_bytes(path: &Path) -> Result<Option<Vec<u8>>, PolicyError> {
 }
 
 /// Open `path` to read. On unix the open does not wait for a writer of a
-/// FIFO; a regular file reads as ever.
+/// FIFO and takes no terminal; a regular file reads as ever.
 fn open_without_waiting(path: &Path) -> std::io::Result<std::fs::File> {
     let mut options = std::fs::OpenOptions::new();
     options.read(true);
     #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::custom_flags(&mut options, libc::O_NONBLOCK);
+    std::os::unix::fs::OpenOptionsExt::custom_flags(
+        &mut options,
+        libc::O_NONBLOCK | libc::O_NOCTTY,
+    );
     options.open(path)
+}
+
+/// Whether `open` and `at` are the same file: the same device and inode.
+/// Windows reads the file by its handle only.
+pub(super) fn same_file(open: &std::fs::Metadata, at: &std::fs::Metadata) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        open.dev() == at.dev() && open.ino() == at.ino()
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (open, at);
+        true
+    }
+}
+
+/// What to do with a folder on the way to a policy file that is not there.
+#[cfg_attr(not(unix), allow(dead_code))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Missing {
+    /// Leave it out: a new file is placed, and whoever makes the folder
+    /// owns it.
+    Skip,
+    /// Refuse it: a file that is read has every folder on its way.
+    Refuse,
+}
+
+/// Refuse the place of a policy file at `path` that is read: as
+/// [`guard_place`], and a folder on the way that is not there is an error.
+fn guard_read_place(path: &Path) -> Result<(), PolicyError> {
+    guard_place_with(path, Missing::Refuse)
 }
 
 /// Refuse a place for a policy file at `path`, absolute or relative to
@@ -472,17 +520,22 @@ fn open_without_waiting(path: &Path) -> std::io::Result<std::fs::File> {
 ///
 /// Returns the refusal, naming the folder.
 pub fn guard_place(path: &Path) -> Result<(), PolicyError> {
+    guard_place_with(path, Missing::Skip)
+}
+
+/// [`guard_place`], with `missing` for a folder that is not there.
+fn guard_place_with(path: &Path, missing: Missing) -> Result<(), PolicyError> {
     #[cfg(unix)]
     {
         let absolute = std::path::absolute(path).map_err(|error| PolicyError::Unreadable {
             path: path.to_path_buf(),
             reason: error.to_string(),
         })?;
-        guard_folders(&absolute, reader_uid())
+        guard_folders(&absolute, reader_uid(), missing)
     }
     #[cfg(not(unix))]
     {
-        let _ = path;
+        let _ = (path, missing);
         Ok(())
     }
 }
@@ -510,15 +563,20 @@ fn guard_file(path: &Path, metadata: &std::fs::Metadata) -> Result<(), PolicyErr
 /// Judge each folder from the absolute `path` of a file up to the root,
 /// for the user `reader`: it belongs to root or to the reader, and no one
 /// else may write it. A folder higher up than the folder of the file may
-/// be sticky. A folder that is not there is left out.
+/// be sticky. A folder that is not there is left out or refused, by
+/// `missing`.
 #[cfg(unix)]
-pub(super) fn guard_folders(path: &Path, reader: u32) -> Result<(), PolicyError> {
+pub(super) fn guard_folders(path: &Path, reader: u32, missing: Missing) -> Result<(), PolicyError> {
     use std::os::unix::fs::{MetadataExt, PermissionsExt};
     let mut nearest = true;
     for folder in path.ancestors().skip(1) {
         let metadata = match std::fs::metadata(folder) {
             Ok(metadata) => metadata,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(error)
+                if error.kind() == std::io::ErrorKind::NotFound && missing == Missing::Skip =>
+            {
+                continue
+            }
             Err(error) => {
                 return Err(PolicyError::Unreadable {
                     path: folder.to_path_buf(),

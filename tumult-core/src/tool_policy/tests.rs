@@ -768,8 +768,11 @@ fn a_policy_file_in_a_folder_of_another_user_is_refused_at_any_level() {
         return; // run as root: every folder is root's
     }
 
-    assert_eq!(file::guard_folders(&path, mine), Ok(()));
-    let error = file::guard_folders(&path, mine + 1).unwrap_err();
+    assert_eq!(
+        file::guard_folders(&path, mine, file::Missing::Skip),
+        Ok(())
+    );
+    let error = file::guard_folders(&path, mine + 1, file::Missing::Skip).unwrap_err();
 
     assert_eq!(
         error,
@@ -1070,4 +1073,54 @@ fn a_place_is_judged_by_the_folders_that_are_there() {
         guard_place(&dir.path().join("a-file/below/tools.toon")),
         Err(PolicyError::Unreadable { .. })
     ));
+}
+
+/// What is at the path is judged before it is opened: a socket, which no
+/// open can read, is not a file.
+#[cfg(unix)]
+#[test]
+fn a_socket_at_the_policy_path_is_not_a_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("tools.toon");
+    let _socket = std::os::unix::net::UnixListener::bind(&path).unwrap();
+
+    assert_eq!(
+        ToolPolicy::load_first(std::slice::from_ref(&path), vec![]).unwrap_err(),
+        PolicyError::NotAFile { path }
+    );
+}
+
+/// Reading, a folder on the way that is not there is an error; placing a
+/// new file, it is left out.
+#[cfg(unix)]
+#[test]
+fn a_missing_folder_is_an_error_to_read_and_no_error_to_place() {
+    use std::os::unix::fs::MetadataExt as _;
+    let dir = tempfile::tempdir().unwrap();
+    let reader = std::fs::metadata(dir.path()).unwrap().uid();
+    let path = dir.path().join("gone/tools.toon");
+
+    assert_eq!(
+        file::guard_folders(&path, reader, file::Missing::Skip),
+        Ok(())
+    );
+    assert!(matches!(
+        file::guard_folders(&path, reader, file::Missing::Refuse),
+        Err(PolicyError::Unreadable { .. })
+    ));
+}
+
+/// The open file is the file at the path: same device, same inode.
+#[cfg(unix)]
+#[test]
+fn the_open_file_is_compared_with_the_file_at_the_path() {
+    let dir = tempfile::tempdir().unwrap();
+    let one = dir.path().join("one.toon");
+    let two = dir.path().join("two.toon");
+    std::fs::write(&one, "").unwrap();
+    std::fs::write(&two, "").unwrap();
+    let open = std::fs::File::open(&one).unwrap().metadata().unwrap();
+
+    assert!(file::same_file(&open, &std::fs::metadata(&one).unwrap()));
+    assert!(!file::same_file(&open, &std::fs::metadata(&two).unwrap()));
 }
