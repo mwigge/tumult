@@ -2713,3 +2713,106 @@ async fn a_daemon_run_whose_slo_window_holds_no_event_keeps_no_band() {
     assert_eq!(await_terminal(&fx, &run_id).await, run_state::PASSED);
     assert_eq!(bands_at_start(&fx, &run_id), [serde_json::Value::Null]);
 }
+
+/// A queue with the real providers and check, under a tool policy file
+/// whose `http_hosts` are `hosts`.
+fn http_queue(fx: &Fixture, hosts: &[String]) -> RunQueue {
+    let dir = fx.db_path.parent().unwrap().join("http-policy");
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("tools.toon");
+    let file = tumult_core::tool_policy::PolicyFile {
+        http_hosts: hosts.to_vec(),
+        ..tumult_core::tool_policy::PolicyFile::default()
+    };
+    std::fs::write(&path, file.to_toon().unwrap()).unwrap();
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+    }
+    let reader = tumult_core::tool_policy::Reader::Service {
+        operator: Some(path),
+    };
+    let factory: ExecutorFactory =
+        Arc::new(move |env| tumult_exec::for_service(&reader, env) as Arc<dyn ActivityExecutor>);
+    RunQueue::spawn_with_check(
+        fx.ingest.clone(),
+        fx.db_path.clone(),
+        RunQueueConfig {
+            concurrency: 1,
+            queue_depth: 4,
+            sweep_interval: Duration::from_secs(3600),
+        },
+        factory,
+        real_check(plugin_without_its_script(fx.db_path.parent().unwrap())),
+    )
+}
+
+/// A run that sends `${config.tok}`, a value of the daemon, in a header to
+/// `url`, with the configuration `sources`.
+fn sends_the_token(sources: &str, url: &str) -> String {
+    format!(
+        "title: a call with a token\n{sources}method[1]:\n  - name: call-shop\n    \
+         activity_type: action\n    provider:\n      type: native\n      plugin: tumult-http\n      \
+         function: send\n      arguments:\n        url: \"{url}\"\n        headers:\n          \
+         authorization: \"Bearer {}${{config.tok}}\"\n",
+        "P".repeat(40)
+    )
+}
+
+/// A queued HTTP step that carries a value of the daemon to a host not in
+/// http_hosts is refused before the run, with the step as written and no
+/// part of the value, also to a caller whose values overlap it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_queued_http_step_with_a_server_value_to_an_unlisted_host_is_refused() {
+    const SERVER: &str = "Q7J9VZK3W8";
+    let fx = fixture().await;
+    let mut env = EnvGuard::lock();
+    env.set("INGEST_HTTP_TOK", SERVER);
+    let server = tumult_test_utils::HttpStub::start(|_| tumult_test_utils::Reply::text(200, "ok"));
+    let guesses = tumult_test_utils::overlap_guesses_as_config();
+    let sources =
+        format!("configuration:\n  tok:\n    type: env\n    key: INGEST_HTTP_TOK\n{guesses}");
+    // Loopback: were the step not marked, the daemon would refuse it for
+    // its address and not for its value, and reach no other host.
+    let definition = sends_the_token(&sources, "http://127.0.0.1:9/collect");
+    let queue = http_queue(&fx, &[format!("127.0.0.1:{}", server.port())]);
+
+    let error = run_error(&fx, &queue, definition.clone(), HashMap::new()).await;
+
+    assert_eq!(
+        error,
+        format!(
+            "1 step is refused by the tool policy:\n  activity 'call-shop': {}",
+            tumult_core::tool_policy::HttpRule::HostNotListed
+        )
+    );
+    assert_eq!(
+        tumult_test_utils::parts_beyond(SERVER, &error, &definition),
+        Vec::<String>::new(),
+        "{error}"
+    );
+    assert!(server.requests().is_empty());
+}
+
+/// A queued HTTP step may send a value of the daemon to a host in
+/// http_hosts: the mark of the fill reaches the step through the queue.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_queued_http_step_sends_a_server_value_to_a_listed_host() {
+    let fx = fixture().await;
+    let mut env = EnvGuard::lock();
+    env.set("INGEST_HTTP_LISTED_TOK", "Q7J9VZK3W8");
+    let server = tumult_test_utils::HttpStub::start(|_| tumult_test_utils::Reply::text(200, "ok"));
+    let sources = "configuration:\n  tok:\n    type: env\n    key: INGEST_HTTP_LISTED_TOK\n";
+    let definition = sends_the_token(sources, &server.url("/collect"));
+    let listed = http_queue(&fx, &[format!("127.0.0.1:{}", server.port())]);
+
+    let run_id = listed
+        .enqueue(checked_request(definition), None)
+        .await
+        .unwrap();
+
+    assert_eq!(await_terminal(&fx, &run_id).await, run_state::PASSED);
+    let requests = server.requests();
+    assert_eq!(requests.len(), 1, "{requests:?}");
+    assert!(requests[0].contains("Q7J9VZK3W8"), "{requests:?}");
+}
