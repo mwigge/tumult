@@ -83,11 +83,13 @@ fn fixture_catalog() -> FaultCatalog {
                     args: vec![
                         CatalogArg {
                             name: "container_id".into(),
+                            kind: String::new(),
                             required: true,
                             description: "Target container id or name".into(),
                         },
                         CatalogArg {
                             name: "runtime".into(),
+                            kind: String::new(),
                             required: false,
                             description: "Container runtime (docker/podman)".into(),
                         },
@@ -100,6 +102,7 @@ fn fixture_catalog() -> FaultCatalog {
                     kind: ActionKind::Probe,
                     args: vec![CatalogArg {
                         name: "container_id".into(),
+                        kind: String::new(),
                         required: true,
                         description: "Target container id or name".into(),
                     }],

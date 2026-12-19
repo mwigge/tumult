@@ -63,7 +63,7 @@ fn set_names<'a>(step: &'a Activity, plugin: &str) -> (&'a str, Vec<&'a str>) {
 }
 
 #[test]
-fn every_catalog_entry_lists_the_arguments_its_script_reads() {
+fn every_catalog_entry_lists_the_arguments_its_function_declares() {
     let catalog = catalog_from_plugins(&shipped_plugins());
 
     for plugin in shipped_plugins() {
@@ -77,17 +77,19 @@ fn every_catalog_entry_lists_the_arguments_its_script_reads() {
             let entry = catalog
                 .find(&manifest.name, name)
                 .unwrap_or_else(|| panic!("{}::{name} is not in the catalog", manifest.name));
-            let listed: Vec<(String, bool)> = entry
+            let listed: Vec<(String, bool, String)> = entry
                 .args
                 .iter()
-                .map(|arg| (arg.name.clone(), arg.required))
+                .map(|arg| (arg.name.clone(), arg.required, arg.kind.clone()))
                 .collect();
-            assert_eq!(
-                listed,
-                script_reads(&plugin, name),
-                "{}::{name} lists other arguments than its script reads",
-                manifest.name
-            );
+            let declared: Vec<(String, bool, String)> = manifest
+                .function(name)
+                .expect("a function of the manifest")
+                .arguments
+                .iter()
+                .map(|arg| (arg.name.clone(), arg.required, arg.kind.words().to_string()))
+                .collect();
+            assert_eq!(listed, declared, "{}::{name}", manifest.name);
         }
     }
 }

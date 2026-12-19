@@ -188,6 +188,7 @@ mod tests {
             kind,
             args: vec![CatalogArg {
                 name: "delay_ms".into(),
+                kind: String::new(),
                 required: true,
                 description: String::new(),
             }],

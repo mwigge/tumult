@@ -103,6 +103,10 @@ pub enum ActionKind {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CatalogArg {
     pub name: String,
+    /// The kind of value it takes, in words, as the manifest declares it.
+    /// Empty for a script whose manifest declares no argument.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub kind: String,
     pub required: bool,
     pub description: String,
 }
@@ -111,8 +115,20 @@ impl From<ScriptArgument> for CatalogArg {
     fn from(argument: ScriptArgument) -> Self {
         Self {
             name: argument.name,
+            kind: String::new(),
             required: argument.required,
             description: argument.description,
+        }
+    }
+}
+
+impl From<&tumult_plugin::manifest::ScriptArgument> for CatalogArg {
+    fn from(argument: &tumult_plugin::manifest::ScriptArgument) -> Self {
+        Self {
+            name: argument.name.clone(),
+            kind: argument.kind.words().to_string(),
+            required: argument.required,
+            description: argument.description.clone(),
         }
     }
 }
@@ -128,8 +144,8 @@ pub struct CatalogAction {
     pub description: String,
     /// Whether this is an `action` (fault) or a `probe`.
     pub kind: ActionKind,
-    /// The arguments its script reads (the manifest declares none
-    /// per-action).
+    /// The arguments its manifest declares, else the arguments its
+    /// script reads.
     pub args: Vec<CatalogArg>,
 }
 
@@ -218,7 +234,7 @@ pub fn catalog_from_plugins(plugins: &[DiscoveredPlugin]) -> FaultCatalog {
                 name: action.name.clone(),
                 description: action.description.clone(),
                 kind: ActionKind::Action,
-                args: script_args(plugin, &action.script),
+                args: args_of(plugin, &action.script, &action.arguments),
             });
         }
         for probe in &manifest.probes {
@@ -227,7 +243,7 @@ pub fn catalog_from_plugins(plugins: &[DiscoveredPlugin]) -> FaultCatalog {
                 name: probe.name.clone(),
                 description: probe.description.clone(),
                 kind: ActionKind::Probe,
-                args: script_args(plugin, &probe.script),
+                args: args_of(plugin, &probe.script, &probe.arguments),
             });
         }
     }
@@ -292,6 +308,19 @@ fn domain_from_order(order: i32) -> Domain {
 /// The arguments the script `script` of `plugin` reads, from the tree of
 /// the plugin as it was read. A script that is not in the tree, or is not
 /// text, lists none, and a warning names it.
+/// The arguments of a function of `plugin`: those it `declared`, else
+/// those its script reads.
+fn args_of(
+    plugin: &DiscoveredPlugin,
+    script: &Path,
+    declared: &[tumult_plugin::manifest::ScriptArgument],
+) -> Vec<CatalogArg> {
+    if declared.is_empty() {
+        return script_args(plugin, script);
+    }
+    declared.iter().map(CatalogArg::from).collect()
+}
+
 fn script_args(plugin: &DiscoveredPlugin, script: &Path) -> Vec<CatalogArg> {
     let Some(text) = plugin.text_of(script) else {
         tracing::warn!(
@@ -354,11 +383,15 @@ mod tests {
                     name: "add-latency".into(),
                     script: PathBuf::from("actions/add-latency.sh"),
                     description: "add latency".into(),
+                    arguments: Vec::new(),
+                    programs: Vec::new(),
                 }],
                 probes: vec![ScriptProbe {
                     name: "ping-latency".into(),
                     script: PathBuf::from("probes/ping-latency.sh"),
                     description: "ping".into(),
+                    arguments: Vec::new(),
+                    programs: Vec::new(),
                 }],
             },
         }
@@ -377,7 +410,37 @@ mod tests {
             latency.args,
             [CatalogArg {
                 name: "delay_ms".into(),
+                kind: String::new(),
                 required: true,
+                description: "Latency in milliseconds".into(),
+            }]
+        );
+    }
+
+    #[test]
+    fn the_catalog_lists_the_arguments_a_manifest_declares_with_their_kind() {
+        let mut plugin = network_plugin();
+        plugin.manifest.actions[0].arguments = vec![tumult_plugin::manifest::ScriptArgument {
+            name: "latency_ms".into(),
+            kind: tumult_plugin::manifest::ArgumentType::Number,
+            required: false,
+            default: Some("100".into()),
+            pattern: None,
+            min: Some(0),
+            max: None,
+            values: Vec::new(),
+            description: "Latency in milliseconds".into(),
+        }];
+
+        let catalog = catalog_from_plugins(&[plugin]);
+
+        let latency = catalog.find("tumult-network", "add-latency").unwrap();
+        assert_eq!(
+            latency.args,
+            [CatalogArg {
+                name: "latency_ms".into(),
+                kind: "number".into(),
+                required: false,
                 description: "Latency in milliseconds".into(),
             }]
         );

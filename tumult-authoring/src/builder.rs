@@ -360,6 +360,7 @@ mod tests {
                 .iter()
                 .map(|arg| CatalogArg {
                     name: (*arg).into(),
+                    kind: String::new(),
                     required: false,
                     description: String::new(),
                 })
