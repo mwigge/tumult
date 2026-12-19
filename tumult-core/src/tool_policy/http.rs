@@ -359,9 +359,9 @@ fn forms_of(address: IpAddr) -> Vec<IpAddr> {
     };
     let s = v6.segments();
     let v4 = |high: u16, low: u16| {
-        let [a, b] = high.to_be_bytes();
-        let [c, d] = low.to_be_bytes();
-        IpAddr::V4(Ipv4Addr::new(a, b, c, d))
+        let [first, second] = high.to_be_bytes();
+        let [third, fourth] = low.to_be_bytes();
+        IpAddr::V4(Ipv4Addr::new(first, second, third, fourth))
     };
     let mut forms = vec![address];
     if let Some(mapped) = v6.to_ipv4_mapped() {
