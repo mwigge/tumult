@@ -645,6 +645,14 @@ fn a_body_regex_too_costly_to_run_is_refused_before_the_run() {
 }
 
 #[test]
+fn a_body_regex_sees_the_first_64_kib() {
+    let body = vec![b'a'; 70_000];
+
+    assert_eq!(body_regex_window(&body).len(), 65_536);
+    assert_eq!(body_regex_window(&body[..100]).len(), 100);
+}
+
+#[test]
 fn a_header_name_that_is_not_an_http_token_is_refused_before_the_run() {
     let cli = ToolPolicy::without_file(Vec::new()).on_seat(Seat::Cli);
     for name in ["x y", "x:y", "x\ny", "", "caf\u{e9}", "a(b)", "x\"y"] {

@@ -140,7 +140,7 @@ impl BodyRules {
         {
             return Some("body_contains");
         }
-        let window = &body[..body.len().min(tumult_core::tool_policy::BODY_REGEX_WINDOW)];
+        let window = tumult_core::tool_policy::body_regex_window(body);
         if self
             .regex
             .as_ref()

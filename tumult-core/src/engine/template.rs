@@ -1093,37 +1093,48 @@ mod tests {
     /// the name of another argument changes nothing.
     #[test]
     fn the_fill_keeps_a_native_step_with_a_placeholder_name_as_written() {
+        let secrets = HashMap::from([
+            ("api.key".to_string(), "Q7J9VZK3W8".to_string()),
+            ("api.fn".to_string(), "Q7FUNCTION".to_string()),
+            ("api.quote".to_string(), "Q7\"QUOTE".to_string()),
+            ("api.slash".to_string(), "Q7\\SLASH".to_string()),
+            ("api.url".to_string(), "url".to_string()),
+        ]);
+        let named_keys = HashMap::from([
+            ("${secrets.api.quote}".into(), serde_json::json!("one")),
+            ("${secrets.api.slash}".into(), serde_json::json!("two")),
+            ("${secrets.api.url}".into(), serde_json::json!("three")),
+            (
+                "url".into(),
+                serde_json::json!("http://a.test/${secrets.api.key}"),
+            ),
+        ]);
+        let plain_keys = HashMap::from([(
+            "url".into(),
+            serde_json::json!("http://a.test/${secrets.api.key}"),
+        )]);
         for plugin in ["tumult-http", "tumult-net"] {
-            let written = Provider::Native {
-                plugin: plugin.into(),
-                function: "${secrets.api.fn}".into(),
-                arguments: HashMap::from([
-                    ("${secrets.api.quote}".into(), serde_json::json!("one")),
-                    ("${secrets.api.slash}".into(), serde_json::json!("two")),
-                    ("${secrets.api.url}".into(), serde_json::json!("three")),
-                    (
-                        "url".into(),
-                        serde_json::json!("http://a.test/${secrets.api.key}"),
-                    ),
-                ]),
-            };
-            let exp = with_provider(written.clone());
-            let secrets = HashMap::from([
-                ("api.key".to_string(), "Q7J9VZK3W8".to_string()),
-                ("api.fn".to_string(), "Q7FUNCTION".to_string()),
-                ("api.quote".to_string(), "Q7\"QUOTE".to_string()),
-                ("api.slash".to_string(), "Q7\\SLASH".to_string()),
-                ("api.url".to_string(), "url".to_string()),
-            ]);
+            for (function, arguments) in [
+                ("${secrets.api.fn}", named_keys.clone()),
+                ("check", named_keys.clone()),
+                ("${secrets.api.fn}", plain_keys.clone()),
+            ] {
+                let written = Provider::Native {
+                    plugin: plugin.into(),
+                    function: function.into(),
+                    arguments,
+                };
+                let exp = with_provider(written.clone());
 
-            let filled = apply_template_vars(&exp, &no_vars(), &no_vars(), &secrets).unwrap();
-            let mut kept = filled.method[0].provider.clone();
-            if let Provider::Native { arguments, .. } = &mut kept {
-                // The mark of a server value is set after the fill.
-                arguments.remove(crate::tool_policy::CARRIES_SERVER_VALUE);
+                let filled = apply_template_vars(&exp, &no_vars(), &no_vars(), &secrets).unwrap();
+                let mut kept = filled.method[0].provider.clone();
+                if let Provider::Native { arguments, .. } = &mut kept {
+                    // The mark of a server value is set after the fill.
+                    arguments.remove(crate::tool_policy::CARRIES_SERVER_VALUE);
+                }
+
+                assert_eq!(kept, written, "{plugin} {function}");
             }
-
-            assert_eq!(kept, written, "{plugin}");
         }
     }
 

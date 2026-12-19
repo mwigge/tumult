@@ -397,6 +397,13 @@ pub fn body_regex(pattern: &str) -> Result<regex_lite::Regex, HttpRule> {
         .map_err(|_| HttpRule::BodyRegexNotValid)
 }
 
+/// The part of `body` that a `body_regex` sees: its first
+/// [`BODY_REGEX_WINDOW`] bytes.
+#[must_use]
+pub fn body_regex_window(body: &[u8]) -> &[u8] {
+    &body[..body.len().min(BODY_REGEX_WINDOW)]
+}
+
 /// Whether `name` is an HTTP token, as a header name must be.
 #[must_use]
 pub fn is_a_header_token(name: &str) -> bool {
