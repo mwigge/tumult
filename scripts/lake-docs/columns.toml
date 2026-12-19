@@ -1,0 +1,1264 @@
+# The meaning and an example of each column of the lake, for the column
+# reference in docs/reference/lake/. scripts/check-lake-docs.py --write
+# reads this file and the kept catalog of a fresh lake
+# (tumult-lake/tests/golden/catalog.txt): the catalog gives each column,
+# its type and whether it takes NULL, this file the rest.
+#
+# One table a relation: `page` is the page it goes on (the file name in
+# docs/reference/lake/ without .md), `row` says what one row is, and
+# `columns` has one line a column, in the order of the catalog. The script
+# adds the default of a column to its meaning.
+
+[experiments]
+page = "runs"
+row = "One row per run of an experiment, from its journal."
+
+[experiments.columns]
+experiment_id = { meaning = "The id of the run. Every other table of a run links to it.", example = "b09beb93-c844-4d46-a631-64bdc94d9c75" }
+title = { meaning = "The title of the experiment.", example = "Lake tour" }
+status = { meaning = "How the run ended: completed, deviated, aborted, failed, interrupted or halted.", example = "completed" }
+started_at_ns = { meaning = "When the run started, in ns since 1970 UTC.", example = "1797611217688391000" }
+ended_at_ns = { meaning = "When the run ended, in ns since 1970 UTC.", example = "1797611218694391000" }
+duration_ms = { meaning = "How long the run took, in ms.", example = "1006" }
+method_step_count = { meaning = "The number of method steps that ran.", example = "1" }
+rollback_count = { meaning = "The number of rollback steps that ran.", example = "0" }
+hypothesis_before_met = { meaning = "Whether the steady state held before the method. NULL when the run had no hypothesis.", example = "true" }
+hypothesis_after_met = { meaning = "Whether the steady state held after the method. NULL when that check did not run.", example = "true" }
+estimate_accuracy = { meaning = "1.0 when the estimate of the run named the outcome it measured, else 0.0. NULL when the run has no such outcome.", example = "1.0" }
+resilience_score = { meaning = "The score of the run: 1.0 when it completed, 0.0 when it did not.", example = "1.0" }
+test_kind = { meaning = "The kind of test: chaos, performance, robustness, dr or security.", example = "dr" }
+rto_target_s = { meaning = "The recovery time objective of the run, in seconds.", example = "5.0" }
+rpo_target_s = { meaning = "The recovery point objective of the run, in seconds of data loss.", example = "NULL" }
+rto_measured_s = { meaning = "The recovery time the run measured, in seconds. NULL when it saw no outage or did not recover.", example = "NULL" }
+rpo_measured_s = { meaning = "The seconds of written data the run lost, as the rpo objective read it back. NULL when no such objective ran.", example = "NULL" }
+target_version = { meaning = "The version of the target the run recorded.", example = "1.5.1" }
+version_source = { meaning = "Where the version came from: declared, observed or mixed.", example = "declared" }
+version_shares = { meaning = "When the telemetry named more than one version: a JSON list of each version and its requests, most served first.", example = "[{\"version\":\"1.5.1\",\"requests\":60},{\"version\":\"1.6.0\",\"requests\":40}]" }
+impact_observed = { meaning = "Whether a steady state probe failed after the method started, so the run saw an outage.", example = "false" }
+outage_started_at_ns = { meaning = "When the first failing probe sample after the method started, in ns since 1970 UTC. NULL when the run saw no outage.", example = "NULL" }
+recovered_at_ns = { meaning = "When the first passing sample after the last failure started, in ns since 1970 UTC. NULL when there was no outage or no full recovery.", example = "NULL" }
+mttr_s = { meaning = "The time to recovery, in seconds, from the outage seen to the recovery seen.", example = "NULL" }
+dora_scenarios = { meaning = "The plan scenarios of RTS 2024/1774 the run tests, as a JSON list of ids. NULL when it names none.", example = "[\"power_outage\"]" }
+
+[activity_results]
+page = "runs"
+row = "One row per step of a run: a probe of the hypothesis, an action of the method, or a rollback."
+
+[activity_results.columns]
+experiment_id = { meaning = "The run the step belongs to.", example = "b09beb93-c844-4d46-a631-64bdc94d9c75" }
+name = { meaning = "The name of the step.", example = "restart" }
+activity_type = { meaning = "The kind of step: action or probe.", example = "action" }
+status = { meaning = "How the step ended: succeeded, failed or skipped.", example = "succeeded" }
+started_at_ns = { meaning = "When the step started, in ns since 1970 UTC.", example = "1797611217689000000" }
+duration_ms = { meaning = "How long the step took, in ms.", example = "1001" }
+output = { meaning = "What the step printed or returned.", example = "ok" }
+error = { meaning = "The error of a failed step. NULL when it did not fail.", example = "NULL" }
+phase = { meaning = "Where the step ran: hypothesis_before, method, hypothesis_after or rollback.", example = "method" }
+
+[probe_samples]
+page = "runs"
+row = "One row per raw reading of a probe, or per window of a load test."
+
+[probe_samples.columns]
+experiment_id = { meaning = "The run the sample belongs to.", example = "b09beb93-c844-4d46-a631-64bdc94d9c75" }
+probe_name = { meaning = "The name of the probe, or of a load series such as load.latency_p95_ms.", example = "answers" }
+phase = { meaning = "When the sample was taken: baseline, during or post.", example = "during" }
+ts_ns = { meaning = "When the sample started, in ns since 1970 UTC.", example = "1797611217700000000" }
+value = { meaning = "For a probe, how long it ran, in ms. For a load series, the value of the window.", example = "1.0" }
+ok = { meaning = "Whether the sample was within tolerance. For a load window, whether no request failed.", example = "true" }
+reading = { meaning = "The number the probe printed, when its tolerance reads a number or a range. NULL for other probes and for load windows.", example = "NULL" }
+
+[nfr_verdicts]
+page = "runs"
+row = "One row per objective of a run, with what the run measured and the verdict."
+
+[nfr_verdicts.columns]
+experiment_id = { meaning = "The run the objective was checked on.", example = "b09beb93-c844-4d46-a631-64bdc94d9c75" }
+nfr_id = { meaning = "The id of the objective, unique in its experiment.", example = "rto" }
+kind = { meaning = "What the objective limits: latency, availability, throughput, error_rate, rto, rpo, capacity, recovery or data_integrity.", example = "rto" }
+metric = { meaning = "The measurement the objective reads.", example = "recovery.mttr_s" }
+operator = { meaning = "How the measurement is compared with the threshold: lte, gte or eq.", example = "lte" }
+threshold = { meaning = "The value the measurement is compared with.", example = "5.0" }
+observed = { meaning = "The value the run measured. NULL when the metric was not measured.", example = "NULL" }
+state = { meaning = "The verdict: met, breached or inconclusive.", example = "inconclusive" }
+margin = { meaning = "The headroom: positive when met, negative when breached. NULL when inconclusive or not recovered.", example = "NULL" }
+criticality = { meaning = "How much a breach matters: blocking, major or minor.", example = "major" }
+recovered = { meaning = "For a recovery objective, whether the run recovered while it watched. NULL for other objectives.", example = "NULL" }
+reason = { meaning = "Why the verdict is what it is, when the numbers do not say.", example = "no outage observed" }
+slo_id = { meaning = "The SLO the objective checks. NULL when it names none.", example = "NULL" }
+
+[load_results]
+page = "runs"
+row = "One row per load test of a run: what the load tool measured and how the plan ran."
+
+[load_results.columns]
+experiment_id = { meaning = "The run the load test belongs to.", example = "b09beb93-c844-4d46-a631-64bdc94d9c75" }
+tool = { meaning = "The load tool: k6, jmeter or oha.", example = "oha" }
+started_at_ns = { meaning = "When the load started, in ns since 1970 UTC.", example = "1797611217700000000" }
+ended_at_ns = { meaning = "When the load ended, in ns since 1970 UTC.", example = "1797611247700000000" }
+duration_s = { meaning = "How long the load ran, in seconds.", example = "30.0" }
+vus = { meaning = "The virtual users of the load tool.", example = "4" }
+throughput_rps = { meaning = "Requests per second.", example = "120.5" }
+latency_p50_ms = { meaning = "The median latency, in ms.", example = "12.0" }
+latency_p95_ms = { meaning = "The 95th percentile latency, in ms.", example = "48.0" }
+latency_p99_ms = { meaning = "The 99th percentile latency, in ms.", example = "95.0" }
+error_rate = { meaning = "The share of requests that failed, from 0.0 to 1.0.", example = "0.0" }
+total_requests = { meaning = "The number of requests the tool counted.", example = "3615" }
+thresholds_met = { meaning = "Whether every threshold of the load held.", example = "true" }
+aborted = { meaning = "Whether a halt or an interrupt ended the load.", example = "false" }
+truncated = { meaning = "Whether fewer windows ran than the plan called for. Always false for a tool that does not count windows.", example = "false" }
+planned_windows = { meaning = "The windows the plan called for. NULL for a tool that does not count windows.", example = "6" }
+completed_windows = { meaning = "The windows that ran to their end. NULL for a tool that does not count windows.", example = "6" }
+unanswered_windows = { meaning = "The windows in which no request was answered.", example = "0" }
+lost_to_unanswered = { meaning = "The windows that never ran because an unanswered window before them still waited for its requests.", example = "0" }
+sampled_duration_s = { meaning = "The time the streamed windows cover, in seconds. NULL when the tool streamed none.", example = "30.0" }
+requests_sent = { meaning = "The requests sent. NULL when the tool does not say.", example = "3615" }
+requests_ok = { meaning = "The requests answered with a 2xx or 3xx status.", example = "3615" }
+requests_timed_out = { meaning = "The requests never answered within the request timeout.", example = "0" }
+requests_transport = { meaning = "The requests that failed in transport for another reason, such as refused or reset.", example = "0" }
+requests_http_4xx = { meaning = "The requests answered with a 4xx status.", example = "0" }
+requests_http_5xx = { meaning = "The requests answered with a 5xx status.", example = "0" }
+requests_http_other = { meaning = "The requests answered with a status outside 200 to 599.", example = "0" }
+requests_unclassified = { meaning = "The requests that failed in a way the tool does not say.", example = "0" }
+censored_windows = { meaning = "The windows whose p99 fell among the requests that timed out.", example = "0" }
+
+[graph_nodes]
+page = "runs"
+row = "One row per node of the ChaosGraph, such as an experiment, a run, a fault or a service."
+
+[graph_nodes.columns]
+id = { meaning = "The stable id of the node, such as `exp:` and the title, `run:` and the run id, or `fault:` and the plugin and function.", example = "run:b09beb93-c844-4d46-a631-64bdc94d9c75" }
+kind = { meaning = "The kind of node, such as experiment, fault, service, journal, deviation, compliance_article, coverage_gap, fault_domain, recommendation, org_unit, ict_entity, system, component, workload, external or slo.", example = "journal" }
+label = { meaning = "A short name to show. A run node shows its status.", example = "completed" }
+attrs = { meaning = "More facts about the node, as JSON.", example = "{\"status\":\"completed\",\"started_at_ns\":1797611217688391000,\"duration_ms\":1006,...}" }
+
+[graph_edges]
+page = "runs"
+row = "One row per edge of the ChaosGraph: a link from one node to another, written by one run."
+
+[graph_edges.columns]
+src = { meaning = "The id of the node the edge starts at.", example = "exp:Lake tour" }
+rel = { meaning = "The relation, such as targets, injects, yielded, observed_on, exhibited, evidences, maps_to_compliance, gap_in, depends_on, caused_by, enacted, owns, implements, runs_on or measures.", example = "yielded" }
+dst = { meaning = "The id of the node the edge ends at.", example = "run:b09beb93-c844-4d46-a631-64bdc94d9c75" }
+run_id = { meaning = "The run that wrote the edge. A fixed id such as `__coverage_gaps__` or `__topology__` for edges no run wrote.", example = "b09beb93-c844-4d46-a631-64bdc94d9c75" }
+ts = { meaning = "When the run that wrote the edge started, in ns since 1970 UTC. 0 for coverage gap edges.", example = "1797611217688391000" }
+attrs = { meaning = "More facts about the edge, as JSON, such as the strength of an evidences edge.", example = "{}" }
+
+[agentic_runs]
+page = "runs"
+row = "One row per run of an AI agent test."
+
+[agentic_runs.columns]
+run_id = { meaning = "The id of the agent test run.", example = "agentic-run-1" }
+experiment_id = { meaning = "The experiment id of its journal.", example = "agentic-exp-1" }
+target_type = { meaning = "The kind of target the test ran against.", example = "http" }
+scenario = { meaning = "The first scenario of the run.", example = "malformed-json-recovery" }
+resilience_score = { meaning = "The severity of the contracts that passed divided by the severity of all contracts. 1.0 when there are none.", example = "0.0" }
+trace_id = { meaning = "The trace id of the run. NULL when it has none.", example = "trace-agentic-1" }
+replay_id = { meaning = "The id of the replay the run used. NULL when none.", example = "replay-agentic-1" }
+
+[agentic_contract_outcomes]
+page = "runs"
+row = "One row per contract an agent test run checked."
+
+[agentic_contract_outcomes.columns]
+run_id = { meaning = "The agent test run, as in agentic_runs.", example = "agentic-run-1" }
+scenario = { meaning = "The scenario the contract was checked in.", example = "malformed-json-recovery" }
+contract_type = { meaning = "The contract, such as valid_json, max_latency, retry_budget, max_tool_calls, max_token_usage, fallback_used, graceful_error, required_citation, no_pii or no_secret_leakage.", example = "valid_json" }
+passed = { meaning = "Whether the contract held.", example = "false" }
+reason = { meaning = "Why the contract failed. NULL when it passed.", example = "invalid_json" }
+severity = { meaning = "The weight of the contract in the score. 1.0 unless the test sets it.", example = "1.0" }
+
+[agentic_fault_applications]
+page = "runs"
+row = "One row per fault an agent test run applied."
+
+[agentic_fault_applications.columns]
+run_id = { meaning = "The agent test run, as in agentic_runs.", example = "agentic-run-1" }
+scenario = { meaning = "The scenario the fault was applied in.", example = "malformed-json-recovery" }
+fault_type = { meaning = "The fault, such as model_latency, model_timeout, provider_error, rate_limit, malformed_output, output_truncation, hallucinated_tool_call, tool_latency, tool_failure, retrieval_poisoning, context_truncation, token_budget_exhaustion or retry_loop_pressure.", example = "malformed_output" }
+applied = { meaning = "Whether the fault was applied.", example = "true" }
+
+[agentic_replay_outcomes]
+page = "runs"
+row = "One row per agent test run that used a replay."
+
+[agentic_replay_outcomes.columns]
+run_id = { meaning = "The agent test run, as in agentic_runs.", example = "agentic-run-1" }
+replay_id = { meaning = "The id of the replay.", example = "replay-agentic-1" }
+scenario = { meaning = "The scenario of the run.", example = "malformed-json-recovery" }
+passed = { meaning = "Whether every contract of the run passed.", example = "false" }
+
+[run_registry]
+page = "daemon"
+row = "One row per experiment file the daemon may run, or per GameDay campaign. A file that is sent again with the same text keeps its row."
+
+[run_registry.columns]
+id = { meaning = "The id of the entry: reg- and the first 12 characters of the content hash.", example = "reg-seed" }
+name = { meaning = "The name the file was registered under.", example = "seed drill" }
+definition_toon = { meaning = "The text of the experiment file. For a GameDay, a JSON envelope with the campaign and the ids of its experiments.", example = "title: seed drill" }
+content_hash = { meaning = "The SHA-256 of the text, as hex. The daemon finds a file it already holds by this hash.", example = "hash-seed" }
+registered_at_ns = { meaning = "When the file was registered, in ns since 1970 UTC.", example = "1767225600000000000" }
+registered_by = { meaning = "The user who registered it. NULL when no user was signed in.", example = "alice" }
+kind = { meaning = "gameday for a GameDay campaign. NULL for an experiment.", example = "NULL" }
+
+[runs]
+page = "daemon"
+row = "One row per run the daemon queued, with the state it is in now."
+
+[runs.columns]
+id = { meaning = "The id of the run.", example = "run-seed-1" }
+registry_id = { meaning = "The entry of run_registry that the run runs.", example = "reg-seed" }
+state = { meaning = "Where the run is: queued, validating, running, stopping, pending_approval, passed, deviated, failed, aborted, rejected, expired, orphaned or rollback_pending.", example = "passed" }
+params_json = { meaning = "The template variables the run was started with, as a JSON object.", example = "{\"rate\": 2}" }
+experiment_id = { meaning = "The id of the journal of the run, set once it runs. It links the run to experiments and to its telemetry.", example = "exp-seed" }
+rollback_status = { meaning = "What became of the rollbacks: not_needed, completed or failed.", example = "not_needed" }
+error = { meaning = "Why the run failed, when it failed.", example = "NULL" }
+queued_at_ns = { meaning = "When the run was queued, in ns since 1970 UTC.", example = "1767225601000000000" }
+started_at_ns = { meaning = "When the run started its first step, in ns since 1970 UTC.", example = "1767225602000000000" }
+ended_at_ns = { meaning = "When the run ended, in ns since 1970 UTC. NULL while it runs.", example = "1767225662000000000" }
+gameday_id = { meaning = "The run of the GameDay campaign this run is a step of. NULL for a run on its own.", example = "NULL" }
+
+[run_audit]
+page = "daemon"
+row = "One row per event of a run. Rows are only added. Each row holds the hash of the row before it, so a change shows."
+
+[run_audit.columns]
+run_id = { meaning = "The run, runs.id.", example = "run-seed-1" }
+at_ns = { meaning = "When the event happened, in ns since 1970 UTC.", example = "1767225601000000000" }
+event = { meaning = "What happened, such as enqueued, validating, started, stop_requested, requested, approved, consumed, orphan_detected or the state the run ended in.", example = "enqueued" }
+detail = { meaning = "More about the event, as text or JSON.", example = "NULL" }
+actor = { meaning = "The user behind the event. NULL for an event of the system.", example = "alice" }
+prev_hash = { meaning = "The new_hash of the event before it in the same run. NULL on the first event.", example = "audit-hash-1" }
+new_hash = { meaning = "The SHA-256 of this event and prev_hash, as hex. NULL on rows stored before schema v7.", example = "audit-hash-2" }
+
+[approval_requests]
+page = "daemon"
+row = "One row per run that waits for, or got, an approval. A run of tier T0 never asks for one."
+
+[approval_requests.columns]
+run_id = { meaning = "The run that needs the approval, runs.id.", example = "run-seed-1" }
+tier = { meaning = "The risk tier of the run: T1, T2 or T3.", example = "T2" }
+pin_hash = { meaning = "The SHA-256 of what is approved: the experiment text, its variables, the environment and the target. A change after the approval makes the run refused.", example = "abc123" }
+env = { meaning = "The environment the run is for.", example = "staging" }
+target = { meaning = "The target the run is for, when it names one.", example = "NULL" }
+quorum_required = { meaning = "How many approvals release the run. New requests store 1. Requests of T3 from before 3.1.2 may store 2.", example = "1" }
+requested_by = { meaning = "The user who asked for the run.", example = "alice" }
+requested_at_ns = { meaning = "When the run was asked for, in ns since 1970 UTC.", example = "1767225601000000000" }
+expires_at_ns = { meaning = "When the request runs out, in ns since 1970 UTC. After that the run is expired.", example = "1767229201000000000" }
+consumed_at_ns = { meaning = "When the approval was used to start the run, in ns since 1970 UTC. An approval starts one run only.", example = "NULL" }
+break_glass = { meaning = "True when an admin started the run without the approval.", example = "false" }
+break_glass_by = { meaning = "The admin who did so.", example = "NULL" }
+break_glass_justification = { meaning = "The reason the admin gave.", example = "NULL" }
+
+[approval_decisions]
+page = "daemon"
+row = "One row per decision of an approver on a request."
+
+[approval_decisions.columns]
+run_id = { meaning = "The run the decision is on, runs.id.", example = "run-seed-1" }
+approver = { meaning = "The user who decided. Never the one who asked for the run.", example = "bob" }
+decision = { meaning = "approved or rejected.", example = "approved" }
+note = { meaning = "What the approver wrote with the decision.", example = "NULL" }
+decided_at_ns = { meaning = "When the decision was made, in ns since 1970 UTC.", example = "1767225650000000000" }
+
+[run_schedules]
+page = "daemon"
+row = "One row per schedule that starts a run of an experiment again and again."
+
+[run_schedules.columns]
+id = { meaning = "The id of the schedule, a UUID.", example = "s-1" }
+name = { meaning = "The name of the schedule.", example = "schedule s-1" }
+registry_id = { meaning = "The experiment it starts, run_registry.id.", example = "reg-1" }
+interval_s = { meaning = "Seconds between two runs. Runs missed while the daemon was down start once, not once each.", example = "3600" }
+vars_json = { meaning = "The template variables of each run, as a JSON object.", example = "NULL" }
+env = { meaning = "The environment each run is for. It sets the tier when the run starts.", example = "dev" }
+target = { meaning = "The target each run is for, when it names one.", example = "NULL" }
+enabled = { meaning = "False when the schedule is paused.", example = "true" }
+next_run_at_ns = { meaning = "When it starts the next run, in ns since 1970 UTC.", example = "1767229200000000000" }
+last_run_at_ns = { meaning = "When it last started a run, in ns since 1970 UTC.", example = "NULL" }
+last_run_id = { meaning = "The run it last started, runs.id.", example = "NULL" }
+created_by = { meaning = "The user who made the schedule.", example = "alice" }
+created_at_ns = { meaning = "When the schedule was made, in ns since 1970 UTC.", example = "1767225600000000000" }
+
+[run_recovery_plans]
+page = "daemon"
+row = "One row per run: what a cleanup after a crash may run. It keeps references to secrets, never their values."
+
+[run_recovery_plans.columns]
+run_id = { meaning = "The run, runs.id.", example = "run-seed-1" }
+plan_json = { meaning = "The parsed experiment, its variables and a hash of its resolved configuration. A cleanup refuses when the configuration changed since.", example = "{\"definition\": {...}, \"vars\": {}, \"config_hash\": \"...\"}" }
+
+[run_execution_pins]
+page = "daemon"
+row = "One row per run: the fingerprint of what ran. It is kept apart from the audit, because it can verify a credential."
+
+[run_execution_pins.columns]
+run_id = { meaning = "The run, runs.id.", example = "run-seed-1" }
+execution_hash = { meaning = "The SHA-256 of the resolved experiment and the variables put into it, as hex.", example = "3b7d...9c02" }
+
+[webhooks]
+page = "daemon"
+row = "One row per webhook an admin set up: a URL that gets the events of runs."
+
+[webhooks.columns]
+id = { meaning = "The id of the webhook, a UUID.", example = "w-1" }
+name = { meaning = "The name of the webhook.", example = "hook w-1" }
+url = { meaning = "Where the events are sent.", example = "https://hooks.example.com/endpoint" }
+secret = { meaning = "The key that signs each delivery with HMAC-SHA256, in the X-Tumult-Signature headers. The API never shows it after it is made.", example = "secret-w-1" }
+events = { meaning = "The run events to send, as a JSON array of names. An empty array sends every event.", example = "[\"stop_requested\", \"aborted\"]" }
+enabled = { meaning = "False when the webhook is paused.", example = "true" }
+created_by = { meaning = "The user who made it.", example = "alice" }
+created_at_ns = { meaning = "When it was made, in ns since 1970 UTC.", example = "1767225600000000000" }
+
+[webhook_cursors]
+page = "daemon"
+row = "One row per webhook: how far it has sent the run events."
+
+[webhook_cursors.columns]
+webhook_id = { meaning = "The webhook, webhooks.id.", example = "w-1" }
+last_at_ns = { meaning = "The at_ns of the last event of run_audit it handled, in ns since 1970 UTC.", example = "1767225662000000000" }
+
+[webhook_dead_letters]
+page = "daemon"
+row = "One row per event a webhook gave up on after its retries. The row is written before the webhook moves on, so no event is lost without a trace."
+
+[webhook_dead_letters.columns]
+webhook_id = { meaning = "The webhook, webhooks.id.", example = "w-1" }
+run_id = { meaning = "The run of the event, runs.id.", example = "run-seed-1" }
+at_ns = { meaning = "When the event happened, as in run_audit, in ns since 1970 UTC.", example = "1767225662000000000" }
+event = { meaning = "The event, as in run_audit.", example = "passed" }
+detail = { meaning = "The detail of the event, as in run_audit.", example = "ok" }
+actor = { meaning = "The user behind the event, as in run_audit.", example = "NULL" }
+error = { meaning = "The error of the last try.", example = "rejected: HTTP 503 Service Unavailable" }
+attempts = { meaning = "How many tries in a row failed.", example = "5" }
+dead_at_ns = { meaning = "When the webhook gave up, in ns since 1970 UTC.", example = "1767225700000000000" }
+
+[perf_verdicts]
+page = "other"
+row = "One row per performance verdict: one probe of a target, compared between two versions. A new verdict adds a row. The same evidence again adds none."
+
+[perf_verdicts.columns]
+target = { meaning = "The target compared.", example = "checkout" }
+probe = { meaning = "The series compared, probe_samples.probe_name.", example = "load.latency_p95_ms" }
+baseline_version = { meaning = "The version compared against.", example = "1.4.0" }
+candidate_version = { meaning = "The new version.", example = "1.5.0" }
+quantile = { meaning = "The quantile the verdict is on: p50, p95 or p99.", example = "p95" }
+baseline_n = { meaning = "How many samples the baseline had.", example = "120" }
+candidate_n = { meaning = "How many samples the candidate had.", example = "118" }
+baseline_p50 = { meaning = "The median of the baseline, in the unit of the samples. NULL with no samples.", example = "40.0" }
+baseline_p95 = { meaning = "The 95th percentile of the baseline.", example = "180.0" }
+baseline_p99 = { meaning = "The 99th percentile of the baseline.", example = "260.0" }
+candidate_p50 = { meaning = "The median of the candidate.", example = "42.0" }
+candidate_p95 = { meaning = "The 95th percentile of the candidate.", example = "230.0" }
+candidate_p99 = { meaning = "The 99th percentile of the candidate.", example = "300.0" }
+delta = { meaning = "Candidate minus baseline at the quantile, in the unit of the samples.", example = "50.0" }
+delta_pct = { meaning = "delta as a percent of the baseline.", example = "27.8" }
+ci_low = { meaning = "The low end of the bootstrap interval on delta. NULL when there were too few samples.", example = "31.0" }
+ci_high = { meaning = "The high end of the bootstrap interval on delta.", example = "70.0" }
+confidence = { meaning = "The confidence level of the interval.", example = "0.95" }
+margin = { meaning = "The noise band, in the unit of the samples. A change inside it counts as unchanged.", example = "9.0" }
+verdict = { meaning = "improved, unchanged, regressed or inconclusive.", example = "regressed" }
+reasons = { meaning = "Why the verdict is what it is, as a JSON array of sentences.", example = "[\"p95 difference interval lies above the margin\"]" }
+computed_at_ns = { meaning = "When the verdict was made, in ns since 1970 UTC.", example = "1767225700000000000" }
+envs = { meaning = "The environments the samples came from, as a JSON array. NULL when every environment was read.", example = "[\"prod\"]" }
+
+[forecasts]
+page = "other"
+row = "One row per forecast of a series, with what made it. Rows are not changed. Rows older than 30 days are deleted."
+
+[forecasts.columns]
+series_key = { meaning = "The series, as a JSON array of the metric, the target and the environments.", example = "[\"mttr\",\"checkout\",[\"prod\"]]" }
+model = { meaning = "The model family, such as holt-winters.", example = "holt-winters" }
+model_version = { meaning = "The version of the model.", example = "3.1.1" }
+weights_hash = { meaning = "The hash of the weights of the model. none for a model with no weights.", example = "none" }
+context_start_ns = { meaning = "The start of the history the model read, in ns since 1970 UTC.", example = "1767139200000000000" }
+context_end_ns = { meaning = "The end of that history, in ns since 1970 UTC.", example = "1767225600000000000" }
+context_points = { meaning = "How many points of the history had a value.", example = "24" }
+insufficient_history = { meaning = "True when the model had fewer than 8 points. The band is then a guess.", example = "false" }
+horizon = { meaning = "How many steps ahead the forecast goes.", example = "12" }
+step_ns = { meaning = "The length of one step, in ns.", example = "3600000000000" }
+quantile_levels = { meaning = "The quantile levels of the band.", example = "[0.1, 0.5, 0.9]" }
+quantiles = { meaning = "The values, one list per step, one value per level. NULL is a gap.", example = "[[1.2, 1.5, 1.9], ...]" }
+created_at_ns = { meaning = "When the forecast was made, in ns since 1970 UTC.", example = "1767225600000000000" }
+degenerate_band = { meaning = "True when the band of the model was too narrow and was widened to a floor. The width is then not measured.", example = "false" }
+
+[autopilot_decisions]
+page = "other"
+row = "One row per decision of the autopilot on a fault to inject. Rows are written before the decision acts and are never changed."
+
+[autopilot_decisions.columns]
+id = { meaning = "The id of the decision.", example = "d-1" }
+decided_at_ns = { meaning = "When it decided, in ns since 1970 UTC.", example = "1767225600000000000" }
+trigger = { meaning = "What started it: staleness, broken_control, manual, change_event or risk.", example = "staleness" }
+service_id = { meaning = "The service the fault would target.", example = "svc:db" }
+tier = { meaning = "The tier of the service, when the topology names one.", example = "data" }
+plugin = { meaning = "The plugin of the fault action.", example = "tumult-db" }
+action = { meaning = "The fault action.", example = "kill-primary" }
+article_id = { meaning = "The article the test would give evidence for. For a risk trigger, the id of the risk.", example = "compliance:DORA/Art. 25" }
+score = { meaning = "The score of the recommendation: the product of its factors.", example = "1.5" }
+reasons = { meaning = "One reason per factor of the score, as a JSON array.", example = "[\"seeded\"]" }
+confidence = { meaning = "high or directional. Only high may act alone.", example = "high" }
+playbook = { meaning = "The experiment file of the playbook. NULL with no playbook.", example = "NULL" }
+validator = { meaning = "What the check of the experiment found, as JSON: hollow, blockers and enactable.", example = "{\"hollow\": false, \"blockers\": [], \"enactable\": true}" }
+verdict = { meaning = "What the gate decided: enact, downgrade, propose or veto.", example = "propose" }
+gate_rules = { meaning = "The rules of the policy the gate read, as a JSON array.", example = "[]" }
+gate_detail = { meaning = "Why the gate decided so, as JSON: the reasons, or the rule that vetoed.", example = "{}" }
+policy_hash = { meaning = "The SHA-256 of the policy text, so the decision can be made again.", example = "test-hash" }
+autonomy_score = { meaning = "The share of earlier runs of this kind of fault that ended clean. NULL when there were none.", example = "NULL" }
+
+[autopilot_events]
+page = "other"
+row = "One row per thing that happened to a decision after it was made."
+
+[autopilot_events.columns]
+decision_id = { meaning = "The decision, autopilot_decisions.id.", example = "d-1" }
+at_ns = { meaning = "When it happened, in ns since 1970 UTC.", example = "1767225700000000000" }
+kind = { meaning = "What happened, such as run_started, run_completed, run_failed, human_approved, human_denied, re_gate_passed or re_gate_refused.", example = "human_approved" }
+detail = { meaning = "More about it, as JSON.", example = "{\"detail\": null, \"rules_evaluated\": []}" }
+
+[autopilot_change_events]
+page = "other"
+row = "One row per change of a service the autopilot was told of, such as a deploy. The next pass treats the evidence of the service as old."
+
+[autopilot_change_events.columns]
+service_id = { meaning = "The service that changed.", example = "db" }
+at_ns = { meaning = "When it was told, in ns since 1970 UTC.", example = "1767225600000000000" }
+source = { meaning = "What kind of change it was.", example = "deploy" }
+detail = { meaning = "More about the change.", example = "v2 rollout" }
+
+[risk_suppressions]
+page = "other"
+row = "One row per time an operator accepted a finding of the passive scan, for a while or for good. Rows are only added, and each holds the hash of the row before it for the same finding."
+
+[risk_suppressions.columns]
+id = { meaning = "The id of the row.", example = "s1" }
+risk_id = { meaning = "The id the scanner gives the finding.", example = "r_abc" }
+reason = { meaning = "Why the operator accepted it.", example = "accepted until Q1" }
+actor = { meaning = "The user who accepted it.", example = "op" }
+at_ns = { meaning = "When, in ns since 1970 UTC.", example = "1767225600000000000" }
+expires_at_ns = { meaning = "When the acceptance ends, in ns since 1970 UTC. NULL for no end.", example = "NULL" }
+prev_hash = { meaning = "The new_hash of the row before it for the same finding. NULL on the first.", example = "NULL" }
+new_hash = { meaning = "The SHA-256 of this row and prev_hash, as hex.", example = "5e1a...77b0" }
+
+[users]
+page = "other"
+row = "One row per user of Krönika."
+
+[users.columns]
+id = { meaning = "The id of the user, a UUID. The first user of an old lake has the id legacy.", example = "user-seed" }
+username = { meaning = "The name the user signs in with. No two users share one.", example = "alice" }
+password_hash = { meaning = "The argon2id hash of the password. The password is never stored. ! can never match.", example = "$argon2id$v=19$seed" }
+role = { meaning = "viewer, operator, approver or admin.", example = "admin" }
+must_change = { meaning = "True when the user must set a new password at the next sign in.", example = "false" }
+disabled = { meaning = "True when the user may not sign in.", example = "false" }
+created_at_ns = { meaning = "When the user was made, in ns since 1970 UTC.", example = "1767225500000000000" }
+
+[user_env_scopes]
+page = "other"
+row = "One row per environment a user may see. A user with no rows may see every environment."
+
+[user_env_scopes.columns]
+user_id = { meaning = "The user, users.id.", example = "user-seed-2" }
+environment = { meaning = "An environment the user may see.", example = "staging" }
+
+[tokens]
+page = "other"
+row = "One row per API token. The token is never stored, only its hash."
+
+[tokens.columns]
+id = { meaning = "The id of the token, a UUID. It is used to revoke the token.", example = "token-seed" }
+user_id = { meaning = "The user the token acts as, users.id.", example = "user-seed" }
+name = { meaning = "A label for the token.", example = "deploy script" }
+token_hash = { meaning = "The SHA-256 of the token, as hex. A token is kro_ and 64 hex characters.", example = "token-hash" }
+created_at_ns = { meaning = "When the token was made, in ns since 1970 UTC.", example = "1767225500000000000" }
+last_used_at_ns = { meaning = "When the token was last used, in ns since 1970 UTC.", example = "NULL" }
+revoked = { meaning = "True when the token was revoked.", example = "false" }
+expires_at_ns = { meaning = "When the token stops working, in ns since 1970 UTC. NULL for never.", example = "NULL" }
+
+[sessions]
+page = "other"
+row = "One row per browser session. The session id in the cookie is never stored, only its hash."
+
+[sessions.columns]
+id_hash = { meaning = "The SHA-256 of the session id, as hex.", example = "session-hash" }
+user_id = { meaning = "The user of the session, users.id.", example = "user-seed" }
+created_at_ns = { meaning = "When the session started, in ns since 1970 UTC.", example = "1767225500000000000" }
+expires_at_ns = { meaning = "When the session ends, in ns since 1970 UTC.", example = "1767311900000000000" }
+
+[schema_meta]
+page = "other"
+row = "One row per setting of the lake. Today the only key is version, the schema version. Every build reads it, older builds too."
+
+[schema_meta.columns]
+key = { meaning = "The name of the setting.", example = "version" }
+value = { meaning = "Its value.", example = "34" }
+
+[schema_ledger]
+page = "other"
+row = "One row per schema step that ran on this lake, from step 26 on."
+
+[schema_ledger.columns]
+step = { meaning = "The number of the step. The lake is at that schema version once it ran.", example = "34" }
+name = { meaning = "The name of the step.", example = "slo band at start" }
+checksum = { meaning = "The SHA-256 of the SQL of the step, as hex. An open refuses a lake whose step ran other SQL.", example = "c0ffee...1234" }
+applied_at_ns = { meaning = "When the step ran, in ns since 1970 UTC.", example = "1767225600000000000" }
+tumult_version = { meaning = "The Tumult that ran it.", example = "3.1.1" }
+
+[spans]
+page = "telemetry"
+row = "One row per span that the OTLP ingest received."
+
+[spans.columns]
+ts_ns = { meaning = "When the span started, in ns since 1970 UTC.", example = "1766074017688391000" }
+trace_id = { meaning = "The trace id, as hex.", example = "4bf92f3577b34da6a3ce929d0e0e4736" }
+span_id = { meaning = "The span id, as hex.", example = "00f067aa0ba902b7" }
+parent_span_id = { meaning = "The span id of the parent. NULL on a root span.", example = "NULL" }
+span_name = { meaning = "The name of the span. The root span of a run is `resilience.experiment`.", example = "resilience.experiment" }
+span_kind = { meaning = "The OTLP kind: `Unspecified`, `Internal`, `Server`, `Client`, `Producer` or `Consumer`.", example = "Internal" }
+duration_ns = { meaning = "End time less start time, in ns.", example = "1006000000" }
+status_code = { meaning = "The OTLP status: `Unset`, `Ok` or `Error`.", example = "Ok" }
+status_message = { meaning = "The status message. Empty when the sender gave none.", example = "" }
+service_name = { meaning = "The `service.name` of the resource. Empty when it names none.", example = "tumult" }
+service_version = { meaning = "The `service.version` of the resource.", example = "3.1.1" }
+experiment_id = { meaning = "`resilience.experiment.id` of the span, else of its resource. Links to `experiments.experiment_id`.", example = "b09beb93-c844-4d46-a631-64bdc94d9c75" }
+experiment_name = { meaning = "`resilience.experiment.name`, else `resilience.experiment.title`, of the span, else of its resource.", example = "Lake tour" }
+outcome_status = { meaning = "`resilience.outcome.status` of the span: the status of the run on its root span.", example = "completed" }
+fault_type = { meaning = "`resilience.fault.type` of the span. A Tumult run writes `injection` on an action and `observation` on a probe.", example = "injection" }
+fault_subtype = { meaning = "`resilience.fault.subtype` of the span. A Tumult run does not write it.", example = "NULL" }
+fault_severity = { meaning = "`resilience.fault.severity` of the span. A Tumult run does not write it.", example = "NULL" }
+blast_radius = { meaning = "`resilience.fault.blast_radius` of the span. A Tumult run writes the blast radius note of the experiment on the root span.", example = "NULL" }
+target_system = { meaning = "`resilience.target.system` of the span, else of its resource.", example = "lake-tour" }
+target_technology = { meaning = "`resilience.target.technology` of the span, else of its resource.", example = "postgresql" }
+target_environment = { meaning = "`resilience.target.environment` of the span, else of its resource, else `deployment.environment.name` or `deployment.environment` of the resource.", example = "lab" }
+plugin_name = { meaning = "`resilience.fault.plugin`, else `resilience.plugin.name`, of the span.", example = "process" }
+hypothesis_met = { meaning = "`resilience.outcome.hypothesis_met` of the span.", example = "true" }
+recovery_time_s = { meaning = "`resilience.outcome.recovery_time_s` of the span, in seconds.", example = "2.5" }
+span_attrs = { meaning = "The other attributes of the span, as text. A malformed `ict.entity.id` is flagged here.", example = "{resilience.fault.name=restart}" }
+resource_attrs = { meaning = "The attributes of the resource that have no column, as text.", example = "{host.name=node-1}" }
+events = { meaning = "The events of the span: a JSON array of `time_unix_nano`, `name` and `attributes`.", example = "[]" }
+
+[logs]
+page = "telemetry"
+row = "One row per log record that the OTLP ingest received."
+
+[logs.columns]
+ts_ns = { meaning = "The time of the record, in ns since 1970 UTC. The event time, else the observed time, else when the daemon received it.", example = "1766074018694000000" }
+severity_text = { meaning = "The severity as the sender wrote it.", example = "INFO" }
+body = { meaning = "The body of the record, as text.", example = "experiment.completed" }
+trace_id = { meaning = "The trace of the record, as hex. NULL when it has none.", example = "4bf92f3577b34da6a3ce929d0e0e4736" }
+span_id = { meaning = "The span of the record, as hex. NULL when it has none.", example = "00f067aa0ba902b7" }
+service_name = { meaning = "The `service.name` of the resource.", example = "tumult" }
+log_attrs = { meaning = "The attributes of the record, as text.", example = "{experiment_id=b09beb93-c844-4d46-a631-64bdc94d9c75}" }
+resource_attrs = { meaning = "The attributes of the resource that have no column, with `resilience.target.environment`.", example = "{resilience.target.environment=lab}" }
+event_name = { meaning = "The OTLP `EventName`. NULL when the sender left it empty, and on rows stored before v21.", example = "entity.state" }
+scope_attrs = { meaning = "The attributes of the instrumentation scope. NULL on rows stored before v21.", example = "{}" }
+
+[metric_sums]
+page = "telemetry"
+row = "One row per data point of a sum metric."
+
+[metric_sums.columns]
+ts_ns = { meaning = "The time of the point, in ns since 1970 UTC.", example = "1766074018694000000" }
+metric_name = { meaning = "The name of the metric.", example = "tumult.actions.total" }
+value = { meaning = "The value of the point.", example = "1.0" }
+experiment_name = { meaning = "`resilience.experiment.name` of the point.", example = "Lake tour" }
+outcome_status = { meaning = "`resilience.outcome.status` of the point.", example = "completed" }
+plugin_name = { meaning = "`resilience.fault.plugin`, else `resilience.plugin.name`, of the point.", example = "process" }
+attrs = { meaning = "The other attributes of the point, as text.", example = "{}" }
+resource_attrs = { meaning = "The attributes of the resource, with `resilience.target.environment`.", example = "{resilience.target.environment=lab}" }
+
+[metric_gauges]
+page = "telemetry"
+row = "One row per data point of a gauge metric."
+
+[metric_gauges.columns]
+ts_ns = { meaning = "The time of the point, in ns since 1970 UTC.", example = "1766074018694000000" }
+metric_name = { meaning = "The name of the metric.", example = "queue.depth" }
+value = { meaning = "The value of the point.", example = "12.0" }
+experiment_name = { meaning = "`resilience.experiment.name` of the point.", example = "NULL" }
+outcome_status = { meaning = "`resilience.outcome.status` of the point.", example = "NULL" }
+plugin_name = { meaning = "`resilience.fault.plugin`, else `resilience.plugin.name`, of the point.", example = "NULL" }
+attrs = { meaning = "The other attributes of the point, as text.", example = "{}" }
+resource_attrs = { meaning = "The attributes of the resource, with `resilience.target.environment`.", example = "{resilience.target.environment=lab}" }
+
+[metric_histograms]
+page = "telemetry"
+row = "One row per data point of a histogram metric, with its buckets."
+
+[metric_histograms.columns]
+ts_ns = { meaning = "The time of the point, in ns since 1970 UTC.", example = "1766074018694000000" }
+metric_name = { meaning = "The name of the metric.", example = "http.server.duration" }
+count = { meaning = "How many values the point holds.", example = "7" }
+sum = { meaning = "The sum of the values.", example = "42.0" }
+min = { meaning = "The smallest value, when the sender gave it.", example = "1.0" }
+max = { meaning = "The largest value, when the sender gave it.", example = "9.0" }
+bucket_counts = { meaning = "The count in each bucket.", example = "[1, 2, 4]" }
+explicit_bounds = { meaning = "The upper bounds of the buckets.", example = "[5.0, 10.0]" }
+attrs = { meaning = "The other attributes of the point, as text.", example = "{}" }
+resource_attrs = { meaning = "The attributes of the resource, with `resilience.target.environment`.", example = "{resilience.target.environment=lab}" }
+experiment_name = { meaning = "`resilience.experiment.name` of the point.", example = "NULL" }
+outcome_status = { meaning = "`resilience.outcome.status` of the point.", example = "NULL" }
+plugin_name = { meaning = "`resilience.fault.plugin`, else `resilience.plugin.name`, of the point.", example = "NULL" }
+
+[service_version_sightings]
+page = "telemetry"
+row = "One row per service, environment and `service.version` that the spans of the service carried. The writer keeps it up to date as spans arrive."
+
+[service_version_sightings.columns]
+service_name = { meaning = "The `service.name`.", example = "payments-api" }
+environment = { meaning = "The environment of the spans. NULL for spans that name none.", example = "prod" }
+service_version = { meaning = "The `service.version`, cut to the bounds every version is held to.", example = "1.5.0" }
+first_seen_ns = { meaning = "The first time the spans carried this version, in ns since 1970 UTC.", example = "1767225600000000000" }
+last_seen_ns = { meaning = "The last time the spans carried this version, in ns since 1970 UTC.", example = "1767229200000000000" }
+last_deployed_ns = { meaning = "When the latest deployment of this version began: its first sight, or the sight after 10 minutes in which another version spoke.", example = "1767225600000000000" }
+deployments = { meaning = "How many times this version was deployed: 1 unless it came back.", example = "1" }
+sanitized = { meaning = "True when the version text broke the bounds and was cut.", example = "false" }
+first_anchor_ns = { meaning = "Where the rollup first put the first sight. It never moves. Late spans move `first_seen_ns` back by at most 10 minutes from here.", example = "1767225600000000000" }
+
+[sightings_backfill]
+page = "telemetry"
+row = "One row: how far the read of old spans into `service_version_sightings` has come."
+
+[sightings_backfill.columns]
+done = { meaning = "True once every old span was read.", example = "true" }
+cursor_ns = { meaning = "The time of spans the next step reads from, in ns since 1970 UTC. NULL before the first step.", example = "NULL" }
+
+[service_changes]
+page = "telemetry"
+row = "One row per change of a service that a person or a CI job recorded. A row is never changed or removed."
+
+[service_changes.columns]
+id = { meaning = "A UUID.", example = "0f6d1e7a-3c55-4c1e-9b0c-2f4b7e9a1d21" }
+service_name = { meaning = "The `service.name` that changed.", example = "payments-api" }
+environment = { meaning = "The environment it changed in. NULL when the change names none.", example = "prod" }
+service_version = { meaning = "The `service.version` it runs since the change.", example = "1.5.0" }
+previous_version = { meaning = "The version it ran before, when the recorder knows it.", example = "1.4.2" }
+changed_at_ns = { meaning = "When the change went live, in ns since 1970 UTC.", example = "1767225600000000000" }
+source = { meaning = "Who or what recorded it: `ci`, `deploy`, `manual` or `webhook`.", example = "ci" }
+reference = { meaning = "A commit, a pull request or a ticket.", example = "abc123" }
+substantive = { meaning = "What the recorder declares: true substantive, false not. NULL lets the house rule decide.", example = "true" }
+recorded_by = { meaning = "Who recorded the change.", example = "ci-bot" }
+recorded_at_ns = { meaning = "When it was recorded, in ns since 1970 UTC.", example = "1767225660000000000" }
+
+[entity_versions]
+page = "telemetry"
+row = "One row per distinct state of one entity that entity events reported. A repeated state only moves the times of its row."
+
+[entity_versions.columns]
+entity_key = { meaning = "The type, `|`, then the identifying attributes as `name=value` sorted by name and joined with `,`.", example = "k8s.pod|k8s.cluster.uid=c-1,k8s.pod.uid=u-1" }
+environment = { meaning = "The environment the sending resource names. Empty when it names none.", example = "" }
+entity_type = { meaning = "The type of the entity.", example = "host" }
+entity_id = { meaning = "The identifying attributes.", example = "{host.id=h-1}" }
+state_hash = { meaning = "SHA-256, as hex, of the description and the relationships with keys sorted.", example = "9f86d081884c7d65...0f00a08" }
+description = { meaning = "The descriptive attributes, a JSON object.", example = "{\"host.name\": \"node-1\"}" }
+relationships = { meaning = "The relationships, a JSON array kept as sent.", example = "[{\"relationship.type\": \"runs_on\", \"entity.type\": \"k8s.node\"}]" }
+valid_from_ns = { meaning = "When this state began, by the sender's clock, in ns since 1970 UTC. Grows with each row of an entity.", example = "1767225600000000000" }
+last_seen_ns = { meaning = "The newest event time of this state, by the sender's clock.", example = "1767225660000000000" }
+last_received_ns = { meaning = "When the daemon last received this state, by its own clock. Liveness counts from here.", example = "1767225660000000000" }
+interval_s = { meaning = "Seconds between the reports of the sender. 0 when it sends none, so the entity never expires.", example = "60" }
+deleted_at_ns = { meaning = "When a delete event ended the entity. NULL while it lives.", example = "NULL" }
+delete_reason = { meaning = "The reason the delete event gave.", example = "NULL" }
+wire_form = { meaning = "The form of the event: `spec` (`EventName` = `entity.state`) or `legacy` (`otel.entity.event.type`).", example = "spec" }
+observer = { meaning = "A name for the ingest token that carried the event, or for the lack of one. A record only.", example = "tok:test" }
+schema_url = { meaning = "The schema URL of the event, when it has one.", example = "NULL" }
+
+[ict_legal_entities]
+page = "dora"
+row = "One row per legal entity of the function register in the org file. A sync of the register writes it again."
+
+[ict_legal_entities.columns]
+lei = { meaning = "The Legal Entity Identifier (ISO 17442) of the entity. The key that the functions, incidents and register imports name.", example = "529900T8BM49AURSDO55" }
+name = { meaning = "The name of the legal entity.", example = "Demo Firm" }
+country = { meaning = "The country of the entity, from the org file.", example = "SE" }
+entity_type = { meaning = "The type of financial entity, from the org file.", example = "investment firm" }
+competent_authority = { meaning = "The authority that supervises the entity, from the org file.", example = "Finansinspektionen" }
+profile = { meaning = "The framework the entity is scored under: `full` or `simplified`.", example = "simplified" }
+flags = { meaning = "The flags of the entity, such as `microenterprise` or `tlpt_designated`, as a JSON array in text.", example = "[\"nis2\"]" }
+feeds = { meaning = "The evidence feeds the entity says it has connected, such as `incident` or `slo`, as a JSON array in text. A feed listed here changes no score.", example = "[\"incident\"]" }
+registry_signed_by = { meaning = "Who signed off the requirement registry for this entity.", example = "compliance owner" }
+registry_signed_at = { meaning = "The day the registry was signed off, as `YYYY-MM-DD` text.", example = "2026-11-13" }
+updated_at_ns = { meaning = "When the sync wrote the row, in nanoseconds since 1970 UTC.", example = "1767225600000000000" }
+
+[ict_functions]
+page = "dora"
+row = "One row per function, legal entity and licensed activity of the register. A function that leaves the register stays, with `active` false, so its code is never used again."
+
+[ict_functions.columns]
+function_id = { meaning = "The id of the function: its `ict.entity.id` on telemetry.", example = "cif-0042" }
+register_code = { meaning = "The code of the function in the register, `F` and a number. The lake gives it on the first sync of the function, legal entity and activity, after the highest code of the entity, and never changes it.", example = "F1" }
+lei = { meaning = "The legal entity the function belongs to. Links to `ict_legal_entities.lei`.", example = "529900T8BM49AURSDO55" }
+name = { meaning = "The name of the function.", example = "Order processing" }
+licensed_activity = { meaning = "The licensed activity of this row. A function with two activities has two rows.", example = "payment services" }
+tier = { meaning = "How much the function matters: `critical`, `important` or `other`.", example = "critical" }
+is_critical_or_important = { meaning = "True when `tier` is `critical` or `important`.", example = "true" }
+reasons = { meaning = "Why the function has its tier.", example = "customer payments" }
+last_assessed = { meaning = "The day of the last criticality assessment, as `YYYY-MM-DD` text.", example = "2026-09-01" }
+rto_s = { meaning = "The recovery time objective of the function, in seconds.", example = "14400.0" }
+rpo_s = { meaning = "The recovery point objective of the function, in seconds.", example = "NULL" }
+impact = { meaning = "The impact of losing the function, from the org file.", example = "high" }
+org_unit = { meaning = "The path in the org tree of the unit that owns the function.", example = "platform/edge" }
+declared = { meaning = "The requirement ids the entity has a plan or policy for, as a JSON array in text.", example = "[\"dora.art28.8\"]" }
+test_plan = { meaning = "The tests the entity plans for the function, each with its kind and the days between runs, as a JSON array in text.", example = "[{\"interval_days\":365,\"kind\":\"dr\"}]" }
+active = { meaning = "False once the function left the register or is declared retired.", example = "true" }
+position = { meaning = "The place of the function in the register as declared, from 0.", example = "0" }
+registered_at_ns = { meaning = "When the row was first written, in nanoseconds since 1970 UTC.", example = "1767225600000000000" }
+updated_at_ns = { meaning = "When a sync last wrote the row, in nanoseconds since 1970 UTC.", example = "1767225600000000000" }
+
+[ict_function_services]
+page = "dora"
+row = "One row per mapping from telemetry to a function. A sync of the register writes them all again."
+
+[ict_function_services.columns]
+function_id = { meaning = "The function the telemetry counts for. Links to `ict_functions.function_id`.", example = "cif-0042" }
+kind = { meaning = "What `pattern` matches: `entity` (an `ict.entity.id`) or `service` (a `service.name` glob).", example = "service" }
+pattern = { meaning = "The entity id, or the glob of service names.", example = "checkout*" }
+position = { meaning = "The place of the mapping in the register as declared, from 0.", example = "1" }
+
+[ict_register_history]
+page = "dora"
+row = "One row per version of the function register. A sync or a scored day that finds new content keeps it as a new version."
+
+[ict_register_history.columns]
+version = { meaning = "The number of the version, from 1.", example = "1" }
+content_hash = { meaning = "The SHA-256 of `register_json`, in lower-case hex.", example = "3f1c...e9a0" }
+register_json = { meaning = "The whole register as JSON: the legal entities, the functions and the services, in that order.", example = "{\"legal_entities\":[...],\"functions\":[...],\"services\":[...]}" }
+recorded_at_ns = { meaning = "When the version was kept, in nanoseconds since 1970 UTC.", example = "1767225600000000000" }
+
+[house_params_history]
+page = "dora"
+row = "One row per set of house parameters a scored day used, kept the first time it is used."
+
+[house_params_history.columns]
+params_hash = { meaning = "The SHA-256 of `params_json`, in lower-case hex. The daily rows name it.", example = "a71b...04cd" }
+params_json = { meaning = "The house parameters of the score as canonical JSON.", example = "{\"gates\":{...},...}" }
+recorded_at_ns = { meaning = "When the set was first kept, in nanoseconds since 1970 UTC.", example = "1767225600000000000" }
+
+[requirement_status_daily]
+page = "dora"
+row = "One row per day, function and requirement: the evidence status of the requirement for the function that day. A new score of the same day replaces the row. Days older than 800 days are deleted."
+
+[requirement_status_daily.columns]
+as_of = { meaning = "The UTC day the status is for.", example = "2026-12-01" }
+function_id = { meaning = "The function. Links to `ict_functions.function_id`.", example = "cif-0042" }
+requirement_id = { meaning = "The requirement of the DORA catalogue.", example = "rts1774.art40" }
+status = { meaning = "The evidence status: `na`, `unknown`, `no_events`, `none`, `designed`, `existing` or `operating`.", example = "existing" }
+value = { meaning = "The evidence value behind the status, from 0 to 1, when there is one.", example = "1.0" }
+source = { meaning = "`snapshot` for a day scored on that day. `proof` for a past day that the proof tool stored, which counts only when the daemon runs with the proof opt-in.", example = "snapshot" }
+computed_at_ns = { meaning = "When the day was scored, in nanoseconds since 1970 UTC.", example = "1767225600000000000" }
+register_version = { meaning = "The version of the register the day was scored with. Links to `ict_register_history.version`. NULL on days stored before schema v28.", example = "1" }
+params_hash = { meaning = "The house parameters the day was scored with. Links to `house_params_history.params_hash`. NULL on days stored before schema v28.", example = "a71b...04cd" }
+registry_version = { meaning = "The version of the requirement registry the day was scored with. NULL on days stored before schema v28.", example = "2026.12.5" }
+
+[maturity_daily]
+page = "dora"
+row = "One row per day and legal entity: the maturity level and index the score showed that day. A new score of the same day replaces the row. The quarterly history reads this table."
+
+[maturity_daily.columns]
+as_of = { meaning = "The UTC day the score is for.", example = "2026-12-01" }
+lei = { meaning = "The legal entity. Links to `ict_legal_entities.lei`.", example = "529900T8BM49AURSDO55" }
+level = { meaning = "The maturity level shown: the lower of the highest gate passed and the index rounded down. An internal scale that no regulation defines.", example = "2" }
+index_value = { meaning = "The maturity index, from 1 to 5: 1 plus 4 times the weighted mean of the pillars.", example = "2.4" }
+unknown_share = { meaning = "The share of the weight with unknown evidence, from 0 to 1, that the index was shown with.", example = "0.25" }
+source = { meaning = "`snapshot` for a day scored on that day, or `proof` for a past day the proof tool stored.", example = "snapshot" }
+computed_at_ns = { meaning = "When the day was scored, in nanoseconds since 1970 UTC.", example = "1767225600000000000" }
+register_version = { meaning = "The version of the register the day was scored with. NULL on days stored before schema v28.", example = "1" }
+params_hash = { meaning = "The house parameters the day was scored with. NULL on days stored before schema v28.", example = "a71b...04cd" }
+registry_version = { meaning = "The version of the requirement registry the day was scored with. NULL on days stored before schema v28.", example = "2026.12.5" }
+
+[incident_imports]
+page = "dora"
+row = "One row per import of an incident file. Never changed or deleted."
+
+[incident_imports.columns]
+import_id = { meaning = "The id of the import. The API gives a new UUID.", example = "imp-1" }
+lei = { meaning = "The legal entity the file is for.", example = "529900T8BM49AURSDO55" }
+source_format = { meaning = "The format of the file: `tumult-v1` (`tumult.incidents/v1`), `fi-se-v2` (a report to Finansinspektionen) or `cssf-dictir-v1` (a DICTIR report to the CSSF).", example = "tumult-v1" }
+file_sha256 = { meaning = "The SHA-256 of the file, in lower-case hex.", example = "9c2e...41b7" }
+period_from = { meaning = "The first day of the period the file covers.", example = "2026-03-01" }
+period_to = { meaning = "The last day of the period the file covers.", example = "2026-03-31" }
+imported_by = { meaning = "Who imported the file: the user name of the caller.", example = "ops" }
+imported_at_ns = { meaning = "When the file was imported, in nanoseconds since 1970 UTC.", example = "1772440200000000000" }
+incident_count = { meaning = "How many incidents the file held.", example = "1" }
+
+[incident_versions]
+page = "dora"
+row = "One row per report of an incident: one version. An import adds only the reports the lake does not keep yet. The view `incident_latest` reads the newest version of each incident."
+
+[incident_versions.columns]
+lei = { meaning = "The legal entity of the incident.", example = "529900T8BM49AURSDO55" }
+incident_ref = { meaning = "The reference of the incident: field 2.1 of the ITS report.", example = "INC-1" }
+authority_ref = { meaning = "The reference the competent authority gave: field 3.1 of the report. NULL until the authority gives one.", example = "CAFIX0123456789AB" }
+stage = { meaning = "The stage of the report: `initial`, `intermediate`, `final` or `reclassified` (a major incident reclassified as non-major).", example = "initial" }
+submitted_at_ns = { meaning = "When the report was sent, in nanoseconds since 1970 UTC. When the file gives no time, the latest time it was sent by.", example = "1772454600000000000" }
+content_sha256 = { meaning = "The SHA-256 of the JSON of the report, in lower-case hex. The same report sent again adds no version.", example = "5d0a...c3f2" }
+fields_json = { meaning = "The fields of the report by ITS field number, as JSON.", example = "{\"2.1\":\"INC-1\",\"2.4\":\"payments were down\",...}" }
+records_json = { meaning = "The records of activities of the report, each with `at` and `text`, as JSON.", example = "[{\"at\":\"2026-03-02T08:20:00Z\",\"text\":\"failed over\"}]" }
+source = { meaning = "Where the version came from. Today always `dora-its`, a report to an authority.", example = "dora-its" }
+import_id = { meaning = "The import that added the version. Links to `incident_imports.import_id`.", example = "imp-1" }
+recorded_at_ns = { meaning = "When the lake stored the version: the time of its import, in nanoseconds since 1970 UTC.", example = "1772440200000000000" }
+submitted_at_given = { meaning = "True when the file gives the time the report was sent. False when it gives only a day or one time for all sections, so the report is never called late by it.", example = "true" }
+
+[incident_links]
+page = "dora"
+row = "One row per link of an incident to a function, service, workload or test. An import adds links; a person may add or remove one."
+
+[incident_links.columns]
+lei = { meaning = "The legal entity of the incident.", example = "529900T8BM49AURSDO55" }
+incident_ref = { meaning = "The incident: field 2.1. Links to `incident_versions.incident_ref`.", example = "INC-1" }
+kind = { meaning = "What the incident touches: `function`, `service`, `workload` or `test`.", example = "function" }
+target = { meaning = "The function id, service name, workload name or experiment name. A `test` is a test that must pass after the incident.", example = "cif-0001" }
+added_by = { meaning = "Who added the link: the importer, or the person who added it.", example = "ops" }
+added_at_ns = { meaning = "When the link was added, in nanoseconds since 1970 UTC.", example = "1772440200000000000" }
+import_id = { meaning = "The import that added the link. NULL for a link a person added.", example = "imp-1" }
+
+[roi_imports]
+page = "dora"
+row = "One row per import of a register of information file (an EBA report package or its table files). The same file sent again adds a row with the first `import_id` and no template rows."
+
+[roi_imports.columns]
+import_id = { meaning = "The id of the import. The API gives a new UUID. A file sent again keeps the id of its first import.", example = "imp-1" }
+lei = { meaning = "The legal entity the register is of: the `entityID` of the package.", example = "529900T8BM49AURSDO55" }
+scope = { meaning = "`IND` (one entity) or `CON` (consolidated). NULL for a loose table file.", example = "IND" }
+ref_date = { meaning = "The reference date of the register: `refPeriod` of the package. NULL for a loose table file.", example = "2026-12-31" }
+module = { meaning = "The EBA module the package says it is made for. NULL for a loose table file.", example = "dora/4.0" }
+file_name = { meaning = "The name of the file sent.", example = "529900T8BM49AURSDO55.IND_SE_DORA010100_DORA_2026-12-31.zip" }
+file_sha256 = { meaning = "The SHA-256 of the file, in lower-case hex.", example = "e41f...7a20" }
+imported_by = { meaning = "Who sent the file: the user name of the caller.", example = "ops" }
+imported_at_ns = { meaning = "When the file was sent, in nanoseconds since 1970 UTC.", example = "1767225600000000000" }
+function_rows = { meaning = "How many rows of B_06.01 the import kept.", example = "2" }
+provider_rows = { meaning = "How many rows of B_05.01 the import kept.", example = "2" }
+service_link_rows = { meaning = "How many rows of B_02.02 the import kept.", example = "2" }
+assessment_rows = { meaning = "How many rows of B_07.01 the import kept.", example = "1" }
+warnings_json = { meaning = "What the reader found and kept anyway, such as an unknown code, as a JSON array of text. At most 100.", example = "[]" }
+
+[roi_functions]
+page = "dora"
+row = "One row per row of template B_06.01 (functions) of an import. The cells are kept as the file gave them."
+
+[roi_functions.columns]
+import_id = { meaning = "The import. Links to `roi_imports.import_id`.", example = "imp-1" }
+line = { meaning = "The line of the row in its table file.", example = "2" }
+function_code = { meaning = "B_06.01 c0010: the function identifier.", example = "F1" }
+activity = { meaning = "B_06.01 c0020: the licensed activity, an `eba_TA` code.", example = "eba_TA:x28" }
+function_name = { meaning = "B_06.01 c0030: the name of the function. An email address in it is removed.", example = "Card payments" }
+lei = { meaning = "B_06.01 c0040: the LEI of the entity.", example = "529900T8BM49AURSDO55" }
+criticality = { meaning = "B_06.01 c0050: critical or important, an `eba_BT` code.", example = "eba_BT:x28" }
+reasons = { meaning = "B_06.01 c0060: the reasons for the criticality. An email address in it is removed.", example = "Customers pay by card, day and night" }
+assessed_on = { meaning = "B_06.01 c0070: the day of the last assessment.", example = "2026-09-01" }
+rto_hours = { meaning = "B_06.01 c0080: the RTO, in whole hours.", example = "2" }
+rpo_hours = { meaning = "B_06.01 c0090: the RPO, in whole hours.", example = "1" }
+impact = { meaning = "B_06.01 c0100: the impact of a discontinuity, an `eba_ZZ` code.", example = "eba_ZZ:x793" }
+redacted = { meaning = "True when the reader removed personal data from the row.", example = "false" }
+
+[roi_providers]
+page = "dora"
+row = "One row per row of template B_05.01 (ICT third-party service providers) of an import, without the currency and the annual expense. The names of a provider that is a person are not kept, and its codes are kept as hashes."
+
+[roi_providers.columns]
+import_id = { meaning = "The import. Links to `roi_imports.import_id`.", example = "imp-1" }
+line = { meaning = "The line of the row in its table file.", example = "2" }
+provider_code = { meaning = "B_05.01 c0010: the code of the provider. `sha256:` and a hash when it names a person or its type is not known.", example = "549300CLOUDPROVIDR38" }
+code_type = { meaning = "B_05.01 c0020: the type of the code, an `eba_qCO` code.", example = "eba_qCO:qx2000" }
+other_code = { meaning = "B_05.01 c0030: another code of the provider, hashed like `provider_code`.", example = "DE123456789" }
+other_code_type = { meaning = "B_05.01 c0040: the type of the other code.", example = "eba_qCO:qx2004" }
+legal_name = { meaning = "B_05.01 c0050: the legal name. NULL for a provider that is not a legal person.", example = "Cloud Provider GmbH" }
+latin_name = { meaning = "B_05.01 c0060: the name in the Latin alphabet. NULL for a provider that is not a legal person.", example = "Cloud Provider GmbH" }
+person_type = { meaning = "B_05.01 c0070: legal person or individual, an `eba_CT` code.", example = "eba_CT:x212" }
+hq_country = { meaning = "B_05.01 c0080: the country of the head office, an `eba_GA` code.", example = "eba_GA:DE" }
+parent_code = { meaning = "B_05.01 c0110: the code of the ultimate parent, hashed like `provider_code`.", example = "549300CLOUDPARENT036" }
+parent_code_type = { meaning = "B_05.01 c0120: the type of the parent code.", example = "eba_qCO:qx2000" }
+redacted = { meaning = "True when the reader removed personal data from the row.", example = "false" }
+
+[roi_service_links]
+page = "dora"
+row = "One row per row of template B_02.02 (the ICT services that support each function) of an import, without the notice periods and the governing law."
+
+[roi_service_links.columns]
+import_id = { meaning = "The import. Links to `roi_imports.import_id`.", example = "imp-1" }
+line = { meaning = "The line of the row in its table file.", example = "2" }
+contract_ref = { meaning = "B_02.02 c0010: the contractual arrangement reference.", example = "C-1" }
+entity_lei = { meaning = "B_02.02 c0020: the LEI of the entity that uses the service.", example = "529900T8BM49AURSDO55" }
+provider_code = { meaning = "B_02.02 c0030: the code of the provider, hashed when it names a person.", example = "549300CLOUDPROVIDR38" }
+provider_code_type = { meaning = "B_02.02 c0040: the type of the provider code.", example = "eba_qCO:qx2000" }
+function_code = { meaning = "B_02.02 c0050: the function the service supports, a `function_code` of B_06.01.", example = "F1" }
+service_type = { meaning = "B_02.02 c0060: the type of ICT service, an `eba_TA` code `S01` to `S19`.", example = "eba_TA:S17" }
+starts_on = { meaning = "B_02.02 c0070: the start day of the arrangement.", example = "2024-01-01" }
+ends_on = { meaning = "B_02.02 c0080: the end day of the arrangement.", example = "9999-12-31" }
+termination_reason = { meaning = "B_02.02 c0090: the reason the arrangement ended.", example = "NULL" }
+provision_country = { meaning = "B_02.02 c0130: the country where the service is provided, an `eba_GA` code.", example = "eba_GA:DE" }
+stores_data = { meaning = "B_02.02 c0140: whether the service stores data, an `eba_BT` code.", example = "eba_BT:x28" }
+storage_country = { meaning = "B_02.02 c0150: the country where the data is stored.", example = "eba_GA:DE" }
+processing_country = { meaning = "B_02.02 c0160: the country where the data is processed.", example = "eba_GA:IE" }
+sensitiveness = { meaning = "B_02.02 c0170: how sensitive the data is, an `eba_ZZ` code.", example = "eba_ZZ:x792" }
+reliance = { meaning = "B_02.02 c0180: the level of reliance on the service, an `eba_ZZ` code.", example = "eba_ZZ:x796" }
+redacted = { meaning = "True when the reader removed personal data from the row.", example = "false" }
+
+[roi_assessments]
+page = "dora"
+row = "One row per row of template B_07.01 (the assessment of each ICT service) of an import."
+
+[roi_assessments.columns]
+import_id = { meaning = "The import. Links to `roi_imports.import_id`.", example = "imp-1" }
+line = { meaning = "The line of the row in its table file.", example = "2" }
+contract_ref = { meaning = "B_07.01 c0010: the contractual arrangement reference.", example = "C-1" }
+provider_code = { meaning = "B_07.01 c0020: the code of the provider, hashed when it names a person.", example = "549300CLOUDPROVIDR38" }
+provider_code_type = { meaning = "B_07.01 c0030: the type of the provider code.", example = "eba_qCO:qx2000" }
+service_type = { meaning = "B_07.01 c0040: the type of ICT service.", example = "eba_TA:S17" }
+substitutability = { meaning = "B_07.01 c0050: how easily the provider can be replaced, an `eba_ZZ` code.", example = "eba_ZZ:x961" }
+substitutability_reason = { meaning = "B_07.01 c0060: why the provider is not substitutable, an `eba_ZZ` code.", example = "eba_ZZ:x963" }
+last_audit_on = { meaning = "B_07.01 c0070: the day of the last audit of the provider.", example = "2026-06-30" }
+exit_plan = { meaning = "B_07.01 c0080: whether an exit plan exists, an `eba_BT` code.", example = "eba_BT:x28" }
+reintegration = { meaning = "B_07.01 c0090: whether the service can be brought back in house, an `eba_ZZ` code.", example = "eba_ZZ:x966" }
+discontinuing_impact = { meaning = "B_07.01 c0100: the impact of ending the service, an `eba_ZZ` code.", example = "eba_ZZ:x793" }
+alternatives = { meaning = "B_07.01 c0110: whether other providers exist, an `eba_BT` code.", example = "eba_BT:x28" }
+alternatives_text = { meaning = "B_07.01 c0120: the other providers, as free text. An email address in it is removed.", example = "Other Cloud AB ([email removed])" }
+redacted = { meaning = "True when the reader removed personal data from the row.", example = "true" }
+
+[slo_definitions]
+page = "slos"
+row = "One row per version of an SLO. A save that changes the SLO or its status adds a version, so a stored day or run can name the version it was judged by."
+
+[slo_definitions.columns]
+slo_id = { meaning = "The id of the SLO. Its Star Map node is `slo:<id>`.", example = "api-worker-jobs-availability" }
+version = { meaning = "The number of the version: 1 for the first save of the SLO.", example = "2" }
+status = { meaning = "Where the SLO stands: `draft` (saved, not approved), `active` (approved for use) or `retired` (no longer in use).", example = "active" }
+spec_json = { meaning = "The SLO as Tumult checks it, as JSON: service, SLI, target, window, criticality, alerts and test policy.", example = "{\"id\":\"api-worker-jobs-availability\",\"service\":\"api-worker\",...}" }
+content_hash = { meaning = "The SHA-256 of `spec_json`, in lower-case hex.", example = "b2c4...19fe" }
+created_by = { meaning = "Who saved the version, or who approved or retired it.", example = "alice" }
+created_at_ns = { meaning = "When the version was saved, in nanoseconds since 1970 UTC.", example = "1767225600000000000" }
+
+[slo_daily]
+page = "slos"
+row = "One row per SLO version, UTC day and environment: the good and the valid events of the day. A window adds up days. A day is counted 10 minutes after it ends, and a later count with more valid events replaces it."
+
+[slo_daily.columns]
+slo_id = { meaning = "The SLO. Links to `slo_definitions.slo_id`.", example = "api-worker-jobs-availability" }
+slo_version = { meaning = "The version of the SLO the day was counted by. Links to `slo_definitions.version`.", example = "2" }
+as_of = { meaning = "The UTC day.", example = "2026-12-01" }
+environment = { meaning = "The environment the SLO names. NULL when it names none and every environment counts.", example = "demo" }
+good = { meaning = "The good events of the day, by the SLI. Never more than `valid`.", example = "86210" }
+valid = { meaning = "The valid events of the day, by the SLI.", example = "86400" }
+computed_at_ns = { meaning = "When the day was counted, in nanoseconds since 1970 UTC.", example = "1764633600000000000" }
+
+[run_slo_impacts]
+page = "slos"
+row = "One row per run and SLO its objectives name: what the run cost the SLO. Read from the probe samples of the run."
+
+[run_slo_impacts.columns]
+experiment_id = { meaning = "The run. Links to `experiments.experiment_id`.", example = "b09beb93-c844-4d46-a631-64bdc94d9c75" }
+slo_id = { meaning = "The SLO an objective of the run names. Links to `slo_definitions.slo_id`.", example = "api-worker-jobs-availability" }
+bad_events = { meaning = "The samples of the run that were bad by the SLI.", example = "3" }
+budget_burned = { meaning = "The share of the error budget of one window that the run spent, from 0. Above 1 when the run alone spent more than a window allows. NULL without an event, or when the events cover no time.", example = "0.0004" }
+downtime_seen_s = { meaning = "How long the service was down as the events saw it, in seconds: from the outage seen to the recovery seen (RTS 2024/1772 Art. 3(2)). 0 when they saw no outage. NULL without an event.", example = "12.5" }
+projected_downtime_s = { meaning = "The time to detect, to act and to recover added up, in seconds, from the RTS 2024/1772 reading. NULL when no alert would detect the outage, or no outage was seen.", example = "1212.5" }
+rts_json = { meaning = "The outage read against the RTS 2024/1772 preset, as JSON: times, the alert that would fire first, each limb and whether the criterion is met. NULL when no outage was seen.", example = "{\"critical_service\":true,\"time_to_act_s\":900.0,...}" }
+band_at_start = { meaning = "The test advice band of the SLO when the run started: `room`, `care`, `protect` or `freeze`. NULL when the run could not read the budget of the SLO, and on rows stored before schema v34.", example = "room" }
+
+[manual_experiments]
+page = "manual"
+row = "One row per manual test record: a GameDay, tabletop, failover, pentest, TLPT, drill, restore or backup test that a person entered by hand. Each write seals the row again."
+
+[manual_experiments.columns]
+id = { meaning = "The id of the record, a ULID.", example = "01KCQ8Z5M3X7R2T9V4B6N1D8F0" }
+experiment_name = { meaning = "The name of the test.", example = "payments-db failover" }
+exercise_type = { meaning = "The kind of test: `gameday`, `tabletop`, `failover`, `pentest`, `tlpt`, `drill`, `restore`, `backup` or `other`.", example = "failover" }
+executed_at_ns = { meaning = "When the test ran, in nanoseconds since 1970 (UTC).", example = "1767225800000000000" }
+hypothesis = { meaning = "What the team expected to hold during the test.", example = "The standby takes the writes within 900 s" }
+method = { meaning = "What the team did.", example = "Stop the primary and promote the standby" }
+outcome_status = { meaning = "How the test went: `passed`, `failed`, `partial` or `inconclusive`. An `inconclusive` record is left out of the score.", example = "passed" }
+hypothesis_met = { meaning = "Whether the hypothesis held. NULL when not said.", example = "true" }
+findings = { meaning = "What the test found, as free text.", example = "NULL" }
+action_items = { meaning = "The older list of actions, as a JSON list of plain texts. Actions with owners are in `manual_action_items`.", example = "[]" }
+target_system = { meaning = "The system the test was on.", example = "payments-db" }
+target_environment = { meaning = "The environment the test was on.", example = "production" }
+blast_radius = { meaning = "What the test could affect, as free text.", example = "NULL" }
+recovery_time_s = { meaning = "The actual RTO: how long the recovery took, in seconds.", example = "600.0" }
+duration_s = { meaning = "How long the test took, in seconds.", example = "3600.0" }
+origin = { meaning = "Where the record came from. Tumult writes `manual`.", example = "manual" }
+entered_by = { meaning = "The user who entered the record. This user may not sign it off.", example = "carol" }
+entered_at_ns = { meaning = "When the record was entered, in nanoseconds since 1970 (UTC).", example = "1767225900000000000" }
+attestation = { meaning = "The statement of the person who entered the record that it is true. A submit needs it, and may write it again.", example = "I attest this record reflects the exercise as executed." }
+status = { meaning = "Where the record is in its review: `draft`, `submitted`, `verified` or `rejected`. Only a draft can be edited. A verified record scores like an automated run.", example = "verified" }
+reviewed_by = { meaning = "The user who verified or rejected the record. NULL until then.", example = "alice" }
+reviewed_at_ns = { meaning = "When the record was verified or rejected, in nanoseconds since 1970 (UTC).", example = "1767226000000000000" }
+review_note = { meaning = "The note of the reviewer. A reject needs one.", example = "NULL" }
+renewal_due_ns = { meaning = "When the test should be done again, in nanoseconds since 1970 (UTC), as entered.", example = "NULL" }
+framework_refs = { meaning = "The requirements the record cites. A DORA reference must be one the registry knows. A reference to another framework is kept unchecked.", example = "[DORA Art. 12(2)]" }
+batch_id = { meaning = "The `import_batches.id` of the import that made the record. NULL when it was entered one by one.", example = "manual-import-01KCQ8Z5M3X7R2T9V4B6N1D8F0" }
+content_hash = { meaning = "The seal of the record: the SHA-256, in hex, of its content as canonical JSON. Each write seals it again.", example = "9c1e4b...a7d2" }
+rto_target_s = { meaning = "The planned RTO, in seconds.", example = "3600.0" }
+rpo_target_s = { meaning = "The planned RPO: the seconds of committed writes from before the outage that may be lost.", example = "300.0" }
+rpo_measured_s = { meaning = "The actual RPO: the seconds of committed writes from before the outage that were lost.", example = "120.0" }
+data_verified = { meaning = "Whether the data was checked after the recovery: `true` complete, `false` loss or damage found, NULL not checked.", example = "true" }
+participants = { meaning = "Who took part, as a JSON list of `name` and `role`.", example = "[{\"name\":\"alice\",\"role\":\"dr lead\"}]" }
+plan_id = { meaning = "The `manual_exercise_plans.id` of the plan this record fulfils once it is verified.", example = "01KCQ8W2H6J9K3L5M7N9P1Q3R5" }
+hash_version = { meaning = "The form `content_hash` was made in. 1 for a row sealed before schema v22, 2 for every later write.", example = "2" }
+findings_severity = { meaning = "How much the findings matter: `low`, `medium`, `high` or `critical` (DORA Art. 24(5)).", example = "high" }
+tester = { meaning = "The name of who ran the test (DORA Art. 24(4)).", example = "Red Team Ltd" }
+tester_kind = { meaning = "Whether the tester is `internal` or `external`.", example = "external" }
+tlpt_attestation_ref = { meaning = "A record of type `tlpt`: the reference of the attestation the TLPT authority issued (RTS 2025/1190 Art. 14).", example = "TLPT-ATT-2026-07" }
+tlpt_attested_at_ns = { meaning = "A record of type `tlpt`: when the attestation was issued, in nanoseconds since 1970 (UTC).", example = "1767225800000000000" }
+tlpt_summary_ref = { meaning = "A record of type `tlpt`: the reference of the test summary report (RTS 2025/1190 Art. 12).", example = "TSR-2026-07" }
+scenarios = { meaning = "The plan scenarios of RTS 2024/1774 the test covered, by id. Each must be one of the closed set.", example = "[power_outage]" }
+
+[manual_exercise_steps]
+page = "manual"
+row = "One row per step of the timeline of a record, in order."
+
+[manual_exercise_steps.columns]
+experiment_id = { meaning = "The `manual_experiments.id` of the record.", example = "01KCQ8Z5M3X7R2T9V4B6N1D8F0" }
+ordinal = { meaning = "The place of the step in the timeline, from 1.", example = "1" }
+title = { meaning = "What the step was.", example = "Stop the primary" }
+actor = { meaning = "Who took the step.", example = "alice" }
+started_at_ns = { meaning = "When the step started, in nanoseconds since 1970 (UTC).", example = "8640000000000000" }
+ended_at_ns = { meaning = "When the step ended, in nanoseconds since 1970 (UTC). Not before the start.", example = "8640060000000000" }
+result = { meaning = "How the step went: `done`, `failed` or `skipped`.", example = "done" }
+note = { meaning = "A note on the step.", example = "restored to the 02:14 snapshot" }
+
+[manual_experiment_links]
+page = "manual"
+row = "One row per link from a record to what the test touched, in order."
+
+[manual_experiment_links.columns]
+experiment_id = { meaning = "The `manual_experiments.id` of the record.", example = "01KCQ8Z5M3X7R2T9V4B6N1D8F0" }
+ordinal = { meaning = "The place of the link in the record, from 1.", example = "1" }
+kind = { meaning = "What the link points at: `function` (an `ict_functions.function_id`), `entity` (an `ict.entity.id`), `registry` (a `run_registry.id`), `run` (an experiment id) or `gameday` (a daemon run id). Only the kind is checked.", example = "function" }
+linked_id = { meaning = "The id of the thing the link points at.", example = "cif-0001" }
+label = { meaning = "A name for the link to show.", example = "payments" }
+
+[manual_action_items]
+page = "manual"
+row = "One row per action that came out of a record, with its owner, in order."
+
+[manual_action_items.columns]
+id = { meaning = "The id of the action.", example = "01KCQ8ZB4C6D8E0F2G4H6J8K0M" }
+experiment_id = { meaning = "The `manual_experiments.id` of the record.", example = "01KCQ8Z5M3X7R2T9V4B6N1D8F0" }
+ordinal = { meaning = "The place of the action in the record, from 1.", example = "1" }
+title = { meaning = "What must be done.", example = "Tune restore parallelism" }
+owner = { meaning = "Who owns the action.", example = "carol" }
+due_at_ns = { meaning = "When the action is due, in nanoseconds since 1970 (UTC).", example = "11232000000000000" }
+ticket = { meaning = "A ticket key or URL that tracks the action.", example = "OPS-12" }
+status = { meaning = "Where the action is. Tumult stores `open`. This and the two columns after it are not part of the seal.", example = "open" }
+closed_at_ns = { meaning = "When the action was closed, in nanoseconds since 1970 (UTC).", example = "NULL" }
+closed_by = { meaning = "Who closed the action.", example = "NULL" }
+severity = { meaning = "How much the action matters: `low`, `medium`, `high` or `critical` (DORA Art. 24(5)).", example = "medium" }
+retest_kind = { meaning = "What retested the action: `run` (an automated run) or `record` (another manual record).", example = "run" }
+retest_id = { meaning = "The experiment id of the run, or the id of the record, that retested the action.", example = "exp-restore-1" }
+
+[manual_exercise_plans]
+page = "manual"
+row = "One row per planned exercise: which test is due when, and who owns it. Each write seals the plan again."
+
+[manual_exercise_plans.columns]
+id = { meaning = "The id of the plan, a ULID.", example = "01KCQ8W2H6J9K3L5M7N9P1Q3R5" }
+name = { meaning = "The name of the plan.", example = "payments-db failover" }
+exercise_type = { meaning = "The kind of test planned, as in `manual_experiments.exercise_type`. A record must be of the same type to fulfil the plan.", example = "failover" }
+target_system = { meaning = "The system the test will be on.", example = "payments-db" }
+target_environment = { meaning = "The environment the test will be on.", example = "production" }
+function_id = { meaning = "The `ict_functions.function_id` of the function the test will cover.", example = "cif-0001" }
+scope = { meaning = "What the test will cover.", example = "Promote the standby and move the writers" }
+owner = { meaning = "Who makes sure the test runs.", example = "alice" }
+planned_at_ns = { meaning = "When the test is set to run, in nanoseconds since 1970 (UTC). Not after the due date.", example = "7776000000000000" }
+due_at_ns = { meaning = "When the test must have run, in nanoseconds since 1970 (UTC).", example = "8640000000000000" }
+interval_days = { meaning = "Days from one run of the test to the next, 1 to 3650. When a record fulfils the plan, a new plan is made, due this many days after the test ran.", example = "365" }
+rto_target_s = { meaning = "The planned RTO, in seconds.", example = "900.0" }
+rpo_target_s = { meaning = "The planned RPO, in seconds.", example = "60.0" }
+status = { meaning = "Where the plan is: `planned`, `fulfilled` (a verified record fulfilled it) or `cancelled`. Only a planned plan can be edited.", example = "planned" }
+created_by = { meaning = "The user who made the plan.", example = "alice" }
+created_at_ns = { meaning = "When the plan was made, in nanoseconds since 1970 (UTC).", example = "1767225600000000000" }
+updated_by = { meaning = "The user who last changed the plan.", example = "NULL" }
+updated_at_ns = { meaning = "When the plan last changed, in nanoseconds since 1970 (UTC).", example = "NULL" }
+content_hash = { meaning = "The seal of the plan: the SHA-256, in hex, of every other column as canonical JSON.", example = "4be07f...19c3" }
+
+[manual_signoffs]
+page = "manual"
+row = "One row per sign-off of a record. Each sign-off links the one before it on the same record."
+
+[manual_signoffs.columns]
+id = { meaning = "The id of the sign-off, a ULID.", example = "01KCQ90A1B3C5D7E9F1G3H5J7K" }
+subject_id = { meaning = "The id of what was signed: a `manual_experiments.id`.", example = "01KCQ8Z5M3X7R2T9V4B6N1D8F0" }
+subject_kind = { meaning = "What was signed. Tumult writes `record`.", example = "record" }
+role = { meaning = "The role of the signer. Tumult writes `reviewer`.", example = "reviewer" }
+signed_by = { meaning = "The user who signed. Not the user who entered, edited, submitted or attached to the record.", example = "alice" }
+signed_at_ns = { meaning = "When the sign-off was made, in nanoseconds since 1970 (UTC).", example = "1767226000000000000" }
+decision = { meaning = "`approved`, which verifies the record, or `rejected`, which rejects it.", example = "approved" }
+note = { meaning = "The note of the signer. A reject needs one.", example = "NULL" }
+signed_hash = { meaning = "The `content_hash` of the record that was signed.", example = "9c1e4b...a7d2" }
+prev_hash = { meaning = "The `link_hash` of the sign-off before it on the same record. NULL for the first.", example = "NULL" }
+link_hash = { meaning = "The SHA-256, in hex, of this sign-off and `prev_hash`. A change or a deleted row breaks the chain.", example = "e51f0a...6b88" }
+
+[manual_experiment_audit]
+page = "manual"
+row = "One row per change of a record. Nothing is changed or deleted. The rows of a record form a hash chain."
+
+[manual_experiment_audit.columns]
+id = { meaning = "The id of the audit row, a ULID.", example = "01KCQ8Z5N0P2Q4R6S8T0V2W4X6" }
+experiment_id = { meaning = "The `manual_experiments.id` of the record.", example = "01KCQ8Z5M3X7R2T9V4B6N1D8F0" }
+changed_by = { meaning = "The user who made the change.", example = "carol" }
+changed_at_ns = { meaning = "When the change was made, in nanoseconds since 1970 (UTC).", example = "1767225900000000000" }
+action = { meaning = "What changed: `create`, `edit`, `submit`, `attach`, `verify` or `reject`. A record of a version before 3.1.2 may have `signoff`.", example = "create" }
+diff = { meaning = "What the change was, as JSON.", example = "{\"experiment_name\":\"payments-db failover\",\"exercise_type\":\"failover\",\"outcome_status\":\"passed\"}" }
+prev_hash = { meaning = "The `content_hash` of the record before the change. NULL on `create`.", example = "NULL" }
+new_hash = { meaning = "The `content_hash` of the record after the change. An `attach` keeps the seal, so it equals `prev_hash`.", example = "9c1e4b...a7d2" }
+link_hash = { meaning = "The SHA-256, in hex, of this row and the `link_hash` of the row before it. NULL on a row written before schema v22.", example = "b03d77...51ea" }
+
+[manual_plan_audit]
+page = "manual"
+row = "One row per change of a plan. Nothing is changed or deleted. The rows of a plan form a hash chain."
+
+[manual_plan_audit.columns]
+id = { meaning = "The id of the audit row, a ULID.", example = "01KCQ8W2J0K2L4M6N8P0Q2R4S6" }
+plan_id = { meaning = "The `manual_exercise_plans.id` of the plan.", example = "01KCQ8W2H6J9K3L5M7N9P1Q3R5" }
+changed_by = { meaning = "The user who made the change.", example = "alice" }
+changed_at_ns = { meaning = "When the change was made, in nanoseconds since 1970 (UTC).", example = "1767225600000000000" }
+action = { meaning = "What changed: `create`, `edit`, `cancel` or `fulfil`.", example = "create" }
+diff = { meaning = "What the change was, as JSON.", example = "{\"record_id\":\"01KCQ8Z5M3X7R2T9V4B6N1D8F0\",\"next_plan_id\":null}" }
+prev_hash = { meaning = "The `content_hash` of the plan before the change. NULL on `create`.", example = "NULL" }
+new_hash = { meaning = "The `content_hash` of the plan after the change.", example = "4be07f...19c3" }
+link_hash = { meaning = "The SHA-256, in hex, of this row and the `link_hash` of the row before it.", example = "7a2c90...0fd4" }
+
+[evidence_attachments]
+page = "manual"
+row = "One row per piece of evidence added to a manual record: a link, or a file kept in the `attachments` folder next to the lake."
+
+[evidence_attachments.columns]
+id = { meaning = "The id of the attachment, a ULID.", example = "01KCQ8ZF2G4H6J8K0M2N4P6Q8R" }
+experiment_id = { meaning = "The `manual_experiments.id` of the record.", example = "01KCQ8Z5M3X7R2T9V4B6N1D8F0" }
+kind = { meaning = "What it is: `url` or `ticket` (a link), `file` (a stored file) or `log_excerpt` (reserved).", example = "file" }
+uri = { meaning = "The link. For a file, the API path that serves it.", example = "/api/manual/experiments/01KCQ8Z5M3X7R2T9V4B6N1D8F0/attachments/01KCQ8ZF2G4H6J8K0M2N4P6Q8R/file" }
+label = { meaning = "A name to show. For a file, its original name.", example = "restore-report.pdf" }
+file_hash = { meaning = "A file: its SHA-256, in hex. The file is kept at `attachments/<first 2 hex>/<hash>`.", example = "5d41a2...c3f9" }
+added_by = { meaning = "The user who added it.", example = "carol" }
+added_at_ns = { meaning = "When it was added, in nanoseconds since 1970 (UTC).", example = "1767225950000000000" }
+media_type = { meaning = "A file: its media type, read from the bytes: `application/pdf`, `image/png`, `image/jpeg`, `text/plain`, `text/csv` or `application/json`.", example = "application/pdf" }
+size_bytes = { meaning = "A file: its size in bytes, at most 25 MB.", example = "48213" }
+
+[import_batches]
+page = "manual"
+row = "One row per import of many rows at once: manual records imported as drafts, or a CSV or journal file read by the manual importer of `tumult-ingest`."
+
+[import_batches.columns]
+id = { meaning = "The id of the import. `manual-import-` and a ULID for records, `import-` and a time for a file.", example = "manual-import-01KCQ8Z5M3X7R2T9V4B6N1D8F0" }
+source = { meaning = "Where the rows came from: `manual-api` for records, or the name of the imported file.", example = "manual-api" }
+imported_at_ns = { meaning = "When the import ran, in nanoseconds since 1970 (UTC).", example = "1767225700000000000" }
+rows = { meaning = "How many records, span rows or runs the import wrote.", example = "3" }
+label = { meaning = "A label the person gave the import.", example = "q4 tabletops" }
+
+[run_roots]
+page = "views"
+row = "One row per run: the root span of a run that sent its trace, or the same columns made from the journal of a run that sent none. Columns as in `spans`, apart from those below."
+
+[run_roots.columns]
+ts_ns = { meaning = "When the run started, in ns since 1970 UTC.", example = "1766074017688391000" }
+trace_id = { meaning = "The trace id. NULL for a run with no trace.", example = "NULL" }
+span_id = { meaning = "The span id of the root. NULL for a run with no trace.", example = "NULL" }
+parent_span_id = { meaning = "The span id of the parent. NULL on a root span.", example = "NULL" }
+span_name = { meaning = "Always `resilience.experiment`.", example = "resilience.experiment" }
+span_kind = { meaning = "The OTLP kind: `Unspecified`, `Internal`, `Server`, `Client`, `Producer` or `Consumer`.", example = "Internal" }
+duration_ns = { meaning = "End time less start time, in ns.", example = "1006000000" }
+status_code = { meaning = "The OTLP status. From a journal: `Ok` for a completed run, else `Error`.", example = "Ok" }
+status_message = { meaning = "The status message. Empty when the sender gave none.", example = "" }
+service_name = { meaning = "The `service.name` of the root. From a journal: `tumult`.", example = "tumult" }
+service_version = { meaning = "The `service.version` of the resource.", example = "3.1.1" }
+experiment_id = { meaning = "`resilience.experiment.id` of the span, else of its resource. Links to `experiments.experiment_id`.", example = "b09beb93-c844-4d46-a631-64bdc94d9c75" }
+experiment_name = { meaning = "The name of the run. From a journal: its title.", example = "Lake tour" }
+outcome_status = { meaning = "The status of the run, in lower case.", example = "completed" }
+fault_type = { meaning = "`resilience.fault.type` of the span. A Tumult run writes `injection` on an action and `observation` on a probe.", example = "injection" }
+fault_subtype = { meaning = "`resilience.fault.subtype` of the span. A Tumult run does not write it.", example = "NULL" }
+fault_severity = { meaning = "`resilience.fault.severity` of the span. A Tumult run does not write it.", example = "NULL" }
+blast_radius = { meaning = "`resilience.fault.blast_radius` of the span. A Tumult run writes the blast radius note of the experiment on the root span.", example = "NULL" }
+target_system = { meaning = "The target system. From a journal: what the definition declared, read from the run node of the graph.", example = "lake-tour" }
+target_technology = { meaning = "The target technology. From a journal: read from the run node of the graph.", example = "NULL" }
+target_environment = { meaning = "The target environment. From a journal: read from the run node of the graph.", example = "lab" }
+plugin_name = { meaning = "`resilience.fault.plugin`, else `resilience.plugin.name`, of the span.", example = "process" }
+hypothesis_met = { meaning = "Whether the hypothesis held. From a journal: the verdict after the method, false when it failed before the method, NULL when none was judged.", example = "true" }
+recovery_time_s = { meaning = "The time to recovery, in seconds. From a journal: `mttr_s`, else the measured RTO. NULL when it is 0, which measured nothing.", example = "NULL" }
+span_attrs = { meaning = "The other attributes of the span, as text. A malformed `ict.entity.id` is flagged here.", example = "{resilience.fault.name=restart}" }
+resource_attrs = { meaning = "The attributes of the resource that have no column, as text.", example = "{host.name=node-1}" }
+events = { meaning = "The events of the span: a JSON array of `time_unix_nano`, `name` and `attributes`.", example = "[]" }
+journal_only = { meaning = "True for a row made from the journal of a run that sent no trace.", example = "true" }
+
+[run_completions]
+page = "views"
+row = "One row per run: its newest `experiment.completed` log record."
+
+[run_completions.columns]
+ts_ns = { meaning = "The time of the record, in ns since 1970 UTC.", example = "1766074018694000000" }
+log_attrs = { meaning = "The attributes of the record, such as `experiment_id` and `status`.", example = "{experiment_id=b09beb93-c844-4d46-a631-64bdc94d9c75, status=Completed}" }
+experiment_id = { meaning = "`log_attrs['experiment_id']`: the run.", example = "b09beb93-c844-4d46-a631-64bdc94d9c75" }
+
+[experiment_runs]
+page = "views"
+row = "One row per run, rolled up from `run_roots` and `run_completions`."
+
+[experiment_runs.columns]
+experiment_id = { meaning = "The id of the run.", example = "b09beb93-c844-4d46-a631-64bdc94d9c75" }
+experiment_name = { meaning = "The name of the run.", example = "Lake tour" }
+started_at_ns = { meaning = "When the run started, in ns since 1970 UTC.", example = "1766074017688391000" }
+ended_at_ns = { meaning = "When the run ended: start plus duration of its root, in ns since 1970 UTC.", example = "1766074018694391000" }
+duration_ns = { meaning = "The duration of its root, in ns.", example = "1006000000" }
+outcome_status = { meaning = "The status of the run, in lower case: from the root span, else from the `status` of its completion log.", example = "completed" }
+hypothesis_met = { meaning = "Whether the hypothesis held.", example = "true" }
+
+[dr_tests]
+page = "views"
+row = "One row per DR test: a run of kind `dr`, or a submitted or verified manual record of a DR exercise type. An aborted or interrupted run is no row."
+
+[dr_tests.columns]
+test_id = { meaning = "`automated:` or `manual:`, then `evidence_id`.", example = "automated:b09beb93-c844-4d46-a631-64bdc94d9c75" }
+origin = { meaning = "`automated` for a run, `manual` for a record.", example = "automated" }
+experiment_name = { meaning = "The name of the test.", example = "Lake tour" }
+exercise_type = { meaning = "The exercise type of a manual record. NULL for a run.", example = "NULL" }
+target_system = { meaning = "The target system of the test.", example = "lake-tour" }
+target_environment = { meaning = "The target environment of the test.", example = "lab" }
+executed_at_ns = { meaning = "When the run started or the exercise ran, in ns since 1970 UTC.", example = "1766074017688391000" }
+outcome = { meaning = "The status of the run in lower case, or the outcome of the record.", example = "completed" }
+rto_target_s = { meaning = "The RTO planned, in seconds.", example = "5.0" }
+rto_measured_s = { meaning = "The RTO measured, in seconds. NULL for a run that did not recover or measured nothing.", example = "NULL" }
+recovered = { meaning = "Whether the target recovered. NULL when nothing says.", example = "NULL" }
+no_outage = { meaning = "True when the probes of a run saw no outage, so it measured no recovery. NULL for a manual record and a run stored before v24.", example = "true" }
+rpo_target_s = { meaning = "The RPO planned, in seconds.", example = "NULL" }
+rpo_measured_s = { meaning = "The RPO measured, in seconds.", example = "NULL" }
+data_verified = { meaning = "A manual record: the data was checked after the recovery. NULL for a run.", example = "NULL" }
+verdict = { meaning = "`not_recovered`, `breached` (a measure over its target), `met` (every target measured and met) or `not_measured`.", example = "not_measured" }
+evidence_id = { meaning = "The run id, or the id of the manual record.", example = "b09beb93-c844-4d46-a631-64bdc94d9c75" }
+reviewer = { meaning = "A manual record: who verified it. NULL for a run.", example = "NULL" }
+plan_id = { meaning = "A manual record: the plan it fulfils. NULL for a run.", example = "NULL" }
+
+[entities_current]
+page = "views"
+row = "One row per entity and environment: its newest row of `entity_versions`, with its liveness. Columns as in `entity_versions`, with `liveness` added."
+
+[entities_current.columns]
+entity_key = { meaning = "The type, `|`, then the identifying attributes as `name=value` sorted by name and joined with `,`.", example = "k8s.pod|k8s.cluster.uid=c-1,k8s.pod.uid=u-1" }
+environment = { meaning = "The environment the sending resource names. Empty when it names none.", example = "" }
+entity_type = { meaning = "The type of the entity.", example = "host" }
+entity_id = { meaning = "The identifying attributes.", example = "{host.id=h-1}" }
+state_hash = { meaning = "SHA-256, as hex, of the description and the relationships with keys sorted.", example = "9f86d081884c7d65...0f00a08" }
+description = { meaning = "The descriptive attributes, a JSON object.", example = "{\"host.name\": \"node-1\"}" }
+relationships = { meaning = "The relationships, a JSON array kept as sent.", example = "[{\"relationship.type\": \"runs_on\", \"entity.type\": \"k8s.node\"}]" }
+valid_from_ns = { meaning = "When this state began, by the sender's clock, in ns since 1970 UTC. Grows with each row of an entity.", example = "1767225600000000000" }
+last_seen_ns = { meaning = "The newest event time of this state, by the sender's clock.", example = "1767225660000000000" }
+last_received_ns = { meaning = "When the daemon last received this state, by its own clock. Liveness counts from here.", example = "1767225660000000000" }
+interval_s = { meaning = "Seconds between the reports of the sender. 0 when it sends none, so the entity never expires.", example = "60" }
+deleted_at_ns = { meaning = "When a delete event ended the entity. NULL while it lives.", example = "NULL" }
+delete_reason = { meaning = "The reason the delete event gave.", example = "NULL" }
+wire_form = { meaning = "The form of the event: `spec` (`EventName` = `entity.state`) or `legacy` (`otel.entity.event.type`).", example = "spec" }
+observer = { meaning = "A name for the ingest token that carried the event, or for the lack of one. A record only.", example = "tok:test" }
+schema_url = { meaning = "The schema URL of the event, when it has one.", example = "NULL" }
+liveness = { meaning = "`gone` once deleted, `expired` after three report intervals with nothing received, else `live`. An entity with `interval_s` 0 never expires.", example = "live" }
+
+[incident_latest]
+page = "views"
+row = "One row per incident, a pair of LEI and reference: its newest version. A version is newer when its stage ranks higher, then when it was sent later, then when it was stored later."
+
+[incident_latest.columns]
+lei = { meaning = "The LEI of the legal entity.", example = "529900T8BM49AURSDO55" }
+incident_ref = { meaning = "The reference of the incident.", example = "INC-1" }
+stage = { meaning = "The stage of the newest version: `initial`, `intermediate`, `final` or `reclassified`.", example = "final" }
+major = { meaning = "False when the newest version reclassified the incident as non-major.", example = "true" }
+submitted_at_ns = { meaning = "When the newest version was sent, in ns since 1970 UTC.", example = "1767225600000000000" }
+versions = { meaning = "How many versions the incident has.", example = "3" }
+fields_json = { meaning = "Each field from the newest version that has it, as one JSON object.", example = "{}" }
+records_json = { meaning = "The records of activities of the newest version that has any, as a JSON array.", example = "[]" }

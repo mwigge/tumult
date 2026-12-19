@@ -14,6 +14,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - `TUMULT_MCP_ALLOWED_HOSTS` names more hosts the MCP server answers to over HTTP. The compose files and the Kubernetes file name the hosts their own clients use. See [Host names](docs/guides/mcp-guide.md#host-names).
 - The span of a tool call over MCP joins the trace of a caller that sends a `traceparent`, in the `_meta` of the call or as a header.
 - CI and `make precommit` run the official conformance suite of the MCP standard against `tumult-mcp`, for both revisions.
+- Docs: a lake column reference, `docs/reference/lake/`: every column of every table and view of the lake, with its type, whether it can be empty, what it means and an example. The column and type cells are made from the kept catalog of a fresh lake.
+- CI: `scripts/check-lake-docs.py` fails when a table, view or column of the lake is missing from the column reference, when the reference names one the schema lacks, or when a type differs.
+- Docs: how data gets in and out of the lake, on one diagram and one table, in [The lake and its upgrades](docs/operate/lake.md#how-data-gets-in-and-out).
 
 ### Changed
 
@@ -49,6 +52,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - docs: the SLIs and SLOs guide is split by task into six pages, with a data model of the SLO tables and the demo SLOs counted step by step.
 - docs: objectives, DORA exports, data portability, regulations, the regulatory mapping and the resilience metadata standard each open with a data model diagram, with tables and worked examples from the demo and the shipped examples.
 - scripts: `check-doc-density.py` reports a docs page with no diagram, no table, or more than 300 words of prose with no picture, table or code.
+- Docs: the SQL analytics guide is rebuilt around worked queries, each with the rows it returns on a lake of seven small runs.
+- The kept catalog of a fresh lake (`tumult-lake/tests/golden/catalog.txt`) lists the columns of each view.
 
 ### Fixed
 
