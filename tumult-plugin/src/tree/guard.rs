@@ -37,7 +37,10 @@ pub fn guard_folder(folder: &Path) -> Result<(), TreeError> {
 /// [`guard_folder`] for the user `user`.
 #[cfg(unix)]
 pub(crate) fn guard_folder_for(folder: &Path, user: u32) -> Result<(), TreeError> {
-    let folder = std::path::absolute(folder).map_err(|error| unreadable(folder, folder, &error))?;
+    // The real path: a link on the way could hide a folder others may
+    // write, and the read of the tree reads the real path too.
+    let folder =
+        std::fs::canonicalize(folder).map_err(|error| unreadable(folder, folder, &error))?;
     guard_inside(&folder, &folder, user)?;
     let mut nearest = true;
     for above in folder.ancestors().skip(1) {

@@ -386,3 +386,34 @@ fn a_plugin_folder_of_another_user_than_root_or_the_user_that_runs_is_refused() 
     );
     assert!(refused.to_string().contains("chown"), "{refused}");
 }
+
+/// A link on the way to a plugin folder does not hide a folder others may
+/// write: the guard walks the real path, the one the read reads.
+#[cfg(unix)]
+#[test]
+fn a_link_above_a_plugin_folder_does_not_hide_a_folder_others_may_write() {
+    let (dir, _) = plugin_on_disk();
+    let open = dir.path().join("open");
+    let plugin = open.join("real").join("plugin");
+    std::fs::create_dir_all(plugin.join("actions")).unwrap();
+    std::fs::write(plugin.join("plugin.toon"), "name: plugin\n").unwrap();
+    for folder in [open.join("real"), plugin.clone(), plugin.join("actions")] {
+        set_mode(&folder, 0o755);
+    }
+    set_mode(&plugin.join("plugin.toon"), 0o644);
+    set_mode(&open, 0o777);
+    std::fs::create_dir(dir.path().join("safe")).unwrap();
+    set_mode(&dir.path().join("safe"), 0o755);
+    std::os::unix::fs::symlink(open.join("real"), dir.path().join("safe/link")).unwrap();
+
+    let refused = super::guard_folder(&dir.path().join("safe/link/plugin"));
+
+    let real = |path: &Path| std::fs::canonicalize(path).unwrap();
+    assert_eq!(
+        refused,
+        Err(TreeError::WritableByOthers {
+            tree: real(&plugin),
+            at: real(&open),
+        })
+    );
+}
