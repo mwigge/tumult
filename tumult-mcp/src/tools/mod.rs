@@ -143,6 +143,44 @@ pub(crate) mod test_support {
         Ok(tumult_test_utils::tool_policy_for_folder(folder))
     }
 
+    /// The tool policy of a server, in a file in `dir`, that allows the
+    /// process step `/bin/echo value-of-the-server` and lists the
+    /// variables `env_names` and the secret folders `folders`.
+    #[allow(
+        clippy::unnecessary_wraps,
+        reason = "the tools take the policy as a run takes it, also when it was not taken"
+    )]
+    pub(crate) fn listing(
+        dir: &std::path::Path,
+        env_names: &[&str],
+        folders: &[&std::path::Path],
+    ) -> tumult_exec::TakenPolicy {
+        use std::os::unix::fs::PermissionsExt as _;
+        let filled = tumult_core::types::Provider::Process {
+            path: "/bin/echo".into(),
+            arguments: vec!["value-of-the-server".into()],
+            env: std::collections::HashMap::new(),
+            timeout_s: None,
+        };
+        let file = tumult_core::tool_policy::PolicyFile {
+            allow_steps: tumult_core::tool_policy::AllowedStep::exactly(&filled)
+                .into_iter()
+                .collect(),
+            env_names: env_names.iter().map(ToString::to_string).collect(),
+            secret_sources: folders.iter().map(|f| f.display().to_string()).collect(),
+            ..Default::default()
+        };
+        let path = dir.join("listing.toon");
+        std::fs::write(&path, file.to_toon().unwrap()).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+        let reader = tumult_core::tool_policy::Reader::Service {
+            operator: Some(path),
+        };
+        Ok(std::sync::Arc::new(
+            tumult_core::tool_policy::ToolPolicy::load(&reader).unwrap(),
+        ))
+    }
+
     /// [`tools_in`] the folder of the experiment at `path`, kept for the
     /// rest of the test run. An experiment that is not there has no step
     /// to allow.

@@ -148,6 +148,34 @@ pub struct RunExperimentRequest<'a> {
     pub tool_policy: &'a tumult_exec::TakenPolicy,
 }
 
+/// The configuration and the secrets of `experiment`, read of this host
+/// only as the tool policy of the server lists them: a variable under
+/// `env_names`, a secret file in a folder under `secret_sources`, each as
+/// the value of a step argument or of a step env entry. `what` names the
+/// experiment in an error of the configuration or the secrets.
+///
+/// # Errors
+///
+/// The refusal of the policy, which names the values as the experiment
+/// writes them and the command of the admin, never a value; or why a
+/// value that the policy lists could not be read.
+pub(crate) fn read_host(
+    experiment: &tumult_core::types::Experiment,
+    policy: &tumult_exec::TakenPolicy,
+    what: &str,
+) -> Result<tumult_core::engine::Sources, String> {
+    use tumult_core::engine::{read_sources, Seat, SourcesError};
+    let policy = policy
+        .as_ref()
+        .map_err(|reason| format!("the run is refused: {reason}"))?;
+    let no_vars = std::collections::HashMap::new();
+    read_sources(experiment, &no_vars, Seat::Service(policy)).map_err(|error| match error {
+        SourcesError::Refused(refusal) => refusal.to_string(),
+        SourcesError::Config(e) => format!("failed to resolve configuration{what}: {e}"),
+        SourcesError::Secrets(e) => format!("failed to resolve secrets{what}: {e}"),
+    })
+}
+
 /// The verdict of the tool policy on the plan, its values filled in, before
 /// the journal and the first step. It names every refused step and its
 /// rule, never a value.
@@ -273,7 +301,6 @@ pub fn run_experiment(request: RunExperimentRequest<'_>) -> Result<StructuredRep
     use tumult_core::controls::{ControlRegistry, ProviderControl};
     use tumult_core::engine::{
         apply_template_vars, build_config_env, build_secret_env, flatten_secrets, parse_experiment,
-        resolve_config, resolve_secrets,
     };
     use tumult_core::journal::{encode_journal, ExistingJournal, JournalOutput};
     use tumult_core::runner::{run_experiment as run, ActivityExecutor, RunConfig};
@@ -296,11 +323,9 @@ pub fn run_experiment(request: RunExperimentRequest<'_>) -> Result<StructuredRep
     // up front (a missing env var or secret file fails the call), template
     // substitution applies, and the resolved pairs are injected into
     // provider subprocesses as TUMULT_CONFIG_* / TUMULT_SECRET_*.
-    let config = resolve_config(&experiment.configuration)
-        .map_err(|e| ToolError::Validation(format!("failed to resolve configuration: {e}")))?;
-    let secrets = resolve_secrets(&experiment.secrets)
-        .map_err(|e| ToolError::Validation(format!("failed to resolve secrets: {e}")))?;
-    let secrets_flat = flatten_secrets(&secrets);
+    let sources = read_host(&experiment, request.tool_policy, "").map_err(ToolError::Validation)?;
+    let config = sources.config;
+    let secrets_flat = flatten_secrets(&sources.secrets);
     let experiment = if config.is_empty() && secrets_flat.is_empty() {
         experiment
     } else {
@@ -792,7 +817,8 @@ objective:
     }
 
     /// A caller value that overlaps the start of a value of the server
-    /// reads no part of it back: the answer names the step as written.
+    /// reads no part of it back: a value of the server never fills a step
+    /// name or an objective id, and the refusal names the field as written.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn a_caller_value_that_overlaps_a_server_value_reads_no_part_of_it() {
         const SERVER: &str = "Q7J9VZK3W8";
@@ -823,11 +849,8 @@ objective:
         let said = refusal_of(dir.path(), &refused_step);
         let ids = refusal_of(dir.path(), &filled_ids);
 
-        assert!(said.contains(&format!("activity '{name}'")), "{said}");
-        assert!(
-            ids.contains("the experiment, its values filled in, is not valid"),
-            "{ids}"
-        );
+        assert!(said.contains("the field method[0].name"), "{said}");
+        assert!(ids.contains("the field nfr[0].id"), "{ids}");
         for (toon, said) in [(refused_step, said), (filled_ids, ids)] {
             assert_eq!(
                 tumult_test_utils::parts_beyond(SERVER, &said, &toon),
@@ -837,11 +860,11 @@ objective:
         }
     }
 
-    /// The refusal keeps its full text for the log of the service: the
-    /// events that hold the value are never exported, so they never reach a
-    /// lake that a viewer reads.
+    /// A run that would put a value of the server in the name of a step is
+    /// refused before the value is read: no log, local or exported, holds
+    /// it.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn the_full_text_of_a_refusal_stays_in_the_log_of_the_service() {
+    async fn a_value_of_the_server_in_a_name_reaches_no_log() {
         const SERVER: &str = "Q7J9VZK3W8";
         let dir = TempDir::new().unwrap();
         let mut env = tumult_test_utils::EnvGuard::lock();
@@ -856,22 +879,11 @@ objective:
         let said = refusal_of(dir.path(), toon);
 
         assert!(!said.contains(SERVER), "{said}");
-        let local = capture.local();
-        let holding: Vec<_> = local
-            .events
-            .iter()
-            .filter(|event| event.to_string().contains(SERVER))
-            .collect();
-        assert!(!holding.is_empty(), "the service log keeps the full text");
-        for event in holding {
-            assert_eq!(
-                event["target"],
-                tumult_otel::logging::SERVICE_ONLY,
-                "{event}"
-            );
+        assert!(said.contains("${config.tok}"), "{said}");
+        for event in capture.local().events {
+            assert!(!event.to_string().contains(SERVER), "{event}");
         }
         for exported in capture.exported() {
-            assert_ne!(exported.target, tumult_otel::logging::SERVICE_ONLY);
             assert!(!exported.body.unwrap_or_default().contains(SERVER));
         }
     }
@@ -1321,5 +1333,164 @@ method[1]:
         std::fs::write(&path, "existing").unwrap();
         let result = create_experiment(path.to_str().unwrap(), None);
         assert!(result.is_err());
+    }
+
+    /// A definition whose one step echoes `placeholder`, with `sources` as
+    /// its configuration and secrets.
+    fn reading(sources: &str, placeholder: &str) -> String {
+        format!(
+            "title: sources\n{sources}method[1]:\n  - name: a\n    activity_type: action\n    \
+             provider:\n      type: process\n      path: /bin/echo\n      arguments[1]: \
+             \"{placeholder}\"\nrollbacks[0]:\n"
+        )
+    }
+
+    /// A policy in `dir` that allows the step of [`reading`] with
+    /// `value-of-the-server` filled in, and lists nothing else.
+    #[allow(
+        clippy::unnecessary_wraps,
+        reason = "the tools take the policy as a run takes it, also when it was not taken"
+    )]
+    fn allowing_the_filled_step(dir: &std::path::Path) -> tumult_exec::TakenPolicy {
+        let filled = tumult_core::types::Provider::Process {
+            path: "/bin/echo".into(),
+            arguments: vec!["value-of-the-server".into()],
+            env: std::collections::HashMap::new(),
+            timeout_s: None,
+        };
+        Ok(tumult_test_utils::tool_policy_allowing(dir, [&filled]))
+    }
+
+    use crate::tools::test_support::listing;
+
+    /// Run the experiment `toon` in `dir` under the policy `policy`; what
+    /// its one step printed, and the record of the tool policy in its
+    /// journal.
+    fn read_run(
+        dir: &std::path::Path,
+        toon: &str,
+        policy: &tumult_exec::TakenPolicy,
+    ) -> (String, serde_json::Value) {
+        let path = dir.join("sources.toon");
+        std::fs::write(&path, toon).unwrap();
+        let journal_path = dir.join("journal.json");
+        run_experiment(RunExperimentRequest {
+            tool_policy: policy,
+            ..run_request(
+                path.to_str().unwrap(),
+                "never",
+                &journal_path,
+                "unused",
+                true,
+                "json",
+            )
+        })
+        .unwrap();
+        let journal: serde_json::Value =
+            toon_format::decode_default(&std::fs::read_to_string(&journal_path).unwrap()).unwrap();
+        let output = journal["method_results"][0]["output"]
+            .as_str()
+            .unwrap_or_default()
+            .trim()
+            .to_string();
+        (output, journal["tool_policy"].clone())
+    }
+
+    /// Run the experiment `toon` in `dir` under the policy `policy`; the
+    /// text of the error.
+    fn refused_run(dir: &std::path::Path, toon: &str, policy: &tumult_exec::TakenPolicy) -> String {
+        let path = dir.join("sources.toon");
+        std::fs::write(&path, toon).unwrap();
+        let journal_path = dir.join("journal.toon");
+        let err = run_experiment(RunExperimentRequest {
+            tool_policy: policy,
+            ..run_request(
+                path.to_str().unwrap(),
+                "never",
+                &journal_path,
+                "unused",
+                true,
+                "json",
+            )
+        })
+        .unwrap_err();
+        assert!(!journal_path.exists(), "the run started");
+        err.to_string()
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_run_reads_no_variable_of_the_server_that_the_operator_did_not_name() {
+        let dir = TempDir::new().unwrap();
+        let mut env = tumult_test_utils::EnvGuard::lock();
+        env.set("MCP_3C_UNNAMED", "value-of-the-server");
+        let toon = reading(
+            "configuration:\n  zone:\n    type: env\n    key: MCP_3C_UNNAMED\n",
+            "${config.zone}",
+        );
+
+        let said = refused_run(dir.path(), &toon, &allowing_the_filled_step(dir.path()));
+        let other = listing(dir.path(), &["MCP_3C_OTHER"], &[]);
+        let said_by_a_list = refused_run(dir.path(), &toon, &other);
+        let listed = listing(dir.path(), &["MCP_3C_UNNAMED"], &[]);
+        let (read, record) = read_run(dir.path(), &toon, &listed);
+
+        for said in [said, said_by_a_list] {
+            assert!(
+                said.contains("configuration 'zone' (variable MCP_3C_UNNAMED)"),
+                "{said}"
+            );
+            assert!(said.contains("tumult tools allow-env <NAME>"), "{said}");
+            assert!(!said.contains("value-of-the-server"), "{said}");
+        }
+        assert_eq!(read, "value-of-the-server");
+        assert_eq!(
+            record["host_variables"],
+            serde_json::json!(["MCP_3C_UNNAMED"])
+        );
+        assert!(
+            !record.to_string().contains("value-of-the-server"),
+            "{record}"
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_run_reads_no_secret_file_outside_a_folder_the_operator_listed() {
+        let dir = TempDir::new().unwrap();
+        let _env = tumult_test_utils::EnvGuard::lock();
+        let folder = dir.path().join("secrets");
+        std::fs::create_dir(&folder).unwrap();
+        let secret = folder.join("token");
+        std::fs::write(&secret, "value-of-the-server").unwrap();
+        let toon = reading(
+            &format!(
+                "secrets:\n  vault:\n    token:\n      type: file\n      path: {}\n",
+                secret.display()
+            ),
+            "${secrets.vault.token}",
+        );
+
+        let said = refused_run(dir.path(), &toon, &allowing_the_filled_step(dir.path()));
+        let other = listing(dir.path(), &[], &[dir.path().join("other").as_path()]);
+        let said_elsewhere = refused_run(dir.path(), &toon, &other);
+        let listed = listing(dir.path(), &[], &[&folder]);
+        let (read, record) = read_run(dir.path(), &toon, &listed);
+
+        assert_eq!(
+            record["secret_files"],
+            serde_json::json!([secret.display().to_string()])
+        );
+        assert!(
+            !record.to_string().contains("value-of-the-server"),
+            "{record}"
+        );
+        for said in [said, said_elsewhere] {
+            assert!(said.contains("secret 'vault.token' (its file)"), "{said}");
+            assert!(
+                said.contains("tumult tools allow-secret-folder <folder>"),
+                "{said}"
+            );
+            assert!(!said.contains("value-of-the-server"), "{said}");
+        }
+        assert_eq!(read, "value-of-the-server");
     }
 }
