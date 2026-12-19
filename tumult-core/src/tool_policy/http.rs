@@ -42,6 +42,18 @@ const METADATA_V4: [Ipv4Addr; 3] = [
     Ipv4Addr::new(168, 63, 129, 16),
 ];
 
+/// The longest pattern of `body_regex`, in bytes.
+pub const BODY_REGEX_CAP: usize = 1024;
+
+/// The largest compiled size of a `body_regex`, in bytes. The time of a
+/// match grows with this size times the length of the text, so both are
+/// bounded: the worst pattern that compiles, measured on a debug build,
+/// takes about 0.3 s on [`BODY_REGEX_WINDOW`] bytes.
+pub const BODY_REGEX_SIZE: usize = 4096;
+
+/// The part of a body that `body_regex` sees: its first 8 KiB.
+pub const BODY_REGEX_WINDOW: usize = 8 * 1024;
+
 /// The request headers the client sets itself: a step may not set them.
 /// Every header that starts with `proxy-` is one too.
 const CLIENT_HEADERS: [&str; 8] = [
@@ -85,6 +97,11 @@ pub enum HttpRule {
     ServiceHostNotListed,
     /// A request header that the client sets itself.
     HeaderNotAllowed,
+    /// A request header name that is not an HTTP token.
+    HeaderNameNotValid,
+    /// A `body_regex` that is not a regular expression, is too long, or
+    /// compiles past [`BODY_REGEX_SIZE`].
+    BodyRegexNotValid,
     /// A redirect of a request that carries a server value, to another
     /// host.
     RedirectCarries,
@@ -116,6 +133,14 @@ impl std::fmt::Display for HttpRule {
                 "an HTTP step may not set a header that the client sets: Host, Content-Length, \
                  Transfer-Encoding, Connection, Upgrade, TE, Trailer, Keep-Alive or a Proxy- \
                  header"
+            }
+            Self::HeaderNameNotValid => {
+                "an HTTP step gives a header name that is not an HTTP token: letters, digits \
+                 and !#$%&'*+-.^_`|~ only"
+            }
+            Self::BodyRegexNotValid => {
+                "the body_regex of an HTTP step must be a regular expression of at most 1024 \
+                 bytes, small enough to match within its bound"
             }
             Self::RedirectCarries => {
                 "an HTTP step that carries a secret or a configuration value of type env does \
@@ -170,6 +195,9 @@ impl HostPattern {
         if self.port.is_some_and(|own| own != port) {
             return Listing::No;
         }
+        if matches!(host, Host::Domain(name) if has_an_empty_label(name)) {
+            return Listing::No;
+        }
         let held = match (&self.host, host) {
             (Host::Domain(own), Host::Domain(name)) if self.wildcard => name
                 .strip_suffix(own.as_str())
@@ -183,6 +211,15 @@ impl HostPattern {
             (true, false) => Listing::Exact,
         }
     }
+}
+
+/// Whether `name` has an empty label, such as `a..lab.test`. A final dot
+/// is not one.
+fn has_an_empty_label(name: &str) -> bool {
+    name.strip_suffix('.')
+        .unwrap_or(name)
+        .split('.')
+        .any(str::is_empty)
 }
 
 /// How `http_hosts` holds a host. An exact entry beats a wildcard.
@@ -343,6 +380,31 @@ impl HttpRules {
     }
 }
 
+/// `pattern` compiled as a `body_regex`, within [`BODY_REGEX_CAP`] and
+/// [`BODY_REGEX_SIZE`].
+///
+/// # Errors
+///
+/// Returns [`HttpRule::BodyRegexNotValid`] when it is not one.
+pub fn body_regex(pattern: &str) -> Result<regex_lite::Regex, HttpRule> {
+    if pattern.len() > BODY_REGEX_CAP {
+        return Err(HttpRule::BodyRegexNotValid);
+    }
+    regex_lite::RegexBuilder::new(pattern)
+        .size_limit(BODY_REGEX_SIZE)
+        .build()
+        .map_err(|_| HttpRule::BodyRegexNotValid)
+}
+
+/// Whether `name` is an HTTP token, as a header name must be.
+#[must_use]
+pub fn is_a_header_token(name: &str) -> bool {
+    !name.is_empty()
+        && name
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&byte))
+}
+
 /// Whether a step may set the request header `name`.
 #[must_use]
 pub fn is_a_client_header(name: &str) -> bool {
@@ -370,6 +432,17 @@ fn forms_of(address: IpAddr) -> Vec<IpAddr> {
     match s {
         [0, 0, 0, 0, 0, 0, high, low] | [0x64, 0xff9b, 0, 0, 0, 0, high, low] => {
             forms.push(v4(high, low));
+        }
+        // SIIT, the IPv4-translated form.
+        [0, 0, 0, 0, 0xffff, 0, high, low] => forms.push(v4(high, low)),
+        // The NAT64 prefix of local use, as a /96 and as a /48 that skips
+        // the octet at bits 64 to 71.
+        [0x64, 0xff9b, 1, ..] => {
+            let octets = v6.octets();
+            forms.push(v4(s[6], s[7]));
+            forms.push(IpAddr::V4(Ipv4Addr::new(
+                octets[6], octets[7], octets[9], octets[10],
+            )));
         }
         [0x2002, high, low, ..] => forms.push(v4(high, low)),
         [0x2001, 0, high, low, _, _, client_high, client_low] => {

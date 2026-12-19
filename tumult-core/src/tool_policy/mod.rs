@@ -25,8 +25,9 @@ pub use file::{
     PolicyError, PolicyFile, Reader, POLICY_FILE_NAME, POLICY_VARIABLE, SYSTEM_POLICY,
 };
 pub use http::{
-    carries_server_value, is_a_client_header, HostPattern, HttpRule, HttpRules, Seat,
-    CARRIES_SERVER_VALUE, HTTP_PLUGIN,
+    body_regex, carries_server_value, is_a_client_header, is_a_header_token, HostPattern, HttpRule,
+    HttpRules, Seat, BODY_REGEX_CAP, BODY_REGEX_SIZE, BODY_REGEX_WINDOW, CARRIES_SERVER_VALUE,
+    HTTP_PLUGIN,
 };
 pub use judge::{
     is_a_control_argument, sets_a_control_variable, AdminEntry, Image, Rule, StepFacts, Verdict,

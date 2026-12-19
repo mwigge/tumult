@@ -296,7 +296,8 @@ impl ToolPolicy {
             .map_or(Err(super::HttpRule::UrlNotValid), |url| {
                 self.http_rules().judge_url(url, carries).map(drop)
             })
-            .and_then(|()| judge_headers(arguments.get("headers")));
+            .and_then(|()| judge_headers(arguments.get("headers")))
+            .and_then(|()| judge_body_regex(arguments.get("body_regex")));
         match judged {
             Ok(()) => Verdict::PROVIDED,
             Err(rule) => Verdict::refused(Rule::Http(rule)),
@@ -360,7 +361,19 @@ fn judge_headers(headers: Option<&serde_json::Value>) -> Result<(), super::HttpR
     if headers.keys().any(|name| super::is_a_client_header(name)) {
         return Err(super::HttpRule::HeaderNotAllowed);
     }
+    if !headers.keys().all(|name| super::is_a_header_token(name)) {
+        return Err(super::HttpRule::HeaderNameNotValid);
+    }
     Ok(())
+}
+
+/// A `body_regex` written without a placeholder must compile within its
+/// bound; one with a placeholder is judged when the step runs.
+fn judge_body_regex(pattern: Option<&serde_json::Value>) -> Result<(), super::HttpRule> {
+    match pattern.and_then(serde_json::Value::as_str) {
+        Some(pattern) if !pattern.contains("${") => super::body_regex(pattern).map(drop),
+        _ => Ok(()),
+    }
 }
 
 /// Whether `env` names a variable that only Tumult sets.

@@ -595,3 +595,109 @@ fn a_refusal_of_an_unlisted_host_says_how_an_admin_allows_it() {
         );
     }
 }
+
+/// A send step with `arguments` beside its URL.
+fn http_step_with(extra: serde_json::Value) -> Provider {
+    let serde_json::Value::Object(extra) = extra else {
+        panic!("the arguments are an object");
+    };
+    let mut arguments: HashMap<String, serde_json::Value> = extra.into_iter().collect();
+    arguments.insert("url".into(), serde_json::json!("http://api.test/"));
+    Provider::Native {
+        plugin: HTTP_PLUGIN.into(),
+        function: "check".into(),
+        arguments,
+    }
+}
+
+#[test]
+fn a_body_regex_too_costly_to_run_is_refused_before_the_run() {
+    let cli = ToolPolicy::without_file(Vec::new()).on_seat(Seat::Cli);
+    for pattern in [
+        "(?:(?:a?){300}){300}b",
+        "(?:a?){400}b",
+        "(?:a|aa|aaa|b){40}c",
+        "(?:a*){80}b",
+        "[a-zA-Z0-9_]{300}!",
+    ] {
+        let step = http_step_with(serde_json::json!({ "body_regex": pattern }));
+        assert!(
+            matches!(verdict(&cli, &step), Verdict::Refused { .. }),
+            "{pattern}"
+        );
+    }
+    for pattern in ["\"version\":\"3\\.", "ready|ok", "${config.pattern}"] {
+        let step = http_step_with(serde_json::json!({ "body_regex": pattern }));
+        assert!(
+            matches!(verdict(&cli, &step), Verdict::Cleared { admin: None }),
+            "{pattern}"
+        );
+    }
+}
+
+#[test]
+fn a_header_name_that_is_not_an_http_token_is_refused_before_the_run() {
+    let cli = ToolPolicy::without_file(Vec::new()).on_seat(Seat::Cli);
+    for name in ["x y", "x:y", "x\ny", "", "caf\u{e9}", "a(b)", "x\"y"] {
+        let step = http_step_with(serde_json::json!({ "headers": { name: "v" } }));
+        assert!(
+            matches!(verdict(&cli, &step), Verdict::Refused { .. }),
+            "{name:?}"
+        );
+    }
+    for name in ["X-Request-Id", "authorization", "x_trace.1!#$%&'*+^`|~"] {
+        let step = http_step_with(serde_json::json!({ "headers": { name: "v" } }));
+        assert!(
+            matches!(verdict(&cli, &step), Verdict::Cleared { admin: None }),
+            "{name:?}"
+        );
+    }
+}
+
+#[test]
+fn a_name_with_an_empty_label_is_held_by_no_wildcard() {
+    let cli = rules(&["*.lab.test"], Seat::Cli);
+    assert_eq!(judged(&cli, "http://a.lab.test/", true), Ok(()));
+    for url in [
+        "http://a..lab.test/",
+        "http://..lab.test/",
+        "http://a.b..lab.test/",
+    ] {
+        assert_eq!(
+            judged(&cli, url, true),
+            Err(HttpRule::HostNotListed),
+            "{url}"
+        );
+    }
+}
+
+/// The NAT64 forms of local use and the SIIT form, each holding a
+/// metadata or a loopback address.
+#[test]
+fn the_local_use_nat64_and_the_siit_forms_are_judged_by_the_address_inside() {
+    for seat in [Seat::Cli, Seat::Service] {
+        for url in [
+            "http://[64:ff9b:1::a9fe:a9fe]/",
+            "http://[64:ff9b:1:a9fe:a9:fe00::]/",
+            "http://[::ffff:0:a9fe:a9fe]/",
+            "http://[::ffff:0:169.254.169.254]/",
+        ] {
+            assert_eq!(
+                judged(&rules(&[], seat), url, false),
+                Err(HttpRule::MetadataAddress),
+                "{url}"
+            );
+        }
+    }
+    for url in [
+        "http://[64:ff9b:1::7f00:1]/",
+        "http://[64:ff9b:1:7f00:0:100::]/",
+        "http://[::ffff:0:127.0.0.1]/",
+    ] {
+        assert_eq!(
+            judged(&rules(&[], Seat::Service), url, false),
+            Err(HttpRule::LocalAddress),
+            "{url}"
+        );
+    }
+}
