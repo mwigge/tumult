@@ -765,14 +765,30 @@ objective:
         let sources = oracle_sources("MCP_ORACLE_TOK");
         let refused_step =
             format!("title: oracle\n{sources}method[1]:\n  - name: \"{name}\"\n{step}");
-        let filled_version =
-            format!("title: oracle\nversion: \"{name}\"\n{sources}method[1]:\n  - name: a\n{step}");
+        // Two objective ids that differ as written and are one id filled in.
+        let objective = |id: &str| {
+            format!(
+                "  - id: \"{id}\"\n    kind: error_rate\n    metric: during.error_rate\n    \
+                 operator: lte\n    threshold: 0.5\n"
+            )
+        };
+        let filled_ids = format!(
+            "title: oracle\n{sources}  pre:\n    type: inline\n    value: {}\nnfr[2]:\n{}{}\
+             method[1]:\n  - name: a\n{step}",
+            "P".repeat(40),
+            objective(&name),
+            objective("${config.pre}${config.tok}")
+        );
 
         let said = refusal_of(dir.path(), &refused_step);
-        let version = refusal_of(dir.path(), &filled_version);
+        let ids = refusal_of(dir.path(), &filled_ids);
 
         assert!(said.contains(&format!("activity '{name}'")), "{said}");
-        for (toon, said) in [(refused_step, said), (filled_version, version)] {
+        assert!(
+            ids.contains("the experiment, its values filled in, is not valid"),
+            "{ids}"
+        );
+        for (toon, said) in [(refused_step, said), (filled_ids, ids)] {
             assert_eq!(
                 tumult_test_utils::parts_beyond(SERVER, &said, &toon),
                 Vec::<String>::new(),
