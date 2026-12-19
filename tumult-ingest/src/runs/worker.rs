@@ -115,7 +115,7 @@ pub(super) async fn process(item: WorkItem, shared: &Shared, factory: &ExecutorF
             return;
         }
     };
-    let (experiment, injected_env) = match plan.prepare() {
+    let (experiment, injected_env, values) = match plan.prepare_named() {
         Ok(prepared) => prepared,
         Err(error) => {
             record_failure(ingest, &run_id, &error).await;
@@ -123,35 +123,30 @@ pub(super) async fn process(item: WorkItem, shared: &Shared, factory: &ExecutorF
         }
     };
 
-    if let Err(error) =
-        validate_dispatch_context(shared, &run_id, &request, &experiment, &injected_env)
-    {
-        record_failure(ingest, &run_id, &error).await;
-        return;
-    }
-
-    // Before the durable start: a run that names an SLO the lake does not
-    // keep in use fails here, with nothing to roll back.
-    let slos = match slos_named(&shared.db_path, &experiment) {
-        Ok(slos) => slos,
+    // The checks of the filled plan, before the durable start: a refused
+    // run ends failed, with nothing to roll back. The one place their
+    // refusal becomes the error of the run, which the API gives back: a
+    // value of the daemon is named by its placeholder.
+    let checked = (|| {
+        validate_dispatch_context(shared, &run_id, &request, &experiment, &injected_env)?;
+        // A run that names an SLO the lake does not keep in use fails here.
+        let slos = slos_named(&shared.db_path, &experiment)?;
+        // The tool policy judges the whole plan, its values filled in. The
+        // runner judges it again and records the policy in the journal.
+        let executor = factory(injected_env);
+        executor.clear_plan(&experiment)?;
+        Ok::<_, String>((slos, executor))
+    })();
+    let (slos, executor) = match checked {
+        Ok(checked) => checked,
         Err(error) => {
-            record_failure(ingest, &run_id, &error).await;
+            record_failure(ingest, &run_id, &values.named_in(&error)).await;
             return;
         }
     };
     // The band of each SLO the run names, read before its first step: the
     // evidence says why the test ran then. A run is never held for it here.
     let advice = advice_at_start(&shared.db_path, &experiment, &run_id);
-
-    // The tool policy judges the whole plan, its values filled in, before
-    // the durable start: a refused run ends failed, with nothing to roll
-    // back.
-    // The runner judges it again and records the policy in the journal.
-    let executor = factory(injected_env);
-    if let Err(error) = executor.clear_plan(&experiment) {
-        record_failure(ingest, &run_id, &error).await;
-        return;
-    }
 
     let plan_json = match serde_json::to_string(&plan) {
         Ok(json) => json,

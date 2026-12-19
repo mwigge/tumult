@@ -949,6 +949,41 @@ fn prepare_run_gives_no_filled_value_in_its_error() {
     }
 }
 
+/// The queue refuses the files `tumult run` and the MCP run tool refuse
+/// on their written form, before any value is filled in: a placeholder
+/// where the written form must already be valid is refused, even when the
+/// filled value would make it valid. A placeholder that nothing fills is
+/// left to the fill: a definition is registered before its run gives the
+/// values.
+#[test]
+fn prepare_run_checks_the_written_form_before_the_fill() {
+    let vars = HashMap::from([("v".to_string(), "v1".to_string())]);
+    for (version, pattern) in [("${v}", "ok"), ("v1", "${v}")] {
+        let toon = format!(
+            "title: written\nversion: \"{version}\"\nmethod[1]:\n  - name: a\n    \
+             activity_type: probe\n    provider:\n      type: native\n      plugin: test\n      \
+             function: noop\n    tolerance:\n      type: regex\n      pattern: \"{pattern}\"\n"
+        );
+        let written = tumult_core::engine::parse_experiment(&toon).unwrap();
+        assert!(
+            tumult_core::engine::validate_experiment(&written).is_err(),
+            "{version} {pattern}: the written form is refused by tumult run"
+        );
+
+        let err = prepare_run(&toon, &vars).unwrap_err();
+
+        assert!(err.starts_with("validate:"), "{version} {pattern}: {err}");
+    }
+    // The regulatory block of the written form is checked too.
+    let regulatory = "title: dora\nregulatory:\n  frameworks[1]: DORA\n  requirements[1]:\n    \
+                      - id: dora.art12.9\n      description: d\n      evidence: e\nmethod[1]:\n  \
+                      - name: a\n    activity_type: action\n    provider:\n      type: native\n      \
+                      plugin: test\n      function: noop\n";
+    let err = prepare_run(regulatory, &HashMap::new()).unwrap_err();
+    assert!(err.starts_with("validate:"), "{err}");
+    assert!(err.contains("'dora.art12.9'"), "{err}");
+}
+
 #[test]
 fn run_queue_config_reads_env_with_fallbacks() {
     let mut env = EnvGuard::lock();
@@ -2135,6 +2170,48 @@ async fn a_queued_run_whose_script_is_not_in_its_plugin_folder_fails_with_the_ch
         )
     );
     assert!(!marker.exists(), "the first step ran");
+}
+
+/// A step name or an SLO id that a value of the daemon fills in is named
+/// by its placeholder in the error of the run, which the API gives back:
+/// in the refusal of the tool policy and in the check of the SLOs.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_queued_run_names_a_filled_step_or_slo_by_its_placeholder() {
+    const VALUE: &str = "name-value-of-the-daemon";
+    let fx = fixture().await;
+    let dir = fx.db_path.parent().unwrap().to_path_buf();
+    let mut env = EnvGuard::lock();
+    env.set("INGEST_LAB_NAME", VALUE);
+    let sources = "configuration:\n  name:\n    type: env\n    key: INGEST_LAB_NAME\n";
+    let step =
+        "    activity_type: action\n    provider:\n      type: process\n      path: \"true\"\n";
+    let refused_step =
+        format!("title: named\n{sources}method[1]:\n  - name: \"step-${{config.name}}\"\n{step}");
+    let unknown_slo = format!(
+        "title: named\n{sources}nfr[1]:\n  - id: errors\n    kind: error_rate\n    metric: \
+         during.error_rate\n    operator: lte\n    threshold: 0.5\n    slo: \"${{config.name}}\"\n\
+         method[1]:\n  - name: allowed\n{step}"
+    );
+    let queue = real_queue(
+        &fx,
+        real_check(plugin_without_its_script(&dir)),
+        // The entry allows another command: the step of the run is refused.
+        &format!(
+            "title: allowed\nmethod[1]:\n  - name: allowed\n{}",
+            step.replace("true", "false")
+        ),
+    );
+    for definition in [refused_step, unknown_slo] {
+        let run_id = queue
+            .enqueue(checked_request(definition.clone()), None)
+            .await
+            .unwrap();
+
+        assert_eq!(await_terminal(&fx, &run_id).await, run_state::FAILED);
+        let error = run_row(&fx, &run_id)["error"].to_string();
+        assert!(!error.contains(VALUE), "{definition}: {error}");
+        assert!(error.contains("${config.name}"), "{definition}: {error}");
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

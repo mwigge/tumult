@@ -56,10 +56,10 @@ pub async fn dry_run(
     let requester = principal
         .actor()
         .unwrap_or_else(|| crate::release::OPEN_REQUESTER.into());
-    match crate::runs::prepare_for_api(&def.definition_toon, &req.vars) {
+    match crate::runs::prepare_named_for_api(&def.definition_toon, &req.vars) {
         Err(e) => Ok(Json(json!({"valid": false, "error": e}))),
-        Ok((resolved, injected)) => {
-            if let Some(refusal) = super::slo_refusal(&state, &resolved).await? {
+        Ok((resolved, injected, values)) => {
+            if let Some(refusal) = super::slo_refusal(&state, &resolved, &values).await? {
                 return Ok(Json(json!({"valid": false, "error": refusal})));
             }
             let execution_hash =

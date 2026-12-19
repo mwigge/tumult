@@ -146,3 +146,41 @@ async fn gameday_validate_refuses_an_experiment_that_names_an_slo_the_lake_does_
     let (_, gamedays) = get(&srv.base, "/api/gamedays").await;
     assert_eq!(gamedays["gamedays"], json!([]), "{gamedays}");
 }
+
+/// An SLO id that a value of the daemon fills in (a secret, or a
+/// configuration value from its environment) comes back to the caller of
+/// the API as its placeholder, never as the value.
+#[tokio::test]
+async fn a_refused_slo_id_from_a_value_of_the_daemon_is_named_by_its_placeholder() {
+    const VALUE: &str = "slo-value-of-the-daemon";
+    const SECRET: &str = "slo-secret-of-the-daemon";
+    let dir = tempfile::tempdir().unwrap();
+    let secret = dir.path().join("slo");
+    std::fs::write(&secret, SECRET).unwrap();
+    let mut env = tumult_test_utils::EnvGuard::lock();
+    env.set("API_LAB_SLO", VALUE);
+    let srv = spawn_server().await;
+    let sources = format!(
+        "configuration:\n  slo:\n    type: env\n    key: API_LAB_SLO\nsecrets:\n  vault:\n    \
+         slo:\n      type: file\n      path: {}\n",
+        secret.display()
+    );
+
+    for placeholder in ["${config.slo}", "${secrets.vault.slo}"] {
+        let toon = format!(
+            "{sources}{}",
+            NAMING.replace(
+                "slo: orders-availability",
+                &format!("slo: \"{placeholder}\"")
+            )
+        );
+        let (status, body) = post(&srv.base, "/api/runs/validate", json!({"toon": toon})).await;
+
+        assert_eq!(status, 200, "{body}");
+        assert_eq!(body["valid"], false, "{body}");
+        let said = body["error"].as_str().unwrap_or_default();
+        assert!(!body.to_string().contains(VALUE), "{placeholder}: {body}");
+        assert!(!body.to_string().contains(SECRET), "{placeholder}: {body}");
+        assert!(said.contains(placeholder), "{placeholder}: {body}");
+    }
+}

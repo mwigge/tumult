@@ -57,6 +57,7 @@ pub(crate) async fn registry_or_404(
 pub(crate) async fn slo_refusal(
     state: &ApiState,
     experiment: &tumult_core::types::Experiment,
+    values: &tumult_core::engine::FilledValues,
 ) -> Result<Option<String>, ApiError> {
     use tumult_ingest::runs::{slos_for_run, SlosRefused};
     if experiment
@@ -67,11 +68,14 @@ pub(crate) async fn slo_refusal(
         return Ok(None);
     }
     let experiment = experiment.clone();
+    let values = values.clone();
+    // The one place the API turns the SLO check of a filled plan into text
+    // for its caller: a value of the daemon is named by its placeholder.
     with_reader(&state.db_path, move |reader| {
         match slos_for_run(reader, &experiment) {
             Ok(_) => Ok(None),
             Err(SlosRefused::Read(error)) => Err(error.to_string()),
-            Err(refused) => Ok(Some(refused.to_string())),
+            Err(refused) => Ok(Some(values.named_in(&refused.to_string()))),
         }
     })
     .await
@@ -96,7 +100,23 @@ pub(crate) fn prepare_for_api(
     ),
     String,
 > {
-    tumult_ingest::prepare_run(toon, vars).map_err(|diagnostic| {
+    prepare_named_for_api(toon, vars).map(|(experiment, injected, _)| (experiment, injected))
+}
+
+/// As [`prepare_for_api`], with the values the experiment was filled in
+/// with, for [`slo_refusal`].
+pub(crate) fn prepare_named_for_api(
+    toon: &str,
+    vars: &std::collections::HashMap<String, String>,
+) -> Result<
+    (
+        tumult_core::types::Experiment,
+        std::collections::HashMap<String, String>,
+        tumult_core::engine::FilledValues,
+    ),
+    String,
+> {
+    tumult_ingest::runs::prepare_run_named(toon, vars).map_err(|diagnostic| {
         let stage = ["parse", "config", "secrets", "template", "validate"]
             .into_iter()
             .find(|stage| diagnostic.starts_with(&format!("{stage}:")))

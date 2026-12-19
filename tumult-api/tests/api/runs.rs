@@ -199,7 +199,10 @@ async fn validate_hides_a_fault_that_comes_from_a_secret() {
     assert!(!body.to_string().contains("leak-123"), "{body}");
 
     // A secret that cannot be read names neither the file nor the cause.
-    let missing = toon.replace(&secret.path().display().to_string(), "/no/such/secret");
+    // The pattern is valid as written: the written form is checked first.
+    let missing = toon
+        .replace(&secret.path().display().to_string(), "/no/such/secret")
+        .replace("\"${secrets.demo.token}\"", "ok");
     let body = validate_toon(&srv.base, &missing, json!({})).await;
     assert_eq!(body["error"], format!("secrets: {HIDDEN}"), "{body}");
 }

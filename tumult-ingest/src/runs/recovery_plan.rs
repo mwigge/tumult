@@ -7,7 +7,9 @@ use sha2::{Digest, Sha256};
 use tumult_core::engine::{parse_experiment, resolve_config};
 use tumult_core::types::Experiment;
 
-use super::queue::prepare_definition;
+use tumult_core::engine::FilledValues;
+
+use super::queue::prepare_named;
 
 type PreparedRun = (Experiment, HashMap<String, String>);
 
@@ -38,6 +40,15 @@ impl RecoveryPlan {
     }
 
     pub(super) fn prepare(&self) -> Result<PreparedRun, String> {
+        self.prepare_named()
+            .map(|(experiment, injected, _)| (experiment, injected))
+    }
+
+    /// As [`prepare`](Self::prepare), with the values the experiment was
+    /// filled in with.
+    pub(super) fn prepare_named(
+        &self,
+    ) -> Result<(Experiment, HashMap<String, String>, FilledValues), String> {
         let resolved = resolve_config(&self.definition.configuration)
             .map_err(|_| preparation_error("config"))?;
         if configuration_hash(&resolved)? != self.config_hash {
@@ -46,7 +57,7 @@ impl RecoveryPlan {
                     .into(),
             );
         }
-        prepare_definition(&self.definition, &self.vars, &resolved).map_err(|diagnostic| {
+        prepare_named(&self.definition, &self.vars, &resolved).map_err(|diagnostic| {
             // Resolved validation/parser diagnostics can quote credential values.
             // These errors are persisted to public run state and audit records.
             let stage = ["parse", "config", "secrets", "template", "validate"]

@@ -79,9 +79,9 @@ pub async fn validate(
                 "experiment {path:?} referenced by the gameday was not supplied"
             )));
         };
-        let (experiment, _) = crate::runs::prepare_for_api(toon, &HashMap::new())
+        let (experiment, _, values) = crate::runs::prepare_named_for_api(toon, &HashMap::new())
             .map_err(|e| bad_request(format!("experiment {path:?}: {e}")))?;
-        if let Some(refusal) = crate::runs::slo_refusal(&state, &experiment).await? {
+        if let Some(refusal) = crate::runs::slo_refusal(&state, &experiment, &values).await? {
             return Err(bad_request(format!("experiment {path:?}: {refusal}")));
         }
     }

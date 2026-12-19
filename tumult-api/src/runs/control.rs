@@ -68,9 +68,9 @@ pub async fn create(
     }
     let def = super::registry_or_404(&state, &req.registry_id).await?;
     super::require_runnable(&state, &def).await?;
-    let (experiment, injected) =
-        crate::runs::prepare_for_api(&def.definition_toon, &req.vars).map_err(bad_request)?;
-    if let Some(refusal) = super::slo_refusal(&state, &experiment).await? {
+    let (experiment, injected, values) =
+        crate::runs::prepare_named_for_api(&def.definition_toon, &req.vars).map_err(bad_request)?;
+    if let Some(refusal) = super::slo_refusal(&state, &experiment, &values).await? {
         return Err(bad_request(refusal));
     }
     if let Some(expected) = req.execution_hash.as_deref() {
