@@ -95,11 +95,9 @@ services:
       # OTLP ingest (/v1/* HTTP + gRPC) requires this bearer token. /healthz
       # rides API auth (Viewer), so healthchecks use the API bootstrap token.
       KRONIKA_INGEST_TOKEN: ${KRONIKA_INGEST_TOKEN:?required - copy .env.example to .env and set a value}
-      # Plugin manifests for the authoring catalog (GET
-      # /api/authoring/catalog) and scaffolding — discovery reads
-      # TUMULT_PLUGIN_PATH. The image ships plugins and Docker CLI, but this
-      # demo does not mount a host Docker socket or grant target credentials.
-      TUMULT_PLUGIN_PATH: /opt/tumult/plugins
+      # The authoring catalog (GET /api/authoring/catalog) lists the script
+      # plugins of the binary. The image ships Docker CLI, but this demo
+      # does not mount a host Docker socket or grant target credentials.
       # Forecast provider for /api/forecast and /api/runs/{id}/impact. Empty
       # (the default) = the built-in Holt-Winters provider. To use the
       # Timestral sidecar below, start with the `forecast` profile:
@@ -121,7 +119,6 @@ services:
       - tumult-kronika-data:/data
       - ../demo/kronika/org.yaml:/data/org.yaml:ro
       - ../demo/kronika/manifests:/data/manifests:ro
-      - ../plugins:/opt/tumult/plugins:ro
     healthcheck:
       # Exercise the authenticated store probe, not merely an HTTP listener.
       test: ["CMD-SHELL", "curl -sf -H \"Authorization: Bearer $${KRONIKA_BOOTSTRAP_TOKEN}\" http://localhost:4318/healthz"]

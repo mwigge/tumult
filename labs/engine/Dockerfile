@@ -28,7 +28,6 @@ FROM python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 HOME=/tmp \
     PATH=/usr/lib/postgresql/16/bin:$PATH \
     PYTHONPATH=/app:/app/chaos \
-    TUMULT_PLUGIN_PATH=/opt/tumult/plugins \
     LAB_TABLE=/app/labs.json
 WORKDIR /app
 
@@ -53,6 +52,8 @@ RUN pip install --no-cache-dir -r requirements.txt && mkdir /data && chown 10001
 
 COPY --from=tumult /usr/local/bin/tumult /usr/local/bin/tumult
 COPY --from=tumult /usr/local/bin/tumult-net-proxyd /usr/local/bin/tumult-net-proxyd
+# Tumult runs its script plugins from the binary. The folder stays for the
+# lessons that read a plugin script by its path: the restore of the DR lab.
 COPY plugins/ /opt/tumult/plugins/
 COPY --from=kit labkit/ /app/labkit/
 COPY --from=chaos agent/ /app/chaos/agent/

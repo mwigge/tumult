@@ -19,7 +19,6 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - tumult-store:/root/.tumult
-      - ../plugins:/opt/tumult/plugins:ro
       # The tools read and write files in the workspace only: the examples,
       # the GameDays and the journals of the runs.
       - tumult-workspace:/workspace
@@ -32,7 +31,6 @@ services:
       # of this machine in TUMULT_MCP_ALLOWED_HOSTS.
       TUMULT_MCP_ALLOWED_HOSTS: tumult-mcp,${TUMULT_MCP_ALLOWED_HOSTS:-}
       TUMULT_MCP_TOKEN: ${TUMULT_MCP_TOKEN:-tumult-dev}
-      TUMULT_PLUGIN_PATH: /opt/tumult/plugins
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-http://tumult-collector:4317}
       TUMULT_OTEL_ENABLED: "true"
     networks:

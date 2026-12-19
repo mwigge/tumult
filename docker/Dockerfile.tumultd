@@ -48,6 +48,8 @@ RUN printf '%s\n' 'Acquire::Retries "5";' 'Acquire::http::Timeout "30";' \
 COPY --from=builder /build/target/release/tumultd /usr/local/bin/tumultd
 COPY --from=builder /build/target/release/tumult /usr/local/bin/tumult
 COPY --from=builder /build/target/release/tumult-net-proxyd /usr/local/bin/tumult-net-proxyd
+# Tumult runs its script plugins from the binary. The folder stays for the
+# clock-skew template, whose plugins_dir names it.
 COPY plugins/ /opt/tumult/plugins/
 # Semantic metric definitions used by `tumultd report` and the /report endpoint.
 COPY metrics/ /etc/kronika/metrics/
@@ -56,7 +58,6 @@ COPY metrics/ /etc/kronika/metrics/
 # stay KRONIKA_* (stable identifiers, kept for compatibility). KRONIKA_DB still works
 # as a deprecated alias.
 ENV TUMULT_LAKE_PATH=/data/lake.duckdb \
-    TUMULT_PLUGIN_PATH=/opt/tumult/plugins \
     KRONIKA_METRICS_DIR=/etc/kronika/metrics \
     KRONIKA_OTLP_GRPC_ADDR=0.0.0.0:4317 \
     KRONIKA_OTLP_HTTP_ADDR=0.0.0.0:4318
