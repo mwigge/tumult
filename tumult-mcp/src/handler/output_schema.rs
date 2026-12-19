@@ -620,7 +620,7 @@ pub(crate) fn output_schema_for(tool_name: &str) -> Option<Arc<JsonObject>> {
                         "required": ["name", "origin", "tree_sha256"],
                         "properties": {
                             "name": { "type": "string" },
-                            "origin": { "type": "string", "description": "bundled, or admin folder <folder>." },
+                            "origin": { "type": "string", "description": "bundled, or admin folder. The CLI adds the folder." },
                             "tree_sha256": { "type": "string" },
                         },
                     },

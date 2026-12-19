@@ -228,3 +228,40 @@ async fn a_scaffold_sets_only_the_arguments_the_scripts_read() {
     }
     assert_eq!(experiment.rollbacks.len(), 1);
 }
+
+/// The catalog names a plugin of an admin folder by its name and the
+/// digest of its tree, never by the folder on the host of the daemon.
+#[tokio::test]
+async fn the_catalog_names_no_folder_of_the_host_for_an_admin_plugin() {
+    let _env = point_discovery_at_workspace_plugins();
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("acme");
+    std::fs::create_dir_all(folder.join("actions")).unwrap();
+    std::fs::write(
+        folder.join("plugin.toon"),
+        "name: acme-api\nversion: 0.1.0\ndescription: a plugin of the admin\nactions[1]:\n  \
+         - name: act\n    script: actions/act.sh\n    description: act\nprobes[0]:\n",
+    )
+    .unwrap();
+    std::fs::write(folder.join("actions/act.sh"), "echo acted\n").unwrap();
+    let digest = tumult_plugin::tree::folder_digest(&folder).unwrap();
+    tumult_plugin::discovery::set_listed_admin_folders(vec![(folder, digest.clone())]);
+    let srv = spawn_server().await;
+
+    let (status, body) = get(&srv.base, "/api/authoring/catalog").await;
+    tumult_plugin::discovery::set_listed_admin_folders(Vec::new());
+
+    assert_eq!(status, 200);
+    let plugin = body["plugins"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|plugin| plugin["name"] == "acme-api")
+        .unwrap_or_else(|| panic!("acme-api missing from {body}"));
+    assert_eq!(plugin["origin"], "admin folder");
+    assert_eq!(plugin["tree_sha256"], digest.as_str());
+    assert!(
+        !body.to_string().contains(&dir.path().display().to_string()),
+        "{body}"
+    );
+}

@@ -400,13 +400,14 @@ fn recommend_with_a_plugin_left_out_says_how_to_allow_it() {
         hint.starts_with("hint: a script plugin was left out; "),
         "{hint}"
     );
+    // A caller of MCP gets the name of the plugin, not the folder of the
+    // host.
     assert!(
-        hint.contains(&format!(
-            "tumult tools allow-plugin {}",
-            dir.path().join("catalog").join("p").display()
-        )),
+        hint.contains("the plugin 'p' of an admin folder changed: ")
+            && hint.contains("tumult tools allow-plugin <folder>"),
         "{hint}"
     );
+    assert!(!hint.contains(&dir.path().display().to_string()), "{hint}");
     assert!(
         report.text.ends_with(&format!("{hint}\n")),
         "{}",

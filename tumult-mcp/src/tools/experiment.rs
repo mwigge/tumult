@@ -715,6 +715,30 @@ objective:
         }
     }
 
+    /// A run of a plugin of an admin folder that changed is refused with
+    /// the name of the plugin; the folder of the host is not named.
+    #[test]
+    fn a_refused_admin_plugin_is_named_to_the_caller_without_its_folder() {
+        let dir = TempDir::new().unwrap();
+        let _env = crate::tools::test_support::catalog_guard(dir.path(), &[("p", &["do_thing"])]);
+        crate::tools::test_support::change_after_it_was_allowed(dir.path(), "p");
+        let toon = "title: admin plugin\ndescription: one step\nmethod[1]:\n  - name: act\n    \
+                    activity_type: action\n    provider:\n      type: script\n      plugin: p\n      \
+                    function: do_thing\nrollbacks[0]:\n";
+
+        let said = refusal_of(dir.path(), toon);
+
+        assert!(
+            said.contains("the plugin 'p' of an admin folder changed: "),
+            "{said}"
+        );
+        assert!(
+            said.contains("tumult tools allow-plugin <folder>"),
+            "{said}"
+        );
+        assert!(!said.contains(&dir.path().display().to_string()), "{said}");
+    }
+
     /// What the run tool answers for `toon`, written to a file in `dir`,
     /// under no policy file.
     fn refusal_of(dir: &std::path::Path, toon: &str) -> String {

@@ -2691,7 +2691,7 @@
                 "type": "string"
               },
               "origin": {
-                "description": "bundled, or admin folder <folder>.",
+                "description": "bundled, or admin folder. The CLI adds the folder.",
                 "type": "string"
               },
               "tree_sha256": {
