@@ -801,4 +801,25 @@ mod tests {
             validate_experiment(&plain).unwrap_err().to_string()
         );
     }
+
+    /// A value that holds another is named whole, by its own placeholder.
+    #[test]
+    fn a_value_that_holds_another_is_named_whole() {
+        let none: HashMap<String, String> = HashMap::new();
+        let written = parse_experiment(&one_step_with(
+            "      pattern: \"${secrets.long}${config.short}(\"",
+        ))
+        .unwrap();
+        // The short value comes first in the maps.
+        let config = HashMap::from([("short".to_string(), "abc".to_string())]);
+        let secrets = HashMap::from([("long".to_string(), "abcdef".to_string())]);
+        let filled = apply_template_vars(&written, &none, &config, &secrets).unwrap();
+
+        let said = validate_filled(&filled, &none, &config, &secrets)
+            .unwrap_err()
+            .to_string();
+
+        assert!(said.contains("${secrets.long}${config.short}("), "{said}");
+        assert!(!said.contains("def"), "{said}");
+    }
 }
