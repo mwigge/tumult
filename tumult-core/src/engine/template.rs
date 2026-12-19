@@ -92,7 +92,7 @@ where
 }
 
 /// Keep the function and the argument names of each native step of
-/// `filled` as `written` has them, when one of them holds a placeholder: a
+/// `filled` as `written` has them, so that a placeholder in one stays: a
 /// name is structure, so the judge refuses the step on the written name,
 /// and no error of the step names a value filled into it. The values stay
 /// filled.
@@ -124,10 +124,7 @@ fn keep_native_names<S, S1, S2>(
         else {
             continue;
         };
-        let placeholder = |text: &str| text.contains("${");
-        if !placeholder(written_function) && !written_arguments.keys().any(|key| placeholder(key)) {
-            continue;
-        }
+        // A name without a placeholder fills to itself: it is kept too.
         function.clone_from(written_function);
         for (key, value) in written_arguments {
             let filled_key =

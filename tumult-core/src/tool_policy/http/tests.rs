@@ -412,7 +412,7 @@ fn a_wildcard_entry_needs_two_labels_after_its_star() {
 
 /// Each form of a metadata address that the review listed: the other
 /// clouds, and an IPv4 metadata address inside an IPv6 address.
-const MORE_METADATA_FORMS: [&str; 11] = [
+const MORE_METADATA_FORMS: [&str; 12] = [
     "http://100.100.100.200/",
     "http://192.0.0.192/",
     "http://168.63.129.16/",
@@ -422,6 +422,7 @@ const MORE_METADATA_FORMS: [&str; 11] = [
     "http://[2002:a9fe:a9fe::1]/",
     "http://[2001:0:a9fe:a9fe::1]/",
     "http://[2001:0:4136:e378:8000:63bf:5601:5601]/",
+    "http://[2001:0:4136:e378:8000:63bf:57c0:7eef]/",
     "http://[::ffff:100.100.100.200]/",
     "http://[64:ff9b::a83f:8110]/",
 ];

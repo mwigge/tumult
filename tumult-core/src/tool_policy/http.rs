@@ -358,8 +358,11 @@ fn forms_of(address: IpAddr) -> Vec<IpAddr> {
         return vec![address];
     };
     let s = v6.segments();
-    let v4 =
-        |high: u16, low: u16| IpAddr::V4(Ipv4Addr::from((u32::from(high) << 16) | u32::from(low)));
+    let v4 = |high: u16, low: u16| {
+        let [a, b] = high.to_be_bytes();
+        let [c, d] = low.to_be_bytes();
+        IpAddr::V4(Ipv4Addr::new(a, b, c, d))
+    };
     let mut forms = vec![address];
     if let Some(mapped) = v6.to_ipv4_mapped() {
         forms.push(IpAddr::V4(mapped));
@@ -394,13 +397,13 @@ fn is_metadata(address: IpAddr) -> bool {
 }
 
 /// A loopback address, an address of no host (`0.0.0.0/8` and `::`), or
-/// a site-local address (`fec0::/10`).
+/// a site-local address (`fec0::/10`). [`forms_of`] reads `::1` and `::`
+/// as the compatible forms of `0.0.0.1` and `0.0.0.0`, so an IPv6
+/// address is local here only for its site-local prefix.
 fn is_local(address: IpAddr) -> bool {
     match address {
         IpAddr::V4(v4) => v4.is_loopback() || v4.octets()[0] == 0,
-        IpAddr::V6(v6) => {
-            v6.is_loopback() || v6 == Ipv6Addr::UNSPECIFIED || (v6.segments()[0] & 0xffc0) == 0xfec0
-        }
+        IpAddr::V6(v6) => (v6.segments()[0] & 0xffc0) == 0xfec0,
     }
 }
 
