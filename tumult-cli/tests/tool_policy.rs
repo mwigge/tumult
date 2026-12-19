@@ -422,7 +422,10 @@ fn allow_step_keeps_no_secret_and_no_placeholder_in_the_policy_file() {
         .expect("run tumult");
     let kept_secret = secret_run.status.success();
     let secret_error = String::from_utf8_lossy(&secret_run.stderr).into_owned();
-    assert!(!secret_error.contains("a-token-of-the-lab"), "{secret_error}");
+    assert!(
+        !secret_error.contains("a-token-of-the-lab"),
+        "{secret_error}"
+    );
     let (kept_placeholder, _, placeholder_error) = tumult(
         &lab,
         &["tools", "allow-step", "configured.toon", "write-a-file"],
