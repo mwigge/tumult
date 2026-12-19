@@ -180,11 +180,19 @@ async fn validate_names_a_structural_fault() {
     assert!(!error.contains(HIDDEN), "{body}");
 }
 
-/// A fault that only shows once a secret is read stays hidden: the value
-/// of the secret never reaches the answer.
+/// A fault of the written form that holds a secret placeholder stays
+/// hidden, and the value never reaches the answer. A listed variable that
+/// is not set names neither the variable nor the cause.
 #[tokio::test]
 async fn validate_hides_a_fault_that_comes_from_a_secret() {
-    let srv = spawn_server().await;
+    let mut env = tumult_test_utils::EnvGuard::lock();
+    env.remove("API_3C_NOT_SET");
+    let dir = tempfile::tempdir().unwrap();
+    let policy = tumult_test_utils::tool_policy_listing(dir.path(), &["API_3C_NOT_SET"], &[], &[]);
+    let srv = spawn_server_reading(std::sync::Arc::new(move || {
+        Ok(std::sync::Arc::clone(&policy))
+    }))
+    .await;
     let secret = tempfile::NamedTempFile::new().unwrap();
     std::fs::write(secret.path(), "leak-123(").unwrap();
     let toon = format!(
@@ -198,12 +206,11 @@ async fn validate_hides_a_fault_that_comes_from_a_secret() {
     assert_eq!(body["error"], format!("validate: {HIDDEN}"), "{body}");
     assert!(!body.to_string().contains("leak-123"), "{body}");
 
-    // A secret that cannot be read names neither the file nor the cause.
-    // The pattern is valid as written: the written form is checked first.
-    let missing = toon
-        .replace(&secret.path().display().to_string(), "/no/such/secret")
-        .replace("\"${secrets.demo.token}\"", "ok");
-    let body = validate_toon(&srv.base, &missing, json!({})).await;
+    let missing = "title: secret pattern\nsecrets:\n  demo:\n    token:\n      type: env\n      \
+                   key: API_3C_NOT_SET\nmethod[1]:\n  - name: check\n    activity_type: probe\n    \
+                   provider:\n      type: process\n      path: echo\n      arguments[1]: \
+                   \"${secrets.demo.token}\"\n";
+    let body = validate_toon(&srv.base, missing, json!({})).await;
     assert_eq!(body["error"], format!("secrets: {HIDDEN}"), "{body}");
 }
 

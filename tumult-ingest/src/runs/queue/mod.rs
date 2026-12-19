@@ -83,9 +83,29 @@ pub type ExecutorFactory =
 pub type RunCheck =
     Arc<dyn Fn(&Experiment, &HashMap<String, String>) -> Result<(), String> + Send + Sync>;
 
+/// The tool policy whose `env_names` and `secret_sources` say what a run
+/// may read of the host of the daemon, taken again for each run. An `Err`
+/// is the fixed text a caller gets when the policy file was not taken.
+/// Production wires the tool policy of tumultd; [`RunQueue::spawn`] reads
+/// no value of the host.
+pub type ServerSources =
+    Arc<dyn Fn() -> Result<Arc<tumult_core::tool_policy::ToolPolicy>, String> + Send + Sync>;
+
+/// The sources of [`RunQueue::spawn`]: the policy without a file, which
+/// lists no variable and no secret folder.
+#[must_use]
+pub fn no_server_sources() -> ServerSources {
+    Arc::new(|| {
+        Ok(Arc::new(
+            tumult_core::tool_policy::ToolPolicy::without_file(),
+        ))
+    })
+}
+
 /// The check of [`RunQueue::spawn`]: the checks of the file that need no
 /// plugin.
-pub(super) fn definition_check() -> RunCheck {
+#[must_use]
+pub fn definition_check() -> RunCheck {
     Arc::new(|experiment, vars| {
         tumult_core::engine::check_definition(experiment, vars).map_err(|e| e.to_string())
     })
@@ -114,6 +134,19 @@ pub enum EnqueueError {
     Full,
     /// Persisting the run row failed.
     Store(String),
+    /// The tool policy refuses a value of the host the run names. The text
+    /// is safe to give the caller: fixed words, the names as written and
+    /// the command of the admin, never a value.
+    Refused(String),
+}
+
+/// The error of an enqueue whose run can not be prepared: the refusal of
+/// the tool policy as it is, any other stage in fixed words.
+fn not_prepared(error: String) -> EnqueueError {
+    if error.starts_with("sources:") {
+        return EnqueueError::Refused(error);
+    }
+    EnqueueError::Store("execution inputs cannot be resolved".into())
 }
 
 /// Why a stop request failed.
@@ -147,22 +180,50 @@ pub struct RunQueue {
     shared: Arc<Shared>,
 }
 
-/// Parse, resolve and validate a run request: the exact pipeline the CLI's
-/// `tumult run` applies (config/secrets resolve against the daemon's
-/// environment). Returns the resolved experiment and the
-/// `TUMULT_CONFIG_*` / `TUMULT_SECRET_*` environment to inject. Shared by
-/// the worker (enqueue path) and the API (validate / dry-run).
+/// Parse, resolve and validate a run request: the pipeline of `tumult run`,
+/// where configuration and secrets are read of the host of the daemon only
+/// as the tool policy of `sources` lists them. Returns the resolved
+/// experiment and the `TUMULT_CONFIG_*` / `TUMULT_SECRET_*` environment to
+/// inject. Shared by the worker (enqueue path) and the API (validate /
+/// dry-run).
 ///
 /// # Errors
-/// Returns a stage-prefixed message (`parse:` / `config:` / `secrets:` /
-/// `template:` / `validate:`) on any failure.
+/// Returns a stage-prefixed message (`parse:` / `sources:` / `config:` /
+/// `secrets:` / `template:` / `validate:`) on any failure. A `sources:`
+/// text names what the policy refuses in fixed words and the names of the
+/// experiment as written, never a value.
 pub fn prepare_run(
     definition_toon: &str,
     vars: &HashMap<String, String>,
+    sources: &ServerSources,
 ) -> Result<(Experiment, HashMap<String, String>), String> {
     let definition = parse_definition(definition_toon)?;
     check_written(&definition)?;
-    prepare_parsed(&definition, vars)
+    let policy = policy_for(&definition, sources)?;
+    prepare_parsed(&definition, vars, &policy)
+}
+
+/// The tool policy that judges what `definition` reads of the host: the
+/// one of `sources`, or none when it reads nothing, so a policy file that
+/// can not be taken does not stop a run that needs none of it.
+fn policy_for(
+    definition: &Experiment,
+    sources: &ServerSources,
+) -> Result<Arc<tumult_core::tool_policy::ToolPolicy>, String> {
+    let read = tumult_core::engine::host_read_of(definition);
+    if read.variables.is_empty() && read.files.is_empty() {
+        return Ok(Arc::new(
+            tumult_core::tool_policy::ToolPolicy::without_file(),
+        ));
+    }
+    taken(sources)
+}
+
+/// The tool policy of `sources`, or the `sources:` error of a run.
+pub(super) fn taken(
+    sources: &ServerSources,
+) -> Result<Arc<tumult_core::tool_policy::ToolPolicy>, String> {
+    sources().map_err(|reason| format!("sources: {reason}"))
 }
 
 /// The checks `tumult run` and the MCP run tool make of the written form
@@ -182,12 +243,14 @@ fn check_written(definition: &Experiment) -> Result<(), String> {
 pub(super) fn prepare_rollback(
     definition_toon: &str,
     vars: &HashMap<String, String>,
+    sources: &ServerSources,
 ) -> Result<(Experiment, HashMap<String, String>), String> {
     let definition = Experiment {
         load: None,
         ..parse_definition(definition_toon)?
     };
-    prepare_parsed(&definition, vars)
+    let policy = policy_for(&definition, sources)?;
+    prepare_parsed(&definition, vars, &policy)
 }
 
 fn parse_definition(definition_toon: &str) -> Result<Experiment, String> {
@@ -197,24 +260,40 @@ fn parse_definition(definition_toon: &str) -> Result<Experiment, String> {
 fn prepare_parsed(
     definition: &Experiment,
     vars: &HashMap<String, String>,
+    policy: &tumult_core::tool_policy::ToolPolicy,
 ) -> Result<(Experiment, HashMap<String, String>), String> {
-    let config = tumult_core::engine::resolve_config(&definition.configuration)
-        .map_err(|e| format!("config: {e}"))?;
-    prepare_definition(definition, vars, &config)
+    let sources = read_sources(definition, vars, policy)?;
+    prepare_definition(definition, vars, &sources)
+}
+
+/// The values of the host `definition` names, as a service under `policy`
+/// reads them, or the error of the run with its stage.
+pub(super) fn read_sources(
+    definition: &Experiment,
+    vars: &HashMap<String, String>,
+    policy: &tumult_core::tool_policy::ToolPolicy,
+) -> Result<tumult_core::engine::Sources, String> {
+    use tumult_core::engine::{Seat, SourcesError};
+    tumult_core::engine::read_sources(definition, vars, Seat::Service(policy)).map_err(|error| {
+        match error {
+            SourcesError::Refused(refusal) => format!("sources: {refusal}"),
+            SourcesError::Config(e) => format!("config: {e}"),
+            SourcesError::Secrets(e) => format!("secrets: {e}"),
+        }
+    })
 }
 
 pub(super) fn prepare_definition(
     definition: &Experiment,
     vars: &HashMap<String, String>,
-    config: &HashMap<String, String>,
+    sources: &tumult_core::engine::Sources,
 ) -> Result<(Experiment, HashMap<String, String>), String> {
     use tumult_core::engine::{
-        apply_template_vars, build_config_env, build_secret_env, flatten_secrets, resolve_secrets,
-        validate_filled,
+        apply_template_vars, build_config_env, build_secret_env, flatten_secrets, validate_filled,
     };
     let experiment = definition.clone();
-    let secrets = resolve_secrets(&experiment.secrets).map_err(|e| format!("secrets: {e}"))?;
-    let secrets_flat = flatten_secrets(&secrets);
+    let config = &sources.config;
+    let secrets_flat = flatten_secrets(&sources.secrets);
     let experiment = if vars.is_empty() && config.is_empty() && secrets_flat.is_empty() {
         experiment
     } else {
@@ -276,12 +355,27 @@ impl RunQueue {
         factory: ExecutorFactory,
         check: RunCheck,
     ) -> Self {
+        Self::spawn_serving(ingest, db_path, config, factory, check, no_server_sources())
+    }
+
+    /// As [`RunQueue::spawn_with_check`], with each run reading the values
+    /// of the host that the tool policy of `sources` lists.
+    #[must_use]
+    pub fn spawn_serving(
+        ingest: IngestWriter,
+        db_path: PathBuf,
+        config: RunQueueConfig,
+        factory: ExecutorFactory,
+        check: RunCheck,
+        sources: ServerSources,
+    ) -> Self {
         let (tx, rx) = mpsc::channel::<WorkItem>(config.queue_depth.max(1));
         let shared = Arc::new(Shared {
             db_path,
             ingest,
             tokens: Mutex::new(HashMap::new()),
             check,
+            sources,
             shutdown: CancellationToken::new(),
         });
         // One receiver fan-out: wrap in a Mutex so N workers share it.
@@ -334,6 +428,13 @@ impl RunQueue {
             waiting: Arc::new(Semaphore::new(config.queue_depth.max(1))),
             shared,
         }
+    }
+
+    /// The tool policy a run of this queue reads the values of the host
+    /// under.
+    #[must_use]
+    pub fn sources(&self) -> ServerSources {
+        Arc::clone(&self.shared.sources)
     }
 
     /// Signal background tasks (the approval sweeper) to stop. The daemon
@@ -397,8 +498,12 @@ impl RunQueue {
             queued_at_ns: now_ns(),
             actor,
         };
-        let (resolved, injected) = prepare_run(&request.definition_toon, &request.vars)
-            .map_err(|_| EnqueueError::Store("execution inputs cannot be resolved".into()))?;
+        let (resolved, injected) = prepare_run(
+            &request.definition_toon,
+            &request.vars,
+            &self.shared.sources,
+        )
+        .map_err(not_prepared)?;
         let execution_hash = crate::execution_policy::execution_hash(&resolved, &injected)
             .map_err(EnqueueError::Store)?;
         if expected_hash
@@ -493,8 +598,12 @@ impl RunQueue {
             tier.ttl_ns() / 3_600_000_000_000,
             pin
         );
-        let (resolved, injected) = prepare_run(&request.definition_toon, &request.vars)
-            .map_err(|_| EnqueueError::Store("execution inputs cannot be resolved".into()))?;
+        let (resolved, injected) = prepare_run(
+            &request.definition_toon,
+            &request.vars,
+            &self.shared.sources,
+        )
+        .map_err(not_prepared)?;
         let current_tier = crate::execution_policy::classify_execution(
             &self.shared.db_path,
             &resolved,

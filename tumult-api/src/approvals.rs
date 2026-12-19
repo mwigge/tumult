@@ -249,12 +249,13 @@ async fn check_approval(
     let policy = state.autopilot_policy();
     let broken_policy = state.autopilot_policy_broken();
     let db_path = state.db_path.clone();
+    let sources = state.server_sources();
     with_reader(&state.db_path, move |reader| {
         let approval = reader
             .approval_request(&lookup)
             .map_err(|e| e.to_string())?
             .ok_or_else(|| format!("no approval request for run {lookup}"))?;
-        let request = crate::release::stored(reader, &db_path, &approval);
+        let request = crate::release::stored(reader, &db_path, &sources, &approval);
         let now_ns = now_ns();
         if request.expired(now_ns) {
             return Ok(ApprovalCheck::Expired);
@@ -269,7 +270,7 @@ async fn check_approval(
         if broken_policy {
             return Ok(ApprovalCheck::BrokenPolicy);
         }
-        let (experiment, _) = crate::release::plan(reader, &run)?;
+        let (experiment, _) = crate::release::plan(reader, &run, &sources)?;
         let target = approval["target"].as_str();
         // Fail closed: an SLO that cannot be read refuses the approval.
         let hold = held_by(reader, &experiment, now_ns).map_err(|e| e.to_string())?;
@@ -355,10 +356,11 @@ pub async fn queue(
 ) -> Result<Json<Value>, ApiError> {
     let broken_policy = state.autopilot_policy_broken();
     let db_path = state.db_path.clone();
+    let sources = state.server_sources();
     let rows = with_reader(&state.db_path, move |reader| {
         let mut rows = reader.approvals_queue().map_err(|e| e.to_string())?;
         rows.retain(|row| principal.env_allowed(row["env"].as_str().unwrap_or_default()));
-        crate::release::annotate_queue(reader, &db_path, &mut rows, broken_policy)?;
+        crate::release::annotate_queue(reader, &db_path, &sources, &mut rows, broken_policy)?;
         Ok(rows)
     })
     .await?;

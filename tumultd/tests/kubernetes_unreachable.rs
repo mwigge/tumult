@@ -73,8 +73,12 @@ fn free_port() -> u16 {
 /// Bind the execution of `toon` to the environment `dev`, in the file the
 /// daemon reads next to the lake at `lake`.
 fn bind_to_dev(toon: &str, lake: &Path) {
-    let (experiment, injected) =
-        tumult_ingest::prepare_run(toon, &HashMap::new()).expect("a valid definition");
+    let (experiment, injected) = tumult_ingest::prepare_run(
+        toon,
+        &HashMap::new(),
+        &tumult_ingest::runs::no_server_sources(),
+    )
+    .expect("a valid definition");
     let hash = tumult_ingest::execution_policy::execution_hash(&experiment, &injected)
         .expect("an execution hash");
     let bindings = json!([{"sha256": hash, "env": "dev", "target": null}]);

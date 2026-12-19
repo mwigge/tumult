@@ -119,6 +119,7 @@ pub async fn detail(
     let lookup = id.clone();
     let broken_policy = state.autopilot_policy_broken();
     let db_path = state.db_path.clone();
+    let sources = state.server_sources();
     let body = with_reader(&state.db_path, move |reader| {
         let run = if scopes.is_empty() {
             reader.run_get(&lookup).map_err(|e| e.to_string())?
@@ -138,8 +139,14 @@ pub async fn detail(
         let Some(run) = run else {
             return Ok(None);
         };
-        let cannot_approve =
-            crate::release::for_run(reader, &db_path, &run, request.as_mut(), broken_policy)?;
+        let cannot_approve = crate::release::for_run(
+            reader,
+            &db_path,
+            &sources,
+            &run,
+            request.as_mut(),
+            broken_policy,
+        )?;
         Ok(Some(json!({
             "run": run,
             "audit": audit,

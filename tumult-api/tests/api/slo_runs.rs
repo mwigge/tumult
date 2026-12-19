@@ -186,7 +186,8 @@ async fn a_refused_slo_id_from_a_value_of_the_daemon_is_named_by_its_placeholder
 }
 
 /// A caller value in `vars` that overlaps the start of a value of the
-/// daemon reads no part of it back from the SLO refusal.
+/// daemon reads no part of it back: a value of the daemon never fills the
+/// SLO an objective names, and the refusal names the field as written.
 #[tokio::test]
 async fn an_slo_refusal_gives_no_part_of_a_server_value_to_an_overlapping_guess() {
     const SERVER: &str = "Q7J9VZK3W8";
@@ -217,13 +218,13 @@ async fn an_slo_refusal_gives_no_part_of_a_server_value_to_an_overlapping_guess(
         Vec::<String>::new(),
         "{said}"
     );
-    assert!(said.contains(&format!("names the SLO {slo}")), "{said}");
+    assert!(said.contains("the field nfr[0].slo"), "{said}");
 }
 
-/// The daemon keeps the full text of an SLO refusal for the log of the
-/// service: the event that holds the value is never exported.
+/// A check that would put a value of the daemon in the SLO an objective
+/// names is refused before the value is read: no log holds it.
 #[tokio::test]
-async fn the_full_text_of_an_slo_refusal_stays_in_the_log_of_the_service() {
+async fn a_value_of_the_daemon_in_an_slo_reaches_no_log() {
     const SERVER: &str = "Q7J9VZK3W8";
     let mut env = tumult_test_utils::EnvGuard::lock();
     env.set("API_LOCAL_TOK", SERVER);
@@ -240,22 +241,17 @@ async fn the_full_text_of_an_slo_refusal_stays_in_the_log_of_the_service() {
 
     assert_eq!(status, 200, "{body}");
     assert!(!body.to_string().contains(SERVER), "{body}");
-    let local = capture.local();
-    let holding: Vec<_> = local
-        .events
-        .iter()
-        .filter(|event| event.to_string().contains(SERVER))
-        .collect();
-    assert!(!holding.is_empty(), "the service log keeps the full text");
-    for event in holding {
-        assert_eq!(
-            event["target"],
-            tumult_otel::logging::SERVICE_ONLY,
-            "{event}"
-        );
+    assert!(
+        body["error"]
+            .as_str()
+            .unwrap_or_default()
+            .starts_with("sources:"),
+        "{body}"
+    );
+    for event in capture.local().events {
+        assert!(!event.to_string().contains(SERVER), "{event}");
     }
     for exported in capture.exported() {
-        assert_ne!(exported.target, tumult_otel::logging::SERVICE_ONLY);
         assert!(!exported.body.unwrap_or_default().contains(SERVER));
     }
 }

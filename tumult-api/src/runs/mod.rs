@@ -104,8 +104,11 @@ pub(crate) async fn slo_refusal(
 /// every secret and every configuration value read from the environment
 /// is `[REDACTED]`, so it holds only what the caller sent. A `config` or
 /// `secrets` failure, or a fault that only shows with the real values in
-/// place, stays hidden.
+/// place, stays hidden. A refusal of the tool policy of `sources` is given
+/// as it is: it names the fields and the placeholders as written and the
+/// command of the admin, never a value.
 pub(crate) fn prepare_for_api(
+    sources: &tumult_ingest::runs::ServerSources,
     toon: &str,
     vars: &std::collections::HashMap<String, String>,
 ) -> Result<
@@ -115,7 +118,10 @@ pub(crate) fn prepare_for_api(
     ),
     String,
 > {
-    tumult_ingest::prepare_run(toon, vars).map_err(|diagnostic| {
+    tumult_ingest::prepare_run(toon, vars, sources).map_err(|diagnostic| {
+        if diagnostic.starts_with("sources:") {
+            return diagnostic;
+        }
         let stage = ["parse", "config", "secrets", "template", "validate"]
             .into_iter()
             .find(|stage| diagnostic.starts_with(&format!("{stage}:")))

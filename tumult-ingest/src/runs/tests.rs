@@ -151,7 +151,7 @@ async fn fixture_for(toon: &'static str) -> Fixture {
     let tmp = tempfile::TempDir::new().unwrap();
     let db_path = tmp.path().join("kronika.duckdb");
     let store = Store::open(&db_path).unwrap();
-    let (experiment, injected) = prepare_run(toon, &HashMap::new()).unwrap();
+    let (experiment, injected) = prepare_run(toon, &HashMap::new(), &no_server_sources()).unwrap();
     let fingerprint = crate::execution_policy::execution_hash(&experiment, &injected).unwrap();
     let bindings: Vec<_> = ["dev", "staging", "prod", "production"]
         .iter()
@@ -491,7 +491,7 @@ async fn orphan_reconciliation_rolls_back_and_audits() {
     .unwrap();
 
     let factory = recording_factory(&fx.executed, Duration::from_millis(5));
-    let count = reconcile_orphans(&fx.ingest, &fx.db_path, &factory)
+    let count = reconcile_orphans(&fx.ingest, &fx.db_path, &factory, &no_server_sources())
         .await
         .unwrap();
     assert_eq!(count, 1);
@@ -528,7 +528,7 @@ async fn orphan_never_started_aborts_without_rollback() {
     .unwrap();
 
     let factory = recording_factory(&fx.executed, Duration::from_millis(5));
-    let count = reconcile_orphans(&fx.ingest, &fx.db_path, &factory)
+    let count = reconcile_orphans(&fx.ingest, &fx.db_path, &factory, &no_server_sources())
         .await
         .unwrap();
     assert_eq!(count, 1);
@@ -587,7 +587,7 @@ async fn orphan_reconciliation_leaves_gameday_campaign_parents_untouched() {
     .unwrap();
 
     let factory = recording_factory(&fx.executed, Duration::from_millis(5));
-    let count = reconcile_orphans(&fx.ingest, &fx.db_path, &factory)
+    let count = reconcile_orphans(&fx.ingest, &fx.db_path, &factory, &no_server_sources())
         .await
         .unwrap();
     assert_eq!(count, 0);
@@ -623,7 +623,8 @@ async fn insert_gated_with(
     quorum: i64,
 ) {
     let id = run_id.to_string();
-    let (experiment, injected) = prepare_run(TEST_TOON, &HashMap::new()).unwrap();
+    let (experiment, injected) =
+        prepare_run(TEST_TOON, &HashMap::new(), &no_server_sources()).unwrap();
     let hash = crate::execution_policy::execution_hash(&experiment, &injected).unwrap();
     let context =
         serde_json::json!({"env": "dev", "target": null, "execution_hash": hash}).to_string();
@@ -670,6 +671,7 @@ fn shared(fx: &Fixture) -> Shared {
         tokens: Mutex::new(HashMap::new()),
         check: queue::definition_check(),
         shutdown: CancellationToken::new(),
+        sources: no_server_sources(),
     }
 }
 
@@ -884,12 +886,12 @@ async fn break_glass_bypasses_the_approval_and_the_ttl_but_not_the_pin() {
 #[test]
 fn prepare_run_reports_the_failing_stage() {
     // Unparseable TOON fails at the parse stage.
-    let err = prepare_run("{{{ not toon", &HashMap::new()).unwrap_err();
+    let err = prepare_run("{{{ not toon", &HashMap::new(), &no_server_sources()).unwrap_err();
     assert!(err.starts_with("parse:"), "{err}");
 
     // Parseable but invalid: an unsupported experiment version fails
     // validation, not parsing.
-    let err = prepare_run("title: bad version\nversion: v2\nmethod[1]:\n  - name: a\n    activity_type: action\n    provider:\n      type: native\n      plugin: t\n      function: f\n", &HashMap::new()).unwrap_err();
+    let err = prepare_run("title: bad version\nversion: v2\nmethod[1]:\n  - name: a\n    activity_type: action\n    provider:\n      type: native\n      plugin: t\n      function: f\n", &HashMap::new(), &no_server_sources()).unwrap_err();
     assert!(err.starts_with("validate:"), "{err}");
 }
 
@@ -906,13 +908,13 @@ method[1]:
       function: noop
 "#;
     let vars = HashMap::from([("svc".to_string(), "billing".to_string())]);
-    let (experiment, _env) = prepare_run(toon, &vars).unwrap();
+    let (experiment, _env) = prepare_run(toon, &vars, &no_server_sources()).unwrap();
     assert_eq!(experiment.title, "kill billing");
 
     // Resolving with the wrong var set fails at the template stage,
     // naming the placeholder that has no value.
     let vars = HashMap::from([("other".to_string(), "x".to_string())]);
-    let err = prepare_run(toon, &vars).unwrap_err();
+    let err = prepare_run(toon, &vars, &no_server_sources()).unwrap_err();
     assert!(err.starts_with("template:"), "{err}");
     assert!(err.contains("svc"), "{err}");
 }
@@ -942,7 +944,7 @@ fn prepare_run_gives_no_filled_value_in_its_error() {
                  \"{pattern}\"\n"
             );
 
-            let err = prepare_run(&toon, &vars).unwrap_err();
+            let err = prepare_run(&toon, &vars, &no_server_sources()).unwrap_err();
 
             assert!(!err.contains(VALUE), "{version} {kind} {pattern}: {err}");
         }
@@ -970,7 +972,7 @@ fn prepare_run_checks_the_written_form_before_the_fill() {
             "{version} {pattern}: the written form is refused by tumult run"
         );
 
-        let err = prepare_run(&toon, &vars).unwrap_err();
+        let err = prepare_run(&toon, &vars, &no_server_sources()).unwrap_err();
 
         assert!(err.starts_with("validate:"), "{version} {pattern}: {err}");
     }
@@ -979,7 +981,7 @@ fn prepare_run_checks_the_written_form_before_the_fill() {
                       - id: dora.art12.9\n      description: d\n      evidence: e\nmethod[1]:\n  \
                       - name: a\n    activity_type: action\n    provider:\n      type: native\n      \
                       plugin: test\n      function: noop\n";
-    let err = prepare_run(regulatory, &HashMap::new()).unwrap_err();
+    let err = prepare_run(regulatory, &HashMap::new(), &no_server_sources()).unwrap_err();
     assert!(err.starts_with("validate:"), "{err}");
     assert!(err.contains("'dora.art12.9'"), "{err}");
 }
@@ -997,7 +999,7 @@ fn prepare_run_checks_the_filled_plan_too() {
     assert!(tumult_core::engine::validate_experiment(&written).is_ok());
     let vars = HashMap::from([("a".to_string(), "x".to_string())]);
 
-    let err = prepare_run(toon, &vars).unwrap_err();
+    let err = prepare_run(toon, &vars, &no_server_sources()).unwrap_err();
 
     assert!(err.starts_with("validate:"), "{err}");
 }
@@ -1337,7 +1339,7 @@ async fn orphan_with_unparseable_definition_marks_rollback_pending() {
     .unwrap();
 
     let factory = recording_factory(&fx.executed, Duration::from_millis(5));
-    let count = reconcile_orphans(&fx.ingest, &fx.db_path, &factory)
+    let count = reconcile_orphans(&fx.ingest, &fx.db_path, &factory, &no_server_sources())
         .await
         .unwrap();
     assert_eq!(count, 1);
@@ -1396,7 +1398,7 @@ async fn orphan_rollback_failure_marks_rollback_pending_with_names() {
     .unwrap();
 
     let factory: ExecutorFactory = Arc::new(|_| Arc::new(FailingExecutor));
-    let count = reconcile_orphans(&fx.ingest, &fx.db_path, &factory)
+    let count = reconcile_orphans(&fx.ingest, &fx.db_path, &factory, &no_server_sources())
         .await
         .unwrap();
     assert_eq!(count, 1);
@@ -1441,6 +1443,7 @@ async fn interrupted_orphan_cleanup_is_retried_after_second_restart() {
         &fx.ingest,
         &fx.db_path,
         &recording_factory(&fx.executed, Duration::ZERO),
+        &no_server_sources(),
     )
     .await
     .unwrap();
@@ -1550,6 +1553,7 @@ async fn recovered_snapshot_uses_original_parameter_binding() {
     let plan = super::recovery_plan::RecoveryPlan::capture(
         &toon,
         &HashMap::from([("target".into(), "original-cleanup-target".into())]),
+        &tumult_core::tool_policy::ToolPolicy::without_file(),
     )
     .unwrap();
     let encoded = serde_json::to_string(&plan).unwrap();
@@ -1573,6 +1577,7 @@ async fn recovered_snapshot_uses_original_parameter_binding() {
         &fx.ingest,
         &fx.db_path,
         &recording_factory(&fx.executed, Duration::ZERO),
+        &no_server_sources(),
     )
     .await
     .unwrap();
@@ -1585,7 +1590,9 @@ async fn recovered_snapshot_uses_original_parameter_binding() {
 #[tokio::test]
 async fn credential_drift_after_approval_refuses_worker_dispatch() {
     let fx = fixture().await;
-    let secret = fx._tmp.path().join("credential");
+    let folder = fx._tmp.path().join("secrets");
+    std::fs::create_dir(&folder).unwrap();
+    let secret = folder.join("credential");
     std::fs::write(&secret, "original-credential").unwrap();
     let toon = format!(
         "secrets:\n  account:\n    token:\n      type: file\n      path: {}\n{}",
@@ -1607,7 +1614,7 @@ async fn credential_drift_after_approval_refuses_worker_dispatch() {
     })
     .await
     .unwrap();
-    let queue = RunQueue::spawn(
+    let queue = RunQueue::spawn_serving(
         fx.ingest.clone(),
         fx.db_path.clone(),
         RunQueueConfig {
@@ -1616,6 +1623,8 @@ async fn credential_drift_after_approval_refuses_worker_dispatch() {
             sweep_interval: Duration::from_secs(3600),
         },
         recording_factory(&fx.executed, Duration::ZERO),
+        queue::definition_check(),
+        listing_sources(fx._tmp.path(), &[], &[&folder]),
     );
     let run_id = queue
         .request_gated(
@@ -1742,7 +1751,7 @@ async fn a_late_stop_stores_the_status_the_run_logged() {
     })
     .await
     .unwrap();
-    let (experiment, _) = prepare_run(TEST_TOON, &HashMap::new()).unwrap();
+    let (experiment, _) = prepare_run(TEST_TOON, &HashMap::new(), &no_server_sources()).unwrap();
     let executor: Arc<dyn ActivityExecutor> = Arc::new(RecordingExecutor {
         executed: Arc::clone(&fx.executed),
         delay: Duration::ZERO,
@@ -1786,7 +1795,7 @@ async fn a_late_stop_stores_the_status_the_run_logged() {
 #[tokio::test]
 async fn a_completion_the_store_refuses_without_a_stop_runs_no_cleanup() {
     let fx = fixture().await;
-    let (experiment, _) = prepare_run(TEST_TOON, &HashMap::new()).unwrap();
+    let (experiment, _) = prepare_run(TEST_TOON, &HashMap::new(), &no_server_sources()).unwrap();
     let executor: Arc<dyn ActivityExecutor> = Arc::new(RecordingExecutor {
         executed: Arc::clone(&fx.executed),
         delay: Duration::ZERO,
@@ -2028,7 +2037,7 @@ async fn a_daemon_refuses_a_load_tool_that_has_no_adapter_at_enqueue() {
         matches!(refused, Err(EnqueueError::Store(_))),
         "{refused:?}"
     );
-    let reason = prepare_run(JMETER_LOAD_TOON, &HashMap::new()).unwrap_err();
+    let reason = prepare_run(JMETER_LOAD_TOON, &HashMap::new(), &no_server_sources()).unwrap_err();
     assert!(reason.contains("no load adapter for jmeter"), "{reason}");
     let runs = Store::at(&fx.db_path)
         .read_only()
@@ -2048,9 +2057,14 @@ async fn a_stored_run_whose_load_can_no_longer_run_is_still_rolled_back() {
     let fx = fixture().await;
     let load = "load:\n  tool: jmeter\n  script: plan.jmx\n  vus: 1\n  duration_s: 1.0\nmethod[3]:";
     let toon = TEST_TOON.replacen("method[3]:", load, 1);
-    let refused = prepare_run(&toon, &HashMap::new()).unwrap_err();
+    let refused = prepare_run(&toon, &HashMap::new(), &no_server_sources()).unwrap_err();
     assert!(refused.contains("no load adapter for jmeter"), "{refused}");
-    let plan = super::recovery_plan::RecoveryPlan::capture(&toon, &HashMap::new()).unwrap();
+    let plan = super::recovery_plan::RecoveryPlan::capture(
+        &toon,
+        &HashMap::new(),
+        &tumult_core::tool_policy::ToolPolicy::without_file(),
+    )
+    .unwrap();
     let snapshot = serde_json::to_string(&plan).unwrap();
     let stored = |id: &str| NewRun {
         id: id.into(),
@@ -2080,7 +2094,7 @@ async fn a_stored_run_whose_load_can_no_longer_run_is_still_rolled_back() {
     .unwrap();
 
     let factory = recording_factory(&fx.executed, Duration::ZERO);
-    let count = reconcile_orphans(&fx.ingest, &fx.db_path, &factory)
+    let count = reconcile_orphans(&fx.ingest, &fx.db_path, &factory, &no_server_sources())
         .await
         .unwrap();
 
@@ -2269,7 +2283,7 @@ fn clocked_queue(
             clock.clone(),
         )) as Arc<dyn ActivityExecutor>
     });
-    RunQueue::spawn_with_check(
+    RunQueue::spawn_serving(
         fx.ingest.clone(),
         fx.db_path.clone(),
         RunQueueConfig {
@@ -2279,24 +2293,41 @@ fn clocked_queue(
         },
         factory,
         real_check(plugin_without_its_script(&dir)),
+        listing_sources(&dir, &SERVER_VARIABLES_OF_THE_TESTS, &[]),
     )
 }
 
-/// The error of the run of `definition` with the template values `vars`,
-/// on `queue`.
-async fn run_error(
-    fx: &Fixture,
-    queue: &RunQueue,
-    definition: String,
-    vars: HashMap<String, String>,
-) -> String {
-    let request = RunRequest {
-        vars,
-        ..checked_request(definition)
-    };
-    let run_id = queue.enqueue(request, None).await.unwrap();
-    assert_eq!(await_terminal(fx, &run_id).await, run_state::FAILED);
-    run_row(fx, &run_id)["error"].as_str().unwrap().to_string()
+/// The variables of the host the runs of these tests read, as the operator
+/// of the daemon lists them.
+const SERVER_VARIABLES_OF_THE_TESTS: [&str; 6] = [
+    "INGEST_LAB_ZONE",
+    "INGEST_LAB_TOKEN",
+    "INGEST_LAB_NAME",
+    "INGEST_ORACLE_TOK",
+    "INGEST_LOCAL_TOK",
+    "INGEST_INSIDE_TOK",
+];
+
+/// The sources of a daemon whose operator file, in `dir`, lists the
+/// variables `env_names` and the secret folders `folders`.
+fn listing_sources(
+    dir: &std::path::Path,
+    env_names: &[&str],
+    folders: &[&std::path::Path],
+) -> ServerSources {
+    let file = dir.join("sources");
+    std::fs::create_dir_all(&file).unwrap();
+    let policy = tumult_test_utils::tool_policy_listing(&file, env_names, folders, &[]);
+    Arc::new(move || Ok(Arc::clone(&policy)))
+}
+
+/// The refusal of the enqueue of `definition` on `queue`: the tool policy
+/// refuses a value of the host it names.
+async fn refused_source(queue: &RunQueue, definition: String) -> String {
+    match queue.enqueue(checked_request(definition), None).await {
+        Err(EnqueueError::Refused(reason)) => reason,
+        other => panic!("not refused by the tool policy: {other:?}"),
+    }
 }
 
 /// A process step named `name`, with the configuration `sources`.
@@ -2318,7 +2349,8 @@ fn allowing_another_command(fx: &Fixture) -> RunQueue {
 }
 
 /// A caller value that overlaps the start of a value of the daemon reads
-/// no part of it back from the error of the run.
+/// no part of it back from the refusal of the run: a value of the daemon
+/// never fills the name of a step there.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_queued_run_gives_no_part_of_a_server_value_to_an_overlapping_guess() {
     const SERVER: &str = "Q7J9VZK3W8";
@@ -2332,21 +2364,20 @@ async fn a_queued_run_gives_no_part_of_a_server_value_to_an_overlapping_guess() 
     let definition = named_step(&sources, &name);
     let queue = allowing_another_command(&fx);
 
-    let error = run_error(&fx, &queue, definition.clone(), HashMap::new()).await;
+    let error = refused_source(&queue, definition.clone()).await;
 
     assert_eq!(
         tumult_test_utils::parts_beyond(SERVER, &error, &definition),
         Vec::<String>::new(),
         "{error}"
     );
-    assert!(error.contains(&format!("activity '{name}'")), "{error}");
+    assert!(error.contains("the field method[0].name"), "{error}");
 }
 
-/// The daemon keeps the full text of a refusal for the log of the service:
-/// the events that hold the value are never exported to its own lake,
-/// where a viewer reads the logs.
+/// A run that would put a value of the daemon in the name of a step is
+/// refused before the value is read: no log, local or exported, holds it.
 #[tokio::test(flavor = "current_thread")]
-async fn the_full_text_of_a_refused_run_stays_in_the_log_of_the_service() {
+async fn a_value_of_the_daemon_in_a_name_reaches_no_log() {
     const SERVER: &str = "Q7J9VZK3W8";
     let fx = fixture().await;
     let mut env = EnvGuard::lock();
@@ -2357,37 +2388,20 @@ async fn the_full_text_of_a_refused_run_stays_in_the_log_of_the_service() {
         &tumult_otel::logging::LogOptions::new("tumultd"),
     );
 
-    let error = run_error(
-        &fx,
-        &queue,
-        named_step(sources, "step-${config.tok}"),
-        HashMap::new(),
-    )
-    .await;
+    let error = refused_source(&queue, named_step(sources, "step-${config.tok}")).await;
 
     assert!(!error.contains(SERVER), "{error}");
-    let local = capture.local();
-    let holding: Vec<_> = local
-        .events
-        .iter()
-        .filter(|event| event.to_string().contains(SERVER))
-        .collect();
-    assert!(!holding.is_empty(), "the service log keeps the full text");
-    for event in holding {
-        assert_eq!(
-            event["target"],
-            tumult_otel::logging::SERVICE_ONLY,
-            "{event}"
-        );
+    assert!(error.contains("${config.tok}"), "{error}");
+    for event in capture.local().events {
+        assert!(!event.to_string().contains(SERVER), "{event}");
     }
     for exported in capture.exported() {
-        assert_ne!(exported.target, tumult_otel::logging::SERVICE_ONLY);
         assert!(!exported.body.unwrap_or_default().contains(SERVER));
     }
 }
 
-/// A value of the daemon inside a name the caller writes changes nothing
-/// the run says: the error is the same with another value of its length.
+/// A value of the daemon in the title changes nothing the run says: the
+/// refusal is the same with another value of its length.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_server_value_inside_a_caller_name_changes_nothing_the_run_says() {
     let fx = fixture().await;
@@ -2398,13 +2412,28 @@ async fn a_server_value_inside_a_caller_name_changes_nothing_the_run_says() {
     let vars = HashMap::from([("n".to_string(), "aXY12c".to_string())]);
     let queue = allowing_another_command(&fx);
 
+    let enqueue = |definition: String| {
+        let request = RunRequest {
+            vars: vars.clone(),
+            ..checked_request(definition)
+        };
+        let queue = &queue;
+        async move {
+            match queue.enqueue(request, None).await {
+                Err(EnqueueError::Refused(reason)) => reason,
+                other => panic!("not refused by the tool policy: {other:?}"),
+            }
+        }
+    };
+
     env.set("INGEST_INSIDE_TOK", "XY12");
-    let inside = run_error(&fx, &queue, definition.clone(), vars.clone()).await;
+    let inside = enqueue(definition.clone()).await;
     env.set("INGEST_INSIDE_TOK", "ZW34");
-    let other = run_error(&fx, &queue, definition, vars).await;
+    let other = enqueue(definition).await;
 
     assert_eq!(inside, other);
-    assert!(inside.contains("activity '${n}'"), "{inside}");
+    assert!(inside.contains("the title (${config.tok})"), "{inside}");
+    assert!(!inside.contains("XY12"), "{inside}");
 }
 
 /// The runner judges the plan again before its first step. An entry that
@@ -2412,12 +2441,8 @@ async fn a_server_value_inside_a_caller_name_changes_nothing_the_run_says() {
 /// refusal names the step as written too.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_second_refusal_of_the_runner_names_the_step_as_written() {
-    const SERVER: &str = "Q7J9VZK3W8";
     let fx = fixture().await;
-    let mut env = EnvGuard::lock();
-    env.set("INGEST_SECOND_TOK", SERVER);
-    let sources = "configuration:\n  tok:\n    type: env\n    key: INGEST_SECOND_TOK\n";
-    let definition = named_step(sources, "step-${config.tok}");
+    let definition = named_step("", "step-${n}");
     let folder = fx.db_path.parent().unwrap().join("expiring");
     let policy = tumult_test_utils::tool_policy_expiring(
         &folder,
@@ -2436,10 +2461,11 @@ async fn a_second_refusal_of_the_runner_names_the_step_as_written() {
     });
     let queue = clocked_queue(&fx, policy, clock);
 
-    let run_id = queue
-        .enqueue(checked_request(definition), None)
-        .await
-        .unwrap();
+    let request = RunRequest {
+        vars: HashMap::from([("n".to_string(), "Q7J9VZK3W8".to_string())]),
+        ..checked_request(definition)
+    };
+    let run_id = queue.enqueue(request, None).await.unwrap();
 
     // After the durable start the run waits for its rollbacks.
     let mut error = String::new();
@@ -2456,14 +2482,14 @@ async fn a_second_refusal_of_the_runner_names_the_step_as_written() {
     }
     assert_eq!(
         error,
-        "runner: 1 step is refused by the tool policy:\n  activity 'step-${config.tok}': its \
+        "runner: 1 step is refused by the tool policy:\n  activity 'step-${n}': its \
          allow_steps entry of the tool policy expired on 2026-12-19"
     );
 }
 
-/// A step name or an SLO id that a value of the daemon fills in is named
-/// by its placeholder in the error of the run, which the API gives back:
-/// in the refusal of the tool policy and in the check of the SLOs.
+/// A value of the daemon never fills a step name or an SLO id: the run is
+/// refused before it is read, and the refusal names the field and the
+/// placeholder as written.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_queued_run_names_a_filled_step_or_slo_by_its_placeholder() {
     const VALUE: &str = "name-value-of-the-daemon";
@@ -2490,16 +2516,17 @@ async fn a_queued_run_names_a_filled_step_or_slo_by_its_placeholder() {
             step.replace("true", "false")
         ),
     );
-    for definition in [refused_step, unknown_slo] {
-        let run_id = queue
-            .enqueue(checked_request(definition.clone()), None)
-            .await
-            .unwrap();
+    for (definition, field) in [
+        (refused_step, "the field method[0].name"),
+        (unknown_slo, "the field nfr[0].slo"),
+    ] {
+        let error = refused_source(&queue, definition.clone()).await;
 
-        assert_eq!(await_terminal(&fx, &run_id).await, run_state::FAILED);
-        let error = run_row(&fx, &run_id)["error"].to_string();
         assert!(!error.contains(VALUE), "{definition}: {error}");
-        assert!(error.contains("${config.name}"), "{definition}: {error}");
+        assert!(
+            error.contains(&format!("{field} (${{config.name}})")),
+            "{definition}: {error}"
+        );
     }
 }
 

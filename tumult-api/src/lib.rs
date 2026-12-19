@@ -414,6 +414,16 @@ impl ApiState {
         self
     }
 
+    /// What the runs of this daemon may read of its host: the tool policy
+    /// of its run queue, or nothing without one.
+    #[must_use]
+    pub fn server_sources(&self) -> tumult_ingest::runs::ServerSources {
+        self.runs.as_ref().map_or_else(
+            tumult_ingest::runs::no_server_sources,
+            tumult_ingest::RunQueue::sources,
+        )
+    }
+
     /// The shared state of the DORA score endpoints.
     #[must_use]
     pub fn score_runtime(&self) -> &Arc<score::ScoreRuntime> {

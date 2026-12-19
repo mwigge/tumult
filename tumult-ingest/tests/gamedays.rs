@@ -118,7 +118,11 @@ async fn write(
 /// referencing them in order, and start the parent campaign run.
 async fn seed_campaign(fx: &Fixture, steps: &[(&str, &str)]) {
     let bindings: Vec<_> = steps.iter().map(|(_,toon)| {
-        let (experiment, injected) = tumult_ingest::prepare_run(toon, &std::collections::HashMap::new()).unwrap();
+        let (experiment, injected) = tumult_ingest::prepare_run(
+            toon,
+            &std::collections::HashMap::new(),
+            &tumult_ingest::runs::no_server_sources(),
+        ).unwrap();
         json!({"sha256":tumult_ingest::execution_policy::execution_hash(&experiment,&injected).unwrap(),"env":"dev","target":null})
     }).collect();
     std::fs::write(
@@ -375,9 +379,14 @@ async fn campaign_parent_survives_a_daemon_restart() {
     // run, so nothing is reconciled, orphaned, or rolled back.
     let factory: tumult_ingest::runs::ExecutorFactory =
         Arc::new(|_| Arc::new(NoopExecutor) as Arc<dyn ActivityExecutor>);
-    let reconciled = tumult_ingest::runs::reconcile_orphans(&fx.ingest, &fx.db_path, &factory)
-        .await
-        .unwrap();
+    let reconciled = tumult_ingest::runs::reconcile_orphans(
+        &fx.ingest,
+        &fx.db_path,
+        &factory,
+        &tumult_ingest::runs::no_server_sources(),
+    )
+    .await
+    .unwrap();
     assert_eq!(
         reconciled, 0,
         "the campaign parent must be excluded from the orphan sweep"

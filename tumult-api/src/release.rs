@@ -271,12 +271,17 @@ pub(crate) fn for_request(
 }
 
 /// The stored approval `request` of a run as the rule reads it.
-pub(crate) fn stored<'a>(reader: &Reader, db_path: &Path, request: &'a Value) -> Request<'a> {
+pub(crate) fn stored<'a>(
+    reader: &Reader,
+    db_path: &Path,
+    sources: &tumult_ingest::runs::ServerSources,
+    request: &'a Value,
+) -> Request<'a> {
     let tier = request["tier"].as_str().unwrap_or_default();
     Request {
         tier,
         env: request["env"].as_str().unwrap_or_default(),
-        bound: is_bound(tier, || execution_bound(reader, db_path, request)),
+        bound: is_bound(tier, || execution_bound(reader, db_path, sources, request)),
         requested_by: request["requested_by"].as_str().unwrap_or_default(),
         expires_at_ns: Some(request["expires_at_ns"].as_i64().unwrap_or(0)),
         break_glass: request["break_glass"].as_bool().unwrap_or(false),
@@ -305,11 +310,12 @@ fn is_bound(tier: &str, bound: impl FnOnce() -> Result<bool, String>) -> bool {
 fn for_pending(
     reader: &Reader,
     db_path: &Path,
+    sources: &tumult_ingest::runs::ServerSources,
     request: &Value,
     broken_policy: bool,
     approvers: &[Approver],
 ) -> Value {
-    let pending = stored(reader, db_path, request);
+    let pending = stored(reader, db_path, sources, request);
     blocker(&pending, now_ns(), broken_policy, approvers)
         .map_or(Value::Null, |found| hint(found, &pending))
 }
@@ -333,6 +339,7 @@ fn describe(request: &mut Value, waiting: bool) {
 pub(crate) fn for_run(
     reader: &Reader,
     db_path: &Path,
+    sources: &tumult_ingest::runs::ServerSources,
     run: &Value,
     request: Option<&mut Value>,
     broken_policy: bool,
@@ -349,6 +356,7 @@ pub(crate) fn for_run(
     Ok(for_pending(
         reader,
         db_path,
+        sources,
         request,
         broken_policy,
         &approvers,
@@ -363,6 +371,7 @@ pub(crate) fn for_run(
 pub(crate) fn annotate_queue(
     reader: &Reader,
     db_path: &Path,
+    sources: &tumult_ingest::runs::ServerSources,
     rows: &mut [Value],
     broken_policy: bool,
 ) -> Result<(), String> {
@@ -372,20 +381,26 @@ pub(crate) fn annotate_queue(
     let approvers = approvers(reader)?;
     for row in rows {
         describe(row, true);
-        row["cannot_approve"] = for_pending(reader, db_path, row, broken_policy, &approvers);
+        row["cannot_approve"] =
+            for_pending(reader, db_path, sources, row, broken_policy, &approvers);
     }
     Ok(())
 }
 
 /// Whether the execution of the run of the stored approval `request` has a
 /// binding for the environment and the target of the request.
-fn execution_bound(reader: &Reader, db_path: &Path, request: &Value) -> Result<bool, String> {
+fn execution_bound(
+    reader: &Reader,
+    db_path: &Path,
+    sources: &tumult_ingest::runs::ServerSources,
+    request: &Value,
+) -> Result<bool, String> {
     let run_id = request["run_id"].as_str().unwrap_or_default();
     let run = reader
         .run_get(run_id)
         .map_err(|e| e.to_string())?
         .ok_or_else(|| format!("run {run_id} is missing"))?;
-    let (experiment, injected) = plan(reader, &run)?;
+    let (experiment, injected) = plan(reader, &run, sources)?;
     tumult_ingest::execution_policy::is_bound(
         db_path,
         &experiment,
@@ -404,13 +419,14 @@ fn execution_bound(reader: &Reader, db_path: &Path, request: &Value) -> Result<b
 pub(crate) fn plan(
     reader: &Reader,
     run: &Value,
+    sources: &tumult_ingest::runs::ServerSources,
 ) -> Result<(Experiment, HashMap<String, String>), String> {
     let registry_id = run["registry_id"].as_str().unwrap_or_default();
     let definition = reader
         .registry_definition(registry_id)
         .map_err(|e| e.to_string())?
         .ok_or_else(|| format!("the definition {registry_id} is missing"))?;
-    crate::runs::prepare_for_api(&definition.definition_toon, &run_vars(run))
+    crate::runs::prepare_for_api(sources, &definition.definition_toon, &run_vars(run))
 }
 
 /// The vars a run was asked for with, from its `params_json`.
@@ -703,6 +719,12 @@ mod tests {
         );
     }
 
+    /// What the runs of a daemon without a tool policy file read of the
+    /// host: nothing.
+    fn no_sources() -> tumult_ingest::runs::ServerSources {
+        tumult_ingest::runs::no_server_sources()
+    }
+
     /// The approval request of run-1 in `dev`, as the lake gives it.
     fn stored_request(tier: &str) -> Value {
         json!({
@@ -717,7 +739,14 @@ mod tests {
         let reader = store.read_only().expect("a reader");
         let path = dir.path().join("lake.duckdb");
         let people = [admin("root", &["dev"])];
-        let found = for_pending(&reader, &path, &stored_request("T3"), false, &people);
+        let found = for_pending(
+            &reader,
+            &path,
+            &no_sources(),
+            &stored_request("T3"),
+            false,
+            &people,
+        );
         let text = found["hint"].as_str().unwrap_or_default();
         assert!(text.contains("no execution binding"), "{found}");
     }
@@ -728,7 +757,9 @@ mod tests {
         let reader = store.read_only().expect("a reader");
         let path = dir.path().join("lake.duckdb");
         let people = [approver("bob", &[])];
-        let found = |request: &Value, broken| for_pending(&reader, &path, request, broken, &people);
+        let found = |request: &Value, broken| {
+            for_pending(&reader, &path, &no_sources(), request, broken, &people)
+        };
         let mut request = stored_request("T1");
         assert_eq!(found(&request, false), Value::Null);
         request["requested_by"] = json!("bob");
@@ -782,12 +813,14 @@ method[1]:
         let path = dir.path().join("lake.duckdb");
         let people = [admin("root", &["dev"])];
         // No bindings file is next to the lake: the run resolves, unbound.
-        let found = for_pending(&reader, &path, &request, false, &people);
+        let found = for_pending(&reader, &path, &no_sources(), &request, false, &people);
         assert_eq!(found["reason"], "approvers", "{found}");
 
         // A binding of the run as it was asked for, on db-1, binds it.
         let vars = HashMap::from([("host".to_string(), "db-1".to_string())]);
-        let (experiment, injected) = tumult_ingest::prepare_run(HOST_TOON, &vars).expect("a run");
+        let (experiment, injected) =
+            tumult_ingest::prepare_run(HOST_TOON, &vars, &tumult_ingest::runs::no_server_sources())
+                .expect("a run");
         let hash = tumult_ingest::execution_policy::execution_hash(&experiment, &injected)
             .expect("a fingerprint");
         let bindings = json!([{"sha256": hash, "env": "dev", "target": null}]);
@@ -796,7 +829,7 @@ method[1]:
             bindings.to_string(),
         )
         .expect("a bindings file");
-        let found = for_pending(&reader, &path, &request, false, &people);
+        let found = for_pending(&reader, &path, &no_sources(), &request, false, &people);
         assert_eq!(found, Value::Null);
     }
 }

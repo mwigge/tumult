@@ -68,7 +68,11 @@ async fn fixture() -> Fixture {
     let db_path = tmp.path().join("kronika.duckdb");
     let store = Store::open(&db_path).unwrap();
     let bindings: Vec<_> = [FAULT_TOON, PROBE_TOON].iter().map(|toon| {
-        let (experiment, injected) = tumult_ingest::prepare_run(toon, &std::collections::HashMap::new()).unwrap();
+        let (experiment, injected) = tumult_ingest::prepare_run(
+            toon,
+            &std::collections::HashMap::new(),
+            &tumult_ingest::runs::no_server_sources(),
+        ).unwrap();
         serde_json::json!({"sha256":tumult_ingest::execution_policy::execution_hash(&experiment,&injected).unwrap(),"env":"dev","target":null})
     }).collect();
     std::fs::write(
@@ -229,7 +233,9 @@ async fn register_bound(fx: &Fixture, id: &str, toon: &str) {
     let mut bindings: Vec<serde_json::Value> =
         serde_json::from_slice(&std::fs::read(&bindings_path).unwrap()).unwrap();
     let no_vars = std::collections::HashMap::new();
-    let (experiment, injected) = tumult_ingest::prepare_run(toon, &no_vars).unwrap();
+    let (experiment, injected) =
+        tumult_ingest::prepare_run(toon, &no_vars, &tumult_ingest::runs::no_server_sources())
+            .unwrap();
     let sha256 = tumult_ingest::execution_policy::execution_hash(&experiment, &injected).unwrap();
     bindings.push(serde_json::json!({"sha256": sha256, "env": "dev", "target": null}));
     std::fs::write(&bindings_path, serde_json::to_vec(&bindings).unwrap()).unwrap();

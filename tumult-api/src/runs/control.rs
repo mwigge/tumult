@@ -69,7 +69,8 @@ pub async fn create(
     let def = super::registry_or_404(&state, &req.registry_id).await?;
     super::require_runnable(&state, &def).await?;
     let (experiment, injected) =
-        crate::runs::prepare_for_api(&def.definition_toon, &req.vars).map_err(bad_request)?;
+        crate::runs::prepare_for_api(&state.server_sources(), &def.definition_toon, &req.vars)
+            .map_err(bad_request)?;
     if let Some(refusal) = super::slo_refusal(&state, &experiment, &def.definition_toon).await? {
         return Err(bad_request(refusal));
     }
@@ -122,6 +123,7 @@ pub async fn create(
                 .into_response()
                 .into()),
             Err(EnqueueError::Store(e)) => Err(internal(e)),
+            Err(EnqueueError::Refused(reason)) => Err(refused_source(&reason)),
         };
     }
     match queue
@@ -140,6 +142,7 @@ pub async fn create(
             .into_response()
             .into()),
         Err(EnqueueError::Store(e)) => Err(internal(e)),
+        Err(EnqueueError::Refused(reason)) => Err(refused_source(&reason)),
     }
 }
 
@@ -287,6 +290,17 @@ fn haltable_sql(scopes: &[String]) -> Bound {
         crate::auth::scopes::run_telemetry_join()
     );
     Bound { sql, binds }
+}
+
+/// The answer to a run whose tool policy refuses a value of the host it
+/// names. The text holds no value: see [`EnqueueError::Refused`].
+fn refused_source(reason: &str) -> ApiError {
+    (
+        StatusCode::UNPROCESSABLE_ENTITY,
+        Json(json!({"error": reason})),
+    )
+        .into_response()
+        .into()
 }
 
 /// The statements of the run controls, for the SQL corpus.

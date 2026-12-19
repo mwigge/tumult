@@ -20,6 +20,8 @@ mod reconcile;
 mod recovery_plan;
 mod slos;
 #[cfg(test)]
+mod sources_tests;
+#[cfg(test)]
 mod tests;
 mod worker;
 
@@ -33,8 +35,8 @@ use tumult_lake::{Store, StoreError, Writer};
 use crate::{Batch, IngestError, IngestWriter};
 
 pub use queue::{
-    prepare_run, DispatchError, EnqueueError, ExecutorFactory, RunCheck, RunQueue, RunQueueConfig,
-    RunRequest, StopError,
+    definition_check, no_server_sources, prepare_run, DispatchError, EnqueueError, ExecutorFactory,
+    RunCheck, RunQueue, RunQueueConfig, RunRequest, ServerSources, StopError,
 };
 pub use reconcile::reconcile_orphans;
 pub use slos::{held_by, slos_for_run, Held, SlosRefused};
@@ -46,6 +48,8 @@ struct Shared {
     tokens: Mutex<HashMap<String, CancellationToken>>,
     /// The check a definition passes when its run is dispatched.
     check: RunCheck,
+    /// What a run reads of the host of the daemon.
+    sources: ServerSources,
     /// Signals the background sweeper to stop on daemon shutdown, releasing
     /// the `IngestWriter` clone inside this struct so the ingest channel
     /// can close and the writer drain can complete.

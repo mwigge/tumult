@@ -30,7 +30,7 @@ use tumult_lake::{ScheduleRow, Store};
 
 use crate::approvals::Tier;
 use crate::execution_policy::classify_execution;
-use crate::runs::{held_by, prepare_run, Held, RunQueue, RunRequest};
+use crate::runs::{held_by, prepare_run, Held, RunQueue, RunRequest, ServerSources};
 use crate::{Batch, IngestWriter};
 
 fn now_ns() -> i64 {
@@ -87,7 +87,8 @@ pub async fn fire_due_schedules(
     let mut fired = 0usize;
     for schedule in due {
         let fire = fire_one(db_path, runs, &schedule).await;
-        if matches!(fire, Fire::NotStarted) && !schedule_broken(db_path, &schedule) {
+        if matches!(fire, Fire::NotStarted) && !schedule_broken(db_path, &schedule, &runs.sources())
+        {
             // Queue full (or a transient store error): leave next_run_at_ns
             // alone so the fire is retried next tick.
             continue;
@@ -121,7 +122,7 @@ pub async fn fire_due_schedules(
 
 /// Whether the schedule's definition fails to resolve — checked cheaply
 /// after a failed fire to distinguish "broken" from "queue full".
-fn schedule_broken(db_path: &Path, schedule: &ScheduleRow) -> bool {
+fn schedule_broken(db_path: &Path, schedule: &ScheduleRow, sources: &ServerSources) -> bool {
     let Ok(reader) = Store::at(db_path).read_only() else {
         return false;
     };
@@ -129,7 +130,7 @@ fn schedule_broken(db_path: &Path, schedule: &ScheduleRow) -> bool {
         return true;
     };
     let vars = parse_vars(schedule);
-    prepare_run(&def.definition_toon, &vars).is_err()
+    prepare_run(&def.definition_toon, &vars, sources).is_err()
 }
 
 fn parse_vars(schedule: &ScheduleRow) -> HashMap<String, String> {
@@ -191,7 +192,11 @@ async fn fire_one(db_path: &Path, runs: &RunQueue, schedule: &ScheduleRow) -> Fi
         env: schedule.env.clone(),
         target: schedule.target.clone(),
     };
-    let (experiment, injected) = match prepare_run(&request.definition_toon, &request.vars) {
+    let (experiment, injected) = match prepare_run(
+        &request.definition_toon,
+        &request.vars,
+        &runs.sources(),
+    ) {
         Ok(prepared) => prepared,
         Err(_) => {
             // Resolved parser/validation errors can quote credential values.
@@ -252,7 +257,7 @@ async fn fire_one(db_path: &Path, runs: &RunQueue, schedule: &ScheduleRow) -> Fi
         Err(e) => {
             let reason = match e {
                 crate::runs::EnqueueError::Full => "run queue full; retrying next tick".to_string(),
-                crate::runs::EnqueueError::Store(e) => e,
+                crate::runs::EnqueueError::Store(e) | crate::runs::EnqueueError::Refused(e) => e,
             };
             tracing::warn!(schedule = %schedule.id, error = %reason, "scheduled fire rejected");
             Fire::NotStarted

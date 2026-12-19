@@ -13,7 +13,7 @@ use tumult_lake::{
     last_complete_day, RegisteredDefinition, ScheduleRow, SloDay, SloDayKey, SloStatus, Store,
 };
 
-use crate::runs::{prepare_run, RunQueue, RunQueueConfig};
+use crate::runs::{no_server_sources, prepare_run, RunQueue, RunQueueConfig};
 use crate::{Batch, IngestWriter};
 
 /// A probe with an objective that names the SLO `orders-availability`:
@@ -87,7 +87,8 @@ async fn fixture_with(policy: &'static str, status: SloStatus) -> Fixture {
     let tmp = tempfile::TempDir::new().unwrap();
     let db_path = tmp.path().join("kronika.duckdb");
     let store = Store::open(&db_path).unwrap();
-    let (experiment, injected) = prepare_run(PROBE_TOON, &HashMap::new()).unwrap();
+    let (experiment, injected) =
+        prepare_run(PROBE_TOON, &HashMap::new(), &no_server_sources()).unwrap();
     let sha256 = crate::execution_policy::execution_hash(&experiment, &injected).unwrap();
     let bindings = serde_json::json!([{"sha256": sha256, "env": "dev", "target": null}]);
     std::fs::write(

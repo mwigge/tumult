@@ -150,7 +150,7 @@ async fn advance_one(
     let require_binding =
         crate::execution_policy::actor_requires_binding(db_path, actor.as_deref(), &env)?;
     let (experiment, injected) =
-        prepare_run(&def.definition_toon, &HashMap::new()).map_err(|_| {
+        prepare_run(&def.definition_toon, &HashMap::new(), &runs.sources()).map_err(|_| {
             "campaign definition failed to resolve; check definition and configured sources"
                 .to_string()
         })?;
@@ -175,7 +175,7 @@ async fn advance_one(
             tracing::warn!(parent = %parent_id, "run queue full; campaign step retries next tick");
             return Ok(0);
         }
-        Err(EnqueueError::Store(e)) => return Err(e),
+        Err(EnqueueError::Store(e) | EnqueueError::Refused(e)) => return Err(e),
     };
 
     // Link the child and mark the parent running.

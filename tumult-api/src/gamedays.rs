@@ -79,8 +79,9 @@ pub async fn validate(
                 "experiment {path:?} referenced by the gameday was not supplied"
             )));
         };
-        let (experiment, _) = crate::runs::prepare_for_api(toon, &HashMap::new())
-            .map_err(|e| bad_request(format!("experiment {path:?}: {e}")))?;
+        let (experiment, _) =
+            crate::runs::prepare_for_api(&state.server_sources(), toon, &HashMap::new())
+                .map_err(|e| bad_request(format!("experiment {path:?}: {e}")))?;
         if let Some(refusal) = crate::runs::slo_refusal(&state, &experiment, toon).await? {
             return Err(bad_request(format!("experiment {path:?}: {refusal}")));
         }
@@ -355,9 +356,12 @@ pub async fn start_campaign(
         let definition =
             crate::runs::registry_or_404(&state, step["registry_id"].as_str().unwrap_or_default())
                 .await?;
-        let (experiment, injected) =
-            crate::runs::prepare_for_api(&definition.definition_toon, &HashMap::new())
-                .map_err(bad_request)?;
+        let (experiment, injected) = crate::runs::prepare_for_api(
+            &state.server_sources(),
+            &definition.definition_toon,
+            &HashMap::new(),
+        )
+        .map_err(bad_request)?;
         tumult_ingest::execution_policy::classify_execution(
             &state.db_path,
             &experiment,

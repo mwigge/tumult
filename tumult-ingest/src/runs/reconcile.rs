@@ -3,7 +3,7 @@ use std::path::Path;
 
 use tumult_lake::{rollback_status, run_state, Store};
 
-use super::queue::{build_controls, prepare_rollback};
+use super::queue::{build_controls, prepare_rollback, ServerSources};
 use super::recovery_plan::RecoveryPlan;
 use super::{exec_write, ExecutorFactory};
 use crate::IngestWriter;
@@ -31,6 +31,7 @@ pub async fn reconcile_orphans(
     ingest: &IngestWriter,
     db_path: &Path,
     factory: &ExecutorFactory,
+    sources: &ServerSources,
 ) -> Result<usize, String> {
     let orphans = {
         let reader = Store::at(db_path)
@@ -77,7 +78,7 @@ pub async fn reconcile_orphans(
                 run_state::RUNNING | run_state::STOPPING | run_state::ROLLBACK_PENDING
             );
         let outcome = if execution_started {
-            let prepared = prepare_orphan(&orphan, &toon);
+            let prepared = prepare_orphan(&orphan, &toon, sources);
             attempt_orphan_rollback(ingest, &run_id, prepared, factory).await
         } else {
             OrphanOutcome::NothingExecuted
@@ -195,11 +196,13 @@ async fn attempt_orphan_rollback(
 fn prepare_orphan(
     orphan: &serde_json::Value,
     toon: &str,
+    sources: &ServerSources,
 ) -> Result<(tumult_core::types::Experiment, HashMap<String, String>), String> {
     if !orphan["recovery_plan_json"].is_null() {
         let plan: RecoveryPlan = serde_json::from_value(orphan["recovery_plan_json"].clone())
             .map_err(|e| format!("invalid persisted recovery plan: {e}"))?;
-        return plan.without_load().prepare();
+        let policy = super::queue::taken(sources)?;
+        return plan.without_load().prepare(&policy);
     }
     let vars = if orphan["params_json"].is_null() {
         HashMap::new()
@@ -207,5 +210,5 @@ fn prepare_orphan(
         serde_json::from_value(orphan["params_json"].clone())
             .map_err(|e| format!("invalid saved parameters: {e}"))?
     };
-    prepare_rollback(toon, &vars)
+    prepare_rollback(toon, &vars, sources)
 }
