@@ -244,7 +244,7 @@ fn draft_values(
 /// Give each argument of the script step `step` that its declaration
 /// refuses at [`DRAFT_TARGET`] the value [`DRAFT_NAME`] instead, such as a
 /// database name that takes no `-`.
-fn fit_declarations(found: &DiscoveredPlugin, step: &mut Activity) {
+pub(crate) fn fit_declarations(found: &DiscoveredPlugin, step: &mut Activity) {
     let Provider::Script {
         function,
         arguments,

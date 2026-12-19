@@ -8,7 +8,7 @@ use tumult_plugin::catalog::FaultCatalog;
 use tumult_plugin::discovery::{DiscoveredPlugin, DiscoveryReport};
 use tumult_plugin::manifest::{ScriptAction, ScriptPluginManifest};
 
-use crate::advice::{advice, Advice};
+use crate::advice::{advice, fit_declarations, Advice};
 use crate::context::{build_context, heuristic_output, RULES_NOTE};
 use crate::findings::{
     coverage_gaps, experiment_findings, Failing, Findings, Gap, Stale, StoredRun,
@@ -668,4 +668,34 @@ fn the_plugin_catalog_of_the_agent_names_each_bundled_plugin_with_its_steps() {
     }
     assert!(catalog.contains("  actions:\n"), "{catalog}");
     assert!(catalog.contains("  probes:\n"), "{catalog}");
+}
+
+#[test]
+fn a_draft_value_its_declaration_refuses_becomes_a_name_it_takes() {
+    let postgres = tumult_plugin::discovery::bundled()
+        .find("tumult-db-postgres")
+        .cloned()
+        .expect("the bundled plugin");
+    let mut step = Activity {
+        provider: Provider::Script {
+            plugin: "tumult-db-postgres".into(),
+            function: "kill-connections".into(),
+            arguments: [
+                ("pg_database".to_string(), serde_json::json!("demo-target")),
+                ("pg_host".to_string(), serde_json::json!("demo-target")),
+            ]
+            .into_iter()
+            .collect(),
+            timeout_s: None,
+        },
+        ..Activity::default()
+    };
+
+    fit_declarations(&postgres, &mut step);
+
+    let Provider::Script { arguments, .. } = &step.provider else {
+        panic!("a script step");
+    };
+    assert_eq!(arguments["pg_database"], "demo_target");
+    assert_eq!(arguments["pg_host"], "demo-target");
 }
