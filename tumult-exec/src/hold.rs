@@ -59,7 +59,7 @@ impl NativeExecutor for HoldExecutor {
 ///
 /// Returns an error for another function, an argument it does not take,
 /// and a time that is not more than 0 or is more than [`MAX_HOLD`].
-pub(crate) fn how_long(function: &str, args: &NativeArgs) -> Result<Duration, NativeError> {
+fn how_long(function: &str, args: &NativeArgs) -> Result<Duration, NativeError> {
     if function != "hold" {
         return Err(NativeError::unknown_function(PLUGIN, function, FUNCTIONS));
     }
@@ -97,6 +97,91 @@ pub(crate) fn how_long(function: &str, args: &NativeArgs) -> Result<Duration, Na
 }
 
 /// The output of a hold that waited `held`.
-pub(crate) fn output(held: Duration) -> String {
+fn output(held: Duration) -> String {
     serde_json::json!({ "held_s": held.as_secs_f64() }).to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn args(value: serde_json::Value) -> NativeArgs {
+        let serde_json::Value::Object(map) = value else {
+            panic!("arguments are an object");
+        };
+        map.into_iter().collect()
+    }
+
+    #[test]
+    fn the_executor_names_its_plugin_function_and_argument() {
+        assert_eq!(HoldExecutor.name(), "tumult-hold");
+        assert_eq!(HoldExecutor.functions(), ["hold"]);
+        assert!(HoldExecutor.probes().is_empty());
+        let declared: Vec<&str> = HoldExecutor
+            .arguments("hold")
+            .iter()
+            .map(|argument| argument.name)
+            .collect();
+        assert_eq!(declared, ["seconds"]);
+        assert!(HoldExecutor.arguments("wait").is_empty());
+    }
+
+    #[test]
+    fn a_hold_takes_a_time_up_to_its_bound_and_a_control_argument() {
+        let at_the_bound = how_long("hold", &args(serde_json::json!({"seconds": 3600})));
+        let with_a_control = how_long(
+            "hold",
+            &args(serde_json::json!({"seconds": 0.5, "control_event": "x"})),
+        );
+
+        assert_eq!(at_the_bound.unwrap(), MAX_HOLD);
+        assert_eq!(with_a_control.unwrap(), Duration::from_millis(500));
+    }
+
+    #[test]
+    fn a_hold_refuses_a_time_out_of_its_bounds_another_argument_or_function() {
+        for seconds in [
+            serde_json::json!(0),
+            serde_json::json!(-1),
+            serde_json::json!(3600.5),
+            serde_json::json!(7200),
+            serde_json::json!("10"),
+        ] {
+            let refused = how_long(
+                "hold",
+                &args(serde_json::json!({"seconds": seconds.clone()})),
+            )
+            .unwrap_err()
+            .to_string();
+            assert!(
+                refused.starts_with("invalid argument `seconds`"),
+                "{seconds}: {refused}"
+            );
+        }
+        let other = how_long("hold", &args(serde_json::json!({"seconds": 1, "for": 2})))
+            .unwrap_err()
+            .to_string();
+        let missing = how_long("hold", &args(serde_json::json!({}))).unwrap_err();
+        let function = how_long("wait", &args(serde_json::json!({"seconds": 1}))).unwrap_err();
+
+        assert!(other.starts_with("invalid argument `for`"), "{other}");
+        assert!(
+            matches!(missing, NativeError::MissingArgument { .. }),
+            "{missing}"
+        );
+        assert!(
+            matches!(function, NativeError::UnknownFunction { .. }),
+            "{function}"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_hold_waits_and_says_how_long() {
+        let output = HoldExecutor
+            .execute("hold", &args(serde_json::json!({"seconds": 0.05})))
+            .await
+            .unwrap();
+
+        assert_eq!(output, r#"{"held_s":0.05}"#);
+    }
 }

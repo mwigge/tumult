@@ -4,7 +4,7 @@ use tokio_util::sync::CancellationToken;
 use tumult_core::runner::ActivityOutcome;
 use tumult_core::sync_bridge::sync_await;
 use tumult_core::tool_policy::ToolPolicy;
-use tumult_plugin::native::{NativeError, NativeExecutorRegistry};
+use tumult_plugin::native::{NativeError, NativeExecutor as _, NativeExecutorRegistry};
 
 /// The shared composition root for native plugin dispatch and discovery.
 ///
@@ -83,9 +83,7 @@ async fn hold(
     function: &str,
     arguments: &std::collections::HashMap<String, serde_json::Value>,
 ) -> Result<String, NativeError> {
-    let held = super::hold::how_long(function, arguments)?;
-    tokio::time::sleep(held).await;
-    Ok(super::hold::output(held))
+    super::hold::HoldExecutor.execute(function, arguments).await
 }
 
 /// `call`, ended when `stop` fires.
