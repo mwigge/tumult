@@ -171,7 +171,6 @@ fn in_tree(path: &Path) -> Option<PathBuf> {
     for part in path.components() {
         match part {
             Component::Normal(name) => parts.push(name),
-            Component::CurDir => {}
             Component::ParentDir => {
                 if parts.pop().is_none() {
                     above += 1;

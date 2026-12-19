@@ -215,6 +215,16 @@ fn a_bundled_tool_over_ssh_is_checked_against_its_declarations_before_the_run() 
         &DiscoveryReport::default()
     )
     .is_ok());
+    // A command over SSH is no bundled tool: the policy judges it.
+    let command = Provider::Native {
+        plugin: "tumult-ssh".into(),
+        function: "execute".into(),
+        arguments: HashMap::from([
+            ("host".to_string(), serde_json::json!("db-1")),
+            ("command".to_string(), serde_json::json!("uptime")),
+        ]),
+    };
+    assert!(refuse_steps_that_cannot_run(&with_step(command), &DiscoveryReport::default()).is_ok());
 }
 
 #[test]

@@ -942,6 +942,17 @@ async fn native_run_tool_checks_the_host_key_and_the_arguments_before_it_connect
         .await
         .contains("a map of argument names"));
     assert!(tumult_ssh::check_run_tool(&args(serde_json::json!({})), true).is_ok());
+    for refused in [
+        serde_json::json!({"host_key_policy": "accept-any"}),
+        serde_json::json!({"arguments": {"pid": "${PID}"}}),
+        serde_json::json!({"plugin": "tumult-ssh"}),
+        serde_json::json!({"function": "no-such"}),
+    ] {
+        assert!(
+            tumult_ssh::check_run_tool(&args(refused.clone()), true).is_err(),
+            "{refused}"
+        );
+    }
     assert!(tumult_ssh::check_run_tool(
         &args(serde_json::json!({"arguments": {"pid": "${PID}"}})),
         false

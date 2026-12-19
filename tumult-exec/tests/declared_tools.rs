@@ -119,8 +119,11 @@ fn a_declared_program_that_is_not_there_refuses_the_run_before_its_first_step() 
     let bench = bench(&["cat", "no-such-program-of-the-test"]);
     let executor = &bench.executor;
 
+    // Two steps of the plugin: it is named once, with each program once.
+    let mut two_steps = plan(look(&[]));
+    two_steps.method.push(look(&[]));
     let refused = executor
-        .clear_plan(&plan(look(&[])))
+        .clear_plan(&two_steps)
         .expect_err("a missing program refuses the run");
 
     assert_eq!(
