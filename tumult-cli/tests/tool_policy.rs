@@ -269,13 +269,16 @@ fn an_experiment_can_not_move_the_tool_policy() {
         );
     assert_ne!(named, free);
     std::fs::write(lab.path("experiment.toon"), &named).expect("experiment");
-    // That file, and one in the working folder, would allow the step.
+    // That file, and one in the working folder, would allow the step. A
+    // step may not set the variable of the policy, so the entry is the one
+    // of the step without it.
+    std::fs::write(lab.path("free.toon"), &free).expect("experiment");
     let (written, said, _) = tumult(
         &lab,
         &[
             "tools",
             "allow-step",
-            "experiment.toon",
+            "free.toon",
             "write-a-file",
             "--policy",
             "own.toon",

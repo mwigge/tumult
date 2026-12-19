@@ -8,8 +8,8 @@ use anyhow::{bail, Context, Result};
 
 use tumult_core::engine::{fill_in, flatten_secrets, resolve_config, resolve_secrets};
 use tumult_core::tool_policy::{
-    guard_place, read_policy_bytes, sets_a_control_variable, AllowedPlugin, AllowedRemote,
-    AllowedStep, PolicyFile, Reader, Rule,
+    guard_place, read_policy_bytes, sets_a_control_variable, sets_a_refused_variable,
+    AllowedPlugin, AllowedRemote, AllowedStep, PolicyFile, Reader, Rule,
 };
 use tumult_core::types::{ConfigValue, Experiment, Provider};
 
@@ -76,6 +76,9 @@ pub fn cmd_tools_allow_step<S: BuildHasher>(
     let steps: Vec<&Provider> = at.iter().map(|&at| places[at].provider).collect();
     if steps.iter().any(|step| sets_a_control_variable(step)) {
         bail!("'{activity}' is refused: {}", Rule::ControlVariableSet);
+    }
+    if steps.iter().any(|step| sets_a_refused_variable(step)) {
+        bail!("'{activity}' is refused: {}", Rule::StepVariableRefused);
     }
     let added_by = std::env::var("USER").ok().filter(|user| !user.is_empty());
     let written = update_policy_file(&path, |file| {
@@ -191,6 +194,143 @@ pub fn cmd_tools_allow_plugin(folder: &Path, options: &AllowPluginOptions<'_>) -
         );
     }
     Ok(())
+}
+
+/// Which list of names of the tool policy a command writes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NameList {
+    /// `env_names`: the variables a run of a service may read.
+    EnvNames,
+    /// `step_env`: the variables every step gets.
+    StepEnv,
+}
+
+impl NameList {
+    fn field(self) -> &'static str {
+        match self {
+            Self::EnvNames => "env_names",
+            Self::StepEnv => "step_env",
+        }
+    }
+
+    fn names(self, file: &mut PolicyFile) -> &mut Vec<String> {
+        match self {
+            Self::EnvNames => &mut file.env_names,
+            Self::StepEnv => &mut file.step_env,
+        }
+    }
+
+    /// Why `name` may not be on this list, if it may not.
+    fn refusal(self, name: &str) -> Option<String> {
+        use tumult_core::spawn::environment as step;
+        if !tumult_core::tool_policy::is_a_variable_name(name) {
+            return Some(format!("`{name}` is not the exact name of a variable"));
+        }
+        if step::is_a_service_variable(name) {
+            return Some(format!(
+                "{name} is a variable of a service of Tumult: a run never reads it and a step                  never gets it"
+            ));
+        }
+        if self == Self::EnvNames {
+            return None;
+        }
+        if name == "PATH" || step::is_a_loader_variable(name) {
+            return Some(format!(
+                "{name} steers the loader, a shell or the PATH: a step never gets it"
+            ));
+        }
+        if step::SET_BY_TUMULT.contains(&name) || step::OPERATOR_SETTINGS.contains(&name) {
+            return Some(format!("{name} is set for every step by Tumult itself"));
+        }
+        None
+    }
+}
+
+/// Write `name` on the list `list` of the tool policy, with the lock, the
+/// temp file, the owner and the mode rules of `allow-step`.
+///
+/// # Errors
+///
+/// Returns an error when `name` is not the exact name of a variable, or a
+/// name the list may not hold, or the policy file can not be read or
+/// written as it was.
+pub fn cmd_tools_allow_name(list: NameList, name: &str, policy: Option<&Path>) -> Result<()> {
+    if let Some(reason) = list.refusal(name) {
+        bail!("{reason}");
+    }
+    let path = match policy {
+        Some(path) => path.to_path_buf(),
+        None => policy_to_write()?,
+    };
+    let field = list.field();
+    let written = update_policy_file(&path, |file| {
+        let names = list.names(file);
+        if names.iter().any(|old| old == name) {
+            return Ok(false);
+        }
+        names.push(name.to_string());
+        Ok(true)
+    })?;
+    say_written(&path, written, &format!("lists {name} under {field}"));
+    Ok(())
+}
+
+/// Write `folder` under `secret_sources` of the tool policy, with the lock,
+/// the temp file, the owner and the mode rules of `allow-step`. The entry
+/// is the real path of the folder.
+///
+/// # Errors
+///
+/// Returns an error when the folder is not there, is not a folder, its
+/// group or others may write it, or the policy file can not be read or
+/// written as it was.
+pub fn cmd_tools_allow_secret_folder(folder: &Path, policy: Option<&Path>) -> Result<()> {
+    let folder = std::fs::canonicalize(folder)
+        .with_context(|| format!("can not find the folder {}", folder.display()))?;
+    let metadata = std::fs::metadata(&folder)?;
+    if !metadata.is_dir() {
+        bail!("{} is not a folder", folder.display());
+    }
+    if mode_of(&metadata) & 0o022 != 0 {
+        bail!(
+            "{} is a folder its group or others may write: another user could put a file in it",
+            folder.display()
+        );
+    }
+    let path = match policy {
+        Some(path) => path.to_path_buf(),
+        None => policy_to_write()?,
+    };
+    let entry = folder.display().to_string();
+    let written = update_policy_file(&path, |file| {
+        if file.secret_sources.contains(&entry) {
+            return Ok(false);
+        }
+        file.secret_sources.push(entry.clone());
+        Ok(true)
+    })?;
+    say_written(
+        &path,
+        written,
+        &format!("lists {entry} under secret_sources"),
+    );
+    Ok(())
+}
+
+/// Say what [`update_policy_file`] did to the file at `path`: `what` is
+/// what the file now holds.
+fn say_written(path: &Path, written: Written, what: &str) {
+    match written {
+        Written::Unchanged => {
+            crate::outln!("The tool policy {} {what} already.", path.display());
+        }
+        Written::Changed { new_system_file } => {
+            crate::outln!("The tool policy {} now {what}.", path.display());
+            if let Some(made) = new_system_file {
+                crate::outln!("{made}");
+            }
+        }
+    }
 }
 
 /// Add the exact entry of `step` to `file`, unless an entry names the same

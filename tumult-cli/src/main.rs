@@ -298,6 +298,19 @@ async fn dispatch(command: Commands) -> anyhow::Result<()> {
                     policy: policy.as_deref(),
                 },
             )?,
+            ToolsAction::AllowEnv { name, policy } => commands::cmd_tools_allow_name(
+                commands::NameList::EnvNames,
+                &name,
+                policy.as_deref(),
+            )?,
+            ToolsAction::AllowSecretFolder { folder, policy } => {
+                commands::cmd_tools_allow_secret_folder(&folder, policy.as_deref())?;
+            }
+            ToolsAction::AllowStepEnv { name, policy } => commands::cmd_tools_allow_name(
+                commands::NameList::StepEnv,
+                &name,
+                policy.as_deref(),
+            )?,
         },
         Commands::Store { action } => match action {
             StoreAction::Stats => commands::cmd_store_stats()?,

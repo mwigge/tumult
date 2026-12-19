@@ -1,0 +1,114 @@
+//! `tumult tools allow-env`, `allow-secret-folder` and `allow-step-env`:
+//! each writes one exact entry of the tool policy, with the rules of
+//! `allow-step`, and refuses a name or a folder the policy may not hold.
+#![cfg(unix)]
+
+mod lab;
+
+use std::os::unix::fs::PermissionsExt as _;
+use std::process::Output;
+
+use lab::Lab;
+
+/// `tumult tools <args>` in `lab`.
+fn tools(lab: &Lab, args: &[&str]) -> Output {
+    let mut all = vec!["tools"];
+    all.extend_from_slice(args);
+    lab.command(&all).output().expect("run tumult")
+}
+
+/// The policy file of the lab home; the default when there is none.
+fn policy(lab: &Lab) -> tumult_core::tool_policy::PolicyFile {
+    std::fs::read(lab.path(".tumult/tools.toon")).map_or_else(
+        |_| tumult_core::tool_policy::PolicyFile::default(),
+        |bytes| tumult_core::tool_policy::PolicyFile::from_bytes(&bytes).expect("a valid policy"),
+    )
+}
+
+/// `output` failed and its error says `said`.
+fn refused(output: &Output, said: &str) {
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success(), "{stderr}");
+    assert!(stderr.contains(said), "{stderr}");
+}
+
+#[test]
+fn allow_env_writes_one_exact_name_once() {
+    let lab = Lab::without_admin("up");
+
+    let first = tools(&lab, &["allow-env", "SHOP_ZONE"]);
+    let again = tools(&lab, &["allow-env", "SHOP_ZONE"]);
+
+    assert!(first.status.success(), "{first:?}");
+    assert!(again.status.success(), "{again:?}");
+    assert!(String::from_utf8_lossy(&again.stdout).contains("already"));
+    assert_eq!(policy(&lab).env_names, ["SHOP_ZONE"]);
+    let mode = std::fs::metadata(lab.path(".tumult/tools.toon"))
+        .unwrap()
+        .permissions()
+        .mode();
+    assert_eq!(mode & 0o777, 0o600);
+}
+
+#[test]
+fn allow_env_refuses_a_variable_of_a_service_and_a_pattern() {
+    let lab = Lab::without_admin("up");
+
+    refused(
+        &tools(&lab, &["allow-env", "TUMULT_DAEMON_TOKEN"]),
+        "a variable of a service of Tumult",
+    );
+    refused(
+        &tools(&lab, &["allow-env", "SHOP_*"]),
+        "not the exact name of a variable",
+    );
+    assert!(policy(&lab).env_names.is_empty());
+}
+
+#[test]
+fn allow_step_env_refuses_what_steers_a_program_or_what_tumult_sets() {
+    let lab = Lab::without_admin("up");
+
+    for (name, said) in [
+        ("LD_PRELOAD", "steers the loader"),
+        ("DYLD_INSERT_LIBRARIES", "steers the loader"),
+        ("PATH", "steers the loader"),
+        ("TUMULT_MCP_TOKEN", "a variable of a service of Tumult"),
+        ("HOME", "set for every step by Tumult"),
+        ("DOCKER_HOST", "set for every step by Tumult"),
+    ] {
+        refused(&tools(&lab, &["allow-step-env", name]), said);
+    }
+    let listed = tools(&lab, &["allow-step-env", "KUBECONFIG"]);
+
+    assert!(listed.status.success(), "{listed:?}");
+    assert_eq!(policy(&lab).step_env, ["KUBECONFIG"]);
+}
+
+#[test]
+fn allow_secret_folder_writes_the_real_folder_and_refuses_one_others_may_write() {
+    let lab = Lab::without_admin("up");
+    let folder = lab.path("secrets");
+    std::fs::create_dir(&folder).unwrap();
+    std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o700)).unwrap();
+    std::os::unix::fs::symlink(&folder, lab.path("link")).unwrap();
+    let open = lab.path("open");
+    std::fs::create_dir(&open).unwrap();
+    std::fs::set_permissions(&open, std::fs::Permissions::from_mode(0o777)).unwrap();
+    std::fs::write(lab.path("a-file"), "").unwrap();
+    let text = |name: &str| lab.path(name).display().to_string();
+
+    refused(
+        &tools(&lab, &["allow-secret-folder", &text("open")]),
+        "others may write",
+    );
+    refused(
+        &tools(&lab, &["allow-secret-folder", &text("a-file")]),
+        "is not a folder",
+    );
+    let listed = tools(&lab, &["allow-secret-folder", &text("link")]);
+
+    assert!(listed.status.success(), "{listed:?}");
+    let real = std::fs::canonicalize(&folder).unwrap();
+    assert_eq!(policy(&lab).secret_sources, [real.display().to_string()]);
+}
