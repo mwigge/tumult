@@ -8280,6 +8280,7 @@ dependencies = [
  "tumult-core",
  "tumult-kubernetes",
  "tumult-net",
+ "tumult-otel",
  "tumult-plugin",
  "tumult-ssh",
  "tumult-test-utils",

@@ -292,11 +292,37 @@ fn the_record_of_a_run_names_each_plugin_it_uses_with_its_origin_and_digest() {
         ..say("tumult-process", None)
     });
 
+    let capture = tumult_otel::logging::testing::ExportCapture::start(
+        &tumult_otel::logging::LogOptions::new("tumult"),
+    );
+
     let record = executor
         .clear_plan(&plan(steps))
         .expect("the plan is cleared")
         .expect("a record");
 
+    // The log of the service keeps the folder the record leaves out.
+    let shown = folder.display().to_string();
+    let local = capture.local();
+    let naming: Vec<_> = local
+        .events
+        .iter()
+        .filter(|event| event.to_string().contains(&shown))
+        .collect();
+    assert!(
+        !naming.is_empty(),
+        "the log of the service names the folder"
+    );
+    for event in naming {
+        assert_eq!(
+            event["target"],
+            tumult_core::tool_policy::SERVICE_ONLY,
+            "{event}"
+        );
+    }
+    for exported in capture.exported() {
+        assert!(!exported.body.unwrap_or_default().contains(&shown));
+    }
     assert_eq!(record.digest.len(), 64);
     let plugins: Vec<(&str, &str, &str)> = record
         .plugins

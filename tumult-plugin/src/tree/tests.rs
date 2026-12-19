@@ -360,6 +360,17 @@ fn a_parent_folder_others_may_write_refuses_the_plugin_folder() {
     set_mode(&holder, 0o755);
     set_mode(dir.path(), 0o1777);
     assert_eq!(super::guard_folder(&plugin), Ok(()));
+    // Above the nearest folder, one others may write that is not sticky is
+    // refused.
+    set_mode(dir.path(), 0o777);
+    assert_eq!(
+        super::guard_folder(&plugin),
+        Err(TreeError::WritableByOthers {
+            tree: plugin.clone(),
+            at: dir.path().to_path_buf(),
+        })
+    );
+    set_mode(dir.path(), 0o700);
 }
 
 #[cfg(unix)]
