@@ -1,0 +1,66 @@
+//! The file write of `tumult tools allow-step`.
+
+use super::super::tools::{replace_file, temp_beside};
+
+/// The temp file is named by the full file name.
+#[test]
+fn the_temp_file_keeps_the_full_name_of_the_file() {
+    let dir = tempfile::tempdir().unwrap();
+    for name in ["tools.toon", "tools.json", "tools"] {
+        assert_eq!(
+            temp_beside(&dir.path().join(name)),
+            dir.path().join(format!("{name}.next"))
+        );
+    }
+}
+
+/// When the rename fails the temp file goes, and the old file stays.
+#[test]
+fn a_failed_rename_leaves_no_temp_file() {
+    let dir = tempfile::tempdir().unwrap();
+    // A rename of a file over a folder that holds a file fails.
+    let target = dir.path().join("tools.toon");
+    std::fs::create_dir(&target).unwrap();
+    std::fs::write(target.join("kept"), "").unwrap();
+
+    let error = replace_file(&target, "text", 0o600, None).unwrap_err();
+
+    assert!(format!("{error:#}").contains("can not write"), "{error:#}");
+    assert!(!temp_beside(&target).exists());
+    assert!(target.join("kept").exists());
+}
+
+/// A file at the temp name is neither followed nor removed.
+#[cfg(unix)]
+#[test]
+fn a_file_at_the_temp_name_is_not_followed_or_removed() {
+    let dir = tempfile::tempdir().unwrap();
+    let victim = dir.path().join("victim");
+    std::fs::write(&victim, "keep me").unwrap();
+    let target = dir.path().join("tools.toon");
+    std::fs::write(&target, "old").unwrap();
+    std::os::unix::fs::symlink(&victim, temp_beside(&target)).unwrap();
+
+    let error = replace_file(&target, "new", 0o600, None).unwrap_err();
+
+    assert!(format!("{error:#}").contains("can not make"), "{error:#}");
+    assert_eq!(std::fs::read_to_string(&victim).unwrap(), "keep me");
+    assert_eq!(std::fs::read_to_string(&target).unwrap(), "old");
+    assert!(std::fs::symlink_metadata(temp_beside(&target))
+        .unwrap()
+        .file_type()
+        .is_symlink());
+}
+
+/// A write that works leaves the new text and no temp file.
+#[test]
+fn a_write_leaves_the_text_and_no_temp_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let target = dir.path().join("tools.toon");
+    std::fs::write(&target, "old").unwrap();
+
+    replace_file(&target, "new", 0o600, None).unwrap();
+
+    assert_eq!(std::fs::read_to_string(&target).unwrap(), "new");
+    assert!(!temp_beside(&target).exists());
+}

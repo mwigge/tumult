@@ -449,6 +449,10 @@ write them. `allow-step` reads the file with the same checks, writes it under
 a lock beside it (`tools.toon.lock`), and keeps the mode and the owner of a
 file it writes again.
 
+`allow-step` finds the step by its name as the run fills it in. A step whose
+name takes a value from the environment, `--var` or a secret is refused:
+give it a name written in the experiment.
+
 ## tumult recommend
 
 `tumult recommend [OPTIONS]` reads the store and suggests what to do next.

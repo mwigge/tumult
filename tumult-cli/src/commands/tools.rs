@@ -43,15 +43,25 @@ pub fn cmd_tools_allow_step<S: BuildHasher>(
     options: &AllowStepOptions<'_>,
 ) -> Result<()> {
     let experiment = super::read_experiment(experiment_path)?;
-    refuse_values_from_outside(&experiment, activity, vars, options.store_values_in_clear)?;
-    // The values as the run fills them in. No secret is among them in the
-    // step, so none goes in the policy file.
+    // The values as the run fills them in.
     let config = resolve_config(&experiment.configuration)?;
     let secrets = flatten_secrets(&resolve_secrets(&experiment.secrets)?);
     // A placeholder that nothing fills is refused here, as the run refuses
     // it; without a source of values, the run leaves it for the shell.
-    let filled = fill_in(experiment, vars, &config, &secrets)?;
-    let steps = steps_named(&filled, activity)?;
+    let filled = fill_in(experiment.clone(), vars, &config, &secrets)?;
+    // The steps are picked by their names as the run fills them in, and
+    // checked at the same places in the experiment as written: no secret
+    // goes in the policy file.
+    let at = places_named(&filled, activity)?;
+    refuse_values_from_outside(
+        &experiment,
+        &at,
+        activity,
+        vars,
+        options.store_values_in_clear,
+    )?;
+    let places = places_of(&filled);
+    let steps: Vec<&Provider> = at.iter().map(|&at| places[at].provider).collect();
     if steps.iter().any(|step| sets_a_control_variable(step)) {
         bail!("'{activity}' is refused: {}", Rule::ControlVariableSet);
     }
@@ -126,6 +136,16 @@ enum Origin {
     Outside(String),
 }
 
+impl Origin {
+    /// The origin, named for the person; never the value.
+    fn named(&self) -> &str {
+        match self {
+            Self::Secret => "a secret",
+            Self::Outside(key) => key,
+        }
+    }
+}
+
 /// A mark for each value from outside the experiment, to find where the
 /// run puts it.
 #[derive(Default)]
@@ -150,15 +170,17 @@ impl Marks {
     }
 }
 
-/// Refuse a step named `name` that would keep in its entry a secret, or a
-/// value from the environment (a configuration value of type env) or from
-/// `--var` unless `keep_outside`. The run fills in the experiment as
-/// written, with a mark for each such value; any text of the step that
-/// holds a mark (a program, an argument, a name or a value of its
-/// environment, a field of an SSH command) would keep it. The refusal
-/// names the key, never the value.
+/// Refuse the steps at the places `at` of `experiment`, named `name`, when
+/// a name of the place takes a value from outside the experiment, or the
+/// step would keep in its entry a secret, or a value from the environment
+/// (a configuration value of type env) or from `--var` unless
+/// `keep_outside`. The run fills in the experiment as written, with a mark
+/// for each such value; any text of the step that holds a mark (a program,
+/// an argument, a name or a value of its environment, a field of an SSH
+/// command) would keep it. The refusal names the key, never the value.
 fn refuse_values_from_outside<S: BuildHasher>(
     experiment: &Experiment,
+    at: &[usize],
     name: &str,
     vars: &HashMap<String, String, S>,
     keep_outside: bool,
@@ -198,10 +220,26 @@ fn refuse_values_from_outside<S: BuildHasher>(
         &marked_config,
         &marked_secrets,
     )?;
-    // A step that is not there is named by the pass with the values.
-    let Ok(steps) = steps_named(&marked, name) else {
-        return Ok(());
-    };
+    let written = places_of(experiment);
+    let places = places_of(&marked);
+    // The fill changes no step but its texts: the places are the same.
+    if places.len() != written.len() || at.iter().any(|&at| at >= places.len()) {
+        bail!("the steps are not where the experiment has them: nothing is written");
+    }
+    // The name the person typed may hold the value: the refusal names the
+    // step as written.
+    for &at in at {
+        let named = places[at].names.join(" ");
+        let origin = marks.found_in(&named).next().map(Origin::named);
+        if let Some(origin) = origin {
+            bail!(
+                "'{}' is refused: the name of the step takes {origin} from outside the \
+                 experiment. A step allowed by name must have a name written in the experiment",
+                written[at].names.join("' or '"),
+            );
+        }
+    }
+    let steps: Vec<&Provider> = at.iter().map(|&at| places[at].provider).collect();
     let text = serde_json::to_string(&steps)?;
     let mut keys: Vec<&str> = Vec::new();
     for origin in marks.found_in(&text) {
@@ -224,9 +262,18 @@ fn refuse_values_from_outside<S: BuildHasher>(
     )
 }
 
-/// Every `process` step and SSH command of `experiment` named `name`: an
-/// activity, the probe of a guard, or a control.
-fn steps_named<'a>(experiment: &'a Experiment, name: &str) -> Result<Vec<&'a Provider>> {
+/// A step of an experiment, and the names that pick it.
+struct Place<'a> {
+    /// The name of the step; for the probe of a guard, the name of the
+    /// guard too.
+    names: Vec<&'a str>,
+    /// What the step runs.
+    provider: &'a Provider,
+}
+
+/// Every step of `experiment` in one order: the method, the rollbacks, the
+/// probes of the steady state, the probes of the guards, the controls.
+fn places_of(experiment: &Experiment) -> Vec<Place<'_>> {
     let probes = experiment
         .steady_state_hypothesis
         .iter()
@@ -236,25 +283,34 @@ fn steps_named<'a>(experiment: &'a Experiment, name: &str) -> Result<Vec<&'a Pro
         .iter()
         .chain(&experiment.rollbacks)
         .chain(probes)
-        .filter(|step| step.name == name)
-        .map(|step| &step.provider);
-    let guards = experiment
-        .guards
-        .iter()
-        .filter(|guard| guard.name == name || guard.probe.name == name)
-        .map(|guard| &guard.probe.provider);
-    let controls = experiment
-        .controls
-        .iter()
-        .filter(|control| control.name == name)
-        .map(|control| &control.provider);
-    let named: Vec<&Provider> = activities.chain(guards).chain(controls).collect();
+        .map(|step| Place {
+            names: vec![&step.name],
+            provider: &step.provider,
+        });
+    let guards = experiment.guards.iter().map(|guard| Place {
+        names: vec![&guard.name, &guard.probe.name],
+        provider: &guard.probe.provider,
+    });
+    let controls = experiment.controls.iter().map(|control| Place {
+        names: vec![&control.name],
+        provider: &control.provider,
+    });
+    activities.chain(guards).chain(controls).collect()
+}
+
+/// The places of every `process` step and SSH command of `experiment`
+/// named `name`: an activity, the probe of a guard, or a control.
+fn places_named(experiment: &Experiment, name: &str) -> Result<Vec<usize>> {
+    let places = places_of(experiment);
+    let named: Vec<usize> = (0..places.len())
+        .filter(|&at| places[at].names.contains(&name))
+        .collect();
     if named.is_empty() {
         bail!("the experiment has no step named '{name}'");
     }
-    let steps: Vec<&Provider> = named
+    let steps: Vec<usize> = named
         .into_iter()
-        .filter(|provider| needs_an_entry(provider))
+        .filter(|&at| needs_an_entry(places[at].provider))
         .collect();
     if steps.is_empty() {
         bail!(
@@ -330,13 +386,18 @@ fn update_policy_file(
 ) -> Result<Written> {
     let target = writable_target(path)?;
     let system = tumult_core::tool_policy::system_policy().is_some_and(|system| system == target);
+    // The place is judged before anything is made in it: a folder, the
+    // lock, the temp file.
     if std::fs::symlink_metadata(&target).is_err() {
         refuse_a_folder_of_another_user(&target)?;
+        guard_place(&target).map_err(anyhow::Error::msg)?;
         if let Some(folder) = target.parent() {
             std::fs::create_dir_all(folder)
                 .with_context(|| format!("can not make {}", folder.display()))?;
         }
         guard_place(&target).map_err(anyhow::Error::msg)?;
+    } else {
+        read_policy_bytes(&target).map_err(anyhow::Error::msg)?;
     }
     let lock = lock_beside(&target)?;
     let bytes = read_policy_bytes(&target).map_err(anyhow::Error::msg)?;
@@ -359,16 +420,7 @@ fn update_policy_file(
         (None, true) => 0o644,
         (None, false) => 0o600,
     };
-    let next = target.with_extension("toon.next");
-    let written = write_new(&next, &text, mode)
-        .with_context(|| format!("can not write {}", next.display()))
-        .and_then(|written| keep_owner(&target, &written, was.as_ref()));
-    if let Err(error) = written {
-        let _ = std::fs::remove_file(&next);
-        return Err(error);
-    }
-    std::fs::rename(&next, &target)
-        .with_context(|| format!("can not write {}", target.display()))?;
+    replace_file(&target, &text, mode, was.as_ref())?;
     drop(lock);
     Ok(Written::Changed {
         new_system_file: (was.is_none() && system).then(|| {
@@ -514,18 +566,64 @@ fn keep_owner(path: &Path, written: &std::fs::File, was: Option<&std::fs::Metada
     Ok(())
 }
 
-/// Write `text` to a new file at `path` with the mode `mode` on unix, and
-/// give the open file.
-fn write_new(path: &Path, text: &str, mode: u32) -> std::io::Result<std::fs::File> {
-    use std::io::Write as _;
+/// The temp file beside `target`: its full name and `.next`, so two
+/// policy files in one folder never share one.
+pub(crate) fn temp_beside(target: &Path) -> PathBuf {
+    let mut name = target.as_os_str().to_owned();
+    name.push(".next");
+    PathBuf::from(name)
+}
+
+/// Replace the file at `target` with `text`, mode `mode`, and the owner of
+/// the file `was` it replaces: write the temp file beside it, then rename
+/// it over. A file at the temp name is never followed or removed: the
+/// write fails. The temp file this makes is removed when a later step
+/// fails.
+pub(crate) fn replace_file(
+    target: &Path,
+    text: &str,
+    mode: u32,
+    was: Option<&std::fs::Metadata>,
+) -> Result<()> {
+    let next = temp_beside(target);
+    let mut file = create_new(&next).with_context(|| {
+        format!(
+            "can not make {}; a file left there by an earlier write must be removed first",
+            next.display()
+        )
+    })?;
+    let done = fill(&mut file, text, mode)
+        .with_context(|| format!("can not write {}", next.display()))
+        .and_then(|()| keep_owner(target, &file, was))
+        .and_then(|()| {
+            std::fs::rename(&next, target)
+                .with_context(|| format!("can not write {}", target.display()))
+        });
+    let Err(error) = done else {
+        return Ok(());
+    };
+    match std::fs::remove_file(&next) {
+        Ok(()) => Err(error),
+        Err(left) => Err(error.context(format!("and can not remove {}: {left}", next.display()))),
+    }
+}
+
+/// Make a new file at `path`, mode 0600 on unix. Nothing may be there, not
+/// even a link.
+fn create_new(path: &Path) -> std::io::Result<std::fs::File> {
     let mut options = std::fs::OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-    // A file left by an earlier write goes first; `create_new` refuses one
-    // that stays.
-    let _ = std::fs::remove_file(path);
-    let mut file = options.open(path)?;
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        options.mode(0o600).custom_flags(libc::O_NOFOLLOW);
+    }
+    options.open(path)
+}
+
+/// Write `text` to the new `file` and give it the mode `mode` on unix.
+fn fill(file: &mut std::fs::File, text: &str, mode: u32) -> std::io::Result<()> {
+    use std::io::Write as _;
     file.write_all(text.as_bytes())?;
     #[cfg(unix)]
     {
@@ -534,5 +632,5 @@ fn write_new(path: &Path, text: &str, mode: u32) -> std::io::Result<std::fs::Fil
     }
     #[cfg(not(unix))]
     let _ = mode;
-    Ok(file)
+    Ok(())
 }

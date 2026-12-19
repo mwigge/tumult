@@ -413,10 +413,16 @@ fn allow_step_keeps_no_secret_and_no_placeholder_in_the_policy_file() {
         );
     std::fs::write(lab.path("configured.toon"), configured).expect("experiment");
 
-    let (kept_secret, _, secret_error) = tumult(
-        &lab,
-        &["tools", "allow-step", "secret.toon", "write-a-file"],
-    );
+    // The values are resolved first, as the run resolves them.
+    let secret_run = lab
+        .command(&["tools", "allow-step", "secret.toon", "write-a-file"])
+        .env("USER", ADMIN)
+        .env("A_TOKEN", "a-token-of-the-lab")
+        .output()
+        .expect("run tumult");
+    let kept_secret = secret_run.status.success();
+    let secret_error = String::from_utf8_lossy(&secret_run.stderr).into_owned();
+    assert!(!secret_error.contains("a-token-of-the-lab"), "{secret_error}");
     let (kept_placeholder, _, placeholder_error) = tumult(
         &lab,
         &["tools", "allow-step", "configured.toon", "write-a-file"],

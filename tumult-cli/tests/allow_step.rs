@@ -451,3 +451,259 @@ fn allow_step_names_a_path_it_can_not_look_at() {
     assert!(!of_root.status.success(), "{said}");
     assert!(!said.contains("is a link"), "{said}");
 }
+
+/// A process step named `name` at `indent`, that runs `sh -c <command>`.
+fn process_step(indent: &str, name: &str, command: &str, more: &str) -> String {
+    format!(
+        "{indent}- name: \"{name}\"
+{indent}  activity_type: action
+{indent}  provider:
+{indent}    type: process
+{indent}    path: sh
+{indent}    arguments[2]: \"-c\", \"{command}\"
+{more}"
+    )
+}
+
+/// An experiment with a step named `name` at the place `at`: the method,
+/// a background step, a rollback, a probe of the steady state, a guard,
+/// the probe of a guard, or a control. The other places hold a step of
+/// their own or nothing.
+fn named_at(at: &str, name: &str, command: &str) -> String {
+    let step = |indent: &str, more: &str| process_step(indent, name, command, more);
+    let filler = process_step("  ", "filler", "true", "");
+    let method = match at {
+        "method" => step("  ", ""),
+        "background" => step("  ", "    background: true\n"),
+        _ => filler,
+    };
+    let rollbacks = if at == "rollback" {
+        format!("rollbacks[1]:\n{}", step("  ", ""))
+    } else {
+        "rollbacks[0]:\n".to_string()
+    };
+    let hypothesis = if at == "hypothesis" {
+        format!(
+            "steady_state_hypothesis:\n  title: holds\n  probes[1]:\n{}",
+            step(
+                "    ",
+                "      tolerance:\n        type: regex\n        pattern: \"ok\"\n"
+            )
+            .replace("activity_type: action", "activity_type: probe")
+        )
+    } else {
+        String::new()
+    };
+    let guards = match at {
+        "guard" | "guard-probe" => {
+            let (guard, probe) = if at == "guard" {
+                (name, "guard-probe")
+            } else {
+                ("a-guard", name)
+            };
+            format!(
+                "guards[1]:
+  - name: \"{guard}\"
+    probe:
+      name: \"{probe}\"
+      activity_type: probe
+      provider:
+        type: process
+        path: sh
+        arguments[2]: \"-c\", \"{command}\"
+      tolerance:
+        type: regex
+        pattern: \"ok\"
+"
+            )
+        }
+        _ => String::new(),
+    };
+    let controls = if at == "control" {
+        format!(
+            "controls[1]:
+  - name: \"{name}\"
+    provider:
+      type: process
+      path: sh
+      arguments[2]: \"-c\", \"{command}\"
+"
+        )
+    } else {
+        String::new()
+    };
+    format!(
+        "title: a named step
+description: One step at one place
+
+{hypothesis}{guards}{controls}method[1]:
+{method}{rollbacks}{SOURCES}"
+    )
+}
+
+/// The places a step is picked by its name.
+const PLACES: [&str; 7] = [
+    "method",
+    "background",
+    "rollback",
+    "hypothesis",
+    "guard",
+    "guard-probe",
+    "control",
+];
+
+/// A step whose name takes a value from outside the experiment is refused
+/// at every place a step is picked by name: the name is what the admin
+/// reads and types. Its command is never checked under another name.
+#[test]
+fn allow_step_refuses_a_step_whose_name_takes_a_value_from_outside() {
+    let lab = Lab::without_admin("ok");
+    let sources = [
+        ("${config.zone}", "zone-value-from-env", "config key 'zone'"),
+        ("${secrets.vault.token}", SECRET, "a secret"),
+        ("${name}", "var-value", "--var 'name'"),
+    ];
+    for at in PLACES {
+        for (placeholder, typed, named) in sources {
+            let toon = named_at(
+                at,
+                &format!("step-{placeholder}"),
+                "echo ${secrets.vault.token}",
+            );
+
+            let output = allow(
+                &lab,
+                "named.toon",
+                &toon,
+                &format!("step-{typed}"),
+                &["--var", "name=var-value", "--store-values-in-clear"],
+            );
+
+            let said = fatal_error(&output.stderr);
+            assert!(!output.status.success(), "{at} {placeholder}: {said}");
+            assert!(said.contains("the name of"), "{at} {placeholder}: {said}");
+            assert!(said.contains(named), "{at} {placeholder}: {said}");
+            assert!(!said.contains(SECRET), "{at} {placeholder}: {said}");
+            assert_eq!(
+                policy_text(&lab),
+                "",
+                "{at} {placeholder}: a file was written"
+            );
+        }
+    }
+}
+
+/// A step whose name takes an inline value is found by the filled name,
+/// at each place, and its command is checked there.
+#[test]
+fn allow_step_checks_the_step_it_writes_also_when_its_name_is_filled_in() {
+    let lab = Lab::without_admin("ok");
+    for at in PLACES {
+        let toon = named_at(at, "step-${config.site}", "echo ${secrets.vault.token}");
+
+        let output = allow(&lab, "named.toon", &toon, "step-north", &[]);
+
+        let said = fatal_error(&output.stderr);
+        assert!(!output.status.success(), "{at}: {said}");
+        assert!(said.contains("holds a secret"), "{at}: {said}");
+        assert_eq!(policy_text(&lab), "", "{at}: a file was written");
+
+        let clean = named_at(at, "step-${config.site}", "true");
+        let output = allow(&lab, "clean.toon", &clean, "step-north", &[]);
+        assert!(
+            output.status.success(),
+            "{at}: {}",
+            fatal_error(&output.stderr)
+        );
+        assert!(policy_text(&lab).contains("\"true\""), "{at}");
+        std::fs::remove_file(lab.path(".tumult/tools.toon")).unwrap();
+    }
+}
+
+/// In a refused place allow-step makes nothing: no folder, no lock file,
+/// no temp file.
+#[test]
+fn allow_step_makes_nothing_in_a_refused_place() {
+    let lab = Lab::without_admin("ok");
+    let open = lab.path("open");
+    std::fs::create_dir(&open).unwrap();
+    std::fs::set_permissions(&open, std::fs::Permissions::from_mode(0o777)).unwrap();
+    let existing = open.join("there.toon");
+    std::fs::write(&existing, "").unwrap();
+    std::fs::set_permissions(&existing, std::fs::Permissions::from_mode(0o600)).unwrap();
+
+    for file in [open.join("deeper/tools.toon"), existing.clone()] {
+        let output = allow(
+            &lab,
+            "one.toon",
+            &one_step("one", "true", &[], ""),
+            "one",
+            &["--policy", file.to_str().unwrap()],
+        );
+
+        let said = fatal_error(&output.stderr);
+        assert!(!output.status.success(), "{}: {said}", file.display());
+        let mut entries: Vec<_> = std::fs::read_dir(&open)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        entries.sort();
+        assert_eq!(entries, ["there.toon"], "{}", file.display());
+    }
+}
+
+/// A file left at the temp name by an earlier write, even a link, is
+/// neither followed nor removed: the write stops. Two policy files in one
+/// folder have a temp file each.
+#[test]
+fn allow_step_follows_no_temp_file_and_shares_none() {
+    let lab = Lab::without_admin("ok");
+    let victim = lab.path("victim");
+    std::fs::write(&victim, "keep me").unwrap();
+    std::fs::create_dir_all(lab.path("etc")).unwrap();
+    let left = lab.path("etc/tools.toon.next");
+    std::os::unix::fs::symlink(&victim, &left).unwrap();
+    let toon = one_step("one", "true", &[], "");
+
+    let first = lab.path("etc/tools.toon");
+    let output = allow(
+        &lab,
+        "one.toon",
+        &toon,
+        "one",
+        &["--policy", first.to_str().unwrap()],
+    );
+    let said = fatal_error(&output.stderr);
+    assert!(!output.status.success(), "{said}");
+    assert!(said.contains("tools.toon.next"), "{said}");
+    assert!(!first.exists());
+
+    // Another policy file in the folder, without the extension.
+    let second = lab.path("etc/tools");
+    let output = allow(
+        &lab,
+        "one.toon",
+        &toon,
+        "one",
+        &["--policy", second.to_str().unwrap()],
+    );
+    assert!(output.status.success(), "{}", fatal_error(&output.stderr));
+    assert!(std::fs::read_to_string(&second)
+        .unwrap()
+        .contains("program: sh"));
+
+    assert_eq!(std::fs::read_to_string(&victim).unwrap(), "keep me");
+    assert!(std::fs::symlink_metadata(&left)
+        .unwrap()
+        .file_type()
+        .is_symlink());
+    let mut entries: Vec<_> = std::fs::read_dir(lab.path("etc"))
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    entries.sort();
+    assert_eq!(
+        entries,
+        ["tools", "tools.lock", "tools.toon.lock", "tools.toon.next"]
+    );
+}
