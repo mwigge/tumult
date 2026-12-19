@@ -26,10 +26,9 @@
 {:else if catalog.action_count === 0}
     <Panel>
         <State kind="empty">
-            The fault catalog is empty — the daemon found no plugins. Plugin discovery looks in
-            <span class="mono">./plugins</span>, <span class="mono">~/.tumult/plugins</span>, and
-            the
-            <span class="mono">TUMULT_PLUGIN_PATH</span> environment variable.
+            The fault catalog is empty: the daemon lists no plugin. The bundled plugins are in the
+            binary, and an admin allows more with
+            <span class="mono">tumult tools allow-plugin</span>.
         </State>
     </Panel>
 {:else}

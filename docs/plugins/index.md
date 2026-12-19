@@ -109,16 +109,19 @@ outlive the container.
 
 ## Where Tumult finds script plugins
 
-Tumult looks in these folders, in this order. When two plugins have the
-same name, the first one wins.
+The bundled script plugins are in the binary. A plugin of your own runs
+only when an admin allows its folder in the tool policy:
 
-1. `./plugins/` in the folder where you run `tumult`
-2. `~/.tumult/plugins/`
-3. each folder in `TUMULT_PLUGIN_PATH` (separate them with `:`)
+```bash
+tumult tools allow-plugin /srv/tumult/plugins/acme-queue
+```
 
-The bundled script plugins also need the folder `lib` next to them, with
-the checks they share. Copy it with them: see
-[shared checks](authoring-guide.md#shared-checks).
+The entry holds the folder and the digest of its files. A run refuses
+the plugin when a file changed, and says the command that allows the new
+files. When a plugin has the name of a bundled plugin, the bundled plugin
+runs. Tumult reads no other folder: not `./plugins/`, not
+`~/.tumult/plugins/`, and not `TUMULT_PLUGIN_PATH`. Each run copies the
+plugins it uses to a private folder and runs the steps from that copy.
 
 Native plugins are always there. `tumult discover` lists both kinds:
 

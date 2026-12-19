@@ -11,7 +11,7 @@ script plugin, read [Write a plugin](../docs/plugins/authoring-guide.md).
 | `NativeExecutor` | The trait of a native plugin: a name, a list of functions, and `execute` |
 | `NativeExecutorRegistry` | Dispatches `plugin::function` to the executor that owns it |
 | `ScriptPluginManifest` | The parsed `plugin.toon` of a script plugin |
-| `discovery` | Finds script plugins in `./plugins`, `~/.tumult/plugins` and `TUMULT_PLUGIN_PATH` |
+| `discovery` | The bundled script plugins, which are in the binary, and the plugins of the admin folders of the tool policy, each with its digest |
 | `executor` | Runs a script with `/bin/sh`, its arguments as `TUMULT_*` variables, with a timeout |
 | `NativeError` | The error of a native plugin call |
 

@@ -129,9 +129,9 @@ On the run above: two rows, `fault:pause-container` and
 ### The fault catalog
 
 `coverage-gaps` and the recommender read the actions that
-`tumult discover` lists (probes are not faults). With no script plugin in
-`./plugins`, `~/.tumult/plugins` or `TUMULT_PLUGIN_PATH`, the answer ends
-with a `hint:` line.
+`tumult discover` lists (probes are not faults): the bundled script
+plugins, the plugins an admin allowed with `tumult tools allow-plugin`,
+and the native plugins.
 
 ## Declare your topology
 
