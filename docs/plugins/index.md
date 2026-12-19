@@ -135,6 +135,9 @@ Some rules for a folder of your own:
   the tool policy runs and a warning names the other.
 - The daemon and MCP name a plugin of your own by its name and digest to
   their callers. The folder is in the log of the service only.
+- A plugin that lists an interpreter, such as `sh` or `python3`, in its
+  `programs` can run any code with it. Allow it only when you trust it in
+  full.
 
 Native plugins are always there. `tumult discover` lists both kinds:
 

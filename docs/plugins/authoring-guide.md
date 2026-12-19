@@ -65,6 +65,15 @@ All fields are required. A `script` path starts at the plugin folder and
 must stay inside it. Name an action with a verb and a noun
 (`kill-worker`), and a probe with a noun (`connection-count`).
 
+An action or a probe can also list `programs`: the programs its script
+starts, such as `programs[2]: grep,nginx`. A step finds only those. Each
+one comes from the system path, `/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin`.
+On macOS the system path starts with `/opt/homebrew/bin`. The user who
+installed Homebrew owns that folder, not root.
+
+A plugin that lists an interpreter, such as `sh` or `python3`, can run any
+code with it. An admin who allows such a plugin trusts it in full.
+
 ## 3. Write the scripts
 
 What a script gets, and what it gives back:
