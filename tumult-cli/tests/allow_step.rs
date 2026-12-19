@@ -397,3 +397,27 @@ fn allow_step_waits_for_the_lock_of_another_writer() {
     assert!(ended.success());
     assert!(policy_text(&lab).contains("program: sh"));
 }
+
+/// A new file goes only where the loader would read it: not in a folder
+/// of the user that others may write.
+#[test]
+fn allow_step_makes_no_file_in_a_folder_others_may_write() {
+    let lab = Lab::without_admin("ok");
+    let open = lab.path("open");
+    std::fs::create_dir(&open).unwrap();
+    std::fs::set_permissions(&open, std::fs::Permissions::from_mode(0o777)).unwrap();
+    let file = open.join("tools.toon");
+
+    let output = allow(
+        &lab,
+        "one.toon",
+        &one_step("one", "true", &[], ""),
+        "one",
+        &["--policy", file.to_str().unwrap()],
+    );
+
+    let said = fatal_error(&output.stderr);
+    assert!(!output.status.success(), "{said}");
+    assert!(said.contains("may be written by others"), "{said}");
+    assert!(!file.exists(), "a policy file was written");
+}
