@@ -511,14 +511,15 @@ fn places_named(experiment: &Experiment, name: &str) -> Result<Vec<usize>> {
     Ok(steps)
 }
 
-/// Whether `provider` runs only under an entry of the admin: a `process`
-/// step or an SSH command.
-fn needs_an_entry(provider: &Provider) -> bool {
+/// Whether `provider` can run under an entry of the admin: a `process`
+/// step, an SSH command, or a bundled tool over SSH, which needs an entry
+/// for its host when it names a key file or another check of the host key.
+pub(crate) fn needs_an_entry(provider: &Provider) -> bool {
     match provider {
         Provider::Process { .. } => true,
         Provider::Native {
             plugin, function, ..
-        } => plugin == "tumult-ssh" && function == "execute",
+        } => plugin == "tumult-ssh" && matches!(function.as_str(), "execute" | "run_tool"),
         Provider::Script { .. } => false,
     }
 }
