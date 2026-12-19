@@ -867,6 +867,48 @@ objective:
         assert!(!journal_path.exists());
     }
 
+    /// An error of the runner, after every check of the tool passed, comes
+    /// to the caller in the words the runner gives a caller. Its full text
+    /// stays in the log of the service. The tool policy refusal of the
+    /// runner can not be reached here: the tool judges the same filled plan
+    /// with the same policy just before, so a load that does not start
+    /// stands in for it.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn run_gives_the_caller_the_runner_error_in_the_words_for_a_caller() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("no-load.toon");
+        std::fs::write(
+            &path,
+            format!(
+                "title: no load\nload:\n  tool: oha\n  script: \"http://127.0.0.1:9/health\"\n  \
+                 vus: 1\n  duration_s: 1.0\nmethod[1]:\n  - name: mark\n    activity_type: \
+                 action\n    provider:\n      type: process\n      path: touch\n      \
+                 arguments[1]: {}\n",
+                dir.path().join("first-step-ran").display()
+            ),
+        )
+        .unwrap();
+        let journal_path = dir.path().join("journal.toon");
+        let mut env = tumult_test_utils::EnvGuard::lock();
+        env.set("TUMULT_OHA_BINARY", dir.path().join("no-oha"));
+
+        let err = run_experiment(run_request(
+            path.to_str().unwrap(),
+            "on-deviation",
+            &journal_path,
+            "unused",
+            true,
+            "json",
+        ))
+        .unwrap_err();
+
+        assert_eq!(
+            err.to_string(),
+            "execution failed: load startup failed; the log of the service says why"
+        );
+        assert!(!dir.path().join("first-step-ran").exists(), "a step ran");
+    }
+
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn run_given_the_slo_file_in_slo_paths_says_what_the_run_cost_it() {
         let dir = TempDir::new().unwrap();
