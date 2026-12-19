@@ -200,7 +200,7 @@ impl ToolPolicy {
     ) -> Verdict {
         // Only Tumult sets the event of a control, apart from the step it
         // judges: a step that sets it is refused, with an entry or not.
-        if CONTROL_VARIABLES.iter().any(|name| env.contains_key(*name)) {
+        if names_a_control_variable(env) {
             return Verdict::refused(Rule::ControlVariableSet);
         }
         let env: std::collections::BTreeMap<&String, &String> = env.iter().collect();
@@ -276,14 +276,18 @@ impl ToolPolicy {
 }
 
 /// Whether `provider` sets in its environment a variable that only Tumult
-/// sets: the event and the activity it gives a control. The judge leaves
-/// them out of an entry, so a step that sets them is refused before the
-/// run.
+/// sets: the event and the activity it gives a control. The judge refuses
+/// such a step, with an entry or not.
 #[must_use]
 pub fn sets_a_control_variable(provider: &Provider) -> bool {
     let Provider::Process { env, .. } = provider else {
         return false;
     };
+    names_a_control_variable(env)
+}
+
+/// Whether `env` names a variable that only Tumult sets.
+fn names_a_control_variable(env: &std::collections::HashMap<String, String>) -> bool {
     CONTROL_VARIABLES.iter().any(|name| env.contains_key(*name))
 }
 

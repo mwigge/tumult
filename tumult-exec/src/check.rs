@@ -296,15 +296,7 @@ pub fn clear_plan(experiment: &Experiment, policy: &ToolPolicy) -> Result<Vec<St
     let plugins = crate::policy::plugins_of(policy);
     let steps = named_providers(experiment)
         .into_iter()
-        .map(|(owner, provider)| {
-            // The judge leaves out the variables Tumult gives a control, so
-            // a step may not set them itself.
-            if tumult_core::tool_policy::sets_a_control_variable(provider) {
-                let rule = Rule::ControlVariableSet;
-                return (owner, Verdict::Refused { rule });
-            }
-            (owner, crate::policy::judge(policy, &plugins, provider))
-        });
+        .map(|(owner, provider)| (owner, crate::policy::judge(policy, &plugins, provider)));
     let load = experiment
         .load
         .as_ref()
