@@ -438,11 +438,10 @@ fn forms_of(address: IpAddr) -> Vec<IpAddr> {
         forms.push(IpAddr::V4(mapped));
     }
     match s {
-        [0, 0, 0, 0, 0, 0, high, low] | [0x64, 0xff9b, 0, 0, 0, 0, high, low] => {
-            forms.push(v4(high, low));
-        }
-        // SIIT, the IPv4-translated form.
-        [0, 0, 0, 0, 0xffff, 0, high, low] => forms.push(v4(high, low)),
+        // Compatible, NAT64, SIIT (the IPv4-translated form) and 6to4.
+        [0, 0, 0, 0, 0 | 0xffff, 0, high, low]
+        | [0x64, 0xff9b, 0, 0, 0, 0, high, low]
+        | [0x2002, high, low, ..] => forms.push(v4(high, low)),
         // The NAT64 prefix of local use, as a /96 and as a /48 that skips
         // the octet at bits 64 to 71.
         [0x64, 0xff9b, 1, ..] => {
@@ -452,7 +451,6 @@ fn forms_of(address: IpAddr) -> Vec<IpAddr> {
                 octets[6], octets[7], octets[9], octets[10],
             )));
         }
-        [0x2002, high, low, ..] => forms.push(v4(high, low)),
         [0x2001, 0, high, low, _, _, client_high, client_low] => {
             forms.push(v4(high, low));
             forms.push(v4(!client_high, !client_low));
