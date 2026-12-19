@@ -155,31 +155,77 @@ where
     S1: ::std::hash::BuildHasher,
     S2: ::std::hash::BuildHasher,
 {
-    let mut filled: Vec<(&str, String)> = vars
-        .iter()
-        .map(|(key, value)| (value.as_str(), format!("${{{key}}}")))
-        .chain(
-            config
-                .iter()
-                .map(|(key, value)| (value.as_str(), format!("${{config.{key}}}"))),
-        )
-        .chain(
-            secrets
-                .iter()
-                .map(|(key, value)| (value.as_str(), format!("${{secrets.{key}}}"))),
-        )
-        .filter(|(value, _)| !value.is_empty())
-        .collect();
+    let values = FilledValues::of(vars, config, secrets);
     let text = error.to_string();
-    if !filled.iter().any(|(value, _)| text.contains(value)) {
+    if !values.held_by(&text) {
         return error;
     }
-    // The longest first: a value that holds another is named whole.
-    filled.sort_by_key(|(value, _)| std::cmp::Reverse(value.len()));
-    let reason = filled
-        .iter()
-        .fold(text, |text, (value, name)| text.replace(value, name));
-    EngineError::FilledIn { reason }
+    EngineError::FilledIn {
+        reason: values.named_in(&text),
+    }
+}
+
+/// The values an experiment was filled in with, each with its
+/// placeholder: to turn a text made from the filled experiment (an error,
+/// a refusal) into one that names each value by its placeholder, before
+/// it goes to anyone but the log of the run.
+#[derive(Debug, Clone, Default)]
+pub struct FilledValues {
+    /// Each value and its placeholder, the longest value first: a value
+    /// that holds another is named whole.
+    named: Vec<(String, String)>,
+}
+
+impl FilledValues {
+    /// The values of `vars`, `config` and `secrets`, as
+    /// [`apply_template_vars`] takes them.
+    #[must_use]
+    pub fn of<S, S1, S2>(
+        vars: &HashMap<String, String, S>,
+        config: &HashMap<String, String, S1>,
+        secrets: &HashMap<String, String, S2>,
+    ) -> Self
+    where
+        S: ::std::hash::BuildHasher,
+        S1: ::std::hash::BuildHasher,
+        S2: ::std::hash::BuildHasher,
+    {
+        let mut named: Vec<(String, String)> = vars
+            .iter()
+            .map(|(key, value)| (value.clone(), format!("${{{key}}}")))
+            .chain(
+                config
+                    .iter()
+                    .map(|(key, value)| (value.clone(), format!("${{config.{key}}}"))),
+            )
+            .chain(
+                secrets
+                    .iter()
+                    .map(|(key, value)| (value.clone(), format!("${{secrets.{key}}}"))),
+            )
+            .filter(|(value, _)| !value.is_empty())
+            .collect();
+        named.sort_by_key(|(value, _)| std::cmp::Reverse(value.len()));
+        Self { named }
+    }
+
+    /// Whether `text` holds one of the values.
+    #[must_use]
+    pub fn held_by(&self, text: &str) -> bool {
+        self.named
+            .iter()
+            .any(|(value, _)| text.contains(value.as_str()))
+    }
+
+    /// `text` with each value named by its placeholder.
+    #[must_use]
+    pub fn named_in(&self, text: &str) -> String {
+        self.named
+            .iter()
+            .fold(text.to_string(), |text, (value, name)| {
+                text.replace(value.as_str(), name)
+            })
+    }
 }
 
 /// Substitute `${key}` placeholders in `text` using `vars` plus the
