@@ -333,3 +333,76 @@ fn a_process_name_reaches_its_program_after_the_end_of_the_options() {
         );
     }
 }
+
+/// Scripts that pass a name or an address to a program, and the variable
+/// that holds it, with the others they need.
+const NAMED_TARGETS: [(&str, &str, &[(&str, &str)]); 8] = [
+    (
+        "tumult-containers/actions/kill-container.sh",
+        "TUMULT_CONTAINER_ID",
+        &[],
+    ),
+    (
+        "tumult-containers/probes/container-status.sh",
+        "TUMULT_CONTAINER_ID",
+        &[],
+    ),
+    (
+        "tumult-db-postgres/actions/stop-primary.sh",
+        "TUMULT_CONTAINER_ID",
+        &[],
+    ),
+    (
+        "tumult-db-postgres/actions/start-primary.sh",
+        "TUMULT_CONTAINER_ID",
+        &[],
+    ),
+    (
+        "tumult-kafka/probes/consumer-lag.sh",
+        "TUMULT_CONSUMER_GROUP",
+        &[],
+    ),
+    (
+        "tumult-kafka/probes/consumer-lag.sh",
+        "TUMULT_KAFKA_BOOTSTRAP",
+        &[("TUMULT_CONSUMER_GROUP", "orders")],
+    ),
+    (
+        "tumult-kafka/probes/broker-count.sh",
+        "TUMULT_KAFKA_BOOTSTRAP",
+        &[],
+    ),
+    (
+        "tumult-pumba/actions/netem-delay.sh",
+        "TUMULT_INTERFACE",
+        &[("TUMULT_CONTAINER", "app")],
+    ),
+];
+
+#[test]
+fn a_name_or_an_address_that_reads_as_an_option_reaches_no_program() {
+    for (script, variable, others) in NAMED_TARGETS {
+        let bench = Bench::new();
+        for program in [
+            "docker",
+            "podman",
+            "pumba",
+            "kafka-consumer-groups",
+            "kafka-broker-api-versions",
+        ] {
+            bench.stand_in(program, "");
+        }
+        let mut env = others.to_vec();
+        env.push((variable, "-v"));
+
+        let (code, _, stderr) = bench.run(script, &env);
+
+        assert_ne!(code, 0, "{script} {variable}");
+        assert!(stderr.contains(variable), "{script}: {stderr}");
+        assert_eq!(
+            bench.calls(),
+            Vec::<Vec<String>>::new(),
+            "{script} {variable}"
+        );
+    }
+}

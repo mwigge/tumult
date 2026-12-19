@@ -17,6 +17,9 @@ could run such a value, or that changes the host beyond the fault:
   pip, npm and others): a script installs nothing.
 - download-and-run: `curl` or `wget` piped into a shell, or a download
   next to a `chmod +x` or a shell that runs a file.
+- split-without-set-f: a `for` list or a `set --` that splits a variable
+  on blanks, in a script that does not turn off file patterns with
+  `set -f`. A word with `*` in it would then name files.
 
 The scan reads the shell text with its quotes: text in quotes and
 comments is not code. It does not follow a value into another program,
@@ -83,6 +86,8 @@ RUNS_A_FILE = re.compile(
     re.M,
 )
 ASSIGNMENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")
+SPLIT = re.compile(BEFORE_WORD + r"(?:for\s+[A-Za-z_][A-Za-z0-9_]*\s+in|set\s+--)\s", re.M)
+NO_PATTERNS = re.compile(BEFORE_WORD + r"set\s+-f" + AFTER_WORD, re.M)
 
 
 @dataclass
@@ -216,6 +221,16 @@ def check_source(source):
         add(match.start(), "package-manager", "a script installs nothing")
     for match in INTO_SHELL.finditer(code):
         add(match.start(), "download-and-run", "a download runs in a shell")
+    if not NO_PATTERNS.search(code):
+        for match in SPLIT.finditer(code):
+            end = code.find("\n", match.end())
+            end = len(code) if end < 0 else end
+            if "$" in code[match.end() : end]:
+                add(
+                    match.start(),
+                    "split-without-set-f",
+                    "a script that splits a value turns off file patterns (set -f)",
+                )
     downloads = list(DOWNLOAD.finditer(code))
     if downloads and not INTO_SHELL.search(code):
         for match in RUNS_A_FILE.finditer(code):

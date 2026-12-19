@@ -55,11 +55,17 @@ validate_enum() {
     VAR_NAME="$1"
     VALUE="$2"
     ALLOWED="$3"
-    # ALLOWED is the fixed list of words of the script that calls this, and
-    # splits on blanks on purpose.
-    for ITEM in ${ALLOWED}; do
-        [ "${VALUE}" = "${ITEM}" ] && return 0
-    done
+    # ALLOWED is the fixed list of words of the script that calls this. A
+    # value is one of them when it holds no blank and is one whole word of
+    # the list: the list is not split, so no word of it names files.
+    case "${VALUE}" in
+        ''|*[[:space:]]*) ;;
+        *)
+            case " ${ALLOWED} " in
+                *" ${VALUE} "*) return 0 ;;
+            esac
+            ;;
+    esac
     echo "error: ${VAR_NAME} must be one of: ${ALLOWED}, got: '${VALUE}'" >&2
     exit 1
 }

@@ -57,6 +57,26 @@ class ShellCTests(unittest.TestCase):
             self.assertEqual(rules(source), [], source)
 
 
+class SplitTests(unittest.TestCase):
+    def test_a_split_value_without_set_f_is_found(self):
+        for source in [
+            "for X in ${LIST}; do :; done\n",
+            "for X in a $LIST; do :; done\n",
+            "set -- ${LINE}\n",
+        ]:
+            self.assertEqual(rules(source), ["split-without-set-f"], source)
+
+    def test_a_split_after_set_f_or_of_fixed_words_or_in_quotes_passes(self):
+        for source in [
+            "set -f\nfor X in ${LIST}; do :; done\n",
+            "for X in a b c; do :; done\n",
+            'for X in "${LIST}"; do :; done\n',
+            'set -- "$@" --out x\n',
+            "# for X in ${LIST}\n",
+        ]:
+            self.assertEqual(rules(source), [], source)
+
+
 class ValueTests(unittest.TestCase):
     def test_an_unquoted_value_is_found(self):
         for source in [
