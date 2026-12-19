@@ -123,11 +123,16 @@ runs. Tumult reads no other folder: not `./plugins/`, not
 `~/.tumult/plugins/`, and not `TUMULT_PLUGIN_PATH`. Each run copies the
 plugins it uses to a private folder and runs the steps from that copy.
 
+The copy keeps the checked files from change during the run. It is not a
+sandbox: a plugin script can read any file its user can read.
+
 Some rules for a folder of your own:
 
 - Only you (or root) may change it. `allow-plugin` and each run refuse a
   folder, a file in it or a folder above it that the group or others may
-  write, or that another user owns.
+  write, or that another user owns. With the umask 002 of many systems,
+  new files are group-writable. Fix a folder with:
+  `chmod -R go-w <folder>`.
 - It holds everything its scripts load, such as its own `lib` folder. The
   shared `lib` of the bundled plugins is not there.
 - When two allowed folders hold a plugin of the same name, the first in
