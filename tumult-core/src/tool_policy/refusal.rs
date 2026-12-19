@@ -167,3 +167,75 @@ impl std::fmt::Display for PlanRefusal {
 }
 
 impl std::error::Error for PlanRefusal {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn plan() -> Experiment {
+        crate::engine::parse_experiment(
+            "title: t\nmethod[2]:\n  - name: first\n    activity_type: action\n    provider:\n      \
+             type: process\n      path: \"true\"\n  - name: second\n    activity_type: action\n    \
+             provider:\n      type: process\n      path: \"true\"\nrollbacks[1]:\n  - name: back\n    \
+             activity_type: action\n    provider:\n      type: process\n      path: \"true\"\n",
+        )
+        .unwrap()
+    }
+
+    fn step(at: usize, rule: Rule) -> RefusedStep {
+        RefusedStep {
+            place: Place::Method(at),
+            rule,
+        }
+    }
+
+    #[test]
+    fn the_providers_come_in_the_order_of_the_plan() {
+        let places: Vec<Place> = Place::providers_of(&plan())
+            .into_iter()
+            .map(|(place, _)| place)
+            .collect();
+        assert_eq!(
+            places,
+            [Place::Method(0), Place::Method(1), Place::Rollback(0)]
+        );
+    }
+
+    #[test]
+    fn a_place_is_named_as_the_experiment_names_it_or_by_its_position() {
+        assert_eq!(Place::Method(1).owner_in(&plan()), "activity 'second'");
+        assert_eq!(
+            Place::Method(4).owner_in(&plan()),
+            "the step at method step 5"
+        );
+        assert_eq!(Place::Load.owner_in(&plan()), "the load");
+    }
+
+    #[test]
+    fn one_refused_process_step_says_how_to_allow_it() {
+        let refusal = PlanRefusal::Steps(vec![step(0, Rule::ProcessNotListed)]);
+        assert_eq!(
+            refusal.named_in(&plan()),
+            format!(
+                "1 step is refused by the tool policy:\n  activity 'first': {}\n{HOW_TO_ALLOW}",
+                Rule::ProcessNotListed
+            )
+        );
+    }
+
+    #[test]
+    fn steps_refused_for_another_rule_get_no_way_to_allow() {
+        let expired = Rule::EntryExpired {
+            on: "2026-12-19".into(),
+        };
+        let refusal = PlanRefusal::Steps(vec![step(0, expired.clone()), step(1, expired.clone())]);
+        assert_eq!(
+            refusal.named_in(&plan()),
+            format!(
+                "2 steps are refused by the tool policy:\n  activity 'first': {expired}\n  \
+                 activity 'second': {expired}"
+            )
+        );
+        assert!(refusal.to_string().contains("the step at method step 2"));
+    }
+}

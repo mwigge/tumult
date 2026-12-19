@@ -10,6 +10,7 @@ use std::sync::Arc;
 
 mod analysis_tests;
 mod background_tests;
+mod caller_tests;
 mod controls_tests;
 mod exec_tests;
 mod gameday_tests;

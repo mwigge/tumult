@@ -99,6 +99,17 @@ impl RunnerError {
             | Self::ExperimentCountMismatch { .. } => self.to_string(),
         }
     }
+
+    /// The full text, a tool policy refusal named as the `filled` plan
+    /// names its steps: for the log of a service and the user of the CLI,
+    /// never for a remote caller.
+    #[must_use]
+    pub fn with_values(&self, filled: &crate::types::Experiment) -> String {
+        match self {
+            Self::ToolPolicy(refusal) => refusal.named_in(filled),
+            other => other.to_string(),
+        }
+    }
 }
 
 /// Probe sampling cadence for during-phase and post-phase collection.

@@ -168,3 +168,18 @@ impl EngineError {
         }
     }
 }
+
+#[cfg(test)]
+mod filled_tests {
+    use super::*;
+
+    #[test]
+    fn the_debug_of_a_filled_error_shows_no_value() {
+        let error = EngineError::filled_in(EngineError::UndefinedVars {
+            names: "Q7J9".into(),
+        });
+        let debug = format!("{error:?}");
+        assert!(!debug.contains("Q7J9"), "{debug}");
+        assert!(debug.contains("FilledDetail(..)"), "{debug}");
+    }
+}

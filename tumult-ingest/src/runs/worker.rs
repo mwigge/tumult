@@ -209,7 +209,7 @@ pub(super) async fn process(item: WorkItem, shared: &Shared, factory: &ExecutorF
         }
         Ok(Err(e)) => {
             // The runner judges the plan again before its first step.
-            tracing::info!(target: tumult_core::tool_policy::SERVICE_ONLY, %run_id, reason = %runner_full_text(&e, &experiment), "the run did not start");
+            tracing::info!(target: tumult_core::tool_policy::SERVICE_ONLY, %run_id, reason = %e.with_values(&experiment), "the run did not start");
             let said = format!("runner: {}", e.for_caller(Some(written)));
             record_failure(ingest, &run_id, &said).await;
             return;
@@ -264,15 +264,6 @@ impl Refused {
             caller: text.clone(),
             full: text,
         }
-    }
-}
-
-/// The full text of a runner `error`, with the names of the filled
-/// `experiment`: for the log of the daemon only.
-fn runner_full_text(error: &tumult_core::runner::RunnerError, experiment: &Experiment) -> String {
-    match error {
-        tumult_core::runner::RunnerError::ToolPolicy(refusal) => refusal.named_in(experiment),
-        other => other.to_string(),
     }
 }
 

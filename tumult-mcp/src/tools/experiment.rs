@@ -115,18 +115,6 @@ pub(super) enum Filled {
     Refused(String),
 }
 
-/// The full text of a runner `error`, with the names of the filled
-/// `experiment`: for the log of the server only.
-pub(super) fn runner_full_text(
-    error: &tumult_core::runner::RunnerError,
-    experiment: &tumult_core::types::Experiment,
-) -> String {
-    match error {
-        tumult_core::runner::RunnerError::ToolPolicy(refusal) => refusal.named_in(experiment),
-        other => other.to_string(),
-    }
-}
-
 /// Parameters for [`run_experiment`].
 pub struct RunExperimentRequest<'a> {
     /// Path to the experiment `.toon` file (already resolved/contained).
@@ -396,7 +384,7 @@ pub fn run_experiment(request: RunExperimentRequest<'_>) -> Result<StructuredRep
         tracing::info!(
             name: "mcp.experiment.runner_refused",
             target: tumult_otel::logging::SERVICE_ONLY,
-            { reason = %runner_full_text(&error, &experiment) },
+            { reason = %error.with_values(&experiment) },
             "the run did not start"
         );
         ToolError::Execution(error.for_caller(Some(&written)))
