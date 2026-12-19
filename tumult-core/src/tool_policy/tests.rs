@@ -125,7 +125,7 @@ fn a_process_step_that_differs_from_its_entry_in_any_part_is_refused() {
         process("touch", &["/tmp/y"], &[]),
         process("touch", &["/tmp/x", "/tmp/y"], &[]),
         process("/usr/bin/touch", &["/tmp/x"], &[]),
-        process("touch", &["/tmp/x"], &[("LD_PRELOAD", "x.so")]),
+        process("touch", &["/tmp/x"], &[("TZ", "UTC")]),
     ] {
         assert_eq!(
             judge(&policy, &step),
@@ -133,6 +133,8 @@ fn a_process_step_that_differs_from_its_entry_in_any_part_is_refused() {
             "{step:?}"
         );
     }
+    let loader = process("touch", &["/tmp/x"], &[("LD_PRELOAD", "x.so")]);
+    assert_eq!(judge(&policy, &loader), refused(Rule::StepVariableRefused));
 }
 
 #[test]

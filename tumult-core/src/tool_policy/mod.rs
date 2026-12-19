@@ -14,20 +14,23 @@
 mod file;
 mod judge;
 mod refusal;
+mod sources;
 #[cfg(test)]
 mod tests;
 
 #[cfg(any(test, all(feature = "test-system-policy", debug_assertions)))]
 pub use file::TEST_SYSTEM_POLICY_VARIABLE;
 pub use file::{
-    guard_place, read_policy_bytes, system_policy, AllowedPlugin, AllowedRemote, AllowedStep,
-    PolicyError, PolicyFile, Reader, POLICY_FILE_NAME, POLICY_VARIABLE, SYSTEM_POLICY,
+    guard_place, is_a_variable_name, read_policy_bytes, system_policy, AllowedPlugin,
+    AllowedRemote, AllowedStep, PolicyError, PolicyFile, Reader, POLICY_FILE_NAME, POLICY_VARIABLE,
+    SYSTEM_POLICY,
 };
 pub use judge::{
-    is_a_control_argument, sets_a_control_variable, AdminEntry, Image, PluginSource, Rule,
-    StepFacts, Verdict,
+    is_a_control_argument, sets_a_control_variable, sets_a_refused_variable, AdminEntry, Image,
+    PluginSource, Rule, StepFacts, Verdict,
 };
 pub use refusal::{Place, PlanRefusal, RefusedStep, HOW_TO_ALLOW};
+pub use sources::{SourceRule, HOW_TO_ALLOW_ENV, HOW_TO_ALLOW_SECRET_FOLDER, SECRET_FILE_CAP};
 /// The target of a log event that holds a filled value: it stays in the
 /// log of the service and is never exported.
 pub use tumult_otel::logging::SERVICE_ONLY;
@@ -53,6 +56,43 @@ pub struct ToolPolicyRecord {
     /// the digest of its tree. Empty in a journal written before 3.1.2.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub plugins: Vec<PluginRecord>,
+    /// The name of each variable of the host the run read for its
+    /// configuration and secrets. Never a value.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub host_variables: Vec<String>,
+    /// Each secret file the run read, as the experiment names it. Never its
+    /// text.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub secret_files: Vec<String>,
+    /// The name of each variable of `step_env` that the steps of the run
+    /// got from the process that started them. Never a value.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub step_env: Vec<String>,
+}
+
+/// What a run read of its host for its configuration and secrets: names
+/// only, never a value.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct HostRead {
+    /// The name of each variable it read.
+    pub variables: Vec<String>,
+    /// Each secret file it read, as the experiment names it.
+    pub files: Vec<String>,
+}
+
+impl ToolPolicyRecord {
+    /// `record` with the names of what the run read of its host. A run
+    /// that read nothing keeps `record` as it is.
+    #[must_use]
+    pub fn with_host_read(record: Option<Self>, read: &HostRead) -> Option<Self> {
+        if read.variables.is_empty() && read.files.is_empty() {
+            return record;
+        }
+        let mut record = record.unwrap_or_default();
+        record.host_variables.clone_from(&read.variables);
+        record.secret_files.clone_from(&read.files);
+        Some(record)
+    }
 }
 
 /// One script plugin a run used.
@@ -145,6 +185,24 @@ impl ToolPolicy {
     #[must_use]
     pub fn digest(&self) -> Option<&str> {
         self.source.as_ref().map(|(_, digest)| digest.as_str())
+    }
+
+    /// The variables a step gets from the environment of the process that
+    /// starts it, as the policy file lists them under `step_env`.
+    #[must_use]
+    pub fn step_env(&self) -> &[String] {
+        &self.file.step_env
+    }
+
+    /// The folders of the `PATH` of a step, as the policy file lists them
+    /// under `step_path`; none for the system folders.
+    #[must_use]
+    pub fn step_path(&self) -> Vec<std::path::PathBuf> {
+        self.file
+            .step_path
+            .iter()
+            .map(std::path::PathBuf::from)
+            .collect()
     }
 
     /// Each `allow_plugins` folder of the policy file and the digest it

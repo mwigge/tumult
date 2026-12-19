@@ -68,6 +68,9 @@ pub enum Rule {
     LoadToolNotProvided,
     /// A step that sets a variable or an argument only Tumult sets.
     ControlVariableSet,
+    /// A step that sets `PATH`, a variable the loader or a shell reads
+    /// before the program runs, or a variable of a service of Tumult.
+    StepVariableRefused,
 }
 
 impl std::fmt::Display for Rule {
@@ -98,6 +101,11 @@ impl std::fmt::Display for Rule {
                 "a step may not set TUMULT_CONTROL_EVENT or TUMULT_CONTROL_ACTIVITY, nor pass \
                  the arguments control_event or control_activity; only Tumult sets them, for a \
                  control",
+            ),
+            Self::StepVariableRefused => f.write_str(
+                "a step may not set PATH, a variable the loader or a shell reads first (such as \
+                 LD_PRELOAD, any LD_ or DYLD_ name, BASH_ENV, ENV, IFS or PYTHONPATH), or a \
+                 variable Tumult uses for its own secrets",
             ),
             Self::LoadToolNotProvided => f.write_str(
                 "a load runs only with a load tool that Tumult provides (k6 or oha); see the \
@@ -173,6 +181,12 @@ impl ToolPolicy {
         // judges: a step that sets it is refused, with an entry or not.
         if sets_a_control_variable(provider) {
             return Verdict::refused(Rule::ControlVariableSet);
+        }
+        // The program of a step starts in a small environment: its own env
+        // may not steer the loader, the shell or the PATH, with an entry or
+        // not.
+        if sets_a_refused_variable(provider) {
+            return Verdict::refused(Rule::StepVariableRefused);
         }
         match provider {
             Provider::Process {
@@ -310,6 +324,18 @@ pub fn is_a_control_argument(key: &str) -> bool {
     CONTROL_ARGUMENTS
         .iter()
         .any(|name| name.to_uppercase() == upper)
+}
+
+/// Whether `provider` sets, in the environment of a `process` step, a
+/// variable no step may set: see
+/// [`crate::spawn::environment::a_step_may_set`].
+#[must_use]
+pub fn sets_a_refused_variable(provider: &Provider) -> bool {
+    let Provider::Process { env, .. } = provider else {
+        return false;
+    };
+    env.keys()
+        .any(|name| !crate::spawn::environment::a_step_may_set(name))
 }
 
 /// Whether `env` names a variable that only Tumult sets.

@@ -150,9 +150,24 @@ pub struct PolicyFile {
     /// Hosts that an HTTP step may call. Read and kept; no step uses it yet.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub http_hosts: Vec<String>,
-    /// Where a step may read a secret. Read and kept; no step uses it yet.
+    /// The folders from which a service reads a secret of type file, each
+    /// from the root. A CLI reads the files of its user.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub secret_sources: Vec<String>,
+    /// The variables of its own environment that a service reads for a
+    /// configuration or a secret of type env, by their exact names. A CLI
+    /// reads the environment of its user.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub env_names: Vec<String>,
+    /// The variables that a step gets from the environment of the process
+    /// that starts it, by their exact names, such as `DOCKER_HOST`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub step_env: Vec<String>,
+    /// The folders, from the root, of the `PATH` a step gets, in place of
+    /// the system folders. A folder that is not there, or that its group or
+    /// others may write, is left out. An experiment never names one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub step_path: Vec<String>,
 }
 
 /// One `process` step that the admin allows: the whole command.
@@ -421,6 +436,33 @@ impl PolicyFile {
                 return Err("an allow_remote entry needs a host and a command".into());
             }
         }
+        if let Some(folder) = self
+            .step_path
+            .iter()
+            .find(|folder| !Path::new(folder).is_absolute())
+        {
+            return Err(format!(
+                "the folder {folder} of step_path is not an absolute path; step_path names each \
+                 folder from the root"
+            ));
+        }
+        if let Some(folder) = self
+            .secret_sources
+            .iter()
+            .find(|folder| !Path::new(folder).is_absolute())
+        {
+            return Err(format!(
+                "the secret folder {folder} is not an absolute path; secret_sources names each \
+                 folder from the root"
+            ));
+        }
+        for name in self.env_names.iter().chain(&self.step_env) {
+            if !is_a_variable_name(name) {
+                return Err(format!(
+                    "`{name}` in env_names or step_env is not the exact name of a variable"
+                ));
+            }
+        }
         for plugin in &self.allow_plugins {
             let digest = &plugin.tree_sha256;
             if digest.len() != 64 || !digest.bytes().all(|b| b.is_ascii_hexdigit()) {
@@ -432,6 +474,17 @@ impl PolicyFile {
         }
         Ok(())
     }
+}
+
+/// Whether `name` is the name of a variable: `[A-Za-z_][A-Za-z0-9_]*`. A
+/// pattern is not a name.
+#[must_use]
+pub fn is_a_variable_name(name: &str) -> bool {
+    let mut chars = name.chars();
+    chars
+        .next()
+        .is_some_and(|first| first.is_ascii_alphabetic() || first == '_')
+        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
 /// The date of an `expires` value.
@@ -629,7 +682,7 @@ pub(super) fn guard_folders(path: &Path, reader: u32, missing: Missing) -> Resul
 
 /// The user that reads the policy file.
 #[cfg(unix)]
-fn reader_uid() -> u32 {
+pub(super) fn reader_uid() -> u32 {
     // SAFETY: geteuid has no preconditions and can not fail.
     unsafe { libc::geteuid() }
 }
@@ -653,7 +706,7 @@ pub(super) fn folder_mode_may_hold(mode: u32, nearest: bool) -> bool {
 
 /// Whether the group or everyone may write the file. Windows has no mode
 /// bits; the access list of the folder guards the file there.
-fn writable_by_others(metadata: &std::fs::Metadata) -> bool {
+pub(super) fn writable_by_others(metadata: &std::fs::Metadata) -> bool {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
