@@ -443,9 +443,11 @@ tumult tools allow-step experiment.toon restart-worker --reason "the worker has 
 A run that uses an entry warns in its log, and the journal records the
 digest of the policy file.
 
-A policy file is taken only when root or the user that reads it owns it,
-and no one else may write it or its folder. `allow-step` keeps the mode and
-the owner of a file it writes again.
+A policy file is taken only when it is a regular file, root or the user
+that reads it owns it and each folder on the way to it, and no one else may
+write them. `allow-step` reads the file with the same checks, writes it under
+a lock beside it (`tools.toon.lock`), and keeps the mode and the owner of a
+file it writes again.
 
 ## tumult recommend
 
