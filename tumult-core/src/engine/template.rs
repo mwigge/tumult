@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use crate::types::{Experiment, Provider};
 
 use super::duplicate_keys::first_duplicate;
+use super::validation::validate_experiment;
 use super::EngineError;
 
 /// Parse an experiment from a TOON string.
@@ -81,7 +82,16 @@ where
     let toon = toon_format::encode_default(experiment)
         .map_err(|e| EngineError::ParseError(e.to_string()))?;
     let substituted = substitute_vars(&toon, vars, config, secrets)?;
-    toon_format::decode_default(&substituted).map_err(|e| EngineError::ParseError(e.to_string()))
+    // A value could come back in the error of the decoder: it is named by
+    // its placeholder.
+    toon_format::decode_default(&substituted).map_err(|e| {
+        without_values(
+            EngineError::ParseError(e.to_string()),
+            vars,
+            config,
+            secrets,
+        )
+    })
 }
 
 /// Fill in `experiment` as a run does: with [`apply_template_vars`] when
@@ -107,6 +117,69 @@ where
         return Ok(experiment);
     }
     apply_template_vars(&experiment, vars, config, secrets)
+}
+
+/// Check the filled `experiment` as [`validate_experiment`] does, with
+/// the values it was filled in with: `vars`, `config` and `secrets`, as
+/// [`apply_template_vars`] takes them. An error never holds one of these
+/// values: each is named by its placeholder.
+///
+/// # Errors
+///
+/// The error of the checks; [`EngineError::FilledIn`] when it held a
+/// value.
+pub fn validate_filled<S, S1, S2>(
+    experiment: &Experiment,
+    vars: &HashMap<String, String, S>,
+    config: &HashMap<String, String, S1>,
+    secrets: &HashMap<String, String, S2>,
+) -> Result<(), EngineError>
+where
+    S: ::std::hash::BuildHasher,
+    S1: ::std::hash::BuildHasher,
+    S2: ::std::hash::BuildHasher,
+{
+    validate_experiment(experiment).map_err(|error| without_values(error, vars, config, secrets))
+}
+
+/// `error`, or when its text holds a value of `vars`, `config` or
+/// `secrets`, the same text with each such value named by its placeholder.
+fn without_values<S, S1, S2>(
+    error: EngineError,
+    vars: &HashMap<String, String, S>,
+    config: &HashMap<String, String, S1>,
+    secrets: &HashMap<String, String, S2>,
+) -> EngineError
+where
+    S: ::std::hash::BuildHasher,
+    S1: ::std::hash::BuildHasher,
+    S2: ::std::hash::BuildHasher,
+{
+    let mut filled: Vec<(&str, String)> = vars
+        .iter()
+        .map(|(key, value)| (value.as_str(), format!("${{{key}}}")))
+        .chain(
+            config
+                .iter()
+                .map(|(key, value)| (value.as_str(), format!("${{config.{key}}}"))),
+        )
+        .chain(
+            secrets
+                .iter()
+                .map(|(key, value)| (value.as_str(), format!("${{secrets.{key}}}"))),
+        )
+        .filter(|(value, _)| !value.is_empty())
+        .collect();
+    let text = error.to_string();
+    if !filled.iter().any(|(value, _)| text.contains(value)) {
+        return error;
+    }
+    // The longest first: a value that holds another is named whole.
+    filled.sort_by_key(|(value, _)| std::cmp::Reverse(value.len()));
+    let reason = filled
+        .iter()
+        .fold(text, |text, (value, name)| text.replace(value, name));
+    EngineError::FilledIn { reason }
 }
 
 /// Substitute `${key}` placeholders in `text` using `vars` plus the
@@ -632,5 +705,100 @@ mod tests {
         assert_eq!(by_var.title, "Deploy prod");
         assert_eq!(by_config.title, "Deploy eu");
         assert!(by_secret.is_err(), "{by_secret:?}");
+    }
+
+    // ── a filled value in an error ────────────────────────────
+
+    /// An experiment with one step; `field` is one of its lines, put in
+    /// place of the line of the same name.
+    fn one_step_with(line: &str) -> String {
+        let lines = [
+            "title: t",
+            "version: v1",
+            "method[1]:",
+            "  - name: step",
+            "    activity_type: action",
+            "    pause_before_s: 1",
+            "    provider:",
+            "      type: native",
+            "      plugin: tumult-http",
+            "      function: get",
+            "    tolerance:",
+            "      type: regex",
+            "      pattern: ok",
+            "rollbacks[0]:",
+        ];
+        let key = line.trim_start().split(':').next().unwrap_or_default();
+        lines
+            .iter()
+            .map(|written| {
+                if written.trim_start().split(':').next() == Some(key) {
+                    let indent = &written[..written.len() - written.trim_start().len()];
+                    format!("{indent}{}", line.trim_start())
+                } else {
+                    (*written).to_string()
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+            + "\n"
+    }
+
+    /// A value that comes from a secret or from the environment never
+    /// comes back in an error: not of the parse, not of the fill, not of
+    /// the checks of the filled experiment. A field of a fixed set
+    /// (`activity_type`, a number) takes no placeholder at all; a text
+    /// field whose value is then checked (`version`, a regex) is named
+    /// by its placeholder.
+    #[test]
+    fn a_filled_value_comes_back_in_no_error() {
+        const VALUE: &str = "([value-of-the-operator";
+        let secrets = HashMap::from([("vault.token".to_string(), VALUE.to_string())]);
+        let config = HashMap::from([("zone".to_string(), VALUE.to_string())]);
+        let none: HashMap<String, String> = HashMap::new();
+        for placeholder in ["${secrets.vault.token}", "${config.zone}"] {
+            for line in [
+                format!("    activity_type: \"{placeholder}\""),
+                format!("    pause_before_s: \"{placeholder}\""),
+                format!("version: \"{placeholder}\""),
+                format!("      pattern: \"{placeholder}\""),
+            ] {
+                let error = parse_experiment(&one_step_with(&line))
+                    .and_then(|written| apply_template_vars(&written, &none, &config, &secrets))
+                    .and_then(|filled| {
+                        validate_filled(&filled, &none, &config, &secrets).map(|()| filled)
+                    })
+                    .expect_err(&line);
+
+                let said = error.to_string();
+                assert!(!said.contains(VALUE), "{line}: {said}");
+                assert!(!format!("{error:?}").contains(VALUE), "{line}: {error:?}");
+            }
+        }
+    }
+
+    /// The checks of a filled experiment name the placeholder in place of
+    /// the value, and say the same as before for a value written in the
+    /// file.
+    #[test]
+    fn the_checks_of_a_filled_experiment_name_the_placeholder() {
+        let config = HashMap::from([("pattern".to_string(), "([".to_string())]);
+        let none: HashMap<String, String> = HashMap::new();
+        let written =
+            parse_experiment(&one_step_with("      pattern: \"${config.pattern}\"")).unwrap();
+        let filled = apply_template_vars(&written, &none, &config, &none).unwrap();
+
+        let said = validate_filled(&filled, &none, &config, &none)
+            .unwrap_err()
+            .to_string();
+
+        assert!(said.contains("${config.pattern}"), "{said}");
+        let plain = parse_experiment(&one_step_with("      pattern: \"([\"")).unwrap();
+        assert_eq!(
+            validate_filled(&plain, &none, &none, &none)
+                .unwrap_err()
+                .to_string(),
+            validate_experiment(&plain).unwrap_err().to_string()
+        );
     }
 }

@@ -5,7 +5,6 @@ use anyhow::{bail, Context, Result};
 use tumult_core::controls::{ControlHandler, ControlRegistry, LifecycleEvent, ProviderControl};
 use tumult_core::engine::{
     build_config_env, build_secret_env, fill_in, flatten_secrets, resolve_config, resolve_secrets,
-    validate_experiment,
 };
 use tumult_core::execution::RollbackStrategy;
 use tumult_core::journal::{encode_journal, ExistingJournal, JournalError, JournalOutput};
@@ -170,7 +169,7 @@ pub async fn cmd_run_with_baseline_mode<S: ::std::hash::BuildHasher>(
     let experiment = fill_in(experiment, &vars, &config, &secrets_flat)
         .with_context(|| "failed to apply template variables to experiment")?;
     // The values filled in must hold as well.
-    validate_filled_in(&experiment)?;
+    validate_filled_in(&experiment, &vars, &config, &secrets_flat)?;
     // The tool policy judges the plan as it runs: every step, the rollbacks
     // among them, before the first one.
     let admin = super::clear_plan(&experiment, &policy)?;
@@ -323,9 +322,14 @@ pub async fn cmd_run_with_baseline_mode<S: ::std::hash::BuildHasher>(
 /// Checks the experiment again with its placeholders filled in. The first
 /// check logged its warnings, such as `recovery.window.shorter_than_rto`;
 /// this one keeps them to itself, so each warning is said once.
-pub(super) fn validate_filled_in(experiment: &Experiment) -> Result<()> {
+pub(super) fn validate_filled_in<S: std::hash::BuildHasher>(
+    experiment: &Experiment,
+    vars: &std::collections::HashMap<String, String, S>,
+    config: &std::collections::HashMap<String, String>,
+    secrets: &std::collections::HashMap<String, String>,
+) -> Result<()> {
     tracing::subscriber::with_default(tracing::subscriber::NoSubscriber::default(), || {
-        validate_experiment(experiment)
+        tumult_core::engine::validate_filled(experiment, vars, config, secrets)
     })?;
     Ok(())
 }

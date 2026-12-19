@@ -187,7 +187,7 @@ pub async fn cmd_gameday_run(
                 || format!("failed to apply template variables: {}", exp_path.display()),
             )?
         };
-        super::run::validate_filled_in(&experiment)
+        super::run::validate_filled_in(&experiment, &no_vars, &config, &secrets_flat)
             .with_context(|| format!("invalid experiment: {}", exp_path.display()))?;
         // The tool policy judges each plan as it runs, before the first
         // experiment of the day.

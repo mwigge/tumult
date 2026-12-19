@@ -14,7 +14,8 @@ pub use config::{
 };
 pub use error::EngineError;
 pub use template::{
-    apply_template_vars, apply_vars, fill_in, parse_experiment, validate_placeholders,
+    apply_template_vars, apply_vars, fill_in, parse_experiment, validate_filled,
+    validate_placeholders,
 };
 pub(crate) use tolerance::reading;
 pub use tolerance::{conclude, determine_status, evaluate_tolerance, Conclusion, RunFacts};

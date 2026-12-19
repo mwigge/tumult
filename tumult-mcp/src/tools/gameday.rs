@@ -204,7 +204,7 @@ pub fn gameday_run(
     use tumult_core::controls::{ControlRegistry, ProviderControl};
     use tumult_core::engine::{
         apply_template_vars, build_config_env, build_secret_env, flatten_secrets, parse_experiment,
-        resolve_config, resolve_secrets, validate_experiment,
+        resolve_config, resolve_secrets, validate_filled,
     };
     use tumult_core::journal::{ExistingJournal, JournalOutput};
     use tumult_core::runner::{run_gameday_with_wiring, ExperimentWiring, RunConfig};
@@ -274,7 +274,13 @@ pub fn gameday_run(
                 ))
             })?
         };
-        validate_experiment(&experiment).map_err(|e| {
+        validate_filled(
+            &experiment,
+            &std::collections::HashMap::new(),
+            &config,
+            &secrets_flat,
+        )
+        .map_err(|e| {
             ToolError::Validation(format!("invalid experiment {}: {e}", exp_path.display()))
         })?;
         // Each SLO an objective names must be in a file of slo_paths.

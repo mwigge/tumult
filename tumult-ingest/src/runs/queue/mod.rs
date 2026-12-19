@@ -197,7 +197,7 @@ pub(super) fn prepare_definition(
 ) -> Result<(Experiment, HashMap<String, String>), String> {
     use tumult_core::engine::{
         apply_template_vars, build_config_env, build_secret_env, flatten_secrets, resolve_secrets,
-        validate_experiment,
+        validate_filled,
     };
     let experiment = definition.clone();
     let secrets = resolve_secrets(&experiment.secrets).map_err(|e| format!("secrets: {e}"))?;
@@ -208,7 +208,8 @@ pub(super) fn prepare_definition(
         apply_template_vars(&experiment, vars, config, &secrets_flat)
             .map_err(|e| format!("template: {e}"))?
     };
-    validate_experiment(&experiment).map_err(|e| format!("validate: {e}"))?;
+    validate_filled(&experiment, vars, config, &secrets_flat)
+        .map_err(|e| format!("validate: {e}"))?;
     let (config_env, skipped_config) = build_config_env(config);
     let (secret_env, skipped_secrets) = build_secret_env(&secrets_flat);
     for key in skipped_config {

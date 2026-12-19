@@ -86,6 +86,10 @@ pub enum EngineError {
     /// The load profile cannot be turned into a plan (see `reason`).
     #[error("load profile is invalid: {reason}")]
     LoadProfileInvalid { reason: String },
+    /// The filled experiment is not valid. `reason` names each value that
+    /// was filled in by its placeholder, never by the value.
+    #[error("the experiment, its values filled in, is not valid: {reason}")]
+    FilledIn { reason: String },
     /// The experiment template references variables that were never defined.
     #[error("experiment template references undefined variables: {names}")]
     UndefinedVars { names: String },

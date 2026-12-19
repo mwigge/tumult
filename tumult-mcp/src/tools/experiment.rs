@@ -216,7 +216,7 @@ pub fn run_experiment(request: RunExperimentRequest<'_>) -> Result<StructuredRep
     use tumult_core::controls::{ControlRegistry, ProviderControl};
     use tumult_core::engine::{
         apply_template_vars, build_config_env, build_secret_env, flatten_secrets, parse_experiment,
-        resolve_config, resolve_secrets, validate_experiment,
+        resolve_config, resolve_secrets, validate_filled,
     };
     use tumult_core::journal::{encode_journal, ExistingJournal, JournalOutput};
     use tumult_core::runner::{run_experiment as run, ActivityExecutor, RunConfig};
@@ -254,7 +254,13 @@ pub fn run_experiment(request: RunExperimentRequest<'_>) -> Result<StructuredRep
         )
         .map_err(|e| ToolError::Validation(format!("failed to apply template variables: {e}")))?
     };
-    validate_experiment(&experiment).map_err(|e| ToolError::Validation(e.to_string()))?;
+    validate_filled(
+        &experiment,
+        &std::collections::HashMap::new(),
+        &config,
+        &secrets_flat,
+    )
+    .map_err(|e| ToolError::Validation(e.to_string()))?;
     // Each SLO an objective names must be in a file of slo_paths.
     let slos = read_slos(request.slo_paths)?;
     check_slos(&experiment, &slos).map_err(ToolError::Validation)?;
@@ -534,6 +540,57 @@ objective:
         )
         .unwrap();
         path.to_str().unwrap().to_string()
+    }
+
+    /// A value from a secret or from the environment of the server never
+    /// comes back to the caller in an error: not from the parse, not from
+    /// the fill, not from the checks of the filled experiment.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn run_gives_the_caller_no_value_of_the_server_in_an_error() {
+        const VALUE: &str = "([value-of-the-server";
+        let dir = TempDir::new().unwrap();
+        let secret = dir.path().join("token");
+        std::fs::write(&secret, VALUE).unwrap();
+        let mut env = tumult_test_utils::EnvGuard::lock();
+        env.set("MCP_LAB_ZONE", VALUE);
+        let sources = format!(
+            "configuration:\n  zone:\n    type: env\n    key: MCP_LAB_ZONE\nsecrets:\n  \
+             vault:\n    token:\n      type: file\n      path: {}\n",
+            secret.display()
+        );
+        let path = dir.path().join("valued.toon");
+        let journal_path = dir.path().join("journal.toon");
+        for placeholder in ["${secrets.vault.token}", "${config.zone}"] {
+            for (version, kind, pattern) in [
+                (placeholder, "action", "ok"),
+                ("v1", placeholder, "ok"),
+                ("v1", "probe", placeholder),
+            ] {
+                std::fs::write(
+                    &path,
+                    format!(
+                        "title: valued\nversion: \"{version}\"\n{sources}method[1]:\n  - name: a\n    \
+                         activity_type: \"{kind}\"\n    provider:\n      type: native\n      \
+                         plugin: tumult-http\n      function: get\n    tolerance:\n      type: \
+                         regex\n      pattern: \"{pattern}\"\nrollbacks[0]:\n"
+                    ),
+                )
+                .unwrap();
+
+                let err = run_experiment(run_request(
+                    path.to_str().unwrap(),
+                    "on-deviation",
+                    &journal_path,
+                    "unused",
+                    true,
+                    "json",
+                ))
+                .unwrap_err();
+
+                let said = err.to_string();
+                assert!(!said.contains(VALUE), "{version} {kind} {pattern}: {said}");
+            }
+        }
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

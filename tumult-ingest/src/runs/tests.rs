@@ -917,6 +917,38 @@ method[1]:
     assert!(err.contains("svc"), "{err}");
 }
 
+/// A value from a secret, from the environment of the daemon or from a
+/// var of the caller never comes back in the error of a run the API
+/// prepares.
+#[test]
+fn prepare_run_gives_no_filled_value_in_its_error() {
+    const VALUE: &str = "([value-of-the-daemon";
+    let mut env = EnvGuard::lock();
+    env.set("INGEST_LAB_ZONE", VALUE);
+    env.set("INGEST_LAB_TOKEN", VALUE);
+    let sources = "configuration:\n  zone:\n    type: env\n    key: INGEST_LAB_ZONE\nsecrets:\n  \
+                   vault:\n    token:\n      type: env\n      key: INGEST_LAB_TOKEN\n";
+    let vars = HashMap::from([("svc".to_string(), VALUE.to_string())]);
+    for placeholder in ["${secrets.vault.token}", "${config.zone}", "${svc}"] {
+        for (version, kind, pattern) in [
+            (placeholder, "action", "ok"),
+            ("v1", placeholder, "ok"),
+            ("v1", "probe", placeholder),
+        ] {
+            let toon = format!(
+                "title: valued\nversion: \"{version}\"\n{sources}method[1]:\n  - name: a\n    \
+                 activity_type: \"{kind}\"\n    provider:\n      type: native\n      plugin: \
+                 test\n      function: noop\n    tolerance:\n      type: regex\n      pattern: \
+                 \"{pattern}\"\n"
+            );
+
+            let err = prepare_run(&toon, &vars).unwrap_err();
+
+            assert!(!err.contains(VALUE), "{version} {kind} {pattern}: {err}");
+        }
+    }
+}
+
 #[test]
 fn run_queue_config_reads_env_with_fallbacks() {
     let mut env = EnvGuard::lock();
