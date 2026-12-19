@@ -276,7 +276,7 @@ fn a_game_day_that_stops_early_fails_and_names_the_experiment_and_why() {
     assert_eq!(stop.position, 3);
     assert_eq!(stop.experiment, std::path::Path::new("slo-run.toon"));
     assert!(
-        stop.reason.contains("names the SLO payments-availability"),
+        stop.reason == "objective 1 names an SLO the run has no SLO of",
         "{}",
         stop.reason
     );
@@ -292,6 +292,57 @@ fn a_game_day_that_stops_early_fails_and_names_the_experiment_and_why() {
             stop.reason
         )
     );
+}
+
+/// A filled value in the title of the experiment that stops the day, or in
+/// the error, stays in the log of the service. The day stores the words a
+/// caller may read, and no exported event holds the value.
+#[test]
+fn a_game_day_that_stops_keeps_a_filled_value_in_the_log_of_the_service() {
+    const SERVER: &str = "Q7J9VZK3W8";
+    let (mut gameday, mut experiments) = gameday_whose_third_experiment_cannot_run();
+    for declared in &mut gameday.experiments {
+        declared.compliance_maps.clear();
+    }
+    experiments[2].title = format!("title-{SERVER}");
+    experiments[2].nfr[0].slo = Some(format!("slo-{SERVER}"));
+    let executor: Arc<dyn ActivityExecutor> = Arc::new(MockExecutor::always_succeed());
+    let capture = tumult_otel::logging::testing::ExportCapture::start(
+        &tumult_otel::logging::LogOptions::new("tumult"),
+    );
+
+    let journal = run_gameday(
+        &gameday,
+        &experiments,
+        &executor,
+        &Arc::new(ControlRegistry::new()),
+        &default_config(),
+    )
+    .expect("the game day keeps the runs that ended");
+
+    let stop = journal.stopped.as_ref().expect("the day says it stopped");
+    assert_eq!(
+        stop.reason,
+        "objective 1 names an SLO the run has no SLO of"
+    );
+    let local = capture.local();
+    let holding: Vec<_> = local
+        .events
+        .iter()
+        .filter(|event| event.to_string().contains(SERVER))
+        .collect();
+    assert!(!holding.is_empty(), "the service log keeps the full text");
+    for event in holding {
+        assert_eq!(
+            event["target"],
+            crate::tool_policy::SERVICE_ONLY,
+            "{event}"
+        );
+    }
+    for exported in capture.exported() {
+        assert_ne!(exported.target, crate::tool_policy::SERVICE_ONLY);
+        assert!(!exported.body.unwrap_or_default().contains(SERVER));
+    }
 }
 
 #[test]
