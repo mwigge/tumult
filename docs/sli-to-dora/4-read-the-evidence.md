@@ -58,7 +58,7 @@ is met. It shows what a fault costs.
 
 Below the panel, a run that names an SLO also reads each outage it saw
 against RTS 2024/1772. See
-[Read an outage against RTS 2024/1772](../guides/slis-and-slos.md#read-an-outage-against-rts-20241772).
+[Read an outage against RTS 2024/1772](../guides/slo-rts-outage.md).
 
 ## Check an SLO yourself
 
@@ -73,7 +73,7 @@ It prints the attainment, the budget left, the burn rate, the test advice
 of this run alone and the alerts. It exits `0` when the run meets the
 target, `1` when it misses it, and `4` when the run has no sample to
 judge. More in
-[Check an SLO against a run](../guides/slis-and-slos.md#check-an-slo-against-a-run).
+[Check an SLO against a run](../guides/slo-in-a-run.md#check-an-slo-against-a-run).
 
 ## In the lab
 
@@ -89,7 +89,7 @@ the output of tumult slo check in a terminal. -->
 - The report of a run has a section "SLO budget", the same as the panel.
   See [tumult report](../guides/cli-reference.md#tumult-report).
 - The fields of `slo_impacts` in the journal are in
-  [What the run cost the SLO](../guides/slis-and-slos.md#what-the-run-cost-the-slo).
+  [What the run cost the SLO](../guides/slo-in-a-run.md#what-the-run-cost-the-slo).
 
 ## What next
 

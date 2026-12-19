@@ -3,113 +3,51 @@ title: SLIs and SLOs
 parent: Run experiments
 grand_parent: Guides
 nav_order: 3.5
+has_children: true
 summary: "Find the numbers users feel, set targets for them, and read an outage against DORA"
 ---
 
 # SLIs and SLOs
 
 An SLI (service level indicator) measures how a service behaves for its
-users. An SLO (service level objective) is a target for an SLI over a time
-window. This page is the reference: the words, the rules and the SLO
-file. To walk the path one step a page, from an SLI to the files for DORA,
-follow [From SLI to DORA](../sli-to-dora/index.md).
+users. An SLO (service level objective) is a target for that SLI over a
+window of days. This part of the guide is the reference: the data, the
+rules and the numbers. To walk the path one step a page, follow
+[From SLI to DORA](../sli-to-dora/index.md).
 
-```mermaid
-flowchart LR
-    accTitle: From a user journey to an action
-    accDescr: Pick a journey users care about. Measure it as an SLI, the good events over the valid events. Set an SLO, a target over a window. What the target leaves is the error budget. Burn-rate alerts watch how fast the budget goes and tell the team when to act.
-    journey[A journey users care about] --> sli[SLI: good events over valid events]
-    sli --> slo[SLO: a target over a window]
-    slo --> budget[Error budget: what the target leaves]
-    budget --> alerts[Burn-rate alerts]
-    alerts --> act[Act: page, ticket, or slow down changes]
-```
+## The data of an SLO
+
+![The data of an SLO: the SLO file is saved as a version in slo_definitions. The day job counts the telemetry of each day into slo_daily. The window sums give the attainment, the budget and the burn rate, and the test advice. A run that names the SLO stores what it cost in run_slo_impacts, which the DORA evidence cites](../images/3.0/diagrams/model-slo.svg)
+
+| Thing | Where it lives | One row or entry is | Read more |
+|---|---|---|---|
+| SLO file | YAML file, or the JSON of `POST /api/slos` | One SLO | [Write and activate an SLO](slo-define.md#the-slo-file) |
+| `slo_definitions` | Lake table | One version of one SLO | [Write and activate an SLO](slo-define.md#the-tables-of-an-slo) |
+| `slo_daily` | Lake table | The good and valid events of one SLO version on one UTC day | [How an SLO is counted](slo-counting.md) |
+| Test advice | Worked out on each read, never stored for an SLO | A band (room, care, protect, freeze) and a reason | [Read the test advice](slo-test-advice.md) |
+| `slo_impacts` | Journal of a run | What the run cost one SLO | [Use an SLO in a run](slo-in-a-run.md#what-the-run-cost-the-slo) |
+| `run_slo_impacts` | Lake table | The same, one row a run and SLO | [Use an SLO in a run](slo-in-a-run.md#what-the-run-cost-the-slo) |
+| `nfr_verdicts.slo_id` | Lake column | The SLO an objective of a run names | [Objectives](objectives.md) |
 
 ## The words
 
-| Word | What it is | Example |
+| Word | What it is | Example (the demo SLO `api-worker-jobs-availability`) |
 |---|---|---|
-| SLI | Good events divided by valid events, from 0 to 100 % | Requests to `GET /orders` that did not fail, of all requests to it |
+| SLI | Good events divided by valid events, from 0 to 100 % | Requests to `/jobs` that did not fail, of all requests to `/jobs` |
 | SLO | A target for an SLI over a rolling window | 99.5 % over 28 days |
-| Error budget | The share of events that may be bad: 100 % minus the target | 0.5 % of the requests in 28 days |
-| Burn rate | How fast the budget goes, compared with the speed the target allows | At 1, the budget lasts exactly one window |
-| SLA | A promise to a customer, with a penalty | Keep the SLO stricter than the SLA |
+| Error budget | The bad events the target allows: 100 % minus the target | 0.5 % of the requests in the window |
+| Burn rate | How fast the budget goes, compared with the speed the target allows | 0.67 on the last day: the budget lasts longer than the window |
+| Test advice | How hard you may test the SLO now | `care` |
+| SLA | A promise to a customer, with a penalty. Tumult does not keep it | Keep the SLO stricter than the SLA |
 
-## Find the SLIs
-
-How to find the SLI your users feel is step 1 of the series:
-[1. Pick an SLI](../sli-to-dora/1-pick-an-sli.md).
-
-Three methods help you find candidates:
-
-| Method | What it lists | Use it for |
-|---|---|---|
-| Four golden signals | Latency, traffic, errors and saturation | A first look at any service |
-| RED | Rate, errors and duration of each request-driven service | SLIs: errors give availability, duration gives latency |
-| USE | Utilisation, saturation and errors of each resource, such as CPU, disk or a pool | Finding the cause. Not SLIs: users do not feel a busy CPU, they feel a slow answer |
-
-In OpenTelemetry, one request is one entry span of the service (span kind
-`server`). The attribute `http.route` names the operation and
-`http.response.status_code` gives the result. The histogram
-`http.server.request.duration` counts the same requests. See
-[Send telemetry](send-telemetry.md) to bring them into Tumult.
-
-For storage, test durability with a DR run that measures the data lost, see
-[Measure the RPO](objectives.md#measure-the-rpo).
-
-## Let Tumult propose SLIs
-
-`tumult slo suggest` and `GET /api/slo/suggest` (a viewer may) read the
-telemetry Tumult holds and propose an availability SLI and a latency SLI
-for the busiest operations of each service. Tumult stores nothing. How to
-ask, on the command line or on the page **New SLO**, is in
-[1. Pick an SLI](../sli-to-dora/1-pick-an-sli.md).
-
-With `--json`, each proposal also has its SLO in the `slo` field, in the
-shape of the SLO file. The rules:
-
-| Step | Rule |
-|---|---|
-| Events | The entry spans of each service: spans of kind `server` or `consumer`. On a day when a service sent neither, its root spans count instead, but not the root of a Tumult run. A service that sends the histogram `http.server.request.duration` with an `http.route` is read from the histogram instead |
-| Operations | The `http.route` of a span or point, else the span name. Each service and environment is proposed apart |
-| Health checks | Left out: an operation with the word `health`, `healthz`, `healthcheck`, `livez`, `readyz`, `liveness`, `readiness` or `ping` in it, in any case |
-| Busiest | The operations with the most events, until they carry 90 % of the events of the service |
-| Availability | Good: the span status is not an error, and the HTTP status, when set, is below 500. A 404 is the fault of the client, so it is good |
-| Latency | Good: the request took at most a threshold. The threshold is the 95th percentile rounded up to 100, 200, 250, 300 or 500 ms, 1, 2, 2.5, 3 or 5 s, and so on up to 50 s. For a histogram it is the bound of a bucket. Above 50 s, or above the last bucket, there is no latency SLI |
-| Target | The SLI of each UTC day. Take the day at the 10th percentile and round it down to 99.9 %, 99.5 % or 99 %, else to a whole percent. Below 1 % there is no SLI |
-| Window | 28 days, with no alert yet. Add the alerts when you review it |
-| Notes | `few_days` when the events cover fewer than 7 days, `few_events` when there are fewer than 1,000. Check the target again later |
-
-The events of a proposal are counted the way the daemon counts the days of
-a saved SLO, so the numbers do not change when you save it. Spans and
-histogram points that name an environment are proposed in that
-environment. A caller with environment scopes gets the proposals of its own
-environments only.
-
-Tumult keeps the `service.name` of a metric point from version 3.0.10 on.
-Points stored before name no service, so the proposer reads the spans of
-that time.
-
-## Pick a target and a window
-
-How to pick a target and a window, with the error budget each target
-gives, is step 2 of the series:
-[2. Set an SLO and its budget](../sli-to-dora/2-set-an-slo.md).
-
-## Spend the error budget
-
-The budget is there to be used: for releases, maintenance and tests. A
-chaos experiment spends budget on purpose. Keep its blast radius small,
-and stop it when the service suffers too much, with a
-[guard](experiment-format.md#guards-and-controls). The test advice says
-how hard you may test now: see [Test advice](#test-advice).
+![The SLOs page of the demo: three SLOs of api-worker with their attainment, budget left, burn rate of the last day and test advice](../images/3.0/screenshots/slos.png)
 
 ## Alert on the burn rate
 
-The burn rate is the error share seen divided by the budget (1 minus the
-target). An alert fires when the burn rate is above its limit over both of
+An alert fires when the burn rate is at or above its limit over both of
 its windows. The long window shows the problem is real. The short window
-shows it is still going on.
+shows it is still going on. These are the alerts of the Google SRE
+workbook, for a 30-day window:
 
 | Alert | Budget used | Long window | Short window | Burn rate |
 |---|---|---|---|---|
@@ -117,548 +55,30 @@ shows it is still going on.
 | Page | 5 % | 6 h | 30 min | 6 |
 | Ticket | 10 % | 3 days | 6 h | 1 |
 
-These rates are for a 30-day window. For another window, the burn rate is
-the budget used times the SLO window, divided by the long window.
+For another window, the burn rate is the budget used times the SLO window,
+divided by the long window. The rate sets how soon you know:
 
-The rate sets how soon you know. At 99.9 %, a full outage burns at 1,000 and
-pages in about 1 minute. When 2 % of the requests fail, it burns at 20 and
-pages after about 43 minutes.
+| SLO | What goes wrong | Burn rate | The page alert (14.4 over 1 h) fires after |
+|---|---|---|---|
+| 99.9 % | Every request fails | 1,000 | 52 s |
+| 99.9 % | 2 % of the requests fail | 20 | 43 min |
+| 99.5 % | 1 % of the requests fail | 2 | never: 2 is under 14.4. The ticket fires |
 
-Burn-rate alerts are the alert thresholds of DORA Art. 10(2) and the early
-warning indicators of Art. 17(3)(a). The [DORA score](dora-score.md#slo-rows-and-pillar-s)
+Burn rate alerts are the alert thresholds of DORA Art. 10(2) and the early
+warning indicators of Art. 17(3)(a). The [DORA score](dora-slo-rows.md#slo-rows-and-pillar-s)
 has a row for each, and its pillar S reads how each active SLO met its
-target. The evidence drawer of each row lists the SLOs it read and links
-their pages.
+target.
 
-## How Tumult counts the events of a day
+## The pages of this guide
 
-The daemon counts the events of each SLO one UTC day at a time and keeps
-each day in the lake. A window adds up its days, so it does not depend on
-how long the lake keeps the spans.
-
-```mermaid
-flowchart LR
-    accTitle: How a day of an SLO is counted
-    accDescr: The daemon reads the spans or the histogram of the service for each UTC day of the window on a read-only connection. It counts the valid events and the good ones, and the writer stores a day the lake does not hold, or a day that now has more valid events. The window of the SLO adds up its days, and the evaluation gives the attainment, the budget left and the burn rates.
-    telemetry[Spans or histogram of the service] --> count[Count one UTC day]
-    count --> day[(One row a day in slo_daily)]
-    day --> window[The window adds up its days]
-    window --> result[Attainment, budget left, burn rates]
-```
-
-| What | How |
+| Task | Page |
 |---|---|
-| Valid events from spans | The entry spans of the service: spans of kind `server` or `consumer`. On a day when the service sent neither, its root spans count instead |
-| Valid events from a histogram | The requests each point of the histogram counts, for the `service.name` of the SLO. A point is read on its own, not as a running total |
-| Operation | The `http.route` of the span or point, else the span name. With `operations` in the file, only those count |
-| Environment | With `environment` in the file, only the events of that environment count |
-| Good, availability | The span status is not an error, and the HTTP status code, when there is one, is below `http_status_below` |
-| Good, latency | The span took at most `threshold_ms`. For a histogram, the requests of each bucket whose upper bound is at most the threshold. The bounds are in seconds, as OpenTelemetry measures durations |
-| When | At start, 10 minutes after each UTC midnight, so late spans are in, and once an hour. Each pass counts every day of the window. A save or a decision in Krönika that adds a version counts its window at once |
-| Which SLOs | The newest version of each SLO, a draft or active. A retired SLO is no longer counted |
-
-The lake keeps one row a day for each version of an SLO. A day without
-events is kept as 0 of 0. A new version counts its window again from the
-spans still in the lake.
-
-Telemetry can come late: a collector sends a backlog, you import old
-spans, or you save an SLO before its service sends telemetry. Each pass
-counts the days of the window again. A day that now has more valid events
-than the lake holds takes the new count, within the hour. A count with the
-same or fewer valid events changes nothing, so a day keeps its events when
-its spans are gone. You never need to recount by hand.
-
-## How attainment and burn are computed
-
-Over the valid events of a window:
-
-| Number | Sum | Example: 995 good of 1,000, target 99 % |
-|---|---|---|
-| Attainment | good / valid | 99.5 % |
-| Error budget | (1 - target) x valid: the bad events the target allows | 10 bad events |
-| Budget left | 1 - bad / error budget, from 100 % down to 0 % | 5 bad of 10: 50 % |
-| Burn rate | (bad / valid) / (1 - target) | 0.5 |
-
-- The SLO window is the last `window_days` days. When the data is shorter
-  than the window, the sums use the days there are.
-- A budget that is spent more than once shows 0 % left, never less.
-- A window with no valid event has no attainment and no budget. It is never
-  a met SLO.
-- An alert fires when the burn rate of its long window and that of its
-  short window are both at or above its `burn_rate`. A window with no event
-  burns nothing.
-- Days cannot tell a window shorter than a day. On the daily counts of the
-  lake, an alert with a short window of 6 h cannot be read. On the samples
-  of a run, every window can.
-
-## Define and follow SLOs in Krönika
-
-Krönika has a page for the SLOs of the lake. An operator defines an SLO,
-an approver activates it, and everyone follows it. The steps, with
-pictures, are in
-[2. Set an SLO and its budget](../sli-to-dora/2-set-an-slo.md).
-
-### Define an SLO
-
-Open **SLOs** in the sidebar and choose **New SLO**. The page has five
-steps: **1 · Start from**, **2 · SLI**, **3 · Target and window**, **4 ·
-Alerts and DORA** and **5 · Name and review**. **Check the SLO** shows the
-file, or the rule the SLO breaks. When the lake keeps an SLO of the same
-id, a save adds a new draft version of it. **Save as draft** saves the
-file as it stands at the check.
-
-To change a saved SLO, choose **Edit** on its page. The flow opens with
-the fields of the SLO, and a save adds a new draft version. To use a
-retired SLO again, choose **Bring back as draft** on its page.
-
-### The SLO file
-
-The flow writes this file, and `POST /api/slos` takes the same keys as
-JSON:
-
-```yaml
-id: orders-availability     # lower-case groups joined by '-', at most 63 characters
-name: Orders answer
-service: demo-app           # the service.name of the telemetry
-environment: demo           # optional: else every environment
-function: cif-0042          # optional: the ict.entity.id of the function it serves
-journey: place an order     # optional
-sli:
-  kind: availability        # availability or latency
-  source: spans             # spans or metric
-  metric: http.server.request.duration  # with source: metric only
-  operations: [/orders]     # the http.route, else the span name; none means every entry operation
-  good:
-    http_status_below: 500  # availability; latency takes threshold_ms
-objective:
-  target: 0.995             # above 0 and below 1
-  window_days: 28           # 1 to 90
-criticality: major          # blocking, major or minor
-alerting:
-  - name: page
-    long: 1h
-    short: 5m
-    burn_rate: 14.4         # at most 1 / (1 - target)
-```
-
-An operation is the `http.route` of a span, such as `/orders`, and not
-the method with it. A span without a route counts by its name, such as
-`GET /orders`. So `GET` and `POST` of one route share one operation, and an
-SLO of that route counts both. The proposals of the New SLO page show the
-operations of the telemetry as Tumult reads them. When the operations of
-an SLO match no event of its window, its page says so.
-
-### Export and import OpenSLO
-
-[OpenSLO](https://github.com/OpenSLO/OpenSLO) is a file format for SLOs.
-`tumult slo export` writes an SLO file as one OpenSLO v1 document, and
-`tumult slo import` reads one back as an SLO file:
-
-```bash
-tumult slo export orders.slo.yaml --openslo --out orders.openslo.yaml
-tumult slo import orders.openslo.yaml --openslo --out orders.slo.yaml
-```
-
-The document has a `ratioMetric` indicator of type `Tumult`. The parts
-OpenSLO has no field for (environment, function, journey, criticality and
-alerts) are annotations under `tumult.rs/`. An import reads that subset
-and nothing more: it refuses any other part, and names it. Neither command
-opens the lake or asks the daemon.
-
-### Activate an SLO
-
-A saved SLO is a draft. An approver activates it, so it counts for DORA.
-Every step that changes the SLO or its status is a new version, and the
-lake keeps them all.
-
-| Request | From a draft | From an active SLO | From a retired SLO |
-|---|---|---|---|
-| Save the same SLO | no change | no change | a new draft |
-| Save a changed SLO | a new draft | a new draft | a new draft |
-| Activate | active | no change | refused: save it again first |
-| Retire | retired | retired | no change |
-
-- The person who saved a draft may not activate it. Another approver does.
-  While the daemon has no user, one open identity saves and activates.
-- A change to an active SLO is a draft until an approver activates it
-  again. Until then the SLO does not count for DORA.
-- A step that changes nothing adds no version, so a retry is safe.
-
-The newest version is the SLO. What each part of Tumult reads:
-
-| Part | Draft | Active | Retired |
-|---|---|---|---|
-| The day job counts its days | yes | yes | no |
-| A run the daemon starts may name it | yes | yes | no |
-| The [DORA score](dora-score.md) counts it | no | yes | no |
-| The Star Map shows it | yes | yes | no |
-
-### Follow an SLO
-
-The window of an SLO is its `window_days` days up to the last complete UTC
-day. The list of SLOs and the page of one SLO show the attainment, the
-error budget left, the burn rate and the [test advice](#test-advice). The
-page of one SLO also lists the runs that named it, under **Tests of this
-SLO**. What each part says is in
-[2. Set an SLO and its budget](../sli-to-dora/2-set-an-slo.md#what-you-see)
-and [5. See the budget and the score move](../sli-to-dora/5-see-budget-and-score-move.md).
-When no run named the SLO yet, the button **Test this SLI** opens
-[Name the SLO in an objective](#name-the-slo-in-an-objective).
-
-On the [Star Map](star-map.md), each SLO in use is a node that measures
-its service, and the service counts its SLOs. The drawer of an SLO node
-shows its status, its objective, the attainment and the error budget left,
-as its page does, and links the page.
-
-## Test advice
-
-The error budget tells you how hard you may test an SLO now. Tumult reads
-the budget left of the window of the SLO and the burn rate of its last
-day, and gives a band with a reason in plain words: room, care, protect
-or freeze. The four bands, what each allows and how to pick a test, are in
-[3. Test it](../sli-to-dora/3-test-it.md#the-test-advice).
-
-The burn rate is that of the last whole day, because the lake counts the
-events of an SLO by the day. So a bad day freezes the SLO even when most
-of the budget of the window is left. A last day with no event burns
-nothing. The burn rate of the whole window does not set the band: the
-budget left already says what it says. `tumult slo check` reads the
-events of one run, and the last day holds the whole run.
-
-Freeze wins over protect, and protect wins over care. A window with no
-event has no budget to read, so it has no band. A retired SLO is no
-longer in use, so it has no band either, and the reason says it is
-retired.
-
-Where you find the advice:
-
-- The list of SLOs in Krönika shows the band of each SLO, and the page of
-  one SLO shows the band with its reason. See
-  [Follow an SLO](#follow-an-slo).
-- `GET /api/slos` and `GET /api/slos/{id}` give `test_advice` for each
-  SLO: `band`, `reason`, `budget_left` and `burn_rate`.
-- `tumult slo check` prints a line `Test advice:`, and `--json` gives the
-  same `test_advice`. The check reads the events of one run, so its advice
-  is what that run alone says.
-- A run that names an SLO keeps the band the SLO had when the run started,
-  so the evidence says why the test ran then. The journal keeps it as
-  `advice_at_start` in the `slo_impacts` entry, and the lake as
-  `run_slo_impacts.band_at_start`. With `TUMULT_DAEMON_URL` set,
-  `tumult run` asks that daemon for the band before its first step, on
-  `GET /api/slos/{id}` with the token of `TUMULT_DAEMON_TOKEN`. This is how
-  a run of the learn labs keeps the band Krönika gives. Without a daemon,
-  it reads the lake at `TUMULT_LAKE_PATH`. When it cannot, because the
-  daemon does not answer or keeps no such SLO, or there is no lake, the run
-  keeps no band, says why in a notice, and runs. The MCP tool
-  `tumult_run_experiment` asks the daemon of `TUMULT_DAEMON_URL` for the
-  band the same way, and without a daemon it reads the lake of its store
-  path. When it cannot, it logs why, and the run runs.
-- A GameDay does the same for each of its runs. `tumult gameday run` and
-  the MCP tool `tumult_gameday_run` read the band of each SLO a run of the
-  day names before the first step of the day, and the journal of each run
-  keeps it.
-- When the daemon refuses the token, the notice names
-  `TUMULT_DAEMON_TOKEN`. When it answers that it has no such SLO, the SLO
-  is missing, or it is outside the scopes of the token.
-
-### Set your own thresholds
-
-Each key of the `policy` block of the SLO file is optional:
-
-```yaml
-policy:
-  room_budget_left: 0.5     # room from this budget left
-  protect_budget_left: 0.2  # protect under this budget left
-  care_burn_rate: 1         # care over this burn rate
-  freeze_burn_rate: 14.4    # freeze from this burn rate
-  freeze_holds: false       # hold a scheduled or autopilot run in freeze
-```
-
-- A budget threshold is a share above 0 and at most 1.
-  `protect_budget_left` is below `room_budget_left`.
-- A burn rate is above 0. `care_burn_rate` is below `freeze_burn_rate`.
-- An export to OpenSLO keeps the block in the annotation
-  `tumult.rs/policy`.
-
-### A run in freeze
-
-A run that a person starts is never held: from the CLI, Krönika, the API
-or MCP. In freeze, `tumult run` warns, and then runs:
-
-```text
-warning: the SLO orders-availability is in freeze: The error budget is spent: inject no fault in this environment and only verify fixes. The run starts: a run you start is never held.
-```
-
-A scheduled run is held when an SLO it names is active, in freeze, and the
-policy of that SLO sets `freeze_holds: true`. The daemon does not start it,
-moves the schedule to its next time, and logs the event `schedule.run.held`
-with the SLO and its budget left. Without `freeze_holds`, the scheduled run
-starts. A draft SLO holds no run.
-
-The autopilot gate holds a run the same way, and so does the approval of a
-tier T3 run, also on a daemon with no autopilot policy. When an SLO the run
-names holds it, the approval is refused with the rule `slo.no_freeze_hold`
-and a `reason` that names the SLO, and the run keeps waiting. The daemon logs the event
-`approval.run.held`. Only break-glass starts the run then. An MCP autopilot
-playbook is never held: it takes no SLO, so one that names an SLO is refused
-before its first step.
-
-### An example
-
-The SLO `orders-availability` has a target of 99.5 % over 28 days. Its
-window holds 100,000 events, and 450 of them were bad. The target allows
-500, so 10 % of the budget is left. Its last day held 4,000 events, and 18
-of them were bad, so the burn rate of the last day is 0.9:
-
-```json
-{
-  "band": "protect",
-  "reason": "10 % of the error budget is left, under 20 %: run only safe tests and fix reliability first.",
-  "budget_left": 0.1,
-  "burn_rate": 0.9
-}
-```
-
-So run only safe tests on it for now, such as a run with probes and no
-fault, and fix what spends the budget first.
-
-To follow the advice step by step in the demo, from the band of an SLO to
-the DORA evidence of the run, follow [From SLI to DORA](../sli-to-dora/index.md).
-
-## Use an SLO in a run
-
-A run lasts minutes and an SLO weeks. A run never shows that an SLO is met.
-It shows what a fault costs. Write the SLO as an [objective](objectives.md)
-of the run:
-
-| SLO | Objective of the run |
-|---|---|
-| Availability of 99.5 % | `during.error_rate`, `lte`, `0.005` |
-| Latency of 300 ms | `probe.<name>.p95_ms`, `lte`, `300`. Under load: `load.latency_p95_ms` |
-| Durability | `probe.<name>.lost_s`, `lte`, the RPO |
-
-### Name the SLO in an objective
-
-Give the objective the id of the SLO in `slo`, and give the run the SLO
-file with `--slo`:
-
-```toon
-nfr[1]:
-  - id: orders-up
-    kind: error_rate
-    metric: probe.orders.error_rate
-    operator: lte
-    threshold: 0.005
-    slo: orders-availability
-```
-
-```sh
-tumult run orders-down.toon --slo orders.slo.yaml
-```
-
-A run that names an SLO that no `--slo` file holds stops before its first
-step. It says which objective names which SLO. An SLO file that is not
-valid stops the run too. An SLO file that no objective names gets a
-notice, and the journal says nothing about it.
-
-### Which runs take an SLO
-
-Each way to run gets its SLOs in one place. Each checks every SLO its
-objectives name before the first step, or before the first experiment of a
-GameDay.
-
-| Run | Where its SLOs come from | An SLO it does not have |
-|---|---|---|
-| `tumult run` | `--slo <file>`, once for each SLO | Refused before the first step |
-| `tumult gameday run` | `--slo <file>`, for every experiment of the GameDay | Refused before the first experiment |
-| MCP `tumult_run_experiment` and `tumult_gameday_run` | `slo_paths`, a list of SLO files in the workspace | Refused before the first step or experiment |
-| A daemon run from Krönika, the API or a schedule, and a daemon GameDay | The SLOs the lake keeps, a draft or active | Refused by validate, by the dry run and by `POST /api/runs`, and when the run or the GameDay starts |
-| An MCP autopilot playbook | None | Refused before the first step |
-
-The daemon has its own words for a retired SLO: save it again as a draft to
-use it in a run. For an id the lake does not keep, save the SLO first.
-
-A run on your machine reads SLO files, not the lake: the daemon holds the
-lake while it runs. To use an SLO saved in Krönika, copy its file from the
-page of the SLO.
-
-### What the run cost the SLO
-
-The run reads its probe samples as the events of the SLO, by the same rule
-as `tumult slo check`. It reads the samples of the probes of the
-objectives that name the SLO (`probe.<name>.p95_ms` reads `<name>`).
-Without one, it reads the probes the operations of the SLO name, and
-without those every sample. The journal keeps a block `slo_impacts` with
-one entry for each SLO:
-
-| Field | What it says |
-|---|---|
-| `bad_events`, `valid_events` | The samples read, and how many of them were bad |
-| `burn_rate` | How fast the run spent the budget, compared with the speed the target allows |
-| `budget_burned` | The share of the budget of one window the run spent: the burn rate, times the time the samples cover, divided by the window. Above 100 % when the run alone spent more than a window allows |
-| `downtime_seen_s` | From the first bad sample to the first good one after the last bad one. It counts only when the share of bad samples in that time is above what the target allows, so a lone error is no outage |
-| `rts` | The outage read against RTS 2024/1772, see below |
-| `advice_at_start` | The [test advice](#test-advice) of the SLO when the run started, when the run could read it |
-
-For example, a 10-minute run with 5 minutes of full outage burns a 99.9 %
-SLO at 500. Over a 28-day window that spends 12 % of the budget.
-
-The summary that `tumult run` prints has one line for each SLO, such as
-`SLO orders-availability: 6 of 7 events bad, budget burned 0.02 %`. The
-[report](cli-reference.md#tumult-report) of the run has a section
-"SLO budget", and the page of the run in Krönika has a panel of the same
-name. When the run kept the test advice of an SLO, the panel has the
-column "Band at start". A journal without it shows the panel as before.
-The lake keeps one row of `run_slo_impacts` for each SLO, with the band at
-the start in `band_at_start`, and `nfr_verdicts.slo_id` names the SLO of
-each objective. A purge of the run removes them with it. The page of the
-SLO lists the run among its tests, and `GET /api/slos/{id}/runs` gives
-them.
-
-![The panel SLO budget of a run page with the column Band at start](../images/3.0/screenshots/run-slo-band.png)
-
-## Check an SLO against a run
-
-`tumult slo check` judges the target of an SLO file on the probe samples of
-one run. It needs no daemon and opens no lake, so it works in a CI job or a
-lab.
-
-```sh
-tumult slo check orders.slo.yaml --journal run.journal.toon
-```
-
-It prints the attainment, the budget left, the burn rate, the test advice
-of the events of the run, each alert and whether the run met the target.
-How to read it is in
-[4. Read the evidence](../sli-to-dora/4-read-the-evidence.md).
-
-With `--json`, the check prints the same numbers as one JSON object, with
-`test_advice` as the SLO API gives it.
-
-- Each probe sample of the run is one event. An availability event is good
-  when the sample passed. A latency event is good when the sample took at
-  most `threshold_ms`.
-- A run has no routes, so the probe stands in for the operation. The check
-  reads the probes by the same rule as the run:
-  1. the probes you name with `--probe`, once for each;
-  2. else the probes of the objectives that name the SLO, as the journal
-     keeps them;
-  3. else the probes with the names of the `operations` of the file;
-  4. with no `operations` in the file, every probe.
-
-  So an SLO saved in Krönika, whose operations are routes such as
-  `/orders`, reads the same samples in the check as in the run that named
-  it.
-- The windows end at the end of the run. A run is shorter than the SLO
-  window, so the result is what this run did, not the SLO over its window.
-
-| Exit code | When |
-|---|---|
-| `0` | The events of the run meet the target |
-| `1` | They miss the target, or a file cannot be read or is not valid |
-| `4` | The run has no sample of the probes the SLO reads |
-
-### SLOs in the learn labs
-
-Each lab target has one SLO file, and the labs check each run against it
-with `tumult slo check`. The verdict of the run shows the result in words,
-and the checks of a lesson can read it (`slo_check.result`). A lesson that
-breaks a promise on purpose misses the SLO too; its own checks decide
-whether it is done.
-
-| Lab | SLO file | Probe of each event |
-|---|---|---|
-| Chaos lab | `chaos-lab/agent/slos/teaching-api.slo.yaml` | `steady` |
-| Performance lab and resilience lab | `perf-lab/perflab/slos/checkout.slo.yaml` | `checkout` |
-| DR lab | `dr-lab/drlab/slos/orders.slo.yaml` | `orders-app` |
-
-The demo stack saves the three in Krönika, in the environment `lab`, for
-the functions of Tumult Learning Lab, and the user `reviewer` activates
-them. To set the SLO of the shop
-step by step, from its journey to what a run costs it, do the lesson
-[Set an SLO and spend its budget](../get-started/perf-lesson-slo.md).
-
-## Read an outage against RTS 2024/1772
-
-Under DORA, a financial entity classifies its ICT incidents with the rules
-of RTS 2024/1772 (Commission Delegated Regulation (EU) 2024/1772). It must
-report a major incident. An SLO helps you see how close an outage comes to
-the thresholds. It does not classify the incident: that stays with the firm.
-
-An incident is major when it affected critical services and one of two
-conditions holds (Art. 8(1)):
-
-- (a) the threshold of Art. 9(5)(b) is met: a successful, malicious and
-  unauthorised access that may lead to data losses, or
-- (b) the thresholds of two or more other criteria of Art. 9(1) to (6) are
-  met.
-
-Critical services are ICT services that support critical or important
-functions (Art. 6(a)). The criteria and their thresholds:
-
-| Article | Criterion | The threshold is met when, in short |
-|---|---|---|
-| 9(1) | Clients, financial counterparts and transactions | Over 10 % of the clients of the service, or over 100,000 clients, are affected, or another limb such as the transactions holds |
-| 9(2) | Reputation | For example, the media report it or clients complain again and again |
-| 9(3) | Duration and service downtime | The incident lasts over 24 h, or a service that supports critical or important functions is down over 2 h |
-| 9(4) | Geographical spread | It has an impact in two or more Member States |
-| 9(5) | Data losses | It harms the availability, authenticity, integrity or confidentiality of data in a way that hurts the business or its compliance, or (b) the malicious access above |
-| 9(6) | Economic impact | Costs and losses are over EUR 100,000 |
-
-**Downtime over 2 hours and duration over 24 hours are one criterion.**
-Both are limbs of Art. 9(3), and meeting both still counts once. So a long
-outage alone is not a major incident. Art. 8(1)(b) needs a second
-criterion, such as the clients of Art. 9(1).
-
-Downtime counts from when the service is fully or partially unavailable to
-its users until it is back at its level before the incident (Art. 3(2)). One
-way to read partial: the error share is above what the target allows.
-
-A run gives the times to add up:
-
-| Time | Where it comes from |
-|---|---|
-| Time to detect | When the first burn-rate alert of the SLO would fire at the error share of the outage: the burn rate of the alert, times its long window, divided by the burn rate of the outage |
-| Time to act | The time your team needs to start the fix. The reading takes 15 minutes and always shows it |
-| Time to recover | The downtime the run saw on the samples the SLO reads, from the outage seen to the recovery seen |
-
-When the sum passes 2 hours, say it like this: handled as fast as in this
-run, the fault would meet the duration and downtime criterion, which is 1
-of the 2 criteria Art. 8(1)(b) needs. Never call a run a major incident.
-Whether a real incident is major also depends on the clients, data, costs
-and spread, and a run measures none of them. Client numbers come from the
-business: mark a guess as an estimate.
-
-### The RTS 2024/1772 preset
-
-A run that [names an SLO](#name-the-slo-in-an-objective) reads each outage
-it saw against the preset. The preset is data in Tumult: each limb of Art.
-9(3) with its paragraph, its limit and the services it holds for.
-
-| Limb | Met when the time is longer than | Holds for |
-|---|---|---|
-| Art. 9(3)(a), duration | 24 hours | Every service |
-| Art. 9(3)(b), service downtime | 2 hours | A service that supports critical or important functions: the target of the run has `criticality: critical` or `criticality: important` |
-
-For each limb the reading gives the time left to act: the limit, less the
-time to detect and the time to recover. The limb is met when the team
-needs longer than that. The criterion is met when one limb is met.
-
-For example, a run takes the orders database of a critical service down
-for 1 h 50 min. The page alert of a 99.9 % SLO would fire after 52 s. With
-15 minutes to act the outage lasts 2 h 6 min, so the downtime limb is met:
-the team had 9 min 8 s to act, not 15 minutes.
-
-The reading cannot always tell:
-
-- When no alert of the SLO would fire at the error share of the outage,
-  nothing detects it, so the run cannot tell how long it would last.
-- When the target of the run names no criticality, the downtime limb may
-  not hold. An outage shorter than both limits still meets neither.
-
-The report and the page of the run show the reading below the SLO budget,
-with the sentence above. The block `rts` of `slo_impacts` in the journal,
-and `rts_json` in the lake, keep it.
+| <a id="find-the-slis"></a><a id="let-tumult-propose-slis"></a>Find the SLIs, and let Tumult propose them from your telemetry | [Find and propose SLIs](slo-propose-slis.md) |
+| <a id="define-and-follow-slos-in-krönika"></a><a id="define-an-slo"></a><a id="the-slo-file"></a><a id="export-and-import-openslo"></a><a id="activate-an-slo"></a><a id="follow-an-slo"></a>Write the SLO file, save it, activate it, follow it, move it to OpenSLO | [Write and activate an SLO](slo-define.md) |
+| <a id="how-tumult-counts-the-events-of-a-day"></a><a id="how-attainment-and-burn-are-computed"></a>See how a day is counted and how the attainment, the budget and the burn rate come out | [How an SLO is counted](slo-counting.md) |
+| <a id="spend-the-error-budget"></a><a id="test-advice"></a><a id="set-your-own-thresholds"></a><a id="a-run-in-freeze"></a><a id="an-example"></a>Know how hard you may test an SLO now, and when a run is held | [Read the test advice](slo-test-advice.md) |
+| <a id="use-an-slo-in-a-run"></a><a id="name-the-slo-in-an-objective"></a><a id="which-runs-take-an-slo"></a><a id="what-the-run-cost-the-slo"></a><a id="check-an-slo-against-a-run"></a><a id="slos-in-the-learn-labs"></a>Name an SLO in a run, read what the run cost it, check a run with `tumult slo check` | [Use an SLO in a run](slo-in-a-run.md) |
+| <a id="read-an-outage-against-rts-20241772"></a><a id="the-rts-20241772-preset"></a>Read the outage of a run against the major incident rules of RTS 2024/1772 | [Read an outage against RTS 2024/1772](slo-rts-outage.md) |
 
 ## Sources
 
@@ -677,11 +97,7 @@ and `rts_json` in the lake, keep it.
 
 - [Objectives](objectives.md): the numbers a run must meet.
 - [DORA score](dora-score.md): coverage per article and a 1 to 5 level.
-- [Disaster recovery](disaster-recovery.md): test that a system comes back
-  in time.
 - [Set an SLO and spend its budget](../get-started/perf-lesson-slo.md): a
-  lesson of the performance lab that walks the method on a small shop.
+  lesson of the performance lab on a small shop.
 - [From SLO to DORA in the tour](../get-started/tour-slo-to-dora.md): read
   the advice, run the test and find it in the DORA evidence.
-- [From SLI to DORA](../sli-to-dora/index.md): the whole path, one step
-  a page, from an SLI to the DORA rows, OSCAL and the testing year report.

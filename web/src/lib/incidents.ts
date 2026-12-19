@@ -16,7 +16,8 @@ import type {
 } from './types';
 
 /** How to import incidents and read them: the DORA score guide. */
-export const INCIDENTS_GUIDE_URL = 'https://tumult.rs/guides/dora-score.html#read-the-incidents';
+export const INCIDENTS_GUIDE_URL =
+    'https://tumult.rs/guides/dora-incidents.html#read-the-incidents';
 
 /** What a Viewer is told about the text it does not see. */
 export const OUTLINE_NOTE =

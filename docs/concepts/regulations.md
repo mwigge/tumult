@@ -16,6 +16,14 @@ the evidence, is in [Regulatory mapping](../regulatory-mapping.md).
 > Passing runs do not prove compliance and are no legal attestation. An
 > auditor decides compliance against the official text.
 
+## How a run becomes evidence
+
+![You write a regulatory block in the definition. A run copies it into its journal, and the lake keeps its plan scenarios. tumult compliance counts the journals and lists the controls of the citation registry. The DORA score and the evidence pack read the runs against the DORA requirement registry.](../images/3.0/diagrams/model-regulatory-evidence.svg)
+
+You name the frameworks in the `regulatory` block of a test. Tumult knows
+the controls of each framework and how strong a run is as evidence for
+each. The fields are in [Regulatory mapping](../regulatory-mapping.md#tag-an-experiment).
+
 ## The frameworks
 
 | Framework | Applies to | What it asks |
@@ -64,11 +72,29 @@ flowchart LR
   test --> bcbs["BCBS<br/>Principle 4"]
 ```
 
+### Example: one failover, six controls
+
+The failover lesson of the DR lab
+(`dr-lab/tests/journals/failover.journal.toon`) promoted the standby of
+the orders database. It recovered in 2.27 seconds against an RTO of 30.
+That one run is evidence toward:
+
+| Framework | Control | Strength | The field that shows it |
+|---|---|---|---|
+| DORA | Art. 11 | direct | `post_result.mttr_s: 2.269976532`, `objectives.rto_target_s: 30` |
+| NIS2 | Art. 21(2)(c) | direct | `post_result.full_recovery: true` |
+| ISO 22301 | Clause 8.5 | direct | the journal and its `tumult report` |
+| ISO 27001 | A.5.30 | direct | `post_result` |
+| SOC 2 | CC7.5 | direct | `post_result.mttr_s` against `objectives` |
+| BCBS | OpRes Principle 4 | direct | `during_result`, `post_result` |
+
+`tumult compliance` counts the journal for whichever framework you ask
+for. The `regulatory` block names the frameworks the test was meant for,
+such as `frameworks[2]: DORA, NIS2`, and the DORA score reads its DORA ids.
+
 - **Incident response.** A controlled fault exercises it for NIS2
   Art. 21(2)(b), SOC 2 CC7.4 and PCI DSS Req. 12.10.2.
-- **One run, many frameworks.** The `regulatory` block of an experiment
-  lists every framework the run counts for, such as
-  `frameworks[2]: DORA, NIS2`. See
+- **One run, many frameworks.** See
   [Tag an experiment](../regulatory-mapping.md#tag-an-experiment).
 
 ## What differs
@@ -90,7 +116,7 @@ flowchart LR
 ## DORA in short
 
 DORA here is the EU act. The DevOps "four keys" that share the name are in
-the [metadata standard](../resilience-metadata-standard.md#scores).
+the [metadata standard](../metadata-standard/optional-groups.md#scores).
 
 ```mermaid
 flowchart LR

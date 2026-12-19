@@ -1,0 +1,342 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "The data of an SLO",
+    "output": "model-slo.html",
+    "quality_profile": "showcase",
+    "locale": "en",
+    "repository": {
+      "url": "https://github.com/mwigge/tumult",
+      "revision": "890d93bb2f82e6cac31c95e0eb1664f4267f8a16"
+    },
+    "legend": {
+      "entries": {
+        "cloud": {
+          "label": "File or telemetry"
+        },
+        "database": {
+          "label": "Lake table"
+        },
+        "backend": {
+          "label": "Tumult step"
+        },
+        "messagebus": {
+          "label": "Background job"
+        },
+        "frontend": {
+          "label": "Web page or API"
+        }
+      }
+    }
+  },
+  "lanes": [
+    {
+      "id": "in",
+      "label": "Inputs"
+    },
+    {
+      "id": "work",
+      "label": "Work out"
+    },
+    {
+      "id": "lake",
+      "label": "Lake"
+    },
+    {
+      "id": "show",
+      "label": "Show"
+    }
+  ],
+  "mainPath": [
+    "file",
+    "defs",
+    "job",
+    "daily",
+    "sums",
+    "advice",
+    "api",
+    "page"
+  ],
+  "nodes": [
+    {
+      "id": "file",
+      "lane": "in",
+      "col": 0,
+      "type": "cloud",
+      "label": "SLO file",
+      "sublabel": "sli, objective, alerts",
+      "sources": [
+        {
+          "path": "tumult-core/src/slo/mod.rs",
+          "line": 134,
+          "end_line": 157
+        }
+      ]
+    },
+    {
+      "id": "spans",
+      "lane": "in",
+      "col": 1,
+      "type": "cloud",
+      "label": "Telemetry",
+      "sublabel": "entry spans, histogram",
+      "sources": [
+        {
+          "path": "tumult-lake/src/slo_daily.rs",
+          "line": 176,
+          "end_line": 222
+        }
+      ]
+    },
+    {
+      "id": "exp",
+      "lane": "in",
+      "col": 5,
+      "type": "cloud",
+      "label": "Experiment objective",
+      "sublabel": "nfr with slo: <id>",
+      "sources": [
+        {
+          "path": "tumult-core/src/types/definition.rs",
+          "line": 376,
+          "end_line": 402
+        }
+      ]
+    },
+    {
+      "id": "job",
+      "lane": "work",
+      "col": 1,
+      "type": "messagebus",
+      "label": "Day job",
+      "sublabel": "each hour",
+      "sources": [
+        {
+          "path": "tumultd/src/slo_jobs.rs",
+          "line": 1,
+          "end_line": 21
+        }
+      ]
+    },
+    {
+      "id": "sums",
+      "lane": "work",
+      "col": 2,
+      "type": "backend",
+      "label": "Window sums",
+      "sublabel": "attainment, budget, burn",
+      "sources": [
+        {
+          "path": "tumult-core/src/slo/evaluate.rs",
+          "line": 321,
+          "end_line": 342
+        }
+      ]
+    },
+    {
+      "id": "advice",
+      "lane": "work",
+      "col": 3,
+      "type": "backend",
+      "label": "Test advice",
+      "sublabel": "room to freeze",
+      "sources": [
+        {
+          "path": "tumult-core/src/slo/advice.rs",
+          "line": 112,
+          "end_line": 170
+        }
+      ]
+    },
+    {
+      "id": "run",
+      "lane": "work",
+      "col": 5,
+      "type": "backend",
+      "label": "Run impact",
+      "sublabel": "slo_impacts of a journal",
+      "sources": [
+        {
+          "path": "tumult-core/src/slo/impact.rs",
+          "line": 42,
+          "end_line": 92
+        }
+      ]
+    },
+    {
+      "id": "defs",
+      "lane": "lake",
+      "col": 0,
+      "type": "database",
+      "label": "slo_definitions",
+      "sublabel": "one row a version",
+      "sources": [
+        {
+          "path": "tumult-lake/migrations/V29__service_level_objectives.sql",
+          "line": 13,
+          "end_line": 21
+        }
+      ]
+    },
+    {
+      "id": "daily",
+      "lane": "lake",
+      "col": 1,
+      "type": "database",
+      "label": "slo_daily",
+      "sublabel": "good, valid a day",
+      "sources": [
+        {
+          "path": "tumult-lake/migrations/V29__service_level_objectives.sql",
+          "line": 23,
+          "end_line": 31
+        }
+      ]
+    },
+    {
+      "id": "impacts",
+      "lane": "lake",
+      "col": 5,
+      "type": "database",
+      "label": "run_slo_impacts",
+      "sublabel": "one row a run and SLO",
+      "sources": [
+        {
+          "path": "tumult-lake/migrations/V29__service_level_objectives.sql",
+          "line": 33,
+          "end_line": 41
+        },
+        {
+          "path": "tumult-lake/migrations/V34__slo_band_at_start.sql",
+          "line": 1,
+          "end_line": 6
+        }
+      ]
+    },
+    {
+      "id": "api",
+      "lane": "show",
+      "col": 3,
+      "type": "frontend",
+      "label": "SLO API",
+      "sublabel": "/api/slos",
+      "sources": [
+        {
+          "path": "tumult-api/src/handlers/slos.rs",
+          "line": 164,
+          "end_line": 229
+        }
+      ]
+    },
+    {
+      "id": "page",
+      "lane": "show",
+      "col": 4,
+      "type": "frontend",
+      "label": "SLOs page",
+      "sublabel": "Krönika",
+      "sources": [
+        {
+          "path": "web/src/routes/slos/[id]/+page.svelte",
+          "line": 1,
+          "end_line": 40
+        }
+      ]
+    },
+    {
+      "id": "dora",
+      "lane": "show",
+      "col": 5,
+      "type": "frontend",
+      "label": "DORA evidence",
+      "sublabel": "Art. 24 and 25",
+      "sources": [
+        {
+          "path": "tumult-compliance/src/dora/loader.rs",
+          "line": 549,
+          "end_line": 553
+        }
+      ]
+    }
+  ],
+  "edges": [
+    {
+      "id": "f-d",
+      "from": "file",
+      "to": "defs",
+      "label": "save",
+      "variant": "emphasis"
+    },
+    {
+      "id": "d-j",
+      "from": "defs",
+      "to": "job",
+      "label": "SLOs in use",
+      "variant": "emphasis"
+    },
+    {
+      "id": "s-j",
+      "from": "spans",
+      "to": "job",
+      "label": "count a day"
+    },
+    {
+      "id": "j-y",
+      "from": "job",
+      "to": "daily",
+      "label": "store",
+      "variant": "emphasis"
+    },
+    {
+      "id": "y-s",
+      "from": "daily",
+      "to": "sums",
+      "label": "add up days",
+      "variant": "emphasis"
+    },
+    {
+      "id": "s-a",
+      "from": "sums",
+      "to": "advice",
+      "variant": "emphasis"
+    },
+    {
+      "id": "a-p",
+      "from": "advice",
+      "to": "api",
+      "variant": "emphasis"
+    },
+    {
+      "id": "p-g",
+      "from": "api",
+      "to": "page",
+      "variant": "emphasis"
+    },
+    {
+      "id": "e-r",
+      "from": "exp",
+      "to": "run",
+      "label": "names the SLO"
+    },
+    {
+      "id": "a-r",
+      "from": "advice",
+      "to": "run",
+      "label": "band at start",
+      "variant": "dashed"
+    },
+    {
+      "id": "r-i",
+      "from": "run",
+      "to": "impacts",
+      "label": "store"
+    },
+    {
+      "id": "i-d",
+      "from": "impacts",
+      "to": "dora",
+      "label": "cites the run"
+    }
+  ]
+}

@@ -56,7 +56,7 @@ the same error. The check looks at:
   there.
 - For a script step: that its script is in its plugin folder, and that each
   argument name can be a variable name.
-- That the run has every [SLO](slis-and-slos.md#which-runs-take-an-slo) an
+- That the run has every [SLO](slo-in-a-run.md#which-runs-take-an-slo) an
   objective names. Each way to run gets its SLOs in one place:
 
 | Way to run | Its SLOs |
