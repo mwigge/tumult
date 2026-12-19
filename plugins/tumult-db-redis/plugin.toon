@@ -96,7 +96,7 @@ probes[2]:
   - name: redis-info
     script: probes/redis-info.sh
     description: Get Redis connection and memory stats
-    programs[4]: cut,grep,redis-cli,tr
+    programs[6]: awk,cut,dirname,grep,redis-cli,tr
     arguments[3]:
       - name: redis_auth
         type: text

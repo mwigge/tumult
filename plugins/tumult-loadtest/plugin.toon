@@ -12,6 +12,7 @@ actions[2]:
       - name: k6_duration
         type: text
         default: "30s"
+        pattern: "[0-9][0-9hms]*"
         description: "Test duration"
       - name: k6_out
         type: text
@@ -27,6 +28,7 @@ actions[2]:
         description: "Number of virtual users"
       - name: otel_endpoint
         type: text
+        pattern: "https?://[a-zA-Z0-9.-]+(?::[0-9]{1,5})?(?:/[a-zA-Z0-9._~/%-]*)?"
         description: "If set, k6 exports OTLP metrics for trace correlation"
   - name: k6-stop
     script: drivers/k6-stop.sh

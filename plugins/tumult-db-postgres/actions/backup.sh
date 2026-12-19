@@ -15,6 +15,7 @@ set -eu
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 . "${SCRIPT_DIR}/../../lib/validate.sh"
+. "${SCRIPT_DIR}/../../lib/json.sh"
 . "${SCRIPT_DIR}/../lib/postgres.sh"
 
 HOST="${TUMULT_PG_HOST:-localhost}"
@@ -39,5 +40,5 @@ pg_dump -h "${HOST}" -p "${PORT}" -U "${USER}" -w -d "${DATABASE}" -Fc -f "${PAR
 mv -f "${PARTIAL}" "${BACKUP_PATH}"
 SIZE=$(wc -c < "${BACKUP_PATH}" | tr -d ' ')
 
-printf '{"database":"%s","path":"%s","size_bytes":%s,"finished_at":%s}\n' \
-    "${DATABASE}" "${BACKUP_PATH}" "${SIZE}" "$(epoch_now)"
+printf '{"database":%s,"path":%s,"size_bytes":%s,"finished_at":%s}\n' \
+    "$(json_text "${DATABASE}")" "$(json_text "${BACKUP_PATH}")" "${SIZE}" "$(epoch_now)"

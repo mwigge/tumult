@@ -7,57 +7,73 @@ actions[3]:
   - name: kill-process
     script: actions/kill-process.sh
     description: Kill a process by PID, name, or pattern
-    programs[2]: dirname,pkill
-    arguments[4]:
+    programs[6]: awk,dirname,pgrep,ps,tr,wc
+    arguments[5]:
+      - name: count
+        type: integer
+        default: "1"
+        min: 1
+        description: "How many processes a pattern may signal (default: 1)"
       - name: name
         type: text
         pattern: "(?:[a-zA-Z0-9 _./:=@][a-zA-Z0-9 _./:=@-]*)?[a-zA-Z0-9]{3}[a-zA-Z0-9 _./:=@-]*"
-        description: "Process name to kill via pkill (optional)"
+        description: "Process name to kill with pgrep (optional)"
       - name: pattern
         type: text
-        pattern: "(?:[a-zA-Z0-9 _./:=@][a-zA-Z0-9 _./:=@-]*)?[a-zA-Z0-9]{3}[a-zA-Z0-9 _./:=@-]*"
-        description: "Process pattern to kill via pkill -f (optional)"
+        pattern: "[a-zA-Z0-9]{3}[a-zA-Z0-9 _./:=@-]{3,}|[a-zA-Z0-9 _./:=@][a-zA-Z0-9]{3}[a-zA-Z0-9 _./:=@-]{2,}|[a-zA-Z0-9 _./:=@][a-zA-Z0-9 _./:=@-][a-zA-Z0-9]{3}[a-zA-Z0-9 _./:=@-]+|[a-zA-Z0-9 _./:=@][a-zA-Z0-9 _./:=@-]{2,}[a-zA-Z0-9]{3}[a-zA-Z0-9 _./:=@-]*"
+        description: "Process pattern to kill with pgrep -f (optional)"
       - name: pid
         type: integer
-        min: 0
+        min: 2
         description: "Process ID to kill (optional, preferred)"
       - name: signal
         type: text
         default: "KILL"
+        pattern: "[a-zA-Z0-9]+"
         description: "Signal to send"
   - name: suspend-process
     script: actions/suspend-process.sh
     description: Suspend a process (SIGSTOP)
-    programs[2]: dirname,pkill
-    arguments[3]:
+    programs[6]: awk,dirname,pgrep,ps,tr,wc
+    arguments[4]:
+      - name: count
+        type: integer
+        default: "1"
+        min: 1
+        description: "How many processes a pattern may signal (default: 1)"
       - name: name
         type: text
         pattern: "(?:[a-zA-Z0-9 _./:=@][a-zA-Z0-9 _./:=@-]*)?[a-zA-Z0-9]{3}[a-zA-Z0-9 _./:=@-]*"
-        description: "Process name to suspend via pkill (optional)"
+        description: "Process name to suspend with pgrep (optional)"
       - name: pattern
         type: text
-        pattern: "(?:[a-zA-Z0-9 _./:=@][a-zA-Z0-9 _./:=@-]*)?[a-zA-Z0-9]{3}[a-zA-Z0-9 _./:=@-]*"
-        description: "Process pattern to suspend via pkill -f (optional)"
+        pattern: "[a-zA-Z0-9]{3}[a-zA-Z0-9 _./:=@-]{3,}|[a-zA-Z0-9 _./:=@][a-zA-Z0-9]{3}[a-zA-Z0-9 _./:=@-]{2,}|[a-zA-Z0-9 _./:=@][a-zA-Z0-9 _./:=@-][a-zA-Z0-9]{3}[a-zA-Z0-9 _./:=@-]+|[a-zA-Z0-9 _./:=@][a-zA-Z0-9 _./:=@-]{2,}[a-zA-Z0-9]{3}[a-zA-Z0-9 _./:=@-]*"
+        description: "Process pattern to suspend with pgrep -f (optional)"
       - name: pid
         type: integer
-        min: 0
+        min: 2
         description: "Process ID to suspend (optional, preferred)"
   - name: resume-process
     script: actions/resume-process.sh
     description: Resume a suspended process (SIGCONT)
-    programs[2]: dirname,pkill
-    arguments[3]:
+    programs[6]: awk,dirname,pgrep,ps,tr,wc
+    arguments[4]:
+      - name: count
+        type: integer
+        default: "1"
+        min: 1
+        description: "How many processes a pattern may signal (default: 1)"
       - name: name
         type: text
         pattern: "(?:[a-zA-Z0-9 _./:=@][a-zA-Z0-9 _./:=@-]*)?[a-zA-Z0-9]{3}[a-zA-Z0-9 _./:=@-]*"
-        description: "Process name to resume via pkill (optional)"
+        description: "Process name to resume with pgrep (optional)"
       - name: pattern
         type: text
-        pattern: "(?:[a-zA-Z0-9 _./:=@][a-zA-Z0-9 _./:=@-]*)?[a-zA-Z0-9]{3}[a-zA-Z0-9 _./:=@-]*"
-        description: "Process pattern to resume via pkill -f (optional)"
+        pattern: "[a-zA-Z0-9]{3}[a-zA-Z0-9 _./:=@-]{3,}|[a-zA-Z0-9 _./:=@][a-zA-Z0-9]{3}[a-zA-Z0-9 _./:=@-]{2,}|[a-zA-Z0-9 _./:=@][a-zA-Z0-9 _./:=@-][a-zA-Z0-9]{3}[a-zA-Z0-9 _./:=@-]+|[a-zA-Z0-9 _./:=@][a-zA-Z0-9 _./:=@-]{2,}[a-zA-Z0-9]{3}[a-zA-Z0-9 _./:=@-]*"
+        description: "Process pattern to resume with pgrep -f (optional)"
       - name: pid
         type: integer
-        min: 0
+        min: 2
         description: "Process ID to resume (optional, preferred)"
 
 probes[2]:
@@ -72,7 +88,7 @@ probes[2]:
         description: "Process name to check via pgrep (optional)"
       - name: pattern
         type: text
-        pattern: "(?:[a-zA-Z0-9 _./:=@][a-zA-Z0-9 _./:=@-]*)?[a-zA-Z0-9]{3}[a-zA-Z0-9 _./:=@-]*"
+        pattern: "[a-zA-Z0-9]{3}[a-zA-Z0-9 _./:=@-]{3,}|[a-zA-Z0-9 _./:=@][a-zA-Z0-9]{3}[a-zA-Z0-9 _./:=@-]{2,}|[a-zA-Z0-9 _./:=@][a-zA-Z0-9 _./:=@-][a-zA-Z0-9]{3}[a-zA-Z0-9 _./:=@-]+|[a-zA-Z0-9 _./:=@][a-zA-Z0-9 _./:=@-]{2,}[a-zA-Z0-9]{3}[a-zA-Z0-9 _./:=@-]*"
         description: "Process pattern to check via pgrep -f (optional)"
       - name: pid
         type: integer
@@ -89,7 +105,7 @@ probes[2]:
         description: "Process name to check via pgrep (optional)"
       - name: pattern
         type: text
-        pattern: "(?:[a-zA-Z0-9 _./:=@][a-zA-Z0-9 _./:=@-]*)?[a-zA-Z0-9]{3}[a-zA-Z0-9 _./:=@-]*"
+        pattern: "[a-zA-Z0-9]{3}[a-zA-Z0-9 _./:=@-]{3,}|[a-zA-Z0-9 _./:=@][a-zA-Z0-9]{3}[a-zA-Z0-9 _./:=@-]{2,}|[a-zA-Z0-9 _./:=@][a-zA-Z0-9 _./:=@-][a-zA-Z0-9]{3}[a-zA-Z0-9 _./:=@-]+|[a-zA-Z0-9 _./:=@][a-zA-Z0-9 _./:=@-]{2,}[a-zA-Z0-9]{3}[a-zA-Z0-9 _./:=@-]*"
         description: "Process pattern to check via pgrep -f (optional)"
       - name: pid
         type: integer

@@ -129,18 +129,24 @@ validate_container() {
     esac
 }
 
-# Validate that a value names containers for Pumba: a name, an ID or a
-# pattern such as re2:^web, and no '-' first, so that Pumba never reads it as
-# an option
+# Validate that a value names containers for Pumba: a name or an ID as
+# validate_container takes it, or a pattern such as re2:^web-[0-9]+$ made of
+# letters, digits and the signs of a pattern. No quote, backslash, space or
+# line end, and no '-' first, so that Pumba never reads it as an option
 # Usage: validate_container_pattern "TUMULT_CONTAINER" "$CONTAINER"
 validate_container_pattern() {
     VAR_NAME="$1"
     VALUE="$2"
     case "${VALUE}" in
-        ''|-*)
-            echo "error: ${VAR_NAME} must be a container name, an ID or a pattern ('-' not first), got: '${VALUE}'" >&2
-            exit 1
+        re2:?*)
+            case "${VALUE#re2:}" in
+                *[!a-zA-Z0-9_.^\$*+?\(\)\|{},:\[\]-]*)
+                    echo "error: ${VAR_NAME} must be a container name, an ID or a pattern re2:..., got: '${VALUE}'" >&2
+                    exit 1
+                    ;;
+            esac
             ;;
+        *) validate_container "${VAR_NAME}" "${VALUE}" ;;
     esac
 }
 
@@ -194,4 +200,14 @@ validate_process_name() {
             exit 1
             ;;
     esac
+}
+
+# Validate that a process pattern holds at least 6 characters: pgrep -f
+# matches it against the whole command line of each process.
+# Usage: validate_pattern_length "TUMULT_PATTERN" "$PATTERN"
+validate_pattern_length() {
+    if [ "${#2}" -lt 6 ]; then
+        echo "error: $1 must hold at least 6 characters, got: '$2'" >&2
+        exit 1
+    fi
 }

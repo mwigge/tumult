@@ -23,6 +23,7 @@ TUMULT_PATTERN="${TUMULT_PATTERN:-}"
 # an option or match every process.
 [ -z "${TUMULT_NAME}" ] || validate_process_name "TUMULT_NAME" "${TUMULT_NAME}"
 [ -z "${TUMULT_PATTERN}" ] || validate_process_name "TUMULT_PATTERN" "${TUMULT_PATTERN}"
+[ -z "${TUMULT_PATTERN}" ] || validate_pattern_length "TUMULT_PATTERN" "${TUMULT_PATTERN}"
 
 if [ -n "${TUMULT_PID}" ]; then
     validate_integer "TUMULT_PID" "${TUMULT_PID}"

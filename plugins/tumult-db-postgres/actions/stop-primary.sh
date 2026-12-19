@@ -17,6 +17,7 @@ set -eu
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 . "${SCRIPT_DIR}/../../lib/validate.sh"
+. "${SCRIPT_DIR}/../../lib/json.sh"
 . "${SCRIPT_DIR}/../lib/postgres.sh"
 
 HOST="${TUMULT_PG_HOST:-localhost}"
@@ -66,5 +67,5 @@ case "${MODE}" in
     fast) "${RUNTIME}" stop --time "${TIMEOUT}" "${CONTAINER}" >/dev/null ;;
 esac
 
-printf '{"container":"%s","mode":"%s","stopped_at":%s}\n' \
-    "${CONTAINER}" "${MODE}" "$(epoch_now)"
+printf '{"container":%s,"mode":%s,"stopped_at":%s}\n' \
+    "$(json_text "${CONTAINER}")" "$(json_text "${MODE}")" "$(epoch_now)"

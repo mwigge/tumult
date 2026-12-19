@@ -270,9 +270,9 @@ fn restore_clock_removes_the_files_of_the_clock_actions_in_the_folder_of_the_run
 
 /// The process scripts and the program each one starts for a name.
 const PROCESS_SCRIPTS: [(&str, &str); 5] = [
-    ("tumult-process/actions/kill-process.sh", "pkill"),
-    ("tumult-process/actions/suspend-process.sh", "pkill"),
-    ("tumult-process/actions/resume-process.sh", "pkill"),
+    ("tumult-process/actions/kill-process.sh", "pgrep"),
+    ("tumult-process/actions/suspend-process.sh", "pgrep"),
+    ("tumult-process/actions/resume-process.sh", "pgrep"),
     ("tumult-process/probes/process-exists.sh", "pgrep"),
     ("tumult-process/probes/process-resources.sh", "pgrep"),
 ];
@@ -330,8 +330,9 @@ fn a_process_name_reaches_its_program_after_the_end_of_the_options() {
 
         let calls = bench.calls();
         let call = calls
-            .first()
-            .unwrap_or_else(|| panic!("{script} ran nothing"));
+            .iter()
+            .find(|call| call[0] == program)
+            .unwrap_or_else(|| panic!("{script} ran no {program}"));
         assert_eq!(call[0], program, "{script}");
         assert_eq!(
             call[call.len() - 2..],
@@ -414,5 +415,204 @@ fn a_name_or_an_address_that_reads_as_an_option_reaches_no_program() {
             Vec::<Vec<String>>::new(),
             "{script} {variable}"
         );
+    }
+}
+
+/// The scripts that signal processes.
+const SIGNAL_SCRIPTS: [&str; 3] = [
+    "tumult-process/actions/kill-process.sh",
+    "tumult-process/actions/suspend-process.sh",
+    "tumult-process/actions/resume-process.sh",
+];
+
+/// A pid that no process of this machine can have.
+fn no_process(offset: u32) -> u32 {
+    let most: u32 = std::fs::read_to_string("/proc/sys/kernel/pid_max")
+        .ok()
+        .and_then(|text| text.trim().parse().ok())
+        .unwrap_or(4_194_304);
+    most + offset
+}
+
+/// A process of the test that a signal 0 may reach: it only sleeps.
+struct Sleeper(std::process::Child);
+
+impl Sleeper {
+    fn start() -> Self {
+        Self(
+            Command::new("sleep")
+                .arg("30")
+                .spawn()
+                .expect("start sleep"),
+        )
+    }
+
+    fn pid(&self) -> u32 {
+        self.0.id()
+    }
+}
+
+impl Drop for Sleeper {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+impl Bench {
+    /// Stand-ins for `ps` and `pgrep`. The table of `ps` holds the test,
+    /// which starts each script, as Tumult, with `parent` as its parent,
+    /// `child` below it and `grandchild` below `child`. `pgrep` finds
+    /// `found`.
+    fn processes(&self, parent: u32, child: u32, grandchild: u32, found: &[u32]) {
+        let tumult = std::process::id();
+        let table = format!("{tumult} {parent}\n{child} {tumult}\n{grandchild} {child}\n");
+        std::fs::write(self.path("ps-table"), table).expect("the table");
+        let found: String = found.iter().map(|pid| format!("{pid}\n")).collect();
+        std::fs::write(self.path("pgrep-found"), found).expect("the matches");
+        self.stand_in("ps", &format!("cat '{}'", self.path("ps-table").display()));
+        self.stand_in(
+            "pgrep",
+            &format!("cat '{}'", self.path("pgrep-found").display()),
+        );
+    }
+}
+
+/// The pids a script said it signalled.
+fn signalled(stdout: &str) -> Vec<String> {
+    stdout
+        .lines()
+        .filter_map(|line| line.split(" to PID ").nth(1))
+        .map(str::to_string)
+        .collect()
+}
+
+#[test]
+fn a_step_never_signals_tumult_its_parent_or_a_process_tumult_started() {
+    let other = Sleeper::start();
+    let (parent, child, grandchild) = (no_process(1), no_process(2), no_process(3));
+    let tumult = std::process::id();
+    let bench = Bench::new();
+    bench.processes(
+        parent,
+        child,
+        grandchild,
+        &[tumult, parent, child, grandchild, 1, other.pid()],
+    );
+
+    let (_, stdout, stderr) = bench.run(
+        "tumult-process/actions/kill-process.sh",
+        &[("TUMULT_NAME", "worker"), ("TUMULT_SIGNAL", "0")],
+    );
+
+    assert_eq!(
+        signalled(&stdout),
+        [other.pid().to_string()],
+        "{stdout}{stderr}"
+    );
+}
+
+#[test]
+fn a_pid_of_tumult_or_of_the_system_is_refused() {
+    let (parent, child, grandchild) = (no_process(1), no_process(2), no_process(3));
+    let tumult = std::process::id();
+    let mut cases = vec![
+        ("tumult-process/actions/kill-process.sh", 0),
+        ("tumult-process/actions/kill-process.sh", tumult),
+        ("tumult-process/actions/kill-process.sh", parent),
+    ];
+    for script in SIGNAL_SCRIPTS {
+        cases.push((script, 1));
+        cases.push((script, child));
+        cases.push((script, grandchild));
+    }
+    for (script, pid) in cases {
+        let bench = Bench::new();
+        bench.processes(parent, child, grandchild, &[]);
+        let pid = pid.to_string();
+
+        let (code, stdout, stderr) = bench.run(
+            script,
+            &[("TUMULT_PID", pid.as_str()), ("TUMULT_SIGNAL", "0")],
+        );
+
+        assert_ne!(code, 0, "{script} {pid}: {stdout}");
+        assert!(stderr.contains("TUMULT_PID"), "{script} {pid}: {stderr}");
+        assert!(!stdout.contains("killed"), "{script} {pid}: {stdout}");
+        assert!(!stdout.contains("suspended"), "{script} {pid}: {stdout}");
+        assert!(!stdout.contains("resumed"), "{script} {pid}: {stdout}");
+    }
+}
+
+#[test]
+fn a_pattern_signals_one_process_unless_the_step_gives_a_count() {
+    let (first, second) = (Sleeper::start(), Sleeper::start());
+    let both = [first.pid(), second.pid()];
+    let bench = Bench::new();
+    bench.processes(no_process(1), no_process(2), no_process(3), &both);
+    let pattern = [("TUMULT_PATTERN", "worker --queue"), ("TUMULT_SIGNAL", "0")];
+
+    let (code, stdout, stderr) = bench.run("tumult-process/actions/kill-process.sh", &pattern);
+    let mut counted = pattern.to_vec();
+    counted.push(("TUMULT_COUNT", "2"));
+    let (_, allowed, _) = bench.run("tumult-process/actions/kill-process.sh", &counted);
+
+    assert_ne!(code, 0, "{stdout}");
+    assert!(signalled(&stdout).is_empty(), "{stdout}");
+    assert!(stderr.contains("matches 2 processes"), "{stderr}");
+    assert_eq!(
+        signalled(&allowed),
+        both.map(|pid| pid.to_string()),
+        "{allowed}"
+    );
+}
+
+#[test]
+fn a_pattern_shorter_than_six_characters_is_refused() {
+    for script in PROCESS_SCRIPTS.map(|(script, _)| script) {
+        let bench = Bench::new();
+        bench.processes(no_process(1), no_process(2), no_process(3), &[]);
+
+        let (code, _, stderr) = bench.run(script, &[("TUMULT_PATTERN", "nginx")]);
+
+        assert_ne!(code, 0, "{script}");
+        assert!(
+            stderr.contains("at least 6 characters"),
+            "{script}: {stderr}"
+        );
+        assert!(
+            !bench.calls().iter().any(|call| call[0] == "pgrep"),
+            "{script}"
+        );
+    }
+}
+
+#[test]
+fn the_json_a_script_prints_holds_each_value_as_text() {
+    let traceparent = "00-\"x\"\n-\\-01";
+    for (script, extra) in [
+        ("tumult-pumba/actions/netem-delay.sh", &[][..]),
+        ("tumult-pumba/actions/kill-container.sh", &[][..]),
+        (
+            "tumult-pumba/actions/netem-loss.sh",
+            &[("TUMULT_TARGET_IP", "10.0.0.1")][..],
+        ),
+    ] {
+        let bench = Bench::new();
+        bench.stand_in("pumba", "");
+        let mut env = vec![("TUMULT_CONTAINER", "web-1"), ("TRACEPARENT", traceparent)];
+        env.extend_from_slice(extra);
+
+        let (code, stdout, stderr) = bench.run(script, &env);
+
+        assert_eq!(code, 0, "{script}: {stderr}");
+        let document = stdout
+            .lines()
+            .find(|line| line.starts_with('{'))
+            .unwrap_or_else(|| panic!("{script} printed no JSON: {stdout}"));
+        let value: serde_json::Value = serde_json::from_str(document)
+            .unwrap_or_else(|error| panic!("{script}: {error}: {document}"));
+        assert_eq!(value["chaos.container"], "web-1", "{script}");
+        assert_eq!(value["traceparent"], traceparent, "{script}");
     }
 }

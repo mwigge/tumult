@@ -165,11 +165,16 @@ fn the_program_runs_in_a_shell_that_reads_it_and_a_value_stays_text() {
         planted.display()
     );
     let plugin = bundled("tumult-process");
-    let program = program_of(&plugin, "process-exists", &given(&[("pattern", "ngin")])).unwrap();
+    let program = program_of(
+        &plugin,
+        "process-exists",
+        &given(&[("pattern", "nginx -g")]),
+    )
+    .unwrap();
     let text_program = program_of(&plugin, "process-exists", &given(&[("name", "nginx")])).unwrap();
 
     for (program, expected) in [
-        (program, "pgrep -f -- ngin"),
+        (program, "pgrep -f -- nginx -g"),
         (text_program, "pgrep -- nginx"),
     ] {
         let mut child = std::process::Command::new("/bin/sh")

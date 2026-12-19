@@ -22,6 +22,7 @@ set -eu
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 . "${SCRIPT_DIR}/../../lib/validate.sh"
+. "${SCRIPT_DIR}/../../lib/json.sh"
 . "${SCRIPT_DIR}/../lib/postgres.sh"
 
 HOST="${TUMULT_PG_HOST:-localhost}"
@@ -76,5 +77,5 @@ while :; do
     sleep "${SLEEP_S}"
 done
 
-printf '{"database":"%s","markers":%s,"first_at":%s,"last_at":%s}\n' \
-    "${DATABASE}" "${WRITTEN}" "${FIRST}" "${LAST}"
+printf '{"database":%s,"markers":%s,"first_at":%s,"last_at":%s}\n' \
+    "$(json_text "${DATABASE}")" "${WRITTEN}" "${FIRST}" "${LAST}"

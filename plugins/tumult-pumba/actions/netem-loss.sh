@@ -15,6 +15,7 @@
 set -eu
 
 . "$(dirname "$0")/../../lib/validate.sh"
+. "$(dirname "$0")/../../lib/json.sh"
 
 CONTAINER="${TUMULT_CONTAINER:?error: TUMULT_CONTAINER is required}"
 LOSS_PCT="${TUMULT_LOSS_PCT:-10}"
@@ -60,8 +61,8 @@ else
 fi
 
 TARGET_IP_JSON="null"
-[ -n "$TARGET_IP" ] && TARGET_IP_JSON="\"${TARGET_IP}\""
+[ -n "${TARGET_IP}" ] && TARGET_IP_JSON="$(json_text "${TARGET_IP}")"
 
 cat <<EOF
-{"chaos.tool":"pumba","chaos.type":"netem","chaos.action":"loss","chaos.container":"${CONTAINER}","chaos.interface":"${INTERFACE}","chaos.duration":"${DURATION}","chaos.target_ip":${TARGET_IP_JSON},"netem.loss_pct":${LOSS_PCT},"netem.correlation_pct":${CORRELATION},"traceparent":"${TRACEPARENT:-}"}
+{"chaos.tool":"pumba","chaos.type":"netem","chaos.action":"loss","chaos.container":$(json_text "${CONTAINER}"),"chaos.interface":$(json_text "${INTERFACE}"),"chaos.duration":$(json_text "${DURATION}"),"chaos.target_ip":${TARGET_IP_JSON},"netem.loss_pct":${LOSS_PCT},"netem.correlation_pct":${CORRELATION},"traceparent":$(json_text "${TRACEPARENT:-}")}
 EOF

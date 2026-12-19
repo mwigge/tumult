@@ -32,6 +32,7 @@ actions[4]:
       - name: bytes
         type: text
         default: "256m"
+        pattern: "[0-9]+[bkmgBKMG%]?"
         description: "Memory per worker"
       - name: timeout
         type: integer
@@ -51,6 +52,7 @@ actions[4]:
       - name: hdd_bytes
         type: text
         default: "1g"
+        pattern: "[0-9]+[bkmgBKMG%]?"
         description: "Bytes per write operation"
       - name: timeout
         type: integer
@@ -68,28 +70,35 @@ actions[4]:
     programs[1]: stress-ng
     arguments[6]:
       - name: cpu_load
-        type: text
+        type: integer
         default: "80"
+        min: 0
+        max: 100
         description: "CPU load percentage"
       - name: cpu_workers
-        type: text
+        type: integer
         default: "2"
+        min: 0
         description: "CPU workers"
       - name: hdd_workers
-        type: text
+        type: integer
         default: "1"
+        min: 0
         description: "IO workers"
       - name: timeout
-        type: text
+        type: integer
         default: "30"
+        min: 0
         description: "Duration in seconds"
       - name: vm_bytes
         type: text
         default: "256m"
+        pattern: "[0-9]+[bkmgBKMG%]?"
         description: "Memory per worker"
       - name: vm_workers
-        type: text
+        type: integer
         default: "1"
+        min: 0
         description: "Memory workers"
 
 probes[3]:

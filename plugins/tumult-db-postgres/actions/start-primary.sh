@@ -11,6 +11,7 @@ set -eu
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 . "${SCRIPT_DIR}/../../lib/validate.sh"
+. "${SCRIPT_DIR}/../../lib/json.sh"
 . "${SCRIPT_DIR}/../lib/postgres.sh"
 
 CONTAINER="${TUMULT_CONTAINER_ID:?TUMULT_CONTAINER_ID is required}"
@@ -31,4 +32,4 @@ need_tool "${RUNTIME}"
 
 "${RUNTIME}" start "${CONTAINER}" >/dev/null
 
-printf '{"container":"%s","started_at":%s}\n' "${CONTAINER}" "$(epoch_now)"
+printf '{"container":%s,"started_at":%s}\n' "$(json_text "${CONTAINER}")" "$(epoch_now)"

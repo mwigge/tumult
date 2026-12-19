@@ -11,6 +11,7 @@
 set -eu
 
 . "$(dirname "$0")/../../lib/validate.sh"
+. "$(dirname "$0")/../../lib/json.sh"
 
 CONTAINER="${TUMULT_CONTAINER:?error: TUMULT_CONTAINER is required}"
 SIGNAL="${TUMULT_SIGNAL:-SIGKILL}"
@@ -52,5 +53,5 @@ else
 fi
 
 cat <<EOF
-{"chaos.tool":"pumba","chaos.type":"container","chaos.action":"kill","chaos.container":"${CONTAINER}","chaos.signal":"${SIGNAL}","chaos.random":${RANDOM_FLAG},"traceparent":"${TRACEPARENT:-}"}
+{"chaos.tool":"pumba","chaos.type":"container","chaos.action":"kill","chaos.container":$(json_text "${CONTAINER}"),"chaos.signal":$(json_text "${SIGNAL}"),"chaos.random":${RANDOM_FLAG},"traceparent":$(json_text "${TRACEPARENT:-}")}
 EOF

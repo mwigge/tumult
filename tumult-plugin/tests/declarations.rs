@@ -332,3 +332,222 @@ fn the_pattern_of_a_process_name_refuses_what_the_script_refuses() {
         );
     }
 }
+
+/// The text arguments that keep no pattern, with the reason. Each other
+/// text argument of a bundled manifest has a pattern or a list of words.
+const FREE_TEXT: [(&str, &str, &str); 6] = [
+    (
+        "tumult-db-mysql",
+        "mysql_password",
+        "it reaches mysql in MYSQL_PWD, never as a word of a command",
+    ),
+    (
+        "tumult-db-postgres",
+        "pg_password",
+        "it reaches the tools in a .pgpass file of the run",
+    ),
+    (
+        "tumult-db-redis",
+        "redis_auth",
+        "it reaches redis-cli in REDISCLI_AUTH",
+    ),
+    (
+        "tumult-timewarp",
+        "token_secret",
+        "it is only hashed with sha256sum, through a pipe",
+    ),
+    (
+        "tumult-loadtest",
+        "k6_out",
+        "the rule of k6_out settles it: a file in the folder of the run, or an operator output",
+    ),
+    (
+        "tumult-loadtest",
+        "k6_script",
+        "the rule for load scripts settles it, on the seat of the run",
+    ),
+];
+
+#[test]
+fn every_text_argument_that_reaches_a_program_has_a_pattern() {
+    let mut free = Vec::new();
+    for folder in manifests().keys() {
+        let text = std::fs::read_to_string(plugins().join(folder).join("plugin.toon"))
+            .expect("a manifest");
+        let manifest: tumult_plugin::manifest::ScriptPluginManifest =
+            toon_format::decode_default(&text).expect("a typed manifest");
+        let arguments = manifest
+            .actions
+            .iter()
+            .flat_map(|a| &a.arguments)
+            .chain(manifest.probes.iter().flat_map(|p| &p.arguments));
+        for argument in arguments {
+            let listed = FREE_TEXT
+                .iter()
+                .any(|(plugin, name, _)| plugin == folder && *name == argument.name);
+            if argument.kind == tumult_plugin::manifest::ArgumentType::Text
+                && argument.pattern.is_none()
+                && !listed
+            {
+                free.push(format!("{folder} {}", argument.name));
+            }
+        }
+    }
+    free.sort();
+    free.dedup();
+    assert!(free.is_empty(), "{}", free.join("\n"));
+}
+
+#[test]
+fn the_typed_arguments_take_what_their_programs_take_and_nothing_else() {
+    let cases: [(&str, &str, &[&str], &[&str]); 8] = [
+        (
+            "tumult-network",
+            "dns_port",
+            &["53", "65535"],
+            &["0", "65536", "53;id", "-1"],
+        ),
+        (
+            "tumult-network",
+            "ping_count",
+            &["1", "10"],
+            &["0", "1 2", "-c"],
+        ),
+        (
+            "tumult-network",
+            "target_ip",
+            &["10.0.0.1", "fe80::1"],
+            &["10.0.0.1 -j", "a\"b"],
+        ),
+        (
+            "tumult-stress",
+            "vm_bytes",
+            &["256m", "1G", "50%"],
+            &["1g;id", "-1", "1 g"],
+        ),
+        ("tumult-stress", "cpu_load", &["0", "100"], &["101", "x"]),
+        (
+            "tumult-kafka",
+            "cluster_ips",
+            &["10.0.0.1,10.0.0.2"],
+            &["10.0.0.1 *", "a,b"],
+        ),
+        (
+            "tumult-loadtest",
+            "otel_endpoint",
+            &[
+                "http://collector:4318",
+                "https://otel.example.com/v1/metrics",
+            ],
+            &[
+                "http://user:pass@collector:4318",
+                "file:///etc/passwd",
+                "http://a b",
+            ],
+        ),
+        (
+            "tumult-pumba",
+            "container",
+            &["web-1"],
+            &["a\"b", "web\n1", "-web", "x'y", "re2:a\"b"],
+        ),
+    ];
+    for (folder, name, good, bad) in cases {
+        let text = std::fs::read_to_string(plugins().join(folder).join("plugin.toon"))
+            .expect("a manifest");
+        let manifest: tumult_plugin::manifest::ScriptPluginManifest =
+            toon_format::decode_default(&text).expect("a typed manifest");
+        let declarations: Vec<_> = manifest
+            .actions
+            .iter()
+            .flat_map(|a| &a.arguments)
+            .chain(manifest.probes.iter().flat_map(|p| &p.arguments))
+            .filter(|a| a.name == name)
+            .collect();
+        assert!(!declarations.is_empty(), "{folder} {name}");
+        for declaration in declarations {
+            for value in good {
+                assert_eq!(
+                    tumult_plugin::declared::check_value(declaration, value),
+                    Ok(()),
+                    "{folder} {name} {value}"
+                );
+            }
+            for value in bad {
+                assert!(
+                    tumult_plugin::declared::check_value(declaration, value).is_err(),
+                    "{folder} {name} {value:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_process_action_takes_no_pid_of_the_system_and_a_pattern_of_six_characters() {
+    let text = std::fs::read_to_string(plugins().join("tumult-process/plugin.toon")).expect("read");
+    let manifest: tumult_plugin::manifest::ScriptPluginManifest =
+        toon_format::decode_default(&text).expect("a typed manifest");
+    for action in &manifest.actions {
+        let argument = |name: &str| {
+            action
+                .arguments
+                .iter()
+                .find(|a| a.name == name)
+                .unwrap_or_else(|| panic!("{} {name}", action.name))
+        };
+        for pid in ["0", "1"] {
+            assert!(tumult_plugin::declared::check_value(argument("pid"), pid).is_err());
+        }
+        assert_eq!(
+            tumult_plugin::declared::check_value(argument("pid"), "2"),
+            Ok(())
+        );
+        for good in ["worker --queue", "abcdef", "x.nginx", "ab nginx"] {
+            assert_eq!(
+                tumult_plugin::declared::check_value(argument("pattern"), good),
+                Ok(()),
+                "{good}"
+            );
+        }
+        for bad in ["nginx", "abc", "......", "-nginx-x", "a b c d e f"] {
+            assert!(
+                tumult_plugin::declared::check_value(argument("pattern"), bad).is_err(),
+                "{bad}"
+            );
+        }
+        assert_eq!(
+            tumult_plugin::declared::check_value(argument("count"), "3"),
+            Ok(())
+        );
+    }
+}
+
+#[test]
+fn a_pumba_action_takes_a_container_pattern_of_plain_signs() {
+    let text = std::fs::read_to_string(plugins().join("tumult-pumba/plugin.toon")).expect("read");
+    let manifest: tumult_plugin::manifest::ScriptPluginManifest =
+        toon_format::decode_default(&text).expect("a typed manifest");
+    for action in &manifest.actions {
+        let container = action
+            .arguments
+            .iter()
+            .find(|a| a.name == "container")
+            .expect("container");
+        for good in ["web-1", "re2:^web-[0-9]+$", "re2:(api|web)"] {
+            assert_eq!(
+                tumult_plugin::declared::check_value(container, good),
+                Ok(()),
+                "{} {good}",
+                action.name
+            );
+        }
+        for bad in ["re2:a\"b", "re2:a\nb", "re2:a b", "re2:a\\b", "re2:"] {
+            assert!(
+                tumult_plugin::declared::check_value(container, bad).is_err(),
+                "{} {bad:?}",
+                action.name
+            );
+        }
+    }
+}

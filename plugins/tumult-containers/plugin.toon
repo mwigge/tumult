@@ -22,6 +22,7 @@ actions[6]:
       - name: signal
         type: text
         default: "KILL"
+        pattern: "[a-zA-Z0-9]+"
         description: "Signal to send"
   - name: stop-container
     script: actions/stop-container.sh
@@ -111,6 +112,7 @@ actions[6]:
       - name: memory_limit
         type: text
         default: "128m"
+        pattern: "[0-9]+[bkmgBKMG]?"
         description: "Memory limit"
       - name: runtime
         type: choice
