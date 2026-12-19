@@ -189,11 +189,10 @@ async fn a_service_refuses_an_http_step_to_loopback_at_the_step() {
     assert!(server.requests().is_empty());
 }
 
-/// A name passes the judge before the connect; the addresses it resolves
-/// to are judged under the rules of the seat. `localhost` resolves on this
-/// host and never leaves it.
+/// On a service a name is refused before it is looked up unless it is
+/// listed; on the CLI the same step runs.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_service_refuses_a_name_that_resolves_to_loopback_at_the_connect() {
+async fn a_service_refuses_an_unlisted_name_and_the_cli_runs_it() {
     let server = HttpStub::start(|_| Reply::text(200, "ok"));
     let step = native(
         HTTP_PLUGIN,
@@ -201,14 +200,18 @@ async fn a_service_refuses_a_name_that_resolves_to_loopback_at_the_connect() {
         serde_json::json!({"url": format!("http://localhost:{}/", server.port())}),
     );
 
-    let outcome = executor(service()).execute(&step);
+    let refused = executor(service()).execute(&step);
+    let ran = executor(cli()).execute(&step);
 
-    let error = outcome.error.expect("refused");
-    assert!(
-        error.contains(&HttpRule::LocalAddress.to_string()),
-        "{error}"
+    assert_eq!(
+        refused.error,
+        Some(format!(
+            "activity 'tumult-http-check' is refused: {}",
+            Rule::Http(HttpRule::ServiceHostNotListed)
+        ))
     );
-    assert!(server.requests().is_empty());
+    assert!(ran.success, "{:?}", ran.error);
+    assert_eq!(server.requests().len(), 1);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -217,7 +220,7 @@ async fn a_wait_until_stops_when_its_step_is_stopped() {
     let step = native(
         HTTP_PLUGIN,
         "wait_until",
-        serde_json::json!({"url": server.url("/"), "interval_s": 0.1, "deadline_s": 60}),
+        serde_json::json!({"url": server.url("/"), "interval_s": 0.5, "deadline_s": 60}),
     );
     let cancel = tokio_util::sync::CancellationToken::new();
     let trigger = cancel.clone();

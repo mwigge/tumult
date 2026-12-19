@@ -14,6 +14,7 @@
 //! Redirects are not followed unless the step asks; then each hop is
 //! judged the same way.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use tumult_core::tool_policy::HttpRules;
@@ -25,6 +26,7 @@ mod request;
 
 pub use arguments::{
     BODY_READ_CAP, BODY_SHOWN_CAP, MAX_DEADLINE, MAX_INTERVAL, MAX_REDIRECTS, MAX_TIMEOUT,
+    MIN_INTERVAL,
 };
 pub use request::{Resolve, SystemResolver};
 
@@ -84,12 +86,20 @@ pub async fn run(
     resolver: &dyn Resolve,
 ) -> Result<String, NativeError> {
     if !FUNCTIONS.contains(&function) {
-        return Err(NativeError::unknown_function(PLUGIN, function, FUNCTIONS));
+        // The name may be filled in: it is not shown.
+        return Err(NativeError::Failed(
+            "tumult-http has no such function (it has check, send and wait_until)".into(),
+        ));
     }
-    let call = Call::parse(function, args)?;
+    // The URL is judged before any other argument is read, so a step the
+    // rules refuse says only that.
+    let url = arguments::text(args, "url")?.ok_or_else(|| NativeError::MissingArgument {
+        argument: "url".into(),
+    })?;
     let url = rules
-        .judge_url(&call.url, call.carries)
+        .judge_url(&url, tumult_core::tool_policy::carries_server_value(args))
         .map_err(|rule| NativeError::Failed(rule.to_string()))?;
+    let call = Arc::new(Call::parse(function, args)?);
     match function {
         "wait_until" => wait_until(&call, &url, rules, resolver).await,
         _ => once(&call, &url, rules, resolver).await,
@@ -97,24 +107,54 @@ pub async fn run(
     .map_err(NativeError::Failed)
 }
 
-/// One request of `call`, judged.
+/// The words of a step that ran past its `timeout_s`.
+const PAST_THE_TIMEOUT: &str = "the step did not end within its timeout_s";
+
+/// One request of `call`, judged, all within its `timeout_s`.
 async fn once(
-    call: &Call,
+    call: &Arc<Call>,
     url: &url::Url,
     rules: &HttpRules,
     resolver: &dyn Resolve,
 ) -> Result<String, String> {
-    let answer = request::perform(call, url, rules, resolver)
+    let attempt = async {
+        let answer = request::perform(call, url, rules, resolver)
+            .await
+            .map_err(|failure| failure.to_string())?;
+        judged(call, answer, 1).await
+    };
+    tokio::time::timeout(call.timeout, attempt)
         .await
-        .map_err(|failure| failure.to_string())?;
-    call.judge(&answer, 1)
+        .map_err(|_| PAST_THE_TIMEOUT.to_string())?
+}
+
+/// The judge of `answer`, on the blocking pool: a rule on a body of up to
+/// [`BODY_READ_CAP`] bytes can take long, and the caller bounds the time.
+async fn judged(
+    call: &Arc<Call>,
+    answer: request::Answer,
+    attempts: u32,
+) -> Result<String, String> {
+    let call = Arc::clone(call);
+    tokio::task::spawn_blocking(move || call.judge(&answer, attempts))
+        .await
+        .map_err(|_| "the rules on the response could not run".to_string())?
+}
+
+/// Why one check of `wait_until` did not pass.
+enum Missed {
+    /// The host rules refuse the request: the wait ends.
+    Refused(String),
+    /// The check failed or did not pass: the wait goes on.
+    Reason(String),
 }
 
 /// Repeat the check of `call` every interval until it passes, or fail with
 /// the last reason when the deadline ends. A refusal of the host rules
-/// ends it at once.
+/// ends it at once. Each check, its rules on the body included, ends by
+/// the deadline.
 async fn wait_until(
-    call: &Call,
+    call: &Arc<Call>,
     url: &url::Url,
     rules: &HttpRules,
     resolver: &dyn Resolve,
@@ -124,15 +164,18 @@ async fn wait_until(
     loop {
         attempts += 1;
         let left = deadline.saturating_duration_since(tokio::time::Instant::now());
-        let attempt = tokio::time::timeout(left, request::perform(call, url, rules, resolver));
-        let reason = match attempt.await {
-            Ok(Ok(answer)) => match call.judge(&answer, attempts) {
-                Ok(output) => return Ok(output),
-                Err(reason) => reason,
-            },
-            Ok(Err(request::Failure::Refused(rule))) => return Err(rule.to_string()),
-            Ok(Err(request::Failure::Failed(reason))) => reason,
-            Err(_) => "the request did not end before the deadline".to_string(),
+        let check = async {
+            match request::perform(call, url, rules, resolver).await {
+                Ok(answer) => judged(call, answer, attempts).await.map_err(Missed::Reason),
+                Err(request::Failure::Refused(rule)) => Err(Missed::Refused(rule.to_string())),
+                Err(request::Failure::Failed(reason)) => Err(Missed::Reason(reason)),
+            }
+        };
+        let reason = match tokio::time::timeout(left, check).await {
+            Ok(Ok(output)) => return Ok(output),
+            Ok(Err(Missed::Refused(rule))) => return Err(rule),
+            Ok(Err(Missed::Reason(reason))) => reason,
+            Err(_) => "the check did not end before the deadline".to_string(),
         };
         if tokio::time::Instant::now() + call.interval >= deadline {
             return Err(format!(

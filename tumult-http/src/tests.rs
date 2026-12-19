@@ -256,7 +256,7 @@ async fn wait_until_repeats_the_check_until_it_passes() {
 
     let output = call(
         "wait_until",
-        serde_json::json!({"url": server.url("/ready"), "interval_s": 0.05, "deadline_s": 5}),
+        serde_json::json!({"url": server.url("/ready"), "interval_s": 0.5, "deadline_s": 5}),
     )
     .await
     .unwrap();
@@ -272,7 +272,7 @@ async fn wait_until_fails_when_its_deadline_ends() {
 
     let failed = call(
         "wait_until",
-        serde_json::json!({"url": server.url("/"), "interval_s": 0.1, "deadline_s": 0.5}),
+        serde_json::json!({"url": server.url("/"), "interval_s": 0.5, "deadline_s": 0.5}),
     )
     .await
     .unwrap_err();
@@ -498,11 +498,141 @@ async fn an_argument_the_function_does_not_declare_is_refused() {
     .await
     .unwrap_err();
 
-    assert!(
-        refused.starts_with("invalid argument `interval_s`"),
-        "{refused}"
+    assert_eq!(
+        refused,
+        "the step gives 1 argument that check does not take; see tumult discover --plugin \
+         tumult-http"
     );
     assert_eq!(both, "invalid argument `json`: give body or json, not both");
+}
+
+/// A name the step gives may hold a value filled in: no error names it.
+#[tokio::test]
+async fn an_argument_or_a_function_it_does_not_take_is_refused_without_its_name() {
+    const SERVER: &str = "Q7J9VZK3W8";
+    let keys = call(
+        "check",
+        serde_json::json!({"url": "http://127.0.0.1:9/", SERVER: "x", "Q7SECOND": "y"}),
+    )
+    .await
+    .unwrap_err();
+    let function = run(
+        SERVER,
+        &args(serde_json::json!({"url": "http://127.0.0.1:9/"})),
+        &cli(),
+        &Names::default(),
+    )
+    .await
+    .unwrap_err()
+    .to_string();
+    let judged_first = call(
+        "check",
+        serde_json::json!({"url": "http://169.254.169.254/", SERVER: "x"}),
+    )
+    .await
+    .unwrap_err();
+
+    assert_eq!(
+        keys,
+        "the step gives 2 arguments that check does not take; see tumult discover --plugin \
+         tumult-http"
+    );
+    assert_eq!(
+        function,
+        "tumult-http has no such function (it has check, send and wait_until)"
+    );
+    assert!(!keys.contains("Q7"), "{keys}");
+    assert!(!function.contains("Q7"), "{function}");
+    assert_eq!(judged_first, HttpRule::MetadataAddress.to_string());
+}
+
+#[test]
+fn wait_until_waits_at_least_half_a_second_between_two_checks() {
+    let url = "http://127.0.0.1:9/";
+    for low in [0.4, 0.1, 0.001] {
+        let refused = parsed(
+            "wait_until",
+            serde_json::json!({"url": url, "interval_s": low}),
+        )
+        .err()
+        .unwrap_or_else(|| panic!("{low} is taken"));
+        assert!(
+            refused.starts_with("invalid argument `interval_s`"),
+            "{refused}"
+        );
+        assert!(refused.contains("at least 0.5"), "{refused}");
+    }
+    let lowest = parsed(
+        "wait_until",
+        serde_json::json!({"url": url, "interval_s": 0.5}),
+    )
+    .unwrap();
+    assert_eq!(lowest.interval, MIN_INTERVAL);
+    assert_eq!(MIN_INTERVAL, Duration::from_millis(500));
+}
+
+#[test]
+fn a_header_that_the_client_sets_is_refused() {
+    let url = "http://127.0.0.1:9/";
+    for name in [
+        "Host",
+        "content-length",
+        "Transfer-Encoding",
+        "CONNECTION",
+        "upgrade",
+        "TE",
+        "trailer",
+        "Keep-Alive",
+        "proxy-authorization",
+        "Proxy-Anything",
+    ] {
+        let refused = parsed(
+            "send",
+            serde_json::json!({"url": url, "headers": {name: "x"}}),
+        )
+        .err()
+        .unwrap_or_else(|| panic!("{name} is taken"));
+        assert!(
+            refused.starts_with("invalid argument `headers`"),
+            "{name}: {refused}"
+        );
+    }
+    assert!(parsed(
+        "send",
+        serde_json::json!({"url": url, "headers": {"x-proxy": "x"}})
+    )
+    .is_ok());
+}
+
+/// The body rules run within the time of the step: a slow regular
+/// expression on a large body ends the step at its timeout.
+#[test]
+fn a_slow_body_rule_ends_at_the_timeout_of_the_step() {
+    let body = "a".repeat(BODY_READ_CAP);
+    let server = HttpStub::start(move |_| Reply::text(200, &body));
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let started = Instant::now();
+
+    let failed = runtime.block_on(call(
+        "check",
+        serde_json::json!({
+            "url": server.url("/"),
+            "timeout_s": 1,
+            "body_regex": "(?:a?){400}b",
+        }),
+    ));
+    let took = started.elapsed();
+    // The rule may still run on its own thread: do not wait for it.
+    runtime.shutdown_background();
+
+    assert_eq!(
+        failed.unwrap_err(),
+        "the step did not end within its timeout_s"
+    );
+    assert!(took < Duration::from_secs(4), "{took:?}");
 }
 
 #[tokio::test]
@@ -560,26 +690,27 @@ async fn loopback_is_refused_to_a_service_unless_listed() {
     let server = HttpStub::start(|_| Reply::text(200, "local"));
     let service = HttpRules::new(&[], Seat::Service);
     let listed = HttpRules::new(&[format!("127.0.0.1:{}", server.port())], Seat::Service);
-    let names = Names::with(&[("local.test", &["127.0.0.1"])]);
-    let by_name = format!("http://local.test:{}/", server.port());
+    let wildcard = HttpRules::new(&["*.lab.test".to_string()], Seat::Service);
+    let names = Names::with(&[("a.lab.test", &["127.0.0.1"])]);
+    let by_name = serde_json::json!({"url": format!("http://a.lab.test:{}/", server.port())});
     let direct = serde_json::json!({"url": server.url("/")});
 
     let refused = call_with("check", direct.clone(), &service, &names)
         .await
         .unwrap_err();
-    let by_name_refused = call_with(
-        "check",
-        serde_json::json!({"url": by_name}),
-        &service,
-        &names,
-    )
-    .await
-    .unwrap_err();
+    let unlisted = call_with("check", by_name.clone(), &service, &names)
+        .await
+        .unwrap_err();
+    let under_a_wildcard = call_with("check", by_name, &wildcard, &names)
+        .await
+        .unwrap_err();
     let allowed = call_with("check", direct, &listed, &names).await;
 
     assert_eq!(refused, HttpRule::LocalAddress.to_string());
-    assert_eq!(by_name_refused, HttpRule::LocalAddress.to_string());
+    assert_eq!(unlisted, HttpRule::ServiceHostNotListed.to_string());
+    assert_eq!(under_a_wildcard, HttpRule::LocalAddress.to_string());
     assert!(allowed.is_ok(), "{allowed:?}");
+    assert!(server.requests().len() == 1);
 }
 
 #[tokio::test]

@@ -60,18 +60,24 @@ impl NativeExecutor for HoldExecutor {
 /// Returns an error for another function, an argument it does not take,
 /// and a time that is not more than 0 or is more than [`MAX_HOLD`].
 fn how_long(function: &str, args: &NativeArgs) -> Result<Duration, NativeError> {
+    // A name the step gives may be filled in: no error names it.
     if function != "hold" {
-        return Err(NativeError::unknown_function(PLUGIN, function, FUNCTIONS));
+        return Err(NativeError::Failed(
+            "tumult-hold has no such function (it has hold)".into(),
+        ));
     }
-    if let Some(other) = args
+    let others = args
         .keys()
         .filter(|key| *key != "seconds" && !tumult_core::tool_policy::is_a_control_argument(key))
-        .min()
-    {
-        return Err(NativeError::invalid_argument(
-            other.as_str(),
-            "hold takes only seconds",
-        ));
+        .count();
+    if others > 0 {
+        let count = match others {
+            1 => "1 argument".to_string(),
+            more => format!("{more} arguments"),
+        };
+        return Err(NativeError::Failed(format!(
+            "the step gives {count} that hold does not take; it takes only seconds"
+        )));
     }
     let bound = || {
         NativeError::invalid_argument(
@@ -158,20 +164,26 @@ mod tests {
                 "{seconds}: {refused}"
             );
         }
-        let other = how_long("hold", &args(serde_json::json!({"seconds": 1, "for": 2})))
-            .unwrap_err()
-            .to_string();
+        let other = how_long(
+            "hold",
+            &args(serde_json::json!({"seconds": 1, "Q7J9VZK3W8": 2})),
+        )
+        .unwrap_err()
+        .to_string();
         let missing = how_long("hold", &args(serde_json::json!({}))).unwrap_err();
         let function = how_long("wait", &args(serde_json::json!({"seconds": 1}))).unwrap_err();
 
-        assert!(other.starts_with("invalid argument `for`"), "{other}");
+        assert_eq!(
+            other,
+            "the step gives 1 argument that hold does not take; it takes only seconds"
+        );
         assert!(
             matches!(missing, NativeError::MissingArgument { .. }),
             "{missing}"
         );
-        assert!(
-            matches!(function, NativeError::UnknownFunction { .. }),
-            "{function}"
+        assert_eq!(
+            function.to_string(),
+            "tumult-hold has no such function (it has hold)"
         );
     }
 

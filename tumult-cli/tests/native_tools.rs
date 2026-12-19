@@ -58,7 +58,7 @@ fn every_action(server: &HttpStub) -> String {
         "tumult-http",
         "wait_until",
         &format!(
-            "        url: \"{}\"\n        interval_s: 0.1\n        deadline_s: 5\n",
+            "        url: \"{}\"\n        interval_s: 0.5\n        deadline_s: 5\n",
             server.url("/health")
         ),
     );

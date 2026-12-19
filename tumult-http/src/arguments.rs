@@ -30,6 +30,10 @@ pub(crate) const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 /// The longest pause between two checks of `wait_until`.
 pub const MAX_INTERVAL: Duration = Duration::from_secs(60);
 
+/// The shortest pause between two checks of `wait_until`: one step makes
+/// at most two requests a second.
+pub const MIN_INTERVAL: Duration = Duration::from_millis(500);
+
 /// The pause between two checks when the step gives no `interval_s`.
 const DEFAULT_INTERVAL: Duration = Duration::from_secs(1);
 
@@ -180,7 +184,6 @@ pub(crate) enum Body {
 /// One call of a function, its arguments read and checked.
 #[derive(Debug)]
 pub(crate) struct Call {
-    pub(crate) url: String,
     pub(crate) method: Method,
     pub(crate) headers: HeaderMap,
     pub(crate) body: Option<Body>,
@@ -197,25 +200,39 @@ pub(crate) struct Call {
 }
 
 impl Call {
-    /// The call of `function` with `args`. An argument that the function
-    /// does not declare is refused. An error names the argument and never
-    /// its value.
+    /// The call of `function`, one of the functions of the plugin, with
+    /// `args`. An argument that the function does not declare is refused.
+    /// An error names a declared argument and never a value; an argument
+    /// it does not take is counted, not named, as its name may be filled
+    /// in. The service log keeps the names.
     pub(crate) fn parse(function: &str, args: &NativeArgs) -> Result<Self, NativeError> {
         let declared = declared(function);
-        let mut names: Vec<&String> = args.keys().collect();
-        names.sort();
-        for name in names {
-            let known = declared.iter().any(|argument| argument.name == name)
-                || name == CARRIES_SERVER_VALUE
-                || is_a_control_argument(name);
-            if !known {
-                return Err(NativeError::invalid_argument(
-                    name.as_str(),
-                    format!(
-                        "{function} does not take it; see tumult discover --plugin tumult-http"
-                    ),
-                ));
-            }
+        let mut unknown: Vec<&String> = args
+            .keys()
+            .filter(|name| {
+                !(declared
+                    .iter()
+                    .any(|argument| argument.name == name.as_str())
+                    || name.as_str() == CARRIES_SERVER_VALUE
+                    || is_a_control_argument(name))
+            })
+            .collect();
+        if !unknown.is_empty() {
+            unknown.sort();
+            tracing::debug!(
+                name: "http.arguments.unknown",
+                target: tumult_core::tool_policy::SERVICE_ONLY,
+                { arguments = ?unknown },
+                "an HTTP step gives arguments its function does not take"
+            );
+            let count = match unknown.len() {
+                1 => "1 argument".to_string(),
+                more => format!("{more} arguments"),
+            };
+            return Err(NativeError::Failed(format!(
+                "the step gives {count} that {function} does not take; see tumult discover \
+                 --plugin tumult-http"
+            )));
         }
         let body = body(args)?;
         let default_method = if function == "send" {
@@ -224,9 +241,6 @@ impl Call {
             Method::GET
         };
         Ok(Self {
-            url: text(args, "url")?.ok_or_else(|| NativeError::MissingArgument {
-                argument: "url".into(),
-            })?,
             method: method(args)?.unwrap_or(default_method),
             headers: headers(args, body.as_ref())?,
             body,
@@ -234,9 +248,15 @@ impl Call {
             body_rules: BodyRules::parse(args)?,
             response_headers: response_headers(args)?,
             follow_redirects: flag(args, "follow_redirects")?,
-            timeout: seconds(args, "timeout_s", DEFAULT_TIMEOUT, MAX_TIMEOUT)?,
-            interval: seconds(args, "interval_s", DEFAULT_INTERVAL, MAX_INTERVAL)?,
-            deadline: seconds(args, "deadline_s", DEFAULT_DEADLINE, MAX_DEADLINE)?,
+            timeout: seconds(args, "timeout_s", DEFAULT_TIMEOUT, None, MAX_TIMEOUT)?,
+            interval: seconds(
+                args,
+                "interval_s",
+                DEFAULT_INTERVAL,
+                Some(MIN_INTERVAL),
+                MAX_INTERVAL,
+            )?,
+            deadline: seconds(args, "deadline_s", DEFAULT_DEADLINE, None, MAX_DEADLINE)?,
             carries: tumult_core::tool_policy::carries_server_value(args),
         })
     }
@@ -265,28 +285,34 @@ fn flag(args: &NativeArgs, key: &str) -> Result<bool, NativeError> {
 }
 
 /// The seconds of `key` as a duration: `default` when not given. A value
-/// that is not more than 0 or is more than `max` is refused, not cut.
+/// that is not more than 0, is less than `min` or is more than `max` is
+/// refused, not raised or cut.
 fn seconds(
     args: &NativeArgs,
     key: &str,
     default: Duration,
+    min: Option<Duration>,
     max: Duration,
 ) -> Result<Duration, NativeError> {
     let Some(value) = given(args, key) else {
         return Ok(default);
     };
+    let low = min.map_or_else(
+        || "more than 0".to_string(),
+        |min| format!("at least {}", min.as_secs_f64()),
+    );
     let bound = || {
         NativeError::invalid_argument(
             key,
             format!(
-                "expected a number of seconds more than 0 and at most {}",
+                "expected a number of seconds {low} and at most {}",
                 max.as_secs()
             ),
         )
     };
     let seconds = value.as_f64().ok_or_else(bound)?;
     let duration = Duration::try_from_secs_f64(seconds).map_err(|_| bound())?;
-    if duration.is_zero() || duration > max {
+    if duration.is_zero() || duration > max || min.is_some_and(|min| duration < min) {
         return Err(bound());
     }
     Ok(duration)
@@ -341,6 +367,13 @@ fn headers(args: &NativeArgs, body: Option<&Body>) -> Result<HeaderMap, NativeEr
     if let Some(given) = given(args, "headers") {
         let object = given.as_object().ok_or_else(refused)?;
         for (name, value) in object {
+            if tumult_core::tool_policy::is_a_client_header(name) {
+                return Err(NativeError::invalid_argument(
+                    "headers",
+                    "a step may not set Host, Content-Length, Transfer-Encoding, Connection, \
+                     Upgrade, TE, Trailer, Keep-Alive or a Proxy- header",
+                ));
+            }
             let name = HeaderName::from_bytes(name.as_bytes()).map_err(|_| refused())?;
             let value = value.as_str().ok_or_else(refused)?;
             let mut value = HeaderValue::from_str(value).map_err(|_| refused())?;
