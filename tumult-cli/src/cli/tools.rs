@@ -2,6 +2,8 @@
 
 use std::path::PathBuf;
 
+// Each variant is a subcommand that the admin reads as `allow-...`.
+#[allow(clippy::enum_variant_names)]
 #[derive(clap::Subcommand, Debug)]
 pub(crate) enum ToolsAction {
     /// Allow one exact process step of an experiment in the tool policy

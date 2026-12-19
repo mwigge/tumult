@@ -468,7 +468,8 @@ impl Bench {
         let tumult = std::process::id();
         let table = format!("{tumult} {parent}\n{child} {tumult}\n{grandchild} {child}\n");
         std::fs::write(self.path("ps-table"), table).expect("the table");
-        let found: String = found.iter().map(|pid| format!("{pid}\n")).collect();
+        let found: Vec<String> = found.iter().map(u32::to_string).collect();
+        let found = found.join("\n") + "\n";
         std::fs::write(self.path("pgrep-found"), found).expect("the matches");
         self.stand_in("ps", &format!("cat '{}'", self.path("ps-table").display()));
         self.stand_in(
