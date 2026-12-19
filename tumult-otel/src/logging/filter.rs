@@ -22,6 +22,12 @@ const NOISY_CRATES: [&str; 8] = [
     "rmcp",
 ];
 
+/// The target of an event for the log of the service only. Such an event
+/// may hold a value the service resolved (a configuration value, a secret,
+/// a filled step), so no binary ever exports it over OTLP: exported, it
+/// would land in a lake that a viewer reads.
+pub const SERVICE_ONLY: &str = "tumult::service_only";
+
 /// Whether `target` belongs to the OTLP exporter's own stack
 /// (`opentelemetry*`, `tonic`, `hyper*`, `h2`, `tower*`, `reqwest`).
 ///
@@ -36,10 +42,13 @@ pub fn is_exporter_internal(target: &str) -> bool {
 }
 
 /// Whether an event from `target` may leave the process over OTLP: it is
-/// neither from the exporter's own stack nor from one of the `local_only`
-/// modules (each covering its submodules).
+/// not for the service log only ([`SERVICE_ONLY`]), and neither from the
+/// exporter's own stack nor from one of the `local_only` modules (each
+/// covering its submodules).
 pub(crate) fn is_exportable(target: &str, local_only: &[String]) -> bool {
-    !is_exporter_internal(target) && !local_only.iter().any(|module| is_within(target, module))
+    target != SERVICE_ONLY
+        && !is_exporter_internal(target)
+        && !local_only.iter().any(|module| is_within(target, module))
 }
 
 /// `target` is `module` or one of its submodules; `tumult_ingest::writer`
@@ -239,6 +248,15 @@ mod tests {
         assert!(exportable("tumult_ingest::runs"));
         assert!(exportable("tumult_lakehouse::sync"));
         assert!(exportable("tumultd::serve"));
+    }
+
+    #[test]
+    fn an_event_for_the_service_log_is_never_exportable() {
+        assert!(!super::is_exportable(super::SERVICE_ONLY, &[]));
+        assert!(!super::is_exportable(
+            super::SERVICE_ONLY,
+            &["tumult_ingest::writer".to_string()]
+        ));
     }
 
     #[test]

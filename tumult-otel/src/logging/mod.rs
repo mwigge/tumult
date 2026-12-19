@@ -49,7 +49,7 @@ use format::DirectEvent;
 pub use bridge::AttachError;
 pub use error::{err, err_sources, error_type, ErrorChain, SourceChain};
 pub use fields::{bounded, TypedFields, MAX_FIELD_BYTES};
-pub use filter::{default_directives, is_exporter_internal};
+pub use filter::{default_directives, is_exporter_internal, SERVICE_ONLY};
 pub use format::{EventFormatter, LogFormat, LogResource};
 pub use sanitize::{
     redact_credentials, redact_url, sanitize_url, server_address, ServerAddress, REDACTED_URL,
