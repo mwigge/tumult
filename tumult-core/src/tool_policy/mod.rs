@@ -60,7 +60,8 @@ pub struct ToolPolicyRecord {
 pub struct PluginRecord {
     /// The name in its manifest.
     pub name: String,
-    /// `bundled`, or `admin folder <folder>`.
+    /// `bundled`, or `admin folder`; the CLI adds the folder:
+    /// `admin folder <folder>`.
     pub origin: String,
     /// The SHA-256 of its tree, as 64 hex digits.
     pub tree_sha256: String,

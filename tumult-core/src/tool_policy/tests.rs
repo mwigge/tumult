@@ -584,6 +584,23 @@ fn a_policy_file_with_a_field_it_does_not_know_is_refused() {
 }
 
 #[test]
+fn a_plugin_folder_that_is_not_absolute_is_refused_with_its_line() {
+    let text = format!(
+        "allow_plugins[2]:\n  - folder: /srv/a\n    tree_sha256: {0}\n  - folder: plugins/b\n    \
+         tree_sha256: {0}\n",
+        "ab".repeat(32)
+    );
+
+    let error = PolicyFile::from_bytes(text.as_bytes()).unwrap_err();
+
+    assert_eq!(
+        error,
+        "line 4: the plugin folder plugins/b is not an absolute path; allow_plugins names each \
+         folder from the root"
+    );
+}
+
+#[test]
 fn a_policy_file_keeps_its_http_hosts_and_secret_sources() {
     let file =
         PolicyFile::from_bytes(b"http_hosts[1]: \"*.test\"\nsecret_sources[1]: /run/secrets\n")
