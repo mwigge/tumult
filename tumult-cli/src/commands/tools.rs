@@ -7,7 +7,10 @@ use std::path::{Path, PathBuf};
 use anyhow::{bail, Context, Result};
 
 use tumult_core::engine::{fill_in, flatten_secrets, resolve_config, resolve_secrets};
-use tumult_core::tool_policy::{AllowedRemote, AllowedStep, PolicyFile, Reader};
+use tumult_core::tool_policy::{
+    guard_place, read_policy_bytes, sets_a_control_variable, AllowedRemote, AllowedStep,
+    PolicyFile, Reader, Rule,
+};
 use tumult_core::types::{ConfigValue, Experiment, Provider};
 
 /// How `tumult tools allow-step` writes its entries.
@@ -40,36 +43,37 @@ pub fn cmd_tools_allow_step<S: BuildHasher>(
     options: &AllowStepOptions<'_>,
 ) -> Result<()> {
     let experiment = super::read_experiment(experiment_path)?;
-    refuse_a_secret_in(&experiment, activity)?;
-    if !options.store_values_in_clear {
-        refuse_values_from_outside(&experiment, activity, vars)?;
-    }
-    // The values as the run fills them in. The step holds no secret, so
-    // none goes in the policy file.
+    refuse_values_from_outside(&experiment, activity, vars, options.store_values_in_clear)?;
+    // The values as the run fills them in. No secret is among them in the
+    // step, so none goes in the policy file.
     let config = resolve_config(&experiment.configuration)?;
     let secrets = flatten_secrets(&resolve_secrets(&experiment.secrets)?);
     // A placeholder that nothing fills is refused here, as the run refuses
     // it; without a source of values, the run leaves it for the shell.
     let filled = fill_in(experiment, vars, &config, &secrets)?;
     let steps = steps_named(&filled, activity)?;
+    if steps.iter().any(|step| sets_a_control_variable(step)) {
+        bail!("'{activity}' is refused: {}", Rule::ControlVariableSet);
+    }
     let path = match options.policy {
         Some(path) => path.to_path_buf(),
         None => policy_to_write()?,
     };
-    let mut file = read_policy_file(&path)?;
     let added_by = std::env::var("USER").ok().filter(|user| !user.is_empty());
-    let before = file.allow_steps.len() + file.allow_remote.len();
-    for step in steps {
-        add_entry(&mut file, step, added_by.as_ref(), options.reason)?;
-    }
-    if file.allow_steps.len() + file.allow_remote.len() == before {
+    let written = update_policy_file(&path, |file| {
+        let before = file.allow_steps.len() + file.allow_remote.len();
+        for step in &steps {
+            add_entry(file, step, added_by.as_ref(), options.reason)?;
+        }
+        Ok(file.allow_steps.len() + file.allow_remote.len() != before)
+    })?;
+    let Some(made) = written else {
         crate::outln!(
             "The tool policy {} allows activity '{activity}' already.",
             path.display()
         );
         return Ok(());
-    }
-    let made = write_policy_file(&path, &file)?;
+    };
     crate::outln!(
         "The tool policy {} now allows activity '{activity}' of {}.",
         path.display(),
@@ -111,36 +115,103 @@ fn add_entry(
     Ok(())
 }
 
-/// Refuse a step named `name` that takes a value from the environment (a
-/// configuration value of type env) or from `--var`: the policy file would
-/// keep it in clear. The refusal names the key, never the value.
+/// Where a value the run fills in comes from.
+enum Origin {
+    /// A secret: never kept in a policy file.
+    Secret,
+    /// The environment or `--var`, named for the person.
+    Outside(String),
+}
+
+/// A mark for each value from outside the experiment, to find where the
+/// run puts it.
+#[derive(Default)]
+struct Marks {
+    origins: Vec<Origin>,
+}
+
+impl Marks {
+    /// A new mark for a value of `origin`. No mark is the start of another.
+    fn mark(&mut self, origin: Origin) -> String {
+        self.origins.push(origin);
+        format!("@@tumult-value-{}@@", self.origins.len())
+    }
+
+    /// The origins whose mark `text` holds.
+    fn found_in<'a>(&'a self, text: &'a str) -> impl Iterator<Item = &'a Origin> + 'a {
+        self.origins
+            .iter()
+            .enumerate()
+            .filter(move |(at, _)| text.contains(&format!("@@tumult-value-{}@@", at + 1)))
+            .map(|(_, origin)| origin)
+    }
+}
+
+/// Refuse a step named `name` that would keep in its entry a secret, or a
+/// value from the environment (a configuration value of type env) or from
+/// `--var` unless `keep_outside`. The run fills in the experiment as
+/// written, with a mark for each such value; any text of the step that
+/// holds a mark (a program, an argument, a name or a value of its
+/// environment, a field of an SSH command) would keep it. The refusal
+/// names the key, never the value.
 fn refuse_values_from_outside<S: BuildHasher>(
     experiment: &Experiment,
     name: &str,
     vars: &HashMap<String, String, S>,
+    keep_outside: bool,
 ) -> Result<()> {
-    let Ok(steps) = steps_named(experiment, name) else {
+    let mut marks = Marks::default();
+    let marked_vars: HashMap<String, String> = vars
+        .keys()
+        .map(|key| {
+            (
+                key.clone(),
+                marks.mark(Origin::Outside(format!("--var '{key}'"))),
+            )
+        })
+        .collect();
+    let marked_config: HashMap<String, String> = experiment
+        .configuration
+        .iter()
+        .map(|(key, value)| {
+            let value = match value {
+                ConfigValue::Inline { value } => value.clone(),
+                ConfigValue::Env { .. } => {
+                    marks.mark(Origin::Outside(format!("config key '{key}'")))
+                }
+            };
+            (key.clone(), value)
+        })
+        .collect();
+    let marked_secrets: HashMap<String, String> = experiment
+        .secrets
+        .iter()
+        .flat_map(|(group, entries)| entries.keys().map(move |key| format!("{group}.{key}")))
+        .map(|key| (key, marks.mark(Origin::Secret)))
+        .collect();
+    let marked = fill_in(
+        experiment.clone(),
+        &marked_vars,
+        &marked_config,
+        &marked_secrets,
+    )?;
+    // A step that is not there is named by the pass with the values.
+    let Ok(steps) = steps_named(&marked, name) else {
         return Ok(());
     };
-    let mut keys: Vec<String> = Vec::new();
-    for text in steps.iter().flat_map(|step| texts_of(step)) {
-        for placeholder in placeholders(text) {
-            let key = if vars.contains_key(placeholder) {
-                format!("--var '{placeholder}'")
-            } else if let Some(Some(ConfigValue::Env { .. })) = placeholder
-                .strip_prefix("config.")
-                .map(|key| experiment.configuration.get(key))
-            {
-                format!("config key '{}'", &placeholder["config.".len()..])
-            } else {
-                continue;
-            };
-            if !keys.contains(&key) {
-                keys.push(key);
-            }
+    let text = serde_json::to_string(&steps)?;
+    let mut keys: Vec<&str> = Vec::new();
+    for origin in marks.found_in(&text) {
+        match origin {
+            Origin::Secret => bail!(
+                "'{name}' holds a secret in its command, which a policy file must not keep: \
+                 read the secret from its TUMULT_SECRET_* environment variable"
+            ),
+            Origin::Outside(key) if !keys.contains(&key.as_str()) => keys.push(key),
+            Origin::Outside(_) => {}
         }
     }
-    if keys.is_empty() {
+    if keys.is_empty() || keep_outside {
         return Ok(());
     }
     bail!(
@@ -148,63 +219,6 @@ fn refuse_values_from_outside<S: BuildHasher>(
          in clear. Pass --store-values-in-clear to keep it there",
         keys.join(" and ")
     )
-}
-
-/// The names of the `${...}` placeholders of `text`, as the run reads
-/// them: `$${...}` is no placeholder.
-fn placeholders(text: &str) -> Vec<&str> {
-    let mut names = Vec::new();
-    let mut rest = text;
-    while let Some(at) = rest.find("${") {
-        let escaped = rest[..at].ends_with('$');
-        let after = &rest[at + 2..];
-        let Some((name, tail)) = after.split_once('}') else {
-            break;
-        };
-        if !escaped {
-            names.push(name);
-        }
-        rest = tail;
-    }
-    names
-}
-
-/// The text values of a `process` step or an SSH command: what the run
-/// fills in.
-fn texts_of(provider: &Provider) -> Vec<&str> {
-    match provider {
-        Provider::Process {
-            path,
-            arguments,
-            env,
-            ..
-        } => std::iter::once(path)
-            .chain(arguments)
-            .chain(env.values())
-            .map(String::as_str)
-            .collect(),
-        Provider::Native { arguments, .. } => arguments
-            .values()
-            .filter_map(serde_json::Value::as_str)
-            .collect(),
-        Provider::Script { .. } => Vec::new(),
-    }
-}
-
-/// Refuse a step named `name` whose command holds a secret placeholder:
-/// its value would be kept in the policy file. The step reads the secret
-/// from its `TUMULT_SECRET_*` environment variable instead.
-fn refuse_a_secret_in(experiment: &Experiment, name: &str) -> Result<()> {
-    let Ok(steps) = steps_named(experiment, name) else {
-        return Ok(());
-    };
-    if steps.iter().any(|step| holds_a_secret(step)) {
-        bail!(
-            "'{name}' holds a secret in its command, which a policy file must not keep: \
-             read the secret from its TUMULT_SECRET_* environment variable"
-        );
-    }
-    Ok(())
 }
 
 /// Every `process` step and SSH command of `experiment` named `name`: an
@@ -260,14 +274,6 @@ fn needs_an_entry(provider: &Provider) -> bool {
     }
 }
 
-/// Whether a text value of a `process` step or an SSH command holds a
-/// `${secrets.*}` placeholder.
-fn holds_a_secret(provider: &Provider) -> bool {
-    texts_of(provider)
-        .iter()
-        .any(|text| text.contains("${secrets."))
-}
-
 /// Whether two entries name the same command.
 fn same_command(old: &AllowedStep, new: &AllowedStep) -> bool {
     old.program == new.program && old.arguments == new.arguments && old.env == new.env
@@ -298,64 +304,131 @@ fn policy_to_write() -> Result<PathBuf> {
         .context("no home folder for the tool policy: give the file with --policy")
 }
 
-/// The policy file at `path`, or an empty one when there is none.
-fn read_policy_file(path: &Path) -> Result<PolicyFile> {
-    let bytes = match std::fs::read(path) {
-        Ok(bytes) => bytes,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            return Ok(PolicyFile::default());
+/// Change the policy file at `path` with `change`, under the lock beside
+/// it, in one step. `None` when `change` changes nothing; else the line
+/// that says a new system file was made, if it was.
+///
+/// The file is read with the checks of the loader. A link is followed
+/// only when the user that runs the command owns it and the file it leads
+/// to. A file that is there keeps its mode and its owner. A new file is
+/// made only where the closest folder that is there belongs to that user;
+/// a new system file is readable by all, mode 0644, any other mode 0600.
+fn update_policy_file(
+    path: &Path,
+    change: impl FnOnce(&mut PolicyFile) -> Result<bool>,
+) -> Result<Option<Option<String>>> {
+    let target = writable_target(path)?;
+    let system = tumult_core::tool_policy::system_policy().is_some_and(|system| system == target);
+    if std::fs::symlink_metadata(&target).is_err() {
+        refuse_a_folder_of_another_user(&target)?;
+        if let Some(folder) = target.parent() {
+            std::fs::create_dir_all(folder)
+                .with_context(|| format!("can not make {}", folder.display()))?;
         }
-        Err(error) => {
-            return Err(error).with_context(|| format!("can not read {}", path.display()));
-        }
+        guard_place(&target).map_err(anyhow::Error::msg)?;
+    }
+    let lock = lock_beside(&target)?;
+    let bytes = read_policy_bytes(&target).map_err(anyhow::Error::msg)?;
+    let was = bytes
+        .as_ref()
+        .map(|_| std::fs::metadata(&target))
+        .transpose()?;
+    let mut file = match &bytes {
+        Some(bytes) => PolicyFile::from_bytes(bytes)
+            .map_err(anyhow::Error::msg)
+            .with_context(|| format!("the tool policy {} is not valid", target.display()))?,
+        None => PolicyFile::default(),
     };
-    PolicyFile::from_bytes(&bytes)
-        .map_err(anyhow::Error::msg)
-        .with_context(|| format!("the tool policy {} is not valid", path.display()))
-}
-
-/// Write `file` to `path` in one step. A file that is there keeps its
-/// mode and its owner. A new file in the home is the user's own, mode
-/// 0600; a new system file is readable by all, mode 0644, and the line
-/// returned says so. A new file elsewhere is mode 0600.
-fn write_policy_file(path: &Path, file: &PolicyFile) -> Result<Option<String>> {
+    if !change(&mut file)? {
+        return Ok(None);
+    }
     let text = file.to_toon().map_err(anyhow::Error::msg)?;
-    // A link is written at the file it leads to.
-    let path = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-    let was = std::fs::metadata(&path).ok();
-    let system = tumult_core::tool_policy::system_policy().is_some_and(|system| system == path);
-    if was.is_none() && !system {
-        refuse_a_home_of_another_user(&path)?;
-    }
-    if let Some(folder) = path
-        .parent()
-        .filter(|folder| !folder.as_os_str().is_empty())
-    {
-        std::fs::create_dir_all(folder)
-            .with_context(|| format!("can not make {}", folder.display()))?;
-    }
     let mode = match (&was, system) {
         (Some(was), _) => mode_of(was),
         (None, true) => 0o644,
         (None, false) => 0o600,
     };
-    let next = path.with_extension("toon.next");
+    let next = target.with_extension("toon.next");
     let written = write_new(&next, &text, mode)
         .with_context(|| format!("can not write {}", next.display()))
-        .and_then(|written| keep_owner(&path, &written, was.as_ref()));
+        .and_then(|written| keep_owner(&target, &written, was.as_ref()));
     if let Err(error) = written {
         let _ = std::fs::remove_file(&next);
         return Err(error);
     }
-    std::fs::rename(&next, &path).with_context(|| format!("can not write {}", path.display()))?;
-    Ok((was.is_none() && system).then(|| {
+    std::fs::rename(&next, &target)
+        .with_context(|| format!("can not write {}", target.display()))?;
+    drop(lock);
+    Ok(Some((was.is_none() && system).then(|| {
         format!(
             "{} is a new system file, readable by all (mode 0644), owned by the user that ran \
              this command (uid {}).",
-            path.display(),
+            target.display(),
             reader_uid()
         )
-    }))
+    })))
+}
+
+/// The file allow-step writes for `path`: the path itself, made absolute,
+/// or the file a link leads to when the user that runs the command owns
+/// the link and that file.
+fn writable_target(path: &Path) -> Result<PathBuf> {
+    let absolute =
+        std::path::absolute(path).with_context(|| format!("can not look at {}", path.display()))?;
+    let link = match std::fs::symlink_metadata(&absolute) {
+        Ok(link) if link.file_type().is_symlink() => link,
+        Ok(_) => return Ok(absolute),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(absolute),
+        Err(error) => {
+            return Err(error).with_context(|| format!("can not look at {}", path.display()))
+        }
+    };
+    let target = std::fs::canonicalize(&absolute)
+        .with_context(|| format!("{} is a link that leads nowhere", path.display()))?;
+    let leads_to = std::fs::metadata(&target)
+        .with_context(|| format!("can not look at {}", target.display()))?;
+    if owner_of(&link) != reader_uid() || owner_of(&leads_to) != reader_uid() {
+        bail!(
+            "{} is a link, and the user that runs this command does not own both the link and \
+             the file it leads to: allow-step writes through a link only then",
+            path.display()
+        );
+    }
+    Ok(target)
+}
+
+/// Take the lock beside the policy file at `target`, `<name>.lock`, for
+/// the read, the change and the rename. It waits for another writer.
+fn lock_beside(target: &Path) -> Result<std::fs::File> {
+    let mut name = target.as_os_str().to_owned();
+    name.push(".lock");
+    let at = PathBuf::from(name);
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true).write(true).create(true).truncate(false);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        options.mode(0o600).custom_flags(libc::O_NOFOLLOW);
+    }
+    let lock = options
+        .open(&at)
+        .with_context(|| format!("can not open the lock {}", at.display()))?;
+    lock.lock()
+        .with_context(|| format!("can not take the lock {}", at.display()))?;
+    Ok(lock)
+}
+
+/// The user that owns a file.
+fn owner_of(metadata: &std::fs::Metadata) -> u32 {
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::MetadataExt::uid(metadata)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = metadata;
+        0
+    }
 }
 
 /// The permission bits of a file.
@@ -384,33 +457,24 @@ fn reader_uid() -> u32 {
     0
 }
 
-/// Refuse to make a policy file in a home folder of another user: the
-/// file would belong to the user that runs the command, not to the user
-/// of the home.
-fn refuse_a_home_of_another_user(path: &Path) -> Result<()> {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt as _;
-        let Some(home) = std::env::var_os("HOME").filter(|home| !home.is_empty()) else {
-            return Ok(());
-        };
-        let home = PathBuf::from(home);
-        if !path.starts_with(&home) {
-            return Ok(());
-        }
-        let owner = std::fs::metadata(&home)
-            .with_context(|| format!("can not look at the home folder {}", home.display()))?
-            .uid();
-        if owner != reader_uid() {
-            bail!(
-                "the home folder {} belongs to another user: a policy file made there would not \
-                 be theirs. Run the command as that user, or give the file with --policy",
-                home.display()
-            );
-        }
+/// Refuse to make a policy file, or a folder for it, where the closest
+/// folder that is there belongs to another user than the one that runs
+/// the command: what it makes there would not be that user's.
+fn refuse_a_folder_of_another_user(path: &Path) -> Result<()> {
+    let Some((folder, metadata)) = path
+        .ancestors()
+        .skip(1)
+        .find_map(|folder| std::fs::metadata(folder).ok().map(|found| (folder, found)))
+    else {
+        return Ok(());
+    };
+    if owner_of(&metadata) != reader_uid() {
+        bail!(
+            "the folder {} belongs to another user: a policy file made there would not be \
+             theirs. Run the command as that user, or give the file with --policy",
+            folder.display()
+        );
     }
-    #[cfg(not(unix))]
-    let _ = path;
     Ok(())
 }
 

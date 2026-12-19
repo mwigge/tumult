@@ -565,7 +565,7 @@ fn allow_step_writes_no_policy_it_can_not_read_or_place() {
         .expect("run tumult");
 
     assert!(!into_a_folder);
-    assert!(unread.contains("can not read"), "{unread}");
+    assert!(unread.contains("is not a file"), "{unread}");
     assert!(!homeless.status.success());
     let said = fatal_error(&homeless.stderr);
     assert!(
