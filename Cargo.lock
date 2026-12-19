@@ -8607,6 +8607,9 @@ dependencies = [
 [[package]]
 name = "tumult-spawn"
 version = "3.1.1"
+dependencies = [
+ "tempfile",
+]
 
 [[package]]
 name = "tumult-ssh"

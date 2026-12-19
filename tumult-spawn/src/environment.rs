@@ -191,8 +191,8 @@ impl StepEnvironment {
     }
 
     /// This environment with `folders` as its `PATH` in place of
-    /// [`STEP_PATH`], for a program that embeds Tumult and gives its steps
-    /// programs of its own. A folder that is not there, or that the group
+    /// [`STEP_PATH`], as the operator lists them under `step_path` in the
+    /// tool policy. A folder that is not there, or that the group
     /// or others may write, is left out. The experiment never sets it.
     #[must_use]
     pub fn with_path(mut self, folders: &[std::path::PathBuf]) -> Self {
@@ -312,8 +312,17 @@ mod tests {
 
     #[test]
     fn the_step_path_has_no_folder_others_may_write() {
-        let dir = std::env::temp_dir();
-        assert!(!safe_folder(&dir), "the temp folder is sticky and open");
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = tempfile::tempdir().unwrap();
+        let open = dir.path().join("open");
+        std::fs::create_dir(&open).unwrap();
+        std::fs::set_permissions(&open, std::fs::Permissions::from_mode(0o1777)).unwrap();
+        let group = dir.path().join("group");
+        std::fs::create_dir(&group).unwrap();
+        std::fs::set_permissions(&group, std::fs::Permissions::from_mode(0o775)).unwrap();
+        assert!(!safe_folder(&open), "a folder anyone may write");
+        assert!(!safe_folder(&group), "a folder its group may write");
+        assert!(safe_folder(dir.path()));
         assert!(!safe_folder(Path::new("/no/such/folder")));
         let path = step_path();
         let path = path.to_string_lossy();
