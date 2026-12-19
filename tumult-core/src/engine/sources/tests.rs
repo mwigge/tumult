@@ -272,6 +272,26 @@ fn a_fifo_a_folder_or_a_large_file_in_a_secret_folder_is_not_read() {
 }
 
 #[test]
+fn a_secret_file_of_the_largest_size_is_read_whole() {
+    let _env = EnvGuard::lock();
+    let dir = tempfile::tempdir().unwrap();
+    let token = dir.path().join("token");
+    let size = usize::try_from(crate::tool_policy::SECRET_FILE_CAP).unwrap();
+    std::fs::write(&token, "x".repeat(size)).unwrap();
+    std::fs::set_permissions(&token, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let policy = policy(dir.path(), &[], &[dir.path()]);
+    let plan = experiment(
+        &file_secret(&token),
+        "t",
+        &argument("${secrets.vault.token}"),
+    );
+
+    let read = read_sources(&plan, &no_vars(), Seat::Service(&policy)).unwrap();
+
+    assert_eq!(read.secrets["vault"]["token"].len(), size);
+}
+
+#[test]
 fn a_path_that_climbs_out_of_a_secret_folder_is_not_in_it() {
     let _env = EnvGuard::lock();
     let dir = tempfile::tempdir().unwrap();

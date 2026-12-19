@@ -143,9 +143,6 @@ fn read_in(path: &Path, folders: &[&Path]) -> Result<String, String> {
     if !metadata.is_file() {
         return Err("it is not a regular file".into());
     }
-    if metadata.len() > SECRET_FILE_CAP {
-        return Err(format!("it is larger than {SECRET_FILE_CAP} bytes"));
-    }
     if writable_by_others(&metadata) {
         return Err("the group or others may write it".into());
     }
