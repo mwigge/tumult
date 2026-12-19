@@ -180,6 +180,7 @@ fn a_step_that_sets_a_control_variable_is_refused_also_with_its_entry() {
         );
         // The entry is the exact step: nothing of its environment is left out.
         assert_eq!(entry.env.len(), 2, "{entry:?}");
+        assert_eq!(entry.arguments, ["-c", "echo $TUMULT_CONTROL_EVENT"]);
     }
     assert_eq!(AllowedStep::exactly(&script("x")), None);
 }
@@ -1029,4 +1030,44 @@ fn a_policy_path_that_can_not_be_looked_at_refuses_the_run() {
     let error = ToolPolicy::load_first(&[not_a_folder.join("tools.toon")], vec![]).unwrap_err();
 
     assert!(matches!(error, PolicyError::Unreadable { .. }), "{error}");
+}
+
+/// The bytes of a policy file, read with every check of the loader; none
+/// when there is no file.
+#[cfg(unix)]
+#[test]
+fn the_bytes_of_a_policy_file_are_read_with_the_checks_of_the_loader() {
+    let dir = tempfile::tempdir().unwrap();
+    let good = dir.path().join("good/tools.toon");
+    write_policy(&good, TOUCH, 0o600);
+    let open = dir.path().join("open/tools.toon");
+    write_policy(&open, TOUCH, 0o666);
+
+    assert_eq!(
+        read_policy_bytes(&good),
+        Ok(Some(TOUCH.as_bytes().to_vec()))
+    );
+    assert_eq!(read_policy_bytes(&dir.path().join("none.toon")), Ok(None));
+    assert_eq!(
+        read_policy_bytes(&open),
+        Err(PolicyError::WritableByOthers { path: open.clone() })
+    );
+}
+
+/// A place whose folders are not there yet is judged by the folders that
+/// are; a folder that can not be looked at is refused.
+#[cfg(unix)]
+#[test]
+fn a_place_is_judged_by_the_folders_that_are_there() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("a-file"), "").unwrap();
+
+    assert_eq!(
+        guard_place(&dir.path().join("new/folders/tools.toon")),
+        Ok(())
+    );
+    assert!(matches!(
+        guard_place(&dir.path().join("a-file/below/tools.toon")),
+        Err(PolicyError::Unreadable { .. })
+    ));
 }
