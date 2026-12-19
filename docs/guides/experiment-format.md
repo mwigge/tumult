@@ -142,7 +142,7 @@ written twice, is an error.
 |---|---|---|---|
 | `process` | `path`, `arguments` (list), `env` (map), `timeout_s` | A program on this machine. Use `curl` to probe an HTTP endpoint | `path: sh` |
 | `script` | `plugin`, `function`, `arguments` (map), `timeout_s` | An action or probe of a script plugin, through `/bin/sh` (not on Windows) | `plugin: tumult-db-postgres` |
-| `native` | `plugin`, `function`, `arguments` (map) | A function built into Tumult: `tumult-ssh`, `tumult-net`, `tumult-kubernetes`, `tumult-cloud`, `tumult-windows` | `plugin: tumult-kubernetes` |
+| `native` | `plugin`, `function`, `arguments` (map) | A function built into Tumult: `tumult-ssh`, `tumult-net`, `tumult-kubernetes`, `tumult-cloud`, `tumult-windows`, `tumult-http`, `tumult-hold` | `plugin: tumult-kubernetes` |
 
 | Note | Detail |
 |---|---|
