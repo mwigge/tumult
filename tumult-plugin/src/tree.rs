@@ -6,10 +6,16 @@
 //! refuses the whole tree.
 
 mod digest;
+mod guard;
 
 use std::path::{Path, PathBuf};
 
 pub use digest::tree_digest;
+pub use guard::guard_folder;
+#[cfg(all(test, unix))]
+pub(crate) use guard::guard_folder_for;
+#[cfg(test)]
+pub(crate) use guard::reads_of;
 
 /// One file of a plugin tree.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -51,6 +57,25 @@ pub enum TreeError {
         at: PathBuf,
         reason: String,
     },
+    /// The group or others may write a part of the tree or a folder above
+    /// it.
+    #[error(
+        "the plugin tree {} may be changed by other users: the group or others may write {}; \
+         take that right away (chmod go-w {})",
+        .tree.display(),
+        .at.display(),
+        .at.display()
+    )]
+    WritableByOthers { tree: PathBuf, at: PathBuf },
+    /// A part of the tree or a folder above it belongs to another user than
+    /// root or the user that runs Tumult.
+    #[error(
+        "the plugin tree {} may be changed by another user: {} belongs to another user than \
+         root or the user that runs Tumult; give it to one of them (chown)",
+        .tree.display(),
+        .at.display()
+    )]
+    NotOwned { tree: PathBuf, at: PathBuf },
 }
 
 /// The files of one script plugin, sorted by path, and the folder of the
@@ -82,6 +107,8 @@ impl PluginTree {
     /// Returns [`TreeError`] when the folder is a link, holds a link, a
     /// device, a FIFO or a socket, or a part of it can not be read.
     pub fn read(folder: &Path) -> Result<Self, TreeError> {
+        #[cfg(test)]
+        guard::count_read(folder);
         let mut files = Vec::new();
         let top = std::fs::symlink_metadata(folder).map_err(|error| TreeError::Unreadable {
             tree: folder.to_path_buf(),

@@ -6,10 +6,14 @@
 //! binary only. A plugin of an admin folder is read once, and loads only
 //! when its tree has the digest the policy lists. A name that both have
 //! is the bundled plugin: the copy of the admin folder is not used, and a
-//! warning says so.
+//! warning says so. Two admin folders with one name: the first in the
+//! order of the tool policy runs, and a warning names the other. A refused
+//! admin folder stops a name only when no plugin of that name may run.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, OnceLock, PoisonError, RwLock};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError, RwLock};
 
 use crate::manifest::ScriptPluginManifest;
 use crate::tree::PluginTree;
@@ -30,11 +34,32 @@ pub enum PluginOrigin {
     Admin { folder: PathBuf },
 }
 
+/// Whether the texts of this process name the folder of an admin plugin
+/// on the host.
+static HOST_PATHS: AtomicBool = AtomicBool::new(false);
+
+/// Let the texts of this process name the folder of an admin plugin on the
+/// host, or not. The CLI does: its user owns the host. The daemon and MCP
+/// do not, which is the default: their callers get the name of a plugin
+/// and its digest, and the log of the service gets the folder.
+pub fn set_host_paths_shown(shown: bool) {
+    HOST_PATHS.store(shown, Ordering::Relaxed);
+}
+
+/// Whether the texts of this process name the folder of an admin plugin.
+#[must_use]
+pub fn host_paths_shown() -> bool {
+    HOST_PATHS.load(Ordering::Relaxed)
+}
+
 impl std::fmt::Display for PluginOrigin {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Bundled => f.write_str("bundled"),
-            Self::Admin { folder } => write!(f, "admin folder {}", folder.display()),
+            Self::Admin { folder } if host_paths_shown() => {
+                write!(f, "admin folder {}", folder.display())
+            }
+            Self::Admin { .. } => f.write_str("admin folder"),
         }
     }
 }
@@ -96,9 +121,15 @@ impl DiscoveryReport {
     }
 
     /// Why the plugin named `name` may not run, when an admin folder holds
-    /// it and it was refused.
+    /// it and it was refused. `None` when a plugin of that name may run:
+    /// the bundled plugin, or the plugin of another admin folder. Every
+    /// lookup of a name, by the judge, the check, the step and the
+    /// listings, goes through [`Self::find`] first, then this.
     #[must_use]
     pub fn refusal_of(&self, name: &str) -> Option<&RefusedPlugin> {
+        if self.find(name).is_some() {
+            return None;
+        }
         self.refused
             .iter()
             .find(|refused| refused.name.as_deref() == Some(name))
@@ -137,8 +168,14 @@ pub fn bundled() -> DiscoveryReport {
 }
 
 fn read_bundled() -> DiscoveryReport {
+    read_bundled_from(crate::bundled::trees())
+}
+
+/// The bundled plugins of `trees`: each folder, its tree and the digest
+/// the build took. A tree with another digest is not used.
+fn read_bundled_from(trees: Vec<(&str, PluginTree, &str)>) -> DiscoveryReport {
     let mut report = DiscoveryReport::default();
-    for (folder, tree, digest) in crate::bundled::trees() {
+    for (folder, tree, digest) in trees {
         if tree.digest() != digest {
             report.warnings.push(format!(
                 "the bundled plugin {folder} does not match the digest of its build; it is not \
@@ -169,34 +206,64 @@ fn read_bundled() -> DiscoveryReport {
 ///
 /// # Errors
 ///
-/// Returns [`RefusedPlugin`] when the tree can not be read, holds a link,
-/// a device or a FIFO, has no manifest that parses, or has another digest.
-/// A changed tree is refused with the name, both digests and the command
-/// that allows the new one.
+/// Returns [`RefusedPlugin`] when another user than root or the user that
+/// runs could change the folder, the tree can not be read, holds a link, a
+/// device or a FIFO, has no manifest that parses, or has another digest. A
+/// changed tree is refused with the name, both digests and the command
+/// that allows the new one. When the texts of this process name no folder
+/// of the host ([`set_host_paths_shown`]), the reason names the plugin and
+/// its digest, and the log of the service gets the reason with the folder.
 pub fn admin_plugin(folder: &Path, listed: &str) -> Result<DiscoveredPlugin, RefusedPlugin> {
-    let refused = |name: Option<String>, reason: String| RefusedPlugin {
-        name,
-        folder: folder.to_path_buf(),
-        reason,
+    let shown = host_paths_shown();
+    read_admin_plugin(folder, listed).map_err(|(name, full, hidden)| {
+        if !shown {
+            tracing::warn!(
+                target: tumult_otel::logging::SERVICE_ONLY,
+                folder = %folder.display(),
+                reason = %full,
+                "a plugin of an admin folder is refused"
+            );
+        }
+        RefusedPlugin {
+            name,
+            folder: folder.to_path_buf(),
+            reason: if shown { full } else { hidden },
+        }
+    })
+}
+
+/// A refusal of an admin folder: the name of its plugin when it is known,
+/// the reason that names the folder, and the reason that does not.
+type Refusal = (Option<String>, String, String);
+
+/// [`admin_plugin`], with both forms of a refusal.
+fn read_admin_plugin(folder: &Path, listed: &str) -> Result<DiscoveredPlugin, Refusal> {
+    let short = listed.get(..12).unwrap_or(listed);
+    let unknown = |full: String| {
+        let hidden = format!(
+            "the plugin of an admin folder with the tree {short} may not be used; the log of \
+             the service says why"
+        );
+        (None, full, hidden)
     };
-    let tree = PluginTree::read(folder).map_err(|error| refused(None, error.to_string()))?;
-    let manifest = manifest_of(&tree).map_err(|reason| {
-        refused(
-            None,
-            format!("the plugin folder {}: {reason}", folder.display()),
-        )
-    })?;
+    crate::tree::guard_folder(folder).map_err(|error| unknown(error.to_string()))?;
+    let tree = PluginTree::read(folder).map_err(|error| unknown(error.to_string()))?;
+    let manifest = manifest_of(&tree)
+        .map_err(|reason| unknown(format!("the plugin folder {}: {reason}", folder.display())))?;
     let digest = tree.digest();
     if !digest.eq_ignore_ascii_case(listed) {
-        let reason = format!(
-            "the plugin '{}' in the admin folder {} changed: the tool policy lists the tree \
-             {listed}, the folder now has {digest}. An admin allows the new tree with: \
-             {ALLOW_PLUGIN} {}",
-            manifest.name,
-            folder.display(),
-            folder.display()
-        );
-        return Err(refused(Some(manifest.name), reason));
+        let changed = |at: &str, command: &str| {
+            format!(
+                "the plugin '{}' {at} changed: the tool policy lists the tree {listed}, the \
+                 folder now has {digest}. An admin allows the new tree with: {ALLOW_PLUGIN} \
+                 {command}",
+                manifest.name
+            )
+        };
+        let shown_at = format!("in the admin folder {}", folder.display());
+        let full = changed(&shown_at, &folder.display().to_string());
+        let hidden = changed("of an admin folder", "<folder>");
+        return Err((Some(manifest.name.clone()), full, hidden));
     }
     Ok(DiscoveredPlugin {
         manifest,
@@ -213,9 +280,19 @@ pub fn admin_plugin(folder: &Path, listed: &str) -> Result<DiscoveredPlugin, Ref
 /// name wins.
 #[must_use]
 pub fn with_admin(admin: &[(PathBuf, String)]) -> DiscoveryReport {
+    report_of(admin, admin_plugin)
+}
+
+/// The bundled plugins, then the plugin `read` gives for each admin folder
+/// of `admin`, in the order of the policy. The first plugin of a name
+/// wins.
+fn report_of(
+    admin: &[(PathBuf, String)],
+    read: impl Fn(&Path, &str) -> Result<DiscoveredPlugin, RefusedPlugin>,
+) -> DiscoveryReport {
     let mut report = bundled();
     for (folder, digest) in admin {
-        match admin_plugin(folder, digest) {
+        match read(folder, digest) {
             Ok(plugin) => report.plugins.push(plugin),
             Err(refused) => {
                 report.warnings.push(refused.reason.clone());
@@ -258,7 +335,23 @@ pub fn listed() -> DiscoveryReport {
         .unwrap_or_else(PoisonError::into_inner)
         .clone();
     let admin = source.map_or_else(Vec::new, |source| source());
-    with_admin(&admin)
+    report_of(&admin, listed_admin_plugin)
+}
+
+/// The plugin of the admin folder `folder` with the listed digest
+/// `digest`, for the listings: each tree is read once per process for the
+/// digest the policy lists, and a new digest reads it again. A run reads
+/// and checks the tree itself.
+fn listed_admin_plugin(folder: &Path, digest: &str) -> Result<DiscoveredPlugin, RefusedPlugin> {
+    type Read = Result<DiscoveredPlugin, RefusedPlugin>;
+    static READ: OnceLock<Mutex<HashMap<(PathBuf, String), Read>>> = OnceLock::new();
+    let mut read = READ
+        .get_or_init(Mutex::default)
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    read.entry((folder.to_path_buf(), digest.to_string()))
+        .or_insert_with(|| admin_plugin(folder, digest))
+        .clone()
 }
 
 /// A warning when `TUMULT_PLUGIN_PATH` is set: it is no longer read.

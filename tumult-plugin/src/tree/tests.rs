@@ -113,6 +113,44 @@ fn a_fifo_in_a_tree_refuses_it_without_waiting() {
     );
 }
 
+/// A FIFO, a device or a socket in a tree is refused from what the folder
+/// says it is, before it is opened: opening a device can do something.
+/// A writer that waits on a FIFO goes on only when someone opens it.
+#[cfg(unix)]
+#[test]
+fn a_fifo_in_a_tree_is_refused_before_it_is_opened() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let dir = TempDir::new().unwrap();
+    let fifo = dir.path().join("pipe");
+    let name = std::ffi::CString::new(fifo.to_str().unwrap()).unwrap();
+    // SAFETY: mkfifo reads a valid C string and makes a FIFO in a temp dir.
+    assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
+    let opened = std::sync::Arc::new(AtomicBool::new(false));
+    let writer = {
+        let (fifo, opened) = (fifo.clone(), std::sync::Arc::clone(&opened));
+        std::thread::spawn(move || {
+            let _file = std::fs::OpenOptions::new().write(true).open(&fifo).unwrap();
+            opened.store(true, Ordering::SeqCst);
+        })
+    };
+
+    let refused = PluginTree::read(dir.path()).unwrap_err();
+    // sleep: a writer the read let go of needs a moment to say so; there
+    // is no event for an open that did not happen.
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    let opened_by_the_read = opened.load(Ordering::SeqCst);
+    let _release = std::os::unix::fs::OpenOptionsExt::custom_flags(
+        std::fs::OpenOptions::new().read(true),
+        libc::O_NONBLOCK,
+    )
+    .open(&fifo)
+    .unwrap();
+    writer.join().unwrap();
+
+    assert!(matches!(refused, TreeError::Special { .. }), "{refused}");
+    assert!(!opened_by_the_read, "the read opened the FIFO");
+}
+
 #[cfg(unix)]
 #[test]
 fn a_copy_holds_the_same_bytes_and_no_file_of_it_may_be_written() {
@@ -219,4 +257,121 @@ fn a_file_that_became_a_fifo_after_the_folder_was_read_is_refused_without_waitin
             at: fifo,
         }
     );
+}
+
+/// A plugin folder `plugin` in a folder `holder` of a new temp folder,
+/// with one script; the temp folder and the plugin folder.
+#[cfg(unix)]
+fn plugin_on_disk() -> (TempDir, PathBuf) {
+    let dir = TempDir::new().unwrap();
+    let plugin = dir.path().join("holder").join("plugin");
+    std::fs::create_dir_all(plugin.join("actions")).unwrap();
+    std::fs::write(plugin.join("plugin.toon"), "name: plugin\n").unwrap();
+    std::fs::write(plugin.join("actions/run.sh"), "echo run\n").unwrap();
+    for folder in [
+        dir.path().join("holder"),
+        plugin.clone(),
+        plugin.join("actions"),
+    ] {
+        set_mode(&folder, 0o755);
+    }
+    for file in [plugin.join("plugin.toon"), plugin.join("actions/run.sh")] {
+        set_mode(&file, 0o644);
+    }
+    (dir, plugin)
+}
+
+#[cfg(unix)]
+fn set_mode(path: &Path, mode: u32) {
+    use std::os::unix::fs::PermissionsExt as _;
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+}
+
+#[cfg(unix)]
+fn my_uid() -> u32 {
+    // SAFETY: geteuid has no preconditions and can not fail.
+    unsafe { libc::geteuid() }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_plugin_folder_only_its_owner_may_write_is_taken() {
+    let (_dir, plugin) = plugin_on_disk();
+
+    assert_eq!(super::guard_folder(&plugin), Ok(()));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_plugin_folder_others_may_write_is_refused_with_its_path_and_what_to_change() {
+    for (part, mode) in [("", 0o777), ("", 0o775), ("actions", 0o757)] {
+        let (_dir, plugin) = plugin_on_disk();
+        let at = plugin.join(part);
+        set_mode(&at, mode);
+
+        let refused = super::guard_folder(&plugin).unwrap_err();
+
+        assert_eq!(
+            refused,
+            TreeError::WritableByOthers {
+                tree: plugin.clone(),
+                at: at.components().collect(),
+            },
+            "{mode:o} on {part:?}"
+        );
+        assert!(refused.to_string().contains("chmod go-w"), "{refused}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_file_others_may_write_refuses_its_plugin_folder() {
+    let (_dir, plugin) = plugin_on_disk();
+    let script = plugin.join("actions/run.sh");
+    set_mode(&script, 0o646);
+
+    assert_eq!(
+        super::guard_folder(&plugin),
+        Err(TreeError::WritableByOthers {
+            tree: plugin.clone(),
+            at: script,
+        })
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_parent_folder_others_may_write_refuses_the_plugin_folder() {
+    let (dir, plugin) = plugin_on_disk();
+    let holder = dir.path().join("holder");
+    set_mode(&holder, 0o777);
+
+    assert_eq!(
+        super::guard_folder(&plugin),
+        Err(TreeError::WritableByOthers {
+            tree: plugin.clone(),
+            at: holder.clone(),
+        })
+    );
+    // A sticky folder others may write is taken above the nearest folder,
+    // as the temp folder of the system is; not as the nearest folder.
+    set_mode(&holder, 0o1777);
+    assert!(super::guard_folder(&plugin).is_err());
+    set_mode(&holder, 0o755);
+    set_mode(dir.path(), 0o1777);
+    assert_eq!(super::guard_folder(&plugin), Ok(()));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_plugin_folder_of_another_user_than_root_or_the_user_that_runs_is_refused() {
+    let (_dir, plugin) = plugin_on_disk();
+
+    let refused = super::guard_folder_for(&plugin, my_uid() + 1).unwrap_err();
+
+    assert!(
+        matches!(refused, TreeError::NotOwned { ref tree, .. } if *tree == plugin),
+        "{refused}"
+    );
+    assert!(refused.to_string().contains("chown"), "{refused}");
 }

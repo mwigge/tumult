@@ -30,6 +30,22 @@ fn workspace_plugins() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../plugins")
 }
 
+/// The environment lock, while the texts of this process name the folder
+/// of an admin plugin on the host or not, as `shown` says.
+struct HostPaths(#[allow(dead_code)] tumult_test_utils::EnvGuard);
+
+fn host_paths(shown: bool) -> HostPaths {
+    let env = tumult_test_utils::EnvGuard::lock();
+    set_host_paths_shown(shown);
+    HostPaths(env)
+}
+
+impl Drop for HostPaths {
+    fn drop(&mut self) {
+        set_host_paths_shown(false);
+    }
+}
+
 #[test]
 fn the_bundled_plugins_are_every_plugin_folder_of_the_workspace() {
     let found = bundled();
@@ -134,6 +150,7 @@ fn a_tree_changed_after_it_was_listed_is_refused_with_both_digests_and_the_comma
     let listed = crate::tree::folder_digest(&folder).unwrap();
     fs::write(folder.join("actions/act.sh"), "echo changed\n").unwrap();
     let now = crate::tree::folder_digest(&folder).unwrap();
+    let _shown = host_paths(true);
 
     let refused = admin_plugin(&folder, &listed).unwrap_err();
 
@@ -152,6 +169,7 @@ fn a_tree_changed_after_it_was_listed_is_refused_with_both_digests_and_the_comma
 #[cfg(unix)]
 #[test]
 fn an_admin_folder_with_a_link_in_its_tree_is_refused() {
+    let _shown = host_paths(true);
     let dir = TempDir::new().unwrap();
     let folder = dir.path().join("acme");
     write_plugin(&folder, "acme-queue");
@@ -173,6 +191,7 @@ fn a_bundled_name_wins_over_an_admin_folder_and_says_so() {
     let folder = dir.path().join("own-containers");
     write_plugin(&folder, "tumult-containers");
     let digest = crate::tree::folder_digest(&folder).unwrap();
+    let _shown = host_paths(true);
 
     let report = with_admin(&[(folder.clone(), digest)]);
 
@@ -264,4 +283,216 @@ fn text_of_gives_a_file_of_the_tree_as_it_was_read() {
     );
     assert_eq!(plugin.text_of(Path::new("actions/none.sh")), None);
     assert_eq!(plugin.text_of(Path::new("actions/binary.bin")), None);
+}
+
+#[test]
+fn for_a_caller_of_a_service_a_changed_tree_is_named_without_its_folder() {
+    let dir = TempDir::new().unwrap();
+    let folder = dir.path().join("acme");
+    write_plugin(&folder, "acme-queue");
+    let listed = crate::tree::folder_digest(&folder).unwrap();
+    fs::write(folder.join("actions/act.sh"), "echo changed\n").unwrap();
+    let now = crate::tree::folder_digest(&folder).unwrap();
+    let _hidden = host_paths(false);
+
+    let refused = admin_plugin(&folder, &listed).unwrap_err();
+
+    assert_eq!(
+        refused.reason,
+        format!(
+            "the plugin 'acme-queue' of an admin folder changed: the tool policy lists the tree \
+             {listed}, the folder now has {now}. An admin allows the new tree with: tumult \
+             tools allow-plugin <folder>"
+        )
+    );
+    assert_eq!(
+        PluginOrigin::Admin { folder }.to_string(),
+        "admin folder",
+        "the origin names no folder"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn for_a_caller_of_a_service_a_tree_that_can_not_be_read_is_named_by_its_listed_digest() {
+    let dir = TempDir::new().unwrap();
+    let folder = dir.path().join("acme");
+    write_plugin(&folder, "acme-queue");
+    let listed = crate::tree::folder_digest(&folder).unwrap();
+    std::os::unix::fs::symlink("/etc/hostname", folder.join("actions/linked.sh")).unwrap();
+    let _hidden = host_paths(false);
+
+    let refused = admin_plugin(&folder, &listed).unwrap_err();
+
+    assert_eq!(
+        refused.reason,
+        format!(
+            "the plugin of an admin folder with the tree {} may not be used; the log of the \
+             service says why",
+            &listed[..12]
+        )
+    );
+    assert!(!refused.reason.contains(&dir.path().display().to_string()));
+}
+
+#[cfg(unix)]
+#[test]
+fn an_admin_folder_others_may_write_is_refused_before_its_tree_is_read() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let dir = TempDir::new().unwrap();
+    let folder = dir.path().join("acme");
+    write_plugin(&folder, "acme-queue");
+    let listed = crate::tree::folder_digest(&folder).unwrap();
+    fs::set_permissions(&folder, fs::Permissions::from_mode(0o777)).unwrap();
+    let _shown = host_paths(true);
+
+    let refused = admin_plugin(&folder, &listed).unwrap_err();
+
+    assert_eq!(
+        refused.reason,
+        crate::tree::TreeError::WritableByOthers {
+            tree: folder.clone(),
+            at: folder,
+        }
+        .to_string()
+    );
+}
+
+#[test]
+fn a_refused_admin_copy_of_a_bundled_name_leaves_the_bundled_plugin_to_run() {
+    let dir = TempDir::new().unwrap();
+    let folder = dir.path().join("own-process");
+    write_plugin(&folder, "tumult-process");
+    let listed = crate::tree::folder_digest(&folder).unwrap();
+    fs::write(folder.join("actions/act.sh"), "echo changed\n").unwrap();
+
+    let report = with_admin(&[(folder, listed)]);
+
+    let found = report.find("tumult-process").expect("the bundled plugin");
+    assert_eq!(found.origin, PluginOrigin::Bundled);
+    assert!(report.refusal_of("tumult-process").is_none());
+    assert_eq!(
+        report.refused.len(),
+        1,
+        "the refusal is kept for the listings"
+    );
+}
+
+#[test]
+fn of_two_admin_folders_with_one_name_the_first_of_the_policy_runs_and_a_warning_names_the_other() {
+    let dir = TempDir::new().unwrap();
+    let first = dir.path().join("first");
+    let second = dir.path().join("second");
+    write_plugin(&first, "acme-queue");
+    write_plugin(&second, "acme-queue");
+    fs::write(second.join("actions/act.sh"), "echo second\n").unwrap();
+    let digests = [&first, &second].map(|folder| crate::tree::folder_digest(folder).unwrap());
+    let _shown = host_paths(true);
+
+    let report = with_admin(&[
+        (first.clone(), digests[0].clone()),
+        (second.clone(), digests[1].clone()),
+    ]);
+
+    let found = report.find("acme-queue").unwrap();
+    assert_eq!(
+        found.origin,
+        PluginOrigin::Admin {
+            folder: first.clone()
+        }
+    );
+    assert_eq!(
+        report.warnings,
+        [format!(
+            "plugin 'acme-queue' of the admin folder {} is not used: the admin folder {} \
+             plugin of that name runs",
+            second.display(),
+            first.display()
+        )]
+    );
+}
+
+#[test]
+fn the_listings_read_each_admin_tree_once_for_its_listed_digest() {
+    let dir = TempDir::new().unwrap();
+    let folder = dir.path().join("acme");
+    write_plugin(&folder, "acme-counted");
+    let digest = crate::tree::folder_digest(&folder).unwrap();
+    let _env = tumult_test_utils::EnvGuard::lock();
+    set_listed_admin_folders(vec![(folder.clone(), digest)]);
+    let before = crate::tree::reads_of(&folder);
+
+    let first = listed();
+    let second = listed();
+    set_listed_admin_folders(Vec::new());
+
+    assert!(first.find("acme-counted").is_some());
+    assert!(second.find("acme-counted").is_some());
+    assert_eq!(crate::tree::reads_of(&folder) - before, 1);
+}
+
+#[test]
+fn a_bundled_tree_that_does_not_match_the_digest_of_its_build_is_not_used() {
+    let mut trees = crate::bundled::trees();
+    let (folder, tree, _) = trees.remove(0);
+    let changed = crate::tree::PluginTree::from_files(
+        tree.files()
+            .iter()
+            .cloned()
+            .map(|mut file| {
+                file.bytes.push(b'\n');
+                file
+            })
+            .collect(),
+        folder,
+    );
+    let built = tree.digest();
+
+    let report = super::read_bundled_from(vec![(folder, changed, built.as_str())]);
+
+    assert!(report.plugins.is_empty());
+    assert_eq!(
+        report.warnings,
+        [format!(
+            "the bundled plugin {folder} does not match the digest of its build; it is not used"
+        )]
+    );
+}
+
+#[test]
+fn for_a_caller_of_a_service_the_folder_of_a_refused_plugin_goes_to_the_log_of_the_service_only() {
+    let dir = TempDir::new().unwrap();
+    let folder = dir.path().join("acme");
+    write_plugin(&folder, "acme-queue");
+    let listed = crate::tree::folder_digest(&folder).unwrap();
+    write_plugin(&folder, "acme-queue-2");
+    let _hidden = host_paths(false);
+    let capture = tumult_otel::logging::testing::ExportCapture::start(
+        &tumult_otel::logging::LogOptions::new("tumult"),
+    );
+
+    let refused = admin_plugin(&folder, &listed).unwrap_err();
+
+    let shown = folder.display().to_string();
+    assert!(!refused.reason.contains(&shown), "{}", refused.reason);
+    let local = capture.local();
+    let naming: Vec<_> = local
+        .events
+        .iter()
+        .filter(|event| event.to_string().contains(&shown))
+        .collect();
+    assert!(
+        !naming.is_empty(),
+        "the log of the service names the folder"
+    );
+    for event in naming {
+        assert_eq!(
+            event["target"],
+            tumult_otel::logging::SERVICE_ONLY,
+            "{event}"
+        );
+    }
+    for exported in capture.exported() {
+        assert!(!exported.body.unwrap_or_default().contains(&shown));
+    }
 }
