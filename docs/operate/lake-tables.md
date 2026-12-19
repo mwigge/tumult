@@ -138,7 +138,7 @@ backup holds every table. See [Data portability](../guides/data-portability.md).
 | `graph_nodes`, `graph_edges` | Node and edge of the ChaosGraph. A run is the node `run:<experiment_id>` | `id`, `src`, `dst`, `run_id` | yes |
 | `agentic_runs` and three `agentic_*` tables | Run of an AI agent test, its contracts, faults and replays | `run_id`, `experiment_id` | yes |
 
-Columns and values: [Analytics guide](../guides/analytics-guide.md#the-main-tables).
+Every column, its type and an example: [Lake column reference](../reference/lake/index.md).
 
 ### Runs the daemon starts
 
@@ -237,5 +237,6 @@ List every column of a table:
 tumult analyze --query "SELECT column_name, data_type FROM information_schema.columns WHERE table_name = 'run_slo_impacts'"
 ```
 
-More: [Analytics guide](../guides/analytics-guide.md) and
+More: [Lake column reference](../reference/lake/index.md),
+[Analytics guide](../guides/analytics-guide.md) and
 [SQL guide](../reference/sql-guide.md).

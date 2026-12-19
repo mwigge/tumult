@@ -49,7 +49,8 @@ fn one_line(sql: &str) -> String {
 /// One line for each view, by name, with its query normalised: parsed and
 /// written again by `DuckDB` (`json_serialize_sql`). A lake file of an older
 /// storage version keeps a view in an older form, which reads back with
-/// other parentheses around its joins; the parsed query is the same.
+/// other parentheses around its joins; the parsed query is the same. The
+/// columns of each view follow its line.
 fn view_lines(conn: &Connection) -> Vec<String> {
     let mut stmt = conn
         .prepare(
@@ -64,7 +65,7 @@ fn view_lines(conn: &Connection) -> Vec<String> {
         .collect();
     views
         .into_iter()
-        .map(|(view, sql)| {
+        .flat_map(|(view, sql)| {
             let head = format!("CREATE VIEW {view} AS ");
             let query = sql
                 .strip_prefix(&head)
@@ -77,9 +78,26 @@ fn view_lines(conn: &Connection) -> Vec<String> {
                     |row| row.get(0),
                 )
                 .unwrap();
-            format!("view {view} | {}", one_line(&normalised))
+            let mut lines = vec![format!("view {view} | {}", one_line(&normalised))];
+            lines.extend(view_column_lines(conn, &view));
+            lines
         })
         .collect()
+}
+
+/// One line for each column of the view `view`, in the order of the
+/// columns: its place, name and type. The lake column reference is checked
+/// against these lines (scripts/check-lake-docs.py).
+fn view_column_lines(conn: &Connection, view: &str) -> Vec<String> {
+    texts(
+        conn,
+        "SELECT concat_ws(' ', 'view column', table_name, ordinal_position, column_name,
+             data_type)
+         FROM information_schema.columns
+         WHERE table_schema = 'main' AND table_name = ?
+         ORDER BY ordinal_position",
+        [view],
+    )
 }
 
 /// The tables of the lake, by name.
