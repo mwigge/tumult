@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use crate::types::{LoadTool, Provider};
 
-use super::file::{expiry_date, remote_call, AllowedStep};
+use super::file::{expiry_date, remote_call, tool_call, AllowedStep};
 use super::ToolPolicy;
 
 /// The native plugin whose one function runs a command on a remote host.
@@ -13,6 +13,11 @@ pub(super) const SSH_PLUGIN: &str = "tumult-ssh";
 /// The function of [`SSH_PLUGIN`] that runs the command. Any other name is
 /// not a function of the plugin, and the step fails without a connection.
 pub(super) const SSH_FUNCTION: &str = "execute";
+
+/// The function of [`SSH_PLUGIN`] that runs an action or a probe of a
+/// bundled script plugin on the remote host. The judge takes the tool as
+/// a bundled script, so the command needs no entry; the host does.
+pub(super) const RUN_TOOL: &str = "run_tool";
 
 /// The variables a control gets from Tumult at each event. They name the
 /// event, so an entry does not hold them.
@@ -193,10 +198,10 @@ impl ToolPolicy {
                 function,
                 arguments,
             } => {
-                let remote = if plugin == SSH_PLUGIN && function == SSH_FUNCTION {
-                    self.judge_remote(arguments)
-                } else {
-                    Verdict::PROVIDED
+                let remote = match (plugin.as_str(), function.as_str()) {
+                    (SSH_PLUGIN, SSH_FUNCTION) => self.judge_remote(arguments),
+                    (SSH_PLUGIN, RUN_TOOL) => self.judge_remote_tool(arguments, facts),
+                    _ => Verdict::PROVIDED,
                 };
                 let images = self.judge_images(&facts.images(plugin, function));
                 first_refusal(remote, images)
@@ -269,6 +274,39 @@ impl ToolPolicy {
             .allow_remote
             .iter()
             .find(|entry| entry.allows(&call))
+        {
+            Some(entry) => Verdict::admin("allow_remote", entry.added_by.as_ref()),
+            None => Verdict::refused(Rule::RemoteNotListed),
+        }
+    }
+
+    /// A `run_tool` step: the tool is a bundled script plugin, which needs
+    /// no entry for its command. The host rules still hold: a key file of
+    /// the step, or a check of the host key other than the known hosts,
+    /// needs an `allow_remote` entry that names the host, the user, the
+    /// port, the key file and that check, whatever its command.
+    fn judge_remote_tool(
+        &self,
+        arguments: &std::collections::HashMap<String, serde_json::Value>,
+        facts: &dyn StepFacts,
+    ) -> Verdict {
+        let tool = arguments.get("plugin").and_then(serde_json::Value::as_str);
+        let bundled =
+            tool.and_then(|tool| facts.plugin_source(tool)) == Some(PluginSource::Bundled);
+        if !bundled {
+            return Verdict::refused(Rule::PluginNotProvided);
+        }
+        let Some(call) = tool_call(arguments) else {
+            return Verdict::refused(Rule::RemoteNotListed);
+        };
+        if call.is_plain() {
+            return Verdict::PROVIDED;
+        }
+        match self
+            .file
+            .allow_remote
+            .iter()
+            .find(|entry| entry.allows_the_host_of(&call))
         {
             Some(entry) => Verdict::admin("allow_remote", entry.added_by.as_ref()),
             None => Verdict::refused(Rule::RemoteNotListed),

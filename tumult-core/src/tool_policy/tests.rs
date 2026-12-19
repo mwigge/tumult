@@ -1200,3 +1200,108 @@ fn a_record_keeps_the_plugins_of_its_run_and_an_older_record_still_reads() {
     assert!(!text.contains("digest"), "{text}");
     assert_eq!(again, plugins_only);
 }
+
+fn run_tool(extra: serde_json::Value) -> Provider {
+    let mut arguments = serde_json::json!({
+        "host": "db-1", "user": "ops", "plugin": "tumult-process",
+        "function": "process-exists", "arguments": {"name": "nginx"}
+    });
+    if let serde_json::Value::Object(extra) = extra {
+        arguments.as_object_mut().unwrap().extend(extra);
+    }
+    native("tumult-ssh", "run_tool", arguments)
+}
+
+fn judge_bundled(policy: &ToolPolicy, provider: &Provider) -> Verdict {
+    let facts = Facts {
+        source: Some(PluginSource::Bundled),
+        ..Facts::default()
+    };
+    policy.judge_on(provider, &facts, day("2026-12-18"))
+}
+
+#[test]
+fn a_bundled_tool_over_ssh_needs_no_entry_for_its_command() {
+    let empty = policy("");
+
+    assert_eq!(
+        judge_bundled(&empty, &run_tool(serde_json::json!({}))),
+        Verdict::Cleared { admin: None }
+    );
+    assert_eq!(
+        judge_bundled(
+            &empty,
+            &run_tool(serde_json::json!({"host_key_policy": "verify"}))
+        ),
+        Verdict::Cleared { admin: None }
+    );
+    assert_eq!(
+        judge(&empty, &run_tool(serde_json::json!({}))),
+        refused(Rule::PluginNotProvided)
+    );
+    assert_eq!(
+        judge_bundled(&empty, &run_tool(serde_json::json!({"user": 7}))),
+        refused(Rule::RemoteNotListed)
+    );
+}
+
+#[test]
+fn a_bundled_tool_over_ssh_with_a_key_file_or_another_key_check_needs_an_entry_for_the_host() {
+    let entry = policy(
+        "allow_remote[1]:\n  - host: db-1\n    user: ops\n    command: uptime\n    key_file: /k\n    trust_on_first_use: true\n",
+    );
+    let empty = policy("");
+    let cases = [
+        (serde_json::json!({"key_file": "/k"}), true),
+        (
+            serde_json::json!({"host_key_policy": "trust-on-first-use"}),
+            false,
+        ),
+        (
+            serde_json::json!({"key_file": "/k", "host_key_policy": "trust-on-first-use"}),
+            true,
+        ),
+        (
+            serde_json::json!({"key_file": "/k", "host_key_policy": "accept-any"}),
+            false,
+        ),
+        (
+            serde_json::json!({"key_file": "/other", "host_key_policy": "trust-on-first-use"}),
+            false,
+        ),
+        (
+            serde_json::json!({"key_file": "/k", "host_key_policy": "trust-on-first-use", "host": "db-2"}),
+            false,
+        ),
+        (
+            serde_json::json!({"key_file": "/k", "host_key_policy": "trust-on-first-use", "port": 2222}),
+            false,
+        ),
+    ];
+    for (extra, cleared) in cases {
+        let step = run_tool(extra.clone());
+        let expected = if cleared {
+            by_admin("allow_remote", None)
+        } else {
+            refused(Rule::RemoteNotListed)
+        };
+        assert_eq!(judge_bundled(&entry, &step), expected, "{extra}");
+        assert_eq!(
+            judge_bundled(&empty, &step),
+            refused(Rule::RemoteNotListed),
+            "{extra}"
+        );
+    }
+}
+
+#[test]
+fn the_exact_entry_of_a_bundled_tool_over_ssh_names_its_host_and_the_tool() {
+    let entry = AllowedRemote::exactly(&run_tool(serde_json::json!({"port": 2222}))).unwrap();
+
+    assert_eq!(entry.host, "db-1");
+    assert_eq!(entry.port, Some(2222));
+    assert_eq!(entry.command, "run_tool");
+    assert!(
+        AllowedRemote::exactly(&native("tumult-ssh", "other", serde_json::json!({}))).is_none()
+    );
+}

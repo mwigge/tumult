@@ -176,6 +176,11 @@ fn native_fault(
             executor.functions().join(", ")
         ));
     }
+    if plugin == "tumult-ssh" && function == tumult_ssh::RUN_TOOL {
+        if let Err(refused) = tumult_ssh::check_run_tool(arguments, false) {
+            return Some(format!("{plugin}::{function}: {refused}"));
+        }
+    }
     refuse_operator_settings(plugin, arguments)
         .err()
         .map(|refused| format!("{plugin}::{function}: {refused}"))

@@ -186,6 +186,38 @@ fn a_native_plugin_that_is_not_built_in_is_refused() {
 }
 
 #[test]
+fn a_bundled_tool_over_ssh_is_checked_against_its_declarations_before_the_run() {
+    let tool = |arguments: serde_json::Value| Provider::Native {
+        plugin: "tumult-ssh".into(),
+        function: "run_tool".into(),
+        arguments: HashMap::from([
+            ("host".to_string(), serde_json::json!("db-1")),
+            ("user".to_string(), serde_json::json!("ops")),
+            ("plugin".to_string(), serde_json::json!("tumult-process")),
+            ("function".to_string(), serde_json::json!("process-exists")),
+            ("arguments".to_string(), arguments),
+        ]),
+    };
+
+    let error = refusal(
+        &lab(),
+        &with_step(tool(serde_json::json!({"nmae": "nginx"}))),
+    );
+
+    assert!(
+        error.starts_with(&cannot_run(
+            "tumult-ssh::run_tool: invalid argument `arguments`: invalid argument `nmae`"
+        )),
+        "{error}"
+    );
+    assert!(refuse_steps_that_cannot_run(
+        &with_step(tool(serde_json::json!({"pid": "${PID}"}))),
+        &DiscoveryReport::default()
+    )
+    .is_ok());
+}
+
+#[test]
 fn a_function_a_native_plugin_does_not_have_is_refused() {
     let (plugin, function) = a_native_plugin();
 

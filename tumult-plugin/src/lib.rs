@@ -42,6 +42,7 @@ pub mod manifest;
 pub mod native;
 pub mod programs;
 pub mod registry;
+pub mod remote;
 // Script execution telemetry is emitted only by the POSIX executor path.
 #[cfg(not(windows))]
 pub(crate) mod telemetry;

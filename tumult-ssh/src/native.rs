@@ -1,11 +1,16 @@
 //! Native dispatch — [`NativeExecutor`] implementation for `tumult-ssh`.
 //!
-//! Exposes remote command execution to the experiment runner. The host key
+//! Exposes remote command execution to the experiment runner: `execute`
+//! runs a command, and `run_tool` runs an action or a probe of a bundled
+//! script plugin, sent to `sh -s` on the host with its library and its
+//! arguments as quoted assignments ([`tumult_plugin::remote`]). It installs
+//! nothing there, and it always checks the host key. The host key
 //! policy is read from the `host_key_policy` activity argument and defaults
 //! to this crate's secure default, [`HostKeyPolicy::Verify`]; connecting to
 //! ephemeral targets with unverifiable keys requires an explicit
 //! `host_key_policy: accept-any` opt-in.
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -17,7 +22,10 @@ use crate::config::{AuthMethod, HostKeyPolicy, SshConfig};
 use crate::session::SshSession;
 
 /// Functions `tumult-ssh` provides to the experiment runner.
-const FUNCTIONS: &[&str] = &["execute"];
+const FUNCTIONS: &[&str] = &["execute", RUN_TOOL];
+
+/// The function that runs a bundled script plugin on the remote host.
+pub const RUN_TOOL: &str = "run_tool";
 
 /// [`NativeExecutor`] for the `tumult-ssh` plugin.
 pub struct SshExecutor;
@@ -35,6 +43,7 @@ impl NativeExecutor for SshExecutor {
     async fn execute(&self, function: &str, args: &NativeArgs) -> Result<String, NativeError> {
         match function {
             "execute" => execute_command(args).await,
+            RUN_TOOL => run_tool(args).await,
             _ => Err(NativeError::unknown_function(
                 self.name(),
                 function,
@@ -98,6 +107,124 @@ fn build_config(args: &NativeArgs) -> Result<SshConfig, NativeError> {
     })
 }
 
+/// The plugin, the function and the arguments of a `run_tool` step, its
+/// arguments as text.
+fn tool_of(args: &NativeArgs) -> Result<(&str, &str, HashMap<String, String>), NativeError> {
+    let plugin = arg_str(args, "plugin")?;
+    let function = arg_str(args, "function")?;
+    let arguments = match args.get("arguments") {
+        None => HashMap::new(),
+        Some(serde_json::Value::Object(arguments)) => arguments
+            .iter()
+            .map(|(name, value)| {
+                let text = match value {
+                    serde_json::Value::String(text) => text.clone(),
+                    other => other.to_string(),
+                };
+                (name.clone(), text)
+            })
+            .collect(),
+        Some(_) => {
+            return Err(NativeError::invalid_argument(
+                "arguments",
+                "it must be a map of argument names to values",
+            ))
+        }
+    };
+    Ok((plugin, function, arguments))
+}
+
+/// The bundled plugin `name`.
+fn bundled(name: &str) -> Result<tumult_plugin::discovery::DiscoveredPlugin, NativeError> {
+    tumult_plugin::discovery::bundled()
+        .find(name)
+        .cloned()
+        .ok_or_else(|| {
+            NativeError::invalid_argument(
+                "plugin",
+                format!("run_tool runs a bundled plugin only, and {name} is none"),
+            )
+        })
+}
+
+/// Check a `run_tool` step before it connects: a bundled plugin, its
+/// function, the arguments its manifest declares, and a check of the host
+/// key. A value with a `${...}` in it is checked only when `filled`.
+///
+/// # Errors
+///
+/// Returns [`NativeError::InvalidArgument`] for the first thing it refuses.
+pub fn check_run_tool(args: &NativeArgs, filled: bool) -> Result<(), NativeError> {
+    if parse_host_key_policy(args)? == HostKeyPolicy::AcceptAny {
+        return Err(NativeError::invalid_argument(
+            "host_key_policy",
+            "run_tool always checks the host key: use verify or trust-on-first-use",
+        ));
+    }
+    let (plugin, function, arguments) = tool_of(args)?;
+    let found = bundled(plugin)?;
+    let declared = found.manifest.function(function).ok_or_else(|| {
+        NativeError::invalid_argument(
+            "function",
+            format!("{plugin} has no action or probe {function}"),
+        )
+    })?;
+    tumult_plugin::remote::check_arguments(plugin, function, declared.arguments, &arguments, filled)
+        .map_err(|reason| NativeError::invalid_argument("arguments", reason))
+}
+
+/// Run an action or a probe of a bundled script plugin on the remote host
+/// described by `args`.
+async fn run_tool(args: &NativeArgs) -> Result<String, NativeError> {
+    check_run_tool(args, true)?;
+    let (plugin, function, arguments) = tool_of(args)?;
+    run_bundled_tool(build_config(args)?, plugin, function, &arguments).await
+}
+
+/// Run `function` of the bundled script plugin `plugin` with `arguments`
+/// on the host of `config`: the script, its library and its arguments go
+/// to `sh -s` there. Its output, or why it failed.
+///
+/// # Errors
+///
+/// Returns [`NativeError::InvalidArgument`] when the tool or an argument is
+/// refused or the host key is not checked, before any connection, and
+/// [`NativeError::Failed`] or an execution error when the connection or
+/// the tool fails.
+pub async fn run_bundled_tool(
+    config: SshConfig,
+    plugin: &str,
+    function: &str,
+    arguments: &HashMap<String, String>,
+) -> Result<String, NativeError> {
+    if config.host_key_policy == HostKeyPolicy::AcceptAny {
+        return Err(NativeError::invalid_argument(
+            "host_key_policy",
+            "run_tool always checks the host key: use verify or trust-on-first-use",
+        ));
+    }
+    let program = tumult_plugin::remote::program_of(&bundled(plugin)?, function, arguments)
+        .map_err(|reason| NativeError::invalid_argument("arguments", reason))?;
+
+    let session = SshSession::connect(config)
+        .await
+        .map_err(|e| NativeError::execution_context("SSH connect failed", e))?;
+    let result = session
+        .execute_with_input("sh -s", program.as_bytes())
+        .await
+        .map_err(|e| NativeError::execution_context("SSH execute failed", e))?;
+    let _ = session.close().await;
+
+    if result.exit_code == 0 {
+        Ok(result.stdout)
+    } else {
+        Err(NativeError::Failed(format!(
+            "{plugin}::{function} on the remote host exited {}: {}",
+            result.exit_code, result.stderr
+        )))
+    }
+}
+
 /// Run `command` on the remote host described by `args`.
 async fn execute_command(args: &NativeArgs) -> Result<String, NativeError> {
     let command = arg_str(args, "command")?;
@@ -140,7 +267,7 @@ mod tests {
     fn metadata_names_plugin_and_functions() {
         let executor = SshExecutor;
         assert_eq!(executor.name(), "tumult-ssh");
-        assert_eq!(executor.functions(), &["execute"]);
+        assert_eq!(executor.functions(), &["execute", "run_tool"]);
     }
 
     #[tokio::test]

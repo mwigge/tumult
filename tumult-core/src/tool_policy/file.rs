@@ -274,6 +274,22 @@ pub(super) struct RemoteCall<'a> {
 pub(super) fn remote_call(
     arguments: &std::collections::HashMap<String, serde_json::Value>,
 ) -> Option<RemoteCall<'_>> {
+    let command = arguments.get("command")?.as_str()?;
+    call_with(arguments, command)
+}
+
+/// The SSH call of a `run_tool` step, whose command is the bundled tool it
+/// sends: [`super::judge::RUN_TOOL`].
+pub(super) fn tool_call(
+    arguments: &std::collections::HashMap<String, serde_json::Value>,
+) -> Option<RemoteCall<'_>> {
+    call_with(arguments, super::judge::RUN_TOOL)
+}
+
+fn call_with<'a>(
+    arguments: &'a std::collections::HashMap<String, serde_json::Value>,
+    command: &'a str,
+) -> Option<RemoteCall<'a>> {
     let text = |name: &str| arguments.get(name).and_then(serde_json::Value::as_str);
     let port = match arguments.get("port") {
         None => SSH_DEFAULT_PORT,
@@ -296,10 +312,18 @@ pub(super) fn remote_call(
         host: text("host")?,
         user: text("user")?,
         port,
-        command: text("command")?,
+        command,
         key_file,
         keys,
     })
+}
+
+impl RemoteCall<'_> {
+    /// Whether the call takes the key of the agent and checks the host key
+    /// against the known hosts: what needs no entry for a bundled tool.
+    pub(super) fn is_plain(&self) -> bool {
+        self.key_file.is_none() && self.keys == HostKeys::Known
+    }
 }
 
 impl AllowedRemote {
@@ -317,10 +341,14 @@ impl AllowedRemote {
         else {
             return None;
         };
-        if plugin != super::judge::SSH_PLUGIN || function != super::judge::SSH_FUNCTION {
+        if plugin != super::judge::SSH_PLUGIN {
             return None;
         }
-        let call = remote_call(arguments)?;
+        let call = match function.as_str() {
+            super::judge::SSH_FUNCTION => remote_call(arguments)?,
+            super::judge::RUN_TOOL => tool_call(arguments)?,
+            _ => return None,
+        };
         Some(Self {
             host: call.host.to_string(),
             user: Some(call.user.to_string()),
@@ -338,6 +366,12 @@ impl AllowedRemote {
     /// check needs no flag; trust on first use and any key each need their
     /// own.
     pub(super) fn allows(&self, call: &RemoteCall<'_>) -> bool {
+        self.command == call.command && self.allows_the_host_of(call)
+    }
+
+    /// Whether the entry names the host of `call`: its host, user, port,
+    /// key file and check of the host key, whatever its command.
+    pub(super) fn allows_the_host_of(&self, call: &RemoteCall<'_>) -> bool {
         let keys = match call.keys {
             HostKeys::Known => true,
             HostKeys::FirstUse => self.trust_on_first_use,
@@ -346,7 +380,6 @@ impl AllowedRemote {
         self.host == call.host
             && self.user.as_deref() == Some(call.user)
             && self.port.unwrap_or(SSH_DEFAULT_PORT) == call.port
-            && self.command == call.command
             && self.key_file.as_deref() == call.key_file
             && keys
     }

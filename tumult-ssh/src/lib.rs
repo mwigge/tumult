@@ -31,5 +31,5 @@ pub(crate) mod telemetry;
 
 pub use config::{AuthMethod, HostKeyPolicy, SshConfig};
 pub use error::SshError;
-pub use native::SshExecutor;
+pub use native::{check_run_tool, run_bundled_tool, SshExecutor, RUN_TOOL};
 pub use session::{CommandResult, SshSession};
