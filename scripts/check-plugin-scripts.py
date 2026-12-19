@@ -86,7 +86,9 @@ RUNS_A_FILE = re.compile(
     re.M,
 )
 ASSIGNMENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")
-SPLIT = re.compile(BEFORE_WORD + r"(?:for\s+[A-Za-z_][A-Za-z0-9_]*\s+in|set\s+--)\s", re.M)
+SPLIT = re.compile(
+    BEFORE_WORD + r"(?:for\s+[A-Za-z_][A-Za-z0-9_]*\s+in|set\s+--)\s", re.M
+)
 NO_PATTERNS = re.compile(BEFORE_WORD + r"set\s+-f" + AFTER_WORD, re.M)
 
 

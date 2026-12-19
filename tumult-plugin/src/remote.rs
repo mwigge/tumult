@@ -12,6 +12,7 @@
 //! script that needs one stops with its own message.
 
 use std::collections::HashMap;
+use std::fmt::Write as _;
 use std::hash::BuildHasher;
 use std::path::{Component, Path, PathBuf};
 
@@ -48,11 +49,12 @@ pub fn program_of<S: BuildHasher>(
     let mut program = String::new();
     for argument in names {
         let value = &arguments[argument];
-        program.push_str(&format!(
-            "TUMULT_{}={}\n",
+        let _ = writeln!(
+            program,
+            "TUMULT_{}={}",
             argument.to_uppercase(),
             quoted(value)
-        ));
+        );
     }
     program.push_str(&body);
     Ok(program)

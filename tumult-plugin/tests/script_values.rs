@@ -179,6 +179,8 @@ fn k6_start_runs_the_k6_of_its_path_and_no_program_the_environment_names() {
         if !bench.calls().is_empty() {
             break;
         }
+        // sleep: k6 runs as a child the script leaves behind, with no event
+        // this test can wait on; the stand-in writes its call at once.
         std::thread::sleep(std::time::Duration::from_millis(100));
     }
 
@@ -334,9 +336,12 @@ fn a_process_name_reaches_its_program_after_the_end_of_the_options() {
     }
 }
 
+/// The variables a script needs besides the one a test tries.
+type Others = &'static [(&'static str, &'static str)];
+
 /// Scripts that pass a name or an address to a program, and the variable
 /// that holds it, with the others they need.
-const NAMED_TARGETS: [(&str, &str, &[(&str, &str)]); 8] = [
+const NAMED_TARGETS: [(&str, &str, Others); 8] = [
     (
         "tumult-containers/actions/kill-container.sh",
         "TUMULT_CONTAINER_ID",

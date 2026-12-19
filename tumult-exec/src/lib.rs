@@ -519,12 +519,11 @@ fn missing_programs_of(experiment: &Experiment, plugins: &DiscoveryReport) -> Op
         if missing.is_empty() {
             continue;
         }
-        let at = match lacking.iter().position(|(name, _)| name == plugin) {
-            Some(at) => at,
-            None => {
-                lacking.push((plugin.clone(), Vec::new()));
-                lacking.len() - 1
-            }
+        let at = if let Some(at) = lacking.iter().position(|(name, _)| name == plugin) {
+            at
+        } else {
+            lacking.push((plugin.clone(), Vec::new()));
+            lacking.len() - 1
         };
         for program in missing {
             if !lacking[at].1.contains(&program) {

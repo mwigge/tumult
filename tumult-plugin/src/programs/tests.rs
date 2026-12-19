@@ -91,11 +91,9 @@ fn the_link_folder_holds_the_programs_found_and_nothing_else() {
         std::fs::read_link(folder.join("awk")).expect("a link"),
         system.path().join("awk")
     );
-    use std::os::unix::fs::PermissionsExt;
-    let mode = std::fs::metadata(&folder)
-        .expect("meta")
-        .permissions()
-        .mode();
+    let mode = std::os::unix::fs::PermissionsExt::mode(
+        &std::fs::metadata(&folder).expect("meta").permissions(),
+    );
     assert_eq!(mode & 0o777, 0o700);
     // A second pass keeps the links it made.
     link_programs_on(&programs, &folder, system.path().as_os_str()).expect("links");

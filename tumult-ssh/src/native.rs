@@ -191,11 +191,11 @@ async fn run_tool(args: &NativeArgs) -> Result<String, NativeError> {
 /// refused or the host key is not checked, before any connection, and
 /// [`NativeError::Failed`] or an execution error when the connection or
 /// the tool fails.
-pub async fn run_bundled_tool(
+pub async fn run_bundled_tool<S: std::hash::BuildHasher>(
     config: SshConfig,
     plugin: &str,
     function: &str,
-    arguments: &HashMap<String, String>,
+    arguments: &HashMap<String, String, S>,
 ) -> Result<String, NativeError> {
     if config.host_key_policy == HostKeyPolicy::AcceptAny {
         return Err(NativeError::invalid_argument(

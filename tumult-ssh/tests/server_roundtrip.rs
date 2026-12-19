@@ -744,7 +744,7 @@ impl ShellHandler {
         let output = child.wait_with_output().expect("sh output");
         session.data(channel, output.stdout)?;
         session.extended_data(channel, 1, output.stderr)?;
-        let code = output.status.code().map_or(137, |code| code.unsigned_abs());
+        let code = output.status.code().map_or(137, i32::unsigned_abs);
         session.exit_status_request(channel, code)?;
         session.eof(channel)?;
         session.close(channel)

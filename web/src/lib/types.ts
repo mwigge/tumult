@@ -1627,13 +1627,15 @@ export interface RunDetail {
 
 // --- Authoring: fault catalog + scaffold -------------------------------------
 
-/** One argument the script of a catalog action reads. Plugin manifests
-    declare no typed parameter schema, so every arg renders as a plain text
-    input. */
+/** One argument of a catalog action: the one its manifest declares, else
+    one its script reads. Every arg renders as a plain text input. */
 export interface CatalogArg {
     name: string;
     required: boolean;
     description: string;
+    /** The kind the manifest declares, such as "whole number"; absent
+        when the manifest declares none. */
+    kind?: string;
 }
 
 /** A single fault action or probe in the fault catalog. */

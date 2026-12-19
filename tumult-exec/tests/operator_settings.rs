@@ -76,9 +76,12 @@ fn steps_that_start_what_an_argument_names(_bench: &Bench) -> Vec<Named> {
     steps
 }
 
+/// The other arguments of a step.
+type Others = &'static [(&'static str, &'static str)];
+
 /// Steps whose program is fixed, the name of an argument or a variable
 /// that does not name it, and the other arguments of the step.
-const FIXED_PROGRAMS: [(&str, &str, &str, &[(&str, &str)]); 6] = [
+const FIXED_PROGRAMS: [(&str, &str, &str, Others); 6] = [
     ("tumult-timewarp", "skew-clock", "faketime_cmd", &[]),
     (
         "tumult-timewarp",
