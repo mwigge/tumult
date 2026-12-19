@@ -37,7 +37,7 @@ flowchart LR
 |---|---|---|---|
 | `url` | text, required | An `http` or `https` URL, without a user or password | `http://shop.test/health` |
 | `method` | text | `GET`, `HEAD`, `POST`, `PUT`, `PATCH`, `DELETE` or `OPTIONS`. `check` uses `GET`, `send` uses `POST` | `PUT` |
-| `headers` | object of text | Request headers, name to value | `authorization: "Bearer ${secrets.api.key}"` |
+| `headers` | object of text | Request headers, name to value. Not `Host`, `Content-Length`, `Transfer-Encoding`, `Connection`, `Upgrade`, `TE`, `Trailer`, `Keep-Alive` or a `Proxy-` header: the client sets those | `authorization: "Bearer ${secrets.api.key}"` |
 | `body` | text | The request body as text | `reset` |
 | `json` | any JSON value | The request body as JSON. It sets `content-type: application/json`. Not with `body` | `delay_ms: 300` |
 | `expect_status` | number, text or list | The status that passes. Default `"2xx"` | `[200, 404]` |
@@ -53,18 +53,29 @@ flowchart LR
 
 | Argument | Type | Meaning | Example |
 |---|---|---|---|
-| `interval_s` | number | Seconds between two checks. Default 1, at most 60 | `0.5` |
+| `interval_s` | number | Seconds between two checks. Default 1, at least 0.5, at most 60 | `0.5` |
 | `deadline_s` | number | Seconds to wait in all. Default 30, at most 900 | `120` |
 
-A value out of its bounds fails the step. It is never cut to fit. An
-argument the function does not take fails the step too.
+| Limit of one step | Most |
+|---|---|
+| Checks of `wait_until` | About 1800: 900 seconds, one check each 0.5 seconds |
+| Requests of one check | 6, with `follow_redirects`: the request and 5 redirects |
+| Requests of one `wait_until` | About 10800, with `follow_redirects` |
+
+A value out of its bounds fails the step. It is never cut or raised to
+fit. An argument the function does not take fails the step too; the
+error counts such arguments and does not name them. A placeholder such as
+`${secrets.api.key}` may stand in a value, never in `function` or in the
+name of an argument: the tool policy refuses such a step before the run.
 
 ### Output
 
 The output is one JSON object: the host and port, the status, the time in
 milliseconds, and at most 4096 bytes of the body. Tumult reads at most
-1 MiB of a body; the body rules judge that part. `body_truncated` says
-whether the body was cut. `wait_until` adds `attempts`.
+1 MiB of a body; the body rules judge that part, within `timeout_s` of
+`check` and `send` and within `deadline_s` of `wait_until`.
+`body_truncated` says whether the body was cut. `wait_until` adds
+`attempts`.
 
 ```json
 {"host":"127.0.0.1","port":18080,"status":200,"time_ms":5,"body":"ready","body_truncated":false}
@@ -160,15 +171,27 @@ it judged. One refused address refuses the request.
 
 | Request | On the CLI | On the daemon and MCP |
 |---|---|---|
-| No secret and no configuration value of type env | Any host | Any host |
-| Link-local or cloud metadata address: `169.254.0.0/16`, `fe80::/10`, `fd00:ec2::254`, or a name that resolves to one | Refused | Refused |
-| Loopback or unspecified address: `127.0.0.0/8`, `::1`, `0.0.0.0/8`, `::` | Allowed | Refused |
+| No secret and no configuration value of type env | Any host | Only a host in `http_hosts` |
 | Carries a secret or a configuration value of type env, in its URL, a header or its body | Only a host in `http_hosts` | Only a host in `http_hosts` |
-| A host in `http_hosts` | Allowed at any address | Allowed at any address |
+| Link-local or cloud metadata address, or a name that resolves to one | Refused | Refused |
+| Loopback, unspecified or site-local address, or a name that resolves to one | Allowed, but refused under a wildcard entry | Refused |
+| A host of an exact entry of `http_hosts` | Allowed at any address | Allowed at any address |
+| A name under a wildcard entry of `http_hosts` | The two rules above hold | The two rules above hold |
+
+| Address rule | Addresses |
+|---|---|
+| Link-local and metadata | `169.254.0.0/16`, `fe80::/10`, `fd00:ec2::254`, `100.100.100.200`, `192.0.0.192`, `168.63.129.16` |
+| Loopback, unspecified, site-local | `127.0.0.0/8`, `::1`, `0.0.0.0/8`, `::`, `fec0::/10` |
 
 An address in any form counts as that address: decimal, hex, octal, or
-an IPv4-mapped IPv6 address. Tumult knows which steps carry a secret from
-where each value of the run comes from, not by a search for the value.
+an IPv6 address that holds an IPv4 address (mapped, compatible, NAT64,
+6to4 and the two addresses of Teredo). Private ranges such as `10.0.0.0/8`
+and `fc00::/7` have no rule of their own. Tumult knows which steps carry a
+secret from where each value of the run comes from, not by a search for
+the value.
+
+A refusal for a host that is not listed ends with how an admin allows it:
+`tumult tools allow-host <host>`.
 
 A redirect is not followed unless the step sets `follow_redirects`. Then
 each hop is judged as a request of its own, and a request that carries a
@@ -185,9 +208,18 @@ tumult tools allow-host "*.lab.test:8443"
 |---|---|
 | `api.shop.test` | That name, at every port |
 | `api.shop.test:8443` | That name at port 8443 only |
-| `*.lab.test` | Every name that ends in `.lab.test`, not `lab.test` itself |
+| `*.lab.test` | Every name that ends in `.lab.test`, not `lab.test` itself. A wildcard needs two labels after `*.`: `*.com` is refused |
 | `10.0.0.5:80` | That IPv4 address at port 80 |
 | `[2001:db8::1]` | That IPv6 address, at every port |
+
+Take care with two kinds of entry:
+
+- A wildcard entry trusts everyone who can add a name under that zone. A
+  secret may go to each such name, so list an exact host where you can.
+  A wildcard never lets a step reach a metadata or loopback address.
+- A listed host that echoes the request, such as a test server that sends
+  back its headers, gives a server value back in the output of the step,
+  and so in the journal. List only hosts that do not echo.
 
 The journal records the host, port and status of each request. It never
 records a header or a body of the request.

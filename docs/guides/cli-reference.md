@@ -437,7 +437,7 @@ The CLI reads `/etc/tumult/tools.toon`, else `~/.tumult/tools.toon`.
 | Subcommand | Flags | What it does |
 |---|---|---|
 | `allow-step` | `--var <KEY=VALUE>`, `--reason <REASON>`, `--policy <POLICY>`, `--store-values-in-clear <KEY>` | Allow one exact process step of an experiment (its program, its arguments and its environment) or one SSH command (its host, user, port, command, key file and host key check), as the run fills them in. A value from the environment or `--var` goes into the file only when `--store-values-in-clear` names it: `config.<key>` for a configuration value of type env, or the name of a var. A secret never goes into the file |
-| `allow-host` | `--policy <POLICY>` | Allow HTTP steps to reach one host: a step that carries a secret or a configuration value of type env may call it, and any step may reach it at a loopback, link-local or metadata address. The host is a name, `*.` and a suffix, an IPv4 address or an IPv6 address in brackets, with `:port` or without (every port). See [tumult-http](../plugins/tumult-http.md#where-a-request-may-go) |
+| `allow-host` | `--policy <POLICY>` | Allow HTTP steps to reach one host. On the daemon and MCP every HTTP step needs its host here; on the CLI a step that carries a secret or a configuration value of type env does. An exact host may be reached at any address, loopback and metadata too; a name under a wildcard may not. The host is a name, `*.` and a suffix of two labels or more, an IPv4 address or an IPv6 address in brackets, with `:port` or without (every port). See [tumult-http](../plugins/tumult-http.md#where-a-request-may-go) |
 
 ```bash
 tumult tools allow-step experiment.toon restart-worker --reason "the worker has no native action"
