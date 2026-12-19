@@ -1,0 +1,370 @@
+{
+  "schema_version": 1,
+  "diagram_type": "erd",
+  "meta": {
+    "title": "ChaosGraph: node kinds and edges",
+    "locale": "en",
+    "output": "erd-chaosgraph.html",
+    "quality_profile": "showcase",
+    "repository": {
+      "url": "https://github.com/mwigge/tumult",
+      "revision": "890d93bb2f82e6cac31c95e0eb1664f4267f8a16"
+    }
+  },
+  "layout": {
+    "mode": "grid",
+    "gapX": 90,
+    "gapY": 60,
+    "entityW": 250
+  },
+  "entities": [
+    {
+      "id": "recommendation",
+      "label": "recommendation",
+      "sublabel": "an autopilot decision",
+      "row": 0,
+      "col": 0,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "rec:<decision id>",
+          "key": "pk"
+        },
+        {
+          "name": "label",
+          "type": "its verdict"
+        }
+      ],
+      "sources": [
+        {
+          "path": "tumult-lake/src/duckdb_store/autopilot.rs",
+          "line": 210,
+          "end_line": 250
+        }
+      ]
+    },
+    {
+      "id": "journal",
+      "label": "journal",
+      "sublabel": "one run",
+      "row": 0,
+      "col": 1,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "run:<experiment_id>",
+          "key": "pk"
+        },
+        {
+          "name": "label",
+          "type": "completed"
+        },
+        {
+          "name": "attrs",
+          "type": "status, target_system"
+        }
+      ],
+      "sources": [
+        {
+          "path": "tumult-graph/src/map.rs",
+          "line": 42,
+          "end_line": 52
+        },
+        {
+          "path": "tumult-graph/src/map.rs",
+          "line": 115,
+          "end_line": 139
+        }
+      ]
+    },
+    {
+      "id": "deviation",
+      "label": "deviation",
+      "sublabel": "a run that did not complete",
+      "row": 0,
+      "col": 2,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "dev:<experiment_id>",
+          "key": "pk"
+        },
+        {
+          "name": "attrs",
+          "type": "failing_actions"
+        }
+      ],
+      "sources": [
+        {
+          "path": "tumult-graph/src/map.rs",
+          "line": 54,
+          "end_line": 70
+        },
+        {
+          "path": "tumult-graph/src/attribution.rs",
+          "line": 24,
+          "end_line": 76
+        }
+      ]
+    },
+    {
+      "id": "gap",
+      "label": "coverage_gap",
+      "sublabel": "a fault no run injected",
+      "row": 0,
+      "col": 3,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "gap:<plugin>::<action>",
+          "key": "pk"
+        }
+      ],
+      "sources": [
+        {
+          "path": "tumult-graph/src/coverage.rs",
+          "line": 80,
+          "end_line": 95
+        }
+      ]
+    },
+    {
+      "id": "article",
+      "label": "compliance_article",
+      "sublabel": "a control",
+      "row": 1,
+      "col": 0,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "compliance:<fw>/<ctl>",
+          "key": "pk"
+        },
+        {
+          "name": "label",
+          "type": "DORA Art. 25"
+        }
+      ],
+      "sources": [
+        {
+          "path": "tumult-graph/src/compliance.rs",
+          "line": 21,
+          "end_line": 24
+        },
+        {
+          "path": "tumult-graph/src/map.rs",
+          "line": 207,
+          "end_line": 232
+        }
+      ]
+    },
+    {
+      "id": "experiment",
+      "label": "experiment",
+      "sublabel": "one title, all its runs",
+      "row": 1,
+      "col": 1,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "exp:<title>",
+          "key": "pk"
+        }
+      ],
+      "sources": [
+        {
+          "path": "tumult-graph/src/map.rs",
+          "line": 33,
+          "end_line": 40
+        }
+      ]
+    },
+    {
+      "id": "fault",
+      "label": "fault",
+      "sublabel": "what a step breaks",
+      "row": 1,
+      "col": 2,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "fault:<plugin>::<fn>",
+          "key": "pk"
+        },
+        {
+          "name": "attrs",
+          "type": "plugin, function"
+        }
+      ],
+      "sources": [
+        {
+          "path": "tumult-graph/src/map.rs",
+          "line": 146,
+          "end_line": 205
+        }
+      ]
+    },
+    {
+      "id": "domain",
+      "label": "fault_domain",
+      "sublabel": "a plugin",
+      "row": 1,
+      "col": 3,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "domain:<plugin>",
+          "key": "pk"
+        }
+      ],
+      "sources": [
+        {
+          "path": "tumult-graph/src/coverage.rs",
+          "line": 80,
+          "end_line": 95
+        }
+      ]
+    },
+    {
+      "id": "service",
+      "label": "service",
+      "sublabel": "what a step acts on",
+      "row": 2,
+      "col": 1,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "svc:<host>",
+          "key": "pk"
+        }
+      ],
+      "sources": [
+        {
+          "path": "tumult-graph/src/service.rs",
+          "line": 19,
+          "end_line": 21
+        },
+        {
+          "path": "tumult-graph/src/service.rs",
+          "line": 98,
+          "end_line": 103
+        }
+      ]
+    },
+    {
+      "id": "topo",
+      "label": "service",
+      "sublabel": "a dependency it declares",
+      "row": 2,
+      "col": 2,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "svc:<name>",
+          "key": "pk"
+        },
+        {
+          "name": "attrs",
+          "type": "tier, owner"
+        }
+      ],
+      "sources": [
+        {
+          "path": "tumult-lake/src/duckdb_store/topology.rs",
+          "line": 21,
+          "end_line": 97
+        }
+      ]
+    }
+  ],
+  "relationships": [
+    {
+      "id": "recommendation-journal",
+      "from": "recommendation",
+      "to": "journal",
+      "label": "enacted",
+      "fromCardinality": "one",
+      "toCardinality": "one",
+      "identifying": false,
+      "variant": "dashed"
+    },
+    {
+      "id": "experiment-journal",
+      "from": "experiment",
+      "to": "journal",
+      "label": "yielded",
+      "fromCardinality": "one",
+      "toCardinality": "many"
+    },
+    {
+      "id": "journal-deviation",
+      "from": "journal",
+      "to": "deviation",
+      "label": "exhibited",
+      "fromCardinality": "one",
+      "toCardinality": "one",
+      "identifying": false,
+      "variant": "dashed"
+    },
+    {
+      "id": "deviation-fault",
+      "from": "deviation",
+      "to": "fault",
+      "label": "caused_by",
+      "fromCardinality": "many",
+      "toCardinality": "many",
+      "identifying": false,
+      "variant": "dashed"
+    },
+    {
+      "id": "experiment-fault",
+      "from": "experiment",
+      "to": "fault",
+      "label": "injects",
+      "fromCardinality": "many",
+      "toCardinality": "many"
+    },
+    {
+      "id": "experiment-article",
+      "from": "experiment",
+      "to": "article",
+      "label": "evidences, maps_to_compliance",
+      "fromCardinality": "many",
+      "toCardinality": "many"
+    },
+    {
+      "id": "experiment-service",
+      "from": "experiment",
+      "to": "service",
+      "label": "targets",
+      "fromCardinality": "many",
+      "toCardinality": "many"
+    },
+    {
+      "id": "fault-service",
+      "from": "fault",
+      "to": "service",
+      "label": "observed_on",
+      "fromCardinality": "many",
+      "toCardinality": "many"
+    },
+    {
+      "id": "gap-domain",
+      "from": "gap",
+      "to": "domain",
+      "label": "gap_in",
+      "fromCardinality": "many",
+      "toCardinality": "one"
+    },
+    {
+      "id": "service-topo",
+      "from": "service",
+      "to": "topo",
+      "label": "depends_on",
+      "fromCardinality": "many",
+      "toCardinality": "many",
+      "identifying": false,
+      "variant": "dashed"
+    }
+  ]
+}

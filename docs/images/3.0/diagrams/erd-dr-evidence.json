@@ -1,0 +1,504 @@
+{
+  "schema_version": 1,
+  "diagram_type": "erd",
+  "meta": {
+    "title": "Where the DR evidence lives in the lake",
+    "output": "erd-dr-evidence.html",
+    "quality_profile": "showcase",
+    "locale": "en",
+    "repository": {
+      "url": "https://github.com/mwigge/tumult",
+      "revision": "890d93bb2f82e6cac31c95e0eb1664f4267f8a16"
+    }
+  },
+  "layout": {
+    "mode": "grid",
+    "gapX": 80,
+    "gapY": 48
+  },
+  "entities": [
+    {
+      "id": "experiments",
+      "label": "experiments",
+      "sublabel": "one row a run",
+      "tag": "automated",
+      "row": 0,
+      "col": 1,
+      "width": 260,
+      "attributes": [
+        {
+          "name": "experiment_id",
+          "type": "text",
+          "key": "pk"
+        },
+        {
+          "name": "title",
+          "type": "text"
+        },
+        {
+          "name": "status",
+          "type": "text"
+        },
+        {
+          "name": "test_kind",
+          "type": "dr"
+        },
+        {
+          "name": "rto_target_s",
+          "type": "seconds"
+        },
+        {
+          "name": "rto_measured_s",
+          "type": "seconds"
+        },
+        {
+          "name": "rpo_target_s",
+          "type": "seconds"
+        },
+        {
+          "name": "rpo_measured_s",
+          "type": "seconds"
+        },
+        {
+          "name": "mttr_s",
+          "type": "seconds"
+        },
+        {
+          "name": "impact_observed",
+          "type": "boolean"
+        },
+        {
+          "name": "dora_scenarios",
+          "type": "JSON list"
+        }
+      ],
+      "sources": [
+        {
+          "path": "tumult-lake/tests/golden/catalog.txt",
+          "line": 120,
+          "end_line": 145
+        }
+      ]
+    },
+    {
+      "id": "nfr_verdicts",
+      "label": "nfr_verdicts",
+      "sublabel": "one row an objective",
+      "row": 0,
+      "col": 2,
+      "width": 250,
+      "attributes": [
+        {
+          "name": "experiment_id",
+          "type": "text",
+          "key": "fk",
+          "references": "experiments.experiment_id"
+        },
+        {
+          "name": "nfr_id",
+          "type": "rto, rpo, ..."
+        },
+        {
+          "name": "kind",
+          "type": "text"
+        },
+        {
+          "name": "threshold",
+          "type": "number"
+        },
+        {
+          "name": "observed",
+          "type": "number"
+        },
+        {
+          "name": "state",
+          "type": "met, breached, ..."
+        },
+        {
+          "name": "recovered",
+          "type": "boolean"
+        }
+      ],
+      "sources": [
+        {
+          "path": "tumult-lake/tests/golden/catalog.txt",
+          "line": 465,
+          "end_line": 478
+        }
+      ]
+    },
+    {
+      "id": "run_roots",
+      "label": "run_roots",
+      "sublabel": "view: the root of a run",
+      "row": 0,
+      "col": 0,
+      "width": 250,
+      "attributes": [
+        {
+          "name": "experiment_id",
+          "type": "text",
+          "key": "fk",
+          "references": "experiments.experiment_id"
+        },
+        {
+          "name": "target_system",
+          "type": "text"
+        },
+        {
+          "name": "target_environment",
+          "type": "text"
+        }
+      ],
+      "sources": [
+        {
+          "path": "tumult-lake/tests/golden/catalog.txt",
+          "line": 822,
+          "end_line": 822
+        }
+      ]
+    },
+    {
+      "id": "dr_tests",
+      "label": "dr_tests",
+      "sublabel": "view: one row a DR test",
+      "tag": "verdict",
+      "row": 1,
+      "col": 1,
+      "width": 260,
+      "attributes": [
+        {
+          "name": "test_id",
+          "type": "origin:evidence_id",
+          "key": "pk"
+        },
+        {
+          "name": "origin",
+          "type": "automated, manual"
+        },
+        {
+          "name": "evidence_id",
+          "type": "text"
+        },
+        {
+          "name": "target_system",
+          "type": "text"
+        },
+        {
+          "name": "rto_target_s",
+          "type": "seconds"
+        },
+        {
+          "name": "rto_measured_s",
+          "type": "seconds"
+        },
+        {
+          "name": "recovered",
+          "type": "boolean"
+        },
+        {
+          "name": "no_outage",
+          "type": "boolean"
+        },
+        {
+          "name": "rpo_target_s",
+          "type": "seconds"
+        },
+        {
+          "name": "rpo_measured_s",
+          "type": "seconds"
+        },
+        {
+          "name": "verdict",
+          "type": "met, breached, ..."
+        }
+      ],
+      "sources": [
+        {
+          "path": "tumult-lake/tests/golden/catalog.txt",
+          "line": 817,
+          "end_line": 817
+        }
+      ]
+    },
+    {
+      "id": "manual_experiments",
+      "label": "manual_experiments",
+      "sublabel": "one row a record",
+      "tag": "by hand",
+      "row": 2,
+      "col": 1,
+      "width": 260,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "text",
+          "key": "pk"
+        },
+        {
+          "name": "experiment_name",
+          "type": "text"
+        },
+        {
+          "name": "exercise_type",
+          "type": "failover, ..."
+        },
+        {
+          "name": "status",
+          "type": "draft, submitted, ..."
+        },
+        {
+          "name": "recovery_time_s",
+          "type": "seconds"
+        },
+        {
+          "name": "rto_target_s",
+          "type": "seconds"
+        },
+        {
+          "name": "rpo_target_s",
+          "type": "seconds"
+        },
+        {
+          "name": "rpo_measured_s",
+          "type": "seconds"
+        },
+        {
+          "name": "data_verified",
+          "type": "boolean"
+        },
+        {
+          "name": "plan_id",
+          "type": "text",
+          "key": "fk",
+          "references": "manual_exercise_plans.id"
+        }
+      ],
+      "sources": [
+        {
+          "path": "tumult-lake/tests/golden/catalog.txt",
+          "line": 358,
+          "end_line": 399
+        }
+      ]
+    },
+    {
+      "id": "manual_exercise_plans",
+      "label": "manual_exercise_plans",
+      "sublabel": "one row a planned exercise",
+      "row": 2,
+      "col": 0,
+      "width": 250,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "text",
+          "key": "pk"
+        },
+        {
+          "name": "name",
+          "type": "text"
+        },
+        {
+          "name": "exercise_type",
+          "type": "text"
+        },
+        {
+          "name": "target_system",
+          "type": "text"
+        },
+        {
+          "name": "due_at_ns",
+          "type": "time"
+        },
+        {
+          "name": "interval_days",
+          "type": "days"
+        },
+        {
+          "name": "status",
+          "type": "planned, ..."
+        }
+      ],
+      "sources": [
+        {
+          "path": "tumult-lake/tests/golden/catalog.txt",
+          "line": 312,
+          "end_line": 331
+        }
+      ]
+    },
+    {
+      "id": "manual_exercise_steps",
+      "label": "manual_exercise_steps",
+      "sublabel": "the timeline",
+      "row": 2,
+      "col": 2,
+      "width": 250,
+      "attributes": [
+        {
+          "name": "experiment_id",
+          "type": "text",
+          "key": "fk",
+          "references": "manual_experiments.id"
+        },
+        {
+          "name": "ordinal",
+          "type": "number"
+        },
+        {
+          "name": "title",
+          "type": "text"
+        },
+        {
+          "name": "actor",
+          "type": "text"
+        }
+      ],
+      "sources": [
+        {
+          "path": "tumult-lake/tests/golden/catalog.txt",
+          "line": 332,
+          "end_line": 340
+        }
+      ]
+    },
+    {
+      "id": "evidence_attachments",
+      "label": "evidence_attachments",
+      "sublabel": "files and links",
+      "row": 3,
+      "col": 0,
+      "width": 250,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "text",
+          "key": "pk"
+        },
+        {
+          "name": "experiment_id",
+          "type": "text",
+          "key": "fk",
+          "references": "manual_experiments.id"
+        },
+        {
+          "name": "kind",
+          "type": "file, url, ticket"
+        },
+        {
+          "name": "file_hash",
+          "type": "SHA-256"
+        }
+      ],
+      "sources": [
+        {
+          "path": "tumult-lake/tests/golden/catalog.txt",
+          "line": 108,
+          "end_line": 119
+        }
+      ]
+    },
+    {
+      "id": "manual_signoffs",
+      "label": "manual_signoffs",
+      "sublabel": "who approved",
+      "row": 3,
+      "col": 2,
+      "width": 250,
+      "attributes": [
+        {
+          "name": "subject_id",
+          "type": "text",
+          "key": "fk",
+          "references": "manual_experiments.id"
+        },
+        {
+          "name": "role",
+          "type": "text"
+        },
+        {
+          "name": "signed_by",
+          "type": "text"
+        },
+        {
+          "name": "decision",
+          "type": "approved, rejected"
+        }
+      ],
+      "sources": [
+        {
+          "path": "tumult-lake/tests/golden/catalog.txt",
+          "line": 410,
+          "end_line": 421
+        }
+      ]
+    }
+  ],
+  "relationships": [
+    {
+      "from": "experiments",
+      "to": "run_roots",
+      "label": "target",
+      "fromCardinality": "one",
+      "toCardinality": "one",
+      "toOptional": false
+    },
+    {
+      "from": "experiments",
+      "to": "nfr_verdicts",
+      "label": "objectives",
+      "fromCardinality": "one",
+      "toCardinality": "many",
+      "toOptional": true
+    },
+    {
+      "from": "experiments",
+      "to": "dr_tests",
+      "label": "kind dr",
+      "fromCardinality": "one",
+      "toCardinality": "one",
+      "toOptional": true
+    },
+    {
+      "from": "manual_experiments",
+      "to": "dr_tests",
+      "label": "DR types",
+      "fromCardinality": "one",
+      "toCardinality": "one",
+      "toOptional": true
+    },
+    {
+      "from": "manual_exercise_plans",
+      "to": "manual_experiments",
+      "label": "fulfilled by",
+      "fromCardinality": "one",
+      "toCardinality": "many",
+      "toOptional": true
+    },
+    {
+      "from": "manual_experiments",
+      "to": "manual_exercise_steps",
+      "label": "steps",
+      "fromCardinality": "one",
+      "toCardinality": "many",
+      "toOptional": true
+    },
+    {
+      "from": "manual_experiments",
+      "to": "evidence_attachments",
+      "label": "files",
+      "fromCardinality": "one",
+      "toCardinality": "many",
+      "toOptional": true
+    },
+    {
+      "from": "manual_experiments",
+      "to": "manual_signoffs",
+      "label": "sign-off",
+      "fromCardinality": "one",
+      "toCardinality": "many",
+      "toOptional": true
+    }
+  ]
+}

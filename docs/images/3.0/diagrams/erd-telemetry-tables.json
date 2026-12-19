@@ -1,0 +1,114 @@
+{
+  "schema_version": 1,
+  "diagram_type": "erd",
+  "meta": {
+    "title": "Where the telemetry of a run lands in the lake",
+    "output": "erd-telemetry-tables.html",
+    "quality_profile": "showcase",
+    "locale": "en",
+    "repository": {
+      "url": "https://github.com/mwigge/tumult",
+      "revision": "890d93bb2f82e6cac31c95e0eb1664f4267f8a16"
+    }
+  },
+  "layout": { "mode": "grid", "gapX": 80, "gapY": 44 },
+  "entities": [
+    {
+      "id": "logs",
+      "label": "logs",
+      "sublabel": "OTLP logs",
+      "row": 0,
+      "col": 0,
+      "attributes": [
+        { "name": "ts_ns", "type": "BIGINT" },
+        { "name": "trace_id", "type": "hex", "key": "fk", "references": "spans.trace_id" },
+        { "name": "span_id", "type": "hex", "key": "fk", "references": "spans.span_id" },
+        { "name": "body", "type": "experiment.completed" },
+        { "name": "service_name", "type": "VARCHAR" },
+        { "name": "log_attrs", "type": "MAP" }
+      ],
+      "sources": [{ "path": "tumult-lake/src/schema/telemetry.rs", "line": 41, "end_line": 57 }]
+    },
+    {
+      "id": "spans",
+      "label": "spans",
+      "sublabel": "OTLP traces",
+      "row": 0,
+      "col": 1,
+      "width": 270,
+      "attributes": [
+        { "name": "trace_id", "type": "hex", "key": "pk" },
+        { "name": "span_id", "type": "hex", "key": "pk" },
+        { "name": "parent_span_id", "type": "hex" },
+        { "name": "span_name", "type": "VARCHAR" },
+        { "name": "service_name", "type": "service.name" },
+        { "name": "experiment_id", "type": "VARCHAR", "key": "fk", "references": "experiments.experiment_id" },
+        { "name": "outcome_status", "type": "VARCHAR" },
+        { "name": "fault_type", "type": "VARCHAR" },
+        { "name": "target_system", "type": "VARCHAR" },
+        { "name": "target_environment", "type": "VARCHAR" },
+        { "name": "recovery_time_s", "type": "DOUBLE" },
+        { "name": "span_attrs", "type": "MAP" },
+        { "name": "resource_attrs", "type": "MAP" }
+      ],
+      "sources": [
+        { "path": "tumult-lake/src/schema/telemetry.rs", "line": 8, "end_line": 39 },
+        { "path": "tumult-otlp/src/traces.rs", "line": 80, "end_line": 135 }
+      ]
+    },
+    {
+      "id": "experiments",
+      "label": "experiments",
+      "sublabel": "the journal of a run",
+      "row": 0,
+      "col": 2,
+      "attributes": [
+        { "name": "experiment_id", "type": "VARCHAR", "key": "pk" },
+        { "name": "title", "type": "VARCHAR" },
+        { "name": "status", "type": "VARCHAR" },
+        { "name": "started_at_ns", "type": "BIGINT" }
+      ],
+      "sources": [{ "path": "tumult-lake/src/schema/analytics.rs", "line": 10, "end_line": 19 }]
+    },
+    {
+      "id": "sums",
+      "label": "metric_sums, metric_gauges",
+      "sublabel": "OTLP metrics",
+      "row": 1,
+      "col": 1,
+      "width": 270,
+      "attributes": [
+        { "name": "ts_ns", "type": "BIGINT" },
+        { "name": "metric_name", "type": "VARCHAR" },
+        { "name": "value", "type": "DOUBLE" },
+        { "name": "experiment_name", "type": "VARCHAR" },
+        { "name": "outcome_status", "type": "VARCHAR" },
+        { "name": "plugin_name", "type": "VARCHAR" },
+        { "name": "attrs", "type": "MAP" }
+      ],
+      "sources": [{ "path": "tumult-lake/src/schema/telemetry.rs", "line": 59, "end_line": 81 }]
+    },
+    {
+      "id": "hist",
+      "label": "metric_histograms",
+      "sublabel": "OTLP metrics",
+      "row": 1,
+      "col": 2,
+      "attributes": [
+        { "name": "ts_ns", "type": "BIGINT" },
+        { "name": "metric_name", "type": "VARCHAR" },
+        { "name": "count", "type": "UBIGINT" },
+        { "name": "sum", "type": "DOUBLE" },
+        { "name": "bucket_counts", "type": "BIGINT[]" },
+        { "name": "explicit_bounds", "type": "DOUBLE[]" },
+        { "name": "attrs", "type": "MAP" }
+      ],
+      "sources": [{ "path": "tumult-lake/src/schema/telemetry.rs", "line": 83, "end_line": 105 }]
+    }
+  ],
+  "relationships": [
+    { "id": "logs-spans", "from": "logs", "to": "spans", "fromCardinality": "many", "toCardinality": "one", "toOptional": true, "label": "logged in" },
+    { "id": "spans-exp", "from": "spans", "to": "experiments", "fromCardinality": "many", "toCardinality": "one", "toOptional": true, "label": "run of" },
+    { "id": "sums-exp", "from": "sums", "to": "experiments", "fromCardinality": "many", "toCardinality": "one", "toOptional": true, "identifying": false, "variant": "dashed", "label": "by name" }
+  ]
+}

@@ -392,6 +392,10 @@ jobs:
       # in ALLOWED inside the script.
       - run: python3 scripts/test-check-sql-quoting.py
       - run: python3 scripts/check-sql-quoting.py
+      # The lake column reference (docs/reference/lake/) lists every table,
+      # view and column of the kept catalog of a fresh lake, with its type.
+      - run: python3 scripts/test-check-lake-docs.py
+      - run: python3 scripts/check-lake-docs.py
       - run: python3 scripts/test-distribution.py
       - run: python3 scripts/test-lab-reset.py
       - run: python3 scripts/test-lab-check.py
@@ -426,6 +430,8 @@ jobs:
       # and docs/assets is named by a page or listed in images-allow.txt.
       - run: python3 scripts/test-check-images.py
       - run: python3 scripts/test-check-docs.py
+      # A docs page has a diagram, a table and no long run of prose.
+      - run: python3 scripts/test-check-doc-density.py
       - run: python3 scripts/test-check-kronika-pages.py
       - run: python3 scripts/test-check-pr-body.py
       - run: python3 scripts/test-quality-gates.py

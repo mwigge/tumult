@@ -26,7 +26,7 @@ const MINUTES_IN_A_DAY = 1440;
 
 /** The section of the SLI and SLO guide on naming an SLO in an objective of an experiment. */
 export const NAME_AN_SLO_URL =
-    'https://tumult.rs/guides/slis-and-slos.html#name-the-slo-in-an-objective';
+    'https://tumult.rs/guides/slo-in-a-run.html#name-the-slo-in-an-objective';
 
 /** The band of test advice as its chip says it, or `no band` when the window holds no event. */
 export function bandText(band: TestBand | null): string {

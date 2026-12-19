@@ -35,7 +35,7 @@ its last whole day. It gives one band, with a reason in plain words.
 - A bad last day freezes the SLO, even when most of its budget is left.
 - A window with no event has no band. A retired SLO has no band.
 - An SLO file may move the edges of the bands, under `policy:`. See
-  [Set your own thresholds](../guides/slis-and-slos.md#set-your-own-thresholds).
+  [Set your own thresholds](../guides/slo-test-advice.md#set-your-own-thresholds).
 
 ## The steps
 
@@ -103,7 +103,7 @@ objective is breached, and the run is completed.
 A run that names an SLO it does not have stops before its first step. To
 use an SLO saved in Krönika in `tumult run`, copy its file from the page
 of the SLO. More in
-[Which runs take an SLO](../guides/slis-and-slos.md#which-runs-take-an-slo).
+[Which runs take an SLO](../guides/slo-in-a-run.md#which-runs-take-an-slo).
 
 ## What freeze holds
 
@@ -112,7 +112,7 @@ the API or MCP warns in freeze, and runs.
 
 Tumult holds a scheduled run, an autopilot run and the approval of a tier
 T3 run in freeze. It does so only when the SLO is active and its policy
-sets `freeze_holds: true`. See [A run in freeze](../guides/slis-and-slos.md#a-run-in-freeze).
+sets `freeze_holds: true`. See [A run in freeze](../guides/slo-test-advice.md#a-run-in-freeze).
 
 ## In the lab
 
@@ -137,7 +137,7 @@ tumult run orders-down.toon --slo orders.slo.yaml
 With `TUMULT_DAEMON_URL` set, `tumult run` asks that daemon for the band
 before its first step. Without a daemon, it reads the lake at
 `TUMULT_LAKE_PATH`. More in
-[Name the SLO in an objective](../guides/slis-and-slos.md#name-the-slo-in-an-objective).
+[Name the SLO in an objective](../guides/slo-in-a-run.md#name-the-slo-in-an-objective).
 
 ## What next
 

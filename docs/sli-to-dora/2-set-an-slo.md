@@ -93,9 +93,9 @@ checkouts over 30 days.
 ## On your system
 
 - Save an SLO from a file with `POST /api/slos`. The keys of the file are
-  in [The SLO file](../guides/slis-and-slos.md#the-slo-file).
+  in [The SLO file](../guides/slo-define.md#the-slo-file).
 - Who may save, activate and retire, and what each status counts for:
-  [Activate an SLO](../guides/slis-and-slos.md#activate-an-slo).
+  [Activate an SLO](../guides/slo-define.md#activate-an-slo).
 - Add burn rate alerts: [Alert on the burn rate](../guides/slis-and-slos.md#alert-on-the-burn-rate).
 
 ## What next

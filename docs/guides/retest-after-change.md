@@ -12,7 +12,7 @@ DORA Art. 11(6)(a) asks you to test the continuity and recovery plans of a
 critical or important function after a substantive change to its systems.
 This page walks a team through it, from the org file to the CI job that
 holds a release. The rules that decide what is substantive are in the
-[DORA score guide](dora-score.md#re-test-after-a-change).
+[DORA score guide](dora-retest-rows.md#re-test-after-a-change).
 
 ```mermaid
 flowchart LR

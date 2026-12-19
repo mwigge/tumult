@@ -1,0 +1,541 @@
+{
+  "schema_version": 1,
+  "diagram_type": "erd",
+  "meta": {
+    "title": "The lake: a run and its evidence",
+    "output": "erd-lake-runs.html",
+    "quality_profile": "showcase",
+    "locale": "en",
+    "repository": {
+      "url": "https://github.com/mwigge/tumult",
+      "revision": "890d93bb2f82e6cac31c95e0eb1664f4267f8a16"
+    },
+    "legend": {
+      "entries": {
+        "pk": {
+          "label": "Key, kept unique by the code"
+        },
+        "fk": {
+          "label": "Names a row of another table"
+        },
+        "one": {
+          "label": "One"
+        },
+        "many": {
+          "label": "Many"
+        }
+      }
+    }
+  },
+  "layout": {
+    "mode": "grid",
+    "gapX": 72,
+    "gapY": 40
+  },
+  "entities": [
+    {
+      "id": "run_registry",
+      "label": "run_registry",
+      "tag": "daemon",
+      "row": 0,
+      "col": 0,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "VARCHAR",
+          "key": "pk"
+        },
+        {
+          "name": "name",
+          "type": "VARCHAR"
+        },
+        {
+          "name": "definition_toon",
+          "type": "VARCHAR"
+        },
+        {
+          "name": "content_hash",
+          "type": "VARCHAR"
+        }
+      ],
+      "sources": [
+        {
+          "path": "tumult-lake/src/schema/runs.rs",
+          "line": 19,
+          "end_line": 26
+        }
+      ]
+    },
+    {
+      "id": "runs",
+      "label": "runs",
+      "tag": "daemon",
+      "row": 1,
+      "col": 0,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "VARCHAR",
+          "key": "pk"
+        },
+        {
+          "name": "registry_id",
+          "type": "VARCHAR",
+          "key": "fk",
+          "references": "run_registry.id"
+        },
+        {
+          "name": "state",
+          "type": "VARCHAR"
+        },
+        {
+          "name": "experiment_id",
+          "type": "VARCHAR",
+          "key": "fk",
+          "references": "experiments.experiment_id"
+        },
+        {
+          "name": "queued_at_ns",
+          "type": "BIGINT"
+        }
+      ],
+      "sources": [
+        {
+          "path": "tumult-lake/src/schema/runs.rs",
+          "line": 27,
+          "end_line": 38
+        }
+      ]
+    },
+    {
+      "id": "run_audit",
+      "label": "run_audit",
+      "tag": "daemon",
+      "row": 2,
+      "col": 0,
+      "attributes": [
+        {
+          "name": "run_id",
+          "type": "VARCHAR",
+          "key": "fk",
+          "references": "runs.id"
+        },
+        {
+          "name": "at_ns",
+          "type": "BIGINT"
+        },
+        {
+          "name": "event",
+          "type": "VARCHAR"
+        },
+        {
+          "name": "actor",
+          "type": "VARCHAR"
+        },
+        {
+          "name": "new_hash",
+          "type": "VARCHAR"
+        }
+      ],
+      "sources": [
+        {
+          "path": "tumult-lake/src/schema/runs.rs",
+          "line": 39,
+          "end_line": 73
+        }
+      ]
+    },
+    {
+      "id": "experiments",
+      "label": "experiments",
+      "tag": "one row a run",
+      "row": 1,
+      "col": 1,
+      "attributes": [
+        {
+          "name": "experiment_id",
+          "type": "VARCHAR",
+          "key": "pk"
+        },
+        {
+          "name": "title",
+          "type": "VARCHAR"
+        },
+        {
+          "name": "status",
+          "type": "VARCHAR"
+        },
+        {
+          "name": "test_kind",
+          "type": "VARCHAR"
+        },
+        {
+          "name": "started_at_ns",
+          "type": "BIGINT"
+        },
+        {
+          "name": "resilience_score",
+          "type": "DOUBLE"
+        },
+        {
+          "name": "mttr_s",
+          "type": "DOUBLE"
+        }
+      ],
+      "sources": [
+        {
+          "path": "tumult-lake/src/schema/analytics.rs",
+          "line": 10,
+          "end_line": 19
+        },
+        {
+          "path": "tumult-lake/src/schema/objectives.rs",
+          "line": 1,
+          "end_line": 62
+        }
+      ],
+      "width": 250
+    },
+    {
+      "id": "activity_results",
+      "label": "activity_results",
+      "tag": "journal",
+      "row": 0,
+      "col": 2,
+      "attributes": [
+        {
+          "name": "experiment_id",
+          "type": "VARCHAR",
+          "key": "fk",
+          "references": "experiments.experiment_id"
+        },
+        {
+          "name": "name",
+          "type": "VARCHAR"
+        },
+        {
+          "name": "phase",
+          "type": "VARCHAR"
+        },
+        {
+          "name": "status",
+          "type": "VARCHAR"
+        },
+        {
+          "name": "duration_ms",
+          "type": "UBIGINT"
+        }
+      ],
+      "sources": [
+        {
+          "path": "tumult-lake/src/schema/analytics.rs",
+          "line": 20,
+          "end_line": 27
+        }
+      ],
+      "width": 250
+    },
+    {
+      "id": "probe_samples",
+      "label": "probe_samples",
+      "tag": "journal",
+      "row": 1,
+      "col": 2,
+      "attributes": [
+        {
+          "name": "experiment_id",
+          "type": "VARCHAR",
+          "key": "fk",
+          "references": "experiments.experiment_id"
+        },
+        {
+          "name": "probe_name",
+          "type": "VARCHAR"
+        },
+        {
+          "name": "phase",
+          "type": "VARCHAR"
+        },
+        {
+          "name": "ok",
+          "type": "BOOLEAN"
+        },
+        {
+          "name": "reading",
+          "type": "DOUBLE"
+        }
+      ],
+      "sources": [
+        {
+          "path": "tumult-lake/src/schema/objectives.rs",
+          "line": 17,
+          "end_line": 22
+        }
+      ],
+      "width": 250
+    },
+    {
+      "id": "nfr_verdicts",
+      "label": "nfr_verdicts",
+      "tag": "journal",
+      "row": 2,
+      "col": 2,
+      "attributes": [
+        {
+          "name": "experiment_id",
+          "type": "VARCHAR",
+          "key": "fk",
+          "references": "experiments.experiment_id"
+        },
+        {
+          "name": "nfr_id",
+          "type": "VARCHAR"
+        },
+        {
+          "name": "threshold",
+          "type": "DOUBLE"
+        },
+        {
+          "name": "observed",
+          "type": "DOUBLE"
+        },
+        {
+          "name": "state",
+          "type": "VARCHAR"
+        },
+        {
+          "name": "slo_id",
+          "type": "VARCHAR"
+        }
+      ],
+      "sources": [
+        {
+          "path": "tumult-lake/src/schema/objectives.rs",
+          "line": 23,
+          "end_line": 40
+        }
+      ],
+      "width": 250
+    },
+    {
+      "id": "load_results",
+      "label": "load_results",
+      "tag": "journal",
+      "row": 3,
+      "col": 2,
+      "attributes": [
+        {
+          "name": "experiment_id",
+          "type": "VARCHAR",
+          "key": "fk",
+          "references": "experiments.experiment_id"
+        },
+        {
+          "name": "tool",
+          "type": "VARCHAR"
+        },
+        {
+          "name": "latency_p95_ms",
+          "type": "DOUBLE"
+        },
+        {
+          "name": "error_rate",
+          "type": "DOUBLE"
+        }
+      ],
+      "sources": [
+        {
+          "path": "tumult-lake/src/schema/analytics.rs",
+          "line": 28,
+          "end_line": 45
+        }
+      ],
+      "width": 250
+    },
+    {
+      "id": "spans",
+      "label": "spans",
+      "tag": "telemetry",
+      "row": 0,
+      "col": 3,
+      "attributes": [
+        {
+          "name": "trace_id",
+          "type": "VARCHAR"
+        },
+        {
+          "name": "span_id",
+          "type": "VARCHAR"
+        },
+        {
+          "name": "span_name",
+          "type": "VARCHAR"
+        },
+        {
+          "name": "service_name",
+          "type": "VARCHAR"
+        },
+        {
+          "name": "experiment_id",
+          "type": "VARCHAR",
+          "key": "fk",
+          "references": "experiments.experiment_id"
+        }
+      ],
+      "sources": [
+        {
+          "path": "tumult-lake/src/schema/telemetry.rs",
+          "line": 8,
+          "end_line": 40
+        }
+      ],
+      "width": 250
+    },
+    {
+      "id": "graph_nodes",
+      "label": "graph_nodes",
+      "tag": "run:<id>",
+      "row": 2,
+      "col": 3,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "VARCHAR",
+          "key": "pk"
+        },
+        {
+          "name": "kind",
+          "type": "VARCHAR"
+        },
+        {
+          "name": "label",
+          "type": "VARCHAR"
+        },
+        {
+          "name": "attrs",
+          "type": "JSON"
+        }
+      ],
+      "sources": [
+        {
+          "path": "tumult-graph/src/sql.rs",
+          "line": 15,
+          "end_line": 32
+        }
+      ],
+      "width": 230
+    },
+    {
+      "id": "graph_edges",
+      "label": "graph_edges",
+      "tag": "graph",
+      "row": 3,
+      "col": 3,
+      "attributes": [
+        {
+          "name": "src",
+          "type": "VARCHAR",
+          "key": "fk",
+          "references": "graph_nodes.id"
+        },
+        {
+          "name": "rel",
+          "type": "VARCHAR"
+        },
+        {
+          "name": "dst",
+          "type": "VARCHAR"
+        },
+        {
+          "name": "run_id",
+          "type": "VARCHAR"
+        }
+      ],
+      "sources": [
+        {
+          "path": "tumult-graph/src/sql.rs",
+          "line": 15,
+          "end_line": 32
+        }
+      ],
+      "width": 230
+    }
+  ],
+  "relationships": [
+    {
+      "from": "runs",
+      "to": "run_registry",
+      "label": "runs a definition",
+      "fromCardinality": "many",
+      "toCardinality": "one"
+    },
+    {
+      "from": "run_audit",
+      "to": "runs",
+      "label": "audit trail",
+      "fromCardinality": "many",
+      "toCardinality": "one"
+    },
+    {
+      "from": "runs",
+      "to": "experiments",
+      "label": "becomes, once it ran",
+      "fromCardinality": "one",
+      "toCardinality": "one",
+      "toOptional": true
+    },
+    {
+      "from": "activity_results",
+      "to": "experiments",
+      "label": "steps",
+      "fromCardinality": "many",
+      "toCardinality": "one"
+    },
+    {
+      "from": "probe_samples",
+      "to": "experiments",
+      "label": "samples",
+      "fromCardinality": "many",
+      "toCardinality": "one"
+    },
+    {
+      "from": "nfr_verdicts",
+      "to": "experiments",
+      "label": "objectives",
+      "fromCardinality": "many",
+      "toCardinality": "one"
+    },
+    {
+      "from": "load_results",
+      "to": "experiments",
+      "label": "load",
+      "fromCardinality": "many",
+      "toCardinality": "one"
+    },
+    {
+      "from": "spans",
+      "to": "experiments",
+      "label": "trace",
+      "fromCardinality": "many",
+      "toCardinality": "one",
+      "fromOptional": true
+    },
+    {
+      "from": "graph_edges",
+      "to": "graph_nodes",
+      "label": "from node",
+      "fromCardinality": "many",
+      "toCardinality": "one"
+    },
+    {
+      "from": "graph_nodes",
+      "to": "experiments",
+      "label": "id run:<experiment_id>",
+      "fromCardinality": "one",
+      "toCardinality": "one",
+      "fromOptional": true,
+      "identifying": false,
+      "variant": "dashed"
+    }
+  ]
+}

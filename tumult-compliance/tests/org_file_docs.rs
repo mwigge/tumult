@@ -27,22 +27,22 @@ fn yaml_after(text: &str, heading: &str) -> String {
 }
 
 #[test]
-fn the_functions_example_of_the_star_map_data_guide_is_an_org_file_the_daemon_takes() {
-    let example = yaml_after(&guide("star-map-data.md"), "### Functions");
+fn the_functions_example_of_the_star_map_files_guide_is_an_org_file_the_daemon_takes() {
+    let example = yaml_after(&guide("star-map-files.md"), "### Functions");
     let counts = check_org_file(&example).unwrap_or_else(|e| panic!("{e}\n{example}"));
     assert_eq!(counts.functions, 1, "{example}");
 }
 
 #[test]
-fn the_functions_example_of_the_dora_score_guide_is_an_org_file_the_daemon_takes() {
-    let example = yaml_after(&guide("dora-score.md"), "## Declare your functions");
+fn the_functions_example_of_the_dora_register_guide_is_an_org_file_the_daemon_takes() {
+    let example = yaml_after(&guide("dora-register.md"), "## Declare your functions");
     let counts = check_org_file(&example).unwrap_or_else(|e| panic!("{e}\n{example}"));
     assert_eq!(counts.functions, 1, "{example}");
 }
 
 #[test]
-fn the_functions_example_of_the_dora_score_guide_exports_a_whole_b_06_01_row_with_no_warning() {
-    let example = yaml_after(&guide("dora-score.md"), "## Declare your functions");
+fn the_functions_example_of_the_dora_register_guide_exports_a_whole_b_06_01_row_with_no_warning() {
+    let example = yaml_after(&guide("dora-register.md"), "## Declare your functions");
     let register = parse(&example).unwrap_or_else(|e| panic!("{e}\n{example}"));
     let export =
         b0601::export(&register, None).unwrap_or_else(|faults| panic!("{faults:?}\n{example}"));

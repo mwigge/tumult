@@ -17,30 +17,18 @@ from the CLI, the MCP server and the daemon.
 
 ## The steps
 
-1. **Check the run.** Tumult reads the file and checks it, see
-   [the same check everywhere](#the-same-check-everywhere). Then it fills
-   in its values. The daemon also needs an
-   [execution binding](execution-bindings.md) and any approvals first.
-2. **Tell the controls.** Controls hear that the run starts. They run code
-   of their own, so treat them as part of the experiment.
-3. **Steady state.** The probes of the steady-state hypothesis must hold. If
-   one does not, no fault runs and the run ends as `aborted`.
-4. **Start load.** A declared load starts (k6 or oha). If it cannot start,
-   the run fails before any fault.
-5. **Run the method.** The faults and probes run in order. Meanwhile the
-   steady-state probes are sampled every second (at most 300 times) and the
-   guards are watched.
-6. **Measure recovery.** Right after the method, before any cleanup, the
-   probes are sampled until they all pass, for at most 30 seconds. The
-   [recovery window](objectives.md#set-the-recovery-window) of the file
-   can change that. `tumult run` says on stderr when the watch starts, and
-   its summary says when the steady state did not come back.
-7. **Steady state again.** The load stops. Each objective gets a verdict,
-   then the probes must hold once more.
-8. **Status and rollback.** Tumult sets the status, then runs the rollbacks
-   that the [rollback strategy](#rollback-strategy) asks for.
-9. **Return the journal.** The journal gets every result.
-10. **Save the evidence.** The journal goes to a file and into the lake.
+| Step | What happens | If it goes wrong |
+|---|---|---|
+| 1. Check the run | Tumult reads the file and checks it, see [the same check everywhere](#the-same-check-everywhere). Then it fills in its values. The daemon also needs an [execution binding](execution-bindings.md) and any approvals first | Nothing runs |
+| 2. Tell the controls | Controls hear that the run starts. They run code of their own, so treat them as part of the experiment | |
+| 3. Steady state | The probes of the steady-state hypothesis must hold | No fault runs, and the run ends as `aborted` |
+| 4. Start load | A declared load starts (k6 or oha) | The run fails before any fault |
+| 5. Run the method | The faults and probes run in order. Meanwhile the steady-state probes are sampled every second (at most 300 times) and the guards are watched | A guard breach ends the method at once: `halted` |
+| 6. Measure recovery | Right after the method, before any cleanup, the probes are sampled until they all pass, for at most 30 seconds. The [recovery window](objectives.md#set-the-recovery-window) of the file can change that | `tumult run` says on stderr when the watch starts, and its summary says when the steady state did not come back |
+| 7. Steady state again | The load stops. Each objective gets a verdict, then the probes must hold once more | `deviated` |
+| 8. Status and rollback | Tumult sets the status, then runs the rollbacks that the [rollback strategy](#rollback-strategy) asks for | |
+| 9. Return the journal | The journal gets every result | |
+| 10. Save the evidence | The journal goes to a file and into the lake. See [where the data goes](#where-the-data-goes) | |
 
 A rollback is a step you write. Tumult does not guess how to undo a fault.
 
@@ -56,7 +44,7 @@ the same error. The check looks at:
   there.
 - For a script step: that its script is in its plugin folder, and that each
   argument name can be a variable name.
-- That the run has every [SLO](slis-and-slos.md#which-runs-take-an-slo) an
+- That the run has every [SLO](slo-in-a-run.md#which-runs-take-an-slo) an
   objective names. Each way to run gets its SLOs in one place:
 
 | Way to run | Its SLOs |
@@ -183,9 +171,21 @@ flowchart TD
 | `--no-ingest`, or `tumult run --baseline-mode only` | Yes | None |
 | `tumult run --dry-run` | None | None |
 
-The run rows are what one run writes in one go: a row in `experiments`,
-and its rows in `activity_results`, `load_results`, `probe_samples`,
-`nfr_verdicts`, `run_slo_impacts` and the graph.
+The run rows are what one run writes in one transaction:
+
+![From a run to the lake: the engine writes the journal, and one import writes the run rows](../images/3.0/diagrams/model-run-journal.svg)
+
+| Table | One row per | Holds |
+|---|---|---|
+| `experiments` | Run | Title, `status`, times, the hypothesis before and after, RTO and RPO targets and measures |
+| `activity_results` | Step of the run | Name, `phase`, status, output, error and time |
+| `probe_samples` | Reading of a probe, or of a load window | Probe name, `phase`, time, value, `ok` |
+| `load_results` | Load test | Tool, throughput, p50, p95, p99, errors |
+| `nfr_verdicts` | Objective | Target, observed value, `state` |
+| `run_slo_impacts` | SLO an objective named | Bad events, budget burned, band at start |
+| `graph_nodes`, `graph_edges` | The run in the ChaosGraph | The node `run:<experiment_id>` and its edges |
+
+Every table is in [What the lake holds](../operate/lake-tables.md).
 
 - The CLI writes `journal.toon` (`--journal-path` sets another name and
   makes its folders), then imports it into the lake. `--no-ingest` skips

@@ -413,7 +413,7 @@ describe('the tests of an SLO', () => {
         });
     });
 
-    it('links a section of the SLI and SLO guide that is there', () => {
+    it('links a section of the SLO guide that is there', () => {
         const [page, anchor] = NAME_AN_SLO_URL.replace('https://tumult.rs/', '').split('#');
         const guide = readFileSync(
             new URL(`../../../docs/${page.replace(/\.html$/, '.md')}`, import.meta.url),
@@ -425,7 +425,7 @@ describe('the tests of an SLO', () => {
                 .replace(/[^a-z0-9 -]/g, '')
                 .replace(/ /g, '-'),
         );
-        expect(page).toBe('guides/slis-and-slos.html');
+        expect(page).toBe('guides/slo-in-a-run.html');
         expect(anchors).toContain(anchor);
     });
 });

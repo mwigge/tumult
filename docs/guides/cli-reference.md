@@ -84,7 +84,7 @@ and stores the run.
 | `--var <KEY=VALUE>` | none | Fill `${KEY}` in every string of the file. Repeat for more |
 | `--target-version <VERSION>` | none | The version of the target this run measures, kept as `declared` |
 | `--recovery-window <SECONDS>` | none | How many seconds the run watches for recovery after the method. It sets `recovery.window_s` of the file, at most `3600` |
-| `--slo <FILE>` | none | An SLO file. An objective names its SLO with `slo: <id>`, and the journal says what the run cost it. Repeat for more. See [SLIs and SLOs](slis-and-slos.md#use-an-slo-in-a-run) |
+| `--slo <FILE>` | none | An SLO file. An objective names its SLO with `slo: <id>`, and the journal says what the run cost it. Repeat for more. See [SLIs and SLOs](slo-in-a-run.md) |
 | `--load <LOAD>` | none | `k6` or `oha` runs this load with the method; `none` drops the load of the file |
 | `--load-script <LOAD_SCRIPT>` | `load.js` | The k6 script, or the URL that oha calls |
 | `--load-vus <LOAD_VUS>` | `10` | Virtual users of the load |
@@ -557,7 +557,7 @@ experiments only. To run a GameDay on a timer, use cron or a systemd timer
 | Subcommand | Flags | What it does |
 |---|---|---|
 | `create <NAME>` | `--experiments <EXPERIMENTS>` (comma-separated), `--load` (`k6`, `oha` or `none`), `--load-script <LOAD_SCRIPT>`, `--load-vus <LOAD_VUS>`, `--framework` (`dora`, `nis2`, `pci-dss`, `iso-22301`, `iso-27001`, `soc2` or `basel-iii`) | Write a `.gameday.toon` file from experiment files |
-| `run <GAMEDAY>` | `--force`, `--no-ingest`, `--slo <FILE>` | Run every experiment of the GameDay and store each run. `--force` overwrites the journal of an earlier run. `--no-ingest` stores no run. `--slo` gives an SLO file that an objective names, as for `tumult run`; repeat it for more. See [SLIs and SLOs](slis-and-slos.md#which-runs-take-an-slo) |
+| `run <GAMEDAY>` | `--force`, `--no-ingest`, `--slo <FILE>` | Run every experiment of the GameDay and store each run. `--force` overwrites the journal of an earlier run. `--no-ingest` stores no run. `--slo` gives an SLO file that an objective names, as for `tumult run`; repeat it for more. See [SLIs and SLOs](slo-in-a-run.md#which-runs-take-an-slo) |
 | `analyze <GAMEDAY>` | | Sum up a finished GameDay from its journal. Takes the `.gameday.toon` file or its `.gameday.journal.toon` |
 
 `tumult gameday run` writes its journal, then exits `0` when the GameDay
@@ -775,7 +775,7 @@ to a running daemon. A file with an error exits `1` with the reason. A
 warning, such as a licensed activity that Annex II does not list for the
 type of the legal entity, goes to stderr, and the file is still valid. An
 admin loads a checked file at once with `POST /api/org`. See
-[Star Map data](star-map-data.md#check-a-file-and-load-it-at-once).
+[Star Map data](star-map-files.md#check-a-file-and-load-it-at-once).
 
 | Subcommand | Flags (default) | What it does |
 |---|---|---|
@@ -790,7 +790,7 @@ opens no lake. When the authority would reject the file, such as for a
 function with no `roi_code`, the command lists every fault, writes
 nothing and exits `1`. A rounded RTO or RPO and a function never assessed
 are warnings on stderr. See
-[DORA score](dora-score.md#export-template-b_0601).
+[DORA score](dora-register.md#export-template-b_0601).
 `tumult dora export roi` is the same command.
 
 `tumult roi import <PATH>` sends the register of information you file to
@@ -801,19 +801,19 @@ the daemon. It prints the rows of each template, the warnings, whether the
 file was imported before, and which import is the register in force. A
 refused file exits `1` with the reason. It needs the daemon URL and a token
 of the Operator role. See
-[DORA score](dora-score.md#import-the-register-of-information).
+[DORA score](dora-register.md#import-the-register-of-information).
 
 `tumult roi remove <IMPORT ID>` removes a wrong import from the lake of
 the daemon, with each of its rows, and prints which import is the register
 in force after it. An unknown id exits `1`. It needs the daemon URL and a
 token of the Operator role. See
-[DORA score](dora-score.md#the-register-in-force).
+[DORA score](dora-register.md#the-register-in-force).
 
 `tumult roi reconcile` prints how the daemon sets the register in force of
 each legal entity against the external peers its functions reach: each
 peer with its provider, as your own, or not in the register with the id
 of its risk. It needs the daemon URL and a token of the Viewer role. See
-[DORA score](dora-score.md#reconcile-the-register-with-what-tumult-sees).
+[DORA score](dora-register.md#reconcile-the-register-with-what-tumult-sees).
 
 | Subcommand | Flags (default) | What it does |
 |---|---|---|
@@ -839,21 +839,21 @@ each alert of the SLO, or with `--json` one JSON object. It opens no lake
 and needs no daemon. A run that misses the target
 exits `1`, and a run with no sample of the probes the SLO reads exits `4`.
 A file that is not valid exits `1` with the reason. See
-[SLIs and SLOs](slis-and-slos.md#check-an-slo-against-a-run).
+[SLIs and SLOs](slo-in-a-run.md#check-an-slo-against-a-run).
 
 `tumult slo suggest` asks the daemon (`GET /api/slo/suggest`) which SLIs
 the telemetry of a window proposes. For the busiest operations of each
 service it proposes an availability SLI and a latency SLI, each as an SLO
 with a target the service meets today. Health checks are left out. It
 stores nothing: review each one before you save it. See
-[SLIs and SLOs](slis-and-slos.md#let-tumult-propose-slis).
+[SLIs and SLOs](slo-propose-slis.md#ask-for-proposals).
 
 `tumult slo export <SLO> --openslo` writes an SLO file as an OpenSLO v1
 document, and `tumult slo import <FILE> --openslo` reads one back as an SLO
 file. Each prints the file, or writes it to `--out` and says where. A file
 that is not valid, or an OpenSLO part Tumult does not read, exits `1` with
 the reason. Neither opens a lake or asks a daemon. See
-[SLIs and SLOs](slis-and-slos.md#export-and-import-openslo).
+[SLIs and SLOs](slo-define.md#export-and-import-openslo).
 
 | Subcommand | Flags (default) | What it does |
 |---|---|---|
@@ -940,7 +940,7 @@ the daemon answers with an error, such as for an unknown target.
 
 The answer also names the functions behind the target, the evidence
 status of their DORA rows and each
-[re-test after a change](dora-score.md#re-test-after-a-change) that no
+[re-test after a change](dora-retest-rows.md#re-test-after-a-change) that no
 test answered yet. An open re-test makes the verdict `warn`. With
 `--retest fail` it makes the verdict `fail`, and with `--retest off` it
 leaves the verdict alone. A re-test whose finding is accepted on the

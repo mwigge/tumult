@@ -1,0 +1,246 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "How data gets in and out of the lake",
+    "output": "flow-lake-in-out.html",
+    "quality_profile": "showcase",
+    "locale": "en",
+    "repository": {
+      "url": "https://github.com/mwigge/tumult",
+      "revision": "2a0e68071cee63c1f9dd815620ff35ab9a661b1e"
+    },
+    "legend": {
+      "entries": {
+        "frontend": {
+          "label": "Way in"
+        },
+        "database": {
+          "label": "Stored data"
+        },
+        "backend": {
+          "label": "Way out"
+        }
+      }
+    }
+  },
+  "lanes": [
+    {
+      "id": "in",
+      "label": "In"
+    },
+    {
+      "id": "lake",
+      "label": "Lake"
+    },
+    {
+      "id": "out",
+      "label": "Out"
+    }
+  ],
+  "mainPath": [
+    "run",
+    "lake",
+    "backup"
+  ],
+  "nodes": [
+    {
+      "id": "otlp",
+      "lane": "in",
+      "col": 0,
+      "type": "frontend",
+      "label": "Telemetry",
+      "sublabel": "POST /v1/traces, /v1/metrics, /v1/logs",
+      "sources": [
+        {
+          "path": "tumult-lake/src/writer.rs",
+          "line": 69,
+          "end_line": 90
+        }
+      ]
+    },
+    {
+      "id": "run",
+      "lane": "in",
+      "col": 1,
+      "type": "frontend",
+      "label": "A run",
+      "sublabel": "tumult run, POST /api/import/journal",
+      "sources": [
+        {
+          "path": "tumult-lake/src/duckdb_store/ingest.rs",
+          "line": 266,
+          "end_line": 283
+        }
+      ]
+    },
+    {
+      "id": "bulk",
+      "lane": "in",
+      "col": 2,
+      "type": "frontend",
+      "label": "Bulk import",
+      "sublabel": "tumult import <folder>",
+      "sources": [
+        {
+          "path": "tumult-lake/src/duckdb_store/maintenance.rs",
+          "line": 263,
+          "end_line": 280
+        }
+      ]
+    },
+    {
+      "id": "files",
+      "lane": "in",
+      "col": 3,
+      "type": "frontend",
+      "label": "Files a team sends",
+      "sublabel": "incidents, RoI, manual records, changes",
+      "sources": [
+        {
+          "path": "tumult-lake/src/incidents.rs",
+          "line": 147,
+          "end_line": 160
+        },
+        {
+          "path": "tumult-lake/src/roi.rs",
+          "line": 257,
+          "end_line": 270
+        },
+        {
+          "path": "tumult-lake/src/manual/writer.rs",
+          "line": 666,
+          "end_line": 680
+        }
+      ]
+    },
+    {
+      "id": "lake",
+      "lane": "lake",
+      "col": 1,
+      "type": "database",
+      "label": "The lake",
+      "sublabel": "lake.duckdb, one writer",
+      "sources": [
+        {
+          "path": "tumult-lake/src/lake_lock.rs",
+          "line": 98,
+          "end_line": 126
+        }
+      ]
+    },
+    {
+      "id": "query",
+      "lane": "out",
+      "col": 0,
+      "type": "backend",
+      "label": "Query",
+      "sublabel": "tumult analyze --query",
+      "sources": [
+        {
+          "path": "tumult-lake/src/reader.rs",
+          "line": 1,
+          "end_line": 30
+        }
+      ]
+    },
+    {
+      "id": "backup",
+      "lane": "out",
+      "col": 1,
+      "type": "backend",
+      "label": "Full backup",
+      "sublabel": "tumult store backup, restore",
+      "sources": [
+        {
+          "path": "tumult-lake/src/backup.rs",
+          "line": 88,
+          "end_line": 100
+        },
+        {
+          "path": "tumult-lake/src/backup.rs",
+          "line": 155,
+          "end_line": 165
+        }
+      ]
+    },
+    {
+      "id": "archive",
+      "lane": "out",
+      "col": 2,
+      "type": "backend",
+      "label": "Portable archive",
+      "sublabel": "POST /api/lake/export, daily job",
+      "sources": [
+        {
+          "path": "tumult-lake/src/lake.rs",
+          "line": 267,
+          "end_line": 280
+        }
+      ]
+    },
+    {
+      "id": "export",
+      "lane": "out",
+      "col": 3,
+      "type": "backend",
+      "label": "Runs as Parquet",
+      "sublabel": "tumult store export",
+      "sources": [
+        {
+          "path": "tumult-lake/src/duckdb_store/maintenance.rs",
+          "line": 71,
+          "end_line": 90
+        }
+      ]
+    }
+  ],
+  "edges": [
+    {
+      "id": "otlp-lake",
+      "from": "otlp",
+      "to": "lake",
+      "toSide": "left"
+    },
+    {
+      "id": "run-lake",
+      "from": "run",
+      "to": "lake",
+      "variant": "emphasis",
+      "toSide": "top"
+    },
+    {
+      "id": "bulk-lake",
+      "from": "bulk",
+      "to": "lake",
+      "toSide": "top"
+    },
+    {
+      "id": "files-lake",
+      "from": "files",
+      "to": "lake",
+      "toSide": "top"
+    },
+    {
+      "id": "lake-query",
+      "from": "lake",
+      "to": "query"
+    },
+    {
+      "id": "lake-backup",
+      "from": "lake",
+      "to": "backup",
+      "variant": "emphasis"
+    },
+    {
+      "id": "lake-archive",
+      "from": "lake",
+      "to": "archive"
+    },
+    {
+      "id": "lake-export",
+      "from": "lake",
+      "to": "export"
+    }
+  ]
+}
