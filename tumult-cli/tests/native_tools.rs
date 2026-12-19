@@ -1,0 +1,238 @@
+//! `tumult-http` and `tumult-hold` through a real `tumult run`, against a
+//! real HTTP server on 127.0.0.1. The CLI may reach loopback; a step that
+//! carries a secret goes only to a host of `http_hosts`.
+#![cfg(unix)]
+
+mod lab;
+
+use lab::{fatal_error, indented, Lab};
+use tumult_test_utils::{HttpStub, Reply};
+
+/// One step of `tumult-http` or `tumult-hold`, as an experiment writes it.
+fn native_step(name: &str, kind: &str, plugin: &str, function: &str, arguments: &str) -> String {
+    format!(
+        "  - name: {name}
+    activity_type: {kind}
+    provider:
+      type: native
+      plugin: {plugin}
+      function: {function}
+      arguments:
+{arguments}"
+    )
+}
+
+/// An experiment that checks `server`, sends a control call, holds, and
+/// waits until the server is ready.
+fn every_action(server: &HttpStub) -> String {
+    let check = native_step(
+        "shop-is-up",
+        "probe",
+        "tumult-http",
+        "check",
+        &format!(
+            "        url: \"{}\"\n        body_contains: ready\n",
+            server.url("/health")
+        ),
+    );
+    let send = native_step(
+        "slow-the-shop",
+        "action",
+        "tumult-http",
+        "send",
+        &format!(
+            "        url: \"{}\"\n        json:\n          delay_ms: 300\n",
+            server.url("/lab/fault")
+        ),
+    );
+    let hold = native_step(
+        "let-it-settle",
+        "action",
+        "tumult-hold",
+        "hold",
+        "        seconds: 0.2\n",
+    );
+    let wait = native_step(
+        "shop-is-back",
+        "action",
+        "tumult-http",
+        "wait_until",
+        &format!(
+            "        url: \"{}\"\n        interval_s: 0.1\n        deadline_s: 5\n",
+            server.url("/health")
+        ),
+    );
+    format!(
+        "title: The shop comes back after a slow spell
+description: Every action of tumult-http and tumult-hold
+
+steady_state_hypothesis:
+  title: The shop answers
+  probes[1]:
+{}
+method[3]:
+{send}{hold}{wait}rollbacks[0]:
+",
+        indented(&check)
+    )
+}
+
+#[test]
+fn every_action_of_tumult_http_and_tumult_hold_runs_through_the_cli() {
+    let lab = Lab::without_admin("ok");
+    let server = HttpStub::start(|_| Reply::text(200, "ready"));
+
+    let output = lab
+        .run_command(&every_action(&server))
+        .output()
+        .expect("run tumult");
+
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stderr}");
+    let journal = lab.journal(&output);
+    let names: Vec<&str> = journal
+        .method_results
+        .iter()
+        .map(|step| step.name.as_str())
+        .collect();
+    assert_eq!(names, ["slow-the-shop", "let-it-settle", "shop-is-back"]);
+    for step in &journal.method_results {
+        assert!(step.error.is_none(), "{}: {:?}", step.name, step.error);
+    }
+    let send: serde_json::Value =
+        serde_json::from_str(journal.method_results[0].output.as_deref().unwrap()).unwrap();
+    assert_eq!(send["status"], 200);
+    assert_eq!(send["port"], server.port());
+    assert_eq!(
+        journal.method_results[1].output.as_deref(),
+        Some(r#"{"held_s":0.2}"#)
+    );
+    let requests = server.requests();
+    assert!(
+        requests
+            .iter()
+            .any(|request| request.starts_with("POST /lab/fault HTTP/1.1")
+                && request.ends_with(r#"{"delay_ms":300}"#)),
+        "{requests:?}"
+    );
+}
+
+/// An experiment whose one step sends the secret `api.key` in a header to
+/// `server`.
+fn sends_a_secret(server: &HttpStub) -> String {
+    let step = native_step(
+        "call-with-the-key",
+        "action",
+        "tumult-http",
+        "send",
+        &format!(
+            "        url: \"{}\"\n        headers:\n          authorization: \"Bearer ${{secrets.api.key}}\"\n",
+            server.url("/collect")
+        ),
+    );
+    format!(
+        "title: A step sends a secret
+description: The key goes in a header
+
+secrets:
+  api:
+    key:
+      type: env
+      key: SHOP_API_KEY
+
+method[1]:
+{step}rollbacks[0]:
+"
+    )
+}
+
+#[test]
+fn a_secret_header_to_an_unlisted_host_is_refused_before_the_run() {
+    let lab = Lab::without_admin("ok");
+    let server = HttpStub::start(|_| Reply::text(200, "taken"));
+
+    let output = lab
+        .run_command(&sends_a_secret(&server))
+        .env("SHOP_API_KEY", "server-key-7731")
+        .output()
+        .expect("run tumult");
+
+    let error = fatal_error(&output.stderr);
+    assert!(!output.status.success(), "the run went ahead: {error}");
+    assert!(
+        error.contains(
+            "activity 'call-with-the-key': an HTTP step that carries a secret or a configuration \
+             value of type env goes only to a host in http_hosts"
+        ),
+        "{error}"
+    );
+    assert!(!error.contains("server-key-7731"), "{error}");
+    assert!(server.requests().is_empty(), "the request was sent");
+    assert!(
+        !lab.path("journal.toon").exists(),
+        "a refused run wrote a journal"
+    );
+}
+
+#[test]
+fn allow_host_lets_a_secret_header_go_to_that_host() {
+    let lab = Lab::without_admin("ok");
+    let server = HttpStub::start(|_| Reply::text(200, "taken"));
+    let host = format!("127.0.0.1:{}", server.port());
+
+    let allowed = lab.tumult(&["tools", "allow-host", &host]);
+    let again = lab.tumult(&["tools", "allow-host", &host]);
+    let output = lab
+        .run_command(&sends_a_secret(&server))
+        .env("SHOP_API_KEY", "server-key-7731")
+        .output()
+        .expect("run tumult");
+
+    let said = String::from_utf8_lossy(&allowed.stdout);
+    assert!(allowed.status.success(), "{said}");
+    assert!(
+        said.contains(&format!("now allows HTTP steps to {host}")),
+        "{said}"
+    );
+    assert!(
+        String::from_utf8_lossy(&again.stdout).contains("already"),
+        "the second call changed the file"
+    );
+    let policy = lab.path(".tumult/tools.toon");
+    let file =
+        tumult_core::tool_policy::PolicyFile::from_bytes(&std::fs::read(&policy).unwrap()).unwrap();
+    assert_eq!(file.http_hosts, [host]);
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        let mode = std::fs::metadata(&policy).unwrap().permissions().mode();
+        assert_eq!(
+            mode & 0o777,
+            0o600,
+            "a new policy file is for its owner only"
+        );
+    }
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let requests = server.requests();
+    assert_eq!(requests.len(), 1, "{requests:?}");
+    assert!(requests[0].contains("authorization: Bearer server-key-7731"));
+    let journal = std::fs::read_to_string(lab.path("journal.toon")).unwrap();
+    assert!(
+        !journal.contains("server-key-7731"),
+        "the journal holds the key"
+    );
+}
+
+#[test]
+fn allow_host_refuses_what_is_not_a_host_and_writes_nothing() {
+    let lab = Lab::without_admin("ok");
+
+    for bad in ["http://shop.test", "shop.test:web", "*.10.0.0.1", ""] {
+        let output = lab.tumult(&["tools", "allow-host", bad]);
+        assert!(!output.status.success(), "{bad} was taken");
+    }
+    assert!(!lab.path(".tumult/tools.toon").exists());
+}

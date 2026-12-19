@@ -279,6 +279,9 @@ async fn dispatch(command: Commands) -> anyhow::Result<()> {
                     store_values_in_clear: &store_values_in_clear,
                 },
             )?,
+            ToolsAction::AllowHost { host, policy } => {
+                commands::cmd_tools_allow_host(&host, policy.as_deref())?;
+            }
         },
         Commands::Store { action } => match action {
             StoreAction::Stats => commands::cmd_store_stats()?,

@@ -215,7 +215,9 @@ Script plugins are read from `./plugins/` in the working directory, then
 `:`). The first plugin of a name wins, and the copies it hides get a
 warning. A folder named twice is read once. A script plugin with the name
 of a native plugin gets a warning too. The native plugins are `tumult-ssh`,
-`tumult-net`, `tumult-kubernetes`, `tumult-cloud` and `tumult-windows`.
+`tumult-net`, `tumult-kubernetes`, `tumult-cloud`, `tumult-windows`,
+`tumult-http` and `tumult-hold`. `tumult discover --plugin <name>` lists the
+arguments of each function of a native plugin that declares them.
 
 ## tumult analyze
 
@@ -435,9 +437,11 @@ The CLI reads `/etc/tumult/tools.toon`, else `~/.tumult/tools.toon`.
 | Subcommand | Flags | What it does |
 |---|---|---|
 | `allow-step` | `--var <KEY=VALUE>`, `--reason <REASON>`, `--policy <POLICY>`, `--store-values-in-clear <KEY>` | Allow one exact process step of an experiment (its program, its arguments and its environment) or one SSH command (its host, user, port, command, key file and host key check), as the run fills them in. A value from the environment or `--var` goes into the file only when `--store-values-in-clear` names it: `config.<key>` for a configuration value of type env, or the name of a var. A secret never goes into the file |
+| `allow-host` | `--policy <POLICY>` | Allow HTTP steps to reach one host: a step that carries a secret or a configuration value of type env may call it, and any step may reach it at a loopback, link-local or metadata address. The host is a name, `*.` and a suffix, an IPv4 address or an IPv6 address in brackets, with `:port` or without (every port). See [tumult-http](../plugins/tumult-http.md#where-a-request-may-go) |
 
 ```bash
 tumult tools allow-step experiment.toon restart-worker --reason "the worker has no native action"
+tumult tools allow-host api.shop.test:8443
 ```
 
 A run that uses an entry warns in its log, and the journal records the

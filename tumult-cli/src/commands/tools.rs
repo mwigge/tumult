@@ -106,6 +106,47 @@ pub fn cmd_tools_allow_step<S: BuildHasher>(
     Ok(())
 }
 
+/// Write the `http_hosts` entry `host` to the policy file `policy`, else
+/// the one the CLI reads, else `~/.tumult/tools.toon`. An entry that is
+/// there already is kept as it is.
+///
+/// # Errors
+///
+/// Returns an error when `host` is not a host with an optional port, or
+/// the policy file can not be read or written as it was.
+pub fn cmd_tools_allow_host(host: &str, policy: Option<&Path>) -> Result<()> {
+    tumult_core::tool_policy::HostPattern::parse(host).map_err(anyhow::Error::msg)?;
+    let path = match policy {
+        Some(path) => path.to_path_buf(),
+        None => policy_to_write()?,
+    };
+    let written = update_policy_file(&path, |file| {
+        if file.http_hosts.iter().any(|known| known == host) {
+            return Ok(false);
+        }
+        file.http_hosts.push(host.to_string());
+        Ok(true)
+    })?;
+    let made = match written {
+        Written::Unchanged => {
+            crate::outln!(
+                "The tool policy {} allows HTTP steps to {host} already.",
+                path.display()
+            );
+            return Ok(());
+        }
+        Written::Changed { new_system_file } => new_system_file,
+    };
+    crate::outln!(
+        "The tool policy {} now allows HTTP steps to {host}.",
+        path.display()
+    );
+    if let Some(made) = made {
+        crate::outln!("{made}");
+    }
+    Ok(())
+}
+
 /// Add the exact entry of `step` to `file`, unless an entry names the same
 /// command already.
 fn add_entry(
