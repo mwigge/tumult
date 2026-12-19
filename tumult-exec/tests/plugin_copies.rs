@@ -501,3 +501,56 @@ fn a_changed_admin_copy_of_a_bundled_name_leaves_the_bundled_plugin_to_run() {
     assert_eq!(outcome.output.as_deref(), Some("true"));
     assert_eq!(record.plugins[0].origin, "bundled");
 }
+
+/// A copy that can no longer be read at a step is named to a caller of the
+/// daemon or MCP by its plugin: the step error in the journal holds no
+/// path of the host, and the log of the service keeps the path.
+#[test]
+fn a_copy_broken_during_a_run_is_named_without_its_path_in_the_journal() {
+    let (dir, temp, _env) = own_temp();
+    let folder = dir.path().join("admin-plugin");
+    write_plugin(&folder, "first");
+    // The step puts a link into its own copy, so the next check of the
+    // copy can not read it.
+    std::fs::write(
+        folder.join("actions/say.sh"),
+        "d=$(dirname \"$0\"); [ -e \"$d/linked\" ] || ln -s /etc/hostname \"$d/linked\"; echo ok\n",
+    )
+    .unwrap();
+    let executor: Arc<dyn ActivityExecutor> =
+        Arc::new(policy::executor_with_plugins(&[&folder], &[]));
+    let capture = tumult_otel::logging::testing::ExportCapture::start(
+        &tumult_otel::logging::LogOptions::new("tumult"),
+    );
+
+    let journal = run_experiment(
+        &plan(vec![say("admin-plugin", None), say("admin-plugin", None)]),
+        &executor,
+        &Arc::new(ControlRegistry::new()),
+        &RunConfig::default(),
+    )
+    .expect("the run ends");
+    drop(executor);
+
+    let error = journal.method_results[1].error.clone().unwrap_or_default();
+    assert_eq!(
+        error,
+        "the private copy of the plugin 'admin-plugin' changed during the run; the log of the \
+         service says how"
+    );
+    let shown = temp.display().to_string();
+    let local = capture.local();
+    let naming: Vec<_> = local
+        .events
+        .iter()
+        .filter(|event| event.to_string().contains(&shown))
+        .collect();
+    assert!(!naming.is_empty(), "the log of the service names the copy");
+    for event in naming {
+        assert_eq!(
+            event["target"],
+            tumult_core::tool_policy::SERVICE_ONLY,
+            "{event}"
+        );
+    }
+}

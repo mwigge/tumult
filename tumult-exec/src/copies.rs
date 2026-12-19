@@ -90,11 +90,30 @@ impl Copies {
     }
 }
 
+/// Why the copy of the plugin `name` can not be read. The error names the
+/// private folder; a caller of the daemon or MCP gets the name of the
+/// plugin, and the log of the service gets the path.
+fn unreadable_copy(name: &str, error: &tumult_plugin::tree::TreeError) -> String {
+    let full = format!("the private copy of the plugin '{name}': {error}");
+    if tumult_plugin::discovery::host_paths_shown() {
+        return full;
+    }
+    tracing::warn!(
+        target: tumult_core::tool_policy::SERVICE_ONLY,
+        plugin = %name,
+        reason = %full,
+        "the private copy of a plugin can not be read"
+    );
+    format!(
+        "the private copy of the plugin '{name}' changed during the run; the log of the service \
+         says how"
+    )
+}
+
 /// Read the copy of `plugin` in `tree` again and check its digest.
 fn check_copy(tree: &Path, plugin: &DiscoveredPlugin) -> Result<(), String> {
     let name = &plugin.manifest.name;
-    let read = PluginTree::read(tree)
-        .map_err(|error| format!("the private copy of the plugin '{name}': {error}"))?;
+    let read = PluginTree::read(tree).map_err(|error| unreadable_copy(name, &error))?;
     let digest = read.digest();
     if digest != plugin.digest {
         return Err(format!(
