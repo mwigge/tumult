@@ -330,8 +330,7 @@ impl Stubs {
     }
 
     /// A stand-in at `relative` that leaves its call in `calls`, then runs
-    /// `answer`. Tools that a script finds on `PATH` go in `bin`, the Kafka
-    /// tools in `kafka/bin`.
+    /// `answer`. Tools that a script finds on `PATH` go in `bin`.
     fn tool(&self, relative: &str, answer: &str) {
         let path = self.path(relative);
         let dir = path.parent().expect("a tool has a dir");
@@ -345,6 +344,12 @@ impl Stubs {
         tumult_test_utils::fake_bin(dir, &name, &format!("{record}\n{answer}"));
     }
 
+    /// The `PATH` of a run of `tumult` whose process step runs a plugin
+    /// script: the stand-ins of `bin`, then the tools of the machine.
+    fn system_path(&self) -> String {
+        format!("{}:/usr/bin:/bin", self.path("bin").display())
+    }
+
     /// The calls of the stand-ins, one line each: the name and the arguments.
     fn calls(&self) -> Vec<String> {
         std::fs::read_to_string(self.path("calls"))
@@ -355,8 +360,7 @@ impl Stubs {
     }
 
     /// Run the plugin script at `relative` with `sh`: `bin` comes first on
-    /// `PATH`, the Kafka tools are looked for in `kafka`, and the temp dir
-    /// is `HOME`, `TMPDIR` and the working dir.
+    /// `PATH`, and the temp dir is `HOME`, `TMPDIR` and the working dir.
     fn run(&self, relative: &str, env: &[(&str, &str)]) -> (i32, String, String) {
         let path = format!(
             "{}:{}",
@@ -388,7 +392,6 @@ impl Stubs {
             .env("PATH", path)
             .env("HOME", self.dir.path())
             .env("TMPDIR", self.dir.path())
-            .env("TUMULT_KAFKA_DIR", self.path("kafka"))
             .envs(env.iter().copied())
             .output()
             .expect("run sh");
@@ -437,9 +440,9 @@ fn kafka_down() -> String {
 }
 
 const DESCRIBE_GROUP: &str =
-    "kafka-consumer-groups.sh --bootstrap-server localhost:9092 --group orders --describe";
+    "kafka-consumer-groups --bootstrap-server localhost:9092 --group orders --describe";
 const DESCRIBE_UNDER_REPLICATED: &str =
-    "kafka-topics.sh --bootstrap-server localhost:9092 --describe --under-replicated-partitions";
+    "kafka-topics --bootstrap-server localhost:9092 --describe --under-replicated-partitions";
 
 /// `kafka-consumer-groups --describe` for a group of two partitions whose
 /// lags are `first` and `second`.
@@ -459,7 +462,7 @@ EOF",
 #[test]
 fn consumer_lag_probe_fails_with_the_message_of_the_tool_when_the_query_fails() {
     let stubs = Stubs::new();
-    stubs.tool("kafka/bin/kafka-consumer-groups.sh", &kafka_down());
+    stubs.tool("bin/kafka-consumer-groups", &kafka_down());
 
     let run = stubs.run(CONSUMER_LAG, &[("TUMULT_CONSUMER_GROUP", "orders")]);
 
@@ -470,7 +473,7 @@ fn consumer_lag_probe_fails_with_the_message_of_the_tool_when_the_query_fails() 
 #[test]
 fn consumer_lag_probe_reads_zero_when_every_partition_is_caught_up() {
     let stubs = Stubs::new();
-    stubs.tool("kafka/bin/kafka-consumer-groups.sh", &group_with_lag(0, 0));
+    stubs.tool("bin/kafka-consumer-groups", &group_with_lag(0, 0));
 
     let (code, stdout, stderr) = stubs.run(CONSUMER_LAG, &[("TUMULT_CONSUMER_GROUP", "orders")]);
 
@@ -482,7 +485,7 @@ fn consumer_lag_probe_reads_zero_when_every_partition_is_caught_up() {
 #[test]
 fn consumer_lag_probe_sums_the_lag_of_every_partition() {
     let stubs = Stubs::new();
-    stubs.tool("kafka/bin/kafka-consumer-groups.sh", &group_with_lag(5, 7));
+    stubs.tool("bin/kafka-consumer-groups", &group_with_lag(5, 7));
 
     let (code, stdout, stderr) = stubs.run(CONSUMER_LAG, &[("TUMULT_CONSUMER_GROUP", "orders")]);
 
@@ -494,7 +497,7 @@ fn consumer_lag_probe_sums_the_lag_of_every_partition() {
 #[test]
 fn under_replicated_probe_fails_with_the_message_of_the_tool_when_the_query_fails() {
     let stubs = Stubs::new();
-    stubs.tool("kafka/bin/kafka-topics.sh", &kafka_down());
+    stubs.tool("bin/kafka-topics", &kafka_down());
 
     let run = stubs.run(UNDER_REPLICATED, &[]);
 
@@ -503,10 +506,29 @@ fn under_replicated_probe_fails_with_the_message_of_the_tool_when_the_query_fail
 }
 
 #[test]
+fn under_replicated_probe_runs_the_tool_of_an_apache_kafka_install_when_only_it_is_found() {
+    let stubs = Stubs::new();
+    std::fs::remove_file(stubs.path("bin/kafka-topics")).expect("remove a stand-in");
+    stubs.tool("bin/kafka-topics.sh", "exit 0");
+
+    let (code, stdout, stderr) = stubs.run_alone(UNDER_REPLICATED, &[]);
+
+    assert_eq!(
+        stubs.calls(),
+        [format!(
+            "kafka-topics.sh{}",
+            &DESCRIBE_UNDER_REPLICATED["kafka-topics".len()..]
+        )]
+    );
+    assert_eq!(code, 0, "{stderr}");
+    assert_eq!(stdout, "0\n");
+}
+
+#[test]
 fn under_replicated_probe_prints_one_zero_for_a_healthy_cluster() {
     let stubs = Stubs::new();
     // A healthy cluster has no partition to list.
-    stubs.tool("kafka/bin/kafka-topics.sh", "exit 0");
+    stubs.tool("bin/kafka-topics", "exit 0");
 
     let (code, stdout, stderr) = stubs.run(UNDER_REPLICATED, &[]);
 
@@ -519,7 +541,7 @@ fn under_replicated_probe_prints_one_zero_for_a_healthy_cluster() {
 fn under_replicated_probe_counts_each_partition_that_lacks_a_replica() {
     let stubs = Stubs::new();
     stubs.tool(
-        "kafka/bin/kafka-topics.sh",
+        "bin/kafka-topics",
         "cat <<'EOF'
 \tTopic: orders\tPartition: 1\tLeader: 1\tReplicas: 1,2,3\tIsr: 1,3
 \tTopic: orders\tPartition: 2\tLeader: 3\tReplicas: 3,1,2\tIsr: 3,1
@@ -536,13 +558,13 @@ EOF",
 #[test]
 fn broker_count_probe_fails_with_the_message_of_the_tool_when_the_query_fails() {
     let stubs = Stubs::new();
-    stubs.tool("kafka/bin/kafka-broker-api-versions.sh", &kafka_down());
+    stubs.tool("bin/kafka-broker-api-versions", &kafka_down());
 
     let run = stubs.run(BROKER_COUNT, &[]);
 
     assert_eq!(
         stubs.calls(),
-        ["kafka-broker-api-versions.sh --bootstrap-server localhost:9092"]
+        ["kafka-broker-api-versions --bootstrap-server localhost:9092"]
     );
     assert_failed_with(&run, KAFKA_DOWN);
 }
@@ -550,13 +572,13 @@ fn broker_count_probe_fails_with_the_message_of_the_tool_when_the_query_fails() 
 #[test]
 fn broker_count_probe_prints_one_zero_when_no_broker_is_listed() {
     let stubs = Stubs::new();
-    stubs.tool("kafka/bin/kafka-broker-api-versions.sh", "exit 0");
+    stubs.tool("bin/kafka-broker-api-versions", "exit 0");
 
     let (code, stdout, stderr) = stubs.run(BROKER_COUNT, &[]);
 
     assert_eq!(
         stubs.calls(),
-        ["kafka-broker-api-versions.sh --bootstrap-server localhost:9092"]
+        ["kafka-broker-api-versions --bootstrap-server localhost:9092"]
     );
     assert_eq!(code, 0, "{stderr}");
     assert_eq!(stdout, "0\n");
@@ -567,7 +589,7 @@ fn broker_count_probe_counts_every_broker_of_the_cluster() {
     let stubs = Stubs::new();
     // Each broker is one line with its id, then the API versions it serves.
     stubs.tool(
-        "kafka/bin/kafka-broker-api-versions.sh",
+        "bin/kafka-broker-api-versions",
         "cat <<'EOF'
 kafka-1:9092 (id: 1 rack: null) -> (
 \tProduce(0): 0 to 11 [usable: 11],
@@ -589,7 +611,7 @@ EOF",
 
     assert_eq!(
         stubs.calls(),
-        ["kafka-broker-api-versions.sh --bootstrap-server kafka-1:9092"]
+        ["kafka-broker-api-versions --bootstrap-server kafka-1:9092"]
     );
     assert_eq!(code, 0, "{stderr}");
     assert_eq!(stdout, "3\n");
@@ -646,9 +668,15 @@ method[1]:
 }
 
 /// Every call of the stand-ins is `expected`, and there was one at least.
-fn assert_only_calls(stubs: &Stubs, expected: &str) {
+/// `output` is the run, for the message.
+fn assert_only_calls(stubs: &Stubs, expected: &str, output: &std::process::Output) {
     let calls = stubs.calls();
-    assert!(!calls.is_empty(), "the stand-in never ran");
+    assert!(
+        !calls.is_empty(),
+        "the stand-in never ran: {}\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
     assert!(calls.iter().all(|call| call == expected), "{calls:?}");
 }
 
@@ -656,17 +684,18 @@ fn assert_only_calls(stubs: &Stubs, expected: &str) {
 fn the_documented_kafka_check_passes_on_a_healthy_cluster() {
     let lab = Lab::with_state("ok");
     let stubs = Stubs::new();
-    stubs.tool("kafka/bin/kafka-topics.sh", "exit 0");
+    stubs.tool("bin/kafka-topics", "exit 0");
 
     let output = lab
         .run_command(&guarded_by(&lab, DOCUMENTED_REPLICA_CHECK))
-        .env("TUMULT_KAFKA_DIR", stubs.path("kafka"))
+        .env("PATH", stubs.system_path())
         .output()
         .expect("run tumult");
 
     assert_only_calls(
         &stubs,
-        "kafka-topics.sh --bootstrap-server broker-1:9092 --describe --under-replicated-partitions",
+        "kafka-topics --bootstrap-server broker-1:9092 --describe --under-replicated-partitions",
+        &output,
     );
     let journal = lab.journal(&output);
     assert_eq!(
@@ -685,17 +714,18 @@ fn the_documented_kafka_check_passes_on_a_healthy_cluster() {
 fn a_consumer_lag_check_aborts_the_run_when_the_kafka_tool_is_down() {
     let lab = Lab::with_state("ok");
     let stubs = Stubs::new();
-    stubs.tool("kafka/bin/kafka-consumer-groups.sh", &kafka_down());
+    stubs.tool("bin/kafka-consumer-groups", &kafka_down());
 
     let output = lab
         .run_command(&guarded_by(&lab, DOCUMENTED_LAG_CHECK))
-        .env("TUMULT_KAFKA_DIR", stubs.path("kafka"))
+        .env("PATH", stubs.system_path())
         .output()
         .expect("run tumult");
 
     assert_only_calls(
         &stubs,
-        "kafka-consumer-groups.sh --bootstrap-server broker-1:9092 --group orders --describe",
+        "kafka-consumer-groups --bootstrap-server broker-1:9092 --group orders --describe",
+        &output,
     );
     let journal = lab.journal(&output);
     assert_eq!(output.status.code(), Some(1));
@@ -713,7 +743,7 @@ fn a_consumer_lag_check_aborts_the_run_when_the_kafka_tool_is_down() {
 /// The epoch the stand-in for `date` gives the runner.
 const RUNNER_EPOCH: &str = "1700000000";
 const DATE_CALL: &str = "date -u +%s";
-const EXEC_CALL: &str = "docker exec app sh -c date -u +%s";
+const EXEC_CALL: &str = "docker exec app date -u +%s";
 
 /// Stand-ins for `date`, which tells the runner `RUNNER_EPOCH`, and for
 /// `docker`, which runs `answer` for the target.
@@ -1797,6 +1827,7 @@ fn a_markers_lost_check_through_tumult_reads_the_seconds_a_restore_lost() {
 
     let output = lab
         .run_command(&guarded_by(&lab, MARKERS_LOST_CHECK))
+        .env("TUMULT_TEST_SYSTEM_PATH", &path)
         .env("PATH", path)
         .env("TMPDIR", lab.path(""))
         .env("TUMULT_FILES_DIR", lab.path(""))
@@ -2082,7 +2113,7 @@ fn process_resources_probe_finds_the_oldest_process_whose_command_line_matches_t
     assert_eq!(
         stubs.calls(),
         [
-            "pgrep -o -f api-server --port 8080",
+            "pgrep -o -f -- api-server --port 8080",
             "uname -s",
             ps_call.as_str()
         ]
@@ -2100,7 +2131,7 @@ fn process_resources_probe_reports_no_process_when_nothing_matches_the_pattern()
 
     let (code, stdout, stderr) = stubs.run(PROCESS_RESOURCES, &[("TUMULT_PATTERN", "api-server")]);
 
-    assert_eq!(stubs.calls(), ["pgrep -o -f api-server"]);
+    assert_eq!(stubs.calls(), ["pgrep -o -f -- api-server"]);
     assert_eq!(code, 0, "{stderr}");
     assert_eq!(
         stdout,
@@ -2714,9 +2745,10 @@ fn skew_clock_refuses_a_target_with_shell_characters_and_runs_nothing_in_a_conta
 }
 
 #[test]
-fn skew_clock_gives_the_shell_of_the_target_the_command_as_one_argument() {
+fn skew_clock_runs_its_fixed_command_in_the_target_and_no_command_of_the_environment() {
     let stubs = container_shell_stubs();
     let argv = stubs.path("faketime-argv");
+    let made = stubs.path("made");
     stubs.tool(
         "bin/faketime",
         &format!(
@@ -2729,13 +2761,14 @@ fn skew_clock_gives_the_shell_of_the_target_the_command_as_one_argument() {
         SKEW_CLOCK,
         &[
             ("TUMULT_TARGET", "app"),
-            ("TUMULT_FAKETIME_CMD", "echo 'a b' | tr a-z A-Z"),
+            ("TUMULT_FAKETIME_CMD", &format!(":>'{}'", made.display())),
         ],
     );
 
     assert_eq!(code, 0, "{stderr}");
-    assert_eq!(read(&argv), "+3600s\nsh\n-c\necho 'a b' | tr a-z A-Z\n");
-    assert!(stdout.contains("perceived_output=A B\n"), "{stdout}");
+    assert!(!made.exists(), "a command of the environment ran");
+    assert_eq!(read(&argv), "+3600s\ndate\n-u\n+%s\n");
+    assert!(stdout.contains("perceived_output="), "{stdout}");
 }
 
 /// The scripts of tumult-db-postgres that give the password to `psql` in a

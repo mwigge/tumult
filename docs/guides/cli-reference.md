@@ -499,7 +499,8 @@ An item that suggests a new experiment carries a draft of it in TOON, which
 `tumult validate` accepts. The next step names every argument the script of
 the action reads. A script runs on the host that runs tumult: with no
 argument set, it acts there, with the defaults of the script. The draft sets
-only the arguments the script needs, each to `demo-target`. Set the real
+only the arguments the script needs, each to `demo-target`, or to
+`demo_target` where the plugin takes no `-`. Set the real
 values before you run it. A native plugin lists no arguments, so its item has
 no draft, and a note says so.
 The text output prints the first draft. With `--format json`, each item has
@@ -1256,7 +1257,7 @@ command asks the daemon (`GET /api/topology/suggest`) instead.
 | `TUMULT_K6_BINARY`, `TUMULT_OHA_BINARY` | Path of the load tool. Default `k6` and `oha`; see [Load testing](load-testing-guide.md) |
 | `TUMULT_K6_OUT` | An output of k6 for [tumult-loadtest](../plugins/tumult-loadtest.md) that an experiment may not name |
 | `TUMULT_FILES_DIR` | The folder for the files that a step names. Default `~/.tumult/files`; see [Files of a step](../plugins/index.md#files-of-a-step) |
-| `TUMULT_KAFKA_DIR`, `TUMULT_FAKETIME_CMD`, `TUMULT_TARGET_CMD`, `TUMULT_PUMBA_IMAGE`, `TUMULT_STRESS_IMAGE`, `TUMULT_K8S_NETEM_IMAGE`, `TUMULT_K8S_STRESS_IMAGE` | What a plugin starts; see [What only the operator names](../plugins/index.md#what-only-the-operator-names) |
+| `TUMULT_PUMBA_IMAGE`, `TUMULT_STRESS_IMAGE`, `TUMULT_K8S_NETEM_IMAGE`, `TUMULT_K8S_STRESS_IMAGE` | What a plugin starts; see [What only the operator names](../plugins/index.md#what-only-the-operator-names) |
 | `TUMULT_OHA_REQUEST_TIMEOUT_S` | Seconds one oha request may take. Default the length of its window, at most 30 |
 | `TUMULT_CONTROL_EVENT`, `TUMULT_CONTROL_ACTIVITY` | Set by the run for a control: the event, and the step of a step event; see [Guards and controls](experiment-format.md#guards-and-controls) |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | Where traces, metrics and logs go. Unset: they are not sent |
