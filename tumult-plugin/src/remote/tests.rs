@@ -135,6 +135,10 @@ fn a_loaded_file_stays_in_the_plugin_or_its_shared_folder() {
     );
     assert_eq!(in_tree(Path::new("actions/../../../etc/passwd")), None);
     assert_eq!(in_tree(Path::new("/etc/passwd")), None);
+    assert_eq!(
+        in_tree(Path::new("actions/./../lib/p.sh")),
+        Some("lib/p.sh".into())
+    );
 }
 
 /// The program, read by `sh -s` with only stand-ins on its path, runs the

@@ -280,16 +280,21 @@ const PROCESS_SCRIPTS: [(&str, &str); 5] = [
 #[test]
 fn a_process_name_or_pattern_that_reads_as_an_option_is_refused() {
     for (script, _) in PROCESS_SCRIPTS {
-        for variable in ["TUMULT_NAME", "TUMULT_PATTERN"] {
+        for (variable, value) in [
+            ("TUMULT_NAME", "-u0"),
+            ("TUMULT_PATTERN", "-u0"),
+            ("TUMULT_NAME", "--version"),
+            ("TUMULT_PATTERN", "--signal=KILL"),
+        ] {
             let bench = Bench::new();
             bench.stand_in("pkill", "");
             bench.stand_in("pgrep", "echo 1");
 
-            let (code, _, stderr) = bench.run(script, &[(variable, "-u0")]);
+            let (code, _, stderr) = bench.run(script, &[(variable, value)]);
 
-            assert_ne!(code, 0, "{script} {variable}");
+            assert_ne!(code, 0, "{script} {variable} {value}");
             assert!(stderr.contains(variable), "{script}: {stderr}");
-            assert_eq!(bench.calls(), Vec::<Vec<String>>::new(), "{script}");
+            assert_eq!(bench.calls(), Vec::<Vec<String>>::new(), "{script} {value}");
         }
     }
 }

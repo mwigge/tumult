@@ -337,6 +337,13 @@ fn a_path_that_a_plugin_declares_stays_in_the_folder_for_files() {
             "{value}"
         );
     }
+    // A plugin with rules of its own binds its declared paths too.
+    let mut both = declared(&["backup_path", "dump"]);
+    both[1].kind = ArgumentType::Path;
+    let given = arguments(&[("pg_database", "a"), ("dump", "/etc/passwd")]);
+    let mut with_database = both.clone();
+    with_database.extend(declared(&["pg_database"]));
+    assert!(check_arguments("tumult-db-postgres", "f", &with_database, &given).is_err());
     // A text argument of that name in another plugin is not a path.
     let text = declared(&["dump"]);
     let given = arguments(&[("dump", "../a.dump")]);

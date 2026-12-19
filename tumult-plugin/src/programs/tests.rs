@@ -52,6 +52,17 @@ fn a_folder_of_the_path_that_is_not_absolute_is_not_read() {
 }
 
 #[test]
+fn a_program_is_looked_up_on_the_system_path_of_tumult() {
+    let folder = tempfile::tempdir().expect("dir");
+    let programs = ["sh".to_string(), "tumult-no-such-program".to_string()];
+
+    assert_eq!(missing(&programs), ["tumult-no-such-program"]);
+    link_programs(&programs, &folder.path().join("bin")).expect("links");
+    assert!(folder.path().join("bin/sh").exists());
+    assert_eq!(system_path(), OsString::from(SYSTEM_PATH));
+}
+
+#[test]
 fn the_system_path_is_fixed() {
     assert!(SYSTEM_PATH.ends_with("/usr/sbin:/usr/bin:/sbin:/bin"));
     assert!(std::env::split_paths(SYSTEM_PATH).all(|folder| folder.is_absolute()));

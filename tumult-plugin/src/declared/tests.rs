@@ -251,3 +251,32 @@ fn a_pattern_also_holds_for_a_typed_value() {
     assert_eq!(value(&port, "5432"), Ok(()));
     assert_eq!(value(&port, "80"), Err("it must match [0-9]{4}".into()));
 }
+
+#[test]
+fn each_kind_has_the_words_a_listing_shows() {
+    let words: Vec<&str> = [
+        ArgumentType::Text,
+        ArgumentType::Integer,
+        ArgumentType::Number,
+        ArgumentType::Boolean,
+        ArgumentType::Duration,
+        ArgumentType::Choice,
+        ArgumentType::Path,
+    ]
+    .into_iter()
+    .map(ArgumentType::words)
+    .collect();
+
+    assert_eq!(
+        words,
+        [
+            "text",
+            "whole number",
+            "number",
+            "true or false",
+            "duration",
+            "one of a list",
+            "file in the folder for files"
+        ]
+    );
+}

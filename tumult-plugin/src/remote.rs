@@ -145,9 +145,9 @@ fn with_loaded_files(
         let text = text_in_tree(plugin, &file)
             .ok_or_else(|| format!("{relative} is not in the plugin"))?;
         body.push_str(text);
-        if !text.ends_with('\n') {
-            body.push('\n');
-        }
+        // A file that does not end its last line gets one end more; an
+        // empty line is no command.
+        body.push('\n');
     }
     let reads_its_folder = body
         .lines()
