@@ -19,8 +19,8 @@ mod tests;
 #[cfg(any(test, all(feature = "test-system-policy", debug_assertions)))]
 pub use file::TEST_SYSTEM_POLICY_VARIABLE;
 pub use file::{
-    system_policy, AllowedPlugin, AllowedRemote, AllowedStep, PolicyError, PolicyFile, Reader,
-    POLICY_FILE_NAME, POLICY_VARIABLE, SYSTEM_POLICY,
+    guard_place, read_policy_bytes, system_policy, AllowedPlugin, AllowedRemote, AllowedStep,
+    PolicyError, PolicyFile, Reader, POLICY_FILE_NAME, POLICY_VARIABLE, SYSTEM_POLICY,
 };
 pub use judge::{sets_a_control_variable, AdminEntry, Image, Rule, StepFacts, Verdict};
 

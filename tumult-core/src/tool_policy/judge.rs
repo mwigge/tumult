@@ -198,10 +198,12 @@ impl ToolPolicy {
         env: &std::collections::HashMap<String, String>,
         today: chrono::NaiveDate,
     ) -> Verdict {
-        let env: std::collections::BTreeMap<&String, &String> = env
-            .iter()
-            .filter(|(name, _)| !CONTROL_VARIABLES.contains(&name.as_str()))
-            .collect();
+        // Only Tumult sets the event of a control, apart from the step it
+        // judges: a step that sets it is refused, with an entry or not.
+        if CONTROL_VARIABLES.iter().any(|name| env.contains_key(*name)) {
+            return Verdict::refused(Rule::ControlVariableSet);
+        }
+        let env: std::collections::BTreeMap<&String, &String> = env.iter().collect();
         let names = |entry: &AllowedStep| {
             entry.program == path
                 && entry.arguments == arguments

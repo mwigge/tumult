@@ -86,7 +86,7 @@ impl Reader {
 }
 
 /// Why a policy file was not taken. A run is refused for each.
-#[derive(Debug, thiserror::Error)]
+#[derive(Debug, PartialEq, Eq, thiserror::Error)]
 pub enum PolicyError {
     /// The file the operator names is not there.
     #[error("the tool policy {} that the operator names does not exist", .0.display())]
@@ -113,6 +113,17 @@ pub enum PolicyError {
         .path.display()
     )]
     FolderWritableByOthers { path: PathBuf },
+    /// Neither root nor the user that reads the file owns a folder on the
+    /// way to it.
+    #[error(
+        "the folder {} on the way to the tool policy is owned by another user than root or the \
+         user that reads it",
+        .path.display()
+    )]
+    FolderNotOwned { path: PathBuf },
+    /// What is at the path is not a regular file.
+    #[error("the tool policy {} is not a file", .path.display())]
+    NotAFile { path: PathBuf },
     /// The file does not parse, or holds a field it does not know.
     #[error("the tool policy {} is not valid: {reason}", .path.display())]
     Invalid { path: PathBuf, reason: String },
@@ -211,8 +222,7 @@ pub struct AllowedPlugin {
 
 impl AllowedStep {
     /// The exact entry for the `process` step `provider`: its program, all
-    /// its arguments and all its environment, but for the variables a
-    /// control gets from Tumult at each event. `None` for another provider.
+    /// its arguments and all its environment. `None` for another provider.
     #[must_use]
     pub fn exactly(provider: &crate::types::Provider) -> Option<Self> {
         let crate::types::Provider::Process {
@@ -227,11 +237,7 @@ impl AllowedStep {
         Some(Self {
             program: path.clone(),
             arguments: arguments.clone(),
-            env: env
-                .iter()
-                .filter(|(name, _)| !super::judge::CONTROL_VARIABLES.contains(&name.as_str()))
-                .map(|(k, v)| (k.clone(), v.clone()))
-                .collect(),
+            env: env.iter().map(|(k, v)| (k.clone(), v.clone())).collect(),
             ..Self::default()
         })
     }
@@ -407,32 +413,78 @@ pub(super) fn expiry_date(expires: &str) -> Result<chrono::NaiveDate, String> {
 }
 
 /// The bytes of the policy file at `path`, or `None` when there is none.
-/// A link is judged by the file it leads to. The file is opened once: its
-/// checks read the open file, and its bytes come from it.
+/// A link is judged by the file it leads to. The file is opened once,
+/// without waiting on a FIFO or a device: its checks read the open file,
+/// and its bytes come from it.
 pub(super) fn read_guarded(path: &Path) -> Result<Option<Vec<u8>>, PolicyError> {
     use std::io::Read as _;
     let unreadable = |error: std::io::Error| PolicyError::Unreadable {
         path: path.to_path_buf(),
         reason: error.to_string(),
     };
-    let link = match std::fs::symlink_metadata(path) {
-        Ok(link) => link,
+    match std::fs::symlink_metadata(path) {
+        Ok(_) => {}
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(unreadable(error)),
-    };
+    }
     let target = std::fs::canonicalize(path).map_err(unreadable)?;
-    let mut file = std::fs::File::open(&target).map_err(unreadable)?;
+    let mut file = open_without_waiting(&target).map_err(unreadable)?;
     let metadata = file.metadata().map_err(unreadable)?;
     if !metadata.is_file() {
-        return Err(unreadable(std::io::Error::other("it is not a file")));
+        return Err(PolicyError::NotAFile {
+            path: path.to_path_buf(),
+        });
     }
     guard_file(path, &metadata)?;
-    // A relative path is judged in the folder it names, the current one.
-    guard_folder(&std::path::absolute(path).map_err(unreadable)?, &link)?;
-    guard_folder(&target, &metadata)?;
+    guard_place(path)?;
+    guard_place(&target)?;
     let mut bytes = Vec::new();
     file.read_to_end(&mut bytes).map_err(unreadable)?;
     Ok(Some(bytes))
+}
+
+/// The bytes of the policy file at `path`, or `None` when there is none,
+/// read with every check the loader makes.
+///
+/// # Errors
+///
+/// Returns the refusal the loader would give.
+pub fn read_policy_bytes(path: &Path) -> Result<Option<Vec<u8>>, PolicyError> {
+    read_guarded(path)
+}
+
+/// Open `path` to read. On unix the open does not wait for a writer of a
+/// FIFO; a regular file reads as ever.
+fn open_without_waiting(path: &Path) -> std::io::Result<std::fs::File> {
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::custom_flags(&mut options, libc::O_NONBLOCK);
+    options.open(path)
+}
+
+/// Refuse a place for a policy file at `path`, absolute or relative to
+/// the current folder, when a folder on the way to it belongs to another
+/// user than root or the reader, or others may write it. The folders that
+/// are not there yet are left out: whoever makes them owns them.
+///
+/// # Errors
+///
+/// Returns the refusal, naming the folder.
+pub fn guard_place(path: &Path) -> Result<(), PolicyError> {
+    #[cfg(unix)]
+    {
+        let absolute = std::path::absolute(path).map_err(|error| PolicyError::Unreadable {
+            path: path.to_path_buf(),
+            reason: error.to_string(),
+        })?;
+        guard_folders(&absolute, reader_uid())
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = path;
+        Ok(())
+    }
 }
 
 /// Refuse a file that others may write, or that neither root nor the user
@@ -455,26 +507,37 @@ fn guard_file(path: &Path, metadata: &std::fs::Metadata) -> Result<(), PolicyErr
     Ok(())
 }
 
-/// Refuse the file at the absolute `path`, with `metadata`, when others
-/// may write its folder.
-fn guard_folder(path: &Path, metadata: &std::fs::Metadata) -> Result<(), PolicyError> {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::{MetadataExt, PermissionsExt};
-        let folder = path.parent().unwrap_or(Path::new("/"));
-        let folder_metadata =
-            std::fs::metadata(folder).map_err(|error| PolicyError::Unreadable {
+/// Judge each folder from the absolute `path` of a file up to the root,
+/// for the user `reader`: it belongs to root or to the reader, and no one
+/// else may write it. A folder higher up than the folder of the file may
+/// be sticky. A folder that is not there is left out.
+#[cfg(unix)]
+pub(super) fn guard_folders(path: &Path, reader: u32) -> Result<(), PolicyError> {
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    let mut nearest = true;
+    for folder in path.ancestors().skip(1) {
+        let metadata = match std::fs::metadata(folder) {
+            Ok(metadata) => metadata,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(error) => {
+                return Err(PolicyError::Unreadable {
+                    path: folder.to_path_buf(),
+                    reason: error.to_string(),
+                })
+            }
+        };
+        if !owner_may_hold(metadata.uid(), reader) {
+            return Err(PolicyError::FolderNotOwned {
                 path: folder.to_path_buf(),
-                reason: error.to_string(),
-            })?;
-        if !folder_may_hold(folder_metadata.permissions().mode(), metadata.uid()) {
+            });
+        }
+        if !folder_mode_may_hold(metadata.permissions().mode(), nearest) {
             return Err(PolicyError::FolderWritableByOthers {
                 path: folder.to_path_buf(),
             });
         }
+        nearest = false;
     }
-    #[cfg(not(unix))]
-    let _ = (path, metadata);
     Ok(())
 }
 
@@ -492,13 +555,14 @@ pub(super) fn owner_may_hold(owner: u32, reader: u32) -> bool {
     owner == 0 || owner == reader
 }
 
-/// Whether a folder with the mode `mode` may hold a policy file of the user
-/// `owner`: no one but its owner may write it, or it is sticky and the file
-/// is root's.
+/// Whether a folder with the mode `mode` may be on the way to a policy
+/// file: no one but its owner may write it. A folder higher up than the
+/// folder of the file (not `nearest`) may be sticky, as the temp folder of
+/// the system is: no one else can move a folder of the reader out of it.
 #[cfg_attr(not(unix), allow(dead_code))]
-pub(super) fn folder_may_hold(mode: u32, owner: u32) -> bool {
+pub(super) fn folder_mode_may_hold(mode: u32, nearest: bool) -> bool {
     let sticky = mode & 0o1000 != 0;
-    mode & 0o022 == 0 || (sticky && owner == 0)
+    mode & 0o022 == 0 || (sticky && !nearest)
 }
 
 /// Whether the group or everyone may write the file. Windows has no mode

@@ -156,34 +156,31 @@ fn the_env_of_a_process_step_must_be_the_env_of_its_entry() {
 }
 
 #[test]
-fn the_event_a_control_gets_from_tumult_is_not_part_of_its_entry() {
-    let declared = process(
-        "sh",
-        &["-c", "echo $TUMULT_CONTROL_EVENT"],
-        &[("MODE", "fast")],
-    );
-    let entry = AllowedStep::exactly(&declared).unwrap();
-    let file = PolicyFile {
-        allow_steps: vec![entry.clone()],
-        ..PolicyFile::default()
-    };
-    let policy = ToolPolicy {
-        file,
-        source: None,
-        bundled: vec![],
-    };
-    let at_an_event = process(
-        "sh",
-        &["-c", "echo $TUMULT_CONTROL_EVENT"],
-        &[
-            ("MODE", "fast"),
-            ("TUMULT_CONTROL_EVENT", "before_activity"),
-            ("TUMULT_CONTROL_ACTIVITY", "kill-pod"),
-        ],
-    );
+fn a_step_that_sets_a_control_variable_is_refused_also_with_its_entry() {
+    for name in ["TUMULT_CONTROL_EVENT", "TUMULT_CONTROL_ACTIVITY"] {
+        let step = process(
+            "sh",
+            &["-c", "echo $TUMULT_CONTROL_EVENT"],
+            &[("MODE", "fast"), (name, "before_activity")],
+        );
+        let entry = AllowedStep::exactly(&step).unwrap();
+        let policy = ToolPolicy {
+            file: PolicyFile {
+                allow_steps: vec![entry.clone()],
+                ..PolicyFile::default()
+            },
+            source: None,
+            bundled: vec![],
+        };
 
-    assert_eq!(judge(&policy, &at_an_event), by_admin("allow_steps", None));
-    assert_eq!(entry.env.len(), 1, "{entry:?}");
+        assert_eq!(
+            judge(&policy, &step),
+            refused(Rule::ControlVariableSet),
+            "{name}"
+        );
+        // The entry is the exact step: nothing of its environment is left out.
+        assert_eq!(entry.env.len(), 2, "{entry:?}");
+    }
     assert_eq!(AllowedStep::exactly(&script("x")), None);
 }
 
@@ -716,6 +713,8 @@ fn a_policy_file_that_others_may_write_is_refused() {
 fn a_policy_file_in_a_folder_others_may_write_is_refused() {
     use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().unwrap();
+    // A sticky folder, such as the temp folder of the system, is no place
+    // for a policy file either.
     for mode in [0o770, 0o707, 0o1777] {
         let folder = dir.path().join(format!("etc-{mode:o}"));
         let path = folder.join("tools.toon");
@@ -724,7 +723,6 @@ fn a_policy_file_in_a_folder_others_may_write_is_refused() {
 
         let error = ToolPolicy::load_first(&[path], vec![]).unwrap_err();
 
-        // A sticky folder holds only a file of root; this test is not root.
         assert!(
             matches!(error, PolicyError::FolderWritableByOthers { .. }),
             "{mode:o}: {error}"
@@ -741,12 +739,100 @@ fn a_policy_file_of_another_user_than_root_or_the_reader_is_refused() {
     assert!(!file::owner_may_hold(1001, 1000));
     assert!(file::owner_may_hold(0, 0));
     assert!(!file::owner_may_hold(1000, 0));
-    // A sticky folder that others may write holds a file of root only.
-    assert!(file::folder_may_hold(0o755, 0));
-    assert!(file::folder_may_hold(0o700, 1000));
-    assert!(!file::folder_may_hold(0o775, 0));
-    assert!(file::folder_may_hold(0o1777, 0));
-    assert!(!file::folder_may_hold(0o1777, 1000));
+    // The folder of the file: no one but its owner may write it.
+    assert!(file::folder_mode_may_hold(0o755, true));
+    assert!(file::folder_mode_may_hold(0o700, true));
+    assert!(!file::folder_mode_may_hold(0o775, true));
+    assert!(!file::folder_mode_may_hold(0o757, true));
+    assert!(!file::folder_mode_may_hold(0o1777, true));
+    // A folder higher up may be sticky: others can not move what is not
+    // theirs out of it.
+    assert!(file::folder_mode_may_hold(0o755, false));
+    assert!(file::folder_mode_may_hold(0o1777, false));
+    assert!(!file::folder_mode_may_hold(0o777, false));
+    assert!(!file::folder_mode_may_hold(0o775, false));
+}
+
+/// Each folder from the file up to the root belongs to root or to the
+/// user that reads the file.
+#[cfg(unix)]
+#[test]
+fn a_policy_file_in_a_folder_of_another_user_is_refused_at_any_level() {
+    use std::os::unix::fs::MetadataExt as _;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("etc/tumult/tools.toon");
+    write_policy(&path, TOUCH, 0o600);
+    let mine = std::fs::metadata(dir.path()).unwrap().uid();
+    if mine == 0 {
+        return; // run as root: every folder is root's
+    }
+
+    assert_eq!(file::guard_folders(&path, mine), Ok(()));
+    let error = file::guard_folders(&path, mine + 1).unwrap_err();
+
+    assert_eq!(
+        error,
+        PolicyError::FolderNotOwned {
+            path: path.parent().unwrap().to_path_buf()
+        }
+    );
+}
+
+/// A folder higher up that others may write is refused, as the folder of
+/// the file is; a sticky one higher up is not.
+#[cfg(unix)]
+#[test]
+fn a_policy_file_below_a_folder_others_may_write_is_refused() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    for (mode, refused) in [(0o777, true), (0o1777, false)] {
+        let open = dir.path().join(format!("open-{mode:o}"));
+        let path = open.join("own/tools.toon");
+        write_policy(&path, TOUCH, 0o600);
+        std::fs::set_permissions(&open, std::fs::Permissions::from_mode(mode)).unwrap();
+
+        let loaded = ToolPolicy::load_first(&[path], vec![]);
+
+        if refused {
+            assert_eq!(
+                loaded.unwrap_err(),
+                PolicyError::FolderWritableByOthers { path: open.clone() }
+            );
+        } else {
+            assert!(loaded.is_ok(), "{mode:o}: {loaded:?}");
+        }
+    }
+}
+
+/// A FIFO at the path of the policy file does not hold the start: it is
+/// not a file, and opening it does not wait for a writer.
+#[cfg(unix)]
+#[test]
+fn a_fifo_at_the_policy_path_is_refused_at_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("tools.toon");
+    let name = std::ffi::CString::new(path.as_os_str().as_encoded_bytes()).unwrap();
+    // SAFETY: `name` is a valid C string that lives across the call.
+    assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
+    let link = dir.path().join("link.toon");
+    std::os::unix::fs::symlink(&path, &link).unwrap();
+
+    for at in [path, link] {
+        let (sender, receiver) = std::sync::mpsc::channel();
+        let looked_at = at.clone();
+        std::thread::spawn(move || {
+            let _ = sender.send(ToolPolicy::load_first(&[looked_at], vec![]));
+        });
+        let loaded = receiver
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .expect("the load returns within five seconds");
+        assert_eq!(
+            loaded.unwrap_err(),
+            PolicyError::NotAFile { path: at.clone() },
+            "{}",
+            at.display()
+        );
+    }
 }
 
 #[cfg(unix)]
@@ -801,7 +887,8 @@ fn a_policy_file_that_can_not_be_read_is_refused() {
 
     let error = ToolPolicy::load_first(&[folder], vec![]).unwrap_err();
 
-    assert!(matches!(error, PolicyError::Unreadable { .. }), "{error}");
+    // A folder opens, but it is not a file.
+    assert!(matches!(error, PolicyError::NotAFile { .. }), "{error}");
 }
 
 #[test]
