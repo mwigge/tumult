@@ -58,6 +58,8 @@ pub enum Rule {
     LoadToolNotProvided,
     /// A step that sets a variable or an argument only Tumult sets.
     ControlVariableSet,
+    /// An HTTP step whose request the host rules refuse.
+    Http(super::HttpRule),
 }
 
 impl std::fmt::Display for Rule {
@@ -93,6 +95,7 @@ impl std::fmt::Display for Rule {
                 "a load runs only with a load tool that Tumult provides (k6 or oha); see the \
                  tool policy",
             ),
+            Self::Http(rule) => rule.fmt(f),
         }
     }
 }
@@ -185,6 +188,8 @@ impl ToolPolicy {
             } => {
                 let remote = if plugin == SSH_PLUGIN && function == SSH_FUNCTION {
                     self.judge_remote(arguments)
+                } else if plugin == super::HTTP_PLUGIN {
+                    self.judge_http(arguments)
                 } else {
                     Verdict::PROVIDED
                 };
@@ -267,6 +272,23 @@ impl ToolPolicy {
         {
             Some(entry) => Verdict::admin("allow_remote", entry.added_by.as_ref()),
             None => Verdict::refused(Rule::RemoteNotListed),
+        }
+    }
+
+    /// The verdict on the request of an HTTP step: its URL as the filled
+    /// plan writes it. The tool judges each address again when it connects.
+    fn judge_http(
+        &self,
+        arguments: &std::collections::HashMap<String, serde_json::Value>,
+    ) -> Verdict {
+        let carries = super::carries_server_value(arguments);
+        let url = arguments.get("url").and_then(serde_json::Value::as_str);
+        let judged = url.map_or(Err(super::HttpRule::UrlNotValid), |url| {
+            self.http_rules().judge_url(url, carries).map(drop)
+        });
+        match judged {
+            Ok(()) => Verdict::PROVIDED,
+            Err(rule) => Verdict::refused(Rule::Http(rule)),
         }
     }
 

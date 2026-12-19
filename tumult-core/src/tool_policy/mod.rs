@@ -12,6 +12,7 @@
 //! when it starts.
 
 mod file;
+mod http;
 mod judge;
 mod refusal;
 #[cfg(test)]
@@ -22,6 +23,9 @@ pub use file::TEST_SYSTEM_POLICY_VARIABLE;
 pub use file::{
     guard_place, read_policy_bytes, system_policy, AllowedPlugin, AllowedRemote, AllowedStep,
     PolicyError, PolicyFile, Reader, POLICY_FILE_NAME, POLICY_VARIABLE, SYSTEM_POLICY,
+};
+pub use http::{
+    carries_server_value, HostPattern, HttpRule, HttpRules, Seat, CARRIES_SERVER_VALUE, HTTP_PLUGIN,
 };
 pub use judge::{
     is_a_control_argument, sets_a_control_variable, AdminEntry, Image, Rule, StepFacts, Verdict,
@@ -56,6 +60,8 @@ pub struct ToolPolicy {
     source: Option<(PathBuf, String)>,
     /// The folders of the bundled script plugins, canonical.
     bundled: Vec<PathBuf>,
+    /// Who runs the steps: the CLI, or a service.
+    seat: Seat,
 }
 
 impl ToolPolicy {
@@ -67,13 +73,15 @@ impl ToolPolicy {
             file: PolicyFile::default(),
             source: None,
             bundled: canonical(bundled),
+            seat: Seat::Service,
         }
     }
 
     /// The policy that `reader` finds: the first policy file of
     /// [`Reader::candidates`] that exists, else none. The bundled plugin
     /// folders are the folders of `TUMULT_PLUGIN_PATH`, which the operator
-    /// sets for Tumult.
+    /// sets for Tumult. The seat is the CLI for [`Reader::Cli`], else a
+    /// service.
     ///
     /// # Errors
     ///
@@ -84,11 +92,15 @@ impl ToolPolicy {
         let bundled = std::env::var_os("TUMULT_PLUGIN_PATH")
             .map(|paths| std::env::split_paths(&paths).collect())
             .unwrap_or_default();
-        Self::load_first(&reader.candidates()?, bundled)
+        let seat = match reader {
+            Reader::Cli => Seat::Cli,
+            Reader::Service { .. } => Seat::Service,
+        };
+        Ok(Self::load_first(&reader.candidates()?, bundled)?.on_seat(seat))
     }
 
     /// The policy of the first file of `candidates` that exists, with the
-    /// script plugins of `bundled`.
+    /// script plugins of `bundled`, for a service.
     ///
     /// # Errors
     ///
@@ -115,7 +127,27 @@ impl ToolPolicy {
             file,
             source: Some((path.to_path_buf(), file::sha256_hex(&bytes))),
             bundled: canonical(bundled.to_vec()),
+            seat: Seat::Service,
         }))
+    }
+
+    /// The same policy, for the steps that `seat` runs.
+    #[must_use]
+    pub fn on_seat(self, seat: Seat) -> Self {
+        Self { seat, ..self }
+    }
+
+    /// Who runs the steps of this policy.
+    #[must_use]
+    pub fn seat(&self) -> Seat {
+        self.seat
+    }
+
+    /// The rules for an HTTP step: the hosts of `http_hosts`, for the seat
+    /// of this policy.
+    #[must_use]
+    pub fn http_rules(&self) -> HttpRules {
+        HttpRules::new(&self.file.http_hosts, self.seat)
     }
 
     /// The policy file, as the admin wrote it.

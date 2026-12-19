@@ -64,6 +64,7 @@ fn policy(text: &str) -> ToolPolicy {
         file: PolicyFile::from_bytes(text.as_bytes()).unwrap(),
         source: None,
         bundled: vec![],
+        seat: Seat::Service,
     }
 }
 
@@ -171,6 +172,7 @@ fn a_step_that_sets_a_control_variable_is_refused_also_with_its_entry() {
             },
             source: None,
             bundled: vec![],
+            seat: Seat::Service,
         };
 
         assert_eq!(
@@ -225,6 +227,7 @@ fn the_exact_remote_entry_of_an_ssh_step_clears_it() {
         },
         source: None,
         bundled: vec![],
+        seat: Seat::Service,
     };
 
     assert_eq!(judge(&policy, &step), by_admin("allow_remote", None));
@@ -377,6 +380,7 @@ fn an_ssh_entry_holds_the_user_and_the_port_and_a_step_must_match_both() {
         },
         source: None,
         bundled: vec![],
+        seat: Seat::Service,
     };
     let cases = [
         (
@@ -1083,6 +1087,7 @@ fn a_step_that_passes_the_arguments_of_a_control_is_refused() {
         file: PolicyFile::default(),
         source: None,
         bundled: vec![],
+        seat: Seat::Service,
     };
     // A script gets each argument in upper case: any case is the name.
     for name in [
