@@ -182,6 +182,7 @@ mod tests {
     /// A minimal catalog with one fault action and one probe.
     fn test_catalog() -> FaultCatalog {
         let action = |name: &str, kind: ActionKind| CatalogAction {
+            takes_no_arguments: false,
             plugin: "tumult-network".into(),
             name: name.into(),
             description: String::new(),

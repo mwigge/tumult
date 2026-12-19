@@ -352,6 +352,7 @@ mod tests {
     /// A catalog entry of `tumult-network` whose script reads `args`.
     fn entry(name: &str, args: &[&str]) -> CatalogAction {
         CatalogAction {
+            takes_no_arguments: false,
             plugin: "tumult-network".into(),
             name: name.into(),
             description: String::new(),

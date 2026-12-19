@@ -1645,6 +1645,8 @@ export interface CatalogAction {
     description: string;
     kind: 'action' | 'probe';
     args: CatalogArg[];
+    /** Its manifest declares no argument, so a step of it takes none. */
+    takes_no_arguments?: boolean;
 }
 
 /** A fault domain and the actions grouped under it. */
