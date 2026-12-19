@@ -204,7 +204,7 @@ pub fn gameday_run(
     use tumult_core::controls::{ControlRegistry, ProviderControl};
     use tumult_core::engine::{
         apply_template_vars, build_config_env, build_secret_env, flatten_secrets, parse_experiment,
-        resolve_config, resolve_secrets, validate_filled,
+        resolve_config, resolve_secrets, validate_filled, FilledValues,
     };
     use tumult_core::journal::{ExistingJournal, JournalOutput};
     use tumult_core::runner::{run_gameday_with_wiring, ExperimentWiring, RunConfig};
@@ -274,19 +274,24 @@ pub fn gameday_run(
                 ))
             })?
         };
-        validate_filled(
-            &experiment,
-            &std::collections::HashMap::new(),
-            &config,
-            &secrets_flat,
-        )
-        .map_err(|e| {
-            ToolError::Validation(format!("invalid experiment {}: {e}", exp_path.display()))
-        })?;
-        // Each SLO an objective names must be in a file of slo_paths.
-        super::experiment::check_slos(&experiment, &slos).map_err(|e| {
-            ToolError::Validation(format!("invalid experiment {}: {e}", exp_path.display()))
-        })?;
+        // Every check of the filled plan, before any experiment of the day
+        // runs. The one place its refusal becomes text for the caller: a
+        // value of the server is named by its placeholder.
+        let no_vars = std::collections::HashMap::new();
+        let values = FilledValues::of(&no_vars, &config, &secrets_flat);
+        (|| {
+            validate_filled(&experiment, &no_vars, &config, &secrets_flat).map_err(|e| {
+                ToolError::Validation(format!("invalid experiment {}: {e}", exp_path.display()))
+            })?;
+            // Each SLO an objective names must be in a file of slo_paths.
+            super::experiment::check_slos(&experiment, &slos).map_err(|e| {
+                ToolError::Validation(format!("invalid experiment {}: {e}", exp_path.display()))
+            })?;
+            super::experiment::clear_before_run(&experiment, tool_policy).map_err(|e| {
+                ToolError::Validation(format!("refused experiment {}: {e}", exp_path.display()))
+            })
+        })()
+        .map_err(|error| super::experiment::named_by_placeholder(&values, error))?;
 
         let (config_env, skipped_config) = build_config_env(&config);
         let (secret_env, skipped_secrets) = build_secret_env(&secrets_flat);
@@ -301,10 +306,6 @@ pub fn gameday_run(
         let mut injected_env = config_env;
         injected_env.extend(secret_env);
 
-        // Every experiment of the day is judged before any of them runs.
-        super::experiment::clear_before_run(&experiment, tool_policy).map_err(|e| {
-            ToolError::Validation(format!("refused experiment {}: {e}", exp_path.display()))
-        })?;
         let executor: std::sync::Arc<dyn tumult_core::runner::ActivityExecutor> =
             std::sync::Arc::new(crate::handler::ProcessExecutor::new(
                 tool_policy,
@@ -833,6 +834,56 @@ mod tests {
         assert!(said.contains("activity 'mark'"), "{said}");
         for mark in &marks {
             assert!(!mark.exists(), "{} ran", mark.display());
+        }
+    }
+
+    /// A step name or an SLO id of a day's experiment that a value of the
+    /// server fills in comes back to the caller as its placeholder.
+    #[test]
+    fn a_game_day_names_a_filled_step_or_slo_by_its_placeholder() {
+        const VALUE: &str = "name-value-of-the-server";
+        let dir = TempDir::new().unwrap();
+        let mut env = tumult_test_utils::EnvGuard::lock();
+        env.set("MCP_LAB_DAY_NAME", VALUE);
+        let sources = "configuration:\n  name:\n    type: env\n    key: MCP_LAB_DAY_NAME\n";
+        let step = "provider:\n      type: process\n      path: \"true\"\nrollbacks[0]:\n";
+        let refused_step = format!(
+            "title: named\n{sources}method[1]:\n  - name: \"step-${{config.name}}\"\n    \
+             activity_type: action\n    {step}"
+        );
+        let unknown_slo = format!(
+            "title: named\n{sources}nfr[1]:\n  - id: errors\n    kind: error_rate\n    \
+             metric: during.error_rate\n    operator: lte\n    threshold: 0.5\n    slo: \
+             \"${{config.name}}\"\nmethod[1]:\n  - name: a\n    activity_type: action\n    \
+             {step}"
+        );
+        for toon in [refused_step, unknown_slo] {
+            std::fs::write(dir.path().join("named.toon"), &toon).unwrap();
+            let out = dir.path().join("unit-gd.gameday.toon");
+            let _ = std::fs::remove_file(&out);
+            gameday_create(&create_request(
+                &out,
+                &["named.toon".to_string()],
+                None,
+                None,
+            ))
+            .unwrap();
+
+            let err = gameday_run(
+                dir.path(),
+                out.to_str().unwrap(),
+                false,
+                &[],
+                Path::new("unused.duckdb"),
+                &Ok(std::sync::Arc::new(
+                    tumult_core::tool_policy::ToolPolicy::without_file(Vec::new()),
+                )),
+            )
+            .unwrap_err();
+
+            let said = err.to_string();
+            assert!(!said.contains(VALUE), "{toon}: {said}");
+            assert!(said.contains("${config.name}"), "{toon}: {said}");
         }
     }
 

@@ -73,6 +73,26 @@ pub(super) fn check_slos(
         .map_err(|unknown| format!("{unknown}: give its file in slo_paths"))
 }
 
+/// `error` with each value of `values` named by its placeholder. Every
+/// error a check of a filled plan gives the caller goes through it.
+pub(super) fn named_by_placeholder(
+    values: &tumult_core::engine::FilledValues,
+    error: ToolError,
+) -> ToolError {
+    let named = |text: String| values.named_in(&text);
+    match error {
+        ToolError::Parse(text) => ToolError::Parse(named(text)),
+        ToolError::Validation(text) => ToolError::Validation(named(text)),
+        ToolError::Execution(text) => ToolError::Execution(named(text)),
+        ToolError::Store(text) => ToolError::Store(named(text)),
+        ToolError::NotFound(text) => ToolError::NotFound(named(text)),
+        ToolError::Path(text) => ToolError::Path(named(text)),
+        ToolError::InvalidInput(text) => ToolError::InvalidInput(named(text)),
+        ToolError::AlreadyExists(text) => ToolError::AlreadyExists(named(text)),
+        ToolError::Io(error) => ToolError::Execution(named(error.to_string())),
+    }
+}
+
 /// Parameters for [`run_experiment`].
 pub struct RunExperimentRequest<'a> {
     /// Path to the experiment `.toon` file (already resolved/contained).
@@ -216,7 +236,7 @@ pub fn run_experiment(request: RunExperimentRequest<'_>) -> Result<StructuredRep
     use tumult_core::controls::{ControlRegistry, ProviderControl};
     use tumult_core::engine::{
         apply_template_vars, build_config_env, build_secret_env, flatten_secrets, parse_experiment,
-        resolve_config, resolve_secrets, validate_filled,
+        resolve_config, resolve_secrets, validate_filled, FilledValues,
     };
     use tumult_core::journal::{encode_journal, ExistingJournal, JournalOutput};
     use tumult_core::runner::{run_experiment as run, ActivityExecutor, RunConfig};
@@ -254,16 +274,20 @@ pub fn run_experiment(request: RunExperimentRequest<'_>) -> Result<StructuredRep
         )
         .map_err(|e| ToolError::Validation(format!("failed to apply template variables: {e}")))?
     };
-    validate_filled(
-        &experiment,
-        &std::collections::HashMap::new(),
-        &config,
-        &secrets_flat,
-    )
-    .map_err(|e| ToolError::Validation(e.to_string()))?;
-    // Each SLO an objective names must be in a file of slo_paths.
     let slos = read_slos(request.slo_paths)?;
-    check_slos(&experiment, &slos).map_err(ToolError::Validation)?;
+    // Every check of the filled plan before the first step. The one place
+    // its refusal becomes text for the caller: a value of the server is
+    // named by its placeholder.
+    let no_vars = std::collections::HashMap::new();
+    let values = FilledValues::of(&no_vars, &config, &secrets_flat);
+    let tool_policy = (|| {
+        validate_filled(&experiment, &no_vars, &config, &secrets_flat)
+            .map_err(|e| ToolError::Validation(e.to_string()))?;
+        // Each SLO an objective names must be in a file of slo_paths.
+        check_slos(&experiment, &slos).map_err(ToolError::Validation)?;
+        clear_before_run(&experiment, request.tool_policy)
+    })()
+    .map_err(|error| named_by_placeholder(&values, error))?;
 
     // The warnings name keys only, never values: these maps carry resolved
     // secrets, and logs must never see a secret value.
@@ -288,7 +312,6 @@ pub fn run_experiment(request: RunExperimentRequest<'_>) -> Result<StructuredRep
     let mut injected_env = config_env;
     injected_env.extend(secret_env);
 
-    let tool_policy = clear_before_run(&experiment, request.tool_policy)?;
     let executor: Arc<dyn ActivityExecutor> = Arc::new(crate::handler::ProcessExecutor::new(
         request.tool_policy,
         injected_env,
@@ -589,6 +612,67 @@ objective:
 
                 let said = err.to_string();
                 assert!(!said.contains(VALUE), "{version} {kind} {pattern}: {said}");
+            }
+        }
+    }
+
+    /// A step name or an SLO id that a value of the server fills in comes
+    /// back to the caller as its placeholder: in the refusal of the tool
+    /// policy and in the check of the SLOs.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn run_names_a_filled_step_or_slo_by_its_placeholder() {
+        const VALUE: &str = "name-value-of-the-server";
+        const SECRET: &str = "token-value-of-the-server";
+        let dir = TempDir::new().unwrap();
+        let secret = dir.path().join("token");
+        std::fs::write(&secret, SECRET).unwrap();
+        let mut env = tumult_test_utils::EnvGuard::lock();
+        env.set("MCP_LAB_NAME", VALUE);
+        let sources = format!(
+            "configuration:\n  name:\n    type: env\n    key: MCP_LAB_NAME\nsecrets:\n  \
+             vault:\n    token:\n      type: file\n      path: {}\n",
+            secret.display()
+        );
+        let path = dir.path().join("named.toon");
+        let journal_path = dir.path().join("journal.toon");
+        let no_policy_file: tumult_exec::TakenPolicy = Ok(std::sync::Arc::new(
+            tumult_core::tool_policy::ToolPolicy::without_file(Vec::new()),
+        ));
+        for placeholder in ["${secrets.vault.token}", "${config.name}"] {
+            // A process step no entry allows, and an objective that names
+            // an SLO no slo_path holds (checked before the tool policy).
+            let refused_step = format!(
+                "title: named\n{sources}method[1]:\n  - name: \"step-{placeholder}\"\n    \
+                 activity_type: action\n    provider:\n      type: process\n      path: \
+                 \"true\"\nrollbacks[0]:\n"
+            );
+            let unknown_slo = format!(
+                "title: named\n{sources}nfr[1]:\n  - id: errors\n    kind: error_rate\n    \
+                 metric: during.error_rate\n    operator: lte\n    threshold: 0.5\n    slo: \
+                 \"{placeholder}\"\nmethod[1]:\n  - name: a\n    activity_type: action\n    \
+                 provider:\n      type: process\n      path: \"true\"\nrollbacks[0]:\n"
+            );
+            for toon in [refused_step, unknown_slo] {
+                std::fs::write(&path, &toon).unwrap();
+
+                let err = run_experiment(RunExperimentRequest {
+                    // No policy file: a process step is refused.
+                    tool_policy: &no_policy_file,
+                    ..run_request(
+                        path.to_str().unwrap(),
+                        "on-deviation",
+                        &journal_path,
+                        "unused",
+                        true,
+                        "json",
+                    )
+                })
+                .unwrap_err();
+
+                let said = err.to_string();
+                assert!(!said.contains(VALUE), "{toon}: {said}");
+                assert!(!said.contains(SECRET), "{toon}: {said}");
+                assert!(said.contains(placeholder), "{toon}: {said}");
             }
         }
     }
