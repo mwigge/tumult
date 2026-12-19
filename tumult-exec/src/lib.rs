@@ -457,6 +457,9 @@ impl ActivityExecutor for ProviderExecutor {
                 return Err(PlanRefusal::NotTaken(PRIVATE_COPY_FAILED.into()));
             }
         }
+        if let Some(reason) = missing_programs_of(experiment, plugins) {
+            return Err(PlanRefusal::NotTaken(reason));
+        }
         for step in &admin_steps {
             tracing::warn!(
                 name: "tool_policy.admin_entry",
@@ -494,6 +497,48 @@ pub const PRIVATE_COPY_FAILED: &str =
 
 /// Each script plugin of `plugins` that a step of `experiment` names, once,
 /// in the order of the plan.
+/// Why the run of `experiment` can not start: a program that one of its
+/// script steps declares is not on the system path. Names each plugin and
+/// the programs it lacks, before the first step.
+fn missing_programs_of(experiment: &Experiment, plugins: &DiscoveryReport) -> Option<String> {
+    let mut lacking: Vec<(String, Vec<String>)> = Vec::new();
+    for (_, provider) in Place::providers_of(experiment) {
+        let Provider::Script {
+            plugin, function, ..
+        } = provider
+        else {
+            continue;
+        };
+        let Some(declared) = plugins
+            .find(plugin)
+            .and_then(|found| found.manifest.function(function))
+        else {
+            continue;
+        };
+        let missing = tumult_plugin::programs::missing(declared.programs);
+        if missing.is_empty() {
+            continue;
+        }
+        let at = match lacking.iter().position(|(name, _)| name == plugin) {
+            Some(at) => at,
+            None => {
+                lacking.push((plugin.clone(), Vec::new()));
+                lacking.len() - 1
+            }
+        };
+        for program in missing {
+            if !lacking[at].1.contains(&program) {
+                lacking[at].1.push(program);
+            }
+        }
+    }
+    let reasons: Vec<String> = lacking
+        .iter()
+        .map(|(plugin, missing)| script::missing_programs(plugin, missing))
+        .collect();
+    (!reasons.is_empty()).then(|| reasons.join("; "))
+}
+
 fn plugins_used<'a>(
     experiment: &Experiment,
     plugins: &'a DiscoveryReport,

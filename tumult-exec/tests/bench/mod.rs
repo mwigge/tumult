@@ -15,7 +15,7 @@ use tumult_test_utils::{write_executable, EnvGuard};
 
 /// The tools of the machine that the scripts may use: none of them reaches
 /// further than the files it is given.
-const SHELL_TOOLS: [&str; 20] = [
+const SHELL_TOOLS: [&str; 21] = [
     "sh",
     "awk",
     "cat",
@@ -27,6 +27,7 @@ const SHELL_TOOLS: [&str; 20] = [
     "mkdir",
     "mktemp",
     "mv",
+    "ps",
     "rm",
     "rmdir",
     "sed",
@@ -39,11 +40,7 @@ const SHELL_TOOLS: [&str; 20] = [
 ];
 
 /// Every variable the operator can name a program, an image or a folder in.
-const SETTINGS: [&str; 12] = [
-    "TUMULT_FAKETIME_CMD",
-    "TUMULT_TARGET_CMD",
-    "TUMULT_K6_BINARY",
-    "TUMULT_KAFKA_DIR",
+const SETTINGS: [&str; 8] = [
     "TUMULT_PUMBA_IMAGE",
     "TUMULT_STRESS_IMAGE",
     "TUMULT_K8S_NETEM_IMAGE",
@@ -101,21 +98,21 @@ impl Bench {
         for name in SETTINGS {
             env.remove(name);
         }
+        // The programs of a step are looked up in the folder of the bench.
         env.set("PATH", root.join("bin"))
+            .set("TUMULT_TEST_SYSTEM_PATH", root.join("bin"))
             .set("HOME", root)
             .set("TMPDIR", root)
             .set("KUBECONFIG", root.join("kubeconfig"))
             .set("CALLS", root.join("calls"))
             .set("TUMULT_LAKE_PATH", root.join("lake.duckdb"));
-        // The files a script writes when no argument names them are in /tmp.
-        // The operator of the bench keeps them here.
-        env.set("TUMULT_K6_PIDFILE", root.join("k6.pid"))
-            .set(
-                "TUMULT_K6_OUT",
-                format!("json={}", root.join("k6.json").display()),
-            )
-            .set("TUMULT_K6_RESULTS", root.join("k6.json"))
-            .set("TUMULT_TW_STATE_DIR", root.join("timewarp"));
+        // The output of k6 that no argument names. The operator of the bench
+        // keeps it here.
+        env.set(
+            "TUMULT_K6_OUT",
+            format!("json={}", root.join("k6.json").display()),
+        )
+        .set("TUMULT_K6_RESULTS", root.join("k6.json"));
         let before = std::env::current_dir().expect("current folder");
         std::env::set_current_dir(root).expect("change the folder");
         Self { env, dir, before }

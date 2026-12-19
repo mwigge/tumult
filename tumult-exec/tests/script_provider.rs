@@ -69,6 +69,12 @@ fn script_provider_scenarios() {
          \x20 - name: greet\n\
          \x20   script: actions/greet.sh\n\
          \x20   description: Echo the greeting argument\n\
+         \x20   programs[1]: sleep\n\
+         \x20   arguments[2]:\n\
+         \x20     - name: greeting\n\
+         \x20       type: text\n\
+         \x20     - name: count\n\
+         \x20       type: integer\n\
          \x20 - name: fail-with-stderr\n\
          \x20   script: actions/fail-with-stderr.sh\n\
          \x20   description: Exit non-zero with stderr\n\
@@ -225,6 +231,10 @@ fn a_stop_ends_a_script_and_the_child_it_started() {
          \x20 - name: hang\n\
          \x20   script: actions/hang.sh\n\
          \x20   description: Start a child, then run for a long time\n\
+         \x20   programs[2]: sleep,touch\n\
+         \x20   arguments[1]:\n\
+         \x20     - name: marker\n\
+         \x20       type: text\n\
          probes[0]:\n",
     )
     .unwrap();
@@ -284,6 +294,10 @@ fn a_timeout_that_is_not_a_number_of_seconds_fails_the_step_without_a_panic() {
          \x20 - name: mark\n\
          \x20   script: actions/mark.sh\n\
          \x20   description: Write the marker file\n\
+         \x20   programs[1]: touch\n\
+         \x20   arguments[1]:\n\
+         \x20     - name: marker\n\
+         \x20       type: text\n\
          probes[0]:\n",
     )
     .unwrap();

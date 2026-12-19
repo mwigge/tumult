@@ -1,7 +1,7 @@
 //! Script plugin dispatch: resolve a `type: script` provider among the
 //! plugins the tool policy lets a step run, and run the manifest-declared
 //! script from the private copy of the run via
-//! [`tumult_plugin::executor::execute_script_until`].
+//! [`tumult_plugin::executor::execute_script_on`].
 
 use std::collections::HashMap;
 
@@ -9,8 +9,9 @@ use tokio_util::sync::CancellationToken;
 use tumult_core::runner::ActivityOutcome;
 use tumult_core::sync_bridge::sync_await;
 use tumult_plugin::arguments::arguments_of_a_step;
+use tumult_plugin::declared::RUN_DIR;
 use tumult_plugin::discovery::{DiscoveryReport, ALLOW_PLUGIN};
-use tumult_plugin::executor::execute_script_until;
+use tumult_plugin::executor::execute_script_on;
 
 use super::{fired, timeout_of};
 
@@ -91,21 +92,7 @@ pub(super) fn execute_script_provider(
     };
 
     // Actions first, then probes — a probe activity names a manifest probe.
-    let script_rel = discovered
-        .manifest
-        .actions
-        .iter()
-        .find(|a| a.name == function)
-        .map(|a| &a.script)
-        .or_else(|| {
-            discovered
-                .manifest
-                .probes
-                .iter()
-                .find(|p| p.name == function)
-                .map(|p| &p.script)
-        });
-    let Some(script_rel) = script_rel else {
+    let Some(declared) = discovered.manifest.function(function) else {
         let available = discovered
             .manifest
             .actions
@@ -123,35 +110,43 @@ pub(super) fn execute_script_provider(
             duration_ms: u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX),
         };
     };
+    let script_rel = declared.script;
 
-    let arguments = match arguments_of_a_step(plugin, arguments) {
+    let refused = |reason: String| ActivityOutcome {
+        success: false,
+        output: None,
+        error: Some(reason),
+        duration_ms: u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX),
+    };
+    let mut arguments = match arguments_of_a_step(plugin, function, declared.arguments, arguments) {
         Ok(arguments) => arguments,
-        Err(refused) => {
-            return ActivityOutcome {
-                success: false,
-                output: None,
-                error: Some(refused.to_string()),
-                duration_ms: u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX),
-            };
-        }
+        Err(refused_argument) => return refused(refused_argument.to_string()),
     };
     let root = match copies.root_of(discovered) {
         Ok(root) => root,
-        Err(reason) => {
-            return ActivityOutcome {
-                success: false,
-                output: None,
-                error: Some(reason),
-                duration_ms: u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX),
-            };
-        }
+        Err(reason) => return refused(reason),
     };
+    let missing = tumult_plugin::programs::missing(declared.programs);
+    if !missing.is_empty() {
+        return refused(missing_programs(plugin, &missing));
+    }
+    let programs = match copies.programs_of(discovered, function, declared.programs) {
+        Ok(programs) => programs,
+        Err(reason) => return refused(reason),
+    };
+    match copies.run_folder_of(discovered) {
+        Ok(folder) => {
+            arguments.insert(RUN_DIR.to_string(), folder.display().to_string());
+        }
+        Err(reason) => return refused(reason),
+    }
     let script_path = root.join(script_rel);
 
-    let result = sync_await(execute_script_until(
+    let result = sync_await(execute_script_on(
         &script_path,
         &root,
         &arguments,
+        Some(&programs),
         timeout,
         fired(stop),
     ));
@@ -196,4 +191,14 @@ pub(super) fn execute_script_provider(
             duration_ms,
         },
     }
+}
+
+/// Why a step of `plugin` can not start: `missing`, the programs it needs,
+/// are not on the system path.
+pub(crate) fn missing_programs(plugin: &str, missing: &[String]) -> String {
+    format!(
+        "the plugin '{plugin}' needs these programs, which are not on the system path of \
+         Tumult: {}. Install them, or ask an admin to",
+        missing.join(", ")
+    )
 }

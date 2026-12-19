@@ -208,20 +208,26 @@ fn script_fault(
         ));
     };
     // Actions first, then probes, as the run looks them up.
-    let actions = found.manifest.actions.iter().map(|a| (&a.name, &a.script));
-    let probes = found.manifest.probes.iter().map(|p| (&p.name, &p.script));
-    let known: Vec<(&String, &std::path::PathBuf)> = actions.chain(probes).collect();
-    let Some((_, script)) = known.iter().find(|(name, _)| *name == function) else {
-        let names: Vec<&str> = known.iter().map(|(name, _)| name.as_str()).collect();
+    let Some(declared) = found.manifest.function(function) else {
+        let names: Vec<&str> = found
+            .manifest
+            .actions
+            .iter()
+            .map(|a| a.name.as_str())
+            .chain(found.manifest.probes.iter().map(|p| p.name.as_str()))
+            .collect();
         return Some(format!(
             "unknown action '{plugin}::{function}' (available: {})",
             names.join(", ")
         ));
     };
-    script_in_tree(found, script)
+    script_in_tree(found, declared.script)
         .and_then(|()| check_argument_names(arguments))
         .map_err(|refused| refused.to_string())
-        .and_then(|()| check_arguments(plugin, arguments).map_err(|refused| refused.to_string()))
+        .and_then(|()| {
+            check_arguments(plugin, function, declared.arguments, arguments)
+                .map_err(|refused| refused.to_string())
+        })
         .err()
         .map(|refused| format!("{plugin}::{function}: {refused}"))
 }

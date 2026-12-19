@@ -1,7 +1,7 @@
 //! No argument of an experiment names a program, a command or an image that
-//! a bundled plugin starts. The operator names them in the environment of
-//! Tumult. The bundled scripts are the real ones, and the tools they call
-//! are stand-ins.
+//! a bundled plugin starts. Each program is fixed in its script, and the
+//! operator names an image in the environment of Tumult. The bundled
+//! scripts are the real ones, and the tools they call are stand-ins.
 #![cfg(unix)]
 
 mod bench;
@@ -56,49 +56,15 @@ fn named(
     }
 }
 
-/// Every step of a bundled script plugin that starts what an argument names.
-fn steps_that_start_what_an_argument_names(bench: &Bench) -> Vec<Named> {
-    let program = bench.plant("planted");
-    bench.write("load.js", "");
-    for tool in ["broker-api-versions", "consumer-groups", "topics"] {
-        bench.plant(&format!("kafka/bin/kafka-{tool}.sh"));
-    }
-    let kafka = bench.text("kafka");
-    let kafka_dir = ("kafka_dir", "TUMULT_KAFKA_DIR");
-    let mut steps = vec![
-        named(
-            ("tumult-timewarp", "skew-clock"),
-            ("faketime_cmd", "TUMULT_FAKETIME_CMD"),
-            &program,
-            &[],
-        ),
-        named(
-            ("tumult-timewarp", "clock-offset"),
-            ("target_cmd", "TUMULT_TARGET_CMD"),
-            &program,
-            &[("target", "app")],
-        ),
-        named(
-            ("tumult-loadtest", "k6-start"),
-            ("k6_binary", "TUMULT_K6_BINARY"),
-            &program,
-            &[("k6_script", "load.js")],
-        ),
-        named(("tumult-kafka", "broker-count"), kafka_dir, &kafka, &[]),
-        named(("tumult-kafka", "under-replicated"), kafka_dir, &kafka, &[]),
-        named(
-            ("tumult-kafka", "consumer-lag"),
-            kafka_dir,
-            &kafka,
-            &[("consumer_group", "orders")],
-        ),
-        named(
-            ("tumult-pumba", "stress-container"),
-            ("stress_image", "TUMULT_STRESS_IMAGE"),
-            IMAGE,
-            &[("container", "app")],
-        ),
-    ];
+/// Every step of a bundled script plugin that starts an image an argument
+/// could name.
+fn steps_that_start_what_an_argument_names(_bench: &Bench) -> Vec<Named> {
+    let mut steps = vec![named(
+        ("tumult-pumba", "stress-container"),
+        ("stress_image", "TUMULT_STRESS_IMAGE"),
+        IMAGE,
+        &[("container", "app")],
+    )];
     steps.extend(PUMBA_ACTIONS.map(|action| {
         named(
             ("tumult-pumba", action),
@@ -109,6 +75,32 @@ fn steps_that_start_what_an_argument_names(bench: &Bench) -> Vec<Named> {
     }));
     steps
 }
+
+/// Steps whose program is fixed, the name of an argument or a variable
+/// that does not name it, and the other arguments of the step.
+const FIXED_PROGRAMS: [(&str, &str, &str, &[(&str, &str)]); 6] = [
+    ("tumult-timewarp", "skew-clock", "faketime_cmd", &[]),
+    (
+        "tumult-timewarp",
+        "clock-offset",
+        "target_cmd",
+        &[("target", "app")],
+    ),
+    (
+        "tumult-loadtest",
+        "k6-start",
+        "k6_binary",
+        &[("k6_script", "load.js")],
+    ),
+    ("tumult-kafka", "broker-count", "kafka_dir", &[]),
+    ("tumult-kafka", "under-replicated", "kafka_dir", &[]),
+    (
+        "tumult-kafka",
+        "consumer-lag",
+        "kafka_dir",
+        &[("consumer_group", "orders")],
+    ),
+];
 
 /// Whether the step started what `value` names, by what it left behind.
 fn started(bench: &Bench) -> bool {
@@ -144,7 +136,7 @@ fn an_argument_that_names_a_program_or_an_image_is_refused_and_starts_nothing() 
 }
 
 #[test]
-fn the_operator_names_the_program_or_the_image_in_the_environment() {
+fn the_operator_names_the_image_in_the_environment() {
     let mut bench = Bench::new();
     // The image of the operator is not a default of Tumult, so the admin
     // lists it in the tool policy.
@@ -166,40 +158,75 @@ fn the_operator_names_the_program_or_the_image_in_the_environment() {
 }
 
 #[test]
-fn the_name_of_the_argument_is_read_as_the_script_gets_it() {
+fn a_step_with_a_fixed_program_takes_no_argument_that_names_one() {
     let bench = Bench::new();
     let program = bench.plant("planted");
     bench.write("load.js", "");
-    // Each of these names becomes TUMULT_K6_BINARY: the last one has an i
-    // without its dot, whose capital is the plain I.
-    for name in ["K6_BINARY", "K6_Binary", "k6_b\u{131}nary"] {
-        let arguments = [("k6_script", "load.js"), (name, program.as_str())];
+    let mut holes = Vec::new();
+    for (plugin, function, argument, others) in FIXED_PROGRAMS {
+        let mut arguments = others.to_vec();
+        arguments.push((argument, &program));
 
-        let outcome = bench::script("tumult-loadtest", "k6-start", &arguments);
+        let outcome = bench::script(plugin, function, &arguments);
 
-        assert!(!bench.planted_ran(), "{name} named the program");
-        assert!(refused(&outcome, name, "TUMULT_K6_BINARY"), "{outcome:?}");
+        let error = outcome.error.as_deref().unwrap_or_default();
+        if bench.planted_ran() || !error.contains("takes no such argument") {
+            holes.push(format!("{plugin}::{function} {argument}: {outcome:?}"));
+        }
+    }
+    assert!(holes.is_empty(), "{}", holes.join("\n"));
+}
+
+#[test]
+fn a_variable_of_the_environment_names_no_program_of_a_step_either() {
+    let mut bench = Bench::new();
+    let program = bench.plant("planted");
+    bench.write("load.js", "");
+    for (plugin, function, argument, others) in FIXED_PROGRAMS {
+        let variable = format!("TUMULT_{}", argument.to_uppercase());
+        bench.env.set(&variable, &program);
+
+        let outcome = bench::script(plugin, function, others);
+
+        assert!(
+            !bench.planted_ran(),
+            "{plugin}::{function} ran {variable}: {outcome:?}"
+        );
+        bench.env.remove(&variable);
+    }
+}
+
+#[test]
+fn the_name_of_the_argument_is_read_as_the_script_gets_it() {
+    let bench = Bench::new();
+    // Each of these names becomes TUMULT_PUMBA_IMAGE: the last one has an
+    // i without its dot, whose capital is the plain I.
+    for name in ["PUMBA_IMAGE", "Pumba_Image", "pumba_\u{131}mage"] {
+        let arguments = [("container", "app"), (name, IMAGE)];
+
+        let outcome = bench::script("tumult-pumba", "netem-delay", &arguments);
+
+        assert!(!started(&bench), "{name} named the image");
+        assert!(refused(&outcome, name, "TUMULT_PUMBA_IMAGE"), "{outcome:?}");
     }
 }
 
 #[test]
 fn the_injected_values_of_an_experiment_set_no_operator_setting() {
     let bench = Bench::new();
-    let program = bench.plant("planted");
-    bench.write("load.js", "");
-    let injected = HashMap::from([("TUMULT_K6_BINARY".to_string(), program)]);
+    let injected = HashMap::from([("TUMULT_PUMBA_IMAGE".to_string(), IMAGE.to_string())]);
     let executor = bench::provided_only(injected);
 
     let outcome = bench::script_with(
         &executor,
-        "tumult-loadtest",
-        "k6-start",
-        &[("k6_script", "load.js")],
+        "tumult-pumba",
+        "netem-delay",
+        &[("container", "app")],
     );
 
-    assert!(!bench.planted_ran(), "the injected value named the program");
+    assert!(!started(&bench), "the injected value named the image");
     assert!(
-        refused(&outcome, "k6_binary", "TUMULT_K6_BINARY"),
+        refused(&outcome, "pumba_image", "TUMULT_PUMBA_IMAGE"),
         "{outcome:?}"
     );
 }
@@ -296,7 +323,7 @@ fn a_container_name_that_reads_as_an_option_starts_no_pumba() {
 
         let calls = bench.calls();
         let error = outcome.error.unwrap_or_default();
-        if !calls.is_empty() || !error.contains("TUMULT_CONTAINER") {
+        if !calls.is_empty() || !error.contains("invalid argument `container`") {
             started.push(format!("{action}: {calls:?} {error}"));
         }
     }

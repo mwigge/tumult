@@ -22,7 +22,8 @@ fn write_plugin(folder: &Path, word: &str) {
             "plugin.toon",
             "name: admin-plugin\nversion: 0.1.0\ndescription: A plugin of the admin\n\
              actions[1]:\n  - name: say\n    script: actions/say.sh\n    \
-             description: Print a word\nprobes[0]:\n"
+             description: Print a word\n    programs[3]: dirname,ln,touch\n    arguments[1]:\n      \
+             - name: marker\n        type: text\nprobes[0]:\n"
                 .to_string(),
         ),
         (

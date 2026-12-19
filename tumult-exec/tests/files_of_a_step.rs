@@ -20,14 +20,7 @@ type FileStep = (
     &'static [(&'static str, &'static str)],
 );
 
-const FILE_STEPS: [FileStep; 8] = [
-    (
-        "tumult-loadtest",
-        "k6-start",
-        "k6_pidfile",
-        "{}",
-        &[("k6_script", "load.js")],
-    ),
+const FILE_STEPS: [FileStep; 6] = [
     (
         "tumult-loadtest",
         "k6-start",
@@ -42,7 +35,6 @@ const FILE_STEPS: [FileStep; 8] = [
         "csv={}",
         &[("k6_script", "load.js")],
     ),
-    ("tumult-loadtest", "k6-stop", "k6_pidfile", "{}", &[]),
     ("tumult-loadtest", "k6-metrics", "k6_results", "{}", &[]),
     (
         "tumult-db-postgres",
@@ -119,8 +111,10 @@ fn short(bench: &Bench, value: &str) -> String {
     value.replace(&bench.text(""), "<temp>/")
 }
 
+/// The clock actions keep their files in the folder of the run: a folder
+/// that an experiment names is no argument of theirs.
 #[test]
-fn a_state_folder_outside_the_folder_for_files_is_refused_and_keeps_its_files() {
+fn a_state_folder_an_experiment_names_is_refused_and_keeps_its_files() {
     let bench = Bench::new();
     let theirs = [
         "theirs/timewarp.key",
@@ -142,9 +136,7 @@ fn a_state_folder_outside_the_folder_for_files_is_refused_and_keeps_its_files() 
         for file in theirs {
             bench.write(file, KEPT);
         }
-        // No worker: the step only opens its files.
-        let none = [("drain_workers", "0"), ("rng_workers", "0")];
-        let arguments = [none[0], none[1], ("tw_state_dir", folder.as_str())];
+        let arguments = [("tw_state_dir", folder.as_str())];
 
         let outcome = bench::script("tumult-timewarp", function, &arguments);
 
@@ -153,8 +145,10 @@ fn a_state_folder_outside_the_folder_for_files_is_refused_and_keeps_its_files() 
                 holes.push(format!("{function}: {file} is gone or changed"));
             }
         }
-        let why = not_refused(&outcome, "tw_state_dir");
-        holes.extend(why.map(|why| format!("{function}: {why}")));
+        let error = outcome.error.as_deref().unwrap_or_default();
+        if outcome.success || !error.contains("`tw_state_dir`") {
+            holes.push(format!("{function}: not refused: {error}"));
+        }
     }
     assert!(holes.is_empty(), "{}", holes.join("\n"));
 }
@@ -211,28 +205,73 @@ fn the_operator_names_the_folder_for_files() {
     }
 }
 
+/// The folders of the runs of the bench, in the private folders of the
+/// executors.
+fn run_folders(bench: &Bench) -> Vec<std::path::PathBuf> {
+    let mut found = Vec::new();
+    for private in std::fs::read_dir(bench.path("")).unwrap().flatten() {
+        let name = private.file_name().to_string_lossy().to_string();
+        if !name.starts_with("tumult-run-plugins-") {
+            continue;
+        }
+        for copy in std::fs::read_dir(private.path()).unwrap().flatten() {
+            let run = copy.path().join("run");
+            if run.is_dir() {
+                found.push(run);
+            }
+        }
+    }
+    found
+}
+
 #[test]
-fn k6_stop_removes_the_pid_file_of_k6_start() {
+fn k6_stop_removes_the_pid_file_that_k6_start_of_the_same_run_wrote() {
     let bench = Bench::new();
     bench.write("load.js", "");
-    let pidfile = ("k6_pidfile", "load.pid");
+    let executor = bench::provided_only(std::collections::HashMap::new());
 
-    let start = bench::script(
+    let start = bench::script_with(
+        &executor,
         "tumult-loadtest",
         "k6-start",
-        &[("k6_script", "load.js"), pidfile],
+        &[("k6_script", "load.js")],
     );
-    let written = bench.path(".tumult/files/load.pid").exists();
-    let stop = bench::script("tumult-loadtest", "k6-stop", &[pidfile]);
+    let [run] = run_folders(&bench)
+        .try_into()
+        .expect("one folder of the run");
+    let written = run.join("k6.pid").exists();
+    let stop = bench::script_with(&executor, "tumult-loadtest", "k6-stop", &[]);
 
     assert!(start.success && written, "{start:?}");
     assert!(stop.success, "{stop:?}");
-    assert!(!bench.path(".tumult/files/load.pid").exists(), "{stop:?}");
+    assert!(!run.join("k6.pid").exists(), "{stop:?}");
+    drop(executor);
+    assert!(!run.exists(), "the folder of the run stays after the run");
+}
+
+#[test]
+fn k6_stop_takes_no_pid_file_from_an_experiment() {
+    let bench = Bench::new();
+    let file = bench.write(".tumult/files/other.pid", "1\n");
+
+    let outcome = bench::script("tumult-loadtest", "k6-stop", &[("k6_pidfile", "other.pid")]);
+
+    assert!(!outcome.success, "{outcome:?}");
+    let error = outcome.error.unwrap_or_default();
+    assert!(error.contains("takes no argument"), "{error}");
+    assert_eq!(std::fs::read_to_string(file).unwrap(), "1\n");
 }
 
 #[test]
 fn k6_stop_keeps_a_pid_file_that_k6_start_did_not_write() {
     let bench = Bench::new();
+    let executor = bench::provided_only(std::collections::HashMap::new());
+    // The first stop makes the folder of the run, with nothing to stop.
+    let first = bench::script_with(&executor, "tumult-loadtest", "k6-stop", &[]);
+    assert!(first.success, "{first:?}");
+    let [run] = run_folders(&bench)
+        .try_into()
+        .expect("one folder of the run");
     // A text, the id of a process that is gone, and one that is no k6.
     let mut other = std::process::Command::new("sleep")
         .arg("20")
@@ -240,9 +279,10 @@ fn k6_stop_keeps_a_pid_file_that_k6_start_did_not_write() {
         .unwrap();
     let ours = other.id().to_string();
     for text in ["not a process id\n", "4194304999\n", &ours, ""] {
-        let file = bench.write(".tumult/files/other.pid", text);
+        let file = run.join("k6.pid");
+        std::fs::write(&file, text).unwrap();
 
-        let outcome = bench::script("tumult-loadtest", "k6-stop", &[("k6_pidfile", "other.pid")]);
+        let outcome = bench::script_with(&executor, "tumult-loadtest", "k6-stop", &[]);
 
         assert_eq!(
             std::fs::read_to_string(&file).ok().as_deref(),
