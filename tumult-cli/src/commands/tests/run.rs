@@ -455,7 +455,7 @@ fn discover_labels_script_and_native_kinds() {
 
     let output = render_discover(None, &registry, native_registry()).unwrap();
 
-    assert!(output.contains("(1 script, 5 native)"));
+    assert!(output.contains("(1 script, 7 native)"));
     assert!(output.contains("tumult-kafka (script)"));
     assert!(output.contains("tumult-kafka::broker-kill"));
 }
@@ -592,11 +592,12 @@ fn discover_of_an_unknown_plugin_lists_the_known_names() {
 
     let message = err.to_string();
     assert!(
-        message.starts_with("plugin 'tumult-db' not found. Discovered 6 plugin(s): "),
+        message.starts_with("plugin 'tumult-db' not found. Discovered 8 plugin(s): "),
         "{message}"
     );
     assert!(
-        message.contains("tumult-cloud, tumult-example, tumult-kubernetes"),
+        message
+            .contains("tumult-cloud, tumult-example, tumult-hold, tumult-http, tumult-kubernetes"),
         "{message}"
     );
 }

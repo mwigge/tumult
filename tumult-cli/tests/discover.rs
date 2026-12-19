@@ -193,7 +193,7 @@ fn an_unknown_plugin_name_gets_the_list_of_known_names() {
     let error = stderr(&output);
     assert!(error.contains("plugin 'tumult-db' not found"), "{error}");
     assert!(
-        error.contains("tumult-cloud, tumult-example, tumult-kubernetes"),
+        error.contains("tumult-cloud, tumult-example, tumult-hold, tumult-http, tumult-kubernetes"),
         "{error}"
     );
 }
