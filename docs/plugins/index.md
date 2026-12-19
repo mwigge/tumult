@@ -123,6 +123,18 @@ runs. Tumult reads no other folder: not `./plugins/`, not
 `~/.tumult/plugins/`, and not `TUMULT_PLUGIN_PATH`. Each run copies the
 plugins it uses to a private folder and runs the steps from that copy.
 
+Some rules for a folder of your own:
+
+- Only you (or root) may change it. `allow-plugin` and each run refuse a
+  folder, a file in it or a folder above it that the group or others may
+  write, or that another user owns.
+- It holds everything its scripts load, such as its own `lib` folder. The
+  shared `lib` of the bundled plugins is not there.
+- When two allowed folders hold a plugin of the same name, the first in
+  the tool policy runs and a warning names the other.
+- The daemon and MCP name a plugin of your own by its name and digest to
+  their callers. The folder is in the log of the service only.
+
 Native plugins are always there. `tumult discover` lists both kinds:
 
 ```bash
