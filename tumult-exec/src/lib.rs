@@ -45,7 +45,7 @@ pub use native::registry as native_registry;
 /// Supports Process, Script, and Native (Rust) providers. Script plugins
 /// are those the tool policy lets a step run, read once per executor; each
 /// runs from the private copy of the run via
-/// `tumult_plugin::executor::execute_script_until`; native plugins dispatch
+/// `tumult_plugin::executor::execute_script_on`; native plugins dispatch
 /// through the `tumult_plugin::native::NativeExecutorRegistry` composition
 /// root in the native executor, via async execution on the Tokio runtime.
 ///

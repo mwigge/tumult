@@ -146,7 +146,7 @@ pub(super) fn execute_script_provider(
         &script_path,
         &root,
         &arguments,
-        Some(&programs),
+        &programs,
         timeout,
         fired(stop),
     ));
