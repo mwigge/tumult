@@ -189,6 +189,28 @@ async fn a_service_refuses_an_http_step_to_loopback_at_the_step() {
     assert!(server.requests().is_empty());
 }
 
+/// A name passes the judge before the connect; the addresses it resolves
+/// to are judged under the rules of the seat. `localhost` resolves on this
+/// host and never leaves it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_service_refuses_a_name_that_resolves_to_loopback_at_the_connect() {
+    let server = HttpStub::start(|_| Reply::text(200, "ok"));
+    let step = native(
+        HTTP_PLUGIN,
+        "check",
+        serde_json::json!({"url": format!("http://localhost:{}/", server.port())}),
+    );
+
+    let outcome = executor(service()).execute(&step);
+
+    let error = outcome.error.expect("refused");
+    assert!(
+        error.contains(&HttpRule::LocalAddress.to_string()),
+        "{error}"
+    );
+    assert!(server.requests().is_empty());
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_wait_until_stops_when_its_step_is_stopped() {
     let server = HttpStub::start(|_| Reply::text(503, "down"));
