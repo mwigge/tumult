@@ -646,3 +646,24 @@ rollbacks[1]:
 "#
     .to_string()
 }
+
+#[test]
+fn the_plugin_catalog_of_the_agent_names_each_bundled_plugin_with_its_steps() {
+    let catalog = crate::report::plugin_catalog();
+
+    for plugin in tumult_plugin::discovery::bundled().plugins {
+        let manifest = &plugin.manifest;
+        assert!(
+            catalog.contains(&format!("plugin: {}\n", manifest.name)),
+            "{catalog}"
+        );
+        for action in &manifest.actions {
+            assert!(
+                catalog.contains(&format!("    - {}: {}\n", action.name, action.description)),
+                "{catalog}"
+            );
+        }
+    }
+    assert!(catalog.contains("  actions:\n"), "{catalog}");
+    assert!(catalog.contains("  probes:\n"), "{catalog}");
+}

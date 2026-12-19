@@ -262,6 +262,25 @@ fn a_native_action_is_a_tool_tumult_provides() {
 }
 
 #[test]
+fn the_admin_plugin_folders_are_each_allow_plugins_entry_with_its_digest() {
+    let policy = policy(&format!(
+        "allow_plugins[2]:\n  - folder: /srv/a\n    tree_sha256: {}\n  - folder: /srv/b\n    \
+         tree_sha256: {}\n",
+        "ab".repeat(32),
+        "cd".repeat(32)
+    ));
+
+    assert_eq!(
+        policy.admin_plugin_folders(),
+        [
+            (PathBuf::from("/srv/a"), "ab".repeat(32)),
+            (PathBuf::from("/srv/b"), "cd".repeat(32)),
+        ]
+    );
+    assert_eq!(ToolPolicy::without_file().admin_plugin_folders(), []);
+}
+
+#[test]
 fn a_script_plugin_runs_if_it_is_bundled_or_in_an_allowed_folder_only() {
     let own = PathBuf::from("/srv/tumult/plugins/theirs");
     let policy = policy(&format!(

@@ -243,3 +243,20 @@ fn scaffold_carries_target_and_rollback_where_applicable() {
     assert_eq!(parsed.rollbacks.len(), 1);
     assert_eq!(parsed.rollbacks[0].name, "reset-tc");
 }
+
+#[test]
+fn the_catalog_of_a_process_holds_the_bundled_plugins() {
+    let catalog = tumult_authoring::build_catalog();
+
+    assert_eq!(catalog, catalog_from_plugins(&shipped_plugins()));
+    assert!(
+        catalog
+            .plugins
+            .iter()
+            .any(|plugin| plugin.name == "tumult-process"
+                && plugin.origin == "bundled"
+                && plugin.tree_sha256.len() == 64),
+        "{:?}",
+        catalog.plugins
+    );
+}

@@ -351,3 +351,40 @@ fn the_private_folder_is_gone_after_a_run_a_failed_run_and_a_refused_run() {
         assert_eq!(private_folders(&temp), Vec::<PathBuf>::new(), "{what}");
     }
 }
+
+/// The listings of a process read the admin folders of its tool policy
+/// each time they list, so a plugin changed after it was allowed is left
+/// out with the reason.
+#[test]
+fn the_listings_read_the_admin_folders_of_the_tool_policy_each_time() {
+    let (dir, _temp, _env) = own_temp();
+    let folder = dir.path().join("admin-plugin");
+    write_plugin(&folder, "first");
+    let policy = dir.path().join("tools.toon");
+    let file = tumult_core::tool_policy::PolicyFile {
+        allow_plugins: vec![policy::plugin_entry(&folder)],
+        ..tumult_core::tool_policy::PolicyFile::default()
+    };
+    std::fs::write(&policy, file.to_toon().unwrap()).unwrap();
+
+    tumult_exec::list_plugins_under(tumult_core::tool_policy::Reader::Service {
+        operator: Some(policy),
+    });
+    let before = tumult_plugin::discovery::listed();
+    write_plugin(&folder, "second");
+    let after = tumult_plugin::discovery::listed();
+    tumult_plugin::discovery::set_listed_admin_folders(Vec::new());
+
+    assert!(
+        before.find("admin-plugin").is_some(),
+        "{:?}",
+        before.warnings
+    );
+    assert!(after.find("admin-plugin").is_none());
+    assert_eq!(after.refused.len(), 1, "{:?}", after.refused);
+    assert!(
+        after.warnings[0].starts_with("the plugin 'admin-plugin' in the admin folder "),
+        "{:?}",
+        after.warnings
+    );
+}

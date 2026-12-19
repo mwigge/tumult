@@ -160,3 +160,63 @@ fn a_file_is_found_from_the_folder_of_the_plugin_and_never_above_it() {
     assert!(tree.file(Path::new("../lib/validate.sh")).is_none());
     assert!(tree.file(Path::new("/plug/actions/run.sh")).is_none());
 }
+
+#[cfg(unix)]
+#[test]
+fn a_file_that_became_a_link_after_the_folder_was_read_is_refused() {
+    let dir = TempDir::new().unwrap();
+    std::fs::write(dir.path().join("real.sh"), "echo real\n").unwrap();
+    let swapped = dir.path().join("swapped.sh");
+    std::os::unix::fs::symlink(dir.path().join("real.sh"), &swapped).unwrap();
+
+    let refused = super::read_file(dir.path(), &swapped, "swapped.sh".into()).unwrap_err();
+
+    assert_eq!(
+        refused,
+        TreeError::Link {
+            tree: dir.path().to_path_buf(),
+            at: swapped,
+        }
+    );
+}
+
+#[test]
+fn a_file_that_is_gone_after_the_folder_was_read_is_unreadable_and_not_a_link() {
+    let dir = TempDir::new().unwrap();
+    let gone = dir.path().join("gone.sh");
+
+    let refused = super::read_file(dir.path(), &gone, "gone.sh".into()).unwrap_err();
+
+    assert!(
+        matches!(refused, TreeError::Unreadable { ref at, .. } if *at == gone),
+        "{refused}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_file_that_became_a_fifo_after_the_folder_was_read_is_refused_without_waiting() {
+    let dir = TempDir::new().unwrap();
+    let fifo = dir.path().join("swapped.sh");
+    let name = std::ffi::CString::new(fifo.to_str().unwrap()).unwrap();
+    // SAFETY: mkfifo reads a valid C string and makes a FIFO in a temp dir.
+    assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
+
+    // An open that waits for a writer never ends: the test fails after a
+    // bounded wait instead.
+    let (top, at) = (dir.path().to_path_buf(), fifo.clone());
+    let (send, read) = std::sync::mpsc::channel();
+    std::thread::spawn(move || send.send(super::read_file(&top, &at, "swapped.sh".into())));
+    let refused = read
+        .recv_timeout(std::time::Duration::from_secs(10))
+        .expect("the read waited on the FIFO")
+        .unwrap_err();
+
+    assert_eq!(
+        refused,
+        TreeError::Special {
+            tree: dir.path().to_path_buf(),
+            at: fifo,
+        }
+    );
+}

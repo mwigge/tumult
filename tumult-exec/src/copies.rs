@@ -76,18 +76,9 @@ impl Copies {
             .as_ref()
             .map(|folder| folder.path().join(self.made.len().to_string()))
             .ok_or_else(|| std::io::Error::other("no private folder"))?;
-        make_private(&folder)?;
         let root = plugin.tree.write_into(&folder)?;
         Ok((folder, root))
     }
-}
-
-/// Make the folder `folder` for its owner only.
-fn make_private(folder: &Path) -> std::io::Result<()> {
-    let mut builder = std::fs::DirBuilder::new();
-    #[cfg(unix)]
-    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
-    builder.create(folder)
 }
 
 /// Read the copy of `plugin` in `tree` again and check its digest.

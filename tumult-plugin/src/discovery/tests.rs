@@ -248,3 +248,20 @@ fn no_folder_of_the_working_folder_the_home_folder_or_the_variable_is_read() {
         )
     );
 }
+
+#[test]
+fn text_of_gives_a_file_of_the_tree_as_it_was_read() {
+    let dir = TempDir::new().unwrap();
+    let folder = dir.path().join("mine");
+    write_plugin(&folder, "mine");
+    fs::write(folder.join("actions/binary.bin"), [0xff, 0xfe]).unwrap();
+    let plugin = admin_plugin(&folder, &crate::tree::folder_digest(&folder).unwrap()).unwrap();
+    fs::write(folder.join("actions/act.sh"), "echo changed\n").unwrap();
+
+    assert_eq!(
+        plugin.text_of(Path::new("actions/act.sh")),
+        Some("echo acted\n")
+    );
+    assert_eq!(plugin.text_of(Path::new("actions/none.sh")), None);
+    assert_eq!(plugin.text_of(Path::new("actions/binary.bin")), None);
+}

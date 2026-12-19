@@ -299,19 +299,14 @@ fn is_executable(metadata: &std::fs::Metadata) -> bool {
 /// Make each folder from `top` down to `folder` that is not there, for
 /// its owner only.
 fn make_private_folders(top: &Path, folder: &Path) -> std::io::Result<()> {
-    let Ok(below) = folder.strip_prefix(top) else {
+    if folder.strip_prefix(top).is_err() {
         return Err(std::io::Error::other("a file of the tree is outside it"));
-    };
-    let mut at = top.to_path_buf();
-    for part in below.components() {
-        at.push(part);
-        match std::fs::create_dir(&at) {
-            Ok(()) => set_mode(&at, 0o700)?,
-            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
-            Err(error) => return Err(error),
-        }
     }
-    Ok(())
+    let mut builder = std::fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    builder.create(folder)
 }
 
 /// Write `bytes` to the new file `path`, then take away the right to
@@ -325,20 +320,23 @@ fn write_read_only(path: &Path, bytes: &[u8], executable: bool) -> std::io::Resu
     let mut file = options.open(path)?;
     file.write_all(bytes)?;
     file.sync_all()?;
-    set_mode(path, if executable { 0o500 } else { 0o400 })
+    make_read_only(path, executable)
 }
 
-/// Set the mode of `path`. Windows has no modes: the file is read-only.
-fn set_mode(path: &Path, mode: u32) -> std::io::Result<()> {
+/// Let the owner read the file `path`, and run it when `executable`, and
+/// let no one else use it. Windows has no modes: the file is read-only.
+fn make_read_only(path: &Path, executable: bool) -> std::io::Result<()> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt as _;
+        let mode = if executable { 0o500 } else { 0o400 };
         std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode))
     }
     #[cfg(not(unix))]
     {
+        let _ = executable;
         let mut permissions = std::fs::metadata(path)?.permissions();
-        permissions.set_readonly(mode & 0o200 == 0);
+        permissions.set_readonly(true);
         std::fs::set_permissions(path, permissions)
     }
 }

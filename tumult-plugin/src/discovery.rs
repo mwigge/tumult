@@ -89,13 +89,6 @@ impl DiscoveryReport {
         self.plugins.into_iter().map(|p| p.manifest).collect()
     }
 
-    /// Add the plugins, warnings and refusals of `other` after these.
-    pub fn extend(&mut self, other: Self) {
-        self.plugins.extend(other.plugins);
-        self.warnings.extend(other.warnings);
-        self.refused.extend(other.refused);
-    }
-
     /// The plugin named `name`.
     #[must_use]
     pub fn find(&self, name: &str) -> Option<&DiscoveredPlugin> {
