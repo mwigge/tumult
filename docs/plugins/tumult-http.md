@@ -37,12 +37,12 @@ flowchart LR
 |---|---|---|---|
 | `url` | text, required | An `http` or `https` URL, without a user or password | `http://shop.test/health` |
 | `method` | text | `GET`, `HEAD`, `POST`, `PUT`, `PATCH`, `DELETE` or `OPTIONS`. `check` uses `GET`, `send` uses `POST` | `PUT` |
-| `headers` | object of text | Request headers, name to value. Not `Host`, `Content-Length`, `Transfer-Encoding`, `Connection`, `Upgrade`, `TE`, `Trailer`, `Keep-Alive` or a `Proxy-` header: the client sets those | `authorization: "Bearer ${secrets.api.key}"` |
+| `headers` | object of text | Request headers, name to value. A name is an HTTP token: letters, digits and a few signs such as `-` and `_`. Not `Host`, `Content-Length`, `Transfer-Encoding`, `Connection`, `Upgrade`, `TE`, `Trailer`, `Keep-Alive` or a `Proxy-` header: the client sets those | `authorization: "Bearer ${secrets.api.key}"` |
 | `body` | text | The request body as text | `reset` |
 | `json` | any JSON value | The request body as JSON. It sets `content-type: application/json`. Not with `body` | `delay_ms: 300` |
 | `expect_status` | number, text or list | The status that passes. Default `"2xx"` | `[200, 404]` |
 | `body_contains` | text | The body must hold this text | `ready` |
-| `body_regex` | text | The body must match this regular expression | `"version\":\"3\\."` |
+| `body_regex` | text | The first 8 KiB of the body must match this regular expression. At most 1024 bytes, and at most 4096 bytes compiled | `"version\":\"3\\."` |
 | `json_pointer` | text | A JSON pointer into the body. Goes with `json_equals` | `/status` |
 | `json_equals` | any JSON value | The value at `json_pointer` must equal this | `up` |
 | `response_headers` | list of text | The response headers the output shows. No other header is shown | `[x-version]` |
@@ -72,8 +72,19 @@ name of an argument: the tool policy refuses such a step before the run.
 
 The output is one JSON object: the host and port, the status, the time in
 milliseconds, and at most 4096 bytes of the body. Tumult reads at most
-1 MiB of a body; the body rules judge that part, within `timeout_s` of
-`check` and `send` and within `deadline_s` of `wait_until`.
+1 MiB of a body; `body_contains` and `json_pointer` judge that part, and
+`body_regex` its first 8 KiB. The rules end within `timeout_s` of `check`
+and `send` and within `deadline_s` of `wait_until`.
+
+| Body rule | What it reads | Why its time is bounded |
+|---|---|---|
+| `body_contains` | Up to 1 MiB | A text search takes time in step with the body |
+| `json_pointer` | Up to 1 MiB | A JSON parse takes time in step with the body, at most 128 levels deep |
+| `body_regex` | Up to 8 KiB | A match takes time in step with the body times the compiled pattern, and both are capped. The worst pattern takes well under a second |
+
+The tool policy refuses a `body_regex` over its limits before the run,
+and a header name that is not valid. A `body_regex` with a placeholder is
+judged when the step runs.
 `body_truncated` says whether the body was cut. `wait_until` adds
 `attempts`.
 
@@ -184,8 +195,10 @@ it judged. One refused address refuses the request.
 | Loopback, unspecified, site-local | `127.0.0.0/8`, `::1`, `0.0.0.0/8`, `::`, `fec0::/10` |
 
 An address in any form counts as that address: decimal, hex, octal, or
-an IPv6 address that holds an IPv4 address (mapped, compatible, NAT64,
-6to4 and the two addresses of Teredo). Private ranges such as `10.0.0.0/8`
+an IPv6 address that holds an IPv4 address (mapped, compatible, SIIT,
+NAT64 at `64:ff9b::/96` and `64:ff9b:1::/48`, 6to4 and the two addresses
+of Teredo). An operator's own NAT64 prefix can not be recognised: an address under
+it is judged as the IPv6 address it is. Private ranges such as `10.0.0.0/8`
 and `fc00::/7` have no rule of their own. Tumult knows which steps carry a
 secret from where each value of the run comes from, not by a search for
 the value.
