@@ -2,6 +2,9 @@
 
 use std::path::PathBuf;
 
+// Each variant names its subcommand: `allow-step`, `allow-host` and
+// `allow-plugin` share the prefix the user types.
+#[allow(clippy::enum_variant_names)]
 #[derive(clap::Subcommand, Debug)]
 pub(crate) enum ToolsAction {
     /// Allow one exact process step of an experiment in the tool policy
