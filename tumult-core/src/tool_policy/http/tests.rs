@@ -114,6 +114,7 @@ fn a_request_with_a_server_value_goes_only_to_a_listed_host() {
     for url in [
         "http://lab.test/",
         "http://xlab.test/",
+        "http://ablab.test/",
         "https://pay.test/",
         "http://other.test/",
         "http://api.test.evil.example/",
@@ -125,6 +126,8 @@ fn a_request_with_a_server_value_goes_only_to_a_listed_host() {
             "{url}"
         );
     }
+    // An empty label before the suffix is no name under it.
+    assert_ne!(judged(&listed, "http://.lab.test/", true), Ok(()));
 }
 
 #[test]

@@ -132,7 +132,8 @@ impl HostPattern {
         match (&self.host, host) {
             (Host::Domain(own), Host::Domain(name)) if self.wildcard => name
                 .strip_suffix(own.as_str())
-                .is_some_and(|head| head.len() > 1 && head.ends_with('.')),
+                .and_then(|head| head.strip_suffix('.'))
+                .is_some_and(|label| !label.is_empty()),
             _ => !self.wildcard && self.host == *host,
         }
     }
