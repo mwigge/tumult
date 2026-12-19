@@ -54,6 +54,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - scripts: `check-doc-density.py` reports a docs page with no diagram, no table, or more than 300 words of prose with no picture, table or code.
 - Docs: the SQL analytics guide is rebuilt around worked queries, each with the rows it returns on a lake of seven small runs.
 - The kept catalog of a fresh lake (`tumult-lake/tests/golden/catalog.txt`) lists the columns of each view.
+- Docs: the Krönika pages reference is split into one page for each area of the app: shared parts, evidence, recovery, runs, manual records, telemetry, reports and admin. The old address keeps an index with a table of every page of the app (route, what it answers, who may open it) and the old anchors. Each page has a data model and a parts table that names the endpoint and the lake table of each part.
+- CI: `scripts/check-kronika-pages.py` reads the split pages. It also fails when a route of the app is missing from the index table, when an indexed route has no section, when the role in the index differs from the route table of the daemon, and when a parts table names an endpoint that the page does not call.
+- Docs: the incident file, read the evidence, Star Map, how a run works and logging pages open with a data model, put their main things in tables, and work through real examples.
 
 ### Fixed
 

@@ -1,0 +1,326 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "The incident file and where it goes",
+    "output": "model-incident-file.html",
+    "quality_profile": "showcase",
+    "locale": "en",
+    "repository": {
+      "url": "https://github.com/mwigge/tumult",
+      "revision": "38c7a50d26b477e5620facf94c294efcf055f624"
+    },
+    "legend": {
+      "entries": {
+        "backend": {
+          "label": "Tumult code"
+        },
+        "cloud": {
+          "label": "File or outside source"
+        },
+        "database": {
+          "label": "Lake table"
+        },
+        "frontend": {
+          "label": "Page or API"
+        },
+        "messagebus": {
+          "label": "Background job"
+        }
+      }
+    }
+  },
+  "components": [
+    {
+      "id": "fi",
+      "type": "cloud",
+      "label": "Report to FI",
+      "sublabel": "DORA schemas version 2",
+      "pos": [
+        40,
+        40
+      ],
+      "size": [
+        230,
+        64
+      ],
+      "sources": [
+        {
+          "path": "tumult-core/src/compliance/incidents/adapters/fi_se.rs",
+          "line": 153,
+          "end_line": 153
+        }
+      ]
+    },
+    {
+      "id": "cssf",
+      "type": "cloud",
+      "label": "Report to the CSSF",
+      "sublabel": "DICTIR v1.0.0",
+      "pos": [
+        40,
+        180
+      ],
+      "size": [
+        230,
+        64
+      ],
+      "sources": [
+        {
+          "path": "tumult-core/src/compliance/incidents/adapters/cssf.rs",
+          "line": 243,
+          "end_line": 243
+        }
+      ]
+    },
+    {
+      "id": "file",
+      "type": "cloud",
+      "label": "tumult.incidents/v1",
+      "sublabel": "format, lei, period",
+      "pos": [
+        310,
+        40
+      ],
+      "size": [
+        230,
+        64
+      ],
+      "sources": [
+        {
+          "path": "docs/schemas/tumult.incidents.v1.schema.json",
+          "line": 1,
+          "end_line": 12
+        }
+      ]
+    },
+    {
+      "id": "inc",
+      "type": "cloud",
+      "label": "incident",
+      "sublabel": "reports and a tumult block",
+      "pos": [
+        580,
+        40
+      ],
+      "size": [
+        230,
+        64
+      ],
+      "sources": [
+        {
+          "path": "docs/schemas/tumult.incidents.v1.schema.json",
+          "line": 13,
+          "end_line": 30
+        }
+      ]
+    },
+    {
+      "id": "rep",
+      "type": "cloud",
+      "label": "report",
+      "sublabel": "its fields, records, sent",
+      "pos": [
+        850,
+        40
+      ],
+      "size": [
+        230,
+        64
+      ],
+      "sources": [
+        {
+          "path": "docs/schemas/tumult.incidents.v1.schema.json",
+          "line": 667,
+          "end_line": 715
+        }
+      ]
+    },
+    {
+      "id": "links",
+      "type": "cloud",
+      "label": "tumult block",
+      "sublabel": "functions, services, tests",
+      "pos": [
+        580,
+        180
+      ],
+      "size": [
+        230,
+        64
+      ],
+      "sources": [
+        {
+          "path": "docs/schemas/tumult.incidents.v1.schema.json",
+          "line": 716,
+          "end_line": 740
+        }
+      ]
+    },
+    {
+      "id": "parse",
+      "type": "backend",
+      "label": "Parser",
+      "sublabel": "checks every file",
+      "pos": [
+        310,
+        320
+      ],
+      "size": [
+        230,
+        64
+      ],
+      "sources": [
+        {
+          "path": "tumult-core/src/compliance/incidents/mod.rs",
+          "line": 199,
+          "end_line": 199
+        }
+      ]
+    },
+    {
+      "id": "api",
+      "type": "frontend",
+      "label": "POST /api/incidents/import",
+      "sublabel": "tumult incident import",
+      "pos": [
+        580,
+        320
+      ],
+      "size": [
+        230,
+        64
+      ],
+      "sources": [
+        {
+          "path": "tumult-api/src/handlers/incidents.rs",
+          "line": 459,
+          "end_line": 459
+        }
+      ]
+    },
+    {
+      "id": "imp",
+      "type": "database",
+      "label": "incident_imports",
+      "sublabel": "one file",
+      "pos": [
+        310,
+        460
+      ],
+      "size": [
+        230,
+        64
+      ],
+      "sources": [
+        {
+          "path": "tumult-lake/migrations/V30__incidents.sql",
+          "line": 8,
+          "end_line": 8
+        }
+      ]
+    },
+    {
+      "id": "ver",
+      "type": "database",
+      "label": "incident_versions",
+      "sublabel": "one report",
+      "pos": [
+        580,
+        460
+      ],
+      "size": [
+        230,
+        64
+      ],
+      "sources": [
+        {
+          "path": "tumult-lake/migrations/V30__incidents.sql",
+          "line": 20,
+          "end_line": 20
+        }
+      ]
+    },
+    {
+      "id": "lnk",
+      "type": "database",
+      "label": "incident_links",
+      "sublabel": "one link",
+      "pos": [
+        850,
+        460
+      ],
+      "size": [
+        230,
+        64
+      ],
+      "sources": [
+        {
+          "path": "tumult-lake/migrations/V30__incidents.sql",
+          "line": 34,
+          "end_line": 34
+        }
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "id": "fi-file",
+      "from": "fi",
+      "to": "file",
+      "label": "adapter",
+      "variant": "emphasis"
+    },
+    {
+      "id": "cssf-file",
+      "from": "cssf",
+      "to": "file",
+      "label": "adapter",
+      "variant": "emphasis"
+    },
+    {
+      "id": "file-inc",
+      "from": "file",
+      "to": "inc",
+      "label": "holds"
+    },
+    {
+      "id": "inc-rep",
+      "from": "inc",
+      "to": "rep",
+      "label": "holds"
+    },
+    {
+      "id": "inc-links",
+      "from": "inc",
+      "to": "links",
+      "label": "holds"
+    },
+    {
+      "id": "file-parse",
+      "from": "file",
+      "to": "parse"
+    },
+    {
+      "id": "parse-api",
+      "from": "parse",
+      "to": "api",
+      "variant": "emphasis"
+    },
+    {
+      "id": "api-imp",
+      "from": "api",
+      "to": "imp"
+    },
+    {
+      "id": "api-ver",
+      "from": "api",
+      "to": "ver"
+    },
+    {
+      "id": "api-lnk",
+      "from": "api",
+      "to": "lnk"
+    }
+  ]
+}

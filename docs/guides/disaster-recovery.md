@@ -140,7 +140,7 @@ next test.
 A run that saw no outage, or a record with the outcome `inconclusive`, is
 not the last test. Example: last test on 1 March, no plan: due 365 days
 later, `due` 30 days before that. See also
-[Findings about recovery](../reference/kronika-pages.md#findings-about-recovery).
+[Findings about recovery](../reference/kronika-evidence.md#findings-about-recovery).
 
 ## Exercises run by hand
 
@@ -193,7 +193,7 @@ of its PDF.
 tumultd report --template dr-test --target config-service --out config-service.pdf
 ```
 
-More in [Reports](../reference/kronika-pages.md#reports).
+More in [Reports](../reference/kronika-reports.md#reports).
 
 ## Plan scenarios of RTS 2024/1774
 
