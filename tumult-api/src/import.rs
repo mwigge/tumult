@@ -50,7 +50,7 @@ pub async fn import_journal(
             .into());
     };
     let experiment_id = req.journal.experiment_id.clone();
-    let journal = req.journal;
+    let journal = stored_journal(req.journal);
     let experiment = req.experiment;
 
     // The `Batch::Exec` closure itself always "succeeds" so the channel ack
@@ -80,5 +80,51 @@ pub async fn import_journal(
         }
         Some(Err(e)) => Err(internal(e.to_string())),
         None => Err(internal("journal import did not run".into())),
+    }
+}
+
+/// The journal as the daemon takes it. A journal of the CLI names the
+/// admin folder of a plugin on the host it ran on; the daemon keeps the
+/// kind of origin and the digest, not the folder, so no reader of the
+/// daemon gets a path of that host. A journal of any version loads.
+fn stored_journal(mut journal: Journal) -> Journal {
+    const ADMIN: &str = "admin folder";
+    let plugins = journal
+        .tool_policy
+        .iter_mut()
+        .flat_map(|policy| policy.plugins.iter_mut());
+    for plugin in plugins {
+        if plugin.origin.starts_with(ADMIN) {
+            plugin.origin = ADMIN.to_string();
+        }
+    }
+    journal
+}
+
+#[cfg(test)]
+mod tests {
+    use tumult_core::tool_policy::{PluginRecord, ToolPolicyRecord};
+    /// A journal of the CLI names the admin folder of a plugin; the import
+    /// keeps the plugin, its kind of origin and its digest, not the folder.
+    #[test]
+    fn an_imported_journal_keeps_no_folder_of_the_host_it_ran_on() {
+        let record = |origin: &str| PluginRecord {
+            name: "acme".into(),
+            origin: origin.into(),
+            tree_sha256: "ab".repeat(32),
+        };
+        let mut journal = tumult_lake::duckdb_store::sample_journal(
+            "imported",
+            tumult_core::types::ExperimentStatus::Completed,
+        );
+        journal.tool_policy = Some(ToolPolicyRecord {
+            plugins: vec![record("admin folder /srv/plugins/acme"), record("bundled")],
+            ..ToolPolicyRecord::default()
+        });
+
+        let stored = super::stored_journal(journal);
+
+        let plugins = stored.tool_policy.unwrap().plugins;
+        assert_eq!(plugins, [record("admin folder"), record("bundled")]);
     }
 }
