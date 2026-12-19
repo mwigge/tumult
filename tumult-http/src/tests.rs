@@ -1109,3 +1109,30 @@ fn a_body_rule_past_the_timeout_ends_the_step_at_its_timeout() {
     }
     assert!(said_by_the_step, "the timeout of the step never ended it");
 }
+
+/// `body_regex` sees the first 64 KiB of the body and no more; the other
+/// rules see all that is read.
+#[tokio::test]
+async fn a_body_regex_sees_the_first_64_kib_of_the_body() {
+    let window = tumult_core::tool_policy::BODY_REGEX_WINDOW;
+    let body = format!("{}MARK", "a".repeat(window));
+    let server = HttpStub::start(move |_| Reply::text(200, &body));
+    let url = server.url("/");
+
+    let past = call(
+        "check",
+        serde_json::json!({"url": url, "body_regex": "MARK"}),
+    )
+    .await
+    .unwrap_err();
+    let within = call("check", serde_json::json!({"url": url, "body_regex": "^a"})).await;
+    let contained = call(
+        "check",
+        serde_json::json!({"url": url, "body_contains": "MARK"}),
+    )
+    .await;
+
+    assert!(past.ends_with("does not pass body_regex"), "{past}");
+    assert!(within.is_ok(), "{within:?}");
+    assert!(contained.is_ok(), "{contained:?}");
+}

@@ -626,7 +626,16 @@ fn a_body_regex_too_costly_to_run_is_refused_before_the_run() {
             "{pattern}"
         );
     }
-    for pattern in ["\"version\":\"3\\.", "ready|ok", "${config.pattern}"] {
+    let past_the_cap = format!("[{}]", "a".repeat(1023));
+    let step = http_step_with(serde_json::json!({ "body_regex": past_the_cap }));
+    assert!(matches!(verdict(&cli, &step), Verdict::Refused { .. }));
+    let at_the_cap = format!("[{}]", "a".repeat(1022));
+    for pattern in [
+        "\"version\":\"3\\.",
+        "ready|ok",
+        "${config.pattern}",
+        at_the_cap.as_str(),
+    ] {
         let step = http_step_with(serde_json::json!({ "body_regex": pattern }));
         assert!(
             matches!(verdict(&cli, &step), Verdict::Cleared { admin: None }),
@@ -679,6 +688,7 @@ fn the_local_use_nat64_and_the_siit_forms_are_judged_by_the_address_inside() {
         for url in [
             "http://[64:ff9b:1::a9fe:a9fe]/",
             "http://[64:ff9b:1:a9fe:a9:fe00::]/",
+            "http://[64:ff9b:1:6464:64:c800::]/",
             "http://[::ffff:0:a9fe:a9fe]/",
             "http://[::ffff:0:169.254.169.254]/",
         ] {
