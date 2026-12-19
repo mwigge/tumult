@@ -468,7 +468,7 @@ pub fn read_policy_bytes(path: &Path) -> Result<Option<Vec<u8>>, PolicyError> {
 
 /// Open `path` to read. On unix the open does not wait for a writer of a
 /// FIFO and takes no terminal; a regular file reads as ever.
-fn open_without_waiting(path: &Path) -> std::io::Result<std::fs::File> {
+pub(super) fn open_without_waiting(path: &Path) -> std::io::Result<std::fs::File> {
     let mut options = std::fs::OpenOptions::new();
     options.read(true);
     #[cfg(unix)]

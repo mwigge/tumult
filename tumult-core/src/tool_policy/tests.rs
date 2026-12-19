@@ -1172,3 +1172,20 @@ fn the_open_file_is_compared_with_the_file_at_the_path() {
     assert!(file::same_file(&open, &std::fs::metadata(&one).unwrap()));
     assert!(!file::same_file(&open, &std::fs::metadata(&two).unwrap()));
 }
+
+/// The policy file is opened without waiting: the open file keeps the
+/// flag, so a FIFO put at the path after the check does not hold the start.
+#[cfg(unix)]
+#[test]
+fn the_policy_file_is_opened_without_waiting() {
+    use std::os::fd::AsRawFd as _;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("tools.toon");
+    std::fs::write(&path, "").unwrap();
+
+    let file = file::open_without_waiting(&path).unwrap();
+
+    // SAFETY: F_GETFL on an open descriptor reads its flags only.
+    let flags = unsafe { libc::fcntl(file.as_raw_fd(), libc::F_GETFL) };
+    assert_ne!(flags & libc::O_NONBLOCK, 0, "{flags:o}");
+}
