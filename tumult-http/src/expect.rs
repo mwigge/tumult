@@ -185,7 +185,7 @@ fn output(answer: &Answer, attempts: u32) -> serde_json::Value {
         "status": answer.status,
         "time_ms": answer.time_ms,
         "body": shown,
-        "body_truncated": answer.truncated || cut,
+        "body_truncated": cut,
     });
     if !answer.headers.is_empty() {
         output["headers"] = serde_json::json!(answer.headers);
@@ -203,9 +203,9 @@ fn shown(body: &[u8]) -> (String, bool) {
     if text.len() <= BODY_SHOWN_CAP {
         return (text.into_owned(), false);
     }
-    let mut end = BODY_SHOWN_CAP;
-    while !text.is_char_boundary(end) {
-        end -= 1;
-    }
+    let end = (0..=BODY_SHOWN_CAP)
+        .rev()
+        .find(|at| text.is_char_boundary(*at))
+        .unwrap_or_default();
     (text[..end].to_string(), true)
 }

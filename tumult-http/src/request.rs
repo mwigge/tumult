@@ -70,8 +70,6 @@ pub(crate) struct Answer {
     pub(crate) time_ms: u64,
     /// At most [`BODY_READ_CAP`] bytes of the body.
     pub(crate) body: Vec<u8>,
-    /// Whether the body was longer than what was read.
-    pub(crate) truncated: bool,
     /// The response headers the step names, the values of one name joined.
     pub(crate) headers: BTreeMap<String, String>,
 }
@@ -234,16 +232,16 @@ async fn read(
             headers.insert(name.as_str().to_string(), values.join(", "));
         }
     }
+    // The output shows at most BODY_SHOWN_CAP bytes and says when it cut
+    // the body, so a body cut here, at the larger BODY_READ_CAP, shows as
+    // cut too.
     let mut body = Vec::new();
-    let mut truncated = false;
     while let Some(chunk) = response.chunk().await.map_err(|error| failed(&error))? {
         let room = BODY_READ_CAP - body.len();
-        if chunk.len() > room {
-            body.extend_from_slice(&chunk[..room]);
-            truncated = true;
+        body.extend_from_slice(&chunk[..chunk.len().min(room)]);
+        if body.len() == BODY_READ_CAP {
             break;
         }
-        body.extend_from_slice(&chunk);
     }
     let host = url.host_str().unwrap_or_default().to_string();
     let port = url.port_or_known_default().unwrap_or_default();
@@ -261,7 +259,6 @@ async fn read(
         status,
         time_ms: crate::millis(started.elapsed()),
         body,
-        truncated,
         headers,
     })
 }

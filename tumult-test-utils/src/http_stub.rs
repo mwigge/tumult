@@ -16,6 +16,9 @@ pub struct Reply {
     pub body: Vec<u8>,
     /// How long the server waits before it answers.
     pub delay: Duration,
+    /// The length the head gives, when it is not the length of the body:
+    /// a longer one makes a body that ends too soon.
+    pub length: Option<usize>,
 }
 
 impl Reply {
@@ -27,6 +30,7 @@ impl Reply {
             headers: Vec::new(),
             body: body.as_bytes().to_vec(),
             delay: Duration::ZERO,
+            length: None,
         }
     }
 
@@ -34,6 +38,14 @@ impl Reply {
     #[must_use]
     pub fn with_header(mut self, name: &str, value: &str) -> Self {
         self.headers.push((name.to_string(), value.to_string()));
+        self
+    }
+
+    /// The same answer, with a head that gives `length` as the length of
+    /// the body. The server closes the connection after the body it has.
+    #[must_use]
+    pub fn claiming_length(mut self, length: usize) -> Self {
+        self.length = Some(length);
         self
     }
 
@@ -129,7 +141,7 @@ fn answer(mut stream: TcpStream, route: &Route, seen: &Mutex<Vec<String>>) {
     let mut head = format!(
         "HTTP/1.1 {} Stub\r\ncontent-length: {}\r\nconnection: close\r\n",
         reply.status,
-        reply.body.len()
+        reply.length.unwrap_or(reply.body.len())
     );
     for (name, value) in &reply.headers {
         head.push_str(name);

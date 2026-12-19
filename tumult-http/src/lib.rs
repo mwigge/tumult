@@ -28,7 +28,7 @@ pub use arguments::{
 };
 pub use request::{Resolve, SystemResolver};
 
-use arguments::{Call, CHECK_ARGUMENTS, SEND_ARGUMENTS, WAIT_ARGUMENTS};
+use arguments::Call;
 
 /// The name of the plugin, as a step writes it.
 pub const PLUGIN: &str = tumult_core::tool_policy::HTTP_PLUGIN;
@@ -59,12 +59,7 @@ impl NativeExecutor for HttpExecutor {
     }
 
     fn arguments(&self, function: &str) -> &'static [NativeArgument] {
-        match function {
-            "check" => CHECK_ARGUMENTS,
-            "send" => SEND_ARGUMENTS,
-            "wait_until" => WAIT_ARGUMENTS,
-            _ => &[],
-        }
+        arguments::declared(function)
     }
 
     async fn execute(&self, function: &str, args: &NativeArgs) -> Result<String, NativeError> {

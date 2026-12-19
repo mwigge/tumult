@@ -133,11 +133,16 @@ const REQUEST: [NativeArgument; 13] = [
     ),
 ];
 
-pub(crate) const CHECK_ARGUMENTS: &[NativeArgument] = &REQUEST;
+/// The arguments `function` declares: `check` and `send` take the same.
+pub(crate) fn declared(function: &str) -> &'static [NativeArgument] {
+    match function {
+        "check" | "send" => &REQUEST,
+        "wait_until" => WAIT_ARGUMENTS,
+        _ => &[],
+    }
+}
 
-pub(crate) const SEND_ARGUMENTS: &[NativeArgument] = &REQUEST;
-
-pub(crate) const WAIT_ARGUMENTS: &[NativeArgument] = &[
+const WAIT_ARGUMENTS: &[NativeArgument] = &[
     REQUEST[0],
     REQUEST[1],
     REQUEST[2],
@@ -196,11 +201,7 @@ impl Call {
     /// does not declare is refused. An error names the argument and never
     /// its value.
     pub(crate) fn parse(function: &str, args: &NativeArgs) -> Result<Self, NativeError> {
-        let declared = match function {
-            "wait_until" => WAIT_ARGUMENTS,
-            "send" => SEND_ARGUMENTS,
-            _ => CHECK_ARGUMENTS,
-        };
+        let declared = declared(function);
         let mut names: Vec<&String> = args.keys().collect();
         names.sort();
         for name in names {

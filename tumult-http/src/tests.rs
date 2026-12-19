@@ -307,8 +307,14 @@ async fn a_request_that_takes_longer_than_its_timeout_fails_at_the_timeout() {
     );
 }
 
-#[tokio::test]
-async fn a_time_out_of_its_bounds_is_refused_not_cut() {
+/// The parse of `function` with `value`: what a step gives, before any
+/// request.
+fn parsed(function: &str, value: serde_json::Value) -> Result<Call, String> {
+    Call::parse(function, &args(value)).map_err(|error| error.to_string())
+}
+
+#[test]
+fn a_time_out_of_its_bounds_is_refused_not_cut() {
     assert_eq!(MAX_TIMEOUT, Duration::from_secs(60));
     assert_eq!(MAX_INTERVAL, Duration::from_secs(60));
     assert_eq!(MAX_DEADLINE, Duration::from_secs(900));
@@ -322,13 +328,159 @@ async fn a_time_out_of_its_bounds_is_refused_not_cut() {
     ] {
         let mut given = serde_json::json!({"url": "http://127.0.0.1:9/"});
         given[key] = value.clone();
-        let refused = call("wait_until", given).await.unwrap_err();
+        let Err(refused) = parsed("wait_until", given) else {
+            panic!("{key} {value} is taken");
+        };
         assert!(
             refused.starts_with(&format!("invalid argument `{key}`")),
             "{refused}"
         );
         assert!(refused.contains("at most"), "{refused}");
     }
+    let at_the_bounds = parsed(
+        "wait_until",
+        serde_json::json!({
+            "url": "http://127.0.0.1:9/",
+            "timeout_s": 60,
+            "interval_s": 60,
+            "deadline_s": 900,
+        }),
+    )
+    .unwrap();
+    assert_eq!(at_the_bounds.timeout, MAX_TIMEOUT);
+    assert_eq!(at_the_bounds.interval, MAX_INTERVAL);
+    assert_eq!(at_the_bounds.deadline, MAX_DEADLINE);
+}
+
+#[test]
+fn each_method_is_read_whatever_its_case_and_another_is_refused() {
+    for (name, method) in [
+        ("get", reqwest::Method::GET),
+        ("HEAD", reqwest::Method::HEAD),
+        ("post", reqwest::Method::POST),
+        ("PUT", reqwest::Method::PUT),
+        ("patch", reqwest::Method::PATCH),
+        ("DELETE", reqwest::Method::DELETE),
+        ("options", reqwest::Method::OPTIONS),
+    ] {
+        let call = parsed(
+            "send",
+            serde_json::json!({"url": "http://127.0.0.1:9/", "method": name}),
+        )
+        .unwrap();
+        assert_eq!(call.method, method, "{name}");
+    }
+    let refused = parsed(
+        "send",
+        serde_json::json!({"url": "http://127.0.0.1:9/", "method": "TRACE"}),
+    )
+    .unwrap_err();
+    assert!(
+        refused.starts_with("invalid argument `method`"),
+        "{refused}"
+    );
+}
+
+#[test]
+fn a_json_body_gets_its_content_type_unless_the_step_names_one() {
+    let content_type = |value: serde_json::Value| -> Option<String> {
+        parsed("send", value)
+            .unwrap()
+            .headers
+            .get(reqwest::header::CONTENT_TYPE)
+            .map(|value| value.to_str().unwrap().to_string())
+    };
+    let url = "http://127.0.0.1:9/";
+
+    assert_eq!(
+        content_type(serde_json::json!({"url": url, "json": {"a": 1}})).as_deref(),
+        Some("application/json")
+    );
+    assert_eq!(
+        content_type(serde_json::json!({
+            "url": url,
+            "json": {"a": 1},
+            "headers": {"content-type": "application/merge-patch+json"},
+        }))
+        .as_deref(),
+        Some("application/merge-patch+json")
+    );
+    assert_eq!(
+        content_type(serde_json::json!({"url": url, "body": "a"})),
+        None
+    );
+}
+
+#[test]
+fn a_status_rule_outside_http_or_an_empty_list_is_refused() {
+    let url = "http://127.0.0.1:9/";
+    for expect in [
+        serde_json::json!([]),
+        serde_json::json!(600),
+        serde_json::json!(99),
+        serde_json::json!("6xx"),
+        serde_json::json!("0xx"),
+        serde_json::json!([200, "9xx"]),
+    ] {
+        let refused = parsed(
+            "check",
+            serde_json::json!({"url": url, "expect_status": expect.clone()}),
+        )
+        .err()
+        .unwrap_or_else(|| panic!("{expect} is taken"));
+        assert!(
+            refused.starts_with("invalid argument `expect_status`"),
+            "{refused}"
+        );
+    }
+    for expect in [
+        serde_json::json!(100),
+        serde_json::json!(599),
+        serde_json::json!("1xx"),
+        serde_json::json!("5XX"),
+    ] {
+        assert!(
+            parsed(
+                "check",
+                serde_json::json!({"url": url, "expect_status": expect.clone()})
+            )
+            .is_ok(),
+            "{expect}"
+        );
+    }
+}
+
+#[test]
+fn a_regex_is_at_most_its_cap_and_a_pointer_starts_with_a_slash() {
+    let url = "http://127.0.0.1:9/";
+    let at_the_cap = "a".repeat(1024);
+    let past_the_cap = "a".repeat(1025);
+
+    assert!(parsed(
+        "check",
+        serde_json::json!({"url": url, "body_regex": at_the_cap})
+    )
+    .is_ok());
+    let long = parsed(
+        "check",
+        serde_json::json!({"url": url, "body_regex": past_the_cap}),
+    )
+    .unwrap_err();
+    assert!(long.starts_with("invalid argument `body_regex`"), "{long}");
+    let pointer = parsed(
+        "check",
+        serde_json::json!({"url": url, "json_pointer": "status", "json_equals": "up"}),
+    )
+    .unwrap_err();
+    assert!(
+        pointer.starts_with("invalid argument `json_pointer`"),
+        "{pointer}"
+    );
+    assert!(parsed(
+        "check",
+        serde_json::json!({"url": url, "json_pointer": "", "json_equals": "up"}),
+    )
+    .is_ok());
 }
 
 #[tokio::test]
@@ -542,4 +694,153 @@ fn each_function_declares_its_arguments() {
     assert!(names("wait_until").contains(&"deadline_s"));
     assert!(!names("check").contains(&"deadline_s"));
     assert!(HttpExecutor.arguments("check").iter().any(|a| a.required));
+}
+
+#[test]
+fn the_executor_names_its_plugin_functions_and_probes() {
+    assert_eq!(HttpExecutor.name(), "tumult-http");
+    assert_eq!(HttpExecutor.functions(), ["check", "send", "wait_until"]);
+    assert_eq!(HttpExecutor.probes(), ["check", "wait_until"]);
+    assert!(HttpExecutor.arguments("hold").is_empty());
+}
+
+/// The executor on its own has the strictest rules: those of a service
+/// with no `http_hosts`.
+#[tokio::test]
+async fn the_executor_on_its_own_refuses_loopback() {
+    let server = HttpStub::start(|_| Reply::text(200, "ok"));
+
+    let refused = HttpExecutor
+        .execute("check", &args(serde_json::json!({"url": server.url("/")})))
+        .await
+        .unwrap_err();
+
+    assert_eq!(refused.to_string(), HttpRule::LocalAddress.to_string());
+    assert!(server.requests().is_empty());
+}
+
+#[tokio::test]
+async fn the_system_resolver_gives_the_address_of_a_literal() {
+    let found = SystemResolver.lookup("127.0.0.1", 80).await.unwrap();
+
+    assert_eq!(found, vec!["127.0.0.1".parse::<IpAddr>().unwrap()]);
+}
+
+#[tokio::test]
+async fn the_time_of_a_request_is_in_milliseconds() {
+    let server = HttpStub::start(|_| Reply::text(200, "late").after(Duration::from_millis(120)));
+
+    let output = call("check", serde_json::json!({"url": server.url("/")}))
+        .await
+        .unwrap();
+
+    let time = output["time_ms"].as_u64().unwrap();
+    assert!((120..10_000).contains(&time), "{time}");
+    assert!(output.get("attempts").is_none(), "{output}");
+}
+
+#[tokio::test]
+async fn the_output_cuts_the_body_at_the_end_of_a_whole_character() {
+    // One byte, then characters of two bytes: byte 4096 is inside one.
+    let body = format!("a{}", "\u{e9}".repeat(3000));
+    let server = HttpStub::start(move |_| Reply::text(200, &body));
+
+    let output = call("check", serde_json::json!({"url": server.url("/")}))
+        .await
+        .unwrap();
+
+    let shown = output["body"].as_str().unwrap();
+    assert_eq!(shown.len(), BODY_SHOWN_CAP - 1);
+    assert!(shown.ends_with('\u{e9}'), "{shown}");
+    assert_eq!(output["body_truncated"], true);
+}
+
+#[tokio::test]
+async fn a_body_rule_judges_the_body_up_to_the_read_cap() {
+    let within = format!("{}MIDDLE{}", "a".repeat(300_000), "b".repeat(300_000));
+    let beyond = format!("{}END", "a".repeat(BODY_READ_CAP));
+    let server = HttpStub::start(move |line| {
+        Reply::text(
+            200,
+            if line.contains("/within") {
+                &within
+            } else {
+                &beyond
+            },
+        )
+    });
+
+    let found = call(
+        "check",
+        serde_json::json!({"url": server.url("/within"), "body_contains": "MIDDLE"}),
+    )
+    .await;
+    let past_the_cap = call(
+        "check",
+        serde_json::json!({"url": server.url("/beyond"), "body_contains": "END"}),
+    )
+    .await
+    .unwrap_err();
+
+    assert!(found.is_ok(), "{found:?}");
+    assert!(
+        past_the_cap.contains("the body does not pass"),
+        "{past_the_cap}"
+    );
+}
+
+#[tokio::test]
+async fn a_body_that_ends_before_its_length_is_a_body_that_could_not_be_read() {
+    let server = HttpStub::start(|_| Reply::text(200, "short").claiming_length(100));
+
+    let failed = call("check", serde_json::json!({"url": server.url("/")}))
+        .await
+        .unwrap_err();
+
+    assert_eq!(failed, "the response body could not be read");
+}
+
+/// A 303, and a 301 or 302 after a POST, go on as a GET with no body; any
+/// other redirect keeps the method and the body.
+#[tokio::test]
+async fn a_followed_redirect_keeps_or_changes_the_method_as_http_says() {
+    for (status, method, next) in [
+        (303, "POST", "GET"),
+        (302, "POST", "GET"),
+        (301, "POST", "GET"),
+        (307, "POST", "POST"),
+        (302, "PUT", "PUT"),
+    ] {
+        let server = HttpStub::start(move |line| {
+            if line.contains("/old") {
+                Reply::text(status, "").with_header("location", "/new")
+            } else {
+                Reply::text(200, "new")
+            }
+        });
+
+        call(
+            "send",
+            serde_json::json!({
+                "url": server.url("/old"),
+                "method": method,
+                "body": "payload",
+                "follow_redirects": true,
+            }),
+        )
+        .await
+        .unwrap();
+
+        let requests = server.requests();
+        let second = &requests[1];
+        assert!(
+            second.starts_with(&format!("{next} /new HTTP/1.1")),
+            "{status} {method}: {second}"
+        );
+        assert_eq!(
+            second.ends_with("payload"),
+            next != "GET",
+            "{status} {method}: {second}"
+        );
+    }
 }
