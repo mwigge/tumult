@@ -1,0 +1,360 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "The data model of the reports",
+    "output": "model-kronika-reports.html",
+    "quality_profile": "showcase",
+    "locale": "en",
+    "repository": {
+      "url": "https://github.com/mwigge/tumult",
+      "revision": "38c7a50d26b477e5620facf94c294efcf055f624"
+    },
+    "legend": {
+      "entries": {
+        "backend": {
+          "label": "Tumult code"
+        },
+        "cloud": {
+          "label": "File or outside source"
+        },
+        "database": {
+          "label": "Lake table"
+        },
+        "frontend": {
+          "label": "Page or API"
+        },
+        "messagebus": {
+          "label": "Background job"
+        }
+      }
+    }
+  },
+  "components": [
+    {
+      "id": "runs",
+      "type": "database",
+      "label": "run_roots, spans",
+      "sublabel": "runs and traces",
+      "pos": [
+        40,
+        40
+      ],
+      "size": [
+        230,
+        64
+      ],
+      "sources": [
+        {
+          "path": "tumult-lake/src/schema/mod.rs",
+          "line": 528,
+          "end_line": 528
+        },
+        {
+          "path": "tumult-lake/src/schema/telemetry.rs",
+          "line": 8,
+          "end_line": 8
+        }
+      ]
+    },
+    {
+      "id": "man",
+      "type": "database",
+      "label": "manual_experiments",
+      "sublabel": "records and sign-offs",
+      "pos": [
+        310,
+        40
+      ],
+      "size": [
+        230,
+        64
+      ],
+      "sources": [
+        {
+          "path": "tumult-lake/src/schema/manual.rs",
+          "line": 27,
+          "end_line": 27
+        },
+        {
+          "path": "tumult-lake/src/schema/manual.rs",
+          "line": 148,
+          "end_line": 148
+        }
+      ]
+    },
+    {
+      "id": "dr",
+      "type": "database",
+      "label": "dr_tests (view)",
+      "sublabel": "DR tests",
+      "pos": [
+        580,
+        40
+      ],
+      "size": [
+        230,
+        64
+      ],
+      "sources": [
+        {
+          "path": "tumult-lake/src/schema/dr.rs",
+          "line": 42,
+          "end_line": 42
+        }
+      ]
+    },
+    {
+      "id": "dora",
+      "type": "database",
+      "label": "DORA tables",
+      "sublabel": "requirement_status_daily",
+      "pos": [
+        850,
+        40
+      ],
+      "size": [
+        230,
+        64
+      ],
+      "sources": [
+        {
+          "path": "tumult-lake/src/schema/ict.rs",
+          "line": 69,
+          "end_line": 69
+        }
+      ]
+    },
+    {
+      "id": "metdir",
+      "type": "cloud",
+      "label": "Metrics folder",
+      "sublabel": "KRONIKA_METRICS_DIR",
+      "pos": [
+        1120,
+        40
+      ],
+      "size": [
+        230,
+        64
+      ],
+      "sources": [
+        {
+          "path": "tumult-api/src/handlers/metrics.rs",
+          "line": 108,
+          "end_line": 108
+        }
+      ]
+    },
+    {
+      "id": "build",
+      "type": "backend",
+      "label": "Report builder",
+      "sublabel": "R1 to R6",
+      "pos": [
+        310,
+        180
+      ],
+      "size": [
+        230,
+        64
+      ],
+      "sources": [
+        {
+          "path": "tumult-api/src/handlers/reports.rs",
+          "line": 449,
+          "end_line": 449
+        }
+      ]
+    },
+    {
+      "id": "digest",
+      "type": "backend",
+      "label": "Digest",
+      "sublabel": "one metric or all",
+      "pos": [
+        1120,
+        180
+      ],
+      "size": [
+        230,
+        64
+      ],
+      "sources": [
+        {
+          "path": "tumult-api/src/handlers/reports.rs",
+          "line": 148,
+          "end_line": 148
+        }
+      ]
+    },
+    {
+      "id": "v2",
+      "type": "cloud",
+      "label": "reports/v2 folder",
+      "sublabel": "PDF, HTML, SHA-256",
+      "pos": [
+        310,
+        320
+      ],
+      "size": [
+        230,
+        64
+      ],
+      "sources": [
+        {
+          "path": "tumult-api/src/handlers/reports.rs",
+          "line": 678,
+          "end_line": 678
+        }
+      ]
+    },
+    {
+      "id": "rep",
+      "type": "cloud",
+      "label": "reports folder",
+      "sublabel": "digest HTML",
+      "pos": [
+        1120,
+        320
+      ],
+      "size": [
+        230,
+        64
+      ],
+      "sources": [
+        {
+          "path": "tumult-api/src/handlers/reports.rs",
+          "line": 62,
+          "end_line": 62
+        }
+      ]
+    },
+    {
+      "id": "cli",
+      "type": "backend",
+      "label": "tumultd report",
+      "sublabel": "R4, R5, R6 and digests",
+      "pos": [
+        40,
+        320
+      ],
+      "size": [
+        230,
+        64
+      ],
+      "sources": [
+        {
+          "path": "tumult-api/src/handlers/reports.rs",
+          "line": 449,
+          "end_line": 449
+        }
+      ]
+    },
+    {
+      "id": "api",
+      "type": "frontend",
+      "label": "The JSON API",
+      "sublabel": "/api/reports, make and list",
+      "pos": [
+        580,
+        460
+      ],
+      "size": [
+        230,
+        64
+      ],
+      "sources": [
+        {
+          "path": "tumult-api/src/handlers/reports.rs",
+          "line": 449,
+          "end_line": 449
+        }
+      ]
+    },
+    {
+      "id": "page",
+      "type": "frontend",
+      "label": "Reports",
+      "sublabel": "Krönika",
+      "pos": [
+        580,
+        600
+      ],
+      "size": [
+        230,
+        64
+      ],
+      "sources": [
+        {
+          "path": "web/src/routes/reports/+page.svelte",
+          "line": 1,
+          "end_line": 1
+        }
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "id": "runs-build",
+      "from": "runs",
+      "to": "build"
+    },
+    {
+      "id": "man-build",
+      "from": "man",
+      "to": "build"
+    },
+    {
+      "id": "dr-build",
+      "from": "dr",
+      "to": "build"
+    },
+    {
+      "id": "dora-build",
+      "from": "dora",
+      "to": "build"
+    },
+    {
+      "id": "build-v2",
+      "from": "build",
+      "to": "v2",
+      "label": "writes",
+      "variant": "emphasis"
+    },
+    {
+      "id": "cli-v2",
+      "from": "cli",
+      "to": "v2",
+      "label": "writes",
+      "variant": "dashed"
+    },
+    {
+      "id": "metdir-digest",
+      "from": "metdir",
+      "to": "digest"
+    },
+    {
+      "id": "digest-rep",
+      "from": "digest",
+      "to": "rep",
+      "label": "writes"
+    },
+    {
+      "id": "v2-api",
+      "from": "v2",
+      "to": "api"
+    },
+    {
+      "id": "rep-api",
+      "from": "rep",
+      "to": "api"
+    },
+    {
+      "id": "api-page",
+      "from": "api",
+      "to": "page",
+      "variant": "emphasis"
+    }
+  ]
+}
