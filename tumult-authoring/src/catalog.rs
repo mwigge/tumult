@@ -7,7 +7,8 @@
 //!
 //! Script-plugin manifests do not declare per-action arguments, so each
 //! action lists the arguments its script reads, from the script text (see
-//! [`crate::script_args`]). Native plugins are not in this catalog.
+//! [`crate::script_args`]). A function of a native plugin joins the catalog
+//! through [`add_native_functions`] when it declares its arguments.
 
 use std::path::Path;
 
@@ -251,6 +252,72 @@ pub fn catalog_from_plugins(plugins: &[DiscoveredPlugin]) -> FaultCatalog {
         .collect();
 
     FaultCatalog { domains }
+}
+
+/// Add to `catalog` each function of the native plugins of `native` that
+/// declares its arguments, with those arguments, in the domain of its
+/// plugin. A function that declares none is left out: the catalog could
+/// say nothing of what it takes.
+pub fn add_native_functions(
+    catalog: &mut FaultCatalog,
+    native: &tumult_plugin::native::NativeExecutorRegistry,
+) {
+    for name in native.plugin_names() {
+        let Some(plugin) = native.get(name) else {
+            continue;
+        };
+        let domain = domain_for(name);
+        for function in plugin.functions() {
+            let declared = plugin.arguments(function);
+            if declared.is_empty() {
+                continue;
+            }
+            let action = CatalogAction {
+                plugin: name.to_string(),
+                name: (*function).to_string(),
+                description: String::new(),
+                kind: if plugin.is_probe(function) {
+                    ActionKind::Probe
+                } else {
+                    ActionKind::Action
+                },
+                args: declared
+                    .iter()
+                    .map(|argument| CatalogArg {
+                        name: argument.name.to_string(),
+                        required: argument.required,
+                        description: format!("{}: {}", argument.kind, argument.meaning),
+                    })
+                    .collect(),
+            };
+            domain_bucket(catalog, domain).push(action);
+        }
+    }
+}
+
+/// The actions of `domain` in `catalog`, a new domain in its place when
+/// the catalog has none.
+fn domain_bucket(catalog: &mut FaultCatalog, domain: Domain) -> &mut Vec<CatalogAction> {
+    let at = match catalog.domains.iter().position(|d| d.domain == domain) {
+        Some(at) => at,
+        None => {
+            let at = catalog
+                .domains
+                .iter()
+                .position(|d| domain_order(d.domain) > domain_order(domain))
+                .unwrap_or(catalog.domains.len());
+            catalog.domains.insert(
+                at,
+                CatalogDomain {
+                    domain,
+                    label: domain.label().to_string(),
+                    actions: Vec::new(),
+                },
+            );
+            at
+        }
+    };
+    &mut catalog.domains[at].actions
 }
 
 /// Stable ordering weight for a domain, so catalog output is deterministic.
