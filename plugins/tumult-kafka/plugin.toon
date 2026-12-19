@@ -86,10 +86,12 @@ probes[3]:
       - name: consumer_group
         type: text
         required: true
+        pattern: "[a-zA-Z0-9._][a-zA-Z0-9._-]*"
         description: "Consumer group to check (required)"
       - name: kafka_bootstrap
         type: text
         default: "localhost:9092"
+        pattern: "[a-zA-Z0-9.,:_][a-zA-Z0-9.,:_-]*"
         description: "Bootstrap servers"
   - name: under-replicated
     script: probes/under-replicated.sh
@@ -99,6 +101,7 @@ probes[3]:
       - name: kafka_bootstrap
         type: text
         default: "localhost:9092"
+        pattern: "[a-zA-Z0-9.,:_][a-zA-Z0-9.,:_-]*"
         description: "Bootstrap servers"
   - name: broker-count
     script: probes/broker-count.sh
@@ -108,4 +111,5 @@ probes[3]:
       - name: kafka_bootstrap
         type: text
         default: "localhost:9092"
+        pattern: "[a-zA-Z0-9.,:_][a-zA-Z0-9.,:_-]*"
         description: "Bootstrap servers"

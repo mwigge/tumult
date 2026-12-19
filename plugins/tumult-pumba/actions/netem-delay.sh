@@ -42,9 +42,9 @@ validate_integer "TUMULT_DURATION" "$DURATION"
 
 # Interface names: letters, digits, and _ . : - (eth0, ens1f0.50, br-9f2d1c).
 case "${INTERFACE}" in
-    ''|*[!a-zA-Z0-9_.:-]*)
+    ''|-*|*[!a-zA-Z0-9_.:-]*)
         echo "error: TUMULT_INTERFACE contains invalid characters: '${INTERFACE}'" >&2
-        echo "  allowed: letters, digits, '_', '.', ':', '-'" >&2
+        echo "  allowed: letters, digits, '_', '.', ':', '-' ('-' not first)" >&2
         exit 1
         ;;
 esac

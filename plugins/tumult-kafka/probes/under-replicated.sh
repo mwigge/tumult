@@ -13,9 +13,9 @@ BOOTSTRAP="${TUMULT_KAFKA_BOOTSTRAP:-localhost:9092}"
 
 # Bootstrap servers: host:port list — hostname, IP, port, and separator chars only.
 case "${BOOTSTRAP}" in
-    ''|*[!a-zA-Z0-9.,:_-]*)
+    ''|-*|*[!a-zA-Z0-9.,:_-]*)
         echo "error: TUMULT_KAFKA_BOOTSTRAP contains invalid characters: '${BOOTSTRAP}'" >&2
-        echo "  allowed: letters, digits, '.', ',', ':', '_', '-'" >&2
+        echo "  allowed: letters, digits, '.', ',', ':', '_', '-' ('-' not first)" >&2
         exit 1
         ;;
 esac

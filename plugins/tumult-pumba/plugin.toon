@@ -32,6 +32,7 @@ actions[10]:
       - name: interface
         type: text
         default: "eth0"
+        pattern: "[a-zA-Z0-9_.:][a-zA-Z0-9_.:-]*"
         description: "network interface inside container"
       - name: jitter_ms
         type: number

@@ -15,7 +15,7 @@ use tumult_test_utils::{write_executable, EnvGuard};
 
 /// The tools of the machine that the scripts may use: none of them reaches
 /// further than the files it is given.
-const SHELL_TOOLS: [&str; 21] = [
+const SHELL_TOOLS: [&str; 22] = [
     "sh",
     "awk",
     "cat",
@@ -33,6 +33,7 @@ const SHELL_TOOLS: [&str; 21] = [
     "sed",
     "sha256sum",
     "sleep",
+    "tail",
     "touch",
     "tr",
     "uname",
@@ -54,7 +55,7 @@ const SETTINGS: [&str; 8] = [
 /// What each stand-in does after it wrote its name and its arguments on a
 /// line of `calls`. `docker exec` and `faketime` run the command they are
 /// given, as the real ones do, and `k6` and `pg_dump` write their file.
-const STAND_INS: [(&str, &str); 8] = [
+const STAND_INS: [(&str, &str); 11] = [
     ("docker", "[ \"$1\" = exec ] || exit 0\nshift 2\nexec \"$@\""),
     ("faketime", "shift\nexec \"$@\""),
     (
@@ -69,6 +70,9 @@ const STAND_INS: [(&str, &str); 8] = [
     ("kafka-broker-api-versions.sh", ""),
     ("kafka-consumer-groups.sh", ""),
     ("kafka-topics.sh", ""),
+    ("pg_restore", ""),
+    ("pgrep", "echo 4242"),
+    ("pkill", ""),
 ];
 
 /// A temporary folder with the stand-ins, and the environment of the

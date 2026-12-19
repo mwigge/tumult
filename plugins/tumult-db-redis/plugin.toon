@@ -15,10 +15,13 @@ actions[4]:
       - name: redis_host
         type: text
         default: "localhost"
+        pattern: "[a-zA-Z0-9._:][a-zA-Z0-9._:-]*"
         description: "Redis host"
       - name: redis_port
-        type: text
+        type: integer
         default: "6379"
+        min: 1
+        max: 65535
         description: "Redis port"
   - name: block-clients
     script: actions/block-clients.sh
@@ -36,10 +39,13 @@ actions[4]:
       - name: redis_host
         type: text
         default: "localhost"
+        pattern: "[a-zA-Z0-9._:][a-zA-Z0-9._:-]*"
         description: "Redis host"
       - name: redis_port
-        type: text
+        type: integer
         default: "6379"
+        min: 1
+        max: 65535
         description: "Redis port"
   - name: simulate-hang
     script: actions/simulate-hang.sh
@@ -57,10 +63,13 @@ actions[4]:
       - name: redis_host
         type: text
         default: "localhost"
+        pattern: "[a-zA-Z0-9._:][a-zA-Z0-9._:-]*"
         description: "Redis host"
       - name: redis_port
-        type: text
+        type: integer
         default: "6379"
+        min: 1
+        max: 65535
         description: "Redis port"
   - name: simulate-failover
     script: actions/simulate-failover.sh
@@ -78,9 +87,12 @@ probes[2]:
       - name: redis_host
         type: text
         default: "localhost"
+        pattern: "[a-zA-Z0-9._:][a-zA-Z0-9._:-]*"
       - name: redis_port
-        type: text
+        type: integer
         default: "6379"
+        min: 1
+        max: 65535
   - name: redis-info
     script: probes/redis-info.sh
     description: Get Redis connection and memory stats
@@ -91,6 +103,9 @@ probes[2]:
       - name: redis_host
         type: text
         default: "localhost"
+        pattern: "[a-zA-Z0-9._:][a-zA-Z0-9._:-]*"
       - name: redis_port
-        type: text
+        type: integer
         default: "6379"
+        min: 1
+        max: 65535

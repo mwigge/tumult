@@ -16,14 +16,18 @@ actions[10]:
       - name: pg_host
         type: text
         default: "localhost"
+        pattern: "[a-zA-Z0-9._:][a-zA-Z0-9._:-]*"
       - name: pg_password
         type: text
       - name: pg_port
-        type: text
+        type: integer
         default: "5432"
+        min: 1
+        max: 65535
       - name: pg_user
         type: text
         default: "postgres"
+        pattern: "[a-zA-Z0-9_][a-zA-Z0-9_.@-]*"
   - name: lock-table
     script: actions/lock-table.sh
     description: Acquire exclusive lock on a table
@@ -40,11 +44,14 @@ actions[10]:
       - name: pg_host
         type: text
         default: "localhost"
+        pattern: "[a-zA-Z0-9._:][a-zA-Z0-9._:-]*"
       - name: pg_password
         type: text
       - name: pg_port
-        type: text
+        type: integer
         default: "5432"
+        min: 1
+        max: 65535
       - name: pg_table
         type: text
         required: true
@@ -52,6 +59,7 @@ actions[10]:
       - name: pg_user
         type: text
         default: "postgres"
+        pattern: "[a-zA-Z0-9_][a-zA-Z0-9_.@-]*"
   - name: inject-latency
     script: actions/inject-latency.sh
     description: Inject query latency via pg_sleep
@@ -68,14 +76,18 @@ actions[10]:
       - name: pg_host
         type: text
         default: "localhost"
+        pattern: "[a-zA-Z0-9._:][a-zA-Z0-9._:-]*"
       - name: pg_password
         type: text
       - name: pg_port
-        type: text
+        type: integer
         default: "5432"
+        min: 1
+        max: 65535
       - name: pg_user
         type: text
         default: "postgres"
+        pattern: "[a-zA-Z0-9_][a-zA-Z0-9_.@-]*"
   - name: exhaust-connections
     script: actions/exhaust-connections.sh
     description: Exhaust connection pool by opening idle connections
@@ -96,14 +108,18 @@ actions[10]:
       - name: pg_host
         type: text
         default: "localhost"
+        pattern: "[a-zA-Z0-9._:][a-zA-Z0-9._:-]*"
       - name: pg_password
         type: text
       - name: pg_port
-        type: text
+        type: integer
         default: "5432"
+        min: 1
+        max: 65535
       - name: pg_user
         type: text
         default: "postgres"
+        pattern: "[a-zA-Z0-9_][a-zA-Z0-9_.@-]*"
   - name: backup
     script: actions/backup.sh
     description: Back up one database to a file with pg_dump
@@ -121,17 +137,21 @@ actions[10]:
       - name: pg_host
         type: text
         default: "localhost"
+        pattern: "[a-zA-Z0-9._:][a-zA-Z0-9._:-]*"
         description: "PostgreSQL host"
       - name: pg_password
         type: text
         description: "Password (optional)"
       - name: pg_port
-        type: text
+        type: integer
         default: "5432"
+        min: 1
+        max: 65535
         description: "PostgreSQL port"
       - name: pg_user
         type: text
         default: "postgres"
+        pattern: "[a-zA-Z0-9_][a-zA-Z0-9_.@-]*"
         description: "PostgreSQL user"
   - name: restore
     script: actions/restore.sh
@@ -150,17 +170,21 @@ actions[10]:
       - name: pg_host
         type: text
         default: "localhost"
+        pattern: "[a-zA-Z0-9._:][a-zA-Z0-9._:-]*"
         description: "PostgreSQL host"
       - name: pg_password
         type: text
         description: "Password (optional)"
       - name: pg_port
-        type: text
+        type: integer
         default: "5432"
+        min: 1
+        max: 65535
         description: "PostgreSQL port"
       - name: pg_user
         type: text
         default: "postgres"
+        pattern: "[a-zA-Z0-9_][a-zA-Z0-9_.@-]*"
         description: "PostgreSQL user"
   - name: stop-primary
     script: actions/stop-primary.sh
@@ -170,21 +194,26 @@ actions[10]:
       - name: container_id
         type: text
         required: true
+        pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*"
         description: "The container of the primary (required)"
       - name: pg_host
         type: text
         default: "localhost"
+        pattern: "[a-zA-Z0-9._:][a-zA-Z0-9._:-]*"
         description: "Host of the primary"
       - name: pg_password
         type: text
         description: "Password (optional)"
       - name: pg_port
-        type: text
+        type: integer
         default: "5432"
+        min: 1
+        max: 65535
         description: "Port of the primary"
       - name: pg_user
         type: text
         default: "postgres"
+        pattern: "[a-zA-Z0-9_][a-zA-Z0-9_.@-]*"
         description: "PostgreSQL user"
       - name: runtime
         type: choice
@@ -209,6 +238,7 @@ actions[10]:
       - name: container_id
         type: text
         required: true
+        pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*"
         description: "The container of the primary (required)"
       - name: pg_password
         type: text
@@ -225,17 +255,21 @@ actions[10]:
       - name: pg_host
         type: text
         default: "localhost"
+        pattern: "[a-zA-Z0-9._:][a-zA-Z0-9._:-]*"
         description: "Host of the standby"
       - name: pg_password
         type: text
         description: "Password (optional)"
       - name: pg_port
-        type: text
+        type: integer
         default: "5432"
+        min: 1
+        max: 65535
         description: "Port of the standby"
       - name: pg_user
         type: text
         default: "postgres"
+        pattern: "[a-zA-Z0-9_][a-zA-Z0-9_.@-]*"
         description: "PostgreSQL user"
       - name: timeout
         type: integer
@@ -274,17 +308,21 @@ actions[10]:
       - name: pg_host
         type: text
         default: "localhost"
+        pattern: "[a-zA-Z0-9._:][a-zA-Z0-9._:-]*"
         description: "PostgreSQL host"
       - name: pg_password
         type: text
         description: "Password (optional)"
       - name: pg_port
-        type: text
+        type: integer
         default: "5432"
+        min: 1
+        max: 65535
         description: "PostgreSQL port"
       - name: pg_user
         type: text
         default: "postgres"
+        pattern: "[a-zA-Z0-9_][a-zA-Z0-9_.@-]*"
         description: "PostgreSQL user"
 
 probes[4]:
@@ -299,14 +337,18 @@ probes[4]:
       - name: pg_host
         type: text
         default: "localhost"
+        pattern: "[a-zA-Z0-9._:][a-zA-Z0-9._:-]*"
       - name: pg_password
         type: text
       - name: pg_port
-        type: text
+        type: integer
         default: "5432"
+        min: 1
+        max: 65535
       - name: pg_user
         type: text
         default: "postgres"
+        pattern: "[a-zA-Z0-9_][a-zA-Z0-9_.@-]*"
   - name: replication-lag
     script: probes/replication-lag.sh
     description: Measure replication lag in seconds
@@ -315,17 +357,21 @@ probes[4]:
       - name: pg_host
         type: text
         default: "localhost"
+        pattern: "[a-zA-Z0-9._:][a-zA-Z0-9._:-]*"
         description: "PostgreSQL host"
       - name: pg_password
         type: text
         description: "Password (optional)"
       - name: pg_port
-        type: text
+        type: integer
         default: "5432"
+        min: 1
+        max: 65535
         description: "PostgreSQL port"
       - name: pg_user
         type: text
         default: "postgres"
+        pattern: "[a-zA-Z0-9_][a-zA-Z0-9_.@-]*"
         description: "PostgreSQL user"
   - name: pool-utilization
     script: probes/pool-utilization.sh
@@ -335,17 +381,21 @@ probes[4]:
       - name: pg_host
         type: text
         default: "localhost"
+        pattern: "[a-zA-Z0-9._:][a-zA-Z0-9._:-]*"
         description: "PostgreSQL host"
       - name: pg_password
         type: text
         description: "Password (optional)"
       - name: pg_port
-        type: text
+        type: integer
         default: "5432"
+        min: 1
+        max: 65535
         description: "PostgreSQL port"
       - name: pg_user
         type: text
         default: "postgres"
+        pattern: "[a-zA-Z0-9_][a-zA-Z0-9_.@-]*"
         description: "PostgreSQL user"
   - name: markers-lost
     script: probes/markers-lost.sh
@@ -364,15 +414,19 @@ probes[4]:
       - name: pg_host
         type: text
         default: "localhost"
+        pattern: "[a-zA-Z0-9._:][a-zA-Z0-9._:-]*"
         description: "PostgreSQL host"
       - name: pg_password
         type: text
         description: "Password (optional)"
       - name: pg_port
-        type: text
+        type: integer
         default: "5432"
+        min: 1
+        max: 65535
         description: "PostgreSQL port"
       - name: pg_user
         type: text
         default: "postgres"
+        pattern: "[a-zA-Z0-9_][a-zA-Z0-9_.@-]*"
         description: "PostgreSQL user"

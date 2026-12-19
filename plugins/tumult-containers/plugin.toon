@@ -12,6 +12,7 @@ actions[6]:
       - name: container_id
         type: text
         required: true
+        pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*"
         description: "Container ID or name (required)"
       - name: runtime
         type: choice
@@ -30,6 +31,7 @@ actions[6]:
       - name: container_id
         type: text
         required: true
+        pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*"
         description: "Container ID or name (required)"
       - name: runtime
         type: choice
@@ -49,6 +51,7 @@ actions[6]:
       - name: container_id
         type: text
         required: true
+        pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*"
         description: "Container ID or name (required)"
       - name: runtime
         type: choice
@@ -63,6 +66,7 @@ actions[6]:
       - name: container_id
         type: text
         required: true
+        pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*"
         description: "Container ID or name (required)"
       - name: runtime
         type: choice
@@ -77,6 +81,7 @@ actions[6]:
       - name: container_id
         type: text
         required: true
+        pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*"
         description: "Container ID or name (required)"
       - name: cpu_period
         type: integer
@@ -101,6 +106,7 @@ actions[6]:
       - name: container_id
         type: text
         required: true
+        pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*"
         description: "Container ID or name (required)"
       - name: memory_limit
         type: text
@@ -121,6 +127,7 @@ probes[2]:
       - name: container_id
         type: text
         required: true
+        pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*"
         description: "Container ID or name (required)"
       - name: runtime
         type: choice
@@ -135,6 +142,7 @@ probes[2]:
       - name: container_id
         type: text
         required: true
+        pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*"
         description: "Container ID or name (required)"
       - name: runtime
         type: choice

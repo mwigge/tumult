@@ -16,14 +16,18 @@ actions[2]:
       - name: mysql_host
         type: text
         default: "localhost"
+        pattern: "[a-zA-Z0-9._:][a-zA-Z0-9._:-]*"
       - name: mysql_password
         type: text
       - name: mysql_port
-        type: text
+        type: integer
         default: "3306"
+        min: 1
+        max: 65535
       - name: mysql_user
         type: text
         default: "root"
+        pattern: "[a-zA-Z0-9_][a-zA-Z0-9_.@-]*"
   - name: lock-table
     script: actions/lock-table.sh
     description: Acquire exclusive lock on a table
@@ -40,11 +44,14 @@ actions[2]:
       - name: mysql_host
         type: text
         default: "localhost"
+        pattern: "[a-zA-Z0-9._:][a-zA-Z0-9._:-]*"
       - name: mysql_password
         type: text
       - name: mysql_port
-        type: text
+        type: integer
         default: "3306"
+        min: 1
+        max: 65535
       - name: mysql_table
         type: text
         required: true
@@ -52,6 +59,7 @@ actions[2]:
       - name: mysql_user
         type: text
         default: "root"
+        pattern: "[a-zA-Z0-9_][a-zA-Z0-9_.@-]*"
 
 probes[1]:
   - name: connection-count
@@ -62,11 +70,15 @@ probes[1]:
       - name: mysql_host
         type: text
         default: "localhost"
+        pattern: "[a-zA-Z0-9._:][a-zA-Z0-9._:-]*"
       - name: mysql_password
         type: text
       - name: mysql_port
-        type: text
+        type: integer
         default: "3306"
+        min: 1
+        max: 65535
       - name: mysql_user
         type: text
         default: "root"
+        pattern: "[a-zA-Z0-9_][a-zA-Z0-9_.@-]*"
