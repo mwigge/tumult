@@ -485,7 +485,7 @@ tumult tools allow-step-env KUBECONFIG --policy /etc/tumult/tools.toon
 
 Every step starts with a small environment: a fixed `PATH`, `HOME` and
 `TMPDIR` in a folder of its run, `LANG` and `LC_ALL`, the settings of the
-bundled plugins (such as `TUMULT_PUMBA_IMAGE` and `DOCKER_HOST`), the names
+bundled plugins (such as `TUMULT_PUMBA_IMAGE` and `TUMULT_K6_BINARY`), the names
 under `step_env`, and the values of the step. The `PATH` holds the folders
 of the system that no other user may write, or the folders the policy file
 lists under `step_path`. The journal names the

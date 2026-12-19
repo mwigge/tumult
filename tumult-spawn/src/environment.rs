@@ -58,12 +58,14 @@ pub const LOADER_VARIABLES: [&str; 6] = [
     "PYTHONPATH",
 ];
 
-/// The settings of the operator that the bundled plugins read: the program,
-/// the image or the folder a plugin starts or uses, and the files it writes
-/// when no argument names one, and the Docker daemon it talks to. A step
-/// gets each of them that the process has, as the operator set it, without
-/// a `step_env` entry. An experiment can not set them: the argument that
-/// would set one is refused.
+/// The settings of Tumult that the bundled plugins read from the
+/// environment of the process: the program, the image or the folder a
+/// plugin starts or uses, the files it writes when no argument names one,
+/// and where the load driver sends its metrics. A step gets each of them
+/// that the process has, as the operator set it, without a `step_env`
+/// entry. An experiment can not set the ones that name what a plugin starts
+/// or writes: the argument that would set one is refused. Any other
+/// variable, such as `DOCKER_HOST`, reaches a step only through `step_env`.
 pub const OPERATOR_SETTINGS: [&str; 13] = [
     "TUMULT_FAKETIME_CMD",
     "TUMULT_TARGET_CMD",
@@ -77,7 +79,7 @@ pub const OPERATOR_SETTINGS: [&str; 13] = [
     "TUMULT_K6_OUT",
     "TUMULT_K6_RESULTS",
     "TUMULT_TW_STATE_DIR",
-    "DOCKER_HOST",
+    "TUMULT_OTEL_ENDPOINT",
 ];
 
 /// The starts of the names of more variables of the loader: every name that
@@ -297,7 +299,8 @@ mod tests {
         assert!(!may_pass("HOME"));
         assert!(!may_pass("PATH"));
         assert!(may_pass("KUBECONFIG"));
-        assert!(!may_pass("DOCKER_HOST"), "passed by itself");
+        assert!(may_pass("DOCKER_HOST"), "passed only when listed");
+        assert!(!may_pass("TUMULT_PUMBA_IMAGE"), "passed by itself");
     }
 
     #[test]

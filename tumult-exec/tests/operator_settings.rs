@@ -331,3 +331,36 @@ fn k6_gets_no_other_binary_for_an_extension() {
         "{calls:?}"
     );
 }
+
+/// On a service, the Pumba image the operator sets for the service reaches
+/// the Pumba script through the small environment of the step, and the same
+/// setting given by the experiment is refused.
+#[test]
+fn a_pumba_image_of_the_service_reaches_the_script_and_one_of_the_experiment_is_refused() {
+    let mut bench = Bench::new();
+    bench.env.set("TUMULT_PUMBA_IMAGE", IMAGE);
+    let executor = bench::listing_images(&bench, &[IMAGE]);
+
+    let outcome = bench::script_with(
+        &executor,
+        "tumult-pumba",
+        "pause-container",
+        &[("container", "app")],
+    );
+    assert!(
+        started(&bench),
+        "the image of the service was lost: {outcome:?}"
+    );
+
+    let outcome = bench::script_with(
+        &executor,
+        "tumult-pumba",
+        "pause-container",
+        &[("container", "app"), ("pumba_image", IMAGE)],
+    );
+    assert!(
+        refused(&outcome, "pumba_image", "TUMULT_PUMBA_IMAGE"),
+        "{outcome:?}"
+    );
+    assert!(!started(&bench), "the image of the experiment was used");
+}

@@ -75,14 +75,16 @@ fn allow_step_env_refuses_what_steers_a_program_or_what_tumult_sets() {
         ("PATH", "steers the loader"),
         ("TUMULT_MCP_TOKEN", "a variable of a service of Tumult"),
         ("HOME", "set for every step by Tumult"),
-        ("DOCKER_HOST", "set for every step by Tumult"),
+        ("TUMULT_PUMBA_IMAGE", "set for every step by Tumult"),
     ] {
         refused(&tools(&lab, &["allow-step-env", name]), said);
     }
-    let listed = tools(&lab, &["allow-step-env", "KUBECONFIG"]);
+    for name in ["KUBECONFIG", "DOCKER_HOST"] {
+        let listed = tools(&lab, &["allow-step-env", name]);
+        assert!(listed.status.success(), "{listed:?}");
+    }
 
-    assert!(listed.status.success(), "{listed:?}");
-    assert_eq!(policy(&lab).step_env, ["KUBECONFIG"]);
+    assert_eq!(policy(&lab).step_env, ["KUBECONFIG", "DOCKER_HOST"]);
 }
 
 #[test]
