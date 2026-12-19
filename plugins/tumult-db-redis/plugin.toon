@@ -7,20 +7,90 @@ actions[4]:
   - name: flush-all
     script: actions/flush-all.sh
     description: Flush all data from Redis (FLUSHALL)
+    programs[1]: redis-cli
+    arguments[3]:
+      - name: redis_auth
+        type: text
+        description: "AUTH password (optional)"
+      - name: redis_host
+        type: text
+        default: "localhost"
+        description: "Redis host"
+      - name: redis_port
+        type: text
+        default: "6379"
+        description: "Redis port"
   - name: block-clients
     script: actions/block-clients.sh
     description: Block client connections using CLIENT PAUSE
+    programs[2]: dirname,redis-cli
+    arguments[4]:
+      - name: duration
+        type: integer
+        default: "5000"
+        min: 0
+        description: "Pause duration in milliseconds"
+      - name: redis_auth
+        type: text
+        description: "AUTH password (optional)"
+      - name: redis_host
+        type: text
+        default: "localhost"
+        description: "Redis host"
+      - name: redis_port
+        type: text
+        default: "6379"
+        description: "Redis port"
   - name: simulate-hang
     script: actions/simulate-hang.sh
     description: Make Redis hang with DEBUG SLEEP
+    programs[2]: dirname,redis-cli
+    arguments[4]:
+      - name: duration
+        type: integer
+        default: "5"
+        min: 0
+        description: "Sleep duration in seconds"
+      - name: redis_auth
+        type: text
+        description: "AUTH password (optional)"
+      - name: redis_host
+        type: text
+        default: "localhost"
+        description: "Redis host"
+      - name: redis_port
+        type: text
+        default: "6379"
+        description: "Redis port"
   - name: simulate-failover
     script: actions/simulate-failover.sh
     description: Deprecated name of simulate-hang (it makes Redis hang, it fails nothing over)
+    programs[2]: dirname,sh
 
 probes[2]:
   - name: redis-ping
     script: probes/redis-ping.sh
     description: Check if Redis is responsive (PING)
+    programs[1]: redis-cli
+    arguments[3]:
+      - name: redis_auth
+        type: text
+      - name: redis_host
+        type: text
+        default: "localhost"
+      - name: redis_port
+        type: text
+        default: "6379"
   - name: redis-info
     script: probes/redis-info.sh
     description: Get Redis connection and memory stats
+    programs[4]: cut,grep,redis-cli,tr
+    arguments[3]:
+      - name: redis_auth
+        type: text
+      - name: redis_host
+        type: text
+        default: "localhost"
+      - name: redis_port
+        type: text
+        default: "6379"

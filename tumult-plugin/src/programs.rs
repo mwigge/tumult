@@ -1,0 +1,157 @@
+//! The programs that the script of an action or a probe may start.
+//!
+//! Each action and probe of a script plugin names, in its manifest, the
+//! programs its script starts. When the step starts, its `PATH` is one
+//! folder of the run that holds a link to each of those programs and to
+//! nothing else. Each link points at the program found first on the fixed
+//! system path [`SYSTEM_PATH`], read once when the folder is made, never on
+//! the `PATH` of Tumult. The builtins of the shell, such as `echo`, `kill`
+//! and `test`, still work.
+//!
+//! An entry `a|b` names alternatives: the script starts the one that is
+//! there, and at least one must be. An entry that ends in `?` is linked
+//! when it is there, and refuses nothing when it is not: its script starts
+//! it on one kind of system only, or looks for it first.
+
+use std::ffi::{OsStr, OsString};
+use std::path::{Path, PathBuf};
+
+/// The folders where a program of a script is looked up, in this order.
+#[cfg(not(target_os = "macos"))]
+pub const SYSTEM_PATH: &str = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
+
+/// The folders where a program of a script is looked up, in this order.
+/// Homebrew puts its programs in `/opt/homebrew/bin` on Apple silicon.
+#[cfg(target_os = "macos")]
+pub const SYSTEM_PATH: &str =
+    "/opt/homebrew/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
+
+/// With the `test-programs` feature, which only the tests of the workspace
+/// turn on, this variable replaces [`SYSTEM_PATH`]: a test then finds its
+/// stand-ins and never a real program of the machine.
+pub const TEST_SYSTEM_PATH: &str = "TUMULT_TEST_SYSTEM_PATH";
+
+/// The system path that programs are looked up on.
+#[must_use]
+pub fn system_path() -> OsString {
+    #[cfg(feature = "test-programs")]
+    if let Some(path) = std::env::var_os(TEST_SYSTEM_PATH) {
+        return path;
+    }
+    OsString::from(SYSTEM_PATH)
+}
+
+/// One entry of a list of programs: its alternatives, and whether it may
+/// be missing.
+struct Entry<'a> {
+    names: Vec<&'a str>,
+    optional: bool,
+}
+
+fn entry(text: &str) -> Entry<'_> {
+    let (text, optional) = match text.strip_suffix('?') {
+        Some(text) => (text, true),
+        None => (text, false),
+    };
+    Entry {
+        names: text.split('|').collect(),
+        optional,
+    }
+}
+
+/// Whether `name` names a program by its name alone: no folder, no option.
+#[must_use]
+pub fn is_plain_name(name: &str) -> bool {
+    !name.is_empty()
+        && name != "."
+        && name != ".."
+        && !name.starts_with('-')
+        && !name.contains(['/', '\0'])
+}
+
+/// The program `name` found first on `path`: a file that its owner, its
+/// group or anyone may run.
+#[must_use]
+pub fn found_on(name: &str, path: &OsStr) -> Option<PathBuf> {
+    if !is_plain_name(name) {
+        return None;
+    }
+    std::env::split_paths(path)
+        .filter(|folder| folder.is_absolute())
+        .map(|folder| folder.join(name))
+        .find(|candidate| runnable(candidate))
+}
+
+#[cfg(unix)]
+fn runnable(path: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::metadata(path)
+        .is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
+}
+
+#[cfg(not(unix))]
+fn runnable(path: &Path) -> bool {
+    path.is_file()
+}
+
+/// The entries of `programs` that are not on the system path and may not
+/// be missing, as the manifest writes them. An entry with a name that is
+/// not plain is missing too.
+#[must_use]
+pub fn missing(programs: &[String]) -> Vec<String> {
+    missing_on(programs, &system_path())
+}
+
+fn missing_on(programs: &[String], path: &OsStr) -> Vec<String> {
+    programs
+        .iter()
+        .filter(|text| {
+            let entry = entry(text);
+            let bad = entry.names.iter().any(|name| !is_plain_name(name));
+            bad || (!entry.optional
+                && !entry
+                    .names
+                    .iter()
+                    .any(|name| found_on(name, path).is_some()))
+        })
+        .cloned()
+        .collect()
+}
+
+/// Make `folder`, for its owner only, with a link to each of `programs`
+/// that is on the system path. It is the `PATH` of a step.
+///
+/// # Errors
+///
+/// Returns the error of the file system when the folder or a link cannot
+/// be made.
+pub fn link_programs(programs: &[String], folder: &Path) -> std::io::Result<()> {
+    link_programs_on(programs, folder, &system_path())
+}
+
+fn link_programs_on(programs: &[String], folder: &Path, path: &OsStr) -> std::io::Result<()> {
+    let mut builder = std::fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    builder.create(folder)?;
+    for text in programs {
+        for name in entry(text).names {
+            let Some(program) = found_on(name, path) else {
+                continue;
+            };
+            let link = folder.join(name);
+            if link.symlink_metadata().is_ok() {
+                continue;
+            }
+            #[cfg(unix)]
+            std::os::unix::fs::symlink(&program, &link)?;
+            #[cfg(not(unix))]
+            std::fs::copy(&program, &link).map(drop)?;
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests;

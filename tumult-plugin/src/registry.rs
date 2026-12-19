@@ -93,11 +93,15 @@ mod tests {
                 name: "restart".into(),
                 script: PathBuf::from("actions/restart.sh"),
                 description: "Restart the thing".into(),
+                arguments: Vec::new(),
+                programs: Vec::new(),
             }],
             probes: vec![ScriptProbe {
                 name: "is-up".into(),
                 script: PathBuf::from("probes/is-up.sh"),
                 description: "Check the thing".into(),
+                arguments: Vec::new(),
+                programs: Vec::new(),
             }],
         }
     }

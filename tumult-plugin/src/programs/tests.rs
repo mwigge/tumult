@@ -1,0 +1,119 @@
+use std::ffi::OsString;
+use std::path::Path;
+
+use super::*;
+
+fn program(folder: &Path, name: &str, mode: u32) {
+    use std::os::unix::fs::PermissionsExt;
+    let path = folder.join(name);
+    std::fs::write(&path, "#!/bin/sh\n").expect("write");
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode)).expect("mode");
+}
+
+fn joined(folders: &[&Path]) -> OsString {
+    std::env::join_paths(folders).expect("a path")
+}
+
+#[test]
+fn a_plain_name_has_no_folder_and_no_option() {
+    for good in ["docker", "kafka-topics.sh", "stress-ng", "["] {
+        assert!(is_plain_name(good), "{good}");
+    }
+    for bad in ["", ".", "..", "/bin/sh", "bin/sh", "-x", "a\0b"] {
+        assert!(!is_plain_name(bad), "{bad:?}");
+    }
+}
+
+#[test]
+fn a_program_is_the_first_runnable_file_of_that_name_on_the_path() {
+    let first = tempfile::tempdir().expect("dir");
+    let second = tempfile::tempdir().expect("dir");
+    program(first.path(), "tool", 0o644);
+    program(second.path(), "tool", 0o755);
+    std::fs::create_dir(first.path().join("folder")).expect("dir");
+    let path = joined(&[first.path(), second.path()]);
+    assert_eq!(found_on("tool", &path), Some(second.path().join("tool")));
+    assert_eq!(found_on("folder", &path), None);
+    assert_eq!(found_on("other", &path), None);
+    assert_eq!(found_on("../tool", &path), None);
+    program(first.path(), "tool", 0o700);
+    assert_eq!(found_on("tool", &path), Some(first.path().join("tool")));
+}
+
+#[test]
+fn a_folder_of_the_path_that_is_not_absolute_is_not_read() {
+    let here = tempfile::tempdir().expect("dir");
+    program(here.path(), "tool", 0o755);
+    let before = std::env::current_dir().expect("cwd");
+    std::env::set_current_dir(here.path()).expect("cd");
+    let found = found_on("tool", OsStr::new("."));
+    std::env::set_current_dir(before).expect("cd");
+    assert_eq!(found, None);
+}
+
+#[test]
+fn the_system_path_is_fixed() {
+    assert!(SYSTEM_PATH.ends_with("/usr/sbin:/usr/bin:/sbin:/bin"));
+    assert!(std::env::split_paths(SYSTEM_PATH).all(|folder| folder.is_absolute()));
+}
+
+#[test]
+fn an_entry_reads_its_alternatives_and_whether_it_may_be_missing() {
+    let one = entry("dig|nslookup|host");
+    assert_eq!(one.names, ["dig", "nslookup", "host"]);
+    assert!(!one.optional);
+    let other = entry("vm_stat?");
+    assert_eq!(other.names, ["vm_stat"]);
+    assert!(other.optional);
+}
+
+#[test]
+fn the_link_folder_holds_the_programs_found_and_nothing_else() {
+    let system = tempfile::tempdir().expect("dir");
+    program(system.path(), "nslookup", 0o755);
+    program(system.path(), "awk", 0o755);
+    program(system.path(), "other", 0o755);
+    let run = tempfile::tempdir().expect("dir");
+    let folder = run.path().join("bin");
+    let programs = [
+        "awk".to_string(),
+        "dig|nslookup".to_string(),
+        "vm_stat?".to_string(),
+    ];
+    link_programs_on(&programs, &folder, system.path().as_os_str()).expect("links");
+    let mut names: Vec<String> = std::fs::read_dir(&folder)
+        .expect("read")
+        .map(|e| e.expect("entry").file_name().into_string().expect("text"))
+        .collect();
+    names.sort();
+    assert_eq!(names, ["awk", "nslookup"]);
+    assert_eq!(
+        std::fs::read_link(folder.join("awk")).expect("a link"),
+        system.path().join("awk")
+    );
+    use std::os::unix::fs::PermissionsExt;
+    let mode = std::fs::metadata(&folder)
+        .expect("meta")
+        .permissions()
+        .mode();
+    assert_eq!(mode & 0o777, 0o700);
+    // A second pass keeps the links it made.
+    link_programs_on(&programs, &folder, system.path().as_os_str()).expect("links");
+}
+
+#[test]
+fn an_entry_is_missing_when_none_of_its_names_is_there_and_it_may_not_be() {
+    let system = tempfile::tempdir().expect("dir");
+    program(system.path(), "nslookup", 0o755);
+    let programs = [
+        "dig|nslookup".to_string(),
+        "stress-ng".to_string(),
+        "vm_stat?".to_string(),
+        "/bin/sh".to_string(),
+        "ok|../x".to_string(),
+    ];
+    assert_eq!(
+        missing_on(&programs, system.path().as_os_str()),
+        ["stress-ng", "/bin/sh", "ok|../x"]
+    );
+}

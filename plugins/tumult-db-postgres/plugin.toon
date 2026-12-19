@@ -7,44 +7,372 @@ actions[10]:
   - name: kill-connections
     script: actions/kill-connections.sh
     description: Terminate active database connections
+    programs[7]: awk,date,dirname,mktemp,psql,rm,sed
+    arguments[5]:
+      - name: pg_database
+        type: text
+        required: true
+        pattern: "[a-zA-Z_][a-zA-Z0-9_.]*"
+      - name: pg_host
+        type: text
+        default: "localhost"
+      - name: pg_password
+        type: text
+      - name: pg_port
+        type: text
+        default: "5432"
+      - name: pg_user
+        type: text
+        default: "postgres"
   - name: lock-table
     script: actions/lock-table.sh
     description: Acquire exclusive lock on a table
+    programs[6]: date,dirname,mktemp,psql,rm,sed
+    arguments[7]:
+      - name: duration
+        type: integer
+        default: "10"
+        min: 0
+      - name: pg_database
+        type: text
+        required: true
+        pattern: "[a-zA-Z_][a-zA-Z0-9_.]*"
+      - name: pg_host
+        type: text
+        default: "localhost"
+      - name: pg_password
+        type: text
+      - name: pg_port
+        type: text
+        default: "5432"
+      - name: pg_table
+        type: text
+        required: true
+        pattern: "[a-zA-Z_][a-zA-Z0-9_.]*"
+      - name: pg_user
+        type: text
+        default: "postgres"
   - name: inject-latency
     script: actions/inject-latency.sh
     description: Inject query latency via pg_sleep
+    programs[7]: awk,date,dirname,mktemp,psql,rm,sed
+    arguments[6]:
+      - name: latency_ms
+        type: number
+        default: "100"
+        min: 0
+      - name: pg_database
+        type: text
+        required: true
+        pattern: "[a-zA-Z_][a-zA-Z0-9_.]*"
+      - name: pg_host
+        type: text
+        default: "localhost"
+      - name: pg_password
+        type: text
+      - name: pg_port
+        type: text
+        default: "5432"
+      - name: pg_user
+        type: text
+        default: "postgres"
   - name: exhaust-connections
     script: actions/exhaust-connections.sh
     description: Exhaust connection pool by opening idle connections
+    programs[6]: date,dirname,mktemp,psql,rm,sed
+    arguments[7]:
+      - name: connection_count
+        type: integer
+        default: "50"
+        min: 0
+      - name: duration
+        type: integer
+        default: "30"
+        min: 0
+      - name: pg_database
+        type: text
+        required: true
+        pattern: "[a-zA-Z_][a-zA-Z0-9_.]*"
+      - name: pg_host
+        type: text
+        default: "localhost"
+      - name: pg_password
+        type: text
+      - name: pg_port
+        type: text
+        default: "5432"
+      - name: pg_user
+        type: text
+        default: "postgres"
   - name: backup
     script: actions/backup.sh
     description: Back up one database to a file with pg_dump
+    programs[9]: date,dirname,mktemp,mv,pg_dump,rm,sed,tr,wc
+    arguments[6]:
+      - name: backup_path
+        type: path
+        required: true
+        description: "The file to write (required)"
+      - name: pg_database
+        type: text
+        required: true
+        pattern: "[a-zA-Z_][a-zA-Z0-9_.]*"
+        description: "The database to back up (required)"
+      - name: pg_host
+        type: text
+        default: "localhost"
+        description: "PostgreSQL host"
+      - name: pg_password
+        type: text
+        description: "Password (optional)"
+      - name: pg_port
+        type: text
+        default: "5432"
+        description: "PostgreSQL port"
+      - name: pg_user
+        type: text
+        default: "postgres"
+        description: "PostgreSQL user"
   - name: restore
     script: actions/restore.sh
     description: Drop one database and restore it from a backup file
+    programs[7]: date,dirname,mktemp,pg_restore,psql,rm,sed
+    arguments[6]:
+      - name: backup_path
+        type: path
+        required: true
+        description: "The backup to restore from (required)"
+      - name: pg_database
+        type: text
+        required: true
+        pattern: "[a-zA-Z_][a-zA-Z0-9_.]*"
+        description: "The database to restore (required)"
+      - name: pg_host
+        type: text
+        default: "localhost"
+        description: "PostgreSQL host"
+      - name: pg_password
+        type: text
+        description: "Password (optional)"
+      - name: pg_port
+        type: text
+        default: "5432"
+        description: "PostgreSQL port"
+      - name: pg_user
+        type: text
+        default: "postgres"
+        description: "PostgreSQL user"
   - name: stop-primary
     script: actions/stop-primary.sh
     description: Stop the container of the primary (a fast shutdown or a kill)
+    programs[7]: date,dirname,"docker|podman",mktemp,psql,rm,sed
+    arguments[8]:
+      - name: container_id
+        type: text
+        required: true
+        description: "The container of the primary (required)"
+      - name: pg_host
+        type: text
+        default: "localhost"
+        description: "Host of the primary"
+      - name: pg_password
+        type: text
+        description: "Password (optional)"
+      - name: pg_port
+        type: text
+        default: "5432"
+        description: "Port of the primary"
+      - name: pg_user
+        type: text
+        default: "postgres"
+        description: "PostgreSQL user"
+      - name: runtime
+        type: choice
+        default: "docker"
+        values[2]: "docker","podman"
+        description: "Container runtime: docker or podman"
+      - name: stop_mode
+        type: choice
+        default: "fast"
+        values[2]: "fast","kill"
+        description: "fast: a fast shutdown, kill: a crash"
+      - name: timeout
+        type: integer
+        default: "10"
+        min: 0
+        description: "Seconds a fast shutdown may take"
   - name: start-primary
     script: actions/start-primary.sh
     description: Start the container of the primary again (the rollback of stop-primary)
+    programs[6]: date,dirname,"docker|podman",mktemp,rm,sed
+    arguments[3]:
+      - name: container_id
+        type: text
+        required: true
+        description: "The container of the primary (required)"
+      - name: pg_password
+        type: text
+      - name: runtime
+        type: choice
+        default: "docker"
+        values[2]: "docker","podman"
+        description: "Container runtime: docker or podman"
   - name: promote-replica
     script: actions/promote-replica.sh
     description: Promote a streaming standby to primary with pg_promote
+    programs[6]: date,dirname,mktemp,psql,rm,sed
+    arguments[5]:
+      - name: pg_host
+        type: text
+        default: "localhost"
+        description: "Host of the standby"
+      - name: pg_password
+        type: text
+        description: "Password (optional)"
+      - name: pg_port
+        type: text
+        default: "5432"
+        description: "Port of the standby"
+      - name: pg_user
+        type: text
+        default: "postgres"
+        description: "PostgreSQL user"
+      - name: timeout
+        type: integer
+        default: "60"
+        min: 0
+        description: "Seconds to wait for the promotion"
   - name: write-markers
     script: actions/write-markers.sh
     description: Write RPO markers and add each confirmed one to a ledger file
+    programs[8]: awk,date,dirname,mktemp,psql,rm,sed,sleep
+    arguments[9]:
+      - name: duration
+        type: integer
+        default: "10"
+        min: 0
+        description: "Seconds to write for"
+      - name: interval_ms
+        type: integer
+        default: "1000"
+        min: 0
+        description: "Milliseconds between two markers"
+      - name: ledger_path
+        type: path
+        required: true
+        description: "The ledger file, added to (required)"
+      - name: marker_count
+        type: integer
+        default: "0"
+        min: 0
+        description: "Markers to write, 0 for no limit"
+      - name: pg_database
+        type: text
+        required: true
+        pattern: "[a-zA-Z_][a-zA-Z0-9_.]*"
+        description: "The database to write to (required)"
+      - name: pg_host
+        type: text
+        default: "localhost"
+        description: "PostgreSQL host"
+      - name: pg_password
+        type: text
+        description: "Password (optional)"
+      - name: pg_port
+        type: text
+        default: "5432"
+        description: "PostgreSQL port"
+      - name: pg_user
+        type: text
+        default: "postgres"
+        description: "PostgreSQL user"
 
 probes[4]:
   - name: connection-count
     script: probes/connection-count.sh
     description: Count active database connections
+    programs[6]: date,dirname,mktemp,psql,rm,sed
+    arguments[5]:
+      - name: pg_database
+        type: text
+        pattern: "[a-zA-Z_][a-zA-Z0-9_.]*"
+      - name: pg_host
+        type: text
+        default: "localhost"
+      - name: pg_password
+        type: text
+      - name: pg_port
+        type: text
+        default: "5432"
+      - name: pg_user
+        type: text
+        default: "postgres"
   - name: replication-lag
     script: probes/replication-lag.sh
     description: Measure replication lag in seconds
+    programs[6]: date,dirname,mktemp,psql,rm,sed
+    arguments[4]:
+      - name: pg_host
+        type: text
+        default: "localhost"
+        description: "PostgreSQL host"
+      - name: pg_password
+        type: text
+        description: "Password (optional)"
+      - name: pg_port
+        type: text
+        default: "5432"
+        description: "PostgreSQL port"
+      - name: pg_user
+        type: text
+        default: "postgres"
+        description: "PostgreSQL user"
   - name: pool-utilization
     script: probes/pool-utilization.sh
     description: Check connection pool utilization percentage
+    programs[6]: date,dirname,mktemp,psql,rm,sed
+    arguments[4]:
+      - name: pg_host
+        type: text
+        default: "localhost"
+        description: "PostgreSQL host"
+      - name: pg_password
+        type: text
+        description: "Password (optional)"
+      - name: pg_port
+        type: text
+        default: "5432"
+        description: "PostgreSQL port"
+      - name: pg_user
+        type: text
+        default: "postgres"
+        description: "PostgreSQL user"
   - name: markers-lost
     script: probes/markers-lost.sh
     description: Seconds of confirmed writes lost (the RPO) from the markers and the ledger
+    programs[7]: awk,date,dirname,mktemp,psql,rm,sed
+    arguments[6]:
+      - name: ledger_path
+        type: path
+        required: true
+        description: "The ledger of write-markers (required)"
+      - name: pg_database
+        type: text
+        required: true
+        pattern: "[a-zA-Z_][a-zA-Z0-9_.]*"
+        description: "The database the markers were written to (required)"
+      - name: pg_host
+        type: text
+        default: "localhost"
+        description: "PostgreSQL host"
+      - name: pg_password
+        type: text
+        description: "Password (optional)"
+      - name: pg_port
+        type: text
+        default: "5432"
+        description: "PostgreSQL port"
+      - name: pg_user
+        type: text
+        default: "postgres"
+        description: "PostgreSQL user"

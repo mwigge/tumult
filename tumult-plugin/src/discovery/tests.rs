@@ -13,6 +13,8 @@ fn write_plugin(folder: &Path, name: &str) {
             name: "act".into(),
             script: PathBuf::from("actions/act.sh"),
             description: "Test action".into(),
+            arguments: Vec::new(),
+            programs: Vec::new(),
         }],
         probes: vec![],
     };

@@ -7,11 +7,66 @@ actions[2]:
   - name: kill-connections
     script: actions/kill-connections.sh
     description: Kill active MySQL connections to a database
+    programs[2]: dirname,mysql
+    arguments[5]:
+      - name: mysql_database
+        type: text
+        required: true
+        pattern: "[a-zA-Z_][a-zA-Z0-9_.]*"
+      - name: mysql_host
+        type: text
+        default: "localhost"
+      - name: mysql_password
+        type: text
+      - name: mysql_port
+        type: text
+        default: "3306"
+      - name: mysql_user
+        type: text
+        default: "root"
   - name: lock-table
     script: actions/lock-table.sh
     description: Acquire exclusive lock on a table
+    programs[2]: dirname,mysql
+    arguments[7]:
+      - name: duration
+        type: integer
+        default: "10"
+        min: 0
+      - name: mysql_database
+        type: text
+        required: true
+        pattern: "[a-zA-Z_][a-zA-Z0-9_.]*"
+      - name: mysql_host
+        type: text
+        default: "localhost"
+      - name: mysql_password
+        type: text
+      - name: mysql_port
+        type: text
+        default: "3306"
+      - name: mysql_table
+        type: text
+        required: true
+        pattern: "[a-zA-Z_][a-zA-Z0-9_.]*"
+      - name: mysql_user
+        type: text
+        default: "root"
 
 probes[1]:
   - name: connection-count
     script: probes/connection-count.sh
     description: Count active MySQL connections
+    programs[1]: mysql
+    arguments[4]:
+      - name: mysql_host
+        type: text
+        default: "localhost"
+      - name: mysql_password
+        type: text
+      - name: mysql_port
+        type: text
+        default: "3306"
+      - name: mysql_user
+        type: text
+        default: "root"

@@ -219,11 +219,29 @@ pub fn check_script_path(script_path: &Path, plugin_root: &Path) -> Result<(), E
 /// Returns [`ExecutorError::Timeout`] if the script does not finish within the given duration.
 /// Returns [`ExecutorError::Stopped`] if `stop` completes before the script
 /// ends.
-#[cfg(not(windows))]
 pub async fn execute_script_until<S: std::hash::BuildHasher>(
     script_path: &Path,
     plugin_root: &Path,
     arguments: &HashMap<String, String, S>,
+    timeout: Option<Duration>,
+    stop: impl std::future::Future<Output = ()>,
+) -> Result<ScriptResult, ExecutorError> {
+    execute_script_on(script_path, plugin_root, arguments, None, timeout, stop).await
+}
+
+/// [`execute_script_until`] with `programs`, when given, as the `PATH` of
+/// the script: the folder that holds the programs it may start
+/// ([`crate::programs::link_programs`]).
+///
+/// # Errors
+///
+/// As [`execute_script_until`].
+#[cfg(not(windows))]
+pub async fn execute_script_on<S: std::hash::BuildHasher>(
+    script_path: &Path,
+    plugin_root: &Path,
+    arguments: &HashMap<String, String, S>,
+    programs: Option<&Path>,
     timeout: Option<Duration>,
     stop: impl std::future::Future<Output = ()>,
 ) -> Result<ScriptResult, ExecutorError> {
@@ -255,6 +273,11 @@ pub async fn execute_script_until<S: std::hash::BuildHasher>(
     let mut cmd = tokio::process::Command::new("/bin/sh");
     cmd.arg(script_path);
     cmd.envs(&env_vars);
+    // The one place that sets the PATH of a script. An argument can not
+    // reach it: each argument is a TUMULT_* variable.
+    if let Some(programs) = programs {
+        cmd.env("PATH", programs);
+    }
     cmd.stdout(std::process::Stdio::piped());
     cmd.stderr(std::process::Stdio::piped());
     // Put the shell in its own process group so a timeout can kill the whole
@@ -352,7 +375,7 @@ async fn wait_for_exit(
     }
 }
 
-/// Windows counterpart of the POSIX [`execute_script_until`]: script
+/// Windows counterpart of the POSIX [`execute_script_on`]: script
 /// plugins run through `/bin/sh`, which does not exist on Windows, so
 /// dispatch fails fast with a clear error rather than an opaque spawn
 /// failure.
@@ -361,14 +384,15 @@ async fn wait_for_exit(
 ///
 /// Always returns [`ExecutorError::UnsupportedPlatform`].
 #[cfg(windows)]
-pub async fn execute_script_until<S: std::hash::BuildHasher>(
+pub async fn execute_script_on<S: std::hash::BuildHasher>(
     script_path: &Path,
     plugin_root: &Path,
     arguments: &HashMap<String, String, S>,
+    programs: Option<&Path>,
     timeout: Option<Duration>,
     stop: impl std::future::Future<Output = ()>,
 ) -> Result<ScriptResult, ExecutorError> {
-    let _ = (script_path, plugin_root, arguments, timeout);
+    let _ = (script_path, plugin_root, arguments, programs, timeout);
     drop(stop);
     Err(ExecutorError::UnsupportedPlatform)
 }
