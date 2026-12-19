@@ -2,14 +2,16 @@
 //!
 //! Each action and probe of a script plugin names, in its manifest, the
 //! programs its script starts. When the step starts, its `PATH` is one
-//! folder of the run that holds a link to each of those programs and to
-//! nothing else. Each link points at the program found first on the fixed
-//! system path [`SYSTEM_PATH`], read once when the folder is made, never on
-//! the `PATH` of Tumult. The builtins of the shell, such as `echo`, `kill`
-//! and `test`, still work.
+//! folder of the run that holds an entry for each of those programs and
+//! for nothing else. Each entry is a small script that starts the program
+//! found first on the fixed system path [`SYSTEM_PATH`], read once when the
+//! folder is made, never on the `PATH` of Tumult. The builtins of the
+//! shell, such as `echo`, `kill` and `test`, still work. On macOS the
+//! system path starts with `/opt/homebrew/bin`, a folder that the user who
+//! installed Homebrew owns.
 //!
 //! An entry `a|b` names alternatives: the script starts the one that is
-//! there, and at least one must be. An entry that ends in `?` is linked
+//! there, and at least one must be. A name that ends in `?` gets an entry
 //! when it is there, and refuses nothing when it is not: its script starts
 //! it on one kind of system only, or looks for it first.
 
@@ -118,12 +120,12 @@ fn missing_on(programs: &[String], path: &OsStr) -> Vec<String> {
         .collect()
 }
 
-/// Make `folder`, for its owner only, with a link to each of `programs`
+/// Make `folder`, for its owner only, with an entry for each of `programs`
 /// that is on the system path. It is the `PATH` of a step.
 ///
 /// # Errors
 ///
-/// Returns the error of the file system when the folder or a link cannot
+/// Returns the error of the file system when the folder or an entry cannot
 /// be made.
 pub fn link_programs(programs: &[String], folder: &Path) -> std::io::Result<()> {
     link_programs_on(programs, folder, &system_path())
@@ -140,17 +142,35 @@ fn link_programs_on(programs: &[String], folder: &Path, path: &OsStr) -> std::io
             let Some(program) = found_on(name, path) else {
                 continue;
             };
-            let link = folder.join(name);
-            if link.symlink_metadata().is_ok() {
+            let entry = folder.join(name);
+            if entry.symlink_metadata().is_ok() {
                 continue;
             }
-            #[cfg(unix)]
-            std::os::unix::fs::symlink(&program, &link)?;
-            #[cfg(not(unix))]
-            std::fs::copy(&program, &link).map(drop)?;
+            write_wrapper(&program, &entry)?;
         }
     }
     Ok(())
+}
+
+/// Write at `entry` a script that starts `program` with the arguments it
+/// gets. A program then runs from its own folder: one that finds its files
+/// beside itself, as the Kafka tools do, finds them.
+#[cfg(unix)]
+fn write_wrapper(program: &Path, entry: &Path) -> std::io::Result<()> {
+    use std::io::Write as _;
+    use std::os::unix::fs::OpenOptionsExt as _;
+    let quoted = program.to_string_lossy().replace('\'', "'\\''");
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o500)
+        .open(entry)?;
+    write!(file, "#!/bin/sh\nexec '{quoted}' \"$@\"\n")
+}
+
+#[cfg(not(unix))]
+fn write_wrapper(program: &Path, entry: &Path) -> std::io::Result<()> {
+    std::fs::copy(program, entry).map(drop)
 }
 
 #[cfg(test)]

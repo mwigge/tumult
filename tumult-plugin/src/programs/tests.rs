@@ -99,8 +99,11 @@ fn the_link_folder_holds_the_programs_found_and_nothing_else() {
     names.sort();
     assert_eq!(names, ["awk", "nslookup"]);
     assert_eq!(
-        std::fs::read_link(folder.join("awk")).expect("a link"),
-        system.path().join("awk")
+        std::fs::read_to_string(folder.join("awk")).expect("an entry"),
+        format!(
+            "#!/bin/sh\nexec '{}' \"$@\"\n",
+            system.path().join("awk").display()
+        )
     );
     let mode = std::os::unix::fs::PermissionsExt::mode(
         &std::fs::metadata(&folder).expect("meta").permissions(),
@@ -125,4 +128,35 @@ fn an_entry_is_missing_when_none_of_its_names_is_there_and_it_may_not_be() {
         missing_on(&programs, system.path().as_os_str()),
         ["stress-ng", "/bin/sh", "ok|../x"]
     );
+}
+
+#[test]
+fn a_program_of_the_folder_runs_from_its_own_folder() {
+    use std::os::unix::fs::PermissionsExt;
+    let system = tempfile::tempdir().expect("dir");
+    let tool = system.path().join("where-am-i");
+    std::fs::write(&tool, "#!/bin/sh\ndirname \"$0\"\nprintf '%s\\n' \"$@\"\n").expect("write");
+    std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).expect("mode");
+    let run = tempfile::tempdir().expect("dir");
+    let folder = run.path().join("bin");
+    let programs = ["where-am-i".to_string(), "dirname".to_string()];
+    let path = std::env::join_paths([system.path(), Path::new("/usr/bin"), Path::new("/bin")])
+        .expect("a path");
+
+    link_programs_on(&programs, &folder, &path).expect("the folder");
+    let output = std::process::Command::new(folder.join("where-am-i"))
+        .args(["one word", "two"])
+        .env("PATH", &folder)
+        .output()
+        .expect("run");
+
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        format!("{}\none word\ntwo\n", system.path().display())
+    );
+    let mode = std::fs::metadata(folder.join("where-am-i"))
+        .expect("the entry")
+        .permissions()
+        .mode();
+    assert_eq!(mode & 0o777, 0o500);
 }
