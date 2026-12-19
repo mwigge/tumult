@@ -2782,8 +2782,9 @@ async fn a_queued_http_step_with_a_server_value_to_an_unlisted_host_is_refused()
     assert_eq!(
         error,
         format!(
-            "1 step is refused by the tool policy:\n  activity 'call-shop': {}",
-            tumult_core::tool_policy::HttpRule::HostNotListed
+            "1 step is refused by the tool policy:\n  activity 'call-shop': {}\n{}",
+            tumult_core::tool_policy::HttpRule::HostNotListed,
+            tumult_core::tool_policy::HOW_TO_ALLOW_HOST
         )
     );
     assert_eq!(
@@ -2815,4 +2816,55 @@ async fn a_queued_http_step_sends_a_server_value_to_a_listed_host() {
     let requests = server.requests();
     assert_eq!(requests.len(), 1, "{requests:?}");
     assert!(requests[0].contains("Q7J9VZK3W8"), "{requests:?}");
+}
+
+/// A queued native step whose argument name or function is filled from a
+/// value of the daemon is refused before the run: the error names the step
+/// as written and the rule, and no part of the value; the run writes no
+/// journal.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_queued_native_step_with_a_filled_name_is_refused_without_the_value() {
+    const SERVER: &str = "Q7J9VZK3W8";
+    let fx = fixture().await;
+    let mut env = EnvGuard::lock();
+    env.set("INGEST_NAME_TOK", SERVER);
+    let server = tumult_test_utils::HttpStub::start(|_| tumult_test_utils::Reply::text(200, "ok"));
+    let guesses = tumult_test_utils::overlap_guesses_as_config();
+    let sources =
+        format!("configuration:\n  tok:\n    type: env\n    key: INGEST_NAME_TOK\n{guesses}");
+    let queue = http_queue(&fx, &[format!("127.0.0.1:{}", server.port())]);
+    for (function, key) in [
+        ("check", "\"${config.tok}\""),
+        ("\"${config.tok}\"", "body_contains"),
+    ] {
+        let definition = format!(
+            "title: a filled name\n{sources}method[1]:\n  - name: call-shop\n    \
+             activity_type: action\n    provider:\n      type: native\n      plugin: tumult-http\n      \
+             function: {function}\n      arguments:\n        url: \"{}\"\n        {key}: x\n",
+            server.url("/")
+        );
+
+        let error = run_error(&fx, &queue, definition.clone(), HashMap::new()).await;
+
+        // A filled key is refused by the tool policy; a filled function is
+        // refused first as a function this binary does not have, named as
+        // written.
+        let by_the_policy = format!(
+            "1 step is refused by the tool policy:\n  activity 'call-shop': {}",
+            tumult_core::tool_policy::Rule::NativeNameFilled
+        );
+        assert!(
+            error == by_the_policy
+                || error.contains(
+                    "activity 'call-shop' uses unknown function 'tumult-http::${config.tok}'"
+                ),
+            "{error}"
+        );
+        assert_eq!(
+            tumult_test_utils::parts_beyond(SERVER, &error, &definition),
+            Vec::<String>::new(),
+            "{error}"
+        );
+    }
+    assert!(server.requests().is_empty());
 }
