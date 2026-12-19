@@ -596,6 +596,8 @@ fn a_script_plugin_with_the_name_of_a_native_plugin_gets_one_warning() {
         }
     });
 
+    // The CLI names the folder of an admin plugin: its user owns the host.
+    tumult_plugin::discovery::set_host_paths_shown(true);
     let warnings = super::super::validate::native_name_warnings(&found, native_registry());
 
     assert_eq!(

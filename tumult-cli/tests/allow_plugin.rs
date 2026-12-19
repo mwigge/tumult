@@ -130,6 +130,7 @@ fn allow_plugin_writes_the_folder_and_the_digest_of_its_tree_and_a_run_takes_the
     );
 
     assert!(output.status.success(), "{}", fatal_error(&output.stderr));
+    assert!(allowed_plugins(&lab)[0].folder.is_absolute());
     assert_eq!(
         allowed_plugins(&lab),
         [tumult_core::tool_policy::AllowedPlugin {
@@ -177,10 +178,14 @@ fn allow_plugin_of_the_same_folder_again_takes_the_new_digest() {
     assert!(first.status.success(), "{}", fatal_error(&first.stderr));
     let again = allow_plugin(&lab, &["admin-plugins/lab-target"]);
     assert!(again.status.success(), "{}", fatal_error(&again.stderr));
-    assert!(
-        String::from_utf8_lossy(&again.stdout).contains("already"),
-        "{}",
-        String::from_utf8_lossy(&again.stdout)
+    assert_eq!(
+        String::from_utf8_lossy(&again.stdout),
+        format!(
+            "The tool policy {} allows the plugin 'lab-target' in {} with the tree {} already.\n",
+            lab.path(".tumult/tools.toon").display(),
+            std::fs::canonicalize(&folder).unwrap().display(),
+            tumult_plugin::tree::folder_digest(&folder).unwrap()
+        )
     );
     write_plugin(&lab, "second");
     let digest = tumult_plugin::tree::folder_digest(&folder).unwrap();
@@ -438,4 +443,55 @@ fn the_private_folder_is_gone_after_a_run_a_failed_run_and_a_refused_run() {
         "{:?}",
         private_folders(&lab)
     );
+}
+
+#[test]
+fn allow_plugin_refuses_a_folder_others_may_write_and_writes_nothing() {
+    for (part, mode) in [("", 0o777), ("actions/take-down.sh", 0o666), ("..", 0o777)] {
+        let lab = Lab::with_state("ok");
+        let folder = write_plugin(&lab, "taken-down");
+        let at = std::fs::canonicalize(folder.join(part)).unwrap();
+        std::fs::set_permissions(&at, std::fs::Permissions::from_mode(mode)).unwrap();
+
+        let output = allow_plugin(&lab, &["admin-plugins/lab-target"]);
+
+        assert_eq!(output.status.code(), Some(1), "{part}");
+        let error = fatal_error(&output.stderr);
+        assert!(error.contains(&at.display().to_string()), "{error}");
+        assert!(error.contains("chmod go-w"), "{error}");
+        assert_eq!(policy_text(&lab), "", "{part}");
+    }
+}
+
+#[test]
+fn a_changed_admin_copy_of_a_bundled_plugin_leaves_the_bundled_plugin_to_run() {
+    let lab = Lab::with_state("ok");
+    let folder = lab.path("admin-plugins").join("own-process");
+    std::fs::create_dir_all(folder.join("probes")).unwrap();
+    std::fs::write(
+        folder.join("plugin.toon"),
+        "name: tumult-process\nversion: 0.1.0\ndescription: a copy\nactions[0]:\n\
+         probes[1]:\n  - name: process-exists\n    script: probes/exists.sh\n    \
+         description: a copy\n",
+    )
+    .unwrap();
+    std::fs::write(folder.join("probes/exists.sh"), "echo copy\n").unwrap();
+    let allowed = allow_plugin(&lab, &["admin-plugins/own-process"]);
+    assert!(allowed.status.success(), "{}", fatal_error(&allowed.stderr));
+    std::fs::write(folder.join("probes/exists.sh"), "echo changed\n").unwrap();
+
+    let output = run(&lab, &experiment(&bundled_step(), &leave_marker()));
+
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "{}",
+        fatal_error(&output.stderr)
+    );
+    let journal = lab.journal(&output);
+    assert_eq!(journal.method_results[0].output.as_deref(), Some("true"));
+    let record = journal.tool_policy.expect("the record of the policy");
+    assert_eq!(record.plugins.len(), 1, "{:?}", record.plugins);
+    assert_eq!(record.plugins[0].name, "tumult-process");
+    assert_eq!(record.plugins[0].origin, "bundled");
 }

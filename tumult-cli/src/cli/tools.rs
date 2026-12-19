@@ -26,7 +26,7 @@ pub(crate) enum ToolsAction {
         policy: Option<PathBuf>,
         /// Keep in the policy file, in clear, these values the step takes
         /// from the environment or from --var: each named as its placeholder,
-        /// config.<key> for a configuration value of type env, or the name of
+        /// `config.<key>` for a configuration value of type env, or the name of
         /// a var (comma-separated, may be repeated)
         #[arg(
             long,

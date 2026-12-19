@@ -124,12 +124,16 @@ pub struct AllowPluginOptions<'a> {
 ///
 /// # Errors
 ///
-/// Returns an error when the folder is not there, its tree holds a link, a
-/// device or a FIFO, it has no manifest that parses, it changed while it
-/// was read, or the policy file can not be read or written as it was.
+/// Returns an error when the folder is not there, another user than root
+/// or the user that runs could change it or a folder above it, its tree
+/// holds a link, a device or a FIFO, it has no manifest that parses, it
+/// changed while it was read, or the policy file can not be read or
+/// written as it was.
 pub fn cmd_tools_allow_plugin(folder: &Path, options: &AllowPluginOptions<'_>) -> Result<()> {
     let folder = std::fs::canonicalize(folder)
         .with_context(|| format!("can not find the plugin folder {}", folder.display()))?;
+    // A folder another user could change is never pinned.
+    tumult_plugin::tree::guard_folder(&folder)?;
     let digest = tumult_plugin::tree::folder_digest(&folder)?;
     // Read again with the checks of a run: a manifest that parses, and the
     // same tree.
@@ -161,7 +165,8 @@ pub fn cmd_tools_allow_plugin(folder: &Path, options: &AllowPluginOptions<'_>) -
     let made = match written {
         Written::Unchanged => {
             crate::outln!(
-                "The tool policy {} allows the plugin '{name}' in {} with the tree {digest}                  already.",
+                "The tool policy {} allows the plugin '{name}' in {} with the tree {digest} \
+                 already.",
                 path.display(),
                 folder.display()
             );

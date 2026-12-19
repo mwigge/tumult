@@ -207,8 +207,10 @@ pub(crate) fn check_experiment<S: BuildHasher>(
 
 /// Let the listings of this command (the catalog, the recommendations and
 /// the coverage gaps) show the script plugins a run may use: the bundled
-/// ones and those of the admin folders of the tool policy.
-pub fn list_the_plugins_a_run_may_use() {
+/// ones and those of the admin folders of the tool policy. The texts name
+/// the folder of an admin plugin on the host when `host_paths`.
+pub fn list_the_plugins_a_run_may_use(host_paths: bool) {
+    tumult_plugin::discovery::set_host_paths_shown(host_paths);
     tumult_exec::list_plugins_under(Reader::Cli);
 }
 
