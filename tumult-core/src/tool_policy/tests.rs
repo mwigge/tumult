@@ -1202,3 +1202,45 @@ fn a_record_keeps_the_plugins_of_its_run_and_an_older_record_still_reads() {
     assert!(!text.contains("digest"), "{text}");
     assert_eq!(again, plugins_only);
 }
+
+#[test]
+fn the_policy_gives_the_step_env_and_the_step_path_it_lists() {
+    let listed = policy("step_env[2]: KUBECONFIG,AWS_PROFILE\nstep_path[1]: /opt/tools/bin\n");
+    let empty = ToolPolicy::without_file();
+
+    assert_eq!(listed.step_env(), ["KUBECONFIG", "AWS_PROFILE"]);
+    assert_eq!(listed.step_path(), [PathBuf::from("/opt/tools/bin")]);
+    assert!(empty.step_env().is_empty());
+    assert!(empty.step_path().is_empty());
+}
+
+#[test]
+fn a_step_path_folder_must_be_named_from_the_root() {
+    let error = PolicyFile::from_bytes(b"step_path[1]: tools/bin\n").unwrap_err();
+
+    assert!(error.to_string().contains("step_path"), "{error}");
+}
+
+#[test]
+fn the_record_names_the_variables_or_the_files_a_run_read() {
+    let variables = HostRead {
+        variables: vec!["ZONE".into()],
+        files: vec![],
+    };
+    let files = HostRead {
+        variables: vec![],
+        files: vec!["/run/secrets/token".into()],
+    };
+
+    let with_variables = ToolPolicyRecord::with_host_read(None, &variables).unwrap();
+    let with_files = ToolPolicyRecord::with_host_read(None, &files).unwrap();
+
+    assert_eq!(with_variables.host_variables, ["ZONE"]);
+    assert!(with_variables.secret_files.is_empty());
+    assert_eq!(with_files.secret_files, ["/run/secrets/token"]);
+    assert!(with_files.host_variables.is_empty());
+    assert_eq!(
+        ToolPolicyRecord::with_host_read(None, &HostRead::default()),
+        None
+    );
+}

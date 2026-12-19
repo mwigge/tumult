@@ -43,17 +43,6 @@ pub struct Sources {
     pub files: Vec<String>,
 }
 
-impl Sources {
-    /// The names of what the run read of its host, for its journal.
-    #[must_use]
-    pub fn host_read(&self) -> HostRead {
-        HostRead {
-            variables: self.variables.clone(),
-            files: self.files.clone(),
-        }
-    }
-}
-
 /// The names of what a run of `experiment` reads of its host: each
 /// variable and each secret file it names, in the order of the file.
 #[must_use]
@@ -413,14 +402,14 @@ fn walk(
 }
 
 /// Whether `path` leads to the value of an argument or of an env entry of
-/// a step: below `provider.arguments` or `provider.env`.
+/// a step: below `provider.arguments` or `provider.env`. Both are lists or
+/// maps, so a text is always below them.
 fn is_a_step_value(path: &[String]) -> bool {
     path.iter().enumerate().any(|(at, part)| {
         part == "provider"
             && path
                 .get(at + 1)
                 .is_some_and(|next| next == "arguments" || next == "env")
-            && path.len() > at + 2
     })
 }
 

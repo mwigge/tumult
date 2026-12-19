@@ -94,6 +94,7 @@ fn a_service_reads_no_variable_the_operator_did_not_list() {
         "{said}"
     );
     assert!(!said.contains(VALUE), "{said}");
+    assert_eq!(SourcesError::Refused(refused).to_string(), said);
 }
 
 #[test]
@@ -113,6 +114,8 @@ fn a_service_reads_a_variable_the_operator_listed_and_records_its_name() {
     assert_eq!(read.config["zone"], VALUE);
     assert_eq!(read.variables, ["SOURCES_3C_ZONE"]);
     assert!(read.files.is_empty());
+    assert_eq!(host_read_of(&plan).variables, read.variables);
+    assert!(host_read_of(&plan).files.is_empty());
 }
 
 #[test]
@@ -167,16 +170,12 @@ fn a_service_reads_a_secret_file_only_in_a_listed_folder() {
     }
     let policy = policy(dir.path(), &[], &[&folder]);
 
-    let read = read_sources(
-        &experiment(
-            &file_secret(&inside),
-            "t",
-            &argument("${secrets.vault.token}"),
-        ),
-        &no_vars(),
-        Seat::Service(&policy),
-    )
-    .unwrap();
+    let reading = experiment(
+        &file_secret(&inside),
+        "t",
+        &argument("${secrets.vault.token}"),
+    );
+    let read = read_sources(&reading, &no_vars(), Seat::Service(&policy)).unwrap();
     let refused = refusal(
         &experiment(
             &file_secret(&outside),
@@ -188,6 +187,7 @@ fn a_service_reads_a_secret_file_only_in_a_listed_folder() {
 
     assert_eq!(read.secrets["vault"]["token"], VALUE);
     assert_eq!(read.files, [inside.display().to_string()]);
+    assert_eq!(host_read_of(&reading).files, read.files);
     assert_eq!(
         refused.refused,
         [RefusedSource::File {
@@ -343,6 +343,21 @@ fn a_placeholder_a_var_fills_or_an_escaped_one_holds_no_value_of_the_server() {
     let vars = HashMap::from([("config.zone".to_string(), "caller".to_string())]);
     assert!(misplaced_fields("run ${config.zone}", &argument("v"), &vars).is_empty());
     assert!(misplaced_fields("run $${config.zone}", &argument("v"), &no_vars()).is_empty());
+}
+
+#[test]
+fn a_value_written_in_the_experiment_may_fill_any_field() {
+    let dir = tempfile::tempdir().unwrap();
+    let policy = policy(dir.path(), &[], &[]);
+    let plan = experiment(
+        "configuration:\n  label:\n    type: inline\n    value: blue\n",
+        "run ${config.label} ${secrets.none.key} ${other}",
+        &argument("v"),
+    );
+
+    let read = read_sources(&plan, &no_vars(), Seat::Service(&policy)).unwrap();
+
+    assert_eq!(read.config["label"], "blue");
 }
 
 #[test]
