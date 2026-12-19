@@ -355,4 +355,37 @@ mod tests {
             .map(|(_, value)| value.to_os_string());
         assert_eq!(home_value, Some(OsString::from("/run-folder/home")));
     }
+
+    /// Cargo sets `CARGO_MANIFEST_DIR` for every test it runs.
+    #[test]
+    fn a_listed_name_the_process_has_is_passed_once() {
+        let listed = vec![
+            "CARGO_MANIFEST_DIR".to_string(),
+            "CARGO_MANIFEST_DIR".to_string(),
+            "STEP_ENVIRONMENT_NOT_SET_ANYWHERE_3C".to_string(),
+        ];
+        let environment = StepEnvironment::new(Path::new("/h"), Path::new("/t"), &listed);
+
+        assert_eq!(passed_names(&listed), ["CARGO_MANIFEST_DIR"]);
+        assert_eq!(environment.passed(), ["CARGO_MANIFEST_DIR"]);
+        assert!(environment
+            .pairs()
+            .any(|(name, _)| name == "CARGO_MANIFEST_DIR"));
+    }
+
+    #[test]
+    fn the_step_path_of_the_operator_replaces_the_path_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let environment = StepEnvironment::new(Path::new("/h"), Path::new("/t"), &[])
+            .with_path(&[dir.path().to_path_buf()]);
+        let value = |wanted: &str| {
+            environment
+                .pairs()
+                .find(|(name, _)| *name == wanted)
+                .map(|(_, value)| value.to_os_string())
+        };
+
+        assert_eq!(value("PATH"), Some(dir.path().as_os_str().to_os_string()));
+        assert_eq!(value("HOME"), Some(OsString::from("/h")));
+    }
 }
