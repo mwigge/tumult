@@ -257,6 +257,19 @@ pub fn arg_float(args: &NativeArgs, key: &str) -> Result<Option<f64>, NativeErro
         .ok_or_else(|| wrong_type(key, "a number", value))
 }
 
+/// One argument that a function of a native plugin declares.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NativeArgument {
+    /// The name, as a step writes it under `arguments`.
+    pub name: &'static str,
+    /// The kind of value, such as `text`, `number` or `true or false`.
+    pub kind: &'static str,
+    /// Whether a step must give it.
+    pub required: bool,
+    /// What it means, in one line.
+    pub meaning: &'static str,
+}
+
 /// A native Rust plugin that can execute functions on behalf of the
 /// experiment runner.
 ///
@@ -282,6 +295,13 @@ pub trait NativeExecutor: Send + Sync {
     /// Whether `function` is one of [`Self::probes`].
     fn is_probe(&self, function: &str) -> bool {
         self.probes().contains(&function)
+    }
+
+    /// The arguments `function` takes, for `tumult discover` and the fault
+    /// catalog. None declared by default.
+    fn arguments(&self, function: &str) -> &'static [NativeArgument] {
+        let _ = function;
+        &[]
     }
 
     /// Execute `function` with `args`, returning its textual output.
