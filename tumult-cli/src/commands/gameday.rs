@@ -183,11 +183,13 @@ pub async fn cmd_gameday_run(
         let experiment = if config.is_empty() && secrets_flat.is_empty() {
             experiment
         } else {
-            apply_template_vars(&experiment, &no_vars, &config, &secrets_flat).with_context(
-                || format!("failed to apply template variables: {}", exp_path.display()),
-            )?
+            apply_template_vars(&experiment, &no_vars, &config, &secrets_flat)
+                .map_err(|error| anyhow::anyhow!(error.with_values()))
+                .with_context(|| {
+                    format!("failed to apply template variables: {}", exp_path.display())
+                })?
         };
-        super::run::validate_filled_in(&experiment, &no_vars, &config, &secrets_flat)
+        super::run::validate_filled_in(&experiment)
             .with_context(|| format!("invalid experiment: {}", exp_path.display()))?;
         // The tool policy judges each plan as it runs, before the first
         // experiment of the day.

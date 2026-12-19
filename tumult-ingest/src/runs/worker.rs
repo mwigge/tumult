@@ -115,7 +115,7 @@ pub(super) async fn process(item: WorkItem, shared: &Shared, factory: &ExecutorF
             return;
         }
     };
-    let (experiment, injected_env, values) = match plan.prepare_named() {
+    let (experiment, injected_env) = match plan.prepare() {
         Ok(prepared) => prepared,
         Err(error) => {
             record_failure(ingest, &run_id, &error).await;
@@ -124,23 +124,34 @@ pub(super) async fn process(item: WorkItem, shared: &Shared, factory: &ExecutorF
     };
 
     // The checks of the filled plan, before the durable start: a refused
-    // run ends failed, with nothing to roll back. The one place their
-    // refusal becomes the error of the run, which the API gives back: a
-    // value of the daemon is named by its placeholder.
+    // run ends failed, with nothing to roll back. The error of the run,
+    // which the API gives back, is made from fixed words and the names of
+    // the experiment as written; the full text goes to the log.
+    let written = plan.written();
     let checked = (|| {
-        validate_dispatch_context(shared, &run_id, &request, &experiment, &injected_env)?;
+        validate_dispatch_context(shared, &run_id, &request, &experiment, &injected_env)
+            .map_err(Refused::fixed)?;
         // A run that names an SLO the lake does not keep in use fails here.
-        let slos = slos_named(&shared.db_path, &experiment)?;
+        let slos = slos_named(&shared.db_path, &experiment).map_err(|refused| Refused {
+            caller: refused.for_caller(written),
+            full: refused.to_string(),
+        })?;
         // The tool policy judges the whole plan, its values filled in. The
         // runner judges it again and records the policy in the journal.
         let executor = factory(injected_env);
-        executor.clear_plan(&experiment)?;
-        Ok::<_, String>((slos, executor))
+        executor
+            .clear_plan(&experiment)
+            .map_err(|refusal| Refused {
+                caller: refusal.named_in(written),
+                full: refusal.named_in(&experiment),
+            })?;
+        Ok::<_, Refused>((slos, executor))
     })();
     let (slos, executor) = match checked {
         Ok(checked) => checked,
-        Err(error) => {
-            record_failure(ingest, &run_id, &values.named_in(&error)).await;
+        Err(refused) => {
+            tracing::info!(target: tumult_core::tool_policy::SERVICE_ONLY, %run_id, reason = %refused.full, "the filled plan is refused");
+            record_failure(ingest, &run_id, &refused.caller).await;
             return;
         }
     };
@@ -197,7 +208,10 @@ pub(super) async fn process(item: WorkItem, shared: &Shared, factory: &ExecutorF
             journal
         }
         Ok(Err(e)) => {
-            record_failure(ingest, &run_id, &format!("runner: {e}")).await;
+            // The runner judges the plan again before its first step.
+            tracing::info!(target: tumult_core::tool_policy::SERVICE_ONLY, %run_id, reason = %runner_full_text(&e, &experiment), "the run did not start");
+            let said = format!("runner: {}", e.for_caller(Some(written)));
+            record_failure(ingest, &run_id, &said).await;
             return;
         }
         Err(e) => {
@@ -221,7 +235,10 @@ pub(super) async fn process(item: WorkItem, shared: &Shared, factory: &ExecutorF
 /// The SLOs a daemon run of `experiment` is given, from the lake at
 /// `db_path` ([`slos_for_run`]). The lake is opened only when an objective
 /// names an SLO.
-fn slos_named(db_path: &Path, experiment: &Experiment) -> Result<Vec<SloDefinition>, String> {
+fn slos_named(
+    db_path: &Path,
+    experiment: &Experiment,
+) -> Result<Vec<SloDefinition>, super::SlosRefused> {
     if experiment
         .nfr
         .iter()
@@ -229,10 +246,34 @@ fn slos_named(db_path: &Path, experiment: &Experiment) -> Result<Vec<SloDefiniti
     {
         return Ok(Vec::new());
     }
-    let reader = Store::at(db_path)
-        .read_only()
-        .map_err(|e| format!("read the SLOs: {e}"))?;
-    slos_for_run(&reader, experiment).map_err(|e| e.to_string())
+    let reader = Store::at(db_path).read_only()?;
+    slos_for_run(&reader, experiment)
+}
+
+/// A refusal of a filled plan: the words for the caller, made from fixed
+/// words and the experiment as written, and the full text for the log.
+struct Refused {
+    caller: String,
+    full: String,
+}
+
+impl Refused {
+    /// A refusal in fixed words, the same for the caller and the log.
+    fn fixed(text: String) -> Self {
+        Self {
+            caller: text.clone(),
+            full: text,
+        }
+    }
+}
+
+/// The full text of a runner `error`, with the names of the filled
+/// `experiment`: for the log of the daemon only.
+fn runner_full_text(error: &tumult_core::runner::RunnerError, experiment: &Experiment) -> String {
+    match error {
+        tumult_core::runner::RunnerError::ToolPolicy(refusal) => refusal.named_in(experiment),
+        other => other.to_string(),
+    }
 }
 
 /// The test advice of each SLO the objectives of `experiment` name, read
@@ -260,6 +301,7 @@ fn advice_at_start(
     for (slo, why) in &found.missing {
         tracing::info!(
             name: "run.slo_advice.not_read",
+            target: tumult_core::tool_policy::SERVICE_ONLY,
             { resilience.run.id = %run_id, slo.id = %slo, reason = %why },
             "the run keeps no band at its start for an SLO it names"
         );
@@ -285,7 +327,9 @@ pub(super) fn check_stored(
 pub(super) fn check_stored_slos(shared: &Shared, definition_toon: &str) -> Result<(), String> {
     let definition = tumult_core::engine::parse_experiment(definition_toon)
         .map_err(|_| preparation_error("parse"))?;
-    slos_named(&shared.db_path, &definition).map(|_| ())
+    slos_named(&shared.db_path, &definition)
+        .map(|_| ())
+        .map_err(|e| e.to_string())
 }
 
 /// Validate the approved immutable request before claiming its execution slot.

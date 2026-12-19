@@ -18,7 +18,7 @@ use std::sync::Arc;
 use tokio_util::sync::CancellationToken;
 use tumult_core::controls::ControlIdentity;
 use tumult_core::runner::{ActivityExecutor, ActivityOutcome};
-use tumult_core::tool_policy::{ToolPolicy, ToolPolicyRecord, Verdict};
+use tumult_core::tool_policy::{PlanRefusal, ToolPolicy, ToolPolicyRecord, Verdict};
 use tumult_core::types::{Activity, Experiment, Provider};
 
 pub mod check;
@@ -56,17 +56,38 @@ pub use native::registry as native_registry;
 pub struct ProviderExecutor {
     injected_env: HashMap<String, String>,
     policy: Arc<ToolPolicy>,
+    today: Today,
 }
 
+/// The day an executor judges the expiry of an `allow_steps` entry on.
+pub type Today = Arc<dyn Fn() -> chrono::NaiveDate + Send + Sync>;
+
 impl ProviderExecutor {
-    /// The one way to build an executor: it judges each step with `policy`
-    /// and injects the given `TUMULT_CONFIG_*` / `TUMULT_SECRET_*` pairs
-    /// into process and script provider subprocesses.
+    /// An executor that judges each step with `policy` on the day of the
+    /// system clock, and injects the given `TUMULT_CONFIG_*` /
+    /// `TUMULT_SECRET_*` pairs into process and script provider
+    /// subprocesses.
     #[must_use]
     pub fn new(policy: Arc<ToolPolicy>, injected_env: HashMap<String, String>) -> Self {
+        Self::with_clock(
+            policy,
+            injected_env,
+            Arc::new(|| chrono::Utc::now().date_naive()),
+        )
+    }
+
+    /// As [`ProviderExecutor::new`], judging on the day `today` gives each
+    /// time the policy judges the plan or a step.
+    #[must_use]
+    pub fn with_clock(
+        policy: Arc<ToolPolicy>,
+        injected_env: HashMap<String, String>,
+        today: Today,
+    ) -> Self {
         Self {
             injected_env,
             policy,
+            today,
         }
     }
 
@@ -134,6 +155,7 @@ impl std::fmt::Debug for ProviderExecutor {
         f.debug_struct("ProviderExecutor")
             .field("injected_env_names", &names)
             .field("tool_policy_digest", &self.policy.digest())
+            .field("today", &(self.today)())
             .finish()
     }
 }
@@ -198,13 +220,14 @@ impl ProviderExecutor {
         let verdict = if unknown_script {
             Verdict::Cleared { admin: None }
         } else {
-            policy::judge(&self.policy, &plugins, &activity.provider)
+            policy::judge_on(&self.policy, &plugins, &activity.provider, (self.today)())
         };
         match verdict {
             Verdict::Refused { rule } => return refused(&activity.name, &rule),
             // The run warned of the entry once, before its first step.
             Verdict::Cleared { admin: Some(entry) } => tracing::debug!(
                 name: "tool_policy.admin_entry",
+                target: tumult_core::tool_policy::SERVICE_ONLY,
                 { activity = %activity.name, entry = %entry },
                 "a step runs under an entry of the admin"
             ),
@@ -321,8 +344,11 @@ impl ActivityExecutor for PolicyNotTaken {
         }
     }
 
-    fn clear_plan(&self, _experiment: &Experiment) -> Result<Option<ToolPolicyRecord>, String> {
-        Err(self.reason.clone())
+    fn clear_plan(
+        &self,
+        _experiment: &Experiment,
+    ) -> Result<Option<ToolPolicyRecord>, PlanRefusal> {
+        Err(PlanRefusal::NotTaken(self.reason.clone()))
     }
 }
 
@@ -352,11 +378,16 @@ impl ActivityExecutor for ProviderExecutor {
         self.dispatch_with(activity, None, Some(identity))
     }
 
-    fn clear_plan(&self, experiment: &Experiment) -> Result<Option<ToolPolicyRecord>, String> {
-        let admin_steps = check::clear_plan(experiment, &self.policy).map_err(|e| e.to_string())?;
+    fn clear_plan(&self, experiment: &Experiment) -> Result<Option<ToolPolicyRecord>, PlanRefusal> {
+        let admin_steps = match check::clear_plan_on(experiment, &self.policy, (self.today)()) {
+            Ok(admin_steps) => admin_steps,
+            Err(check::CheckError::Refused { refusal, .. }) => return Err(refusal),
+            Err(other) => return Err(PlanRefusal::NotTaken(other.to_string())),
+        };
         for step in &admin_steps {
             tracing::warn!(
                 name: "tool_policy.admin_entry",
+                target: tumult_core::tool_policy::SERVICE_ONLY,
                 { step = %step },
                 "a step runs under an entry of the admin, not as a tool Tumult provides"
             );
@@ -409,7 +440,7 @@ mod tests {
             ..Experiment::default()
         };
         let refused = executor.clear_plan(&plan).unwrap_err();
-        assert_eq!(refused, POLICY_NOT_TAKEN);
+        assert_eq!(refused.to_string(), POLICY_NOT_TAKEN);
         let outcome = executor.execute(&step);
         assert!(!outcome.success);
         assert_eq!(

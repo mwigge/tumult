@@ -507,12 +507,14 @@ fn every_refused_step_of_a_plan_is_named_at_once_without_its_values() {
 
     let refused = super::clear_plan(&free_everywhere("s3cret-value"), &policy).unwrap_err();
 
-    let CheckError::Refused(lines) = &refused else {
+    let CheckError::Refused { full, .. } = &refused else {
         panic!("not a refusal: {refused}");
     };
-    let owners: Vec<&str> = lines
-        .iter()
-        .map(|line| line.split(':').next().unwrap())
+    let owners: Vec<&str> = full
+        .lines()
+        .skip(1)
+        .filter(|line| line.starts_with("  "))
+        .map(|line| line.trim_start().split(':').next().unwrap())
         .collect();
     assert_eq!(
         owners,
@@ -660,4 +662,92 @@ fn a_step_that_sets_a_variable_only_tumult_sets_is_refused_also_with_its_entry()
             "2 steps are refused by the tool policy:\n  activity 'fault': {rule}\n  control 'note': {rule}"
         )
     );
+}
+
+/// The words a remote caller gets for the written experiment `toon` with
+/// the template values `vars` and the configuration `config`, as the MCP
+/// server and the daemon make them: the fill, the checks of the filled
+/// plan, then the tool policy, named as written.
+fn caller_text(
+    toon: &str,
+    vars: &HashMap<String, String>,
+    config: &HashMap<String, String>,
+) -> String {
+    let written = tumult_core::engine::parse_experiment(toon).unwrap();
+    let none = HashMap::new();
+    let filled = match tumult_core::engine::apply_template_vars(&written, vars, config, &none) {
+        Ok(filled) => filled,
+        Err(error) => return error.to_string(),
+    };
+    if let Err(error) = tumult_core::engine::validate_filled(&filled) {
+        return error.to_string();
+    }
+    let policy = tumult_core::tool_policy::ToolPolicy::without_file(Vec::new());
+    match super::clear_plan(&filled, &policy) {
+        Err(CheckError::Refused { refusal, .. }) => refusal.named_in(&written),
+        other => panic!("not refused: {other:?}"),
+    }
+}
+
+/// A text of `len` characters from `seed`, of letters and digits a TOON
+/// string keeps as they are.
+fn text_of(seed: &mut u64, len: usize) -> String {
+    const CHARS: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZ0123456789-_";
+    (0..len)
+        .map(|_| {
+            *seed = seed
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            char::from(CHARS[usize::try_from(*seed >> 33).unwrap() % CHARS.len()])
+        })
+        .collect()
+}
+
+/// For many server values and caller values, the words for a refused
+/// plan do not change when only the value of the server changes, and hold
+/// no part of it.
+#[test]
+fn what_a_caller_gets_does_not_change_with_a_server_value() {
+    let shapes = [
+        // The server value in the name of a refused step, after a caller value.
+        "title: t\nmethod[1]:\n  - name: \"${n}${config.tok}\"\n    activity_type: action\n    provider:\n      type: process\n      path: \"true\"\n",
+        // The server value in a field the checks refuse once filled.
+        "title: t\nversion: \"${n}${config.tok}\"\nmethod[1]:\n  - name: a\n    activity_type: action\n    provider:\n      type: process\n      path: \"true\"\n",
+        // The server value unused by the refused step, a caller value in its name.
+        "title: \"${config.tok}\"\nmethod[1]:\n  - name: \"x${n}y\"\n    activity_type: action\n    provider:\n      type: process\n      path: \"true\"\n",
+    ];
+    let mut seed = 7_u64;
+    let mut cases = 0;
+    for shape in shapes {
+        for round in 0..12 {
+            let len = 1 + round % 12;
+            let caller = text_of(&mut seed, 1 + round % 5);
+            let guess = text_of(&mut seed, 3 + round % 7);
+            let vars = HashMap::from([("n".to_string(), caller)]);
+            let said: Vec<(String, String)> = (0..2)
+                .map(|_| {
+                    let server = text_of(&mut seed, len);
+                    let config = HashMap::from([
+                        ("tok".to_string(), server.clone()),
+                        ("guess".to_string(), guess.clone()),
+                    ]);
+                    (server.clone(), caller_text(shape, &vars, &config))
+                })
+                .collect();
+
+            assert_eq!(said[0].1, said[1].1, "{shape} {round}");
+            for (server, text) in &said {
+                let written = format!("{shape}{guess}{}", vars["n"]);
+                if server.chars().count() >= 2 {
+                    assert_eq!(
+                        tumult_test_utils::parts_beyond(server, text, &written),
+                        Vec::<String>::new(),
+                        "{server}: {text}"
+                    );
+                }
+            }
+            cases += 1;
+        }
+    }
+    assert_eq!(cases, 36);
 }

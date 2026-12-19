@@ -8,6 +8,7 @@ description = "Provider-dispatch activity executor shared by the tumult CLI and 
 
 [dependencies]
 tumult-core = { path = "../tumult-core" }
+chrono = { workspace = true }
 tumult-plugin = { path = "../tumult-plugin" }
 tumult-kubernetes = { path = "../tumult-kubernetes" }
 tumult-ssh = { path = "../tumult-ssh" }

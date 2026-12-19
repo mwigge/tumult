@@ -166,10 +166,12 @@ pub async fn cmd_run_with_baseline_mode<S: ::std::hash::BuildHasher>(
     // Apply template substitution when any placeholder source exists: --var
     // values plus the ${config.<name>} / ${secrets.<group>.<key>} namespaces.
     // $${...} escapes to a literal ${...} for shell-style text.
+    // The user of the CLI owns its values: an error keeps its full text.
     let experiment = fill_in(experiment, &vars, &config, &secrets_flat)
+        .map_err(|error| anyhow::anyhow!(error.with_values()))
         .with_context(|| "failed to apply template variables to experiment")?;
     // The values filled in must hold as well.
-    validate_filled_in(&experiment, &vars, &config, &secrets_flat)?;
+    validate_filled_in(&experiment)?;
     // The tool policy judges the plan as it runs: every step, the rollbacks
     // among them, before the first one.
     let admin = super::clear_plan(&experiment, &policy)?;
@@ -272,7 +274,15 @@ pub async fn cmd_run_with_baseline_mode<S: ::std::hash::BuildHasher>(
 
     crate::outln!("Running experiment: {}", experiment.title);
 
-    let mut journal = run_experiment(&experiment, &executor_arc, &controls_arc, &run_config)?;
+    // The user of the CLI owns the values: a refusal names the steps as
+    // the filled plan does.
+    let mut journal = run_experiment(&experiment, &executor_arc, &controls_arc, &run_config)
+        .map_err(|error| match &error {
+            tumult_core::runner::RunnerError::ToolPolicy(refusal) => {
+                anyhow::anyhow!(refusal.named_in(&experiment))
+            }
+            _ => error.into(),
+        })?;
     note_advice_at_start(&mut journal.slo_impacts, &advice);
 
     let encoded = encode_journal(&journal)?;
@@ -321,17 +331,13 @@ pub async fn cmd_run_with_baseline_mode<S: ::std::hash::BuildHasher>(
 
 /// Checks the experiment again with its placeholders filled in. The first
 /// check logged its warnings, such as `recovery.window.shorter_than_rto`;
-/// this one keeps them to itself, so each warning is said once.
-pub(super) fn validate_filled_in<S: std::hash::BuildHasher>(
-    experiment: &Experiment,
-    vars: &std::collections::HashMap<String, String, S>,
-    config: &std::collections::HashMap<String, String>,
-    secrets: &std::collections::HashMap<String, String>,
-) -> Result<()> {
+/// this one keeps them to itself, so each warning is said once. The user
+/// of the CLI owns the values, so the error keeps its full text.
+pub(super) fn validate_filled_in(experiment: &Experiment) -> Result<()> {
     tracing::subscriber::with_default(tracing::subscriber::NoSubscriber::default(), || {
-        tumult_core::engine::validate_filled(experiment, vars, config, secrets)
-    })?;
-    Ok(())
+        tumult_core::engine::validate_filled(experiment)
+    })
+    .map_err(|error| anyhow::anyhow!(error.with_values()))
 }
 
 /// Reads the SLO files `paths` of `--slo`.

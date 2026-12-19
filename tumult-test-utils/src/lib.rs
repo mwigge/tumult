@@ -26,6 +26,7 @@ mod env;
 #[cfg(unix)]
 mod exec;
 mod golden;
+mod leak;
 #[cfg(feature = "otel")]
 mod otel;
 #[cfg(feature = "recorded")]
@@ -43,6 +44,7 @@ pub use env::EnvGuard;
 #[cfg(unix)]
 pub use exec::{fake_bin, write_executable};
 pub use golden::{assert_kept, BLESS};
+pub use leak::{overlap_guesses, overlap_guesses_as_config, parts_beyond};
 #[cfg(feature = "otel")]
 pub use otel::{
     attribute, capture_spans, capture_spans_async, install_recording_tracer, span_attribute,
@@ -53,5 +55,5 @@ pub use tls::{TestCa, TestCaFiles};
 #[cfg(feature = "builders")]
 pub use tool_policy::{
     allow_steps_in_folder, allow_steps_named_by, providers_of, tool_policy_allowing,
-    tool_policy_for, tool_policy_for_folder, write_tool_policy,
+    tool_policy_expiring, tool_policy_for, tool_policy_for_folder, write_tool_policy,
 };

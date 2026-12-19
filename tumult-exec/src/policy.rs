@@ -86,3 +86,14 @@ fn images_of(plugin: &str, function: &str, setting: impl Fn(&str) -> Option<Stri
 pub fn judge(policy: &ToolPolicy, plugins: &DiscoveryReport, provider: &Provider) -> Verdict {
     policy.judge(provider, &Facts { plugins })
 }
+
+/// [`judge`] on the day `today`.
+#[must_use]
+pub fn judge_on(
+    policy: &ToolPolicy,
+    plugins: &DiscoveryReport,
+    provider: &Provider,
+    today: chrono::NaiveDate,
+) -> Verdict {
+    policy.judge_on(provider, &Facts { plugins }, today)
+}

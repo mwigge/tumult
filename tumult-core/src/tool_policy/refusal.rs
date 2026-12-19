@@ -1,0 +1,169 @@
+//! Why the tool policy refuses a plan, as a structure: the place of each
+//! refused step and the rule. It holds no value of the plan, so a caller
+//! text is made from it and the experiment as written, never by editing a
+//! text that held a filled-in value.
+
+use crate::types::Experiment;
+
+use super::Rule;
+
+/// How an admin allows one exact `process` step.
+pub const HOW_TO_ALLOW: &str =
+    "An admin allows one exact process step with: tumult tools allow-step <experiment file> <activity name>";
+
+/// Where a provider stands in the plan of an experiment.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Place {
+    /// The step at this index of the method.
+    Method(usize),
+    /// The step at this index of the rollbacks.
+    Rollback(usize),
+    /// The probe at this index of the steady-state hypothesis.
+    SteadyStateProbe(usize),
+    /// The guard at this index.
+    Guard(usize),
+    /// The control at this index.
+    Control(usize),
+    /// The declared load.
+    Load,
+}
+
+impl Place {
+    /// Every provider of `experiment` in the order a check reports them:
+    /// the method, the rollbacks and the probes of the steady state, then
+    /// the guards and the controls. The load is not one of them.
+    #[must_use]
+    pub fn providers_of(experiment: &Experiment) -> Vec<(Self, &crate::types::Provider)> {
+        let method = experiment
+            .method
+            .iter()
+            .enumerate()
+            .map(|(at, a)| (Self::Method(at), &a.provider));
+        let rollbacks = experiment
+            .rollbacks
+            .iter()
+            .enumerate()
+            .map(|(at, a)| (Self::Rollback(at), &a.provider));
+        let probes = experiment
+            .steady_state_hypothesis
+            .iter()
+            .flat_map(|h| &h.probes)
+            .enumerate()
+            .map(|(at, a)| (Self::SteadyStateProbe(at), &a.provider));
+        let guards = experiment
+            .guards
+            .iter()
+            .enumerate()
+            .map(|(at, g)| (Self::Guard(at), &g.probe.provider));
+        let controls = experiment
+            .controls
+            .iter()
+            .enumerate()
+            .map(|(at, c)| (Self::Control(at), &c.provider));
+        method
+            .chain(rollbacks)
+            .chain(probes)
+            .chain(guards)
+            .chain(controls)
+            .collect()
+    }
+
+    /// The provider at this place, named as `experiment` names it, such as
+    /// `activity 'name'`. A place `experiment` does not have is named by
+    /// its position.
+    #[must_use]
+    pub fn owner_in(self, experiment: &Experiment) -> String {
+        let name = match self {
+            Self::Method(at) => experiment.method.get(at).map(|a| ("activity", &a.name)),
+            Self::Rollback(at) => experiment.rollbacks.get(at).map(|a| ("activity", &a.name)),
+            Self::SteadyStateProbe(at) => experiment
+                .steady_state_hypothesis
+                .as_ref()
+                .and_then(|h| h.probes.get(at))
+                .map(|a| ("activity", &a.name)),
+            Self::Guard(at) => experiment.guards.get(at).map(|g| ("guard", &g.name)),
+            Self::Control(at) => experiment.controls.get(at).map(|c| ("control", &c.name)),
+            Self::Load => return "the load".to_string(),
+        };
+        match name {
+            Some((kind, name)) => format!("{kind} '{name}'"),
+            None => format!("the step at {self}"),
+        }
+    }
+}
+
+impl std::fmt::Display for Place {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Method(at) => write!(f, "method step {}", at + 1),
+            Self::Rollback(at) => write!(f, "rollback {}", at + 1),
+            Self::SteadyStateProbe(at) => write!(f, "steady-state probe {}", at + 1),
+            Self::Guard(at) => write!(f, "guard {}", at + 1),
+            Self::Control(at) => write!(f, "control {}", at + 1),
+            Self::Load => f.write_str("the load"),
+        }
+    }
+}
+
+/// One step the tool policy refuses: its place and the rule.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RefusedStep {
+    /// Where the step stands in the plan.
+    pub place: Place,
+    /// Why it may not run.
+    pub rule: Rule,
+}
+
+/// Why the tool policy refuses a plan.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PlanRefusal {
+    /// The policy could not be taken. The reason is fixed wording.
+    NotTaken(String),
+    /// These steps are refused, in the order of the plan.
+    Steps(Vec<RefusedStep>),
+}
+
+impl PlanRefusal {
+    /// The refusal with each step named as `experiment` names it at the
+    /// same place. Given the experiment as written, it holds no value that
+    /// was filled in; given the filled plan, it is the full text, for the
+    /// user of the CLI and the log of a service.
+    #[must_use]
+    pub fn named_in(&self, experiment: &Experiment) -> String {
+        self.render(|place| place.owner_in(experiment))
+    }
+
+    fn render(&self, owner: impl Fn(Place) -> String) -> String {
+        let steps = match self {
+            Self::NotTaken(reason) => return reason.clone(),
+            Self::Steps(steps) => steps,
+        };
+        let lines: Vec<String> = steps
+            .iter()
+            .map(|step| format!("{}: {}", owner(step.place), step.rule))
+            .collect();
+        let head = if lines.len() == 1 {
+            "1 step is".to_string()
+        } else {
+            format!("{} steps are", lines.len())
+        };
+        let mut text = format!(
+            "{head} refused by the tool policy:\n  {}",
+            lines.join("\n  ")
+        );
+        if steps.iter().any(|step| step.rule == Rule::ProcessNotListed) {
+            text.push('\n');
+            text.push_str(HOW_TO_ALLOW);
+        }
+        text
+    }
+}
+
+/// The refusal with each step named by its place only.
+impl std::fmt::Display for PlanRefusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.render(|place| format!("the step at {place}")))
+    }
+}
+
+impl std::error::Error for PlanRefusal {}

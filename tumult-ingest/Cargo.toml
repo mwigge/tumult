@@ -48,6 +48,7 @@ dirs-next.workspace = true
 otap-client = ["dep:flatbuffers"]
 
 [dev-dependencies]
+chrono = { workspace = true }
 # Tests read no system tool policy file of the machine.
 tumult-core = { path = "../tumult-core", features = ["test-system-policy"] }
 # Regenerates src/otap/proto.rs in tests/otap_proto_drift.rs.

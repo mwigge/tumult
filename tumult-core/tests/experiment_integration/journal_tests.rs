@@ -150,7 +150,10 @@ fn a_run_with_an_executor_that_starts_no_program_records_no_tool_policy() {
 /// plan it clears, and a plan it refuses runs no step.
 struct Judging {
     plugin: MockPlugin,
-    verdict: Result<Option<tumult_core::tool_policy::ToolPolicyRecord>, String>,
+    verdict: Result<
+        Option<tumult_core::tool_policy::ToolPolicyRecord>,
+        tumult_core::tool_policy::PlanRefusal,
+    >,
 }
 
 impl ActivityExecutor for Judging {
@@ -161,7 +164,10 @@ impl ActivityExecutor for Judging {
     fn clear_plan(
         &self,
         _experiment: &Experiment,
-    ) -> Result<Option<tumult_core::tool_policy::ToolPolicyRecord>, String> {
+    ) -> Result<
+        Option<tumult_core::tool_policy::ToolPolicyRecord>,
+        tumult_core::tool_policy::PlanRefusal,
+    > {
         self.verdict.clone()
     }
 }
@@ -197,7 +203,12 @@ fn a_plan_the_executor_refuses_runs_no_step() {
     exp.rollbacks = vec![action("cleanup-fault")];
     let judging = Arc::new(Judging {
         plugin: MockPlugin::new(),
-        verdict: Err("method 'inject-fault': refused".into()),
+        verdict: Err(tumult_core::tool_policy::PlanRefusal::Steps(vec![
+            tumult_core::tool_policy::RefusedStep {
+                place: tumult_core::tool_policy::Place::Method(0),
+                rule: tumult_core::tool_policy::Rule::ProcessNotListed,
+            },
+        ])),
     });
     let plugin: Arc<dyn ActivityExecutor> = judging.clone();
 
@@ -211,7 +222,10 @@ fn a_plan_the_executor_refuses_runs_no_step() {
     let error = refused
         .expect_err("a refused plan must not run")
         .to_string();
-    assert!(error.contains("method 'inject-fault': refused"), "{error}");
+    assert!(
+        error.contains("the step at method step 1: a process step"),
+        "{error}"
+    );
     assert!(
         judging.plugin.log().is_empty(),
         "{:?}",

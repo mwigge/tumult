@@ -65,31 +65,65 @@ pub(super) fn read_slos(
 
 /// Checks that each SLO an objective of `experiment` names is one of
 /// `slos`, before any step runs.
+/// The refusal names the objective and the SLO as `written`, the
+/// experiment as written, names them: never a value that was filled in.
 pub(super) fn check_slos(
     experiment: &tumult_core::types::Experiment,
     slos: &[tumult_core::slo::SloDefinition],
+    written: &tumult_core::types::Experiment,
 ) -> Result<(), String> {
-    tumult_core::slo::check_named(&experiment.nfr, slos)
-        .map_err(|unknown| format!("{unknown}: give its file in slo_paths"))
+    tumult_core::slo::check_named(&experiment.nfr, slos).map_err(|unknown| {
+        tracing::info!(
+            name: "mcp.experiment.slo_refused",
+            target: tumult_otel::logging::SERVICE_ONLY,
+            { reason = %unknown },
+            "an objective names an SLO no slo_path holds"
+        );
+        format!("{}: give its file in slo_paths", unknown.as_in(written))
+    })
 }
 
-/// `error` with each value of `values` named by its placeholder. Every
-/// error a check of a filled plan gives the caller goes through it.
-pub(super) fn named_by_placeholder(
-    values: &tumult_core::engine::FilledValues,
-    error: ToolError,
-) -> ToolError {
-    let named = |text: String| values.named_in(&text);
+/// The checks of the filled `experiment` before its first step. Each
+/// refusal goes to the caller in fixed words and the names of `written`,
+/// the experiment as written: never a value that was filled in. The full
+/// text goes to the log of the server.
+pub(super) fn check_filled(
+    experiment: &tumult_core::types::Experiment,
+    written: &tumult_core::types::Experiment,
+    slos: &[tumult_core::slo::SloDefinition],
+    policy: &tumult_exec::TakenPolicy,
+) -> Result<std::sync::Arc<tumult_core::tool_policy::ToolPolicy>, Filled> {
+    tumult_core::engine::validate_filled(experiment).map_err(|error| {
+        tracing::info!(
+            name: "mcp.experiment.filled_invalid",
+            target: tumult_otel::logging::SERVICE_ONLY,
+            { reason = %error.with_values() },
+            "the experiment, its values filled in, is not valid"
+        );
+        Filled::Invalid(error.to_string())
+    })?;
+    // Each SLO an objective names must be in a file of slo_paths.
+    check_slos(experiment, slos, written).map_err(Filled::Invalid)?;
+    clear_before_run(experiment, policy, written).map_err(Filled::Refused)
+}
+
+/// Why a filled plan may not start, in the words a caller gets.
+pub(super) enum Filled {
+    /// A check of the filled experiment fails.
+    Invalid(String),
+    /// The tool policy refuses it.
+    Refused(String),
+}
+
+/// The full text of a runner `error`, with the names of the filled
+/// `experiment`: for the log of the server only.
+pub(super) fn runner_full_text(
+    error: &tumult_core::runner::RunnerError,
+    experiment: &tumult_core::types::Experiment,
+) -> String {
     match error {
-        ToolError::Parse(text) => ToolError::Parse(named(text)),
-        ToolError::Validation(text) => ToolError::Validation(named(text)),
-        ToolError::Execution(text) => ToolError::Execution(named(text)),
-        ToolError::Store(text) => ToolError::Store(named(text)),
-        ToolError::NotFound(text) => ToolError::NotFound(named(text)),
-        ToolError::Path(text) => ToolError::Path(named(text)),
-        ToolError::InvalidInput(text) => ToolError::InvalidInput(named(text)),
-        ToolError::AlreadyExists(text) => ToolError::AlreadyExists(named(text)),
-        ToolError::Io(error) => ToolError::Execution(named(error.to_string())),
+        tumult_core::runner::RunnerError::ToolPolicy(refusal) => refusal.named_in(experiment),
+        other => other.to_string(),
     }
 }
 
@@ -133,13 +167,24 @@ pub struct RunExperimentRequest<'a> {
 pub(crate) fn clear_before_run(
     experiment: &tumult_core::types::Experiment,
     policy: &tumult_exec::TakenPolicy,
-) -> Result<std::sync::Arc<tumult_core::tool_policy::ToolPolicy>, ToolError> {
+    written: &tumult_core::types::Experiment,
+) -> Result<std::sync::Arc<tumult_core::tool_policy::ToolPolicy>, String> {
     let policy = policy
         .as_ref()
-        .map_err(|reason| ToolError::Validation(format!("the run is refused: {reason}")))?;
-    tumult_exec::check::clear_plan(experiment, policy)
-        .map_err(|refused| ToolError::Validation(refused.to_string()))?;
-    Ok(policy.clone())
+        .map_err(|reason| format!("the run is refused: {reason}"))?;
+    match tumult_exec::check::clear_plan(experiment, policy) {
+        Ok(_) => Ok(policy.clone()),
+        Err(tumult_exec::check::CheckError::Refused { full, refusal }) => {
+            tracing::info!(
+                name: "mcp.experiment.tool_policy_refused",
+                target: tumult_otel::logging::SERVICE_ONLY,
+                { reason = %full },
+                "the tool policy refuses the plan"
+            );
+            Err(refusal.named_in(written))
+        }
+        Err(other) => Err(other.to_string()),
+    }
 }
 
 /// Parse a rollback strategy string strictly.
@@ -236,7 +281,7 @@ pub fn run_experiment(request: RunExperimentRequest<'_>) -> Result<StructuredRep
     use tumult_core::controls::{ControlRegistry, ProviderControl};
     use tumult_core::engine::{
         apply_template_vars, build_config_env, build_secret_env, flatten_secrets, parse_experiment,
-        resolve_config, resolve_secrets, validate_filled, FilledValues,
+        resolve_config, resolve_secrets,
     };
     use tumult_core::journal::{encode_journal, ExistingJournal, JournalOutput};
     use tumult_core::runner::{run_experiment as run, ActivityExecutor, RunConfig};
@@ -253,6 +298,7 @@ pub fn run_experiment(request: RunExperimentRequest<'_>) -> Result<StructuredRep
     let content = std::fs::read_to_string(Path::new(request.experiment_path))?;
     let experiment = parse_experiment(&content).map_err(|e| ToolError::Parse(e.to_string()))?;
     check_before_run(&experiment).map_err(|e| ToolError::Validation(e.to_string()))?;
+    let written = experiment.clone();
 
     // Same configuration/secrets semantics as `tumult run`: values resolve
     // up front (a missing env var or secret file fails the call), template
@@ -275,19 +321,8 @@ pub fn run_experiment(request: RunExperimentRequest<'_>) -> Result<StructuredRep
         .map_err(|e| ToolError::Validation(format!("failed to apply template variables: {e}")))?
     };
     let slos = read_slos(request.slo_paths)?;
-    // Every check of the filled plan before the first step. The one place
-    // its refusal becomes text for the caller: a value of the server is
-    // named by its placeholder.
-    let no_vars = std::collections::HashMap::new();
-    let values = FilledValues::of(&no_vars, &config, &secrets_flat);
-    let tool_policy = (|| {
-        validate_filled(&experiment, &no_vars, &config, &secrets_flat)
-            .map_err(|e| ToolError::Validation(e.to_string()))?;
-        // Each SLO an objective names must be in a file of slo_paths.
-        check_slos(&experiment, &slos).map_err(ToolError::Validation)?;
-        clear_before_run(&experiment, request.tool_policy)
-    })()
-    .map_err(|error| named_by_placeholder(&values, error))?;
+    let tool_policy = check_filled(&experiment, &written, &slos, request.tool_policy)
+        .map_err(|(Filled::Invalid(said) | Filled::Refused(said))| ToolError::Validation(said))?;
 
     // The warnings name keys only, never values: these maps carry resolved
     // secrets, and logs must never see a secret value.
@@ -355,8 +390,17 @@ pub fn run_experiment(request: RunExperimentRequest<'_>) -> Result<StructuredRep
     // journal says why the test ran then. A run is never held for it.
     let advice =
         super::run_advice::advice_at_start(&store, Path::new(request.store_path), &experiment);
-    let mut journal = run(&experiment, &executor, &controls, &config)
-        .map_err(|e| ToolError::Execution(e.to_string()))?;
+    // The runner judges the plan again before its first step: its error
+    // goes to the caller in the names of the experiment as written.
+    let mut journal = run(&experiment, &executor, &controls, &config).map_err(|error| {
+        tracing::info!(
+            name: "mcp.experiment.runner_refused",
+            target: tumult_otel::logging::SERVICE_ONLY,
+            { reason = %runner_full_text(&error, &experiment) },
+            "the run did not start"
+        );
+        ToolError::Execution(error.for_caller(Some(&written)))
+    })?;
     note_advice_at_start(&mut journal.slo_impacts, &advice);
 
     // Persist the journal (CLI parity: `tumult run` always writes it).
@@ -674,6 +718,123 @@ objective:
                 assert!(!said.contains(SECRET), "{toon}: {said}");
                 assert!(said.contains(placeholder), "{toon}: {said}");
             }
+        }
+    }
+
+    /// What the run tool answers for `toon`, written to a file in `dir`,
+    /// under no policy file.
+    fn refusal_of(dir: &std::path::Path, toon: &str) -> String {
+        let path = dir.join("oracle.toon");
+        std::fs::write(&path, toon).unwrap();
+        let no_policy_file: tumult_exec::TakenPolicy = Ok(std::sync::Arc::new(
+            tumult_core::tool_policy::ToolPolicy::without_file(Vec::new()),
+        ));
+        run_experiment(RunExperimentRequest {
+            tool_policy: &no_policy_file,
+            ..run_request(
+                path.to_str().unwrap(),
+                "on-deviation",
+                &dir.join("journal.toon"),
+                "unused",
+                true,
+                "json",
+            )
+        })
+        .unwrap_err()
+        .to_string()
+    }
+
+    /// The configuration of the oracle: `tok` from the environment of the
+    /// server, and an inline guess for each letter that overlaps its start.
+    fn oracle_sources(variable: &str) -> String {
+        let guesses = tumult_test_utils::overlap_guesses_as_config();
+        format!("configuration:\n  tok:\n    type: env\n    key: {variable}\n{guesses}")
+    }
+
+    /// A caller value that overlaps the start of a value of the server
+    /// reads no part of it back: the answer names the step as written.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_caller_value_that_overlaps_a_server_value_reads_no_part_of_it() {
+        const SERVER: &str = "Q7J9VZK3W8";
+        let dir = TempDir::new().unwrap();
+        let mut env = tumult_test_utils::EnvGuard::lock();
+        env.set("MCP_ORACLE_TOK", SERVER);
+        let name = format!("{}${{config.tok}}", "P".repeat(40));
+        let step = "    activity_type: action\n    provider:\n      type: process\n      path: \
+                    \"true\"\nrollbacks[0]:\n";
+        let sources = oracle_sources("MCP_ORACLE_TOK");
+        let refused_step =
+            format!("title: oracle\n{sources}method[1]:\n  - name: \"{name}\"\n{step}");
+        let filled_version =
+            format!("title: oracle\nversion: \"{name}\"\n{sources}method[1]:\n  - name: a\n{step}");
+
+        let said = refusal_of(dir.path(), &refused_step);
+        let version = refusal_of(dir.path(), &filled_version);
+
+        assert!(said.contains(&format!("activity '{name}'")), "{said}");
+        for (toon, said) in [(refused_step, said), (filled_version, version)] {
+            assert_eq!(
+                tumult_test_utils::parts_beyond(SERVER, &said, &toon),
+                Vec::<String>::new(),
+                "{said}"
+            );
+        }
+    }
+
+    /// The refusal keeps its full text for the log of the service: the
+    /// events that hold the value are never exported, so they never reach a
+    /// lake that a viewer reads.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn the_full_text_of_a_refusal_stays_in_the_log_of_the_service() {
+        const SERVER: &str = "Q7J9VZK3W8";
+        let dir = TempDir::new().unwrap();
+        let mut env = tumult_test_utils::EnvGuard::lock();
+        env.set("MCP_LOCAL_TOK", SERVER);
+        let toon = "title: local\nconfiguration:\n  tok:\n    type: env\n    key: MCP_LOCAL_TOK\n\
+                    method[1]:\n  - name: \"step-${config.tok}\"\n    activity_type: action\n    \
+                    provider:\n      type: process\n      path: \"true\"\nrollbacks[0]:\n";
+        let capture = tumult_otel::logging::testing::ExportCapture::start(
+            &tumult_otel::logging::LogOptions::new("tumult-mcp"),
+        );
+
+        let said = refusal_of(dir.path(), toon);
+
+        assert!(!said.contains(SERVER), "{said}");
+        let local = capture.local();
+        let holding: Vec<_> = local
+            .events
+            .iter()
+            .filter(|event| event.to_string().contains(SERVER))
+            .collect();
+        assert!(!holding.is_empty(), "the service log keeps the full text");
+        for event in holding {
+            assert_eq!(
+                event["target"],
+                tumult_otel::logging::SERVICE_ONLY,
+                "{event}"
+            );
+        }
+        for exported in capture.exported() {
+            assert_ne!(exported.target, tumult_otel::logging::SERVICE_ONLY);
+            assert!(!exported.body.unwrap_or_default().contains(SERVER));
+        }
+    }
+
+    /// A short value of the server that the plan does not use changes
+    /// nothing the caller gets, byte for byte.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_short_server_value_changes_nothing_the_run_tool_says() {
+        let dir = TempDir::new().unwrap();
+        let mut env = tumult_test_utils::EnvGuard::lock();
+        let toon = "title: short\nconfiguration:\n  pin:\n    type: env\n    key: MCP_SHORT_PIN\n\
+                    method[1]:\n  - name: start\n    activity_type: action\n    provider:\n      \
+                    type: process\n      path: \"true\"\nrollbacks[0]:\n";
+        env.set("MCP_SHORT_PIN", "#~#~#~");
+        let unused = refusal_of(dir.path(), toon);
+
+        for short in ["rt", "e", "1"] {
+            env.set("MCP_SHORT_PIN", short);
+            assert_eq!(refusal_of(dir.path(), toon), unused, "{short}");
         }
     }
 

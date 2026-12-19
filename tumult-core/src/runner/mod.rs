@@ -65,7 +65,40 @@ pub enum RunnerError {
     UnknownSlo(#[from] crate::slo::UnknownSlo),
     /// The tool policy refuses a step of the plan. No step ran.
     #[error("{0}")]
-    ToolPolicy(String),
+    ToolPolicy(crate::tool_policy::PlanRefusal),
+}
+
+impl RunnerError {
+    /// The error for a remote caller: made from fixed words and the
+    /// experiment as `written`, never from the filled plan. A tool policy
+    /// refusal and an unknown SLO name what `written` names at the same
+    /// place, or their place without it; an error whose text could hold a
+    /// filled value says only what failed. The full text is for the log of
+    /// the service.
+    #[must_use]
+    pub fn for_caller(&self, written: Option<&crate::types::Experiment>) -> String {
+        match self {
+            Self::ToolPolicy(refusal) => {
+                written.map_or_else(|| refusal.to_string(), |written| refusal.named_in(written))
+            }
+            Self::UnknownSlo(unknown) => written.map_or_else(
+                || {
+                    format!(
+                        "objective {} names an SLO the run has no SLO of",
+                        unknown.index + 1
+                    )
+                },
+                |written| unknown.as_in(written).to_string(),
+            ),
+            Self::LoadStart(_) => "load startup failed; the log of the service says why".into(),
+            Self::InvalidRecovery(_) => {
+                "recovery is invalid; the log of the service says why".into()
+            }
+            Self::EmptyMethod
+            | Self::MissingBaselineProbes
+            | Self::ExperimentCountMismatch { .. } => self.to_string(),
+        }
+    }
 }
 
 /// Probe sampling cadence for during-phase and post-phase collection.
@@ -184,11 +217,12 @@ pub trait ActivityExecutor: Send + Sync {
     ///
     /// # Errors
     ///
-    /// Returns the refusal, one line for each refused step.
+    /// Returns the refusal, with the place and the rule of each refused
+    /// step.
     fn clear_plan(
         &self,
         experiment: &crate::types::Experiment,
-    ) -> Result<Option<crate::tool_policy::ToolPolicyRecord>, String> {
+    ) -> Result<Option<crate::tool_policy::ToolPolicyRecord>, crate::tool_policy::PlanRefusal> {
         let _ = experiment;
         Ok(None)
     }

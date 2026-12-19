@@ -9,7 +9,7 @@ use std::hash::{BuildHasher, BuildHasherDefault, DefaultHasher};
 use tumult_core::engine::{
     build_config_env, build_secret_env, check_definition, flatten_secrets, EngineError,
 };
-use tumult_core::tool_policy::{Rule, ToolPolicy, Verdict};
+use tumult_core::tool_policy::{Place, PlanRefusal, RefusedStep, ToolPolicy, Verdict};
 use tumult_core::types::{Experiment, Provider};
 use tumult_plugin::arguments::{check_arguments, refuse_operator_settings};
 use tumult_plugin::discovery::DiscoveredPlugin;
@@ -26,19 +26,19 @@ pub enum CheckError {
     Definition(EngineError),
     /// Steps name something this binary cannot run: one line per step.
     CannotRun(Vec<String>),
-    /// The tool policy refuses steps: one line per step.
-    Refused(Vec<String>),
+    /// The tool policy refuses steps. `full` names each step as the filled
+    /// plan names it, for the user of the CLI and the log of a service; a
+    /// remote caller gets `refusal` named as the experiment is written.
+    Refused { full: String, refusal: PlanRefusal },
 }
 
-/// How an admin allows one exact `process` step.
-pub const HOW_TO_ALLOW: &str =
-    "An admin allows one exact process step with: tumult tools allow-step <experiment file> <activity name>";
+pub use tumult_core::tool_policy::HOW_TO_ALLOW;
 
 impl std::fmt::Display for CheckError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let faults = match self {
             Self::Definition(error) => return error.fmt(f),
-            Self::Refused(refused) => return write_refused(f, refused),
+            Self::Refused { full, .. } => return f.write_str(full),
             Self::CannotRun(faults) => faults,
         };
         if let [fault] = faults.as_slice() {
@@ -54,31 +54,6 @@ impl std::fmt::Display for CheckError {
             faults.join("\n  ")
         )
     }
-}
-
-/// The refusals of the tool policy, one line each, then how an admin
-/// allows a `process` step when one is refused.
-fn write_refused(f: &mut std::fmt::Formatter<'_>, refused: &[String]) -> std::fmt::Result {
-    let steps = if refused.len() == 1 {
-        "1 step is"
-    } else {
-        "steps are"
-    };
-    let count = if refused.len() == 1 {
-        String::new()
-    } else {
-        format!("{} ", refused.len())
-    };
-    write!(
-        f,
-        "{count}{steps} refused by the tool policy:\n  {}",
-        refused.join("\n  ")
-    )?;
-    let process = Rule::ProcessNotListed.to_string();
-    if refused.iter().any(|line| line.ends_with(&process)) {
-        write!(f, "\n{HOW_TO_ALLOW}")?;
-    }
-    Ok(())
 }
 
 impl std::error::Error for CheckError {}
@@ -124,31 +99,6 @@ pub fn refuse_steps_that_cannot_run(
     Err(CheckError::CannotRun(faults))
 }
 
-/// Every provider of the experiment, with the words it is reported under:
-/// method, rollbacks and hypothesis probes as activities, then the probes of
-/// the guards and the providers of the controls.
-fn named_providers(experiment: &Experiment) -> Vec<(String, &Provider)> {
-    let hypothesis_probes = experiment
-        .steady_state_hypothesis
-        .iter()
-        .flat_map(|h| &h.probes);
-    let activities = experiment
-        .method
-        .iter()
-        .chain(&experiment.rollbacks)
-        .chain(hypothesis_probes)
-        .map(|a| (format!("activity '{}'", a.name), &a.provider));
-    let guards = experiment
-        .guards
-        .iter()
-        .map(|g| (format!("guard '{}'", g.name), &g.probe.provider));
-    let controls = experiment
-        .controls
-        .iter()
-        .map(|c| (format!("control '{}'", c.name), &c.provider));
-    activities.chain(guards).chain(controls).collect()
-}
-
 /// One line per provider that names an unknown plugin, function or action,
 /// or a script step that the executor would refuse when it starts.
 fn steps_that_cannot_run(
@@ -157,9 +107,9 @@ fn steps_that_cannot_run(
     scripts: &[DiscoveredPlugin],
 ) -> Vec<String> {
     let injected = injected_names(experiment);
-    named_providers(experiment)
+    Place::providers_of(experiment)
         .into_iter()
-        .filter_map(|(owner, provider)| {
+        .filter_map(|(place, provider)| {
             let fault = match provider {
                 Provider::Native {
                     plugin,
@@ -177,7 +127,7 @@ fn steps_that_cannot_run(
                 }
                 Provider::Process { .. } => None,
             };
-            fault.map(|fault| format!("{owner} uses {fault}"))
+            fault.map(|fault| format!("{} uses {fault}", place.owner_in(experiment)))
         })
         .collect()
 }
@@ -281,33 +231,51 @@ fn check_argument_names(
 
 /// The verdict of `policy` on every step of `experiment`, its values
 /// filled in: the method, the rollbacks, the probes of the steady state,
-/// the guards, the controls and the load. A run whose rollback is refused
-/// does not start either: its fault could not be undone.
+/// the guards, the controls and the load, on the day of the clock. A run
+/// whose rollback is refused does not start either: its fault could not be
+/// undone.
 ///
 /// The `Ok` holds one line for each step that runs under an entry of the
 /// admin, not as a tool Tumult provides.
 ///
 /// # Errors
 ///
-/// Returns [`CheckError::Refused`] with one line for each refused step. A
-/// line names the step and the rule, never a value of the step: a filled-in
-/// value can hold a secret.
+/// Returns [`CheckError::Refused`] with each refused step and its rule.
 pub fn clear_plan(experiment: &Experiment, policy: &ToolPolicy) -> Result<Vec<String>, CheckError> {
+    clear_plan_on(experiment, policy, chrono::Utc::now().date_naive())
+}
+
+/// [`clear_plan`] on the day `today`: an `allow_steps` entry that expired
+/// before it refuses its step.
+///
+/// # Errors
+///
+/// As [`clear_plan`].
+pub fn clear_plan_on(
+    experiment: &Experiment,
+    policy: &ToolPolicy,
+    today: chrono::NaiveDate,
+) -> Result<Vec<String>, CheckError> {
     let plugins = crate::policy::plugins_of(policy);
-    let steps = named_providers(experiment)
+    let steps = Place::providers_of(experiment)
         .into_iter()
-        .map(|(owner, provider)| (owner, crate::policy::judge(policy, &plugins, provider)));
+        .map(|(place, provider)| {
+            (
+                place,
+                crate::policy::judge_on(policy, &plugins, provider, today),
+            )
+        });
     let load = experiment
         .load
         .as_ref()
-        .map(|load| ("the load".to_string(), policy.judge_load(&load.tool)));
+        .map(|load| (Place::Load, policy.judge_load(&load.tool)));
     let mut refused = Vec::new();
     let mut admin = Vec::new();
-    for (owner, verdict) in steps.chain(load) {
+    for (place, verdict) in steps.chain(load) {
         match verdict {
-            Verdict::Refused { rule } => refused.push(format!("{owner}: {rule}")),
+            Verdict::Refused { rule } => refused.push(RefusedStep { place, rule }),
             Verdict::Cleared { admin: Some(entry) } => {
-                admin.push(format!("{owner} runs under {entry}"));
+                admin.push(format!("{} runs under {entry}", place.owner_in(experiment)));
             }
             Verdict::Cleared { admin: None } => {}
         }
@@ -315,5 +283,9 @@ pub fn clear_plan(experiment: &Experiment, policy: &ToolPolicy) -> Result<Vec<St
     if refused.is_empty() {
         return Ok(admin);
     }
-    Err(CheckError::Refused(refused))
+    let refusal = PlanRefusal::Steps(refused);
+    Err(CheckError::Refused {
+        full: refusal.named_in(experiment),
+        refusal,
+    })
 }

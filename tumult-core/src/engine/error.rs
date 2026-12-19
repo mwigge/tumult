@@ -86,10 +86,12 @@ pub enum EngineError {
     /// The load profile cannot be turned into a plan (see `reason`).
     #[error("load profile is invalid: {reason}")]
     LoadProfileInvalid { reason: String },
-    /// The filled experiment is not valid. `reason` names each value that
-    /// was filled in by its placeholder, never by the value.
-    #[error("the experiment, its values filled in, is not valid: {reason}")]
-    FilledIn { reason: String },
+    /// The filled experiment is not valid. The words are fixed: the
+    /// reason can hold a value that was filled in, so it is kept for the
+    /// user of the CLI and the log of a service, see
+    /// [`EngineError::with_values`].
+    #[error("the experiment, its values filled in, is not valid; the log of the service says why")]
+    FilledIn { detail: FilledDetail },
     /// The experiment template references variables that were never defined.
     #[error("experiment template references undefined variables: {names}")]
     UndefinedVars { names: String },
@@ -130,4 +132,39 @@ pub enum EngineError {
     /// The regulatory block is malformed (see `reason`).
     #[error("regulatory.{reason}")]
     RegulatoryInvalid { reason: String },
+}
+
+/// Why a filled experiment is not valid. Its text can hold a value that
+/// was filled in, so `Debug` does not show it.
+pub struct FilledDetail(pub Box<EngineError>);
+
+impl std::fmt::Debug for FilledDetail {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("FilledDetail(..)")
+    }
+}
+
+impl EngineError {
+    /// The error of a filled experiment wrapped, so its text says only
+    /// that the filled experiment is not valid.
+    #[must_use]
+    pub fn filled_in(error: Self) -> Self {
+        Self::FilledIn {
+            detail: FilledDetail(Box::new(error)),
+        }
+    }
+
+    /// The full text, with any value that was filled in: for the user of
+    /// the CLI, who owns its values, and the log of a service. Never for a
+    /// remote caller.
+    #[must_use]
+    pub fn with_values(&self) -> String {
+        match self {
+            Self::FilledIn { detail } => format!(
+                "the experiment, its values filled in, is not valid: {}",
+                detail.0.with_values()
+            ),
+            other => other.to_string(),
+        }
+    }
 }

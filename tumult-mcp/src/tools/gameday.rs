@@ -204,7 +204,7 @@ pub fn gameday_run(
     use tumult_core::controls::{ControlRegistry, ProviderControl};
     use tumult_core::engine::{
         apply_template_vars, build_config_env, build_secret_env, flatten_secrets, parse_experiment,
-        resolve_config, resolve_secrets, validate_filled, FilledValues,
+        resolve_config, resolve_secrets,
     };
     use tumult_core::journal::{ExistingJournal, JournalOutput};
     use tumult_core::runner::{run_gameday_with_wiring, ExperimentWiring, RunConfig};
@@ -240,6 +240,7 @@ pub fn gameday_run(
         let experiment = parse_experiment(&exp_content).map_err(|e| {
             ToolError::Parse(format!("failed to parse {}: {e}", exp_path.display()))
         })?;
+        let written = experiment.clone();
         // Every check of `tumult run`, before any experiment of the day runs.
         super::experiment::check_before_run(&experiment).map_err(|e| {
             ToolError::Validation(format!("invalid experiment {}: {e}", exp_path.display()))
@@ -275,23 +276,16 @@ pub fn gameday_run(
             })?
         };
         // Every check of the filled plan, before any experiment of the day
-        // runs. The one place its refusal becomes text for the caller: a
-        // value of the server is named by its placeholder.
-        let no_vars = std::collections::HashMap::new();
-        let values = FilledValues::of(&no_vars, &config, &secrets_flat);
-        (|| {
-            validate_filled(&experiment, &no_vars, &config, &secrets_flat).map_err(|e| {
-                ToolError::Validation(format!("invalid experiment {}: {e}", exp_path.display()))
-            })?;
-            // Each SLO an objective names must be in a file of slo_paths.
-            super::experiment::check_slos(&experiment, &slos).map_err(|e| {
-                ToolError::Validation(format!("invalid experiment {}: {e}", exp_path.display()))
-            })?;
-            super::experiment::clear_before_run(&experiment, tool_policy).map_err(|e| {
-                ToolError::Validation(format!("refused experiment {}: {e}", exp_path.display()))
-            })
-        })()
-        .map_err(|error| super::experiment::named_by_placeholder(&values, error))?;
+        // runs: in fixed words and the names of the experiment as written.
+        super::experiment::check_filled(&experiment, &written, &slos, tool_policy).map_err(
+            |filled| {
+                let (how, said) = match filled {
+                    super::experiment::Filled::Invalid(said) => ("invalid", said),
+                    super::experiment::Filled::Refused(said) => ("refused", said),
+                };
+                ToolError::Validation(format!("{how} experiment {}: {said}", exp_path.display()))
+            },
+        )?;
 
         let (config_env, skipped_config) = build_config_env(&config);
         let (secret_env, skipped_secrets) = build_secret_env(&secrets_flat);
@@ -358,7 +352,15 @@ pub fn gameday_run(
         &|index, _| wirings[index].clone(),
         &config,
     )
-    .map_err(|e| ToolError::Execution(format!("gameday failed: {e}")))?;
+    .map_err(|error| {
+        tracing::info!(
+            name: "mcp.gameday.runner_refused",
+            target: tumult_otel::logging::SERVICE_ONLY,
+            { reason = %error },
+            "the game day did not start"
+        );
+        ToolError::Execution(format!("gameday failed: {}", error.for_caller(None)))
+    })?;
     for (run, advice) in journal.experiment_journals.iter_mut().zip(&advice) {
         tumult_core::slo::note_advice_at_start(&mut run.slo_impacts, advice);
     }
@@ -885,6 +887,52 @@ mod tests {
             assert!(!said.contains(VALUE), "{toon}: {said}");
             assert!(said.contains("${config.name}"), "{toon}: {said}");
         }
+    }
+
+    /// A caller value that overlaps the start of a value of the server
+    /// reads no part of it back through a game day either.
+    #[test]
+    fn a_game_day_gives_no_part_of_a_server_value_to_an_overlapping_guess() {
+        const SERVER: &str = "Q7J9VZK3W8";
+        let dir = TempDir::new().unwrap();
+        let mut env = tumult_test_utils::EnvGuard::lock();
+        env.set("MCP_DAY_ORACLE_TOK", SERVER);
+        let guesses = tumult_test_utils::overlap_guesses_as_config();
+        let name = format!("{}${{config.tok}}", "P".repeat(40));
+        let toon = format!(
+            "title: oracle\nconfiguration:\n  tok:\n    type: env\n    key: \
+             MCP_DAY_ORACLE_TOK\n{guesses}method[1]:\n  - name: \"{name}\"\n    activity_type: \
+             action\n    provider:\n      type: process\n      path: \"true\"\nrollbacks[0]:\n"
+        );
+        std::fs::write(dir.path().join("oracle.toon"), &toon).unwrap();
+        let out = dir.path().join("unit-gd.gameday.toon");
+        gameday_create(&create_request(
+            &out,
+            &["oracle.toon".to_string()],
+            None,
+            None,
+        ))
+        .unwrap();
+
+        let said = gameday_run(
+            dir.path(),
+            out.to_str().unwrap(),
+            false,
+            &[],
+            Path::new("unused.duckdb"),
+            &Ok(std::sync::Arc::new(
+                tumult_core::tool_policy::ToolPolicy::without_file(Vec::new()),
+            )),
+        )
+        .unwrap_err()
+        .to_string();
+
+        assert_eq!(
+            tumult_test_utils::parts_beyond(SERVER, &said, &toon),
+            Vec::<String>::new(),
+            "{said}"
+        );
+        assert!(said.contains(&format!("activity '{name}'")), "{said}");
     }
 
     #[test]

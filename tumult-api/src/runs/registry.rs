@@ -55,14 +55,13 @@ pub async fn validate(
     if req.toon.chars().count() > 256_000 {
         return Err(bad_request("definition too large (max 256k chars)"));
     }
-    let (experiment, _injected, values) =
-        match crate::runs::prepare_named_for_api(&req.toon, &req.vars) {
-            Ok(prepared) => prepared,
-            Err(e) => {
-                return Ok(Json(json!({"valid": false, "error": e})));
-            }
-        };
-    if let Some(refusal) = super::slo_refusal(&state, &experiment, &values).await? {
+    let (experiment, _injected) = match crate::runs::prepare_for_api(&req.toon, &req.vars) {
+        Ok(prepared) => prepared,
+        Err(e) => {
+            return Ok(Json(json!({"valid": false, "error": e})));
+        }
+    };
+    if let Some(refusal) = super::slo_refusal(&state, &experiment, &req.toon).await? {
         return Ok(Json(json!({"valid": false, "error": refusal})));
     }
 

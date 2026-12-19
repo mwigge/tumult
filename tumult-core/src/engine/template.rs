@@ -82,16 +82,10 @@ where
     let toon = toon_format::encode_default(experiment)
         .map_err(|e| EngineError::ParseError(e.to_string()))?;
     let substituted = substitute_vars(&toon, vars, config, secrets)?;
-    // A value could come back in the error of the decoder: it is named by
-    // its placeholder.
-    toon_format::decode_default(&substituted).map_err(|e| {
-        without_values(
-            EngineError::ParseError(e.to_string()),
-            vars,
-            config,
-            secrets,
-        )
-    })
+    // A value could come back in the error of the decoder: its words are
+    // fixed, and the reason is kept for the CLI and the log.
+    toon_format::decode_default(&substituted)
+        .map_err(|e| EngineError::filled_in(EngineError::ParseError(e.to_string())))
 }
 
 /// Fill in `experiment` as a run does: with [`apply_template_vars`] when
@@ -119,113 +113,15 @@ where
     apply_template_vars(&experiment, vars, config, secrets)
 }
 
-/// Check the filled `experiment` as [`validate_experiment`] does, with
-/// the values it was filled in with: `vars`, `config` and `secrets`, as
-/// [`apply_template_vars`] takes them. An error never holds one of these
-/// values: each is named by its placeholder.
+/// Check the filled `experiment` as [`validate_experiment`] does. Its
+/// values were filled in, so an error can hold one of them: the words of
+/// the error are fixed, see [`EngineError::FilledIn`].
 ///
 /// # Errors
 ///
-/// The error of the checks; [`EngineError::FilledIn`] when it held a
-/// value.
-pub fn validate_filled<S, S1, S2>(
-    experiment: &Experiment,
-    vars: &HashMap<String, String, S>,
-    config: &HashMap<String, String, S1>,
-    secrets: &HashMap<String, String, S2>,
-) -> Result<(), EngineError>
-where
-    S: ::std::hash::BuildHasher,
-    S1: ::std::hash::BuildHasher,
-    S2: ::std::hash::BuildHasher,
-{
-    validate_experiment(experiment).map_err(|error| without_values(error, vars, config, secrets))
-}
-
-/// `error`, or when its text holds a value of `vars`, `config` or
-/// `secrets`, the same text with each such value named by its placeholder.
-fn without_values<S, S1, S2>(
-    error: EngineError,
-    vars: &HashMap<String, String, S>,
-    config: &HashMap<String, String, S1>,
-    secrets: &HashMap<String, String, S2>,
-) -> EngineError
-where
-    S: ::std::hash::BuildHasher,
-    S1: ::std::hash::BuildHasher,
-    S2: ::std::hash::BuildHasher,
-{
-    let values = FilledValues::of(vars, config, secrets);
-    let text = error.to_string();
-    if !values.held_by(&text) {
-        return error;
-    }
-    EngineError::FilledIn {
-        reason: values.named_in(&text),
-    }
-}
-
-/// The values an experiment was filled in with, each with its
-/// placeholder: to turn a text made from the filled experiment (an error,
-/// a refusal) into one that names each value by its placeholder, before
-/// it goes to anyone but the log of the run.
-#[derive(Debug, Clone, Default)]
-pub struct FilledValues {
-    /// Each value and its placeholder, the longest value first: a value
-    /// that holds another is named whole.
-    named: Vec<(String, String)>,
-}
-
-impl FilledValues {
-    /// The values of `vars`, `config` and `secrets`, as
-    /// [`apply_template_vars`] takes them.
-    #[must_use]
-    pub fn of<S, S1, S2>(
-        vars: &HashMap<String, String, S>,
-        config: &HashMap<String, String, S1>,
-        secrets: &HashMap<String, String, S2>,
-    ) -> Self
-    where
-        S: ::std::hash::BuildHasher,
-        S1: ::std::hash::BuildHasher,
-        S2: ::std::hash::BuildHasher,
-    {
-        let mut named: Vec<(String, String)> = vars
-            .iter()
-            .map(|(key, value)| (value.clone(), format!("${{{key}}}")))
-            .chain(
-                config
-                    .iter()
-                    .map(|(key, value)| (value.clone(), format!("${{config.{key}}}"))),
-            )
-            .chain(
-                secrets
-                    .iter()
-                    .map(|(key, value)| (value.clone(), format!("${{secrets.{key}}}"))),
-            )
-            .filter(|(value, _)| !value.is_empty())
-            .collect();
-        named.sort_by_key(|(value, _)| std::cmp::Reverse(value.len()));
-        Self { named }
-    }
-
-    /// Whether `text` holds one of the values.
-    #[must_use]
-    pub fn held_by(&self, text: &str) -> bool {
-        self.named
-            .iter()
-            .any(|(value, _)| text.contains(value.as_str()))
-    }
-
-    /// `text` with each value named by its placeholder.
-    #[must_use]
-    pub fn named_in(&self, text: &str) -> String {
-        self.named
-            .iter()
-            .fold(text.to_string(), |text, (value, name)| {
-                text.replace(value.as_str(), name)
-            })
-    }
+/// [`EngineError::FilledIn`] with the error of the checks.
+pub fn validate_filled(experiment: &Experiment) -> Result<(), EngineError> {
+    validate_experiment(experiment).map_err(EngineError::filled_in)
 }
 
 /// Substitute `${key}` placeholders in `text` using `vars` plus the
@@ -811,9 +707,7 @@ mod tests {
             ] {
                 let error = parse_experiment(&one_step_with(&line))
                     .and_then(|written| apply_template_vars(&written, &none, &config, &secrets))
-                    .and_then(|filled| {
-                        validate_filled(&filled, &none, &config, &secrets).map(|()| filled)
-                    })
+                    .and_then(|filled| validate_filled(&filled).map(|()| filled))
                     .expect_err(&line);
 
                 let said = error.to_string();
@@ -823,49 +717,96 @@ mod tests {
         }
     }
 
-    /// The checks of a filled experiment name the placeholder in place of
-    /// the value, and say the same as before for a value written in the
-    /// file.
+    /// Every part of `value` of two characters or more that `said` holds
+    /// and the caller did not write in `written`.
+    fn parts_beyond(value: &str, said: &str, written: &str) -> Vec<String> {
+        let chars: Vec<char> = value.chars().collect();
+        let mut parts = Vec::new();
+        for from in 0..chars.len() {
+            for to in from + 2..=chars.len() {
+                let part: String = chars[from..to].iter().collect();
+                if said.contains(&part) && !written.contains(&part) {
+                    parts.push(part);
+                }
+            }
+        }
+        parts
+    }
+
+    /// The text a caller gets when the filled `written` is not valid, with
+    /// the configuration `config`.
+    fn said_for(written: &str, config: &HashMap<String, String>) -> String {
+        let none: HashMap<String, String> = HashMap::new();
+        let experiment = parse_experiment(written).unwrap();
+        apply_template_vars(&experiment, &none, config, &none)
+            .and_then(|filled| validate_filled(&filled))
+            .expect_err(written)
+            .to_string()
+    }
+
+    /// A caller value that starts where a server value starts can not
+    /// bring the rest of the server value back: the words are fixed.
     #[test]
-    fn the_checks_of_a_filled_experiment_name_the_placeholder() {
+    fn a_caller_value_that_overlaps_a_server_value_reads_no_part_of_it() {
+        const SERVER: &str = "Q7J9VZK3W8";
+        let prefix = "P".repeat(40);
+        let mut config = HashMap::from([("tok".to_string(), SERVER.to_string())]);
+        for letter in 'A'..='Z' {
+            config.insert(format!("g{letter}"), format!("{prefix}{letter}"));
+        }
+        let written = one_step_with(&format!("version: \"{prefix}${{config.tok}}\""));
+
+        let said = said_for(&written, &config);
+
+        assert_eq!(
+            parts_beyond(SERVER, &said, &written),
+            Vec::<String>::new(),
+            "{said}"
+        );
+        assert!(
+            said.starts_with("the experiment, its values filled in, is not valid"),
+            "{said}"
+        );
+    }
+
+    /// A short server value the plan does not use does not change what the
+    /// caller gets, byte for byte, also where the fixed words hold it.
+    #[test]
+    fn a_short_server_value_changes_nothing_the_caller_gets() {
+        let written = one_step_with("      pattern: \"${config.pattern}\"");
+        let with = |pin: &str| {
+            let config = HashMap::from([
+                ("pattern".to_string(), "([".to_string()),
+                ("pin".to_string(), pin.to_string()),
+            ]);
+            said_for(&written, &config)
+        };
+
+        let unused = with("#~#~#~");
+
+        for short in ["rt", "e", "1"] {
+            assert_eq!(with(short), unused, "{short}");
+        }
+    }
+
+    /// The CLI keeps the full text: its user owns the values.
+    #[test]
+    fn the_full_text_of_a_filled_experiment_is_kept_for_the_cli() {
         let config = HashMap::from([("pattern".to_string(), "([".to_string())]);
         let none: HashMap<String, String> = HashMap::new();
         let written =
             parse_experiment(&one_step_with("      pattern: \"${config.pattern}\"")).unwrap();
         let filled = apply_template_vars(&written, &none, &config, &none).unwrap();
 
-        let said = validate_filled(&filled, &none, &config, &none)
-            .unwrap_err()
-            .to_string();
+        let error = validate_filled(&filled).unwrap_err();
 
-        assert!(said.contains("${config.pattern}"), "{said}");
-        let plain = parse_experiment(&one_step_with("      pattern: \"([\"")).unwrap();
         assert_eq!(
-            validate_filled(&plain, &none, &none, &none)
-                .unwrap_err()
-                .to_string(),
-            validate_experiment(&plain).unwrap_err().to_string()
+            error.with_values(),
+            format!(
+                "the experiment, its values filled in, is not valid: {}",
+                validate_experiment(&filled).unwrap_err()
+            )
         );
-    }
-
-    /// A value that holds another is named whole, by its own placeholder.
-    #[test]
-    fn a_value_that_holds_another_is_named_whole() {
-        let none: HashMap<String, String> = HashMap::new();
-        let written = parse_experiment(&one_step_with(
-            "      pattern: \"${secrets.long}${config.short}(\"",
-        ))
-        .unwrap();
-        // The short value comes first in the maps.
-        let config = HashMap::from([("short".to_string(), "abc".to_string())]);
-        let secrets = HashMap::from([("long".to_string(), "abcdef".to_string())]);
-        let filled = apply_template_vars(&written, &none, &config, &secrets).unwrap();
-
-        let said = validate_filled(&filled, &none, &config, &secrets)
-            .unwrap_err()
-            .to_string();
-
-        assert!(said.contains("${secrets.long}${config.short}("), "{said}");
-        assert!(!said.contains("def"), "{said}");
+        assert!(!error.to_string().contains("(["), "{error}");
     }
 }

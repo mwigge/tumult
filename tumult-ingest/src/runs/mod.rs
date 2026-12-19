@@ -33,8 +33,8 @@ use tumult_lake::{Store, StoreError, Writer};
 use crate::{Batch, IngestError, IngestWriter};
 
 pub use queue::{
-    prepare_run, prepare_run_named, DispatchError, EnqueueError, ExecutorFactory, RunCheck,
-    RunQueue, RunQueueConfig, RunRequest, StopError,
+    prepare_run, DispatchError, EnqueueError, ExecutorFactory, RunCheck, RunQueue, RunQueueConfig,
+    RunRequest, StopError,
 };
 pub use reconcile::reconcile_orphans;
 pub use slos::{held_by, slos_for_run, Held, SlosRefused};

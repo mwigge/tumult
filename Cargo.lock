@@ -8266,6 +8266,7 @@ dependencies = [
 name = "tumult-exec"
 version = "3.1.1"
 dependencies = [
+ "chrono",
  "libc",
  "opentelemetry",
  "opentelemetry_sdk",
@@ -8310,6 +8311,7 @@ version = "3.1.1"
 dependencies = [
  "arrow",
  "axum",
+ "chrono",
  "ciborium",
  "csv",
  "dirs-next",

@@ -80,6 +80,37 @@ pub fn tool_policy_allowing<'a>(
 }
 
 /// [`tool_policy_allowing`] the `process` steps of `experiment`.
+/// A tool policy in `folder` that allows each `process` step of
+/// `experiment` exactly, each entry until the day `expires` (YYYY-MM-DD).
+///
+/// # Panics
+///
+/// Panics when the policy can not be written or taken.
+#[must_use]
+pub fn tool_policy_expiring(
+    folder: &Path,
+    experiment: &Experiment,
+    expires: &str,
+) -> Arc<ToolPolicy> {
+    let file = PolicyFile {
+        allow_steps: providers_of(experiment)
+            .iter()
+            .filter_map(AllowedStep::exactly)
+            .map(|step| AllowedStep {
+                expires: Some(expires.to_string()),
+                ..step
+            })
+            .collect(),
+        ..PolicyFile::default()
+    };
+    let path = folder.join("tools.toon");
+    write_private(&path, &file);
+    let reader = Reader::Service {
+        operator: Some(path),
+    };
+    Arc::new(ToolPolicy::load(&reader).expect("load the tool policy"))
+}
+
 #[must_use]
 pub fn tool_policy_for(folder: &Path, experiment: &Experiment) -> Arc<ToolPolicy> {
     tool_policy_allowing(folder, &providers_of(experiment))

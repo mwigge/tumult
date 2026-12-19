@@ -184,3 +184,78 @@ async fn a_refused_slo_id_from_a_value_of_the_daemon_is_named_by_its_placeholder
         assert!(said.contains(placeholder), "{placeholder}: {body}");
     }
 }
+
+/// A caller value in `vars` that overlaps the start of a value of the
+/// daemon reads no part of it back from the SLO refusal.
+#[tokio::test]
+async fn an_slo_refusal_gives_no_part_of_a_server_value_to_an_overlapping_guess() {
+    const SERVER: &str = "Q7J9VZK3W8";
+    let mut env = tumult_test_utils::EnvGuard::lock();
+    env.set("API_ORACLE_TOK", SERVER);
+    let srv = spawn_server().await;
+    let slo = format!("{}${{config.tok}}", "P".repeat(40));
+    let toon = format!(
+        "configuration:\n  tok:\n    type: env\n    key: API_ORACLE_TOK\n{}",
+        NAMING.replace("slo: orders-availability", &format!("slo: \"{slo}\""))
+    );
+    let vars: serde_json::Map<String, Value> = tumult_test_utils::overlap_guesses()
+        .into_iter()
+        .map(|(key, value)| (key, Value::String(value)))
+        .collect();
+
+    let (status, body) = post(
+        &srv.base,
+        "/api/runs/validate",
+        json!({"toon": toon, "vars": vars}),
+    )
+    .await;
+
+    assert_eq!(status, 200, "{body}");
+    let said = body["error"].as_str().unwrap_or_default();
+    assert_eq!(
+        tumult_test_utils::parts_beyond(SERVER, said, &toon),
+        Vec::<String>::new(),
+        "{said}"
+    );
+    assert!(said.contains(&format!("names the SLO {slo}")), "{said}");
+}
+
+/// The daemon keeps the full text of an SLO refusal for the log of the
+/// service: the event that holds the value is never exported.
+#[tokio::test]
+async fn the_full_text_of_an_slo_refusal_stays_in_the_log_of_the_service() {
+    const SERVER: &str = "Q7J9VZK3W8";
+    let mut env = tumult_test_utils::EnvGuard::lock();
+    env.set("API_LOCAL_TOK", SERVER);
+    let srv = spawn_server().await;
+    let toon = format!(
+        "configuration:\n  tok:\n    type: env\n    key: API_LOCAL_TOK\n{}",
+        NAMING.replace("slo: orders-availability", "slo: \"slo-${config.tok}\"")
+    );
+    let capture = tumult_otel::logging::testing::ExportCapture::start(
+        &tumult_otel::logging::LogOptions::new("tumultd"),
+    );
+
+    let (status, body) = post(&srv.base, "/api/runs/validate", json!({"toon": toon})).await;
+
+    assert_eq!(status, 200, "{body}");
+    assert!(!body.to_string().contains(SERVER), "{body}");
+    let local = capture.local();
+    let holding: Vec<_> = local
+        .events
+        .iter()
+        .filter(|event| event.to_string().contains(SERVER))
+        .collect();
+    assert!(!holding.is_empty(), "the service log keeps the full text");
+    for event in holding {
+        assert_eq!(
+            event["target"],
+            tumult_otel::logging::SERVICE_ONLY,
+            "{event}"
+        );
+    }
+    for exported in capture.exported() {
+        assert_ne!(exported.target, tumult_otel::logging::SERVICE_ONLY);
+        assert!(!exported.body.unwrap_or_default().contains(SERVER));
+    }
+}

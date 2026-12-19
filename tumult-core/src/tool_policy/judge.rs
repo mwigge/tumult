@@ -150,8 +150,10 @@ impl ToolPolicy {
         self.judge_on(provider, facts, chrono::Utc::now().date_naive())
     }
 
-    /// [`ToolPolicy::judge`] on the day `today`.
-    pub(super) fn judge_on(
+    /// [`ToolPolicy::judge`] on the day `today`: an `allow_steps` entry
+    /// that expired before it refuses its step.
+    #[must_use]
+    pub fn judge_on(
         &self,
         provider: &Provider,
         facts: &dyn StepFacts,

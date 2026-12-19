@@ -54,10 +54,14 @@ pub(crate) async fn registry_or_404(
 /// SLO, or one the lake does not keep ([`tumult_ingest::runs::slos_for_run`]).
 /// `None` when it may. The lake is read only when an objective names an
 /// SLO.
+///
+/// The refusal names the objective and the SLO as `toon`, the definition
+/// as written, names them: never a value the daemon filled in. The full
+/// text goes to the log of the daemon.
 pub(crate) async fn slo_refusal(
     state: &ApiState,
     experiment: &tumult_core::types::Experiment,
-    values: &tumult_core::engine::FilledValues,
+    toon: &str,
 ) -> Result<Option<String>, ApiError> {
     use tumult_ingest::runs::{slos_for_run, SlosRefused};
     if experiment
@@ -68,17 +72,28 @@ pub(crate) async fn slo_refusal(
         return Ok(None);
     }
     let experiment = experiment.clone();
-    let values = values.clone();
-    // The one place the API turns the SLO check of a filled plan into text
-    // for its caller: a value of the daemon is named by its placeholder.
-    with_reader(&state.db_path, move |reader| {
+    let written = tumult_core::engine::parse_experiment(toon);
+    let refused = with_reader(&state.db_path, move |reader| {
         match slos_for_run(reader, &experiment) {
             Ok(_) => Ok(None),
             Err(SlosRefused::Read(error)) => Err(error.to_string()),
-            Err(refused) => Ok(Some(values.named_in(&refused.to_string()))),
+            Err(refused) => {
+                // The definition parsed before it was filled in.
+                let written = written.map_err(|_| "the definition can not be read".to_string())?;
+                Ok(Some((refused.to_string(), refused.for_caller(&written))))
+            }
         }
     })
-    .await
+    .await?;
+    let Some((full, caller)) = refused else {
+        return Ok(None);
+    };
+    tracing::info!(
+        target: tumult_core::tool_policy::SERVICE_ONLY,
+        reason = %full,
+        "a run names an SLO that is not in use"
+    );
+    Ok(Some(caller))
 }
 
 /// Preparation failures may contain a resolved credential in a parser diagnostic.
@@ -100,23 +115,7 @@ pub(crate) fn prepare_for_api(
     ),
     String,
 > {
-    prepare_named_for_api(toon, vars).map(|(experiment, injected, _)| (experiment, injected))
-}
-
-/// As [`prepare_for_api`], with the values the experiment was filled in
-/// with, for [`slo_refusal`].
-pub(crate) fn prepare_named_for_api(
-    toon: &str,
-    vars: &std::collections::HashMap<String, String>,
-) -> Result<
-    (
-        tumult_core::types::Experiment,
-        std::collections::HashMap<String, String>,
-        tumult_core::engine::FilledValues,
-    ),
-    String,
-> {
-    tumult_ingest::runs::prepare_run_named(toon, vars).map_err(|diagnostic| {
+    tumult_ingest::prepare_run(toon, vars).map_err(|diagnostic| {
         let stage = ["parse", "config", "secrets", "template", "validate"]
             .into_iter()
             .find(|stage| diagnostic.starts_with(&format!("{stage}:")))

@@ -11,7 +11,6 @@ use std::sync::{Arc, Mutex};
 
 use tokio::sync::{mpsc, Semaphore};
 use tokio_util::sync::CancellationToken;
-use tumult_core::engine::FilledValues;
 use tumult_core::runner::ActivityExecutor;
 use tumult_core::types::Experiment;
 use tumult_lake::approvals::APPROVALS_REQUIRED;
@@ -161,24 +160,9 @@ pub fn prepare_run(
     definition_toon: &str,
     vars: &HashMap<String, String>,
 ) -> Result<(Experiment, HashMap<String, String>), String> {
-    prepare_run_named(definition_toon, vars).map(|(experiment, injected, _)| (experiment, injected))
-}
-
-/// As [`prepare_run`], with the values the experiment was filled in with:
-/// a text made from the filled experiment for a caller names each by its
-/// placeholder.
-///
-/// # Errors
-/// As [`prepare_run`].
-pub fn prepare_run_named(
-    definition_toon: &str,
-    vars: &HashMap<String, String>,
-) -> Result<(Experiment, HashMap<String, String>, FilledValues), String> {
     let definition = parse_definition(definition_toon)?;
     check_written(&definition)?;
-    let config = tumult_core::engine::resolve_config(&definition.configuration)
-        .map_err(|e| format!("config: {e}"))?;
-    prepare_named(&definition, vars, &config)
+    prepare_parsed(&definition, vars)
 }
 
 /// The checks `tumult run` and the MCP run tool make of the written form
@@ -224,16 +208,6 @@ pub(super) fn prepare_definition(
     vars: &HashMap<String, String>,
     config: &HashMap<String, String>,
 ) -> Result<(Experiment, HashMap<String, String>), String> {
-    prepare_named(definition, vars, config).map(|(experiment, injected, _)| (experiment, injected))
-}
-
-/// As [`prepare_definition`], with the values the experiment was filled
-/// in with, to name each by its placeholder in a text made from it.
-pub(super) fn prepare_named(
-    definition: &Experiment,
-    vars: &HashMap<String, String>,
-    config: &HashMap<String, String>,
-) -> Result<(Experiment, HashMap<String, String>, FilledValues), String> {
     use tumult_core::engine::{
         apply_template_vars, build_config_env, build_secret_env, flatten_secrets, resolve_secrets,
         validate_filled,
@@ -247,8 +221,7 @@ pub(super) fn prepare_named(
         apply_template_vars(&experiment, vars, config, &secrets_flat)
             .map_err(|e| format!("template: {e}"))?
     };
-    validate_filled(&experiment, vars, config, &secrets_flat)
-        .map_err(|e| format!("validate: {e}"))?;
+    validate_filled(&experiment).map_err(|e| format!("validate: {e}"))?;
     let (config_env, skipped_config) = build_config_env(config);
     let (secret_env, skipped_secrets) = build_secret_env(&secrets_flat);
     for key in skipped_config {
@@ -259,8 +232,7 @@ pub(super) fn prepare_named(
     }
     let mut injected = config_env;
     injected.extend(secret_env);
-    let values = FilledValues::of(vars, config, &secrets_flat);
-    Ok((experiment, injected, values))
+    Ok((experiment, injected))
 }
 
 /// Wire the experiment's declared controls into a registry sharing the run's

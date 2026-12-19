@@ -69,7 +69,10 @@ impl ActivityExecutor for ProcessExecutor {
     fn clear_plan(
         &self,
         experiment: &tumult_core::types::Experiment,
-    ) -> Result<Option<tumult_core::tool_policy::ToolPolicyRecord>, String> {
+    ) -> Result<
+        Option<tumult_core::tool_policy::ToolPolicyRecord>,
+        tumult_core::tool_policy::PlanRefusal,
+    > {
         self.inner.clear_plan(experiment)
     }
 }

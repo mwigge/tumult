@@ -18,13 +18,21 @@ pub enum SlosRefused {
         "objective {objective} names the SLO {slo}, which is retired: save it again as a draft \
          to use it in a run"
     )]
-    Retired { objective: String, slo: String },
+    Retired {
+        index: usize,
+        objective: String,
+        slo: String,
+    },
     /// An objective names an SLO the lake does not keep.
     #[error(
         "objective {objective} names the SLO {slo}, and the lake keeps no SLO of that id: save \
          the SLO first, on the SLOs page or with POST /api/slos"
     )]
-    Unknown { objective: String, slo: String },
+    Unknown {
+        index: usize,
+        objective: String,
+        slo: String,
+    },
     /// The SLOs of the lake could not be read.
     #[error("read the SLOs: {0}")]
     Read(#[from] StoreError),
@@ -53,11 +61,60 @@ pub fn slos_for_run(
 /// The refusal of the SLO `unknown` names, which is not in use: retired
 /// when it is one of `retired`, unknown otherwise.
 fn refused(unknown: UnknownSlo, retired: &[StoredSlo]) -> SlosRefused {
-    let UnknownSlo { objective, slo } = unknown;
+    let UnknownSlo {
+        index,
+        objective,
+        slo,
+    } = unknown;
     if retired.iter().any(|stored| stored.definition.id() == slo) {
-        return SlosRefused::Retired { objective, slo };
+        return SlosRefused::Retired {
+            index,
+            objective,
+            slo,
+        };
     }
-    SlosRefused::Unknown { objective, slo }
+    SlosRefused::Unknown {
+        index,
+        objective,
+        slo,
+    }
+}
+
+impl SlosRefused {
+    /// The refusal for a caller: the objective and the SLO as `written`
+    /// names them at the same place, never as the filled plan does.
+    #[must_use]
+    pub fn for_caller(&self, written: &Experiment) -> String {
+        let named = |index: usize| {
+            UnknownSlo {
+                index,
+                objective: String::new(),
+                slo: String::new(),
+            }
+            .as_in(written)
+        };
+        match self {
+            Self::Retired { index, .. } => {
+                let UnknownSlo { objective, slo, .. } = named(*index);
+                Self::Retired {
+                    index: *index,
+                    objective,
+                    slo,
+                }
+                .to_string()
+            }
+            Self::Unknown { index, .. } => {
+                let UnknownSlo { objective, slo, .. } = named(*index);
+                Self::Unknown {
+                    index: *index,
+                    objective,
+                    slo,
+                }
+                .to_string()
+            }
+            Self::Read(_) => "read the SLOs: the lake could not be read".to_string(),
+        }
+    }
 }
 
 /// Why the daemon holds a scheduled or autopilot run: an SLO it names is

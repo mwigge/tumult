@@ -984,6 +984,24 @@ fn prepare_run_checks_the_written_form_before_the_fill() {
     assert!(err.contains("'dora.art12.9'"), "{err}");
 }
 
+/// A definition valid as written and not valid once its values are
+/// filled in is refused by the check of the filled plan.
+#[test]
+fn prepare_run_checks_the_filled_plan_too() {
+    let toon = "title: filled\nnfr[2]:\n  - id: \"${a}\"\n    kind: error_rate\n    metric: \
+                during.error_rate\n    operator: lte\n    threshold: 0.5\n  - id: x\n    kind: \
+                error_rate\n    metric: during.error_rate\n    operator: lte\n    threshold: 0.5\n\
+                method[1]:\n  - name: a\n    activity_type: action\n    provider:\n      type: \
+                native\n      plugin: test\n      function: noop\n";
+    let written = tumult_core::engine::parse_experiment(toon).unwrap();
+    assert!(tumult_core::engine::validate_experiment(&written).is_ok());
+    let vars = HashMap::from([("a".to_string(), "x".to_string())]);
+
+    let err = prepare_run(toon, &vars).unwrap_err();
+
+    assert!(err.starts_with("validate:"), "{err}");
+}
+
 #[test]
 fn run_queue_config_reads_env_with_fallbacks() {
     let mut env = EnvGuard::lock();
@@ -2170,6 +2188,212 @@ async fn a_queued_run_whose_script_is_not_in_its_plugin_folder_fails_with_the_ch
         )
     );
     assert!(!marker.exists(), "the first step ran");
+}
+
+/// A queue whose executor judges the tool policy on the days `clock` gives.
+fn clocked_queue(
+    fx: &Fixture,
+    policy: Arc<tumult_core::tool_policy::ToolPolicy>,
+    clock: tumult_exec::Today,
+) -> RunQueue {
+    let dir = fx.db_path.parent().unwrap().to_path_buf();
+    let factory: ExecutorFactory = Arc::new(move |env| {
+        Arc::new(tumult_exec::ProviderExecutor::with_clock(
+            policy.clone(),
+            env,
+            clock.clone(),
+        )) as Arc<dyn ActivityExecutor>
+    });
+    RunQueue::spawn_with_check(
+        fx.ingest.clone(),
+        fx.db_path.clone(),
+        RunQueueConfig {
+            concurrency: 1,
+            queue_depth: 4,
+            sweep_interval: Duration::from_secs(3600),
+        },
+        factory,
+        real_check(plugin_without_its_script(&dir)),
+    )
+}
+
+/// The error of the run of `definition` with the template values `vars`,
+/// on `queue`.
+async fn run_error(
+    fx: &Fixture,
+    queue: &RunQueue,
+    definition: String,
+    vars: HashMap<String, String>,
+) -> String {
+    let request = RunRequest {
+        vars,
+        ..checked_request(definition)
+    };
+    let run_id = queue.enqueue(request, None).await.unwrap();
+    assert_eq!(await_terminal(fx, &run_id).await, run_state::FAILED);
+    run_row(fx, &run_id)["error"].as_str().unwrap().to_string()
+}
+
+/// A process step named `name`, with the configuration `sources`.
+fn named_step(sources: &str, name: &str) -> String {
+    format!(
+        "title: named\n{sources}method[1]:\n  - name: \"{name}\"\n    activity_type: action\n    \
+         provider:\n      type: process\n      path: \"true\"\n"
+    )
+}
+
+/// The policy of the queues below: it allows another command, so a
+/// process step of the run is refused.
+fn allowing_another_command(fx: &Fixture) -> RunQueue {
+    real_queue(
+        fx,
+        real_check(plugin_without_its_script(fx.db_path.parent().unwrap())),
+        &named_step("", "allowed").replace("true", "false"),
+    )
+}
+
+/// A caller value that overlaps the start of a value of the daemon reads
+/// no part of it back from the error of the run.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_queued_run_gives_no_part_of_a_server_value_to_an_overlapping_guess() {
+    const SERVER: &str = "Q7J9VZK3W8";
+    let fx = fixture().await;
+    let mut env = EnvGuard::lock();
+    env.set("INGEST_ORACLE_TOK", SERVER);
+    let guesses = tumult_test_utils::overlap_guesses_as_config();
+    let sources =
+        format!("configuration:\n  tok:\n    type: env\n    key: INGEST_ORACLE_TOK\n{guesses}");
+    let name = format!("{}${{config.tok}}", "P".repeat(40));
+    let definition = named_step(&sources, &name);
+    let queue = allowing_another_command(&fx);
+
+    let error = run_error(&fx, &queue, definition.clone(), HashMap::new()).await;
+
+    assert_eq!(
+        tumult_test_utils::parts_beyond(SERVER, &error, &definition),
+        Vec::<String>::new(),
+        "{error}"
+    );
+    assert!(error.contains(&format!("activity '{name}'")), "{error}");
+}
+
+/// The daemon keeps the full text of a refusal for the log of the service:
+/// the events that hold the value are never exported to its own lake,
+/// where a viewer reads the logs.
+#[tokio::test(flavor = "current_thread")]
+async fn the_full_text_of_a_refused_run_stays_in_the_log_of_the_service() {
+    const SERVER: &str = "Q7J9VZK3W8";
+    let fx = fixture().await;
+    let mut env = EnvGuard::lock();
+    env.set("INGEST_LOCAL_TOK", SERVER);
+    let sources = "configuration:\n  tok:\n    type: env\n    key: INGEST_LOCAL_TOK\n";
+    let queue = allowing_another_command(&fx);
+    let capture = tumult_otel::logging::testing::ExportCapture::start(
+        &tumult_otel::logging::LogOptions::new("tumultd"),
+    );
+
+    let error = run_error(
+        &fx,
+        &queue,
+        named_step(sources, "step-${config.tok}"),
+        HashMap::new(),
+    )
+    .await;
+
+    assert!(!error.contains(SERVER), "{error}");
+    let local = capture.local();
+    let holding: Vec<_> = local
+        .events
+        .iter()
+        .filter(|event| event.to_string().contains(SERVER))
+        .collect();
+    assert!(!holding.is_empty(), "the service log keeps the full text");
+    for event in holding {
+        assert_eq!(
+            event["target"],
+            tumult_otel::logging::SERVICE_ONLY,
+            "{event}"
+        );
+    }
+    for exported in capture.exported() {
+        assert_ne!(exported.target, tumult_otel::logging::SERVICE_ONLY);
+        assert!(!exported.body.unwrap_or_default().contains(SERVER));
+    }
+}
+
+/// A value of the daemon inside a name the caller writes changes nothing
+/// the run says: the error is the same with another value of its length.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_server_value_inside_a_caller_name_changes_nothing_the_run_says() {
+    let fx = fixture().await;
+    let mut env = EnvGuard::lock();
+    let sources = "configuration:\n  tok:\n    type: env\n    key: INGEST_INSIDE_TOK\n";
+    let definition =
+        named_step(sources, "${n}").replace("title: named", "title: \"${config.tok}\"");
+    let vars = HashMap::from([("n".to_string(), "aXY12c".to_string())]);
+    let queue = allowing_another_command(&fx);
+
+    env.set("INGEST_INSIDE_TOK", "XY12");
+    let inside = run_error(&fx, &queue, definition.clone(), vars.clone()).await;
+    env.set("INGEST_INSIDE_TOK", "ZW34");
+    let other = run_error(&fx, &queue, definition, vars).await;
+
+    assert_eq!(inside, other);
+    assert!(inside.contains("activity '${n}'"), "{inside}");
+}
+
+/// The runner judges the plan again before its first step. An entry that
+/// expires between the two judgements refuses the run there, and that
+/// refusal names the step as written too.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_second_refusal_of_the_runner_names_the_step_as_written() {
+    const SERVER: &str = "Q7J9VZK3W8";
+    let fx = fixture().await;
+    let mut env = EnvGuard::lock();
+    env.set("INGEST_SECOND_TOK", SERVER);
+    let sources = "configuration:\n  tok:\n    type: env\n    key: INGEST_SECOND_TOK\n";
+    let definition = named_step(sources, "step-${config.tok}");
+    let folder = fx.db_path.parent().unwrap().join("expiring");
+    let policy = tumult_test_utils::tool_policy_expiring(
+        &folder,
+        &tumult_core::engine::parse_experiment(&definition).unwrap(),
+        "2026-12-19",
+    );
+    let days = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let clock: tumult_exec::Today = Arc::new(move || {
+        let call = days.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let day = if call == 0 {
+            "2026-12-18"
+        } else {
+            "2026-12-20"
+        };
+        chrono::NaiveDate::parse_from_str(day, "%Y-%m-%d").unwrap()
+    });
+    let queue = clocked_queue(&fx, policy, clock);
+
+    let run_id = queue
+        .enqueue(checked_request(definition), None)
+        .await
+        .unwrap();
+
+    // After the durable start the run waits for its rollbacks.
+    let mut error = String::new();
+    for _ in 0..100 {
+        if read_run_state(&fx.db_path, &run_id).as_deref() == Some(run_state::ROLLBACK_PENDING) {
+            error = run_row(&fx, &run_id)["error"]
+                .as_str()
+                .unwrap_or_default()
+                .to_string();
+            break;
+        }
+        // sleep: poll interval, the loop gives up after 100 attempts
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(
+        error,
+        "runner: 1 step is refused by the tool policy:\n  activity 'step-${config.tok}': its \
+         allow_steps entry of the tool policy expired on 2026-12-19"
+    );
 }
 
 /// A step name or an SLO id that a value of the daemon fills in is named

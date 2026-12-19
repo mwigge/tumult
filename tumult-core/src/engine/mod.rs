@@ -12,10 +12,10 @@ pub use check::check_definition;
 pub use config::{
     build_config_env, build_secret_env, flatten_secrets, resolve_config, resolve_secrets,
 };
-pub use error::EngineError;
+pub use error::{EngineError, FilledDetail};
 pub use template::{
     apply_template_vars, apply_vars, fill_in, parse_experiment, validate_filled,
-    validate_placeholders, FilledValues,
+    validate_placeholders,
 };
 pub(crate) use tolerance::reading;
 pub use tolerance::{conclude, determine_status, evaluate_tolerance, Conclusion, RunFacts};
