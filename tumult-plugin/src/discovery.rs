@@ -246,8 +246,15 @@ fn read_admin_plugin(folder: &Path, listed: &str) -> Result<DiscoveredPlugin, Re
         );
         (None, full, hidden)
     };
-    crate::tree::guard_folder(folder).map_err(|error| unknown(error.to_string()))?;
-    let tree = PluginTree::read(folder).map_err(|error| unknown(error.to_string()))?;
+    // The guard and the read see one folder: its real path.
+    let real = std::fs::canonicalize(folder).map_err(|error| {
+        unknown(format!(
+            "the plugin folder {} can not be read: {error}",
+            folder.display()
+        ))
+    })?;
+    crate::tree::guard_folder(&real).map_err(|error| unknown(error.to_string()))?;
+    let tree = PluginTree::read(&real).map_err(|error| unknown(error.to_string()))?;
     let manifest = manifest_of(&tree)
         .map_err(|reason| unknown(format!("the plugin folder {}: {reason}", folder.display())))?;
     let digest = tree.digest();
@@ -339,19 +346,42 @@ pub fn listed() -> DiscoveryReport {
 }
 
 /// The plugin of the admin folder `folder` with the listed digest
-/// `digest`, for the listings: each tree is read once per process for the
-/// digest the policy lists, and a new digest reads it again. A run reads
-/// and checks the tree itself.
+/// `digest`, for the listings: a tree that loads is read once per process
+/// for the digest the policy lists, and a new digest reads it again. A
+/// refusal is read again each time. A run reads and checks the tree
+/// itself.
 fn listed_admin_plugin(folder: &Path, digest: &str) -> Result<DiscoveredPlugin, RefusedPlugin> {
-    type Read = Result<DiscoveredPlugin, RefusedPlugin>;
-    static READ: OnceLock<Mutex<HashMap<(PathBuf, String), Read>>> = OnceLock::new();
-    let mut read = READ
-        .get_or_init(Mutex::default)
+    let mut read = listed_reads()
         .lock()
         .unwrap_or_else(PoisonError::into_inner);
-    read.entry((folder.to_path_buf(), digest.to_string()))
-        .or_insert_with(|| admin_plugin(folder, digest))
-        .clone()
+    if let Some(kept) = read.get(folder).filter(|kept| kept.0 == digest) {
+        return Ok(kept.1.clone());
+    }
+    // A refusal is not kept: a folder fixed after it is listed next time.
+    let plugin = admin_plugin(folder, digest)?;
+    read.insert(folder.to_path_buf(), (digest.to_string(), plugin.clone()));
+    Ok(plugin)
+}
+
+/// One read for each folder, with the digest it was read for: a new
+/// digest takes the place of the old one.
+type ListedReads = HashMap<PathBuf, (String, DiscoveredPlugin)>;
+
+/// The reads the listings keep.
+fn listed_reads() -> &'static Mutex<ListedReads> {
+    static READ: OnceLock<Mutex<ListedReads>> = OnceLock::new();
+    READ.get_or_init(Mutex::default)
+}
+
+/// How many reads of `folder` the listings keep.
+#[cfg(test)]
+fn listed_reads_of(folder: &Path) -> usize {
+    listed_reads()
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .keys()
+        .filter(|kept| *kept == folder)
+        .count()
 }
 
 /// A warning when `TUMULT_PLUGIN_PATH` is set: it is no longer read.

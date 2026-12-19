@@ -739,6 +739,28 @@ objective:
         assert!(!said.contains(&dir.path().display().to_string()), "{said}");
     }
 
+    /// A plugin folder that was refused because others could write a file
+    /// of it passes the check before a run once the file is fixed.
+    #[cfg(unix)]
+    #[test]
+    fn a_plugin_folder_fixed_after_a_refusal_passes_the_check_before_a_run() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = TempDir::new().unwrap();
+        let _env = crate::tools::test_support::catalog_guard(dir.path(), &[("p", &["do_thing"])]);
+        let manifest = dir.path().join("catalog/p/plugin.toon");
+        let toon = "title: admin plugin\ndescription: one step\nmethod[1]:\n  - name: act\n    \
+                    activity_type: action\n    provider:\n      type: script\n      plugin: p\n      \
+                    function: do_thing\nrollbacks[0]:\n";
+        std::fs::set_permissions(&manifest, std::fs::Permissions::from_mode(0o666)).unwrap();
+
+        let refused = refusal_of(dir.path(), toon);
+        std::fs::set_permissions(&manifest, std::fs::Permissions::from_mode(0o644)).unwrap();
+        let fixed = refusal_of(dir.path(), toon);
+
+        assert!(refused.contains("unknown script plugin 'p'"), "{refused}");
+        assert!(!fixed.contains("unknown script plugin 'p'"), "{fixed}");
+    }
+
     /// What the run tool answers for `toon`, written to a file in `dir`,
     /// under no policy file.
     fn refusal_of(dir: &std::path::Path, toon: &str) -> String {

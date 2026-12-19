@@ -420,7 +420,8 @@ fn the_listings_read_each_admin_tree_once_for_its_listed_digest() {
     let digest = crate::tree::folder_digest(&folder).unwrap();
     let _env = tumult_test_utils::EnvGuard::lock();
     set_listed_admin_folders(vec![(folder.clone(), digest)]);
-    let before = crate::tree::reads_of(&folder);
+    let real = fs::canonicalize(&folder).unwrap();
+    let before = crate::tree::reads_of(&real);
 
     let first = listed();
     let second = listed();
@@ -428,7 +429,7 @@ fn the_listings_read_each_admin_tree_once_for_its_listed_digest() {
 
     assert!(first.find("acme-counted").is_some());
     assert!(second.find("acme-counted").is_some());
-    assert_eq!(crate::tree::reads_of(&folder) - before, 1);
+    assert_eq!(crate::tree::reads_of(&real) - before, 1);
 }
 
 #[test]
@@ -495,4 +496,47 @@ fn for_a_caller_of_a_service_the_folder_of_a_refused_plugin_goes_to_the_log_of_t
     for exported in capture.exported() {
         assert!(!exported.body.unwrap_or_default().contains(&shown));
     }
+}
+
+/// A refusal is not kept: a folder fixed after a listing refused it is
+/// listed on the next call.
+#[cfg(unix)]
+#[test]
+fn a_listing_takes_a_folder_fixed_after_it_was_refused() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let dir = TempDir::new().unwrap();
+    let folder = dir.path().join("acme");
+    write_plugin(&folder, "acme-fixed");
+    let digest = crate::tree::folder_digest(&folder).unwrap();
+    let script = folder.join("actions/act.sh");
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o666)).unwrap();
+    let _env = tumult_test_utils::EnvGuard::lock();
+    set_listed_admin_folders(vec![(folder.clone(), digest)]);
+
+    let refused = listed();
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o644)).unwrap();
+    let fixed = listed();
+    set_listed_admin_folders(Vec::new());
+
+    assert!(refused.find("acme-fixed").is_none());
+    assert!(fixed.find("acme-fixed").is_some(), "{:?}", fixed.warnings);
+}
+
+/// The listings keep one read for each folder: a new digest of the folder
+/// takes the place of the old one.
+#[test]
+fn the_listings_keep_one_read_for_each_folder() {
+    let dir = TempDir::new().unwrap();
+    let folder = dir.path().join("acme");
+    let _env = tumult_test_utils::EnvGuard::lock();
+    for word in ["one", "two", "three"] {
+        write_plugin(&folder, "acme-bounded");
+        fs::write(folder.join("actions/act.sh"), format!("echo {word}\n")).unwrap();
+        let digest = crate::tree::folder_digest(&folder).unwrap();
+        set_listed_admin_folders(vec![(folder.clone(), digest)]);
+        assert!(listed().find("acme-bounded").is_some());
+    }
+    set_listed_admin_folders(Vec::new());
+
+    assert_eq!(super::listed_reads_of(&folder), 1);
 }
