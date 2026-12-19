@@ -25,12 +25,13 @@ pub use file::{
     PolicyError, PolicyFile, Reader, POLICY_FILE_NAME, POLICY_VARIABLE, SYSTEM_POLICY,
 };
 pub use http::{
-    carries_server_value, HostPattern, HttpRule, HttpRules, Seat, CARRIES_SERVER_VALUE, HTTP_PLUGIN,
+    carries_server_value, is_a_client_header, HostPattern, HttpRule, HttpRules, Seat,
+    CARRIES_SERVER_VALUE, HTTP_PLUGIN,
 };
 pub use judge::{
     is_a_control_argument, sets_a_control_variable, AdminEntry, Image, Rule, StepFacts, Verdict,
 };
-pub use refusal::{Place, PlanRefusal, RefusedStep, HOW_TO_ALLOW};
+pub use refusal::{Place, PlanRefusal, RefusedStep, HOW_TO_ALLOW, HOW_TO_ALLOW_HOST};
 /// The target of a log event that holds a filled value: it stays in the
 /// log of the service and is never exported.
 pub use tumult_otel::logging::SERVICE_ONLY;

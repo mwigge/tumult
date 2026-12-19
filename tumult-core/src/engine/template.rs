@@ -86,8 +86,58 @@ where
     // fixed, and the reason is kept for the CLI and the log.
     let mut filled: Experiment = toon_format::decode_default(&substituted)
         .map_err(|e| EngineError::filled_in(EngineError::ParseError(e.to_string())))?;
+    keep_native_names(experiment, &mut filled, vars, config, secrets);
     mark_server_values(experiment, &mut filled, vars, config, secrets);
     Ok(filled)
+}
+
+/// Keep the function and the argument names of each native step of
+/// `filled` as `written` has them, when one of them holds a placeholder: a
+/// name is structure, so the judge refuses the step on the written name,
+/// and no error of the step names a value filled into it. The values stay
+/// filled.
+fn keep_native_names<S, S1, S2>(
+    written: &Experiment,
+    filled: &mut Experiment,
+    vars: &HashMap<String, String, S>,
+    config: &HashMap<String, String, S1>,
+    secrets: &HashMap<String, String, S2>,
+) where
+    S: ::std::hash::BuildHasher,
+    S1: ::std::hash::BuildHasher,
+    S2: ::std::hash::BuildHasher,
+{
+    let written_steps = crate::tool_policy::Place::providers_of(written);
+    for ((_, step), provider) in written_steps.into_iter().zip(providers_mut(filled)) {
+        let (
+            Provider::Native {
+                function: written_function,
+                arguments: written_arguments,
+                ..
+            },
+            Provider::Native {
+                function,
+                arguments,
+                ..
+            },
+        ) = (step, provider)
+        else {
+            continue;
+        };
+        let placeholder = |text: &str| text.contains("${");
+        if !placeholder(written_function) && !written_arguments.keys().any(|key| placeholder(key)) {
+            continue;
+        }
+        function.clone_from(written_function);
+        for (key, value) in written_arguments {
+            let filled_key =
+                substitute_vars(key, vars, config, secrets).unwrap_or_else(|_| key.clone());
+            let value = arguments
+                .remove(&filled_key)
+                .unwrap_or_else(|| value.clone());
+            arguments.insert(key.clone(), value);
+        }
+    }
 }
 
 /// The text that stands for a server value in [`mark_server_values`].
@@ -1049,5 +1099,53 @@ mod tests {
             panic!("a native step");
         };
         assert!(!arguments.contains_key(crate::tool_policy::CARRIES_SERVER_VALUE));
+    }
+
+    /// A name of a native step is structure, not data: the fill keeps the
+    /// function and the argument names as written, so the judge sees the
+    /// placeholder and no error of the step names a filled value.
+    #[test]
+    fn the_fill_keeps_the_function_and_argument_names_of_a_native_step_as_written() {
+        for plugin in ["tumult-http", "tumult-net"] {
+            let exp = with_provider(Provider::Native {
+                plugin: plugin.into(),
+                function: "${secrets.api.fn}".into(),
+                arguments: HashMap::from([
+                    (
+                        "${secrets.api.key}".into(),
+                        serde_json::json!("${secrets.api.key}"),
+                    ),
+                    (
+                        "url".into(),
+                        serde_json::json!("http://a.test/${secrets.api.key}"),
+                    ),
+                ]),
+            });
+            let secrets = HashMap::from([
+                ("api.key".to_string(), "Q7J9VZK3W8".to_string()),
+                ("api.fn".to_string(), "Q7FUNCTION".to_string()),
+            ]);
+            let filled = apply_template_vars(&exp, &no_vars(), &no_vars(), &secrets).unwrap();
+            let Provider::Native {
+                function,
+                arguments,
+                ..
+            } = &filled.method[0].provider
+            else {
+                panic!("a native step");
+            };
+            assert_eq!(function, "${secrets.api.fn}", "{plugin}");
+            assert_eq!(
+                arguments.get("${secrets.api.key}"),
+                Some(&serde_json::json!("Q7J9VZK3W8")),
+                "{plugin}: {arguments:?}"
+            );
+            assert_eq!(
+                arguments.get("url"),
+                Some(&serde_json::json!("http://a.test/Q7J9VZK3W8")),
+                "{plugin}"
+            );
+            assert!(!arguments.contains_key("Q7J9VZK3W8"), "{plugin}");
+        }
     }
 }

@@ -11,6 +11,10 @@ use super::Rule;
 pub const HOW_TO_ALLOW: &str =
     "An admin allows one exact process step with: tumult tools allow-step <experiment file> <activity name>";
 
+/// How an admin lets HTTP steps reach one host.
+pub const HOW_TO_ALLOW_HOST: &str =
+    "An admin allows HTTP steps to one host with: tumult tools allow-host <host>";
+
 /// Where a provider stands in the plan of an experiment.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Place {
@@ -154,6 +158,16 @@ impl PlanRefusal {
         if steps.iter().any(|step| step.rule == Rule::ProcessNotListed) {
             text.push('\n');
             text.push_str(HOW_TO_ALLOW);
+        }
+        let unlisted_host = |step: &RefusedStep| {
+            matches!(
+                step.rule,
+                Rule::Http(super::HttpRule::HostNotListed | super::HttpRule::ServiceHostNotListed)
+            )
+        };
+        if steps.iter().any(unlisted_host) {
+            text.push('\n');
+            text.push_str(HOW_TO_ALLOW_HOST);
         }
         text
     }

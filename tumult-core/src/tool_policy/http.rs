@@ -1,19 +1,23 @@
 //! Where an HTTP step of `tumult-http` may go.
 //!
-//! A request that carries no value from a secret or from a configuration
-//! value of type env may go to any host, but never to a link-local or
-//! cloud metadata address. On a service (the daemon or MCP) it may not go
-//! to a loopback or an unspecified address either: there the caller does
-//! not own the host. A request that carries such a value goes only to a
-//! host in `http_hosts` of the tool policy. A host in `http_hosts` may be
-//! reached at any address.
+//! On the CLI a request that carries no value from a secret or from a
+//! configuration value of type env may go to any host, but never to a
+//! link-local or cloud metadata address. On a service (the daemon or MCP)
+//! every request goes only to a host in `http_hosts` of the tool policy,
+//! and never to a loopback, unspecified or site-local address: there the
+//! caller does not own the host. A request that carries such a value goes
+//! only to a host in `http_hosts`, on both. An exact entry of `http_hosts`
+//! may be reached at any address; a name under a wildcard entry is judged
+//! by its address as if it were not listed, and never reaches a loopback
+//! address either. An IPv6 address that holds an IPv4 address is judged
+//! by both.
 //!
 //! The judge reads the URL as written in the filled plan. The tool judges
 //! again each address that a name resolves to, and connects only to an
 //! address it judged.
 
 use std::collections::HashMap;
-use std::net::{IpAddr, Ipv6Addr};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
 use url::{Host, Url};
 
@@ -29,6 +33,27 @@ pub const CARRIES_SERVER_VALUE: &str = "carries_server_value";
 /// The one cloud metadata address that is not link-local: the IPv6
 /// address of the AWS instance metadata service.
 const AWS_METADATA_V6: Ipv6Addr = Ipv6Addr::new(0xfd00, 0x0ec2, 0, 0, 0, 0, 0, 0x0254);
+
+/// The metadata addresses of the clouds that are not link-local: Alibaba
+/// Cloud, Oracle Cloud and the host agent of Azure.
+const METADATA_V4: [Ipv4Addr; 3] = [
+    Ipv4Addr::new(100, 100, 100, 200),
+    Ipv4Addr::new(192, 0, 0, 192),
+    Ipv4Addr::new(168, 63, 129, 16),
+];
+
+/// The request headers the client sets itself: a step may not set them.
+/// Every header that starts with `proxy-` is one too.
+const CLIENT_HEADERS: [&str; 8] = [
+    "host",
+    "content-length",
+    "transfer-encoding",
+    "connection",
+    "upgrade",
+    "te",
+    "trailer",
+    "keep-alive",
+];
 
 /// Who runs the step, which decides whether it may reach this host.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -46,15 +71,20 @@ pub enum HttpRule {
     /// The `url` is missing, does not parse, is not `http` or `https`, or
     /// holds a user or a password.
     UrlNotValid,
-    /// A link-local or cloud metadata address, with its host not in
-    /// `http_hosts`.
+    /// A link-local or cloud metadata address, with its host not an exact
+    /// entry of `http_hosts`.
     MetadataAddress,
-    /// A loopback or unspecified address on a service, with its host not
-    /// in `http_hosts`.
+    /// A loopback, unspecified or site-local address on a service or
+    /// under a wildcard entry, with its host not an exact entry of
+    /// `http_hosts`.
     LocalAddress,
     /// A request that carries a server value, to a host not in
     /// `http_hosts`.
     HostNotListed,
+    /// A request on a service, to a host not in `http_hosts`.
+    ServiceHostNotListed,
+    /// A request header that the client sets itself.
+    HeaderNotAllowed,
     /// A redirect of a request that carries a server value, to another
     /// host.
     RedirectCarries,
@@ -68,15 +98,24 @@ impl std::fmt::Display for HttpRule {
             }
             Self::MetadataAddress => {
                 "an HTTP step may not reach a link-local or cloud metadata address unless its \
-                 host is in http_hosts of the tool policy"
+                 host is an exact entry of http_hosts of the tool policy"
             }
             Self::LocalAddress => {
-                "an HTTP step on a server may not reach a loopback or unspecified address unless \
-                 its host is in http_hosts of the tool policy"
+                "an HTTP step on a server, or to a host under a wildcard entry, may not reach a \
+                 loopback, unspecified or site-local address unless its host is an exact entry \
+                 of http_hosts of the tool policy"
             }
             Self::HostNotListed => {
                 "an HTTP step that carries a secret or a configuration value of type env goes \
                  only to a host in http_hosts of the tool policy"
+            }
+            Self::ServiceHostNotListed => {
+                "an HTTP step on a server goes only to a host in http_hosts of the tool policy"
+            }
+            Self::HeaderNotAllowed => {
+                "an HTTP step may not set a header that the client sets: Host, Content-Length, \
+                 Transfer-Encoding, Connection, Upgrade, TE, Trailer, Keep-Alive or a Proxy- \
+                 header"
             }
             Self::RedirectCarries => {
                 "an HTTP step that carries a secret or a configuration value of type env does \
@@ -114,7 +153,9 @@ impl HostPattern {
             None => (false, host),
         };
         let host = Host::parse(host).map_err(|_| invalid())?;
-        if wildcard && !matches!(host, Host::Domain(_)) {
+        let two_labels =
+            matches!(&host, Host::Domain(name) if name.contains('.') && !name.ends_with('.'));
+        if wildcard && !two_labels {
             return Err(invalid());
         }
         Ok(Self {
@@ -124,19 +165,32 @@ impl HostPattern {
         })
     }
 
-    /// Whether the entry holds `host` at `port`.
-    fn holds(&self, host: &Host<String>, port: u16) -> bool {
+    /// How the entry holds `host` at `port`.
+    fn holds(&self, host: &Host<String>, port: u16) -> Listing {
         if self.port.is_some_and(|own| own != port) {
-            return false;
+            return Listing::No;
         }
-        match (&self.host, host) {
+        let held = match (&self.host, host) {
             (Host::Domain(own), Host::Domain(name)) if self.wildcard => name
                 .strip_suffix(own.as_str())
                 .and_then(|head| head.strip_suffix('.'))
                 .is_some_and(|label| !label.is_empty()),
             _ => !self.wildcard && self.host == *host,
+        };
+        match (held, self.wildcard) {
+            (false, _) => Listing::No,
+            (true, true) => Listing::Wildcard,
+            (true, false) => Listing::Exact,
         }
     }
+}
+
+/// How `http_hosts` holds a host. An exact entry beats a wildcard.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Listing {
+    No,
+    Wildcard,
+    Exact,
 }
 
 /// The host and the port of an entry. A port that is there must be a
@@ -225,15 +279,19 @@ impl HttpRules {
             return Err(HttpRule::UrlNotValid);
         }
         let (host, port) = host_and_port(url).ok_or(HttpRule::UrlNotValid)?;
-        let listed = self.listed(&host, port);
-        if carries && !listed {
+        let listing = self.listing(&host, port);
+        if carries && listing == Listing::No {
             return Err(HttpRule::HostNotListed);
         }
         match host {
-            Host::Ipv4(v4) => self.judge_ip(IpAddr::V4(v4), listed),
-            Host::Ipv6(v6) => self.judge_ip(IpAddr::V6(v6), listed),
-            Host::Domain(_) => Ok(()),
+            Host::Ipv4(v4) => self.judge_ip(IpAddr::V4(v4), listing)?,
+            Host::Ipv6(v6) => self.judge_ip(IpAddr::V6(v6), listing)?,
+            Host::Domain(_) => {}
         }
+        if self.seat == Seat::Service && listing == Listing::No {
+            return Err(HttpRule::ServiceHostNotListed);
+        }
+        Ok(())
     }
 
     /// Whether the request to `url` may connect to `address`, one of the
@@ -244,7 +302,7 @@ impl HttpRules {
     /// Returns the rule that refuses the address.
     pub fn judge_address(&self, url: &Url, address: IpAddr) -> Result<(), HttpRule> {
         let (host, port) = host_and_port(url).ok_or(HttpRule::UrlNotValid)?;
-        self.judge_ip(address, self.listed(&host, port))
+        self.judge_ip(address, self.listing(&host, port))
     }
 
     /// Whether a redirect from `from` to `to` may be followed: `to` is
@@ -261,26 +319,63 @@ impl HttpRules {
         self.judge_parsed(to, carries)
     }
 
-    fn listed(&self, host: &Host<String>, port: u16) -> bool {
-        self.hosts.iter().any(|entry| entry.holds(host, port))
+    fn listing(&self, host: &Host<String>, port: u16) -> Listing {
+        self.hosts
+            .iter()
+            .map(|entry| entry.holds(host, port))
+            .max()
+            .unwrap_or(Listing::No)
     }
 
-    fn judge_ip(&self, address: IpAddr, listed: bool) -> Result<(), HttpRule> {
-        if listed {
+    fn judge_ip(&self, address: IpAddr, listing: Listing) -> Result<(), HttpRule> {
+        if listing == Listing::Exact {
             return Ok(());
         }
-        let address = match address {
-            IpAddr::V6(v6) => v6.to_ipv4_mapped().map_or(address, IpAddr::V4),
-            IpAddr::V4(_) => address,
-        };
-        if is_metadata(address) {
+        let forms = forms_of(address);
+        if forms.iter().copied().any(is_metadata) {
             return Err(HttpRule::MetadataAddress);
         }
-        if self.seat == Seat::Service && is_local(address) {
+        let local_is_refused = self.seat == Seat::Service || listing == Listing::Wildcard;
+        if local_is_refused && forms.iter().copied().any(is_local) {
             return Err(HttpRule::LocalAddress);
         }
         Ok(())
     }
+}
+
+/// Whether a step may set the request header `name`.
+#[must_use]
+pub fn is_a_client_header(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    CLIENT_HEADERS.contains(&name.as_str()) || name.starts_with("proxy-")
+}
+
+/// `address`, and each IPv4 address an IPv6 address holds: mapped
+/// (`::ffff:0:0/96`), compatible (`::/96`), NAT64 (`64:ff9b::/96`), 6to4
+/// (`2002::/16`), and the server and the client of Teredo (`2001::/32`).
+fn forms_of(address: IpAddr) -> Vec<IpAddr> {
+    let IpAddr::V6(v6) = address else {
+        return vec![address];
+    };
+    let s = v6.segments();
+    let v4 =
+        |high: u16, low: u16| IpAddr::V4(Ipv4Addr::from((u32::from(high) << 16) | u32::from(low)));
+    let mut forms = vec![address];
+    if let Some(mapped) = v6.to_ipv4_mapped() {
+        forms.push(IpAddr::V4(mapped));
+    }
+    match s {
+        [0, 0, 0, 0, 0, 0, high, low] | [0x64, 0xff9b, 0, 0, 0, 0, high, low] => {
+            forms.push(v4(high, low));
+        }
+        [0x2002, high, low, ..] => forms.push(v4(high, low)),
+        [0x2001, 0, high, low, _, _, client_high, client_low] => {
+            forms.push(v4(high, low));
+            forms.push(v4(!client_high, !client_low));
+        }
+        _ => {}
+    }
+    forms
 }
 
 /// The host of `url`, an IPv4-mapped address as IPv4, and its port or the
@@ -293,16 +388,19 @@ fn host_and_port(url: &Url) -> Option<(Host<String>, u16)> {
 /// A link-local address, or a cloud metadata address.
 fn is_metadata(address: IpAddr) -> bool {
     match address {
-        IpAddr::V4(v4) => v4.is_link_local(),
+        IpAddr::V4(v4) => v4.is_link_local() || METADATA_V4.contains(&v4),
         IpAddr::V6(v6) => (v6.segments()[0] & 0xffc0) == 0xfe80 || v6 == AWS_METADATA_V6,
     }
 }
 
-/// A loopback address, or an address of no host: `0.0.0.0/8` and `::`.
+/// A loopback address, an address of no host (`0.0.0.0/8` and `::`), or
+/// a site-local address (`fec0::/10`).
 fn is_local(address: IpAddr) -> bool {
     match address {
         IpAddr::V4(v4) => v4.is_loopback() || v4.octets()[0] == 0,
-        IpAddr::V6(v6) => v6.is_loopback() || v6 == Ipv6Addr::UNSPECIFIED,
+        IpAddr::V6(v6) => {
+            v6.is_loopback() || v6 == Ipv6Addr::UNSPECIFIED || (v6.segments()[0] & 0xffc0) == 0xfec0
+        }
     }
 }
 

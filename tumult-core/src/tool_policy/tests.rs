@@ -582,10 +582,10 @@ fn a_policy_file_with_a_field_it_does_not_know_is_refused() {
 #[test]
 fn a_policy_file_keeps_its_http_hosts_and_secret_sources() {
     let file =
-        PolicyFile::from_bytes(b"http_hosts[1]: \"*.test\"\nsecret_sources[1]: /run/secrets\n")
+        PolicyFile::from_bytes(b"http_hosts[1]: \"*.lab.test\"\nsecret_sources[1]: /run/secrets\n")
             .unwrap();
 
-    assert_eq!(file.http_hosts, ["*.test"]);
+    assert_eq!(file.http_hosts, ["*.lab.test"]);
     assert_eq!(file.secret_sources, ["/run/secrets"]);
 }
 

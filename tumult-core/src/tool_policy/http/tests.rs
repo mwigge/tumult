@@ -83,15 +83,13 @@ fn loopback_is_open_to_the_cli_and_closed_to_a_service() {
 }
 
 #[test]
-fn a_request_without_a_server_value_may_go_to_any_other_host() {
-    for seat in [Seat::Cli, Seat::Service] {
-        for url in [
-            "https://example.com/",
-            "http://10.0.0.5:9000/health",
-            "http://shop.test/",
-        ] {
-            assert_eq!(judged(&rules(&[], seat), url, false), Ok(()), "{url}");
-        }
+fn on_the_cli_a_request_without_a_server_value_may_go_to_any_other_host() {
+    for url in [
+        "https://example.com/",
+        "http://10.0.0.5:9000/health",
+        "http://shop.test/",
+    ] {
+        assert_eq!(judged(&rules(&[], Seat::Cli), url, false), Ok(()), "{url}");
     }
 }
 
@@ -270,6 +268,10 @@ fn the_judge_of_the_policy_refuses_an_http_step_by_the_host_rules() {
 
     assert_eq!(
         verdict(&policy, &http_step("http://api.test/", false)),
+        refused(HttpRule::ServiceHostNotListed)
+    );
+    assert_eq!(
+        verdict(&cli, &http_step("http://api.test/", false)),
         provided
     );
     assert_eq!(
@@ -321,10 +323,274 @@ fn the_refusal_names_no_value_of_the_step() {
         HttpRule::MetadataAddress,
         HttpRule::LocalAddress,
         HttpRule::HostNotListed,
+        HttpRule::ServiceHostNotListed,
+        HttpRule::HeaderNotAllowed,
         HttpRule::RedirectCarries,
     ] {
         let text = Rule::Http(rule).to_string();
         assert!(text.starts_with("an HTTP step"), "{text}");
         assert!(!text.contains("://"), "{text}");
+    }
+}
+
+// ── Fix round 1: every host listed on a service, wildcards, more
+// metadata addresses and the IPv4 inside IPv6 ─────────────────────────
+
+/// The refusal of `url` on `rules`, as text, or `None` when it is taken.
+fn refusal(rules: &HttpRules, url: &str, carries: bool) -> Option<String> {
+    rules
+        .judge_url(url, carries)
+        .err()
+        .map(|rule| rule.to_string())
+}
+
+#[test]
+fn a_service_sends_every_request_only_to_a_listed_host() {
+    let service = rules(&["shop.test", "10.0.0.5:9000"], Seat::Service);
+    for url in [
+        "https://example.com/",
+        "http://10.0.0.5:9001/health",
+        "http://192.168.1.10/",
+        "http://other.test/",
+    ] {
+        let refused = refusal(&service, url, false).unwrap_or_else(|| panic!("{url} is taken"));
+        assert!(
+            refused.contains("on a server goes only to a host in http_hosts"),
+            "{url}: {refused}"
+        );
+    }
+    for url in ["http://shop.test/", "http://10.0.0.5:9000/health"] {
+        assert_eq!(judged(&service, url, false), Ok(()), "{url}");
+    }
+    assert_eq!(
+        judged(&rules(&[], Seat::Cli), "http://other.test/", false),
+        Ok(())
+    );
+    let from = Url::parse("http://shop.test/").unwrap();
+    let to = Url::parse("http://other.test/").unwrap();
+    assert!(service.judge_redirect(&from, &to, false).is_err());
+}
+
+#[test]
+fn a_wildcard_entry_never_lifts_the_address_rules() {
+    let address = |text: &str| text.parse::<IpAddr>().unwrap();
+    let url = Url::parse("http://a.lab.test/").unwrap();
+    for seat in [Seat::Cli, Seat::Service] {
+        let wildcard = rules(&["*.lab.test"], seat);
+        assert_eq!(judged(&wildcard, "http://a.lab.test/", true), Ok(()));
+        assert_eq!(wildcard.judge_address(&url, address("10.1.2.3")), Ok(()));
+        assert_eq!(
+            wildcard.judge_address(&url, address("169.254.169.254")),
+            Err(HttpRule::MetadataAddress),
+            "{seat:?}"
+        );
+        for local in ["127.0.0.1", "::1", "0.0.0.0"] {
+            assert_eq!(
+                wildcard.judge_address(&url, address(local)),
+                Err(HttpRule::LocalAddress),
+                "{local} on {seat:?}"
+            );
+        }
+        let exact = rules(&["a.lab.test"], seat);
+        assert_eq!(exact.judge_address(&url, address("127.0.0.1")), Ok(()));
+        assert_eq!(
+            exact.judge_address(&url, address("169.254.169.254")),
+            Ok(())
+        );
+    }
+}
+
+#[test]
+fn a_wildcard_entry_needs_two_labels_after_its_star() {
+    for entry in ["*.lab.test", "*.a.b.c:8443"] {
+        assert!(HostPattern::parse(entry).is_ok(), "{entry}");
+    }
+    for entry in ["*.com", "*.com:443", "*.test.", "*."] {
+        assert!(HostPattern::parse(entry).is_err(), "{entry}");
+    }
+}
+
+/// Each form of a metadata address that the review listed: the other
+/// clouds, and an IPv4 metadata address inside an IPv6 address.
+const MORE_METADATA_FORMS: [&str; 11] = [
+    "http://100.100.100.200/",
+    "http://192.0.0.192/",
+    "http://168.63.129.16/",
+    "http://[::169.254.169.254]/",
+    "http://[::a9fe:a9fe]/",
+    "http://[64:ff9b::169.254.169.254]/",
+    "http://[2002:a9fe:a9fe::1]/",
+    "http://[2001:0:a9fe:a9fe::1]/",
+    "http://[2001:0:4136:e378:8000:63bf:5601:5601]/",
+    "http://[::ffff:100.100.100.200]/",
+    "http://[64:ff9b::a83f:8110]/",
+];
+
+/// Each form of a loopback, unspecified or site-local address inside or
+/// beside the plain forms.
+const MORE_LOCAL_FORMS: [&str; 6] = [
+    "http://[::127.0.0.1]/",
+    "http://[64:ff9b::7f00:1]/",
+    "http://[2002:7f00:1::]/",
+    "http://[2001:0:7f00:1::]/",
+    "http://[fec0::1]/",
+    "http://[feff::1]/",
+];
+
+#[test]
+fn every_metadata_and_local_form_is_judged_by_the_address_inside_it() {
+    for seat in [Seat::Cli, Seat::Service] {
+        for url in MORE_METADATA_FORMS {
+            assert_eq!(
+                judged(&rules(&[], seat), url, false),
+                Err(HttpRule::MetadataAddress),
+                "{url} on {seat:?}"
+            );
+        }
+    }
+    for url in MORE_LOCAL_FORMS {
+        assert_eq!(judged(&rules(&[], Seat::Cli), url, false), Ok(()), "{url}");
+        assert_eq!(
+            judged(&rules(&[], Seat::Service), url, false),
+            Err(HttpRule::LocalAddress),
+            "{url}"
+        );
+    }
+    let url = Url::parse("http://shop.test/").unwrap();
+    let service = rules(&["shop.test"], Seat::Service);
+    let unlisted = rules(&[], Seat::Service);
+    for text in [
+        "fc00::1",
+        "fd12:3456::1",
+        "2001:db8::1",
+        "64:ff9b::a00:5",
+        "2002:a00:5::",
+    ] {
+        let address = text.parse::<IpAddr>().unwrap();
+        assert_eq!(unlisted.judge_address(&url, address), Ok(()), "{text}");
+        assert_eq!(service.judge_address(&url, address), Ok(()), "{text}");
+    }
+    for text in [
+        "2002:a9fe:a9fe::",
+        "::ffff:168.63.129.16",
+        "2001:0:4136:e378:8000:63bf:5601:5601",
+    ] {
+        let address = text.parse::<IpAddr>().unwrap();
+        assert_eq!(
+            unlisted.judge_address(&url, address),
+            Err(HttpRule::MetadataAddress),
+            "{text}"
+        );
+    }
+}
+
+fn native_step(plugin: &str, function: &str, keys: &[&str]) -> Provider {
+    Provider::Native {
+        plugin: plugin.into(),
+        function: function.into(),
+        arguments: keys
+            .iter()
+            .map(|key| ((*key).to_string(), serde_json::json!("http://api.test/")))
+            .collect(),
+    }
+}
+
+#[test]
+fn a_placeholder_in_the_function_or_an_argument_name_of_a_native_step_is_refused() {
+    let file = PolicyFile::from_bytes(b"http_hosts[1]: api.test\n").unwrap();
+    for policy in [
+        ToolPolicy::without_file(Vec::new()),
+        ToolPolicy::without_file(Vec::new()).on_seat(Seat::Cli),
+        ToolPolicy {
+            file: file.clone(),
+            source: None,
+            bundled: vec![],
+            seat: Seat::Service,
+        },
+    ] {
+        for step in [
+            native_step(HTTP_PLUGIN, "${secrets.api.fn}", &["url"]),
+            native_step(HTTP_PLUGIN, "check", &["url", "${secrets.api.key}"]),
+            native_step(HTTP_PLUGIN, "check", &["url", "x-$${config.key}"]),
+            native_step("tumult-net", "${config.fn}", &["listen"]),
+            native_step("tumult-net", "inject_latency", &["${config.key}"]),
+        ] {
+            assert!(
+                matches!(verdict(&policy, &step), Verdict::Refused { .. }),
+                "{step:?}"
+            );
+        }
+        assert_eq!(
+            verdict(
+                &policy,
+                &native_step("tumult-net", "inject_latency", &["listen"])
+            ),
+            Verdict::Cleared { admin: None }
+        );
+    }
+}
+
+#[test]
+fn a_header_that_the_client_sets_is_refused_before_the_run() {
+    let step = |name: &str| Provider::Native {
+        plugin: HTTP_PLUGIN.into(),
+        function: "send".into(),
+        arguments: HashMap::from([
+            ("url".to_string(), serde_json::json!("http://api.test/")),
+            ("headers".to_string(), serde_json::json!({ name: "x" })),
+        ]),
+    };
+    let cli = ToolPolicy::without_file(Vec::new()).on_seat(Seat::Cli);
+    for name in [
+        "Host",
+        "content-length",
+        "Transfer-Encoding",
+        "CONNECTION",
+        "upgrade",
+        "TE",
+        "trailer",
+        "Keep-Alive",
+        "proxy-authorization",
+        "Proxy-Connection",
+        "proxy-anything",
+    ] {
+        assert!(
+            matches!(verdict(&cli, &step(name)), Verdict::Refused { .. }),
+            "{name}"
+        );
+    }
+    for name in [
+        "x-api-key",
+        "authorization",
+        "content-type",
+        "accept",
+        "x-proxy",
+    ] {
+        assert_eq!(
+            verdict(&cli, &step(name)),
+            Verdict::Cleared { admin: None },
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn a_refusal_of_an_unlisted_host_says_how_an_admin_allows_it() {
+    use crate::tool_policy::{Place, PlanRefusal, RefusedStep};
+    let service_rule = rules(&[], Seat::Service)
+        .judge_url("http://shop.test/", false)
+        .unwrap_err();
+    for rule in [HttpRule::HostNotListed, service_rule] {
+        let refusal = PlanRefusal::Steps(vec![RefusedStep {
+            place: Place::Method(0),
+            rule: Rule::Http(rule),
+        }]);
+        let text = refusal.to_string();
+        assert!(
+            text.ends_with(
+                "\nAn admin allows HTTP steps to one host with: tumult tools allow-host <host>"
+            ),
+            "{text}"
+        );
     }
 }
