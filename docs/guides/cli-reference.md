@@ -434,7 +434,7 @@ The CLI reads `/etc/tumult/tools.toon`, else `~/.tumult/tools.toon`.
 
 | Subcommand | Flags | What it does |
 |---|---|---|
-| `allow-step` | `--var <KEY=VALUE>`, `--reason <REASON>`, `--policy <POLICY>`, `--store-values-in-clear` | Allow one exact process step of an experiment (its program, its arguments and its environment) or one SSH command (its host, user, port, command, key file and host key check), as the run fills them in. A value from the environment or `--var` goes into the file only with `--store-values-in-clear` |
+| `allow-step` | `--var <KEY=VALUE>`, `--reason <REASON>`, `--policy <POLICY>`, `--store-values-in-clear <KEY>` | Allow one exact process step of an experiment (its program, its arguments and its environment) or one SSH command (its host, user, port, command, key file and host key check), as the run fills them in. A value from the environment or `--var` goes into the file only when `--store-values-in-clear` names it: `config.<key>` for a configuration value of type env, or the name of a var. A secret never goes into the file |
 
 ```bash
 tumult tools allow-step experiment.toon restart-worker --reason "the worker has no native action"
@@ -448,6 +448,16 @@ that reads it owns it and each folder on the way to it, and no one else may
 write them. `allow-step` reads the file with the same checks, writes it under
 a lock beside it (`tools.toon.lock`), and keeps the mode and the owner of a
 file it writes again.
+
+`allow-step` keeps a value from outside the experiment in clear only when
+`--store-values-in-clear` names it. When it refuses, it says where each
+value comes from (the config key and the environment variable it reads, or
+the var), the file it would go into, and who can read that file. A system
+file is readable by every user of the machine.
+
+```bash
+tumult tools allow-step experiment.toon restart-worker --var region=north --store-values-in-clear config.zone,region
+```
 
 `allow-step` finds the step by its name as the run fills it in. A step whose
 name takes a value from the environment, `--var` or a secret is refused:

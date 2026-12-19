@@ -276,7 +276,7 @@ async fn dispatch(command: Commands) -> anyhow::Result<()> {
                 &commands::AllowStepOptions {
                     reason: reason.as_deref(),
                     policy: policy.as_deref(),
-                    store_values_in_clear,
+                    store_values_in_clear: &store_values_in_clear,
                 },
             )?,
         },

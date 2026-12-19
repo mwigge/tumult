@@ -21,8 +21,9 @@ pub struct AllowStepOptions<'a> {
     /// The policy file to write, else the one the CLI reads, else
     /// `~/.tumult/tools.toon`.
     pub policy: Option<&'a Path>,
-    /// Keep in clear a value that comes from the environment or `--var`.
-    pub store_values_in_clear: bool,
+    /// The values from the environment or `--var` to keep in clear, each
+    /// named by its placeholder: `config.<key>` or the name of a var.
+    pub store_values_in_clear: &'a [String],
 }
 
 /// Write the exact entry of each `process` step and SSH command named
@@ -53,22 +54,29 @@ pub fn cmd_tools_allow_step<S: BuildHasher>(
     // checked at the same places in the experiment as written: no secret
     // goes in the policy file.
     let at = places_named(&filled, activity)?;
-    refuse_values_from_outside(
-        &experiment,
-        &at,
-        activity,
-        vars,
-        options.store_values_in_clear,
-    )?;
     let places = places_of(&filled);
-    let steps: Vec<&Provider> = at.iter().map(|&at| places[at].provider).collect();
-    if steps.iter().any(|step| sets_a_control_variable(step)) {
-        bail!("'{activity}' is refused: {}", Rule::ControlVariableSet);
-    }
     let path = match options.policy {
         Some(path) => path.to_path_buf(),
         None => policy_to_write()?,
     };
+    refuse_values_from_outside(
+        &Picked {
+            experiment: &experiment,
+            filled_places: places.len(),
+            at: &at,
+            name: activity,
+        },
+        vars,
+        &Keep {
+            named: options.store_values_in_clear,
+            readers: readers_of(&path),
+            path: &path,
+        },
+    )?;
+    let steps: Vec<&Provider> = at.iter().map(|&at| places[at].provider).collect();
+    if steps.iter().any(|step| sets_a_control_variable(step)) {
+        bail!("'{activity}' is refused: {}", Rule::ControlVariableSet);
+    }
     let added_by = std::env::var("USER").ok().filter(|user| !user.is_empty());
     let written = update_policy_file(&path, |file| {
         let before = file.allow_steps.len() + file.allow_remote.len();
@@ -132,8 +140,15 @@ fn add_entry(
 enum Origin {
     /// A secret: never kept in a policy file.
     Secret,
-    /// The environment or `--var`, named for the person.
-    Outside(String),
+    /// The environment or `--var`.
+    Outside {
+        /// The name `--store-values-in-clear` takes for it: the name of its
+        /// placeholder, `config.<key>` or the name of the var.
+        key: String,
+        /// Where it comes from, for the person: the config key and the
+        /// environment variable it reads, or the var.
+        named: String,
+    },
 }
 
 impl Origin {
@@ -141,9 +156,52 @@ impl Origin {
     fn named(&self) -> &str {
         match self {
             Self::Secret => "a secret",
-            Self::Outside(key) => key,
+            Self::Outside { named, .. } => named,
         }
     }
+}
+
+/// The steps allow-step picked, to check in the experiment as written.
+struct Picked<'a> {
+    /// The experiment as written.
+    experiment: &'a Experiment,
+    /// How many places the filled experiment has.
+    filled_places: usize,
+    /// The places of the steps picked.
+    at: &'a [usize],
+    /// The name the person gave.
+    name: &'a str,
+}
+
+/// What the person keeps in clear, and where.
+struct Keep<'a> {
+    /// The names of `--store-values-in-clear`.
+    named: &'a [String],
+    /// The policy file.
+    path: &'a Path,
+    /// Who can read the policy file, for the person.
+    readers: &'static str,
+}
+
+/// Who can read the policy file at `path`, or the new file allow-step
+/// would make there.
+fn readers_of(path: &Path) -> &'static str {
+    let mode = match std::fs::metadata(path) {
+        Ok(metadata) => mode_of(&metadata),
+        Err(_)
+            if tumult_core::tool_policy::system_policy().is_some_and(|system| system == path) =>
+        {
+            0o644
+        }
+        Err(_) => 0o600,
+    };
+    if mode & 0o004 != 0 {
+        return "every user of this machine";
+    }
+    if mode & 0o040 != 0 {
+        return "its owner and its group";
+    }
+    "only its owner"
 }
 
 /// A mark for each value from outside the experiment, to find where the
@@ -170,28 +228,35 @@ impl Marks {
     }
 }
 
-/// Refuse the steps at the places `at` of `experiment`, named `name`, when
-/// a name of the place takes a value from outside the experiment, or the
-/// step would keep in its entry a secret, or a value from the environment
-/// (a configuration value of type env) or from `--var` unless
-/// `keep_outside`. The run fills in the experiment as written, with a mark
-/// for each such value; any text of the step that holds a mark (a program,
-/// an argument, a name or a value of its environment, a field of an SSH
-/// command) would keep it. The refusal names the key, never the value.
+/// Refuse the steps `picked`, when a name of their place takes a value
+/// from outside the experiment, or a step would keep in its entry a
+/// secret, or a value from the environment (a configuration value of type
+/// env) or from `--var` that `keep` does not name. The run fills in the
+/// experiment as written, with a mark for each such value; any text of the
+/// step that holds a mark (a program, an argument, a name or a value of its
+/// environment, a field of an SSH command) would keep it. The refusal names
+/// where each value comes from, never the value.
 fn refuse_values_from_outside<S: BuildHasher>(
-    experiment: &Experiment,
-    at: &[usize],
-    name: &str,
+    picked: &Picked<'_>,
     vars: &HashMap<String, String, S>,
-    keep_outside: bool,
+    keep: &Keep<'_>,
 ) -> Result<()> {
+    let Picked {
+        experiment,
+        filled_places,
+        at,
+        name,
+    } = *picked;
     let mut marks = Marks::default();
     let marked_vars: HashMap<String, String> = vars
         .keys()
         .map(|key| {
             (
                 key.clone(),
-                marks.mark(Origin::Outside(format!("--var '{key}'"))),
+                marks.mark(Origin::Outside {
+                    key: key.clone(),
+                    named: format!("--var '{key}'"),
+                }),
             )
         })
         .collect();
@@ -201,9 +266,10 @@ fn refuse_values_from_outside<S: BuildHasher>(
         .map(|(key, value)| {
             let value = match value {
                 ConfigValue::Inline { value } => value.clone(),
-                ConfigValue::Env { .. } => {
-                    marks.mark(Origin::Outside(format!("config key '{key}'")))
-                }
+                ConfigValue::Env { key: variable } => marks.mark(Origin::Outside {
+                    key: format!("config.{key}"),
+                    named: format!("config key '{key}' (the environment variable {variable})"),
+                }),
             };
             (key.clone(), value)
         })
@@ -223,7 +289,7 @@ fn refuse_values_from_outside<S: BuildHasher>(
     let written = places_of(experiment);
     let places = places_of(&marked);
     // The fill changes no step but its texts: the places are the same.
-    if !places_line_up(written.len(), places.len(), at) {
+    if !places_line_up(filled_places, places.len(), at) {
         bail!("the steps are not where the experiment has them: nothing is written");
     }
     // The name the person typed may hold the value: the refusal names the
@@ -241,32 +307,62 @@ fn refuse_values_from_outside<S: BuildHasher>(
     }
     let steps: Vec<&Provider> = at.iter().map(|&at| places[at].provider).collect();
     let text = serde_json::to_string(&steps)?;
-    let mut keys: Vec<&str> = Vec::new();
+    // Each key has one mark, so it is named once.
+    let mut taken: Vec<(&str, &str)> = Vec::new();
     for origin in marks.found_in(&text) {
         match origin {
             Origin::Secret => bail!(
                 "'{name}' holds a secret in its command, which a policy file must not keep: \
                  read the secret from its TUMULT_SECRET_* environment variable"
             ),
-            // Each key has one mark, so it is named once.
-            Origin::Outside(key) => keys.push(key),
+            Origin::Outside { key, named } => taken.push((key, named)),
         }
     }
-    if keys.is_empty() || keep_outside {
-        return Ok(());
-    }
-    bail!(
-        "'{name}' takes {} from outside the experiment; the policy file would keep the value \
-         in clear. Pass --store-values-in-clear to keep it there",
-        keys.join(" and ")
-    )
+    // One order, whatever the order of the maps.
+    taken.sort_unstable();
+    refuse_what_is_not_named(name, &taken, keep)
 }
 
-/// Whether the places `at`, picked among `written` steps, are in the
+/// Refuse the values `taken` from outside the experiment, each its key and
+/// where it comes from, that `keep` does not name, and a name of `keep`
+/// that no value of the step has.
+fn refuse_what_is_not_named(name: &str, taken: &[(&str, &str)], keep: &Keep<'_>) -> Result<()> {
+    let not_named: Vec<&str> = taken
+        .iter()
+        .filter(|(key, _)| !keep.named.iter().any(|named| named == key))
+        .map(|(_, named)| *named)
+        .collect();
+    if !not_named.is_empty() {
+        let keys: Vec<&str> = taken.iter().map(|(key, _)| *key).collect();
+        bail!(
+            "'{name}' takes {} from outside the experiment. The policy file {} would keep \
+             each value in clear, and {} can read it. To keep them there, pass \
+             --store-values-in-clear {}",
+            not_named.join(" and "),
+            keep.path.display(),
+            keep.readers,
+            keys.join(",")
+        );
+    }
+    if let Some(unknown) = keep
+        .named
+        .iter()
+        .find(|named| !taken.iter().any(|(key, _)| key == named))
+    {
+        bail!(
+            "--store-values-in-clear names '{unknown}', and '{name}' takes no value of that name \
+             from outside the experiment: name only the config keys (config.<key>) and vars \
+             whose values the step keeps"
+        );
+    }
+    Ok(())
+}
+
+/// Whether the places `at`, picked among the `filled` steps, are in the
 /// `marked` steps of the same experiment: both passes hold as many steps,
 /// and each place is among them.
-pub(crate) fn places_line_up(written: usize, marked: usize, at: &[usize]) -> bool {
-    written == marked && at.iter().all(|&at| at < marked)
+pub(crate) fn places_line_up(filled: usize, marked: usize, at: &[usize]) -> bool {
+    filled == marked && at.iter().all(|&at| at < marked)
 }
 
 /// A step of an experiment, and the names that pick it.
@@ -404,7 +500,9 @@ fn update_policy_file(
         }
         guard_place(&target).map_err(anyhow::Error::msg)?;
     } else {
-        read_policy_bytes(&target).map_err(anyhow::Error::msg)?;
+        // The folders only: the file is read under the lock, as another
+        // writer may replace it now.
+        guard_place(&target).map_err(anyhow::Error::msg)?;
     }
     let lock = lock_beside(&target)?;
     let bytes = read_policy_bytes(&target).map_err(anyhow::Error::msg)?;
@@ -595,7 +693,9 @@ pub(crate) fn replace_file(
     let next = temp_beside(target);
     let mut file = create_new(&next).with_context(|| {
         format!(
-            "can not make {}; a file left there by an earlier write must be removed first",
+            "can not make {}: a file is there, left by an earlier write that stopped. Check that \
+             no other allow-step runs, then remove {} and run the command again",
+            next.display(),
             next.display()
         )
     })?;
@@ -603,16 +703,35 @@ pub(crate) fn replace_file(
         .with_context(|| format!("can not write {}", next.display()))
         .and_then(|()| keep_owner(target, &file, was))
         .and_then(|()| {
+            // On the disk before it takes the name of the file.
+            file.sync_all()
+                .with_context(|| format!("can not write {}", next.display()))
+        })
+        .and_then(|()| {
             std::fs::rename(&next, target)
                 .with_context(|| format!("can not write {}", target.display()))
         });
     let Err(error) = done else {
-        return Ok(());
+        return sync_folder_of(target);
     };
     match std::fs::remove_file(&next) {
         Ok(()) => Err(error),
         Err(left) => Err(error.context(format!("and can not remove {}: {left}", next.display()))),
     }
+}
+
+/// Put the rename in the folder of `target` on the disk. Windows keeps
+/// the rename without it.
+fn sync_folder_of(target: &Path) -> Result<()> {
+    #[cfg(unix)]
+    if let Some(folder) = target.parent() {
+        std::fs::File::open(folder)
+            .and_then(|folder| folder.sync_all())
+            .with_context(|| format!("can not write the folder {}", folder.display()))?;
+    }
+    #[cfg(not(unix))]
+    let _ = target;
+    Ok(())
 }
 
 /// Make a new file at `path`, mode 0600 on unix. Nothing may be there, not

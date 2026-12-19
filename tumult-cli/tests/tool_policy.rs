@@ -354,6 +354,7 @@ fn allow_step_writes_the_values_a_run_fills_in_once_and_for_the_owner_only() {
         "--reason",
         "the lab writes its mark",
         "--store-values-in-clear",
+        "name",
     ];
 
     let (first, said, _) = tumult(&lab, &allow);
@@ -638,12 +639,23 @@ fn allow_step_keeps_no_value_of_the_environment_or_a_var_unless_told() {
         !lab.path(".tumult/tools.toon").exists(),
         "a policy file was written"
     );
-    for (said, key, value) in [
-        (&env_said, "config key 'zone'", "zone-value-from-env"),
-        (&var_said, "--var 'name'", "var-value"),
+    for (said, key, value, keep) in [
+        (
+            &env_said,
+            "config key 'zone' (the environment variable LAB_ZONE)",
+            "zone-value-from-env",
+            "--store-values-in-clear config.zone",
+        ),
+        (
+            &var_said,
+            "--var 'name'",
+            "var-value",
+            "--store-values-in-clear name",
+        ),
     ] {
         assert!(said.contains(key), "{said}");
-        assert!(said.contains("--store-values-in-clear"), "{said}");
+        assert!(said.contains(keep), "{said}");
+        assert!(said.contains("in clear"), "{said}");
         assert!(!said.contains(value), "{said}");
     }
     let (inline_kept, inline_said) = run(&["tools", "allow-step", "inline.toon", "write-a-file"]);
@@ -654,6 +666,7 @@ fn allow_step_keeps_no_value_of_the_environment_or_a_var_unless_told() {
         "from-env.toon",
         "write-a-file",
         "--store-values-in-clear",
+        "config.zone",
     ]);
     assert!(told, "{told_said}");
     let file = tumult_core::tool_policy::PolicyFile::from_bytes(

@@ -142,7 +142,7 @@ rollbacks[0]:
             "secret in the command of an SSH command",
             ssh("db-1.test", "echo ${secrets.vault.token}"),
             "remote",
-            vec!["--store-values-in-clear"],
+            vec!["--store-values-in-clear", "secrets.vault.token"],
             "holds a secret",
         ),
     ];
@@ -171,7 +171,7 @@ rollbacks[0]:
             SOURCES,
         ),
         "t",
-        &["--store-values-in-clear"],
+        &["--store-values-in-clear", "config.zone"],
     );
     assert!(output.status.success(), "{}", fatal_error(&output.stderr));
     let kept = policy_text(&lab);
@@ -576,7 +576,12 @@ fn allow_step_refuses_a_step_whose_name_takes_a_value_from_outside() {
                 "named.toon",
                 &toon,
                 &format!("step-{typed}"),
-                &["--var", "name=var-value", "--store-values-in-clear"],
+                &[
+                    "--var",
+                    "name=var-value",
+                    "--store-values-in-clear",
+                    "name,config.zone,secrets.vault.token",
+                ],
             );
 
             let said = fatal_error(&output.stderr);
@@ -675,7 +680,14 @@ fn allow_step_follows_no_temp_file_and_shares_none() {
     );
     let said = fatal_error(&output.stderr);
     assert!(!output.status.success(), "{said}");
-    assert!(said.contains("tools.toon.next"), "{said}");
+    // The message says which file to remove.
+    assert!(
+        said.contains(&format!(
+            "remove {} and run the command again",
+            left.display()
+        )),
+        "{said}"
+    );
     assert!(!first.exists());
 
     // Another policy file in the folder, without the extension.
@@ -706,4 +718,82 @@ fn allow_step_follows_no_temp_file_and_shares_none() {
         entries,
         ["tools", "tools.lock", "tools.toon.lock", "tools.toon.next"]
     );
+}
+
+/// `--store-values-in-clear` keeps only the values it names, by the name
+/// of their placeholder: a config key as `config.<key>`, a var by its
+/// name. The refusal says where each value comes from, and who can read
+/// the file it would be kept in. A secret is refused whatever it names.
+#[test]
+fn allow_step_keeps_in_clear_only_the_values_it_is_named() {
+    let lab = Lab::without_admin("ok");
+    let toon = one_step("two", "echo ${config.zone} ${name}", &[], SOURCES);
+    let var = ["--var", "name=var-value"];
+    let with = |keep: &[&str]| {
+        let mut more = var.to_vec();
+        more.extend_from_slice(keep);
+        allow(&lab, "two.toon", &toon, "two", &more)
+    };
+
+    // Named one of two: the other is refused, the file is not written.
+    let output = with(&["--store-values-in-clear", "config.zone"]);
+    let said = fatal_error(&output.stderr);
+    assert!(!output.status.success(), "{said}");
+    assert!(said.contains("--var 'name'"), "{said}");
+    assert!(!said.contains("LAB_ZONE"), "{said}");
+    // The names to pass: all the values the step keeps.
+    assert!(
+        said.contains("--store-values-in-clear config.zone,name"),
+        "{said}"
+    );
+    assert!(said.contains("only its owner"), "{said}");
+    assert_eq!(policy_text(&lab), "");
+
+    // A name the step does not take, and a pattern, accept nothing.
+    for named in ["config.zone,name,site", "*", "config.*", ""] {
+        let output = with(&["--store-values-in-clear", named]);
+        let said = fatal_error(&output.stderr);
+        assert!(!output.status.success(), "{named}: {said}");
+        assert_eq!(policy_text(&lab), "", "{named}");
+    }
+    // The flag needs its names.
+    let output = with(&["--store-values-in-clear"]);
+    assert!(!output.status.success());
+    assert_eq!(policy_text(&lab), "");
+
+    // A file others may read is named so.
+    let open = lab.path("open.toon");
+    std::fs::write(&open, "").unwrap();
+    std::fs::set_permissions(&open, std::fs::Permissions::from_mode(0o644)).unwrap();
+    let output = with(&["--policy", open.to_str().unwrap()]);
+    let said = fatal_error(&output.stderr);
+    assert!(
+        said.contains("config key 'zone' (the environment variable LAB_ZONE)"),
+        "{said}"
+    );
+    assert!(said.contains("every user of this machine"), "{said}");
+    assert!(
+        said.contains("--store-values-in-clear config.zone,name"),
+        "{said}"
+    );
+    for value in ["zone-value-from-env", "var-value"] {
+        assert!(!said.contains(value), "{said}");
+    }
+
+    // Both named: kept.
+    let output = with(&["--store-values-in-clear", "name,config.zone"]);
+    assert!(output.status.success(), "{}", fatal_error(&output.stderr));
+    assert!(policy_text(&lab).contains("zone-value-from-env var-value"));
+
+    // A secret stays refused.
+    let output = allow(
+        &lab,
+        "secret.toon",
+        &one_step("s", "echo ${secrets.vault.token}", &[], SOURCES),
+        "s",
+        &["--store-values-in-clear", "secrets.vault.token"],
+    );
+    let said = fatal_error(&output.stderr);
+    assert!(said.contains("holds a secret"), "{said}");
+    assert!(!said.contains(SECRET), "{said}");
 }

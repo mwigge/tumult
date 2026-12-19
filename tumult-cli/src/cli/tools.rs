@@ -24,9 +24,17 @@ pub(crate) enum ToolsAction {
         /// ~/.tumult/tools.toon
         #[arg(long)]
         policy: Option<PathBuf>,
-        /// Keep in the policy file, in clear, the values the step takes from
-        /// the environment (a configuration value of type env) or from --var
-        #[arg(long)]
-        store_values_in_clear: bool,
+        /// Keep in the policy file, in clear, these values the step takes
+        /// from the environment or from --var: each named as its placeholder,
+        /// config.<key> for a configuration value of type env, or the name of
+        /// a var (comma-separated, may be repeated)
+        #[arg(
+            long,
+            value_name = "KEY",
+            value_delimiter = ',',
+            num_args = 1,
+            action = clap::ArgAction::Append
+        )]
+        store_values_in_clear: Vec<String>,
     },
 }
