@@ -67,6 +67,15 @@ pub struct PluginRecord {
     pub tree_sha256: String,
 }
 
+/// Who runs the steps of a policy.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Seat {
+    /// The CLI: its user owns the host and the SSH identity.
+    Cli,
+    /// The daemon or MCP: the caller does not own the host.
+    Service,
+}
+
 /// The tool policy of one run: the policy file of the admin, if there is
 /// one. The bundled script plugins are in the binary.
 #[derive(Debug, Clone, PartialEq)]
@@ -74,6 +83,8 @@ pub struct ToolPolicy {
     file: PolicyFile,
     /// Where the policy file was read, and the SHA-256 of its bytes.
     source: Option<(PathBuf, String)>,
+    /// Who runs the steps: the CLI, or a service.
+    seat: Seat,
 }
 
 impl ToolPolicy {
@@ -84,11 +95,13 @@ impl ToolPolicy {
         Self {
             file: PolicyFile::default(),
             source: None,
+            seat: Seat::Service,
         }
     }
 
     /// The policy that `reader` finds: the first policy file of
-    /// [`Reader::candidates`] that exists, else none.
+    /// [`Reader::candidates`] that exists, else none. The seat is the CLI
+    /// for [`Reader::Cli`], else a service.
     ///
     /// # Errors
     ///
@@ -96,10 +109,15 @@ impl ToolPolicy {
     /// read, others can write it, or it does not parse. A run is then
     /// refused.
     pub fn load(reader: &Reader) -> Result<Self, PolicyError> {
-        Self::load_first(&reader.candidates()?)
+        let seat = match reader {
+            Reader::Cli => Seat::Cli,
+            Reader::Service { .. } => Seat::Service,
+        };
+        Ok(Self::load_first(&reader.candidates()?)?.on_seat(seat))
     }
 
-    /// The policy of the first file of `candidates` that exists.
+    /// The policy of the first file of `candidates` that exists, for a
+    /// service.
     ///
     /// # Errors
     ///
@@ -125,7 +143,20 @@ impl ToolPolicy {
         Ok(Some(Self {
             file,
             source: Some((path.to_path_buf(), file::sha256_hex(&bytes))),
+            seat: Seat::Service,
         }))
+    }
+
+    /// The same policy, for the steps that `seat` runs.
+    #[must_use]
+    pub fn on_seat(self, seat: Seat) -> Self {
+        Self { seat, ..self }
+    }
+
+    /// Who runs the steps of this policy.
+    #[must_use]
+    pub fn seat(&self) -> Seat {
+        self.seat
     }
 
     /// The policy file, as the admin wrote it.

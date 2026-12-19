@@ -63,6 +63,29 @@ pub fn write_tool_policy<'a>(
     path
 }
 
+/// Write `tools.toon` in `folder` with the exact `allow_remote` entry of
+/// each SSH step of `providers`, as `tumult tools allow-step` writes it,
+/// readable by its owner only, and return its path.
+///
+/// # Panics
+///
+/// Panics when the file can not be written.
+pub fn write_remote_policy<'a>(
+    folder: &Path,
+    providers: impl IntoIterator<Item = &'a Provider>,
+) -> PathBuf {
+    let file = PolicyFile {
+        allow_remote: providers
+            .into_iter()
+            .filter_map(tumult_core::tool_policy::AllowedRemote::exactly)
+            .collect(),
+        ..PolicyFile::default()
+    };
+    let path = folder.join("tools.toon");
+    write_private(&path, &file);
+    path
+}
+
 /// The tool policy of a service whose operator file is `tools.toon` in
 /// `folder`, written by [`write_tool_policy`].
 ///
@@ -288,10 +311,14 @@ fn filled_in(experiment: &Experiment, vars: &HashMap<String, String>) -> Option<
     tumult_core::engine::fill_in(experiment.clone(), vars, &config, &secrets).ok()
 }
 
+/// The name of a folder whose files [`allow_steps_in_folder`] leaves out.
+pub const UNLISTED: &str = "unlisted";
+
 /// Add to `<home>/.tumult/tools.toon` an exact entry for each `process`
 /// step and each SSH command of every experiment and game day file under
 /// `folder`, filled in as a run fills it in. A folder that is not there has
-/// none.
+/// none. A folder named [`UNLISTED`] is left out: it holds the files of a
+/// test whose steps the admin has not seen.
 ///
 /// # Panics
 ///
@@ -305,7 +332,9 @@ pub fn allow_steps_in_folder(home: &Path, folder: &Path) {
         };
         for path in entries.flatten().map(|entry| entry.path()) {
             if path.is_dir() {
-                pending.push(path);
+                if path.file_name().is_some_and(|name| name != UNLISTED) {
+                    pending.push(path);
+                }
             } else if path.extension().is_some_and(|ext| ext == "toon") {
                 files.push(path.to_string_lossy().into_owned());
             }

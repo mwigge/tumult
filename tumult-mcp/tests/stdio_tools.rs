@@ -1384,3 +1384,35 @@ fn a_plugins_folder_in_the_workspace_does_not_replace_a_bundled_plugin() {
         "{listing}"
     );
 }
+
+/// A run of the MCP server makes no SSH connection to a host that no
+/// `allow_remote` entry names with its user and its port, and says why.
+#[test]
+fn a_run_connects_over_ssh_only_to_a_host_the_operator_listed() {
+    let setup = Setup::new();
+    let door = tumult_test_utils::Door::open();
+    let experiment = format!(
+        "title: remote\nmethod[1]:\n  - name: look on the host\n    activity_type: probe\n    \
+         provider:\n      type: native\n      plugin: tumult-ssh\n      function: run_tool\n      \
+         arguments:\n        host: 127.0.0.1\n        user: ops\n        port: {}\n        \
+         plugin: tumult-process\n        function: process-exists\n        arguments:\n          \
+         name: nginx\n",
+        door.port()
+    );
+    let unlisted = setup.workspace.join(tumult_test_utils::UNLISTED);
+    std::fs::create_dir_all(&unlisted).expect("a folder the admin has not seen");
+    std::fs::write(unlisted.join("remote.toon"), experiment).expect("write");
+    let mut server = setup.server();
+
+    let result = server.call(
+        "tumult_run_experiment",
+        json!({"experiment_path": "unlisted/remote.toon", "journal_path": "j.toon"}),
+    );
+
+    let answer = format!("{result} {}", text(&result));
+    assert!(
+        answer.contains("names its host, its user and its port"),
+        "{answer}"
+    );
+    assert_eq!(door.knocks(), 0, "the run connected to an unlisted host");
+}

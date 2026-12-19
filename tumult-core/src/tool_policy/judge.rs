@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use crate::types::{LoadTool, Provider};
 
 use super::file::{expiry_date, remote_call, tool_call, AllowedStep};
-use super::ToolPolicy;
+use super::{Seat, ToolPolicy};
 
 /// The native plugin whose one function runs a command on a remote host.
 pub(super) const SSH_PLUGIN: &str = "tumult-ssh";
@@ -67,6 +67,9 @@ pub enum Rule {
     PluginNotProvided,
     /// An SSH command that no `allow_remote` entry names exactly.
     RemoteNotListed,
+    /// An SSH step of a service whose host, user and port no
+    /// `allow_remote` entry names.
+    RemoteHostNotListed,
     /// An image that is not a default of Tumult and not in `images`.
     ImageNotListed,
     /// A load tool that Tumult does not provide.
@@ -94,6 +97,11 @@ impl std::fmt::Display for Rule {
             Self::RemoteNotListed => f.write_str(
                 "an SSH command runs only under an exact allow_remote entry of the tool policy, \
                  with its user, its port, its key file and its host key policy",
+            ),
+            Self::RemoteHostNotListed => f.write_str(
+                "on a service, an SSH step runs only under an allow_remote entry of the tool \
+                 policy that names its host, its user and its port. An admin adds one with: \
+                 tumult tools allow-step <experiment file> <activity name>",
             ),
             Self::ImageNotListed => f.write_str(
                 "an image runs only if it is a default of Tumult or under images in the tool \
@@ -281,10 +289,12 @@ impl ToolPolicy {
     }
 
     /// A `run_tool` step: the tool is a bundled script plugin, which needs
-    /// no entry for its command. The host rules still hold: a key file of
-    /// the step, or a check of the host key other than the known hosts,
-    /// needs an `allow_remote` entry that names the host, the user, the
-    /// port, the key file and that check, whatever its command.
+    /// no entry for its command. The host rules still hold: on a service,
+    /// and on the CLI for a key file of the step or a check of the host
+    /// key other than the known hosts, it needs an `allow_remote` entry
+    /// that names the host, the user, the port, the key file and that
+    /// check, whatever its command. A service has the SSH identity and the
+    /// known hosts of its own user, which the caller does not own.
     fn judge_remote_tool(
         &self,
         arguments: &std::collections::HashMap<String, serde_json::Value>,
@@ -299,7 +309,7 @@ impl ToolPolicy {
         let Some(call) = tool_call(arguments) else {
             return Verdict::refused(Rule::RemoteNotListed);
         };
-        if call.is_plain() {
+        if call.is_plain() && self.seat == Seat::Cli {
             return Verdict::PROVIDED;
         }
         match self
@@ -309,6 +319,7 @@ impl ToolPolicy {
             .find(|entry| entry.allows_the_host_of(&call))
         {
             Some(entry) => Verdict::admin("allow_remote", entry.added_by.as_ref()),
+            None if self.seat == Seat::Service => Verdict::refused(Rule::RemoteHostNotListed),
             None => Verdict::refused(Rule::RemoteNotListed),
         }
     }

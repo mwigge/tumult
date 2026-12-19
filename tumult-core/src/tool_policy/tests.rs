@@ -63,6 +63,7 @@ fn policy(text: &str) -> ToolPolicy {
     ToolPolicy {
         file: PolicyFile::from_bytes(text.as_bytes()).unwrap(),
         source: None,
+        seat: Seat::Service,
     }
 }
 
@@ -169,6 +170,7 @@ fn a_step_that_sets_a_control_variable_is_refused_also_with_its_entry() {
                 ..PolicyFile::default()
             },
             source: None,
+            seat: Seat::Service,
         };
 
         assert_eq!(
@@ -222,6 +224,7 @@ fn the_exact_remote_entry_of_an_ssh_step_clears_it() {
             ..PolicyFile::default()
         },
         source: None,
+        seat: Seat::Service,
     };
 
     assert_eq!(judge(&policy, &step), by_admin("allow_remote", None));
@@ -385,6 +388,7 @@ fn an_ssh_entry_holds_the_user_and_the_port_and_a_step_must_match_both() {
             ..PolicyFile::default()
         },
         source: None,
+        seat: Seat::Service,
     };
     let cases = [
         (
@@ -1069,6 +1073,7 @@ fn a_step_that_passes_the_arguments_of_a_control_is_refused() {
     let policy = ToolPolicy {
         file: PolicyFile::default(),
         source: None,
+        seat: Seat::Service,
     };
     // A script gets each argument in upper case: any case is the name.
     for name in [
@@ -1222,7 +1227,7 @@ fn judge_bundled(policy: &ToolPolicy, provider: &Provider) -> Verdict {
 
 #[test]
 fn a_bundled_tool_over_ssh_needs_no_entry_for_its_command() {
-    let empty = policy("");
+    let empty = policy("").on_seat(Seat::Cli);
 
     assert_eq!(
         judge_bundled(&empty, &run_tool(serde_json::json!({}))),
@@ -1249,8 +1254,9 @@ fn a_bundled_tool_over_ssh_needs_no_entry_for_its_command() {
 fn a_bundled_tool_over_ssh_with_a_key_file_or_another_key_check_needs_an_entry_for_the_host() {
     let entry = policy(
         "allow_remote[1]:\n  - host: db-1\n    user: ops\n    command: uptime\n    key_file: /k\n    trust_on_first_use: true\n",
-    );
-    let empty = policy("");
+    )
+    .on_seat(Seat::Cli);
+    let empty = policy("").on_seat(Seat::Cli);
     let cases = [
         (serde_json::json!({"key_file": "/k"}), true),
         (
@@ -1303,5 +1309,58 @@ fn the_exact_entry_of_a_bundled_tool_over_ssh_names_its_host_and_the_tool() {
     assert_eq!(entry.command, "run_tool");
     assert!(
         AllowedRemote::exactly(&native("tumult-ssh", "other", serde_json::json!({}))).is_none()
+    );
+}
+
+#[test]
+fn on_a_service_each_ssh_step_needs_an_entry_for_its_host_user_and_port() {
+    let empty = policy("");
+    let host = policy(
+        "allow_remote[1]:\n  - host: db-1\n    user: ops\n    port: 22\n    command: run_tool\n",
+    );
+    let step = run_tool(serde_json::json!({}));
+
+    assert_eq!(
+        judge_bundled(&empty, &step),
+        refused(Rule::RemoteHostNotListed)
+    );
+    assert_eq!(judge_bundled(&host, &step), by_admin("allow_remote", None));
+    for other in [
+        serde_json::json!({"host": "db-2"}),
+        serde_json::json!({"user": "root"}),
+        serde_json::json!({"port": 2222}),
+    ] {
+        assert_eq!(
+            judge_bundled(&host, &run_tool(other.clone())),
+            refused(Rule::RemoteHostNotListed),
+            "{other}"
+        );
+    }
+    assert_eq!(
+        judge_bundled(&empty.clone().on_seat(Seat::Cli), &step),
+        Verdict::Cleared { admin: None }
+    );
+    let written = AllowedRemote::exactly(&step).unwrap();
+    let from_the_cli = ToolPolicy {
+        file: PolicyFile {
+            allow_remote: vec![written],
+            ..PolicyFile::default()
+        },
+        source: None,
+        seat: Seat::Service,
+    };
+    assert_eq!(
+        judge_bundled(&from_the_cli, &step),
+        by_admin("allow_remote", None)
+    );
+}
+
+#[test]
+fn the_seat_of_a_policy_is_the_cli_only_for_the_reader_of_the_cli() {
+    assert_eq!(ToolPolicy::without_file().seat(), Seat::Service);
+    assert_eq!(ToolPolicy::load_first(&[]).unwrap().seat(), Seat::Service);
+    assert_eq!(
+        ToolPolicy::without_file().on_seat(Seat::Cli).seat(),
+        Seat::Cli
     );
 }
