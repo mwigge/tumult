@@ -153,10 +153,15 @@ pub trait ActivityExecutor: Send + Sync {
     /// [`execute`](Self::execute): a stop does not end the cleanup.
     ///
     /// The default cannot stop a step: it runs the step to its end.
+    fn execute_until(&self, activity: &Activity, stop: &CancellationToken) -> ActivityOutcome {
+        let _ = stop;
+        self.execute(activity)
+    }
+
     /// Executes the step a control declares, at the event `identity`
     /// names. An executor that judges steps judges `activity` as it is
-    /// declared, and then gives a `process` step the identity in its
-    /// environment.
+    /// declared, and then gives the step the identity: in the environment
+    /// of a `process` step, as arguments of a `script` or `native` step.
     ///
     /// The default gives the identity first, then runs the step with
     /// [`execute`](Self::execute).
@@ -166,11 +171,6 @@ pub trait ActivityExecutor: Send + Sync {
         identity: &crate::controls::ControlIdentity,
     ) -> ActivityOutcome {
         self.execute(&identity.given_to(activity))
-    }
-
-    fn execute_until(&self, activity: &Activity, stop: &CancellationToken) -> ActivityOutcome {
-        let _ = stop;
-        self.execute(activity)
     }
 
     /// The verdict of the tool policy on the whole plan of `experiment`,
