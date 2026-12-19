@@ -210,8 +210,8 @@ fn refuse_values_from_outside<S: BuildHasher>(
                 "'{name}' holds a secret in its command, which a policy file must not keep: \
                  read the secret from its TUMULT_SECRET_* environment variable"
             ),
-            Origin::Outside(key) if !keys.contains(&key.as_str()) => keys.push(key),
-            Origin::Outside(_) => {}
+            // Each key has one mark, so it is named once.
+            Origin::Outside(key) => keys.push(key),
         }
     }
     if keys.is_empty() || keep_outside {

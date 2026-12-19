@@ -422,3 +422,32 @@ fn allow_step_makes_no_file_in_a_folder_others_may_write() {
     assert!(said.contains("may be written by others"), "{said}");
     assert!(!file.exists(), "a policy file was written");
 }
+
+/// A path allow-step can not look at is refused as such; a file of root
+/// that is no link is not taken for one.
+#[test]
+fn allow_step_names_a_path_it_can_not_look_at() {
+    let lab = Lab::without_admin("ok");
+    std::fs::write(lab.path("a-file"), "").unwrap();
+    let below_a_file = lab.path("a-file/tools.toon");
+    let toon = one_step("one", "true", &[], "");
+
+    let output = allow(
+        &lab,
+        "one.toon",
+        &toon,
+        "one",
+        &["--policy", below_a_file.to_str().unwrap()],
+    );
+    let said = fatal_error(&output.stderr);
+    assert!(!output.status.success(), "{said}");
+    assert!(said.contains("can not look at"), "{said}");
+
+    if std::os::unix::fs::MetadataExt::uid(&std::fs::metadata(lab.path("a-file")).unwrap()) == 0 {
+        return; // run as root: the command could write beside the file of root
+    }
+    let of_root = allow(&lab, "one.toon", &toon, "one", &["--policy", "/etc/passwd"]);
+    let said = fatal_error(&of_root.stderr);
+    assert!(!of_root.status.success(), "{said}");
+    assert!(!said.contains("is a link"), "{said}");
+}
