@@ -35,7 +35,7 @@ impl StatusRule {
                 serde_json::Value::String(text) => Self::from_text(text),
                 _ => None,
             };
-            rule.filter(Self::is_valid).ok_or_else(refused)
+            rule.filter(|rule| rule.is_valid()).ok_or_else(refused)
         };
         match given {
             None | Some(serde_json::Value::Null) => Ok(vec![Self::Class(2)]),
@@ -55,8 +55,8 @@ impl StatusRule {
         lower.parse().ok().map(Self::Exact)
     }
 
-    fn is_valid(&self) -> bool {
-        match *self {
+    fn is_valid(self) -> bool {
+        match self {
             Self::Exact(status) => (100..=599).contains(&status),
             Self::Class(class) => (1..=5).contains(&class),
         }

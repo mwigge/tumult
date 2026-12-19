@@ -132,7 +132,10 @@ fn answer(mut stream: TcpStream, route: &Route, seen: &Mutex<Vec<String>>) {
         reply.body.len()
     );
     for (name, value) in &reply.headers {
-        head.push_str(&format!("{name}: {value}\r\n"));
+        head.push_str(name);
+        head.push_str(": ");
+        head.push_str(value);
+        head.push_str("\r\n");
     }
     head.push_str("\r\n");
     // The client may have gone, after a timeout: nothing to do then.

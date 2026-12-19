@@ -197,8 +197,8 @@ async fn a_wait_until_stops_when_its_step_is_stopped() {
         "wait_until",
         serde_json::json!({"url": server.url("/"), "interval_s": 0.1, "deadline_s": 60}),
     );
-    let stop = tokio_util::sync::CancellationToken::new();
-    let trigger = stop.clone();
+    let cancel = tokio_util::sync::CancellationToken::new();
+    let trigger = cancel.clone();
     std::thread::spawn(move || {
         // sleep: the stop comes while the step waits, not before it.
         std::thread::sleep(Duration::from_millis(300));
@@ -206,7 +206,7 @@ async fn a_wait_until_stops_when_its_step_is_stopped() {
     });
     let started = Instant::now();
 
-    let outcome = executor(cli()).execute_until(&step, &stop);
+    let outcome = executor(cli()).execute_until(&step, &cancel);
 
     assert!(started.elapsed() < Duration::from_secs(10), "it waited");
     assert_eq!(outcome.error.as_deref(), Some("stopped before it finished"));

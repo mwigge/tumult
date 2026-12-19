@@ -786,7 +786,7 @@ objective:
     }
 
     /// An HTTP step that carries a value of the server to a host that is
-    /// not in http_hosts is refused before the run. The answer names the
+    /// not in `http_hosts` is refused before the run. The answer names the
     /// step as written and the rule, and no part of the filled URL or
     /// header, also when caller values overlap the value of the server.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

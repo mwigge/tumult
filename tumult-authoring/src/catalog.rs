@@ -298,25 +298,22 @@ pub fn add_native_functions(
 /// The actions of `domain` in `catalog`, a new domain in its place when
 /// the catalog has none.
 fn domain_bucket(catalog: &mut FaultCatalog, domain: Domain) -> &mut Vec<CatalogAction> {
-    let at = match catalog.domains.iter().position(|d| d.domain == domain) {
-        Some(at) => at,
-        None => {
-            let at = catalog
-                .domains
-                .iter()
-                .position(|d| domain_order(d.domain) > domain_order(domain))
-                .unwrap_or(catalog.domains.len());
-            catalog.domains.insert(
-                at,
-                CatalogDomain {
-                    domain,
-                    label: domain.label().to_string(),
-                    actions: Vec::new(),
-                },
-            );
-            at
-        }
-    };
+    if let Some(at) = catalog.domains.iter().position(|d| d.domain == domain) {
+        return &mut catalog.domains[at].actions;
+    }
+    let at = catalog
+        .domains
+        .iter()
+        .position(|d| domain_order(d.domain) > domain_order(domain))
+        .unwrap_or(catalog.domains.len());
+    catalog.domains.insert(
+        at,
+        CatalogDomain {
+            domain,
+            label: domain.label().to_string(),
+            actions: Vec::new(),
+        },
+    );
     &mut catalog.domains[at].actions
 }
 
