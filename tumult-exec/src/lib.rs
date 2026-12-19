@@ -70,6 +70,25 @@ pub struct ProviderExecutor {
     copies: copies::RunCopies,
 }
 
+/// When the texts of this process name no folder of the host, the record
+/// of a run names an admin plugin by its name and digest: the log of the
+/// service keeps its folder.
+fn log_admin_folder(plugin: &tumult_plugin::discovery::DiscoveredPlugin) {
+    let tumult_plugin::discovery::PluginOrigin::Admin { folder } = &plugin.origin else {
+        return;
+    };
+    if tumult_plugin::discovery::host_paths_shown() {
+        return;
+    }
+    tracing::info!(
+        target: tumult_core::tool_policy::SERVICE_ONLY,
+        plugin = %plugin.manifest.name,
+        tree_sha256 = %plugin.digest,
+        folder = %folder.display(),
+        "a run uses a plugin of an admin folder"
+    );
+}
+
 /// The day an executor judges the expiry of an `allow_steps` entry on.
 pub type Today = Arc<dyn Fn() -> chrono::NaiveDate + Send + Sync>;
 
@@ -445,6 +464,9 @@ impl ActivityExecutor for ProviderExecutor {
                 { step = %step },
                 "a step runs under an entry of the admin, not as a tool Tumult provides"
             );
+        }
+        for plugin in &used {
+            log_admin_folder(plugin);
         }
         let plugins: Vec<PluginRecord> = used
             .iter()

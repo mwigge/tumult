@@ -71,10 +71,19 @@ impl Copies {
             builder.permissions(std::os::unix::fs::PermissionsExt::from_mode(0o700));
             self.folder = Some(builder.tempdir()?);
         }
+        // Two folders deeper than the copy itself: a script that climbs
+        // out of its plugin folder with `..`, as the bundled scripts climb
+        // to the shared `lib`, stays in the private folder of the run.
         let folder = self
             .folder
             .as_ref()
-            .map(|folder| folder.path().join(self.made.len().to_string()))
+            .map(|folder| {
+                folder
+                    .path()
+                    .join(self.made.len().to_string())
+                    .join("plugin")
+                    .join("tree")
+            })
             .ok_or_else(|| std::io::Error::other("no private folder"))?;
         let root = plugin.tree.write_into(&folder)?;
         Ok((folder, root))

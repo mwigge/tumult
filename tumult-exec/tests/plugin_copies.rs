@@ -114,11 +114,12 @@ fn a_tree_changed_after_allow_plugin_is_refused_with_its_name_both_digests_and_t
     .unwrap_err()
     .to_string();
 
+    // An executor names no folder of the host unless its process lets it:
+    // the daemon and MCP do not.
     let reason = format!(
-        "the plugin 'admin-plugin' in the admin folder {0} changed: the tool policy lists the \
-         tree {listed}, the folder now has {now}. An admin allows the new tree with: tumult \
-         tools allow-plugin {0}",
-        folder.display()
+        "the plugin 'admin-plugin' of an admin folder changed: the tool policy lists the tree \
+         {listed}, the folder now has {now}. An admin allows the new tree with: tumult tools \
+         allow-plugin <folder>"
     );
     assert!(!outcome.success);
     assert_eq!(outcome.error.as_deref(), Some(reason.as_str()));
@@ -131,6 +132,7 @@ fn a_link_in_the_tree_of_an_admin_plugin_refuses_it() {
     let (dir, _temp, _env) = own_temp();
     let folder = dir.path().join("admin-plugin");
     write_plugin(&folder, "first");
+    let listed = tumult_plugin::tree::folder_digest(&folder).unwrap();
     let executor = policy::executor_with_plugins(&[&folder], &[]);
     std::fs::remove_file(folder.join("actions/say.sh")).unwrap();
     std::fs::write(dir.path().join("elsewhere.sh"), "echo elsewhere\n").unwrap();
@@ -144,7 +146,16 @@ fn a_link_in_the_tree_of_an_admin_plugin_refuses_it() {
 
     assert!(!outcome.success);
     let error = outcome.error.unwrap_or_default();
-    assert!(error.contains("holds a symbolic link"), "{error}");
+    let reason = format!(
+        "the plugin of an admin folder with the tree {} may not be used; the log of the service \
+         says why",
+        &listed[..12]
+    );
+    assert!(error.contains(&reason), "{error}");
+    assert!(
+        !error.contains(&dir.path().display().to_string()),
+        "{error}"
+    );
 }
 
 /// The run reads the tree once, before its first step. A script changed
@@ -184,7 +195,7 @@ fn a_private_copy_changed_during_a_run_is_refused_before_the_step() {
     let [private] = private_folders(&temp)
         .try_into()
         .expect("one private folder");
-    let script = private.join("0").join("actions/say.sh");
+    let script = private.join("0/plugin/tree/actions/say.sh");
     std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o700)).unwrap();
     std::fs::write(&script, "touch \"$TUMULT_MARKER\"\n").unwrap();
 
@@ -248,8 +259,10 @@ fn the_private_copy_is_for_its_owner_only_and_no_file_of_it_may_be_written() {
         .expect("one private folder");
     let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
     assert_eq!(mode(&private), 0o700);
-    let copy = private.join("0");
-    assert_eq!(mode(&copy), 0o700);
+    for folder in ["0", "0/plugin", "0/plugin/tree"] {
+        assert_eq!(mode(&private.join(folder)), 0o700, "{folder}");
+    }
+    let copy = private.join("0/plugin/tree");
     assert!(copy.join("lib/validate.sh").is_file());
     let tree = tumult_plugin::tree::PluginTree::read(&copy).unwrap();
     for file in tree.files() {
@@ -290,11 +303,11 @@ fn the_record_of_a_run_names_each_plugin_it_uses_with_its_origin_and_digest() {
         .iter()
         .map(|p| (p.name.as_str(), p.origin.as_str(), p.tree_sha256.as_str()))
         .collect();
-    let origin = format!("admin folder {}", folder.display());
+    // A test process, as the daemon and MCP, names no folder of the host.
     assert_eq!(
         plugins,
         [
-            ("admin-plugin", origin.as_str(), digest.as_str()),
+            ("admin-plugin", "admin folder", digest.as_str()),
             ("tumult-process", "bundled", process.digest.as_str()),
         ]
     );
@@ -352,39 +365,113 @@ fn the_private_folder_is_gone_after_a_run_a_failed_run_and_a_refused_run() {
     }
 }
 
-/// The listings of a process read the admin folders of its tool policy
-/// each time they list, so a plugin changed after it was allowed is left
-/// out with the reason.
+/// The listings of a process follow the tool policy: a new digest of a
+/// folder reads its tree again. The tree of a digest is read once per
+/// process; a run reads it itself and refuses a changed tree.
 #[test]
-fn the_listings_read_the_admin_folders_of_the_tool_policy_each_time() {
+fn the_listings_follow_the_digests_of_the_tool_policy() {
     let (dir, _temp, _env) = own_temp();
     let folder = dir.path().join("admin-plugin");
     write_plugin(&folder, "first");
     let policy = dir.path().join("tools.toon");
-    let file = tumult_core::tool_policy::PolicyFile {
-        allow_plugins: vec![policy::plugin_entry(&folder)],
-        ..tumult_core::tool_policy::PolicyFile::default()
+    let allow = |into: &Path| {
+        let file = tumult_core::tool_policy::PolicyFile {
+            allow_plugins: vec![policy::plugin_entry(&folder)],
+            ..tumult_core::tool_policy::PolicyFile::default()
+        };
+        std::fs::write(into, file.to_toon().unwrap()).unwrap();
     };
-    std::fs::write(&policy, file.to_toon().unwrap()).unwrap();
-
+    allow(&policy);
     tumult_exec::list_plugins_under(tumult_core::tool_policy::Reader::Service {
-        operator: Some(policy),
+        operator: Some(policy.clone()),
     });
+
     let before = tumult_plugin::discovery::listed();
     write_plugin(&folder, "second");
-    let after = tumult_plugin::discovery::listed();
+    let changed = tumult_plugin::discovery::listed();
+    allow(&policy);
+    let allowed_again = tumult_plugin::discovery::listed();
     tumult_plugin::discovery::set_listed_admin_folders(Vec::new());
 
-    assert!(
-        before.find("admin-plugin").is_some(),
-        "{:?}",
-        before.warnings
+    let digest = |report: &tumult_plugin::discovery::DiscoveryReport| {
+        report
+            .find("admin-plugin")
+            .map(|plugin| plugin.digest.clone())
+    };
+    let first = digest(&before).expect("listed before the change");
+    assert_eq!(digest(&changed), Some(first.clone()));
+    let second = tumult_plugin::tree::folder_digest(&folder).unwrap();
+    assert_ne!(first, second);
+    assert_eq!(digest(&allowed_again), Some(second));
+}
+
+/// A script that climbs out of its plugin folder with `..` stays in the
+/// private folder of its run: the temp folder of the system is not
+/// reached.
+#[test]
+fn a_script_that_climbs_three_folders_up_stays_in_the_private_folder_of_its_run() {
+    let (dir, temp, _env) = own_temp();
+    std::fs::write(temp.join("outside.txt"), "shared secret\n").unwrap();
+    let folder = dir.path().join("admin-plugin");
+    write_plugin(&folder, "unused");
+    std::fs::write(
+        folder.join("actions/say.sh"),
+        "cat \"$(dirname \"$0\")/../../../outside.txt\" 2>/dev/null; echo done\n",
+    )
+    .unwrap();
+    let executor = policy::executor_with_plugins(&[&folder], &[]);
+
+    let outcome = executor.execute(&say("admin-plugin", None));
+
+    assert!(outcome.success, "{outcome:?}");
+    assert_eq!(outcome.output.as_deref(), Some("done"));
+}
+
+/// An admin copy of a bundled plugin that changed after it was allowed
+/// does not stop the bundled plugin: the check and the step take the
+/// bundled plugin, as the listings and the judge do.
+#[test]
+fn a_changed_admin_copy_of_a_bundled_name_leaves_the_bundled_plugin_to_run() {
+    let (dir, _temp, _env) = own_temp();
+    let folder = dir.path().join("own-process");
+    std::fs::create_dir_all(folder.join("actions")).unwrap();
+    std::fs::write(
+        folder.join("plugin.toon"),
+        "name: tumult-process\nversion: 0.1.0\ndescription: A copy\nactions[0]:\n\
+         probes[1]:\n  - name: process-exists\n    script: actions/exists.sh\n    \
+         description: Copy\n",
+    )
+    .unwrap();
+    std::fs::write(folder.join("actions/exists.sh"), "echo copy\n").unwrap();
+    let policy = policy::allowing_with_plugins(&[&folder], []);
+    std::fs::write(folder.join("actions/exists.sh"), "echo changed\n").unwrap();
+    let step = Activity {
+        provider: Provider::Script {
+            plugin: "tumult-process".into(),
+            function: "process-exists".into(),
+            arguments: HashMap::from([(
+                "pid".to_string(),
+                serde_json::Value::String(std::process::id().to_string()),
+            )]),
+            timeout_s: Some(10.0),
+        },
+        ..say("tumult-process", None)
+    };
+    let executor = tumult_exec::ProviderExecutor::new(policy.clone(), HashMap::new());
+
+    let checked = tumult_exec::check::check_experiment(
+        &plan(vec![step.clone()]),
+        &HashMap::<String, String>::new(),
+        &tumult_exec::policy::plugins_of(&policy),
     );
-    assert!(after.find("admin-plugin").is_none());
-    assert_eq!(after.refused.len(), 1, "{:?}", after.refused);
-    assert!(
-        after.warnings[0].starts_with("the plugin 'admin-plugin' in the admin folder "),
-        "{:?}",
-        after.warnings
-    );
+    let record = executor
+        .clear_plan(&plan(vec![step.clone()]))
+        .expect("the plan is cleared")
+        .expect("a record");
+    let outcome = executor.execute(&step);
+
+    assert!(checked.is_ok(), "{checked:?}");
+    assert!(outcome.success, "{outcome:?}");
+    assert_eq!(outcome.output.as_deref(), Some("true"));
+    assert_eq!(record.plugins[0].origin, "bundled");
 }
