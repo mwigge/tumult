@@ -132,11 +132,10 @@ pub struct AllowPluginOptions<'a> {
 pub fn cmd_tools_allow_plugin(folder: &Path, options: &AllowPluginOptions<'_>) -> Result<()> {
     let folder = std::fs::canonicalize(folder)
         .with_context(|| format!("can not find the plugin folder {}", folder.display()))?;
-    // A folder another user could change is never pinned.
-    tumult_plugin::tree::guard_folder(&folder)?;
     let digest = tumult_plugin::tree::folder_digest(&folder)?;
-    // Read again with the checks of a run: a manifest that parses, and the
-    // same tree.
+    // Read again with the checks of a run: a folder no other user could
+    // change, a manifest that parses, and the same tree. Nothing is pinned
+    // before they pass.
     let found = tumult_plugin::discovery::admin_plugin(&folder, &digest)
         .map_err(|refused| anyhow::anyhow!(refused.reason))?;
     let name = found.manifest.name;
