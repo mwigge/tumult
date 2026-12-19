@@ -441,6 +441,9 @@ The CLI reads `/etc/tumult/tools.toon`, else `~/.tumult/tools.toon`.
 |---|---|---|
 | `allow-step` | `--var <KEY=VALUE>`, `--reason <REASON>`, `--policy <POLICY>`, `--store-values-in-clear <KEY>` | Allow one exact process step of an experiment (its program, its arguments and its environment) or one SSH command (its host, user, port, command, key file and host key check), as the run fills them in. A value from the environment or `--var` goes into the file only when `--store-values-in-clear` names it: `config.<key>` for a configuration value of type env, or the name of a var. A secret never goes into the file |
 | `allow-plugin` | `--reason <REASON>`, `--policy <POLICY>` | Allow the script plugin in a folder: write the folder and the digest of its tree. A run takes the plugin only from that folder and only while its tree has that digest. A tree with a link, a device or a FIFO is refused |
+| `allow-env` | `--policy <POLICY>` | Let the runs of a service (the daemon or MCP) read one variable of the host, by its exact name. The value may fill only a step argument or a step env entry. A variable of a service of Tumult is never read |
+| `allow-secret-folder` | `--policy <POLICY>` | Let the runs of a service read the secret files in one folder. A file must be a regular file in that folder, owned by root or the user of the service, that no other user may write, of at most 64 KiB |
+| `allow-step-env` | `--policy <POLICY>` | Pass one variable of the environment of Tumult to every step. PATH, a variable of the loader and a variable of a service of Tumult are never passed |
 
 ```bash
 tumult tools allow-step experiment.toon restart-worker --reason "the worker has no native action"
@@ -470,6 +473,24 @@ file is readable by every user of the machine.
 ```bash
 tumult tools allow-step experiment.toon restart-worker --var region=north --store-values-in-clear config.zone,region
 ```
+
+A run of the daemon or of MCP reads no variable and no secret file of its
+host unless the policy lists it. The CLI reads them as before.
+
+```bash
+tumult tools allow-env SHOP_ZONE --policy /etc/tumult/tools.toon
+tumult tools allow-secret-folder /etc/tumult/secrets --policy /etc/tumult/tools.toon
+tumult tools allow-step-env KUBECONFIG --policy /etc/tumult/tools.toon
+```
+
+Every step starts with a small environment: a fixed `PATH`, `HOME` and
+`TMPDIR` in a folder of its run, `LANG` and `LC_ALL`, the settings of the
+bundled plugins (such as `TUMULT_PUMBA_IMAGE` and `DOCKER_HOST`), the names
+under `step_env`, and the values of the step. The `PATH` holds the folders
+of the system that no other user may write, or the folders the policy file
+lists under `step_path`. The journal names the
+variables and the secret files a run read, and the `step_env` names it
+passed, never a value.
 
 `allow-step` finds the step by its name as the run fills it in. A step whose
 name takes a value from the environment, `--var` or a secret is refused:

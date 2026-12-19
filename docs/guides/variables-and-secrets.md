@@ -53,6 +53,23 @@ editors and `echo` end a file with a newline that is not part of the secret,
 so Tumult drops one `\n` or one `\r\n` at the end, and nothing more. For a
 secret that must end with a newline, end the file with two.
 
+## On the daemon and MCP
+
+A run of the daemon or of the MCP server reads a variable or a secret file of
+its host only when the tool policy of the operator lists it. Without a list
+it reads none, and the run is refused before it starts.
+
+```bash
+tumult tools allow-env CHAOS_DB_HOST --policy /etc/tumult/tools.toon
+tumult tools allow-secret-folder /etc/tumult/secrets --policy /etc/tumult/tools.toon
+```
+
+A secret file must be a regular file in a listed folder, owned by root or
+the user of the service, that no other user may write, of at most 64 KiB.
+Such a value may fill only the value of a step argument or of a step env
+entry, never a title, a name or an id. The variables of the services of
+Tumult are never read. `tumult run` reads your environment as before.
+
 ## Use them
 
 | Write | Gets |
