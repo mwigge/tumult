@@ -797,3 +797,48 @@ fn allow_step_keeps_in_clear_only_the_values_it_is_named() {
     assert!(said.contains("holds a secret"), "{said}");
     assert!(!said.contains(SECRET), "{said}");
 }
+
+/// A new system file is readable by every user: the refusal of a value
+/// from outside says so before the file is made.
+#[test]
+fn allow_step_says_every_user_reads_a_new_system_file() {
+    let lab = Lab::without_admin("ok");
+    let system = lab.path("etc/tools.toon");
+    std::fs::write(
+        lab.path("zone.toon"),
+        one_step("zone", "echo ${config.zone}", &[], SOURCES),
+    )
+    .unwrap();
+
+    let output = lab
+        .command(&[
+            "tools",
+            "allow-step",
+            "zone.toon",
+            "zone",
+            "--policy",
+            system.to_str().unwrap(),
+        ])
+        .env("USER", ADMIN)
+        .env("LAB_ZONE", "zone-value-from-env")
+        .env("LAB_TOKEN", SECRET)
+        .env("TUMULT_TEST_SYSTEM_POLICY", &system)
+        .output()
+        .expect("run tumult");
+
+    let said = fatal_error(&output.stderr);
+    assert!(!output.status.success(), "{said}");
+    assert!(said.contains("every user of this machine"), "{said}");
+    assert!(!system.exists());
+    // Another new file is its owner's only.
+    let own = lab.path("own/tools.toon");
+    let output = allow(
+        &lab,
+        "zone.toon",
+        &one_step("zone", "echo ${config.zone}", &[], SOURCES),
+        "zone",
+        &["--policy", own.to_str().unwrap()],
+    );
+    let said = fatal_error(&output.stderr);
+    assert!(said.contains("only its owner"), "{said}");
+}
