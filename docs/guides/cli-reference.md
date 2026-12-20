@@ -376,8 +376,9 @@ refused.
 action, arguments, target, probe, title) and writes a checked experiment.
 It asks for the arguments the script of the action stops without, and a
 step sets only arguments its script reads. The target names the
-experiment and its probe; it is not a step argument. With `--from` it
-fills a starter template and asks nothing.
+experiment and its probe; it is not a step argument. The probe is a
+`tumult-http` check of a health URL, `http://<target>/health` unless you
+give another. With `--from` it fills a starter template and asks nothing.
 
 | Flag | Default | What it does |
 |---|---|---|
