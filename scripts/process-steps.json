@@ -11,17 +11,17 @@
   "examples": 6,
   "gamedays": 3
  },
- "container start or restart": {
-  "demo": 3,
-  "docs": 1,
-  "gamedays": 1
- },
  "container step that takes any state": {
   "demo": 3,
   "docs": 1,
   "examples": 5,
   "gamedays": 1,
   "templates": 1
+ },
+ "container stop, start or restart (no start or stop function yet)": {
+  "demo": 3,
+  "docs": 3,
+  "gamedays": 1
  },
  "database change": {
   "demo": 3,
@@ -36,9 +36,6 @@
   "examples": 8,
   "gamedays": 7,
   "templates": 2
- },
- "hold of a length a var gives (a var fills a string)": {
-  "proofs+shots": 1
  },
  "hold of a length the proof sets": {
   "proofs+shots": 1

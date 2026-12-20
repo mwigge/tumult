@@ -81,15 +81,18 @@ KEPT = [
         r"helper\}, \"?(health|wait-down)\"?, \"?\$\{orders\}",
     ),
     ("hold of a length the proof sets", r"", r"PROOF_HOLD_S"),
-    ("hold of a length a var gives (a var fills a string)", r"", r"sleep \$\{\w+\}"),
     ("bundled timewarp script (waits for its arguments)", r"", r"tumult-timewarp/"),
     ("HTTP check with a URL the shell builds", r"", r"curl .*\$id\b"),
-    ("container start or restart", r"", r"\bdocker \"?(start|restart)\b"),
     (
         "container step that takes any state",
         r"",
         r"\bdocker (unpause|stop|kill -s SIGCONT) [\w.${}-]+ (2>/dev/null )?\|\| true"
         r"|docker inspect -f",
+    ),
+    (
+        "container stop, start or restart (no start or stop function yet)",
+        r"",
+        r"\bdocker \"?(stop|start|restart)\b",
     ),
 ]
 
@@ -170,7 +173,7 @@ def steps_of(name, text):
     """Each process step of one file: its line, program and arguments."""
     lines = text.split("\n")
     for at, line in enumerate(lines):
-        if not re.match(r'^\s*(- )?type: "?process"?\s*$', line):
+        if not re.match(r'^\s*(- )?type:\s+"?process"?\s*$', line):
             continue
         depth = indent(line)
         first, last = at, at + 1

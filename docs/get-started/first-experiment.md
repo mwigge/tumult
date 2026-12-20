@@ -33,7 +33,7 @@ wizard:
 
 ## Or write it by hand
 
-This file checks a health URL, pauses a dependency, and unpauses it.
+This file checks a health URL, stops a dependency, and starts it again.
 
 ```toon
 title: My service health check
@@ -54,26 +54,22 @@ steady_state_hypothesis:
           timeout_s: 5
 
 method[1]:
-  - name: pause-dependency
+  - name: kill-dependency
     activity_type: action
     provider:
-      type: script
-      plugin: tumult-containers
-      function: pause-container
-      arguments:
-        container_id: my-dependency-container
+      type: process
+      path: sh
+      arguments[2]: "-c", "docker stop my-dependency-container"
       timeout_s: 10.0
     pause_after_s: 5.0
 
 rollbacks[1]:
-  - name: unpause-dependency
+  - name: restart-dependency
     activity_type: action
     provider:
-      type: script
-      plugin: tumult-containers
-      function: unpause-container
-      arguments:
-        container_id: my-dependency-container
+      type: process
+      path: sh
+      arguments[2]: "-c", "docker start my-dependency-container"
       timeout_s: 10.0
 ```
 
@@ -81,8 +77,8 @@ rollbacks[1]:
 |---|---|
 | `steady_state_hypothesis` | The health URL answers 200, before and after. |
 | `tumult-http` | Tumult's own HTTP tool: `expect_status` is the status that passes. |
-| `method` | Pause the dependency, then wait 5 seconds. |
-| `rollbacks` | Unpause the dependency. |
+| `method` | Stop the dependency, then wait 5 seconds. |
+| `rollbacks` | Start the dependency again. |
 
 Arrays carry their length: `probes[1]` has one item.
 
@@ -95,7 +91,7 @@ tumult run my-experiment.toon --rollback-strategy always
 ```
 
 By default the rollbacks run only when the steady state fails. This file
-pauses the dependency, so `--rollback-strategy always` unpauses it after
+stops the dependency, so `--rollback-strategy always` starts it again after
 every run, also a run that passes.
 
 `tumult discover` lists every action and probe you can use.

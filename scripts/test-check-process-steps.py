@@ -15,6 +15,8 @@ _spec = importlib.util.spec_from_file_location("check_process_steps", SCRIPT)
 counter = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(counter)
 
+START = "container stop, start or restart (no start or stop function yet)"
+
 EXPERIMENT = """title: one of each
 method[3]:
   - name: health
@@ -76,8 +78,24 @@ class StepsOfTest(unittest.TestCase):
         found = steps(EXPERIMENT.format(command="sleep 1"))
 
         self.assertEqual(found[0]["group"], "sleep or hold")
-        self.assertEqual(found[1]["group"], "container start or restart")
-        self.assertNotIn("container start or restart", counter.MOVED)
+        self.assertEqual(found[1]["group"], START)
+        self.assertNotIn(START, counter.MOVED)
+
+    def test_a_container_stop_is_kept_as_a_start_is(self):
+        found = steps(EXPERIMENT.format(command="docker stop my-dependency-container"))
+
+        self.assertEqual(found[0]["group"], START)
+
+    def test_a_step_with_more_spaces_after_type_is_counted(self):
+        text = EXPERIMENT.replace(
+            '      type: process\n      path: sh\n      arguments[2]: "-c", "docker',
+            '      type:  process\n      path: sh\n      arguments[2]: "-c", "docker',
+        )
+        text = text.replace("type: process", "type:\tprocess", 1)
+
+        found = steps(text.format(command="sleep 1"))
+
+        self.assertEqual([step["line"] for step in found], [6, 21])
 
     def test_a_lab_path_after_a_lab_value_is_kept(self):
         text = EXPERIMENT.replace(
@@ -142,12 +160,12 @@ class CheckTest(unittest.TestCase):
                 counter.COUNTS = kept
 
     def test_a_tree_within_its_counts_passes(self):
-        held = {"container start or restart": {"examples": 1}, "redis": {"examples": 1}}
+        held = {START: {"examples": 1}, "redis": {"examples": 1}}
 
         self.assertEqual(self.run_check("redis-cli ping", held), 0)
 
     def test_a_tree_with_a_curl_step_fails(self):
-        held = {"container start or restart": {"examples": 1}}
+        held = {START: {"examples": 1}}
 
         self.assertEqual(self.run_check("curl -sf http://x/health", held), 1)
 
