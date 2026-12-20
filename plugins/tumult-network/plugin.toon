@@ -169,7 +169,7 @@ actions[11]:
         pattern: "[0-9a-fA-F.:]+"
         description: "IP address that was partitioned (required)"
 
-probes[3]:
+probes[4]:
   - name: ping-latency
     script: probes/ping-latency.sh
     description: Measure round-trip latency to a host
@@ -196,6 +196,16 @@ probes[3]:
         required: true
         pattern: "[a-zA-Z0-9._:][a-zA-Z0-9._:-]*"
         description: "Hostname to resolve (required)"
+  - name: host-lookup
+    script: probes/host-lookup.sh
+    description: The first address the system resolver gives a host name (getent hosts)
+    programs[3]: awk,dirname,getent
+    arguments[1]:
+      - name: target_host
+        type: text
+        required: true
+        pattern: "[a-zA-Z0-9._:][a-zA-Z0-9._:-]*"
+        description: "Host name to look up (required)"
   - name: dns-latency
     script: probes/dns-latency.sh
     description: Measure DNS resolution time in milliseconds

@@ -3,7 +3,7 @@ version: 0.1.0
 description: Kafka broker chaos actions and consumer/producer probes
 author: tumult
 
-actions[4]:
+actions[5]:
   - name: kill-broker
     script: actions/kill-broker.sh
     description: Kill a Kafka broker process
@@ -88,8 +88,44 @@ actions[4]:
         min: 0
         max: 65535
         description: "Kafka port to target"
+  - name: create-topic
+    script: actions/create-topic.sh
+    description: "Create a topic that a test owns (its name starts with tumult and one of . _ -)"
+    programs[3]: dirname,grep,"kafka-topics|kafka-topics.sh|docker|podman"
+    arguments[6]:
+      - name: container_id
+        type: text
+        pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*"
+        description: "Run the tool inside this container of the Apache Kafka image"
+      - name: kafka_bootstrap
+        type: text
+        default: "localhost:9092"
+        pattern: "[a-zA-Z0-9.,:_][a-zA-Z0-9.,:_-]*"
+        description: "Bootstrap servers"
+      - name: partitions
+        type: integer
+        default: "1"
+        min: 1
+        max: 1000
+        description: "Partitions"
+      - name: replication_factor
+        type: integer
+        default: "1"
+        min: 1
+        max: 10
+        description: "Replication factor"
+      - name: runtime
+        type: choice
+        default: "docker"
+        values[2]: "docker","podman"
+        description: "Container runtime: docker or podman"
+      - name: topic
+        type: text
+        required: true
+        pattern: "tumult[._-][a-zA-Z0-9._-]{1,241}"
+        description: "The topic, such as tumult-orders (required)"
 
-probes[3]:
+probes[5]:
   - name: consumer-lag
     script: probes/consumer-lag.sh
     description: Check consumer group lag
@@ -118,10 +154,73 @@ probes[3]:
   - name: broker-count
     script: probes/broker-count.sh
     description: Count active brokers in the cluster
-    programs[3]: awk,dirname,"kafka-broker-api-versions|kafka-broker-api-versions.sh"
-    arguments[1]:
+    programs[3]: awk,dirname,"kafka-broker-api-versions|kafka-broker-api-versions.sh|docker|podman"
+    arguments[3]:
+      - name: container_id
+        type: text
+        pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*"
+        description: "Run the tool inside this container of the Apache Kafka image"
       - name: kafka_bootstrap
         type: text
         default: "localhost:9092"
         pattern: "[a-zA-Z0-9.,:_][a-zA-Z0-9.,:_-]*"
         description: "Bootstrap servers"
+      - name: runtime
+        type: choice
+        default: "docker"
+        values[2]: "docker","podman"
+        description: "Container runtime: docker or podman"
+  - name: topic-exists
+    script: probes/topic-exists.sh
+    description: "Whether a topic exists: true or false"
+    programs[3]: dirname,grep,"kafka-topics|kafka-topics.sh|docker|podman"
+    arguments[4]:
+      - name: container_id
+        type: text
+        pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*"
+        description: "Run the tool inside this container of the Apache Kafka image"
+      - name: kafka_bootstrap
+        type: text
+        default: "localhost:9092"
+        pattern: "[a-zA-Z0-9.,:_][a-zA-Z0-9.,:_-]*"
+        description: "Bootstrap servers"
+      - name: runtime
+        type: choice
+        default: "docker"
+        values[2]: "docker","podman"
+        description: "Container runtime: docker or podman"
+      - name: topic
+        type: text
+        required: true
+        pattern: "[a-zA-Z0-9._][a-zA-Z0-9._-]{0,248}"
+        description: "The topic (required)"
+  - name: wait-topic
+    script: probes/wait-topic.sh
+    description: Wait until a topic exists, asking once a second
+    programs[4]: dirname,grep,"kafka-topics|kafka-topics.sh|docker|podman",sleep
+    arguments[5]:
+      - name: container_id
+        type: text
+        pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*"
+        description: "Run the tool inside this container of the Apache Kafka image"
+      - name: deadline_s
+        type: integer
+        default: "30"
+        min: 1
+        max: 600
+        description: "How long to wait, in seconds"
+      - name: kafka_bootstrap
+        type: text
+        default: "localhost:9092"
+        pattern: "[a-zA-Z0-9.,:_][a-zA-Z0-9.,:_-]*"
+        description: "Bootstrap servers"
+      - name: runtime
+        type: choice
+        default: "docker"
+        values[2]: "docker","podman"
+        description: "Container runtime: docker or podman"
+      - name: topic
+        type: text
+        required: true
+        pattern: "[a-zA-Z0-9._][a-zA-Z0-9._-]{0,248}"
+        description: "The topic (required)"

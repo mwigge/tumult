@@ -3,17 +3,22 @@ version: 0.1.0
 description: Container chaos actions and probes for Docker and Podman
 author: tumult
 
-actions[6]:
+actions[8]:
   - name: kill-container
     script: actions/kill-container.sh
     description: Kill a running container (SIGKILL)
     programs[2]: dirname,"docker|podman"
-    arguments[3]:
+    arguments[4]:
       - name: container_id
         type: text
         required: true
         pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*"
         description: "Container ID or name (required)"
+      - name: if_not
+        type: choice
+        default: "fail"
+        values[3]: "fail","ok","ok-or-absent"
+        description: "ok: a container that is not running is a success; ok-or-absent: so is a missing container"
       - name: runtime
         type: choice
         default: "docker"
@@ -28,12 +33,17 @@ actions[6]:
     script: actions/stop-container.sh
     description: Gracefully stop a container
     programs[2]: dirname,"docker|podman"
-    arguments[3]:
+    arguments[4]:
       - name: container_id
         type: text
         required: true
         pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*"
         description: "Container ID or name (required)"
+      - name: if_not
+        type: choice
+        default: "fail"
+        values[3]: "fail","ok","ok-or-absent"
+        description: "ok: a stopped container is a success; ok-or-absent: so is a missing container"
       - name: runtime
         type: choice
         default: "docker"
@@ -64,12 +74,17 @@ actions[6]:
     script: actions/unpause-container.sh
     description: Unpause a paused container
     programs[2]: dirname,"docker|podman"
-    arguments[2]:
+    arguments[3]:
       - name: container_id
         type: text
         required: true
         pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*"
         description: "Container ID or name (required)"
+      - name: if_not
+        type: choice
+        default: "fail"
+        values[3]: "fail","ok","ok-or-absent"
+        description: "ok: a running container is a success; ok-or-absent: so is a missing container"
       - name: runtime
         type: choice
         default: "docker"
@@ -122,8 +137,49 @@ actions[6]:
         default: "docker"
         values[2]: "docker","podman"
         description: "Container runtime: docker or podman"
+  - name: start-container
+    script: actions/start-container.sh
+    description: Start a stopped container
+    programs[2]: dirname,"docker|podman"
+    arguments[3]:
+      - name: container_id
+        type: text
+        required: true
+        pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*"
+        description: "Container ID or name (required)"
+      - name: if_not
+        type: choice
+        default: "fail"
+        values[3]: "fail","ok","ok-or-absent"
+        description: "ok: a running container is a success; ok-or-absent: so is a missing container"
+      - name: runtime
+        type: choice
+        default: "docker"
+        values[2]: "docker","podman"
+        description: "Container runtime: docker or podman"
+  - name: restart-container
+    script: actions/restart-container.sh
+    description: Restart a container with a grace period
+    programs[2]: dirname,"docker|podman"
+    arguments[3]:
+      - name: container_id
+        type: text
+        required: true
+        pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*"
+        description: "Container ID or name (required)"
+      - name: runtime
+        type: choice
+        default: "docker"
+        values[2]: "docker","podman"
+        description: "Container runtime: docker or podman"
+      - name: timeout
+        type: integer
+        default: "10"
+        min: 0
+        max: 3600
+        description: "Grace period in seconds"
 
-probes[2]:
+probes[3]:
   - name: container-status
     script: probes/container-status.sh
     description: Check if a container is running
@@ -142,6 +198,21 @@ probes[2]:
   - name: container-health
     script: probes/container-health.sh
     description: Check container health check status
+    programs[2]: dirname,"docker|podman"
+    arguments[2]:
+      - name: container_id
+        type: text
+        required: true
+        pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*"
+        description: "Container ID or name (required)"
+      - name: runtime
+        type: choice
+        default: "docker"
+        values[2]: "docker","podman"
+        description: "Container runtime: docker or podman"
+  - name: container-state
+    script: probes/container-state.sh
+    description: "The state of a container: running, paused, exited and the like, or absent"
     programs[2]: dirname,"docker|podman"
     arguments[2]:
       - name: container_id

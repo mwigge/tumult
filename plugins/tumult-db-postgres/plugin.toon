@@ -3,12 +3,20 @@ version: 0.1.0
 description: PostgreSQL chaos actions and probes
 author: tumult
 
-actions[10]:
+actions[11]:
   - name: kill-connections
     script: actions/kill-connections.sh
     description: Terminate active database connections
-    programs[7]: awk,date,dirname,mktemp,psql,rm,sed
-    arguments[5]:
+    programs[7]: awk,date,dirname,mktemp,"psql|docker|podman",rm,sed
+    arguments[8]:
+      - name: container_id
+        type: text
+        pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*"
+        description: "Reach the server inside this container, in place of pg_host"
+      - name: only_idle
+        type: boolean
+        default: "false"
+        description: "true: end the idle connections only"
       - name: pg_database
         type: text
         required: true
@@ -28,6 +36,11 @@ actions[10]:
         type: text
         default: "postgres"
         pattern: "[a-zA-Z0-9_][a-zA-Z0-9_.@-]*"
+      - name: runtime
+        type: choice
+        default: "docker"
+        values[2]: "docker","podman"
+        description: "Container runtime: docker or podman"
   - name: lock-table
     script: actions/lock-table.sh
     description: Acquire exclusive lock on a table
@@ -333,8 +346,31 @@ actions[10]:
         default: "postgres"
         pattern: "[a-zA-Z0-9_][a-zA-Z0-9_.@-]*"
         description: "PostgreSQL user"
+  - name: restart-if-down
+    script: actions/restart-if-down.sh
+    description: Restart the container of a server that does not answer SELECT 1
+    programs[2]: dirname,"docker|podman"
+    arguments[4]:
+      - name: container_id
+        type: text
+        required: true
+        pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*"
+        description: "The container of the server (required)"
+      - name: pg_database
+        type: text
+        default: "postgres"
+        pattern: "[a-zA-Z_][a-zA-Z0-9_.]*"
+      - name: pg_user
+        type: text
+        default: "postgres"
+        pattern: "[a-zA-Z0-9_][a-zA-Z0-9_.@-]*"
+      - name: runtime
+        type: choice
+        default: "docker"
+        values[2]: "docker","podman"
+        description: "Container runtime: docker or podman"
 
-probes[4]:
+probes[7]:
   - name: connection-count
     script: probes/connection-count.sh
     description: Count active database connections
@@ -439,3 +475,111 @@ probes[4]:
         default: "postgres"
         pattern: "[a-zA-Z0-9_][a-zA-Z0-9_.@-]*"
         description: "PostgreSQL user"
+  - name: ready
+    script: probes/ready.sh
+    description: Whether the server accepts connections, as pg_isready says
+    programs[6]: date,dirname,"pg_isready|docker|podman",mktemp,rm,sed
+    arguments[7]:
+      - name: container_id
+        type: text
+        pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*"
+        description: "Reach the server inside this container, in place of pg_host"
+      - name: pg_database
+        type: text
+        default: "postgres"
+        pattern: "[a-zA-Z_][a-zA-Z0-9_.]*"
+      - name: pg_host
+        type: text
+        default: "localhost"
+        pattern: "[a-zA-Z0-9._:][a-zA-Z0-9._:-]*"
+      - name: pg_password
+        type: text
+      - name: pg_port
+        type: integer
+        default: "5432"
+        min: 1
+        max: 65535
+      - name: pg_user
+        type: text
+        default: "postgres"
+        pattern: "[a-zA-Z0-9_][a-zA-Z0-9_.@-]*"
+      - name: runtime
+        type: choice
+        default: "docker"
+        values[2]: "docker","podman"
+        description: "Container runtime: docker or podman"
+  - name: server-version
+    script: probes/server-version.sh
+    description: The version of the server, as SELECT version() gives it
+    programs[6]: date,dirname,mktemp,"psql|docker|podman",rm,sed
+    arguments[7]:
+      - name: container_id
+        type: text
+        pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*"
+        description: "Reach the server inside this container, in place of pg_host"
+      - name: pg_database
+        type: text
+        default: "postgres"
+        pattern: "[a-zA-Z_][a-zA-Z0-9_.]*"
+      - name: pg_host
+        type: text
+        default: "localhost"
+        pattern: "[a-zA-Z0-9._:][a-zA-Z0-9._:-]*"
+      - name: pg_password
+        type: text
+      - name: pg_port
+        type: integer
+        default: "5432"
+        min: 1
+        max: 65535
+      - name: pg_user
+        type: text
+        default: "postgres"
+        pattern: "[a-zA-Z0-9_][a-zA-Z0-9_.@-]*"
+      - name: runtime
+        type: choice
+        default: "docker"
+        values[2]: "docker","podman"
+        description: "Container runtime: docker or podman"
+  - name: query-scalar
+    script: probes/query-scalar.sh
+    description: "The answer to a named read-only question: select-one, connection-count, in-recovery or row-count"
+    programs[6]: date,dirname,mktemp,"psql|docker|podman",rm,sed
+    arguments[9]:
+      - name: container_id
+        type: text
+        pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*"
+        description: "Reach the server inside this container, in place of pg_host"
+      - name: pg_database
+        type: text
+        default: "postgres"
+        pattern: "[a-zA-Z_][a-zA-Z0-9_.]*"
+      - name: pg_host
+        type: text
+        default: "localhost"
+        pattern: "[a-zA-Z0-9._:][a-zA-Z0-9._:-]*"
+      - name: pg_password
+        type: text
+      - name: pg_port
+        type: integer
+        default: "5432"
+        min: 1
+        max: 65535
+      - name: pg_table
+        type: text
+        pattern: "[a-zA-Z_][a-zA-Z0-9_.]*"
+        description: "The table of row-count: a name, or schema.name"
+      - name: pg_user
+        type: text
+        default: "postgres"
+        pattern: "[a-zA-Z0-9_][a-zA-Z0-9_.@-]*"
+      - name: question
+        type: choice
+        required: true
+        values[4]: "select-one","connection-count","in-recovery","row-count"
+        description: "The question (required)"
+      - name: runtime
+        type: choice
+        default: "docker"
+        values[2]: "docker","podman"
+        description: "Container runtime: docker or podman"
