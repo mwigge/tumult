@@ -11,6 +11,7 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 . "${SCRIPT_DIR}/../lib/rehearsal.sh"
 . "${SCRIPT_DIR}/../lib/worker.sh"
 
+AREA="${TUMULT_AREA:-}"
 rehearsal_area
 SECONDS_FROZEN="${TUMULT_SECONDS:-}"
 validate_integer "TUMULT_SECONDS" "${SECONDS_FROZEN}"

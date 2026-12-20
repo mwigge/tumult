@@ -10,6 +10,7 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 . "${SCRIPT_DIR}/../lib/control.sh"
 . "${SCRIPT_DIR}/../lib/worker.sh"
 
+AREA="${TUMULT_AREA:-}"
 rehearsal_area
 rehearsal_acts_now || exit 0
 if rehearsal_worker; then

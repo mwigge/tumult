@@ -13,9 +13,9 @@ rehearsal_fail() {
     exit 1
 }
 
-# Set AREA_DIR to the folder of the area TUMULT_AREA names.
+# Set AREA_DIR to the folder of the area AREA names. Each script sets AREA
+# from TUMULT_AREA itself, so a reader of the script sees the argument.
 rehearsal_area() {
-    AREA="${TUMULT_AREA:-}"
     case "${AREA}" in
         ''|[!a-z]*|*[!a-z0-9-]*)
             rehearsal_fail "TUMULT_AREA must be a name: a lower-case letter, then letters, digits and '-'"

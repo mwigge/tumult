@@ -10,6 +10,7 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 . "${SCRIPT_DIR}/../lib/rehearsal.sh"
 . "${SCRIPT_DIR}/../lib/worker.sh"
 
+AREA="${TUMULT_AREA:-}"
 rehearsal_area
 SIGNAL="${TUMULT_SIGNAL:-term}"
 validate_enum "TUMULT_SIGNAL" "${SIGNAL}" "term kill"

@@ -8,6 +8,7 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 . "${SCRIPT_DIR}/../lib/rehearsal.sh"
 . "${SCRIPT_DIR}/../lib/control.sh"
 
+AREA="${TUMULT_AREA:-}"
 rehearsal_area
 rehearsal_acts_now || exit 0
 FROM="${TUMULT_FROM:-}"

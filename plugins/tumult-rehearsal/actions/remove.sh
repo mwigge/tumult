@@ -9,6 +9,7 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 . "${SCRIPT_DIR}/../../lib/validate.sh"
 . "${SCRIPT_DIR}/../lib/rehearsal.sh"
 
+AREA="${TUMULT_AREA:-}"
 rehearsal_area
 NAME="${TUMULT_NAME:-}"
 FAIL_AFTER="${TUMULT_FAIL_AFTER:-false}"
