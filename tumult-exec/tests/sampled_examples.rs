@@ -7,9 +7,10 @@
 //! run must end as the expectations file of its set says.
 //!
 //! Each test renames what its experiment touches: the target of the process
-//! kill example gets a command line of its own, and the scratch area of a
-//! Kronika experiment moves into a temp dir. So a test never ends a process
-//! that it did not start, and writes only in its own temp dir. The process
+//! kill example gets a command line of its own. A Kronika experiment works
+//! only in the folder of its run, so it runs as it ships. So a test never
+//! ends a process that it did not start, and writes only in a folder of
+//! its own. The process
 //! kill example starts its target with `setsid`, so these tests run on Linux
 //! only.
 #![cfg(target_os = "linux")]
@@ -39,8 +40,6 @@ const JOBS_SLO_FILE: &str = "demo/kronika/slos/jobs-availability.json";
 
 /// The command line of the target of the process kill example.
 const SHIPPED_TARGET: &str = "sleep 300";
-/// The scratch area of the Kronika experiments.
-const KRONIKA_SCRATCH: &str = "/tmp/kd-demo";
 /// The step of the process kill example that ends the target.
 const KILL_STEP: &str = "kill-process";
 /// How long the late target lives after the kill returns.
@@ -340,9 +339,7 @@ fn the_process_kill_example_completes_when_the_target_ends_after_the_kill() {
 
 #[test]
 fn the_batch_pool_experiment_completes_when_a_sample_runs_between_its_steps() {
-    let scratch = tempfile::TempDir::new().expect("temp dir");
-    let moved = scratch.path().display().to_string();
-    let experiment = shipped(BATCH_POOL, &[(KRONIKA_SCRATCH, &moved)]);
+    let experiment = shipped(BATCH_POOL, &[]);
     let scheduled = Arc::new(Scheduled::new(&experiment, Schedule::SampleBetweenSteps));
 
     let journal = run(&experiment, &scheduled);
@@ -370,12 +367,10 @@ fn verdicts(journal: &Journal) -> Vec<(String, NfrState)> {
         .collect()
 }
 
-/// Run the SLO example with its SLO at `sampling`, its scratch area in a
-/// temp dir, as tumult-mcp runs it: the provider runs every step.
+/// Run the SLO example with its SLO at `sampling`, as tumult-mcp runs it:
+/// the provider runs every step, in the folder of the run.
 fn run_the_jobs_slo_example(sampling: &SamplingConfig) -> Journal {
-    let scratch = tempfile::TempDir::new().expect("temp dir");
-    let moved = scratch.path().display().to_string();
-    let experiment = shipped(JOBS_SLO, &[(KRONIKA_SCRATCH, &moved)]);
+    let experiment = shipped(JOBS_SLO, &[]);
     let executor: Arc<dyn ActivityExecutor> = Arc::new(policy::experiment_executor(&experiment));
     let mut controls = ControlRegistry::new();
     for control in &experiment.controls {
