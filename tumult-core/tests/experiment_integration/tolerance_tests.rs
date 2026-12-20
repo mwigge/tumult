@@ -39,7 +39,8 @@ fn regex_tolerance_in_hypothesis() {
     );
     let controls = Arc::new(ControlRegistry::new());
 
-    let journal = run_experiment(&exp, &plugin, &controls, &RunConfig::default()).unwrap();
+    let journal =
+        run_experiment(&exp, &plugin, &controls, &RunConfig::without_policy_file()).unwrap();
 
     assert_eq!(journal.status, ExperimentStatus::Completed);
     assert!(journal.steady_state_before.as_ref().unwrap().met);
@@ -65,7 +66,8 @@ fn multiple_hypothesis_probes_all_must_pass() {
     let plugin: Arc<dyn ActivityExecutor> = Arc::new(MockPlugin::new().default_output("200"));
     let controls = Arc::new(ControlRegistry::new());
 
-    let journal = run_experiment(&exp, &plugin, &controls, &RunConfig::default()).unwrap();
+    let journal =
+        run_experiment(&exp, &plugin, &controls, &RunConfig::without_policy_file()).unwrap();
     assert_eq!(journal.status, ExperimentStatus::Completed);
 }
 
@@ -88,6 +90,7 @@ fn one_failing_hypothesis_probe_causes_abort() {
     );
     let controls = Arc::new(ControlRegistry::new());
 
-    let journal = run_experiment(&exp, &plugin, &controls, &RunConfig::default()).unwrap();
+    let journal =
+        run_experiment(&exp, &plugin, &controls, &RunConfig::without_policy_file()).unwrap();
     assert_eq!(journal.status, ExperimentStatus::Aborted);
 }

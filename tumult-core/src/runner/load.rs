@@ -20,6 +20,7 @@ use opentelemetry::KeyValue;
 pub(super) fn executor_for(
     load: &LoadConfig,
     config: &RunConfig,
+    steps: Option<&dyn super::ActivityExecutor>,
 ) -> Result<std::sync::Arc<dyn LoadExecutor>, RunnerError> {
     if let Some(executor) = &config.load_executor {
         return Ok(executor.clone());
@@ -32,6 +33,10 @@ pub(super) fn executor_for(
     let checked = ScriptChecked {
         adapter,
         policy: config.tool_policy.clone(),
+        places: steps.map_or_else(
+            crate::tool_policy::LoadPlaces::of_this_process,
+            super::ActivityExecutor::load_places,
+        ),
     };
     checked
         .script_of(load)
@@ -44,12 +49,12 @@ pub(super) fn executor_for(
 struct ScriptChecked {
     adapter: std::sync::Arc<dyn LoadExecutor>,
     policy: std::sync::Arc<crate::tool_policy::ToolPolicy>,
+    places: crate::tool_policy::LoadPlaces,
 }
 
 impl ScriptChecked {
     fn script_of(&self, load: &LoadConfig) -> Result<std::path::PathBuf, String> {
-        let places = crate::tool_policy::LoadPlaces::of_this_process();
-        self.policy.load_script(&load.script, &places)
+        self.policy.load_script(&load.script, &self.places)
     }
 }
 

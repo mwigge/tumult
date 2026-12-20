@@ -95,7 +95,7 @@ fn controls_emit_rollback_events_when_rollbacks_execute() {
         cancellation_token: None,
         parent_context: None,
         load_executor: None,
-        ..RunConfig::default()
+        ..RunConfig::without_policy_file()
     };
 
     run_experiment(&exp, &executor, &controls, &config).unwrap();
@@ -119,7 +119,7 @@ fn full_lifecycle_event_order() {
         cancellation_token: None,
         parent_context: None,
         load_executor: None,
-        ..RunConfig::default()
+        ..RunConfig::without_policy_file()
     };
 
     run_experiment(&exp, &executor, &controls, &config).unwrap();
@@ -177,7 +177,7 @@ fn controls_hear_after_experiment_when_the_load_does_not_start() {
     controls.register(Box::new(recorder));
     let config = RunConfig {
         load_executor: Some(Arc::new(super::load_tests::NoStart)),
-        ..RunConfig::default()
+        ..RunConfig::without_policy_file()
     };
 
     let run = run_experiment(&exp, &executor, &Arc::new(controls), &config);

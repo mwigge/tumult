@@ -384,7 +384,7 @@ fn the_private_folder_is_gone_after_a_run_a_failed_run_and_a_refused_run() {
             &plan(steps),
             &executor,
             &Arc::new(ControlRegistry::new()),
-            &RunConfig::default(),
+            &RunConfig::without_policy_file(),
         );
         drop(executor);
 
@@ -528,7 +528,7 @@ fn a_copy_broken_during_a_run_is_named_without_its_path_in_the_journal() {
         &plan(vec![say("admin-plugin", None), say("admin-plugin", None)]),
         &executor,
         &Arc::new(ControlRegistry::new()),
-        &RunConfig::default(),
+        &RunConfig::without_policy_file(),
     )
     .expect("the run ends");
     drop(executor);

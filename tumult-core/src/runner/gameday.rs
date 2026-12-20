@@ -212,10 +212,15 @@ pub fn run_gameday_with_wiring(
         });
     }
 
+    // The shared load finds its k6 script where the executor of the first
+    // experiment looks.
+    let first = experiments
+        .first()
+        .map(|experiment| wiring(0, experiment).executor);
     let load_executor = gameday
         .load
         .as_ref()
-        .map(|declared| load::executor_for(declared, config))
+        .map(|declared| load::executor_for(declared, config, first.as_deref()))
         .transpose()?;
 
     let gameday_id = uuid::Uuid::new_v4().to_string();

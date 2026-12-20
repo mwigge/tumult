@@ -438,6 +438,20 @@ impl ActivityExecutor for ProviderExecutor {
         self.dispatch_with(activity, None, Some(identity))
     }
 
+    fn tool_policy(&self) -> Arc<ToolPolicy> {
+        self.policy.clone()
+    }
+
+    /// The places of this process, and the bundled k6 scripts in the
+    /// private copy of the load plugin for this run.
+    fn load_places(&self) -> tumult_core::tool_policy::LoadPlaces {
+        let mut places = tumult_core::tool_policy::LoadPlaces::of_this_process();
+        if let Some(root) = script::bundled_load_root(self.plugins(), &self.copies) {
+            places.bundled.push(root);
+        }
+        places
+    }
+
     /// The verdict on the plan, then the private copy of each script
     /// plugin it uses, written before the first step from the bytes that
     /// were checked. The record names the policy file and each plugin.

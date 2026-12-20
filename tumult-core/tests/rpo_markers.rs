@@ -146,7 +146,7 @@ fn run(lab: &Path, experiment: &Experiment, window_s: f64) -> Journal {
         experiment,
         &executor,
         &Arc::new(ControlRegistry::new()),
-        &RunConfig::default(),
+        &RunConfig::without_policy_file(),
         &sampling,
     )
     .expect("the run")

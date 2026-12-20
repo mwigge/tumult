@@ -215,6 +215,30 @@ const LOAD_PLUGIN: &str = "tumult-loadtest";
 /// The argument that names the load script.
 const LOAD_SCRIPT: &str = "k6_script";
 
+/// The folder of the private copy of the bundled load plugin, where its
+/// k6 scripts are, made for the run if it is not yet. `None` when the
+/// plugin is not bundled here or the copy can not be made; the second is
+/// logged.
+pub(crate) fn bundled_load_root(
+    plugins: &DiscoveryReport,
+    copies: &crate::copies::RunCopies,
+) -> Option<std::path::PathBuf> {
+    let plugin = plugins
+        .find(LOAD_PLUGIN)
+        .filter(|plugin| plugin.origin == PluginOrigin::Bundled)?;
+    copies
+        .root_of(plugin)
+        .map_err(|reason| {
+            tracing::error!(
+                name: "load.bundled_scripts",
+                target: tumult_core::tool_policy::SERVICE_ONLY,
+                { reason = %reason },
+                "the bundled k6 scripts could not be copied for the run"
+            );
+        })
+        .ok()
+}
+
 /// Give the `k6_script` of a step of the bundled load plugin as the full
 /// path the rule of the tool policy takes
 /// ([`ToolPolicy::load_script`]), the rule of the `load:` block. The files

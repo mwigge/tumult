@@ -24,7 +24,7 @@ use tumult_exec::ProviderExecutor;
 let experiment = parse_experiment(&std::fs::read_to_string("experiment.toon")?)?;
 let executor: Arc<dyn ActivityExecutor> = Arc::new(ProviderExecutor::new());
 let controls = Arc::new(ControlRegistry::new());
-let journal = run_experiment(&experiment, &executor, &controls, &RunConfig::default())?;
+let journal = run_experiment(&experiment, &executor, &controls, &RunConfig::without_policy_file())?;
 ```
 
 The order of a run is in [Execution flow](../docs/guides/execution-flow.md).

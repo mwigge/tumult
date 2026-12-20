@@ -117,7 +117,7 @@ fn report_of(title: &str, fault: &str) -> (Journal, ReportDoc) {
             &experiment,
             &executor,
             &Arc::new(ControlRegistry::new()),
-            &RunConfig::default(),
+            &RunConfig::without_policy_file(),
             &sampling,
         )
         .expect("run")

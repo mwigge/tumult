@@ -192,7 +192,7 @@ fn a_completed_run_says_completed_and_met_with_status_ok() {
     let (journal, root) = run(
         &with_hypothesis("completed"),
         Target::answers("ok", "ok"),
-        &RunConfig::default(),
+        &RunConfig::without_policy_file(),
     );
 
     assert_eq!(journal.status, ExperimentStatus::Completed);
@@ -206,7 +206,7 @@ fn a_deviated_run_says_deviated_and_not_met_with_status_error() {
     let (journal, root) = run(
         &with_hypothesis("deviated"),
         Target::answers("ok", "down"),
-        &RunConfig::default(),
+        &RunConfig::without_policy_file(),
     );
 
     assert_eq!(journal.status, ExperimentStatus::Deviated);
@@ -220,7 +220,7 @@ fn an_aborted_run_says_aborted_and_not_met_with_status_error() {
     let (journal, root) = run(
         &with_hypothesis("aborted"),
         Target::answers("down", "down"),
-        &RunConfig::default(),
+        &RunConfig::without_policy_file(),
     );
 
     assert_eq!(journal.status, ExperimentStatus::Aborted);
@@ -234,7 +234,7 @@ fn an_interrupted_run_says_interrupted_and_gives_no_verdict_on_the_hypothesis() 
     let token = CancellationToken::new();
     let config = RunConfig {
         cancellation_token: Some(token.clone()),
-        ..RunConfig::default()
+        ..RunConfig::without_policy_file()
     };
     let target = Target {
         cancel: Some(token),
@@ -254,7 +254,7 @@ fn a_run_without_a_hypothesis_gives_no_verdict_on_it_and_no_recovery_time() {
     let (journal, root) = run(
         &one_action("no hypothesis"),
         Target::answers("ok", "ok"),
-        &RunConfig::default(),
+        &RunConfig::without_policy_file(),
     );
 
     assert_eq!(journal.status, ExperimentStatus::Completed);
@@ -270,7 +270,11 @@ fn the_recovery_time_is_the_one_the_journal_measured() {
         ..Target::answers("ok", "ok")
     };
 
-    let (journal, root) = run(&with_hypothesis("recovered"), target, &RunConfig::default());
+    let (journal, root) = run(
+        &with_hypothesis("recovered"),
+        target,
+        &RunConfig::without_policy_file(),
+    );
 
     let measured = journal.recovery_time_s();
     assert!(measured.is_some(), "the target was down, then back");
@@ -282,7 +286,7 @@ fn a_run_that_did_not_see_recovery_has_no_recovery_time() {
     let (journal, root) = run(
         &with_hypothesis("never back"),
         Target::answers("ok", "down"),
-        &RunConfig::default(),
+        &RunConfig::without_policy_file(),
     );
 
     assert_eq!(journal.recovery_time_s(), None);
@@ -299,7 +303,7 @@ fn the_declared_blast_radius_is_on_the_root_span() {
     let (_, root) = run(
         &experiment,
         Target::answers("ok", "ok"),
-        &RunConfig::default(),
+        &RunConfig::without_policy_file(),
     );
 
     assert_eq!(
@@ -313,7 +317,7 @@ fn a_run_that_declares_no_blast_radius_has_none_on_the_root_span() {
     let (_, root) = run(
         &one_action("no blast radius"),
         Target::answers("ok", "ok"),
-        &RunConfig::default(),
+        &RunConfig::without_policy_file(),
     );
 
     assert_eq!(text(&root, BLAST_RADIUS), None);
@@ -330,7 +334,7 @@ fn a_run_whose_method_failed_measures_no_recovery() {
         ..Target::answers("ok", "ok")
     };
 
-    let (journal, root) = run(&experiment, target, &RunConfig::default());
+    let (journal, root) = run(&experiment, target, &RunConfig::without_policy_file());
 
     assert_eq!(journal.status, ExperimentStatus::Failed);
     assert_eq!(journal.recovery_time_s(), None);
@@ -352,7 +356,7 @@ fn a_run_that_never_recovered_breaches_its_rto_with_the_time_it_watched() {
     let (journal, root) = run(
         &experiment,
         Target::answers("ok", "down"),
-        &RunConfig::default(),
+        &RunConfig::without_policy_file(),
     );
 
     assert_eq!(journal.status, ExperimentStatus::Deviated);
@@ -394,7 +398,7 @@ fn a_run_whose_method_failed_and_never_recovered_measures_no_recovery() {
         ..Target::answers("ok", "down")
     };
 
-    let (journal, _) = run(&experiment, target, &RunConfig::default());
+    let (journal, _) = run(&experiment, target, &RunConfig::without_policy_file());
 
     assert_eq!(journal.status, ExperimentStatus::Failed);
     let objectives = journal.objectives.expect("the run has a recovery target");
@@ -419,7 +423,11 @@ fn a_run_that_recovered_says_its_rto_its_verdict_and_that_it_recovered() {
         ..Target::answers("ok", "ok")
     };
 
-    let (journal, root) = run(&with_rto("recovered", 30.0), target, &RunConfig::default());
+    let (journal, root) = run(
+        &with_rto("recovered", 30.0),
+        target,
+        &RunConfig::without_policy_file(),
+    );
 
     assert!(journal.recovery_time_s().is_some(), "{journal:?}");
     assert_eq!(seconds(&root, RTO_TARGET_S), Some(30.0));
@@ -436,7 +444,7 @@ fn a_run_that_never_recovered_says_its_rto_breached_and_that_it_did_not_recover(
     let (journal, root) = run(
         &with_rto("never back", 30.0),
         Target::answers("ok", "down"),
-        &RunConfig::default(),
+        &RunConfig::without_policy_file(),
     );
 
     assert_eq!(journal.status, ExperimentStatus::Deviated);
@@ -470,7 +478,7 @@ fn the_rto_facts_come_from_the_verdict_on_the_rto_target_and_not_from_another_rt
     let (journal, root) = run(
         &experiment,
         Target::answers("ok", "down"),
-        &RunConfig::default(),
+        &RunConfig::without_policy_file(),
     );
 
     let verdicts = &journal.objectives.as_ref().expect("objectives").verdicts;
@@ -485,7 +493,7 @@ fn a_run_that_saw_no_outage_says_so_and_nothing_of_a_recovery() {
     let (journal, root) = run(
         &with_rto("no outage", 30.0),
         Target::answers("ok", "ok"),
-        &RunConfig::default(),
+        &RunConfig::without_policy_file(),
     );
 
     assert_eq!(journal.status, ExperimentStatus::Completed);
@@ -528,7 +536,7 @@ fn a_run_with_an_rpo_says_its_target_the_data_it_lost_and_its_verdict() {
     let (journal, root) = run(
         &with_rpo("lost data", 1.0),
         Target::answers("0", "2.5"),
-        &RunConfig::default(),
+        &RunConfig::without_policy_file(),
     );
 
     let objectives = journal.objectives.as_ref().expect("an rpo target");
@@ -546,7 +554,7 @@ fn a_run_without_a_hypothesis_or_a_target_has_none_of_the_dr_facts() {
     let (_, root) = run(
         &one_action("plain"),
         Target::answers("ok", "ok"),
-        &RunConfig::default(),
+        &RunConfig::without_policy_file(),
     );
 
     for key in DR_FACTS {
@@ -571,7 +579,7 @@ fn under_missing_oha(title: &str) -> (Experiment, RunConfig) {
         load_executor: Some(Arc::new(
             tumult_core::runner::oha::OhaLoadExecutor::default(),
         )),
-        ..RunConfig::default()
+        ..RunConfig::without_policy_file()
     };
     (experiment, config)
 }

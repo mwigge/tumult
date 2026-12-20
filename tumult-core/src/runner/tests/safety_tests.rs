@@ -128,7 +128,7 @@ fn cancellation_blocks_background_gate_waiters() {
         &Arc::new(ControlRegistry::new()),
         &RunConfig {
             cancellation_token: Some(token),
-            ..RunConfig::default()
+            ..RunConfig::without_policy_file()
         },
     )
     .unwrap();
@@ -173,7 +173,7 @@ fn cancellation_during_post_phase_interrupts_and_rolls_back() {
         &Arc::new(ControlRegistry::new()),
         &RunConfig {
             cancellation_token: Some(token),
-            ..RunConfig::default()
+            ..RunConfig::without_policy_file()
         },
         &fast_sampling(),
     )
@@ -207,7 +207,7 @@ fn baseline_only_runs_probes_without_controls_faults_load_or_rollbacks() {
         &RunConfig {
             baseline_mode: BaselineMode::Only,
             rollback_strategy: RollbackStrategy::Always,
-            ..RunConfig::default()
+            ..RunConfig::without_policy_file()
         },
     )
     .unwrap();
@@ -232,7 +232,7 @@ fn baseline_only_requires_probes() {
         &Arc::new(ControlRegistry::new()),
         &RunConfig {
             baseline_mode: BaselineMode::Only,
-            ..RunConfig::default()
+            ..RunConfig::without_policy_file()
         }
     )
     .is_err());
@@ -256,7 +256,7 @@ fn a_declared_load_whose_tool_has_no_adapter_fails_before_faults() {
         &exp,
         &executor,
         &Arc::new(ControlRegistry::new()),
-        &RunConfig::default(),
+        &RunConfig::without_policy_file(),
     );
     assert!(
         matches!(&run, Err(RunnerError::LoadStart(reason)) if reason.contains("jmeter")),
@@ -290,7 +290,7 @@ fn cancellation_from_before_activity_control_prevents_dispatch() {
         &Arc::new(controls),
         &RunConfig {
             cancellation_token: Some(token),
-            ..RunConfig::default()
+            ..RunConfig::without_policy_file()
         },
     )
     .unwrap();

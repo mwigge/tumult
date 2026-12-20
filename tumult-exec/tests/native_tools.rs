@@ -96,7 +96,7 @@ async fn hold_stops_at_once_when_the_run_is_stopped() {
     });
     let config = RunConfig {
         cancellation_token: Some(token),
-        ..RunConfig::default()
+        ..RunConfig::without_policy_file()
     };
     let executor: Arc<dyn ActivityExecutor> = Arc::new(executor(service()));
     let started = Instant::now();

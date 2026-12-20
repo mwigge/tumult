@@ -75,6 +75,14 @@ impl ActivityExecutor for ProcessExecutor {
     > {
         self.inner.clear_plan(experiment)
     }
+
+    fn tool_policy(&self) -> std::sync::Arc<tumult_core::tool_policy::ToolPolicy> {
+        self.inner.tool_policy()
+    }
+
+    fn load_places(&self) -> tumult_core::tool_policy::LoadPlaces {
+        self.inner.load_places()
+    }
 }
 
 #[cfg(test)]

@@ -175,7 +175,7 @@ fn run(experiment: &Experiment, lab: InLab, sampling: &SamplingConfig) -> Journa
         experiment,
         &executor,
         &Arc::new(ControlRegistry::new()),
-        &RunConfig::default(),
+        &RunConfig::without_policy_file(),
         sampling,
     )
     .expect("run")

@@ -90,7 +90,7 @@ fn load_result_populated_when_load_executor_present() {
 
     let config = RunConfig {
         load_executor: Some(Arc::new(mock_load)),
-        ..RunConfig::default()
+        ..RunConfig::without_policy_file()
     };
 
     let journal = run_experiment(&exp, &executor, &controls, &config).unwrap();
@@ -132,7 +132,7 @@ fn load_not_started_when_hypothesis_fails() {
 
     let config = RunConfig {
         load_executor: Some(Arc::new(mock_load)),
-        ..RunConfig::default()
+        ..RunConfig::without_policy_file()
     };
 
     let journal = run_experiment(&exp, &executor, &controls, &config).unwrap();
@@ -220,7 +220,7 @@ fn run_with_load(outcome: Result<LoadResult, String>) -> (Journal, Vec<String>) 
     let (load, events) = ScriptedLoad::answering(outcome);
     let config = RunConfig {
         load_executor: Some(Arc::new(load)),
-        ..RunConfig::default()
+        ..RunConfig::without_policy_file()
     };
     let journal = run_experiment(&exp, &executor, &controls, &config).unwrap();
     let events = events.lock().expect("lock").clone();
@@ -303,7 +303,7 @@ fn probe_only_run(outcome: Result<LoadResult, String>) -> (Journal, bool) {
     let (load, _) = ScriptedLoad::answering(outcome);
     let config = RunConfig {
         load_executor: Some(Arc::new(load)),
-        ..RunConfig::default()
+        ..RunConfig::without_policy_file()
     };
     let journal =
         run_experiment(&exp, &executor, &Arc::new(ControlRegistry::new()), &config).unwrap();
@@ -447,7 +447,7 @@ fn an_interrupted_method_aborts_the_load_before_the_rollbacks() {
     let config = RunConfig {
         cancellation_token: Some(token),
         load_executor: Some(Arc::new(load)),
-        ..RunConfig::default()
+        ..RunConfig::without_policy_file()
     };
 
     let journal =
@@ -508,7 +508,7 @@ fn a_declared_load_runs_with_the_adapter_of_its_tool() {
         &exp,
         &executor,
         &Arc::new(ControlRegistry::new()),
-        &RunConfig::default(),
+        &RunConfig::without_policy_file(),
     );
 
     let journal = run.expect("the run has a load executor");
@@ -535,7 +535,7 @@ fn on_a_service_a_load_script_outside_the_listed_folders_is_refused_before_k6_st
     });
     let config = RunConfig {
         tool_policy: Arc::new(crate::tool_policy::ToolPolicy::without_file()),
-        ..RunConfig::default()
+        ..RunConfig::without_policy_file()
     };
 
     let executor: Arc<dyn ActivityExecutor> = Arc::new(MockExecutor::always_succeed());
@@ -594,7 +594,7 @@ fn k6_gets_the_full_path_of_the_script_the_policy_took() {
         crate::tool_policy::ToolPolicy::without_file().on_seat(crate::tool_policy::Seat::Cli);
     let config = RunConfig {
         tool_policy: Arc::new(policy),
-        ..RunConfig::default()
+        ..RunConfig::without_policy_file()
     };
     let executor: Arc<dyn ActivityExecutor> = Arc::new(MockExecutor::always_succeed());
 
