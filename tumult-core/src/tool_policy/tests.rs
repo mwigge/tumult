@@ -2111,6 +2111,9 @@ fn a_write_whose_path_steps_up_a_folder_is_refused() {
         workspace.join("missing/../examples/k6/new.js"),
         workspace.join("examples/../examples/k6/new.js"),
         workspace.join("missing/../other.js"),
+        // Any `..` is refused, also one that leads to a place outside the
+        // kept folders.
+        workspace.join("examples/../new.js"),
     ] {
         assert!(
             !policy.may_write(&written, Written::File),
