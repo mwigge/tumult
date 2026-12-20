@@ -679,11 +679,12 @@ def test_an_after_hook_that_fails_fails_the_run_and_says_which(
     )
 
 
-def test_after_hooks_that_fail_leave_the_database_alone_and_say_to_reset(
+def test_after_hooks_that_fail_keep_their_reason_when_the_database_cannot_be_checked(
     tmp_path, pair, orders_app, fake_tumult, pg_tools
 ):
     # The hooks of a switch lesson could not put the pair back, so the
-    # primary may be down: the lab does not take that for a lost database.
+    # primary may be down: the lab cannot tell a lost database, and says
+    # to reset, not that the database is lost.
     path = lessons_with_hooks(
         tmp_path,
         [],
@@ -701,10 +702,45 @@ def test_after_hooks_that_fail_leave_the_database_alone_and_say_to_reset(
     assert run["explanation"] == (
         "After the run, lab-pg-primary answered /start with HTTP 500. " + RESET_HINT
     )
-    assert (pg_tools / "tools.log").read_text() == ""
+    log = (pg_tools / "tools.log").read_text()
+    assert log.startswith("psql -h lab-pg-primary -U postgres -w -d orders ")
+    assert "restore" not in log
     messages = [event["message"] for event in run["events"]]
     assert "After the run: lab-pg-standby answered /stop with HTTP 200." in messages
-    assert not [message for message in messages if "orders database" in message]
+    assert not [m for m in messages if "orders database" in m]
+    assert (
+        "After the run: The lab cannot reach lab-pg-primary to check the database "
+        "orders: psql: error: connection to server failed: Connection refused"
+    ) in messages
+
+
+def test_after_hooks_that_fail_still_restore_a_database_the_run_lost(
+    tmp_path, pair, orders_app, fake_tumult, pg_tools
+):
+    # The gap the rollback of the experiment closed before: the run lost the
+    # database and the pair could not be put back. The lab restores it.
+    path = lessons_with_hooks(
+        tmp_path, [], [{"target": "lab-pg-standby", "call": "/reset"}]
+    )
+    pair.refuse.add(("lab-pg-standby", "/reset"))
+    act(fake_tumult, "no-journal")
+    lab = make_lab(tmp_path, pair, orders_app, fake_tumult, lessons=path)
+    backup = lab.data_dir / "backups" / "orders.dump"
+    backup.parent.mkdir(parents=True, exist_ok=True)
+    backup.write_text("PGDMP")
+    lose_the_database(pg_tools)
+    run = asyncio.run(run_lesson(lab))
+    assert run["status"] == "failed"
+    assert run["explanation"] == (
+        "After the run, lab-pg-standby answered /reset with HTTP 500. " + RESET_HINT
+    )
+    log = (pg_tools / "tools.log").read_text().splitlines()
+    assert log[-1:] == [f"restore lab-pg-primary orders {backup.resolve()}"]
+    messages = [event["message"] for event in run["events"]]
+    assert (
+        "After the run: the orders database was lost, so the lab restored the last backup."
+        in messages
+    )
 
 
 def test_a_switch_lesson_resets_the_pair_before_and_after_its_run(
@@ -759,11 +795,11 @@ def test_a_run_gets_the_control_token_of_the_pair_in_its_environment_only(
     for run in runs:
         folder = lab.data_dir / run["id"]
         env = json.loads((folder / "env").read_text())
-        # The steps that stop and pause a server read the token and the
-        # addresses of the pair from the environment of the run.
+        # The steps that stop and pause a server send the token of the
+        # environment of the run; their addresses are in the experiment.
         assert env["LAB_CONTROL_TOKEN"] == TOKEN
-        assert env["LAB_PG_PRIMARY_URL"] == pair.url("lab-pg-primary")
-        assert env["LAB_PG_STANDBY_URL"] == pair.url("lab-pg-standby")
+        assert "LAB_PG_PRIMARY_URL" not in env
+        assert "LAB_PG_STANDBY_URL" not in env
         # The fake Tumult writes its environment down: no other file of the
         # run, and not the record the page and the export show, holds it.
         files = [path for path in folder.iterdir() if path.name != "env"]

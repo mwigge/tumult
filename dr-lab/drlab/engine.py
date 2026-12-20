@@ -8,9 +8,10 @@ objective, and the checks of the lesson (labkit.journal). The learner
 predicts the result when the run starts; the run keeps the prediction, and
 once the journal is read, the answer and why.
 
-The experiments name Python, the step program, the orders app, the ledger
-of the markers and the backup as `${python}`, `${helper}`, `${orders}`,
-`${ledger}` and `${backup}`; the lab fills them in for each run. The
+The experiments name the orders app, the control programs of the pair, the
+ledger of the markers and the backup as `${orders}`, `${pg_primary}`,
+`${pg_standby}`, `${ledger}` and `${backup}`; the lab fills them in for
+each run. The
 backup is one file the lessons share, so the lab keeps one at most. The
 plugin and psql log in as the superuser postgres with the password of the
 environment of the run, so the experiment and its journal never hold it.
@@ -691,11 +692,9 @@ class DrLab(RunLifecycle):
             "NO_COLOR": "1",
             "TUMULT_PG_PASSWORD": password,
             "PGPASSWORD": password,
-            # The steps that stop or pause a server of the pair call its
-            # control program (dr_activity.py stop and pause).
+            # The steps that stop or pause a server of the pair send this
+            # token to its control program, as ${secrets.lab.control_token}.
             "LAB_CONTROL_TOKEN": self.control_token,
-            "LAB_PG_PRIMARY_URL": self.targets[PRIMARY].url,
-            "LAB_PG_STANDBY_URL": self.targets[STANDBY].url,
             **sent.environment,
         }
         # The restore of the lab (dr_activity.py) reads the plugins folder
@@ -765,9 +764,18 @@ class DrLab(RunLifecycle):
             explain=question.explain,
         )
 
-    async def _repair(self, record: dict, environment: dict[str, str]) -> None:
+    async def _repair(
+        self, record: dict, environment: dict[str, str], put_back: bool = True
+    ) -> None:
         """After a run that did not complete: restore the orders database
-        from the last backup when the run lost it."""
+        from the last backup when the run lost it.
+
+        It runs when the after hooks could not put the pair back too
+        (`put_back` False): a database the run lost is restored then as
+        well. The primary may be down then, so a check that fails says
+        only that the lab could not check, and the reason of the hooks
+        stays the explanation of the run.
+        """
         process = await asyncio.create_subprocess_exec(
             sys.executable,
             str(HELPER),
@@ -792,6 +800,9 @@ class DrLab(RunLifecycle):
             raise
         if process.returncode != 0:
             why = err.decode(errors="replace").strip() or "it failed"
+            if not put_back:
+                self._event(record, "After the run: " + why)
+                return
             record["explanation"] = (
                 f"The orders database is lost and the lab could not restore it: {why}"
             )
@@ -883,10 +894,11 @@ class DrLab(RunLifecycle):
         """
         record["status"] = "finalizing"
         try:
-            if not await self._put_back(record, lesson):
+            put_back = await self._put_back(record, lesson)
+            if not put_back:
                 outcome = "failed"
-            elif outcome != "completed" and record.get("phase") != "prepare":
-                await self._repair(record, environment)
+            if outcome != "completed" and record.get("phase") != "prepare":
+                await self._repair(record, environment, put_back)
             self._judge_prediction(record, lesson)
             if sent is not None:
                 await self._record_arrival(record, sent)
@@ -1003,8 +1015,9 @@ class DrLab(RunLifecycle):
     async def _put_back(self, record: dict, lesson: DrLesson) -> bool:
         """Call the `after` hooks; False, with the explanation, when one fails.
 
-        The pair may then be half way back, with the primary down, so the
-        lab does not check the database: Reset puts the pair right.
+        The pair may then be half way back, with the primary down: Reset
+        puts the pair right. The lab still restores a database the run
+        lost (`_repair`).
         """
         try:
             await self._call_hooks(record, lesson.after, "after")

@@ -69,10 +69,6 @@ const VALUES: &[(&str, &str)] = &[
     ("pg_standby", "http://lab-pg-standby:8008"),
     ("target", "http://chaos-target:5000"),
     ("port", "8080"),
-    // The chaos lab fills in its Python and its measuring helper, as the
-    // labs image has them.
-    ("python", "/usr/local/bin/python"),
-    ("helper", "/app/chaos/agent/lab_activity.py"),
     ("hold_s", "30"),
     // The DR lab fills in a ledger and a backup inside the folder for
     // files that it gives the run; here they are named from that folder.
@@ -472,57 +468,29 @@ fn a_lab_value_is_filled_and_a_namespaced_placeholder_is_left() {
     );
 }
 
-/// A process step as an `allow_steps` entry names it: the program, the
-/// arguments and the environment.
-type NamedStep = (String, Vec<String>, BTreeMap<String, String>);
-
 #[cfg(unix)]
 #[test]
-fn the_labs_policy_names_exactly_the_process_steps_the_lab_experiments_keep() {
-    let scratch = tempfile::tempdir().expect("a temp dir");
-    let labs = labs_policy(scratch.path());
-    let mut kept: BTreeSet<NamedStep> = BTreeSet::new();
-    let mut refused = Vec::new();
+fn the_labs_policy_allows_no_process_step_and_the_lab_experiments_take_none() {
+    // The labs run only the tools Tumult provides: the policy the image
+    // installs allows no program, and no lesson asks for one.
+    let file = PolicyFile::from_bytes(read(LAB_POLICY).as_bytes()).expect("the labs policy");
+    assert!(
+        file.allow_steps.is_empty(),
+        "{LAB_POLICY} allows process steps: {:?}",
+        file.allow_steps
+            .iter()
+            .map(|entry| entry.program.as_str())
+            .collect::<Vec<_>>()
+    );
+    let mut process = Vec::new();
     for file in experiment_files(LAB_DIRS) {
         for (name, provider) in steps(&load(&file)) {
-            let Provider::Process {
-                path,
-                arguments,
-                env,
-                ..
-            } = &provider
-            else {
-                continue;
-            };
-            kept.insert((
-                path.clone(),
-                arguments.clone(),
-                env.iter().map(|(k, v)| (k.clone(), v.clone())).collect(),
-            ));
-            let verdict = judge(&labs, &plugins_of(&labs), &provider);
-            if !matches!(verdict, Verdict::Cleared { .. }) {
-                refused.push(format!("{file} {name}: {verdict:?}"));
+            if matches!(provider, Provider::Process { .. }) {
+                process.push(format!("{file} {name}"));
             }
         }
     }
-    assert!(refused.is_empty(), "{}", refused.join("\n"));
-    let file = PolicyFile::from_bytes(read(LAB_POLICY).as_bytes()).expect("the labs policy");
-    let listed: BTreeSet<NamedStep> = file
-        .allow_steps
-        .iter()
-        .map(|entry| {
-            let env = entry.env.iter().map(|(k, v)| (k.clone(), v.clone()));
-            (
-                entry.program.clone(),
-                entry.arguments.clone(),
-                env.collect(),
-            )
-        })
-        .collect();
-    assert_eq!(
-        listed, kept,
-        "{LAB_POLICY} must list exactly the process steps the labs keep"
-    );
+    assert!(process.is_empty(), "{}", process.join("\n"));
 }
 
 /// The labs policy as the CLI of the labs image reads it: the file of the

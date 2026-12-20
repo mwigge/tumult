@@ -98,9 +98,15 @@ method[6]:
   - name: lose-the-database
     activity_type: action
     provider:
-      type: process
-      path: psql
-      arguments[11]: "-h", lab-pg-primary, "-U", postgres, "-d", postgres, "-w", "-v", "ON_ERROR_STOP=1", "-c", "DROP DATABASE orders WITH (FORCE)"
+      type: script
+      plugin: tumult-db-postgres
+      function: drop-database
+      arguments:
+        pg_host: lab-pg-primary
+        pg_user: postgres
+        pg_database: orders
+        confirm: true
+        force: true
       timeout_s: 30.0
   - name: orders-app-lost-the-database
     activity_type: probe

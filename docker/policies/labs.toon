@@ -1,7 +1,3 @@
 http_hosts[5]: "chaos-target:5000", "dr-orders:8080", "lab-pg-primary:8008", "lab-pg-standby:8008", "shop:5000"
-allow_steps[1]:
-  - program: psql
-    arguments[11]: "-h", lab-pg-primary, "-U", postgres, "-d", postgres, "-w", "-v", "ON_ERROR_STOP=1", "-c", "DROP DATABASE orders WITH (FORCE)"
-    reason: "the DR lab loses the orders database on purpose, then restores it; no Tumult function drops a database yet"
 step_env[1]: PGPASSWORD
 step_path[7]: /usr/lib/postgresql/16/bin, /usr/local/sbin, /usr/local/bin, /usr/sbin, /usr/bin, /sbin, /bin

@@ -375,12 +375,25 @@ def test_the_method_backs_up_loses_and_restores_in_that_order(experiment):
         ("write-before-the-backup", "write-markers"),
         ("back-up-the-database", "backup"),
         ("write-after-the-backup", "write-markers"),
-        ("lose-the-database", "psql"),
+        ("lose-the-database", "drop-database"),
         ("orders-app-lost-the-database", "wait_until"),
         ("restore-the-backup", "restore"),
     ]
-    lose = experiment["method"][3]["provider"]["arguments"]
-    assert lose[-1] == "DROP DATABASE orders WITH (FORCE)"
+    # The drop of the old psql line, by the tool of Tumult: the same server,
+    # database and FORCE, and no SQL of the step.
+    lose = experiment["method"][3]["provider"]
+    assert (lose["type"], lose["plugin"], lose["timeout_s"]) == (
+        "script",
+        "tumult-db-postgres",
+        30.0,
+    )
+    assert lose["arguments"] == {
+        "pg_host": "lab-pg-primary",
+        "pg_user": "postgres",
+        "pg_database": "orders",
+        "confirm": True,
+        "force": True,
+    }
     wait = experiment["method"][4]
     assert wait["provider"]["arguments"]["url"] == "${orders}/health"
     assert wait["provider"]["arguments"]["expect_status"] == 503
@@ -546,7 +559,7 @@ def test_lesson_2_sets_its_own_targets_and_waits_before_the_restore(experiments)
         ("write-before-the-backup", "write-markers"),
         ("back-up-the-database", "backup"),
         ("write-after-the-backup", "write-markers"),
-        ("lose-the-database", "psql"),
+        ("lose-the-database", "drop-database"),
         ("orders-app-lost-the-database", "wait_until"),
         ("notice-the-loss", "hold"),
         ("restore-the-backup", "restore"),
