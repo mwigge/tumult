@@ -5,13 +5,12 @@
 #   TUMULT_K6_SCRIPT    - Path to k6 test script (required)
 #   TUMULT_K6_VUS       - Number of virtual users (default: 10)
 #   TUMULT_K6_DURATION  - Test duration (default: 30s)
-#   TUMULT_K6_BINARY    - Path to k6 binary (default: k6). Only the operator
-#                         sets it: Tumult refuses it as an argument
-#   TUMULT_K6_PIDFILE   - PID file location (default: /tmp/tumult-k6.pid)
-#   TUMULT_K6_OUT       - Output format (default: json=/tmp/tumult-k6-results.json)
-# Tumult gives the files that an argument names as paths in its folder for
-# files (TUMULT_FILES_DIR).
+#   TUMULT_K6_OUT       - Output format (default: json=k6-results.json in the
+#                         folder of the run)
 #   TUMULT_OTEL_ENDPOINT - If set, k6 exports OTLP metrics for trace correlation
+# Tumult gives the files that an argument names as paths in its folder for
+# files (TUMULT_FILES_DIR). The k6 it starts is the k6 of its PATH, and the
+# PID file is k6.pid in the folder that Tumult gives each run.
 set -eu
 
 . "$(dirname "$0")/../../lib/validate.sh"
@@ -19,11 +18,11 @@ set -eu
 SCRIPT="${TUMULT_K6_SCRIPT:?TUMULT_K6_SCRIPT is required}"
 VUS="${TUMULT_K6_VUS:-10}"
 DURATION="${TUMULT_K6_DURATION:-30s}"
-K6="${TUMULT_K6_BINARY:-k6}"
-PIDFILE="${TUMULT_K6_PIDFILE:-/tmp/tumult-k6.pid}"
+RUN_DIR="${TUMULT_RUN_DIR:?Tumult gives each run a folder in TUMULT_RUN_DIR}"
+PIDFILE="${RUN_DIR}/k6.pid"
 # The `:-` default also covers an explicitly empty TUMULT_K6_OUT, so OUT can
 # never reach --out empty.
-OUT="${TUMULT_K6_OUT:-json=/tmp/tumult-k6-results.json}"
+OUT="${TUMULT_K6_OUT:-json=${RUN_DIR}/k6-results.json}"
 
 # VUS is passed to --vus and must be a positive integer.
 validate_integer "TUMULT_K6_VUS" "${VUS}"
@@ -37,7 +36,7 @@ case "${DURATION}" in
         ;;
 esac
 
-if ! command -v "${K6}" >/dev/null 2>&1; then
+if ! command -v k6 >/dev/null 2>&1; then
     echo "error: k6 not found (install from https://k6.io)" >&2
     exit 1
 fi
@@ -58,8 +57,8 @@ if [ -n "${TUMULT_OTEL_ENDPOINT:-}" ]; then
 fi
 
 # k6 can fetch another k6 binary for the extensions that a script imports.
-# It does not do so here: the operator gives the binary. The second name is
-# the one that older versions of k6 read.
+# It does not do so here: it runs the k6 of its PATH. The second name is the
+# one that older versions of k6 read.
 export K6_AUTO_EXTENSION_RESOLUTION=false
 export K6_BINARY_PROVISIONING=false
 
@@ -68,7 +67,7 @@ cleanup() { [ -z "${K6_PID}" ] || kill "${K6_PID}" 2>/dev/null; }
 trap cleanup INT TERM
 
 echo "starting k6: ${VUS} VUs, ${DURATION}, script=${SCRIPT}"
-"${K6}" "$@" "${SCRIPT}" &
+k6 "$@" "${SCRIPT}" &
 K6_PID=$!
 # k6-stop removes the file only when it finds this second line.
 printf '%s\nwritten by k6-start\n' "${K6_PID}" > "${PIDFILE}"

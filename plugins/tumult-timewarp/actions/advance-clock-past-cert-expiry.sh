@@ -19,7 +19,6 @@
 #                             -days rounds up, so the real window is >= 1 day)
 #   TUMULT_SKEW_SECONDS     - how far to advance the clock (default: 8640000 =
 #                             100 days, safely past a 1-day cert)
-#   TUMULT_TW_STATE_DIR     - state/marker dir (default: /tmp/tumult-timewarp)
 #
 # Exit codes: 0 = scenario reproduced (valid now, invalid under skew);
 #             1 = openssl missing or scenario could not be reproduced.
@@ -29,7 +28,9 @@ set -eu
 
 TTL="${TUMULT_CERT_TTL_SECONDS:-5}"
 SKEW="${TUMULT_SKEW_SECONDS:-8640000}"
-STATE_DIR="${TUMULT_TW_STATE_DIR:-/tmp/tumult-timewarp}"
+# The files of the clock actions live in the folder that Tumult gives
+# each run, under a fixed name.
+STATE_DIR="${TUMULT_RUN_DIR:?Tumult gives each run a folder in TUMULT_RUN_DIR}/timewarp"
 
 validate_integer "TUMULT_CERT_TTL_SECONDS" "${TTL}"
 validate_integer "TUMULT_SKEW_SECONDS" "${SKEW}"

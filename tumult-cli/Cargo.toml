@@ -56,6 +56,8 @@ tumult-compliance = { workspace = true }
 libc = { workspace = true }
 
 [dev-dependencies]
+# The tests find their stand-in programs, never a real program of the machine.
+tumult-plugin = { path = "../tumult-plugin", features = ["test-programs"] }
 # Tests read no system tool policy file of the machine.
 tumult-core = { path = "../tumult-core", features = ["test-system-policy"] }
 indexmap = { workspace = true }

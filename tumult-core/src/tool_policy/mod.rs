@@ -12,8 +12,10 @@
 //! when it starts.
 
 mod file;
+mod folder;
 mod http;
 mod judge;
+mod load_script;
 mod refusal;
 #[cfg(test)]
 mod tests;
@@ -24,6 +26,7 @@ pub use file::{
     guard_place, read_policy_bytes, system_policy, AllowedPlugin, AllowedRemote, AllowedStep,
     PolicyError, PolicyFile, Reader, POLICY_FILE_NAME, POLICY_VARIABLE, SYSTEM_POLICY,
 };
+pub use folder::{refuse_system_folder, SYSTEM_FOLDERS};
 pub use http::{
     body_regex, body_regex_window, carries_server_value, is_a_client_header, is_a_header_token,
     HostPattern, HttpRule, HttpRules, Seat, BODY_REGEX_CAP, BODY_REGEX_SIZE, BODY_REGEX_WINDOW,
@@ -33,6 +36,7 @@ pub use judge::{
     is_a_control_argument, sets_a_control_variable, AdminEntry, Image, PluginSource, Rule,
     StepFacts, Verdict,
 };
+pub use load_script::{files_folder, LoadPlaces, ALLOW_LOAD_FOLDER, LOAD_SCRIPT_RULE};
 pub use refusal::{Place, PlanRefusal, RefusedStep, HOW_TO_ALLOW, HOW_TO_ALLOW_HOST};
 /// The target of a log event that holds a filled value: it stays in the
 /// log of the service and is never exported.

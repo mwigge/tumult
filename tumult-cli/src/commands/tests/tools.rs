@@ -1,6 +1,7 @@
 //! The file write of `tumult tools allow-step`.
 
-use super::super::tools::{replace_file, temp_beside};
+use super::super::tools::{needs_an_entry, replace_file, temp_beside};
+use tumult_core::types::Provider;
 
 /// The temp file is named by the full file name.
 #[test]
@@ -74,4 +75,17 @@ fn the_places_line_up_only_when_both_passes_hold_them() {
     assert!(!places_line_up(3, 2, &[0]));
     assert!(!places_line_up(3, 3, &[3]));
     assert!(!places_line_up(2, 3, &[2]));
+}
+
+#[test]
+fn an_ssh_command_or_a_bundled_tool_over_ssh_can_get_an_entry() {
+    let native = |function: &str| Provider::Native {
+        plugin: "tumult-ssh".into(),
+        function: function.into(),
+        arguments: std::collections::HashMap::new(),
+    };
+
+    assert!(needs_an_entry(&native("execute")));
+    assert!(needs_an_entry(&native("run_tool")));
+    assert!(!needs_an_entry(&native("other")));
 }

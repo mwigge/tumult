@@ -543,7 +543,7 @@ fn run_one(
 fn a_game_day_whose_load_does_not_start_ends_with_the_error_before_any_step() {
     let config = RunConfig {
         load_executor: Some(Arc::new(super::load_tests::NoStart)),
-        ..RunConfig::default()
+        ..RunConfig::without_policy_file()
     };
 
     let (result, steps) = run_one(&gameday_under(Some(short_load(LoadTool::Oha))), &config);
@@ -559,7 +559,7 @@ fn a_game_day_whose_load_does_not_start_ends_with_the_error_before_any_step() {
 fn a_game_day_whose_load_tool_has_no_adapter_ends_with_the_error_before_any_step() {
     let gameday = gameday_under(Some(short_load(LoadTool::Jmeter)));
 
-    let (result, steps) = run_one(&gameday, &RunConfig::default());
+    let (result, steps) = run_one(&gameday, &RunConfig::without_policy_file());
 
     assert!(
         matches!(&result, Err(RunnerError::LoadStart(reason)) if reason.contains("jmeter")),
@@ -570,7 +570,7 @@ fn a_game_day_whose_load_tool_has_no_adapter_ends_with_the_error_before_any_step
 
 #[test]
 fn a_game_day_that_declares_no_load_scores_full_load_impact() {
-    let (result, _) = run_one(&gameday_under(None), &RunConfig::default());
+    let (result, _) = run_one(&gameday_under(None), &RunConfig::without_policy_file());
 
     let journal = result.expect("the game day runs");
     assert!(journal.load_result.is_none());
@@ -587,7 +587,7 @@ fn a_game_day_whose_load_left_no_result_scores_no_load_impact() {
     let (load, _) = super::load_tests::ScriptedLoad::answering(Err("no summary".into()));
     let config = RunConfig {
         load_executor: Some(Arc::new(load)),
-        ..RunConfig::default()
+        ..RunConfig::without_policy_file()
     };
 
     let (result, _) = run_one(&gameday_under(Some(short_load(LoadTool::Oha))), &config);
@@ -611,7 +611,7 @@ fn a_game_day_scores_its_load_by_the_share_of_requests_without_error() {
     let (load, _) = super::load_tests::ScriptedLoad::answering(Ok(measured));
     let config = RunConfig {
         load_executor: Some(Arc::new(load)),
-        ..RunConfig::default()
+        ..RunConfig::without_policy_file()
     };
 
     let (result, _) = run_one(&gameday_under(Some(short_load(LoadTool::Oha))), &config);

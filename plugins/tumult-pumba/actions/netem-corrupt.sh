@@ -11,6 +11,7 @@
 set -eu
 
 . "$(dirname "$0")/../../lib/validate.sh"
+. "$(dirname "$0")/../../lib/json.sh"
 
 CONTAINER="${TUMULT_CONTAINER:?error: TUMULT_CONTAINER is required}"
 CORRUPT_PCT="${TUMULT_CORRUPTION_PCT:-5}"
@@ -36,5 +37,5 @@ else
 fi
 
 cat <<EOF
-{"chaos.tool":"pumba","chaos.type":"netem","chaos.action":"corrupt","chaos.container":"${CONTAINER}","chaos.interface":"${INTERFACE}","chaos.duration":"${DURATION}","netem.corruption_pct":${CORRUPT_PCT},"traceparent":"${TRACEPARENT:-}"}
+{"chaos.tool":"pumba","chaos.type":"netem","chaos.action":"corrupt","chaos.container":$(json_text "${CONTAINER}"),"chaos.interface":$(json_text "${INTERFACE}"),"chaos.duration":$(json_text "${DURATION}"),"netem.corruption_pct":${CORRUPT_PCT},"traceparent":$(json_text "${TRACEPARENT:-}")}
 EOF

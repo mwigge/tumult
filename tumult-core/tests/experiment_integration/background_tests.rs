@@ -24,7 +24,8 @@ fn background_and_sequential_activities_all_execute() {
     let plugin: Arc<dyn ActivityExecutor> = Arc::new(mock_plugin);
     let controls = Arc::new(ControlRegistry::new());
 
-    let journal = run_experiment(&exp, &plugin, &controls, &RunConfig::default()).unwrap();
+    let journal =
+        run_experiment(&exp, &plugin, &controls, &RunConfig::without_policy_file()).unwrap();
 
     assert_eq!(journal.status, ExperimentStatus::Completed);
     assert_eq!(journal.method_results.len(), 4);

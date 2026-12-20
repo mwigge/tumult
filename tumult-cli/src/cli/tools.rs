@@ -2,8 +2,8 @@
 
 use std::path::PathBuf;
 
-// Each variant names its subcommand: `allow-step`, `allow-host` and
-// `allow-plugin` share the prefix the user types.
+// Each variant names its subcommand: `allow-step`, `allow-host`,
+// `allow-plugin` and `allow-load-folder` share the prefix the user types.
 #[allow(clippy::enum_variant_names)]
 #[derive(clap::Subcommand, Debug)]
 pub(crate) enum ToolsAction {
@@ -69,6 +69,19 @@ pub(crate) enum ToolsAction {
         /// Why the plugin is allowed; the entry keeps it
         #[arg(long)]
         reason: Option<String>,
+        /// The policy file to write; by default the one the CLI reads, else
+        /// ~/.tumult/tools.toon
+        #[arg(long)]
+        policy: Option<PathBuf>,
+    },
+    /// List a folder of load scripts in the tool policy
+    ///
+    /// Adds the folder to `load_scripts`. A run on a service starts a load
+    /// script only from a folder of that list, or a bundled one. Run it as
+    /// the admin who owns the policy file.
+    AllowLoadFolder {
+        /// The folder of the load scripts
+        folder: PathBuf,
         /// The policy file to write; by default the one the CLI reads, else
         /// ~/.tumult/tools.toon
         #[arg(long)]

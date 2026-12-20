@@ -9,6 +9,12 @@
 //! removed when the executor of the run is dropped: after the run, a
 //! failed run, an aborted run and a refused run.
 //!
+//! Next to the copy of each plugin are two folders of the run: `run`, where
+//! its scripts keep the files that one step leaves for a later step of the
+//! same run (`TUMULT_RUN_DIR`), and `bin`, with a folder for each function
+//! that holds the programs it may start, its `PATH`
+//! ([`tumult_plugin::programs`]).
+//!
 //! What stays open: a process of the same user can still change the
 //! private folder between the check of a step and the start of its script.
 
@@ -56,6 +62,66 @@ impl RunCopies {
         check_copy(&tree, plugin)?;
         Ok(root)
     }
+
+    /// The folder where the scripts of `plugin` keep files for a later step
+    /// of the run. Made with the copy, by [`Self::root_of`].
+    pub(crate) fn run_folder_of(&self, plugin: &DiscoveredPlugin) -> Result<PathBuf, String> {
+        let tree = self.tree_of(plugin)?;
+        let folder = beside(&tree, "run");
+        make_private_folder(&folder).map_err(|error| {
+            format!(
+                "the folder of the run of the plugin '{}' could not be made: {error}",
+                plugin.manifest.name
+            )
+        })?;
+        Ok(folder)
+    }
+
+    /// The `PATH` of the step `plugin::function`: a folder with a link to
+    /// each of `programs` that is on the system path.
+    pub(crate) fn programs_of(
+        &self,
+        plugin: &DiscoveredPlugin,
+        function: &str,
+        programs: &[String],
+    ) -> Result<PathBuf, String> {
+        let tree = self.tree_of(plugin)?;
+        let folder = beside(&tree, "bin").join(function);
+        tumult_plugin::programs::link_programs(programs, &folder).map_err(|error| {
+            format!(
+                "the programs of '{}::{function}' could not be linked: {error}",
+                plugin.manifest.name
+            )
+        })?;
+        Ok(folder)
+    }
+
+    /// The folder of the copy of `plugin`, made by [`Self::root_of`].
+    fn tree_of(&self, plugin: &DiscoveredPlugin) -> Result<PathBuf, String> {
+        let copies = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
+        copies
+            .made
+            .get(&plugin.manifest.name)
+            .map(|(tree, _)| tree.clone())
+            .ok_or_else(|| format!("the plugin '{}' has no private copy", plugin.manifest.name))
+    }
+}
+
+/// The folder `name` next to the `plugin` folder that holds the copy
+/// `tree`: `<n>/plugin/tree` has `<n>/run` and `<n>/bin`.
+fn beside(tree: &Path, name: &str) -> PathBuf {
+    tree.parent()
+        .and_then(Path::parent)
+        .map_or_else(|| tree.join(name), |number| number.join(name))
+}
+
+/// Make `folder` and its parents, for its owner only.
+fn make_private_folder(folder: &Path) -> std::io::Result<()> {
+    let mut builder = std::fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    builder.create(folder)
 }
 
 impl Copies {

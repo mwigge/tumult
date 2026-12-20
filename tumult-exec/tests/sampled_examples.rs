@@ -294,7 +294,7 @@ fn run(experiment: &Experiment, scheduled: &Arc<Scheduled>) -> Journal {
         experiment,
         &executor,
         &Arc::new(controls),
-        &RunConfig::default(),
+        &RunConfig::without_policy_file(),
         &sampling,
     )
     .expect("the run starts")
@@ -386,7 +386,7 @@ fn run_the_jobs_slo_example(sampling: &SamplingConfig) -> Journal {
     }
     let config = RunConfig {
         slos: vec![jobs_slo()],
-        ..RunConfig::default()
+        ..RunConfig::without_policy_file()
     };
     run_experiment_with_sampling(
         &experiment,

@@ -59,11 +59,15 @@ fn plugin(folder: &Path, name: &str) {
             name: "break-thing".to_string(),
             script: "actions/break-thing.sh".into(),
             description: "Break the thing".to_string(),
+            arguments: Vec::new(),
+            programs: Vec::new(),
         }],
         probes: vec![ScriptProbe {
             name: "thing-is-up".to_string(),
             script: "probes/thing-is-up.sh".into(),
             description: "Say if the thing is up".to_string(),
+            arguments: Vec::new(),
+            programs: Vec::new(),
         }],
     };
     let root = folder.join(name);
@@ -133,6 +137,23 @@ fn discover_of_one_plugin_shows_its_probe() {
     assert_eq!(
         section(&listing, "Probes:"),
         ["- thing-is-up: Say if the thing is up"],
+        "{listing}"
+    );
+}
+
+#[test]
+fn discover_of_one_plugin_shows_the_arguments_each_function_declares() {
+    let dir = tempfile::tempdir().unwrap();
+
+    let output = discover(dir.path(), &[], &["--plugin", "tumult-process"]);
+
+    assert!(output.status.success(), "{}", stderr(&output));
+    let listing = stdout(&output);
+    assert!(
+        section(&listing, "Probes:").contains(
+            &"- process-exists: Check if a process is running (takes: name, pattern, pid)"
+                .to_string()
+        ),
         "{listing}"
     );
 }

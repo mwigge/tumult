@@ -442,6 +442,7 @@ mod tests {
     /// A catalog with the plugin `lab-target`, one action and one probe.
     fn lab_catalog() -> FaultCatalog {
         let entry = |name: &str, kind: ActionKind| CatalogAction {
+            takes_no_arguments: false,
             plugin: "lab-target".into(),
             name: name.into(),
             description: String::new(),

@@ -448,23 +448,29 @@ fn plugin_details(
         };
         return (lines(actions), lines(probes));
     }
-    let line = |name: String, description: String| {
-        if description.is_empty() {
-            return name;
+    // Each function with what it does and the arguments its manifest
+    // declares.
+    let line = |name: String, description: String, arguments: Vec<String>| {
+        let mut line = name;
+        if !description.is_empty() {
+            line = format!("{line}: {description}");
         }
-        format!("{name}: {description}")
+        if !arguments.is_empty() {
+            line = format!("{line} (takes: {})", arguments.join(", "));
+        }
+        line
     };
     let actions = registry
         .list_all_actions()
         .into_iter()
         .filter(|(plugin, _)| plugin == filter)
-        .map(|(_, desc)| line(desc.name, desc.description))
+        .map(|(_, desc)| line(desc.name, desc.description, desc.arguments))
         .collect();
     let probes = registry
         .list_all_probes()
         .into_iter()
         .filter(|(plugin, _)| plugin == filter)
-        .map(|(_, desc)| line(desc.name, desc.description))
+        .map(|(_, desc)| line(desc.name, desc.description, desc.arguments))
         .collect();
     (actions, probes)
 }

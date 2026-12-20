@@ -7,41 +7,335 @@ actions[10]:
   - name: netem-delay
     script: actions/netem-delay.sh
     description: Add network latency to container egress traffic
+    programs[5]: awk,cat,dirname,"pumba|docker",sed
+    arguments[7]:
+      - name: container
+        type: text
+        required: true
+        pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*|re2:[a-zA-Z0-9_.^$*+?()|{},:\\[\\]-]+"
+        description: "target container name or ID (required)"
+      - name: correlation
+        type: number
+        default: "20"
+        min: 0
+        max: 100
+        description: "correlation percentage 0-100"
+      - name: delay_ms
+        type: number
+        default: "100"
+        min: 0
+        max: 60000
+        description: "latency to add in milliseconds"
+      - name: duration
+        type: integer
+        default: "30"
+        min: 0
+        max: 3600
+        description: "chaos duration in seconds"
+      - name: interface
+        type: text
+        default: "eth0"
+        pattern: "[a-zA-Z0-9_.:][a-zA-Z0-9_.:-]*"
+        description: "network interface inside container"
+      - name: jitter_ms
+        type: number
+        default: "10"
+        min: 0
+        max: 60000
+        description: "jitter in milliseconds"
+      - name: target_ip
+        type: text
+        pattern: "[0-9a-fA-F.:]+"
+        description: "optional: only affect traffic to this IP"
   - name: netem-loss
     script: actions/netem-loss.sh
     description: Add packet loss to container egress traffic
+    programs[5]: awk,cat,dirname,"pumba|docker",sed
+    arguments[6]:
+      - name: container
+        type: text
+        required: true
+        pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*|re2:[a-zA-Z0-9_.^$*+?()|{},:\\[\\]-]+"
+        description: "target container name or ID (required)"
+      - name: correlation
+        type: number
+        default: "25"
+        min: 0
+        max: 100
+        description: "correlation percentage 0-100"
+      - name: duration
+        type: duration
+        default: "30s"
+        min: 0
+        max: 3600
+        description: "chaos duration e.g. \"30s\", \"5m\""
+      - name: interface
+        type: text
+        default: "eth0"
+        pattern: "[a-zA-Z0-9_.:][a-zA-Z0-9_.:-]*"
+        description: "network interface inside container"
+      - name: loss_pct
+        type: number
+        default: "10"
+        min: 0
+        max: 100
+        description: "packet loss percentage 0-100"
+      - name: target_ip
+        type: text
+        pattern: "[0-9a-fA-F.:]+"
+        description: "optional: only affect traffic to this IP"
   - name: netem-duplicate
     script: actions/netem-duplicate.sh
     description: Duplicate packets on container egress
+    programs[5]: awk,cat,dirname,"pumba|docker",sed
+    arguments[5]:
+      - name: container
+        type: text
+        required: true
+        pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*|re2:[a-zA-Z0-9_.^$*+?()|{},:\\[\\]-]+"
+        description: "target container name or ID (required)"
+      - name: correlation
+        type: number
+        default: "0"
+        min: 0
+        max: 100
+        description: "correlation percentage 0-100"
+      - name: duplicate_pct
+        type: number
+        default: "5"
+        min: 0
+        max: 100
+        description: "duplication percentage 0-100"
+      - name: duration
+        type: duration
+        default: "30s"
+        min: 0
+        max: 3600
+        description: "chaos duration"
+      - name: interface
+        type: text
+        default: "eth0"
+        pattern: "[a-zA-Z0-9_.:][a-zA-Z0-9_.:-]*"
+        description: "network interface inside container"
   - name: netem-corrupt
     script: actions/netem-corrupt.sh
     description: Corrupt packets on container egress
+    programs[5]: awk,cat,dirname,"pumba|docker",sed
+    arguments[4]:
+      - name: container
+        type: text
+        required: true
+        pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*|re2:[a-zA-Z0-9_.^$*+?()|{},:\\[\\]-]+"
+        description: "target container name or ID (required)"
+      - name: corruption_pct
+        type: number
+        default: "5"
+        min: 0
+        max: 100
+        description: "corruption percentage 0-100"
+      - name: duration
+        type: duration
+        default: "30s"
+        min: 0
+        max: 3600
+        description: "chaos duration"
+      - name: interface
+        type: text
+        default: "eth0"
+        pattern: "[a-zA-Z0-9_.:][a-zA-Z0-9_.:-]*"
+        description: "network interface inside container"
   - name: netem-rate
     script: actions/netem-rate.sh
     description: Limit bandwidth on container egress
+    programs[5]: awk,cat,dirname,"pumba|docker",sed
+    arguments[4]:
+      - name: container
+        type: text
+        required: true
+        pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*|re2:[a-zA-Z0-9_.^$*+?()|{},:\\[\\]-]+"
+        description: "target container name or ID (required)"
+      - name: duration
+        type: duration
+        default: "30s"
+        min: 0
+        max: 3600
+        description: "chaos duration"
+      - name: interface
+        type: text
+        default: "eth0"
+        pattern: "[a-zA-Z0-9_.:][a-zA-Z0-9_.:-]*"
+        description: "network interface inside container"
+      - name: rate
+        type: text
+        default: "100kbit"
+        pattern: "[0-9]{1,6}[km]?(?:bit|bps)|[0-9]{1,2}g(?:bit|bps)"
+        description: "bandwidth limit e.g. \"100kbit\", \"1mbit\""
   - name: iptables-loss
     script: actions/iptables-loss.sh
     description: Drop incoming packets to container via iptables
+    programs[5]: awk,cat,dirname,"pumba|docker",sed
+    arguments[3]:
+      - name: container
+        type: text
+        required: true
+        pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*|re2:[a-zA-Z0-9_.^$*+?()|{},:\\[\\]-]+"
+        description: "target container name or ID (required)"
+      - name: duration
+        type: duration
+        default: "30s"
+        min: 0
+        max: 3600
+        description: "chaos duration"
+      - name: loss_pct
+        type: number
+        default: "10"
+        min: 0
+        max: 100
+        description: "drop probability percentage 0-100"
   - name: kill-container
     script: actions/kill-container.sh
     description: Kill container with configurable signal and timing
+    programs[5]: awk,cat,dirname,"pumba|docker",sed
+    arguments[4]:
+      - name: container
+        type: text
+        required: true
+        pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*|re2:[a-zA-Z0-9_.^$*+?()|{},:\\[\\]-]+"
+        description: "target container name or regex (required)"
+      - name: interval
+        type: duration
+        min: 0
+        max: 3600
+        description: "repeat interval e.g. \"10s\""
+      - name: random
+        type: boolean
+        default: "false"
+        description: "if \"true\", pick random matching container"
+      - name: signal
+        type: text
+        default: "SIGKILL"
+        pattern: "[a-zA-Z0-9]+"
+        description: "kill signal"
   - name: pause-container
     script: actions/pause-container.sh
     description: Pause container processes for a duration
+    programs[5]: awk,cat,dirname,"pumba|docker",sed
+    arguments[2]:
+      - name: container
+        type: text
+        required: true
+        pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*|re2:[a-zA-Z0-9_.^$*+?()|{},:\\[\\]-]+"
+        description: "target container name or ID (required)"
+      - name: duration
+        type: duration
+        default: "10s"
+        min: 0
+        max: 3600
+        description: "pause duration e.g. \"10s\", \"1m\""
   - name: stop-container
     script: actions/stop-container.sh
     description: Stop container with grace period and optional restart
+    programs[5]: awk,cat,dirname,"pumba|docker",sed
+    arguments[3]:
+      - name: container
+        type: text
+        required: true
+        pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*|re2:[a-zA-Z0-9_.^$*+?()|{},:\\[\\]-]+"
+        description: "target container name or ID (required)"
+      - name: duration
+        type: duration
+        default: "30s"
+        min: 0
+        max: 3600
+        description: "stop duration before restart e.g. \"30s\""
+      - name: restart
+        type: boolean
+        default: "false"
+        description: "restart after stop: \"true\"/\"false\""
   - name: stress-container
     script: actions/stress-container.sh
     description: CPU/memory/IO stress injection inside container
+    programs[5]: awk,cat,dirname,"pumba|docker",sed
+    arguments[6]:
+      - name: container
+        type: text
+        required: true
+        pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*|re2:[a-zA-Z0-9_.^$*+?()|{},:\\[\\]-]+"
+        description: "target container name or ID (required)"
+      - name: cpu_workers
+        type: integer
+        default: "1"
+        min: 0
+        max: 64
+        description: "number of CPU stress workers"
+      - name: duration
+        type: duration
+        default: "30s"
+        min: 0
+        max: 3600
+        description: "stress duration"
+      - name: io_workers
+        type: integer
+        default: "1"
+        min: 0
+        max: 64
+        description: "number of IO stress workers"
+      - name: mem_workers
+        type: integer
+        default: "1"
+        min: 0
+        max: 64
+        description: "number of memory stress workers"
+      - name: stress_type
+        type: choice
+        default: "cpu"
+        values[4]: "cpu","memory","io","all"
+        description: "one of: cpu, memory, io, all"
 
 probes[3]:
   - name: container-running
     script: probes/container-running.sh
     description: Check if target container is running
+    programs[2]: dirname,docker
+    arguments[1]:
+      - name: container
+        type: text
+        required: true
+        pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*"
+        description: "target container name or ID (required)"
   - name: container-latency
     script: probes/container-latency.sh
     description: Measure network latency from inside container
+    programs[6]: cut,dirname,docker,grep,sed,tail
+    arguments[3]:
+      - name: container
+        type: text
+        required: true
+        pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*"
+        description: "target container name or ID (required)"
+      - name: ping_count
+        type: integer
+        default: "3"
+        min: 0
+        max: 100
+        description: "number of pings"
+      - name: ping_host
+        type: text
+        default: "8.8.8.8"
+        pattern: "[a-zA-Z0-9._:][a-zA-Z0-9._:-]*"
+        description: "host to ping from inside container"
   - name: container-packet-stats
     script: probes/container-packet-stats.sh
     description: Get container network interface packet counters
+    programs[4]: dirname,docker,grep,sed
+    arguments[2]:
+      - name: container
+        type: text
+        required: true
+        pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*"
+        description: "target container name or ID (required)"
+      - name: interface
+        type: text
+        default: "eth0"
+        pattern: "[a-zA-Z0-9_.:][a-zA-Z0-9_.:-]*"
+        description: "network interface to check"

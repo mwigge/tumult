@@ -152,7 +152,13 @@ fn background_activities_run_concurrently() {
 
     let exp = minimal_experiment(vec![background_action("bg-slow"), action("fg-fast")]);
 
-    let journal = run_experiment(&exp, &executor, &controls, &RunConfig::default()).unwrap();
+    let journal = run_experiment(
+        &exp,
+        &executor,
+        &controls,
+        &RunConfig::without_policy_file(),
+    )
+    .unwrap();
 
     assert_eq!(journal.method_results.len(), 2);
     assert!(
@@ -182,7 +188,13 @@ fn pause_before_s_delays_activity_start() {
     ]);
 
     let _wall_start = Instant::now();
-    let journal = run_experiment(&exp, &executor, &controls, &RunConfig::default()).unwrap();
+    let journal = run_experiment(
+        &exp,
+        &executor,
+        &controls,
+        &RunConfig::without_policy_file(),
+    )
+    .unwrap();
 
     assert_eq!(journal.method_results.len(), 2);
 
@@ -219,7 +231,13 @@ fn pause_after_s_delays_next_activity() {
         action("next-step"),
     ]);
 
-    let journal = run_experiment(&exp, &executor, &controls, &RunConfig::default()).unwrap();
+    let journal = run_experiment(
+        &exp,
+        &executor,
+        &controls,
+        &RunConfig::without_policy_file(),
+    )
+    .unwrap();
 
     assert_eq!(journal.method_results.len(), 2);
 
@@ -250,7 +268,13 @@ fn background_activity_panic_produces_failed_result() {
     let exp = minimal_experiment(vec![action("fg-ok"), background_action("bg-panic")]);
 
     // Must not propagate the panic
-    let journal = run_experiment(&exp, &executor, &controls, &RunConfig::default()).unwrap();
+    let journal = run_experiment(
+        &exp,
+        &executor,
+        &controls,
+        &RunConfig::without_policy_file(),
+    )
+    .unwrap();
 
     assert_eq!(journal.method_results.len(), 2);
 

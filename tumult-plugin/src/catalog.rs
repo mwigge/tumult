@@ -200,12 +200,16 @@ mod tests {
                                 name: (*action).into(),
                                 script: PathBuf::from(format!("actions/{action}.sh")),
                                 description: "an action of the test".into(),
+                                arguments: Vec::new(),
+                                programs: Vec::new(),
                             })
                             .collect(),
                         probes: vec![ScriptProbe {
                             name: "is-up".into(),
                             script: PathBuf::from("probes/is-up.sh"),
                             description: "a probe of the test".into(),
+                            arguments: Vec::new(),
+                            programs: Vec::new(),
                         }],
                     },
                 })

@@ -1,7 +1,7 @@
 //! The steps of the shipped experiments that run a tool Tumult provides:
 //! the judge clears each of them with no policy file on the CLI, the check
 //! before a run takes the arguments of each `tumult-http` and `tumult-hold`
-//! step, and the policy files of the demo stack and the labs stack list
+//! step and the declared arguments of each script step, and the policy files of the demo stack and the labs stack list
 //! exactly the hosts that their `tumult-http` steps call.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -13,6 +13,7 @@ use tumult_core::types::{Experiment, Provider};
 use tumult_exec::check::tool_argument_fault;
 use tumult_exec::policy::{judge, plugins_of};
 use tumult_exec::HOLD_PLUGIN;
+use tumult_plugin::arguments::check_arguments;
 
 /// The folders of shipped experiment files, relative to the workspace.
 const EXPERIMENT_DIRS: &[&str] = &[
@@ -63,6 +64,10 @@ const VALUES: &[(&str, &str)] = &[
     ("payment", "http://chaos-target:5000"),
     ("port", "8080"),
     ("hold_s", "30"),
+    // The DR lab fills in a ledger and a backup inside the folder for
+    // files that it gives the run; here they are named from that folder.
+    ("ledger", "run-1/orders.ledger"),
+    ("backup", "orders.backup"),
 ];
 
 fn workspace_root() -> PathBuf {
@@ -159,16 +164,21 @@ fn refusal(provider: &Provider) -> Option<String> {
     match provider {
         Provider::Process { .. } => return None,
         Provider::Script {
-            plugin, function, ..
+            plugin,
+            function,
+            arguments,
+            ..
         } => {
             let Some(found) = plugins.find(plugin) else {
                 return Some(format!("{plugin} is not a bundled plugin"));
             };
-            let manifest = &found.manifest;
-            let known = manifest.actions.iter().any(|a| &a.name == function)
-                || manifest.probes.iter().any(|p| &p.name == function);
-            if !known {
+            let Some(declared) = found.manifest.function(function) else {
                 return Some(format!("{plugin} has no function {function}"));
+            };
+            if let Err(refused) =
+                check_arguments(plugin, function, declared.arguments, &as_text(arguments))
+            {
+                return Some(refused.to_string());
             }
         }
         Provider::Native {
@@ -193,6 +203,21 @@ fn refusal(provider: &Provider) -> Option<String> {
         Verdict::Cleared { admin: None } => None,
         other => Some(format!("{other:?}")),
     }
+}
+
+/// The arguments of a script step as the step gets them: a text as it
+/// is, and any other value as its JSON.
+fn as_text(arguments: &HashMap<String, serde_json::Value>) -> HashMap<String, String> {
+    arguments
+        .iter()
+        .map(|(name, value)| {
+            let text = match value {
+                serde_json::Value::String(text) => text.clone(),
+                other => other.to_string(),
+            };
+            (name.clone(), text)
+        })
+        .collect()
 }
 
 /// A step of the kinds the process steps moved to: `tumult-http`,

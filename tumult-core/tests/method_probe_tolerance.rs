@@ -114,7 +114,7 @@ fn run(experiment: &Experiment, target: Target) -> Journal {
         experiment,
         &executor,
         &Arc::new(ControlRegistry::new()),
-        &RunConfig::default(),
+        &RunConfig::without_policy_file(),
         &sampling,
     )
     .expect("run")

@@ -237,6 +237,80 @@ pub fn cmd_tools_allow_plugin(folder: &Path, options: &AllowPluginOptions<'_>) -
     Ok(())
 }
 
+/// How `tumult tools allow-load-folder` writes its entry.
+#[derive(Debug, Default)]
+pub struct AllowLoadFolderOptions<'a> {
+    /// The policy file to write, else the one the CLI reads, else
+    /// `~/.tumult/tools.toon`.
+    pub policy: Option<&'a Path>,
+}
+
+/// Add `folder`, by its full path, to the `load_scripts` list: a run on a
+/// service may start a file in it as a load script. The file is written
+/// with the lock, the temp file, the owner and the mode rules of
+/// `allow-step`.
+///
+/// # Errors
+///
+/// Returns an error when the folder is not there, is not a folder, is the
+/// root, a system folder or a folder of the kernel or of devices, another
+/// user than root or the user that runs could change it or a folder above
+/// it, or the policy file can not be read or written as it was.
+pub fn cmd_tools_allow_load_folder(
+    folder: &Path,
+    options: &AllowLoadFolderOptions<'_>,
+) -> Result<()> {
+    let folder = std::fs::canonicalize(folder)
+        .with_context(|| format!("can not find the folder {}", folder.display()))?;
+    if !folder.is_dir() {
+        bail!("{} is not a folder", folder.display());
+    }
+    tumult_core::tool_policy::refuse_system_folder(
+        &folder,
+        tumult_core::tool_policy::SYSTEM_FOLDERS,
+    )
+    .map_err(anyhow::Error::msg)?;
+    // The same owner and mode rule as a plugin folder: no other user than
+    // root or the user that runs could change the folder or one above it.
+    tumult_core::tool_policy::guard_place(&folder.join("load.js")).map_err(|_| {
+        anyhow::anyhow!(
+            "another user than root or the user that runs could change the folder {} or a \
+             folder above it. Fix it with: chmod go-w <folder>",
+            folder.display()
+        )
+    })?;
+    let path = match options.policy {
+        Some(path) => path.to_path_buf(),
+        None => policy_to_write()?,
+    };
+    refuse_a_file_the_cli_does_not_read(&path)?;
+    let written = update_policy_file(&path, |file| {
+        if file.load_scripts.contains(&folder) {
+            return Ok(false);
+        }
+        file.load_scripts.push(folder.clone());
+        Ok(true)
+    })?;
+    match written {
+        Written::Unchanged => crate::outln!(
+            "The tool policy {} lists the load script folder {} already.",
+            path.display(),
+            folder.display()
+        ),
+        Written::Changed { new_system_file } => {
+            crate::outln!(
+                "The tool policy {} now lists the load script folder {}.",
+                path.display(),
+                folder.display()
+            );
+            if let Some(made) = new_system_file {
+                crate::outln!("{made}");
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Add the exact entry of `step` to `file`, unless an entry names the same
 /// command already.
 fn add_entry(
@@ -555,14 +629,15 @@ fn places_named(experiment: &Experiment, name: &str) -> Result<Vec<usize>> {
     Ok(steps)
 }
 
-/// Whether `provider` runs only under an entry of the admin: a `process`
-/// step or an SSH command.
-fn needs_an_entry(provider: &Provider) -> bool {
+/// Whether `provider` can run under an entry of the admin: a `process`
+/// step, an SSH command, or a bundled tool over SSH, which needs an entry
+/// for its host when it names a key file or another check of the host key.
+pub(crate) fn needs_an_entry(provider: &Provider) -> bool {
     match provider {
         Provider::Process { .. } => true,
         Provider::Native {
             plugin, function, ..
-        } => plugin == "tumult-ssh" && function == "execute",
+        } => plugin == "tumult-ssh" && matches!(function.as_str(), "execute" | "run_tool"),
         Provider::Script { .. } => false,
     }
 }

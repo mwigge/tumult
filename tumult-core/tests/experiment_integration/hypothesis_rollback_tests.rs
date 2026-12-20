@@ -43,7 +43,8 @@ fn baselined_hypothesis_with_range_tolerance() {
     );
     let controls = Arc::new(ControlRegistry::new());
 
-    let journal = run_experiment(&exp, &plugin, &controls, &RunConfig::default()).unwrap();
+    let journal =
+        run_experiment(&exp, &plugin, &controls, &RunConfig::without_policy_file()).unwrap();
 
     assert_eq!(journal.status, ExperimentStatus::Completed);
     assert!(journal.steady_state_before.as_ref().unwrap().met);
@@ -80,7 +81,8 @@ fn baselined_hypothesis_fails_when_outside_range() {
         Arc::new(MockPlugin::new().on("latency-probe", true, Some("150.0")));
     let controls = Arc::new(ControlRegistry::new());
 
-    let journal = run_experiment(&exp, &plugin, &controls, &RunConfig::default()).unwrap();
+    let journal =
+        run_experiment(&exp, &plugin, &controls, &RunConfig::without_policy_file()).unwrap();
 
     assert_eq!(journal.status, ExperimentStatus::Aborted);
     assert!(!journal.steady_state_before.as_ref().unwrap().met);
@@ -116,7 +118,8 @@ fn hypothesis_failure_aborts_and_runs_rollbacks() {
     controls.register(Box::new(logger));
     let controls = Arc::new(controls);
 
-    let journal = run_experiment(&exp, &plugin, &controls, &RunConfig::default()).unwrap();
+    let journal =
+        run_experiment(&exp, &plugin, &controls, &RunConfig::without_policy_file()).unwrap();
 
     // Status should be aborted
     assert_eq!(journal.status, ExperimentStatus::Aborted);
@@ -207,7 +210,7 @@ fn hypothesis_after_failure_causes_deviation_with_rollback() {
         &exp,
         &executor,
         &controls,
-        &RunConfig::default(),
+        &RunConfig::without_policy_file(),
         &fast_sampling(),
     )
     .unwrap();

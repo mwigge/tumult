@@ -76,6 +76,7 @@ fn fixture_catalog() -> FaultCatalog {
             label: "Containers".into(),
             actions: vec![
                 CatalogAction {
+                    takes_no_arguments: false,
                     plugin: "tumult-containers".into(),
                     name: "pause-container".into(),
                     description: "Pause a running container (freeze all processes)".into(),
@@ -83,23 +84,27 @@ fn fixture_catalog() -> FaultCatalog {
                     args: vec![
                         CatalogArg {
                             name: "container_id".into(),
+                            kind: String::new(),
                             required: true,
                             description: "Target container id or name".into(),
                         },
                         CatalogArg {
                             name: "runtime".into(),
+                            kind: String::new(),
                             required: false,
                             description: "Container runtime (docker/podman)".into(),
                         },
                     ],
                 },
                 CatalogAction {
+                    takes_no_arguments: false,
                     plugin: "tumult-containers".into(),
                     name: "container-status".into(),
                     description: "Check if a container is running".into(),
                     kind: ActionKind::Probe,
                     args: vec![CatalogArg {
                         name: "container_id".into(),
+                        kind: String::new(),
                         required: true,
                         description: "Target container id or name".into(),
                     }],

@@ -44,7 +44,7 @@ impl PluginRegistry {
                     ActionDescriptor {
                         name: action.name.clone(),
                         description: action.description.clone(),
-                        arguments: vec![],
+                        arguments: action.arguments.iter().map(|a| a.name.clone()).collect(),
                     },
                 ));
             }
@@ -63,7 +63,7 @@ impl PluginRegistry {
                     ProbeDescriptor {
                         name: probe.name.clone(),
                         description: probe.description.clone(),
-                        arguments: vec![],
+                        arguments: probe.arguments.iter().map(|a| a.name.clone()).collect(),
                     },
                 ));
             }
@@ -93,11 +93,15 @@ mod tests {
                 name: "restart".into(),
                 script: PathBuf::from("actions/restart.sh"),
                 description: "Restart the thing".into(),
+                arguments: Vec::new(),
+                programs: Vec::new(),
             }],
             probes: vec![ScriptProbe {
                 name: "is-up".into(),
                 script: PathBuf::from("probes/is-up.sh"),
                 description: "Check the thing".into(),
+                arguments: Vec::new(),
+                programs: Vec::new(),
             }],
         }
     }
@@ -127,9 +131,21 @@ mod tests {
     }
 
     #[test]
-    fn list_all_actions_includes_script_entries_with_empty_arguments() {
+    fn list_all_actions_includes_script_entries_with_their_declared_arguments() {
         let mut registry = PluginRegistry::new();
-        registry.register_script(script_manifest());
+        let mut manifest = script_manifest();
+        manifest.actions[0].arguments = vec![crate::manifest::ScriptArgument {
+            name: "service".into(),
+            kind: crate::manifest::ArgumentType::Text,
+            required: true,
+            default: None,
+            pattern: None,
+            min: None,
+            max: None,
+            values: Vec::new(),
+            description: "The service".into(),
+        }];
+        registry.register_script(manifest);
 
         let actions = registry.list_all_actions();
         assert_eq!(actions.len(), 1);
@@ -139,8 +155,7 @@ mod tests {
             .expect("script action must be listed");
         assert_eq!(descriptor.name, "restart");
         assert_eq!(descriptor.description, "Restart the thing");
-        // Script manifests declare no per-action arguments.
-        assert!(descriptor.arguments.is_empty());
+        assert_eq!(descriptor.arguments, ["service"]);
         assert_eq!(plugin, "mock-script");
         assert_eq!(registry.list_plugins(), vec!["mock-script".to_string()]);
     }

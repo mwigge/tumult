@@ -4,6 +4,9 @@
 //! It follows a value through the variables of the script, and not through
 //! the order of its lines: one way to a program is enough for a finding.
 
+// Each test binary uses its own part of this module.
+#![allow(dead_code)]
+
 use std::collections::{BTreeMap, BTreeSet};
 
 /// One word of a command, with its quotes removed.
@@ -104,11 +107,24 @@ impl Reader {
 
     /// Read commands up to `end`, or to the end of the text.
     fn commands_until(&mut self, end: Option<char>) {
+        self.commands_of(end, false);
+    }
+
+    /// Read commands up to `end`, or to the end of the text. In an item of
+    /// a `case`, also up to its `;;` or to the `esac` of the `case`.
+    fn commands_of(&mut self, end: Option<char>, in_case: bool) {
         let mut command: Vec<Word> = Vec::new();
         let mut open = 0;
         while let Some(c) = self.peek() {
             if Some(c) == end && open == 0 {
                 self.at += 1;
+                break;
+            }
+            if in_case && open == 0 && self.next_is(";;") {
+                self.at += 2;
+                break;
+            }
+            if in_case && open == 0 && command.is_empty() && self.at_word("esac") {
                 break;
             }
             match c {
@@ -132,10 +148,60 @@ impl Reader {
                 _ => {
                     let word = self.word();
                     command.push(word);
+                    if is_case_head(&command) {
+                        self.commands.push(std::mem::take(&mut command));
+                        self.case_items();
+                    }
                 }
             }
         }
         self.commands.push(command);
+    }
+
+    /// Whether the word `word` starts here, and ends before a blank or an
+    /// operator.
+    fn at_word(&self, word: &str) -> bool {
+        let after = self.text.get(self.at + word.chars().count()).copied();
+        self.next_is(word) && after.is_none_or(|c| " \t\n;&|()".contains(c))
+    }
+
+    /// Read the items of a `case` up to its `esac`: the patterns, which
+    /// start nothing, and the commands of each item.
+    fn case_items(&mut self) {
+        loop {
+            while self.peek().is_some_and(|c| " \t\n".contains(c)) {
+                self.at += 1;
+            }
+            if self.peek() == Some('#') {
+                self.skip_to_line_end();
+                continue;
+            }
+            if self.peek().is_none() {
+                return;
+            }
+            if self.at_word("esac") {
+                self.at += 4;
+                return;
+            }
+            self.skip_pattern();
+            self.commands_of(None, true);
+        }
+    }
+
+    /// Skip the patterns of an item of a `case`, up to its `)`.
+    fn skip_pattern(&mut self) {
+        let mut ignored = Word::default();
+        while let Some(c) = self.peek() {
+            if c == ')' {
+                self.at += 1;
+                return;
+            }
+            if c == '\'' || c == '"' || c == '\\' {
+                self.part(&mut ignored, false);
+            } else {
+                self.at += 1;
+            }
+        }
     }
 
     fn skip_to_line_end(&mut self) {
@@ -427,4 +493,96 @@ fn operands(words: &[Word]) -> &[Word] {
         at += if alone { 1 } else { 2 };
     }
     words.get(at..).unwrap_or_default()
+}
+
+/// Whether `command` is the head of a `case`: `case WORD in`.
+fn is_case_head(command: &[Word]) -> bool {
+    let words = without_keywords(command);
+    words.len() == 3 && words[0].text == "case" && words[2].text == "in"
+}
+
+/// Words that start no program: the builtins of the shells that run the
+/// scripts, and the words that close or open a compound command.
+const BUILTINS: [&str; 38] = [
+    ".", ":", "[", "alias", "break", "case", "cd", "continue", "done", "echo", "esac", "eval",
+    "exit", "export", "false", "fi", "for", "getopts", "hash", "jobs", "kill", "local", "printf",
+    "pwd", "read", "readonly", "return", "set", "shift", "test", "times", "true", "type", "ulimit",
+    "umask", "unset", "wait", "}",
+];
+
+/// The programs that `script` starts on the host, by the word that names
+/// each one. A word with a `$` in it is a program that a variable names.
+/// A program that a variable names counts as each word of the list that
+/// `validate_enum` checked the variable against.
+pub fn programs(script: &str) -> BTreeSet<String> {
+    let mut reader = Reader::new(script);
+    reader.commands_until(None);
+    let mut found = BTreeSet::new();
+    for command in &reader.commands {
+        programs_of(without_keywords(command), &reader.functions, &mut found);
+    }
+    let lists = enum_lists(&reader.commands);
+    found
+        .into_iter()
+        .flat_map(|program| match lists.get(&program) {
+            Some(words) => words.clone(),
+            None => vec![program],
+        })
+        .collect()
+}
+
+/// For each `$NAME` that `validate_enum` checks, the words of its list.
+fn enum_lists(commands: &[Vec<Word>]) -> BTreeMap<String, Vec<String>> {
+    commands
+        .iter()
+        .map(|command| without_keywords(command))
+        .filter(|words| words.len() == 4 && words[0].text == "validate_enum")
+        .map(|words| {
+            let list = words[3].text.split_whitespace().map(str::to_string);
+            (words[2].text.clone(), list.collect())
+        })
+        .collect()
+}
+
+/// The programs that the command `words` starts, into `found`.
+fn programs_of(words: &[Word], functions: &BTreeSet<String>, found: &mut BTreeSet<String>) {
+    let skip = words
+        .iter()
+        .take_while(|word| assigned(word).is_some())
+        .count();
+    let Some((program, rest)) = words[skip..].split_first() else {
+        return;
+    };
+    let name = program.text.as_str();
+    if name == "trap" {
+        // The code of a trap runs later, in this shell, with its functions.
+        if let Some(code) = rest.first().filter(|code| code.names.is_empty()) {
+            let mut reader = Reader::new(&code.text);
+            reader.commands_until(None);
+            for command in &reader.commands {
+                programs_of(without_keywords(command), functions, found);
+            }
+        }
+        return;
+    }
+    // `command -v` only looks a program up.
+    let looks_up = name == "command" && rest.first().is_some_and(|w| w.text.starts_with("-v"));
+    if functions.contains(name) || looks_up {
+        return;
+    }
+    if !BUILTINS.contains(&name) && name != "command" && name != "exec" {
+        found.insert(name.to_string());
+    }
+    if let Some((_, skip)) = WRAPPERS.iter().find(|(wrapper, _)| *wrapper == name) {
+        let options = rest.iter().take_while(|w| w.text.starts_with('-')).count();
+        let wrapped = rest.get(options + skip..).unwrap_or_default();
+        programs_of(wrapped, functions, found);
+    }
+    if SHELLS.contains(&name) {
+        let at = rest.iter().position(|word| word.text == "-c");
+        let code = at.and_then(|at| rest.get(at + 1));
+        if let Some(code) = code.filter(|code| code.names.is_empty()) {
+            found.extend(programs(&code.text));
+        }
+    }
 }

@@ -15,7 +15,7 @@ use tumult_test_utils::{write_executable, EnvGuard};
 
 /// The tools of the machine that the scripts may use: none of them reaches
 /// further than the files it is given.
-const SHELL_TOOLS: [&str; 20] = [
+const SHELL_TOOLS: [&str; 22] = [
     "sh",
     "awk",
     "cat",
@@ -27,11 +27,13 @@ const SHELL_TOOLS: [&str; 20] = [
     "mkdir",
     "mktemp",
     "mv",
+    "ps",
     "rm",
     "rmdir",
     "sed",
     "sha256sum",
     "sleep",
+    "tail",
     "touch",
     "tr",
     "uname",
@@ -39,11 +41,7 @@ const SHELL_TOOLS: [&str; 20] = [
 ];
 
 /// Every variable the operator can name a program, an image or a folder in.
-const SETTINGS: [&str; 12] = [
-    "TUMULT_FAKETIME_CMD",
-    "TUMULT_TARGET_CMD",
-    "TUMULT_K6_BINARY",
-    "TUMULT_KAFKA_DIR",
+const SETTINGS: [&str; 8] = [
     "TUMULT_PUMBA_IMAGE",
     "TUMULT_STRESS_IMAGE",
     "TUMULT_K8S_NETEM_IMAGE",
@@ -57,7 +55,7 @@ const SETTINGS: [&str; 12] = [
 /// What each stand-in does after it wrote its name and its arguments on a
 /// line of `calls`. `docker exec` and `faketime` run the command they are
 /// given, as the real ones do, and `k6` and `pg_dump` write their file.
-const STAND_INS: [(&str, &str); 8] = [
+const STAND_INS: [(&str, &str); 11] = [
     ("docker", "[ \"$1\" = exec ] || exit 0\nshift 2\nexec \"$@\""),
     ("faketime", "shift\nexec \"$@\""),
     (
@@ -72,6 +70,9 @@ const STAND_INS: [(&str, &str); 8] = [
     ("kafka-broker-api-versions.sh", ""),
     ("kafka-consumer-groups.sh", ""),
     ("kafka-topics.sh", ""),
+    ("pg_restore", ""),
+    ("pgrep", "echo 4242"),
+    ("pkill", ""),
 ];
 
 /// A temporary folder with the stand-ins, and the environment of the
@@ -101,21 +102,21 @@ impl Bench {
         for name in SETTINGS {
             env.remove(name);
         }
+        // The programs of a step are looked up in the folder of the bench.
         env.set("PATH", root.join("bin"))
+            .set("TUMULT_TEST_SYSTEM_PATH", root.join("bin"))
             .set("HOME", root)
             .set("TMPDIR", root)
             .set("KUBECONFIG", root.join("kubeconfig"))
             .set("CALLS", root.join("calls"))
             .set("TUMULT_LAKE_PATH", root.join("lake.duckdb"));
-        // The files a script writes when no argument names them are in /tmp.
-        // The operator of the bench keeps them here.
-        env.set("TUMULT_K6_PIDFILE", root.join("k6.pid"))
-            .set(
-                "TUMULT_K6_OUT",
-                format!("json={}", root.join("k6.json").display()),
-            )
-            .set("TUMULT_K6_RESULTS", root.join("k6.json"))
-            .set("TUMULT_TW_STATE_DIR", root.join("timewarp"));
+        // The output of k6 that no argument names. The operator of the bench
+        // keeps it here.
+        env.set(
+            "TUMULT_K6_OUT",
+            format!("json={}", root.join("k6.json").display()),
+        )
+        .set("TUMULT_K6_RESULTS", root.join("k6.json"));
         let before = std::env::current_dir().expect("current folder");
         std::env::set_current_dir(root).expect("change the folder");
         Self { env, dir, before }
@@ -256,9 +257,11 @@ pub fn bundled_plugins() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../plugins")
 }
 
-/// Where a tool of the machine is.
+/// The shell tool `tool` on the system path, the one a step finds outside
+/// a test. A wrapper on the `PATH` of the caller that looks up its own name
+/// again would find itself in the folder of the bench.
 fn on_the_machine(tool: &str) -> PathBuf {
-    std::env::split_paths(&std::env::var_os("PATH").expect("PATH"))
+    std::env::split_paths(tumult_plugin::programs::SYSTEM_PATH)
         .map(|folder| folder.join(tool))
         .find(|path| path.is_file())
         .unwrap_or_else(|| panic!("{tool} is not on this machine"))

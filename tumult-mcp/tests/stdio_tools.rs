@@ -528,32 +528,28 @@ fn the_compliance_output_schema_has_the_numbers_and_no_verdict() {
     assert!(!description.contains("verdict"), "{description}");
 }
 
-/// Each `plugin::name` of the shipped plugins with the arguments its script
-/// reads, and whether each is required.
-fn shipped_script_reads() -> Vec<(String, Vec<(String, bool)>)> {
+/// Each `plugin::name` of the shipped plugins with the arguments its
+/// manifest declares, and whether each is required.
+fn shipped_declarations() -> Vec<(String, Vec<(String, bool)>)> {
     let found = tumult_plugin::discovery::bundled();
     assert!(!found.plugins.is_empty());
     let mut entries = Vec::new();
     for plugin in found.plugins {
         let manifest = &plugin.manifest;
-        let scripts = manifest
+        let names = manifest
             .actions
             .iter()
-            .map(|action| (&action.name, &action.script))
-            .chain(
-                manifest
-                    .probes
-                    .iter()
-                    .map(|probe| (&probe.name, &probe.script)),
-            );
-        for (name, script) in scripts {
-            let reads = tumult_authoring::script_args::script_arguments(
-                plugin.text_of(script).expect("the script is in the tree"),
-            )
-            .into_iter()
-            .map(|argument| (argument.name, argument.required))
-            .collect();
-            entries.push((format!("{}::{name}", manifest.name), reads));
+            .map(|action| &action.name)
+            .chain(manifest.probes.iter().map(|probe| &probe.name));
+        for name in names {
+            let declared = manifest
+                .function(name)
+                .expect("a function of the manifest")
+                .arguments
+                .iter()
+                .map(|argument| (argument.name.clone(), argument.required))
+                .collect();
+            entries.push((format!("{}::{name}", manifest.name), declared));
         }
     }
     entries.sort();
@@ -583,7 +579,7 @@ fn native_declared_arguments() -> Vec<(String, Vec<(String, bool)>)> {
 }
 
 #[test]
-fn the_fault_catalog_names_the_arguments_each_script_reads() {
+fn the_fault_catalog_names_the_arguments_each_function_declares() {
     let setup = Setup::new();
     let mut server = setup.server();
 
@@ -618,7 +614,7 @@ fn the_fault_catalog_names_the_arguments_each_script_reads() {
         })
         .collect();
     answered.sort();
-    let mut expected = shipped_script_reads();
+    let mut expected = shipped_declarations();
     expected.extend(native_declared_arguments());
     expected.sort();
     assert_eq!(answered, expected);
@@ -1411,5 +1407,62 @@ fn a_plugins_folder_in_the_workspace_does_not_replace_a_bundled_plugin() {
     assert!(
         listing.contains("tumult-process (script, bundled, tree "),
         "{listing}"
+    );
+}
+
+/// A run of the MCP server makes no SSH connection to a host that no
+/// `allow_remote` entry names with its user and its port, and says why.
+#[test]
+fn a_run_connects_over_ssh_only_to_a_host_the_operator_listed() {
+    let setup = Setup::new();
+    let door = tumult_test_utils::Door::open();
+    let experiment = format!(
+        "title: remote\nmethod[1]:\n  - name: look on the host\n    activity_type: probe\n    \
+         provider:\n      type: native\n      plugin: tumult-ssh\n      function: run_tool\n      \
+         arguments:\n        host: 127.0.0.1\n        user: ops\n        port: {}\n        \
+         plugin: tumult-process\n        function: process-exists\n        arguments:\n          \
+         name: nginx\n",
+        door.port()
+    );
+    let unlisted = setup.workspace.join(tumult_test_utils::UNLISTED);
+    std::fs::create_dir_all(&unlisted).expect("a folder the admin has not seen");
+    std::fs::write(unlisted.join("remote.toon"), experiment).expect("write");
+    let mut server = setup.server();
+
+    let result = server.call(
+        "tumult_run_experiment",
+        json!({"experiment_path": "unlisted/remote.toon", "journal_path": "j.toon"}),
+    );
+
+    let answer = format!("{result} {}", text(&result));
+    assert!(
+        answer.contains("names its host, its user and its port"),
+        "{answer}"
+    );
+    assert_eq!(door.knocks(), 0, "the run connected to an unlisted host");
+}
+
+#[test]
+fn the_fault_catalog_says_each_field_it_gives() {
+    let setup = Setup::new();
+    let mut server = setup.server();
+    let tools = server.tools();
+    let tool = tools
+        .iter()
+        .find(|tool| tool["name"] == "tumult_fault_catalog")
+        .expect("tumult_fault_catalog is listed");
+    let action = &tool["outputSchema"]["properties"]["domains"]["items"]["properties"]["actions"]
+        ["items"]["properties"];
+    let description = tool["description"].as_str().expect("a description");
+
+    assert!(action.get("takes_no_arguments").is_some(), "{action}");
+    assert!(
+        action["args"]["items"]["properties"].get("kind").is_some(),
+        "{action}"
+    );
+    assert!(description.contains("takes_no_arguments"), "{description}");
+    assert!(
+        description.contains("args:[{name, kind, required, description}]"),
+        "{description}"
     );
 }

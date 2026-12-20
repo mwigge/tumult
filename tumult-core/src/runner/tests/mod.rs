@@ -191,7 +191,7 @@ fn experiment_with_hypothesis() -> Experiment {
 }
 
 fn default_config() -> RunConfig {
-    RunConfig::default()
+    RunConfig::without_policy_file()
 }
 
 /// Sampling config with tight intervals and timeouts so tests that leave

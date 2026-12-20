@@ -154,6 +154,9 @@ pub struct PolicyFile {
     /// Where a step may read a secret. Read and kept; no step uses it yet.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub secret_sources: Vec<String>,
+    /// Folders whose files a run on a service may start as a load script.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub load_scripts: Vec<PathBuf>,
 }
 
 /// One `process` step that the admin allows: the whole command.
@@ -275,6 +278,22 @@ pub(super) struct RemoteCall<'a> {
 pub(super) fn remote_call(
     arguments: &std::collections::HashMap<String, serde_json::Value>,
 ) -> Option<RemoteCall<'_>> {
+    let command = arguments.get("command")?.as_str()?;
+    call_with(arguments, command)
+}
+
+/// The SSH call of a `run_tool` step, whose command is the bundled tool it
+/// sends: [`super::judge::RUN_TOOL`].
+pub(super) fn tool_call(
+    arguments: &std::collections::HashMap<String, serde_json::Value>,
+) -> Option<RemoteCall<'_>> {
+    call_with(arguments, super::judge::RUN_TOOL)
+}
+
+fn call_with<'a>(
+    arguments: &'a std::collections::HashMap<String, serde_json::Value>,
+    command: &'a str,
+) -> Option<RemoteCall<'a>> {
     let text = |name: &str| arguments.get(name).and_then(serde_json::Value::as_str);
     let port = match arguments.get("port") {
         None => SSH_DEFAULT_PORT,
@@ -297,10 +316,18 @@ pub(super) fn remote_call(
         host: text("host")?,
         user: text("user")?,
         port,
-        command: text("command")?,
+        command,
         key_file,
         keys,
     })
+}
+
+impl RemoteCall<'_> {
+    /// Whether the call takes the key of the agent and checks the host key
+    /// against the known hosts: what needs no entry for a bundled tool.
+    pub(super) fn is_plain(&self) -> bool {
+        self.key_file.is_none() && self.keys == HostKeys::Known
+    }
 }
 
 impl AllowedRemote {
@@ -318,10 +345,14 @@ impl AllowedRemote {
         else {
             return None;
         };
-        if plugin != super::judge::SSH_PLUGIN || function != super::judge::SSH_FUNCTION {
+        if plugin != super::judge::SSH_PLUGIN {
             return None;
         }
-        let call = remote_call(arguments)?;
+        let call = match function.as_str() {
+            super::judge::SSH_FUNCTION => remote_call(arguments)?,
+            super::judge::RUN_TOOL => tool_call(arguments)?,
+            _ => return None,
+        };
         Some(Self {
             host: call.host.to_string(),
             user: Some(call.user.to_string()),
@@ -339,6 +370,12 @@ impl AllowedRemote {
     /// check needs no flag; trust on first use and any key each need their
     /// own.
     pub(super) fn allows(&self, call: &RemoteCall<'_>) -> bool {
+        self.command == call.command && self.allows_the_host_of(call)
+    }
+
+    /// Whether the entry names the host of `call`: its host, user, port,
+    /// key file and check of the host key, whatever its command.
+    pub(super) fn allows_the_host_of(&self, call: &RemoteCall<'_>) -> bool {
         let keys = match call.keys {
             HostKeys::Known => true,
             HostKeys::FirstUse => self.trust_on_first_use,
@@ -347,7 +384,6 @@ impl AllowedRemote {
         self.host == call.host
             && self.user.as_deref() == Some(call.user)
             && self.port.unwrap_or(SSH_DEFAULT_PORT) == call.port
-            && self.command == call.command
             && self.key_file.as_deref() == call.key_file
             && keys
     }
@@ -368,6 +404,7 @@ impl PolicyFile {
         let file: Self = toon_format::decode_default(text).map_err(|error| error.to_string())?;
         file.check()?;
         file.check_plugin_folders(text)?;
+        file.check_load_folders()?;
         Ok(file)
     }
 
@@ -396,6 +433,23 @@ impl PolicyFile {
             "line {line}: the plugin folder {folder} is not an absolute path; allow_plugins \
              names each folder from the root"
         ))
+    }
+
+    /// Refuse a `load_scripts` folder that is not absolute: a relative
+    /// folder would depend on the working folder of a run.
+    fn check_load_folders(&self) -> Result<(), String> {
+        match self
+            .load_scripts
+            .iter()
+            .find(|folder| !folder.is_absolute())
+        {
+            Some(folder) => Err(format!(
+                "the load script folder {} is not an absolute path; load_scripts names each \
+                 folder from the root",
+                folder.display()
+            )),
+            None => Ok(()),
+        }
     }
 
     /// The file as TOON, as [`PolicyFile::from_bytes`] reads it.
@@ -574,7 +628,7 @@ fn guard_place_with(path: &Path, missing: Missing) -> Result<(), PolicyError> {
 
 /// Refuse a file that others may write, or that neither root nor the user
 /// that reads it owns.
-fn guard_file(path: &Path, metadata: &std::fs::Metadata) -> Result<(), PolicyError> {
+pub(super) fn guard_file(path: &Path, metadata: &std::fs::Metadata) -> Result<(), PolicyError> {
     if writable_by_others(metadata) {
         return Err(PolicyError::WritableByOthers {
             path: path.to_path_buf(),
@@ -633,7 +687,7 @@ pub(super) fn guard_folders(path: &Path, reader: u32, missing: Missing) -> Resul
 
 /// The user that reads the policy file.
 #[cfg(unix)]
-fn reader_uid() -> u32 {
+pub(super) fn reader_uid() -> u32 {
     // SAFETY: geteuid has no preconditions and can not fail.
     unsafe { libc::geteuid() }
 }

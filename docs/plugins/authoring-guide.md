@@ -65,6 +65,26 @@ All fields are required. A `script` path starts at the plugin folder and
 must stay inside it. Name an action with a verb and a noun
 (`kill-worker`), and a probe with a noun (`connection-count`).
 
+An action or a probe can also list `programs`: the programs its script
+starts, such as `programs[2]: grep,nginx`. A step finds only those. Each
+one comes from the system path, `/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin`.
+On macOS the system path starts with `/opt/homebrew/bin`. The user who
+installed Homebrew owns that folder, not root.
+
+Tumult finds a program only on this fixed system path. A program in
+another folder, such as `/snap/bin`, `/opt/<tool>/bin`, a Homebrew folder
+on Linux or a Nix profile, is not found, and the step says that it is
+missing. On such a host, link the program into a folder of the system
+path, or let the operator name the folder in `step_path` of the tool
+policy, once Tumult has that setting.
+
+A program that is itself a wrapper and starts its own name again through
+`PATH` in the same process is stopped with a message that names it and its
+path. A program that starts its own name in a new process runs as usual.
+
+A plugin that lists an interpreter, such as `sh` or `python3`, can run any
+code with it. An admin who allows such a plugin trusts it in full.
+
 ## 3. Write the scripts
 
 What a script gets, and what it gives back:
@@ -81,9 +101,13 @@ Tumult runs each script with `/bin/sh`, whatever its first line names, so
 write plain POSIX shell. An argument name must be a valid variable name,
 and two names that differ only in case are refused. `tumult validate`
 checks the argument names, and that each script is in the plugin folder,
-before any run. On a timeout or a
-stop, Tumult ends the script and every process it started. It keeps at
-most 8 MiB of each output stream.
+before any run. A step runs at most its `timeout_s`, 300 seconds when it
+gives none, and never more than 3600 seconds. On a timeout or a stop,
+Tumult kills the process group of the script: the script and every
+process it started there. A process that leaves the group, with `setsid`,
+lives on. Write its pid to a file in `TUMULT_RUN_DIR` and end it in the
+stop function of the plugin, as `entropy-drain` and `stop-entropy-drain`
+of tumult-timewarp do. Tumult keeps at most 8 MiB of each output stream.
 
 An action, `actions/kill-worker.sh`:
 

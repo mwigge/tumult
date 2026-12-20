@@ -52,6 +52,10 @@ pub enum RunnerError {
     /// fault ran.
     #[error("load startup failed: {0}")]
     LoadStart(String),
+    /// The tool policy refuses the script of a k6 load
+    /// ([`crate::tool_policy::ToolPolicy::load_script`]). No fault ran.
+    #[error("{0}")]
+    LoadScriptRefused(String),
     /// A `GameDay` declares a different number of experiments than were provided.
     #[error("gameday declares {declared} experiments but {provided} were provided")]
     ExperimentCountMismatch { declared: usize, provided: usize },
@@ -91,6 +95,7 @@ impl RunnerError {
                 |written| unknown.as_in(written).to_string(),
             ),
             Self::LoadStart(_) => "load startup failed; the log of the service says why".into(),
+            Self::LoadScriptRefused(_) => crate::tool_policy::LOAD_SCRIPT_RULE.into(),
             Self::InvalidRecovery(_) => {
                 "recovery is invalid; the log of the service says why".into()
             }
@@ -236,6 +241,21 @@ pub trait ActivityExecutor: Send + Sync {
     ) -> Result<Option<crate::tool_policy::ToolPolicyRecord>, crate::tool_policy::PlanRefusal> {
         let _ = experiment;
         Ok(None)
+    }
+
+    /// The tool policy this executor judges steps with. The run judges its
+    /// load block with the same one. The default, for an executor that
+    /// starts no program, is the policy of no policy file.
+    fn tool_policy(&self) -> std::sync::Arc<crate::tool_policy::ToolPolicy> {
+        std::sync::Arc::new(crate::tool_policy::ToolPolicy::without_file())
+    }
+
+    /// Where the k6 script of a load of a run of this executor is looked
+    /// for, besides the folders of the tool policy. The runner asks only
+    /// for a k6 load. The default is the places of this process, with no
+    /// bundled scripts.
+    fn load_places(&self) -> crate::tool_policy::LoadPlaces {
+        crate::tool_policy::LoadPlaces::of_this_process()
     }
 }
 
@@ -467,8 +487,12 @@ pub struct RunConfig {
     pub tool_policy: std::sync::Arc<crate::tool_policy::ToolPolicy>,
 }
 
-impl Default for RunConfig {
-    fn default() -> Self {
+impl RunConfig {
+    /// The configuration of a run judged by `tool_policy`, with the other
+    /// settings at their defaults. A caller gives the policy its executor
+    /// judges the steps with, so the load block is judged by the same one.
+    #[must_use]
+    pub fn new(tool_policy: std::sync::Arc<crate::tool_policy::ToolPolicy>) -> Self {
         Self {
             baseline_mode: BaselineMode::Full,
             rollback_strategy: RollbackStrategy::OnDeviation,
@@ -477,8 +501,18 @@ impl Default for RunConfig {
             load_executor: None,
             version_resolver: None,
             slos: Vec::new(),
-            tool_policy: std::sync::Arc::new(crate::tool_policy::ToolPolicy::without_file()),
+            tool_policy,
         }
+    }
+
+    /// [`RunConfig::new`] with the policy of no policy file
+    /// ([`crate::tool_policy::ToolPolicy::without_file`]): for a run that
+    /// has no tool policy of its own, such as a test with stand-ins.
+    #[must_use]
+    pub fn without_policy_file() -> Self {
+        Self::new(std::sync::Arc::new(
+            crate::tool_policy::ToolPolicy::without_file(),
+        ))
     }
 }
 

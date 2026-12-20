@@ -301,6 +301,14 @@ async fn dispatch(command: Commands) -> anyhow::Result<()> {
                     policy: policy.as_deref(),
                 },
             )?,
+            ToolsAction::AllowLoadFolder { folder, policy } => {
+                commands::cmd_tools_allow_load_folder(
+                    &folder,
+                    &commands::AllowLoadFolderOptions {
+                        policy: policy.as_deref(),
+                    },
+                )?;
+            }
         },
         Commands::Store { action } => match action {
             StoreAction::Stats => commands::cmd_store_stats()?,

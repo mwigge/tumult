@@ -12,6 +12,7 @@
 set -eu
 
 . "$(dirname "$0")/../../lib/validate.sh"
+. "$(dirname "$0")/../../lib/json.sh"
 
 CONTAINER="${TUMULT_CONTAINER:?error: TUMULT_CONTAINER is required}"
 DUP_PCT="${TUMULT_DUPLICATE_PCT:-5}"
@@ -39,5 +40,5 @@ else
 fi
 
 cat <<EOF
-{"chaos.tool":"pumba","chaos.type":"netem","chaos.action":"duplicate","chaos.container":"${CONTAINER}","chaos.interface":"${INTERFACE}","chaos.duration":"${DURATION}","netem.duplicate_pct":${DUP_PCT},"netem.correlation_pct":${CORRELATION},"traceparent":"${TRACEPARENT:-}"}
+{"chaos.tool":"pumba","chaos.type":"netem","chaos.action":"duplicate","chaos.container":$(json_text "${CONTAINER}"),"chaos.interface":$(json_text "${INTERFACE}"),"chaos.duration":$(json_text "${DURATION}"),"netem.duplicate_pct":${DUP_PCT},"netem.correlation_pct":${CORRELATION},"traceparent":$(json_text "${TRACEPARENT:-}")}
 EOF

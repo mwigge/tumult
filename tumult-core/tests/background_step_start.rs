@@ -100,7 +100,7 @@ fn a_background_step_placed_third_starts_after_steps_one_and_two_end() {
         &experiment,
         &executor,
         &Arc::new(ControlRegistry::new()),
-        &RunConfig::default(),
+        &RunConfig::without_policy_file(),
     )
     .expect("the run");
 

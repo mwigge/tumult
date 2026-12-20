@@ -104,7 +104,7 @@ fn run(load: LoadConfig, objectives: Vec<NfrObjective>) -> Journal {
         &experiment,
         &executor,
         &Arc::new(ControlRegistry::new()),
-        &RunConfig::default(),
+        &RunConfig::without_policy_file(),
     )
     .expect("the run ends")
 }

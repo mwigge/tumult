@@ -63,8 +63,8 @@ pub use store::{
     cmd_store_path, cmd_store_purge, cmd_store_restore, cmd_store_stats,
 };
 pub use tools::{
-    cmd_tools_allow_host, cmd_tools_allow_plugin, cmd_tools_allow_step, AllowPluginOptions,
-    AllowStepOptions,
+    cmd_tools_allow_host, cmd_tools_allow_load_folder, cmd_tools_allow_plugin,
+    cmd_tools_allow_step, AllowLoadFolderOptions, AllowPluginOptions, AllowStepOptions,
 };
 pub use tumult_exec::ProviderExecutor;
 

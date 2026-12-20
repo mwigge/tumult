@@ -31,12 +31,11 @@ flowchart TD
 | `token-ttl` | Makes an HMAC token with a short life, checks it now (accepted) and at now plus the skew (refused) | `token_ttl_seconds` (2), `skew_seconds` (3600), `token_secret` (`tumult-timewarp-demo`) |
 | `entropy-drain` | Starts workers in the background that read `/dev/random` | `drain_workers` (4), `drain_duration` in seconds (60) |
 | `rng-pressure` | Starts workers in the background that make random bytes in a loop | `rng_workers` (4), `rng_duration` in seconds (60) |
-| `stop-entropy-drain` | Rollback: stops the workers of `entropy-drain` and `rng-pressure`. Safe to run twice. | `tw_state_dir` |
-| `restore-clock` | Rollback: removes the certificate and token files. Safe to run twice. | `tw_state_dir` |
+| `stop-entropy-drain` | Rollback: stops the workers of `entropy-drain` and `rng-pressure`. Safe to run twice. | none |
+| `restore-clock` | Rollback: removes the certificate and token files. Safe to run twice. | none |
 
-The certificate, token and worker actions keep their files in
-`tw_state_dir` (`/tmp/tumult-timewarp`). A folder that you name is inside
-the [folder for files](index.md#files-of-a-step). The certificate and token actions
+The certificate, token and worker actions keep their files in the folder
+of the run, and the rollbacks of the same run find them there. The certificate and token actions
 fail when the skew is too small to expire them. The certificate lives at
 least one day, so its skew must be longer than a day. On Linux 5.6 and
 later, a read of `/dev/random` never blocks, so `entropy-drain` adds load
@@ -52,10 +51,8 @@ but does not empty the pool.
 
 `target` names a container. The step then runs in it with `docker exec`.
 
-`skew-clock` and `clock-offset` run `date -u +%s`. The operator can name
-another command, such as a real workload, in `TUMULT_FAKETIME_CMD` and
-`TUMULT_TARGET_CMD`. An experiment
-[cannot](index.md#what-only-the-operator-names).
+`skew-clock` and `clock-offset` run `date -u +%s`. No one can name
+another command.
 
 ## Example
 

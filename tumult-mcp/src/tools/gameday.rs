@@ -321,12 +321,12 @@ pub fn gameday_run(
 
     // The runner runs a declared load with the adapter of its tool, as for
     // `tumult gameday run`.
+    let tool_policy = tool_policy
+        .clone()
+        .map_err(|reason| ToolError::Validation(format!("the run is refused: {reason}")))?;
     let config = RunConfig {
         slos,
-        tool_policy: tool_policy
-            .clone()
-            .map_err(|reason| ToolError::Validation(format!("the run is refused: {reason}")))?,
-        ..RunConfig::default()
+        ..RunConfig::new(tool_policy)
     };
 
     // The journal of an earlier run is kept unless `force` is set, and the

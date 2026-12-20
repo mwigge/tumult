@@ -172,7 +172,7 @@ fn is_valid_env_identifier(name: &str) -> bool {
 /// with every link followed, stay inside `plugin_root`. This stops a
 /// manifest with `script: ../../etc/passwd` from reaching outside the plugin
 /// folder (PLUGIN-SEC-01). `tumult validate` and `tumult run` call it before
-/// the first step, and [`execute_script_until`] again when the step starts.
+/// the first step, and [`execute_script_on`] again when the step starts.
 ///
 /// # Errors
 ///
@@ -195,7 +195,9 @@ pub fn check_script_path(script_path: &Path, plugin_root: &Path) -> Result<(), E
 }
 
 /// Execute a script at the given path with TUMULT_* env vars, ended early
-/// when `stop` completes.
+/// when `stop` completes. Its `PATH` is `programs`, the folder that holds
+/// the programs it may start ([`crate::programs::link_programs`]), and
+/// never the `PATH` of Tumult.
 ///
 /// `plugin_root` is the canonical directory the plugin was loaded from.
 /// The script path is resolved relative to `plugin_root` and must remain
@@ -220,10 +222,11 @@ pub fn check_script_path(script_path: &Path, plugin_root: &Path) -> Result<(), E
 /// Returns [`ExecutorError::Stopped`] if `stop` completes before the script
 /// ends.
 #[cfg(not(windows))]
-pub async fn execute_script_until<S: std::hash::BuildHasher>(
+pub async fn execute_script_on<S: std::hash::BuildHasher>(
     script_path: &Path,
     plugin_root: &Path,
     arguments: &HashMap<String, String, S>,
+    programs: &Path,
     timeout: Option<Duration>,
     stop: impl std::future::Future<Output = ()>,
 ) -> Result<ScriptResult, ExecutorError> {
@@ -255,6 +258,9 @@ pub async fn execute_script_until<S: std::hash::BuildHasher>(
     let mut cmd = tokio::process::Command::new("/bin/sh");
     cmd.arg(script_path);
     cmd.envs(&env_vars);
+    // The one place that sets the PATH of a script. An argument can not
+    // reach it: each argument is a TUMULT_* variable.
+    cmd.env("PATH", programs);
     cmd.stdout(std::process::Stdio::piped());
     cmd.stderr(std::process::Stdio::piped());
     // Put the shell in its own process group so a timeout can kill the whole
@@ -352,7 +358,7 @@ async fn wait_for_exit(
     }
 }
 
-/// Windows counterpart of the POSIX [`execute_script_until`]: script
+/// Windows counterpart of the POSIX [`execute_script_on`]: script
 /// plugins run through `/bin/sh`, which does not exist on Windows, so
 /// dispatch fails fast with a clear error rather than an opaque spawn
 /// failure.
@@ -361,14 +367,15 @@ async fn wait_for_exit(
 ///
 /// Always returns [`ExecutorError::UnsupportedPlatform`].
 #[cfg(windows)]
-pub async fn execute_script_until<S: std::hash::BuildHasher>(
+pub async fn execute_script_on<S: std::hash::BuildHasher>(
     script_path: &Path,
     plugin_root: &Path,
     arguments: &HashMap<String, String, S>,
+    programs: &Path,
     timeout: Option<Duration>,
     stop: impl std::future::Future<Output = ()>,
 ) -> Result<ScriptResult, ExecutorError> {
-    let _ = (script_path, plugin_root, arguments, timeout);
+    let _ = (script_path, plugin_root, arguments, programs, timeout);
     drop(stop);
     Err(ExecutorError::UnsupportedPlatform)
 }
@@ -667,7 +674,15 @@ mod tests {
         script_path
     }
 
-    /// [`execute_script_until`] with a stop that never comes.
+    /// The folder of the programs the test scripts start, in `root`.
+    fn programs_in(root: &Path) -> std::path::PathBuf {
+        let folder = root.join(".programs");
+        let names = ["sleep", "head", "touch", "tr", "cat"].map(String::from);
+        crate::programs::link_programs(&names, &folder).unwrap();
+        folder
+    }
+
+    /// [`execute_script_on`] with a stop that never comes.
     async fn run_to_end(
         script_path: &Path,
         plugin_root: &Path,
@@ -675,7 +690,16 @@ mod tests {
         timeout: Option<Duration>,
     ) -> Result<ScriptResult, ExecutorError> {
         let never = std::future::pending();
-        execute_script_until(script_path, plugin_root, arguments, timeout, never).await
+        let programs = programs_in(plugin_root);
+        execute_script_on(
+            script_path,
+            plugin_root,
+            arguments,
+            &programs,
+            timeout,
+            never,
+        )
+        .await
     }
 
     // ── build_env_vars ─────────────────────────────────────────
@@ -1309,10 +1333,11 @@ mod tests {
         let script = create_test_script(dir.path(), "slow.sh", "#!/bin/sh\nsleep 30\n");
         let started = std::time::Instant::now();
 
-        let result = execute_script_until(
+        let result = execute_script_on(
             &script,
             dir.path(),
             &HashMap::new(),
+            &programs_in(dir.path()),
             Some(Duration::from_secs(60)),
             stop_after(Duration::from_millis(100)),
         )
@@ -1343,10 +1368,11 @@ mod tests {
             ),
         );
 
-        let result = execute_script_until(
+        let result = execute_script_on(
             &script,
             dir.path(),
             &HashMap::new(),
+            &programs_in(dir.path()),
             None,
             stop_after(Duration::from_millis(100)),
         )
@@ -1364,10 +1390,11 @@ mod tests {
         let dir = TempDir::new().unwrap();
         let script = create_test_script(dir.path(), "quick.sh", "#!/bin/sh\necho done\n");
 
-        let result = execute_script_until(
+        let result = execute_script_on(
             &script,
             dir.path(),
             &HashMap::new(),
+            &programs_in(dir.path()),
             None,
             stop_after(Duration::from_secs(60)),
         )
@@ -1383,10 +1410,11 @@ mod tests {
         let dir = TempDir::new().unwrap();
         let script = create_test_script(dir.path(), "slow.sh", "#!/bin/sh\nsleep 30\n");
 
-        let result = execute_script_until(
+        let result = execute_script_on(
             &script,
             dir.path(),
             &HashMap::new(),
+            &programs_in(dir.path()),
             Some(Duration::from_millis(100)),
             stop_after(Duration::from_secs(60)),
         )
@@ -1400,10 +1428,11 @@ mod tests {
         let dir = TempDir::new().unwrap();
         let script = create_test_script(dir.path(), "slow.sh", "#!/bin/sh\nsleep 30\n");
         let logs = capture(tracing::Level::INFO);
-        let result = execute_script_until(
+        let result = execute_script_on(
             &script,
             dir.path(),
             &HashMap::new(),
+            &programs_in(dir.path()),
             None,
             stop_after(Duration::from_millis(100)),
         )
@@ -1435,5 +1464,20 @@ mod tests {
         assert_eq!(event["level"], "WARN");
         assert_eq!(event["file.path"], script.to_str().unwrap());
         assert_eq!(event["timeout_s"], 0.1);
+    }
+
+    #[tokio::test]
+    async fn a_script_never_gets_the_path_of_tumult() {
+        let dir = TempDir::new().unwrap();
+        let script =
+            create_test_script(dir.path(), "path.sh", "#!/bin/sh\nprintf '%s' \"$PATH\"\n");
+
+        let result = run_to_end(&script, dir.path(), &HashMap::new(), None)
+            .await
+            .unwrap();
+
+        let tumult = std::env::var("PATH").unwrap_or_default();
+        assert_ne!(result.stdout, tumult);
+        assert_eq!(result.stdout, programs_in(dir.path()).display().to_string());
     }
 }

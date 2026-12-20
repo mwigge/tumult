@@ -16,6 +16,30 @@ impl SshSession {
     /// output forever still times out.
     #[tracing::instrument(skip(self), fields(command_preview = command_preview(command)))]
     pub async fn execute(&self, command: &str) -> Result<CommandResult, SshError> {
+        self.execute_with(command, None).await
+    }
+
+    /// Execute `command` on the remote host with `input` on its standard
+    /// input, then the end of it: `sh -s` reads a program this way.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::execute`], and [`SshError::ExecutionFailed`] when the
+    /// input can not be sent.
+    #[tracing::instrument(skip(self, input), fields(command_preview = command_preview(command)))]
+    pub async fn execute_with_input(
+        &self,
+        command: &str,
+        input: &[u8],
+    ) -> Result<CommandResult, SshError> {
+        self.execute_with(command, Some(input)).await
+    }
+
+    async fn execute_with(
+        &self,
+        command: &str,
+        input: Option<&[u8]>,
+    ) -> Result<CommandResult, SshError> {
         let _span = crate::telemetry::begin_execute(
             command,
             self.config.command_timeout.map(|d| d.as_secs_f64()),
@@ -30,6 +54,16 @@ impl SshSession {
             .exec(true, command.to_string())
             .await
             .map_err(|e| SshError::ExecutionFailed(e.to_string()))?;
+        if let Some(input) = input {
+            channel
+                .data(input)
+                .await
+                .map_err(|e| SshError::ExecutionFailed(e.to_string()))?;
+            channel
+                .eof()
+                .await
+                .map_err(|e| SshError::ExecutionFailed(e.to_string()))?;
+        }
 
         let mut stdout = Vec::new();
         let mut stderr = Vec::new();

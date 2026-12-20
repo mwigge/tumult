@@ -50,6 +50,17 @@ with another code than 0 fails the step, with that code and its stderr.
 Tumult waits up to 30 seconds for the connection and 60 seconds for the
 command.
 
+## On the daemon and the MCP server
+
+A run there uses the SSH identity and the known hosts of the service. So
+each SSH step needs an entry in the tool policy that names its host, its
+user and its port, also a step that runs a bundled tool. An unlisted host
+is refused before Tumult connects. The admin adds the entry with:
+
+```bash
+tumult tools allow-step <experiment file> <activity name> --policy <file>
+```
+
 ## Host keys
 
 | Policy | What it does |

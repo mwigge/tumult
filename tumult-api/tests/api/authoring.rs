@@ -126,32 +126,38 @@ async fn scaffold_rejects_unknown_actions_and_missing_plugin() {
     assert!(body["error"].as_str().unwrap().contains("plugin::action"));
 }
 
-/// Each `plugin::name` of the shipped plugins with the arguments its script
-/// reads, and whether each is required.
-fn shipped_script_reads() -> Vec<(String, Vec<(String, bool)>)> {
+/// One argument of a catalog entry: its name, whether it is required, and
+/// its kind.
+type Declared = (String, bool, String);
+
+/// Each `plugin::name` of the shipped plugins with the arguments its
+/// manifest declares.
+fn shipped_declarations() -> Vec<(String, Vec<Declared>)> {
     let found = tumult_plugin::discovery::bundled();
     assert!(!found.plugins.is_empty());
     let mut entries = Vec::new();
     for plugin in found.plugins {
         let manifest = &plugin.manifest;
-        let scripts = manifest
+        let names = manifest
             .actions
             .iter()
-            .map(|action| (&action.name, &action.script))
-            .chain(
-                manifest
-                    .probes
-                    .iter()
-                    .map(|probe| (&probe.name, &probe.script)),
-            );
-        for (name, script) in scripts {
-            let reads = tumult_authoring::script_args::script_arguments(
-                plugin.text_of(script).expect("the script is in the tree"),
-            )
-            .into_iter()
-            .map(|argument| (argument.name, argument.required))
-            .collect();
-            entries.push((format!("{}::{name}", manifest.name), reads));
+            .map(|action| &action.name)
+            .chain(manifest.probes.iter().map(|probe| &probe.name));
+        for name in names {
+            let declared = manifest
+                .function(name)
+                .expect("a function of the manifest")
+                .arguments
+                .iter()
+                .map(|argument| {
+                    (
+                        argument.name.clone(),
+                        argument.required,
+                        argument.kind.words().to_string(),
+                    )
+                })
+                .collect();
+            entries.push((format!("{}::{name}", manifest.name), declared));
         }
     }
     entries.sort();
@@ -159,7 +165,7 @@ fn shipped_script_reads() -> Vec<(String, Vec<(String, bool)>)> {
 }
 
 #[tokio::test]
-async fn the_catalog_names_the_arguments_each_script_reads() {
+async fn the_catalog_names_the_arguments_each_function_declares_with_their_kind() {
     let home = tempfile::tempdir().unwrap();
     let mut env = point_discovery_at_workspace_plugins();
     env.set("HOME", home.path());
@@ -168,7 +174,7 @@ async fn the_catalog_names_the_arguments_each_script_reads() {
     let (status, body) = get(&srv.base, "/api/authoring/catalog").await;
 
     assert_eq!(status, 200);
-    let mut answered: Vec<(String, Vec<(String, bool)>)> = body["domains"]
+    let mut answered: Vec<(String, Vec<Declared>)> = body["domains"]
         .as_array()
         .unwrap()
         .iter()
@@ -182,6 +188,7 @@ async fn the_catalog_names_the_arguments_each_script_reads() {
                     (
                         arg["name"].as_str().unwrap().to_string(),
                         arg["required"].as_bool().unwrap(),
+                        arg["kind"].as_str().unwrap().to_string(),
                     )
                 })
                 .collect();
@@ -194,7 +201,7 @@ async fn the_catalog_names_the_arguments_each_script_reads() {
         })
         .collect();
     answered.sort();
-    assert_eq!(answered, shipped_script_reads());
+    assert_eq!(answered, shipped_declarations());
 }
 
 #[tokio::test]

@@ -651,11 +651,13 @@ pub(crate) fn output_schema_for(tool_name: &str) -> Option<Arc<JsonObject>> {
                                                 "required": ["name", "required", "description"],
                                                 "properties": {
                                                     "name": { "type": "string" },
+                                                    "kind": { "type": "string", "description": "The kind of value it takes, in words, such as whole number or text." },
                                                     "required": { "type": "boolean" },
                                                     "description": { "type": "string" },
                                                 },
                                             },
                                         },
+                                        "takes_no_arguments": { "type": "boolean", "description": "True when the function declares no argument; left out otherwise." },
                                     },
                                 },
                             },
