@@ -467,6 +467,7 @@ fn eventually(done: impl Fn() -> bool) -> bool {
         if done() {
             return true;
         }
+        // sleep: the worker is another process; poll until it is gone.
         std::thread::sleep(Duration::from_millis(50));
     }
     false
@@ -502,6 +503,7 @@ fn the_worker_beats_freezes_dies_and_comes_back() {
     let (froze, frozen) = std::thread::scope(|scope| {
         let freeze =
             scope.spawn(|| run.ok("actions/freeze-worker.sh", &[area, ("TUMULT_SECONDS", "2")]));
+        // sleep: read the age well inside the 2 s freeze, after the last beat.
         std::thread::sleep(Duration::from_millis(1300));
         let frozen = age_ms(&run);
         (freeze.join().expect("the freeze"), frozen)
