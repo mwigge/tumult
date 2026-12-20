@@ -5,7 +5,11 @@
 //! the folder for files. On a service it is a bundled script, or a file in
 //! a folder of the `load_scripts` list of the policy. That folder and each
 //! folder above it belong to root or to the user of the service, and no one
-//! else may write them, as for a plugin folder of the admin. In each case
+//! else may write them, as for a plugin folder of the admin. The script
+//! and each folder from it up to the listed folder are read-only to the
+//! service, so no file the service writes is started as a script. On a
+//! service a refusal names the script as written and no folder of the
+//! host. In each case
 //! the script is a regular file, with every link followed, and no `..`
 //! leads out of its folder.
 
@@ -18,8 +22,9 @@ pub const ALLOW_LOAD_FOLDER: &str = "tumult tools allow-load-folder";
 
 /// The rule for a caller of a service, without a path.
 pub const LOAD_SCRIPT_RULE: &str = "the load script is refused. On a service a load script is \
-     a bundled script or a file in a folder of the load_scripts list of the tool policy. An \
-     admin adds a folder with: tumult tools allow-load-folder <folder>";
+     a bundled script or a file in a folder of the load_scripts list of the tool policy, and \
+     the script and its folders are read-only to the service. An admin adds a folder with: \
+     tumult tools allow-load-folder <folder>";
 
 /// The variable that names the folder for files. Without it the folder is
 /// `.tumult/files` in the home folder.
@@ -94,14 +99,44 @@ impl ToolPolicy {
             if let Some(path) = inside(folder, given) {
                 let real = std::fs::canonicalize(folder).unwrap_or_else(|_| folder.clone());
                 if let Some(reason) = super::load_folder_refusal(&real, self.path()) {
-                    return Err(refusal(given, &reason));
+                    return Err(on_the_service(given, NOT_A_LOAD_FOLDER, &reason));
                 }
-                guarded(&path).map_err(|reason| refusal(given, &reason))?;
+                guarded(&path).map_err(|reason| on_the_service(given, CHANGEABLE, &reason))?;
+                read_only(&real, &path)
+                    .map_err(|reason| on_the_service(given, WRITABLE, &reason))?;
                 return Ok(path);
             }
         }
         bundled().ok_or_else(|| refusal(given, "it is not in a folder of load_scripts"))
     }
+}
+
+/// Why a script is refused when its folder may not be a folder of load
+/// scripts, in words that name no folder.
+const NOT_A_LOAD_FOLDER: &str = "its folder of load_scripts is the root, a system folder, a \
+     folder of the kernel, or a folder that holds, lies above or lies in a file or folder of \
+     Tumult";
+
+/// Why a script is refused when another user could change it.
+const CHANGEABLE: &str =
+    "another user than root or the user of the service could change it or a folder above it";
+
+/// Why a script is refused when the service itself could change it.
+const WRITABLE: &str = "the service could change it or a folder between it and its folder of \
+     load_scripts. Make the folder and its scripts read-only to the user of the service (no \
+     write bit for the owner, or another owner such as root), or mount it read-only";
+
+/// The refusal on a service: the script as written and fixed words, to the
+/// caller. The full reason, which may name folders of the host, goes to
+/// the log of the service only.
+fn on_the_service(given: &Path, words: &str, reason: &str) -> String {
+    tracing::warn!(
+        name: "tool_policy.load_script.refused",
+        target: super::SERVICE_ONLY,
+        { script = %given.display(), reason = %reason },
+        "a load script is refused"
+    );
+    refusal(given, words)
 }
 
 /// The refusal on a service, with the command that lists a folder.
@@ -112,6 +147,50 @@ fn refusal(given: &Path, reason: &str) -> String {
          adds a folder with: {ALLOW_LOAD_FOLDER} <folder>",
         given.display()
     )
+}
+
+/// Refuse a script that the service itself could change: the script, and
+/// each folder from it up to the listed folder `listed`, is on a read-only
+/// mount, belongs to another user than the service, or has no write bit
+/// for its owner. No file a service writes can then be started as a load
+/// script.
+fn read_only(listed: &Path, script: &Path) -> Result<(), String> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        let service = super::file::reader_uid();
+        for at in script.ancestors() {
+            let metadata = std::fs::metadata(at).map_err(|error| error.to_string())?;
+            let writable = metadata.uid() == service && metadata.permissions().mode() & 0o200 != 0;
+            if writable && !on_a_read_only_mount(at) {
+                return Err(format!("the service could change {}", at.display()));
+            }
+            if at == listed {
+                break;
+            }
+        }
+        Ok(())
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (listed, script);
+        Ok(())
+    }
+}
+
+/// Whether `path` is on a file system mounted read-only.
+#[cfg(unix)]
+fn on_a_read_only_mount(path: &Path) -> bool {
+    use std::os::unix::ffi::OsStrExt;
+    let Ok(name) = std::ffi::CString::new(path.as_os_str().as_bytes()) else {
+        return false;
+    };
+    let mut stats = std::mem::MaybeUninit::<libc::statvfs>::uninit();
+    // SAFETY: `name` is a valid C string and `stats` has room for the
+    // answer; it is read only when the call succeeds.
+    let answered = unsafe { libc::statvfs(name.as_ptr(), stats.as_mut_ptr()) } == 0;
+    // SAFETY: the call succeeded, so it filled `stats`.
+    answered && unsafe { stats.assume_init() }.f_flag & libc::ST_RDONLY != 0
 }
 
 /// The full path of the regular file `given`, read from `folder`, with

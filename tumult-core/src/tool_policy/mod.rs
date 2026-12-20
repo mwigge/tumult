@@ -21,6 +21,7 @@ mod roots;
 mod sources;
 #[cfg(test)]
 mod tests;
+mod written;
 
 #[cfg(any(test, all(feature = "test-system-policy", debug_assertions)))]
 pub use file::TEST_SYSTEM_POLICY_VARIABLE;
@@ -49,6 +50,7 @@ pub use sources::{
 /// The target of a log event that holds a filled value: it stays in the
 /// log of the service and is never exported.
 pub use tumult_otel::logging::SERVICE_ONLY;
+pub use written::{Written, WRITE_RULE};
 
 use std::path::{Path, PathBuf};
 

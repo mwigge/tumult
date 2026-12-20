@@ -1552,6 +1552,39 @@ fn script_folder(root: &Path, name: &str, mode: u32) -> PathBuf {
     folder
 }
 
+/// Makes `folder` and its files read-only for their owner while it lives,
+/// and writable again when it is dropped, so the temp folder is removed.
+#[cfg(unix)]
+struct ReadOnly(Vec<PathBuf>);
+
+#[cfg(unix)]
+impl ReadOnly {
+    fn of(folder: &Path) -> Self {
+        use std::os::unix::fs::PermissionsExt;
+        let mut made = Vec::new();
+        for entry in std::fs::read_dir(folder).unwrap().filter_map(Result::ok) {
+            let path = entry.path();
+            if std::fs::symlink_metadata(&path).unwrap().is_file() {
+                std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o444)).unwrap();
+                made.push(path);
+            }
+        }
+        std::fs::set_permissions(folder, std::fs::Permissions::from_mode(0o555)).unwrap();
+        made.push(folder.to_path_buf());
+        Self(made)
+    }
+}
+
+#[cfg(unix)]
+impl Drop for ReadOnly {
+    fn drop(&mut self) {
+        use std::os::unix::fs::PermissionsExt;
+        for path in &self.0 {
+            let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755));
+        }
+    }
+}
+
 #[cfg(unix)]
 #[test]
 fn on_a_service_a_load_script_is_a_file_in_a_listed_folder_or_a_bundled_one() {
@@ -1562,6 +1595,7 @@ fn on_a_service_a_load_script_is_a_file_in_a_listed_folder_or_a_bundled_one() {
     let open = script_folder(temp.path(), "open", 0o777);
     std::os::unix::fs::symlink(other.join("load.js"), listed.join("link.js")).unwrap();
     std::fs::create_dir(listed.join("folder.js")).unwrap();
+    let _kept = ReadOnly::of(&listed);
     let policy = listing_load_folders(Seat::Service, &[&listed, &open]);
     let places = LoadPlaces {
         work: Some(other.clone()),
@@ -1882,6 +1916,8 @@ fn a_load_folder_holds_no_file_or_folder_of_tumult() {
 
 #[test]
 fn a_script_in_a_listed_folder_that_holds_the_policy_file_is_refused_on_a_service() {
+    // No other test names a system policy file while this one reads.
+    let _env = tumult_test_utils::EnvGuard::lock();
     let dir = tempfile::tempdir().unwrap();
     let folder = dir.path().join("tumult");
     std::fs::create_dir_all(&folder).unwrap();
@@ -1914,4 +1950,231 @@ fn a_script_in_a_listed_system_folder_is_refused_on_a_service() {
         .unwrap_err();
 
     assert!(refused.contains("system folder"), "{refused}");
+}
+
+// ── writes a caller asks for ───────────────────────────────────
+
+/// A service with a workspace in `root`, whose policy file at
+/// `root/policy/tools.toon` lists a folder of load scripts, a secret
+/// folder, a plugin folder and a folder of the `PATH` of the steps, all in
+/// the workspace.
+struct Listing {
+    policy: ToolPolicy,
+    workspace: PathBuf,
+    _env: tumult_test_utils::EnvGuard,
+}
+
+fn listing_in_the_workspace(root: &Path) -> Listing {
+    let workspace = root.join("workspace");
+    for folder in ["examples/k6", "secrets", "plugins/mine", "bin"] {
+        std::fs::create_dir_all(workspace.join(folder)).unwrap();
+    }
+    std::fs::create_dir_all(root.join("policy")).unwrap();
+    let mut env = tumult_test_utils::EnvGuard::lock();
+    env.set("TUMULT_LAKE_PATH", root.join("lake").join("lake.duckdb"))
+        .set("TUMULT_MCP_WORKSPACE", &workspace);
+    let policy = ToolPolicy {
+        file: PolicyFile {
+            load_scripts: vec![workspace.join("examples/k6")],
+            secret_sources: vec![workspace.join("secrets").display().to_string()],
+            allow_plugins: vec![AllowedPlugin {
+                folder: workspace.join("plugins/mine"),
+                tree_sha256: "0".repeat(64),
+                added_by: None,
+                reason: None,
+            }],
+            step_path: vec![workspace.join("bin").display().to_string()],
+            ..PolicyFile::default()
+        },
+        source: Some((root.join("policy/tools.toon"), "0".repeat(64))),
+        seat: Seat::Service,
+        own: Vec::new(),
+    };
+    Listing {
+        policy,
+        workspace,
+        _env: env,
+    }
+}
+
+#[test]
+fn a_service_writes_no_file_a_caller_names_in_a_listed_folder_or_a_folder_of_tumult() {
+    let dir = tempfile::tempdir().unwrap();
+    let Listing {
+        policy,
+        workspace,
+        _env,
+    } = listing_in_the_workspace(dir.path());
+    let run = std::env::temp_dir().join("tumult-run-3c-written");
+
+    for refused in [
+        workspace.join("examples/k6"),
+        workspace.join("examples/k6/new.js"),
+        workspace.join("examples/k6/deeper/new.js"),
+        workspace.join("examples"),
+        workspace.join("secrets/token"),
+        workspace.join("plugins/mine/actions/run.sh"),
+        workspace.join("bin/curl"),
+        dir.path().join("policy/tools.toon"),
+        dir.path().join("policy/beside.toon"),
+        dir.path().join("lake/lake.duckdb"),
+        run.join("home/new.toon"),
+    ] {
+        assert!(
+            !policy.may_write(&refused, Written::File),
+            "{} was written",
+            refused.display()
+        );
+    }
+    for written in [
+        workspace.join("journal.toon"),
+        workspace.join("examples/other.toon"),
+        workspace.join("reports/new.json"),
+    ] {
+        assert!(
+            policy.may_write(&written, Written::File),
+            "{} was refused",
+            written.display()
+        );
+    }
+}
+
+#[test]
+fn a_service_writes_files_in_a_folder_a_caller_names_only_outside_the_listed_folders() {
+    let dir = tempfile::tempdir().unwrap();
+    let Listing {
+        policy,
+        workspace,
+        _env,
+    } = listing_in_the_workspace(dir.path());
+
+    for refused in [
+        workspace.join("examples/k6"),
+        workspace.join("examples/k6/deeper"),
+        workspace.join("secrets"),
+        workspace.join("plugins/mine"),
+        workspace.join("bin"),
+        dir.path().join("policy"),
+    ] {
+        assert!(
+            !policy.may_write(&refused, Written::FilesIn),
+            "{} was written",
+            refused.display()
+        );
+    }
+    // A folder above a listed one gets new files of its own only.
+    for written in [workspace.clone(), workspace.join("examples")] {
+        assert!(
+            policy.may_write(&written, Written::FilesIn),
+            "{} was refused",
+            written.display()
+        );
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_in_the_workspace_does_not_lead_a_write_into_a_listed_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let Listing {
+        policy,
+        workspace,
+        _env,
+    } = listing_in_the_workspace(dir.path());
+    std::os::unix::fs::symlink(workspace.join("examples/k6"), workspace.join("loads")).unwrap();
+    std::os::unix::fs::symlink(
+        workspace.join("examples/k6/new.js"),
+        workspace.join("new.js"),
+    )
+    .unwrap();
+
+    assert!(!policy.may_write(&workspace.join("loads/new.js"), Written::File));
+    assert!(!policy.may_write(&workspace.join("loads/a/b.js"), Written::File));
+    assert!(!policy.may_write(&workspace.join("loads"), Written::FilesIn));
+    assert!(!policy.may_write(&workspace.join("new.js"), Written::File));
+}
+
+#[test]
+fn the_rule_of_a_refused_write_names_no_folder() {
+    assert!(!WRITE_RULE.contains('/'), "{WRITE_RULE}");
+    assert!(WRITE_RULE.contains("choose another path"), "{WRITE_RULE}");
+}
+
+/// The second line after the writers: on a service a load script and each
+/// folder from it up to its listed folder are read-only to the service, so
+/// no file the service writes can be started as a load script.
+#[cfg(unix)]
+#[test]
+fn on_a_service_a_load_script_the_service_could_change_is_refused() {
+    use std::os::unix::fs::PermissionsExt;
+    let temp = tempfile::tempdir().unwrap();
+    let listed = script_folder(temp.path(), "listed", 0o755);
+    std::fs::create_dir(listed.join("deeper")).unwrap();
+    std::fs::write(listed.join("deeper/load.js"), "// a load\n").unwrap();
+    let policy = listing_load_folders(Seat::Service, &[&listed]);
+    let places = LoadPlaces::default();
+    let refused = |given: &str| {
+        let reason = policy.load_script(Path::new(given), &places).unwrap_err();
+        assert!(reason.contains("read-only"), "{given}: {reason}");
+        assert!(
+            reason.contains("tumult tools allow-load-folder <folder>"),
+            "{given}: {reason}"
+        );
+        assert!(
+            !reason.contains(temp.path().to_str().unwrap()),
+            "{given}: {reason}"
+        );
+    };
+
+    // The service may write the folder.
+    refused("load.js");
+    // The service may write the script.
+    let folder = ReadOnly::of(&listed);
+    std::fs::set_permissions(
+        listed.join("load.js"),
+        std::fs::Permissions::from_mode(0o644),
+    )
+    .unwrap();
+    refused("load.js");
+    std::fs::set_permissions(
+        listed.join("load.js"),
+        std::fs::Permissions::from_mode(0o444),
+    )
+    .unwrap();
+    assert!(policy.load_script(Path::new("load.js"), &places).is_ok());
+    // The service may write a folder between the script and the listed one.
+    refused("deeper/load.js");
+    let deeper = ReadOnly::of(&listed.join("deeper"));
+    assert!(policy
+        .load_script(Path::new("deeper/load.js"), &places)
+        .is_ok());
+    drop((deeper, folder));
+}
+
+/// On a service a refusal of a load script names the script as written and
+/// no folder of the host: the log of the service holds the full reason.
+#[cfg(unix)]
+#[test]
+fn on_a_service_a_load_refusal_names_no_folder_of_the_host() {
+    let temp = tempfile::tempdir().unwrap();
+    let open = script_folder(temp.path(), "open", 0o777);
+    let tumult = temp.path().join("tumult");
+    std::fs::create_dir_all(&tumult).unwrap();
+    std::fs::write(tumult.join("load.js"), "// a load\n").unwrap();
+    let mut env = tumult_test_utils::EnvGuard::lock();
+    env.set("TUMULT_LAKE_PATH", tumult.join("lake.duckdb"));
+    let places = LoadPlaces::default();
+
+    for folder in [&open, &tumult] {
+        let policy = listing_load_folders(Seat::Service, &[folder]);
+        let reason = policy
+            .load_script(Path::new("load.js"), &places)
+            .unwrap_err();
+        assert!(
+            !reason.contains(temp.path().to_str().unwrap()),
+            "{}: {reason}",
+            folder.display()
+        );
+        assert!(reason.contains("the load script load.js"), "{reason}");
+    }
 }

@@ -215,7 +215,7 @@ pub fn refused_root(folder: &Path, roots: &Roots) -> Option<String> {
 
 /// `path` as written and as resolved: when it is not there yet, its
 /// nearest parent that is there, resolved, with the rest of it.
-fn forms_of(path: &Path) -> Vec<PathBuf> {
+pub(super) fn forms_of(path: &Path) -> Vec<PathBuf> {
     let mut forms = vec![path.to_path_buf()];
     let real = path.ancestors().find_map(|parent| {
         let real = std::fs::canonicalize(parent).ok()?;

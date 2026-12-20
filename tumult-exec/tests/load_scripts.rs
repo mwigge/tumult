@@ -58,7 +58,15 @@ fn on_a_service_a_k6_step_starts_a_bundled_script_or_one_in_a_listed_folder() {
     assert!(bundled, "{error}");
     assert!(calls[0].ends_with("/examples/http-api.js"), "{calls:?}");
 
+    // The service could change the script: refused.
+    let (writable, error, _) = start(&bench, &service, &listed.display().to_string());
+    assert!(!writable && error.contains("read-only"), "{error}");
+    let mode = |mode: u32| std::os::unix::fs::PermissionsExt::from_mode(mode);
+    let folder = listed.parent().expect("the listed folder");
+    std::fs::set_permissions(&listed, mode(0o444)).unwrap();
+    std::fs::set_permissions(folder, mode(0o555)).unwrap();
     let (taken, error, calls) = start(&bench, &service, &listed.display().to_string());
+    std::fs::set_permissions(folder, mode(0o755)).unwrap();
     assert!(taken, "{error}");
     let real = std::fs::canonicalize(&listed).expect("the real path");
     assert!(calls[0].ends_with(&real.display().to_string()), "{calls:?}");
