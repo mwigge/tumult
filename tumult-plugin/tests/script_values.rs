@@ -321,6 +321,28 @@ fn a_process_pattern_that_can_match_every_process_is_refused() {
     }
 }
 
+/// A name or a pattern holds three letters or digits in a row, even when it
+/// is long enough.
+#[test]
+fn a_process_value_without_three_letters_or_digits_in_a_row_is_refused() {
+    for (script, _) in PROCESS_SCRIPTS {
+        for variable in ["TUMULT_NAME", "TUMULT_PATTERN"] {
+            let bench = Bench::new();
+            bench.stand_in("pkill", "");
+            bench.stand_in("pgrep", "echo 1");
+
+            let (code, _, err) = bench.run(script, &[(variable, "a_b_c_d_e")]);
+
+            assert_ne!(code, 0, "{script} {variable}");
+            assert!(
+                err.contains("three letters or digits in a row"),
+                "{script}: {err}"
+            );
+            assert_eq!(bench.calls(), Vec::<Vec<String>>::new(), "{script}");
+        }
+    }
+}
+
 #[test]
 fn a_process_name_reaches_its_program_after_the_end_of_the_options() {
     for (script, program) in PROCESS_SCRIPTS {
