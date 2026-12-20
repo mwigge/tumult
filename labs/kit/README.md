@@ -344,6 +344,45 @@ A failed `before` hook stops the run before Tumult starts, and the hooks
 after it in the list do not run. The `after` hooks still run. `LessonLab`
 in `tests/conftest.py` is a whole lab that runs its lessons this way.
 
+### Steps that call a target
+
+A step of an experiment calls a target with `tumult-http` `send`, and the
+control token as a secret of type env:
+
+```toon
+secrets:
+  lab:
+    control_token:
+      type: env
+      key: LAB_CONTROL_TOKEN
+method[1]:
+  - name: lose-6-of-8-workers
+    activity_type: action
+    provider:
+      type: native
+      plugin: tumult-http
+      function: send
+      arguments:
+        url: "${shop}/admin/fault"
+        headers:
+          authorization: "Bearer ${secrets.lab.control_token}"
+        json:
+          fault: workers
+          lose: 6
+          duration_s: 20
+        timeout_s: 3
+```
+
+A request that carries a secret goes only to a host the tool policy lists.
+`_run_tumult` sees to it for `tumult run` and `tumult gameday run`: while
+the system has no tool policy (`/etc/tumult/tools.toon`), it writes
+`.tumult/tools.toon` in the HOME of the run with
+`tumult tools allow-host <host:port> --policy <file>` for each target, and
+the run does not start when Tumult does not write it (`PolicyNotWritten`,
+an `OSError`). Give the run a HOME of its own, such as its folder. The labs
+image has a system policy that lists the targets of the stack
+(`docker/policies/labs.toon`), so the lab writes nothing there.
+
 ### Time limit
 
 A run lesson has a time limit, `timeout_s`, of 45 seconds unless it sets

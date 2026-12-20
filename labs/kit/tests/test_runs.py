@@ -4,12 +4,14 @@ import asyncio
 import json
 import os
 import signal
+import sys
 
 import pytest
 from conftest import DemoLab
 
 from labkit import runs
 from labkit.estimate import Estimate
+from labkit.hooks import Target
 from labkit.runs import MAX_RUNS, LabBusy, RunSlot, atomic_json, control_token
 
 
@@ -327,3 +329,115 @@ def test_control_token_reads_the_setup_file_and_refuses_a_short_one(
     path.write_text(token + "\n")
     monkeypatch.setenv("LAB_CONTROL_TOKEN_FILE", str(path))
     assert control_token() == token
+
+
+# A stand-in Tumult that keeps each `tools allow-host` call, with the HOME
+# it got, and exits as the file allow-exit says; any other call is a run.
+ALLOWING_TUMULT = """#!{python}
+import json, os, pathlib, sys
+here = pathlib.Path(sys.argv[0]).resolve().parent
+if sys.argv[1:3] == ["tools", "allow-host"]:
+    with (here / "allowed").open("a") as out:
+        out.write(json.dumps([sys.argv[1:], os.environ.get("HOME")]) + "\\n")
+    if (here / "allow-hang").exists():
+        import time
+        time.sleep(30)
+    if (here / "allow-exit").exists():
+        print("the policy can not be written", file=sys.stderr)
+        raise SystemExit(int((here / "allow-exit").read_text()))
+    raise SystemExit(0)
+with (here / "ran").open("a") as out:
+    out.write(json.dumps(sys.argv[1:]) + "\\n")
+"""
+
+
+def allowing_lab(tmp_path, **targets):
+    binary = tmp_path / "bin" / "tumult"
+    binary.parent.mkdir()
+    binary.write_text(ALLOWING_TUMULT.format(python=sys.executable))
+    binary.chmod(0o700)
+    lab = DemoLab(tmp_path / "data", str(binary), targets=targets)
+    lab.system_policy = tmp_path / "etc" / "tools.toon"
+    home = tmp_path / "data" / "run"
+    home.mkdir(mode=0o700)
+    return lab, binary.parent, home
+
+
+def calls(folder, name):
+    path = folder / name
+    if not path.exists():
+        return []
+    return [json.loads(line) for line in path.read_text().splitlines()]
+
+
+async def test_a_run_may_send_the_token_to_each_target_of_the_lab_and_no_other(
+    tmp_path,
+):
+    lab, bin_folder, home = allowing_lab(
+        tmp_path,
+        shop=Target("http://127.0.0.1:41234", "t"),
+        payment=Target("http://chaos-target:5000/", "t"),
+        again=Target("http://127.0.0.1:41234/admin", "t"),
+        plain=Target("http://orders", "t"),
+    )
+    await lab._run_tumult(["run", "x"], cwd=home, env={"HOME": str(home)}, timeout_s=10)
+    policy = str(home / ".tumult" / "tools.toon")
+    assert calls(bin_folder, "allowed") == [
+        [["tools", "allow-host", host, "--policy", policy], str(home)]
+        for host in ("127.0.0.1:41234", "chaos-target:5000", "orders:80")
+    ]
+    assert calls(bin_folder, "ran") == [["run", "x"]]
+
+
+async def test_a_gameday_run_may_send_the_token_too_and_other_commands_write_nothing(
+    tmp_path,
+):
+    lab, bin_folder, home = allowing_lab(tmp_path, shop=Target("http://shop:5000", "t"))
+    await lab._run_tumult(
+        ["slo", "check"], cwd=home, env={"HOME": str(home)}, timeout_s=10
+    )
+    assert calls(bin_folder, "allowed") == []
+    await lab._run_tumult(
+        ["gameday", "run", "x"], cwd=home, env={"HOME": str(home)}, timeout_s=10
+    )
+    assert [call[0][2] for call in calls(bin_folder, "allowed")] == ["shop:5000"]
+
+
+async def test_the_lab_writes_no_policy_while_the_system_has_one(tmp_path):
+    lab, bin_folder, home = allowing_lab(tmp_path, shop=Target("http://shop:5000", "t"))
+    lab.system_policy.parent.mkdir()
+    lab.system_policy.write_text("http_hosts[1]: shop:5000\n")
+    await lab._run_tumult(["run", "x"], cwd=home, env={"HOME": str(home)}, timeout_s=10)
+    assert calls(bin_folder, "allowed") == []
+    assert calls(bin_folder, "ran") == [["run", "x"]]
+
+
+async def test_a_policy_tumult_does_not_write_stops_the_run_before_it_starts(
+    tmp_path,
+):
+    lab, bin_folder, home = allowing_lab(tmp_path, shop=Target("http://shop:5000", "t"))
+    (bin_folder / "allow-exit").write_text("1")
+    with pytest.raises(OSError, match="shop:5000.*the policy can not be written"):
+        await lab._run_tumult(
+            ["run", "x"], cwd=home, env={"HOME": str(home)}, timeout_s=10
+        )
+    assert calls(bin_folder, "ran") == []
+
+
+async def test_a_lab_without_targets_writes_no_policy(tmp_path):
+    lab, bin_folder, home = allowing_lab(tmp_path)
+    await lab._run_tumult(["run", "x"], cwd=home, env={"HOME": str(home)}, timeout_s=10)
+    assert calls(bin_folder, "allowed") == []
+
+
+async def test_a_policy_tumult_does_not_write_in_time_stops_the_run(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setattr(runs, "POLICY_TIMEOUT_S", 0.3)
+    lab, bin_folder, home = allowing_lab(tmp_path, shop=Target("http://shop:5000", "t"))
+    (bin_folder / "allow-hang").write_text("")
+    with pytest.raises(OSError, match="shop:5000: it took too long"):
+        await lab._run_tumult(
+            ["run", "x"], cwd=home, env={"HOME": str(home)}, timeout_s=10
+        )
+    assert calls(bin_folder, "ran") == []
