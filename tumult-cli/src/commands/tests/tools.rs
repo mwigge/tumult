@@ -1,6 +1,6 @@
 //! The file write of `tumult tools allow-step`.
 
-use super::super::tools::{needs_an_entry, replace_file, temp_beside};
+use super::super::tools::{go_on_after_the_check, needs_an_entry, replace_file, temp_beside};
 use tumult_core::types::Provider;
 
 /// The temp file is named by the full file name.
@@ -88,4 +88,19 @@ fn an_ssh_command_or_a_bundled_tool_over_ssh_can_get_an_entry() {
     assert!(needs_an_entry(&native("execute")));
     assert!(needs_an_entry(&native("run_tool")));
     assert!(!needs_an_entry(&native("other")));
+}
+
+/// At a terminal the admin answers; elsewhere the command goes on after it
+/// printed the files.
+#[test]
+fn the_admin_at_a_terminal_lists_a_folder_only_with_a_yes() {
+    let answer = |interactive: bool, text: &str| {
+        go_on_after_the_check(interactive, &mut std::io::Cursor::new(text.as_bytes())).unwrap()
+    };
+    assert!(answer(true, "y\n"));
+    assert!(answer(true, "yes\n"));
+    assert!(!answer(true, "n\n"));
+    assert!(!answer(true, "\n"));
+    assert!(!answer(true, ""));
+    assert!(answer(false, ""));
 }
