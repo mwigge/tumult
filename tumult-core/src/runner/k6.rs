@@ -114,6 +114,39 @@ fn wait_with_timeout(
     })
 }
 
+/// The OTLP endpoint of the process, as k6 gets it: an `http` or `https`
+/// URL without a user or a password, which a step could read from the
+/// environment of k6. A user or a password is taken out; an endpoint that
+/// is not such a URL is not given. Either is said once, in the log of the
+/// service only.
+fn endpoint_for_k6(endpoint: &str) -> Option<String> {
+    static SAID: std::sync::Once = std::sync::Once::new();
+    let say = |what: &'static str| {
+        SAID.call_once(|| {
+            tracing::warn!(
+                name: "load.k6.otlp_endpoint",
+                target: crate::tool_policy::SERVICE_ONLY,
+                "the OTLP endpoint of the process {what}"
+            );
+        });
+    };
+    let Ok(mut url) = url::Url::parse(endpoint) else {
+        say("is not a URL; k6 gets none");
+        return None;
+    };
+    if !matches!(url.scheme(), "http" | "https") {
+        say("is not an http or https URL; k6 gets none");
+        return None;
+    }
+    if url.username().is_empty() && url.password().is_none() {
+        return Some(endpoint.to_string());
+    }
+    say("holds a user or a password; k6 gets it without them");
+    url.set_username("").ok()?;
+    url.set_password(None).ok()?;
+    Some(url.to_string())
+}
+
 impl LoadExecutor for K6LoadExecutor {
     fn start(&self, config: &LoadConfig) -> Result<LoadHandle, String> {
         let vus = config.vus.unwrap_or(load_profile::DEFAULT_VUS);
@@ -148,8 +181,11 @@ impl LoadExecutor for K6LoadExecutor {
             .env("K6_BINARY_PROVISIONING", "false");
 
         // Propagate OTel endpoint to k6 if available
-        if let Ok(endpoint) = std::env::var("OTEL_EXPORTER_OTLP_ENDPOINT") {
-            cmd.env("K6_OTEL_EXPORTER_OTLP_ENDPOINT", &endpoint);
+        if let Some(endpoint) = std::env::var("OTEL_EXPORTER_OTLP_ENDPOINT")
+            .ok()
+            .and_then(|endpoint| endpoint_for_k6(&endpoint))
+        {
+            cmd.env("K6_OTEL_EXPORTER_OTLP_ENDPOINT", endpoint);
         }
 
         let child =
@@ -503,6 +539,19 @@ pub fn parse_k6_rate(output: &str, counter_name: &str) -> Option<f64> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_endpoint_k6_gets_holds_no_user_or_password() {
+        assert_eq!(
+            super::endpoint_for_k6("https://user:pw@otel.example:4318/v1").as_deref(),
+            Some("https://otel.example:4318/v1")
+        );
+        assert_eq!(
+            super::endpoint_for_k6("http://collector:4318").as_deref(),
+            Some("http://collector:4318")
+        );
+        assert_eq!(super::endpoint_for_k6("user:pw@collector:4318"), None);
+    }
+
     use super::*;
     use crate::types::LoadProfile;
 
