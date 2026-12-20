@@ -537,8 +537,10 @@ fn a_value_of_the_wrong_type_or_outside_its_limits_is_refused_before_the_first_s
 fn a_placeholder_is_judged_after_the_fill() {
     let short = refusal_with_vars("", HOLD, "seconds: \"${hold_s}\"", &[("hold_s", "30")]);
     let long = refusal_with_vars("", HOLD, "seconds: \"${hold_s}\"", &[("hold_s", "7200")]);
-    let head = "configuration:\n  health:\n    type: inline\n    value: \"http://shop:5000/\"\n";
+    let head = "configuration:\n  health:\n    type: inline\n    value: \"http://shop:5000/\"\n  \
+                hold:\n    type: inline\n    value: \"30\"\n";
     let config_url = refusal_of_a_shipped_plugin(head, HTTP_CHECK, "url: \"${config.health}\"");
+    let config_hold = refusal_of_a_shipped_plugin(head, HOLD, "seconds: \"${config.hold}\"");
 
     assert_eq!(short, None);
     assert!(
@@ -549,6 +551,10 @@ fn a_placeholder_is_judged_after_the_fill() {
     assert_eq!(
         config_url, None,
         "a value only the run fills is judged then"
+    );
+    assert_eq!(
+        config_hold, None,
+        "a number only the run fills is judged then"
     );
 }
 
