@@ -52,8 +52,6 @@ struct Shared {
     sources: ServerSources,
     /// The executor of a rollback that an admin retries.
     factory: ExecutorFactory,
-    /// Held while an admin retries a rollback: one at a time.
-    retrying: tokio::sync::Mutex<()>,
     /// Signals the background sweeper to stop on daemon shutdown, releasing
     /// the `IngestWriter` clone inside this struct so the ingest channel
     /// can close and the writer drain can complete.

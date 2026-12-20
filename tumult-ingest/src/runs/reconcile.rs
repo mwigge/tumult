@@ -8,6 +8,12 @@ use super::recovery_plan::RecoveryPlan;
 use super::{exec_write, ExecutorFactory};
 use crate::IngestWriter;
 
+/// Held while a rollback of a run of an earlier process runs: the
+/// reconcile at a start of the daemon and a retry of an admin take it, so
+/// one such rollback runs at a time.
+pub(crate) static ROLLBACKS: std::sync::LazyLock<tokio::sync::Mutex<()>> =
+    std::sync::LazyLock::new(|| tokio::sync::Mutex::new(()));
+
 /// Rollback outcome of one orphaned run.
 enum OrphanOutcome {
     /// Never started executing — nothing to unwind.
@@ -17,7 +23,8 @@ enum OrphanOutcome {
 }
 
 /// Reconcile runs left active by a previous process lifetime. Called once at
-/// daemon startup, before the servers accept traffic. Returns the number of
+/// daemon startup, before the servers accept traffic. It holds
+/// [`ROLLBACKS`], as a retry of an admin does. Returns the number of
 /// orphaned runs processed.
 ///
 /// Fault cleanup is the primary duty: rollbacks are attempted even when the
@@ -33,6 +40,7 @@ pub async fn reconcile_orphans(
     factory: &ExecutorFactory,
     sources: &ServerSources,
 ) -> Result<usize, String> {
+    let _one = ROLLBACKS.lock().await;
     let orphans = {
         let reader = Store::at(db_path)
             .read_only()
@@ -169,6 +177,7 @@ pub(crate) async fn retry_rollback(
     run_id: &str,
     actor: Option<&str>,
 ) -> Result<RetriedRollback, String> {
+    let _one = ROLLBACKS.lock().await;
     let Some(state) = super::read_run_state(db_path, run_id) else {
         return Ok(RetriedRollback::NotFound);
     };

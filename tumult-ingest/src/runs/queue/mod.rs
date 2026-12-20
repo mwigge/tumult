@@ -381,7 +381,6 @@ impl RunQueue {
             check,
             sources,
             factory: Arc::clone(&factory),
-            retrying: tokio::sync::Mutex::new(()),
             shutdown: CancellationToken::new(),
         });
         // One receiver fan-out: wrap in a Mutex so N workers share it.

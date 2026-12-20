@@ -673,7 +673,6 @@ fn shared(fx: &Fixture) -> Shared {
         shutdown: CancellationToken::new(),
         sources: no_server_sources(),
         factory: recording_factory(&fx.executed, Duration::ZERO),
-        retrying: tokio::sync::Mutex::new(()),
     }
 }
 
@@ -3367,6 +3366,51 @@ async fn a_pending_rollback_runs_on_a_retry_once_what_it_reads_is_listed_again()
     assert!(audit_events(&fx, "retried").contains(&"rollback_completed".to_string()));
 }
 
+/// A retry of an admin and the reconcile at a start of the daemon take
+/// one lock: one rollback of a run of an earlier process runs at a time.
+#[tokio::test]
+async fn a_retry_waits_while_a_rollback_of_an_earlier_process_runs() {
+    let fx = fixture().await;
+    let mut env = EnvGuard::lock();
+    let sources = pending_rollback(&fx, &mut env, "waited").await;
+    let queue = retrying_queue(&fx, sources);
+    env.set("INGEST_RETRY_ZONE", "zone-of-the-daemon");
+    let held = super::reconcile::ROLLBACKS.lock().await;
+
+    let retry = queue.retry_rollback("waited", Some("admin-3c"));
+    tokio::pin!(retry);
+    let early = tokio::time::timeout(Duration::from_millis(300), &mut retry).await;
+
+    assert!(
+        early.is_err(),
+        "the retry ran while the lock was held: {early:?}"
+    );
+    assert!(fx.executed.lock().unwrap().is_empty());
+    drop(held);
+    assert_eq!(retry.await, Ok(RetriedRollback::Completed));
+    assert_eq!(*fx.executed.lock().unwrap(), ["rollback-1"]);
+}
+
+/// The reconcile at a start takes the lock a retry takes.
+#[tokio::test]
+async fn the_reconcile_of_a_start_waits_while_a_retry_runs() {
+    let fx = fixture().await;
+    let held = super::reconcile::ROLLBACKS.lock().await;
+    let factory = recording_factory(&fx.executed, Duration::ZERO);
+    let sources = no_server_sources();
+
+    let reconcile = reconcile_orphans(&fx.ingest, &fx.db_path, &factory, &sources);
+    tokio::pin!(reconcile);
+    let early = tokio::time::timeout(Duration::from_millis(300), &mut reconcile).await;
+
+    assert!(
+        early.is_err(),
+        "the reconcile ran while the lock was held: {early:?}"
+    );
+    drop(held);
+    assert_eq!(reconcile.await, Ok(0));
+}
+
 #[tokio::test]
 async fn a_retry_of_a_rollback_that_still_can_not_run_leaves_it_pending() {
     let fx = fixture().await;
@@ -3519,6 +3563,18 @@ async fn a_daemon_run_starts_its_k6_load_from_a_listed_folder_or_a_bundled_scrip
         std::fs::write(folder.join("load.js"), "").unwrap();
     }
     let listed_script = listed.join("load.js");
+    let mode = |mode: u32| std::os::unix::fs::PermissionsExt::from_mode(mode);
+    // The service could change the script: refused.
+    let (state, started) = k6_load_run(
+        tools.path(),
+        &listed,
+        k6_load_toon(&listed_script.display().to_string()),
+    )
+    .await;
+    assert_eq!(state, run_state::ROLLBACK_PENDING);
+    assert_eq!(started, Vec::<String>::new());
+    std::fs::set_permissions(&listed_script, mode(0o444)).unwrap();
+    std::fs::set_permissions(&listed, mode(0o555)).unwrap();
 
     let (state, started) = k6_load_run(
         tools.path(),
@@ -3540,4 +3596,5 @@ async fn a_daemon_run_starts_its_k6_load_from_a_listed_folder_or_a_bundled_scrip
     // start: the run waits for its rollbacks.
     assert_eq!(state, run_state::ROLLBACK_PENDING);
     assert_eq!(started, Vec::<String>::new());
+    std::fs::set_permissions(&listed, mode(0o755)).unwrap();
 }
