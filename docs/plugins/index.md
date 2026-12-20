@@ -154,7 +154,7 @@ form for each action:
 
 ## Bundled plugins
 
-### Native (5)
+### Native (7)
 
 | Plugin | What it does |
 |---|---|
@@ -163,6 +163,8 @@ form for each action:
 | [tumult-windows](tumult-windows.md) | Kills a process, loads the CPU or blocks traffic on a Windows host |
 | [tumult-net](tumult-net.md) | A TCP proxy that adds latency, limits bandwidth, splits, corrupts or cuts connections |
 | [tumult-cloud](tumult-cloud.md) | Starts and stops AWS FIS and Azure Chaos Studio experiments, stops EC2 and GCP instances |
+| [tumult-http](tumult-http.md) | Checks a URL, sends a control call, waits until a URL passes |
+| [tumult-hold](tumult-http.md#tumult-hold) | Waits a number of seconds, and stops at once when the run is stopped |
 
 ### Script (11)
 

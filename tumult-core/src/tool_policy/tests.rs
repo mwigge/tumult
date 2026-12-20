@@ -63,6 +63,7 @@ fn policy(text: &str) -> ToolPolicy {
     ToolPolicy {
         file: PolicyFile::from_bytes(text.as_bytes()).unwrap(),
         source: None,
+        seat: Seat::Service,
     }
 }
 
@@ -169,6 +170,7 @@ fn a_step_that_sets_a_control_variable_is_refused_also_with_its_entry() {
                 ..PolicyFile::default()
             },
             source: None,
+            seat: Seat::Service,
         };
 
         assert_eq!(
@@ -222,6 +224,7 @@ fn the_exact_remote_entry_of_an_ssh_step_clears_it() {
             ..PolicyFile::default()
         },
         source: None,
+        seat: Seat::Service,
     };
 
     assert_eq!(judge(&policy, &step), by_admin("allow_remote", None));
@@ -385,6 +388,7 @@ fn an_ssh_entry_holds_the_user_and_the_port_and_a_step_must_match_both() {
             ..PolicyFile::default()
         },
         source: None,
+        seat: Seat::Service,
     };
     let cases = [
         (
@@ -603,10 +607,10 @@ fn a_plugin_folder_that_is_not_absolute_is_refused_with_its_line() {
 #[test]
 fn a_policy_file_keeps_its_http_hosts_and_secret_sources() {
     let file =
-        PolicyFile::from_bytes(b"http_hosts[1]: \"*.test\"\nsecret_sources[1]: /run/secrets\n")
+        PolicyFile::from_bytes(b"http_hosts[1]: \"*.lab.test\"\nsecret_sources[1]: /run/secrets\n")
             .unwrap();
 
-    assert_eq!(file.http_hosts, ["*.test"]);
+    assert_eq!(file.http_hosts, ["*.lab.test"]);
     assert_eq!(file.secret_sources, ["/run/secrets"]);
 }
 
@@ -1069,6 +1073,7 @@ fn a_step_that_passes_the_arguments_of_a_control_is_refused() {
     let policy = ToolPolicy {
         file: PolicyFile::default(),
         source: None,
+        seat: Seat::Service,
     };
     // A script gets each argument in upper case: any case is the name.
     for name in [

@@ -68,6 +68,10 @@ pub enum Rule {
     LoadToolNotProvided,
     /// A step that sets a variable or an argument only Tumult sets.
     ControlVariableSet,
+    /// An HTTP step whose request the host rules refuse.
+    Http(super::HttpRule),
+    /// A native step whose function or argument name holds a placeholder.
+    NativeNameFilled,
 }
 
 impl std::fmt::Display for Rule {
@@ -102,6 +106,11 @@ impl std::fmt::Display for Rule {
             Self::LoadToolNotProvided => f.write_str(
                 "a load runs only with a load tool that Tumult provides (k6 or oha); see the \
                  tool policy",
+            ),
+            Self::Http(rule) => rule.fmt(f),
+            Self::NativeNameFilled => f.write_str(
+                "a native step takes no placeholder in its function or in the name of an \
+                 argument; only a value may be filled in",
             ),
         }
     }
@@ -193,8 +202,13 @@ impl ToolPolicy {
                 function,
                 arguments,
             } => {
+                if names_a_placeholder(function, arguments) {
+                    return Verdict::refused(Rule::NativeNameFilled);
+                }
                 let remote = if plugin == SSH_PLUGIN && function == SSH_FUNCTION {
                     self.judge_remote(arguments)
+                } else if plugin == super::HTTP_PLUGIN {
+                    self.judge_http(arguments)
                 } else {
                     Verdict::PROVIDED
                 };
@@ -275,6 +289,26 @@ impl ToolPolicy {
         }
     }
 
+    /// The verdict on the request of an HTTP step: its URL as the filled
+    /// plan writes it. The tool judges each address again when it connects.
+    fn judge_http(
+        &self,
+        arguments: &std::collections::HashMap<String, serde_json::Value>,
+    ) -> Verdict {
+        let carries = super::carries_server_value(arguments);
+        let url = arguments.get("url").and_then(serde_json::Value::as_str);
+        let judged = url
+            .map_or(Err(super::HttpRule::UrlNotValid), |url| {
+                self.http_rules().judge_url(url, carries).map(drop)
+            })
+            .and_then(|()| judge_headers(arguments.get("headers")))
+            .and_then(|()| judge_body_regex(arguments.get("body_regex")));
+        match judged {
+            Ok(()) => Verdict::PROVIDED,
+            Err(rule) => Verdict::refused(Rule::Http(rule)),
+        }
+    }
+
     fn judge_images(&self, images: &[Image]) -> Verdict {
         let mut verdict = Verdict::PROVIDED;
         for image in images.iter().filter(|image| !image.default) {
@@ -310,6 +344,41 @@ pub fn is_a_control_argument(key: &str) -> bool {
     CONTROL_ARGUMENTS
         .iter()
         .any(|name| name.to_uppercase() == upper)
+}
+
+/// Whether the function or an argument name of a native step, as the fill
+/// keeps them written, holds a placeholder: a name is structure, so a value
+/// filled into it could come back in an error of the step.
+fn names_a_placeholder(
+    function: &str,
+    arguments: &std::collections::HashMap<String, serde_json::Value>,
+) -> bool {
+    let placeholder = |text: &str| text.contains("${");
+    placeholder(function) || arguments.keys().any(|key| placeholder(key))
+}
+
+/// Refuse a request header of an HTTP step that the client sets itself.
+/// A `headers` that is not an object is left to the tool, which refuses it.
+fn judge_headers(headers: Option<&serde_json::Value>) -> Result<(), super::HttpRule> {
+    let Some(serde_json::Value::Object(headers)) = headers else {
+        return Ok(());
+    };
+    if headers.keys().any(|name| super::is_a_client_header(name)) {
+        return Err(super::HttpRule::HeaderNotAllowed);
+    }
+    if !headers.keys().all(|name| super::is_a_header_token(name)) {
+        return Err(super::HttpRule::HeaderNameNotValid);
+    }
+    Ok(())
+}
+
+/// A `body_regex` written without a placeholder must compile within its
+/// bound; one with a placeholder is judged when the step runs.
+fn judge_body_regex(pattern: Option<&serde_json::Value>) -> Result<(), super::HttpRule> {
+    match pattern.and_then(serde_json::Value::as_str) {
+        Some(pattern) if !pattern.contains("${") => super::body_regex(pattern).map(drop),
+        _ => Ok(()),
+    }
 }
 
 /// Whether `env` names a variable that only Tumult sets.

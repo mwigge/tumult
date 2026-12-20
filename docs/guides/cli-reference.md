@@ -220,7 +220,9 @@ plugin has the name of a bundled plugin, the bundled plugin runs and the
 admin plugin gets a warning. An admin plugin whose tree changed is left
 out, with a warning that says how to allow the new tree. A script plugin
 with the name of a native plugin gets a warning too. The native plugins are `tumult-ssh`,
-`tumult-net`, `tumult-kubernetes`, `tumult-cloud` and `tumult-windows`.
+`tumult-net`, `tumult-kubernetes`, `tumult-cloud`, `tumult-windows`,
+`tumult-http` and `tumult-hold`. `tumult discover --plugin <name>` lists the
+arguments of each function of a native plugin that declares them.
 
 ## tumult analyze
 
@@ -440,10 +442,12 @@ The CLI reads `/etc/tumult/tools.toon`, else `~/.tumult/tools.toon`.
 | Subcommand | Flags | What it does |
 |---|---|---|
 | `allow-step` | `--var <KEY=VALUE>`, `--reason <REASON>`, `--policy <POLICY>`, `--store-values-in-clear <KEY>` | Allow one exact process step of an experiment (its program, its arguments and its environment) or one SSH command (its host, user, port, command, key file and host key check), as the run fills them in. A value from the environment or `--var` goes into the file only when `--store-values-in-clear` names it: `config.<key>` for a configuration value of type env, or the name of a var. A secret never goes into the file |
+| `allow-host` | `--policy <POLICY>` | Allow HTTP steps to reach one host. On the daemon and MCP every HTTP step needs its host here; on the CLI a step that carries a secret or a configuration value of type env does. An exact host may be reached at any address, loopback and metadata too; a name under a wildcard may not. The host is a name, `*.` and a suffix of two labels or more, an IPv4 address or an IPv6 address in brackets, with `:port` or without (every port). See [tumult-http](../plugins/tumult-http.md#where-a-request-may-go) |
 | `allow-plugin` | `--reason <REASON>`, `--policy <POLICY>` | Allow the script plugin in a folder: write the folder and the digest of its tree. A run takes the plugin only from that folder and only while its tree has that digest. A tree with a link, a device or a FIFO is refused |
 
 ```bash
 tumult tools allow-step experiment.toon restart-worker --reason "the worker has no native action"
+tumult tools allow-host api.shop.test:8443
 ```
 
 ```bash

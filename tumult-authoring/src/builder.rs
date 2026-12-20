@@ -148,12 +148,14 @@ fn shell_quote(value: &str) -> String {
 /// composition root, `tumult_exec::native_registry` (a test in `tumult-mcp`,
 /// which sees both, fails when they differ). Every other plugin name is a
 /// script plugin, dispatched through the discovery search paths at runtime.
-pub const NATIVE_PLUGINS: [&str; 5] = [
+pub const NATIVE_PLUGINS: [&str; 7] = [
     "tumult-kubernetes",
     "tumult-ssh",
     "tumult-net",
     "tumult-cloud",
     "tumult-windows",
+    "tumult-http",
+    "tumult-hold",
 ];
 
 /// The provider for a scaffolded step: `native` for the compiled-in plugins,

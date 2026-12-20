@@ -19,7 +19,8 @@ use crate::tools::{cap_text, StructuredReport};
 /// Returns [`ToolError::Execution`] if plugin discovery fails or the catalog
 /// cannot be serialized.
 pub fn fault_catalog() -> Result<StructuredReport, ToolError> {
-    let catalog = tumult_authoring::build_catalog();
+    let mut catalog = tumult_authoring::build_catalog();
+    tumult_authoring::catalog::add_native_functions(&mut catalog, tumult_exec::native_registry());
 
     let structured = tumult_authoring::catalog_summary(&catalog);
     let text = serde_json::to_string_pretty(&serde_json::Value::Object(structured.clone()))
@@ -111,6 +112,34 @@ mod tests {
     /// lives.
     fn point_discovery_at_workspace_plugins() -> crate::tools::test_support::PluginsGuard {
         crate::tools::test_support::bundled_only_guard()
+    }
+
+    #[test]
+    fn the_fault_catalog_lists_the_native_functions_that_declare_their_arguments() {
+        let _plugins = point_discovery_at_workspace_plugins();
+
+        let report = fault_catalog().unwrap();
+
+        let actions: Vec<&serde_json::Value> = report.structured["domains"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|domain| domain["actions"].as_array().unwrap())
+            .collect();
+        let check = actions
+            .iter()
+            .find(|a| a["plugin"] == "tumult-http" && a["name"] == "check")
+            .expect("tumult-http check in the catalog");
+        assert_eq!(check["kind"], "probe");
+        assert_eq!(check["args"][0]["name"], "url");
+        assert_eq!(check["args"][0]["required"], true);
+        assert!(actions
+            .iter()
+            .any(|a| a["plugin"] == "tumult-hold" && a["name"] == "hold" && a["kind"] == "action"));
+        assert!(
+            !actions.iter().any(|a| a["plugin"] == "tumult-kubernetes"),
+            "a native plugin that declares no argument stays out"
+        );
     }
 
     #[test]
