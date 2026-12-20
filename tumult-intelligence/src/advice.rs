@@ -34,6 +34,10 @@ const DRAFT_TARGET: &str = "demo-target";
 /// [`DRAFT_TARGET`].
 const DRAFT_NAME: &str = "demo_target";
 
+/// The value of a draft for an argument that takes an address: one of the
+/// addresses kept for documentation (RFC 5737), which no host has.
+const DRAFT_ADDRESS: &str = "192.0.2.10";
+
 /// The end of the next step of a gap.
 const CHECK_AND_RUN: &str = "Check it with `tumult validate`, then run it with `tumult run`.";
 
@@ -257,11 +261,16 @@ pub(crate) fn fit_declarations(found: &DiscoveredPlugin, step: &mut Activity) {
         return;
     };
     for declaration in declared.arguments {
-        let refused = tumult_plugin::declared::check_value(declaration, DRAFT_TARGET).is_err();
-        if refused {
-            if let Some(value) = arguments.get_mut(&declaration.name) {
-                *value = DRAFT_NAME.into();
-            }
+        let takes = |value: &str| tumult_plugin::declared::check_value(declaration, value).is_ok();
+        if takes(DRAFT_TARGET) {
+            continue;
+        }
+        let fitting = [DRAFT_NAME, DRAFT_ADDRESS]
+            .into_iter()
+            .find(|value| takes(value))
+            .unwrap_or(DRAFT_NAME);
+        if let Some(value) = arguments.get_mut(&declaration.name) {
+            *value = fitting.into();
         }
     }
 }
