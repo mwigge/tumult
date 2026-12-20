@@ -126,9 +126,8 @@ pub fn check_value(declaration: &ScriptArgument, value: &str) -> Result<(), Stri
             }
         }
         ArgumentType::Duration => {
-            let seconds = duration_seconds(value).ok_or_else(|| {
-                "it must be a duration such as 30, 30s, 5m or 1h30m".to_string()
-            })?;
+            let seconds = duration_seconds(value)
+                .ok_or_else(|| "it must be a duration such as 30, 30s, 5m or 1h30m".to_string())?;
             in_range(declaration, seconds, value)?;
         }
         ArgumentType::Choice => {

@@ -652,8 +652,10 @@ fn a_name_is_the_whole_name_of_a_process_and_each_sign_stands_for_itself() {
         let bench = Bench::new();
         bench.processes(no_process(1), no_process(2), no_process(3), &[other.pid()]);
 
-        let (_, stdout, stderr) =
-            bench.run(script, &[("TUMULT_NAME", "web.app"), ("TUMULT_SIGNAL", "0")]);
+        let (_, stdout, stderr) = bench.run(
+            script,
+            &[("TUMULT_NAME", "web.app"), ("TUMULT_SIGNAL", "0")],
+        );
 
         let asked: Vec<Vec<String>> = bench
             .calls()
@@ -663,7 +665,11 @@ fn a_name_is_the_whole_name_of_a_process_and_each_sign_stands_for_itself() {
         assert!(!asked.is_empty(), "{script}: {stdout}{stderr}");
         for call in asked {
             assert!(call.contains(&"-x".to_string()), "{script}: {call:?}");
-            assert_eq!(call.last().map(String::as_str), Some("web\\.app"), "{script}");
+            assert_eq!(
+                call.last().map(String::as_str),
+                Some("web\\.app"),
+                "{script}"
+            );
         }
     }
 }
