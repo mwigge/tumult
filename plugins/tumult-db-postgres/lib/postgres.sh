@@ -13,9 +13,16 @@ need_tool() {
 
 # Give TUMULT_PG_PASSWORD to the tools in a temporary .pgpass file, never on
 # their command line or in their environment. The file format asks for a
-# backslash before each ':' and '\'. The file goes when the script ends.
+# backslash before each ':' and '\'. The file goes when the script ends,
+# and it is in the folder of the run, which goes with the run. A step on
+# another host has no folder of the run, and the file goes in its temp
+# folder.
 use_password_file() {
-    PGPASS_FILE=$(mktemp)
+    if [ -n "${TUMULT_RUN_DIR:-}" ]; then
+        PGPASS_FILE=$(mktemp "${TUMULT_RUN_DIR}/pgpass.XXXXXX")
+    else
+        PGPASS_FILE=$(mktemp)
+    fi
     trap 'rm -f "${PGPASS_FILE}"' EXIT
     trap 'exit 1' INT TERM
     ESCAPED=$(printf '%s' "${TUMULT_PG_PASSWORD:-}" | sed 's/[\\:]/\\&/g')

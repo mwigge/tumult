@@ -717,3 +717,35 @@ fn a_count_above_sixteen_is_refused() {
         assert!(signalled(&stdout).is_empty(), "{script}: {stdout}");
     }
 }
+
+#[test]
+fn the_password_file_of_a_postgres_step_is_in_the_folder_of_its_run() {
+    let bench = Bench::new();
+    // mktemp makes the file in a folder of the bench.
+    let mktemp = ["/usr/bin/mktemp", "/bin/mktemp"]
+        .into_iter()
+        .find(|path| Path::new(path).is_file())
+        .expect("mktemp is on this machine");
+    std::os::unix::fs::symlink(mktemp, bench.path("bin/mktemp")).expect("link mktemp");
+    let seen = bench.path("password-file");
+    bench.stand_in(
+        "psql",
+        &format!("printf '%s' \"$PGPASSFILE\" > '{}'\necho t", seen.display()),
+    );
+
+    let (code, stdout, stderr) = bench.run(
+        "tumult-db-postgres/actions/kill-connections.sh",
+        &[
+            ("TUMULT_PG_DATABASE", "orders"),
+            ("TUMULT_PG_PASSWORD", "s:e"),
+        ],
+    );
+
+    assert_eq!(code, 0, "{stdout}{stderr}");
+    let file = std::fs::read_to_string(&seen).expect("psql saw a password file");
+    assert!(
+        Path::new(&file).starts_with(bench.path("run")),
+        "{file} is outside the folder of the run"
+    );
+    assert!(!Path::new(&file).exists(), "the file stays after the step");
+}
