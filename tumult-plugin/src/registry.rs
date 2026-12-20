@@ -146,6 +146,8 @@ mod tests {
             description: "The service".into(),
             target: None,
             reached_from: None,
+            port_of: None,
+            absent: None,
         }];
         registry.register_script(manifest);
 

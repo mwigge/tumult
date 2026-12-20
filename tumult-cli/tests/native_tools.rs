@@ -346,6 +346,12 @@ fn allow_target_refuses_what_is_not_a_target_and_writes_nothing() {
         ("", "is not a host, an address, a range, a container"),
         ("0.0.0.0/0", "names too many addresses"),
         ("fd00::/16", "names too many addresses"),
+        ("localhost", "names every port of this machine"),
+        ("[::1]", "names every port of this machine"),
+        (
+            "demo:080",
+            "is not a host, an address, a range, a container",
+        ),
     ] {
         let output = lab.tumult(&["tools", "allow-target", bad]);
         let error = String::from_utf8_lossy(&output.stderr);
@@ -353,6 +359,38 @@ fn allow_target_refuses_what_is_not_a_target_and_writes_nothing() {
         assert!(error.contains(says), "{error}");
     }
     assert!(!lab.path(".tumult/tools.toon").exists());
+}
+
+#[test]
+fn allow_target_warns_of_an_entry_that_clears_nothing_on_a_service() {
+    let lab = Lab::without_admin("ok");
+
+    let loopback = lab.tumult(&["tools", "allow-target", "127.0.0.0/8"]);
+    let plain = lab.tumult(&["tools", "allow-target", "localhost:5432"]);
+
+    assert!(loopback.status.success());
+    assert!(
+        String::from_utf8_lossy(&loopback.stderr)
+            .contains("warning: the entry 127.0.0.0/8 clears no target on a service"),
+        "{}",
+        String::from_utf8_lossy(&loopback.stderr)
+    );
+    assert!(plain.status.success());
+    assert!(!String::from_utf8_lossy(&plain.stderr).contains("warning"));
+}
+
+#[test]
+fn allow_cloud_writes_the_template_a_function_may_start() {
+    let lab = Lab::without_admin("ok");
+
+    let template = lab.tumult(&["tools", "allow-cloud", "aws/fis_start_experiment:EXTabc123"]);
+    let bare = lab.tumult(&["tools", "allow-cloud", "aws/fis_start_experiment"]);
+
+    assert!(template.status.success());
+    assert!(String::from_utf8_lossy(&template.stdout)
+        .contains("now lets a service call aws/fis_start_experiment:EXTabc123"));
+    assert!(!bare.status.success());
+    assert!(String::from_utf8_lossy(&bare.stderr).contains("starts a stored template"));
 }
 
 #[test]

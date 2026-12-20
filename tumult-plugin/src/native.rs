@@ -349,6 +349,20 @@ pub trait NativeExecutor: Send + Sync {
         &[]
     }
 
+    /// The host arguments of `function` among [`Self::targets`] that take
+    /// their port in another argument, each with the name of that
+    /// argument. The tool policy judges the host at that port. None by
+    /// default.
+    fn target_ports(&self, _function: &str) -> &'static [(&'static str, &'static str)] {
+        &[]
+    }
+
+    /// The arguments of `function` among [`Self::targets`] whose absence
+    /// makes the function reach every address. None by default.
+    fn absent_means_all(&self, _function: &str) -> &'static [&'static str] {
+        &[]
+    }
+
     /// Execute `function` with `args`, returning its textual output.
     ///
     /// # Errors

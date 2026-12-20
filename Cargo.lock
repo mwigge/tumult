@@ -8276,6 +8276,7 @@ dependencies = [
  "libc",
  "opentelemetry",
  "opentelemetry_sdk",
+ "regex-lite",
  "serde_json",
  "tempfile",
  "tokio",

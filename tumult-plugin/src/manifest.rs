@@ -77,6 +77,18 @@ pub enum ReachedFrom {
     Container,
 }
 
+/// What a function reaches when a step leaves out an optional target
+/// argument that has no default.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Absent {
+    /// Every address, such as a network fault on the whole interface. On a
+    /// service it needs an entry of its own.
+    All,
+    /// No target beyond the others the step names.
+    Nothing,
+}
+
 /// One argument that an action or a probe of a script plugin takes. It
 /// reaches the script as `TUMULT_<NAME>`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -113,6 +125,13 @@ pub struct ScriptArgument {
     /// step runs on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reached_from: Option<ReachedFrom>,
+    /// The host argument whose port this argument holds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub port_of: Option<String>,
+    /// What the function reaches when a step leaves this target argument
+    /// out and it has no default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub absent: Option<Absent>,
 }
 
 /// A script-based action declared in a plugin manifest.

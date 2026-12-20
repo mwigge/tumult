@@ -2,7 +2,7 @@
 //! which images a step starts, and the verdict on a step.
 
 use tumult_core::tool_policy::{
-    Image, PluginSource, StepFacts, TargetArgument, TargetKind, ToolPolicy, Verdict,
+    Image, PluginSource, PortArgument, StepFacts, TargetArgument, TargetKind, ToolPolicy, Verdict,
 };
 use tumult_core::types::Provider;
 use tumult_plugin::arguments::{K8S_NETEM_IMAGE, K8S_STRESS_IMAGE};
@@ -44,6 +44,8 @@ impl StepFacts for Facts<'_> {
 
     fn targets(&self, plugin: &str, function: &str) -> Vec<TargetArgument> {
         if let Some(native) = crate::native::registry().get(plugin) {
+            let ports = native.target_ports(function);
+            let all = native.absent_means_all(function);
             return native
                 .targets(function)
                 .iter()
@@ -52,6 +54,14 @@ impl StepFacts for Facts<'_> {
                     kind: kind_of(*kind),
                     default: None,
                     inside_container: false,
+                    port: ports
+                        .iter()
+                        .find(|(host, _)| host == name)
+                        .map(|(_, port)| PortArgument {
+                            name: (*port).to_string(),
+                            default: None,
+                        }),
+                    absent_all: all.contains(name),
                 })
                 .collect();
         }
@@ -60,6 +70,16 @@ impl StepFacts for Facts<'_> {
         };
         let Some(declared) = found.manifest.function(function) else {
             return Vec::new();
+        };
+        let port_of = |host: &str| {
+            declared
+                .arguments
+                .iter()
+                .find(|argument| argument.port_of.as_deref() == Some(host))
+                .map(|argument| PortArgument {
+                    name: argument.name.clone(),
+                    default: argument.default.clone(),
+                })
         };
         declared
             .arguments
@@ -71,10 +91,36 @@ impl StepFacts for Facts<'_> {
                     default: argument.default.clone(),
                     inside_container: argument.reached_from
                         == Some(tumult_plugin::manifest::ReachedFrom::Container),
+                    port: port_of(&argument.name),
+                    absent_all: argument.absent == Some(tumult_plugin::manifest::Absent::All),
                 })
             })
             .collect()
     }
+}
+
+/// `arguments` with each host or address of `targets` in its plain form,
+/// as the judge read it; any other value as it is.
+pub(crate) fn in_plain_form(
+    targets: &[TargetArgument],
+    arguments: &std::collections::HashMap<String, serde_json::Value>,
+) -> std::collections::HashMap<String, serde_json::Value> {
+    arguments
+        .iter()
+        .map(|(name, value)| {
+            let plain = targets
+                .iter()
+                .find(|target| target.name.eq_ignore_ascii_case(name))
+                .zip(value.as_str())
+                .and_then(|(target, text)| {
+                    tumult_core::tool_policy::plain_target(target.kind, text)
+                });
+            (
+                name.clone(),
+                plain.map_or_else(|| value.clone(), serde_json::Value::String),
+            )
+        })
+        .collect()
 }
 
 /// The kind of target of the tool policy for the kind a manifest or a
@@ -160,6 +206,8 @@ mod tests {
             kind,
             default: default.map(str::to_string),
             inside_container: false,
+            port: None,
+            absent_all: false,
         }
     }
 
@@ -172,13 +220,50 @@ mod tests {
             ping[1],
             TargetArgument {
                 inside_container: true,
+                port: Some(PortArgument {
+                    name: "redis_port".into(),
+                    default: Some("6379".into()),
+                }),
                 ..target("redis_host", TargetKind::Host, Some("localhost"))
             }
         );
         assert_eq!(
-            stop.iter().find(|t| t.name == "pg_host"),
-            Some(&target("pg_host", TargetKind::Host, Some("localhost")))
+            stop.iter()
+                .find(|t| t.name == "pg_host")
+                .map(|t| t.inside_container),
+            Some(false)
         );
+    }
+
+    #[test]
+    fn a_host_names_the_argument_of_its_port_and_a_fault_on_every_address_says_so() {
+        let probe = facts().targets("tumult-net", "reachable");
+        let stop = facts().targets("tumult-db-postgres", "stop-primary");
+        let blackhole = facts().targets("tumult-windows", "network_blackhole");
+        let latency = facts().targets("tumult-network", "add-latency");
+
+        assert_eq!(
+            probe,
+            [TargetArgument {
+                port: Some(PortArgument {
+                    name: "port".into(),
+                    default: None,
+                }),
+                ..target("host", TargetKind::Host, None)
+            }]
+        );
+        let pg_host = stop.iter().find(|t| t.name == "pg_host").unwrap();
+        assert_eq!(
+            pg_host.port,
+            Some(PortArgument {
+                name: "pg_port".into(),
+                default: Some("5432".into()),
+            })
+        );
+        assert!(blackhole[0].absent_all);
+        assert!(latency[0].absent_all);
+        assert!(!facts().targets("tumult-network", "dns-latency")[0].absent_all);
+        assert!(!facts().targets("tumult-windows", "network_blackhole_rollback")[0].absent_all);
     }
 
     #[test]
@@ -217,6 +302,10 @@ mod tests {
                 target("container_id", TargetKind::Container, None),
                 TargetArgument {
                     inside_container: true,
+                    port: Some(PortArgument {
+                        name: "redis_port".into(),
+                        default: Some("6379".into()),
+                    }),
                     ..target("redis_host", TargetKind::Host, Some("localhost"))
                 },
             ]
@@ -224,6 +313,37 @@ mod tests {
         assert_eq!(lookup, [target("target_host", TargetKind::Host, None)]);
         assert!(facts().targets("tumult-db-redis", "no-such").is_empty());
         assert!(facts().targets("no-such", "redis-ping").is_empty());
+    }
+
+    #[test]
+    fn a_script_gets_each_host_in_the_plain_form_the_judge_read() {
+        let targets = facts().targets("tumult-kafka", "topic-exists");
+        let arguments: std::collections::HashMap<String, serde_json::Value> = [
+            (
+                "kafka_bootstrap".to_string(),
+                serde_json::json!("Kafka-1.Lab:9092,[::FFFF:10.0.0.1]:9093"),
+            ),
+            ("topic".to_string(), serde_json::json!("Tumult-A")),
+        ]
+        .into();
+        let plain = in_plain_form(&targets, &arguments);
+        assert_eq!(plain["kafka_bootstrap"], "kafka-1.lab:9092,10.0.0.1:9093");
+        assert_eq!(plain["topic"], "Tumult-A");
+
+        let redis = facts().targets("tumult-db-redis", "redis-ping");
+        for (given, sent) in [
+            ("Demo-Redis", "demo-redis"),
+            ("[fd00::1]", "fd00::1"),
+            ("::ffff:10.0.0.2", "10.0.0.2"),
+            ("0x7f.1", "0x7f.1"),
+        ] {
+            let arguments = [("redis_host".to_string(), serde_json::json!(given))].into();
+            assert_eq!(
+                in_plain_form(&redis, &arguments)["redis_host"],
+                sent,
+                "{given}"
+            );
+        }
     }
 
     #[test]
@@ -236,11 +356,7 @@ mod tests {
             ]
         );
         assert_eq!(
-            facts().targets("tumult-net", "reachable"),
-            [target("host", TargetKind::Host, None)]
-        );
-        assert_eq!(
-            facts().targets("tumult-windows", "network_blackhole"),
+            facts().targets("tumult-windows", "network_blackhole_rollback"),
             [target("remote_host", TargetKind::Host, None)]
         );
         assert!(facts().targets("tumult-hold", "hold").is_empty());

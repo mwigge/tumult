@@ -63,6 +63,15 @@ impl NativeExecutor for WindowsExecutor {
         }
     }
 
+    /// A blackhole without `remote_host` blocks a local port for every
+    /// remote address. Its rollback only takes a rule away.
+    fn absent_means_all(&self, function: &str) -> &'static [&'static str] {
+        match function {
+            "network_blackhole" => &["remote_host"],
+            _ => &[],
+        }
+    }
+
     async fn execute(&self, function: &str, args: &NativeArgs) -> Result<String, NativeError> {
         // Validate the function name before touching arguments, so typos fail
         // with the available-function list instead of argument errors.

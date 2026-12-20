@@ -322,7 +322,15 @@ pub fn cmd_tools_allow_load_folder(
 /// container prefix, or the policy file can not be read or written as it
 /// was.
 pub fn cmd_tools_allow_target(target: &str, policy: Option<&Path>) -> Result<()> {
-    tumult_core::tool_policy::TargetPattern::parse(target).map_err(anyhow::Error::msg)?;
+    let pattern =
+        tumult_core::tool_policy::TargetPattern::parse(target).map_err(anyhow::Error::msg)?;
+    if pattern.clears_nothing_on_a_service() {
+        crate::errln!(
+            "warning: the entry {target} clears no target on a service: a range never holds \
+             a loopback, unspecified, link-local or metadata address. Name the one address \
+             with its port in place of the range."
+        );
+    }
     let path = match policy {
         Some(path) => path.to_path_buf(),
         None => policy_to_write()?,

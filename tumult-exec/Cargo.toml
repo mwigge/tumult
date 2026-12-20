@@ -41,6 +41,8 @@ tumult-test-utils = { path = "../tumult-test-utils", default-features = false, f
 # The templates, filled with their defaults, for the judge of their steps.
 tumult-authoring = { path = "../tumult-authoring" }
 url = "2"
+# The patterns of the bundled manifests, read as the declarations read them.
+regex-lite = { workspace = true }
 
 [lints]
 workspace = true

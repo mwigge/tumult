@@ -33,6 +33,8 @@ fn argument(name: &str, kind: TargetKind, default: Option<&str>) -> TargetArgume
         kind,
         default: default.map(str::to_string),
         inside_container: false,
+        port: None,
+        absent_all: false,
     }
 }
 
@@ -475,16 +477,20 @@ fn a_range_never_lets_a_loopback_link_local_metadata_or_unspecified_address_thro
         assert_eq!(judged(&service, host(), &step), metadata, "{value}");
         assert_eq!(judged(&cli, host(), &step), metadata, "{value}");
     }
-    let exact = policy("targets[2]: \"127.0.0.1\", localhost\n", Seat::Service);
+    let at_80 = || vec![with_port("target_host", None, "port", Some("80"))];
+    let exact = policy(
+        "targets[2]: \"127.0.0.1:80\", \"localhost:80\"\n",
+        Seat::Service,
+    );
     for value in ["127.0.0.1", "localhost"] {
         let step = script(serde_json::json!({ "target_host": value }));
-        assert!(cleared(&judged(&exact, host(), &step)), "{value}");
+        assert!(cleared(&judged(&exact, at_80(), &step)), "{value}");
     }
     let step = script(serde_json::json!({ "target_host": "localhost" }));
     assert_eq!(
         judged(
-            &policy("targets[1]: \"127.0.0.1\"\n", Seat::Service),
-            host(),
+            &policy("targets[1]: \"127.0.0.1:80\"\n", Seat::Service),
+            at_80(),
             &step
         ),
         not_listed("target_host")
@@ -626,8 +632,15 @@ fn a_default_host_is_judged_unless_the_function_reaches_it_inside_the_named_cont
         judged(&service, from_inside(), &neither),
         not_listed("pg_host")
     );
-    let local = policy("targets[2]: demo-postgres, localhost\n", Seat::Service);
-    assert!(cleared(&judged(&local, from_here(), &named)));
+    let local = policy(
+        "targets[2]: demo-postgres, \"localhost:5432\"\n",
+        Seat::Service,
+    );
+    let at_5432 = vec![
+        argument("container_id", TargetKind::Container, None),
+        with_port("pg_host", Some("localhost"), "pg_port", Some("5432")),
+    ];
+    assert!(cleared(&judged(&local, at_5432, &named)));
 
     // The default of a second container is judged all the same.
     let two = vec![
@@ -752,7 +765,8 @@ fn a_cloud_entry_names_one_function_exactly() {
         CloudEntry::parse("gcp/compute_stop_instance"),
         Ok(CloudEntry {
             function: "gcp_compute_stop_instance".into(),
-            destroys: false
+            destroys: false,
+            id: None,
         })
     );
     for entry in [
@@ -841,4 +855,388 @@ fn a_tool_run_over_ssh_is_judged_by_the_targets_of_its_function() {
             rule: Rule::TargetNotListed { .. }
         }
     ));
+}
+
+fn not_a_port(argument: &str) -> Verdict {
+    refused(Rule::TargetNotAPort {
+        argument: argument.into(),
+    })
+}
+
+/// A host argument whose port the argument `port` holds.
+fn with_port(
+    name: &str,
+    default: Option<&str>,
+    port: &str,
+    port_default: Option<&str>,
+) -> TargetArgument {
+    TargetArgument {
+        port: Some(super::super::PortArgument {
+            name: port.into(),
+            default: port_default.map(str::to_string),
+        }),
+        ..argument(name, TargetKind::Host, default)
+    }
+}
+
+#[test]
+fn in_a_host_and_port_an_ipv6_address_is_in_brackets_and_a_port_is_plain() {
+    let bootstrap = || vec![argument("kafka_bootstrap", TargetKind::HostPort, None)];
+    let seats = [policy("", Seat::Cli), policy(LISTED, Seat::Service)];
+    for value in [
+        "::ffff:a9fe:a9fe:80",
+        "64:ff9b::a9fe:a9fe:80",
+        "fd00:ab::1:9092",
+        "[fd00:ab::1]",
+        "demo-kafka:+9092",
+        "demo-kafka:09092",
+        "demo-kafka:0",
+        "demo-kafka:65536",
+        "[fd00:ab::1]:+9092",
+        "demo-kafka:9092,fd00:ab::1:9092",
+    ] {
+        let step = script(serde_json::json!({ "kafka_bootstrap": value }));
+        for seat in &seats {
+            assert_eq!(
+                judged(seat, bootstrap(), &step),
+                not_a_host("kafka_bootstrap"),
+                "{value}"
+            );
+        }
+    }
+    let service = policy(LISTED, Seat::Service);
+    for value in ["[fd00:ab::1]:9092", "demo-kafka:9092", "[::1]:6379"] {
+        let step = script(serde_json::json!({ "kafka_bootstrap": value }));
+        assert!(cleared(&judged(&service, bootstrap(), &step)), "{value}");
+    }
+    for entry in [
+        "demo:+80",
+        "demo:080",
+        "demo:0",
+        "demo:65536",
+        "[fd00::1]:+80",
+    ] {
+        assert!(TargetPattern::parse(entry).is_err(), "{entry}");
+    }
+}
+
+#[test]
+fn a_host_is_judged_at_the_port_its_paired_argument_names() {
+    let pg = || {
+        vec![with_port(
+            "pg_host",
+            Some("localhost"),
+            "pg_port",
+            Some("5432"),
+        )]
+    };
+    let local = policy("targets[1]: \"localhost:5432\"\n", Seat::Service);
+
+    for arguments in [
+        serde_json::json!({}),
+        serde_json::json!({ "pg_port": 5432 }),
+        serde_json::json!({ "pg_port": "5432" }),
+        serde_json::json!({ "pg_host": "LocalHost", "pg_port": "5432" }),
+    ] {
+        let step = script(arguments.clone());
+        assert!(cleared(&judged(&local, pg(), &step)), "{arguments}");
+    }
+    let other_port = script(serde_json::json!({ "pg_port": 5433 }));
+    assert_eq!(judged(&local, pg(), &other_port), not_listed("pg_host"));
+    for port in ["+5432", "05432", "0", "65536", "port"] {
+        let step = script(serde_json::json!({ "pg_port": port }));
+        assert_eq!(judged(&local, pg(), &step), not_a_port("pg_port"), "{port}");
+        let cli = policy("", Seat::Cli);
+        assert_eq!(judged(&cli, pg(), &step), not_a_port("pg_port"), "{port}");
+    }
+
+    let every_port = policy("targets[1]: demo-postgres\n", Seat::Service);
+    let one_port = policy("targets[1]: \"demo-postgres:5432\"\n", Seat::Service);
+    let far = script(serde_json::json!({ "pg_host": "demo-postgres", "pg_port": 6000 }));
+    assert!(cleared(&judged(&every_port, pg(), &far)));
+    assert_eq!(judged(&one_port, pg(), &far), not_listed("pg_host"));
+    let near = script(serde_json::json!({ "pg_host": "demo-postgres" }));
+    assert!(cleared(&judged(&one_port, pg(), &near)));
+}
+
+#[test]
+fn an_entry_for_this_machine_names_one_port() {
+    for entry in [
+        "localhost",
+        "LocalHost",
+        "127.0.0.1",
+        "127.0.0.2",
+        "::1",
+        "[::1]",
+        "0.0.0.0",
+        "::",
+        "::ffff:127.0.0.1",
+    ] {
+        let error = TargetPattern::parse(entry).unwrap_err();
+        assert_eq!(
+            error,
+            format!(
+                "the targets entry `{entry}` names every port of this machine: give the one \
+                 port a step reaches, such as localhost:5432"
+            )
+        );
+    }
+    for entry in ["localhost:5432", "[::1]:6379", "127.0.0.1:80", "[::]:80"] {
+        assert!(TargetPattern::parse(entry).is_ok(), "{entry}");
+    }
+    let error = PolicyFile::from_bytes(b"targets[2]: demo, localhost\n").unwrap_err();
+    assert!(error.starts_with("line 1: "), "{error}");
+}
+
+#[test]
+fn a_target_left_out_that_means_every_address_needs_an_entry_of_its_function() {
+    let latency = || {
+        vec![TargetArgument {
+            absent_all: true,
+            ..argument("target_ip", TargetKind::Address, None)
+        }]
+    };
+    let left_out = script(serde_json::json!({}));
+    let given = script(serde_json::json!({ "target_ip": "10.20.0.1" }));
+    let every = refused(Rule::TargetEveryAddress {
+        argument: "target_ip".into(),
+        function: "tumult-db-redis/redis-ping".into(),
+    });
+
+    assert_eq!(
+        judged(&policy(LISTED, Seat::Service), latency(), &left_out),
+        every
+    );
+    assert!(cleared(&judged(
+        &policy(LISTED, Seat::Service),
+        latency(),
+        &given
+    )));
+    assert!(cleared(&judged(
+        &policy("", Seat::Cli),
+        latency(),
+        &left_out
+    )));
+    let entry = policy(
+        "targets[1]: \"any-address:tumult-db-redis/redis-ping\"\n",
+        Seat::Service,
+    );
+    assert!(cleared(&judged(&entry, latency(), &left_out)));
+    let other = policy(
+        "targets[1]: \"any-address:tumult-db-redis/dbsize\"\n",
+        Seat::Service,
+    );
+    assert_eq!(judged(&other, latency(), &left_out), every);
+    for bad in [
+        "any-address:",
+        "any-address:tumult-network",
+        "any-address:a b/c",
+    ] {
+        assert!(TargetPattern::parse(bad).is_err(), "{bad}");
+    }
+}
+
+#[test]
+fn a_host_reached_inside_the_named_container_keeps_the_address_rules() {
+    let from_inside = || {
+        vec![
+            argument("container_id", TargetKind::Container, None),
+            inside("pg_host", TargetKind::Host, Some("localhost")),
+        ]
+    };
+    let service = policy("targets[1]: demo-postgres\n", Seat::Service);
+    let cli = policy("", Seat::Cli);
+    let step = |host: &str| {
+        script(serde_json::json!({ "container_id": "demo-postgres", "pg_host": host }))
+    };
+    let metadata = refused(Rule::TargetMetadata {
+        argument: "pg_host".into(),
+    });
+
+    for seat in [&service, &cli] {
+        assert_eq!(
+            judged(seat, from_inside(), &step("169.254.169.254")),
+            metadata
+        );
+        assert_eq!(judged(seat, from_inside(), &step("fe80::1")), metadata);
+        assert_eq!(
+            judged(seat, from_inside(), &step("0x7f.1")),
+            not_a_host("pg_host")
+        );
+        assert!(cleared(&judged(seat, from_inside(), &step("localhost"))));
+        assert!(cleared(&judged(seat, from_inside(), &step("127.0.0.1"))));
+        assert!(cleared(&judged(seat, from_inside(), &step("db.internal"))));
+    }
+}
+
+/// A step of `tumult-cloud` that calls `function` with `arguments`.
+fn cloud_call(function: &str, arguments: serde_json::Value) -> Provider {
+    let serde_json::Value::Object(map) = arguments else {
+        panic!("arguments are an object");
+    };
+    Provider::Native {
+        plugin: "tumult-cloud".into(),
+        function: function.into(),
+        arguments: map.into_iter().collect(),
+    }
+}
+
+#[test]
+fn a_cloud_function_that_starts_a_stored_template_names_the_one_it_starts() {
+    use super::super::CloudEntry;
+
+    for entry in ["aws/fis_start_experiment", "azure/chaos_start"] {
+        let error = CloudEntry::parse(entry).unwrap_err();
+        assert!(error.contains("starts a stored template"), "{error}");
+    }
+    for entry in [
+        "aws/ec2_stop_instance:i-1",
+        "azure/chaos_start:exp",
+        "azure/chaos_start:s/r/e/x",
+        "aws/fis_start_experiment:EXT 1",
+        "aws/fis_start_experiment:",
+    ] {
+        assert!(CloudEntry::parse(entry).is_err(), "{entry}");
+    }
+    assert_eq!(
+        CloudEntry::parse("aws/fis_start_experiment:EXTabc")
+            .unwrap()
+            .id
+            .as_deref(),
+        Some("EXTabc")
+    );
+
+    let service = policy(
+        "cloud[2]: \"aws/fis_start_experiment:EXTabc\", \"azure/chaos_start:sub-1/rg-1/exp-1\"\n",
+        Seat::Service,
+    );
+    let fis = |template: &str| {
+        cloud_call(
+            "aws_fis_start_experiment",
+            serde_json::json!({ "experiment_template_id": template }),
+        )
+    };
+    let azure = |experiment: &str| {
+        cloud_call(
+            "azure_chaos_start",
+            serde_json::json!({
+                "subscription": "sub-1",
+                "resource_group": "rg-1",
+                "experiment_id": experiment,
+            }),
+        )
+    };
+    let not_listed = |function: &str| {
+        refused(Rule::CloudNotListed {
+            function: function.into(),
+        })
+    };
+
+    assert!(cleared(&judged(&service, Vec::new(), &fis("EXTabc"))));
+    assert!(cleared(&judged(&service, Vec::new(), &azure("exp-1"))));
+    assert_eq!(
+        judged(&service, Vec::new(), &fis("EXTother")),
+        not_listed("aws_fis_start_experiment")
+    );
+    assert_eq!(
+        judged(&service, Vec::new(), &azure("exp-2")),
+        not_listed("azure_chaos_start")
+    );
+    assert_eq!(
+        judged(
+            &service,
+            Vec::new(),
+            &cloud_call("aws_fis_start_experiment", serde_json::json!({}))
+        ),
+        not_listed("aws_fis_start_experiment")
+    );
+}
+
+#[test]
+fn a_bad_entry_is_refused_with_the_line_it_is_on() {
+    let targets = b"http_hosts[1]: shop\ntargets[3]:\n  - demo\n  - \"0.0.0.0/0\"\n  - other\n";
+    let error = PolicyFile::from_bytes(targets).unwrap_err();
+    assert!(error.starts_with("line 4: "), "{error}");
+    let cloud = b"cloud[2]:\n  - aws/ec2_stop_instance\n  - aws/no_such\n";
+    let error = PolicyFile::from_bytes(cloud).unwrap_err();
+    assert!(error.starts_with("line 3: "), "{error}");
+}
+
+#[test]
+fn an_entry_that_can_clear_nothing_on_a_service_says_so() {
+    for entry in ["127.0.0.0/8", "127.0.0.0/16", "0.0.0.0/8", "fec0::/32"] {
+        assert!(
+            TargetPattern::parse(entry)
+                .unwrap()
+                .clears_nothing_on_a_service(),
+            "{entry}"
+        );
+    }
+    for entry in [
+        "10.0.0.0/8",
+        "demo",
+        "localhost:5432",
+        "fd00::/32",
+        "namespace:shop",
+    ] {
+        assert!(
+            !TargetPattern::parse(entry)
+                .unwrap()
+                .clears_nothing_on_a_service(),
+            "{entry}"
+        );
+    }
+}
+
+#[test]
+fn a_network_policy_names_no_namespace_but_the_one_of_its_step() {
+    let service = policy("targets[1]: \"namespace:shop\"\n", Seat::Service);
+    let namespace = || vec![argument("namespace", TargetKind::Namespace, None)];
+    let apply = |inside: serde_json::Value| Provider::Native {
+        plugin: "tumult-kubernetes".into(),
+        function: "apply_network_policy".into(),
+        arguments: serde_json::json!({
+            "namespace": "shop",
+            "policy": { "metadata": inside, "spec": {} },
+        })
+        .as_object()
+        .unwrap()
+        .clone()
+        .into_iter()
+        .collect(),
+    };
+    let other = refused(Rule::NetworkPolicyNamespace);
+
+    assert!(cleared(&judged(
+        &service,
+        namespace(),
+        &apply(serde_json::json!({ "name": "deny" }))
+    )));
+    assert!(cleared(&judged(
+        &service,
+        namespace(),
+        &apply(serde_json::json!({ "name": "deny", "namespace": "shop" }))
+    )));
+    for inside in [
+        serde_json::json!({ "name": "deny", "namespace": "kube-system" }),
+        serde_json::json!({ "name": "deny", "namespace": 7 }),
+    ] {
+        assert_eq!(
+            judged(&service, namespace(), &apply(inside.clone())),
+            other,
+            "{inside}"
+        );
+        assert_eq!(
+            judged(&policy("", Seat::Cli), namespace(), &apply(inside.clone())),
+            other,
+            "{inside}"
+        );
+    }
+}
+
+#[test]
+fn no_number_in_another_form_is_a_host() {
+    for form in super::super::NUMERIC_HOST_FORMS {
+        assert_eq!(super::super::canonical_host(form), None, "{form}");
+    }
 }

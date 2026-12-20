@@ -17,10 +17,11 @@ actions[2]:
         type: text
         target: host
         default: "localhost"
-        pattern: "[a-zA-Z0-9.:][a-zA-Z0-9.:-]*"
+        pattern: "(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?[.])*[a-zA-Z](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?|(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(?:[.](?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3}|[0-9a-fA-F]*:[0-9a-fA-F:.]*"
       - name: mysql_password
         type: text
       - name: mysql_port
+        port_of: mysql_host
         type: integer
         default: "3306"
         min: 1
@@ -47,10 +48,11 @@ actions[2]:
         type: text
         target: host
         default: "localhost"
-        pattern: "[a-zA-Z0-9.:][a-zA-Z0-9.:-]*"
+        pattern: "(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?[.])*[a-zA-Z](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?|(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(?:[.](?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3}|[0-9a-fA-F]*:[0-9a-fA-F:.]*"
       - name: mysql_password
         type: text
       - name: mysql_port
+        port_of: mysql_host
         type: integer
         default: "3306"
         min: 1
@@ -74,10 +76,11 @@ probes[1]:
         type: text
         target: host
         default: "localhost"
-        pattern: "[a-zA-Z0-9.:][a-zA-Z0-9.:-]*"
+        pattern: "(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?[.])*[a-zA-Z](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?|(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(?:[.](?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3}|[0-9a-fA-F]*:[0-9a-fA-F:.]*"
       - name: mysql_password
         type: text
       - name: mysql_port
+        port_of: mysql_host
         type: integer
         default: "3306"
         min: 1

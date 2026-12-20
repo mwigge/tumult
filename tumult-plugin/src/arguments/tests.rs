@@ -42,6 +42,8 @@ fn declared(names: &[&str]) -> Vec<ScriptArgument> {
             description: String::new(),
             target: None,
             reached_from: None,
+            port_of: None,
+            absent: None,
         })
         .collect()
 }

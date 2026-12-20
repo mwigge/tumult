@@ -300,6 +300,24 @@ pub(super) fn tool_call(
     call_with(arguments, super::judge::RUN_TOOL)
 }
 
+/// The line of `text` that holds `entry` of the list `list`: the first
+/// line from the start of the list on that holds its text, else the line
+/// of the list.
+fn line_of(text: &str, list: &str, entry: &str) -> usize {
+    let Some(start) = text
+        .lines()
+        .position(|line| line.trim_start().starts_with(list))
+    else {
+        return 0;
+    };
+    let at = text
+        .lines()
+        .skip(start)
+        .position(|line| line.contains(entry))
+        .unwrap_or(0);
+    start + at + 1
+}
+
 /// Refuse the switch `cloud: true` of a file from before the `cloud` list,
 /// with its line: a service would else stop every cloud step with no word
 /// on why.
@@ -451,20 +469,23 @@ impl PolicyFile {
     }
 
     /// Refuse an entry of `targets` or of `cloud` that does not parse, with
-    /// the line of `text` that holds the list.
+    /// the line of `text` that holds it. Warn once of a `targets` entry
+    /// that can clear nothing on a service.
     fn check_targets_and_cloud(&self, text: &str) -> Result<(), String> {
-        let line_of = |list: &str| {
-            text.lines()
-                .position(|line| line.trim_start().starts_with(list))
-                .map_or(0, |index| index + 1)
-        };
         for target in &self.targets {
-            super::TargetPattern::parse(target)
-                .map_err(|reason| format!("line {}: {reason}", line_of("targets")))?;
+            let pattern = super::TargetPattern::parse(target)
+                .map_err(|reason| format!("line {}: {reason}", line_of(text, "targets", target)))?;
+            if pattern.clears_nothing_on_a_service() {
+                tracing::warn!(
+                    name: "tool_policy.target_clears_nothing",
+                    { entry = %target },
+                    "a targets entry of the tool policy clears no target on a service"
+                );
+            }
         }
         for entry in &self.cloud {
             super::CloudEntry::parse(entry)
-                .map_err(|reason| format!("line {}: {reason}", line_of("cloud")))?;
+                .map_err(|reason| format!("line {}: {reason}", line_of(text, "cloud", entry)))?;
         }
         Ok(())
     }

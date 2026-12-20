@@ -16,6 +16,7 @@ actions[11]:
       - name: container_id
         type: text
         target: container
+        absent: nothing
         pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*"
         description: "Reach the server inside this container, in place of pg_host"
       - name: only_idle
@@ -31,10 +32,11 @@ actions[11]:
         target: host
         reached_from: container
         default: "localhost"
-        pattern: "[a-zA-Z0-9.:][a-zA-Z0-9.:-]*"
+        pattern: "(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?[.])*[a-zA-Z](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?|(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(?:[.](?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3}|[0-9a-fA-F]*:[0-9a-fA-F:.]*"
       - name: pg_password
         type: text
       - name: pg_port
+        port_of: pg_host
         type: integer
         default: "5432"
         min: 1
@@ -66,10 +68,11 @@ actions[11]:
         type: text
         target: host
         default: "localhost"
-        pattern: "[a-zA-Z0-9.:][a-zA-Z0-9.:-]*"
+        pattern: "(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?[.])*[a-zA-Z](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?|(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(?:[.](?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3}|[0-9a-fA-F]*:[0-9a-fA-F:.]*"
       - name: pg_password
         type: text
       - name: pg_port
+        port_of: pg_host
         type: integer
         default: "5432"
         min: 1
@@ -100,10 +103,11 @@ actions[11]:
         type: text
         target: host
         default: "localhost"
-        pattern: "[a-zA-Z0-9.:][a-zA-Z0-9.:-]*"
+        pattern: "(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?[.])*[a-zA-Z](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?|(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(?:[.](?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3}|[0-9a-fA-F]*:[0-9a-fA-F:.]*"
       - name: pg_password
         type: text
       - name: pg_port
+        port_of: pg_host
         type: integer
         default: "5432"
         min: 1
@@ -135,10 +139,11 @@ actions[11]:
         type: text
         target: host
         default: "localhost"
-        pattern: "[a-zA-Z0-9.:][a-zA-Z0-9.:-]*"
+        pattern: "(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?[.])*[a-zA-Z](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?|(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(?:[.](?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3}|[0-9a-fA-F]*:[0-9a-fA-F:.]*"
       - name: pg_password
         type: text
       - name: pg_port
+        port_of: pg_host
         type: integer
         default: "5432"
         min: 1
@@ -165,12 +170,13 @@ actions[11]:
         type: text
         target: host
         default: "localhost"
-        pattern: "[a-zA-Z0-9.:][a-zA-Z0-9.:-]*"
+        pattern: "(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?[.])*[a-zA-Z](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?|(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(?:[.](?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3}|[0-9a-fA-F]*:[0-9a-fA-F:.]*"
         description: "PostgreSQL host"
       - name: pg_password
         type: text
         description: "Password (optional)"
       - name: pg_port
+        port_of: pg_host
         type: integer
         default: "5432"
         min: 1
@@ -199,12 +205,13 @@ actions[11]:
         type: text
         target: host
         default: "localhost"
-        pattern: "[a-zA-Z0-9.:][a-zA-Z0-9.:-]*"
+        pattern: "(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?[.])*[a-zA-Z](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?|(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(?:[.](?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3}|[0-9a-fA-F]*:[0-9a-fA-F:.]*"
         description: "PostgreSQL host"
       - name: pg_password
         type: text
         description: "Password (optional)"
       - name: pg_port
+        port_of: pg_host
         type: integer
         default: "5432"
         min: 1
@@ -230,12 +237,13 @@ actions[11]:
         type: text
         target: host
         default: "localhost"
-        pattern: "[a-zA-Z0-9.:][a-zA-Z0-9.:-]*"
+        pattern: "(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?[.])*[a-zA-Z](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?|(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(?:[.](?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3}|[0-9a-fA-F]*:[0-9a-fA-F:.]*"
         description: "Host of the primary"
       - name: pg_password
         type: text
         description: "Password (optional)"
       - name: pg_port
+        port_of: pg_host
         type: integer
         default: "5432"
         min: 1
@@ -289,12 +297,13 @@ actions[11]:
         type: text
         target: host
         default: "localhost"
-        pattern: "[a-zA-Z0-9.:][a-zA-Z0-9.:-]*"
+        pattern: "(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?[.])*[a-zA-Z](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?|(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(?:[.](?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3}|[0-9a-fA-F]*:[0-9a-fA-F:.]*"
         description: "Host of the standby"
       - name: pg_password
         type: text
         description: "Password (optional)"
       - name: pg_port
+        port_of: pg_host
         type: integer
         default: "5432"
         min: 1
@@ -347,12 +356,13 @@ actions[11]:
         type: text
         target: host
         default: "localhost"
-        pattern: "[a-zA-Z0-9.:][a-zA-Z0-9.:-]*"
+        pattern: "(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?[.])*[a-zA-Z](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?|(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(?:[.](?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3}|[0-9a-fA-F]*:[0-9a-fA-F:.]*"
         description: "PostgreSQL host"
       - name: pg_password
         type: text
         description: "Password (optional)"
       - name: pg_port
+        port_of: pg_host
         type: integer
         default: "5432"
         min: 1
@@ -401,10 +411,11 @@ probes[7]:
         type: text
         target: host
         default: "localhost"
-        pattern: "[a-zA-Z0-9.:][a-zA-Z0-9.:-]*"
+        pattern: "(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?[.])*[a-zA-Z](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?|(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(?:[.](?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3}|[0-9a-fA-F]*:[0-9a-fA-F:.]*"
       - name: pg_password
         type: text
       - name: pg_port
+        port_of: pg_host
         type: integer
         default: "5432"
         min: 1
@@ -422,12 +433,13 @@ probes[7]:
         type: text
         target: host
         default: "localhost"
-        pattern: "[a-zA-Z0-9.:][a-zA-Z0-9.:-]*"
+        pattern: "(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?[.])*[a-zA-Z](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?|(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(?:[.](?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3}|[0-9a-fA-F]*:[0-9a-fA-F:.]*"
         description: "PostgreSQL host"
       - name: pg_password
         type: text
         description: "Password (optional)"
       - name: pg_port
+        port_of: pg_host
         type: integer
         default: "5432"
         min: 1
@@ -447,12 +459,13 @@ probes[7]:
         type: text
         target: host
         default: "localhost"
-        pattern: "[a-zA-Z0-9.:][a-zA-Z0-9.:-]*"
+        pattern: "(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?[.])*[a-zA-Z](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?|(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(?:[.](?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3}|[0-9a-fA-F]*:[0-9a-fA-F:.]*"
         description: "PostgreSQL host"
       - name: pg_password
         type: text
         description: "Password (optional)"
       - name: pg_port
+        port_of: pg_host
         type: integer
         default: "5432"
         min: 1
@@ -481,12 +494,13 @@ probes[7]:
         type: text
         target: host
         default: "localhost"
-        pattern: "[a-zA-Z0-9.:][a-zA-Z0-9.:-]*"
+        pattern: "(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?[.])*[a-zA-Z](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?|(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(?:[.](?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3}|[0-9a-fA-F]*:[0-9a-fA-F:.]*"
         description: "PostgreSQL host"
       - name: pg_password
         type: text
         description: "Password (optional)"
       - name: pg_port
+        port_of: pg_host
         type: integer
         default: "5432"
         min: 1
@@ -505,6 +519,7 @@ probes[7]:
       - name: container_id
         type: text
         target: container
+        absent: nothing
         pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*"
         description: "Reach the server inside this container, in place of pg_host"
       - name: pg_database
@@ -516,10 +531,11 @@ probes[7]:
         target: host
         reached_from: container
         default: "localhost"
-        pattern: "[a-zA-Z0-9.:][a-zA-Z0-9.:-]*"
+        pattern: "(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?[.])*[a-zA-Z](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?|(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(?:[.](?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3}|[0-9a-fA-F]*:[0-9a-fA-F:.]*"
       - name: pg_password
         type: text
       - name: pg_port
+        port_of: pg_host
         type: integer
         default: "5432"
         min: 1
@@ -541,6 +557,7 @@ probes[7]:
       - name: container_id
         type: text
         target: container
+        absent: nothing
         pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*"
         description: "Reach the server inside this container, in place of pg_host"
       - name: pg_database
@@ -552,10 +569,11 @@ probes[7]:
         target: host
         reached_from: container
         default: "localhost"
-        pattern: "[a-zA-Z0-9.:][a-zA-Z0-9.:-]*"
+        pattern: "(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?[.])*[a-zA-Z](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?|(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(?:[.](?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3}|[0-9a-fA-F]*:[0-9a-fA-F:.]*"
       - name: pg_password
         type: text
       - name: pg_port
+        port_of: pg_host
         type: integer
         default: "5432"
         min: 1
@@ -577,6 +595,7 @@ probes[7]:
       - name: container_id
         type: text
         target: container
+        absent: nothing
         pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*"
         description: "Reach the server inside this container, in place of pg_host"
       - name: pg_database
@@ -588,10 +607,11 @@ probes[7]:
         target: host
         reached_from: container
         default: "localhost"
-        pattern: "[a-zA-Z0-9.:][a-zA-Z0-9.:-]*"
+        pattern: "(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?[.])*[a-zA-Z](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?|(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(?:[.](?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3}|[0-9a-fA-F]*:[0-9a-fA-F:.]*"
       - name: pg_password
         type: text
       - name: pg_port
+        port_of: pg_host
         type: integer
         default: "5432"
         min: 1

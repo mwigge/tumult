@@ -30,9 +30,12 @@ const FUNCTIONS: &[&str] = &[
 /// `port`, not the proxy addresses.
 const PROBES: &[&str] = &["reachable", "measured_latency"];
 
-/// The target of a probe: the host it connects to. Its port is not a
-/// target: an entry of a host without a port holds every port.
+/// The target of a probe: the host it connects to, at the port of the
+/// argument `port`.
 const PROBE_TARGETS: &[(&str, TargetKind)] = &[("host", TargetKind::Host)];
+
+/// The host of a probe and the argument that holds its port.
+const PROBE_PORT: &[(&str, &str)] = &[("host", "port")];
 
 /// The targets of a proxy: where it listens and where it connects.
 const PROXY_TARGETS: &[(&str, TargetKind)] = &[
@@ -67,6 +70,13 @@ impl NativeExecutor for NetExecutor {
             proxy if FUNCTIONS.contains(&proxy) => PROXY_TARGETS,
             _ => &[],
         }
+    }
+
+    fn target_ports(&self, function: &str) -> &'static [(&'static str, &'static str)] {
+        if PROBES.contains(&function) {
+            return PROBE_PORT;
+        }
+        &[]
     }
 
     async fn execute(&self, function: &str, args: &NativeArgs) -> Result<String, NativeError> {

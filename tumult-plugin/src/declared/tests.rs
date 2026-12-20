@@ -15,6 +15,8 @@ fn argument(name: &str, kind: ArgumentType) -> ScriptArgument {
         description: String::new(),
         target: None,
         reached_from: None,
+        port_of: None,
+        absent: None,
     }
 }
 

@@ -18,6 +18,7 @@ actions[7]:
       - name: target
         type: text
         target: container
+        absent: nothing
         pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*"
         description: "Optional container to docker exec into"
   - name: advance-clock-past-cert-expiry
@@ -110,6 +111,7 @@ probes[4]:
       - name: target
         type: text
         target: container
+        absent: nothing
         pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*"
         description: "optional container to read from via docker exec"
   - name: crypto-throughput
@@ -131,6 +133,7 @@ probes[4]:
       - name: target
         type: text
         target: container
+        absent: nothing
         pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*"
         description: "container to compare against"
   - name: token-result

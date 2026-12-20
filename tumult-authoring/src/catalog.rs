@@ -562,6 +562,8 @@ mod tests {
             description: "Latency in milliseconds".into(),
             target: None,
             reached_from: None,
+            port_of: None,
+            absent: None,
         }];
 
         let catalog = catalog_from_plugins(&[plugin]);

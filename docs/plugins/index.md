@@ -102,7 +102,7 @@ the run, and again when the step starts.
 
 | Kind | An example value | The entries that hold it |
 |---|---|---|
-| `host` | `demo-postgres` | `demo-postgres`, or a range for an address |
+| `host` | `demo-postgres` | `demo-postgres` (every port), `demo-postgres:5432`, or a range for an address |
 | `host_port` | `demo-kafka:9092`, or several with commas | `demo-kafka:9092`, `demo-kafka` (every port) |
 | `address` | `10.0.0.7` | `10.0.0.7`, `10.0.0.0/8` |
 | `address_list` | `10.0.0.7,10.0.0.8` | Every address must be held |
@@ -123,32 +123,58 @@ argument, not its value:
 activity 'kill-idle-connections': on a service, the argument pg_host names a target only if the targets list of the tool policy holds it. An admin adds one with: tumult tools allow-target <target>
 ```
 
-### Defaults and containers
+### Defaults, ports and containers
 
 An argument the step does not give is judged by its default, such as
-`localhost`. A function whose manifest says `reached_from: container` for
-an argument connects from inside the container the step names. Then that
-argument is not judged, and the container is. The manifest states the
-default of each target argument, and a test checks it against the script.
+`localhost`. The manifest states the default of each target argument, and
+a test checks it against the script.
+
+A host that takes its port in another argument, such as `pg_host` and
+`pg_port`, is judged at that port: the port argument says `port_of:
+pg_host`. An entry without a port holds every port of the host. An entry
+with a port holds that port only.
+
+| Step | `demo-postgres` | `demo-postgres:5432` |
+|---|---|---|
+| `pg_host: demo-postgres` (port 5432 by default) | Cleared | Cleared |
+| `pg_host: demo-postgres`, `pg_port: 6000` | Cleared | Refused |
+
+A function whose manifest says `reached_from: container` for an argument
+connects from inside the container the step names. Then the container is
+judged, and the argument needs no entry. It must still be in a plain form
+and name no link-local or metadata address. Its loopback is the container
+itself, so `localhost` passes there.
+
+An optional target with no default says what a step without it reaches,
+with `absent`. `absent: nothing` reaches no other target. `absent: all`
+reaches every address, such as `add-latency` without `target_ip` on the
+whole interface. On a service that needs its own entry,
+`any-address:<plugin>/<function>`:
+
+```toon
+targets[1]: "any-address:tumult-network/add-latency"
+```
 
 ### What an entry holds
 
-- A host is written in a plain form, or the step is refused as "not a host
-  name or address" before any program runs: an IPv4 address as four
-  decimal numbers without leading zeros, an IPv6 address in its standard
-  text, and a name of letters, digits, hyphens and dots whose last label
-  has a letter. A form such as `2130706433`, `0x7f.1` or `127.1` is refused.
-- An IPv4 address mapped into IPv6, such as `::ffff:10.0.0.7`, is judged as
-  its IPv4 address.
-- A range is `/8` or longer for IPv4 and `/32` or longer for IPv6. A wider
-  range, `/0` included, is refused with its line by the file reader and by
-  `allow-target`.
-- A range never holds a loopback, link-local, metadata or unspecified
-  address, such as `127.0.0.1`, `169.254.169.254` or `0.0.0.0`. Each one
-  needs its exact entry. A `prefix*` entry holds container names only. On
-  a service the name `localhost` needs its exact entry too.
-- Tumult does not resolve names. A name that resolves to a metadata
-  address is not caught on the CLI. On a service only a listed name passes.
+| Entry or value | Taken | Why |
+|---|---|---|
+| `10.0.0.7`, `demo-redis`, `fd00::7` | Yes | A plain form: four decimal numbers, an IPv6 address, a name whose last label has a letter |
+| `2130706433`, `0x7f.1`, `127.1`, `010.0.0.1` | No | A number in another form; refused before any program runs |
+| `::ffff:10.0.0.7` | As `10.0.0.7` | An IPv4 address mapped into IPv6 is judged as itself |
+| `[fd00::7]:9092` | Yes | In a `host_port` an IPv6 address is in brackets with a port |
+| `fd00::7:9092`, `demo:+80`, `demo:080` | No | A port is 1 to 65535, with no sign and no leading zero |
+| `10.0.0.0/8`, `fd00:ab::/32` | Yes | The shortest range is `/8` (IPv6: `/32`), so `fd00::/8` is listed as its `/32` parts |
+| `0.0.0.0/0`, `fd00::/16` | No | Too wide; refused with the line of the entry |
+| `127.0.0.0/8` | Warned | A range never holds a loopback, link-local, metadata or unspecified address |
+| `localhost:5432`, `[::1]:6379` | Yes | An entry of this machine names one port |
+| `localhost`, `127.0.0.1` | No | Without a port it would open every local service |
+| `demo-*` | Containers | A `prefix*` entry holds container names only |
+
+The script gets each host in the plain form the judge read: a name in
+lower case, `::ffff:10.0.0.7` as `10.0.0.7`. Tumult does not resolve
+names. A name that resolves to a metadata address is not caught on the
+CLI. On a service only a listed name passes.
 
 On the CLI you own the host, so any target may be named. A link-local or
 cloud metadata address, such as `169.254.169.254`, is refused on both,
@@ -162,31 +188,34 @@ listed as `namespace:<name>`. There is no wildcard, so `kube-system`,
 `kube-public` and `kube-node-lease` pass only by their exact entry. A call
 with no namespace, which reaches every namespace, is refused on a service.
 The functions of a node (`cordon_node`, `uncordon_node`, `drain_node`,
-`node_status`) name no namespace. The CLI is unchanged.
+`node_status`) name no namespace. A network policy of
+`apply_network_policy` names no namespace of its own, or the one of its
+step, on every seat. The CLI is unchanged otherwise.
 
 ### Cloud functions
 
 A step of `tumult-cloud` reaches the cloud account of the service. On a
 service each function runs only when the `cloud` list of the policy names
 it as `<provider>/<function>`, exactly. A function that destroys needs a
-`!` at the end. An admin adds one with
+`!` at the end. A function that starts a stored template or experiment
+names the one it may start, one per entry. An admin adds one with
 `tumult tools allow-cloud <provider>/<function>`.
 
 ```toon
-cloud[2]: "aws/ec2_stop_instance", "aws/ec2_terminate_instance!"
+cloud[3]: "aws/ec2_stop_instance", "aws/ec2_terminate_instance!", "aws/fis_start_experiment:EXT1a2b3c4d"
 ```
 
 | Entry | What the function can do with the account of the service |
 |---|---|
-| `aws/fis_start_experiment` | Start any FIS experiment template the account can start: the template decides what it stops or deletes |
+| `aws/fis_start_experiment:<template id>` | Start that one FIS experiment template: the template decides what it stops or deletes |
 | `aws/fis_stop_experiment` | Stop FIS experiments |
 | `aws/fis_experiment_status` | Read the status of FIS experiments |
-| `aws/ec2_stop_instance` | Stop any EC2 instance the account can stop |
+| `aws/ec2_stop_instance` | Stop any EC2 instance the account of the service reaches |
 | `aws/ec2_terminate_instance!` | Terminate any EC2 instance the account can terminate. It does not come back. |
-| `azure/chaos_start` | Start any Chaos Studio experiment the account can start: the experiment decides its faults |
+| `azure/chaos_start:<subscription>/<resource group>/<experiment>` | Start that one Chaos Studio experiment: the experiment decides its faults |
 | `azure/chaos_cancel` | Cancel Chaos Studio experiments |
 | `azure/chaos_status` | Read the state of Chaos Studio experiments |
-| `gcp/compute_stop_instance` | Stop any Compute Engine instance the account can stop |
+| `gcp/compute_stop_instance` | Stop any Compute Engine instance the account of the service reaches |
 
 ## Files of a step
 

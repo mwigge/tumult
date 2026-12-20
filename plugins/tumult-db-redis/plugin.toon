@@ -16,9 +16,10 @@ actions[7]:
         type: text
         target: host
         default: "localhost"
-        pattern: "[a-zA-Z0-9.:][a-zA-Z0-9.:-]*"
+        pattern: "(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?[.])*[a-zA-Z](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?|(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(?:[.](?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3}|[0-9a-fA-F]*:[0-9a-fA-F:.]*"
         description: "Redis host"
       - name: redis_port
+        port_of: redis_host
         type: integer
         default: "6379"
         min: 1
@@ -42,9 +43,10 @@ actions[7]:
         type: text
         target: host
         default: "localhost"
-        pattern: "[a-zA-Z0-9.:][a-zA-Z0-9.:-]*"
+        pattern: "(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?[.])*[a-zA-Z](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?|(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(?:[.](?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3}|[0-9a-fA-F]*:[0-9a-fA-F:.]*"
         description: "Redis host"
       - name: redis_port
+        port_of: redis_host
         type: integer
         default: "6379"
         min: 1
@@ -68,9 +70,10 @@ actions[7]:
         type: text
         target: host
         default: "localhost"
-        pattern: "[a-zA-Z0-9.:][a-zA-Z0-9.:-]*"
+        pattern: "(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?[.])*[a-zA-Z](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?|(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(?:[.](?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3}|[0-9a-fA-F]*:[0-9a-fA-F:.]*"
         description: "Redis host"
       - name: redis_port
+        port_of: redis_host
         type: integer
         default: "6379"
         min: 1
@@ -88,6 +91,7 @@ actions[7]:
       - name: container_id
         type: text
         target: container
+        absent: nothing
         pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*"
         description: "Run redis-cli inside this container, in place of redis_host"
       - name: key
@@ -107,8 +111,9 @@ actions[7]:
         target: host
         reached_from: container
         default: "localhost"
-        pattern: "[a-zA-Z0-9.:][a-zA-Z0-9.:-]*"
+        pattern: "(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?[.])*[a-zA-Z](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?|(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(?:[.](?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3}|[0-9a-fA-F]*:[0-9a-fA-F:.]*"
       - name: redis_port
+        port_of: redis_host
         type: integer
         default: "6379"
         min: 1
@@ -131,6 +136,7 @@ actions[7]:
       - name: container_id
         type: text
         target: container
+        absent: nothing
         pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*"
         description: "Run redis-cli inside this container, in place of redis_host"
       - name: key
@@ -150,8 +156,9 @@ actions[7]:
         target: host
         reached_from: container
         default: "localhost"
-        pattern: "[a-zA-Z0-9.:][a-zA-Z0-9.:-]*"
+        pattern: "(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?[.])*[a-zA-Z](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?|(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(?:[.](?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3}|[0-9a-fA-F]*:[0-9a-fA-F:.]*"
       - name: redis_port
+        port_of: redis_host
         type: integer
         default: "6379"
         min: 1
@@ -173,6 +180,7 @@ actions[7]:
       - name: container_id
         type: text
         target: container
+        absent: nothing
         pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*"
         description: "Run redis-cli inside this container, in place of redis_host"
       - name: redis_auth
@@ -188,8 +196,9 @@ actions[7]:
         target: host
         reached_from: container
         default: "localhost"
-        pattern: "[a-zA-Z0-9.:][a-zA-Z0-9.:-]*"
+        pattern: "(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?[.])*[a-zA-Z](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?|(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(?:[.](?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3}|[0-9a-fA-F]*:[0-9a-fA-F:.]*"
       - name: redis_port
+        port_of: redis_host
         type: integer
         default: "6379"
         min: 1
@@ -209,6 +218,7 @@ probes[5]:
       - name: container_id
         type: text
         target: container
+        absent: nothing
         pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*"
         description: "Run redis-cli inside this container, in place of redis_host"
       - name: redis_auth
@@ -223,8 +233,9 @@ probes[5]:
         target: host
         reached_from: container
         default: "localhost"
-        pattern: "[a-zA-Z0-9.:][a-zA-Z0-9.:-]*"
+        pattern: "(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?[.])*[a-zA-Z](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?|(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(?:[.](?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3}|[0-9a-fA-F]*:[0-9a-fA-F:.]*"
       - name: redis_port
+        port_of: redis_host
         type: integer
         default: "6379"
         min: 1
@@ -245,8 +256,9 @@ probes[5]:
         type: text
         target: host
         default: "localhost"
-        pattern: "[a-zA-Z0-9.:][a-zA-Z0-9.:-]*"
+        pattern: "(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?[.])*[a-zA-Z](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?|(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(?:[.](?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3}|[0-9a-fA-F]*:[0-9a-fA-F:.]*"
       - name: redis_port
+        port_of: redis_host
         type: integer
         default: "6379"
         min: 1
@@ -259,6 +271,7 @@ probes[5]:
       - name: container_id
         type: text
         target: container
+        absent: nothing
         pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*"
         description: "Run redis-cli inside this container, in place of redis_host"
       - name: key
@@ -278,8 +291,9 @@ probes[5]:
         target: host
         reached_from: container
         default: "localhost"
-        pattern: "[a-zA-Z0-9.:][a-zA-Z0-9.:-]*"
+        pattern: "(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?[.])*[a-zA-Z](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?|(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(?:[.](?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3}|[0-9a-fA-F]*:[0-9a-fA-F:.]*"
       - name: redis_port
+        port_of: redis_host
         type: integer
         default: "6379"
         min: 1
@@ -297,6 +311,7 @@ probes[5]:
       - name: container_id
         type: text
         target: container
+        absent: nothing
         pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*"
         description: "Run redis-cli inside this container, in place of redis_host"
       - name: key
@@ -316,8 +331,9 @@ probes[5]:
         target: host
         reached_from: container
         default: "localhost"
-        pattern: "[a-zA-Z0-9.:][a-zA-Z0-9.:-]*"
+        pattern: "(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?[.])*[a-zA-Z](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?|(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(?:[.](?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3}|[0-9a-fA-F]*:[0-9a-fA-F:.]*"
       - name: redis_port
+        port_of: redis_host
         type: integer
         default: "6379"
         min: 1
@@ -335,6 +351,7 @@ probes[5]:
       - name: container_id
         type: text
         target: container
+        absent: nothing
         pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*"
         description: "Run redis-cli inside this container, in place of redis_host"
       - name: redis_auth
@@ -349,8 +366,9 @@ probes[5]:
         target: host
         reached_from: container
         default: "localhost"
-        pattern: "[a-zA-Z0-9.:][a-zA-Z0-9.:-]*"
+        pattern: "(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?[.])*[a-zA-Z](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?|(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(?:[.](?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3}|[0-9a-fA-F]*:[0-9a-fA-F:.]*"
       - name: redis_port
+        port_of: redis_host
         type: integer
         default: "6379"
         min: 1

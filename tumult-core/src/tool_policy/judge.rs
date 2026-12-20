@@ -94,6 +94,14 @@ pub enum Rule {
     /// An argument that names a host or an address that is not written in
     /// its plain form. It names the argument, never its value.
     TargetNotAHost { argument: String },
+    /// An argument that holds the port of a target and is not a port in
+    /// its plain form: decimal digits of 1 to 65535, with no sign and no
+    /// leading zero.
+    TargetNotAPort { argument: String },
+    /// On a service, a step that leaves out a target argument whose
+    /// absence makes the function reach every address, under no
+    /// `any-address` entry of `targets` for that function.
+    TargetEveryAddress { argument: String, function: String },
     /// On a service, a step of `tumult-cloud` whose function no `cloud`
     /// entry lists.
     CloudNotListed { function: String },
@@ -106,10 +114,32 @@ pub enum Rule {
     /// On a service, a `noop` step whose text carries a value of the
     /// server.
     NoopServerValue,
+    /// A Kubernetes network policy whose own namespace is not the one its
+    /// step names.
+    NetworkPolicyNamespace,
 }
 
 /// The native plugin that reaches the Kubernetes cluster of the service.
 const KUBERNETES_PLUGIN: &str = "tumult-kubernetes";
+
+/// The function of that plugin that applies a network policy, which may
+/// name a namespace of its own.
+const NETWORK_POLICY: &str = "apply_network_policy";
+
+/// Whether the network policy of a step names no namespace of its own, or
+/// the one the step names: the judge does not leave that to the cluster.
+fn names_its_own_namespace(
+    arguments: &std::collections::HashMap<String, serde_json::Value>,
+) -> bool {
+    let inside = arguments
+        .get("policy")
+        .and_then(|policy| policy.get("metadata"))
+        .and_then(|metadata| metadata.get("namespace"));
+    match inside {
+        None | Some(serde_json::Value::Null) => true,
+        Some(namespace) => Some(namespace) == arguments.get("namespace"),
+    }
+}
 
 /// The native plugin whose `noop` gives back a text.
 const HOLD_PLUGIN: &str = "tumult-hold";
@@ -188,6 +218,17 @@ impl std::fmt::Display for Rule {
                 "the argument {argument} is not a host name or address in its plain form: four \
                  decimal parts, an IPv6 address, or a name whose last label is no number"
             ),
+            Self::TargetNotAPort { argument } => write!(
+                f,
+                "the argument {argument} is not a port in its plain form: decimal digits of 1 \
+                 to 65535, with no sign and no leading zero"
+            ),
+            Self::TargetEveryAddress { argument, function } => write!(
+                f,
+                "on a service, a step of {function} without the argument {argument} reaches \
+                 every address: it runs only under the targets entry any-address:{function}. \
+                 An admin adds one with: tumult tools allow-target any-address:{function}"
+            ),
             Self::CloudNotListed { function } => write!(
                 f,
                 "on a service, the tumult-cloud function {function} runs only under an entry \
@@ -203,6 +244,10 @@ impl std::fmt::Display for Rule {
                 "on a service, a step of tumult-kubernetes names a namespace of the targets \
                  list of the tool policy; a step of the whole cluster, such as one on a node, \
                  does not run there",
+            ),
+            Self::NetworkPolicyNamespace => f.write_str(
+                "the network policy of the step names a namespace of its own that is not the \
+                 namespace of the step; leave it out or name the same one",
             ),
             Self::NoopServerValue => f.write_str(
                 "on a service, the text of a noop step may not carry a secret or a \
@@ -303,7 +348,11 @@ impl ToolPolicy {
                 };
                 let folder = self.judge_source(source);
                 let images = self.judge_images(&facts.images(plugin, function));
-                let targets = self.judge_targets(&facts.targets(plugin, function), arguments);
+                let targets = self.judge_targets(
+                    &format!("{plugin}/{function}"),
+                    &facts.targets(plugin, function),
+                    arguments,
+                );
                 first_refusal(
                     first_refusal(first_refusal(folder, endpoint), images),
                     targets,
@@ -318,12 +367,18 @@ impl ToolPolicy {
                     return Verdict::refused(Rule::NativeNameFilled);
                 }
                 if plugin == super::CLOUD_PLUGIN {
-                    let cloud = self.judge_cloud(function);
+                    let cloud = self.judge_cloud(function, arguments);
                     if matches!(cloud, Verdict::Refused { .. }) {
                         return cloud;
                     }
                 }
                 let targets_of = facts.targets(plugin, function);
+                if plugin == KUBERNETES_PLUGIN
+                    && function == NETWORK_POLICY
+                    && !names_its_own_namespace(arguments)
+                {
+                    return Verdict::refused(Rule::NetworkPolicyNamespace);
+                }
                 if self.seat == Seat::Service {
                     let names_a_namespace = targets_of
                         .iter()
@@ -342,7 +397,8 @@ impl ToolPolicy {
                     _ => Verdict::PROVIDED,
                 };
                 let images = self.judge_images(&facts.images(plugin, function));
-                let targets = self.judge_targets(&targets_of, arguments);
+                let targets =
+                    self.judge_targets(&format!("{plugin}/{function}"), &targets_of, arguments);
                 first_refusal(first_refusal(remote, images), targets)
             }
         }
@@ -449,8 +505,12 @@ impl ToolPolicy {
             .and_then(serde_json::Value::as_object)
             .map(|map| map.iter().map(|(k, v)| (k.clone(), v.clone())).collect())
             .unwrap_or_default();
-        let targets =
-            self.judge_targets(&facts.targets(tool.unwrap_or_default(), function), &inner);
+        let tool = tool.unwrap_or_default();
+        let targets = self.judge_targets(
+            &format!("{tool}/{function}"),
+            &facts.targets(tool, function),
+            &inner,
+        );
         if matches!(targets, Verdict::Refused { .. }) {
             return targets;
         }

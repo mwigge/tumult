@@ -12,7 +12,8 @@ actions[5]:
       - name: broker_host
         type: text
         target: host
-        pattern: "[a-zA-Z0-9][a-zA-Z0-9.-]*"
+        absent: nothing
+        pattern: "(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?[.])*[a-zA-Z](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?"
         description: "Broker hostname or IP (required for SSH)"
       - name: signal
         type: text
@@ -28,15 +29,16 @@ actions[5]:
         type: text
         target: address
         required: true
-        pattern: "[0-9]{1,3}(?:[.][0-9]{1,3}){3}"
+        pattern: "(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(?:[.](?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3}"
         description: "IP of the broker to partition (required)"
       - name: cluster_ips
         type: text
         target: address_list
         required: true
-        pattern: "[0-9]{1,3}(?:[.][0-9]{1,3}){3}(?:,[0-9]{1,3}(?:[.][0-9]{1,3}){3})*"
+        pattern: "(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(?:[.](?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3}(?:,(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(?:[.](?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3})*"
         description: "Comma-separated IPs of other brokers (required)"
       - name: kafka_port
+        port_of: broker_ip
         type: integer
         default: "9092"
         min: 0
@@ -51,15 +53,16 @@ actions[5]:
         type: text
         target: address
         required: true
-        pattern: "[0-9]{1,3}(?:[.][0-9]{1,3}){3}"
+        pattern: "(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(?:[.](?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3}"
         description: "IP of the broker that was partitioned (required)"
       - name: cluster_ips
         type: text
         target: address_list
         required: true
-        pattern: "[0-9]{1,3}(?:[.][0-9]{1,3}){3}(?:,[0-9]{1,3}(?:[.][0-9]{1,3}){3})*"
+        pattern: "(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(?:[.](?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3}(?:,(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(?:[.](?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3})*"
         description: "Comma-separated IPs of other brokers (required)"
       - name: kafka_port
+        port_of: broker_ip
         type: integer
         default: "9092"
         min: 0
@@ -101,6 +104,7 @@ actions[5]:
       - name: container_id
         type: text
         target: container
+        absent: nothing
         pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*"
         description: "Run the tool inside this container of the Apache Kafka image"
       - name: kafka_bootstrap
@@ -108,7 +112,7 @@ actions[5]:
         target: host_port
         reached_from: container
         default: "localhost:9092"
-        pattern: "[a-zA-Z0-9.,:][a-zA-Z0-9.,:-]*"
+        pattern: "(?:(?:(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?[.])*[a-zA-Z](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?|(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(?:[.](?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3})(?::[1-9][0-9]{0,4})?|\\[[0-9a-fA-F]*:[0-9a-fA-F:.]*\\]:[1-9][0-9]{0,4})(?:,(?:(?:(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?[.])*[a-zA-Z](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?|(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(?:[.](?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3})(?::[1-9][0-9]{0,4})?|\\[[0-9a-fA-F]*:[0-9a-fA-F:.]*\\]:[1-9][0-9]{0,4}))*"
         description: "Bootstrap servers"
       - name: partitions
         type: integer
@@ -148,7 +152,7 @@ probes[5]:
         type: text
         target: host_port
         default: "localhost:9092"
-        pattern: "[a-zA-Z0-9.,:][a-zA-Z0-9.,:-]*"
+        pattern: "(?:(?:(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?[.])*[a-zA-Z](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?|(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(?:[.](?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3})(?::[1-9][0-9]{0,4})?|\\[[0-9a-fA-F]*:[0-9a-fA-F:.]*\\]:[1-9][0-9]{0,4})(?:,(?:(?:(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?[.])*[a-zA-Z](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?|(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(?:[.](?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3})(?::[1-9][0-9]{0,4})?|\\[[0-9a-fA-F]*:[0-9a-fA-F:.]*\\]:[1-9][0-9]{0,4}))*"
         description: "Bootstrap servers"
   - name: under-replicated
     script: probes/under-replicated.sh
@@ -159,7 +163,7 @@ probes[5]:
         type: text
         target: host_port
         default: "localhost:9092"
-        pattern: "[a-zA-Z0-9.,:][a-zA-Z0-9.,:-]*"
+        pattern: "(?:(?:(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?[.])*[a-zA-Z](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?|(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(?:[.](?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3})(?::[1-9][0-9]{0,4})?|\\[[0-9a-fA-F]*:[0-9a-fA-F:.]*\\]:[1-9][0-9]{0,4})(?:,(?:(?:(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?[.])*[a-zA-Z](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?|(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(?:[.](?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3})(?::[1-9][0-9]{0,4})?|\\[[0-9a-fA-F]*:[0-9a-fA-F:.]*\\]:[1-9][0-9]{0,4}))*"
         description: "Bootstrap servers"
   - name: broker-count
     script: probes/broker-count.sh
@@ -169,6 +173,7 @@ probes[5]:
       - name: container_id
         type: text
         target: container
+        absent: nothing
         pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*"
         description: "Run the tool inside this container of the Apache Kafka image"
       - name: kafka_bootstrap
@@ -176,7 +181,7 @@ probes[5]:
         target: host_port
         reached_from: container
         default: "localhost:9092"
-        pattern: "[a-zA-Z0-9.,:][a-zA-Z0-9.,:-]*"
+        pattern: "(?:(?:(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?[.])*[a-zA-Z](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?|(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(?:[.](?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3})(?::[1-9][0-9]{0,4})?|\\[[0-9a-fA-F]*:[0-9a-fA-F:.]*\\]:[1-9][0-9]{0,4})(?:,(?:(?:(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?[.])*[a-zA-Z](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?|(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(?:[.](?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3})(?::[1-9][0-9]{0,4})?|\\[[0-9a-fA-F]*:[0-9a-fA-F:.]*\\]:[1-9][0-9]{0,4}))*"
         description: "Bootstrap servers"
       - name: runtime
         type: choice
@@ -191,6 +196,7 @@ probes[5]:
       - name: container_id
         type: text
         target: container
+        absent: nothing
         pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*"
         description: "Run the tool inside this container of the Apache Kafka image"
       - name: kafka_bootstrap
@@ -198,7 +204,7 @@ probes[5]:
         target: host_port
         reached_from: container
         default: "localhost:9092"
-        pattern: "[a-zA-Z0-9.,:][a-zA-Z0-9.,:-]*"
+        pattern: "(?:(?:(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?[.])*[a-zA-Z](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?|(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(?:[.](?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3})(?::[1-9][0-9]{0,4})?|\\[[0-9a-fA-F]*:[0-9a-fA-F:.]*\\]:[1-9][0-9]{0,4})(?:,(?:(?:(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?[.])*[a-zA-Z](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?|(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(?:[.](?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3})(?::[1-9][0-9]{0,4})?|\\[[0-9a-fA-F]*:[0-9a-fA-F:.]*\\]:[1-9][0-9]{0,4}))*"
         description: "Bootstrap servers"
       - name: runtime
         type: choice
@@ -218,6 +224,7 @@ probes[5]:
       - name: container_id
         type: text
         target: container
+        absent: nothing
         pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*"
         description: "Run the tool inside this container of the Apache Kafka image"
       - name: deadline_s
@@ -231,7 +238,7 @@ probes[5]:
         target: host_port
         reached_from: container
         default: "localhost:9092"
-        pattern: "[a-zA-Z0-9.,:][a-zA-Z0-9.,:-]*"
+        pattern: "(?:(?:(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?[.])*[a-zA-Z](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?|(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(?:[.](?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3})(?::[1-9][0-9]{0,4})?|\\[[0-9a-fA-F]*:[0-9a-fA-F:.]*\\]:[1-9][0-9]{0,4})(?:,(?:(?:(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?[.])*[a-zA-Z](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?|(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(?:[.](?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3})(?::[1-9][0-9]{0,4})?|\\[[0-9a-fA-F]*:[0-9a-fA-F:.]*\\]:[1-9][0-9]{0,4}))*"
         description: "Bootstrap servers"
       - name: runtime
         type: choice

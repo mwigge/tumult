@@ -273,3 +273,83 @@ fn only_a_function_with_a_container_reaches_a_target_from_inside_one() {
         }
     }
 }
+
+/// The port arguments that belong to no host argument of their function,
+/// each with the reason.
+const NOT_PAIRED: [(&str, &str, &str, &str); 2] = [
+    (
+        "tumult-kafka",
+        "add-broker-latency",
+        "kafka_port",
+        "the port of the traffic the fault slows on every address",
+    ),
+    (
+        "tumult-network",
+        "block-dns",
+        "dns_port",
+        "the port of the DNS traffic the fault drops on every address",
+    ),
+];
+
+#[test]
+fn every_port_argument_names_the_host_argument_it_belongs_to() {
+    let all = arguments();
+    let mut wrong = Vec::new();
+    for (plugin, function, argument) in &all {
+        let a_port = argument.name == "port" || argument.name.ends_with("_port");
+        let skipped = NOT_PAIRED
+            .iter()
+            .any(|(p, f, n, _)| p == plugin && f == function && *n == argument.name);
+        match (&argument.port_of, a_port, skipped) {
+            (None, true, false) => wrong.push(format!(
+                "{plugin}::{function} {} names no host",
+                argument.name
+            )),
+            (Some(_), _, true) | (Some(_), false, _) => {
+                wrong.push(format!(
+                    "{plugin}::{function} {} is no port of a host",
+                    argument.name
+                ));
+            }
+            (Some(host), true, false) => {
+                let found = all
+                    .iter()
+                    .find(|(p, f, a)| p == plugin && f == function && a.name == *host);
+                let a_host = found.is_some_and(|(_, _, a)| {
+                    matches!(a.target, Some(TargetKind::Host | TargetKind::Address))
+                });
+                if !a_host || argument.kind != ArgumentType::Integer {
+                    wrong.push(format!(
+                        "{plugin}::{function} {} pairs with {host}",
+                        argument.name
+                    ));
+                }
+            }
+            _ => {}
+        }
+    }
+    for (plugin, function, name, _) in NOT_PAIRED {
+        assert!(
+            all.iter()
+                .any(|(p, f, a)| p == plugin && f == function && a.name == name),
+            "{plugin}::{function} {name} is gone"
+        );
+    }
+
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+#[test]
+fn every_optional_target_without_a_default_says_what_its_absence_reaches() {
+    let wrong: Vec<String> = arguments()
+        .into_iter()
+        .filter(|(_, _, argument)| {
+            let optional =
+                argument.target.is_some() && argument.default.is_none() && !argument.required;
+            optional != argument.absent.is_some()
+        })
+        .map(|(plugin, function, argument)| format!("{plugin}::{function} {}", argument.name))
+        .collect();
+
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}

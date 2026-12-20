@@ -289,16 +289,24 @@ impl ProviderExecutor {
                 function,
                 arguments,
                 timeout_s,
-            } => execute_script_provider(
-                &self.copies,
-                &self.policy,
-                plugins,
-                plugin,
-                function,
-                &self.script_arguments(arguments),
-                timeout_s.as_ref(),
-                stop,
-            ),
+            } => {
+                // The script gets each host as the judge read it.
+                let facts = policy::Facts { plugins };
+                let plain = policy::in_plain_form(
+                    &tumult_core::tool_policy::StepFacts::targets(&facts, plugin, function),
+                    arguments,
+                );
+                execute_script_provider(
+                    &self.copies,
+                    &self.policy,
+                    plugins,
+                    plugin,
+                    function,
+                    &self.script_arguments(&plain),
+                    timeout_s.as_ref(),
+                    stop,
+                )
+            }
             Provider::Native {
                 plugin,
                 function,

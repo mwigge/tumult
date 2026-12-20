@@ -48,10 +48,31 @@ pub struct TargetArgument {
     /// a step names, and not from the host of the service. Only then is it
     /// not judged when a container is named: the container is.
     pub inside_container: bool,
+    /// The argument that holds the port of this host, when the function
+    /// takes one apart from it.
+    pub port: Option<PortArgument>,
+    /// Whether the function reaches every address when a step gives no
+    /// value, such as a network fault on the whole interface.
+    pub absent_all: bool,
+}
+
+/// The argument that holds the port of a host argument, and what the
+/// function takes when a step gives none.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PortArgument {
+    /// The name of the argument, as a step writes it.
+    pub name: String,
+    /// What the function takes when a step gives no port.
+    pub default: Option<String>,
 }
 
 /// The text before the name of a namespace in an entry of `targets`.
 const NAMESPACE_ENTRY: &str = "namespace:";
+
+/// The text before `<plugin>/<function>` in an entry of `targets` that
+/// lets that function reach every address when a step leaves out its
+/// target.
+const ANY_ADDRESS_ENTRY: &str = "any-address:";
 
 /// The shortest range of IPv4 addresses an entry may name.
 const SHORTEST_V4_RANGE: u8 = 8;
@@ -86,6 +107,9 @@ enum Form {
     Prefix(String),
     /// One Kubernetes namespace.
     Namespace(String),
+    /// Every address, for the function `<plugin>/<function>` when a step
+    /// leaves out its target.
+    AnyAddress(String),
 }
 
 impl TargetPattern {
@@ -101,19 +125,27 @@ impl TargetPattern {
         if let Some(reason) = too_wide(entry) {
             return Err(reason);
         }
-        Self::form_of(entry)
-            .map(|form| Self { form })
-            .ok_or_else(|| {
-                format!(
-                    "the targets entry `{entry}` is not a host, an address, a range, a \
-                     container or a namespace"
-                )
-            })
+        let form = Self::form_of(entry).ok_or_else(|| {
+            format!(
+                "the targets entry `{entry}` is not a host, an address, a range, a container \
+                 or a namespace"
+            )
+        })?;
+        if matches!(&form, Form::Host { host, port: None, .. } if is_this_machine(host)) {
+            return Err(format!(
+                "the targets entry `{entry}` names every port of this machine: give the one \
+                 port a step reaches, such as localhost:5432"
+            ));
+        }
+        Ok(Self { form })
     }
 
     fn form_of(entry: &str) -> Option<Form> {
         if let Some(name) = entry.strip_prefix(NAMESPACE_ENTRY) {
             return is_a_namespace(name).then(|| Form::Namespace(name.to_string()));
+        }
+        if let Some(call) = entry.strip_prefix(ANY_ADDRESS_ENTRY) {
+            return is_a_call(call).then(|| Form::AnyAddress(call.to_string()));
         }
         if let Some(prefix) = entry.strip_suffix('*') {
             return is_a_name(prefix).then(|| Form::Prefix(prefix.to_string()));
@@ -124,7 +156,7 @@ impl TargetPattern {
             let most = if address.is_ipv4() { 32 } else { 128 };
             return (bits <= most).then_some(Form::Range { address, bits });
         }
-        let (host, port) = host_and_port(entry)?;
+        let (host, port) = host_and_port(entry, true)?;
         if let Some(plain) = canonical_host(host) {
             return Some(Form::Host {
                 host: plain,
@@ -179,6 +211,32 @@ impl TargetPattern {
         matches!(&self.form, Form::Namespace(own) if own == name)
     }
 
+    /// Whether the entry lets the function `call`, as
+    /// `<plugin>/<function>`, reach every address.
+    fn holds_any_address(&self, call: &str) -> bool {
+        matches!(&self.form, Form::AnyAddress(own) if own == call)
+    }
+
+    /// Whether the entry can clear no target on a service: a range of
+    /// addresses that a range never holds, such as `127.0.0.0/8`.
+    #[must_use]
+    pub fn clears_nothing_on_a_service(&self) -> bool {
+        let Form::Range { address, bits } = self.form else {
+            return false;
+        };
+        match address {
+            IpAddr::V4(v4) => {
+                let [first, second, ..] = v4.octets();
+                (bits >= 8 && matches!(first, 0 | 127))
+                    || (bits >= 16 && first == 169 && second == 254)
+            }
+            IpAddr::V6(v6) => {
+                let top = v6.segments()[0] & 0xffc0;
+                bits >= 10 && matches!(top, 0xfe80 | 0xfec0)
+            }
+        }
+    }
+
     /// Whether the entry names the address `address` exactly, at any port.
     fn names_exactly(&self, address: IpAddr) -> bool {
         matches!(&self.form, Form::Host { host, .. } if *host == host_of_address(address))
@@ -213,13 +271,70 @@ fn plain_number(text: &str) -> Option<u8> {
     text.parse().ok()
 }
 
-/// The host and the port of `entry`: an IPv6 address without brackets has
-/// no port.
-fn host_and_port(entry: &str) -> Option<(&str, Option<u16>)> {
-    if !entry.starts_with('[') && entry.matches(':').count() > 1 {
-        return Some((entry, None));
+/// The host and the port of `entry`. An IPv6 address is in brackets when
+/// a port follows; without brackets it is taken, with no port, only when
+/// `bare_v6`. A port is in its plain form.
+fn host_and_port(entry: &str, bare_v6: bool) -> Option<(&str, Option<u16>)> {
+    if entry.starts_with('[') {
+        let close = entry.find(']')?;
+        let (host, rest) = entry.split_at(close + 1);
+        if rest.is_empty() {
+            return Some((host, None));
+        }
+        return Some((host, Some(plain_port(rest.strip_prefix(':')?)?)));
     }
-    super::http::split_port(entry)
+    if entry.matches(':').count() > 1 {
+        return bare_v6.then_some((entry, None));
+    }
+    match entry.split_once(':') {
+        Some((host, port)) => Some((host, Some(plain_port(port)?))),
+        None => Some((entry, None)),
+    }
+}
+
+/// The port `text` names in its plain form: decimal digits of 1 to 65535,
+/// with no sign and no leading zero.
+fn plain_port(text: &str) -> Option<u16> {
+    if text.starts_with('0') || !text.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    text.parse().ok()
+}
+
+/// Whether `host` is this machine: `localhost`, or a loopback or
+/// unspecified address in any of its forms.
+fn is_this_machine(host: &Host<String>) -> bool {
+    match host {
+        Host::Domain(name) => name == "localhost" || name.ends_with(".localhost"),
+        Host::Ipv4(_) | Host::Ipv6(_) => address_of(host).is_some_and(|address| {
+            super::http::forms_of(address)
+                .into_iter()
+                .chain([address])
+                .any(|form| {
+                    form.is_loopback()
+                        || form.is_unspecified()
+                        || matches!(form, IpAddr::V4(v4) if v4.octets()[0] == 0)
+                })
+        }),
+    }
+}
+
+/// Whether `text` is `<plugin>/<function>`: a plugin name of lower case
+/// letters, digits and `-`, and a function name of letters, digits, `_`
+/// and `-`.
+fn is_a_call(text: &str) -> bool {
+    let Some((plugin, function)) = text.split_once('/') else {
+        return false;
+    };
+    let plugin_ok = !plugin.is_empty()
+        && plugin
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
+    let function_ok = !function.is_empty()
+        && function
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'));
+    plugin_ok && function_ok
 }
 
 /// Whether `text` is a name of a container: letters, digits, `_`, `.`
@@ -242,6 +357,21 @@ fn is_a_namespace(text: &str) -> bool {
         && text.chars().last().is_some_and(plain)
         && text.chars().all(|c| plain(c) || c == '-')
 }
+
+/// Hosts written as a number in a form other than the plain one, which a
+/// resolver reads as an address: [`canonical_host`] takes none of them,
+/// and the pattern of no host argument of a bundled plugin may take one.
+pub const NUMERIC_HOST_FORMS: [&str; 9] = [
+    "0x7f.1",
+    "010.0.0.1",
+    "0x7f000001",
+    "2130706433",
+    "017700000001",
+    "127.1",
+    "0177.0.0.1",
+    "169.254.43518",
+    "0xa9.0xfe.0xa9.0xfe",
+];
 
 /// The plain form of the host `text`, or `None` when it is not written in
 /// one: an IPv4 address as four decimal parts without leading zeros, an
@@ -361,7 +491,10 @@ fn in_range(start: IpAddr, bits: u8, address: IpAddr) -> bool {
 fn host_in(kind: TargetKind, item: &str) -> Option<(Host<String>, Option<u16>)> {
     match kind {
         TargetKind::HostPort => {
-            let (host, port) = host_and_port(item)?;
+            let (host, port) = host_and_port(item, false)?;
+            if host.starts_with('[') && port.is_none() {
+                return None;
+            }
             Some((canonical_host(host)?, port))
         }
         TargetKind::Address | TargetKind::AddressList => {
@@ -371,12 +504,62 @@ fn host_in(kind: TargetKind, item: &str) -> Option<(Host<String>, Option<u16>)> 
     }
 }
 
+/// `value` of a target argument of `kind` in the plain form the judge
+/// reads: a name in lower case, an IPv4-mapped address as IPv4, an IPv6
+/// address in its standard text (in brackets before a port), a list with
+/// one `,` between its items. `None` for a container, a namespace, a URL,
+/// or a value not written as its kind.
+#[must_use]
+pub fn plain_target(kind: TargetKind, value: &str) -> Option<String> {
+    if matches!(
+        kind,
+        TargetKind::Container | TargetKind::Namespace | TargetKind::Url
+    ) {
+        return None;
+    }
+    let plain: Option<Vec<String>> = items(kind, value)
+        .into_iter()
+        .map(|item| {
+            let (host, port) = host_in(kind, item)?;
+            Some(match (host, port) {
+                (Host::Ipv6(v6), Some(port)) => format!("[{v6}]:{port}"),
+                (host, Some(port)) => format!("{host}:{port}"),
+                (Host::Ipv6(v6), None) => v6.to_string(),
+                (host, None) => host.to_string(),
+            })
+        })
+        .collect();
+    plain.map(|items| items.join(","))
+}
+
 /// The items of a value of `kind`: a list is split at its commas.
 fn items(kind: TargetKind, value: &str) -> Vec<&str> {
     match kind {
         TargetKind::HostPort | TargetKind::AddressList => value.split(',').map(str::trim).collect(),
         _ => vec![value],
     }
+}
+
+/// The port that the argument `port` of a step with `arguments` names, or
+/// its default; `None` when there is neither.
+fn port_of(
+    port: &PortArgument,
+    arguments: &std::collections::HashMap<String, serde_json::Value>,
+) -> Result<Option<u16>, super::Rule> {
+    let given = value_of(arguments, &port.name).into_iter().next();
+    let text = match given {
+        Some(value) => value,
+        None => match &port.default {
+            Some(default) => Some(std::borrow::Cow::Borrowed(default.as_str())),
+            None => return Ok(None),
+        },
+    };
+    text.as_deref()
+        .and_then(plain_port)
+        .map(Some)
+        .ok_or_else(|| super::Rule::TargetNotAPort {
+            argument: port.name.clone(),
+        })
 }
 
 /// Each value of the argument `name` in `arguments`, in any case of the
@@ -405,6 +588,7 @@ impl super::ToolPolicy {
     /// container the step names.
     pub(super) fn judge_targets(
         &self,
+        call: &str,
         targets: &[TargetArgument],
         arguments: &std::collections::HashMap<String, serde_json::Value>,
     ) -> super::Verdict {
@@ -418,27 +602,65 @@ impl super::ToolPolicy {
             target.kind == TargetKind::Container && !value_of(arguments, &target.name).is_empty()
         });
         for target in targets {
-            if target.inside_container && container_named {
-                continue;
-            }
-            let mut values = value_of(arguments, &target.name);
-            if values.is_empty() {
-                match (&target.default, target.kind) {
-                    (Some(default), _) => {
-                        values.push(Some(std::borrow::Cow::Borrowed(default.as_str())));
-                    }
-                    // A call with no namespace reaches every namespace.
-                    (None, TargetKind::Namespace) => values.push(None),
-                    (None, _) => continue,
-                }
-            }
-            for value in values {
-                if let Err(rule) = self.judge_target(&patterns, target, value.as_deref()) {
-                    return super::Verdict::Refused { rule };
-                }
+            if let Err(rule) = self.judge_one(&patterns, call, target, arguments, container_named) {
+                return super::Verdict::Refused { rule };
             }
         }
         super::Verdict::Cleared { admin: None }
+    }
+
+    /// The verdict on the target argument `target` of a step of `call`
+    /// with `arguments`.
+    fn judge_one(
+        &self,
+        patterns: &[TargetPattern],
+        call: &str,
+        target: &TargetArgument,
+        arguments: &std::collections::HashMap<String, serde_json::Value>,
+        container_named: bool,
+    ) -> Result<(), super::Rule> {
+        let inside = target.inside_container && container_named;
+        let port = match &target.port {
+            Some(port) => port_of(port, arguments)?,
+            None => None,
+        };
+        let mut values = value_of(arguments, &target.name);
+        if values.is_empty() {
+            match (&target.default, target.kind) {
+                (Some(default), _) => {
+                    values.push(Some(std::borrow::Cow::Borrowed(default.as_str())));
+                }
+                // A call with no namespace reaches every namespace.
+                (None, TargetKind::Namespace) => values.push(None),
+                (None, _) if target.absent_all => {
+                    return self.judge_every_address(patterns, call, target)
+                }
+                (None, _) => return Ok(()),
+            }
+        }
+        values.into_iter().try_for_each(|value| {
+            self.judge_target(patterns, target, value.as_deref(), port, inside)
+        })
+    }
+
+    /// The verdict on a step of `call` that leaves out `target`, whose
+    /// absence reaches every address: on a service it needs the entry
+    /// `any-address:<call>`.
+    fn judge_every_address(
+        &self,
+        patterns: &[TargetPattern],
+        call: &str,
+        target: &TargetArgument,
+    ) -> Result<(), super::Rule> {
+        if self.seat != super::Seat::Service
+            || patterns.iter().any(|entry| entry.holds_any_address(call))
+        {
+            return Ok(());
+        }
+        Err(super::Rule::TargetEveryAddress {
+            argument: target.name.clone(),
+            function: call.to_string(),
+        })
     }
 
     /// The verdict on one value of the target argument `target`.
@@ -447,8 +669,10 @@ impl super::ToolPolicy {
         patterns: &[TargetPattern],
         target: &TargetArgument,
         value: Option<&str>,
+        port: Option<u16>,
+        inside: bool,
     ) -> Result<(), super::Rule> {
-        let service = self.seat == super::Seat::Service;
+        let service = self.seat == super::Seat::Service && !inside;
         let not_listed = || super::Rule::TargetNotListed {
             argument: target.name.clone(),
         };
@@ -472,16 +696,22 @@ impl super::ToolPolicy {
             TargetKind::Namespace => held(&|entry| entry.holds_namespace(value)),
             kind => items(kind, value)
                 .into_iter()
-                .try_for_each(|item| self.judge_host(patterns, target, item)),
+                .try_for_each(|item| self.judge_host(patterns, target, item, port, inside)),
         }
     }
 
-    /// The verdict on one host or address `item` of the argument `target`.
+    /// The verdict on one host or address `item` of the argument `target`,
+    /// at the port `paired` of its own port argument, if it has one. An
+    /// argument reached `inside` the named container keeps the rules of
+    /// the plain form and of metadata addresses, but no entry need list it:
+    /// the container is judged, and its loopback is the container itself.
     fn judge_host(
         &self,
         patterns: &[TargetPattern],
         target: &TargetArgument,
         item: &str,
+        paired: Option<u16>,
+        inside: bool,
     ) -> Result<(), super::Rule> {
         let argument = || target.name.clone();
         let Some((host, port)) = host_in(target.kind, item) else {
@@ -501,8 +731,9 @@ impl super::ToolPolicy {
                 });
             }
         }
+        let port = port.or(paired);
         let held = patterns.iter().any(|entry| entry.holds_host(&host, port));
-        if self.seat == super::Seat::Service && !held {
+        if self.seat == super::Seat::Service && !inside && !held {
             return Err(super::Rule::TargetNotListed {
                 argument: argument(),
             });

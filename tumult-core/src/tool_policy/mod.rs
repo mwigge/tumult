@@ -22,7 +22,7 @@ mod targets;
 #[cfg(test)]
 mod tests;
 
-pub use cloud::{CloudEntry, CLOUD_DESTROYS, CLOUD_FUNCTIONS, CLOUD_PLUGIN};
+pub use cloud::{CloudEntry, CLOUD_DESTROYS, CLOUD_FUNCTIONS, CLOUD_PLUGIN, CLOUD_STARTS};
 #[cfg(any(test, all(feature = "test-system-policy", debug_assertions)))]
 pub use file::TEST_SYSTEM_POLICY_VARIABLE;
 pub use file::{
@@ -41,7 +41,10 @@ pub use judge::{
 };
 pub use load_script::{files_folder, LoadPlaces, ALLOW_LOAD_FOLDER, LOAD_SCRIPT_RULE};
 pub use refusal::{Place, PlanRefusal, RefusedStep, HOW_TO_ALLOW, HOW_TO_ALLOW_HOST};
-pub use targets::{canonical_host, TargetArgument, TargetKind, TargetPattern};
+pub use targets::{
+    canonical_host, plain_target, PortArgument, TargetArgument, TargetKind, TargetPattern,
+    NUMERIC_HOST_FORMS,
+};
 /// The target of a log event that holds a filled value: it stays in the
 /// log of the service and is never exported.
 pub use tumult_otel::logging::SERVICE_ONLY;

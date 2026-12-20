@@ -47,7 +47,8 @@ actions[10]:
       - name: target_ip
         type: text
         target: address
-        pattern: "[0-9a-fA-F.:]+"
+        absent: nothing
+        pattern: "(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(?:[.](?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3}|[0-9a-fA-F]*:[0-9a-fA-F:.]*"
         description: "optional: only affect traffic to this IP"
   - name: netem-loss
     script: actions/netem-loss.sh
@@ -86,7 +87,8 @@ actions[10]:
       - name: target_ip
         type: text
         target: address
-        pattern: "[0-9a-fA-F.:]+"
+        absent: nothing
+        pattern: "(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(?:[.](?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3}|[0-9a-fA-F]*:[0-9a-fA-F:.]*"
         description: "optional: only affect traffic to this IP"
   - name: netem-duplicate
     script: actions/netem-duplicate.sh
@@ -338,7 +340,7 @@ probes[3]:
         target: host
         reached_from: container
         default: "8.8.8.8"
-        pattern: "[a-zA-Z0-9.:][a-zA-Z0-9.:-]*"
+        pattern: "(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?[.])*[a-zA-Z](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?|(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(?:[.](?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3}|[0-9a-fA-F]*:[0-9a-fA-F:.]*"
         description: "host to ping from inside container"
   - name: container-packet-stats
     script: probes/container-packet-stats.sh
