@@ -12,7 +12,8 @@
 use serde_json::{json, Map, Value};
 
 use crate::builder::{
-    build_experiment_unvalidated, encode_experiment, AuthoringError, ProbeSpec, ScaffoldRequest,
+    build_experiment_unvalidated, encode_experiment, validate_built, AuthoringError, ProbeSpec,
+    ScaffoldRequest,
 };
 use crate::catalog::{ActionKind, FaultCatalog};
 
@@ -26,6 +27,13 @@ pub enum ScaffoldError {
     /// are rejected exactly like unknown names (see the module docs).
     #[error("unknown action {0:?}")]
     UnknownAction(String),
+    /// A shell command for the steady-state probe. A step runs only the
+    /// tools Tumult provides, so the probe is an HTTP check.
+    #[error(
+        "probe_command is not taken: a step runs only the tools Tumult provides. \
+         Give probe_url for a tumult-http check"
+    )]
+    ProbeCommand,
     /// TOON encoding failed.
     #[error("{0}")]
     Encode(#[from] AuthoringError),
@@ -44,12 +52,14 @@ pub struct ScaffoldInput<'a> {
     pub args: &'a Map<String, Value>,
     /// Logical target of the fault.
     pub target: &'a str,
-    /// Shell command for the steady-state probe (mutually exclusive with
-    /// `probe_url`; a default health check is used when both are absent).
+    /// A shell command for the steady-state probe. It is refused with
+    /// [`ScaffoldError::ProbeCommand`]: a step runs only the tools Tumult
+    /// provides.
     pub probe_command: Option<&'a str>,
-    /// HTTP URL for the steady-state probe.
+    /// HTTP URL for the steady-state probe. Without it, the probe checks
+    /// `http://<target>/health`.
     pub probe_url: Option<&'a str>,
-    /// Regex the probe output/response must match.
+    /// Regex the body of the answer must match.
     pub probe_expect: Option<&'a str>,
     /// Experiment title (defaults to `<action> — <target>`).
     pub title: Option<&'a str>,
@@ -93,7 +103,8 @@ impl ScaffoldOutcome {
 ///
 /// Returns [`ScaffoldError::UnqualifiedAction`] when neither `plugin` nor a
 /// `plugin::action` form is given, [`ScaffoldError::UnknownAction`] when
-/// the action is not a fault action in the catalog, and
+/// the action is not a fault action in the catalog,
+/// [`ScaffoldError::ProbeCommand`] when the input gives a probe command, and
 /// [`ScaffoldError::Encode`] when TOON encoding fails.
 pub fn scaffold_from_catalog(
     catalog: &FaultCatalog,
@@ -124,19 +135,16 @@ pub fn scaffold_from_catalog(
         args.insert(k.clone(), value);
     }
 
-    let probe = if let Some(url) = input.probe_url {
-        ProbeSpec::Http {
+    if input.probe_command.is_some() {
+        return Err(ScaffoldError::ProbeCommand);
+    }
+    let probe = input.probe_url.map_or_else(
+        || ProbeSpec::default_for(input.target),
+        |url| ProbeSpec::Http {
             url: url.to_string(),
             expect: input.probe_expect.unwrap_or_default().to_string(),
-        }
-    } else if let Some(command) = input.probe_command {
-        ProbeSpec::Exec {
-            command: command.to_string(),
-            expect: input.probe_expect.unwrap_or(".").to_string(),
-        }
-    } else {
-        ProbeSpec::default_for(input.target)
-    };
+        },
+    );
 
     let title = input
         .title
@@ -151,14 +159,17 @@ pub fn scaffold_from_catalog(
         probe,
     };
     let experiment = build_experiment_unvalidated(&request, catalog);
-    let validity = tumult_core::engine::validate_experiment(&experiment);
+    let validity = validate_built(&experiment);
     let toon = encode_experiment(&experiment)?;
 
     Ok(ScaffoldOutcome {
         qualified,
         toon,
         valid: validity.is_ok(),
-        validation_error: validity.err().map(|e| e.to_string()),
+        validation_error: validity.err().map(|e| match e {
+            AuthoringError::Validation(reason) => reason,
+            other => other.to_string(),
+        }),
     })
 }
 
@@ -271,12 +282,25 @@ mod tests {
         let catalog = test_catalog();
         let args = Map::new();
         let mut input = input("add-latency", &args);
-        input.probe_command = Some("echo hi");
+        input.probe_url = Some("http://checkout/health");
         input.probe_expect = Some("(unclosed");
         let outcome = scaffold_from_catalog(&catalog, &input).unwrap();
         assert!(!outcome.valid);
         assert!(outcome.validation_error.is_some());
         assert!(outcome.to_json().contains_key("validation_error"));
+    }
+
+    #[test]
+    fn a_probe_command_is_refused_since_a_step_runs_only_tools_tumult_provides() {
+        let catalog = test_catalog();
+        let args = Map::new();
+        let mut input = input("add-latency", &args);
+        input.probe_command = Some("pg_isready -h db");
+
+        let refused = scaffold_from_catalog(&catalog, &input).unwrap_err();
+
+        assert!(matches!(refused, ScaffoldError::ProbeCommand), "{refused:?}");
+        assert!(refused.to_string().contains("probe_url"), "{refused}");
     }
 
     #[test]

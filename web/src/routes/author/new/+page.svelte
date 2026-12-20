@@ -71,11 +71,7 @@
                 target: form.target.trim(),
             };
             if (form.title.trim() !== '') req.title = form.title.trim();
-            if (form.probeKind === 'http' && form.probeUrl.trim() !== '') {
-                req.probe_url = form.probeUrl.trim();
-            } else if (form.probeKind === 'exec' && form.probeCommand.trim() !== '') {
-                req.probe_command = form.probeCommand.trim();
-            }
+            if (form.probeUrl.trim() !== '') req.probe_url = form.probeUrl.trim();
             if (form.probeExpect.trim() !== '') req.probe_expect = form.probeExpect.trim();
             scaffoldResult = await api.scaffold(req);
             toon = scaffoldResult.toon;

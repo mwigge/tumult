@@ -144,8 +144,8 @@ fn scaffold_json_builds_a_valid_experiment() {
             "action": "pause-container",
             "args": {"container_id": "demo-postgres", "runtime": "docker"},
             "target": "demo-postgres",
-            "probe_command": "pg_isready -h demo-postgres",
-            "probe_expect": "accepting connections",
+            "probe_url": "http://demo-app:8080/health",
+            "probe_expect": "ok",
             "title": "Pause postgres",
         })),
     )
@@ -213,7 +213,7 @@ fn scaffold_json_reports_an_invalid_probe_as_invalid() {
             "plugin": "tumult-containers",
             "action": "pause-container",
             "target": "x",
-            "probe_command": "echo hi",
+            "probe_url": "http://x/health",
             "probe_expect": "(unclosed",
         })),
     )
@@ -268,8 +268,8 @@ fn scaffold_json_rejects_probes_as_actions() {
 }
 
 #[test]
-fn scaffold_json_prefers_probe_url_over_probe_command() {
-    let body = scaffold_json(
+fn scaffold_json_refuses_a_probe_command() {
+    let (status, Json(body)) = scaffold_json(
         &fixture_catalog(),
         &scaffold_body(json!({
             "plugin": "tumult-containers",
@@ -279,12 +279,25 @@ fn scaffold_json_prefers_probe_url_over_probe_command() {
             "probe_command": "echo should-not-appear",
         })),
     )
+    .unwrap_err();
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(body["error"].as_str().unwrap().contains("probe_url"), "{body}");
+}
+
+#[test]
+fn scaffold_json_writes_an_http_probe_as_a_check_of_tumult_http() {
+    let body = scaffold_json(
+        &fixture_catalog(),
+        &scaffold_body(json!({
+            "plugin": "tumult-containers",
+            "action": "pause-container",
+            "target": "demo-app",
+            "probe_url": "http://demo-app:8080/health",
+        })),
+    )
     .unwrap();
     assert_eq!(body["valid"], json!(true), "{body}");
     let toon = body["toon"].as_str().unwrap();
-    assert!(
-        toon.contains("curl -fsS 'http://demo-app:8080/health'"),
-        "{toon}"
-    );
-    assert!(!toon.contains("should-not-appear"), "{toon}");
+    assert!(toon.contains("plugin: tumult-http"), "{toon}");
+    assert!(!toon.contains("type: process"), "{toon}");
 }
