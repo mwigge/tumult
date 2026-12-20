@@ -473,3 +473,52 @@ async fn the_journals_of_the_autopilot_are_not_written_in_a_folder_of_load_scrip
         assert_refused(&served, tool, arguments).await;
     }
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_tool_that_writes_files_in_a_folder_may_use_a_folder_above_a_listed_one() {
+    let tmp = tempfile::tempdir().unwrap();
+    let _env = private_home(tmp.path());
+    let served = served(tmp.path());
+
+    for (tool, arguments) in [
+        (
+            "tumult_autopilot_export",
+            serde_json::json!({"dir": "examples"}),
+        ),
+        (
+            "tumult_recommend",
+            serde_json::json!({"generate_experiments_dir": "examples"}),
+        ),
+    ] {
+        let text = match refusal(&served.handler, tool, arguments.clone()).await {
+            Ok(text) | Err(text) => text,
+        };
+        assert!(
+            !text.contains(tumult_core::tool_policy::WRITE_RULE),
+            "{tool} {arguments}: {text}"
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_policy_file_that_is_not_taken_lets_no_tool_write() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let tmp = tempfile::tempdir().unwrap();
+    let _env = private_home(tmp.path());
+    let served = served(tmp.path());
+    let policy = crate::handler::test_support::operator_policy_of(tmp.path())
+        .unwrap_or_else(|| tmp.path().join(".admin").join(".tumult").join("tools.toon"));
+    std::fs::set_permissions(&policy, std::fs::Permissions::from_mode(0o666)).unwrap();
+
+    let text = refusal(
+        &served.handler,
+        "tumult_create_experiment",
+        serde_json::json!({"output_path": "new.toon"}),
+    )
+    .await
+    .unwrap_or_else(|text| panic!("not refused: {text}"));
+
+    assert!(text.contains(tumult_exec::POLICY_NOT_TAKEN), "{text}");
+    assert!(!text.contains(policy.to_str().unwrap()), "{text}");
+    assert!(!tmp.path().join("new.toon").exists());
+}
