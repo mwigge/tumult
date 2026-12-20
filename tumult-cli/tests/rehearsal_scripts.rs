@@ -1,0 +1,596 @@
+//! The scripts of the bundled plugin tumult-rehearsal, run with `sh` as a
+//! step runs them, in a temp folder that stands for the folder of the run
+//! (`TUMULT_RUN_DIR`). They work only inside it: a name that is not a
+//! plain name fails, and nothing is written outside the folder. The only
+//! program a worker step starts is the bundled stand-in worker, which ends
+//! when its area goes.
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::{Duration, Instant};
+
+fn script(relative: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("the workspace")
+        .join("plugins/tumult-rehearsal")
+        .join(relative)
+}
+
+/// A temp folder with the folder of the run in it, and a folder beside it
+/// that a step must never reach.
+struct Run {
+    dir: tempfile::TempDir,
+}
+
+impl Run {
+    fn new() -> Self {
+        let dir = tempfile::tempdir().expect("temp dir");
+        std::fs::create_dir(dir.path().join("run")).expect("run dir");
+        std::fs::create_dir(dir.path().join("outside")).expect("outside dir");
+        Self { dir }
+    }
+
+    fn folder(&self) -> PathBuf {
+        self.dir.path().join("run")
+    }
+
+    fn area(&self, area: &str) -> PathBuf {
+        self.folder().join("rehearsal").join(area)
+    }
+
+    /// Run `relative` with `env` as `TUMULT_*` values; the exit code, stdout
+    /// and stderr.
+    fn run(&self, relative: &str, env: &[(&str, &str)]) -> (i32, String, String) {
+        let mut command = Command::new("sh");
+        command
+            .arg(script(relative))
+            .current_dir(self.dir.path())
+            .env_clear()
+            .env("PATH", "/usr/bin:/bin")
+            .env("TUMULT_RUN_DIR", self.folder());
+        for (name, value) in env {
+            command.env(name, value);
+        }
+        let output = command.output().expect("run sh");
+        (
+            output.status.code().unwrap_or(-1),
+            String::from_utf8_lossy(&output.stdout).to_string(),
+            String::from_utf8_lossy(&output.stderr).to_string(),
+        )
+    }
+
+    /// Run `relative`, which must pass; its stdout.
+    fn ok(&self, relative: &str, env: &[(&str, &str)]) -> String {
+        let (code, stdout, stderr) = self.run(relative, env);
+        assert_eq!(code, 0, "{relative}: {stderr}");
+        stdout
+    }
+
+    /// Every file under the folder beside the run: none, ever.
+    fn outside(&self) -> Vec<PathBuf> {
+        std::fs::read_dir(self.dir.path().join("outside"))
+            .expect("outside")
+            .map(|entry| entry.expect("entry").path())
+            .collect()
+    }
+}
+
+impl Drop for Run {
+    fn drop(&mut self) {
+        // A worker a test left stops when its area goes.
+        let _ = std::fs::remove_dir_all(self.folder());
+    }
+}
+
+#[test]
+fn a_file_is_written_read_copied_corrupted_and_restored_in_its_area() {
+    let run = Run::new();
+    let area = [("TUMULT_AREA", "cfg")];
+    let file = |name| [area[0], ("TUMULT_NAME", name)];
+
+    let written = run.ok(
+        "actions/write-file.sh",
+        &[
+            area[0],
+            ("TUMULT_NAME", "app.conf"),
+            ("TUMULT_TEXT", "workers=4\ntimeout=30"),
+        ],
+    );
+    let copied = run.ok(
+        "actions/copy-file.sh",
+        &[
+            area[0],
+            ("TUMULT_FROM", "app.conf"),
+            ("TUMULT_TO", "app.conf.bak"),
+        ],
+    );
+    let before = run.ok(
+        "probes/line-value.sh",
+        &[
+            area[0],
+            ("TUMULT_NAME", "app.conf"),
+            ("TUMULT_KEY", "timeout"),
+        ],
+    );
+    run.ok(
+        "actions/set-line.sh",
+        &[
+            area[0],
+            ("TUMULT_NAME", "app.conf"),
+            ("TUMULT_KEY", "timeout"),
+            ("TUMULT_VALUE", "0"),
+        ],
+    );
+    let corrupted = run.ok(
+        "probes/line-value.sh",
+        &[
+            area[0],
+            ("TUMULT_NAME", "app.conf"),
+            ("TUMULT_KEY", "timeout"),
+        ],
+    );
+    run.ok(
+        "actions/copy-file.sh",
+        &[
+            area[0],
+            ("TUMULT_FROM", "app.conf.bak"),
+            ("TUMULT_TO", "app.conf"),
+        ],
+    );
+
+    assert_eq!(
+        (written.as_str(), copied.as_str()),
+        ("written\n", "copied\n")
+    );
+    assert_eq!((before.as_str(), corrupted.as_str()), ("30\n", "0\n"));
+    assert_eq!(
+        run.ok("probes/read-file.sh", &file("app.conf")),
+        "workers=4\ntimeout=30\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(run.area("cfg").join("app.conf")).expect("the file"),
+        "workers=4\ntimeout=30\n"
+    );
+    assert_eq!(
+        run.ok("probes/read-file.sh", &file("gone.conf")),
+        "missing\n"
+    );
+    assert!(run.outside().is_empty());
+}
+
+#[test]
+fn an_endpoint_moves_out_of_reach_and_back_and_a_second_move_back_is_no_error() {
+    let run = Run::new();
+    let area = ("TUMULT_AREA", "svc");
+    run.ok(
+        "actions/write-file.sh",
+        &[
+            area,
+            ("TUMULT_NAME", "endpoint"),
+            ("TUMULT_TEXT", "addr=:8080"),
+        ],
+    );
+    let state = |run: &Run| run.ok("probes/file-state.sh", &[area, ("TUMULT_NAME", "endpoint")]);
+
+    let moved = run.ok(
+        "actions/move-file.sh",
+        &[
+            area,
+            ("TUMULT_FROM", "endpoint"),
+            ("TUMULT_TO", "endpoint.partitioned"),
+        ],
+    );
+    let away = state(&run);
+    let again = run.run(
+        "actions/move-file.sh",
+        &[
+            area,
+            ("TUMULT_FROM", "endpoint"),
+            ("TUMULT_TO", "endpoint.partitioned"),
+        ],
+    );
+    run.ok(
+        "actions/move-file.sh",
+        &[
+            area,
+            ("TUMULT_FROM", "endpoint.partitioned"),
+            ("TUMULT_TO", "endpoint"),
+        ],
+    );
+    let back = state(&run);
+    let rollback = run.ok(
+        "actions/move-file.sh",
+        &[
+            area,
+            ("TUMULT_FROM", "endpoint.partitioned"),
+            ("TUMULT_TO", "endpoint"),
+            ("TUMULT_IF_PRESENT", "true"),
+        ],
+    );
+
+    assert_eq!((moved.as_str(), away.as_str()), ("moved\n", "missing\n"));
+    assert_ne!(again.0, 0, "a move of a file that is not there fails");
+    assert_eq!(
+        (back.as_str(), rollback.as_str()),
+        ("present\n", "absent\n")
+    );
+}
+
+#[test]
+fn a_folder_goes_away_and_comes_back_and_a_failed_restart_fails_after_the_removal() {
+    let run = Run::new();
+    let area = ("TUMULT_AREA", "queue");
+    let state = |run: &Run| {
+        run.ok(
+            "probes/file-state.sh",
+            &[area, ("TUMULT_NAME", "data"), ("TUMULT_KIND", "folder")],
+        )
+    };
+    run.ok("actions/make-folder.sh", &[area, ("TUMULT_NAME", "data")]);
+    let made = state(&run);
+
+    let (code, stdout, stderr) = run.run(
+        "actions/remove.sh",
+        &[area, ("TUMULT_NAME", "data"), ("TUMULT_FAIL_AFTER", "true")],
+    );
+    let gone = state(&run);
+    run.ok("actions/make-folder.sh", &[area, ("TUMULT_NAME", "data")]);
+
+    assert_eq!(made, "present\n");
+    assert_eq!((code, stdout.as_str()), (1, "removed\n"));
+    assert!(stderr.contains("does not come back"), "{stderr}");
+    assert_eq!(gone, "missing\n");
+    assert_eq!(state(&run), "present\n");
+}
+
+#[test]
+fn a_batch_makes_its_files_and_a_clear_removes_only_its_prefix() {
+    let run = Run::new();
+    let area = ("TUMULT_AREA", "batch");
+    run.ok(
+        "actions/write-file.sh",
+        &[area, ("TUMULT_NAME", "keep"), ("TUMULT_TEXT", "")],
+    );
+    run.ok("actions/make-folder.sh", &[area, ("TUMULT_NAME", "jobs")]);
+    let ready = run.ok(
+        "probes/file-state.sh",
+        &[
+            area,
+            ("TUMULT_NAME", "jobs"),
+            ("TUMULT_KIND", "folder"),
+            ("TUMULT_WRITABLE", "true"),
+        ],
+    );
+
+    run.ok(
+        "actions/make-files.sh",
+        &[
+            area,
+            ("TUMULT_PREFIX", "done-"),
+            ("TUMULT_COUNT", "10"),
+            ("TUMULT_DELAY_MS", "200"),
+        ],
+    );
+    let done = run.ok("probes/count-files.sh", &[area, ("TUMULT_PREFIX", "done-")]);
+    run.ok(
+        "actions/clear-files.sh",
+        &[area, ("TUMULT_PREFIX", "done-")],
+    );
+    let cleared = run.ok("probes/count-files.sh", &[area, ("TUMULT_PREFIX", "done-")]);
+
+    assert_eq!(ready, "present\n");
+    assert_eq!((done.as_str(), cleared.as_str()), ("10\n", "0\n"));
+    assert!(run.area("batch").join("keep").is_file());
+}
+
+#[test]
+fn a_fill_writes_its_mebibytes_and_the_disk_use_is_a_percent() {
+    let run = Run::new();
+    let area = ("TUMULT_AREA", "disk");
+
+    run.ok(
+        "actions/fill.sh",
+        &[area, ("TUMULT_NAME", "fill.bin"), ("TUMULT_MEBIBYTES", "2")],
+    );
+    let used: u32 = run
+        .ok("probes/disk-used.sh", &[area])
+        .trim()
+        .parse()
+        .expect("a whole number");
+    let refused = run.run(
+        "actions/fill.sh",
+        &[
+            area,
+            ("TUMULT_NAME", "fill.bin"),
+            ("TUMULT_MEBIBYTES", "513"),
+        ],
+    );
+
+    let size = std::fs::metadata(run.area("disk").join("fill.bin")).expect("the fill");
+    assert_eq!(size.len(), 2 * 1024 * 1024);
+    assert!(used <= 100);
+    assert_ne!(refused.0, 0);
+}
+
+#[test]
+fn no_name_reaches_a_file_outside_its_area() {
+    let run = Run::new();
+    let hostile = [
+        "../outside/x",
+        "../../outside/x",
+        "/tmp/x",
+        "a/b",
+        ".hidden",
+        "..",
+        "Big",
+        "$(id)",
+        "a b",
+        "x\ny",
+        "",
+    ];
+    run.ok(
+        "actions/write-file.sh",
+        &[
+            ("TUMULT_AREA", "a"),
+            ("TUMULT_NAME", "a"),
+            ("TUMULT_TEXT", "x"),
+        ],
+    );
+    for name in hostile {
+        for (relative, key) in [
+            ("actions/write-file.sh", "TUMULT_NAME"),
+            ("actions/fill.sh", "TUMULT_NAME"),
+            ("actions/make-folder.sh", "TUMULT_NAME"),
+            ("actions/remove.sh", "TUMULT_NAME"),
+            ("actions/copy-file.sh", "TUMULT_TO"),
+            ("actions/clear-files.sh", "TUMULT_PREFIX"),
+            ("probes/read-file.sh", "TUMULT_NAME"),
+        ] {
+            let (code, stdout, _) = run.run(
+                relative,
+                &[
+                    ("TUMULT_AREA", "a"),
+                    (key, name),
+                    ("TUMULT_FROM", "a"),
+                    ("TUMULT_MEBIBYTES", "1"),
+                    ("TUMULT_TEXT", "x"),
+                ],
+            );
+            assert_ne!(code, 0, "{relative} took the name {name:?}: {stdout}");
+        }
+        let (code, _, _) = run.run(
+            "actions/write-file.sh",
+            &[("TUMULT_AREA", name), ("TUMULT_NAME", "x")],
+        );
+        assert_ne!(code, 0, "an area {name:?} was taken");
+    }
+    assert!(run.outside().is_empty());
+}
+
+#[test]
+fn a_step_out_of_a_run_or_with_a_bad_value_does_nothing() {
+    let run = Run::new();
+    let mut command = Command::new("sh");
+    let no_run = command
+        .arg(script("actions/write-file.sh"))
+        .env_clear()
+        .env("PATH", "/usr/bin:/bin")
+        .env("TUMULT_AREA", "a")
+        .env("TUMULT_NAME", "x")
+        .output()
+        .expect("sh");
+    run.ok(
+        "actions/write-file.sh",
+        &[
+            ("TUMULT_AREA", "a"),
+            ("TUMULT_NAME", "x"),
+            ("TUMULT_TEXT", "timeout=1"),
+        ],
+    );
+    let bad_value = run.run(
+        "actions/set-line.sh",
+        &[
+            ("TUMULT_AREA", "a"),
+            ("TUMULT_NAME", "x"),
+            ("TUMULT_KEY", "timeout"),
+            ("TUMULT_VALUE", "0; rm x"),
+        ],
+    );
+    let bad_key = run.run(
+        "probes/line-value.sh",
+        &[
+            ("TUMULT_AREA", "a"),
+            ("TUMULT_NAME", "x"),
+            ("TUMULT_KEY", "a=b"),
+        ],
+    );
+
+    assert!(!no_run.status.success());
+    assert!(String::from_utf8_lossy(&no_run.stderr).contains("TUMULT_RUN_DIR"));
+    assert!(!run.area("a").join("x.new").exists());
+    assert_ne!(bad_value.0, 0, "{}", bad_value.1);
+    assert!(bad_value.2.contains("TUMULT_VALUE"), "{}", bad_value.2);
+    assert_eq!(
+        std::fs::read_to_string(run.area("a").join("x")).expect("the file"),
+        "timeout=1\n"
+    );
+    assert_ne!(bad_key.0, 0, "{}", bad_key.1);
+}
+
+#[test]
+fn a_control_acts_only_at_the_event_it_names() {
+    let run = Run::new();
+    let write = |event: &str, at: &str, name: &str| {
+        run.run(
+            "actions/write-file.sh",
+            &[
+                ("TUMULT_AREA", "c"),
+                ("TUMULT_NAME", name),
+                ("TUMULT_TEXT", "x"),
+                ("TUMULT_CONTROL_EVENT", event),
+                ("TUMULT_AT", at),
+            ],
+        )
+    };
+
+    let other_event = write("before_activity", "before_experiment", "one");
+    let other_end = write("before_experiment", "after_experiment", "two");
+    let named = write("after_experiment", "after_experiment", "three");
+    let both = write("before_experiment", "both", "four");
+    let bad = write("before_experiment", "sometimes", "five");
+
+    assert_eq!((other_event.0, other_event.1.as_str()), (0, ""));
+    assert_eq!((other_end.0, other_end.1.as_str()), (0, ""));
+    assert_eq!(named.1, "written\n");
+    assert_eq!(both.1, "written\n");
+    assert_ne!(bad.0, 0);
+    let made: Vec<String> = std::fs::read_dir(run.area("c"))
+        .expect("the area")
+        .map(|entry| {
+            entry
+                .expect("entry")
+                .file_name()
+                .to_string_lossy()
+                .into_owned()
+        })
+        .collect();
+    let mut made = made;
+    made.sort();
+    assert_eq!(made, ["four", "three"]);
+}
+
+/// Wait up to 5 s until `done` holds.
+fn eventually(done: impl Fn() -> bool) -> bool {
+    let started = Instant::now();
+    while started.elapsed() < Duration::from_secs(5) {
+        if done() {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    false
+}
+
+fn alive(pid: &str) -> bool {
+    Command::new("kill")
+        .args(["-0", pid])
+        .status()
+        .is_ok_and(|status| status.success())
+}
+
+#[test]
+fn the_worker_beats_freezes_dies_and_comes_back() {
+    let run = Run::new();
+    let area = ("TUMULT_AREA", "jobs");
+    let state = |run: &Run| run.ok("probes/worker-state.sh", &[area]);
+    let age_ms = |run: &Run| -> i64 {
+        run.ok("probes/heartbeat-age.sh", &[area, ("TUMULT_UNIT", "ms")])
+            .trim()
+            .parse()
+            .expect("milliseconds")
+    };
+    let none = state(&run);
+
+    let started = run.ok(
+        "actions/start-worker.sh",
+        &[area, ("TUMULT_BEAT_MS", "50"), ("TUMULT_LIFE_S", "30")],
+    );
+    let running = state(&run);
+    let fresh = age_ms(&run);
+    // The age while the worker is frozen, from a second thread.
+    let (froze, frozen) = std::thread::scope(|scope| {
+        let freeze =
+            scope.spawn(|| run.ok("actions/freeze-worker.sh", &[area, ("TUMULT_SECONDS", "2")]));
+        std::thread::sleep(Duration::from_millis(1300));
+        let frozen = age_ms(&run);
+        (freeze.join().expect("the freeze"), frozen)
+    });
+    let waited: i64 = run
+        .ok(
+            "probes/heartbeat-age.sh",
+            &[
+                area,
+                ("TUMULT_UNIT", "ms"),
+                ("TUMULT_WITHIN", "500"),
+                ("TUMULT_TRIES", "40"),
+                ("TUMULT_INTERVAL_MS", "50"),
+            ],
+        )
+        .trim()
+        .parse()
+        .expect("milliseconds");
+    let pid = std::fs::read_to_string(run.area("jobs").join("worker.pid")).expect("the pid");
+    let killed = run.ok("actions/kill-worker.sh", &[area]);
+    let gone = state(&run);
+    let again = run.run("actions/kill-worker.sh", &[area]);
+    run.ok("actions/start-worker.sh", &[area, ("TUMULT_BEAT_MS", "50")]);
+    let back = state(&run);
+    run.ok("actions/stop-worker.sh", &[area]);
+
+    assert_eq!(none, "missing\n");
+    assert_eq!(
+        (started.as_str(), running.as_str()),
+        ("started\n", "running\n")
+    );
+    assert!(fresh <= 1000, "{fresh}");
+    assert_eq!(froze, "froze\n");
+    assert!(frozen >= 900, "a frozen worker does not beat: {frozen}");
+    assert!(waited <= 500, "{waited}");
+    assert_eq!((killed.as_str(), gone.as_str()), ("killed\n", "missing\n"));
+    assert!(!alive(pid.trim()));
+    assert_ne!(again.0, 0, "a kill with no worker fails");
+    assert_eq!(back, "running\n");
+    assert_eq!(state(&run), "missing\n");
+}
+
+#[test]
+fn a_worker_ends_on_its_own_when_its_run_folder_goes() {
+    let run = Run::new();
+    let area = ("TUMULT_AREA", "proc");
+    run.ok("actions/start-worker.sh", &[area, ("TUMULT_BEAT_MS", "50")]);
+    let pid = std::fs::read_to_string(run.area("proc").join("worker.pid")).expect("the pid");
+    let pid = pid.trim().to_string();
+    assert!(alive(&pid));
+
+    std::fs::remove_dir_all(run.folder()).expect("the run folder goes");
+
+    assert!(eventually(|| !alive(&pid)), "the worker {pid} lives on");
+}
+
+#[test]
+fn a_pid_file_that_names_another_process_is_no_worker() {
+    let run = Run::new();
+    let area = ("TUMULT_AREA", "proc");
+    std::fs::create_dir_all(run.area("proc")).expect("area");
+    // This test process: a step must never signal it.
+    std::fs::write(
+        run.area("proc").join("worker.pid"),
+        std::process::id().to_string(),
+    )
+    .expect("pid file");
+
+    let state = run.ok("probes/worker-state.sh", &[area]);
+    let kill = run.run("actions/kill-worker.sh", &[area, ("TUMULT_SIGNAL", "kill")]);
+    let freeze = run.run("actions/freeze-worker.sh", &[area, ("TUMULT_SECONDS", "1")]);
+    let stop = run.ok("actions/stop-worker.sh", &[area]);
+
+    assert_eq!(state, "missing\n");
+    assert_ne!(kill.0, 0);
+    assert_ne!(freeze.0, 0);
+    assert_eq!(stop, "stopped\n");
+    assert!(alive(&std::process::id().to_string()));
+}
+
+#[test]
+fn a_cpu_burn_ends_after_its_seconds_and_refuses_a_longer_one() {
+    let run = Run::new();
+    let started = Instant::now();
+
+    let burned = run.ok("actions/burn-cpu.sh", &[("TUMULT_SECONDS", "1")]);
+    let refused = run.run("actions/burn-cpu.sh", &[("TUMULT_SECONDS", "31")]);
+
+    assert_eq!(burned, "burned\n");
+    assert!(started.elapsed() < Duration::from_secs(5));
+    assert_ne!(refused.0, 0);
+}

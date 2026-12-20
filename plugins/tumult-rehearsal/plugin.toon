@@ -1,0 +1,423 @@
+name: tumult-rehearsal
+version: 0.1.0
+description: Rehearse a fault on files and a stand-in worker in the folder of the run, never outside it
+author: tumult
+
+actions[14]:
+  - name: write-file
+    script: actions/write-file.sh
+    description: "Write a file of an area (as a control too)"
+    programs[3]: dirname,mkdir,mv
+    arguments[4]:
+      - name: area
+        type: text
+        required: true
+        pattern: "[a-z][a-z0-9-]{0,31}"
+        description: "The area: a folder of its own in the folder of the run"
+      - name: at
+        type: choice
+        default: "before_experiment"
+        values[3]: "before_experiment","after_experiment","both"
+        description: "As a control: the event it acts at"
+      - name: name
+        type: text
+        required: true
+        pattern: "[a-z0-9][a-z0-9._-]{0,63}"
+        description: "A file name of the area"
+      - name: text
+        type: text
+        pattern: "[ -~\\n]{0,4096}"
+        description: "The text of the file, at most 4096 characters"
+  - name: copy-file
+    script: actions/copy-file.sh
+    description: "Copy a file of an area to another name (as a control too)"
+    programs[3]: cp,dirname,mv
+    arguments[4]:
+      - name: area
+        type: text
+        required: true
+        pattern: "[a-z][a-z0-9-]{0,31}"
+        description: "The area: a folder of its own in the folder of the run"
+      - name: at
+        type: choice
+        default: "before_experiment"
+        values[3]: "before_experiment","after_experiment","both"
+        description: "As a control: the event it acts at"
+      - name: from
+        type: text
+        required: true
+        pattern: "[a-z0-9][a-z0-9._-]{0,63}"
+        description: "The file to copy"
+      - name: to
+        type: text
+        required: true
+        pattern: "[a-z0-9][a-z0-9._-]{0,63}"
+        description: "The name of the copy"
+  - name: move-file
+    script: actions/move-file.sh
+    description: "Move a file of an area to another name, such as an endpoint out of reach"
+    programs[2]: dirname,mv
+    arguments[4]:
+      - name: area
+        type: text
+        required: true
+        pattern: "[a-z][a-z0-9-]{0,31}"
+        description: "The area: a folder of its own in the folder of the run"
+      - name: from
+        type: text
+        required: true
+        pattern: "[a-z0-9][a-z0-9._-]{0,63}"
+        description: "The file to move"
+      - name: if_present
+        type: boolean
+        default: "false"
+        description: "true: no error when the file is not there"
+      - name: to
+        type: text
+        required: true
+        pattern: "[a-z0-9][a-z0-9._-]{0,63}"
+        description: "The new name"
+  - name: make-folder
+    script: actions/make-folder.sh
+    description: "Make a folder in an area (as a control too)"
+    programs[2]: dirname,mkdir
+    arguments[3]:
+      - name: area
+        type: text
+        required: true
+        pattern: "[a-z][a-z0-9-]{0,31}"
+        description: "The area: a folder of its own in the folder of the run"
+      - name: at
+        type: choice
+        default: "before_experiment"
+        values[3]: "before_experiment","after_experiment","both"
+        description: "As a control: the event it acts at"
+      - name: name
+        type: text
+        required: true
+        pattern: "[a-z0-9][a-z0-9._-]{0,63}"
+        description: "The folder"
+  - name: remove
+    script: actions/remove.sh
+    description: "Remove a file or an empty folder of an area: a dependency that goes away"
+    programs[3]: dirname,rm,rmdir
+    arguments[3]:
+      - name: area
+        type: text
+        required: true
+        pattern: "[a-z][a-z0-9-]{0,31}"
+        description: "The area: a folder of its own in the folder of the run"
+      - name: fail_after
+        type: boolean
+        default: "false"
+        description: "true: fail the step after the removal, as a restart that does not come back"
+      - name: name
+        type: text
+        required: true
+        pattern: "[a-z0-9][a-z0-9._-]{0,63}"
+        description: "The file or the empty folder"
+  - name: clear-files
+    script: actions/clear-files.sh
+    description: "Remove the files of an area whose names start with a prefix (as a control too)"
+    programs[3]: dirname,mkdir,rm
+    arguments[3]:
+      - name: area
+        type: text
+        required: true
+        pattern: "[a-z][a-z0-9-]{0,31}"
+        description: "The area: a folder of its own in the folder of the run"
+      - name: at
+        type: choice
+        default: "before_experiment"
+        values[3]: "before_experiment","after_experiment","both"
+        description: "As a control: the event it acts at"
+      - name: prefix
+        type: text
+        required: true
+        pattern: "[a-z0-9][a-z0-9._-]{0,63}"
+        description: "The start of the names"
+  - name: set-line
+    script: actions/set-line.sh
+    description: "Set the line KEY=VALUE of a file of an area, such as a bad setting"
+    programs[3]: awk,dirname,mv
+    arguments[4]:
+      - name: area
+        type: text
+        required: true
+        pattern: "[a-z][a-z0-9-]{0,31}"
+        description: "The area: a folder of its own in the folder of the run"
+      - name: key
+        type: text
+        required: true
+        pattern: "[a-zA-Z_][a-zA-Z0-9_.]{0,63}"
+        description: "The key of the line"
+      - name: name
+        type: text
+        required: true
+        pattern: "[a-z0-9][a-z0-9._-]{0,63}"
+        description: "A file name of the area"
+      - name: value
+        type: text
+        required: true
+        pattern: "[a-zA-Z0-9._:/-]{0,128}"
+        description: "The new value"
+  - name: fill
+    script: actions/fill.sh
+    description: "Fill a file of an area with zeros: disk pressure on the file system of the run"
+    programs[3]: dd,dirname,mkdir
+    arguments[3]:
+      - name: area
+        type: text
+        required: true
+        pattern: "[a-z][a-z0-9-]{0,31}"
+        description: "The area: a folder of its own in the folder of the run"
+      - name: mebibytes
+        type: integer
+        required: true
+        min: 1
+        max: 512
+        description: "MiB to write"
+      - name: name
+        type: text
+        required: true
+        pattern: "[a-z0-9][a-z0-9._-]{0,63}"
+        description: "A file name of the area"
+  - name: make-files
+    script: actions/make-files.sh
+    description: "Make files PREFIX1 to PREFIXn of an area at once, as a pool of batch jobs"
+    programs[3]: dirname,mkdir,sleep
+    arguments[4]:
+      - name: area
+        type: text
+        required: true
+        pattern: "[a-z][a-z0-9-]{0,31}"
+        description: "The area: a folder of its own in the folder of the run"
+      - name: count
+        type: integer
+        required: true
+        min: 1
+        max: 100
+        description: "How many files"
+      - name: delay_ms
+        type: integer
+        default: "0"
+        min: 0
+        max: 10000
+        description: "Milliseconds before each file"
+      - name: prefix
+        type: text
+        required: true
+        pattern: "[a-z0-9][a-z0-9._-]{0,63}"
+        description: "The start of the names"
+  - name: start-worker
+    script: actions/start-worker.sh
+    description: "Start the bundled stand-in worker of an area; it beats into the file beat (as a control too)"
+    programs[10]: cat,date,dirname,mkdir,mv,ps,rm,setsid,sh,sleep
+    arguments[4]:
+      - name: area
+        type: text
+        required: true
+        pattern: "[a-z][a-z0-9-]{0,31}"
+        description: "The area: a folder of its own in the folder of the run"
+      - name: at
+        type: choice
+        default: "before_experiment"
+        values[3]: "before_experiment","after_experiment","both"
+        description: "As a control: the event it acts at"
+      - name: beat_ms
+        type: integer
+        default: "300"
+        min: 50
+        max: 1000
+        description: "Milliseconds between two beats"
+      - name: life_s
+        type: integer
+        default: "300"
+        min: 1
+        max: 3600
+        description: "Seconds the worker lives at most"
+  - name: stop-worker
+    script: actions/stop-worker.sh
+    description: "Stop the stand-in worker of an area, frozen or not; no error when there is none (as a control too)"
+    programs[4]: cat,dirname,ps,rm
+    arguments[2]:
+      - name: area
+        type: text
+        required: true
+        pattern: "[a-z][a-z0-9-]{0,31}"
+        description: "The area: a folder of its own in the folder of the run"
+      - name: at
+        type: choice
+        default: "before_experiment"
+        values[3]: "before_experiment","after_experiment","both"
+        description: "As a control: the event it acts at"
+  - name: kill-worker
+    script: actions/kill-worker.sh
+    description: "Kill the stand-in worker of an area and wait until it is gone"
+    programs[4]: cat,dirname,ps,sleep
+    arguments[2]:
+      - name: area
+        type: text
+        required: true
+        pattern: "[a-z][a-z0-9-]{0,31}"
+        description: "The area: a folder of its own in the folder of the run"
+      - name: signal
+        type: choice
+        default: "term"
+        values[2]: "term","kill"
+        description: "term or kill"
+  - name: freeze-worker
+    script: actions/freeze-worker.sh
+    description: "Freeze the stand-in worker of an area for some seconds, then let it go on"
+    programs[4]: cat,dirname,ps,sleep
+    arguments[2]:
+      - name: area
+        type: text
+        required: true
+        pattern: "[a-z][a-z0-9-]{0,31}"
+        description: "The area: a folder of its own in the folder of the run"
+      - name: seconds
+        type: integer
+        required: true
+        min: 1
+        max: 60
+        description: "Seconds it stays frozen"
+  - name: burn-cpu
+    script: actions/burn-cpu.sh
+    description: "Keep one CPU busy with a shell loop for some seconds"
+    programs[3]: dirname,sh,timeout
+    arguments[1]:
+      - name: seconds
+        type: integer
+        required: true
+        min: 1
+        max: 30
+        description: "Seconds of load"
+
+probes[7]:
+  - name: file-state
+    script: probes/file-state.sh
+    description: "Whether a file or a folder of an area is there: present or missing"
+    programs[1]: dirname
+    arguments[4]:
+      - name: area
+        type: text
+        required: true
+        pattern: "[a-z][a-z0-9-]{0,31}"
+        description: "The area: a folder of its own in the folder of the run"
+      - name: kind
+        type: choice
+        default: "file"
+        values[2]: "file","folder"
+        description: "file or folder"
+      - name: name
+        type: text
+        required: true
+        pattern: "[a-z0-9][a-z0-9._-]{0,63}"
+        description: "The file or the folder"
+      - name: writable
+        type: boolean
+        default: "false"
+        description: "true: it must be writable too"
+  - name: read-file
+    script: probes/read-file.sh
+    description: "The text of a file of an area, or missing"
+    programs[2]: dirname,head
+    arguments[2]:
+      - name: area
+        type: text
+        required: true
+        pattern: "[a-z][a-z0-9-]{0,31}"
+        description: "The area: a folder of its own in the folder of the run"
+      - name: name
+        type: text
+        required: true
+        pattern: "[a-z0-9][a-z0-9._-]{0,63}"
+        description: "A file name of the area"
+  - name: line-value
+    script: probes/line-value.sh
+    description: "The value of the line KEY=VALUE of a file of an area, or missing"
+    programs[2]: awk,dirname
+    arguments[3]:
+      - name: area
+        type: text
+        required: true
+        pattern: "[a-z][a-z0-9-]{0,31}"
+        description: "The area: a folder of its own in the folder of the run"
+      - name: key
+        type: text
+        required: true
+        pattern: "[a-zA-Z_][a-zA-Z0-9_.]{0,63}"
+        description: "The key of the line"
+      - name: name
+        type: text
+        required: true
+        pattern: "[a-z0-9][a-z0-9._-]{0,63}"
+        description: "A file name of the area"
+  - name: count-files
+    script: probes/count-files.sh
+    description: "How many files of an area have names that start with a prefix"
+    programs[1]: dirname
+    arguments[2]:
+      - name: area
+        type: text
+        required: true
+        pattern: "[a-z][a-z0-9-]{0,31}"
+        description: "The area: a folder of its own in the folder of the run"
+      - name: prefix
+        type: text
+        required: true
+        pattern: "[a-z0-9][a-z0-9._-]{0,63}"
+        description: "The start of the names"
+  - name: disk-used
+    script: probes/disk-used.sh
+    description: "The share of the file system of the run in use, in percent"
+    programs[3]: awk,df,dirname
+    arguments[1]:
+      - name: area
+        type: text
+        required: true
+        pattern: "[a-z][a-z0-9-]{0,31}"
+        description: "The area: a folder of its own in the folder of the run"
+  - name: worker-state
+    script: probes/worker-state.sh
+    description: "Whether the stand-in worker of an area runs: running or missing"
+    programs[3]: cat,dirname,ps
+    arguments[1]:
+      - name: area
+        type: text
+        required: true
+        pattern: "[a-z][a-z0-9-]{0,31}"
+        description: "The area: a folder of its own in the folder of the run"
+  - name: heartbeat-age
+    script: probes/heartbeat-age.sh
+    description: "How long ago the stand-in worker of an area last beat; it can wait until the age is low enough"
+    programs[4]: cat,date,dirname,sleep
+    arguments[5]:
+      - name: area
+        type: text
+        required: true
+        pattern: "[a-z][a-z0-9-]{0,31}"
+        description: "The area: a folder of its own in the folder of the run"
+      - name: interval_ms
+        type: integer
+        default: "100"
+        min: 10
+        max: 1000
+        description: "Milliseconds between two asks"
+      - name: tries
+        type: integer
+        default: "1"
+        min: 1
+        max: 100
+        description: "Asks at most"
+      - name: unit
+        type: choice
+        default: "s"
+        values[2]: "s","ms"
+        description: "s or ms"
+      - name: within
+        type: integer
+        min: 0
+        max: 3600000
+        description: "Ask again until the age is at most this"

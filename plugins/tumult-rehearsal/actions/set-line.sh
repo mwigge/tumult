@@ -1,0 +1,27 @@
+#!/bin/sh
+# Set the line KEY=VALUE of a file of an area, such as a timeout of 0 that
+# corrupts a configuration. Every line that starts with KEY= gets the
+# value. Prints set.
+set -eu
+
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+. "${SCRIPT_DIR}/../../lib/validate.sh"
+. "${SCRIPT_DIR}/../lib/rehearsal.sh"
+
+rehearsal_area
+NAME="${TUMULT_NAME:-}"
+KEY="${TUMULT_KEY:-}"
+NEW_VALUE="${TUMULT_VALUE:-}"
+rehearsal_name "TUMULT_NAME" "${NAME}"
+validate_identifier "TUMULT_KEY" "${KEY}"
+case "${NEW_VALUE}" in
+    *[!a-zA-Z0-9._:/-]*)
+        rehearsal_fail "TUMULT_VALUE holds a character other than letters, digits and . _ : / -"
+        ;;
+esac
+[ -f "${AREA_DIR:?}/${NAME:?}" ] || rehearsal_fail "the area has no file ${NAME}"
+awk -v key="${KEY}" -v value="${NEW_VALUE}" '
+    index($0, key "=") == 1 { print key "=" value; next }
+    { print }' "${AREA_DIR:?}/${NAME:?}" > "${AREA_DIR:?}/${NAME:?}.new"
+mv "${AREA_DIR:?}/${NAME:?}.new" "${AREA_DIR:?}/${NAME:?}"
+echo set

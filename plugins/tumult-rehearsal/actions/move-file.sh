@@ -1,0 +1,26 @@
+#!/bin/sh
+# Move a file of an area to another name, such as an endpoint out of reach.
+# It fails when the file is not there, unless TUMULT_IF_PRESENT is true.
+# Prints moved, or absent.
+set -eu
+
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+. "${SCRIPT_DIR}/../../lib/validate.sh"
+. "${SCRIPT_DIR}/../lib/rehearsal.sh"
+
+rehearsal_area
+FROM="${TUMULT_FROM:-}"
+TO="${TUMULT_TO:-}"
+IF_PRESENT="${TUMULT_IF_PRESENT:-false}"
+rehearsal_name "TUMULT_FROM" "${FROM}"
+rehearsal_name "TUMULT_TO" "${TO}"
+validate_enum "TUMULT_IF_PRESENT" "${IF_PRESENT}" "true false"
+if [ ! -f "${AREA_DIR:?}/${FROM:?}" ]; then
+    if [ "${IF_PRESENT}" = "true" ]; then
+        echo absent
+        exit 0
+    fi
+    rehearsal_fail "the area has no file ${FROM}"
+fi
+mv "${AREA_DIR:?}/${FROM:?}" "${AREA_DIR:?}/${TO:?}"
+echo moved

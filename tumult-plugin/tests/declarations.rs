@@ -38,7 +38,7 @@ fn manifests() -> BTreeMap<String, serde_json::Value> {
         let name = folder.file_name().unwrap().to_string_lossy().to_string();
         found.insert(name, value);
     }
-    assert_eq!(found.len(), 11, "the bundled plugins");
+    assert_eq!(found.len(), 12, "the bundled plugins");
     found
 }
 
@@ -104,9 +104,11 @@ fn variables_read(text: &str) -> BTreeSet<String> {
 }
 
 /// What Tumult gives a script, which no step declares: the folder of the
-/// run, and the images that only the operator names.
-const GIVEN_BY_TUMULT: [&str; 3] = [
+/// run, the event of a control, and the images that only the operator
+/// names.
+const GIVEN_BY_TUMULT: [&str; 4] = [
     "TUMULT_RUN_DIR",
+    "TUMULT_CONTROL_EVENT",
     "TUMULT_PUMBA_IMAGE",
     "TUMULT_STRESS_IMAGE",
 ];
