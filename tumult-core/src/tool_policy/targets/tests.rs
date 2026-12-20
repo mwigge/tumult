@@ -195,11 +195,16 @@ fn an_address_is_held_by_its_range_and_a_list_needs_every_address_held() {
     let held = script(serde_json::json!({ "cluster_ips": "10.20.0.1, 10.20.255.254" }));
     let half = script(serde_json::json!({ "cluster_ips": "10.20.0.1,10.30.0.1" }));
     let v6 = script(serde_json::json!({ "target_ip": "fd00:ab::9" }));
+    let far_in_v6 = script(serde_json::json!({ "target_ip": "fd00:ab:ffff::1" }));
+    let v6_host = script(serde_json::json!({ "target_host": "fd00:ab:ffff::1" }));
+    let host = || vec![argument("target_host", TargetKind::Host, None)];
     let name = script(serde_json::json!({ "target_ip": "demo-redis" }));
 
     assert!(cleared(&judged(&service, list(), &held)));
     assert_eq!(judged(&service, list(), &half), not_listed("cluster_ips"));
     assert!(cleared(&judged(&service, one(), &v6)));
+    assert!(cleared(&judged(&service, one(), &far_in_v6)));
+    assert!(cleared(&judged(&service, host(), &v6_host)));
     assert_eq!(judged(&service, one(), &name), not_listed("target_ip"));
 }
 
@@ -286,6 +291,31 @@ fn the_cli_names_any_target_but_a_metadata_address() {
     }
     let exact = script(serde_json::json!({ "target_host": "169.254.169.254" }));
     assert!(cleared(&judged(&listed, host(), &exact)));
+    // An entry of another host does not let the metadata address through.
+    let other = policy("targets[1]: demo-redis\n", Seat::Cli);
+    assert_eq!(
+        judged(&other, host(), &exact),
+        Verdict::Refused {
+            rule: Rule::TargetMetadata {
+                argument: "target_host".into()
+            }
+        }
+    );
+}
+
+#[test]
+fn a_number_is_judged_as_its_digits() {
+    let service = policy("targets[1]: \"1234\"\n", Seat::Service);
+    let container = || vec![argument("container_id", TargetKind::Container, None)];
+
+    let digits = script(serde_json::json!({ "container_id": 1234 }));
+    let other = script(serde_json::json!({ "container_id": 99 }));
+
+    assert!(cleared(&judged(&service, container(), &digits)));
+    assert_eq!(
+        judged(&service, container(), &other),
+        not_listed("container_id")
+    );
 }
 
 #[test]
