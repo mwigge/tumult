@@ -245,7 +245,10 @@ class ProgramTextTests(unittest.TestCase):
 
 class AbsoluteTests(unittest.TestCase):
     def test_a_package_manager_by_path_or_rmdir_p_is_found(self):
-        self.assertEqual(rules("/usr/bin/apt-get install x\n"), ["package-manager"])
+        self.assertEqual(
+            rules("/usr/bin/apt-get install x\n"),
+            ["package-manager", "program-by-path"],
+        )
         self.assertEqual(rules('rmdir -p "$D"\n'), ["recursive-remove"])
 
     def test_a_download_saved_then_run_by_its_path_is_found(self):
@@ -277,6 +280,120 @@ class PatternsBackTests(unittest.TestCase):
         self.assertEqual(rules(source), ["split-without-set-f"])
         source = "for X in ${LIST}; do :; done\nset -f\n"
         self.assertEqual(rules(source), ["split-without-set-f"])
+
+
+class RunnerTests(unittest.TestCase):
+    def test_a_value_as_the_program_of_a_runner_is_found(self):
+        for source in [
+            'env "$X" a\n',
+            "env A=1 B=2 $X\n",
+            'timeout 5 "$X"\n',
+            'timeout -s KILL "$D" "$X" a\n',
+            'nice -n 5 "$X"\n',
+            'nohup "$X" &\n',
+            'setsid "$X"\n',
+            'xargs -0 "$X" < f\n',
+            'find . -name x -exec "$X" {} +\n',
+            "find . -execdir $X {} ;\n",
+        ]:
+            self.assertIn("value-as-program", rules(source), source)
+
+    def test_a_fixed_program_of_a_runner_passes(self):
+        for source in [
+            'timeout "$D" sleep 1\n',
+            'env LC_ALL=C sort "$F"\n',
+            'nice -n 5 gzip "$F"\n',
+            'find "$D" -name x -exec cat {} +\n',
+            'xargs -0 rm -f -- < "$F"\n',
+        ]:
+            self.assertEqual(rules(source), [], source)
+
+
+class InnerCodeTests(unittest.TestCase):
+    def test_a_value_as_a_program_or_eval_in_the_code_of_sh_c_is_found(self):
+        for source, rule in [
+            ('sh -c \'"$1" a\' sh "$X"\n', "value-as-program"),
+            ('sh -c \'exec "$@"\' sh "$X"\n', "value-as-program"),
+            ('sh -c \'eval "$1"\' sh "$X"\n', "eval"),
+            ("bash -c 'x=1; eval $0' \"$X\"\n", "eval"),
+        ]:
+            self.assertIn(rule, rules(source), source)
+
+    def test_fixed_code_of_sh_c_passes(self):
+        for source in [
+            'sh -c \'exec timeout "$1" sleep 2\' sh "$D"\n',
+            'sh -c \'echo $$ >> "$0"; exec timeout "$1" dd if=/dev/zero of=/dev/null\' f 5\n',
+        ]:
+            self.assertEqual(rules(source), [], source)
+
+
+class AwkTests(unittest.TestCase):
+    def test_awk_that_starts_a_command_a_value_names_is_found(self):
+        for source in [
+            "awk 'BEGIN { system(ARGV[1]) }' \"$X\"\n",
+            "awk -v c=\"$X\" 'BEGIN { system(c) }'\n",
+            "awk -v c=\"$X\" 'BEGIN { while ((c | getline line) > 0) print line }'\n",
+            "awk -v c=\"$X\" '{ print | c }' f\n",
+            "awk '{ print $0 | ARGV[2] }' f \"$X\"\n",
+        ]:
+            self.assertEqual(rules(source), ["awk-runs-a-value"], source)
+
+    def test_awk_that_starts_fixed_commands_or_none_passes(self):
+        for source in [
+            "awk 'BEGIN { system(\"date\") }'\n",
+            "awk 'BEGIN { \"date\" | getline d; print d }'\n",
+            "awk '{ print | \"sort\" }' f\n",
+            "awk '{ print $1 }' \"$F\"\n",
+            "awk 'NR > 1 { n++ } END { print n+0 }' f\n",
+        ]:
+            self.assertEqual(rules(source), [], source)
+
+
+class HeredocShellTests(unittest.TestCase):
+    def test_a_here_document_with_an_expansion_into_a_shell_is_found(self):
+        for source in [
+            "sh <<EOF\necho $X\nEOF\n",
+            "bash -s <<-END\n\techo $(cat f)\nEND\n",
+            'ssh_shell=1\ndash << EOF\n"$X" a\nEOF\n',
+        ]:
+            self.assertEqual(rules(source), ["heredoc-into-shell"], source)
+
+    def test_a_quoted_here_document_or_one_into_another_program_passes(self):
+        for source in [
+            "sh <<'EOF'\necho $X\nEOF\n",
+            'cat <<EOF\n{"a": "$X"}\nEOF\n',
+            "sh <<EOF\necho fixed\nEOF\n",
+        ]:
+            self.assertEqual(rules(source), [], source)
+
+
+class FullPathTests(unittest.TestCase):
+    def test_a_program_by_its_full_path_is_found(self):
+        for source in [
+            "/usr/bin/id\n",
+            "x=$(/bin/date)\n",
+            "if /usr/sbin/ss -t; then :; fi\n",
+            "exec /usr/local/bin/k6 run\n",
+            "timeout 5 /usr/bin/stress-ng\n",
+        ]:
+            self.assertIn("program-by-path", rules(source), source)
+
+    def test_a_path_as_an_argument_passes(self):
+        for source in [
+            "[ -x /usr/bin/podman ] && echo y\n",
+            "cat /proc/net/dev\n",
+            "dd if=/dev/zero of=/dev/null count=1\n",
+            '. "$(dirname "$0")/../lib/x.sh"\n',
+        ]:
+            self.assertEqual(rules(source), [], source)
+
+
+class SplitOfACopyTests(unittest.TestCase):
+    def test_a_copy_split_after_set_f_on_one_line_passes(self):
+        source = 'Y="$TUMULT_X"; set -f; for a in $Y; do :; done\n'
+        self.assertEqual(rules(source), [], source)
+        source = 'Y="$TUMULT_X"; for a in $Y; do :; done\n'
+        self.assertIn("unquoted-value", rules(source), source)
 
 
 class FileTests(unittest.TestCase):

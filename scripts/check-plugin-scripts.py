@@ -32,6 +32,19 @@ could run such a value, or that changes the host beyond the fault:
 - value-in-program-text: a variable in the program text of `awk`, `sed`,
   `perl`, `python`, `ruby` or `node`, or `sed` with its `e` command. A
   value goes after fixed program text, or to `awk -v`.
+- awk-runs-a-value: awk program text that starts a command a variable or
+  `ARGV` names: `system(x)`, `x | getline` or `print | x`. A command awk
+  starts is a fixed string.
+- heredoc-into-shell: a here-document with an expansion in it, read by a
+  shell (`sh <<EOF`). A shell reads only a quoted here-document
+  (`sh <<'EOF'`).
+- program-by-path: a program named by its full path (`/usr/bin/x`). A
+  program is found through the private folder of programs only.
+
+A value as the program of `env`, `timeout`, `nice`, `nohup`, `setsid`,
+`xargs` or `find -exec` is a value-as-program too. The fixed code of
+`sh -c` is read as a script of its own, so `sh -c '"$1" a'` and
+`sh -c 'eval "$1"'` are found there.
 
 An unquoted copy of a value (`X="$TUMULT_Y"`, then `$X` outside quotes) is
 an unquoted-value too. A package manager named by its path is a
@@ -47,6 +60,7 @@ usage: check-plugin-scripts.py [--root DIR] [FILE ...]
 
 import argparse
 import re
+import shlex
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -135,6 +149,23 @@ RUNS_A_FILE = re.compile(
     re.M,
 )
 ASSIGNMENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")
+# Programs that run the rest of their words as a command, with the options
+# of each that take a word of their own.
+RUNNERS = {
+    "env": ("-u", "--unset", "-C", "--chdir", "-S", "--split-string"),
+    "timeout": ("-s", "--signal", "-k", "--kill-after"),
+    "nice": ("-n", "--adjustment"),
+    "nohup": (),
+    "setsid": (),
+    "xargs": ("-I", "-n", "-P", "-d", "-L", "-s", "-E", "-a", "--delimiter"),
+}
+FIND_EXEC = re.compile(BEFORE_WORD + r"-(?:exec|execdir|ok|okdir)" + AFTER_WORD, re.M)
+AWK_SYSTEM = re.compile(r"\bsystem\s*\(\s*(?!\")")
+AWK_GETLINE = re.compile(r"([^\s|])\s*(?<!\|)\|(?!\|)\s*getline\b")
+AWK_PRINT_PIPE = re.compile(r"\bprintf?\b[^;}\n]*?(?<!\|)\|(?!\|)\s*(?!\")[A-Za-z_]")
+SHELL_BEFORE_HEREDOC = re.compile(
+    r"(?:^|[;&|(])\s*(?:exec\s+)?(?:/\S*/)?(?:ba|da|z|k)?sh(?:\s+-\S+)*\s*$"
+)
 SPLIT = re.compile(
     BEFORE_WORD + r"(?:for\s+[A-Za-z_][A-Za-z0-9_]*\s+in|set\s+--)\s", re.M
 )
@@ -401,6 +432,86 @@ def program_text(source, states, name, at):
     return None
 
 
+def is_a_value(source, states, word, fixed):
+    """Whether the word from `word[0]` to `word[1]` is a value: it starts
+    with an expansion that is not a variable of a fixed word."""
+    start, end = word
+    if states[start] not in "nx" or not (
+        source.startswith("$", start) or source.startswith('"$', start)
+    ):
+        return False
+    name = re.fullmatch(
+        r"\$\{?([A-Za-z_][A-Za-z0-9_]*)\}?", source[start:end].strip('"')
+    )
+    return not (name and name.group(1) in fixed)
+
+
+def program_of_runner(source, states, at):
+    """The word a runner that starts at `at` runs as its program, after its
+    options, the assignments of `env` and the time of `timeout`, or
+    `None`."""
+    word = next_word(source, states, at)
+    while word:
+        name = source[word[0] : word[1]]
+        if name not in RUNNERS:
+            return word
+        takes_a_word = RUNNERS[name]
+        word = next_word(source, states, word[1])
+        timed = name == "timeout"
+        while word:
+            text = source[word[0] : word[1]]
+            if text in takes_a_word:
+                word = next_word(source, states, word[1])
+            elif text.startswith("-") or (name == "env" and ASSIGNMENT.match(text)):
+                pass
+            elif timed:
+                timed = False
+            else:
+                break
+            word = word and next_word(source, states, word[1])
+    return None
+
+
+def split_holding(code, index):
+    """Whether the word at `index` is in the list of a `for` or a `set --`
+    of the same command."""
+    line_start = code.rfind("\n", 0, index) + 1
+    for split in SPLIT.finditer(code, line_start, index):
+        if not re.search(r"[;&|(\n]", code[split.end() : index]):
+            return True
+    return False
+
+
+def literal_of(text):
+    """The text the shell word `text` stands for, without its quotes, or
+    `None` when it can not be read."""
+    try:
+        words = shlex.split(text, posix=True)
+    except ValueError:
+        return None
+    return words[0] if len(words) == 1 else None
+
+
+def heredocs_into_a_shell(source, states):
+    """The start of each here-document with an expansion in it that a
+    shell reads."""
+    bodies = {start: end for start, end in heredoc_bodies(source)}
+    found = []
+    offset = 0
+    for line in source.splitlines(keepends=True):
+        match = HEREDOC.search(line)
+        at = offset + (match.start() if match else 0)
+        offset += len(line)
+        if not match or states[at] not in "nx" or match.group(1):
+            continue
+        if not SHELL_BEFORE_HEREDOC.search(line[: match.start()]):
+            continue
+        body = source[offset : bodies.get(offset, offset)]
+        if "$" in body or "`" in body:
+            found.append(at)
+    return found
+
+
 def check_source(source):
     """The findings in the script `source`, in order."""
     states = quoting(source)
@@ -421,6 +532,10 @@ def check_source(source):
                 "shell-c-variable",
                 "the code of sh -c must be fixed text",
             )
+            continue
+        inner = literal_of(source[match.end() : end])
+        for _, rule, detail in check_source(inner) if inner else []:
+            add(match.start(), rule, f"{detail}, in the code of sh -c")
     for match in VALUE.finditer(code):
         start = word_start(source, states, match.start())
         if ASSIGNMENT.match(source, start):
@@ -467,6 +582,37 @@ def check_source(source):
             if name and name.group(1) in fixed:
                 continue
             add(at, "value-as-program", "a value or a command output names the program")
+            continue
+        if at >= len(source) or states[at] not in "nx":
+            continue
+        program = (at, word_at(source, states, at))
+        if source[at : program[1]] in RUNNERS:
+            program = program_of_runner(source, states, at)
+            if program is None:
+                continue
+            if is_a_value(source, states, program, fixed):
+                add(
+                    program[0],
+                    "value-as-program",
+                    "a value names the program of a runner",
+                )
+                continue
+        if source.startswith("/", program[0]) and states[program[0]] in "nx":
+            add(
+                program[0],
+                "program-by-path",
+                "a program is found through the private PATH",
+            )
+    for match in FIND_EXEC.finditer(code):
+        word = next_word(source, states, match.end())
+        if word and is_a_value(source, states, word, fixed):
+            add(
+                match.start(),
+                "value-as-program",
+                "a value names the program of find -exec",
+            )
+    for at in heredocs_into_a_shell(source, states):
+        add(at, "heredoc-into-shell", "a shell reads only a quoted here-document")
     for match in PIPE_SHELL.finditer(code):
         line_start = code.rfind("\n", 0, match.start()) + 1
         line_end = code.find("\n", match.start())
@@ -506,6 +652,15 @@ def check_source(source):
             continue
         start, end = text
         body = source[start:end]
+        getline = [m for m in AWK_GETLINE.finditer(body) if m.group(1) != '"']
+        if name.endswith("awk") and (
+            AWK_SYSTEM.search(body) or getline or AWK_PRINT_PIPE.search(body)
+        ):
+            add(
+                match.start(),
+                "awk-runs-a-value",
+                "a command awk starts is a fixed string",
+            )
         if expands(source, states, start, end) or (
             name == "sed"
             and (SED_E_FLAG.search(body) or SED_E_COMMAND.search(body.strip("'\"")))
@@ -522,12 +677,9 @@ def check_source(source):
             word = word_start(source, states, match.start())
             if ASSIGNMENT.match(source, word):
                 continue
-            line_start = code.rfind("\n", 0, match.start()) + 1
-            split = SPLIT.match(
-                code,
-                line_start + len(code[line_start:]) - len(code[line_start:].lstrip()),
-            )
-            if split and patterns_off_at(code, match.start()):
+            if split_holding(code, match.start()) and patterns_off_at(
+                code, match.start()
+            ):
                 continue
             add(
                 match.start(),
