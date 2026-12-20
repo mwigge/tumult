@@ -408,6 +408,10 @@ async fn every_path_a_tool_writes_is_refused_in_a_folder_the_operator_lists() {
             tools.iter().any(|listed| listed.name == *tool),
             "{tool} is not listed"
         );
+        assert!(
+            reads_as_a_path(argument),
+            "{tool} {argument}: on the list, but its name does not read as a path"
+        );
         if let Use::NoPath(what) = used {
             assert!(!what.is_empty(), "{tool} {argument}: say what it is");
         }
@@ -417,7 +421,6 @@ async fn every_path_a_tool_writes_is_refused_in_a_folder_the_operator_lists() {
         for at in ["examples/k6/new.toon", "examples/k6/load.js"] {
             assert_refused(&served, tool, call(at)).await;
         }
-        let _ = argument;
     }
 }
 
