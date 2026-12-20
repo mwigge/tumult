@@ -1360,3 +1360,18 @@ fn an_ipv6_loopback_or_a_mapped_loopback_range_clears_nothing_on_a_service() {
         );
     }
 }
+
+#[test]
+fn a_bad_entry_is_refused_with_its_own_line() {
+    let items = "targets[3]:\n  - \"localhost:5432\"\n  - demo\n  - localhost\n";
+    let error = PolicyFile::from_bytes(items.as_bytes()).unwrap_err();
+    assert!(error.starts_with("line 4: "), "{error}");
+
+    let inline = "http_hosts[1]: \"localhost:80\"\ntargets[2]: \"localhost:5432\", localhost\n";
+    let error = PolicyFile::from_bytes(inline.as_bytes()).unwrap_err();
+    assert!(error.starts_with("line 2: "), "{error}");
+
+    let cloud = "cloud[2]:\n  - \"aws/ec2_stop_instance\"\n  - aws/ec2_stop\n";
+    let error = PolicyFile::from_bytes(cloud.as_bytes()).unwrap_err();
+    assert!(error.starts_with("line 3: "), "{error}");
+}

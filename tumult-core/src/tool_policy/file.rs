@@ -315,22 +315,57 @@ pub(super) fn tool_call(
     call_with(arguments, super::judge::RUN_TOOL)
 }
 
-/// The line of `text` that holds `entry` of the list `list`: the first
-/// line from the start of the list on that holds its text, else the line
-/// of the list.
-fn line_of(text: &str, list: &str, entry: &str) -> usize {
-    let Some(start) = text
-        .lines()
-        .position(|line| line.trim_start().starts_with(list))
-    else {
+/// The line of each item of the top-level list `list` of `text`, in the
+/// order of the items: the line of the list for an inline item, the line
+/// of its `- ` for an item of its own. Read by position, so an item whose
+/// text is in another line is still at its own line.
+fn item_lines(text: &str, list: &str) -> Vec<usize> {
+    let mut lines = Vec::new();
+    let mut in_list = false;
+    for (at, line) in text.lines().enumerate() {
+        let opens = line
+            .strip_prefix(list)
+            .is_some_and(|rest| rest.starts_with(['[', ':']));
+        if opens {
+            in_list = true;
+            let inline = line.split_once(':').map_or("", |(_, value)| value);
+            lines.extend(std::iter::repeat_n(at + 1, inline_items(inline)));
+            continue;
+        }
+        if !line.starts_with([' ', '\t']) {
+            in_list = false;
+        }
+        if in_list && line.trim_start().starts_with("- ") {
+            lines.push(at + 1);
+        }
+    }
+    lines
+}
+
+/// The number of items of the inline list `value`: its commas outside
+/// quotes, and one, or none when it is empty.
+fn inline_items(value: &str) -> usize {
+    if value.trim().is_empty() {
         return 0;
-    };
-    let at = text
-        .lines()
-        .skip(start)
-        .position(|line| line.contains(entry))
-        .unwrap_or(0);
-    start + at + 1
+    }
+    let mut quoted = false;
+    let mut escaped = false;
+    let mut items = 1;
+    for c in value.chars() {
+        match c {
+            _ if escaped => escaped = false,
+            '\\' if quoted => escaped = true,
+            '"' => quoted = !quoted,
+            ',' if !quoted => items += 1,
+            _ => {}
+        }
+    }
+    items
+}
+
+/// The line of item `index` of the list `list` of `text`, or 0.
+fn line_of(text: &str, list: &str, index: usize) -> usize {
+    item_lines(text, list).get(index).copied().unwrap_or(0)
 }
 
 /// Refuse the switch `cloud: true` of a file from before the `cloud` list,
@@ -488,9 +523,9 @@ impl PolicyFile {
     /// the line of `text` that holds it. Warn once of a `targets` entry
     /// that can clear nothing on a service.
     fn check_targets_and_cloud(&self, text: &str) -> Result<(), String> {
-        for target in &self.targets {
+        for (index, target) in self.targets.iter().enumerate() {
             let pattern = super::TargetPattern::parse(target)
-                .map_err(|reason| format!("line {}: {reason}", line_of(text, "targets", target)))?;
+                .map_err(|reason| format!("line {}: {reason}", line_of(text, "targets", index)))?;
             if pattern.clears_nothing_on_a_service() {
                 tracing::warn!(
                     name: "tool_policy.target_clears_nothing",
@@ -499,9 +534,9 @@ impl PolicyFile {
                 );
             }
         }
-        for entry in &self.cloud {
+        for (index, entry) in self.cloud.iter().enumerate() {
             super::CloudEntry::parse(entry)
-                .map_err(|reason| format!("line {}: {reason}", line_of(text, "cloud", entry)))?;
+                .map_err(|reason| format!("line {}: {reason}", line_of(text, "cloud", index)))?;
         }
         Ok(())
     }
