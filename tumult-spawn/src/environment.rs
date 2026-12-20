@@ -503,6 +503,15 @@ mod tests {
     }
 
     #[test]
+    fn a_driver_keeps_the_small_environment_without_the_settings_of_the_plugins() {
+        let environment =
+            StepEnvironment::new(Path::new("/run/home"), Path::new("/run/tmp"), &[]).for_a_driver();
+        let names: Vec<&OsStr> = environment.pairs().map(|(name, _)| name).collect();
+
+        assert_eq!(names, ["PATH", "HOME", "TMPDIR", "LANG", "LC_ALL"]);
+    }
+
+    #[test]
     fn a_folder_of_the_path_is_owned_by_root_or_the_user_of_the_step() {
         assert!(owner_may_hold(0, 1000));
         assert!(owner_may_hold(1000, 1000));
