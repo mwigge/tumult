@@ -5,7 +5,7 @@ use tumult_spawn::environment::{a_run_never_reads, a_step_may_set, may_pass};
 
 /// Names that change how a shell, a runtime, a tool, the C library, TLS or
 /// a proxy behaves, or that Tumult and its telemetry read.
-const KEPT_FROM_AN_EXPERIMENT: [&str; 46] = [
+const KEPT_FROM_AN_EXPERIMENT: [&str; 44] = [
     "SHELLOPTS",
     "BASHOPTS",
     "PS4",
@@ -50,8 +50,6 @@ const KEPT_FROM_AN_EXPERIMENT: [&str; 46] = [
     "no_proxy",
     "K6_OUT",
     "OTEL_EXPORTER_OTLP_ENDPOINT",
-    "TUMULT_TARGET_CMD",
-    "TUMULT_ANYTHING",
 ];
 
 #[test]
@@ -62,8 +60,25 @@ fn an_experiment_may_not_set_a_name_that_changes_how_a_program_behaves() {
         .collect();
 
     assert_eq!(set, Vec::<&str>::new());
-    for name in ["RETRIES", "TARGET_URL", "PGHOST", "_X", "a1", "GITHUB"] {
+    for name in [
+        "RETRIES",
+        "TARGET_URL",
+        "PGHOST",
+        "_X",
+        "a1",
+        "GITHUB",
+        "TUMULT_KAFKA_BOOTSTRAP",
+        "TUMULT_ENVIRONMENT",
+    ] {
         assert!(a_step_may_set(name), "{name}");
+    }
+    for name in [
+        "TUMULT_DAEMON_TOKEN",
+        "TUMULT_LAKE_PATH",
+        "LD_PRELOAD",
+        "PATH",
+    ] {
+        assert!(!a_step_may_set(name), "{name}");
     }
 }
 
@@ -79,7 +94,7 @@ fn a_step_env_name_is_a_plain_variable_name() {
 fn the_operator_may_pass_the_names_kept_from_an_experiment_but_not_one_kept_from_every_run() {
     let refused: Vec<&str> = KEPT_FROM_AN_EXPERIMENT
         .into_iter()
-        .filter(|name| !["HOME", "TMPDIR", "TUMULT_TARGET_CMD", "TUMULT_ANYTHING"].contains(name))
+        .filter(|name| !["HOME", "TMPDIR"].contains(name))
         .filter(|name| !may_pass(name))
         .collect();
 

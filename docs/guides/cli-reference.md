@@ -499,8 +499,10 @@ refused, with its line. The `env` of a step in an experiment may not set a
 name that changes how a shell, a language runtime, a tool, the C library,
 TLS or a proxy behaves (such as `HOME`, `NODE_OPTIONS`, `GIT_*`, `SSH_*`,
 `DOCKER_*`, `KUBECONFIG`, `PGPASSFILE`, `SSL_CERT_*` and the proxy
-variables), nor a `K6_*`, `OTEL_*` or `TUMULT_*` name. The operator passes
-such a variable with `allow-step-env`.
+variables), nor a `K6_*` or `OTEL_*` name, nor a variable of a service of
+Tumult. The operator passes such a variable with `allow-step-env`. The
+settings of a bundled plugin, such as `TUMULT_KAFKA_BOOTSTRAP`, stay open to
+an experiment.
 
 `allow-step` finds the step by its name as the run fills it in. A step whose
 name takes a value from the environment, `--var` or a secret is refused:

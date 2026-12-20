@@ -160,14 +160,15 @@ rollbacks[0]:
     }
 
     // An inline value is part of the experiment; told, the admin keeps a
-    // value from the environment too, also in a name.
+    // value from the environment too. The name of a variable is a plain
+    // name, so the inline value fills the name here.
     let output = allow(
         &lab,
         "told.toon",
         &one_step(
             "t",
             "true",
-            &[("${config.zone}", "${config.site}")],
+            &[("${config.site}", "${config.zone}")],
             SOURCES,
         ),
         "t",

@@ -202,9 +202,10 @@ pub const KEPT_FROM_EXPERIMENTS: [&str; 37] = [
 
 /// The starts of the names an experiment never sets in the `env` of a
 /// step: tool families (git, ssh, docker), the allocator, the certificates
-/// of TLS, k6, OpenTelemetry and Tumult. A `process` step runs no function
-/// of Tumult, so no `TUMULT_*` name is an argument of it.
-pub const KEPT_PREFIXES: [&str; 8] = [
+/// of TLS, k6 and OpenTelemetry. A `TUMULT_*` name stays open to a step,
+/// as the bundled plugins read their settings from one, but for the
+/// variables of the services.
+pub const KEPT_PREFIXES: [&str; 7] = [
     "GIT_",
     "SSH_",
     "DOCKER_",
@@ -212,7 +213,6 @@ pub const KEPT_PREFIXES: [&str; 8] = [
     "SSL_CERT_",
     "K6_",
     "OTEL_",
-    "TUMULT",
 ];
 
 /// Whether `name` is the name of a variable: `[A-Za-z_][A-Za-z0-9_]*`. A
@@ -264,18 +264,18 @@ fn kept_from_experiments(name: &str) -> bool {
         || (name.starts_with("PG") && name.ends_with("FILE"))
 }
 
-/// Whether `name` is a variable and none of the loader, of a service, of
-/// Tumult, or the `PATH`.
+/// Whether `name` is a variable and none of the loader, of a service, or
+/// the `PATH`.
 fn may_reach_a_step(name: &str) -> bool {
     is_a_variable_name(name)
         && name != "PATH"
         && !is_a_loader_variable(name)
-        && !a_run_never_reads(name)
+        && !is_a_service_variable(name)
 }
 
 /// Whether a step may set `name` in its own `env`: a variable name, not a
-/// variable of the loader, of a service or of Tumult, not the `PATH`, and
-/// none that changes how a program behaves (see [`KEPT_FROM_EXPERIMENTS`]).
+/// variable of the loader or of a service, not the `PATH`, and none that
+/// changes how a program behaves (see [`KEPT_FROM_EXPERIMENTS`]).
 #[must_use]
 pub fn a_step_may_set(name: &str) -> bool {
     may_reach_a_step(name) && !kept_from_experiments(name)
@@ -288,7 +288,10 @@ pub fn a_step_may_set(name: &str) -> bool {
 /// passed.
 #[must_use]
 pub fn may_pass(name: &str) -> bool {
-    may_reach_a_step(name) && !SET_BY_TUMULT.contains(&name) && !OPERATOR_SETTINGS.contains(&name)
+    may_reach_a_step(name)
+        && !a_run_never_reads(name)
+        && !SET_BY_TUMULT.contains(&name)
+        && !OPERATOR_SETTINGS.contains(&name)
 }
 
 /// The small environment of the steps of one run, before the values of a

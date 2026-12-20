@@ -107,7 +107,7 @@ impl std::fmt::Display for Rule {
                  LD_PRELOAD, any LD_ or DYLD_ name, BASH_ENV, ENV, IFS or PYTHONPATH), a variable \
                  that changes how a shell, a runtime, a tool, TLS or a proxy behaves (such as \
                  HOME, NODE_OPTIONS, KUBECONFIG, any GIT_, SSH_ or DOCKER_ name, or HTTPS_PROXY), \
-                 a K6_, OTEL_ or TUMULT name, or a variable Tumult uses for its own secrets; an \
+                 a K6_ or OTEL_ name, or a variable Tumult uses for its own secrets; an \
                  admin passes one of the others to every step with: tumult tools allow-step-env \
                  <NAME>",
             ),
