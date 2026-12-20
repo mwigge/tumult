@@ -22,6 +22,8 @@ tracing = { workspace = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }
+# A native plugin of the tests of the catalog.
+async-trait = { workspace = true }
 
 [lints]
 workspace = true

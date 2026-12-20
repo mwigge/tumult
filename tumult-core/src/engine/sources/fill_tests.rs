@@ -45,12 +45,7 @@ fn places_of_the_value(experiment: &Experiment) -> Vec<(Vec<String>, bool)> {
 /// What a run of `experiment` as a service fills in: `None` when the
 /// service refuses it or the fill stops.
 fn filled_as_a_service(experiment: &Experiment, policy: &ToolPolicy) -> Option<Experiment> {
-    let read = read_sources(
-        experiment,
-        &HashMap::<String, String>::new(),
-        Seat::Service(policy),
-    )
-    .ok()?;
+    let read = read_sources(experiment, &HashMap::<String, String>::new(), policy).ok()?;
     apply_template_vars(
         experiment,
         &HashMap::<String, String>::new(),
@@ -299,12 +294,7 @@ fn a_fill_the_judge_can_not_read_is_refused() {
     let policy = listing(dir.path());
     let experiment = with_names("tok", "g", "k", "t", "s");
 
-    assert!(read_sources(
-        &experiment,
-        &HashMap::<String, String>::new(),
-        Seat::Service(&policy)
-    )
-    .is_ok());
+    assert!(read_sources(&experiment, &HashMap::<String, String>::new(), &policy).is_ok());
     let unread = super::refused_fill(&EngineError::ParseError("x".into()));
     assert_eq!(unread, Some(RefusedSource::Unchecked));
     assert!(RefusedSource::Unchecked

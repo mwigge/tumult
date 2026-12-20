@@ -147,7 +147,8 @@ pub struct PolicyFile {
     /// Images that a step may start, besides the defaults of Tumult.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub images: Vec<String>,
-    /// Hosts that an HTTP step may call. Read and kept; no step uses it yet.
+    /// Hosts that an HTTP step may call with a server value, or at an
+    /// address it may not reach otherwise. See [`super::HttpRules`].
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub http_hosts: Vec<String>,
     /// The folders from which a service reads a secret of type file, each
@@ -492,6 +493,9 @@ impl PolicyFile {
                     "`{name}` in env_names or step_env is not the exact name of a variable"
                 ));
             }
+        }
+        for host in &self.http_hosts {
+            super::HostPattern::parse(host)?;
         }
         for plugin in &self.allow_plugins {
             let digest = &plugin.tree_sha256;

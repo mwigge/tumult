@@ -61,7 +61,7 @@ fn no_vars() -> HashMap<String, String> {
 
 /// The refusal of reading `experiment` as a service under `policy`.
 fn refusal(experiment: &Experiment, policy: &ToolPolicy) -> SourcesRefusal {
-    match read_sources(experiment, &no_vars(), Seat::Service(policy)) {
+    match read_sources(experiment, &no_vars(), policy) {
         Err(SourcesError::Refused(refusal)) => refusal,
         other => panic!("not refused: {:?}", other.map(|read| read.variables)),
     }
@@ -116,7 +116,7 @@ fn a_service_reads_a_variable_the_operator_listed_and_records_its_name() {
     );
     let policy = policy(dir.path(), &["SOURCES_3C_ZONE"], &[]);
 
-    let read = read_sources(&plan, &no_vars(), Seat::Service(&policy)).unwrap();
+    let read = read_sources(&plan, &no_vars(), &policy).unwrap();
 
     assert_eq!(read.config["zone"], VALUE);
     assert_eq!(read.variables, ["SOURCES_3C_ZONE"]);
@@ -157,7 +157,12 @@ fn the_user_of_the_cli_reads_any_variable_of_their_own() {
         "      type: native\n      plugin: p\n      function: f\n",
     );
 
-    let read = read_sources(&plan, &no_vars(), Seat::User).unwrap();
+    let read = read_sources(
+        &plan,
+        &no_vars(),
+        &ToolPolicy::without_file().on_seat(crate::tool_policy::Seat::Cli),
+    )
+    .unwrap();
 
     assert_eq!(read.config["zone"], VALUE);
     assert_eq!(read.variables, ["SOURCES_3C_ZONE"]);
@@ -182,7 +187,7 @@ fn a_service_reads_a_secret_file_only_in_a_listed_folder() {
         "t",
         &argument("${secrets.vault.token}"),
     );
-    let read = read_sources(&reading, &no_vars(), Seat::Service(&policy)).unwrap();
+    let read = read_sources(&reading, &no_vars(), &policy).unwrap();
     let refused = refusal(
         &experiment(
             &file_secret(&outside),
@@ -286,7 +291,7 @@ fn a_secret_file_of_the_largest_size_is_read_whole() {
         &argument("${secrets.vault.token}"),
     );
 
-    let read = read_sources(&plan, &no_vars(), Seat::Service(&policy)).unwrap();
+    let read = read_sources(&plan, &no_vars(), &policy).unwrap();
 
     assert_eq!(read.secrets["vault"]["token"].len(), size);
 }
@@ -327,7 +332,7 @@ fn misplaced_fields(title: &str, body: &str, vars: &HashMap<String, String>) -> 
     let dir = tempfile::tempdir().unwrap();
     let policy = policy(dir.path(), &["SOURCES_3C_ZONE"], &[]);
     let plan = experiment(&env_config("SOURCES_3C_ZONE"), title, body);
-    match read_sources(&plan, vars, Seat::Service(&policy)) {
+    match read_sources(&plan, vars, &policy) {
         Ok(_) => Vec::new(),
         Err(SourcesError::Refused(refusal)) => refusal
             .refused
@@ -385,7 +390,7 @@ fn a_value_written_in_the_experiment_may_fill_any_field() {
         &argument("v"),
     );
 
-    let read = read_sources(&plan, &no_vars(), Seat::Service(&policy)).unwrap();
+    let read = read_sources(&plan, &no_vars(), &policy).unwrap();
 
     assert_eq!(read.config["label"], "blue");
 }

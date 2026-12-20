@@ -12,6 +12,7 @@
 //! when it starts.
 
 mod file;
+mod http;
 mod judge;
 mod refusal;
 mod sources;
@@ -25,11 +26,16 @@ pub use file::{
     AllowedRemote, AllowedStep, PolicyError, PolicyFile, Reader, POLICY_FILE_NAME, POLICY_VARIABLE,
     SYSTEM_POLICY,
 };
+pub use http::{
+    body_regex, body_regex_window, carries_server_value, is_a_client_header, is_a_header_token,
+    HostPattern, HttpRule, HttpRules, Seat, BODY_REGEX_CAP, BODY_REGEX_SIZE, BODY_REGEX_WINDOW,
+    CARRIES_SERVER_VALUE, HTTP_PLUGIN,
+};
 pub use judge::{
     is_a_control_argument, sets_a_control_variable, sets_a_refused_variable, AdminEntry, Image,
     PluginSource, Rule, StepFacts, Verdict,
 };
-pub use refusal::{Place, PlanRefusal, RefusedStep, HOW_TO_ALLOW};
+pub use refusal::{Place, PlanRefusal, RefusedStep, HOW_TO_ALLOW, HOW_TO_ALLOW_HOST};
 pub use sources::{
     secret_folder_refusal, SourceRule, HOW_TO_ALLOW_ENV, HOW_TO_ALLOW_SECRET_FOLDER,
     SECRET_FILE_CAP,
@@ -117,6 +123,8 @@ pub struct ToolPolicy {
     file: PolicyFile,
     /// Where the policy file was read, and the SHA-256 of its bytes.
     source: Option<(PathBuf, String)>,
+    /// Who runs the steps: the CLI, or a service.
+    seat: Seat,
 }
 
 impl ToolPolicy {
@@ -127,11 +135,13 @@ impl ToolPolicy {
         Self {
             file: PolicyFile::default(),
             source: None,
+            seat: Seat::Service,
         }
     }
 
     /// The policy that `reader` finds: the first policy file of
-    /// [`Reader::candidates`] that exists, else none.
+    /// [`Reader::candidates`] that exists, else none. The seat is the CLI
+    /// for [`Reader::Cli`], else a service.
     ///
     /// # Errors
     ///
@@ -139,10 +149,15 @@ impl ToolPolicy {
     /// read, others can write it, or it does not parse. A run is then
     /// refused.
     pub fn load(reader: &Reader) -> Result<Self, PolicyError> {
-        Self::load_first(&reader.candidates()?)
+        let seat = match reader {
+            Reader::Cli => Seat::Cli,
+            Reader::Service { .. } => Seat::Service,
+        };
+        Ok(Self::load_first(&reader.candidates()?)?.on_seat(seat))
     }
 
-    /// The policy of the first file of `candidates` that exists.
+    /// The policy of the first file of `candidates` that exists, for a
+    /// service.
     ///
     /// # Errors
     ///
@@ -168,7 +183,27 @@ impl ToolPolicy {
         Ok(Some(Self {
             file,
             source: Some((path.to_path_buf(), file::sha256_hex(&bytes))),
+            seat: Seat::Service,
         }))
+    }
+
+    /// The same policy, for the steps that `seat` runs.
+    #[must_use]
+    pub fn on_seat(self, seat: Seat) -> Self {
+        Self { seat, ..self }
+    }
+
+    /// Who runs the steps of this policy.
+    #[must_use]
+    pub fn seat(&self) -> Seat {
+        self.seat
+    }
+
+    /// The rules for an HTTP step: the hosts of `http_hosts`, for the seat
+    /// of this policy.
+    #[must_use]
+    pub fn http_rules(&self) -> HttpRules {
+        HttpRules::new(&self.file.http_hosts, self.seat)
     }
 
     /// The policy file, as the admin wrote it.

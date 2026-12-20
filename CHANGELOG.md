@@ -25,6 +25,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - `tumult discover`, the discover tool of MCP and the fault catalog of the API and of MCP show where each script plugin comes from and the digest of its tree.
 - `tumult tools allow-env <NAME>`, `tumult tools allow-secret-folder <folder>` and `tumult tools allow-step-env <NAME>` write the new lists `env_names`, `secret_sources` and `step_env` of the tool policy, with the lock, temp file, owner and mode rules of `allow-step`.
 - The journal names the variables and the secret files a run read, and the `step_env` variables its steps got. It never holds a value.
+- `tumult-http`, a native tool: `check` makes one request and passes on the expected status and body rules, `send` makes a control call with a method, headers and a body, and `wait_until` repeats a check until it passes. A step that only calls a URL needs no `curl` or `sh`.
+- `tumult-hold`, a native tool: `hold` waits a number of seconds (at most 3600) as a step of its own, and stops at once when the run is stopped.
+- `tumult tools allow-host <host>` writes an `http_hosts` entry to the tool policy, with the same lock, owner and mode rules as `allow-step`.
+- `tumult discover --plugin <name>` and the MCP fault catalog list the arguments that a native function declares.
 
 ### Changed
 
@@ -126,6 +130,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Every MCP tool a viewer may call reads the lake of the server, and no other.
 - Over HTTP the MCP server refuses a request to a host name it does not know, with a 403. Localhost, the address it binds and the hosts of `TUMULT_MCP_ALLOWED_ORIGINS` work. Name every other host your clients use in `TUMULT_MCP_ALLOWED_HOSTS` when you upgrade.
 - The role of an MCP call comes from the token of that request. Before, two clients that shared one HTTP session could get the role of each other. Two such clients may also use the same request id at the same time, and each gets its own answer.
+- On the daemon and MCP every HTTP step goes only to a host in `http_hosts`. On the CLI an HTTP step that carries a secret or a configuration value of type env does. Tumult knows which steps carry one from where each value of the run comes from.
+- An HTTP step never reaches a link-local or cloud metadata address, and on the daemon and MCP never a loopback, unspecified or site-local address, unless its host is an exact entry of `http_hosts`. A wildcard entry lifts none of these rules and needs two labels after `*.`. An IPv6 address that holds an IPv4 address is judged by that address. Every address a name resolves to is judged, and the request goes only to a judged address.
+- A placeholder in the function or in an argument name of a native step is refused before the run, and an error never names an argument a function does not take.
+- `wait_until` waits at least 0.5 seconds between two checks, a step may not set a header the client sets or a header name that is not an HTTP token, and the body rules end within the time of the step.
+- A `body_regex` is at most 1024 bytes and 4096 bytes compiled, and sees the first 64 KiB of the body, so its time is bounded. The tool policy refuses one past these limits before the run.
+- Redirects are off unless a step asks. Each hop is judged again, and a step that carries a secret does not follow a redirect to another host.
 
 ## [3.1.1] - 2026-12-17
 

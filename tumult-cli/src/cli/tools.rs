@@ -39,6 +39,23 @@ pub(crate) enum ToolsAction {
         )]
         store_values_in_clear: Vec<String>,
     },
+    /// Allow HTTP steps to reach one host in the tool policy
+    ///
+    /// Writes an `http_hosts` entry. On the daemon and MCP every HTTP step
+    /// needs its host there; on the CLI a step that carries a secret or a
+    /// configuration value of type env does. An exact host may be reached
+    /// at any address; a name under a wildcard may not reach a loopback or
+    /// metadata address. Run it as the admin who owns the policy file.
+    AllowHost {
+        /// The host: a name, `*.` and a suffix of two labels or more, an
+        /// IPv4 address or an IPv6 address in brackets, each with `:port`
+        /// or without (every port)
+        host: String,
+        /// The policy file to write; by default the one the CLI reads, else
+        /// ~/.tumult/tools.toon
+        #[arg(long)]
+        policy: Option<PathBuf>,
+    },
     /// Allow the script plugin in a folder in the tool policy
     ///
     /// Writes an `allow_plugins` entry with the folder and the digest of

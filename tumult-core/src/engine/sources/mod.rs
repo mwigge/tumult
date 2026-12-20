@@ -12,21 +12,12 @@
 use std::collections::HashMap;
 
 use crate::tool_policy::{
-    HostRead, SourceRule, ToolPolicy, HOW_TO_ALLOW_ENV, HOW_TO_ALLOW_SECRET_FOLDER,
+    HostRead, Seat, SourceRule, ToolPolicy, HOW_TO_ALLOW_ENV, HOW_TO_ALLOW_SECRET_FOLDER,
 };
 use crate::types::{ConfigValue, Experiment, SecretValue};
 
 use super::config::{resolve_config, resolve_secrets, without_last_line_ending};
 use super::EngineError;
-
-/// Who reads the values of the host for a run.
-#[derive(Debug, Clone, Copy)]
-pub enum Seat<'a> {
-    /// The CLI: the environment and the files of the user who runs it.
-    User,
-    /// A service: only what the operator lists in this tool policy.
-    Service(&'a ToolPolicy),
-}
 
 /// The values a run read of its host, and the names it read them from.
 #[derive(Debug, Default)]
@@ -173,7 +164,9 @@ impl std::fmt::Display for SourcesRefusal {
 
 impl std::error::Error for SourcesRefusal {}
 
-/// Read the values of the host that `experiment` names, as `seat` may.
+/// Read the values of the host that `experiment` names, as the seat of
+/// `policy` may: the CLI reads the environment and the files of the user
+/// who runs it; a service reads only what the operator lists in `policy`.
 /// `vars` are the template values of the run, which the caller gives.
 ///
 /// # Errors
@@ -184,12 +177,11 @@ impl std::error::Error for SourcesRefusal {}
 pub fn read_sources<S: std::hash::BuildHasher>(
     experiment: &Experiment,
     vars: &HashMap<String, String, S>,
-    seat: Seat<'_>,
+    policy: &ToolPolicy,
 ) -> Result<Sources, SourcesError> {
-    let policy = match seat {
-        Seat::User => return read_as_user(experiment),
-        Seat::Service(policy) => policy,
-    };
+    if policy.seat() == Seat::Cli {
+        return read_as_user(experiment);
+    }
     let mut refused = refused_reads(experiment, policy);
     refused.extend(misplaced(experiment, vars));
     if !refused.is_empty() {

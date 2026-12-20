@@ -279,13 +279,11 @@ pub(super) fn read_sources(
     vars: &HashMap<String, String>,
     policy: &tumult_core::tool_policy::ToolPolicy,
 ) -> Result<tumult_core::engine::Sources, String> {
-    use tumult_core::engine::{Seat, SourcesError};
-    tumult_core::engine::read_sources(definition, vars, Seat::Service(policy)).map_err(|error| {
-        match error {
-            SourcesError::Refused(refusal) => format!("sources: {refusal}"),
-            SourcesError::Config(e) => format!("config: {e}"),
-            SourcesError::Secrets(e) => format!("secrets: {e}"),
-        }
+    use tumult_core::engine::SourcesError;
+    tumult_core::engine::read_sources(definition, vars, policy).map_err(|error| match error {
+        SourcesError::Refused(refusal) => format!("sources: {refusal}"),
+        SourcesError::Config(e) => format!("config: {e}"),
+        SourcesError::Secrets(e) => format!("secrets: {e}"),
     })
 }
 
