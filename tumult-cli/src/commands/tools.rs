@@ -485,12 +485,26 @@ pub(crate) fn go_on_after_the_check(
 /// does not keep it busy.
 const MOST_FILES: usize = 10_000;
 
-/// The files in `folder` and below it, by their path from it, and those of
-/// them a user other than root owns: such a user, as the user of a
-/// service, could have written them.
-fn files_in(folder: &Path) -> (usize, Vec<PathBuf>) {
-    let mut count = 0;
-    let mut owned = Vec::new();
+/// What `allow-load-folder` found in a folder.
+#[derive(Debug)]
+pub(crate) struct Holds {
+    /// How many files it read.
+    pub count: usize,
+    /// Whether the folder holds more than it read.
+    pub more: bool,
+    /// The files a user other than root owns, by their path from the
+    /// folder: such a user, as the user of a service, could have written
+    /// them.
+    pub owned: Vec<PathBuf>,
+}
+
+/// The files in `folder` and below it, up to `most` of them.
+pub(crate) fn files_in(folder: &Path, most: usize) -> Holds {
+    let mut holds = Holds {
+        count: 0,
+        more: false,
+        owned: Vec::new(),
+    };
     let mut todo = vec![folder.to_path_buf()];
     while let Some(at) = todo.pop() {
         let Ok(entries) = std::fs::read_dir(&at) else {
@@ -504,18 +518,22 @@ fn files_in(folder: &Path) -> (usize, Vec<PathBuf>) {
                 todo.push(entry.path());
                 continue;
             }
-            count += 1;
-            if count > MOST_FILES {
-                return (count, owned);
+            if holds.count == most {
+                holds.more = true;
+                holds.owned.sort();
+                return holds;
             }
+            holds.count += 1;
             if not_of_root(&metadata) {
                 let path = entry.path();
-                owned.push(path.strip_prefix(folder).unwrap_or(&path).to_path_buf());
+                holds
+                    .owned
+                    .push(path.strip_prefix(folder).unwrap_or(&path).to_path_buf());
             }
         }
     }
-    owned.sort();
-    (count, owned)
+    holds.owned.sort();
+    holds
 }
 
 /// Whether a user other than root owns the file of `metadata`.
@@ -537,14 +555,18 @@ fn not_of_root(metadata: &std::fs::Metadata) -> bool {
 ///
 /// Returns an error when the admin at a terminal does not say yes.
 fn check_what_the_folder_holds(folder: &Path) -> Result<()> {
-    let (count, owned) = files_in(folder);
-    let more = if count > MOST_FILES { " or more" } else { "" };
-    crate::outln!("The folder {} holds {count}{more} files.", folder.display());
-    if !owned.is_empty() {
+    let holds = files_in(folder, MOST_FILES);
+    let more = if holds.more { " or more" } else { "" };
+    crate::outln!(
+        "The folder {} holds {}{more} files.",
+        folder.display(),
+        holds.count
+    );
+    if !holds.owned.is_empty() {
         crate::outln!(
             "A user other than root owns these, so the user of a service could have written them:"
         );
-        for path in &owned {
+        for path in &holds.owned {
             crate::outln!("  {}", path.display());
         }
     }

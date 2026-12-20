@@ -1,6 +1,8 @@
 //! The file write of `tumult tools allow-step`.
 
-use super::super::tools::{go_on_after_the_check, needs_an_entry, replace_file, temp_beside};
+use super::super::tools::{
+    files_in, go_on_after_the_check, needs_an_entry, replace_file, temp_beside,
+};
 use tumult_core::types::Provider;
 
 /// The temp file is named by the full file name.
@@ -103,4 +105,28 @@ fn the_admin_at_a_terminal_lists_a_folder_only_with_a_yes() {
     assert!(!answer(true, "\n"));
     assert!(!answer(true, ""));
     assert!(answer(false, ""));
+}
+
+/// The files of a folder and below it, each by its path from the folder,
+/// and no more than the most it reads.
+#[test]
+fn a_folder_to_list_is_read_up_to_the_most_files() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir(dir.path().join("deeper")).unwrap();
+    for name in ["b.js", "a.js", "deeper/c.js"] {
+        std::fs::write(dir.path().join(name), "// a load\n").unwrap();
+    }
+
+    let all = files_in(dir.path(), 3);
+    assert_eq!(all.count, 3);
+    assert!(!all.more);
+    // The user that runs the test is not root, so it owns each of them.
+    assert_eq!(
+        all.owned,
+        ["a.js", "b.js", "deeper/c.js"].map(std::path::PathBuf::from)
+    );
+
+    let some = files_in(dir.path(), 2);
+    assert_eq!(some.count, 2);
+    assert!(some.more);
 }
