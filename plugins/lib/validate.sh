@@ -202,12 +202,48 @@ validate_process_name() {
     esac
 }
 
-# Validate that a process pattern holds at least 6 characters: pgrep -f
-# matches it against the whole command line of each process.
+# Validate that a process pattern holds at least 6 characters other than
+# '.': pgrep -f matches it against the whole command line of each process,
+# and a '.' there stands for any character.
 # Usage: validate_pattern_length "TUMULT_PATTERN" "$PATTERN"
 validate_pattern_length() {
-    if [ "${#2}" -lt 6 ]; then
-        echo "error: $1 must hold at least 6 characters, got: '$2'" >&2
+    LITERAL="$2"
+    while :; do
+        case "${LITERAL}" in
+            *.*) LITERAL="${LITERAL%%.*}${LITERAL#*.}" ;;
+            *) break ;;
+        esac
+    done
+    if [ "${#LITERAL}" -lt 6 ]; then
+        echo "error: $1 must hold at least 6 characters other than '.', got: '$2'" >&2
         exit 1
     fi
+}
+
+# Validate that a count of processes is a whole number from 1 to 16.
+# Usage: validate_process_count "TUMULT_COUNT" "$COUNT"
+validate_process_count() {
+    validate_integer "$1" "$2"
+    case "$2" in
+        0*|?[0-9][0-9]*|[2-9][0-9]|1[7-9])
+            echo "error: $1 must be from 1 to 16, got: '$2'" >&2
+            exit 1
+            ;;
+    esac
+}
+
+# Print a process name as a pattern that pgrep -x matches only to that
+# whole name: each '.' stands for itself.
+# Usage: literal_process_name "$NAME"
+literal_process_name() {
+    REST="$1"
+    OUT=""
+    while [ -n "${REST}" ]; do
+        case "${REST}" in
+            .*) OUT="${OUT}\\."; REST="${REST#.}" ;;
+            *.*) OUT="${OUT}${REST%%.*}"; REST=".${REST#*.}" ;;
+            *) OUT="${OUT}${REST}"; REST="" ;;
+        esac
+    done
+    printf '%s' "${OUT}"
 }

@@ -4,7 +4,7 @@
 #
 # Environment variables:
 #   TUMULT_PID       - Process ID to check (optional, preferred)
-#   TUMULT_NAME      - Process name to check via pgrep (optional)
+#   TUMULT_NAME      - Whole process name to check via pgrep -x (optional)
 #   TUMULT_PATTERN   - Process pattern to check via pgrep -f (optional)
 #
 # Priority: PID > NAME > PATTERN (first match wins). A name or a pattern
@@ -32,7 +32,7 @@ fi
 if [ -n "${TUMULT_PID}" ]; then
     PID="${TUMULT_PID}"
 elif [ -n "${TUMULT_NAME}" ]; then
-    PID=$(pgrep -o -- "${TUMULT_NAME}" 2>/dev/null) || {
+    PID=$(pgrep -o -x -- "$(literal_process_name "${TUMULT_NAME}")" 2>/dev/null) || {
         echo '{"cpu_percent": 0, "mem_percent": 0, "running": false}'
         exit 0
     }

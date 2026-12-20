@@ -580,7 +580,7 @@ fn a_pattern_shorter_than_six_characters_is_refused() {
 
         assert_ne!(code, 0, "{script}");
         assert!(
-            stderr.contains("at least 6 characters"),
+            stderr.contains("at least 6 characters other than '.'"),
             "{script}: {stderr}"
         );
         assert!(
@@ -617,5 +617,97 @@ fn the_json_a_script_prints_holds_each_value_as_text() {
             .unwrap_or_else(|error| panic!("{script}: {error}: {document}"));
         assert_eq!(value["chaos.container"], "web-1", "{script}");
         assert_eq!(value["traceparent"], traceparent, "{script}");
+    }
+}
+
+#[test]
+fn a_name_signals_one_process_unless_the_step_gives_a_count() {
+    let (first, second) = (Sleeper::start(), Sleeper::start());
+    let both = [first.pid(), second.pid()];
+    for script in SIGNAL_SCRIPTS {
+        let bench = Bench::new();
+        bench.processes(no_process(1), no_process(2), no_process(3), &both);
+        let name = [("TUMULT_NAME", "worker"), ("TUMULT_SIGNAL", "0")];
+
+        let (code, stdout, stderr) = bench.run(script, &name);
+        let mut counted = name.to_vec();
+        counted.push(("TUMULT_COUNT", "2"));
+        let (_, allowed, _) = bench.run(script, &counted);
+
+        assert_ne!(code, 0, "{script}: {stdout}");
+        assert!(signalled(&stdout).is_empty(), "{script}: {stdout}");
+        assert!(stderr.contains("matches 2 processes"), "{script}: {stderr}");
+        assert_eq!(
+            signalled(&allowed),
+            both.map(|pid| pid.to_string()),
+            "{script}: {allowed}"
+        );
+    }
+}
+
+#[test]
+fn a_name_is_the_whole_name_of_a_process_and_each_sign_stands_for_itself() {
+    let other = Sleeper::start();
+    for (script, _) in PROCESS_SCRIPTS {
+        let bench = Bench::new();
+        bench.processes(no_process(1), no_process(2), no_process(3), &[other.pid()]);
+
+        let (_, stdout, stderr) =
+            bench.run(script, &[("TUMULT_NAME", "web.app"), ("TUMULT_SIGNAL", "0")]);
+
+        let asked: Vec<Vec<String>> = bench
+            .calls()
+            .into_iter()
+            .filter(|call| call[0] == "pgrep")
+            .collect();
+        assert!(!asked.is_empty(), "{script}: {stdout}{stderr}");
+        for call in asked {
+            assert!(call.contains(&"-x".to_string()), "{script}: {call:?}");
+            assert_eq!(call.last().map(String::as_str), Some("web\\.app"), "{script}");
+        }
+    }
+}
+
+#[test]
+fn a_pattern_needs_six_characters_that_stand_for_themselves() {
+    for (script, _) in PROCESS_SCRIPTS {
+        for pattern in ["abc.......", "work.e", "nginx."] {
+            let bench = Bench::new();
+            bench.processes(no_process(1), no_process(2), no_process(3), &[]);
+
+            let (code, _, stderr) = bench.run(script, &[("TUMULT_PATTERN", pattern)]);
+
+            assert_ne!(code, 0, "{script} {pattern}");
+            assert!(
+                stderr.contains("at least 6 characters other than '.'"),
+                "{script} {pattern}: {stderr}"
+            );
+            assert!(
+                !bench.calls().iter().any(|call| call[0] == "pgrep"),
+                "{script} {pattern}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_count_above_sixteen_is_refused() {
+    let other = Sleeper::start();
+    for script in SIGNAL_SCRIPTS {
+        let bench = Bench::new();
+        bench.processes(no_process(1), no_process(2), no_process(3), &[other.pid()]);
+
+        let (code, stdout, stderr) = bench.run(
+            script,
+            &[
+                ("TUMULT_PATTERN", "worker --queue"),
+                ("TUMULT_COUNT", "17"),
+                ("TUMULT_SIGNAL", "0"),
+            ],
+        );
+
+        assert_ne!(code, 0, "{script}: {stdout}");
+        assert!(stderr.contains("TUMULT_COUNT"), "{script}: {stderr}");
+        assert!(signalled(&stdout).is_empty(), "{script}: {stdout}");
     }
 }

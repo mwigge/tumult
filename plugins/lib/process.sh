@@ -48,8 +48,9 @@ $2
     esac
 }
 
-# Print the pids that pgrep finds for a name, or with -f for a pattern,
-# without the pids that a step may never signal, one per line.
+# Print the pids that pgrep finds for the whole name of a process, or with
+# -f for a pattern, without the pids that a step may never signal, one per
+# line.
 # Usage: matching_pids name|pattern "$VALUE"
 matching_pids() {
     PROTECTED="
@@ -58,7 +59,7 @@ $(tumult_tree)
     if [ "$1" = pattern ]; then
         FOUND="$(pgrep -f -- "$2" || true)"
     else
-        FOUND="$(pgrep -- "$2" || true)"
+        FOUND="$(pgrep -x -- "$(literal_process_name "$2")" || true)"
     fi
     printf '%s\n' "${FOUND}" | while IFS= read -r PID; do
         case "${PID}" in
@@ -84,7 +85,7 @@ signal_pids() {
 }
 
 # Print the pids a name or a pattern selects, or refuse: when none is
-# found, and for a pattern when more than LIMIT are found.
+# found, and when more than LIMIT are found.
 # Usage: pids_to_signal name|pattern "$VALUE" "$LIMIT"
 pids_to_signal() {
     SELECTED="$(matching_pids "$1" "$2")"
@@ -93,8 +94,8 @@ pids_to_signal() {
         exit 1
     fi
     FOUND_COUNT="$(printf '%s\n' "${SELECTED}" | wc -l | tr -d ' ')"
-    if [ "$1" = pattern ] && [ "${FOUND_COUNT}" -gt "$3" ]; then
-        echo "error: pattern '$2' matches ${FOUND_COUNT} processes, more than ${3}; the step can give a count to signal more" >&2
+    if [ "${FOUND_COUNT}" -gt "$3" ]; then
+        echo "error: $1 '$2' matches ${FOUND_COUNT} processes, more than ${3}; the step can give a count to signal more" >&2
         exit 1
     fi
     printf '%s\n' "${SELECTED}"

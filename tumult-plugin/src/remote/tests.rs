@@ -175,7 +175,7 @@ fn the_program_runs_in_a_shell_that_reads_it_and_a_value_stays_text() {
 
     for (program, expected) in [
         (program, "pgrep -f -- nginx -g"),
-        (text_program, "pgrep -- nginx"),
+        (text_program, "pgrep -x -- nginx"),
     ] {
         let mut child = std::process::Command::new("/bin/sh")
             .arg("-s")

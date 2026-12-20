@@ -3,10 +3,11 @@
 #
 # Environment variables:
 #   TUMULT_PID       - Process ID to suspend (optional, preferred)
-#   TUMULT_NAME      - Process name to suspend, matched with pgrep (optional)
+#   TUMULT_NAME      - Whole process name to suspend, matched with pgrep -x (optional)
 #   TUMULT_PATTERN   - Process pattern to suspend, matched with pgrep -f, at
-#                      least 6 characters (optional)
-#   TUMULT_COUNT     - How many processes a pattern may signal (default: 1)
+#                      least 6 characters other than . (optional)
+#   TUMULT_COUNT     - How many processes a name or a pattern may signal, 1
+#                      to 16 (default: 1)
 set -eu
 
 . "$(dirname "$0")/../../lib/validate.sh"
@@ -17,9 +18,10 @@ set -eu
 TUMULT_PID="${TUMULT_PID:-}"
 TUMULT_NAME="${TUMULT_NAME:-}"
 TUMULT_PATTERN="${TUMULT_PATTERN:-}"
-# A pattern may signal one process, or TUMULT_COUNT when the step gives it.
+# A name or a pattern may signal one process, or TUMULT_COUNT when the step
+# gives it.
 COUNT="${TUMULT_COUNT:-1}"
-validate_integer "TUMULT_COUNT" "${COUNT}"
+validate_process_count "TUMULT_COUNT" "${COUNT}"
 
 # A name or a pattern reaches pgrep after `--`, and may not read as an
 # option or match every process. A step never signals pid 0 or 1, Tumult,

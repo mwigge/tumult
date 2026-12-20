@@ -4,7 +4,7 @@
 #
 # Environment variables:
 #   TUMULT_PID       - Process ID to check (optional, preferred)
-#   TUMULT_NAME      - Process name to check via pgrep (optional)
+#   TUMULT_NAME      - Whole process name to check via pgrep -x (optional)
 #   TUMULT_PATTERN   - Process pattern to check via pgrep -f (optional)
 set -eu
 
@@ -33,7 +33,7 @@ if [ -n "${TUMULT_PID}" ]; then
         echo "false"
     fi
 elif [ -n "${TUMULT_NAME}" ]; then
-    if pgrep -- "${TUMULT_NAME}" >/dev/null 2>&1; then
+    if pgrep -x -- "$(literal_process_name "${TUMULT_NAME}")" >/dev/null 2>&1; then
         echo "true"
     else
         echo "false"
