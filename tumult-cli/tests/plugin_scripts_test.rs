@@ -1819,10 +1819,11 @@ fn a_markers_lost_check_through_tumult_reads_the_seconds_a_restore_lost() {
     std::fs::write(lab.path("ledger"), "100\n103.25\n105.5\n").unwrap();
     let stubs = Stubs::new();
     stubs.tool("bin/psql", &markers_psql("t", "103.25"));
+    // The other programs come from the system path, as outside a test.
     let path = format!(
         "{}:{}",
         stubs.path("bin").display(),
-        std::env::var("PATH").unwrap_or_default()
+        tumult_plugin::programs::SYSTEM_PATH
     );
 
     let output = lab
