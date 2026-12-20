@@ -47,6 +47,13 @@ pub(super) fn gameday_create(
 pub(super) fn gameday_run(handler: &TumultHandler, params: &CallToolRequestParams) -> Dispatched {
     let args: GameDayRunTool = parse_args(params)?;
     let path = handler.resolve_path(&args.gameday_path)?;
+    // The journal of the day is written beside it.
+    handler.refuse_a_kept_place(
+        "gameday_path",
+        &format!("the journal of {}", args.gameday_path),
+        &std::path::Path::new(&path).with_extension("journal.toon"),
+        tumult_core::tool_policy::Written::File,
+    )?;
     let slo_paths = handler.resolve_paths(args.slo_paths.as_deref().unwrap_or_default())?;
     // A campaign runs its experiments sequentially under one enactment slot
     // (see run_experiment); refuse while another enactment is in flight.

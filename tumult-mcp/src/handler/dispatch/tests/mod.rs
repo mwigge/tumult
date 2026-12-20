@@ -12,6 +12,7 @@ mod overwrites;
 mod resource_links;
 mod store_reads;
 mod tool_policy;
+mod written_paths;
 
 use crate::handler::test_support::{
     meta_with_authorization, stub_runtime, stub_runtime_with_bearer,

@@ -8,6 +8,7 @@ use rmcp::model::{
 use rmcp::ErrorData;
 
 use crate::tools;
+use tumult_core::tool_policy::Written;
 
 use super::output_schema::output_schema_for;
 use super::schema::{
@@ -163,17 +164,44 @@ fn validate_page(limit: u64, offset: u64) -> std::result::Result<(usize, usize),
 
 impl TumultHandler {
     /// Validate and resolve a user-supplied *output* path against the
-    /// workspace root. Unlike `resolve_path`, the leaf file may not exist
-    /// yet — only the parent directory is canonicalized and containment
-    /// checked (see `tools::safe_resolve_output_path`). The files of the
-    /// configured lake are refused: a lake may be in the workspace, and no
-    /// tool writes another file there.
+    /// workspace root, for one file the tool writes. See
+    /// [`Self::resolve_written`].
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::resolve_written`].
+    fn resolve_output_path(&self, user_path: &str) -> std::result::Result<String, CallToolError> {
+        self.resolve_written(user_path, Written::File)
+    }
+
+    /// Validate and resolve a user-supplied folder in which the tool writes
+    /// files. See [`Self::resolve_written`].
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::resolve_written`].
+    fn resolve_output_folder(&self, user_path: &str) -> std::result::Result<String, CallToolError> {
+        self.resolve_written(user_path, Written::FilesIn)
+    }
+
+    /// The one way a path a call names becomes a path the server writes.
+    /// Unlike `resolve_path`, the leaf may not exist yet: only the parent
+    /// directory is canonicalized and containment checked (see
+    /// `tools::safe_resolve_output_path`). The files of the configured lake
+    /// are refused: a lake may be in the workspace, and no tool writes
+    /// another file there. So is a path the tool policy keeps from writes
+    /// (see [`Self::refuse_a_kept_place`]).
     ///
     /// # Errors
     ///
     /// Returns `CallToolError` if the path escapes the workspace root, is
-    /// one of the lake, or contains non-UTF-8 characters once resolved.
-    fn resolve_output_path(&self, user_path: &str) -> std::result::Result<String, CallToolError> {
+    /// one of the lake, is kept from writes, or contains non-UTF-8
+    /// characters once resolved.
+    fn resolve_written(
+        &self,
+        user_path: &str,
+        written: Written,
+    ) -> std::result::Result<String, CallToolError> {
         let resolved = tools::safe_resolve_output_path(&self.workspace_root, user_path)
             .map_err(|e| CallToolError::invalid_arguments("path", Some(e.to_string())))?;
         let lake = super::schema::default_store_path();
@@ -186,6 +214,7 @@ impl TumultHandler {
                 )),
             ));
         }
+        self.refuse_a_kept_place("path", user_path, &resolved, written)?;
         resolved
             .to_str()
             .map(std::string::ToString::to_string)
@@ -198,6 +227,41 @@ impl TumultHandler {
                     )),
                 )
             })
+    }
+
+    /// Refuse a write at `resolved`, which a call named as `user_path` in
+    /// its argument `argument`, when the tool policy of the server keeps it
+    /// from writes: a folder of load scripts, a secret folder, a plugin
+    /// folder, a folder of the `PATH` of the steps, a folder of a run, or a
+    /// file or folder of Tumult itself (see
+    /// `tumult_core::tool_policy::ToolPolicy::may_write`). When the policy
+    /// can not be read, nothing is written. The refusal names the path as
+    /// the call wrote it, and no folder of the host.
+    ///
+    /// # Errors
+    ///
+    /// Returns `CallToolError` when the server does not write there.
+    pub(super) fn refuse_a_kept_place(
+        &self,
+        argument: &str,
+        user_path: &str,
+        resolved: &std::path::Path,
+        written: Written,
+    ) -> std::result::Result<(), CallToolError> {
+        let refused = |why: &str| {
+            Err(CallToolError::invalid_arguments(
+                argument,
+                Some(format!("{user_path} is refused: {why}")),
+            ))
+        };
+        match self.tool_policy() {
+            Ok(policy) if policy.may_write(resolved, written) => Ok(()),
+            Ok(_) => refused(tumult_core::tool_policy::WRITE_RULE),
+            Err(_) => refused(&format!(
+                "{}; nothing is written",
+                tumult_exec::POLICY_NOT_TAKEN
+            )),
+        }
     }
 
     /// Shed floods cheaply, before authentication or dispatch work: one
@@ -277,6 +341,7 @@ impl TumultHandler {
                     "{e}; a store_path is the configured lake or a store in the workspace"
                 ))
             })?;
+        self.refuse_a_kept_place("store_path", requested, &resolved, Written::File)?;
         resolved
             .to_str()
             .map(std::string::ToString::to_string)
