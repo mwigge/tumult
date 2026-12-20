@@ -53,7 +53,10 @@ method[1]:
 
 Each argument reaches the script as an environment variable:
 `container_id` becomes `TUMULT_CONTAINER_ID`. Numbers and `true` or
-`false` arrive as text. `timeout_s` ends a script that runs too long. A
+`false` arrive as text. Each count, time, size and rate of a bundled
+plugin has a lowest and a highest value, and a percentage runs from 0 to
+100. A value outside them is refused before the run. `timeout_s` ends a
+script that runs too long. A
 native step names `plugin`, `function` and `arguments` the same way, with
 `type: native`; its arguments stay JSON values.
 

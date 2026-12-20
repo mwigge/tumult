@@ -32,6 +32,7 @@ actions[4]:
         type: integer
         default: "5000"
         min: 0
+        max: 3600000
         description: "Pause duration in milliseconds"
       - name: redis_auth
         type: text
@@ -56,6 +57,7 @@ actions[4]:
         type: integer
         default: "5"
         min: 0
+        max: 3600
         description: "Sleep duration in seconds"
       - name: redis_auth
         type: text

@@ -12,6 +12,8 @@ actions[7]:
       - name: skew_seconds
         type: integer
         default: "3600"
+        min: -315360000
+        max: 315360000
         description: "Offset in seconds; may be negative"
       - name: target
         type: text
@@ -26,11 +28,13 @@ actions[7]:
         type: integer
         default: "5"
         min: 0
+        max: 31536000
         description: "cert lifetime in seconds"
       - name: skew_seconds
         type: integer
         default: "8640000"
         min: 0
+        max: 315360000
         description: "how far to advance the clock"
   - name: token-ttl
     script: actions/token-ttl.sh
@@ -41,6 +45,7 @@ actions[7]:
         type: integer
         default: "3600"
         min: 0
+        max: 315360000
         description: "how far to advance the validator's clock"
       - name: token_secret
         type: text
@@ -50,6 +55,7 @@ actions[7]:
         type: integer
         default: "2"
         min: 0
+        max: 31536000
         description: "token lifetime in seconds"
   - name: entropy-drain
     script: actions/entropy-drain.sh
@@ -60,11 +66,13 @@ actions[7]:
         type: integer
         default: "60"
         min: 0
+        max: 3600
         description: "seconds each worker runs before self-exit"
       - name: drain_workers
         type: integer
         default: "4"
         min: 0
+        max: 64
         description: "number of reader workers"
   - name: rng-pressure
     script: actions/rng-pressure.sh
@@ -75,11 +83,13 @@ actions[7]:
         type: integer
         default: "60"
         min: 0
+        max: 3600
         description: "seconds each worker runs before self-exit"
       - name: rng_workers
         type: integer
         default: "4"
         min: 0
+        max: 64
         description: "number of workers"
   - name: stop-entropy-drain
     script: actions/stop-entropy-drain.sh
@@ -109,6 +119,7 @@ probes[3]:
         type: integer
         default: "33554432"
         min: 0
+        max: 1073741824
         description: "bytes of randomness to generate"
   - name: clock-offset
     script: probes/clock-offset.sh

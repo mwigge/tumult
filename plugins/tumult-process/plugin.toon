@@ -26,6 +26,7 @@ actions[3]:
       - name: pid
         type: integer
         min: 2
+        max: 4194304
         description: "Process ID to kill (optional, preferred)"
       - name: signal
         type: text
@@ -54,6 +55,7 @@ actions[3]:
       - name: pid
         type: integer
         min: 2
+        max: 4194304
         description: "Process ID to suspend (optional, preferred)"
   - name: resume-process
     script: actions/resume-process.sh
@@ -77,6 +79,7 @@ actions[3]:
       - name: pid
         type: integer
         min: 2
+        max: 4194304
         description: "Process ID to resume (optional, preferred)"
 
 probes[2]:
@@ -96,6 +99,7 @@ probes[2]:
       - name: pid
         type: integer
         min: 0
+        max: 4194304
         description: "Process ID to check (optional, preferred)"
   - name: process-resources
     script: probes/process-resources.sh
@@ -113,4 +117,5 @@ probes[2]:
       - name: pid
         type: integer
         min: 0
+        max: 4194304
         description: "Process ID to check (optional, preferred)"

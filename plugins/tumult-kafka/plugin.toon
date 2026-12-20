@@ -37,6 +37,7 @@ actions[4]:
         type: integer
         default: "9092"
         min: 0
+        max: 65535
         description: "Kafka port"
   - name: partition-broker-rollback
     script: actions/partition-broker-rollback.sh
@@ -57,6 +58,7 @@ actions[4]:
         type: integer
         default: "9092"
         min: 0
+        max: 65535
         description: "Kafka port"
   - name: add-broker-latency
     script: actions/add-broker-latency.sh
@@ -67,6 +69,7 @@ actions[4]:
         type: number
         default: "100"
         min: 0
+        max: 60000
         description: "Latency in milliseconds"
       - name: interface
         type: text
@@ -77,11 +80,13 @@ actions[4]:
         type: number
         default: "10"
         min: 0
+        max: 60000
         description: "Jitter in milliseconds"
       - name: kafka_port
         type: integer
         default: "9092"
         min: 0
+        max: 65535
         description: "Kafka port to target"
 
 probes[3]:

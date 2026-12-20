@@ -43,6 +43,7 @@ actions[6]:
         type: integer
         default: "10"
         min: 0
+        max: 3600
         description: "Grace period in seconds"
   - name: pause-container
     script: actions/pause-container.sh
@@ -88,11 +89,13 @@ actions[6]:
         type: integer
         default: "100000"
         min: 0
+        max: 1000000
         description: "CPU period in microseconds"
       - name: cpu_quota
         type: integer
         default: "50000"
         min: 0
+        max: 100000000
         description: "CPU quota in microseconds per period"
       - name: runtime
         type: choice
@@ -112,7 +115,7 @@ actions[6]:
       - name: memory_limit
         type: text
         default: "128m"
-        pattern: "[0-9]+[bkmgBKMG]?"
+        pattern: "(?:[0-9]{1,11}[bB]?|[0-9]{1,8}[kK]|[0-9]{1,5}[mM]|[0-9]{1,2}[gG])"
         description: "Memory limit"
       - name: runtime
         type: choice

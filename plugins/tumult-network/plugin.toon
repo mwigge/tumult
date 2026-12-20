@@ -13,6 +13,7 @@ actions[11]:
         type: number
         default: "100"
         min: 0
+        max: 60000
         description: "Latency in milliseconds"
       - name: interface
         type: text
@@ -23,6 +24,7 @@ actions[11]:
         type: number
         default: "10"
         min: 0
+        max: 60000
         description: "Jitter in milliseconds"
       - name: target_ip
         type: text
@@ -37,6 +39,7 @@ actions[11]:
         type: number
         default: "25"
         min: 0
+        max: 100
         description: "Loss correlation percentage"
       - name: interface
         type: text
@@ -47,6 +50,7 @@ actions[11]:
         type: number
         default: "10"
         min: 0
+        max: 100
         description: "Packet loss percentage"
   - name: add-corruption
     script: actions/add-corruption.sh
@@ -57,6 +61,7 @@ actions[11]:
         type: number
         default: "5"
         min: 0
+        max: 100
         description: "Corruption percentage"
       - name: interface
         type: text
@@ -97,11 +102,13 @@ actions[11]:
         type: number
         default: "500"
         min: 0
+        max: 60000
         description: "Latency to add in milliseconds"
       - name: dns_jitter_ms
         type: number
         default: "50"
         min: 0
+        max: 60000
         description: "Jitter in milliseconds"
       - name: interface
         type: text
@@ -172,6 +179,7 @@ probes[3]:
         type: integer
         default: "3"
         min: 1
+        max: 100
         description: "Number of pings"
       - name: target_host
         type: text

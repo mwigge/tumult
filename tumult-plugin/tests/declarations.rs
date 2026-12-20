@@ -551,3 +551,87 @@ fn a_pumba_action_takes_a_container_pattern_of_plain_signs() {
         }
     }
 }
+
+/// The longest a step may run, in seconds: the longest timeout of a
+/// script step and the longest hold.
+const LONGEST_STEP_S: i64 = 3600;
+
+/// How many of the unit of the argument `name` make a second, when it is
+/// the time a step takes: in seconds, or in milliseconds as its name or its
+/// description says.
+fn time_unit(name: &str, description: &str) -> Option<i64> {
+    if name.ends_with("_ms") || description.contains("milliseconds") {
+        return Some(1000);
+    }
+    let seconds =
+        ["timeout", "duration", "interval"].contains(&name) || name.ends_with("_duration");
+    seconds.then_some(1)
+}
+
+/// The longest a size of a bundled manifest may be, in its own unit.
+#[test]
+fn every_size_of_a_bundled_manifest_is_bounded() {
+    let mut unbounded = Vec::new();
+    for (plugin, manifest) in manifests() {
+        for (function, _, arguments) in functions(&manifest) {
+            for argument in arguments {
+                let name = argument["name"].as_str().unwrap();
+                let text = argument["type"].as_str() == Some("text");
+                if !text || !(name.ends_with("bytes") || name == "memory_limit" || name == "rate") {
+                    continue;
+                }
+                let pattern = argument["pattern"].as_str().unwrap_or_default();
+                let whole = regex_lite::Regex::new(&format!("^(?:{pattern})$")).unwrap();
+                for too_big in [
+                    "100g",
+                    "100000000m",
+                    "101%",
+                    "1000000000000",
+                    "100gbit",
+                    "1tbit",
+                ] {
+                    if pattern.is_empty() || whole.is_match(too_big) {
+                        unbounded.push(format!("{plugin}/{function} {name} takes {too_big}"));
+                    }
+                }
+            }
+        }
+    }
+    assert_eq!(unbounded, Vec::<String>::new());
+}
+
+#[test]
+fn every_number_of_a_bundled_manifest_has_both_bounds() {
+    let mut unbounded = Vec::new();
+    for (plugin, manifest) in manifests() {
+        for (function, _, arguments) in functions(&manifest) {
+            for argument in arguments {
+                let kind = argument["type"].as_str().unwrap_or_default();
+                if !["integer", "number", "duration"].contains(&kind) {
+                    continue;
+                }
+                let name = argument["name"].as_str().unwrap().to_string();
+                let (min, max) = (argument["min"].as_i64(), argument["max"].as_i64());
+                let place = format!("{plugin}/{function} {name}");
+                let Some((min, max)) = min.zip(max) else {
+                    unbounded.push(format!("{place}: no min or no max"));
+                    continue;
+                };
+                let percent = name.ends_with("_pct")
+                    || ["correlation", "load", "cpu_load"].contains(&name.as_str());
+                if percent && (min < 0 || max > 100) {
+                    unbounded.push(format!("{place}: a percentage runs 0 to 100"));
+                }
+                let description = argument["description"].as_str().unwrap_or_default();
+                if let Some(unit) =
+                    time_unit(&name, description).or(Some(1).filter(|_| kind == "duration"))
+                {
+                    if max > LONGEST_STEP_S * unit {
+                        unbounded.push(format!("{place}: longer than a step may run"));
+                    }
+                }
+            }
+        }
+    }
+    assert_eq!(unbounded, Vec::<String>::new());
+}

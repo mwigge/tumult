@@ -280,3 +280,43 @@ fn each_kind_has_the_words_a_listing_shows() {
         ]
     );
 }
+
+#[test]
+fn a_minus_before_zero_is_no_number_at_a_bound_of_zero() {
+    let mut count = argument("count", ArgumentType::Integer);
+    count.min = Some(0);
+    let mut share = argument("share", ArgumentType::Number);
+    share.min = Some(0);
+    for (declaration, text) in [
+        (&count, "-0"),
+        (&count, "-00"),
+        (&share, "-0"),
+        (&share, "-0.0"),
+    ] {
+        assert_eq!(
+            value(declaration, text),
+            Err(format!("it must be at least 0, got {text}")),
+            "{text}"
+        );
+    }
+    assert_eq!(value(&count, "0"), Ok(()));
+    assert_eq!(value(&share, "0.0"), Ok(()));
+}
+
+#[test]
+fn a_duration_holds_its_bounds_in_seconds() {
+    let mut duration = argument("duration", ArgumentType::Duration);
+    duration.min = Some(1);
+    duration.max = Some(3600);
+    for good in ["1", "30s", "1h", "59m60s", "1000ms"] {
+        assert_eq!(value(&duration, good), Ok(()), "{good}");
+    }
+    assert_eq!(
+        value(&duration, "1h1s"),
+        Err("it must be at most 3600, got 1h1s".into())
+    );
+    assert_eq!(
+        value(&duration, "500ms"),
+        Err("it must be at least 1, got 500ms".into())
+    );
+}

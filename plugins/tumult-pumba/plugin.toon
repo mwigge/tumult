@@ -18,16 +18,19 @@ actions[10]:
         type: number
         default: "20"
         min: 0
+        max: 100
         description: "correlation percentage 0-100"
       - name: delay_ms
         type: number
         default: "100"
         min: 0
+        max: 60000
         description: "latency to add in milliseconds"
       - name: duration
         type: integer
         default: "30"
         min: 0
+        max: 3600
         description: "chaos duration in seconds"
       - name: interface
         type: text
@@ -38,6 +41,7 @@ actions[10]:
         type: number
         default: "10"
         min: 0
+        max: 60000
         description: "jitter in milliseconds"
       - name: target_ip
         type: text
@@ -57,10 +61,13 @@ actions[10]:
         type: number
         default: "25"
         min: 0
+        max: 100
         description: "correlation percentage 0-100"
       - name: duration
         type: duration
         default: "30s"
+        min: 0
+        max: 3600
         description: "chaos duration e.g. \"30s\", \"5m\""
       - name: interface
         type: text
@@ -71,6 +78,7 @@ actions[10]:
         type: number
         default: "10"
         min: 0
+        max: 100
         description: "packet loss percentage 0-100"
       - name: target_ip
         type: text
@@ -90,15 +98,19 @@ actions[10]:
         type: number
         default: "0"
         min: 0
+        max: 100
         description: "correlation percentage 0-100"
       - name: duplicate_pct
         type: number
         default: "5"
         min: 0
+        max: 100
         description: "duplication percentage 0-100"
       - name: duration
         type: duration
         default: "30s"
+        min: 0
+        max: 3600
         description: "chaos duration"
       - name: interface
         type: text
@@ -119,10 +131,13 @@ actions[10]:
         type: number
         default: "5"
         min: 0
+        max: 100
         description: "corruption percentage 0-100"
       - name: duration
         type: duration
         default: "30s"
+        min: 0
+        max: 3600
         description: "chaos duration"
       - name: interface
         type: text
@@ -142,6 +157,8 @@ actions[10]:
       - name: duration
         type: duration
         default: "30s"
+        min: 0
+        max: 3600
         description: "chaos duration"
       - name: interface
         type: text
@@ -151,7 +168,7 @@ actions[10]:
       - name: rate
         type: text
         default: "100kbit"
-        pattern: "[0-9a-zA-Z.]+"
+        pattern: "[0-9]{1,6}[km]?(?:bit|bps)|[0-9]{1,2}g(?:bit|bps)"
         description: "bandwidth limit e.g. \"100kbit\", \"1mbit\""
   - name: iptables-loss
     script: actions/iptables-loss.sh
@@ -166,11 +183,14 @@ actions[10]:
       - name: duration
         type: duration
         default: "30s"
+        min: 0
+        max: 3600
         description: "chaos duration"
       - name: loss_pct
         type: number
         default: "10"
         min: 0
+        max: 100
         description: "drop probability percentage 0-100"
   - name: kill-container
     script: actions/kill-container.sh
@@ -184,6 +204,8 @@ actions[10]:
         description: "target container name or regex (required)"
       - name: interval
         type: duration
+        min: 0
+        max: 3600
         description: "repeat interval e.g. \"10s\""
       - name: random
         type: boolean
@@ -207,6 +229,8 @@ actions[10]:
       - name: duration
         type: duration
         default: "10s"
+        min: 0
+        max: 3600
         description: "pause duration e.g. \"10s\", \"1m\""
   - name: stop-container
     script: actions/stop-container.sh
@@ -221,6 +245,8 @@ actions[10]:
       - name: duration
         type: duration
         default: "30s"
+        min: 0
+        max: 3600
         description: "stop duration before restart e.g. \"30s\""
       - name: restart
         type: boolean
@@ -240,20 +266,25 @@ actions[10]:
         type: integer
         default: "1"
         min: 0
+        max: 64
         description: "number of CPU stress workers"
       - name: duration
         type: duration
         default: "30s"
+        min: 0
+        max: 3600
         description: "stress duration"
       - name: io_workers
         type: integer
         default: "1"
         min: 0
+        max: 64
         description: "number of IO stress workers"
       - name: mem_workers
         type: integer
         default: "1"
         min: 0
+        max: 64
         description: "number of memory stress workers"
       - name: stress_type
         type: choice
@@ -286,6 +317,7 @@ probes[3]:
         type: integer
         default: "3"
         min: 0
+        max: 100
         description: "number of pings"
       - name: ping_host
         type: text

@@ -37,6 +37,7 @@ actions[10]:
         type: integer
         default: "10"
         min: 0
+        max: 3600
       - name: pg_database
         type: text
         required: true
@@ -69,6 +70,7 @@ actions[10]:
         type: number
         default: "100"
         min: 0
+        max: 60000
       - name: pg_database
         type: text
         required: true
@@ -97,10 +99,12 @@ actions[10]:
         type: integer
         default: "50"
         min: 0
+        max: 10000
       - name: duration
         type: integer
         default: "30"
         min: 0
+        max: 3600
       - name: pg_database
         type: text
         required: true
@@ -229,6 +233,7 @@ actions[10]:
         type: integer
         default: "10"
         min: 0
+        max: 3600
         description: "Seconds a fast shutdown may take"
   - name: start-primary
     script: actions/start-primary.sh
@@ -275,6 +280,7 @@ actions[10]:
         type: integer
         default: "60"
         min: 0
+        max: 3600
         description: "Seconds to wait for the promotion"
   - name: write-markers
     script: actions/write-markers.sh
@@ -285,11 +291,13 @@ actions[10]:
         type: integer
         default: "10"
         min: 0
+        max: 3600
         description: "Seconds to write for"
       - name: interval_ms
         type: integer
         default: "1000"
         min: 0
+        max: 3600000
         description: "Milliseconds between two markers"
       - name: ledger_path
         type: path
@@ -299,6 +307,7 @@ actions[10]:
         type: integer
         default: "0"
         min: 0
+        max: 1000000
         description: "Markers to write, 0 for no limit"
       - name: pg_database
         type: text

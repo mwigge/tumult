@@ -126,9 +126,10 @@ pub fn check_value(declaration: &ScriptArgument, value: &str) -> Result<(), Stri
             }
         }
         ArgumentType::Duration => {
-            if !is_duration(value) {
-                return Err("it must be a duration such as 30, 30s, 5m or 1h30m".to_string());
-            }
+            let seconds = duration_seconds(value).ok_or_else(|| {
+                "it must be a duration such as 30, 30s, 5m or 1h30m".to_string()
+            })?;
+            in_range(declaration, seconds, value)?;
         }
         ArgumentType::Choice => {
             if !declaration.values.iter().any(|choice| choice == value) {
@@ -158,34 +159,50 @@ fn is_decimal(value: &str) -> bool {
     is_whole(whole) && is_whole(fraction) && !whole.starts_with('-')
 }
 
-/// Whether `value` reads as a duration: numbers, each with an optional
-/// fraction and unit, as `30`, `30s`, `1.5s`, `500ms` or `1h30m`.
-fn is_duration(value: &str) -> bool {
+/// The seconds of `value` when it reads as a duration: numbers, each with
+/// an optional fraction and unit, as `30`, `30s`, `1.5s`, `500ms` or
+/// `1h30m`. A number without a unit is seconds.
+fn duration_seconds(value: &str) -> Option<f64> {
+    const UNITS: [(&str, f64); 6] = [
+        ("ns", 1e-9),
+        ("us", 1e-6),
+        ("ms", 1e-3),
+        ("s", 1.0),
+        ("m", 60.0),
+        ("h", 3600.0),
+    ];
+    if value.is_empty() {
+        return None;
+    }
     let mut rest = value;
+    let mut seconds = 0.0;
     while !rest.is_empty() {
         let digits = rest
             .bytes()
             .take_while(|b| b.is_ascii_digit() || *b == b'.')
             .count();
-        if !is_decimal(&rest[..digits]) {
-            return false;
+        let number = &rest[..digits];
+        if !is_decimal(number) {
+            return None;
         }
+        let amount = number.parse::<f64>().ok()?;
         rest = &rest[digits..];
-        let unit = ["ns", "us", "ms", "s", "m", "h"]
-            .into_iter()
-            .find(|unit| rest.starts_with(unit));
-        match unit {
-            Some(unit) => rest = &rest[unit.len()..],
-            None => return rest.is_empty(),
-        }
+        let Some((unit, factor)) = UNITS.into_iter().find(|(unit, _)| rest.starts_with(unit))
+        else {
+            return rest.is_empty().then_some(seconds + amount);
+        };
+        seconds += amount * factor;
+        rest = &rest[unit.len()..];
     }
-    true
+    Some(seconds)
 }
 
 /// Whether `number` is inside the range of `declaration`.
 #[allow(clippy::cast_precision_loss)]
 fn in_range(declaration: &ScriptArgument, number: f64, value: &str) -> Result<(), String> {
-    if let Some(min) = declaration.min.filter(|min| number < *min as f64) {
+    // A `-` before a zero is no number at a bound of zero or more.
+    let below = |min: i64| number < min as f64 || (value.starts_with('-') && min >= 0);
+    if let Some(min) = declaration.min.filter(|min| below(*min)) {
         return Err(format!("it must be at least {min}, got {value}"));
     }
     if let Some(max) = declaration.max.filter(|max| number > *max as f64) {

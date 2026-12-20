@@ -13,16 +13,19 @@ actions[4]:
         type: integer
         default: "100"
         min: 0
+        max: 100
         description: "CPU load percentage 0-100"
       - name: timeout
         type: integer
         default: "30"
         min: 0
+        max: 3600
         description: "Duration in seconds"
       - name: workers
         type: integer
         default: "0"
         min: 0
+        max: 64
         description: "Number of CPU workers"
   - name: memory-stress
     script: actions/memory-stress.sh
@@ -32,17 +35,19 @@ actions[4]:
       - name: bytes
         type: text
         default: "256m"
-        pattern: "[0-9]+[bkmgBKMG%]?"
+        pattern: "(?:[0-9]{1,11}[bB]?|[0-9]{1,8}[kK]|[0-9]{1,5}[mM]|[0-9]{1,2}[gG])|(?:100|[1-9]?[0-9])%"
         description: "Memory per worker"
       - name: timeout
         type: integer
         default: "30"
         min: 0
+        max: 3600
         description: "Duration in seconds"
       - name: workers
         type: integer
         default: "1"
         min: 0
+        max: 64
         description: "Number of memory workers"
   - name: io-stress
     script: actions/io-stress.sh
@@ -52,17 +57,19 @@ actions[4]:
       - name: hdd_bytes
         type: text
         default: "1g"
-        pattern: "[0-9]+[bkmgBKMG%]?"
+        pattern: "(?:[0-9]{1,11}[bB]?|[0-9]{1,8}[kK]|[0-9]{1,5}[mM]|[0-9]{1,2}[gG])|(?:100|[1-9]?[0-9])%"
         description: "Bytes per write operation"
       - name: timeout
         type: integer
         default: "30"
         min: 0
+        max: 3600
         description: "Duration in seconds"
       - name: workers
         type: integer
         default: "1"
         min: 0
+        max: 64
         description: "Number of IO workers"
   - name: combined-stress
     script: actions/combined-stress.sh
@@ -79,26 +86,30 @@ actions[4]:
         type: integer
         default: "2"
         min: 0
+        max: 64
         description: "CPU workers"
       - name: hdd_workers
         type: integer
         default: "1"
         min: 0
+        max: 64
         description: "IO workers"
       - name: timeout
         type: integer
         default: "30"
         min: 0
+        max: 3600
         description: "Duration in seconds"
       - name: vm_bytes
         type: text
         default: "256m"
-        pattern: "[0-9]+[bkmgBKMG%]?"
+        pattern: "(?:[0-9]{1,11}[bB]?|[0-9]{1,8}[kK]|[0-9]{1,5}[mM]|[0-9]{1,2}[gG])|(?:100|[1-9]?[0-9])%"
         description: "Memory per worker"
       - name: vm_workers
         type: integer
         default: "1"
         min: 0
+        max: 64
         description: "Memory workers"
 
 probes[3]:
