@@ -39,6 +39,12 @@ regulatory:
       evidence: The load of the run, with the p95 and the error rate of each window
   scenarios[1]: third_party_failure
 
+secrets:
+  lab:
+    control_token:
+      type: env
+      key: LAB_CONTROL_TOKEN
+
 steady_state_hypothesis:
   title: Checkouts work
   probes[1]:
@@ -65,10 +71,17 @@ method[6]:
   - name: slow-payments
     activity_type: action
     provider:
-      type: process
-      path: ${python}
-      arguments[4]: ${helper}, slow-payments, ${payment}, "15"
-      timeout_s: 10.0
+      type: native
+      plugin: tumult-http
+      function: send
+      arguments:
+        url: "${payment}/fault"
+        headers:
+          authorization: "Bearer ${secrets.lab.control_token}"
+        json:
+          fault: latency
+          duration_s: 15
+        timeout_s: 3
   - name: hold-while-payments-are-slow
     activity_type: probe
     provider:
@@ -80,10 +93,17 @@ method[6]:
   - name: keep-payments-slow
     activity_type: action
     provider:
-      type: process
-      path: ${python}
-      arguments[4]: ${helper}, slow-payments, ${payment}, "15"
-      timeout_s: 10.0
+      type: native
+      plugin: tumult-http
+      function: send
+      arguments:
+        url: "${payment}/fault"
+        headers:
+          authorization: "Bearer ${secrets.lab.control_token}"
+        json:
+          fault: latency
+          duration_s: 15
+        timeout_s: 3
   - name: hold-for-the-load
     activity_type: probe
     provider:
@@ -95,16 +115,24 @@ method[6]:
   - name: how-the-shop-paid
     activity_type: probe
     provider:
-      type: process
-      path: ${python}
-      arguments[3]: ${helper}, paid, ${shop}
-      timeout_s: 10.0
+      type: native
+      plugin: tumult-http
+      function: check
+      arguments:
+        url: "${shop}/health"
+        body_regex: "\"payment\":\\s*\\{"
+        timeout_s: 3
 
 rollbacks[1]:
   - name: end-the-slow-payments
     activity_type: action
     provider:
-      type: process
-      path: ${python}
-      arguments[3]: ${helper}, payment-reset, ${payment}
-      timeout_s: 10.0
+      type: native
+      plugin: tumult-http
+      function: send
+      arguments:
+        url: "${payment}/reset"
+        headers:
+          authorization: "Bearer ${secrets.lab.control_token}"
+        json:
+        timeout_s: 3

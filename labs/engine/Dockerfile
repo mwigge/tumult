@@ -68,13 +68,25 @@ COPY labs/labs.json /app/labs.json
 # The tool policy of the labs (docker/policies/labs.toon) as the system
 # policy, owned by root as Tumult wants of a policy file. The labs run
 # tumult on the CLI, where a plain request needs no entry; the list says
-# which hosts the lessons call, so a run on a service takes them too.
-# While this file is there the CLI does not read ~/.tumult/tools.toon, and
-# the tumult tools allow commands refuse to write it.
+# which hosts the lessons call, so a run on a service takes them too. A
+# step that sends the control token of the lab goes only to a listed host,
+# on the CLI too. While this file is there the CLI does not read
+# ~/.tumult/tools.toon, and the tumult tools allow commands refuse to
+# write it. The file also lists the one process step the labs keep (the
+# DR lab drops the orders database with psql), passes PGPASSWORD to the
+# steps, and puts the PostgreSQL 16 client first on their path.
 # shop:5000: baseline, fault, regression, saturation, slo, soak, tail of
 #   the performance lab; budget-heavy, budget-small, gameday-fallback,
 #   gameday-payday, payday-failover, slow-third-party, timeout-and-fallback
 #   of the resilience lab
+# chaos-target:5000: budget-heavy, gameday-fallback, slow-third-party,
+#   timeout-and-fallback of the resilience lab (the payment provider)
+# dr-orders:8080: backup-restore, failover, missed-target, rto-rpo,
+#   switchover of the DR lab; gameday-payday, payday-failover of the
+#   resilience lab
+# lab-pg-primary:8008: failover, switchover of the DR lab; gameday-payday,
+#   payday-failover of the resilience lab
+# lab-pg-standby:8008: failover of the DR lab
 COPY docker/policies/labs.toon /etc/tumult/tools.toon
 
 USER 10001:10001

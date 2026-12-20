@@ -376,13 +376,14 @@ def test_the_method_backs_up_loses_and_restores_in_that_order(experiment):
         ("back-up-the-database", "backup"),
         ("write-after-the-backup", "write-markers"),
         ("lose-the-database", "psql"),
-        ("orders-app-lost-the-database", "${python}"),
+        ("orders-app-lost-the-database", "wait_until"),
         ("restore-the-backup", "restore"),
     ]
     lose = experiment["method"][3]["provider"]["arguments"]
     assert lose[-1] == "DROP DATABASE orders WITH (FORCE)"
     wait = experiment["method"][4]
-    assert wait["provider"]["arguments"][1:3] == ["wait-down", "${orders}"]
+    assert wait["provider"]["arguments"]["url"] == "${orders}/health"
+    assert wait["provider"]["arguments"]["expect_status"] == 503
     # The outage lasts long enough for the probes to see it.
     assert wait["pause_after_s"] >= 1
     backup = experiment["method"][1]["provider"]["arguments"]["backup_path"]
@@ -391,15 +392,12 @@ def test_the_method_backs_up_loses_and_restores_in_that_order(experiment):
 
 
 @pytest.mark.parametrize("lesson_id", LESSON_IDS)
-def test_the_rollback_restores_a_database_a_stopped_run_lost(experiments, lesson_id):
-    [rollback] = experiments[lesson_id]["rollbacks"]
-    assert rollback["provider"]["arguments"] == [
-        "${helper}",
-        "restore-if-lost",
-        "lab-pg-primary",
-        "orders",
-        "${backup}",
-    ]
+def test_a_lesson_that_loses_the_database_leaves_the_restore_of_a_stopped_run_to_the_lab(
+    experiments, lesson_id
+):
+    # The lab restores a lost database after each run that did not complete
+    # (DrLab._repair), so the experiment runs only the tools Tumult provides.
+    assert experiments[lesson_id]["rollbacks"] == []
 
 
 def test_the_rpo_is_read_back_from_the_markers_the_lesson_wrote(experiment):
@@ -429,15 +427,21 @@ def test_no_password_or_control_token_is_in_the_experiment_or_its_journal(
     text = manifest.lesson(lesson_id).experiment_file.read_text()
     assert "password" not in text.lower()
     assert "PGPASSWORD" not in text
-    assert "token" not in text.lower()
-    assert "LAB_CONTROL" not in text
     assert "8008" not in text
+    # Tumult reads the control token from the environment of the run and
+    # puts it in the header of a request to the pair alone.
+    experiment = journal_reader.read_toon(text)
+    named = {"lab": {"control_token": {"type": "env", "key": "LAB_CONTROL_TOKEN"}}}
+    assert experiment.get("secrets", named) == named
+    rest = text.replace("${secrets.lab.control_token}", "")
+    rest = rest.replace("control_token:", "").replace("LAB_CONTROL_TOKEN", "")
+    assert "token" not in rest.lower()
 
 
 @pytest.mark.parametrize("lesson_id", LESSON_IDS)
 def test_the_experiment_names_only_the_values_the_lab_fills_in(manifest, lesson_id):
     text = manifest.lesson(lesson_id).experiment_file.read_text()
-    assert set(re.findall(r"\$\{(\w+)\}", text)) == set(PLACEHOLDERS)
+    assert set(re.findall(r"\$\{(\w+)\}", text)) == {"orders", "ledger", "backup"}
 
 
 @pytest.mark.parametrize("lesson_id", LESSON_IDS)
@@ -543,7 +547,7 @@ def test_lesson_2_sets_its_own_targets_and_waits_before_the_restore(experiments)
         ("back-up-the-database", "backup"),
         ("write-after-the-backup", "write-markers"),
         ("lose-the-database", "psql"),
-        ("orders-app-lost-the-database", "${python}"),
+        ("orders-app-lost-the-database", "wait_until"),
         ("notice-the-loss", "hold"),
         ("restore-the-backup", "restore"),
     ]
@@ -686,36 +690,40 @@ def test_the_switchover_stops_the_primary_as_planned_then_promotes_the_standby(
     four = experiments["switchover"]
     assert method_of(four) == [
         ("write-before-the-switchover", "write-markers"),
-        ("stop-the-primary", "${python}"),
-        ("orders-app-lost-the-primary", "${python}"),
+        ("stop-the-primary", "send"),
+        ("orders-app-lost-the-primary", "wait_until"),
         ("promote-the-standby", "promote-replica"),
-        ("orders-app-writes-to-the-standby", "${python}"),
+        ("orders-app-writes-to-the-standby", "wait_until"),
     ]
     writes = step_named(four, "write-before-the-switchover")["provider"]["arguments"]
     assert (writes["pg_host"], writes["ledger_path"]) == ("lab-pg-primary", "${ledger}")
     # A fast stop: the primary sends the last of its changes to the standby.
     stop = step_named(four, "stop-the-primary")["provider"]["arguments"]
-    assert stop == ["${helper}", "stop", "lab-pg-primary", "fast"]
+    assert (stop["url"], stop["json"]) == ("${pg_primary}/stop", {"mode": "fast"})
+    assert stop["headers"] == {"authorization": "Bearer ${secrets.lab.control_token}"}
 
 
 def test_the_failover_pauses_the_copy_writes_then_crashes_the_primary(experiments):
     five = experiments["failover"]
     assert method_of(five) == [
         ("write-before-the-pause", "write-markers"),
-        ("pause-the-copy-to-the-standby", "${python}"),
+        ("pause-the-copy-to-the-standby", "send"),
         ("write-while-the-standby-is-behind", "write-markers"),
-        ("crash-the-primary", "${python}"),
-        ("orders-app-lost-the-primary", "${python}"),
+        ("crash-the-primary", "send"),
+        ("orders-app-lost-the-primary", "wait_until"),
         ("promote-the-standby", "promote-replica"),
-        ("orders-app-writes-to-the-standby", "${python}"),
+        ("orders-app-writes-to-the-standby", "wait_until"),
     ]
     pause = step_named(five, "pause-the-copy-to-the-standby")["provider"]
-    assert pause["arguments"] == ["${helper}", "pause", "lab-pg-standby"]
+    assert (pause["arguments"]["url"], pause["arguments"]["json"]) == (
+        "${pg_standby}/pause",
+        {},
+    )
     behind = step_named(five, "write-while-the-standby-is-behind")["provider"]
     assert behind["arguments"]["pg_host"] == "lab-pg-primary"
     assert behind["arguments"]["duration"] == 4
     crash = step_named(five, "crash-the-primary")["provider"]["arguments"]
-    assert crash == ["${helper}", "stop", "lab-pg-primary", "kill"]
+    assert (crash["url"], crash["json"]) == ("${pg_primary}/stop", {"mode": "kill"})
 
 
 @pytest.mark.parametrize("lesson_id", SWITCH_IDS)
@@ -724,26 +732,29 @@ def test_a_switch_lesson_promotes_the_standby_once_the_old_primary_is_down(
 ):
     experiment = experiments[lesson_id]
     lost = step_named(experiment, "orders-app-lost-the-primary")
-    assert lost["provider"]["arguments"] == [
-        "${helper}",
-        "wait-down",
-        "${orders}",
-        "10",
-    ]
-    assert lost["tolerance"] == {"type": "regex", "pattern": "^lost$"}
+    assert lost["provider"]["arguments"] == {
+        "url": "${orders}/health",
+        "expect_status": 503,
+        "interval_s": 0.5,
+        "deadline_s": 10,
+        "timeout_s": 3,
+    }
+    assert lost["tolerance"] == {"type": "regex", "pattern": '"status":503\\b'}
     # The outage lasts long enough for the reads of the RTO clock to see it.
     assert lost["pause_after_s"] >= 2
     promote = step_named(experiment, "promote-the-standby")["provider"]
     assert promote["plugin"] == "tumult-db-postgres"
     assert promote["arguments"] == {"pg_host": "lab-pg-standby", "pg_user": "postgres"}
     follows = step_named(experiment, "orders-app-writes-to-the-standby")
-    assert follows["provider"]["arguments"] == [
-        "${helper}",
-        "writes-to",
-        "${orders}",
-        "30",
-    ]
-    assert follows["tolerance"] == {"type": "regex", "pattern": "^lab-pg-standby:5432$"}
+    assert follows["provider"]["arguments"] == {
+        "url": "${orders}/health",
+        "expect_status": 200,
+        "body_regex": '"server":\\s*"',
+        "interval_s": 0.5,
+        "deadline_s": 30,
+        "timeout_s": 3,
+    }
+    assert follows["tolerance"] == {"type": "regex", "pattern": "lab-pg-standby:5432"}
     # Never start the old primary again in the run: two servers would take
     # writes. The hooks after the run put the pair back.
     text = json.dumps(experiment["method"])
@@ -788,11 +799,10 @@ def test_a_switch_lesson_reads_the_rpo_from_the_standby(experiments, lesson_id):
 def test_a_switch_lesson_names_only_values_the_lab_fills_in(manifest, lesson_id):
     text = manifest.lesson(lesson_id).experiment_file.read_text()
     assert set(re.findall(r"\$\{(\w+)\}", text)) == {
-        "python",
-        "helper",
         "orders",
+        "pg_primary",
         "ledger",
-    }
+    } | ({"pg_standby"} if lesson_id == "failover" else set())
     assert set(re.findall(r"\$\{(\w+)\}", text)) <= set(PLACEHOLDERS)
 
 
@@ -832,11 +842,11 @@ def test_the_switchover_is_done_when_nothing_is_lost_and_the_standby_takes_the_o
         ("rto_measured_s", "at_least", 1),
         ("objectives.rpo", "equals", "met"),
         ("rpo_measured_s", "equals", 0),
-        ("step.orders-app-writes-to-the-standby", "equals", NEW_PRIMARY),
+        ("step.orders-app-writes-to-the-standby.body.server", "equals", NEW_PRIMARY),
     ]
     results = check_results(lesson, facts_of(tmp_path, lesson_journal("switchover")))
     seen = {item["fact"]: item["seen"] for item in results}
-    assert seen["step.orders-app-writes-to-the-standby"] == NEW_PRIMARY
+    assert seen["step.orders-app-writes-to-the-standby.body.server"] == NEW_PRIMARY
     assert seen["rpo_measured_s"] == 0
 
 
@@ -851,11 +861,29 @@ def test_the_failover_is_done_when_the_crash_loses_the_orders_of_the_pause(
         ("rto_measured_s", "at_least", 1),
         ("objectives.rpo", "equals", "met"),
         ("rpo_measured_s", "at_least", 3),
-        ("step.orders-app-writes-to-the-standby", "equals", NEW_PRIMARY),
+        ("step.orders-app-writes-to-the-standby.body.server", "equals", NEW_PRIMARY),
     ]
     results = check_results(lesson, facts_of(tmp_path, lesson_journal("failover")))
     seen = {item["fact"]: item["seen"] for item in results}
     assert seen["rpo_measured_s"] == 4.401603
+
+
+def writes_to_the_standby_ran_out_of_time() -> tuple[str, str]:
+    """The row of the step orders-app-writes-to-the-standby in the journal
+    of the failover, and the row of a wait that ran out of time: the step
+    failed and has no body."""
+    [row] = [
+        line
+        for line in lesson_journal("failover").splitlines()
+        if line.lstrip().startswith('"orders-app-writes-to-the-standby",')
+    ]
+    failed = re.sub(
+        r',succeeded,(\d+),(\d+),".*",(\w*),(\w*)$',
+        r',failed,\1,\2,"wait_until did not pass within 30 s",\3,\4',
+        row,
+    )
+    assert failed != row
+    return row, failed
 
 
 @pytest.mark.parametrize(
@@ -864,8 +892,8 @@ def test_the_failover_is_done_when_the_crash_loses_the_orders_of_the_pause(
         # The orders app went back to the old primary: the role did not move.
         (
             "switchover",
-            [(',"lab-pg-standby:5432",', ',"lab-pg-primary:5432",')],
-            ["step.orders-app-writes-to-the-standby"],
+            [("lab-pg-standby:5432", "lab-pg-primary:5432")],
+            ["step.orders-app-writes-to-the-standby.body.server"],
         ),
         # A switchover that lost data was no planned stop.
         (
@@ -882,8 +910,8 @@ def test_the_failover_is_done_when_the_crash_loses_the_orders_of_the_pause(
         # The app did not take orders again in time.
         (
             "failover",
-            [(',"lab-pg-standby:5432",', ",none,")],
-            ["step.orders-app-writes-to-the-standby"],
+            [writes_to_the_standby_ran_out_of_time()],
+            ["step.orders-app-writes-to-the-standby.body.server"],
         ),
     ],
 )

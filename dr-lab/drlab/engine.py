@@ -86,7 +86,7 @@ ORDERS = "dr-orders"
 DR_SYSTEMS = (ORDERS, PRIMARY, STANDBY)
 PAIR = (PRIMARY, STANDBY)
 # The values the lab fills in for each run.
-PLACEHOLDERS = ("python", "helper", "orders", "ledger", "backup")
+PLACEHOLDERS = ("orders", "pg_primary", "pg_standby", "ledger", "backup")
 LOOPBACK = frozenset({"localhost", "127.0.0.1", "::1"})
 LEDGER_NAME = "orders.ledger"
 BACKUP = Path("backups") / "orders.dump"
@@ -105,9 +105,10 @@ RESET_HINT = (
 )
 # Why a run failed that was cancelled after Tumult ended.
 CUT_SHORT = "The lab stopped before it put the pair back."
-# A value of the lab in an experiment. Any other $, such as the end of a
-# regex, is text.
-VALUE = re.compile(r"\$\{(\w+)\}")
+# A value of the lab in an experiment, and the quote that opens a string
+# when the value starts one, such as "${orders}/health". Any other $, such
+# as the end of a regex, is text.
+VALUE = re.compile(r"(\"?)\$\{(\w+)\}")
 # How long the restore of a drill by hand may take, with its count.
 DRILL_TIMEOUT_S = 150
 # The restore of a drill found no backup (dr_activity.py restore-check).
@@ -117,15 +118,18 @@ DRILL_HINT = "Press Reset the lab, or run make lab-reset LAB=dr, then restore ag
 
 def fill_values(text: str, values: Mapping[str, str]) -> str:
     """The experiment with each `${name}` as the quoted TOON string of its
-    value; a ValueError names a value the lab does not fill in."""
+    value, and a `${name}` that opens a quoted string as its escaped text in
+    that string; a ValueError names a value the lab does not fill in."""
 
     def value(found: re.Match[str]) -> str:
-        if found[1] not in values:
+        quote, name = found[1], found[2]
+        if name not in values:
             raise ValueError(
-                f"The experiment names ${{{found[1]}}}, a value the DR lab does "
+                f"The experiment names ${{{name}}}, a value the DR lab does "
                 "not fill in."
             )
-        return json.dumps(values[found[1]])
+        quoted = json.dumps(values[name])
+        return quoted[:-1] if quote else quoted
 
     return VALUE.sub(value, text)
 
@@ -704,9 +708,9 @@ class DrLab(RunLifecycle):
 
     def _experiment_text(self, lesson: DrLesson, folder: Path) -> str:
         values = {
-            "python": sys.executable,
-            "helper": str(HELPER.resolve()),
             "orders": self.orders_url,
+            "pg_primary": self.targets[PRIMARY].url,
+            "pg_standby": self.targets[STANDBY].url,
             "ledger": str((folder / LEDGER_NAME).resolve()),
             "backup": str(self.backup_path.resolve()),
         }

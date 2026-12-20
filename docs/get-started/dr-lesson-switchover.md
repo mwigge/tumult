@@ -73,7 +73,7 @@ standby holds every marker the primary confirmed.
 ## 5. Read which server takes the orders
 
 **Journal checks** has a check that reads a step of the run:
-`step.orders-app-writes-to-the-standby` is `lab-pg-standby:5432`. After
+`step.orders-app-writes-to-the-standby.body.server` is `lab-pg-standby:5432`. After
 the switch, the orders app writes to the standby. Nobody told it to: its
 address names both servers and asks for the one that takes writes. The
 other checks say the run completed, the RTO and the RPO are met, and

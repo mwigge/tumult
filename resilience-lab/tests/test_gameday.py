@@ -21,13 +21,11 @@ FOLDER = LESSONS.parent / "experiments"
 LESSON = "the-gameday"
 # The values the lab fills in for the files of the GameDay.
 DAY_VALUES = {
-    "python",
-    "helper",
-    "dr_helper",
     "checkout",
     "shop",
     "orders",
     "payment",
+    "pg_primary",
     "ledger",
 }
 
@@ -92,16 +90,53 @@ def test_the_gameday_runs_the_fallback_then_the_failover_under_one_shared_load(
     ]
     # No run has a load of its own: the shared load is the GameDay's.
     assert [run.get("load") for run in runs] == [None, None]
-    # Each run first has the shop call what it tests.
-    first = [run["method"][0]["provider"]["arguments"][1:] for run in runs]
+    # Each run first has the shop call what it tests, then waits until the
+    # shop runs that build and calls it.
+    first = [
+        [
+            (step["provider"]["function"], step["provider"]["arguments"])
+            for step in run["method"][:2]
+        ]
+        for run in runs
+    ]
     assert first == [
-        ["shop-build", "${shop}", "1.5.0", "payment"],
-        ["shop-build", "${shop}", "1.0.0", "orders"],
+        [
+            ("send", shop_build("1.5.0", "payment")),
+            ("wait_until", shop_runs("1.5.0", "payment")),
+        ],
+        [
+            ("send", shop_build("1.0.0", True)),
+            ("wait_until", shop_runs("1.0.0", "downstream")),
+        ],
     ]
     assert day["scoring"] == {
         "pass_threshold": 1,
         "mttr_target_s": 30,
         "recovery_required": False,
+    }
+
+
+def shop_build(build: str, downstream: object) -> dict:
+    """The arguments of the step that sets the build of the shop."""
+    return {
+        "url": "${shop}/admin/build",
+        "headers": {"authorization": "Bearer ${secrets.lab.control_token}"},
+        "json": {"build": build, "downstream": downstream},
+        "timeout_s": 3,
+    }
+
+
+def shop_runs(build: str, calls: str) -> dict:
+    """The arguments of the step that waits until the shop runs `build` and
+    its health names what it `calls`."""
+    return {
+        "url": "${shop}/health",
+        "json_pointer": "/build",
+        "json_equals": build,
+        "body_regex": f'"{calls}":\\s*\\{{',
+        "interval_s": 0.5,
+        "deadline_s": 20,
+        "timeout_s": 3,
     }
 
 
@@ -119,16 +154,16 @@ def test_each_run_is_its_lesson_with_no_load_of_its_own(manifest, runs):
     # The slow third party: the same fault at the same time and the same
     # read of how the shop paid, then the end of the fault, which the run
     # after it needs.
-    assert steps_of(fallback)[1:5] == steps_of(lesson)[0:4]
-    assert steps_of(fallback)[6] == steps_of(lesson)[5]
-    assert [name for name, _ in steps_of(fallback)][5:] == [
+    assert steps_of(fallback)[2:6] == steps_of(lesson)[0:4]
+    assert steps_of(fallback)[7] == steps_of(lesson)[5]
+    assert [name for name, _ in steps_of(fallback)][6:] == [
         "hold-to-the-end-of-the-fault",
         "how-the-shop-paid",
         "end-the-slow-payments",
     ]
     assert fallback["rollbacks"] == lesson["rollbacks"]
     # The failover: the same steps and the same targets.
-    assert steps_of(payday)[1:6] == steps_of(failover)[0:5]
+    assert steps_of(payday)[2:7] == steps_of(failover)[0:5]
     for part in ("rto_target_s", "rpo_target_s", "recovery", "steady_state_hypothesis"):
         assert payday[part] == failover[part], part
     assert [item["id"] for item in payday["nfr"]] == ["rpo", "back-to-normal"]
@@ -182,7 +217,10 @@ def test_the_files_of_the_gameday_name_the_values_the_lab_fills_in(lesson):
     assert named == DAY_VALUES
     for text in texts:
         filled = fill_values(text, {name: f"/value/{name}" for name in DAY_VALUES})
-        assert "${" not in filled
+        # The control token is Tumult's to fill, from the environment of the run.
+        assert set(re.findall(r"\$\{[^}]*\}", filled)) <= {
+            "${secrets.lab.control_token}"
+        }
         journal_reader.read_toon(filled)
 
 
@@ -305,11 +343,11 @@ def day_text(folder: Path, old: str, new: str, name: str) -> None:
         (
             "lessons[3].experiment",
             "run 2 of the GameDay must first have the shop call what it tests: "
-            "a first step shop-build with orders",
+            "a first step that sends the build of the shop with orders",
             lambda lesson, folder: day_text(
                 folder,
-                '"1.0.0", orders',
-                '"1.0.0", payment',
+                "          downstream: true\n",
+                "          downstream: payment\n",
                 "gameday-payday.toon",
             ),
         ),

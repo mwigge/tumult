@@ -61,15 +61,16 @@ when the advice allows it, and else says why. The run names the SLO, so
 Krönika keeps what it cost, and the DORA view of Tumult Learning Lab lists
 it under Art. 25.
 
-The experiments name Python, the step programs of this lab, of the DR lab
-and of the performance lab, the checkout of the shop, the shop, the orders
-app, the payment provider and the ledger of the markers as `${python}`,
-`${helper}`, `${dr_helper}`, `${shop_helper}`, `${checkout}`, `${shop}`,
-`${orders}`, `${payment}` and `${ledger}`; the lab fills them in for each
-run. The plugin and psql log in as the superuser of the pair with the
-password of the environment of the run, and the steps that stop a server or
-slow the provider read the control token from it, so the experiment and its
-journal hold neither. In the demo stack each run goes to Krönika
+The experiments name the checkout of the shop, the shop, the orders app,
+the payment provider, the control program of the primary and the ledger of
+the markers as `${checkout}`, `${shop}`, `${orders}`, `${payment}`,
+`${pg_primary}` and `${ledger}`; the lab fills them in for each run. The
+steps run only the tools Tumult provides. The plugin logs in as the
+superuser of the pair with the password of the environment of the run. A
+step that stops a server, slows the provider or sets the build of the shop
+sends the control token as `${secrets.lab.control_token}`, which Tumult
+reads from LAB_CONTROL_TOKEN of the run, so the experiment and its journal
+hold neither. In the demo stack each run goes to Krönika
 (labkit.kronika); alone, it keeps `--no-ingest`.
 """
 
@@ -77,7 +78,6 @@ import asyncio
 import json
 import os
 import re
-import sys
 import time
 from collections.abc import Callable, Collection
 from pathlib import Path
@@ -96,7 +96,6 @@ from pydantic import (
     model_validator,
 )
 
-from drlab.engine import HELPER as DR_HELPER
 from drlab.engine import (
     ORDERS,
     PRIMARY,
@@ -126,7 +125,6 @@ from labkit.manifest import (
 from labkit.progress import LessonBook
 from labkit.runs import EXPERIMENT_NAME, JOURNAL_NAME, RunLifecycle, RunSlot
 from labkit.slo import check_facts, did_not_run
-from perflab.engine import HELPER as SHOP_HELPER
 from perflab.engine import SHOP, load_numbers
 from perflab.engine import SLO_FILE as SHOP_SLO
 from reslab.readout import (
@@ -139,7 +137,6 @@ from reslab.readout import (
 )
 
 LESSONS = Path(__file__).with_name("lessons.json")
-HELPER = Path(__file__).with_name("resilience_activity.py")
 NAME = "resilience lab"
 # The teaching API of the chaos lab: the payment provider of the shop.
 PAYMENT = "chaos-target"
@@ -165,7 +162,7 @@ CALLS_WORDS = {
     'build call before the run with "downstream": "payment"',
 }
 # The kind of the plan of a lesson that runs a GameDay, and what each run of
-# a GameDay has the shop call first (resilience_activity.py shop-build).
+# a GameDay has the shop call first (a tumult-http send of the build).
 GAMEDAY = "gameday"
 SHOP_BUILD_CALLS = {FAILOVER: "orders", SLOW_PAYMENTS: "payment", CHECK: "payment"}
 LOOPBACK = frozenset({"localhost", "127.0.0.1", "::1"})
@@ -293,12 +290,26 @@ def _resilience_problem(experiment: dict[str, Any]) -> str | None:
     return _kind_problem(experiment) or _load_problem(experiment)
 
 
-def _first_build(run: dict[str, Any]) -> list[Any]:
-    """The arguments of the first step of a run, after the program."""
+# What the build call of a first step asks the shop to call, by the word
+# of SHOP_BUILD_CALLS: the JSON value of `downstream`.
+DOWNSTREAM = {"orders": True, "payment": "payment"}
+
+
+def _first_build(run: dict[str, Any]) -> Any:
+    """What the first step of a run asks the shop to call: the `downstream`
+    of its JSON body when it is a tumult-http send to /admin/build of the
+    shop, else None."""
     method = run.get("method") or [{}]
     provider = method[0].get("provider") if isinstance(method[0], dict) else None
-    arguments = provider.get("arguments") if isinstance(provider, dict) else None
-    return arguments[1:] if isinstance(arguments, list) else []
+    if not isinstance(provider, dict) or provider.get("plugin") != "tumult-http":
+        return None
+    arguments = provider.get("arguments")
+    if not isinstance(arguments, dict) or provider.get("function") != "send":
+        return None
+    url, body = arguments.get("url"), arguments.get("json")
+    if not isinstance(url, str) or not url.endswith("/admin/build"):
+        return None
+    return body.get("downstream") if isinstance(body, dict) else None
 
 
 def _day_run_problem(run: dict[str, Any]) -> str | None:
@@ -314,11 +325,10 @@ def _day_run_problem(run: dict[str, Any]) -> str | None:
             "load of the GameDay"
         )
     calls = SHOP_BUILD_CALLS[run["kind"]]
-    first = _first_build(run)
-    if first[:1] != ["shop-build"] or first[3:4] != [calls]:
+    if _first_build(run) != DOWNSTREAM[calls]:
         return (
-            "must first have the shop call what it tests: a first step "
-            f"shop-build with {calls}"
+            "must first have the shop call what it tests: a first step that "
+            f"sends the build of the shop with {calls}"
         )
     return None
 
@@ -1296,14 +1306,11 @@ class ResilienceLab(RunLifecycle):
     def _values(self, ledger: Path) -> dict[str, str]:
         """The values the lab fills in, with `ledger` the ledger of markers."""
         return {
-            "python": sys.executable,
-            "helper": str(HELPER.resolve()),
-            "dr_helper": str(DR_HELPER.resolve()),
-            "shop_helper": str(SHOP_HELPER.resolve()),
             "checkout": self.shop_url + "/checkout",
             "shop": self.shop_url,
             "orders": self.orders_url,
             "payment": self.payment_url,
+            "pg_primary": self.targets[PRIMARY].url,
             "ledger": str(ledger.resolve()),
         }
 

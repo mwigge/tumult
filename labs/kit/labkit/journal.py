@@ -22,7 +22,7 @@ judges the same facts as the proof checks of the repository:
         "rto_measured_s": 4.1,
         "rpo_measured_s": None,
         "objectives.rto": "met",
-        "step.orders-app-writes-to-the-standby": "lab-pg-standby:5432",
+        "step.how-the-shop-paid.body.payment.fallbacks": 1,
     }
 
 There is one `objectives.<id>` key for each objective the journal judged,

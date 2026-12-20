@@ -35,13 +35,16 @@ steady_state_hypothesis:
     - name: orders-app
       activity_type: probe
       provider:
-        type: process
-        path: ${python}
-        arguments[3]: ${helper}, health, ${orders}
-        timeout_s: 5.0
+        type: native
+        plugin: tumult-http
+        function: check
+        arguments:
+          url: "${orders}/health"
+          expect_status: 200
+          timeout_s: 3
       tolerance:
         type: regex
-        pattern: "^200$"
+        pattern: "\"status\":200\\b"
     - name: orders-lost
       activity_type: probe
       provider:
@@ -108,13 +111,18 @@ method[7]:
   - name: orders-app-lost-the-database
     activity_type: probe
     provider:
-      type: process
-      path: ${python}
-      arguments[4]: ${helper}, wait-down, ${orders}, "10"
-      timeout_s: 15.0
+      type: native
+      plugin: tumult-http
+      function: wait_until
+      arguments:
+        url: "${orders}/health"
+        expect_status: 503
+        interval_s: 0.5
+        deadline_s: 10
+        timeout_s: 3
     tolerance:
       type: regex
-      pattern: "^lost$"
+      pattern: "\"status\":503\\b"
   - name: notice-the-loss
     activity_type: action
     provider:
@@ -136,11 +144,4 @@ method[7]:
         backup_path: ${backup}
       timeout_s: 120.0
 
-rollbacks[1]:
-  - name: restore-the-database-if-it-is-lost
-    activity_type: action
-    provider:
-      type: process
-      path: ${python}
-      arguments[5]: ${helper}, restore-if-lost, lab-pg-primary, orders, ${backup}
-      timeout_s: 150.0
+rollbacks[0]:

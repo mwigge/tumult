@@ -65,6 +65,8 @@ const VALUES: &[(&str, &str)] = &[
     ("checkout", "http://shop:5000/checkout"),
     ("orders", "http://dr-orders:8080"),
     ("payment", "http://chaos-target:5000"),
+    ("pg_primary", "http://lab-pg-primary:8008"),
+    ("pg_standby", "http://lab-pg-standby:8008"),
     ("port", "8080"),
     ("hold_s", "30"),
     // The DR lab fills in a ledger and a backup inside the folder for

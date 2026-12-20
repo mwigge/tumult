@@ -5,6 +5,7 @@ stub pair, a stub orders app, a fake Tumult and stand-in tools."""
 import asyncio
 import json
 import os
+import re
 import shutil
 from pathlib import Path
 
@@ -13,10 +14,11 @@ import yaml
 from conftest import JOURNALS, PASSWORD, TOKEN, Server, act, lose_the_database
 
 from drlab import engine
-from drlab.engine import LESSONS, RESET_HINT, DrLab, fill_values
+from drlab.engine import LESSONS, PAIR, RESET_HINT, DrLab, fill_values
 from labkit.journal_reader import read_toon
 from labkit.manifest import ManifestError
 from labkit.progress import LessonLocked
+from labkit.runs import target_host
 
 REPO = Path(__file__).resolve().parents[2]
 LESSON_IDS = ["backup-restore", "rto-rpo", "missed-target"]
@@ -30,6 +32,15 @@ def test_the_lab_fills_in_each_value_as_a_quoted_string_and_keeps_other_dollars(
     )
     assert filled == (
         'path: "/app/dr.py"\n  pattern: "^200$"\nargs[2]: "http://dr-orders:8080", "10"\n'
+    )
+
+
+def test_a_value_that_opens_a_quoted_string_is_filled_into_it_escaped():
+    text = 'url: "${orders}/health"\nname: "${odd}"\nsecret: "${secrets.lab.x}"\n'
+    filled = fill_values(text, {"orders": "http://dr-orders:8080", "odd": 'a "b" \\ c'})
+    assert filled == (
+        'url: "http://dr-orders:8080/health"\nname: "a \\"b\\" \\\\ c"\n'
+        'secret: "${secrets.lab.x}"\n'
     )
 
 
@@ -170,14 +181,48 @@ def test_a_lesson_runs_tumult_on_its_experiment_with_the_values_of_the_lab(
     assert PASSWORD not in text
     experiment = read_toon(text)
     probes = experiment["steady_state_hypothesis"]["probes"]
-    assert probes[0]["provider"]["arguments"][0].endswith("drlab/dr_activity.py")
-    assert probes[0]["provider"]["arguments"][1:] == ["health", orders_app.url]
+    health = probes[0]["provider"]
+    assert (health["plugin"], health["function"]) == ("tumult-http", "check")
+    assert health["arguments"]["url"] == orders_app.url + "/health"
     assert probes[1]["provider"]["arguments"]["ledger_path"] == str(
         (folder / "orders.ledger").resolve()
     )
     backup = experiment["method"][1]["provider"]["arguments"]["backup_path"]
     assert backup == str((lab.data_dir / "backups" / "orders.dump").resolve())
     assert (lab.data_dir / "backups").is_dir()
+
+
+def test_a_failover_calls_the_control_programs_of_the_pair_with_the_token_of_the_run(
+    tmp_path, pair, orders_app, fake_tumult, pg_tools
+):
+    lab = make_lab(tmp_path, pair, orders_app, fake_tumult)
+
+    async def failover() -> dict:
+        await lab.initialize()
+        *_, last = await run_lessons(lab, LESSON_IDS + SWITCH_IDS)
+        return last
+
+    run = asyncio.run(failover())
+    assert run["scenario_id"] == "failover"
+    folder = lab.data_dir / run["id"]
+    text = (folder / "experiment.toon").read_text()
+    # Only the control token is left: Tumult fills it from the environment.
+    assert set(re.findall(r"\$\{[^}]*\}", text)) == {"${secrets.lab.control_token}"}
+    steps = {step["name"]: step["provider"] for step in read_toon(text)["method"]}
+    crash, pause = steps["crash-the-primary"], steps["pause-the-copy-to-the-standby"]
+    assert (crash["plugin"], crash["function"]) == ("tumult-http", "send")
+    assert crash["arguments"]["url"] == pair.url("lab-pg-primary") + "/stop"
+    assert crash["arguments"]["json"] == {"mode": "kill"}
+    assert pause["arguments"]["url"] == pair.url("lab-pg-standby") + "/pause"
+    env = json.loads((folder / "env").read_text())
+    assert env["LAB_CONTROL_TOKEN"] == TOKEN
+    # The run may send the token to the two servers of the pair alone.
+    calls = [json.loads(line) for line in (folder / "allowed").read_text().splitlines()]
+    policy = str(folder / ".tumult/tools.toon")
+    assert calls == [
+        ["tools", "allow-host", host, "--policy", policy]
+        for host in sorted({target_host(pair.url(name)) for name in PAIR})
+    ]
 
 
 def test_a_run_keeps_the_rto_the_rpo_the_objectives_and_the_checks_of_its_journal(

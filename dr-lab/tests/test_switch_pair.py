@@ -3,14 +3,15 @@
 stop and pause a server, run as Tumult runs them with the environment the
 lab gives a run, and the hooks that put the pair back after the run.
 
-The steps of the lessons run as a process, as Tumult runs them. The other
-cases call the same program in this process (the fixture `step`), so the
-coverage of the lab counts them."""
+The steps of the lessons send their request as tumult-http sends it. The
+other cases call the step program of the lab in this process (the fixture
+`step`), so the coverage of the lab counts them."""
 
 import json
 import os
 import subprocess
 import sys
+import urllib.request
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -24,6 +25,8 @@ from labkit.hooks import Target, call_hook
 
 HELPER = Path(__file__).resolve().parents[1] / "drlab" / "dr_activity.py"
 SETTINGS = ("LAB_CONTROL_TOKEN", "LAB_PG_PRIMARY_URL", "LAB_PG_STANDBY_URL")
+# Requests to the stand-in pair go straight to it, never to a proxy.
+OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
 @pytest.fixture
@@ -187,14 +190,30 @@ def lesson_and_experiment(lesson_id: str):
 
 
 def run_step(servers, experiment: dict, name: str) -> None:
-    """Run a step of the method that runs the step program, as Tumult runs it
-    with the environment of the lab."""
+    """Send the request of a tumult-http step of the method as Tumult sends
+    it: the address of the server and the control token as the lab gives
+    them to the run, the JSON body, and the status the step expects."""
     step = next(step for step in experiment["method"] if step["name"] == name)
     provider = step["provider"]
-    assert (provider["path"], provider["arguments"][0]) == ("${python}", "${helper}")
-    done = helper(servers.env, *provider["arguments"][1:])
-    assert done.returncode == 0, done.stderr
-    no_token_in(done)
+    assert (provider["plugin"], provider["function"]) == ("tumult-http", "send")
+    arguments = provider["arguments"]
+    url = (
+        arguments["url"]
+        .replace("${pg_primary}", servers.env["LAB_PG_PRIMARY_URL"])
+        .replace("${pg_standby}", servers.env["LAB_PG_STANDBY_URL"])
+    )
+    authorization = arguments["headers"]["authorization"].replace(
+        "${secrets.lab.control_token}", servers.env["LAB_CONTROL_TOKEN"]
+    )
+    request = urllib.request.Request(
+        url,
+        data=json.dumps(arguments["json"]).encode(),
+        headers={"Authorization": authorization, "Content-Type": "application/json"},
+        method="POST",
+    )
+    # The address is the stand-in control program of this test.
+    with OPENER.open(request, timeout=arguments["timeout_s"]) as answer:  # nosec B310
+        assert answer.status == arguments["expect_status"]
 
 
 def call_hooks(servers, hooks) -> None:
