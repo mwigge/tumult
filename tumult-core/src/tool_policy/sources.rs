@@ -150,9 +150,8 @@ fn listed_folder_of(path: &Path, folders: &[&Path]) -> Option<(PathBuf, PathBuf)
             continue;
         };
         for start in path.ancestors().skip(1) {
-            let same = start == *folder
-                || start == real
-                || std::fs::canonicalize(start).is_ok_and(|start| start == real);
+            let same =
+                start == real || std::fs::canonicalize(start).is_ok_and(|start| start == real);
             if same {
                 let rest = path.strip_prefix(start).ok()?.to_path_buf();
                 return Some((real, rest));
@@ -199,7 +198,7 @@ fn read_below(
     guard_listed(folder, reader, roots)?;
     let again = resolve_below(folder, rest, reader)?;
     let now = std::fs::metadata(&again).map_err(|error| error.to_string())?;
-    if again != real || !same_file(&metadata, &now) {
+    if !same_file(&metadata, &now) {
         return Err("the file changed while it was read".into());
     }
     let mut bytes = Vec::new();
@@ -300,9 +299,6 @@ fn resolve_below(folder: &Path, rest: &Path, reader: u32) -> Result<PathBuf, Str
             rest.iter().map(std::ffi::OsStr::to_os_string).collect();
         let mut links = 0;
         while let Some(name) = names.pop_front() {
-            if name == "." || name == "/" {
-                continue;
-            }
             if name == ".." {
                 if at == folder {
                     return Err(out());
@@ -398,11 +394,6 @@ fn secret_folder_refusal_as(
         Ok(real) => real,
         Err(error) => return Some(error.to_string()),
     };
-    match std::fs::metadata(&real) {
-        Ok(metadata) if metadata.is_dir() => {}
-        Ok(_) => return Some("it is not a folder".into()),
-        Err(error) => return Some(error.to_string()),
-    }
     guard_listed(&real, reader, roots).err()
 }
 

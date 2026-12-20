@@ -502,9 +502,10 @@ fn own_provider(step: &mut Activity) -> &mut Provider {
     provider
 }
 
-/// Take each mark out of the values of the arguments and of the env of
-/// `provider`, which a value of the host may fill. The plugin, the
-/// function, the path and every name or key keep theirs.
+/// Empty the values of the arguments and of the env of `provider`, which
+/// a value of the host may fill: the check looks for a mark left anywhere
+/// else, so it needs nothing of them. The plugin, the function, the path
+/// and every name or key keep theirs.
 fn without_marks_in_values(provider: &mut Provider) {
     match provider {
         Provider::Native {
@@ -524,32 +525,20 @@ fn without_marks_in_values(provider: &mut Provider) {
             env,
             timeout_s: _,
         } => {
-            arguments.iter_mut().for_each(without_marks);
-            env.values_mut().for_each(without_marks);
+            arguments.iter_mut().for_each(String::clear);
+            env.values_mut().for_each(String::clear);
         }
     }
 }
 
-/// Take each mark out of each text of `value` that is a value: the keys of
-/// an object keep theirs.
+/// Empty each text of `value` that is a value: the keys of an object keep
+/// theirs.
 fn without_marks_in_json(value: &mut serde_json::Value) {
     match value {
-        serde_json::Value::String(text) => without_marks(text),
+        serde_json::Value::String(text) => text.clear(),
         serde_json::Value::Array(items) => items.iter_mut().for_each(without_marks_in_json),
         serde_json::Value::Object(fields) => fields.values_mut().for_each(without_marks_in_json),
         _ => {}
-    }
-}
-
-/// Take each mark of a value of the host out of `text`.
-fn without_marks(text: &mut String) {
-    use crate::engine::template::{HOST_MARK_END, HOST_MARK_START};
-    while let Some(start) = text.find(HOST_MARK_START) {
-        let after = start + HOST_MARK_START.len();
-        let Some(end) = text[after..].find(HOST_MARK_END) else {
-            return;
-        };
-        text.replace_range(start..after + end + HOST_MARK_END.len(), "");
     }
 }
 
