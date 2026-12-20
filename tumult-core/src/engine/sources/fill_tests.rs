@@ -125,17 +125,20 @@ fn a_name_of_a_configuration_value_or_a_secret_is_plain() {
     ];
     for name in odd {
         let quoted = serde_json::to_string(name).unwrap();
-        for (where_, toon) in [
+        for (where_, line, toon) in [
             (
                 "configuration",
+                3,
                 format!("title: t\nconfiguration:\n  {quoted}:\n    type: inline\n    value: v\nmethod[0]:\n"),
             ),
             (
                 "secret group",
+                3,
                 format!("title: t\nsecrets:\n  {quoted}:\n    k:\n      type: env\n      key: K\nmethod[0]:\n"),
             ),
             (
                 "secret",
+                4,
                 format!("title: t\nsecrets:\n  g:\n    {quoted}:\n      type: env\n      key: K\nmethod[0]:\n"),
             ),
         ] {
@@ -143,7 +146,7 @@ fn a_name_of_a_configuration_value_or_a_secret_is_plain() {
                 panic!("{where_} {name:?} was taken");
             };
             let said = error.to_string();
-            assert!(said.contains("line"), "{where_} {name:?}: {said}");
+            assert!(said.contains(&format!("on line {line} ")), "{where_} {name:?}: {said}");
         }
     }
     for name in ["zone", "zone_a", "zone-a", "_z", "Z9"] {

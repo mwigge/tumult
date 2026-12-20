@@ -81,12 +81,10 @@ pub(crate) fn first_odd_name(experiment: &Experiment) -> Option<OddName<'_>> {
 /// as a quoted key; else of the line that opens the configuration or the
 /// secrets; else 1.
 fn line_of(toon: &str, name: &str) -> usize {
-    let quoted = serde_json::to_string(name).unwrap_or_default();
-    let holds = |line: &str, text: &str| !text.is_empty() && line.contains(text);
+    let quoted = format!("{}:", serde_json::to_string(name).unwrap_or_default());
+    let bare = format!("{name}:");
     toon.lines()
-        .position(|line| {
-            (!name.is_empty() && holds(line, &quoted)) || holds(line, &format!("{name}:"))
-        })
+        .position(|line| line.contains(&quoted) || (!name.is_empty() && line.contains(&bare)))
         .or_else(|| {
             toon.lines().position(|line| {
                 let line = line.trim_start();
@@ -959,5 +957,17 @@ mod tests {
             )
         );
         assert!(!error.to_string().contains("(["), "{error}");
+    }
+
+    #[test]
+    fn a_name_not_found_as_written_is_placed_on_the_line_of_its_list() {
+        let config = "title: t\nconfiguration:\n  \"\\u0061 b\":\n";
+        let secrets = "title: t\nmethod[0]:\n  secrets:\n";
+
+        assert_eq!(line_of(config, "a b"), 2);
+        assert_eq!(line_of(secrets, "a b"), 3);
+        assert_eq!(line_of("title: t\n", "a b"), 1);
+        assert_eq!(line_of("title: t\n\"a b\": x\n", "a b"), 2);
+        assert_eq!(line_of("title: t\nx: 1\n\"\":\n", ""), 3);
     }
 }

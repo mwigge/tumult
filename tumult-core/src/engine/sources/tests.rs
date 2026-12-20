@@ -553,6 +553,9 @@ fn a_policy_file_with_a_step_env_name_a_step_may_not_get_is_refused_with_its_lin
         assert!(refused.contains(name), "{refused}");
         assert!(refused.contains("line 2"), "{refused}");
     }
+    let as_items = "env_names[1]: HOME\nstep_env[2]:\n  - HTTPS_PROXY\n  - HOME\n";
+    let refused = PolicyFile::from_bytes(as_items.as_bytes()).unwrap_err();
+    assert!(refused.starts_with("line 4: "), "{refused}");
     let taken = PolicyFile::from_bytes(b"step_env[2]: HTTPS_PROXY,KUBECONFIG\n").unwrap();
     assert_eq!(taken.step_env, ["HTTPS_PROXY", "KUBECONFIG"]);
 }

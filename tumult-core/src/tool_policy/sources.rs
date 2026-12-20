@@ -329,6 +329,35 @@ fn owned_by_root_or_reader(metadata: &std::fs::Metadata) -> bool {
 #[cfg(all(test, unix))]
 mod tests {
     #[test]
+    fn a_secret_folder_is_a_folder_of_its_own_away_from_the_kernel() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("secrets");
+        std::fs::create_dir(&folder).unwrap();
+        std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let file = folder.join("token");
+        std::fs::write(&file, "x").unwrap();
+
+        assert_eq!(super::secret_folder_refusal(&folder), None);
+        assert_eq!(
+            super::secret_folder_refusal(&file).as_deref(),
+            Some("it is not a folder")
+        );
+        assert!(super::secret_folder_refusal(&folder.join("missing")).is_some());
+        assert_eq!(
+            super::secret_folder_refusal(std::path::Path::new("/proc")).as_deref(),
+            Some("the folder is the root or a file system of the kernel")
+        );
+        assert_eq!(
+            super::secret_folder_refusal(std::path::Path::new("/")).as_deref(),
+            Some("the folder is the root or a file system of the kernel")
+        );
+        std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o777)).unwrap();
+        let open = super::secret_folder_refusal(&folder).unwrap();
+        assert!(open.contains("may be written by others"), "{open}");
+    }
+
+    #[test]
     fn a_secret_file_is_opened_without_following_a_link() {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("file");
@@ -339,5 +368,29 @@ mod tests {
         assert!(super::open_no_follow(&file).is_ok());
         let refused = super::open_no_follow(&link).unwrap_err();
         assert_eq!(refused.raw_os_error(), Some(libc::ELOOP));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_type_of_a_file_system_tells_one_of_the_kernel() {
+        let dir = tempfile::tempdir().unwrap();
+
+        assert!(super::in_a_kernel_file_system(std::path::Path::new(
+            "/proc/self"
+        )));
+        assert!(super::in_a_kernel_file_system(std::path::Path::new("/sys")));
+        assert!(!super::in_a_kernel_file_system(dir.path()));
+        assert!(super::in_a_kernel_file_system(&dir.path().join("missing")));
+    }
+
+    #[test]
+    fn a_secret_file_is_opened_without_waiting_on_a_fifo() {
+        let dir = tempfile::tempdir().unwrap();
+        let fifo = dir.path().join("fifo");
+        let path = std::ffi::CString::new(fifo.as_os_str().as_encoded_bytes()).unwrap();
+        // SAFETY: `path` is a valid C string that lives for the call.
+        assert_eq!(unsafe { libc::mkfifo(path.as_ptr(), 0o600) }, 0);
+
+        assert!(super::open_no_follow(&fifo).is_ok());
     }
 }

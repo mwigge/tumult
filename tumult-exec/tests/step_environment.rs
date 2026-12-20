@@ -167,11 +167,9 @@ fn a_variable_the_operator_lists_under_step_env_reaches_the_step_by_name() {
         allow_steps: tumult_core::tool_policy::AllowedStep::exactly(&step.provider)
             .into_iter()
             .collect(),
-        step_env: vec![
-            "STEP_3C_LISTED".into(),
-            "LD_PRELOAD".into(),
-            "TUMULT_DAEMON_TOKEN".into(),
-        ],
+        // A name a step may never get is refused in the file itself, so
+        // the list holds only names a step may get.
+        step_env: vec!["STEP_3C_LISTED".into()],
         ..Default::default()
     };
     file.step_env.push("STEP_3C_NOT_SET".into());
