@@ -16,13 +16,17 @@ steady_state_hypothesis:
     - name: steady
       activity_type: probe
       provider:
-        type: process
-        path: ${python}
-        arguments[2]: ${helper}, "steady"
-        timeout_s: 20.0
+        type: native
+        plugin: tumult-http
+        function: sample
+        arguments:
+          url: "${target}/work"
+          count: 8
+          gap_ms: 80
+          timeout_s: 2
       tolerance:
         type: regex
-        pattern: "\"healthy\":\\s*true"
+        pattern: "\"expected\":8,.*\"p95_ms\":(1?[0-9]{1,2}(\\.[0-9]+)?|200(\\.0+)?),"
 method[2]:
   - name: inject
     activity_type: action
@@ -42,13 +46,17 @@ method[2]:
   - name: during
     activity_type: probe
     provider:
-      type: process
-      path: ${python}
-      arguments[2]: ${helper}, "during"
-      timeout_s: 20.0
+      type: native
+      plugin: tumult-http
+      function: sample
+      arguments:
+        url: "${target}/work"
+        count: 8
+        gap_ms: 80
+        timeout_s: 2
     tolerance:
       type: regex
-      pattern: "\"healthy\":\\s*true"
+      pattern: "\"expected\":8,.*\"p95_ms\":(1?[0-9]{1,2}(\\.[0-9]+)?|200(\\.0+)?),"
 rollbacks[2]:
   - name: reset
     activity_type: action
@@ -66,10 +74,14 @@ rollbacks[2]:
   - name: recovery
     activity_type: probe
     provider:
-      type: process
-      path: ${python}
-      arguments[2]: ${helper}, "recovery"
-      timeout_s: 20.0
+      type: native
+      plugin: tumult-http
+      function: sample
+      arguments:
+        url: "${target}/work"
+        count: 8
+        gap_ms: 80
+        timeout_s: 2
     tolerance:
       type: regex
-      pattern: "\"healthy\":\\s*true"
+      pattern: "\"expected\":8,.*\"p95_ms\":(1?[0-9]{1,2}(\\.[0-9]+)?|200(\\.0+)?),"

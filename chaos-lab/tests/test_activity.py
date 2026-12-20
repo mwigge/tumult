@@ -1,89 +1,12 @@
-"""Fixed activity boundaries: real evidence files, mocked network and parent APIs."""
+"""The lab's own calls to the teaching API, with a mocked network."""
 
 import io
 import json
-import runpy
-import signal
-from pathlib import Path
-from types import SimpleNamespace
-from unittest.mock import Mock
 from urllib.error import HTTPError, URLError
 
 import pytest
 
 from agent import lab_activity as activity
-
-
-@pytest.fixture
-def activity_context(tmp_path, monkeypatch):
-    monkeypatch.setattr(activity, "bind_parent_lifetime", lambda: None)
-    monkeypatch.setenv("LAB_RUN_DIR", str(tmp_path))
-    monkeypatch.setenv("LAB_TARGET_URL", "http://target:5000")
-    return tmp_path
-
-
-@pytest.mark.parametrize(
-    "mode,healthy,exit_code",
-    [
-        ("baseline", True, 0),
-        ("baseline", False, 1),
-        ("during", False, 0),
-        ("recovery", False, 0),
-    ],
-)
-def test_probe_persists_measured_evidence(
-    activity_context, monkeypatch, capsys, mode, healthy, exit_code
-):
-    measurements = {"healthy": healthy, "requests": 8, "p95_ms": 401.0}
-    monkeypatch.setattr(activity.sys, "argv", ["helper", mode])
-    monkeypatch.setattr(activity, "sample", lambda target: measurements)
-    assert activity.main() == exit_code
-    assert json.loads(capsys.readouterr().out) == measurements
-    assert json.loads((activity_context / (mode + ".json")).read_text()) == measurements
-    assert json.loads((activity_context / "phase.json").read_text()) == {"phase": mode}
-
-
-def test_repeated_steady_probe_preserves_original_snapshots(
-    activity_context, monkeypatch
-):
-    monkeypatch.setattr(activity.sys, "argv", ["helper", "steady"])
-    samples = iter([{"healthy": True}, {"healthy": False}])
-    monkeypatch.setattr(activity, "sample", lambda target: next(samples))
-    assert activity.main() == 0
-    before = (activity_context / "baseline.json").read_bytes()
-    (activity_context / "during.json").write_text(
-        '{"healthy": false, "original": true}'
-    )
-    assert activity.main() == 0
-    assert (activity_context / "baseline.json").read_bytes() == before
-    assert json.loads((activity_context / "during.json").read_text())["original"]
-
-
-@pytest.mark.parametrize("mode", ["inject", "reset"])
-def test_the_control_calls_are_steps_of_tumult_not_of_the_helper(
-    activity_context, monkeypatch, mode
-):
-    # The experiment sends the fault and the reset with tumult-http.
-    request = Mock()
-    monkeypatch.setattr(activity, "request", request)
-    monkeypatch.setattr(activity.sys, "argv", ["helper", mode])
-    with pytest.raises(ValueError, match="Unknown activity"):
-        activity.main()
-    request.assert_not_called()
-    assert not list(activity_context.iterdir())
-
-
-@pytest.mark.parametrize(
-    "arguments",
-    [[], ["helper"], ["helper", "shell"], ["helper", "inject", "arbitrary"]],
-)
-def test_activity_rejects_unsupported_arguments(
-    activity_context, monkeypatch, arguments
-):
-    monkeypatch.setattr(activity.sys, "argv", arguments)
-    with pytest.raises(ValueError, match="Unknown activity"):
-        activity.main()
-    assert not list(activity_context.iterdir())
 
 
 def test_sampling_counts_network_errors_and_failed_http(monkeypatch):
@@ -138,44 +61,3 @@ def test_http_boundary_parses_success_and_error_without_losing_status(
     assert activity.request(
         "http://target:5000", "/fault", "private", {"fault": "latency"}
     ) == (status, {"status": "observed"})
-
-
-@pytest.mark.parametrize(
-    "platform,prctl_result,parents,error",
-    [
-        ("darwin", 0, [42], RuntimeError),
-        ("linux", -1, [42], OSError),
-        ("linux", 0, [1], RuntimeError),
-        ("linux", 0, [42, 43], RuntimeError),
-        ("linux", 0, [42, 42], None),
-    ],
-)
-def test_parent_lifetime_fails_closed_without_changing_test_process(
-    monkeypatch, platform, prctl_result, parents, error
-):
-    prctl = Mock(return_value=prctl_result)
-    monkeypatch.setattr(activity.sys, "platform", platform)
-    monkeypatch.setattr(
-        activity.ctypes, "CDLL", lambda *args, **kwargs: SimpleNamespace(prctl=prctl)
-    )
-    monkeypatch.setattr(activity.ctypes, "get_errno", lambda: 1)
-    parent_values = iter(parents)
-    monkeypatch.setattr(activity.os, "getppid", lambda: next(parent_values))
-    if error:
-        with pytest.raises(error):
-            activity.bind_parent_lifetime()
-    else:
-        activity.bind_parent_lifetime()
-        prctl.assert_called_once_with(1, signal.SIGTERM, 0, 0, 0)
-
-
-def test_helper_script_rejects_unknown_mode_before_network(monkeypatch):
-    monkeypatch.setattr(activity.sys, "argv", ["helper", "unsupported"])
-    monkeypatch.setattr(
-        activity.ctypes,
-        "CDLL",
-        lambda *args, **kwargs: SimpleNamespace(prctl=lambda *args: 0),
-    )
-    monkeypatch.setattr(activity.os, "getppid", lambda: 42)
-    with pytest.raises(ValueError, match="Unknown activity"):
-        runpy.run_path(str(Path(activity.__file__)), run_name="__main__")
