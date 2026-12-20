@@ -512,10 +512,17 @@ fn the_labs_policy_names_exactly_the_process_steps_the_lab_experiments_keep() {
         .iter()
         .map(|entry| {
             let env = entry.env.iter().map(|(k, v)| (k.clone(), v.clone()));
-            (entry.program.clone(), entry.arguments.clone(), env.collect())
+            (
+                entry.program.clone(),
+                entry.arguments.clone(),
+                env.collect(),
+            )
         })
         .collect();
-    assert_eq!(listed, kept, "{LAB_POLICY} must list exactly the process steps the labs keep");
+    assert_eq!(
+        listed, kept,
+        "{LAB_POLICY} must list exactly the process steps the labs keep"
+    );
 }
 
 /// The labs policy as the CLI of the labs image reads it: the file of the
