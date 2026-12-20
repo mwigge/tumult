@@ -34,6 +34,9 @@ tempfile = { workspace = true }
 # The log of the service, read back by the tests of what it keeps.
 tumult-otel = { path = "../tumult-otel" }
 tumult-test-utils = { path = "../tumult-test-utils", default-features = false, features = ["otel"] }
+# The templates, filled with their defaults, for the judge of their steps.
+tumult-authoring = { path = "../tumult-authoring" }
+url = "2"
 
 [lints]
 workspace = true

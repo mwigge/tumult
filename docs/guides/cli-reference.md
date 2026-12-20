@@ -376,8 +376,9 @@ refused.
 action, arguments, target, probe, title) and writes a checked experiment.
 It asks for the arguments the script of the action stops without, and a
 step sets only arguments its script reads. The target names the
-experiment and its probe; it is not a step argument. With `--from` it
-fills a starter template and asks nothing.
+experiment and its probe; it is not a step argument. The probe is a
+`tumult-http` check of a health URL, `http://<target>/health` unless you
+give another. With `--from` it fills a starter template and asks nothing.
 
 | Flag | Default | What it does |
 |---|---|---|
@@ -438,6 +439,8 @@ and not to the store, and warns that ClickHouse is deprecated.
 `tumult tools <SUBCOMMAND>` looks after the tool policy: what an experiment
 may run. Without a policy file, a run uses only the tools Tumult provides.
 The CLI reads `/etc/tumult/tools.toon`, else `~/.tumult/tools.toon`.
+While the system file is there, the CLI does not read the file in the home
+folder, so the `allow` commands refuse to write it and name the system file.
 
 | Subcommand | Flags | What it does |
 |---|---|---|

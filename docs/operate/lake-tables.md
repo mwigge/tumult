@@ -59,9 +59,11 @@ method[1]:
   - name: restart
     activity_type: action
     provider:
-      type: process
-      path: sh
-      arguments[2]: "-c", "sleep 1"
+      type: native
+      plugin: tumult-hold
+      function: hold
+      arguments:
+        seconds: 1
 ```
 
 The run prints:

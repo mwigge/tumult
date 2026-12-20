@@ -107,6 +107,19 @@ pub async fn run(
     .map_err(NativeError::Failed)
 }
 
+/// Whether `args` are what `function` takes, as [`run`] reads them: the
+/// check before a run judges a step with the same code. The URL is judged
+/// as text here; its host is judged by the rules of the run.
+///
+/// # Errors
+///
+/// Returns the error [`run`] would give for an argument of the wrong type
+/// or outside its limits.
+pub fn check_arguments(function: &str, args: &NativeArgs) -> Result<(), NativeError> {
+    arguments::text(args, "url")?;
+    Call::parse(function, args).map(drop)
+}
+
 /// The words of a step that ran past its `timeout_s`.
 const PAST_THE_TIMEOUT: &str = "the step did not end within its timeout_s";
 

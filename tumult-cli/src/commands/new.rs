@@ -148,14 +148,12 @@ fn cmd_new_interactive(out: Option<&Path>) -> Result<()> {
     // 4. Target.
     let target = prompt_default("\nTarget (host / container / service)", "demo-target")?;
 
-    // 5. Steady-state probe.
-    let probe_cmd = prompt_default(
-        "Steady-state probe command (health check)",
-        &format!("echo \"{target} steady-state ok\""),
-    )?;
-    let probe_expect = prompt_default("Probe expected-output regex", "steady-state ok")?;
-    let probe = ProbeSpec::Exec {
-        command: probe_cmd,
+    // 5. Steady-state probe: a check of tumult-http, no shell.
+    let ProbeSpec::Http { url, .. } = ProbeSpec::default_for(&target);
+    let probe_url = prompt_default("Steady-state health URL", &url)?;
+    let probe_expect = prompt_default("Body regex the answer must match (. for any)", ".")?;
+    let probe = ProbeSpec::Http {
+        url: probe_url,
         expect: probe_expect,
     };
 

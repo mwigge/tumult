@@ -544,14 +544,14 @@ def test_lesson_2_sets_its_own_targets_and_waits_before_the_restore(experiments)
         ("write-after-the-backup", "write-markers"),
         ("lose-the-database", "psql"),
         ("orders-app-lost-the-database", "${python}"),
-        ("notice-the-loss", "sleep"),
+        ("notice-the-loss", "hold"),
         ("restore-the-backup", "restore"),
     ]
     # A team must first see the loss: 6 seconds that count in the RTO.
     notice = two["method"][5]
     assert (notice["activity_type"], notice["provider"]["arguments"]) == (
         "action",
-        ["6"],
+        {"seconds": 6},
     )
     assert two["method"][2]["provider"]["arguments"]["duration"] == 4
     requirements = [item["id"] for item in two["regulatory"]["requirements"]]

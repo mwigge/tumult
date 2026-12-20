@@ -158,13 +158,13 @@ steady_state_hypothesis:
     - name: payments-health
       activity_type: probe
       provider:
-        type: process
-        path: curl
-        arguments[8]: "-s", "-o", "/dev/null", "-w", "%{http_code}", "--max-time", "5", "http://payments-service.production.svc.cluster.local/health"
-        timeout_s: 10.0
-      tolerance:
-        type: regex
-        pattern: "200"
+        type: native
+        plugin: tumult-http
+        function: check
+        arguments:
+          url: "http://payments-service.production.svc.cluster.local/health"
+          expect_status: 200
+          timeout_s: 5
 
 method[2]:
   - name: scale-payments-to-zero
@@ -212,7 +212,7 @@ regulatory:
       evidence: Recovery from complete service outage within declared RTO
 ```
 
-*(Update 2026-07: the experimental `http` provider was removed in favor of script/native plugins; use `type: process` or a plugin action.)*
+*(Update 2026-07: the experimental `http` provider was removed in favor of script/native plugins. Update 3.1.2: use the native `tumult-http` tool or a plugin action.)*
 
 ---
 

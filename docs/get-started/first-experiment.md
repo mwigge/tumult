@@ -45,13 +45,13 @@ steady_state_hypothesis:
     - name: health-check
       activity_type: probe
       provider:
-        type: process
-        path: curl
-        arguments[6]: "-s", "-o", "/dev/null", "-w", "%{http_code}", "http://localhost:8080/health"
-        timeout_s: 5.0
-      tolerance:
-        type: regex
-        pattern: "200"
+        type: native
+        plugin: tumult-http
+        function: check
+        arguments:
+          url: "http://localhost:8080/health"
+          expect_status: 200
+          timeout_s: 5
 
 method[1]:
   - name: kill-dependency
@@ -76,7 +76,7 @@ rollbacks[1]:
 | Part | Here |
 |---|---|
 | `steady_state_hypothesis` | The health URL answers 200, before and after. |
-| `tolerance` | What a probe must return to pass: here the text `200`. |
+| `tumult-http` | Tumult's own HTTP tool: `expect_status` is the status that passes. |
 | `method` | Stop the dependency, then wait 5 seconds. |
 | `rollbacks` | Start the dependency again. |
 

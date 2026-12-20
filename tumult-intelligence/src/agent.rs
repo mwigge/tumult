@@ -23,34 +23,46 @@ use crate::sanitise;
 use crate::types::RecommendationOutput;
 
 /// Compact `.toon` experiment example embedded in the prompt so the model
-/// mirrors the real experiment format (modeled on `examples/redis-chaos.toon`).
-const TOON_FORMAT_EXAMPLE: &str = r#"title: Redis resilience — verify recovery after disruption
-description: Check Redis is alive, inject a disruption, confirm it recovers
+/// mirrors the real experiment format. Every step runs a tool Tumult
+/// provides: a `tumult-http` check and a plugin script. No shell.
+const TOON_FORMAT_EXAMPLE: &str = r#"title: Container freeze, the app answers again after unpause
+description: Check the app is healthy, pause its container, unpause it and confirm the app answers again
 
-tags[2]: redis, resilience
+tags[2]: containers, resilience
 
 steady_state_hypothesis:
-  title: Redis responds to ping
+  title: The app answers on its health URL
   probes[1]:
-    - name: redis-ping
+    - name: app-health
       activity_type: probe
       provider:
-        type: process
-        path: sh
-        arguments[2]: "-c", "docker exec docker-redis-1 redis-cli ping"
-        timeout_s: 5.0
-      tolerance:
-        type: regex
-        pattern: "PONG"
+        type: native
+        plugin: tumult-http
+        function: check
+        arguments:
+          url: "http://demo-app:8080/health"
+          body_contains: ok
+          timeout_s: 5
 
-method[1]:
-  - name: redis-restart
+method[2]:
+  - name: pause-app
     activity_type: action
     provider:
-      type: process
-      path: sh
-      arguments[2]: "-c", "docker restart docker-redis-1"
-      timeout_s: 30.0
+      type: script
+      plugin: tumult-containers
+      function: pause-container
+      arguments:
+        container_id: demo-app
+      timeout_s: 10.0
+  - name: unpause-app
+    activity_type: action
+    provider:
+      type: script
+      plugin: tumult-containers
+      function: unpause-container
+      arguments:
+        container_id: demo-app
+      timeout_s: 10.0
 
 rollbacks[0]:"#;
 
@@ -181,8 +193,8 @@ pub fn build_agent_prompt(
         writeln!(
             prompt,
             "Every experiment must have a unique, descriptive title, a \
-             non-empty method, and use only plugins/actions from the catalog \
-             or `type: process` providers."
+             non-empty method, and use only plugins/actions from the catalog, \
+             `tumult-http` for HTTP checks and `tumult-hold` to wait."
         )
         .ok();
     }
@@ -293,7 +305,7 @@ pub fn split_toon_blocks(response: &str) -> (String, Vec<String>) {
 
 #[cfg(test)]
 mod tests {
-    use super::{build_agent_prompt, split_toon_blocks};
+    use super::{build_agent_prompt, split_toon_blocks, TOON_FORMAT_EXAMPLE};
     use crate::types::{RecommendationItem, RecommendationOutput};
 
     fn heuristic_fixture() -> RecommendationOutput {
@@ -357,11 +369,34 @@ mod tests {
 
         assert!(prompt.contains("```toon"));
         assert!(
-            prompt.contains("title: Redis resilience"),
+            prompt.contains("title: Container freeze"),
             "prompt must embed the compact format example"
         );
         assert!(prompt.contains("steady_state_hypothesis:"));
         assert!(prompt.contains("Zero or more fenced code blocks tagged `toon`"));
+    }
+
+    #[test]
+    fn the_example_and_the_rules_of_the_prompt_ask_only_for_tools_tumult_provides() {
+        let example = tumult_core::engine::parse_experiment(TOON_FORMAT_EXAMPLE)
+            .expect("the example of the prompt parses");
+        tumult_core::engine::validate_experiment(&example).expect("the example validates");
+        let steps = example
+            .steady_state_hypothesis
+            .iter()
+            .flat_map(|hypothesis| hypothesis.probes.iter())
+            .chain(example.method.iter())
+            .chain(example.rollbacks.iter());
+        for step in steps {
+            assert!(
+                !matches!(step.provider, tumult_core::types::Provider::Process { .. }),
+                "{} is a process step",
+                step.name
+            );
+        }
+        let prompt = build_agent_prompt(&heuristic_fixture(), "catalog", true);
+        assert!(prompt.contains("tumult-http"), "{prompt}");
+        assert!(!prompt.contains("or `type: process` providers"), "{prompt}");
     }
 
     #[test]

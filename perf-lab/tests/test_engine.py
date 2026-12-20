@@ -199,9 +199,8 @@ def test_a_lesson_sets_the_build_then_runs_tumult_with_oha_against_the_shop(
     # The experiment the run used loads the shop of the lab.
     experiment = read_toon((folder / "experiment.toon").read_text())
     assert experiment["load"]["script"] == shop.url + "/checkout"
-    assert experiment["steady_state_hypothesis"]["probes"][0]["provider"]["arguments"][
-        0
-    ].endswith("perflab/shop_activity.py")
+    ready = experiment["steady_state_hypothesis"]["probes"][0]["provider"]
+    assert ready["arguments"]["url"] == shop.url + "/health"
 
 
 def test_a_run_keeps_the_numbers_the_objectives_and_the_checks_of_its_journal(

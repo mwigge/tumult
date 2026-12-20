@@ -108,6 +108,9 @@ URL, a header or the body.
 
 The output is `{"held_s":30.0}` for `seconds: 30`.
 
+A var fills a value as text. `seconds: "${hold_s}"` works when the var
+is a plain number such as `30` or `0.5`.
+
 `pause_before_s` and `pause_after_s` wait around a step that does
 something else. Use `hold` for a wait that is a step of its own: it shows
 in the journal with its time, and a stop of the run ends it at once.

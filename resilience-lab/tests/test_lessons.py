@@ -21,12 +21,11 @@ from reslab.engine import LESSONS, lesson_plan, load_lessons, slo_values
 
 REPO = Path(__file__).resolve().parents[2]
 FOLDER = LESSONS.parent
-# The values the lab fills in for each run (ResilienceLab._experiment_text).
+# The values the experiment of the lesson names. The lab fills them in for
+# each run (ResilienceLab._experiment_text), with others it does not name.
 VALUES = {
     "python",
-    "helper",
     "dr_helper",
-    "shop_helper",
     "checkout",
     "orders",
     "ledger",
@@ -164,7 +163,7 @@ def test_the_method_lasts_longer_than_the_load(experiment):
     method = {step["name"]: step for step in experiment["method"]}
     writes = method["write-under-load"]["provider"]["arguments"]["duration"]
     decide = method["orders-app-lost-the-primary"]["pause_after_s"]
-    hold = float(method["hold-for-the-load"]["provider"]["arguments"][2])
+    hold = float(method["hold-for-the-load"]["provider"]["arguments"]["seconds"])
     assert writes + decide + hold > experiment["load"]["duration_s"]
     # The outage falls well inside the load: after 15 s, for about 12 s.
     assert writes + decide < experiment["load"]["duration_s"] / 2
@@ -413,7 +412,7 @@ def test_a_broken_slow_third_party_stops_the_lab_and_names_the_field(
 
 SLOW_LESSONS = ("slow-third-party", "timeout-and-fallback")
 # The values the lab fills in for a lesson of a slow payment provider.
-PAYMENT_VALUES = {"python", "helper", "shop_helper", "checkout", "payment", "shop"}
+PAYMENT_VALUES = {"python", "helper", "checkout", "payment", "shop"}
 # The longest fault the teaching API of the chaos lab takes, and the p95 of
 # the baseline lesson of the performance lab: 4 users on build 1.0.0, a
 # checkout of 20 ms plus the call to the payment provider.
@@ -468,8 +467,9 @@ def test_the_provider_stays_slow_from_the_fourth_second_to_the_end_of_the_load(
     at, leases = 0.0, []
     for step in experiment["method"]:
         arguments = step["provider"]["arguments"]
-        if arguments[1] == "hold":
-            at += float(arguments[2])
+        if step["provider"].get("plugin") == "tumult-hold":
+            at += float(arguments["seconds"])
+            continue
         if arguments[1] == "slow-payments":
             assert int(arguments[3]) <= LEASE_S
             leases.append((at, at + int(arguments[3])))

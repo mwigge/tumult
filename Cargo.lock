@@ -8279,6 +8279,7 @@ dependencies = [
  "tokio",
  "tokio-util",
  "tracing",
+ "tumult-authoring",
  "tumult-cloud",
  "tumult-core",
  "tumult-http",
@@ -8289,6 +8290,7 @@ dependencies = [
  "tumult-ssh",
  "tumult-test-utils",
  "tumult-windows",
+ "url",
 ]
 
 [[package]]

@@ -59,9 +59,10 @@ replaces the edges of that run.
 
 ## A worked example: one run in the graph
 
-The recorded run of `examples/container-pause-recovery.toon` (actions
-`sh -c "docker pause docker-redis-1"` and `... unpause ...`) completed. It
-adds:
+The recorded run of `examples/container-pause-recovery.toon` completed.
+It was recorded before the example moved to the `tumult-containers`
+plugin, so its actions are `sh -c "docker pause docker-redis-1"` and
+`... unpause ...`. It adds:
 
 | `graph_nodes.id` | `kind` | `label` | `attrs` |
 |---|---|---|---|
