@@ -1388,6 +1388,7 @@ fn an_inline_list_has_one_item_per_comma_outside_quotes() {
     assert_eq!(inline_items(" a, b, c"), 3);
     assert_eq!(inline_items(r#" "a,b", c"#), 2);
     assert_eq!(inline_items(r#" "a\",b", c"#), 2);
+    assert_eq!(inline_items(r#" "a\",b,c", d"#), 2);
     assert_eq!(inline_items(r" a\,b, c"), 3);
 }
 
