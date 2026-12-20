@@ -14,7 +14,8 @@ run. A step that matches no group is UNSORTED.
 
 `--check` compares the counts with scripts/process-steps.json. It fails
 when a count of a group in a place goes up, when a group that moved to
-Tumult's own tools is not zero, and when a step is UNSORTED. A lower
+Tumult's own tools is not zero, when a place that runs only Tumult's own
+tools (CLEARED) has a step, and when a step is UNSORTED. A lower
 count passes: write the new counts with `--write`.
 """
 
@@ -65,14 +66,13 @@ MOVED = (
     "lab step that puts a path after a lab value",
 )
 
+# The places that run only the tools Tumult provides: any process step in
+# one fails, whatever its group.
+CLEARED = ("labs",)
+
 # Steps that stay process steps, each group with why: (group, file
 # pattern, pattern on "program arguments"). These come first.
 KEPT = [
-    (
-        "lab step that writes lab evidence",
-        r"^chaos-lab/",
-        r"helper\}, \"?(steady|during|recovery)\b",
-    ),
     (
         "tests of the process provider (recorded runs, and tests that start"
         " a process step under their own allow_steps entry)",
@@ -252,6 +252,12 @@ def problems(counts, held):
             found.append(f"{sum(places.values())} steps match no group")
             continue
         for place, count in places.items():
+            if place in CLEARED:
+                found.append(
+                    f"{group} in {place}: {count} steps; {place} runs only the tools"
+                    " Tumult provides"
+                )
+                continue
             if group in MOVED:
                 found.append(
                     f"{group} in {place}: {count} steps; use tumult-http, tumult-hold "

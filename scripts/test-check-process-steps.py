@@ -118,12 +118,12 @@ class StepsOfTest(unittest.TestCase):
         self.assertEqual(found[0]["place"], "test data")
         self.assertTrue(found[0]["group"].startswith("tests of the process provider"))
 
-    def test_a_measure_of_the_chaos_lab_is_kept_and_its_fault_call_is_not(self):
+    def test_a_measure_of_the_chaos_lab_moved_as_its_fault_call_did(self):
         def group(command):
             text = EXPERIMENT.replace('"-c", "{command}"', f'${{helper}}, "{command}"')
             return steps(text, "chaos-lab/agent/experiments/one.toon")[0]["group"]
 
-        self.assertEqual(group("during"), "lab step that writes lab evidence")
+        self.assertEqual(group("during"), "HTTP check")
         self.assertEqual(group("inject"), "lab control call (HTTP POST)")
 
     def test_a_step_no_group_knows_is_unsorted(self):
@@ -159,12 +159,29 @@ class ProblemsTest(unittest.TestCase):
 
     def test_a_lab_step_that_moved_to_tumult_http_fails_even_when_it_is_held(self):
         group = "lab step that puts a path after a lab value"
-        held = {group: {"labs": 5}}
+        held = {group: {"test data": 5}}
 
-        found = counter.problems({group: {"labs": 1}}, held)
+        found = counter.problems({group: {"test data": 1}}, held)
 
         self.assertEqual(len(found), 1)
         self.assertIn("use tumult-http", found[0])
+
+    def test_any_step_in_a_place_cleared_of_process_steps_fails_even_when_held(
+        self,
+    ):
+        held = {"database change": {"labs": 3}, "redis": {"examples": 2}}
+
+        found = counter.problems(
+            {"database change": {"labs": 1}, "redis": {"examples": 2}}, held
+        )
+
+        self.assertEqual(
+            found,
+            [
+                "database change in labs: 1 steps; labs runs only the tools Tumult"
+                " provides"
+            ],
+        )
 
     def test_unsorted_steps_fail(self):
         found = counter.problems({"UNSORTED": {"docs": 2}}, {"UNSORTED": {"docs": 2}})

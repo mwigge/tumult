@@ -27,7 +27,6 @@
   "demo": 3,
   "examples": 2,
   "gamedays": 1,
-  "labs": 3,
   "templates": 1
  },
  "database question": {
@@ -52,10 +51,6 @@
  "kafka question or start": {
   "docs": 1,
   "examples": 2
- },
- "lab step that writes lab evidence": {
-  "labs": 3,
-  "test data": 3
  },
  "load tool": {
   "examples": 1
