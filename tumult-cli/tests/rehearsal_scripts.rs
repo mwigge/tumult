@@ -727,7 +727,10 @@ fn a_worker_whose_freeze_step_was_killed_ends_within_two_beats_of_its_area_going
 fn a_freeze_step_that_is_stopped_lets_the_worker_go_on() {
     let run = Run::new();
     let area = ("TUMULT_AREA", "held");
-    run.ok("actions/start-worker.sh", &[area, ("TUMULT_BEAT_MS", "100")]);
+    run.ok(
+        "actions/start-worker.sh",
+        &[area, ("TUMULT_BEAT_MS", "100")],
+    );
     let pid = std::fs::read_to_string(run.area("held").join("worker.pid")).expect("the pid");
     let pid = pid.trim().to_string();
     let mut freeze = Command::new("sh")
@@ -782,7 +785,10 @@ fn a_worker_of_one_area_is_no_worker_of_an_area_whose_name_it_starts_with() {
 fn a_step_can_not_write_or_remove_a_file_the_worker_keeps() {
     let run = Run::new();
     let area = ("TUMULT_AREA", "jobs");
-    run.ok("actions/start-worker.sh", &[area, ("TUMULT_BEAT_MS", "100")]);
+    run.ok(
+        "actions/start-worker.sh",
+        &[area, ("TUMULT_BEAT_MS", "100")],
+    );
     run.ok("actions/write-file.sh", &[area, ("TUMULT_NAME", "plain")]);
     let pid_file = run.area("jobs").join("worker.pid");
     let pid = std::fs::read_to_string(&pid_file).expect("the pid");
