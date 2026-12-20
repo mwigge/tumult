@@ -67,6 +67,7 @@ fn write_plugin(root: &Path, name: &str, actions: &[&str]) {
                 description: format!("{action} of the test"),
                 arguments: Vec::new(),
                 programs: Vec::new(),
+                on_a_service: Default::default(),
             })
             .collect(),
         probes: vec![],

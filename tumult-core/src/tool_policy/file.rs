@@ -172,6 +172,12 @@ pub struct PolicyFile {
     /// Folders whose files a run on a service may start as a load script.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub load_scripts: Vec<PathBuf>,
+    /// The functions, each as `plugin/function`, that a run on a service may
+    /// start although their manifest marks them as ones the operator lists,
+    /// such as `tumult-db-postgres/drop-database`. No pattern: each names one
+    /// function. The CLI does not read it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub service_functions: Vec<String>,
 }
 
 /// One `process` step that the admin allows: the whole command.
@@ -421,7 +427,25 @@ impl PolicyFile {
         file.check_plugin_folders(text)?;
         file.check_step_env(text)?;
         file.check_load_folders()?;
+        file.check_service_functions()?;
         Ok(file)
+    }
+
+    /// Refuse a `service_functions` entry that is not one exact
+    /// `plugin/function`: a lower-case plugin name and function name, with
+    /// no pattern.
+    fn check_service_functions(&self) -> Result<(), String> {
+        match self
+            .service_functions
+            .iter()
+            .find(|entry| !is_a_function_name(entry))
+        {
+            Some(entry) => Err(format!(
+                "the service_functions entry {entry:?} is not one plugin/function, such as \
+                 tumult-db-postgres/drop-database"
+            )),
+            None => Ok(()),
+        }
     }
 
     /// Refuse an `allow_plugins` folder that is not absolute, with the line
@@ -852,4 +876,23 @@ pub(super) fn sha256_hex(bytes: &[u8]) -> String {
             let _ = write!(hex, "{byte:02x}");
             hex
         })
+}
+
+/// Whether `entry` is one exact `plugin/function`: two names of lower-case
+/// letters, digits, `-` and `_`, each starting with a letter or a digit.
+#[must_use]
+pub fn is_a_function_name(entry: &str) -> bool {
+    let name = |part: &str| {
+        part.len() <= 64
+            && part
+                .chars()
+                .next()
+                .is_some_and(|first| first.is_ascii_lowercase() || first.is_ascii_digit())
+            && part
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_')
+    };
+    entry
+        .split_once('/')
+        .is_some_and(|(plugin, function)| name(plugin) && name(function))
 }

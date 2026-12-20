@@ -456,6 +456,68 @@ pub fn cmd_tools_allow_load_folder(
     Ok(())
 }
 
+/// Add `function`, one bundled `plugin/function` that its manifest marks,
+/// to the `service_functions` list: a run on a service may then start it.
+/// The file is written with the rules of `allow-step`. The options are
+/// those of `allow-load-folder`: only the policy file to write.
+///
+/// # Errors
+///
+/// Returns an error when `function` is not one `plugin/function`, names no
+/// bundled function, names one that runs on a service with no entry, or
+/// the policy file can not be read or written as it was.
+pub fn cmd_tools_allow_function(
+    function: &str,
+    options: &AllowLoadFolderOptions<'_>,
+) -> Result<()> {
+    if !tumult_core::tool_policy::is_a_function_name(function) {
+        bail!("{function:?} is not one plugin/function, such as tumult-db-postgres/drop-database");
+    }
+    let (plugin, name) = function.split_once('/').unwrap_or((function, ""));
+    let plugins = tumult_plugin::discovery::bundled();
+    let Some(found) = plugins
+        .find(plugin)
+        .and_then(|found| found.manifest.function(name))
+    else {
+        bail!("{function} is no bundled function");
+    };
+    if found.on_a_service != tumult_plugin::manifest::OnAService::Listed {
+        bail!("{function} needs no entry: a run on a service starts it as it is");
+    }
+    let path = match options.policy {
+        Some(path) => path.to_path_buf(),
+        None => policy_to_write()?,
+    };
+    refuse_a_file_the_cli_does_not_read(&path)?;
+    let written = update_policy_file(&path, |file| {
+        if file
+            .service_functions
+            .iter()
+            .any(|listed| listed == function)
+        {
+            return Ok(false);
+        }
+        file.service_functions.push(function.to_string());
+        Ok(true)
+    })?;
+    match written {
+        Written::Unchanged => crate::outln!(
+            "The tool policy {} lists the function {function} already.",
+            path.display()
+        ),
+        Written::Changed { new_system_file } => {
+            crate::outln!(
+                "The tool policy {} now lets a run on a service start {function}.",
+                path.display()
+            );
+            if let Some(made) = new_system_file {
+                crate::outln!("{made}");
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Add the exact entry of `step` to `file`, unless an entry names the same
 /// command already.
 fn add_entry(

@@ -101,6 +101,21 @@ pub(crate) enum ToolsAction {
         #[arg(long)]
         policy: Option<PathBuf>,
     },
+    /// Let a run on a service start one function its manifest marks
+    ///
+    /// Adds `plugin/function` to `service_functions`. A bundled function
+    /// that drops data on purpose or loads the host that runs it, such as
+    /// `tumult-db-postgres/drop-database`, starts on a service only when
+    /// that list names it. The CLI starts it with no entry. Run it as the
+    /// admin who owns the policy file.
+    AllowFunction {
+        /// The function, as plugin/function
+        function: String,
+        /// The policy file to write; by default the one the CLI reads, else
+        /// ~/.tumult/tools.toon
+        #[arg(long)]
+        policy: Option<PathBuf>,
+    },
     /// Let the runs of a service read the secret files in one folder
     ///
     /// Writes the folder under `secret_sources`. A run of the daemon or of

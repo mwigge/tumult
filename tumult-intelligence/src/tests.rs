@@ -222,6 +222,7 @@ fn script_plugin(root: &Path, name: &str, actions: &[(&str, &str)]) -> Discovere
                     description: "an action of the test".to_string(),
                     arguments: Vec::new(),
                     programs: Vec::new(),
+                    on_a_service: Default::default(),
                 })
                 .collect(),
             probes: vec![],

@@ -53,6 +53,12 @@ pub trait StepFacts {
     fn plugin_source(&self, plugin: &str) -> Option<PluginSource>;
     /// The images that `plugin::function` starts.
     fn images(&self, plugin: &str, function: &str) -> Vec<Image>;
+    /// Whether the manifest of `plugin` marks `function` as one that runs
+    /// on a service only when the operator lists it, such as a function
+    /// that drops a database or loads the host of the service.
+    fn listed_on_a_service(&self, _plugin: &str, _function: &str) -> bool {
+        false
+    }
 }
 
 /// The rule that refuses a step. Its words name no value of the step.
@@ -87,6 +93,9 @@ pub enum Rule {
     Http(super::HttpRule),
     /// A native step whose function or argument name holds a placeholder.
     NativeNameFilled,
+    /// On a service, a function its manifest marks that no
+    /// `service_functions` entry names, as `plugin/function`.
+    FunctionNotListed { function: String },
 }
 
 /// The bundled plugin whose `k6-start` step can export to an OTLP endpoint.
@@ -162,6 +171,12 @@ impl std::fmt::Display for Rule {
             Self::NativeNameFilled => f.write_str(
                 "a native step takes no placeholder in its function or in the name of an \
                  argument; only a value may be filled in",
+            ),
+            Self::FunctionNotListed { function } => write!(
+                f,
+                "on a service, {function} runs only when the operator lists it in \
+                 service_functions of the tool policy. The operator adds it with: tumult tools \
+                 allow-function {function}"
             ),
         }
     }
@@ -269,7 +284,11 @@ impl ToolPolicy {
                 };
                 let folder = self.judge_source(source);
                 let images = self.judge_images(&facts.images(plugin, function));
-                first_refusal(first_refusal(folder, endpoint), images)
+                let listed = self.judge_service_function(plugin, function, facts);
+                first_refusal(
+                    first_refusal(first_refusal(folder, endpoint), images),
+                    listed,
+                )
             }
             Provider::Native {
                 plugin,
@@ -325,6 +344,25 @@ impl ToolPolicy {
             return Verdict::refused(Rule::EntryExpired { on: on.to_string() });
         }
         Verdict::admin("allow_steps", entry.added_by.as_ref())
+    }
+
+    /// On a service, a function its manifest marks runs only under a
+    /// `service_functions` entry that names it. The CLI runs it as the
+    /// user who starts it.
+    fn judge_service_function(
+        &self,
+        plugin: &str,
+        function: &str,
+        facts: &dyn StepFacts,
+    ) -> Verdict {
+        if self.seat != Seat::Service || !facts.listed_on_a_service(plugin, function) {
+            return Verdict::PROVIDED;
+        }
+        let named = format!("{plugin}/{function}");
+        if self.file.service_functions.contains(&named) {
+            return Verdict::admin("service_functions", None);
+        }
+        Verdict::refused(Rule::FunctionNotListed { function: named })
     }
 
     fn judge_source(&self, source: Option<PluginSource>) -> Verdict {
@@ -383,6 +421,15 @@ impl ToolPolicy {
         let Some(call) = tool_call(arguments) else {
             return Verdict::refused(Rule::RemoteNotListed);
         };
+        let function = arguments
+            .get("function")
+            .and_then(serde_json::Value::as_str);
+        if let (Some(tool), Some(function)) = (tool, function) {
+            let listed = self.judge_service_function(tool, function, facts);
+            if matches!(listed, Verdict::Refused { .. }) {
+                return listed;
+            }
+        }
         if call.is_plain() && self.seat == Seat::Cli {
             return Verdict::PROVIDED;
         }

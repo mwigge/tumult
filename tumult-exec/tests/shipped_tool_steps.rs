@@ -10,13 +10,14 @@ use std::path::{Path, PathBuf};
 
 use tumult_core::engine::{fill_in, parse_experiment};
 use tumult_core::tool_policy::{
-    carries_server_value, PolicyFile, Seat, ToolPolicy, Verdict, HTTP_PLUGIN,
+    carries_server_value, PolicyFile, Rule, Seat, ToolPolicy, Verdict, HTTP_PLUGIN,
 };
 use tumult_core::types::{Experiment, Provider};
 use tumult_exec::check::tool_argument_fault;
 use tumult_exec::policy::{judge, plugins_of};
 use tumult_exec::HOLD_PLUGIN;
 use tumult_plugin::arguments::check_arguments;
+use tumult_plugin::manifest::OnAService;
 
 /// The folders of shipped experiment files, relative to the workspace.
 const EXPERIMENT_DIRS: &[&str] = &[
@@ -500,29 +501,185 @@ fn the_labs_policy_allows_no_process_step_and_the_lab_experiments_take_none() {
 /// of the demo stack runs one in the Tour.
 const KRONIKA_DIR: &str = "demo/kronika/experiments";
 
-#[test]
-fn the_kronika_experiments_take_no_process_step_and_need_no_policy_entry_on_a_service() {
-    // The Krönika stack ships no policy file: its daemon reads none, and
-    // each step is a bundled tool that a service runs with no entry.
+/// The policy file of the daemon of the Krönika stack, and the files that
+/// put it in place: the image copies it, the compose file names it.
+const KRONIKA_POLICY: &str = "docker/policies/kronika.toon";
+const KRONIKA_WIRING: &[&str] = &[
+    "docker/Dockerfile.tumultd",
+    "docker/docker-compose.kronika.yml",
+];
+
+/// The bundled functions, as `plugin/function`, that the steps of `files`
+/// start and that a manifest marks as ones the operator of a service lists.
+fn marked_functions(files: &[String]) -> BTreeSet<String> {
     let policy = ToolPolicy::without_file().on_seat(Seat::Service);
     let plugins = plugins_of(&policy);
-    let mut wrong = Vec::new();
-    let mut judged = 0;
-    for file in experiment_files(&[KRONIKA_DIR]) {
-        for (name, provider) in steps(&load(&file)) {
-            judged += 1;
-            if matches!(provider, Provider::Process { .. }) {
-                wrong.push(format!("{file} {name}: a process step"));
+    let mut marked = BTreeSet::new();
+    for file in files {
+        for (_, provider) in steps(&load(file)) {
+            let Provider::Script {
+                plugin, function, ..
+            } = provider
+            else {
                 continue;
-            }
-            match judge(&policy, &plugins, &provider) {
-                Verdict::Cleared { admin: None } => {}
-                other => wrong.push(format!("{file} {name}: {other:?}")),
+            };
+            let listed = plugins
+                .find(&plugin)
+                .and_then(|found| found.manifest.function(&function))
+                .is_some_and(|declared| declared.on_a_service == OnAService::Listed);
+            if listed {
+                marked.insert(format!("{plugin}/{function}"));
             }
         }
     }
-    assert!(judged > 40, "only {judged} steps were judged");
-    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    marked
+}
+
+/// The policy `text` as a service reads it from a file with the mode a
+/// policy file needs.
+#[cfg(unix)]
+fn service_policy_of(text: &str) -> ToolPolicy {
+    use std::os::unix::fs::PermissionsExt as _;
+    let scratch = tempfile::tempdir().expect("a temp dir");
+    let path = scratch.path().join("tools.toon");
+    std::fs::write(&path, text).expect("write the policy");
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).expect("mode");
+    ToolPolicy::load_first(&[path])
+        .expect("the policy loads")
+        .on_seat(Seat::Service)
+}
+
+/// The policy file `relative` as a service reads it.
+#[cfg(unix)]
+fn service_policy(relative: &str) -> ToolPolicy {
+    service_policy_of(&read(relative))
+}
+
+/// What a service with `policy` says of each step of `files` that is not
+/// cleared: the file, the step and the verdict.
+fn not_cleared(policy: &ToolPolicy, files: &[String]) -> Vec<(String, Verdict)> {
+    let plugins = plugins_of(policy);
+    let mut found = Vec::new();
+    for file in files {
+        for (name, provider) in steps(&load(file)) {
+            if matches!(provider, Provider::Process { .. }) {
+                continue;
+            }
+            match judge(policy, &plugins, &provider) {
+                Verdict::Cleared { .. } => {}
+                other => found.push((format!("{file} {name}"), other)),
+            }
+        }
+    }
+    found
+}
+
+#[test]
+fn the_kronika_experiments_take_no_process_step() {
+    let mut process = Vec::new();
+    for file in experiment_files(&[KRONIKA_DIR]) {
+        for (name, provider) in steps(&load(&file)) {
+            if matches!(provider, Provider::Process { .. }) {
+                process.push(format!("{file} {name}"));
+            }
+        }
+    }
+    assert!(process.is_empty(), "{}", process.join("\n"));
+}
+
+#[test]
+fn a_service_with_no_policy_file_refuses_only_the_marked_kronika_steps() {
+    let files = experiment_files(&[KRONIKA_DIR]);
+    let refused = not_cleared(&ToolPolicy::without_file().on_seat(Seat::Service), &files);
+
+    let other: Vec<_> = refused
+        .iter()
+        .filter(|(_, verdict)| {
+            !matches!(
+                verdict,
+                Verdict::Refused {
+                    rule: Rule::FunctionNotListed { .. }
+                }
+            )
+        })
+        .collect();
+    assert!(!refused.is_empty(), "no Krönika step is marked");
+    assert!(other.is_empty(), "{other:?}");
+}
+
+#[cfg(unix)]
+#[test]
+fn each_stack_policy_lists_exactly_the_marked_functions_its_experiments_start() {
+    let kronika = experiment_files(&[KRONIKA_DIR]);
+    let labs = experiment_files(LAB_DIRS);
+    for (policy, files) in [
+        (KRONIKA_POLICY, kronika),
+        (DEMO_POLICY, demo_files()),
+        (LAB_POLICY, labs),
+    ] {
+        let listed: BTreeSet<String> = PolicyFile::from_bytes(read(policy).as_bytes())
+            .unwrap_or_else(|e| panic!("{policy}: {e}"))
+            .service_functions
+            .into_iter()
+            .collect();
+        assert_eq!(listed, marked_functions(&files), "{policy}");
+        let refused = not_cleared(&service_policy(policy), &files);
+        let marked: Vec<_> = refused
+            .iter()
+            .filter(|(_, verdict)| {
+                matches!(
+                    verdict,
+                    Verdict::Refused {
+                        rule: Rule::FunctionNotListed { .. }
+                    }
+                )
+            })
+            .collect();
+        assert!(marked.is_empty(), "{policy}: {marked:?}");
+    }
+}
+
+#[test]
+fn the_kronika_policy_is_put_in_place_for_its_daemon() {
+    for wiring in KRONIKA_WIRING {
+        assert!(
+            read(wiring).contains("policies/kronika.toon"),
+            "{wiring} does not put the policy of the Krönika daemon in place"
+        );
+    }
+    assert!(read("docker/docker-compose.kronika.yml")
+        .contains("TUMULT_TOOL_POLICY: /etc/tumult/policies/kronika.toon"));
+}
+
+/// A run on a service drops a database only when the operator lists both
+/// the function and the host it reaches. The host list (`targets`) comes
+/// with the other change of this release.
+#[cfg(unix)]
+#[test]
+#[ignore = "the targets of the tool policy arrive with the change that adds them"]
+fn on_a_service_drop_database_needs_its_function_entry_and_its_host_in_targets() {
+    let step = Provider::Script {
+        plugin: "tumult-db-postgres".into(),
+        function: "drop-database".into(),
+        arguments: HashMap::from([
+            ("pg_host".to_string(), serde_json::json!("db.example")),
+            ("pg_database".to_string(), serde_json::json!("orders")),
+            ("confirm".to_string(), serde_json::json!("true")),
+        ]),
+        timeout_s: None,
+    };
+    let judged = |text: &str| {
+        let policy = service_policy_of(text);
+        let plugins = plugins_of(&policy);
+        matches!(judge(&policy, &plugins, &step), Verdict::Cleared { .. })
+    };
+    let function = "service_functions[1]: tumult-db-postgres/drop-database\n";
+    let host = "targets[1]: db.example:5432\n";
+
+    assert!(!judged(""));
+    assert!(!judged(function));
+    assert!(!judged(host));
+    assert!(judged(&format!("{function}{host}")));
 }
 
 /// The labs policy as the CLI of the labs image reads it: the file of the

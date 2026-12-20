@@ -5,6 +5,7 @@ use tumult_core::tool_policy::{Image, PluginSource, StepFacts, ToolPolicy, Verdi
 use tumult_core::types::Provider;
 use tumult_plugin::arguments::{K8S_NETEM_IMAGE, K8S_STRESS_IMAGE};
 use tumult_plugin::discovery::{plugin_path_warning, with_admin, DiscoveryReport, PluginOrigin};
+use tumult_plugin::manifest::OnAService;
 
 /// The variables in which the operator names the images of `tumult-pumba`.
 /// Its scripts hold the defaults.
@@ -38,6 +39,13 @@ impl StepFacts for Facts<'_> {
 
     fn images(&self, plugin: &str, function: &str) -> Vec<Image> {
         images_of(plugin, function, |name| std::env::var(name).ok())
+    }
+
+    fn listed_on_a_service(&self, plugin: &str, function: &str) -> bool {
+        self.plugins
+            .find(plugin)
+            .and_then(|found| found.manifest.function(function))
+            .is_some_and(|function| function.on_a_service == OnAService::Listed)
     }
 }
 

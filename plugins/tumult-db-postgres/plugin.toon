@@ -336,6 +336,7 @@ actions[11]:
   - name: drop-database
     script: actions/drop-database.sh
     description: "Drop one database on purpose, the loss a DR test restores from (needs confirm: true)"
+    on_a_service: listed
     programs[7]: awk,date,dirname,mktemp,psql,rm,sed
     arguments[7]:
       - name: confirm

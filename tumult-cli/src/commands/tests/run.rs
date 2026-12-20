@@ -451,6 +451,7 @@ fn discover_labels_script_and_native_kinds() {
             description: "Kill a broker".into(),
             arguments: Vec::new(),
             programs: Vec::new(),
+            on_a_service: Default::default(),
         }],
         probes: vec![],
     });
@@ -483,6 +484,7 @@ fn example_plugin(name: &str) -> tumult_plugin::manifest::ScriptPluginManifest {
             description: "Break the thing".into(),
             arguments: Vec::new(),
             programs: Vec::new(),
+            on_a_service: Default::default(),
         }],
         probes: vec![tumult_plugin::manifest::ScriptProbe {
             name: "thing-is-up".into(),
@@ -490,6 +492,7 @@ fn example_plugin(name: &str) -> tumult_plugin::manifest::ScriptPluginManifest {
             description: "Say if the thing is up".into(),
             arguments: Vec::new(),
             programs: Vec::new(),
+            on_a_service: Default::default(),
         }],
     }
 }

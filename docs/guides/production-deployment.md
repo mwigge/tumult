@@ -151,6 +151,25 @@ tumult tools allow-load-folder <folder> --policy /etc/tumult/tools.toon
 tumult tools allow-step <experiment file> <activity name> --policy /etc/tumult/tools.toon
 ```
 
+Some bundled functions drop data on purpose or load the host of the
+service. A run on the daemon or the MCP server starts one only when the
+policy lists it under `service_functions`. The CLI needs no entry. These
+are the marked functions:
+
+| Function | Why it needs an entry |
+|---|---|
+| `tumult-db-postgres/drop-database` | It drops a database |
+| `tumult-rehearsal/fill` | It writes to the disk of the service |
+| `tumult-rehearsal/make-files` | It makes files on the disk of the service |
+| `tumult-rehearsal/burn-cpu` | It keeps a CPU of the service busy |
+| `tumult-rehearsal/start-worker`, `freeze-worker`, `kill-worker` | They start and signal a process on the service |
+
+List only the ones your experiments use:
+
+```bash
+tumult tools allow-function tumult-db-postgres/drop-database --policy /etc/tumult/tools.toon
+```
+
 Create the first admin with `tumultd create-admin` while the service is stopped.
 
 ### MCP server

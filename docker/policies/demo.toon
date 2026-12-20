@@ -1,1 +1,2 @@
 http_hosts[3]: "demo-app:8080", "demo-app:9999", "127.0.0.1:18080"
+service_functions[6]: tumult-rehearsal/burn-cpu, tumult-rehearsal/fill, tumult-rehearsal/freeze-worker, tumult-rehearsal/kill-worker, tumult-rehearsal/make-files, tumult-rehearsal/start-worker

@@ -35,6 +35,11 @@ flowchart TD
 - No step writes, moves or removes `worker.pid` or `beat`, the files of
   the worker.
 - A step that runs outside a run fails: there is no folder for it.
+- On the daemon or the MCP server, `fill`, `make-files`, `burn-cpu`,
+  `start-worker`, `freeze-worker` and `kill-worker` run only when the
+  operator lists each one, such as
+  `tumult tools allow-function tumult-rehearsal/fill`. They use the disk,
+  a CPU or a process of the service. The CLI needs no entry.
 
 ## Faults
 

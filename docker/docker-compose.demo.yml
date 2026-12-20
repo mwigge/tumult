@@ -299,6 +299,8 @@ services:
       #   postgres-restore-rpo that demo-check runs here
       # demo-app:9999: demo-topo-blind, whose guard calls a port nothing serves
       # 127.0.0.1:18080: demo-net, through the proxy it starts
+      # It also lists the rehearsal functions of demo/kronika, which a
+      # service starts only for an entry of its operator.
       TUMULT_TOOL_POLICY: /etc/tumult/policies/demo.toon
       OTEL_EXPORTER_OTLP_ENDPOINT: http://tumult-collector:4317
       OTEL_SERVICE_NAME: tumult-mcp

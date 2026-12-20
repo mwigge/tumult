@@ -267,6 +267,7 @@ pub(crate) mod test_support {
                         description: "test action".into(),
                         arguments: Vec::new(),
                         programs: Vec::new(),
+                        on_a_service: Default::default(),
                     })
                     .collect(),
                 probes: vec![],

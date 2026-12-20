@@ -520,6 +520,7 @@ mod tests {
                     description: "add latency".into(),
                     arguments: Vec::new(),
                     programs: Vec::new(),
+                    on_a_service: Default::default(),
                 }],
                 probes: vec![ScriptProbe {
                     name: "ping-latency".into(),
@@ -527,6 +528,7 @@ mod tests {
                     description: "ping".into(),
                     arguments: Vec::new(),
                     programs: Vec::new(),
+                    on_a_service: Default::default(),
                 }],
             },
         }

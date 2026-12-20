@@ -223,6 +223,11 @@ statement, `DROP DATABASE <name>`, and takes no SQL of the step.
 > **Warning:** the database and its data are gone. Run it only on a
 > database you can restore, and restore it in the same run.
 
+On the daemon or the MCP server, a run drops a database only when the
+operator lists the function:
+`tumult tools allow-function tumult-db-postgres/drop-database`. The CLI
+needs no entry.
+
 | Argument | Type | Meaning | Example |
 |---|---|---|---|
 | `pg_database` | text, required | The database: a lower-case letter or `_`, then letters, digits and `_`, at most 63. Never `postgres`, `template0` or `template1` | `orders` |

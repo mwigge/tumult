@@ -99,6 +99,7 @@ mod tests {
                 description: "Stress CPU cores".into(),
                 arguments: Vec::new(),
                 programs: Vec::new(),
+                on_a_service: Default::default(),
             }],
             probes: vec![manifest::ScriptProbe {
                 name: "cpu-utilization".into(),
@@ -106,6 +107,7 @@ mod tests {
                 description: "Current CPU usage".into(),
                 arguments: Vec::new(),
                 programs: Vec::new(),
+                on_a_service: Default::default(),
             }],
         };
         let encoded = toon_format::encode_default(&manifest).unwrap();

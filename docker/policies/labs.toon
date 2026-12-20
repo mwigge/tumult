@@ -1,3 +1,4 @@
 http_hosts[5]: "chaos-target:5000", "dr-orders:8080", "lab-pg-primary:8008", "lab-pg-standby:8008", "shop:5000"
 step_env[1]: PGPASSWORD
 step_path[7]: /usr/lib/postgresql/16/bin, /usr/local/sbin, /usr/local/bin, /usr/sbin, /usr/bin, /sbin, /bin
+service_functions[1]: tumult-db-postgres/drop-database
