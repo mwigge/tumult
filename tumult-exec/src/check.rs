@@ -206,7 +206,7 @@ pub fn tool_argument_fault(plugin: &str, function: &str, arguments: &NativeArgs)
     let fault = argument_names_fault(function, declared, arguments).or_else(|| {
         let known: NativeArgs = arguments
             .iter()
-            .filter(|(_, value)| !value.to_string().contains("${"))
+            .filter(|(name, value)| !name.contains("${") && !value.to_string().contains("${"))
             .map(|(name, value)| (name.clone(), value.clone()))
             .collect();
         let unfilled = declared
@@ -229,10 +229,12 @@ fn argument_names_fault(
 ) -> Option<String> {
     let mut given: Vec<&String> = arguments.keys().collect();
     given.sort();
+    // A name a value fills is refused by the tool policy, with its own rule.
     let unknown = given.into_iter().find(|name| {
-        !declared
-            .iter()
-            .any(|argument| argument.name == name.as_str())
+        !name.contains("${")
+            && !declared
+                .iter()
+                .any(|argument| argument.name == name.as_str())
             && !tumult_core::tool_policy::is_a_control_argument(name)
             && name.as_str() != tumult_core::tool_policy::CARRIES_SERVER_VALUE
     });
