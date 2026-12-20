@@ -257,7 +257,7 @@ fn filled<S: BuildHasher>(arguments: &NativeArgs, vars: &HashMap<String, String,
         .iter()
         .map(|(name, value)| {
             let value = match value {
-                serde_json::Value::String(text) if text.contains("${") => {
+                serde_json::Value::String(text) => {
                     let text = vars.iter().fold(text.clone(), |text, (var, filling)| {
                         text.replace(&format!("${{{var}}}"), filling)
                     });

@@ -898,9 +898,21 @@ fn an_allow_command_refuses_the_home_file_a_system_policy_hides() {
     std::fs::create_dir_all(home_file.parent().unwrap()).expect("a folder");
     std::fs::write(lab.path("experiment.toon"), writes_a_file(&lab.path(""))).expect("experiment");
 
-    let commands: [&[&str]; 2] = [
+    let plugin = lab.path("admin-plugins/lab-target");
+    std::fs::create_dir_all(plugin.join("actions")).expect("a plugin folder");
+    std::fs::write(
+        plugin.join("plugin.toon"),
+        "name: lab-target\nversion: 0.1.0\ndescription: a plugin of the lab\nauthor: lab\n\
+         actions[1]:\n  - name: take-down\n    script: actions/take-down.sh\n    \
+         description: change the target\nprobes[0]:\n",
+    )
+    .expect("a manifest");
+    std::fs::write(plugin.join("actions/take-down.sh"), "true\n").expect("a script");
+
+    let commands: [&[&str]; 3] = [
         &["tools", "allow-host", "orders:8080"],
         &["tools", "allow-step", "experiment.toon", "write-a-file"],
+        &["tools", "allow-plugin", "admin-plugins/lab-target"],
     ];
     for args in commands {
         let output = lab

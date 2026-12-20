@@ -109,7 +109,8 @@ fn number_of(value: &serde_json::Value) -> Option<f64> {
     };
     let digits = text.chars().filter(char::is_ascii_digit).count();
     let dots = text.chars().filter(|c| *c == '.').count();
-    if digits == 0 || dots > 1 || digits + dots != text.len() {
+    // Only digits and one dot; the parse refuses a text with no digit.
+    if dots > 1 || digits + dots != text.len() {
         return None;
     }
     text.parse().ok()

@@ -1136,3 +1136,21 @@ async fn a_body_regex_sees_the_first_64_kib_of_the_body() {
     assert!(within.is_ok(), "{within:?}");
     assert!(contained.is_ok(), "{contained:?}");
 }
+
+#[test]
+fn check_arguments_judges_the_arguments_as_a_run_reads_them() {
+    let url = "http://shop.test/";
+    let fine = crate::check_arguments(
+        "wait_until",
+        &args(serde_json::json!({"url": url, "deadline_s": 900})),
+    );
+    let too_long = crate::check_arguments(
+        "wait_until",
+        &args(serde_json::json!({"url": url, "deadline_s": 901})),
+    );
+    let not_text = crate::check_arguments("check", &args(serde_json::json!({"url": 5})));
+
+    assert!(fine.is_ok(), "{fine:?}");
+    assert!(too_long.unwrap_err().to_string().contains("`deadline_s`"));
+    assert!(not_text.unwrap_err().to_string().contains("`url`"));
+}
