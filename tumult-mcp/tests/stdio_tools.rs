@@ -1441,3 +1441,28 @@ fn a_run_connects_over_ssh_only_to_a_host_the_operator_listed() {
     );
     assert_eq!(door.knocks(), 0, "the run connected to an unlisted host");
 }
+
+#[test]
+fn the_fault_catalog_says_each_field_it_gives() {
+    let setup = Setup::new();
+    let mut server = setup.server();
+    let tools = server.tools();
+    let tool = tools
+        .iter()
+        .find(|tool| tool["name"] == "tumult_fault_catalog")
+        .expect("tumult_fault_catalog is listed");
+    let action = &tool["outputSchema"]["properties"]["domains"]["items"]["properties"]["actions"]
+        ["items"]["properties"];
+    let description = tool["description"].as_str().expect("a description");
+
+    assert!(action.get("takes_no_arguments").is_some(), "{action}");
+    assert!(
+        action["args"]["items"]["properties"].get("kind").is_some(),
+        "{action}"
+    );
+    assert!(description.contains("takes_no_arguments"), "{description}");
+    assert!(
+        description.contains("args:[{name, kind, required, description}]"),
+        "{description}"
+    );
+}
