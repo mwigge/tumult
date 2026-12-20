@@ -40,10 +40,17 @@ The plugin runs the `k6` on the system path of Tumult. For a
 install a k6 built with it there.
 
 The files that you name stay in the
-[folder for files](index.md#files-of-a-step). `k6_out` takes `json=` or
-`csv=` and a file name, or an output that writes no file: `cloud`,
-`influxdb`, `json`, `opentelemetry`, `experimental-opentelemetry` or
-`experimental-prometheus-rw`. The operator can name any other output in
+[folder for files](index.md#files-of-a-step). `k6_out` takes one of these:
+
+| Output | What it may name |
+|---|---|
+| `json=` or `csv=` and a file name | A file in the folder for files |
+| `influxdb` | Nothing: k6 sends to `http://localhost:8086` |
+| `influxdb=` and an address | An `http` or `https` address |
+| `cloud`, `json`, `opentelemetry`, `experimental-opentelemetry`, `experimental-prometheus-rw` | Nothing: the name alone |
+
+An `influxdb` address follows the host rules of an HTTP step, as
+`otel_endpoint` does. The operator can name any other output in
 `TUMULT_K6_OUT`. `k6-start` keeps its PID file in the folder of the run, and
 `k6-stop` of the same run reads it there.
 

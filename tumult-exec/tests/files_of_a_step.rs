@@ -319,11 +319,7 @@ fn an_output_of_k6_that_can_write_a_file_of_its_own_choice_is_refused() {
 fn an_output_of_k6_that_writes_no_file_still_reaches_k6() {
     let bench = Bench::new();
     bench.write("load.js", "");
-    for output in [
-        "cloud",
-        "influxdb=http://localhost:8086/k6",
-        "experimental-prometheus-rw",
-    ] {
+    for output in ["cloud", "experimental-prometheus-rw", "json"] {
         let arguments = [("k6_script", "examples/http-api.js"), ("k6_out", output)];
 
         let outcome = bench::script("tumult-loadtest", "k6-start", &arguments);
@@ -331,5 +327,22 @@ fn an_output_of_k6_that_writes_no_file_still_reaches_k6() {
         assert!(outcome.success, "{output}: {outcome:?}");
         let calls = bench.calls();
         assert!(calls[0].contains(&format!("--out {output} ")), "{calls:?}");
+    }
+}
+
+/// The bench runs as a service with no `http_hosts`: an output of k6 that
+/// sends to an address starts no k6.
+#[test]
+fn an_output_of_k6_to_a_host_the_policy_does_not_list_starts_no_k6() {
+    let bench = Bench::new();
+    for output in ["influxdb", "influxdb=http://metrics.example.test:8086/k6"] {
+        let arguments = [("k6_script", "examples/http-api.js"), ("k6_out", output)];
+
+        let outcome = bench::script("tumult-loadtest", "k6-start", &arguments);
+
+        assert!(!outcome.success, "{output}: {outcome:?}");
+        let error = outcome.error.unwrap_or_default();
+        assert!(error.contains("http_hosts"), "{output}: {error}");
+        assert!(bench.calls().is_empty(), "{output} started k6");
     }
 }

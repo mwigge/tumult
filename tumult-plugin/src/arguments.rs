@@ -37,10 +37,13 @@ pub enum Bound {
     /// inside the folder for files.
     File,
     /// An output: a word of `files` and then a file inside the folder for
-    /// files, or a name of `others`, which write no file. The operator may
-    /// name any output in `setting`.
+    /// files, a name of `addresses` alone or with `=` and an address, or
+    /// a name of `others` alone, which write no file and name no address.
+    /// The tool policy judges the host of an address before the run. The
+    /// operator may name any output in `setting`.
     Output {
         files: &'static [&'static str],
+        addresses: &'static [&'static str],
         others: &'static [&'static str],
         setting: &'static str,
     },
@@ -76,11 +79,11 @@ pub const ARGUMENT_RULES: &[ArgumentRule] = &[
         "k6_out",
         Bound::Output {
             files: &["json=", "csv="],
+            addresses: &["influxdb"],
             others: &[
                 "cloud",
                 "experimental-opentelemetry",
                 "experimental-prometheus-rw",
-                "influxdb",
                 "json",
                 "opentelemetry",
             ],
@@ -238,9 +241,10 @@ fn settled_arguments(
             Bound::File => settle(value),
             Bound::Output {
                 files,
+                addresses,
                 others,
                 setting,
-            } => settled_output(value, settle, files, others, setting),
+            } => settled_output(value, settle, files, addresses, others, setting),
         };
         match settled {
             Ok(value) => arguments.insert(argument, value),
@@ -269,25 +273,35 @@ fn settled_output(
     value: &str,
     settle: Settle,
     files: &[&str],
+    addresses: &[&str],
     others: &[&str],
     setting: &str,
 ) -> Result<String, String> {
-    let name = value.split('=').next().unwrap_or_default();
     let of_a_file = files
         .iter()
         .find_map(|word| Some((word, value.strip_prefix(word)?)));
     // An output can read `=` and `,` in a file name as options of its own,
     // and one of them can name another file.
-    if let Some((word, file)) = of_a_file.filter(|(_, file)| !file.contains(['=', ','])) {
+    if let Some((word, file)) =
+        of_a_file.filter(|(_, file)| !file.is_empty() && !file.contains(['=', ',']))
+    {
         return settle(file).map(|path| format!("{word}{path}"));
     }
-    if of_a_file.is_none() && others.contains(&name) {
+    let to_an_address = addresses.iter().any(|name| {
+        value == *name
+            || value
+                .strip_prefix(name)
+                .and_then(|rest| rest.strip_prefix('='))
+                .is_some_and(|address| !address.is_empty())
+    });
+    if of_a_file.is_none() && (to_an_address || others.contains(&value)) {
         return Ok(value.to_string());
     }
     Err(format!(
-        "it must be {} and a plain file name, or one of {}. The operator can name another \
-         output in {setting}",
+        "it must be {} and a plain file name, {} alone or with = and an address, or one of {}. \
+         The operator can name another output in {setting}",
         files.join(" or "),
+        addresses.join(" or "),
         others.join(", ")
     ))
 }

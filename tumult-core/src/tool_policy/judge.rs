@@ -88,6 +88,15 @@ const LOAD_PLUGIN: &str = "tumult-loadtest";
 /// The argument of that step that names the OTLP endpoint.
 const OTEL_ENDPOINT: &str = "otel_endpoint";
 
+/// The argument of that step that names the output of k6.
+const K6_OUT: &str = "k6_out";
+
+/// The output of k6 that sends to an address: `influxdb=<url>`.
+const INFLUXDB: &str = "influxdb";
+
+/// Where k6 sends the `influxdb` output that names no address.
+const INFLUXDB_DEFAULT: &str = "http://localhost:8086";
+
 impl std::fmt::Display for Rule {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
@@ -217,7 +226,10 @@ impl ToolPolicy {
             } => {
                 let source = facts.plugin_source(plugin);
                 let endpoint = if source == Some(PluginSource::Bundled) && plugin == LOAD_PLUGIN {
-                    self.judge_otel_endpoint(arguments)
+                    first_refusal(
+                        self.judge_otel_endpoint(arguments),
+                        self.judge_k6_output(arguments),
+                    )
                 } else {
                     Verdict::PROVIDED
                 };
@@ -373,6 +385,32 @@ impl ToolPolicy {
             _ => return Verdict::refused(Rule::Http(super::HttpRule::UrlNotValid)),
         };
         match self.http_rules().judge_url(text, false) {
+            Ok(_) => Verdict::PROVIDED,
+            Err(rule) => Verdict::refused(Rule::Http(rule)),
+        }
+    }
+
+    /// The verdict on the output of a k6 load, the `k6_out` of the bundled
+    /// load plugin: an `influxdb` output, with its address or the local one
+    /// k6 takes without, follows the host rules of an HTTP step. Every
+    /// other output names no address: the plugin check allows only those.
+    fn judge_k6_output(
+        &self,
+        arguments: &std::collections::HashMap<String, serde_json::Value>,
+    ) -> Verdict {
+        let output = arguments
+            .iter()
+            .find(|(name, _)| name.eq_ignore_ascii_case(K6_OUT))
+            .and_then(|(_, value)| value.as_str());
+        let Some(rest) = output.and_then(|output| output.strip_prefix(INFLUXDB)) else {
+            return Verdict::PROVIDED;
+        };
+        let address = match rest.strip_prefix('=') {
+            Some(address) => address,
+            None if rest.is_empty() => INFLUXDB_DEFAULT,
+            None => return Verdict::PROVIDED,
+        };
+        match self.http_rules().judge_url(address, false) {
             Ok(_) => Verdict::PROVIDED,
             Err(rule) => Verdict::refused(Rule::Http(rule)),
         }

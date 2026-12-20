@@ -227,7 +227,13 @@ fn an_output_that_writes_a_file_writes_it_in_the_folder() {
 #[test]
 fn an_output_that_writes_no_file_stays_as_it_is() {
     let home = Home::new();
-    for value in ["cloud", "json", "influxdb=http://localhost:8086/k6"] {
+    for value in [
+        "cloud",
+        "json",
+        "influxdb",
+        "influxdb=http://localhost:8086/k6",
+        "opentelemetry",
+    ] {
         assert_eq!(k6_out(value).as_deref(), Ok(value));
     }
     assert!(!home.path(".tumult").exists(), "no output named a file");
@@ -244,13 +250,18 @@ fn an_output_that_can_write_another_file_is_refused() {
         "web-dashboard=export=page.html",
         "cloudy",
         "=x",
+        "cloud=https://ingest.example.test",
+        "opentelemetry=http://collector.example.test",
+        "experimental-prometheus-rw=http://metrics.example.test",
+        "json=",
     ] {
         let refused = k6_out(value).unwrap_err().to_string();
         assert_eq!(
             refused,
-            "invalid argument `k6_out`: it must be json= or csv= and a plain file name, or one of \
-             cloud, experimental-opentelemetry, experimental-prometheus-rw, influxdb, json, \
-             opentelemetry. The operator can name another output in TUMULT_K6_OUT",
+            "invalid argument `k6_out`: it must be json= or csv= and a plain file name, influxdb \
+             alone or with = and an address, or one of cloud, experimental-opentelemetry, \
+             experimental-prometheus-rw, json, opentelemetry. The operator can name another \
+             output in TUMULT_K6_OUT",
             "{value}"
         );
     }

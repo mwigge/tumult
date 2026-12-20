@@ -1583,3 +1583,66 @@ fn an_otel_endpoint_left_empty_or_of_another_plugin_is_not_judged() {
     };
     assert_eq!(judge_bundled(&service, &other), PROVIDED);
 }
+
+// ── the outputs of a k6 load that name an address ─────────────
+
+/// A `k6-start` step of the bundled load plugin with `k6_out`.
+fn k6_out_to(output: &str) -> Provider {
+    Provider::Script {
+        plugin: "tumult-loadtest".into(),
+        function: "k6-start".into(),
+        arguments: [
+            ("k6_script".to_string(), serde_json::json!("load.js")),
+            ("k6_out".to_string(), serde_json::json!(output)),
+        ]
+        .into_iter()
+        .collect(),
+        timeout_s: None,
+    }
+}
+
+#[test]
+fn on_a_service_an_influxdb_output_of_a_k6_load_is_a_listed_host() {
+    let service = policy("http_hosts[1]: influx.lab.test\n");
+
+    for output in ["influxdb=http://influx.lab.test:8086/k6", "json", "cloud"] {
+        assert_eq!(
+            judge_bundled(&service, &k6_out_to(output)),
+            PROVIDED,
+            "{output}"
+        );
+    }
+    assert_eq!(
+        judge_bundled(
+            &service,
+            &k6_out_to("influxdb=http://other.example.test/k6")
+        ),
+        refused(Rule::Http(HttpRule::ServiceHostNotListed))
+    );
+    // Without an address the output writes to the local default.
+    assert_eq!(
+        judge_bundled(&service, &k6_out_to("influxdb")),
+        refused(Rule::Http(HttpRule::ServiceHostNotListed))
+    );
+    assert_eq!(
+        judge_bundled(&service, &k6_out_to("influxdb=not an address")),
+        refused(Rule::Http(HttpRule::UrlNotValid))
+    );
+}
+
+#[test]
+fn on_the_cli_an_influxdb_output_of_a_k6_load_is_no_metadata_address() {
+    let cli = policy("").on_seat(Seat::Cli);
+
+    for output in ["influxdb", "influxdb=http://127.0.0.1:8086/k6"] {
+        assert_eq!(
+            judge_bundled(&cli, &k6_out_to(output)),
+            PROVIDED,
+            "{output}"
+        );
+    }
+    assert_eq!(
+        judge_bundled(&cli, &k6_out_to("influxdb=http://169.254.169.254/k6")),
+        refused(Rule::Http(HttpRule::MetadataAddress))
+    );
+}
