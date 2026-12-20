@@ -111,8 +111,8 @@ judges the filled value before the run, and again when the step starts.
 A `host` entry holds a host argument only without a port: the port of a
 step is a separate argument. An argument the step does not give is judged
 by its default, such as `localhost`. A step that names a container reaches
-its other targets from inside that container, so their defaults are not
-judged then. A container pattern of Pumba, such as `re2:^web-`, matches no
+its hosts and addresses from inside that container, so their defaults are
+not judged then. The default of another container still is. A container pattern of Pumba, such as `re2:^web-`, matches no
 entry: only the CLI takes it.
 
 ```toon
