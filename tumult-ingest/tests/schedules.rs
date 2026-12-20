@@ -311,3 +311,25 @@ async fn a_schedule_whose_definition_is_gone_moves_to_its_next_fire() {
     );
     assert!(reader.runs(None, 10).unwrap().is_empty());
 }
+
+/// A schedule whose definition reads as written but whose run can not
+/// start this tick stays due, so the next tick tries it again.
+#[tokio::test]
+async fn a_schedule_that_could_not_start_stays_due_for_the_next_tick() {
+    let fx = fixture().await;
+    std::fs::write(
+        fx.db_path.with_extension("execution-bindings.json"),
+        "not json",
+    )
+    .unwrap();
+    create_schedule(&fx, schedule("s-later", "reg-probe", true, 1)).await;
+
+    let fired = tumult_ingest::schedules::fire_due_schedules(&fx.db_path, &fx.ingest, &fx.runs)
+        .await
+        .unwrap();
+
+    assert_eq!(fired, 0);
+    let reader = Store::at(&fx.db_path).read_only().unwrap();
+    assert_eq!(reader.list_schedules().unwrap()[0].next_run_at_ns, 1);
+    assert!(reader.runs(None, 10).unwrap().is_empty());
+}

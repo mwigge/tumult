@@ -228,7 +228,8 @@ impl NameList {
         }
         if step::is_a_service_variable(name) {
             return Some(format!(
-                "{name} is a variable of a service of Tumult: a run never reads it and a step                  never gets it"
+                "{name} is a variable of a service of Tumult: a run never reads it and a step \
+                 never gets it"
             ));
         }
         if self == Self::EnvNames {

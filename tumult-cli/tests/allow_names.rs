@@ -41,6 +41,8 @@ fn allow_env_writes_one_exact_name_once() {
 
     assert!(first.status.success(), "{first:?}");
     assert!(again.status.success(), "{again:?}");
+    let said = String::from_utf8_lossy(&first.stdout);
+    assert!(said.contains("SHOP_ZONE under env_names"), "{said}");
     assert!(String::from_utf8_lossy(&again.stdout).contains("already"));
     assert_eq!(policy(&lab).env_names, ["SHOP_ZONE"]);
     let mode = std::fs::metadata(lab.path(".tumult/tools.toon"))
@@ -82,6 +84,8 @@ fn allow_step_env_refuses_what_steers_a_program_or_what_tumult_sets() {
     for name in ["KUBECONFIG", "DOCKER_HOST"] {
         let listed = tools(&lab, &["allow-step-env", name]);
         assert!(listed.status.success(), "{listed:?}");
+        let said = String::from_utf8_lossy(&listed.stdout);
+        assert!(said.contains(&format!("{name} under step_env")), "{said}");
     }
 
     assert_eq!(policy(&lab).step_env, ["KUBECONFIG", "DOCKER_HOST"]);
