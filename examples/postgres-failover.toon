@@ -54,7 +54,7 @@ method[5]:
         expect_status: 503
         timeout_s: 3
         interval_s: 0.5
-        deadline_s: 10
+        deadline_s: 30
     pause_after_s: 2.0
   - name: promote-the-standby
     activity_type: action
