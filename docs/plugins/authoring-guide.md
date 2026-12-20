@@ -71,6 +71,13 @@ one comes from the system path, `/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/b
 On macOS the system path starts with `/opt/homebrew/bin`. The user who
 installed Homebrew owns that folder, not root.
 
+Tumult finds a program only on this fixed system path. A program in
+another folder, such as `/snap/bin`, `/opt/<tool>/bin`, a Homebrew folder
+on Linux or a Nix profile, is not found, and the step says that it is
+missing. On such a host, link the program into a folder of the system
+path, or let the operator name the folder in `step_path` of the tool
+policy, once Tumult has that setting.
+
 A program that is itself a wrapper and starts its own name again through
 `PATH` in the same process is stopped with a message that names it and its
 path. A program that starts its own name in a new process runs as usual.
