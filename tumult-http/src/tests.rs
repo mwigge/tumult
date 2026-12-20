@@ -11,6 +11,7 @@ use tumult_plugin::native::NativeArgs;
 use tumult_test_utils::{HttpStub, Reply};
 
 use super::*;
+use crate::sample::nearest_rank;
 
 /// A resolver with fixed answers, that counts its lookups.
 #[derive(Default)]
@@ -541,7 +542,7 @@ async fn an_argument_or_a_function_it_does_not_take_is_refused_without_its_name(
     );
     assert_eq!(
         function,
-        "tumult-http has no such function (it has check, send and wait_until)"
+        "tumult-http has no such function (it has check, send, wait_until and sample)"
     );
     assert!(!keys.contains("Q7"), "{keys}");
     assert!(!function.contains("Q7"), "{function}");
@@ -915,8 +916,11 @@ fn each_function_declares_its_arguments() {
 #[test]
 fn the_executor_names_its_plugin_functions_and_probes() {
     assert_eq!(HttpExecutor.name(), "tumult-http");
-    assert_eq!(HttpExecutor.functions(), ["check", "send", "wait_until"]);
-    assert_eq!(HttpExecutor.probes(), ["check", "wait_until"]);
+    assert_eq!(
+        HttpExecutor.functions(),
+        ["check", "send", "wait_until", "sample"]
+    );
+    assert_eq!(HttpExecutor.probes(), ["check", "wait_until", "sample"]);
     assert!(HttpExecutor.arguments("hold").is_empty());
 }
 
@@ -1153,4 +1157,115 @@ fn check_arguments_judges_the_arguments_as_a_run_reads_them() {
     assert!(fine.is_ok(), "{fine:?}");
     assert!(too_long.unwrap_err().to_string().contains("`deadline_s`"));
     assert!(not_text.unwrap_err().to_string().contains("`url`"));
+}
+
+#[tokio::test]
+async fn sample_sends_its_requests_one_after_another_and_gives_the_nearest_rank_times() {
+    let server = HttpStub::start(|_| Reply::text(200, "work"));
+    let started = Instant::now();
+
+    let output = call(
+        "sample",
+        serde_json::json!({"url": server.url("/work"), "count": 5, "gap_ms": 50}),
+    )
+    .await
+    .unwrap();
+
+    // Four gaps of 50 ms between five requests.
+    assert!(started.elapsed() >= Duration::from_millis(200));
+    assert_eq!(server.requests().len(), 5);
+    assert_eq!(output["count"], 5);
+    assert_eq!(output["expected"], 5);
+    assert_eq!(output["last_status"], 200);
+    assert_eq!(output["port"], server.port());
+    let ms = |key: &str| output[key].as_f64().unwrap();
+    assert!(ms("min_ms") <= ms("p50_ms"), "{output}");
+    assert!(ms("p50_ms") <= ms("p95_ms"), "{output}");
+    assert!(ms("p95_ms") <= ms("max_ms"), "{output}");
+    assert!(output.get("body").is_none(), "{output}");
+}
+
+#[tokio::test]
+async fn sample_counts_an_unexpected_or_failed_answer_and_does_not_fail_on_it() {
+    let server = HttpStub::start(|_| Reply::text(503, "down"));
+    let slow = HttpStub::start(|_| Reply::text(200, "late").after(Duration::from_secs(2)));
+
+    let down = call(
+        "sample",
+        serde_json::json!({"url": server.url("/"), "count": 2, "gap_ms": 50}),
+    )
+    .await
+    .unwrap();
+    let late = call(
+        "sample",
+        serde_json::json!({"url": slow.url("/"), "count": 2, "gap_ms": 50, "timeout_s": 0.2}),
+    )
+    .await
+    .unwrap();
+    let listed = call(
+        "sample",
+        serde_json::json!({"url": server.url("/"), "count": 2, "expect_status": 503}),
+    )
+    .await
+    .unwrap();
+
+    assert_eq!((down["expected"].clone(), down["last_status"].clone()), (0.into(), 503.into()));
+    // A request that fails has no status, and its time counts to the end.
+    assert_eq!(late["expected"], 0);
+    assert!(late["last_status"].is_null(), "{late}");
+    assert!(late["min_ms"].as_f64().unwrap() >= 200.0, "{late}");
+    assert_eq!(listed["expected"], 2);
+}
+
+#[tokio::test]
+async fn sample_follows_the_host_rules_of_check() {
+    let server = HttpStub::start(|_| Reply::text(200, "local"));
+    let service = HttpRules::new(&[], Seat::Service);
+
+    let refused = call_with(
+        "sample",
+        serde_json::json!({"url": server.url("/"), "count": 2}),
+        &service,
+        &Names::default(),
+    )
+    .await
+    .unwrap_err();
+
+    assert_eq!(refused, HttpRule::LocalAddress.to_string());
+    assert!(server.requests().is_empty());
+}
+
+#[test]
+fn a_sample_out_of_its_bounds_or_with_a_body_rule_is_refused() {
+    for (given, key) in [
+        (serde_json::json!({"count": 1}), "count"),
+        (serde_json::json!({"count": 21}), "count"),
+        (serde_json::json!({"count": 2.5}), "count"),
+        (serde_json::json!({"gap_ms": 49}), "gap_ms"),
+        (serde_json::json!({"gap_ms": 1001}), "gap_ms"),
+        (serde_json::json!({"timeout_s": 61}), "timeout_s"),
+    ] {
+        let mut value = serde_json::json!({"url": "http://shop.test/"});
+        value.as_object_mut().unwrap().extend(given.as_object().unwrap().clone());
+        let Err(refused) = parsed("sample", value) else {
+            panic!("{key} out of its bounds was taken");
+        };
+        assert!(refused.starts_with(&format!("invalid argument `{key}`")), "{refused}");
+    }
+    for other in ["body_regex", "json", "method", "headers"] {
+        let value = serde_json::json!({"url": "http://shop.test/", other: "x"});
+        let refused = parsed("sample", value).map(drop).unwrap_err();
+        assert!(refused.contains("that sample does not take"), "{refused}");
+    }
+    let taken = parsed("sample", serde_json::json!({"url": "http://shop.test/"})).unwrap();
+    assert_eq!((taken.count, taken.gap), (8, Duration::from_millis(100)));
+}
+
+#[test]
+fn the_nearest_rank_of_eight_times_is_the_highest_for_p95_and_the_fourth_for_p50() {
+    let times: Vec<f64> = (1..=8).map(f64::from).collect();
+
+    assert!((nearest_rank(&times, 0.95) - 8.0).abs() < f64::EPSILON);
+    assert!((nearest_rank(&times, 0.5) - 4.0).abs() < f64::EPSILON);
+    assert!((nearest_rank(&[3.0, 9.0], 0.95) - 9.0).abs() < f64::EPSILON);
 }

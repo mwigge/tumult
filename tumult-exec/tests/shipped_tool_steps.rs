@@ -197,7 +197,7 @@ fn refusal(provider: &Provider) -> Option<String> {
             arguments,
         } => {
             let known = match plugin.as_str() {
-                HTTP_PLUGIN => ["check", "send", "wait_until"].contains(&function.as_str()),
+                HTTP_PLUGIN => ["check", "send", "wait_until", "sample"].contains(&function.as_str()),
                 HOLD_PLUGIN => function == "hold",
                 _ => true,
             };

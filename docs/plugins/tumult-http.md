@@ -30,6 +30,7 @@ flowchart LR
 | `check` | probe | One request. It passes on the expected status and the body rules |
 | `send` | action | One request with a method, headers and a body, such as a control call of a lab |
 | `wait_until` | probe | Repeats `check` until it passes or its deadline ends |
+| `sample` | probe | Sends 2 to 20 requests one after another and gives their times |
 
 ### Arguments of check and send
 
@@ -90,6 +91,35 @@ judged when the step runs.
 
 ```json
 {"host":"127.0.0.1","port":18080,"status":200,"time_ms":5,"body":"ready","body_truncated":false}
+```
+
+### sample
+
+`sample` asks a URL a few times and says how fast and how well it
+answered: the minimum, p50, p95 and maximum time, and how many answers
+had an expected status. p50 and p95 are nearest rank: the time at rank
+`ceil(count x 0.95)` of the sorted times. For 8 requests, p95 is the
+slowest one.
+
+| Argument | Type | Meaning | Example |
+|---|---|---|---|
+| `url` | text, required | As `check` has it, with the same host rules | `http://shop.test/work` |
+| `expect_status` | number, text or list | The status that counts as expected. Default `"2xx"` | `200` |
+| `timeout_s` | number | Seconds for one request. Default 10, at most 60 | `2` |
+| `count` | whole number | Requests to send. Default 8, from 2 to 20 | `8` |
+| `gap_ms` | whole number | Milliseconds between two requests. Default 100, from 50 to 1000 | `80` |
+
+A request that fails, or has a status that is not expected, is counted
+and the sample goes on: the step passes. Its time counts up to the
+failure. Judge the output with a tolerance, such as a regex on
+`"expected":8`. A refused host fails the step at once.
+
+`sample` is not a load tool. One step sends at most 20 requests, one at a
+time, and ends within 20 x (1 s + `timeout_s`). To put load on a target,
+use a `load:` block.
+
+```json
+{"count":8,"expected":8,"host":"shop.test","last_status":200,"max_ms":31.4,"min_ms":3.1,"p50_ms":4.2,"p95_ms":31.4,"port":80}
 ```
 
 A failed step says why in fixed words, such as
