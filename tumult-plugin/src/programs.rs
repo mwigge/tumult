@@ -155,17 +155,52 @@ fn link_programs_on(programs: &[String], folder: &Path, path: &OsStr) -> std::io
 /// Write at `entry` a script that starts `program` with the arguments it
 /// gets. A program then runs from its own folder: one that finds its files
 /// beside itself, as the Kafka tools do, finds them.
+///
+/// A program that is itself a wrapper, and starts its own name through
+/// `PATH` in the same process, would find this entry again and never end.
+/// The entry keeps its process id in a variable of its own name, which it
+/// sets itself, so the step always has it. When the entry starts in the
+/// process it ran before, it stops with a message. A program that starts
+/// its own name in a new process runs as usual.
 #[cfg(unix)]
 fn write_wrapper(program: &Path, entry: &Path) -> std::io::Result<()> {
     use std::io::Write as _;
     use std::os::unix::fs::OpenOptionsExt as _;
     let quoted = program.to_string_lossy().replace('\'', "'\\''");
+    let name = entry
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let marker = loop_marker(&name);
+    let quoted_name = name.replace('\'', "'\\''");
     let mut file = std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
         .mode(0o500)
         .open(entry)?;
-    write!(file, "#!/bin/sh\nexec '{quoted}' \"$@\"\n")
+    write!(
+        file,
+        "#!/bin/sh\n\
+         if [ \"${{{marker}-}}\" = \"$$\" ]; then\n\
+         \x20 printf 'tumult: the program %s at %s started itself again through PATH in the same process; Tumult stops it here\\n' '{quoted_name}' '{quoted}' >&2\n\
+         \x20 exit 126\n\
+         fi\n\
+         {marker}=$$\n\
+         export {marker}\n\
+         exec '{quoted}' \"$@\"\n"
+    )
+}
+
+/// The variable in which the entry of the program `name` keeps its process
+/// id: one for each name, so that the entry of one program never reads the
+/// mark of another.
+fn loop_marker(name: &str) -> String {
+    use std::fmt::Write as _;
+    name.bytes()
+        .fold(String::from("TUMULT_ENTRY_"), |mut marker, byte| {
+            let _ = write!(marker, "{byte:02x}");
+            marker
+        })
 }
 
 #[cfg(not(unix))]

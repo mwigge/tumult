@@ -71,6 +71,10 @@ one comes from the system path, `/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/b
 On macOS the system path starts with `/opt/homebrew/bin`. The user who
 installed Homebrew owns that folder, not root.
 
+A program that is itself a wrapper and starts its own name again through
+`PATH` in the same process is stopped with a message that names it and its
+path. A program that starts its own name in a new process runs as usual.
+
 A plugin that lists an interpreter, such as `sh` or `python3`, can run any
 code with it. An admin who allows such a plugin trusts it in full.
 

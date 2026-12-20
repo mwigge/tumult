@@ -1,5 +1,5 @@
 use std::ffi::OsString;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use super::*;
 
@@ -98,12 +98,14 @@ fn the_link_folder_holds_the_programs_found_and_nothing_else() {
         .collect();
     names.sort();
     assert_eq!(names, ["awk", "nslookup"]);
-    assert_eq!(
-        std::fs::read_to_string(folder.join("awk")).expect("an entry"),
-        format!(
-            "#!/bin/sh\nexec '{}' \"$@\"\n",
+    let entry = std::fs::read_to_string(folder.join("awk")).expect("an entry");
+    assert!(entry.starts_with("#!/bin/sh\n"), "{entry}");
+    assert!(
+        entry.ends_with(&format!(
+            "exec '{}' \"$@\"\n",
             system.path().join("awk").display()
-        )
+        )),
+        "{entry}"
     );
     let mode = std::os::unix::fs::PermissionsExt::mode(
         &std::fs::metadata(&folder).expect("meta").permissions(),
@@ -159,4 +161,73 @@ fn a_program_of_the_folder_runs_from_its_own_folder() {
         .permissions()
         .mode();
     assert_eq!(mode & 0o777, 0o500);
+}
+
+/// Run `entry` with `PATH` set to `folder`. A run that has not ended after
+/// a few seconds is stopped, and gives no exit code.
+fn run_for_a_while(entry: &Path, folder: &Path) -> (Option<i32>, String, String) {
+    let mut child = std::process::Command::new(entry)
+        .env("PATH", folder)
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .expect("run");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while child.try_wait().expect("wait").is_none() {
+        if std::time::Instant::now() > deadline {
+            child.kill().expect("stop");
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let output = child.wait_with_output().expect("output");
+    (
+        output.status.code(),
+        String::from_utf8_lossy(&output.stdout).into_owned(),
+        String::from_utf8_lossy(&output.stderr).into_owned(),
+    )
+}
+
+/// A stand-in at `folder/name` with the script `body`.
+fn stand_in(folder: &Path, name: &str, body: &str) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let path = folder.join(name);
+    std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).expect("write");
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).expect("mode");
+    path
+}
+
+#[test]
+fn a_program_that_starts_its_own_name_again_in_the_same_process_is_stopped() {
+    let system = tempfile::tempdir().expect("dir");
+    let real = stand_in(system.path(), "again", "exec again \"$@\"");
+    let run = tempfile::tempdir().expect("dir");
+    let folder = run.path().join("bin");
+    link_programs_on(&["again".to_string()], &folder, system.path().as_os_str())
+        .expect("the folder");
+
+    let (code, _, stderr) = run_for_a_while(&folder.join("again"), &folder);
+
+    assert_eq!(code, Some(126), "{stderr}");
+    let named = format!("the program again at {}", real.display());
+    assert!(stderr.contains(&named), "{stderr}");
+}
+
+#[test]
+fn a_program_that_starts_its_own_name_in_a_new_process_runs() {
+    let system = tempfile::tempdir().expect("dir");
+    stand_in(
+        system.path(),
+        "nest",
+        "if [ \"$1\" = inner ]; then echo inner; exit 0; fi\nnest inner\necho outer",
+    );
+    let run = tempfile::tempdir().expect("dir");
+    let folder = run.path().join("bin");
+    link_programs_on(&["nest".to_string()], &folder, system.path().as_os_str())
+        .expect("the folder");
+
+    let (code, stdout, stderr) = run_for_a_while(&folder.join("nest"), &folder);
+
+    assert_eq!(code, Some(0), "{stderr}");
+    assert_eq!(stdout, "inner\nouter\n");
 }

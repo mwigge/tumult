@@ -103,6 +103,9 @@ lead into it. Any other path is refused before the run, also when a link
 leads outside. In a container, name a folder on a volume when a file must
 outlive the container.
 
+On a service, all runs share this folder for now, whatever the environment
+of the run.
+
 ## Where Tumult finds script plugins
 
 The bundled script plugins are in the binary. A plugin of your own runs
