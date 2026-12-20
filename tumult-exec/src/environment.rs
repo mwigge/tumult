@@ -7,7 +7,7 @@
 
 use std::sync::OnceLock;
 
-use tumult_core::spawn::environment::StepEnvironment;
+use tumult_core::spawn::environment::{RunFolder, StepEnvironment};
 
 /// What a step is told when the folder of its run can not be made.
 pub(crate) const FOLDER_NOT_MADE: &str =
@@ -20,13 +20,7 @@ pub(crate) struct RunEnvironment {
     step_env: Vec<String>,
     /// The folders of the `PATH` of the steps, when not the fixed ones.
     path: Option<Vec<std::path::PathBuf>>,
-    made: OnceLock<Result<Made, String>>,
-}
-
-struct Made {
-    /// Held so the folder lives as long as the run.
-    _folder: tempfile::TempDir,
-    environment: StepEnvironment,
+    made: OnceLock<Result<RunFolder, String>>,
 }
 
 impl RunEnvironment {
@@ -49,17 +43,17 @@ impl RunEnvironment {
         self.made
             .get_or_init(|| make(&self.step_env, self.path.as_deref()))
             .as_ref()
-            .map(|made| &made.environment)
+            .map(RunFolder::environment)
             .map_err(Clone::clone)
     }
 }
 
 /// Make the folder of a run, with `home` and `tmp` in it, for its owner
 /// only.
-fn make(step_env: &[String], path: Option<&[std::path::PathBuf]>) -> Result<Made, String> {
+fn make(step_env: &[String], path: Option<&[std::path::PathBuf]>) -> Result<RunFolder, String> {
     // The error can name a folder of the host: it goes to the log of the
     // service, and the step gets fixed words.
-    let failed = |error: std::io::Error| {
+    RunFolder::make(step_env, path).map_err(|error| {
         tracing::error!(
             name: "run.folder_not_made",
             target: tumult_core::tool_policy::SERVICE_ONLY,
@@ -67,23 +61,5 @@ fn make(step_env: &[String], path: Option<&[std::path::PathBuf]>) -> Result<Made
             "the folder of a run could not be made"
         );
         FOLDER_NOT_MADE.to_string()
-    };
-    let mut builder = tempfile::Builder::new();
-    builder.prefix("tumult-run-");
-    #[cfg(unix)]
-    builder.permissions(std::os::unix::fs::PermissionsExt::from_mode(0o700));
-    let folder = builder.tempdir().map_err(failed)?;
-    let home = folder.path().join("home");
-    let tmp = folder.path().join("tmp");
-    for made in [&home, &tmp] {
-        std::fs::create_dir(made).map_err(failed)?;
-    }
-    let environment = StepEnvironment::new(&home, &tmp, step_env);
-    Ok(Made {
-        environment: match path {
-            Some(folders) => environment.with_path(folders),
-            None => environment,
-        },
-        _folder: folder,
     })
 }

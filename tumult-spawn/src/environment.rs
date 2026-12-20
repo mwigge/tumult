@@ -142,19 +142,153 @@ pub fn is_a_service_variable(name: &str) -> bool {
     SERVICE_VARIABLES.contains(&name)
 }
 
-/// Whether a step may set `name` in its own `env`: not a variable of the
-/// loader, of a service, or the `PATH`.
+/// The variables of Tumult and its services that a run may read when the
+/// operator lists them: each only names where a run is, and is in the log
+/// of every service anyway.
+pub const HARMLESS_TUMULT_VARIABLES: [&str; 1] = ["TUMULT_ENVIRONMENT"];
+
+/// The starts of the names of the variables of Tumult and its services. A
+/// run never reads one, unless it is in [`HARMLESS_TUMULT_VARIABLES`].
+pub const TUMULT_PREFIXES: [&str; 3] = ["TUMULT_", "TUMULTD_", "KRONIKA_"];
+
+/// The variables that change how a shell, a language runtime, a tool, the
+/// C library, TLS or a proxy behaves, besides those of
+/// [`KEPT_PREFIXES`]. An experiment never sets one in the `env` of a step;
+/// the operator may pass one with `step_env`.
+pub const KEPT_FROM_EXPERIMENTS: [&str; 37] = [
+    // Shells.
+    "SHELLOPTS",
+    "BASHOPTS",
+    "PS4",
+    "PROMPT_COMMAND",
+    "CDPATH",
+    "GLOBIGNORE",
+    "HOME",
+    "TMPDIR",
+    "SHELL",
+    // Language runtimes.
+    "PERL5LIB",
+    "PERL5OPT",
+    "RUBYOPT",
+    "RUBYLIB",
+    "NODE_OPTIONS",
+    "NODE_PATH",
+    "PYTHONSTARTUP",
+    "PYTHONHOME",
+    "JAVA_TOOL_OPTIONS",
+    "_JAVA_OPTIONS",
+    // Tools.
+    "KUBECONFIG",
+    // The C library and the locale.
+    "HOSTALIASES",
+    "RES_OPTIONS",
+    "LOCPATH",
+    "NLSPATH",
+    "GCONV_PATH",
+    "TZDIR",
+    // TLS and proxies.
+    "CURL_CA_BUNDLE",
+    "http_proxy",
+    "HTTP_PROXY",
+    "https_proxy",
+    "HTTPS_PROXY",
+    "ftp_proxy",
+    "FTP_PROXY",
+    "all_proxy",
+    "ALL_PROXY",
+    "no_proxy",
+    "NO_PROXY",
+];
+
+/// The starts of the names an experiment never sets in the `env` of a
+/// step: tool families (git, ssh, docker), the allocator, the certificates
+/// of TLS, k6, OpenTelemetry and Tumult. A `process` step runs no function
+/// of Tumult, so no `TUMULT_*` name is an argument of it.
+pub const KEPT_PREFIXES: [&str; 8] = [
+    "GIT_",
+    "SSH_",
+    "DOCKER_",
+    "MALLOC_",
+    "SSL_CERT_",
+    "K6_",
+    "OTEL_",
+    "TUMULT",
+];
+
+/// Whether `name` is the name of a variable: `[A-Za-z_][A-Za-z0-9_]*`. A
+/// pattern is not a name.
+#[must_use]
+pub fn is_a_variable_name(name: &str) -> bool {
+    let mut chars = name.chars();
+    chars
+        .next()
+        .is_some_and(|first| first.is_ascii_alphabetic() || first == '_')
+        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
+/// Whether a run never reads `name` as a value of the server, even when
+/// the operator lists it under `env_names`, and never passes it to a step:
+/// a variable of a service, a header or a client key of the export of the
+/// telemetry of the services, or a variable of Tumult or its services that
+/// is not in [`HARMLESS_TUMULT_VARIABLES`].
+#[must_use]
+pub fn a_run_never_reads(name: &str) -> bool {
+    is_a_service_variable(name)
+        || is_an_export_credential(name)
+        || (TUMULT_PREFIXES
+            .iter()
+            .any(|prefix| name.starts_with(prefix))
+            && !HARMLESS_TUMULT_VARIABLES.contains(&name))
+}
+
+/// Whether `name` is a header or a client key of an OTLP exporter, for all
+/// signals or for one.
+fn is_an_export_credential(name: &str) -> bool {
+    let Some(rest) = name.strip_prefix("OTEL_EXPORTER_OTLP_") else {
+        return false;
+    };
+    let rest = ["TRACES_", "METRICS_", "LOGS_"]
+        .iter()
+        .find_map(|signal| rest.strip_prefix(signal))
+        .unwrap_or(rest);
+    rest == "HEADERS" || rest == "CLIENT_KEY"
+}
+
+/// Whether an experiment may not set `name` in the `env` of a step,
+/// though the operator may pass it: see [`KEPT_FROM_EXPERIMENTS`] and
+/// [`KEPT_PREFIXES`]. The files of a postgres client (`PGPASSFILE`,
+/// `PGSERVICEFILE`, ...) are kept too.
+fn kept_from_experiments(name: &str) -> bool {
+    KEPT_FROM_EXPERIMENTS.contains(&name)
+        || KEPT_PREFIXES.iter().any(|prefix| name.starts_with(prefix))
+        || (name.starts_with("PG") && name.ends_with("FILE"))
+}
+
+/// Whether `name` is a variable and none of the loader, of a service, of
+/// Tumult, or the `PATH`.
+fn may_reach_a_step(name: &str) -> bool {
+    is_a_variable_name(name)
+        && name != "PATH"
+        && !is_a_loader_variable(name)
+        && !a_run_never_reads(name)
+}
+
+/// Whether a step may set `name` in its own `env`: a variable name, not a
+/// variable of the loader, of a service or of Tumult, not the `PATH`, and
+/// none that changes how a program behaves (see [`KEPT_FROM_EXPERIMENTS`]).
 #[must_use]
 pub fn a_step_may_set(name: &str) -> bool {
-    name != "PATH" && !is_a_loader_variable(name) && !is_a_service_variable(name)
+    may_reach_a_step(name) && !kept_from_experiments(name)
 }
 
 /// Whether the operator may pass `name` from the environment of the
-/// process to a step with `step_env`: a name a step may set, and not one
-/// Tumult sets or passes by itself.
+/// process to a step with `step_env`: a variable name, not a variable of
+/// the loader, of a service or of Tumult, and not one Tumult sets or passes
+/// by itself. A name an experiment may not set, such as a proxy, may be
+/// passed.
 #[must_use]
 pub fn may_pass(name: &str) -> bool {
-    a_step_may_set(name) && !SET_BY_TUMULT.contains(&name) && !OPERATOR_SETTINGS.contains(&name)
+    may_reach_a_step(name) && !SET_BY_TUMULT.contains(&name) && !OPERATOR_SETTINGS.contains(&name)
 }
 
 /// The small environment of the steps of one run, before the values of a
@@ -209,6 +343,16 @@ impl StepEnvironment {
         self
     }
 
+    /// This environment without the settings of [`OPERATOR_SETTINGS`]:
+    /// the environment of a program Tumult itself drives, such as a load
+    /// driver, which reads none of them.
+    #[must_use]
+    pub fn for_a_driver(mut self) -> Self {
+        self.pairs
+            .retain(|(name, _)| !OPERATOR_SETTINGS.iter().any(|setting| name == setting));
+        self
+    }
+
     /// Each variable and its value, in the order they are set.
     pub fn pairs(&self) -> impl Iterator<Item = (&OsStr, &OsStr)> {
         self.pairs
@@ -221,6 +365,53 @@ impl StepEnvironment {
     #[must_use]
     pub fn passed(&self) -> &[String] {
         &self.passed
+    }
+}
+
+/// The folder of one run, for its owner only, with the `HOME` and the
+/// `TMPDIR` of its programs in it, and the environment they get. The folder
+/// is removed when this is dropped.
+#[derive(Debug)]
+pub struct RunFolder {
+    /// Held so the folder lives as long as the run.
+    _folder: tempfile::TempDir,
+    environment: StepEnvironment,
+}
+
+impl RunFolder {
+    /// Make the folder of a run in the temp folder of the system, with the
+    /// environment of [`StepEnvironment::new`] for the names of `step_env`,
+    /// and `path` as its `PATH` when given (see
+    /// [`StepEnvironment::with_path`]).
+    ///
+    /// # Errors
+    ///
+    /// Why the folder can not be made.
+    pub fn make(step_env: &[String], path: Option<&[std::path::PathBuf]>) -> std::io::Result<Self> {
+        let mut builder = tempfile::Builder::new();
+        builder.prefix("tumult-run-");
+        #[cfg(unix)]
+        builder.permissions(std::os::unix::fs::PermissionsExt::from_mode(0o700));
+        let folder = builder.tempdir()?;
+        let home = folder.path().join("home");
+        let tmp = folder.path().join("tmp");
+        for made in [&home, &tmp] {
+            std::fs::create_dir(made)?;
+        }
+        let environment = StepEnvironment::new(&home, &tmp, step_env);
+        Ok(Self {
+            environment: match path {
+                Some(folders) => environment.with_path(folders),
+                None => environment,
+            },
+            _folder: folder,
+        })
+    }
+
+    /// The environment of the programs of the run.
+    #[must_use]
+    pub fn environment(&self) -> &StepEnvironment {
+        &self.environment
     }
 }
 
@@ -260,13 +451,22 @@ fn safe_folder(folder: &Path) -> bool {
     }
     #[cfg(unix)]
     {
-        use std::os::unix::fs::PermissionsExt;
-        metadata.permissions().mode() & 0o022 == 0
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        // SAFETY: geteuid has no preconditions and can not fail.
+        let reader = unsafe { libc::geteuid() };
+        metadata.permissions().mode() & 0o022 == 0 && owner_may_hold(metadata.uid(), reader)
     }
     #[cfg(not(unix))]
     {
         true
     }
+}
+
+/// Whether a folder of the `PATH` of a step that `owner` owns may be used
+/// by the user `reader` that runs the step: root owns it, or the reader.
+#[cfg_attr(not(unix), allow(dead_code))]
+fn owner_may_hold(owner: u32, reader: u32) -> bool {
+    owner == 0 || owner == reader
 }
 
 #[cfg(test)]
@@ -293,9 +493,17 @@ mod tests {
     }
 
     #[test]
-    fn a_step_may_set_home_but_not_path_and_the_operator_passes_neither() {
+    fn a_folder_of_the_path_is_owned_by_root_or_the_user_of_the_step() {
+        assert!(owner_may_hold(0, 1000));
+        assert!(owner_may_hold(1000, 1000));
+        assert!(!owner_may_hold(1001, 1000));
+    }
+
+    #[test]
+    fn a_step_sets_neither_home_nor_path_and_the_operator_passes_neither() {
         assert!(!a_step_may_set("PATH"));
-        assert!(a_step_may_set("HOME"));
+        assert!(!a_step_may_set("HOME"));
+        assert!(a_step_may_set("RETRIES"));
         assert!(!may_pass("HOME"));
         assert!(!may_pass("PATH"));
         assert!(may_pass("KUBECONFIG"));

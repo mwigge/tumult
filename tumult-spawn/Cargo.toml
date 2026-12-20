@@ -6,8 +6,11 @@ rust-version.workspace = true
 license.workspace = true
 description = "One spawn of a child process at a time, for every Tumult crate that starts one"
 
-[dev-dependencies]
+[dependencies]
 tempfile = { workspace = true }
+
+[target.'cfg(unix)'.dependencies]
+libc = { workspace = true }
 
 [lints]
 workspace = true

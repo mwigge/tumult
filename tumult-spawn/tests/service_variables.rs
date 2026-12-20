@@ -44,10 +44,7 @@ const NOT_OF_A_SERVICE: [(&str, &str); 10] = [
 ];
 
 /// Test names that a test sets and reads in its own process only.
-const OF_A_TEST: [&str; 2] = [
-    "TUMULT_LOCKED_READER_LAKE",
-    "TUMULT_TEST_RECOVERY_CONFIG_SECRET",
-];
+const OF_A_TEST: [&str; 1] = ["TUMULT_LOCKED_READER_LAKE"];
 
 /// The starts of the names of Tumult, its services and the libraries they
 /// configure.
