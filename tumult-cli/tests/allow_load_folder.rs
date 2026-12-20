@@ -63,3 +63,23 @@ fn allow_load_folder_refuses_a_folder_others_may_write_or_that_is_not_there() {
         );
     }
 }
+
+#[test]
+fn allow_load_folder_refuses_the_root_and_a_system_folder() {
+    let lab = Lab::with_state("ok");
+
+    for folder in ["/", "/etc", "/usr", "/home", "/proc/self", "/sys"] {
+        let output = allow_load_folder(&lab, &[folder]);
+
+        assert!(!output.status.success(), "{folder}");
+        let said = fatal_error(&output.stderr);
+        assert!(
+            said.contains("a folder entry gives every file in it a use"),
+            "{folder}: {said}"
+        );
+        assert!(
+            !lab.path(".tumult/tools.toon").exists() || listed(&lab).is_empty(),
+            "{folder}"
+        );
+    }
+}

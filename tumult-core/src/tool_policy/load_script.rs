@@ -92,6 +92,9 @@ impl ToolPolicy {
         }
         for folder in &self.file.load_scripts {
             if let Some(path) = inside(folder, given) {
+                let real = std::fs::canonicalize(folder).unwrap_or_else(|_| folder.clone());
+                super::refuse_system_folder(&real, super::SYSTEM_FOLDERS)
+                    .map_err(|reason| refusal(given, &reason))?;
                 guarded(&path).map_err(|reason| refusal(given, &reason))?;
                 return Ok(path);
             }

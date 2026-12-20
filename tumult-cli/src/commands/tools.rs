@@ -249,7 +249,8 @@ pub struct AllowLoadFolderOptions<'a> {
 ///
 /// # Errors
 ///
-/// Returns an error when the folder is not there, is not a folder, another
+/// Returns an error when the folder is not there, is not a folder, is the
+/// root, a system folder or a folder of the kernel or of devices, another
 /// user than root or the user that runs could change it or a folder above
 /// it, or the policy file can not be read or written as it was.
 pub fn cmd_tools_allow_load_folder(
@@ -261,6 +262,11 @@ pub fn cmd_tools_allow_load_folder(
     if !folder.is_dir() {
         bail!("{} is not a folder", folder.display());
     }
+    tumult_core::tool_policy::refuse_system_folder(
+        &folder,
+        tumult_core::tool_policy::SYSTEM_FOLDERS,
+    )
+    .map_err(anyhow::Error::msg)?;
     // The same owner and mode rule as a plugin folder: no other user than
     // root or the user that runs could change the folder or one above it.
     tumult_core::tool_policy::guard_place(&folder.join("load.js")).map_err(|_| {

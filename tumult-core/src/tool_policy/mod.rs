@@ -12,6 +12,7 @@
 //! when it starts.
 
 mod file;
+mod folder;
 mod http;
 mod judge;
 mod load_script;
@@ -25,6 +26,7 @@ pub use file::{
     guard_place, read_policy_bytes, system_policy, AllowedPlugin, AllowedRemote, AllowedStep,
     PolicyError, PolicyFile, Reader, POLICY_FILE_NAME, POLICY_VARIABLE, SYSTEM_POLICY,
 };
+pub use folder::{refuse_system_folder, SYSTEM_FOLDERS};
 pub use http::{
     body_regex, body_regex_window, carries_server_value, is_a_client_header, is_a_header_token,
     HostPattern, HttpRule, HttpRules, Seat, BODY_REGEX_CAP, BODY_REGEX_SIZE, BODY_REGEX_WINDOW,

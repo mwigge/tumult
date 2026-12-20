@@ -55,6 +55,12 @@ The `script` of the load section and the `k6_script` of a
 The script is a regular file. Tumult follows every link, and a `..` may
 not lead out of the folder. Any other script is refused before k6 starts.
 
+A k6 script is code. It can import or open any file that k6 can read. List
+a folder only when you trust every script in it. Tumult refuses to list
+the root folder, a system folder (`/etc`, `/usr`, `/bin`, `/sbin`,
+`/lib*`, `/var`, `/boot`, `/root` or `/home` itself) and a folder of the
+kernel or of devices (`/proc`, `/sys`, `/dev`, or a pseudo file system).
+
 ## When the load runs
 
 ```mermaid

@@ -1646,3 +1646,58 @@ fn on_the_cli_an_influxdb_output_of_a_k6_load_is_no_metadata_address() {
         refused(Rule::Http(HttpRule::MetadataAddress))
     );
 }
+
+// ── a folder an entry lists is no system folder ──────────────
+
+#[test]
+fn the_root_a_system_folder_or_a_pseudo_file_system_is_no_folder_of_an_entry() {
+    let refused = [
+        "/",
+        "/etc",
+        "/usr",
+        "/bin",
+        "/sbin",
+        "/lib",
+        "/lib64",
+        "/var",
+        "/boot",
+        "/root",
+        "/home",
+        "/proc",
+        "/proc/self",
+        "/sys",
+        "/sys/kernel",
+        "/dev",
+        "/dev/shm",
+    ];
+    for folder in refused {
+        let reason = refuse_system_folder(Path::new(folder), SYSTEM_FOLDERS).unwrap_err();
+        assert!(reason.contains(folder), "{folder}: {reason}");
+    }
+    let dir = tempfile::tempdir().unwrap();
+    for folder in [
+        dir.path(),
+        Path::new("/home/someone/load"),
+        Path::new("/srv/load"),
+    ] {
+        assert_eq!(
+            refuse_system_folder(folder, SYSTEM_FOLDERS),
+            Ok(()),
+            "{folder:?}"
+        );
+    }
+    // The caller names the roots: another unit refuses its own.
+    assert!(refuse_system_folder(Path::new("/srv"), &["/srv"]).is_err());
+    assert_eq!(refuse_system_folder(Path::new("/etc"), &[]), Ok(()));
+}
+
+#[test]
+fn a_script_in_a_listed_system_folder_is_refused_on_a_service() {
+    let policy = listing_load_folders(Seat::Service, &[Path::new("/etc")]);
+
+    let refused = policy
+        .load_script(Path::new("/etc/hostname"), &LoadPlaces::default())
+        .unwrap_err();
+
+    assert!(refused.contains("system folder"), "{refused}");
+}
