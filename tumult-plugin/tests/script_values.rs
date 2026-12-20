@@ -302,7 +302,9 @@ fn a_process_name_or_pattern_that_reads_as_an_option_is_refused() {
 #[test]
 fn a_process_pattern_that_can_match_every_process_is_refused() {
     for (script, _) in PROCESS_SCRIPTS {
-        for pattern in [".", "...", ".*", "^", "a|", "[a-z]", "x?"] {
+        for pattern in [
+            ".", "...", ".*", "^", "a|", "[a-z]", "x?", "......", ".*.*.*", "[a-z]+.+",
+        ] {
             let bench = Bench::new();
             bench.stand_in("pkill", "");
             bench.stand_in("pgrep", "echo 1");
