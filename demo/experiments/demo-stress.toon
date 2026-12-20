@@ -26,9 +26,14 @@ method[1]:
   - name: cpu-stress-demo-app
     activity_type: action
     provider:
-      type: process
-      path: sh
-      arguments[2]: "-c", "docker run --rm -v /var/run/docker.sock:/var/run/docker.sock ghcr.io/alexei-led/pumba:latest stress --duration 8s --stressors '--cpu 2 --timeout 8s' demo-app"
+      type: script
+      plugin: tumult-pumba
+      function: stress-container
+      arguments:
+        container: demo-app
+        duration: "8s"
+        stress_type: cpu
+        cpu_workers: 2
       timeout_s: 90.0
     pause_after_s: 2.0
 

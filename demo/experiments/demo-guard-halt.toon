@@ -61,6 +61,9 @@ rollbacks[1]:
   - name: restore-database
     activity_type: action
     provider:
-      type: process
-      path: sh
-      arguments[2]: "-c", "docker unpause demo-postgres || true"
+      type: script
+      plugin: tumult-containers
+      function: unpause-container
+      arguments:
+        container_id: demo-postgres
+        if_not: ok-or-absent

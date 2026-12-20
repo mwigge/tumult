@@ -47,6 +47,9 @@ const LAB_DIRS: &[&str] = &[
     "resilience-lab/reslab/experiments",
 ];
 
+/// The native plugin that runs the agentic packs.
+const AGENTIC_PLUGIN: &str = "tumult-agentic";
+
 const DEMO_POLICY: &str = "docker/policies/demo.toon";
 const LAB_POLICY: &str = "docker/policies/labs.toon";
 
@@ -188,7 +191,8 @@ fn refusal(provider: &Provider) -> Option<String> {
         } => {
             let known = match plugin.as_str() {
                 HTTP_PLUGIN => ["check", "send", "wait_until"].contains(&function.as_str()),
-                HOLD_PLUGIN => function == "hold",
+                HOLD_PLUGIN => ["hold", "noop"].contains(&function.as_str()),
+                AGENTIC_PLUGIN => ["smoke", "trajectory"].contains(&function.as_str()),
                 _ => true,
             };
             if !known {
@@ -225,7 +229,9 @@ fn as_text(arguments: &HashMap<String, serde_json::Value>) -> HashMap<String, St
 /// `tumult-ssh`, needs an entry of its own and is judged elsewhere.
 fn is_moved_kind(provider: &Provider) -> bool {
     match provider {
-        Provider::Native { plugin, .. } => plugin == HTTP_PLUGIN || plugin == HOLD_PLUGIN,
+        Provider::Native { plugin, .. } => {
+            plugin == HTTP_PLUGIN || plugin == HOLD_PLUGIN || plugin == AGENTIC_PLUGIN
+        }
         Provider::Script { .. } => true,
         Provider::Process { .. } => false,
     }
@@ -309,7 +315,9 @@ fn doc_experiments(page: &str) -> Vec<Experiment> {
 fn is_own_tool(provider: &Provider) -> bool {
     let policy = ToolPolicy::without_file().on_seat(Seat::Cli);
     match provider {
-        Provider::Native { plugin, .. } => plugin == HTTP_PLUGIN || plugin == HOLD_PLUGIN,
+        Provider::Native { plugin, .. } => {
+            plugin == HTTP_PLUGIN || plugin == HOLD_PLUGIN || plugin == AGENTIC_PLUGIN
+        }
         Provider::Script { plugin, .. } => plugins_of(&policy).find(plugin).is_some(),
         Provider::Process { .. } => false,
     }
@@ -460,4 +468,67 @@ fn a_lab_value_is_filled_and_a_namespaced_placeholder_is_left() {
         filled("url: ${shop}/health ${config.x} ${helper} ${"),
         "url: http://shop:5000/health ${config.x} /lab/helper ${"
     );
+}
+
+/// The policy of the file `text`, on a service.
+fn on_a_service(text: &str) -> ToolPolicy {
+    let folder = tempfile::tempdir().expect("a folder");
+    let path = folder.path().join("tools.toon");
+    std::fs::write(&path, text).expect("the policy file");
+    ToolPolicy::load_first(&[path])
+        .expect("the policy")
+        .on_seat(Seat::Service)
+}
+
+/// Each tool step of `files` that `policy` refuses on a service, with
+/// the file, the step and the rule.
+fn refused_on_a_service(files: &[String], policy: &ToolPolicy) -> Vec<String> {
+    let plugins = plugins_of(policy);
+    let mut refused = Vec::new();
+    for file in files {
+        for (name, provider) in steps(&load(file)) {
+            if !is_moved_kind(&provider) {
+                continue;
+            }
+            if let Verdict::Refused { rule } = judge(policy, &plugins, &provider) {
+                refused.push(format!("{file} {name}: {rule}"));
+            }
+        }
+    }
+    refused
+}
+
+/// Every tool step of `files` runs on a service under `policy`, and each
+/// entry of its `targets` is needed: without it a step is refused.
+fn assert_targets_match(files: &[String], policy: &str) {
+    let text = read(policy);
+    let refused = refused_on_a_service(files, &on_a_service(&text));
+    assert!(refused.is_empty(), "{policy}:\n{}", refused.join("\n"));
+    let file = PolicyFile::from_bytes(text.as_bytes()).expect("the policy file");
+    for entry in &file.targets {
+        let without = PolicyFile {
+            targets: file
+                .targets
+                .iter()
+                .filter(|t| *t != entry)
+                .cloned()
+                .collect(),
+            ..file.clone()
+        };
+        let policy_without = on_a_service(&without.to_toon().expect("the policy as TOON"));
+        assert!(
+            !refused_on_a_service(files, &policy_without).is_empty(),
+            "{policy} lists the target {entry}, which no step needs"
+        );
+    }
+}
+
+#[test]
+fn the_demo_policy_clears_every_tool_step_of_the_demo_on_a_service_and_lists_no_more() {
+    assert_targets_match(&demo_files(), DEMO_POLICY);
+}
+
+#[test]
+fn the_labs_policy_clears_every_tool_step_of_the_labs_on_a_service_and_lists_no_more() {
+    assert_targets_match(&experiment_files(LAB_DIRS), LAB_POLICY);
 }

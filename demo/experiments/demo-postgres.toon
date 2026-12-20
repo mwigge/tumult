@@ -14,9 +14,13 @@ steady_state_hypothesis:
     - name: pg-ready
       activity_type: probe
       provider:
-        type: process
-        path: sh
-        arguments[2]: "-c", "docker exec demo-postgres pg_isready -U demo -d orders"
+        type: script
+        plugin: tumult-db-postgres
+        function: ready
+        arguments:
+          container_id: demo-postgres
+          pg_user: demo
+          pg_database: orders
         timeout_s: 10.0
       tolerance:
         type: regex
@@ -26,9 +30,13 @@ method[1]:
   - name: kill-connections
     activity_type: action
     provider:
-      type: process
-      path: sh
-      arguments[2]: "-c", "docker exec demo-postgres psql -U demo -d orders -c \"SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname='orders' AND pid <> pg_backend_pid()\""
+      type: script
+      plugin: tumult-db-postgres
+      function: kill-connections
+      arguments:
+        container_id: demo-postgres
+        pg_user: demo
+        pg_database: orders
       timeout_s: 15.0
     pause_after_s: 2.0
 
@@ -36,7 +44,11 @@ rollbacks[1]:
   - name: ensure-pg-accessible
     activity_type: action
     provider:
-      type: process
-      path: sh
-      arguments[2]: "-c", "docker exec demo-postgres psql -U demo -d orders -c 'SELECT 1' || docker restart demo-postgres"
+      type: script
+      plugin: tumult-db-postgres
+      function: restart-if-down
+      arguments:
+        container_id: demo-postgres
+        pg_user: demo
+        pg_database: orders
       timeout_s: 20.0
