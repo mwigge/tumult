@@ -162,6 +162,39 @@ pub fn cmd_tools_allow_host(host: &str, policy: Option<&Path>) -> Result<()> {
     Ok(())
 }
 
+/// Say whether the tool policy the CLI reads lets an HTTP step that
+/// carries a secret call `host`. It writes nothing.
+///
+/// # Errors
+///
+/// Returns an error when `host` is not one host, the policy can not be
+/// read, or it does not list the host; that error names the command that
+/// adds it.
+pub fn cmd_tools_check_host(host: &str) -> Result<()> {
+    tumult_core::tool_policy::HostPattern::parse(host).map_err(anyhow::Error::msg)?;
+    if host.starts_with("*.") {
+        bail!("{host} is a pattern: name one host");
+    }
+    let policy = tumult_core::tool_policy::ToolPolicy::load(&tumult_core::tool_policy::Reader::Cli)
+        .map_err(|error| anyhow::anyhow!("{error}"))?;
+    let place = policy.path().map_or_else(
+        || "No tool policy file".to_string(),
+        |path| format!("The tool policy {}", path.display()),
+    );
+    if policy
+        .http_rules()
+        .judge_url(&format!("http://{host}/"), true)
+        .is_err()
+    {
+        bail!(
+            "{place} does not list {host} for HTTP steps. An admin adds it with: tumult tools \
+             allow-host {host}"
+        );
+    }
+    crate::outln!("{place} lists {host} for HTTP steps.");
+    Ok(())
+}
+
 /// How `tumult tools allow-plugin` writes its entry.
 #[derive(Debug, Default)]
 pub struct AllowPluginOptions<'a> {

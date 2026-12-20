@@ -487,42 +487,53 @@ class RunLifecycle:
 
     async def _allow_the_targets(self, home: Path) -> None:
         """Write `.tumult/tools.toon` in `home` with each target of the lab,
-        while the system has no tool policy. Raises PolicyNotWritten when
-        Tumult does not write it, so the run does not start."""
+        while the system has no tool policy. When it has one, the lab may
+        not write it: Tumult says whether it lists each target. Raises
+        PolicyNotWritten when a target is not allowed, so the run does not
+        start."""
         hosts = sorted({target_host(target.url) for target in self.targets.values()})
         if not hosts:
             return
         if self.system_policy.exists():
-            LOGGER.info("The system tool policy lists the targets of the lab")
+            for host in hosts:
+                code, why = await self._tumult_tools(home, "check-host", host)
+                if code != 0:
+                    raise PolicyNotWritten(
+                        f"The system tool policy does not let the run call the "
+                        f"target {host} ({why}). An admin adds it with: tumult "
+                        f"tools allow-host {host} --policy {self.system_policy}"
+                    )
             return
         policy = home / ".tumult" / "tools.toon"
         for host in hosts:
-            process = await asyncio.create_subprocess_exec(
-                self.tumult_bin,
-                "tools",
-                "allow-host",
-                host,
-                "--policy",
-                str(policy),
-                stdout=asyncio.subprocess.DEVNULL,
-                stderr=asyncio.subprocess.PIPE,
-                cwd=home,
-                env={"PATH": os.defpath, "HOME": str(home), "NO_COLOR": "1"},
+            code, why = await self._tumult_tools(
+                home, "allow-host", host, "--policy", str(policy)
             )
-            try:
-                _, said = await asyncio.wait_for(
-                    process.communicate(), POLICY_TIMEOUT_S
-                )
-            except TimeoutError:
-                process.kill()
-                await process.wait()
-                said = b"it took too long"
-            if process.returncode != 0:
-                why = said.decode(errors="replace").strip().splitlines()
+            if code != 0:
                 raise PolicyNotWritten(
-                    f"Tumult did not let the run call the target {host}: "
-                    + (why[-1] if why else "no reason given")
+                    f"Tumult did not let the run call the target {host}: {why}"
                 )
+
+    async def _tumult_tools(self, home: Path, *arguments: str) -> tuple[int, str]:
+        """Run `tumult tools` with `arguments` for the run of `home`: its
+        exit code, and the last line it said, or why there is none."""
+        process = await asyncio.create_subprocess_exec(
+            self.tumult_bin,
+            "tools",
+            *arguments,
+            stdout=asyncio.subprocess.DEVNULL,
+            stderr=asyncio.subprocess.PIPE,
+            cwd=home,
+            env={"PATH": os.defpath, "HOME": str(home), "NO_COLOR": "1"},
+        )
+        try:
+            _, said = await asyncio.wait_for(process.communicate(), POLICY_TIMEOUT_S)
+        except TimeoutError:
+            process.kill()
+            await process.wait()
+            return 1, "it took too long"
+        lines = said.decode(errors="replace").strip().splitlines()
+        return process.returncode or 0, lines[-1] if lines else "no reason given"
 
     async def _terminate(self) -> None:
         """Send SIGINT to the process group, then SIGKILL after a grace period."""

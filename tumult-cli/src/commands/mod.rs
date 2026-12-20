@@ -67,7 +67,8 @@ pub use store::{
 pub use tools::{
     cmd_tools_allow_function, cmd_tools_allow_host, cmd_tools_allow_load_folder,
     cmd_tools_allow_name, cmd_tools_allow_plugin, cmd_tools_allow_secret_folder,
-    cmd_tools_allow_step, AllowLoadFolderOptions, AllowPluginOptions, AllowStepOptions, NameList,
+    cmd_tools_allow_step, cmd_tools_check_host, AllowLoadFolderOptions, AllowPluginOptions,
+    AllowStepOptions, NameList,
 };
 pub use tumult_exec::ProviderExecutor;
 

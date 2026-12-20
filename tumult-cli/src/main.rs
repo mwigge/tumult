@@ -314,6 +314,7 @@ async fn dispatch(command: Commands) -> anyhow::Result<()> {
                 &name,
                 policy.as_deref(),
             )?,
+            ToolsAction::CheckHost { host } => commands::cmd_tools_check_host(&host)?,
             ToolsAction::AllowFunction { function, policy } => {
                 commands::cmd_tools_allow_function(
                     &function,

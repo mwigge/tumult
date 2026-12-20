@@ -339,10 +339,19 @@ def test_control_token_reads_the_setup_file_and_refuses_a_short_one(
 
 
 # A stand-in Tumult that keeps each `tools allow-host` call, with the HOME
-# it got, and exits as the file allow-exit says; any other call is a run.
+# it got, and exits as the file allow-exit says; it keeps each `tools
+# check-host` call and exits as check-exit says; any other call is a run.
 ALLOWING_TUMULT = """#!{python}
 import json, os, pathlib, sys
 here = pathlib.Path(sys.argv[0]).resolve().parent
+if sys.argv[1:3] == ["tools", "check-host"]:
+    with (here / "checked").open("a") as out:
+        out.write(json.dumps(sys.argv[1:]) + "\\n")
+    if (here / "check-exit").exists():
+        print("The tool policy /etc/tumult/tools.toon does not list "
+              + sys.argv[3] + " for HTTP steps.", file=sys.stderr)
+        raise SystemExit(int((here / "check-exit").read_text()))
+    raise SystemExit(0)
 if sys.argv[1:3] == ["tools", "allow-host"]:
     with (here / "allowed").open("a") as out:
         out.write(json.dumps([sys.argv[1:], os.environ.get("HOME")]) + "\\n")
@@ -410,13 +419,34 @@ async def test_a_gameday_run_may_send_the_token_too_and_other_commands_write_not
     assert [call[0][2] for call in calls(bin_folder, "allowed")] == ["shop:5000"]
 
 
-async def test_the_lab_writes_no_policy_while_the_system_has_one(tmp_path):
+async def test_the_lab_writes_no_policy_while_the_system_has_one_but_asks_it(
+    tmp_path,
+):
     lab, bin_folder, home = allowing_lab(tmp_path, shop=Target("http://shop:5000", "t"))
     lab.system_policy.parent.mkdir()
     lab.system_policy.write_text("http_hosts[1]: shop:5000\n")
     await lab._run_tumult(["run", "x"], cwd=home, env={"HOME": str(home)}, timeout_s=10)
     assert calls(bin_folder, "allowed") == []
+    assert calls(bin_folder, "checked") == [["tools", "check-host", "shop:5000"]]
     assert calls(bin_folder, "ran") == [["run", "x"]]
+
+
+async def test_a_system_policy_without_a_target_stops_the_run_and_says_how_to_add_it(
+    tmp_path,
+):
+    lab, bin_folder, home = allowing_lab(tmp_path, shop=Target("http://shop:5000", "t"))
+    lab.system_policy.parent.mkdir()
+    lab.system_policy.write_text("")
+    (bin_folder / "check-exit").write_text("1")
+    with pytest.raises(OSError) as refused:
+        await lab._run_tumult(
+            ["run", "x"], cwd=home, env={"HOME": str(home)}, timeout_s=10
+        )
+    said = str(refused.value)
+    assert "shop:5000" in said
+    assert f"tumult tools allow-host shop:5000 --policy {lab.system_policy}" in said
+    assert calls(bin_folder, "allowed") == []
+    assert calls(bin_folder, "ran") == []
 
 
 async def test_a_policy_tumult_does_not_write_stops_the_run_before_it_starts(

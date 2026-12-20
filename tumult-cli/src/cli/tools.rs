@@ -56,6 +56,15 @@ pub(crate) enum ToolsAction {
         #[arg(long)]
         policy: Option<PathBuf>,
     },
+    /// Say whether the tool policy lists a host for HTTP steps
+    ///
+    /// Reads the policy the CLI reads, and writes nothing. It ends with an
+    /// error, which names the command that adds the host, when an HTTP step
+    /// that carries a secret may not call the host.
+    CheckHost {
+        /// The host, with `:port` or without, as `allow-host` takes it
+        host: String,
+    },
     /// Allow the script plugin in a folder in the tool policy
     ///
     /// Writes an `allow_plugins` entry with the folder and the digest of
