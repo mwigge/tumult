@@ -257,9 +257,11 @@ pub fn bundled_plugins() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../plugins")
 }
 
-/// Where a tool of the machine is.
+/// The shell tool `tool` on the system path, the one a step finds outside
+/// a test. A wrapper on the `PATH` of the caller that looks up its own name
+/// again would find itself in the folder of the bench.
 fn on_the_machine(tool: &str) -> PathBuf {
-    std::env::split_paths(&std::env::var_os("PATH").expect("PATH"))
+    std::env::split_paths(tumult_plugin::programs::SYSTEM_PATH)
         .map(|folder| folder.join(tool))
         .find(|path| path.is_file())
         .unwrap_or_else(|| panic!("{tool} is not on this machine"))
