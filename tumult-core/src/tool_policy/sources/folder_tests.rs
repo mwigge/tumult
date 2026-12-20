@@ -297,3 +297,52 @@ fn the_roots_of_a_service_hold_its_home_and_the_files_its_settings_name() {
     assert!(refused_root(Path::new("/etc/tumult"), &roots).is_some());
     assert_eq!(refused_root(Path::new("/etc/tumult/secrets"), &roots), None);
 }
+
+/// A chain of `count` links in `folder`, each to the next, the last to the
+/// file `secret`. Returns the name of the first.
+fn chain(folder: &Path, count: usize) -> PathBuf {
+    for at in 1..count {
+        symlink(
+            format!("link-{}", at + 1),
+            folder.join(format!("link-{at}")),
+        )
+        .unwrap();
+    }
+    symlink("secret", folder.join(format!("link-{count}"))).unwrap();
+    folder.join("link-1")
+}
+
+#[test]
+fn a_secret_is_read_through_at_most_forty_links() {
+    let dir = tempfile::tempdir().unwrap();
+    let me = me(dir.path());
+    for (count, read) in [(40, true), (41, false)] {
+        let folder = dir.path().join(format!("chain-{count}"));
+        std::fs::create_dir(&folder).unwrap();
+        std::fs::write(folder.join("secret"), "chained").unwrap();
+        mode(&folder.join("secret"), 0o600);
+        let first = chain(&folder, count);
+
+        let got = read_in(&first, &[folder.as_path()], me, &no_roots());
+
+        assert_eq!(got.is_ok(), read, "{count} links: {got:?}");
+    }
+}
+
+#[test]
+fn a_loop_of_links_in_a_secret_folder_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("loop");
+    std::fs::create_dir(&folder).unwrap();
+    symlink("b", folder.join("a")).unwrap();
+    symlink("a", folder.join("b")).unwrap();
+
+    let got = read_in(
+        &folder.join("a"),
+        &[folder.as_path()],
+        me(dir.path()),
+        &no_roots(),
+    );
+
+    assert!(got.is_err_and(|reason| reason.contains("too many links")));
+}

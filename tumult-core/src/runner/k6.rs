@@ -550,6 +550,14 @@ mod tests {
             Some("http://collector:4318")
         );
         assert_eq!(super::endpoint_for_k6("user:pw@collector:4318"), None);
+        assert_eq!(
+            super::endpoint_for_k6("http://user@collector:4318/").as_deref(),
+            Some("http://collector:4318/")
+        );
+        assert_eq!(
+            super::endpoint_for_k6("http://:pw@collector:4318/").as_deref(),
+            Some("http://collector:4318/")
+        );
     }
 
     use super::*;
