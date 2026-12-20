@@ -211,7 +211,7 @@ fn a_folder_of_the_system_a_home_or_a_folder_of_tumult_is_never_listed() {
         never: ["/etc", "/home", "/root", "/var", "/run"]
             .map(PathBuf::from)
             .to_vec(),
-        homes: vec![home.clone()],
+        homes: vec![home.clone(), PathBuf::from("/home/*")],
         own: vec![own.clone(), lake.clone()],
     };
 

@@ -399,9 +399,10 @@ pub struct AllowLoadFolderOptions<'a> {
 /// # Errors
 ///
 /// Returns an error when the folder is not there, is not a folder, is the
-/// root, a system folder or a folder of the kernel or of devices, another
-/// user than root or the user that runs could change it or a folder above
-/// it, or the policy file can not be read or written as it was.
+/// root, a system folder or a folder of the kernel or of devices, holds,
+/// lies above or lies in a file or folder of Tumult, another user than root
+/// or the user that runs could change it or a folder above it, or the
+/// policy file can not be read or written as it was.
 pub fn cmd_tools_allow_load_folder(
     folder: &Path,
     options: &AllowLoadFolderOptions<'_>,
@@ -411,11 +412,13 @@ pub fn cmd_tools_allow_load_folder(
     if !folder.is_dir() {
         bail!("{} is not a folder", folder.display());
     }
-    tumult_core::tool_policy::refuse_system_folder(
-        &folder,
-        tumult_core::tool_policy::SYSTEM_FOLDERS,
-    )
-    .map_err(anyhow::Error::msg)?;
+    let path = match options.policy {
+        Some(path) => path.to_path_buf(),
+        None => policy_to_write()?,
+    };
+    if let Some(reason) = tumult_core::tool_policy::load_folder_refusal(&folder, Some(&path)) {
+        bail!("{reason}");
+    }
     // The same owner and mode rule as a plugin folder: no other user than
     // root or the user that runs could change the folder or one above it.
     tumult_core::tool_policy::guard_place(&folder.join("load.js")).map_err(|_| {
@@ -425,10 +428,6 @@ pub fn cmd_tools_allow_load_folder(
             folder.display()
         )
     })?;
-    let path = match options.policy {
-        Some(path) => path.to_path_buf(),
-        None => policy_to_write()?,
-    };
     refuse_a_file_the_cli_does_not_read(&path)?;
     let written = update_policy_file(&path, |file| {
         if file.load_scripts.contains(&folder) {

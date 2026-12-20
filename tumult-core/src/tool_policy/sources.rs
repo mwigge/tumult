@@ -429,53 +429,12 @@ fn has_more_than_one_name(metadata: &std::fs::Metadata) -> bool {
     }
 }
 
-/// The types of the file systems of the kernel on Linux, as `statfs` gives
-/// them: proc, sysfs, devpts, cgroup, cgroup2, debugfs, securityfs,
-/// tracefs, bpf, configfs, efivarfs, pstore and mqueue.
-#[cfg(target_os = "linux")]
-const KERNEL_FILE_SYSTEMS: [i64; 13] = [
-    0x9fa0,
-    0x6265_6572,
-    0x1cd1,
-    0x0027_e0eb,
-    0x6367_7270,
-    0x6462_6720,
-    0x7363_6673,
-    0x7472_6163,
-    0xcafe_4a11,
-    0x6265_6570,
-    0xde5e_81e4,
-    0x6165_676c,
-    0x1980_0202,
-];
-
-/// Whether `folder` lies in a file system of the kernel, by the type the
-/// platform gives. Where it gives none, [`is_a_kernel_place`] decides.
-#[cfg(target_os = "linux")]
+/// Whether `folder` lies in a file system of the kernel, by the kind the
+/// platform gives ([`super::folder::file_system_of_the_kernel`], the one
+/// list of them). A folder whose kind Linux can not give counts as one.
+/// Where the platform gives no kind, the place of the folder decides.
 fn in_a_kernel_file_system(folder: &Path) -> bool {
-    use std::os::unix::ffi::OsStrExt;
-    let Ok(path) = std::ffi::CString::new(folder.as_os_str().as_bytes()) else {
-        return true;
-    };
-    // SAFETY: statfs is plain old data; zero is a valid value of it.
-    let mut stat: libc::statfs = unsafe { std::mem::zeroed() };
-    // SAFETY: the path is a valid C string and `stat` a valid out pointer.
-    if unsafe { libc::statfs(path.as_ptr(), &raw mut stat) } != 0 {
-        return true;
-    }
-    #[allow(
-        clippy::useless_conversion,
-        reason = "the type of f_type differs by target"
-    )]
-    let kind = i64::from(stat.f_type);
-    KERNEL_FILE_SYSTEMS.contains(&kind)
-}
-
-/// Whether `folder` lies in a file system of the kernel: the platform gives
-/// no type, so [`is_a_kernel_place`] decides alone.
-#[cfg(not(target_os = "linux"))]
-fn in_a_kernel_file_system(_folder: &Path) -> bool {
-    false
+    super::folder::file_system_of_the_kernel(folder).unwrap_or(cfg!(target_os = "linux"))
 }
 
 /// Whether root or `reader` owns the file of `metadata`.

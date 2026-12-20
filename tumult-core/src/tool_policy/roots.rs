@@ -4,21 +4,25 @@
 //! of the first three is fine; a folder that holds, lies above or lies in
 //! a file or folder of Tumult is not.
 //!
-//! One function judges a folder against the roots it is given, so a rule
-//! for another kind of folder can give its own roots.
+//! One function, [`judge_root`], judges a folder entry against the roots it
+//! is given: a secret folder with the roots of [`Roots::of_this_service`],
+//! a folder of load scripts with those of [`Roots::for_load_folders`].
 
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 /// The folders of the system that may never be listed as a whole.
 pub const NEVER_LISTED: [&str; 5] = ["/etc", "/home", "/root", "/var", "/run"];
 
-/// The folders a secret folder is judged against.
+/// The folders a folder entry is judged against. A root whose last part
+/// ends in `*`, such as `/lib*` or `/home/*`, stands for each folder of its
+/// parent whose name starts so.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Roots {
     /// Folders that may not be listed as a whole; a folder below one is
     /// fine.
     pub never: Vec<PathBuf>,
-    /// Home folders of users: never listed as a whole.
+    /// Home folders of users (`/home/*` for each of them): never listed as
+    /// a whole.
     pub homes: Vec<PathBuf>,
     /// Files and folders of Tumult itself: no listed folder holds one,
     /// lies above one or lies in one, and no file in one is read.
@@ -41,28 +45,33 @@ impl Roots {
     pub fn of_this_service(policy: Option<&Path>) -> Self {
         let mut never: Vec<PathBuf> = NEVER_LISTED.iter().map(PathBuf::from).collect();
         never.push(std::env::temp_dir());
-        let mut homes = vec![PathBuf::from("/root")];
+        let mut homes = vec![PathBuf::from("/root"), PathBuf::from("/home/*")];
         homes.extend(
             std::env::var_os("HOME")
                 .filter(|home| !home.is_empty())
                 .map(PathBuf::from),
         );
         homes.extend(dirs_next::home_dir());
-        let mut own = vec![PathBuf::from(super::file::SYSTEM_POLICY)];
-        own.extend(crate::store::default_folder());
-        own.extend(policy.map(Path::to_path_buf));
-        for (name, value) in std::env::vars_os() {
-            let Some(name) = name.to_str() else {
-                continue;
-            };
-            let of_tumult = tumult_spawn::environment::TUMULT_PREFIXES
-                .iter()
-                .any(|prefix| name.starts_with(prefix));
-            if of_tumult || names_a_file_of_the_exporter(name) {
-                own.extend(path_of_a_setting(Path::new(&value)));
-            }
+        Self {
+            never,
+            homes,
+            own: own_files(policy, &[]),
         }
-        Self { never, homes, own }
+    }
+
+    /// The roots of a folder of load scripts of the service that runs this
+    /// code, with its tool policy file at `policy`: the system folders of
+    /// [`super::SYSTEM_FOLDERS`] as a whole, and the files and folders of
+    /// Tumult itself as [`Roots::of_this_service`] finds them, but the
+    /// workspace of the MCP server, whose k6 scripts are what an operator
+    /// lists.
+    #[must_use]
+    pub fn for_load_folders(policy: Option<&Path>) -> Self {
+        Self {
+            never: super::SYSTEM_FOLDERS.iter().map(PathBuf::from).collect(),
+            homes: Vec::new(),
+            own: own_files(policy, &[MCP_WORKSPACE]),
+        }
     }
 
     /// These roots with `folder` as one more file or folder of Tumult.
@@ -71,6 +80,34 @@ impl Roots {
         self.own.push(folder.to_path_buf());
         self
     }
+}
+
+/// The variable that names the workspace of the MCP server.
+const MCP_WORKSPACE: &str = "TUMULT_MCP_WORKSPACE";
+
+/// The files and folders of Tumult itself: the policy file of the system,
+/// the folder `.tumult` of the home as the store finds it, the policy file
+/// `policy`, each path a setting of Tumult names but the settings `left`,
+/// and each key or certificate file of the OTLP exporter.
+fn own_files(policy: Option<&Path>, left: &[&str]) -> Vec<PathBuf> {
+    let mut own = vec![PathBuf::from(super::file::SYSTEM_POLICY)];
+    own.extend(crate::store::default_folder());
+    own.extend(policy.map(Path::to_path_buf));
+    for (name, value) in std::env::vars_os() {
+        let Some(name) = name.to_str() else {
+            continue;
+        };
+        if left.contains(&name) {
+            continue;
+        }
+        let of_tumult = tumult_spawn::environment::TUMULT_PREFIXES
+            .iter()
+            .any(|prefix| name.starts_with(prefix));
+        if of_tumult || names_a_file_of_the_exporter(name) {
+            own.extend(path_of_a_setting(Path::new(&value)));
+        }
+    }
+    own
 }
 
 /// Whether `name` is a variable of the OTLP exporter that names a key or
@@ -102,48 +139,95 @@ fn path_of_a_setting(value: &Path) -> Option<PathBuf> {
         .then(|| working.join(value))
 }
 
-/// Why `folder` may never be a secret folder, judged as written and as
-/// resolved: the root or a file system of the kernel, a folder of
-/// `roots.never` as a whole, a home folder, or a folder that holds, lies
-/// above or lies in a file or folder of Tumult.
+/// Why the one judge refuses a folder entry.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RefusedRoot {
+    /// The root folder.
+    Root,
+    /// A folder in a file system of the kernel or of devices.
+    Kernel,
+    /// A folder of `never` as a whole.
+    System,
+    /// A home folder of a user.
+    Home,
+    /// A folder that holds, lies above or lies in a file or folder of
+    /// Tumult.
+    Own,
+}
+
+/// Why `folder` may never be a folder entry with the roots `roots`, judged
+/// as written and as resolved: the root, a folder in a file system of the
+/// kernel, a folder of `roots.never` as a whole, a home folder, or a folder
+/// that holds, lies above or lies in a file or folder of Tumult.
 #[must_use]
-pub fn refused_root(folder: &Path, roots: &Roots) -> Option<String> {
+pub fn judge_root(folder: &Path, roots: &Roots) -> Option<RefusedRoot> {
     let forms = forms_of(folder);
-    let is = |list: &[PathBuf]| {
-        list.iter()
-            .flat_map(|root| forms_of(root))
-            .any(|root| forms.contains(&root))
-    };
     if forms
         .iter()
-        .any(|form| super::file::is_a_kernel_place(form))
+        .any(|form| form.components().all(|part| part == Component::RootDir))
     {
-        return Some("the folder is the root or a file system of the kernel".into());
+        return Some(RefusedRoot::Root);
     }
+    if forms.iter().any(|form| {
+        super::file::is_a_kernel_place(form) || super::folder::on_a_pseudo_file_system(form)
+    }) {
+        return Some(RefusedRoot::Kernel);
+    }
+    let is = |list: &[PathBuf]| {
+        list.iter()
+            .any(|root| forms.iter().any(|form| names(root, form)))
+    };
     if is(&roots.never) {
-        return Some(
-            "the folder is a folder of the system as a whole; list the folder below it that \
-             holds the secrets"
-                .into(),
-        );
+        return Some(RefusedRoot::System);
     }
-    if is(&roots.homes)
-        || forms
-            .iter()
-            .any(|form| form.parent() == Some(Path::new("/home")))
-    {
-        return Some("the folder is the home folder of a user".into());
+    if is(&roots.homes) {
+        return Some(RefusedRoot::Home);
     }
     if roots.own.iter().flat_map(|own| forms_of(own)).any(|own| {
         forms
             .iter()
             .any(|form| own.starts_with(form) || form.starts_with(&own))
     }) {
-        return Some(
-            "the folder holds, lies above or lies in a file or a folder of Tumult itself".into(),
-        );
+        return Some(RefusedRoot::Own);
     }
     None
+}
+
+/// Whether the root `root` names the folder `form`: the same folder,
+/// written or resolved, or a folder of its pattern.
+fn names(root: &Path, form: &Path) -> bool {
+    let pattern = root
+        .file_name()
+        .and_then(|name| name.to_str())
+        .and_then(|name| name.strip_suffix('*'));
+    let Some(start) = pattern else {
+        return forms_of(root).iter().any(|root| root == form);
+    };
+    form.parent() == root.parent()
+        && form
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| name.starts_with(start))
+}
+
+/// Why `folder` may never be a secret folder: [`judge_root`] with `roots`,
+/// in words for a secret folder.
+#[must_use]
+pub fn refused_root(folder: &Path, roots: &Roots) -> Option<String> {
+    let why = match judge_root(folder, roots)? {
+        RefusedRoot::Root | RefusedRoot::Kernel => {
+            "the folder is the root or a file system of the kernel"
+        }
+        RefusedRoot::System => {
+            "the folder is a folder of the system as a whole; list the folder below it that \
+             holds the secrets"
+        }
+        RefusedRoot::Home => "the folder is the home folder of a user",
+        RefusedRoot::Own => {
+            "the folder holds, lies above or lies in a file or a folder of Tumult itself"
+        }
+    };
+    Some(why.to_string())
 }
 
 /// `path` as written and as resolved: when it is not there yet, its

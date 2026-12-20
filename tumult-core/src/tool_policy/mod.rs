@@ -29,7 +29,7 @@ pub use file::{
     AllowedRemote, AllowedStep, PolicyError, PolicyFile, Reader, POLICY_FILE_NAME, POLICY_VARIABLE,
     SYSTEM_POLICY,
 };
-pub use folder::{refuse_system_folder, SYSTEM_FOLDERS};
+pub use folder::{load_folder_refusal, refuse_system_folder, SYSTEM_FOLDERS};
 pub use http::{
     body_regex, body_regex_window, carries_server_value, is_a_client_header, is_a_header_token,
     HostPattern, HttpRule, HttpRules, Seat, BODY_REGEX_CAP, BODY_REGEX_SIZE, BODY_REGEX_WINDOW,
@@ -41,7 +41,7 @@ pub use judge::{
 };
 pub use load_script::{files_folder, LoadPlaces, ALLOW_LOAD_FOLDER, LOAD_SCRIPT_RULE};
 pub use refusal::{Place, PlanRefusal, RefusedStep, HOW_TO_ALLOW, HOW_TO_ALLOW_HOST};
-pub use roots::{refused_root, Roots, NEVER_LISTED};
+pub use roots::{judge_root, refused_root, RefusedRoot, Roots, NEVER_LISTED};
 pub use sources::{
     secret_folder_refusal, SourceRule, HOW_TO_ALLOW_ENV, HOW_TO_ALLOW_SECRET_FOLDER,
     SECRET_FILE_CAP,

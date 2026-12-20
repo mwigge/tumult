@@ -1831,6 +1831,80 @@ fn the_root_a_system_folder_or_a_pseudo_file_system_is_no_folder_of_an_entry() {
     assert_eq!(refuse_system_folder(Path::new("/etc"), &[]), Ok(()));
 }
 
+/// A folder of load scripts is judged by the same function as a secret
+/// folder, with the roots of load folders: the system folders, and the
+/// files and folders of Tumult itself. The workspace of the MCP server is
+/// left out: its k6 scripts are what an operator lists.
+#[test]
+fn a_load_folder_holds_no_file_or_folder_of_tumult() {
+    let dir = tempfile::tempdir().unwrap();
+    let policy = dir.path().join("policy").join("tools.toon");
+    std::fs::create_dir_all(policy.parent().unwrap()).unwrap();
+    std::fs::write(&policy, "").unwrap();
+    let mut env = tumult_test_utils::EnvGuard::lock();
+    env.set(
+        "TUMULT_LAKE_PATH",
+        dir.path().join("lake").join("lake.duckdb"),
+    )
+    .set("TUMULT_MCP_WORKSPACE", dir.path().join("workspace"));
+
+    for folder in [
+        dir.path().join("policy"),
+        dir.path().join("lake"),
+        dir.path().to_path_buf(),
+    ] {
+        let reason = load_folder_refusal(&folder, Some(&policy));
+        assert!(
+            reason
+                .as_deref()
+                .is_some_and(|reason| reason.contains("Tumult")),
+            "{}: {reason:?}",
+            folder.display()
+        );
+    }
+    for folder in [
+        dir.path().join("workspace").join("examples").join("k6"),
+        dir.path().join("load"),
+    ] {
+        assert_eq!(
+            load_folder_refusal(&folder, Some(&policy)),
+            None,
+            "{}",
+            folder.display()
+        );
+    }
+    let usr = load_folder_refusal(Path::new("/usr"), None).unwrap();
+    assert!(
+        usr.contains("/usr") && usr.contains("system folder"),
+        "{usr}"
+    );
+}
+
+#[test]
+fn a_script_in_a_listed_folder_that_holds_the_policy_file_is_refused_on_a_service() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("tumult");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("load.js"), "export default function () {}\n").unwrap();
+    let path = folder.join("tools.toon");
+    let file = PolicyFile {
+        load_scripts: vec![folder.clone()],
+        ..PolicyFile::default()
+    };
+    std::fs::write(&path, file.to_toon().unwrap()).unwrap();
+    std::fs::set_permissions(&path, std::os::unix::fs::PermissionsExt::from_mode(0o600)).unwrap();
+    let policy = ToolPolicy::load(&Reader::Service {
+        operator: Some(path),
+    })
+    .unwrap();
+
+    let refused = policy
+        .load_script(&folder.join("load.js"), &LoadPlaces::default())
+        .unwrap_err();
+
+    assert!(refused.contains("Tumult"), "{refused}");
+}
+
 #[test]
 fn a_script_in_a_listed_system_folder_is_refused_on_a_service() {
     let policy = listing_load_folders(Seat::Service, &[Path::new("/etc")]);
