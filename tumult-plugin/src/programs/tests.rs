@@ -166,12 +166,27 @@ fn a_program_of_the_folder_runs_from_its_own_folder() {
 /// Run `entry` with `PATH` set to `folder`. A run that has not ended after
 /// a few seconds is stopped, and gives no exit code.
 fn run_for_a_while(entry: &Path, folder: &Path) -> (Option<i32>, String, String) {
-    let mut child = std::process::Command::new(entry)
-        .env("PATH", folder)
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped())
-        .spawn()
-        .expect("run");
+    let spawn = || {
+        std::process::Command::new(entry)
+            .env("PATH", folder)
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+    };
+    // Another test thread that starts a program at the moment the entry is
+    // written keeps it open for writing a moment: the start waits for that.
+    let mut child = spawn();
+    for _ in 0..50 {
+        match &child {
+            Err(error) if error.kind() == std::io::ErrorKind::ExecutableFileBusy => {
+                // sleep: the other thread closes the file as its program starts
+                std::thread::sleep(std::time::Duration::from_millis(20));
+                child = spawn();
+            }
+            _ => break,
+        }
+    }
+    let mut child = child.expect("run");
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
     while child.try_wait().expect("wait").is_none() {
         if std::time::Instant::now() > deadline {
