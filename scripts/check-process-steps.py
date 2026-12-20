@@ -69,7 +69,8 @@ KEPT = [
         r"helper\}, \"?(steady|during|recovery|inject|reset)\b",
     ),
     (
-        "lab control call with the token of the run",
+        "lab control call with a secret (a secret goes only to a listed host,"
+        " and lab tests run the shop on loopback at random ports)",
         r"",
         r"helper\}, \"?(slow-payments|payment-reset|shop-build|fault|reset|pause|stop)\b",
     ),

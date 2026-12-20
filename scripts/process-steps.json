@@ -53,7 +53,7 @@
   "docs": 1,
   "examples": 2
  },
- "lab control call with the token of the run": {
+ "lab control call with a secret (a secret goes only to a listed host, and lab tests run the shop on loopback at random ports)": {
   "labs": 22
  },
  "lab step that puts a path after a lab value": {
