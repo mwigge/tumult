@@ -42,6 +42,13 @@ method[3]:
       arguments[2]: "-c", "docker start demo-app"
 """
 
+# A step a lab builds in Python, as a dict.
+PYTHON_STEP = """STEP = {{
+    {quote}name{quote}: {quote}probe{quote},
+    {quote}provider{quote}: {{{quote}type{quote}: {quote}process{quote}, {quote}path{quote}: {quote}sh{quote}}},
+}}
+"""
+
 
 def steps(text, name="examples/one.toon"):
     found = list(counter.steps_of(name, text))
@@ -250,6 +257,44 @@ class CheckTest(unittest.TestCase):
                 self.assertEqual(counter.main(["--tree", str(tree), "--check"]), 0)
             finally:
                 counter.COUNTS = kept
+
+    def check_tree(self, files):
+        with tempfile.TemporaryDirectory() as folder:
+            tree = Path(folder) / "tree"
+            git_tree(tree, files)
+            counts = Path(folder) / "counts.json"
+            counts.write_text("{}", encoding="utf-8")
+            kept, counter.COUNTS = counter.COUNTS, counts
+            try:
+                return counter.main(["--tree", str(tree), "--check"])
+            finally:
+                counter.COUNTS = kept
+
+    def test_a_process_step_a_lab_writes_in_python_fails(self):
+        for name in [
+            "chaos-lab/agent/plan.py",
+            "labs/kit/labkit/hooks.py",
+            "dr-lab/drlab/engine.py",
+            "perf-lab/tests/helpers.py",
+        ]:
+            with self.subTest(name=name):
+                step = PYTHON_STEP.format(quote='"')
+                self.assertEqual(self.check_tree({name: step}), 1)
+                self.assertEqual(
+                    self.check_tree({name: PYTHON_STEP.format(quote="'")}), 1
+                )
+
+    def test_a_native_step_a_lab_writes_in_python_passes(self):
+        native = PYTHON_STEP.format(quote='"').replace('"process"', '"native"')
+
+        self.assertEqual(self.check_tree({"dr-lab/drlab/engine.py": native}), 0)
+
+    def test_a_python_process_step_outside_the_labs_is_not_counted_as_a_lab_one(
+        self,
+    ):
+        step = PYTHON_STEP.format(quote='"')
+
+        self.assertEqual(self.check_tree({"tools/plan.py": step}), 0)
 
     def test_the_held_counts_of_this_tree_hold_no_moved_group(self):
         held = json.loads(counter.COUNTS.read_text(encoding="utf-8"))

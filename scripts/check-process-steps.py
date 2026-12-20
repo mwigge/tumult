@@ -5,7 +5,8 @@ Usage: python3 scripts/check-process-steps.py [--list GROUP|all] [--check]
 
 The script reads each `type: process` step in the files git tracks: TOON,
 YAML and Markdown, and TOON text inside shell, Python and TypeScript. Rust
-files are left out. Each step gets the place it ships in (the demo, the
+files are left out. In the Python sources of the labs it also reads each
+dict with "type": "process", as a lab step. Each step gets the place it ships in (the demo, the
 examples, a lab, a template, the docs, ...) and the group of what it does.
 
 A step that stays a process step for a reason gets a group of its own that
@@ -65,6 +66,11 @@ MOVED = (
     "lab step whose output a guard reads",
     "lab step that puts a path after a lab value",
 )
+
+# The Python sources of the labs. A step a lab builds there as a dict with
+# "type": "process" counts as a lab step, so it fails as any lab step does.
+LAB_PYTHON = re.compile(r"^(chaos-lab/agent|labs|[a-z0-9]+(-[a-z0-9]+)*-lab)/.*\.py$")
+PYTHON_PROCESS = re.compile(r"""(["'])type\1\s*:\s*(["'])process\2""")
 
 # The places that run only the tools Tumult provides: any process step in
 # one fails, whatever its group.
@@ -225,6 +231,20 @@ def steps_of(name, text):
         }
 
 
+def python_steps_of(name, text):
+    """Each process step a lab builds in Python: a dict with "type": "process"."""
+    for at, line in enumerate(text.split("\n")):
+        if PYTHON_PROCESS.search(line):
+            path = re.search(r"""(["'])path\1\s*:\s*(["'])(.*?)\2""", line)
+            yield {
+                "file": name,
+                "line": at + 1,
+                "path": path.group(3) if path else "",
+                "args": line.strip(),
+                "place": "labs",
+            }
+
+
 def all_steps(tree):
     """Every process step of the files git tracks in `tree`."""
     steps = []
@@ -237,8 +257,10 @@ def all_steps(tree):
             print(f"not read: {name}: {error}", file=sys.stderr)
             continue
         steps.extend(steps_of(name, text))
+        if LAB_PYTHON.match(name):
+            steps.extend(python_steps_of(name, text))
     for step in steps:
-        step["place"] = place_of(step["file"])
+        step.setdefault("place", place_of(step["file"]))
         step["group"] = group_of(step)
     return steps
 
