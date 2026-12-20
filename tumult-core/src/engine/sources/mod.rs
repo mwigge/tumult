@@ -107,6 +107,9 @@ pub enum RefusedSource {
     /// The placeholder `placeholder`, as written, of a value of the host in
     /// a field that is not the value of a step argument or env entry.
     Field { field: String, placeholder: String },
+    /// The experiment as the run fills it can not be read, so where a
+    /// value of the host would go is not known.
+    Unchecked,
 }
 
 impl std::fmt::Display for RefusedSource {
@@ -122,6 +125,10 @@ impl std::fmt::Display for RefusedSource {
                 f,
                 "{field} ({placeholder}): on this server a value of the server may fill only the \
                  value of a step argument or of a step env entry"
+            ),
+            Self::Unchecked => f.write_str(
+                "the experiment can not be checked for where a value of the server would go, so \
+                 none is read",
             ),
         }
     }
@@ -151,7 +158,7 @@ impl std::fmt::Display for SourcesRefusal {
         }
         let rule_of = |refused: &RefusedSource| match refused {
             RefusedSource::Variable { rule, .. } | RefusedSource::File { rule, .. } => Some(*rule),
-            RefusedSource::Field { .. } => None,
+            RefusedSource::Field { .. } | RefusedSource::Unchecked => None,
         };
         let rules: Vec<SourceRule> = self.refused.iter().filter_map(rule_of).collect();
         if rules.contains(&SourceRule::VariableNotListed) {
@@ -325,52 +332,84 @@ fn read_as_service(experiment: &Experiment, policy: &ToolPolicy) -> Result<Sourc
     Ok(sources)
 }
 
-/// Each placeholder of a value of the host in a field of `experiment` that
-/// is not the value of a step argument or of a step env entry, judged on
-/// the written form. A placeholder that a template value of `vars` fills
-/// holds no value of the host.
+/// Each placeholder of a value of the host that the fill of a run puts in
+/// a field of `experiment` that is not the value of a step argument or of
+/// a step env entry. The check fills the experiment by the code and on the
+/// text a run fills it, with a mark in place of each value of the host,
+/// and looks where the marks are. A placeholder that a template value of
+/// `vars` fills holds no value of the host.
 fn misplaced<S: std::hash::BuildHasher>(
     experiment: &Experiment,
     vars: &HashMap<String, String, S>,
 ) -> Vec<RefusedSource> {
-    let Ok(tree) = serde_json::to_value(experiment) else {
-        return Vec::new();
+    let (filled, placeholders) = match crate::engine::template::fill_marked(experiment, vars) {
+        Ok(marked) => marked,
+        Err(error) => return refused_fill(&error).into_iter().collect(),
     };
-    let of_the_host = |name: &str| !vars.contains_key(name) && names_the_host(experiment, name);
+    let Ok(tree) = serde_json::to_value(&filled) else {
+        return vec![RefusedSource::Unchecked];
+    };
     let mut refused = Vec::new();
     walk(&tree, &mut Vec::new(), &mut |path, text, is_value| {
-        if is_value && is_a_step_value(path) {
+        let marks = marks_in(text);
+        if marks.is_empty() || (is_value && is_a_step_value(path)) {
             return;
         }
-        for name in placeholders(text) {
-            if of_the_host(&name) {
-                refused.push(RefusedSource::Field {
-                    field: field_name(path, is_value),
-                    placeholder: format!("${{{name}}}"),
-                });
+        let field = unmarked(&field_name(path, is_value), &placeholders);
+        for at in marks {
+            let placeholder = placeholders.get(at).cloned().unwrap_or_default();
+            let found = RefusedSource::Field {
+                field: field.clone(),
+                placeholder,
+            };
+            if !refused.contains(&found) {
+                refused.push(found);
             }
         }
     });
     refused
 }
 
-/// Whether the placeholder `name` names a value of the host in
-/// `experiment`: a configuration value of type env, or any secret.
-fn names_the_host(experiment: &Experiment, name: &str) -> bool {
-    if let Some(key) = name.strip_prefix("config.") {
-        return matches!(
-            experiment.configuration.get(key),
-            Some(ConfigValue::Env { .. })
+/// The refusal for a check whose fill stopped with `error`: none when a
+/// placeholder has no value, as the fill of the run then stops on the same
+/// placeholder before any value goes anywhere; else the experiment can not
+/// be checked, and so is refused.
+fn refused_fill(error: &EngineError) -> Option<RefusedSource> {
+    match error {
+        EngineError::UndefinedVars { .. } => None,
+        _ => Some(RefusedSource::Unchecked),
+    }
+}
+
+/// The number of each mark of a value of the host in `text`, in order.
+fn marks_in(text: &str) -> Vec<usize> {
+    use crate::engine::template::{HOST_MARK_END, HOST_MARK_START};
+    let mut found = Vec::new();
+    let mut rest = text;
+    while let Some(start) = rest.find(HOST_MARK_START) {
+        rest = &rest[start + HOST_MARK_START.len()..];
+        let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
+        if rest[digits.len()..].starts_with(HOST_MARK_END) {
+            if let Ok(at) = digits.parse() {
+                found.push(at);
+            }
+        }
+    }
+    found
+}
+
+/// `text` with each mark of a value of the host written as its
+/// placeholder.
+fn unmarked(text: &str, placeholders: &[String]) -> String {
+    use crate::engine::template::{HOST_MARK_END, HOST_MARK_START};
+    let mut text = text.to_string();
+    for (at, placeholder) in placeholders.iter().enumerate() {
+        text = text.replace(
+            &format!("{HOST_MARK_START}{at}{HOST_MARK_END}"),
+            placeholder,
         );
     }
-    let Some(flat) = name.strip_prefix("secrets.") else {
-        return false;
-    };
-    experiment.secrets.iter().any(|(group, entries)| {
-        flat.strip_prefix(group.as_str())
-            .and_then(|rest| rest.strip_prefix('.'))
-            .is_some_and(|key| entries.contains_key(key))
-    })
+    text
 }
 
 /// Call `visit` with each text of `value`: each key of an object, with
@@ -439,41 +478,8 @@ fn field_name(path: &[String], is_value: bool) -> String {
     }
 }
 
-/// The names of the `${name}` placeholders in `text`, as the fill reads
-/// them: `$${name}` is not a placeholder.
-fn placeholders(text: &str) -> Vec<String> {
-    let mut names = Vec::new();
-    let mut chars = text.chars().peekable();
-    while let Some(ch) = chars.next() {
-        if ch != '$' {
-            continue;
-        }
-        if chars.peek() == Some(&'$') {
-            chars.next();
-            if chars.peek() == Some(&'{') {
-                for inner in chars.by_ref() {
-                    if inner == '}' {
-                        break;
-                    }
-                }
-            }
-            continue;
-        }
-        if chars.peek() != Some(&'{') {
-            continue;
-        }
-        chars.next();
-        let mut name = String::new();
-        for inner in chars.by_ref() {
-            if inner == '}' {
-                break;
-            }
-            name.push(inner);
-        }
-        names.push(name);
-    }
-    names
-}
-
 #[cfg(all(test, unix))]
 mod tests;
+
+#[cfg(all(test, unix))]
+mod fill_tests;

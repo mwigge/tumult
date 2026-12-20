@@ -23,7 +23,77 @@ pub fn parse_experiment(toon: &str) -> Result<Experiment, EngineError> {
             twice.key, twice.first_line, twice.line
         )));
     }
+    if let Some(odd) = first_odd_name(&experiment) {
+        return Err(EngineError::ParseError(format!(
+            "the {} {} on line {} is not a plain name: a name starts with a letter or `_` and \
+             holds only letters, digits, `_` and `-`",
+            odd.what,
+            serde_json::to_string(odd.name).unwrap_or_default(),
+            line_of(toon, odd.name)
+        )));
+    }
     Ok(experiment)
+}
+
+/// Whether `name` is plain: a letter or `_`, then letters, digits, `_`
+/// and `-`, all ASCII. A placeholder reads a name the same way in every
+/// written form of the experiment only when the name is plain.
+#[must_use]
+pub fn is_a_plain_name(name: &str) -> bool {
+    let mut chars = name.chars();
+    chars
+        .next()
+        .is_some_and(|first| first.is_ascii_alphabetic() || first == '_')
+        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+}
+
+/// Whether `name` is plain names joined by dots, as a `--var` names a
+/// placeholder such as `config.zone`.
+#[must_use]
+pub fn is_a_var_name(name: &str) -> bool {
+    name.split('.').all(is_a_plain_name)
+}
+
+/// A name of a configuration value, a secret group or a secret that is not
+/// plain.
+pub(crate) struct OddName<'a> {
+    pub(crate) what: &'static str,
+    pub(crate) name: &'a str,
+}
+
+/// The first name of a configuration value, a secret group or a secret in
+/// `experiment` that is not plain.
+pub(crate) fn first_odd_name(experiment: &Experiment) -> Option<OddName<'_>> {
+    let config = experiment
+        .configuration
+        .keys()
+        .map(|name| ("configuration value", name));
+    let secrets = experiment.secrets.iter().flat_map(|(group, entries)| {
+        std::iter::once(("secret group", group)).chain(entries.keys().map(|key| ("secret", key)))
+    });
+    config
+        .chain(secrets)
+        .find(|(_, name)| !is_a_plain_name(name))
+        .map(|(what, name)| OddName { what, name })
+}
+
+/// The number of the first line of `toon` that holds `name` as written, or
+/// as a quoted key; else of the line that opens the configuration or the
+/// secrets; else 1.
+fn line_of(toon: &str, name: &str) -> usize {
+    let quoted = serde_json::to_string(name).unwrap_or_default();
+    let holds = |line: &str, text: &str| !text.is_empty() && line.contains(text);
+    toon.lines()
+        .position(|line| {
+            (!name.is_empty() && holds(line, &quoted)) || holds(line, &format!("{name}:"))
+        })
+        .or_else(|| {
+            toon.lines().position(|line| {
+                let line = line.trim_start();
+                line.starts_with("configuration:") || line.starts_with("secrets:")
+            })
+        })
+        .map_or(1, |at| at + 1)
 }
 
 /// Apply template variable substitution to an experiment.
@@ -77,8 +147,38 @@ where
     S1: ::std::hash::BuildHasher,
     S2: ::std::hash::BuildHasher,
 {
-    // Serialize to TOON then do string substitution so every nested string
-    // field is covered in one pass.
+    fill_text(experiment, vars, config, secrets)
+}
+
+/// Fill `experiment`: write it out as TOON, fill each placeholder of that
+/// text, and read it back. The fill of a run and the check of where a
+/// value of the host may go both fill this way, with one scanner on one
+/// text, so the two read every placeholder alike.
+fn fill_text<S, S1, S2>(
+    experiment: &Experiment,
+    vars: &HashMap<String, String, S>,
+    config: &HashMap<String, String, S1>,
+    secrets: &HashMap<String, String, S2>,
+) -> Result<Experiment, EngineError>
+where
+    S: ::std::hash::BuildHasher,
+    S1: ::std::hash::BuildHasher,
+    S2: ::std::hash::BuildHasher,
+{
+    if let Some(odd) = vars.keys().find(|name| !is_a_var_name(name)) {
+        return Err(EngineError::ParseError(format!(
+            "the var {} is not a plain name: plain names joined by dots, each a letter or `_` \
+             then letters, digits, `_` and `-`",
+            serde_json::to_string(odd).unwrap_or_default()
+        )));
+    }
+    if let Some(odd) = first_odd_name(experiment) {
+        return Err(EngineError::ParseError(format!(
+            "the {} {} is not a plain name",
+            odd.what,
+            serde_json::to_string(odd.name).unwrap_or_default()
+        )));
+    }
     let toon = toon_format::encode_default(experiment)
         .map_err(|e| EngineError::ParseError(e.to_string()))?;
     let substituted = substitute_vars(&toon, vars, config, secrets)?;
@@ -86,6 +186,57 @@ where
     // fixed, and the reason is kept for the CLI and the log.
     toon_format::decode_default(&substituted)
         .map_err(|e| EngineError::filled_in(EngineError::ParseError(e.to_string())))
+}
+
+/// The start of the text that stands for a value of the host in
+/// [`fill_marked`]; the number of the placeholder and [`HOST_MARK_END`]
+/// follow it.
+pub(crate) const HOST_MARK_START: &str = "@@tumult-host-value-";
+/// The end of the text that stands for a value of the host.
+pub(crate) const HOST_MARK_END: &str = "@@";
+
+/// `experiment` filled as a run fills it, by the same code on the same
+/// text, with a mark in place of each value of the host: a configuration
+/// value of type env and every secret. A placeholder that `vars` fills
+/// takes the value of `vars`, as in a run. Also returns the placeholder of
+/// each mark, by the number in the mark.
+///
+/// # Errors
+///
+/// As [`apply_template_vars`].
+pub(crate) fn fill_marked<S: ::std::hash::BuildHasher>(
+    experiment: &Experiment,
+    vars: &HashMap<String, String, S>,
+) -> Result<(Experiment, Vec<String>), EngineError> {
+    use crate::types::ConfigValue;
+    let mut placeholders = Vec::new();
+    let mut mark = |placeholder: String| {
+        let mark = format!("{HOST_MARK_START}{}{HOST_MARK_END}", placeholders.len());
+        placeholders.push(placeholder);
+        mark
+    };
+    let config: HashMap<String, String> = experiment
+        .configuration
+        .iter()
+        .map(|(key, value)| {
+            let value = match value {
+                ConfigValue::Inline { value } => value.clone(),
+                ConfigValue::Env { .. } => mark(format!("${{config.{key}}}")),
+            };
+            (key.clone(), value)
+        })
+        .collect();
+    let secrets: HashMap<String, String> = experiment
+        .secrets
+        .iter()
+        .flat_map(|(group, entries)| entries.keys().map(move |key| format!("{group}.{key}")))
+        .map(|flat| {
+            let value = mark(format!("${{secrets.{flat}}}"));
+            (flat, value)
+        })
+        .collect();
+    let filled = fill_text(experiment, vars, &config, &secrets)?;
+    Ok((filled, placeholders))
 }
 
 /// Fill in `experiment` as a run does: with [`apply_template_vars`] when

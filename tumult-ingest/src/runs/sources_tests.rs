@@ -131,3 +131,38 @@ fn a_daemon_run_whose_policy_was_not_taken_reads_nothing() {
 
     assert_eq!(refused, "sources: the policy was not taken");
 }
+
+/// Two experiments whose configuration value or secret has a name with a
+/// character the written form escapes, read by a placeholder in a title
+/// or a step name.
+fn names_with_escapes(variable: &str) -> [String; 2] {
+    let step = "method[1]:\n  - name: s\n    activity_type: action\n    provider:\n      \
+                type: native\n      plugin: test\n      function: noop\n";
+    [
+        format!(
+            "title: \"run ${{config.a\\\"b}}\"\nconfiguration:\n  \"a\\\\\\\"b\":\n    type: \
+             env\n    key: {variable}\n{step}"
+        ),
+        format!(
+            "title: run\nsecrets:\n  g:\n    \"t\\\\\\\\\":\n      type: env\n      key: \
+             {variable}\nmethod[1]:\n  - name: \"step ${{secrets.g.t\\\\}}\"\n    \
+             activity_type: action\n    provider:\n      type: native\n      plugin: test\n      \
+             function: noop\n"
+        ),
+    ]
+}
+
+#[test]
+fn a_daemon_run_refuses_a_name_that_is_not_plain_before_it_reads_the_server() {
+    let mut env = EnvGuard::lock();
+    env.set("INGEST_3C_LISTED", "value-of-the-server");
+    let dir = tempfile::tempdir().unwrap();
+    let listed = listing(dir.path(), &["INGEST_3C_LISTED"], &[]);
+
+    for toon in names_with_escapes("INGEST_3C_LISTED") {
+        let refused = prepare_run(&toon, &HashMap::new(), &listed).unwrap_err();
+        assert!(refused.contains("is not a plain name"), "{refused}");
+        assert!(refused.contains("line"), "{refused}");
+        assert!(!refused.contains("value-of-the-server"), "{refused}");
+    }
+}
