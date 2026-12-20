@@ -988,6 +988,7 @@ const STOP_WORDS: &[&str] = &[
 const ACTIONS_THAT_BREAK_NOTHING: &[(&str, &str)] = &[
     ("tumult-db-postgres", "backup"),
     ("tumult-db-postgres", "write-markers"),
+    ("tumult-rehearsal", "write-markers"),
 ];
 
 /// Files of `kind: dr` with no fault, each with the reason. A file here
