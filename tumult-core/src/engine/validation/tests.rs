@@ -1509,3 +1509,25 @@ fn validate_refuses_a_plan_scenario_the_rts_does_not_name_and_names_the_nearest(
     // A run of the file still runs, as with an unknown requirement.
     assert!(validate_experiment(&tagged(&["power_outages"])).is_ok());
 }
+
+#[test]
+fn a_script_step_waits_at_most_an_hour() {
+    for (place, owner) in [
+        ("guard", "guard 'safety'"),
+        ("control", "control 'logging'"),
+    ] {
+        assert_eq!(
+            seconds_error(&file_with(place, "3601", "5")),
+            format!(
+                "invalid timeout_s in {owner}: a script step runs at most 3600 seconds, got 3601"
+            ),
+            "{place}"
+        );
+        assert!(
+            validate_experiment(&file_with(place, "3600", "5")).is_ok(),
+            "{place}"
+        );
+    }
+    // A process step keeps the bounds it had.
+    assert!(validate_experiment(&file_with("method", "7200", "5")).is_ok());
+}

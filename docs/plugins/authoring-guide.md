@@ -94,9 +94,13 @@ Tumult runs each script with `/bin/sh`, whatever its first line names, so
 write plain POSIX shell. An argument name must be a valid variable name,
 and two names that differ only in case are refused. `tumult validate`
 checks the argument names, and that each script is in the plugin folder,
-before any run. On a timeout or a
-stop, Tumult ends the script and every process it started. It keeps at
-most 8 MiB of each output stream.
+before any run. A step runs at most its `timeout_s`, 300 seconds when it
+gives none, and never more than 3600 seconds. On a timeout or a stop,
+Tumult kills the process group of the script: the script and every
+process it started there. A process that leaves the group, with `setsid`,
+lives on. Write its pid to a file in `TUMULT_RUN_DIR` and end it in the
+stop function of the plugin, as `entropy-drain` and `stop-entropy-drain`
+of tumult-timewarp do. Tumult keeps at most 8 MiB of each output stream.
 
 An action, `actions/kill-worker.sh`:
 

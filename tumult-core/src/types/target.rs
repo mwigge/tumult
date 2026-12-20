@@ -47,6 +47,13 @@ pub enum ExecutionTarget {
 
 // ── Provider ───────────────────────────────────────────────────
 
+/// The seconds a script step runs when it gives no `timeout_s`.
+pub const SCRIPT_TIMEOUT_S: f64 = 300.0;
+
+/// The most seconds a script step may run: the longest a step of Tumult
+/// waits on elsewhere, as a hold or a recovery window.
+pub const MAX_SCRIPT_TIMEOUT_S: f64 = 3600.0;
+
 /// How an activity is executed: native plugin, script plugin, or local
 /// process. Serialized with a `type` tag (`snake_case`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -62,7 +69,9 @@ pub enum Provider {
     /// Dispatch a script plugin action (or probe) discovered from the plugin
     /// search paths. `function` names an entry in the plugin manifest's
     /// `actions`/`probes`; `arguments` reach the script as `TUMULT_*`
-    /// environment variables (`dns_domain` → `TUMULT_DNS_DOMAIN`).
+    /// environment variables (`dns_domain` → `TUMULT_DNS_DOMAIN`). A step
+    /// without `timeout_s` ends after [`SCRIPT_TIMEOUT_S`], and none runs
+    /// longer than [`MAX_SCRIPT_TIMEOUT_S`].
     Script {
         plugin: String,
         function: String,

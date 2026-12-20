@@ -56,7 +56,8 @@ Each argument reaches the script as an environment variable:
 `false` arrive as text. Each count, time, size and rate of a bundled
 plugin has a lowest and a highest value, and a percentage runs from 0 to
 100. A value outside them is refused before the run. `timeout_s` ends a
-script that runs too long. A
+script that runs too long: 300 seconds when the step gives none, and at
+most 3600 seconds. A
 native step names `plugin`, `function` and `arguments` the same way, with
 `type: native`; its arguments stay JSON values.
 

@@ -15,6 +15,7 @@ use tumult_plugin::discovery::{DiscoveredPlugin, DiscoveryReport, PluginOrigin, 
 use tumult_plugin::executor::execute_script_on;
 
 use super::{fired, timeout_of};
+use tumult_core::types::{MAX_SCRIPT_TIMEOUT_S, SCRIPT_TIMEOUT_S};
 
 /// Dispatch a script provider call to the discovered plugin's script.
 ///
@@ -49,8 +50,8 @@ pub(super) fn execute_script_provider(
     stop: Option<&CancellationToken>,
 ) -> ActivityOutcome {
     let start = std::time::Instant::now();
-    let timeout = match timeout_of(timeout_s) {
-        Ok(timeout) => timeout,
+    let timeout = match script_timeout(timeout_s) {
+        Ok(timeout) => Some(timeout),
         Err(reason) => {
             return ActivityOutcome {
                 success: false,
@@ -215,6 +216,25 @@ const LOAD_PLUGIN: &str = "tumult-loadtest";
 /// The argument that names the load script.
 const LOAD_SCRIPT: &str = "k6_script";
 
+/// How long a script step may run: its `timeout_s`, or
+/// [`SCRIPT_TIMEOUT_S`] when it gives none, and never more than
+/// [`MAX_SCRIPT_TIMEOUT_S`]. When the time is up, the process group of the
+/// script is killed.
+///
+/// # Errors
+///
+/// Returns why `timeout_s` is no time a script step may run.
+fn script_timeout(timeout_s: Option<&f64>) -> Result<std::time::Duration, String> {
+    if let Some(seconds) = timeout_s.filter(|seconds| **seconds > MAX_SCRIPT_TIMEOUT_S) {
+        return Err(format!(
+            "invalid timeout_s: a script step runs at most {MAX_SCRIPT_TIMEOUT_S} seconds, got \
+             {seconds}"
+        ));
+    }
+    let given = timeout_of(timeout_s)?;
+    Ok(given.unwrap_or(std::time::Duration::from_secs_f64(SCRIPT_TIMEOUT_S)))
+}
+
 /// The folder of the private copy of the bundled load plugin, where its
 /// k6 scripts are, made for the run if it is not yet. `None` when the
 /// plugin is not bundled here or the copy can not be made; the second is
@@ -276,6 +296,25 @@ fn settle_load_script(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_script_step_without_a_timeout_runs_five_minutes_and_none_runs_over_an_hour() {
+        assert_eq!(
+            script_timeout(None),
+            Ok(std::time::Duration::from_secs(300))
+        );
+        assert_eq!(
+            script_timeout(Some(&3600.0)),
+            Ok(std::time::Duration::from_secs(3600))
+        );
+        assert_eq!(
+            script_timeout(Some(&0.5)),
+            Ok(std::time::Duration::from_millis(500))
+        );
+        let refused = script_timeout(Some(&3600.5)).unwrap_err();
+        assert!(refused.contains("at most 3600 seconds"), "{refused}");
+        assert!(script_timeout(Some(&-1.0)).is_err());
+    }
 
     /// The k6 script rule of a step holds for the bundled load plugin. A
     /// plugin of an admin with the same name runs its own files, and its
