@@ -114,11 +114,11 @@ fn wait_with_timeout(
     })
 }
 
-/// The OTLP endpoint of the process, as k6 gets it: an `http` or `https`
-/// URL without a user or a password, which a step could read from the
-/// environment of k6. A user or a password is taken out; an endpoint that
-/// is not such a URL is not given. Either is said once, in the log of the
-/// service only.
+/// The OTLP endpoint of the process, as k6 gets it: the scheme, host, port
+/// and path of an `http` or `https` URL, which a step could read from the
+/// environment of k6. A user, a password, a query or a fragment is taken
+/// out; an endpoint that is not such a URL is not given. Either is said
+/// once, in the log of the service only.
 fn endpoint_for_k6(endpoint: &str) -> Option<String> {
     static SAID: std::sync::Once = std::sync::Once::new();
     let say = |what: &'static str| {
@@ -138,12 +138,18 @@ fn endpoint_for_k6(endpoint: &str) -> Option<String> {
         say("is not an http or https URL; k6 gets none");
         return None;
     }
-    if url.username().is_empty() && url.password().is_none() {
+    let bare = url.username().is_empty()
+        && url.password().is_none()
+        && url.query().is_none()
+        && url.fragment().is_none();
+    if bare {
         return Some(endpoint.to_string());
     }
-    say("holds a user or a password; k6 gets it without them");
+    say("holds more than a scheme, host, port and path; k6 gets only those");
     url.set_username("").ok()?;
     url.set_password(None).ok()?;
+    url.set_query(None);
+    url.set_fragment(None);
     Some(url.to_string())
 }
 
@@ -557,6 +563,14 @@ mod tests {
         assert_eq!(
             super::endpoint_for_k6("http://:pw@collector:4318/").as_deref(),
             Some("http://collector:4318/")
+        );
+        assert_eq!(
+            super::endpoint_for_k6("https://collector:4318/v1?api-key=k6-3c#part").as_deref(),
+            Some("https://collector:4318/v1")
+        );
+        assert_eq!(
+            super::endpoint_for_k6("https://collector:4318/v1?").as_deref(),
+            Some("https://collector:4318/v1")
         );
     }
 
