@@ -48,8 +48,8 @@ PLACES = [
     ("test data", r""),
 ]
 
-# The groups that moved to tumult-http, tumult-hold and the bundled
-# scripts. Each must stay at zero in every place.
+# The groups that moved to tumult-http, tumult-hold, the native tools and
+# the bundled scripts. Each must stay at zero in every place.
 MOVED = (
     "HTTP check",
     "lab control call (HTTP POST)",
@@ -58,6 +58,14 @@ MOVED = (
     "sleep or hold",
     "bundled script by its path",
     "container control",
+    "tumult's own command",
+    "remote shell (ssh)",
+    "load tool",
+    "container fault (pumba)",
+    "database question",
+    "redis",
+    "kafka question or start",
+    "host network",
 )
 
 # Steps that stay process steps, each group with why: (group, file
@@ -82,7 +90,6 @@ KEPT = [
         r"helper\}, \"?(health|wait-down)\"?, \"?\$\{orders\}",
     ),
     ("hold of a length the proof sets", r"", r"PROOF_HOLD_S"),
-    ("bundled timewarp script (waits for its arguments)", r"", r"tumult-timewarp/"),
     ("HTTP check with a URL the shell builds", r"", r"curl .*\$id\b"),
     (
         "container step that takes any state",
@@ -91,9 +98,58 @@ KEPT = [
         r"|docker inspect -f",
     ),
     (
-        "container stop, start or restart (no start or stop function yet)",
+        "Pumba stress with the stress-ng image of the lab (stress-container"
+        " takes no image)",
         r"",
-        r"\bdocker \"?(stop|start|restart)\b",
+        r"alexei-led/pumba\S* stress --stress-image ",
+    ),
+    (
+        "Pumba run by name, which a rollback stops (the plugin names no Pumba"
+        " container)",
+        r"",
+        r"--name tumult-[\w-]+ .*alexei-led/pumba",
+    ),
+    (
+        "MySQL inside its container (tumult-db-mysql has no container mode)",
+        r"",
+        r"docker exec docker-mysql-1 (sh -c \\?\"?)?mysql ",
+    ),
+    (
+        "database drop of the restore lesson (no function drops a database)",
+        r"",
+        r"DROP DATABASE",
+    ),
+    (
+        "tc through sudo (the plugin runs tc as the user of Tumult)",
+        r"",
+        r"\bsudo tc qdisc\b",
+    ),
+    (
+        "raw socket check of a paused Redis (redis-cli waits for an answer)",
+        r"",
+        r"/dev/tcp/127\.0\.0\.1/16379",
+    ),
+    (
+        "query time the shell measures (no function times a query)",
+        r"",
+        r"psql -tAc 'SELECT 1'",
+    ),
+    ("Kafka broker start (no function starts a broker)", r"", r"kafka-server-start"),
+    (
+        "redis-cli in the post on the format (it shows the process provider,"
+        " and a key outside tumult:)",
+        r"^docs/blog/05-",
+        r"redis-cli",
+    ),
+    (
+        "host facts of the starter template (no tool of Tumult reads them)",
+        r"/templates/starter\.toon$",
+        r"",
+    ),
+    (
+        "Windows service query (tumult-windows has no such function)",
+        r"",
+        r"\bsc query\b",
     ),
 ]
 
@@ -243,8 +299,8 @@ def problems(counts, held):
         for place, count in places.items():
             if group in MOVED:
                 found.append(
-                    f"{group} in {place}: {count} steps; use tumult-http, tumult-hold "
-                    "or a bundled script"
+                    f"{group} in {place}: {count} steps; use tumult-http, tumult-hold, "
+                    "a native tool or a bundled script"
                 )
                 continue
             most = held.get(group, {}).get(place, 0)
