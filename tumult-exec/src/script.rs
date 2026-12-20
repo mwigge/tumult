@@ -248,3 +248,33 @@ fn settle_load_script(
     arguments.insert(name, path);
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The k6 script rule of a step holds for the bundled load plugin. A
+    /// plugin of an admin with the same name runs its own files, and its
+    /// arguments stay as the step gave them.
+    #[test]
+    fn the_load_script_of_a_plugin_of_an_admin_stays_as_given() {
+        let mut plugin = tumult_plugin::discovery::bundled()
+            .find(LOAD_PLUGIN)
+            .cloned()
+            .expect("the bundled load plugin");
+        plugin.origin = PluginOrigin::Admin {
+            folder: std::path::PathBuf::from("/srv/plugins/load"),
+        };
+        let mut arguments = HashMap::from([(LOAD_SCRIPT.to_string(), "load.js".to_string())]);
+
+        let settled = settle_load_script(
+            &ToolPolicy::without_file(),
+            &plugin,
+            std::path::Path::new("/srv/copy"),
+            &mut arguments,
+        );
+
+        assert_eq!(settled, Ok(()));
+        assert_eq!(arguments[LOAD_SCRIPT], "load.js");
+    }
+}
