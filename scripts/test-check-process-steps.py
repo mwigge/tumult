@@ -151,6 +151,19 @@ class CheckTest(unittest.TestCase):
 
         self.assertEqual(self.run_check("curl -sf http://x/health", held), 1)
 
+    def test_the_tests_of_this_script_are_not_counted(self):
+        with tempfile.TemporaryDirectory() as folder:
+            tree = Path(folder) / "tree"
+            text = EXPERIMENT.format(command="curl -sf http://x/health")
+            git_tree(tree, {"scripts/test-check-process-steps.py": text})
+            counts = Path(folder) / "counts.json"
+            counts.write_text("{}", encoding="utf-8")
+            kept, counter.COUNTS = counter.COUNTS, counts
+            try:
+                self.assertEqual(counter.main(["--tree", str(tree), "--check"]), 0)
+            finally:
+                counter.COUNTS = kept
+
     def test_the_held_counts_of_this_tree_hold_no_moved_group(self):
         held = json.loads(counter.COUNTS.read_text(encoding="utf-8"))
 

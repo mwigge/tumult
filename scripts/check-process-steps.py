@@ -29,6 +29,8 @@ import sys
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 COUNTS = ROOT / "scripts" / "process-steps.json"
 TEXT = (".toon", ".md", ".yaml", ".yml", ".in", ".sh", ".py", ".ts", ".js", ".html")
+# The tests of this script write steps of every kind on purpose.
+SELF_TEST = "scripts/test-check-process-steps.py"
 
 # (place, path pattern). The first match wins.
 PLACES = [
@@ -203,7 +205,7 @@ def all_steps(tree):
     """Every process step of the files git tracks in `tree`."""
     steps = []
     for name in tracked(tree):
-        if not name.endswith(TEXT):
+        if not name.endswith(TEXT) or name == SELF_TEST:
             continue
         try:
             text = (tree / name).read_text(encoding="utf-8")
