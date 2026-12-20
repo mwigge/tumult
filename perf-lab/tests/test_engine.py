@@ -23,6 +23,7 @@ from perflab.engine import (
     read_comparison,
     verdict_words,
 )
+from perflab.shop_activity import fault_body
 
 DAEMON_TOKEN = "kro_lab_runner_token_of_the_perf_lab_tests"
 DAEMON_URL = "http://127.0.0.1:1"
@@ -1082,3 +1083,53 @@ def test_an_answer_with_one_version_only_has_no_baseline():
     # An answer that lists no runs counts none.
     assert comparison["candidate"]["runs"] is None
     assert comparison["ci_ms"] is None
+
+
+def test_the_fault_lesson_sends_its_fault_with_tumult_http_and_the_token_of_the_run(
+    tmp_path, shop, fake_tumult
+):
+    lab = make_lab(tmp_path, shop, fake_tumult)
+    done(lab, *EARLIER[:4])
+    run = asyncio.run(run_lesson(lab, "fault"))
+    assert run["status"] == "completed", run["explanation"]
+    folder = lab.data_dir / run["id"]
+    experiment = read_toon((folder / "experiment.toon").read_text())
+    # The token comes from the environment of the run, never from the file.
+    assert experiment["secrets"] == {
+        "lab": {"control_token": {"type": "env", "key": "LAB_CONTROL_TOKEN"}}
+    }
+    header = {"authorization": "Bearer ${secrets.lab.control_token}"}
+    steps = {step["name"]: step for step in experiment["method"]}
+    steps |= {step["name"]: step for step in experiment["rollbacks"]}
+    # The same calls as shop_activity.py fault workers 6 20 and reset made.
+    assert steps["lose-6-of-8-workers"]["provider"] == {
+        "type": "native",
+        "plugin": "tumult-http",
+        "function": "send",
+        "arguments": {
+            "url": shop.url + "/admin/fault",
+            "headers": header,
+            "json": fault_body("workers", "6", "20"),
+            "timeout_s": 3,
+        },
+    }
+    assert steps["end-the-fault"]["provider"] == {
+        "type": "native",
+        "plugin": "tumult-http",
+        "function": "send",
+        "arguments": {
+            "url": shop.url + "/admin/reset",
+            "headers": header,
+            "json": {},
+            "timeout_s": 3,
+        },
+    }
+    # The run may send the token to the shop, and to no other host.
+    host = shop.url.removeprefix("http://").rstrip("/")
+    assert json.loads((folder / "allowed").read_text()) == [
+        "tools",
+        "allow-host",
+        host,
+        "--policy",
+        str(folder / ".tumult" / "tools.toon"),
+    ]

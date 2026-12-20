@@ -2,13 +2,16 @@
 //! the judge clears each of them with no policy file on the CLI, the check
 //! before a run takes the arguments of each `tumult-http` and `tumult-hold`
 //! step and the declared arguments of each script step, and the policy files of the demo stack and the labs stack list
-//! exactly the hosts that their `tumult-http` steps call.
+//! exactly the hosts that their `tumult-http` steps call. A lab step that
+//! carries the control token goes only to a host of the labs policy.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
-use tumult_core::engine::parse_experiment;
-use tumult_core::tool_policy::{PolicyFile, Seat, ToolPolicy, Verdict, HTTP_PLUGIN};
+use tumult_core::engine::{fill_in, parse_experiment};
+use tumult_core::tool_policy::{
+    carries_server_value, PolicyFile, Seat, ToolPolicy, Verdict, HTTP_PLUGIN,
+};
 use tumult_core::types::{Experiment, Provider};
 use tumult_exec::check::tool_argument_fault;
 use tumult_exec::policy::{judge, plugins_of};
@@ -460,4 +463,70 @@ fn a_lab_value_is_filled_and_a_namespaced_placeholder_is_left() {
         filled("url: ${shop}/health ${config.x} ${helper} ${"),
         "url: http://shop:5000/health ${config.x} /lab/helper ${"
     );
+}
+
+/// The labs policy as the CLI of the labs image reads it: the file of the
+/// repository, copied with the mode a policy file needs.
+fn labs_policy(scratch: &Path) -> ToolPolicy {
+    use std::os::unix::fs::PermissionsExt as _;
+    let path = scratch.join("tools.toon");
+    std::fs::write(&path, read(LAB_POLICY)).expect("write the policy");
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).expect("mode");
+    ToolPolicy::load_first(&[path])
+        .expect("the labs policy loads")
+        .on_seat(Seat::Cli)
+}
+
+/// `experiment` filled as a run fills it, with a value for each secret it
+/// names: each HTTP step that takes one then carries a server value.
+fn filled_with_secrets(experiment: Experiment) -> Experiment {
+    let secrets: HashMap<String, String> = experiment
+        .secrets
+        .iter()
+        .flat_map(|(group, values)| {
+            values
+                .keys()
+                .map(move |key| (format!("{group}.{key}"), "token-of-the-lab".to_string()))
+        })
+        .collect();
+    fill_in(experiment, &HashMap::new(), &HashMap::new(), &secrets).expect("the fill")
+}
+
+#[cfg(unix)]
+#[test]
+fn every_lab_step_that_carries_the_control_token_goes_only_to_a_host_of_the_labs_policy() {
+    let scratch = tempfile::tempdir().expect("a temp dir");
+    let labs = labs_policy(scratch.path());
+    let none = ToolPolicy::without_file().on_seat(Seat::Cli);
+    let mut carrying = 0;
+    let mut wrong = Vec::new();
+    for file in experiment_files(LAB_DIRS) {
+        for (name, provider) in steps(&filled_with_secrets(load(&file))) {
+            let Provider::Native {
+                plugin, arguments, ..
+            } = &provider
+            else {
+                continue;
+            };
+            if plugin != HTTP_PLUGIN || !carries_server_value(arguments) {
+                continue;
+            }
+            carrying += 1;
+            // The control APIs of the lab take a JSON object, even an empty
+            // one, as the step programs sent it.
+            if arguments.get("json").is_some_and(|json| !json.is_object()) {
+                wrong.push(format!("{file} {name}: the json body is no object"));
+            }
+            let with_file = judge(&labs, &plugins_of(&labs), &provider);
+            if !matches!(with_file, Verdict::Cleared { admin: None }) {
+                wrong.push(format!("{file} {name}: the labs policy does not clear it"));
+            }
+            let without = judge(&none, &plugins_of(&none), &provider);
+            if matches!(without, Verdict::Cleared { .. }) {
+                wrong.push(format!("{file} {name}: cleared with no policy file"));
+            }
+        }
+    }
+    assert!(carrying > 0, "no lab step carries the control token");
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
