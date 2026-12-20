@@ -1,5 +1,5 @@
 title: host cpu burn — shell stays responsive
-description: Inject a bounded CPU busy-loop and verify the host shell stays responsive (stress-ng-free variant of tumult's cpu-stress example)
+description: Inject a bounded CPU busy-loop and verify the host shell stays responsive (a 3 s busy loop of tumult-rehearsal, a stress-ng-free variant of the cpu-stress example)
 
 tags[2]: stress, resilience
 kind: performance
@@ -26,9 +26,11 @@ method[2]:
   - name: cpu-burn
     activity_type: action
     provider:
-      type: process
-      path: sh
-      arguments[2]: "-c", "timeout 3 sh -c 'while :; do :; done'; echo burn-complete"
+      type: script
+      plugin: tumult-rehearsal
+      function: burn-cpu
+      arguments:
+        seconds: 3
       timeout_s: 15.0
   - name: verify-responsive
     activity_type: probe

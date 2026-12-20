@@ -193,7 +193,9 @@ fn refusal(provider: &Provider) -> Option<String> {
             arguments,
         } => {
             let known = match plugin.as_str() {
-                HTTP_PLUGIN => ["check", "send", "wait_until", "sample"].contains(&function.as_str()),
+                HTTP_PLUGIN => {
+                    ["check", "send", "wait_until", "sample"].contains(&function.as_str())
+                }
                 HOLD_PLUGIN => function == "hold",
                 _ => true,
             };
@@ -491,6 +493,36 @@ fn the_labs_policy_allows_no_process_step_and_the_lab_experiments_take_none() {
         }
     }
     assert!(process.is_empty(), "{}", process.join("\n"));
+}
+
+/// The experiments of the Krönika stack: its seed runs them with the CLI,
+/// its daemon runs four of them in the GameDay of the seed, and tumult-mcp
+/// of the demo stack runs one in the Tour.
+const KRONIKA_DIR: &str = "demo/kronika/experiments";
+
+#[test]
+fn the_kronika_experiments_take_no_process_step_and_need_no_policy_entry_on_a_service() {
+    // The Krönika stack ships no policy file: its daemon reads none, and
+    // each step is a bundled tool that a service runs with no entry.
+    let policy = ToolPolicy::without_file().on_seat(Seat::Service);
+    let plugins = plugins_of(&policy);
+    let mut wrong = Vec::new();
+    let mut judged = 0;
+    for file in experiment_files(&[KRONIKA_DIR]) {
+        for (name, provider) in steps(&load(&file)) {
+            judged += 1;
+            if matches!(provider, Provider::Process { .. }) {
+                wrong.push(format!("{file} {name}: a process step"));
+                continue;
+            }
+            match judge(&policy, &plugins, &provider) {
+                Verdict::Cleared { admin: None } => {}
+                other => wrong.push(format!("{file} {name}: {other:?}")),
+            }
+        }
+    }
+    assert!(judged > 40, "only {judged} steps were judged");
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
 /// The labs policy as the CLI of the labs image reads it: the file of the
