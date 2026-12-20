@@ -313,7 +313,31 @@ pub fn build_experiment_toon(
 ///
 /// Returns [`AuthoringError::Encode`] if TOON encoding fails.
 pub fn encode_experiment(experiment: &Experiment) -> Result<String, AuthoringError> {
-    toon_format::encode_default(experiment).map_err(|e| AuthoringError::Encode(e.to_string()))
+    let mut value =
+        serde_json::to_value(experiment).map_err(|e| AuthoringError::Encode(e.to_string()))?;
+    sort_arguments(&mut value);
+    toon_format::encode_default(&value).map_err(|e| AuthoringError::Encode(e.to_string()))
+}
+
+/// Sort the keys of each `arguments` map of `value`. A provider keeps its
+/// arguments in a hash map, so without this the same experiment could be
+/// encoded in another order each time, and the registry would see another
+/// definition.
+fn sort_arguments(value: &mut serde_json::Value) {
+    let Some(map) = value.as_object_mut() else {
+        if let Some(items) = value.as_array_mut() {
+            items.iter_mut().for_each(sort_arguments);
+        }
+        return;
+    };
+    for (key, child) in map.iter_mut() {
+        if key == "arguments" {
+            if let Some(arguments) = child.as_object_mut() {
+                arguments.sort_keys();
+            }
+        }
+        sort_arguments(child);
+    }
 }
 
 /// The complementary undo action for a `plugin::action`, if one exists. Used
@@ -592,6 +616,24 @@ mod tests {
         assert_eq!(arguments["ratio"], serde_json::json!(1.5));
         assert_eq!(arguments["dry_run"], serde_json::json!(true));
         assert_eq!(arguments["mode"], serde_json::json!("careful"));
+    }
+
+    #[test]
+    fn the_same_request_is_encoded_the_same_every_time() {
+        let mut req = sample_request();
+        req.probe = ProbeSpec::Http {
+            url: "http://localhost:8080/health".to_string(),
+            expect: "ok".to_string(),
+        };
+        let first = build_experiment_toon(&req, &catalog()).unwrap();
+        for _ in 0..20 {
+            assert_eq!(build_experiment_toon(&req, &catalog()).unwrap(), first);
+        }
+        assert!(first.starts_with("version: v1\ntitle: "), "{first}");
+        let url = first.find("url:").unwrap();
+        let regex = first.find("body_regex:").unwrap();
+        let timeout = first.find("timeout_s: 10").unwrap();
+        assert!(regex < timeout && timeout < url, "{first}");
     }
 
     #[test]
