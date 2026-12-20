@@ -67,8 +67,7 @@ COPY --from=builder /build/target/release/tumult /usr/local/bin/
 COPY --from=builder /build/target/release/tumult-mcp /usr/local/bin/
 COPY --from=builder /build/target/release/tumult-net-proxyd /usr/local/bin/
 # Tumult runs its script plugins from the binary. The folder stays for the
-# experiments that run a plugin script by its path, such as the timewarp
-# demos and the clock-skew template.
+# steps that name a plugin script by its path.
 COPY plugins/ /opt/tumult/plugins/
 COPY examples/ /opt/tumult/examples/
 COPY gamedays/ /opt/tumult/gamedays/
