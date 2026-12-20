@@ -114,6 +114,7 @@ fn an_entry_of_targets_is_a_host_an_address_a_range_or_a_container_prefix() {
         "10.0.0.7",
         "10.0.0.0/8",
         "fd00::/32",
+        "fd00::7",
         "[::1]:80",
         "demo-*",
         "demo_db",
@@ -139,6 +140,8 @@ fn an_entry_of_targets_is_a_host_an_address_a_range_or_a_container_prefix() {
         "namespace:*",
         "10.0.0.010",
         "010.0.0.1/8",
+        "+10.0.0.1",
+        "10.0.0.0/+8",
     ] {
         let error = TargetPattern::parse(entry).unwrap_err();
         assert_eq!(
@@ -578,6 +581,9 @@ fn the_plain_form_of_a_host_is_one_text_for_one_host() {
     );
     assert_eq!(canonical_host(&"a".repeat(64)), None);
     assert!(canonical_host(&format!("{}.lab", "a".repeat(63))).is_some());
+    let longest = format!("{}.lab", ["abcd"; 50].join("."));
+    assert_eq!(longest.len(), 253);
+    assert!(canonical_host(&longest).is_some());
     assert_eq!(canonical_host(&["ab"; 85].join(".")), None);
     assert_eq!(canonical_host("demo-"), None);
     assert_eq!(canonical_host("1.2.3.256"), None);

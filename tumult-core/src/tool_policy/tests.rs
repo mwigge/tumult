@@ -1304,6 +1304,10 @@ fn a_bundled_tool_over_ssh_with_a_key_file_or_another_key_check_needs_an_entry_f
             serde_json::json!({"key_file": "/k", "host_key_policy": "trust-on-first-use", "port": "22x"}),
             false,
         ),
+        (
+            serde_json::json!({"key_file": "/k", "host_key_policy": "trust-on-first-use", "port": "+22"}),
+            false,
+        ),
     ];
     for (extra, cleared) in cases {
         let step = run_tool(extra.clone());

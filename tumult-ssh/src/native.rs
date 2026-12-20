@@ -450,6 +450,10 @@ mod tests {
         assert_eq!(config.connect_timeout, Duration::from_secs(10));
         assert_eq!(config.command_timeout, Some(Duration::from_secs(30)));
 
+        args.insert("connect_timeout_s".into(), serde_json::json!(3600));
+        let config = build_config(&args).unwrap();
+        assert_eq!(config.connect_timeout, Duration::from_hours(1));
+
         for (name, value) in [
             ("connect_timeout_s", serde_json::json!(0)),
             ("connect_timeout_s", serde_json::json!(3601)),
