@@ -36,12 +36,14 @@ from pydantic import (
     BeforeValidator,
     ConfigDict,
     Field,
+    SerializerFunctionWrapHandler,
     StrictInt,
     StrictStr,
     StringConstraints,
     ValidationError,
     ValidationInfo,
     field_validator,
+    model_serializer,
     model_validator,
 )
 from pydantic_core import ErrorDetails
@@ -590,6 +592,16 @@ class Check(BaseModel):
                     "missing", f"{json.dumps(self.missing)} is not {fact.says}"
                 )
         return self
+
+    @model_serializer(mode="wrap")
+    def _leave_out_no_missing(
+        self, handler: SerializerFunctionWrapHandler
+    ) -> dict[str, Any]:
+        """A check with no missing value reads as it did before it had one."""
+        data = handler(self)
+        if self.missing is None:
+            data.pop("missing", None)
+        return data
 
     def _block_was_read(self, facts: Mapping[str, object]) -> bool:
         """Whether `facts` hold a value of the object the fact is a key of."""

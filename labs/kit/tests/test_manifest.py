@@ -1244,3 +1244,10 @@ def test_only_a_body_value_takes_a_missing_value():
         Check.model_validate(
             {"fact": "status", "op": "equals", "value": "completed", "missing": "x"}
         )
+
+
+def test_a_check_with_no_missing_value_reads_as_before():
+    check = {"fact": "status", "op": "equals", "value": "completed"}
+
+    assert Check.model_validate(check).model_dump() == check
+    assert Check.model_validate(WAITED).model_dump() == WAITED
