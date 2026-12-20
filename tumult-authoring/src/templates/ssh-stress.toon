@@ -9,10 +9,16 @@ steady_state_hypothesis:
     - name: ssh-check
       activity_type: probe
       provider:
-        type: process
-        path: sh
-        arguments[2]: "-c", "ssh -i ${ssh_key} -p ${ssh_port} -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null ${ssh_user}@${ssh_host} 'echo alive'"
-        timeout_s: 10.0
+        type: native
+        plugin: tumult-ssh
+        function: execute
+        arguments:
+          host: "${ssh_host}"
+          port: 12222
+          user: "${ssh_user}"
+          key_file: "${ssh_key}"
+          host_key_policy: trust-on-first-use
+          command: "echo alive"
       tolerance:
         type: regex
         pattern: "alive"
@@ -21,17 +27,33 @@ method[2]:
   - name: ssh-cpu-stress
     activity_type: action
     provider:
-      type: process
-      path: sh
-      arguments[2]: "-c", "ssh -i ${ssh_key} -p ${ssh_port} -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null ${ssh_user}@${ssh_host} 'stress-ng --cpu ${cpus} --timeout ${duration} --metrics-brief 2>&1 | tail -1'"
-      timeout_s: 30.0
+      type: native
+      plugin: tumult-ssh
+      function: run_tool
+      arguments:
+        host: "${ssh_host}"
+        port: 12222
+        user: "${ssh_user}"
+        key_file: "${ssh_key}"
+        host_key_policy: trust-on-first-use
+        plugin: tumult-stress
+        function: cpu-stress
+        arguments:
+          workers: "${cpus}"
+          timeout: "${seconds}"
   - name: ssh-verify-reachable
     activity_type: probe
     provider:
-      type: process
-      path: sh
-      arguments[2]: "-c", "ssh -i ${ssh_key} -p ${ssh_port} -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null ${ssh_user}@${ssh_host} 'echo alive'"
-      timeout_s: 10.0
+      type: native
+      plugin: tumult-ssh
+      function: execute
+      arguments:
+        host: "${ssh_host}"
+        port: 12222
+        user: "${ssh_user}"
+        key_file: "${ssh_key}"
+        host_key_policy: trust-on-first-use
+        command: "echo alive"
     tolerance:
       type: regex
       pattern: "alive"

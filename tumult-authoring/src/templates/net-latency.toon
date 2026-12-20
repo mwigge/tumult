@@ -9,45 +9,59 @@ steady_state_hypothesis:
     - name: ping-baseline
       activity_type: probe
       provider:
-        type: process
-        path: sh
-        arguments[2]: "-c", "ping -c 1 -W 2 ${target}"
+        type: script
+        plugin: tumult-network
+        function: ping-latency
+        arguments:
+          target_host: "${target}"
+          ping_count: 1
         timeout_s: 10.0
       tolerance:
         type: regex
-        pattern: "1 received"
+        pattern: "^[0-9]+([.][0-9]+)?$"
 
 method[3]:
   - name: add-latency
     activity_type: action
     provider:
-      type: process
-      path: sh
-      arguments[2]: "-c", "sudo tc qdisc add dev ${iface} root netem delay ${delay} && echo added"
+      type: script
+      plugin: tumult-network
+      function: add-latency
+      arguments:
+        interface: "${iface}"
+        delay_ms: "${delay_ms}"
+        jitter_ms: 0
       timeout_s: 10.0
   - name: verify-under-latency
     activity_type: probe
     provider:
-      type: process
-      path: sh
-      arguments[2]: "-c", "ping -c 1 -W 2 ${target}"
+      type: script
+      plugin: tumult-network
+      function: ping-latency
+      arguments:
+        target_host: "${target}"
+        ping_count: 1
       timeout_s: 10.0
     tolerance:
       type: regex
-      pattern: "1 received"
+      pattern: "^[0-9]+([.][0-9]+)?$"
   - name: reset-tc
     activity_type: action
     provider:
-      type: process
-      path: sh
-      arguments[2]: "-c", "sudo tc qdisc del dev ${iface} root && echo reset"
+      type: script
+      plugin: tumult-network
+      function: reset-tc
+      arguments:
+        interface: "${iface}"
       timeout_s: 10.0
 
 rollbacks[1]:
   - name: ensure-tc-reset
     activity_type: action
     provider:
-      type: process
-      path: sh
-      arguments[2]: "-c", "sudo tc qdisc del dev ${iface} root 2>/dev/null || true"
+      type: script
+      plugin: tumult-network
+      function: reset-tc
+      arguments:
+        interface: "${iface}"
       timeout_s: 10.0

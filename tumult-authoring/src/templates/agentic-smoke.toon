@@ -9,10 +9,11 @@ steady_state_hypothesis:
     - name: harness-ready
       activity_type: probe
       provider:
-        type: process
-        path: sh
-        arguments[2]: "-c", "echo agentic-ready"
-        timeout_s: 5.0
+        type: native
+        plugin: tumult-hold
+        function: noop
+        arguments:
+          text: agentic-ready
       tolerance:
         type: regex
         pattern: "agentic-ready"
@@ -21,17 +22,19 @@ method[2]:
   - name: inject-malformed-output
     activity_type: action
     provider:
-      type: process
-      path: sh
-      arguments[2]: "-c", "echo 'scenario=${scenario} adapter=${adapter}: injected malformed model output'"
-      timeout_s: 5.0
+      type: native
+      plugin: tumult-hold
+      function: noop
+      arguments:
+        text: "scenario=${scenario} adapter=${adapter}: injected malformed model output"
   - name: assert-recovery-contract
     activity_type: probe
     provider:
-      type: process
-      path: sh
-      arguments[2]: "-c", "echo 'contract=${contract}: recovered'"
-      timeout_s: 5.0
+      type: native
+      plugin: tumult-hold
+      function: noop
+      arguments:
+        text: "contract=${contract}: recovered"
     tolerance:
       type: regex
       pattern: "recovered"

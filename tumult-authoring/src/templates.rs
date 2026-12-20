@@ -61,7 +61,7 @@ const NET_LATENCY_PARAMS: &[TemplateParam] = &[
         "Host to ping for the steady-state probe"
     ),
     param!("iface", "lo", "Network interface to apply netem to"),
-    param!("delay", "100ms", "Added latency, e.g. 100ms"),
+    param!("delay_ms", "100", "Added latency in milliseconds"),
 ];
 
 const PG_KILL_PARAMS: &[TemplateParam] = &[
@@ -77,14 +77,14 @@ const PG_KILL_PARAMS: &[TemplateParam] = &[
 const CPU_STRESS_PARAMS: &[TemplateParam] = &[
     param!("target", "localhost", "Logical target label"),
     param!("cpus", "2", "Number of CPU workers"),
-    param!("duration", "5s", "Stress duration, e.g. 5s"),
+    param!("seconds", "5", "Stress duration in seconds"),
 ];
 
 const MEMORY_STRESS_PARAMS: &[TemplateParam] = &[
     param!("target", "localhost", "Logical target label"),
     param!("workers", "1", "Number of VM stress workers"),
     param!("bytes", "256M", "Memory per worker, e.g. 256M"),
-    param!("duration", "5s", "Stress duration, e.g. 5s"),
+    param!("seconds", "5", "Stress duration in seconds"),
 ];
 
 const REDIS_FLUSH_PARAMS: &[TemplateParam] = &[
@@ -104,11 +104,10 @@ const CONTAINER_PAUSE_PARAMS: &[TemplateParam] = &[param!(
 
 const SSH_STRESS_PARAMS: &[TemplateParam] = &[
     param!("ssh_host", "localhost", "SSH host"),
-    param!("ssh_port", "12222", "SSH port"),
     param!("ssh_user", "tumult", "SSH user"),
     param!("ssh_key", "/tmp/tumult-test-key", "SSH private key path"),
     param!("cpus", "1", "Number of remote CPU workers"),
-    param!("duration", "3s", "Remote stress duration, e.g. 3s"),
+    param!("seconds", "3", "Remote stress duration in seconds"),
 ];
 
 const K8S_POD_PARAMS: &[TemplateParam] = &[
@@ -143,11 +142,6 @@ const CLOCK_SKEW_PARAMS: &[TemplateParam] = &[
         "skew_seconds",
         "3600",
         "Seconds to skew the perceived clock forward"
-    ),
-    param!(
-        "plugins_dir",
-        "/opt/tumult/plugins",
-        "Directory the timewarp plugin is installed under"
     ),
 ];
 
@@ -543,6 +537,47 @@ mod tests {
         }
     }
 
+    /// The steps of a template body that run a program, each with its
+    /// program and its arguments.
+    fn programs_of(body: &str) -> Vec<(String, Vec<String>)> {
+        let experiment = parse_experiment(body).unwrap();
+        let probes = experiment
+            .steady_state_hypothesis
+            .into_iter()
+            .flat_map(|h| h.probes);
+        experiment
+            .method
+            .into_iter()
+            .chain(experiment.rollbacks)
+            .chain(probes)
+            .filter_map(|step| match step.provider {
+                Provider::Process {
+                    path, arguments, ..
+                } => Some((path, arguments)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn no_template_pastes_a_value_into_a_shell_line() {
+        let pasted: Vec<String> = all_templates()
+            .iter()
+            .flat_map(|template| {
+                programs_of(template.body)
+                    .into_iter()
+                    .filter(|(path, arguments)| {
+                        path.contains("${") || arguments.iter().any(|a| a.contains("${"))
+                    })
+                    .map(move |(path, arguments)| {
+                        format!("{}: {path} {}", template.name, arguments.join(" "))
+                    })
+            })
+            .collect();
+
+        assert!(pasted.is_empty(), "{}", pasted.join("\n"));
+    }
+
     #[test]
     fn every_template_round_trips_through_toon() {
         for template in all_templates() {
@@ -591,9 +626,9 @@ mod tests {
 
     #[test]
     fn parse_overrides_splits_key_value() {
-        let parsed = parse_overrides(&["target=demo".into(), "delay=200ms".into()]).unwrap();
+        let parsed = parse_overrides(&["target=demo".into(), "delay_ms=200".into()]).unwrap();
         assert_eq!(parsed["target"], "demo");
-        assert_eq!(parsed["delay"], "200ms");
+        assert_eq!(parsed["delay_ms"], "200");
         assert!(parse_overrides(&["novalue".into()]).is_err());
     }
 
