@@ -299,7 +299,10 @@ mod tests {
 
         let refused = scaffold_from_catalog(&catalog, &input).unwrap_err();
 
-        assert!(matches!(refused, ScaffoldError::ProbeCommand), "{refused:?}");
+        assert!(
+            matches!(refused, ScaffoldError::ProbeCommand),
+            "{refused:?}"
+        );
         assert!(refused.to_string().contains("probe_url"), "{refused}");
     }
 

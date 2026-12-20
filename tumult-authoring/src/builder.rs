@@ -204,9 +204,8 @@ pub fn validate_built(experiment: &Experiment) -> Result<(), AuthoringError> {
         let Some(pattern) = arguments.get("body_regex").and_then(|value| value.as_str()) else {
             continue;
         };
-        tumult_core::tool_policy::body_regex(pattern).map_err(|rule| {
-            AuthoringError::Validation(format!("probe {}: {rule}", probe.name))
-        })?;
+        tumult_core::tool_policy::body_regex(pattern)
+            .map_err(|rule| AuthoringError::Validation(format!("probe {}: {rule}", probe.name)))?;
     }
     Ok(())
 }
@@ -530,7 +529,10 @@ mod tests {
         else {
             panic!("expected a native step, got {:?}", probe.provider);
         };
-        assert_eq!((plugin.as_str(), function.as_str()), ("tumult-http", "check"));
+        assert_eq!(
+            (plugin.as_str(), function.as_str()),
+            ("tumult-http", "check")
+        );
         arguments
     }
 

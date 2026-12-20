@@ -281,7 +281,10 @@ fn scaffold_json_refuses_a_probe_command() {
     )
     .unwrap_err();
     assert_eq!(status, StatusCode::BAD_REQUEST);
-    assert!(body["error"].as_str().unwrap().contains("probe_url"), "{body}");
+    assert!(
+        body["error"].as_str().unwrap().contains("probe_url"),
+        "{body}"
+    );
 }
 
 #[test]

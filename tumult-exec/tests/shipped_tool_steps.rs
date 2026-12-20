@@ -107,7 +107,10 @@ fn filled(text: &str) -> String {
         let plain = name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
         match values.get(name) {
             Some(value) => out.push_str(value),
-            None if plain => out.push_str(&format!("/lab/{name}")),
+            None if plain => {
+                out.push_str("/lab/");
+                out.push_str(name);
+            }
             None => out.push_str(&rest[at..at + 3 + end]),
         }
         rest = &after[end + 1..];
@@ -333,8 +336,8 @@ fn called_hosts(dirs: &[&str]) -> BTreeMap<String, BTreeSet<String>> {
 }
 
 fn listed_hosts(policy: &str) -> BTreeSet<String> {
-    let file = PolicyFile::from_bytes(read(policy).as_bytes())
-        .unwrap_or_else(|e| panic!("{policy}: {e}"));
+    let file =
+        PolicyFile::from_bytes(read(policy).as_bytes()).unwrap_or_else(|e| panic!("{policy}: {e}"));
     file.http_hosts.into_iter().collect()
 }
 
@@ -348,9 +351,10 @@ fn reasons(wiring: &str) -> Vec<String> {
             open = false;
             continue;
         };
-        let names_a_host = comment.trim_start().split(' ').next().is_some_and(|word| {
-            word.ends_with(':') && word.trim_end_matches(':').contains(':')
-        });
+        let names_a_host =
+            comment.trim_start().split(' ').next().is_some_and(|word| {
+                word.ends_with(':') && word.trim_end_matches(':').contains(':')
+            });
         match found.last_mut() {
             Some(last) if open && !names_a_host => last.push_str(comment),
             _ => found.push(comment.to_string()),
