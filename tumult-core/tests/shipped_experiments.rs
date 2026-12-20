@@ -853,8 +853,8 @@ fn the_dns_example_looks_at_the_name_it_redirected() {
 
     let seen_after = experiment.method[redirect + 1..].iter().any(|step| {
         step.tolerance.is_some()
-            && matches!(&step.provider, Provider::Process { arguments, .. }
-                if arguments.iter().any(|a| a.contains("test-redirect.tumult.local")))
+            && matches!(&step.provider, Provider::Script { arguments, .. }
+                if arguments.values().any(|a| a.as_str() == Some("test-redirect.tumult.local")))
     });
 
     assert!(seen_after, "no probe resolves the redirected name");

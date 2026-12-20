@@ -14,10 +14,16 @@ steady_state_hypothesis:
     - name: ssh-check
       activity_type: probe
       provider:
-        type: process
-        path: sh
-        arguments[2]: "-c", "ssh -i /tmp/tumult-test-key -p 12222 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null tumult@localhost 'echo alive'"
-        timeout_s: 10.0
+        type: native
+        plugin: tumult-ssh
+        function: execute
+        arguments:
+          host: localhost
+          port: 12222
+          user: tumult
+          key_file: /tmp/tumult-test-key
+          command: "echo alive"
+          host_key_policy: accept-any
       tolerance:
         type: regex
         pattern: "alive"
@@ -26,16 +32,28 @@ method[2]:
   - name: ssh-uname
     activity_type: probe
     provider:
-      type: process
-      path: sh
-      arguments[2]: "-c", "ssh -i /tmp/tumult-test-key -p 12222 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null tumult@localhost 'uname -a'"
-      timeout_s: 10.0
+      type: native
+      plugin: tumult-ssh
+      function: execute
+      arguments:
+        host: localhost
+        port: 12222
+        user: tumult
+        key_file: /tmp/tumult-test-key
+        command: "uname -a"
+        host_key_policy: accept-any
   - name: ssh-cpu-stress
     activity_type: action
     provider:
-      type: process
-      path: sh
-      arguments[2]: "-c", "ssh -i /tmp/tumult-test-key -p 12222 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null tumult@localhost 'stress-ng --cpu 1 --timeout 3s --metrics-brief 2>&1 | tail -3'"
-      timeout_s: 10.0
+      type: native
+      plugin: tumult-ssh
+      function: execute
+      arguments:
+        host: localhost
+        port: 12222
+        user: tumult
+        key_file: /tmp/tumult-test-key
+        command: "stress-ng --cpu 1 --timeout 3s --metrics-brief 2>&1 | tail -3"
+        host_key_policy: accept-any
 
 rollbacks[0]:

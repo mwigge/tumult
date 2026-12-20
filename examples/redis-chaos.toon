@@ -14,9 +14,11 @@ steady_state_hypothesis:
     - name: redis-ping
       activity_type: probe
       provider:
-        type: process
-        path: sh
-        arguments[2]: "-c", "docker exec docker-redis-1 redis-cli ping"
+        type: script
+        plugin: tumult-db-redis
+        function: redis-ping
+        arguments:
+          container_id: docker-redis-1
         timeout_s: 5.0
       tolerance:
         type: regex
@@ -26,9 +28,13 @@ method[5]:
   - name: redis-set-key
     activity_type: action
     provider:
-      type: process
-      path: sh
-      arguments[2]: "-c", "docker exec docker-redis-1 redis-cli SET tumult:test 'chaos-was-here'"
+      type: script
+      plugin: tumult-db-redis
+      function: set-key
+      arguments:
+        container_id: docker-redis-1
+        key: "tumult:test"
+        value: chaos-was-here
       timeout_s: 5.0
   - name: pause-redis
     activity_type: action
@@ -62,9 +68,12 @@ method[5]:
   - name: key-survived
     activity_type: probe
     provider:
-      type: process
-      path: sh
-      arguments[2]: "-c", "docker exec docker-redis-1 redis-cli GET tumult:test"
+      type: script
+      plugin: tumult-db-redis
+      function: get-key
+      arguments:
+        container_id: docker-redis-1
+        key: "tumult:test"
       timeout_s: 5.0
     tolerance:
       type: regex
@@ -74,14 +83,20 @@ rollbacks[2]:
   - name: ensure-unpaused
     activity_type: action
     provider:
-      type: process
-      path: sh
-      arguments[2]: "-c", "docker unpause docker-redis-1 2>/dev/null || true"
+      type: script
+      plugin: tumult-containers
+      function: unpause-container
+      arguments:
+        container_id: docker-redis-1
+        if_not: ok-or-absent
       timeout_s: 10.0
   - name: redis-cleanup
     activity_type: action
     provider:
-      type: process
-      path: sh
-      arguments[2]: "-c", "docker exec docker-redis-1 redis-cli DEL tumult:test"
+      type: script
+      plugin: tumult-db-redis
+      function: delete-key
+      arguments:
+        container_id: docker-redis-1
+        key: "tumult:test"
       timeout_s: 5.0

@@ -20,9 +20,13 @@ steady_state_hypothesis:
     - name: pg-responds
       activity_type: probe
       provider:
-        type: process
-        path: sh
-        arguments[2]: "-c", "docker exec docker-postgres-1 psql -U tumult -d tumult_test -t -c 'SELECT version()' | head -1"
+        type: script
+        plugin: tumult-db-postgres
+        function: server-version
+        arguments:
+          container_id: docker-postgres-1
+          pg_user: tumult
+          pg_database: tumult_test
         timeout_s: 10.0
       tolerance:
         type: regex
@@ -31,25 +35,39 @@ steady_state_hypothesis:
 method[3]:
   - name: connection-count-before
     activity_type: probe
+    pause_before_s: 3.0
     provider:
-      type: process
-      path: sh
-      arguments[2]: "-c", "sleep 3 && docker exec docker-postgres-1 psql -U tumult -d tumult_test -t -c 'SELECT count(*) FROM pg_stat_activity' | tr -d ' \n'"
+      type: script
+      plugin: tumult-db-postgres
+      function: query-scalar
+      arguments:
+        container_id: docker-postgres-1
+        pg_user: tumult
+        pg_database: tumult_test
+        question: connection-count
       timeout_s: 10.0
   - name: pause-postgres-5s
     activity_type: action
     provider:
-      type: process
-      path: sh
-      arguments[2]: "-c", "docker run --rm -v /var/run/docker.sock:/var/run/docker.sock ghcr.io/alexei-led/pumba:1.6.0@sha256:11ed15538c7ec688628e2f53917d949e8c16418c146742731c3030ef276b6057 pause -d 5s docker-postgres-1"
+      type: script
+      plugin: tumult-pumba
+      function: pause-container
+      arguments:
+        container: docker-postgres-1
+        duration: "5s"
       timeout_s: 10.0
     pause_after_s: 8.0
   - name: connection-count-after
     activity_type: probe
     provider:
-      type: process
-      path: sh
-      arguments[2]: "-c", "docker exec docker-postgres-1 psql -U tumult -d tumult_test -t -c 'SELECT count(*) FROM pg_stat_activity' | tr -d ' \n'"
+      type: script
+      plugin: tumult-db-postgres
+      function: query-scalar
+      arguments:
+        container_id: docker-postgres-1
+        pg_user: tumult
+        pg_database: tumult_test
+        question: connection-count
       timeout_s: 10.0
 
 rollbacks[0]:
