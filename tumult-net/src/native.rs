@@ -193,6 +193,25 @@ mod tests {
     use super::*;
 
     #[test]
+    fn each_function_names_the_targets_it_reaches() {
+        let executor = NetExecutor;
+        let proxy = [
+            ("listen", TargetKind::HostPort),
+            ("upstream", TargetKind::HostPort),
+        ];
+        assert_eq!(executor.targets("start_proxy"), proxy);
+        assert_eq!(executor.targets("inject_latency"), proxy);
+        assert_eq!(
+            executor.targets("stop_proxy"),
+            [("listen", TargetKind::HostPort)]
+        );
+        for probe in ["reachable", "measured_latency"] {
+            assert_eq!(executor.targets(probe), [("host", TargetKind::Host)]);
+        }
+        assert!(executor.targets("no_such_function").is_empty());
+    }
+
+    #[test]
     fn metadata_names_plugin_and_functions() {
         let executor = NetExecutor;
         assert_eq!(executor.name(), "tumult-net");

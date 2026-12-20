@@ -67,25 +67,32 @@ fn only_takes(args: &NativeArgs, function: &str, taken: Option<&str>) -> Result<
 fn smoke(args: &NativeArgs) -> Result<String, NativeError> {
     only_takes(args, "smoke", None)?;
     let report = crate::smoke::fake_http_malformed_json_smoke().map_err(NativeError::execution)?;
-    let output = smoke_lines(&report).map_err(NativeError::execution)?;
-    let applied = report
-        .run_result
-        .faults
-        .iter()
-        .any(|fault| fault.fault_type == report.fault && fault.applied);
-    if applied && report.passed {
+    smoke_result(&report)
+}
+
+/// The output of a smoke: a pass when its fault was applied and its
+/// contract passed, else a failure with the same lines.
+fn smoke_result(report: &SmokeReport) -> Result<String, NativeError> {
+    let output = smoke_lines(report).map_err(NativeError::execution)?;
+    if fault_applied(report) && report.passed {
         return Ok(output + "result: pass (fault observed and contract feedback captured)\n");
     }
     Err(NativeError::Failed(output + "result: fail"))
 }
 
+/// Whether the run applied the fault of the smoke.
+fn fault_applied(report: &SmokeReport) -> bool {
+    report
+        .run_result
+        .faults
+        .iter()
+        .any(|fault| fault.fault_type == report.fault && fault.applied)
+}
+
 /// The lines of a smoke report, as the CLI prints them, without a journal.
 fn smoke_lines(report: &SmokeReport) -> Result<String, std::fmt::Error> {
     let result = &report.run_result;
-    let applied = result
-        .faults
-        .iter()
-        .any(|fault| fault.fault_type == report.fault && fault.applied);
+    let applied = fault_applied(report);
     let reason = result
         .contracts
         .iter()
@@ -102,12 +109,9 @@ fn smoke_lines(report: &SmokeReport) -> Result<String, std::fmt::Error> {
     writeln!(output, "expected_contract: {}", report.expected)?;
     writeln!(output, "actual_contract: {}", report.actual)?;
     writeln!(output, "reason: {reason}")?;
-    // A score of zero prints as 0.000, never as -0.000.
-    let score = if result.resilience_score.abs() < f64::EPSILON {
-        0.0
-    } else {
-        result.resilience_score
-    };
+    // Adding zero makes -0 a plain 0: a score of zero prints as 0.000,
+    // never as -0.000.
+    let score = result.resilience_score + 0.0;
     writeln!(output, "resilience_score: {score:.3}")?;
     writeln!(output, "network: not required")?;
     Ok(output)
@@ -207,6 +211,75 @@ mod tests {
             output.ends_with("result: pass (fault observed and contract feedback captured)\n"),
             "{output}"
         );
+    }
+
+    /// The report of the bundled smoke, changed by `change`.
+    fn smoke_report(change: impl FnOnce(&mut SmokeReport)) -> SmokeReport {
+        let mut report = crate::smoke::fake_http_malformed_json_smoke().unwrap();
+        change(&mut report);
+        report
+    }
+
+    #[test]
+    fn smoke_fails_when_its_fault_was_not_applied_or_the_contract_did_not_pass() {
+        let not_applied = smoke_report(|report| {
+            for fault in &mut report.run_result.faults {
+                fault.applied = false;
+            }
+        });
+        let another_fault = smoke_report(|report| {
+            for fault in &mut report.run_result.faults {
+                fault.fault_type = "another-fault".into();
+            }
+        });
+        let not_passed = smoke_report(|report| report.passed = false);
+
+        for (name, report) in [
+            ("not applied", not_applied),
+            ("another fault", another_fault),
+        ] {
+            let failed = smoke_result(&report).unwrap_err().to_string();
+            assert!(
+                failed.contains("fault_applied: false\n"),
+                "{name}: {failed}"
+            );
+            assert!(failed.ends_with("result: fail"), "{name}: {failed}");
+        }
+        let failed = smoke_result(&not_passed).unwrap_err().to_string();
+        assert!(failed.contains("fault_applied: true\n"), "{failed}");
+        assert!(failed.ends_with("result: fail"), "{failed}");
+        assert!(smoke_result(&smoke_report(|_| ())).is_ok());
+    }
+
+    #[test]
+    fn smoke_prints_the_reason_of_its_own_contract_and_a_score_of_zero_without_a_sign() {
+        let report = smoke_report(|report| {
+            let own = report.contract.clone();
+            report.run_result.contracts = vec![
+                crate::model::ContractOutcome {
+                    contract_type: "another-contract".into(),
+                    scenario: report.scenario.clone(),
+                    passed: true,
+                    reason: Some("the reason of another".into()),
+                    severity: 0.0,
+                },
+                crate::model::ContractOutcome {
+                    contract_type: own,
+                    scenario: report.scenario.clone(),
+                    passed: true,
+                    reason: Some("its own reason".into()),
+                    severity: 0.0,
+                },
+            ];
+            report.run_result.resilience_score = -0.0;
+        });
+        let half = smoke_report(|report| report.run_result.resilience_score = 0.5);
+
+        let lines = smoke_lines(&report).unwrap();
+        assert!(lines.contains("reason: its own reason\n"), "{lines}");
+        assert!(lines.contains("resilience_score: 0.000\n"), "{lines}");
+        let lines = smoke_lines(&half).unwrap();
+        assert!(lines.contains("resilience_score: 0.500\n"), "{lines}");
     }
 
     #[tokio::test]

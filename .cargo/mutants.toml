@@ -51,6 +51,8 @@ exclude_re = [
     "tumult-plugin/src/native\\.rs.*replace NativeExecutor::probes -> &'static\\[&'static str\\] with Vec::leak\\(Vec::new\\(\\)\\)",
     # The default of `arguments` is an empty list too, for the same reason.
     "tumult-plugin/src/native\\.rs.*replace NativeExecutor::arguments -> &'static\\[NativeArgument\\] with Vec::leak\\(Vec::new\\(\\)\\)",
+    # The default of `targets` is an empty list too, for the same reason.
+    "tumult-plugin/src/native\\.rs.*replace NativeExecutor::targets -> &'static\\[\\(&'static str, crate::manifest::TargetKind\\)\\] with Vec::leak\\(Vec::new\\(\\)\\)",
     # The test advice of an SLO reads the days from the first day of its
     # window, and `evaluate` keeps only the days of the window. A first day
     # earlier than that reads more days and the same advice, so no test can

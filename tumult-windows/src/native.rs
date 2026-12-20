@@ -135,6 +135,19 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_blackhole_names_its_remote_host_as_a_target() {
+        let executor = WindowsExecutor;
+        for function in ["network_blackhole", "network_blackhole_rollback"] {
+            assert_eq!(
+                executor.targets(function),
+                [("remote_host", TargetKind::Host)]
+            );
+        }
+        assert!(executor.targets("process_kill").is_empty());
+        assert!(executor.targets("cpu_stress").is_empty());
+    }
+
+    #[test]
     fn metadata_names_plugin_and_functions() {
         let executor = WindowsExecutor;
         assert_eq!(executor.name(), "tumult-windows");
