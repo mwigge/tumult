@@ -331,14 +331,13 @@ fn address_of(host: &Host<String>) -> Option<IpAddr> {
     }
 }
 
-/// A loopback, unspecified, site-local, link-local or metadata address,
-/// in any form an IPv6 address holds it: a range does not hold one.
+/// A loopback, unspecified or site-local address, in any form an IPv6
+/// address holds it: a range does not hold one. A link-local or metadata
+/// address is refused before, unless an entry names it exactly.
 fn is_special(address: IpAddr) -> bool {
-    address.is_loopback()
-        || address.is_unspecified()
-        || super::http::forms_of(address)
-            .into_iter()
-            .any(|form| super::http::is_metadata(form) || super::http::is_local(form))
+    super::http::forms_of(address)
+        .into_iter()
+        .any(super::http::is_local)
 }
 
 /// Whether `address` has the first `bits` bits of `start`.
@@ -502,9 +501,7 @@ impl super::ToolPolicy {
                 });
             }
         }
-        // A host and port item without its port is held by no entry.
-        let without_port = target.kind == TargetKind::HostPort && port.is_none();
-        let held = !without_port && patterns.iter().any(|entry| entry.holds_host(&host, port));
+        let held = patterns.iter().any(|entry| entry.holds_host(&host, port));
         if self.seat == super::Seat::Service && !held {
             return Err(super::Rule::TargetNotListed {
                 argument: argument(),

@@ -728,7 +728,10 @@ fn a_cloud_function_that_destroys_needs_an_entry_that_ends_in_a_mark() {
 fn a_policy_file_that_still_says_cloud_true_is_refused() {
     let error = PolicyFile::from_bytes(b"targets[1]: demo\ncloud: true\n").unwrap_err();
 
-    assert!(error.starts_with("line 2: `cloud: true` is gone"), "{error}");
+    assert!(
+        error.starts_with("line 2: `cloud: true` is gone"),
+        "{error}"
+    );
     assert!(
         error.contains("tumult tools allow-cloud <provider>/<function>"),
         "{error}"
