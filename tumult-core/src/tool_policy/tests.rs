@@ -2128,6 +2128,21 @@ fn a_write_whose_path_steps_up_a_folder_is_refused() {
 }
 
 #[test]
+fn a_folder_that_is_there_in_another_case_than_a_kept_one_takes_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let Listing {
+        policy,
+        workspace,
+        _env,
+    } = listing_in_the_workspace(dir.path());
+    // On a file system that keeps case, `K6` is a folder of its own.
+    std::fs::create_dir(workspace.join("examples/K6")).unwrap();
+
+    assert!(policy.may_write(&workspace.join("examples/K6/new.js"), Written::File));
+    assert!(!policy.may_write(&workspace.join("examples/k6/new.js"), Written::File));
+}
+
+#[test]
 fn a_part_of_a_path_that_is_not_there_yet_meets_a_kept_folder_in_any_case() {
     let meets = |form: &str, there: &str, kept: &str, written| {
         written::meets(Path::new(form), Path::new(there), Path::new(kept), written)
