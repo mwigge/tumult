@@ -20,6 +20,7 @@ steady_state_hypothesis:
         arguments:
           target_host: "127.0.0.1"
           ping_count: 1
+          wait_s: 2
         timeout_s: 10.0
       tolerance:
         type: regex
@@ -42,6 +43,7 @@ method[3]:
       arguments:
         target_host: "127.0.0.1"
         ping_count: 1
+        wait_s: 2
       timeout_s: 10.0
     tolerance:
       type: regex

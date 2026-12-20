@@ -90,4 +90,11 @@ method[4]:
         question: connection-count
       timeout_s: 10.0
 
-rollbacks[0]:
+rollbacks[1]:
+  - name: stop-pg-load
+    activity_type: action
+    provider:
+      type: script
+      plugin: tumult-loadtest
+      function: k6-stop
+      timeout_s: 30.0

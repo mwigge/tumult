@@ -61,7 +61,7 @@ const NET_LATENCY_PARAMS: &[TemplateParam] = &[
         "Host to ping for the steady-state probe"
     ),
     param!("iface", "lo", "Network interface to apply netem to"),
-    param!("delay_ms", "100", "Added latency in milliseconds"),
+    param!("delay", "100ms", "Added latency, as tc netem reads it"),
 ];
 
 const PG_KILL_PARAMS: &[TemplateParam] = &[
@@ -102,12 +102,18 @@ const CONTAINER_PAUSE_PARAMS: &[TemplateParam] = &[param!(
     "Container to pause and unpause"
 )];
 
+/// The SSH steps of `ssh-stress` take any host key and keep none, as the
+/// SSH examples do and as the old `ssh -o StrictHostKeyChecking=no -o
+/// UserKnownHostsFile=/dev/null` did: no `known_hosts` file is read or
+/// written. They wait 10 s for the connection and 10 s (30 s for the
+/// stress) for the command, as the old steps did.
 const SSH_STRESS_PARAMS: &[TemplateParam] = &[
     param!("ssh_host", "localhost", "SSH host"),
+    param!("ssh_port", "12222", "SSH port"),
     param!("ssh_user", "tumult", "SSH user"),
     param!("ssh_key", "/tmp/tumult-test-key", "SSH private key path"),
     param!("cpus", "1", "Number of remote CPU workers"),
-    param!("seconds", "3", "Remote stress duration in seconds"),
+    param!("duration", "3s", "Remote stress duration, e.g. 3s"),
 ];
 
 const K8S_POD_PARAMS: &[TemplateParam] = &[
@@ -559,6 +565,8 @@ mod tests {
             .collect()
     }
 
+    /// A value of a template reaches a shell line only as one of the
+    /// arguments after it, `$1` and on: never in the program or the line.
     #[test]
     fn no_template_pastes_a_value_into_a_shell_line() {
         let pasted: Vec<String> = all_templates()
@@ -567,7 +575,13 @@ mod tests {
                 programs_of(template.body)
                     .into_iter()
                     .filter(|(path, arguments)| {
-                        path.contains("${") || arguments.iter().any(|a| a.contains("${"))
+                        let line = match arguments.first().map(String::as_str) {
+                            Some("-c") => arguments.get(1),
+                            _ => None,
+                        };
+                        path.contains("${")
+                            || line.is_some_and(|line| line.contains("${"))
+                            || (line.is_none() && arguments.iter().any(|a| a.contains("${")))
                     })
                     .map(move |(path, arguments)| {
                         format!("{}: {path} {}", template.name, arguments.join(" "))
@@ -576,6 +590,94 @@ mod tests {
             .collect();
 
         assert!(pasted.is_empty(), "{}", pasted.join("\n"));
+    }
+
+    #[test]
+    fn the_latency_template_runs_tc_through_sudo_as_before_and_its_reset_fails_when_tc_fails() {
+        let template = find_template("net-latency").unwrap();
+        let experiment = template
+            .instantiate(&HashMap::from([
+                ("iface".to_string(), "eth1".to_string()),
+                ("delay".to_string(), "250ms".to_string()),
+            ]))
+            .unwrap();
+        let line = |name: &str| {
+            experiment
+                .method
+                .iter()
+                .chain(&experiment.rollbacks)
+                .find(|step| step.name == name)
+                .map(|step| match &step.provider {
+                    Provider::Process {
+                        path, arguments, ..
+                    } => format!("{path} {}", arguments.join(" | ")),
+                    other => panic!("{name}: {other:?}"),
+                })
+                .unwrap()
+        };
+
+        assert_eq!(
+            line("add-latency"),
+            "sh -c | sudo tc qdisc add dev \"$1\" root netem delay \"$2\" && echo added \
+             | net-latency | eth1 | 250ms"
+        );
+        assert_eq!(
+            line("reset-tc"),
+            "sh -c | sudo tc qdisc del dev \"$1\" root && echo reset | net-latency | eth1"
+        );
+        assert_eq!(
+            line("ensure-tc-reset"),
+            "sh -c | sudo tc qdisc del dev \"$1\" root 2>/dev/null || true | net-latency | eth1"
+        );
+    }
+
+    #[test]
+    fn the_ssh_template_takes_any_host_key_keeps_none_and_waits_as_before() {
+        let template = find_template("ssh-stress").unwrap();
+        let experiment = template
+            .instantiate(&HashMap::from([
+                ("ssh_port".to_string(), "2222".to_string()),
+                ("duration".to_string(), "7s".to_string()),
+            ]))
+            .unwrap();
+        let probes = experiment
+            .steady_state_hypothesis
+            .iter()
+            .flat_map(|hypothesis| hypothesis.probes.iter());
+        let steps: Vec<_> = experiment.method.iter().chain(probes).collect();
+
+        assert_eq!(steps.len(), 3);
+        for step in steps {
+            let Provider::Native {
+                plugin,
+                function,
+                arguments,
+            } = &step.provider
+            else {
+                panic!("{}: {:?}", step.name, step.provider);
+            };
+            let waits = if step.name == "ssh-cpu-stress" {
+                30
+            } else {
+                10
+            };
+            assert_eq!(
+                (plugin.as_str(), function.as_str()),
+                ("tumult-ssh", "execute")
+            );
+            assert_eq!(arguments["host_key_policy"], "accept-any", "{}", step.name);
+            assert_eq!(arguments["port"], "2222", "{}", step.name);
+            assert_eq!(arguments["connect_timeout_s"], 10, "{}", step.name);
+            assert_eq!(arguments["command_timeout_s"], waits, "{}", step.name);
+        }
+        let stress = &experiment.method[0].provider;
+        let Provider::Native { arguments, .. } = stress else {
+            panic!("{stress:?}");
+        };
+        assert_eq!(
+            arguments["command"],
+            "stress-ng --cpu 1 --timeout 7s --metrics-brief 2>&1 | tail -1"
+        );
     }
 
     #[test]

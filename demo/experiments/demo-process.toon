@@ -56,5 +56,5 @@ rollbacks[1]:
       arguments:
         container_id: demo-app
         signal: SIGCONT
-        if_not: ok-or-absent
+        if_not: not-running
       timeout_s: 10.0

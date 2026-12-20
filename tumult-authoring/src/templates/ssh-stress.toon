@@ -1,5 +1,5 @@
 title: SSH remote stress — ${ssh_host}
-description: Reach a remote host over SSH, run stress-ng remotely, confirm it stays reachable
+description: "Reach a remote host over SSH, run stress-ng remotely, confirm it stays reachable. Like the SSH examples, each step takes any host key and keeps none: no known_hosts file is read or written, as ssh did with StrictHostKeyChecking=no and UserKnownHostsFile=/dev/null. Use it on a lab host only."
 
 tags[2]: process, resilience
 
@@ -14,10 +14,12 @@ steady_state_hypothesis:
         function: execute
         arguments:
           host: "${ssh_host}"
-          port: 12222
+          port: "${ssh_port}"
           user: "${ssh_user}"
           key_file: "${ssh_key}"
-          host_key_policy: trust-on-first-use
+          host_key_policy: accept-any
+          connect_timeout_s: 10
+          command_timeout_s: 10
           command: "echo alive"
       tolerance:
         type: regex
@@ -29,18 +31,16 @@ method[2]:
     provider:
       type: native
       plugin: tumult-ssh
-      function: run_tool
+      function: execute
       arguments:
         host: "${ssh_host}"
-        port: 12222
+        port: "${ssh_port}"
         user: "${ssh_user}"
         key_file: "${ssh_key}"
-        host_key_policy: trust-on-first-use
-        plugin: tumult-stress
-        function: cpu-stress
-        arguments:
-          workers: "${cpus}"
-          timeout: "${seconds}"
+        host_key_policy: accept-any
+        connect_timeout_s: 10
+        command_timeout_s: 30
+        command: "stress-ng --cpu ${cpus} --timeout ${duration} --metrics-brief 2>&1 | tail -1"
   - name: ssh-verify-reachable
     activity_type: probe
     provider:
@@ -49,10 +49,12 @@ method[2]:
       function: execute
       arguments:
         host: "${ssh_host}"
-        port: 12222
+        port: "${ssh_port}"
         user: "${ssh_user}"
         key_file: "${ssh_key}"
-        host_key_policy: trust-on-first-use
+        host_key_policy: accept-any
+        connect_timeout_s: 10
+        command_timeout_s: 10
         command: "echo alive"
     tolerance:
       type: regex

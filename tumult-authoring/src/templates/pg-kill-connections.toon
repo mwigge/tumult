@@ -31,7 +31,7 @@ method[2]:
       arguments:
         container_id: "${container}"
         pg_user: "${pg_user}"
-        pg_database: "${pg_database}"
+        all: true
         only_idle: true
       timeout_s: 10.0
   - name: pg-verify-recovered

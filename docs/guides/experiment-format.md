@@ -91,7 +91,7 @@ rollbacks[1]:
       function: unpause-container
       arguments:
         container_id: docker-redis-1
-        if_not: ok-or-absent
+        if_not: not-paused
       timeout_s: 10.0
 ```
 

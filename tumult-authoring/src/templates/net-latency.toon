@@ -15,6 +15,7 @@ steady_state_hypothesis:
         arguments:
           target_host: "${target}"
           ping_count: 1
+          wait_s: 2
         timeout_s: 10.0
       tolerance:
         type: regex
@@ -24,13 +25,9 @@ method[3]:
   - name: add-latency
     activity_type: action
     provider:
-      type: script
-      plugin: tumult-network
-      function: add-latency
-      arguments:
-        interface: "${iface}"
-        delay_ms: "${delay_ms}"
-        jitter_ms: 0
+      type: process
+      path: sh
+      arguments[5]: "-c", "sudo tc qdisc add dev \"$1\" root netem delay \"$2\" && echo added", "net-latency", "${iface}", "${delay}"
       timeout_s: 10.0
   - name: verify-under-latency
     activity_type: probe
@@ -41,6 +38,7 @@ method[3]:
       arguments:
         target_host: "${target}"
         ping_count: 1
+        wait_s: 2
       timeout_s: 10.0
     tolerance:
       type: regex
@@ -48,20 +46,16 @@ method[3]:
   - name: reset-tc
     activity_type: action
     provider:
-      type: script
-      plugin: tumult-network
-      function: reset-tc
-      arguments:
-        interface: "${iface}"
+      type: process
+      path: sh
+      arguments[4]: "-c", "sudo tc qdisc del dev \"$1\" root && echo reset", "net-latency", "${iface}"
       timeout_s: 10.0
 
 rollbacks[1]:
   - name: ensure-tc-reset
     activity_type: action
     provider:
-      type: script
-      plugin: tumult-network
-      function: reset-tc
-      arguments:
-        interface: "${iface}"
+      type: process
+      path: sh
+      arguments[4]: "-c", "sudo tc qdisc del dev \"$1\" root 2>/dev/null || true", "net-latency", "${iface}"
       timeout_s: 10.0

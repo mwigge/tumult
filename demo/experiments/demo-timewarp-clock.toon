@@ -39,10 +39,7 @@ method[3]:
     provider:
       type: script
       plugin: tumult-timewarp
-      function: token-ttl
-      arguments:
-        token_ttl_seconds: 2
-        skew_seconds: 3600
+      function: token-result
       timeout_s: 8.0
     tolerance:
       type: regex
