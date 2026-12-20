@@ -496,7 +496,7 @@ fn the_labs_policy_allows_no_process_step_and_the_lab_experiments_take_none() {
 }
 
 /// The experiments of the Krönika stack: its seed runs them with the CLI,
-/// its daemon runs four of them in the GameDay of the seed, and tumult-mcp
+/// its daemon runs four of them in the `GameDay` of the seed, and tumult-mcp
 /// of the demo stack runs one in the Tour.
 const KRONIKA_DIR: &str = "demo/kronika/experiments";
 

@@ -1209,7 +1209,10 @@ async fn sample_counts_an_unexpected_or_failed_answer_and_does_not_fail_on_it() 
     .await
     .unwrap();
 
-    assert_eq!((down["expected"].clone(), down["last_status"].clone()), (0.into(), 503.into()));
+    assert_eq!(
+        (down["expected"].clone(), down["last_status"].clone()),
+        (0.into(), 503.into())
+    );
     // A request that fails has no status, and its time counts to the end.
     assert_eq!(late["expected"], 0);
     assert!(late["last_status"].is_null(), "{late}");
@@ -1246,11 +1249,17 @@ fn a_sample_out_of_its_bounds_or_with_a_body_rule_is_refused() {
         (serde_json::json!({"timeout_s": 61}), "timeout_s"),
     ] {
         let mut value = serde_json::json!({"url": "http://shop.test/"});
-        value.as_object_mut().unwrap().extend(given.as_object().unwrap().clone());
+        value
+            .as_object_mut()
+            .unwrap()
+            .extend(given.as_object().unwrap().clone());
         let Err(refused) = parsed("sample", value) else {
             panic!("{key} out of its bounds was taken");
         };
-        assert!(refused.starts_with(&format!("invalid argument `{key}`")), "{refused}");
+        assert!(
+            refused.starts_with(&format!("invalid argument `{key}`")),
+            "{refused}"
+        );
     }
     for other in ["body_regex", "json", "method", "headers"] {
         let value = serde_json::json!({"url": "http://shop.test/", other: "x"});
