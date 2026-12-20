@@ -84,8 +84,163 @@ where
     let substituted = substitute_vars(&toon, vars, config, secrets)?;
     // A value could come back in the error of the decoder: its words are
     // fixed, and the reason is kept for the CLI and the log.
-    toon_format::decode_default(&substituted)
-        .map_err(|e| EngineError::filled_in(EngineError::ParseError(e.to_string())))
+    let mut filled: Experiment = toon_format::decode_default(&substituted)
+        .map_err(|e| EngineError::filled_in(EngineError::ParseError(e.to_string())))?;
+    keep_native_names(experiment, &mut filled)?;
+    mark_server_values(experiment, &mut filled, vars, config, secrets);
+    Ok(filled)
+}
+
+/// Keep each native step of `filled` that has a placeholder in its
+/// function or in the name of an argument as `written` has it, found by
+/// its place: a name is structure, so the judge refuses the step on the
+/// written name, and no filled value stays in it.
+///
+/// # Errors
+///
+/// Returns an error when the steps of the two do not line up: no step
+/// could then be told from another.
+fn keep_native_names(written: &Experiment, filled: &mut Experiment) -> Result<(), EngineError> {
+    let written_steps = crate::tool_policy::Place::providers_of(written);
+    let filled_steps = providers_mut(filled);
+    if written_steps.len() != filled_steps.len() {
+        return Err(EngineError::filled_in(EngineError::ParseError(
+            "the filled experiment does not line up with the written one".into(),
+        )));
+    }
+    for ((_, step), provider) in written_steps.into_iter().zip(filled_steps) {
+        let Provider::Native {
+            function,
+            arguments,
+            ..
+        } = step
+        else {
+            continue;
+        };
+        let placeholder = |text: &str| text.contains("${");
+        if placeholder(function) || arguments.keys().any(|key| placeholder(key)) {
+            provider.clone_from(step);
+        }
+    }
+    Ok(())
+}
+
+/// The text that stands for a server value in [`mark_server_values`].
+const SERVER_VALUE_MARK: &str = "@@tumult-server-value@@";
+
+/// Set [`CARRIES_SERVER_VALUE`] on each HTTP step of `filled` whose step,
+/// as `written`, takes a value from a secret or from a configuration value
+/// that is not inline (of type env): the fill runs again on the written
+/// step with a mark for each such value, and the step carries one when its
+/// text then holds a mark. A value the experiment writes for the argument
+/// is removed first. When the steps of the two do not line up, or the step
+/// can not be filled again, each HTTP step carries one.
+///
+/// [`CARRIES_SERVER_VALUE`]: crate::tool_policy::CARRIES_SERVER_VALUE
+fn mark_server_values<S, S1, S2>(
+    written: &Experiment,
+    filled: &mut Experiment,
+    vars: &HashMap<String, String, S>,
+    config: &HashMap<String, String, S1>,
+    secrets: &HashMap<String, String, S2>,
+) where
+    S: ::std::hash::BuildHasher,
+    S1: ::std::hash::BuildHasher,
+    S2: ::std::hash::BuildHasher,
+{
+    use crate::tool_policy::{Place, CARRIES_SERVER_VALUE, HTTP_PLUGIN};
+    use crate::types::ConfigValue;
+
+    let marked_config: HashMap<String, String> = config
+        .iter()
+        .map(|(key, value)| {
+            let inline = matches!(
+                written.configuration.get(key),
+                Some(ConfigValue::Inline { .. })
+            );
+            let value = if inline {
+                value.clone()
+            } else {
+                SERVER_VALUE_MARK.to_string()
+            };
+            (key.clone(), value)
+        })
+        .collect();
+    let marked_secrets: HashMap<String, String> = secrets
+        .keys()
+        .map(|key| (key.clone(), SERVER_VALUE_MARK.to_string()))
+        .collect();
+    let written_steps: Vec<&Provider> = Place::providers_of(written)
+        .into_iter()
+        .map(|(_, provider)| provider)
+        .collect();
+    let filled_steps = providers_mut(filled);
+    let lined_up = written_steps.len() == filled_steps.len();
+    for (at, provider) in filled_steps.into_iter().enumerate() {
+        let Provider::Native {
+            plugin, arguments, ..
+        } = provider
+        else {
+            continue;
+        };
+        if plugin != HTTP_PLUGIN {
+            continue;
+        }
+        arguments.remove(CARRIES_SERVER_VALUE);
+        let carries = !lined_up
+            || written_steps
+                .get(at)
+                .is_none_or(|step| holds_a_mark(step, vars, &marked_config, &marked_secrets));
+        if carries {
+            arguments.insert(
+                CARRIES_SERVER_VALUE.to_string(),
+                serde_json::Value::Bool(true),
+            );
+        }
+    }
+}
+
+/// Whether `step`, filled with the marked values, holds a mark. A step
+/// that can not be written out or filled holds one.
+fn holds_a_mark<S: ::std::hash::BuildHasher>(
+    step: &Provider,
+    vars: &HashMap<String, String, S>,
+    config: &HashMap<String, String>,
+    secrets: &HashMap<String, String>,
+) -> bool {
+    let Ok(text) = serde_json::to_string(step) else {
+        return true;
+    };
+    substitute_vars(&text, vars, config, secrets)
+        .map_or(true, |filled| filled.contains(SERVER_VALUE_MARK))
+}
+
+/// Every provider of `experiment`, in the order of
+/// [`crate::tool_policy::Place::providers_of`].
+fn providers_mut(experiment: &mut Experiment) -> Vec<&mut Provider> {
+    let probes = experiment
+        .steady_state_hypothesis
+        .iter_mut()
+        .flat_map(|hypothesis| &mut hypothesis.probes);
+    experiment
+        .method
+        .iter_mut()
+        .chain(experiment.rollbacks.iter_mut())
+        .chain(probes)
+        .map(|step| &mut step.provider)
+        .chain(
+            experiment
+                .guards
+                .iter_mut()
+                .map(|guard| &mut guard.probe.provider),
+        )
+        .chain(
+            experiment
+                .controls
+                .iter_mut()
+                .map(|control| &mut control.provider),
+        )
+        .collect()
 }
 
 /// Fill in `experiment` as a run does: with [`apply_template_vars`] when
@@ -808,5 +963,195 @@ mod tests {
             )
         );
         assert!(!error.to_string().contains("(["), "{error}");
+    }
+
+    // ── server values in an HTTP step ─────────────────────────
+
+    /// An experiment with an HTTP step whose `arguments` are given, the
+    /// config `tok` of type env, the inline config `site`, and the secret
+    /// `api.key`.
+    fn with_http_step(arguments: serde_json::Value) -> Experiment {
+        use crate::types::{ConfigValue, SecretValue};
+        let serde_json::Value::Object(arguments) = arguments else {
+            panic!("arguments are an object");
+        };
+        let mut exp = with_provider(Provider::Native {
+            plugin: crate::tool_policy::HTTP_PLUGIN.into(),
+            function: "check".into(),
+            arguments: arguments.into_iter().collect(),
+        });
+        exp.configuration = indexmap::IndexMap::from([
+            (
+                "tok".to_string(),
+                ConfigValue::Env {
+                    key: "TOK_VARIABLE".into(),
+                },
+            ),
+            (
+                "site".to_string(),
+                ConfigValue::Inline {
+                    value: "shop.test".into(),
+                },
+            ),
+        ]);
+        exp.secrets = indexmap::IndexMap::from([(
+            "api".to_string(),
+            indexmap::IndexMap::from([(
+                "key".to_string(),
+                SecretValue::Env {
+                    key: "API_KEY_VARIABLE".into(),
+                },
+            )]),
+        )]);
+        exp
+    }
+
+    /// Whether the HTTP step of `exp`, filled with `vars` and the values of
+    /// its configuration and secrets, carries a server value.
+    fn carries(exp: &Experiment, vars: &[(&str, &str)]) -> bool {
+        let vars: HashMap<String, String> = vars
+            .iter()
+            .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
+            .collect();
+        let config = HashMap::from([
+            ("tok".to_string(), "server-token".to_string()),
+            ("site".to_string(), "shop.test".to_string()),
+        ]);
+        let secrets = HashMap::from([("api.key".to_string(), "server-key".to_string())]);
+        let filled = apply_template_vars(exp, &vars, &config, &secrets).unwrap();
+        let Provider::Native { arguments, .. } = &filled.method[0].provider else {
+            panic!("a native step");
+        };
+        crate::tool_policy::carries_server_value(arguments)
+    }
+
+    #[test]
+    fn an_http_step_that_takes_a_secret_or_an_env_value_carries_a_server_value() {
+        let secret_header = with_http_step(serde_json::json!({
+            "url": "http://${config.site}/",
+            "headers": {"authorization": "Bearer ${secrets.api.key}"},
+        }));
+        let env_in_url = with_http_step(serde_json::json!({
+            "url": "http://shop.test/?t=${config.tok}",
+        }));
+        let env_in_body = with_http_step(serde_json::json!({
+            "url": "http://shop.test/",
+            "json": {"token": "${config.tok}"},
+        }));
+        assert!(carries(&secret_header, &[]));
+        assert!(carries(&env_in_url, &[]));
+        assert!(carries(&env_in_body, &[]));
+    }
+
+    #[test]
+    fn an_http_step_with_inline_values_vars_or_escapes_carries_none() {
+        let inline_and_var = with_http_step(serde_json::json!({
+            "url": "http://${config.site}/${path}",
+            "body": "$${secrets.api.key} stays as written",
+        }));
+        assert!(!carries(&inline_and_var, &[("path", "health")]));
+        // A var of the caller wins over the server value of the same name.
+        let overridden = with_http_step(serde_json::json!({
+            "url": "http://shop.test/?t=${config.tok}",
+        }));
+        assert!(!carries(&overridden, &[("config.tok", "caller-token")]));
+    }
+
+    #[test]
+    fn a_value_an_experiment_writes_for_the_mark_is_replaced_by_the_fill() {
+        let written_true = with_http_step(serde_json::json!({
+            "url": "http://shop.test/",
+            "carries_server_value": true,
+        }));
+        let written_false = with_http_step(serde_json::json!({
+            "url": "http://shop.test/${secrets.api.key}",
+            "carries_server_value": false,
+        }));
+        assert!(!carries(&written_true, &[]));
+        assert!(carries(&written_false, &[]));
+    }
+
+    #[test]
+    fn another_native_step_gets_no_mark() {
+        let exp = with_provider(Provider::Native {
+            plugin: "tumult-net".into(),
+            function: "reachable".into(),
+            arguments: HashMap::from([("host".into(), serde_json::json!("${secrets.api.key}"))]),
+        });
+        let secrets = HashMap::from([("api.key".to_string(), "k".to_string())]);
+        let filled = apply_template_vars(&exp, &no_vars(), &no_vars(), &secrets).unwrap();
+        let Provider::Native { arguments, .. } = &filled.method[0].provider else {
+            panic!("a native step");
+        };
+        assert!(!arguments.contains_key(crate::tool_policy::CARRIES_SERVER_VALUE));
+    }
+
+    /// A native step with a placeholder in its function or in the name of
+    /// an argument keeps the step as written, found by its place and not
+    /// by its filled text: the judge refuses it on the written name, and
+    /// no filled value stays in it. A secret with a quote, a backslash, or
+    /// the name of another argument changes nothing.
+    #[test]
+    fn the_fill_keeps_a_native_step_with_a_placeholder_name_as_written() {
+        let secrets = HashMap::from([
+            ("api.key".to_string(), "Q7J9VZK3W8".to_string()),
+            ("api.fn".to_string(), "Q7FUNCTION".to_string()),
+            ("api.quote".to_string(), "Q7\"QUOTE".to_string()),
+            ("api.slash".to_string(), "Q7\\SLASH".to_string()),
+            ("api.url".to_string(), "url".to_string()),
+        ]);
+        let named_keys = HashMap::from([
+            ("${secrets.api.quote}".into(), serde_json::json!("one")),
+            ("${secrets.api.slash}".into(), serde_json::json!("two")),
+            ("${secrets.api.url}".into(), serde_json::json!("three")),
+            (
+                "url".into(),
+                serde_json::json!("http://a.test/${secrets.api.key}"),
+            ),
+        ]);
+        let plain_keys = HashMap::from([(
+            "url".into(),
+            serde_json::json!("http://a.test/${secrets.api.key}"),
+        )]);
+        for plugin in ["tumult-http", "tumult-net"] {
+            for (function, arguments) in [
+                ("${secrets.api.fn}", named_keys.clone()),
+                ("check", named_keys.clone()),
+                ("${secrets.api.fn}", plain_keys.clone()),
+            ] {
+                let written = Provider::Native {
+                    plugin: plugin.into(),
+                    function: function.into(),
+                    arguments,
+                };
+                let exp = with_provider(written.clone());
+
+                let filled = apply_template_vars(&exp, &no_vars(), &no_vars(), &secrets).unwrap();
+                let mut kept = filled.method[0].provider.clone();
+                if let Provider::Native { arguments, .. } = &mut kept {
+                    // The mark of a server value is set after the fill.
+                    arguments.remove(crate::tool_policy::CARRIES_SERVER_VALUE);
+                }
+
+                assert_eq!(kept, written, "{plugin} {function}");
+            }
+        }
+    }
+
+    /// When the filled experiment does not line up with the written one,
+    /// the fill is refused: no step could be told from another.
+    #[test]
+    fn a_fill_that_does_not_line_up_is_refused() {
+        let written = with_provider(Provider::Native {
+            plugin: "tumult-http".into(),
+            function: "${secrets.api.fn}".into(),
+            arguments: HashMap::new(),
+        });
+        let mut filled = written.clone();
+        filled.rollbacks.push(filled.method[0].clone());
+
+        let kept = keep_native_names(&written, &mut filled);
+
+        assert!(kept.is_err());
     }
 }

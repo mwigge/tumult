@@ -12,6 +12,7 @@
 //! when it starts.
 
 mod file;
+mod http;
 mod judge;
 mod load_script;
 mod refusal;
@@ -24,12 +25,17 @@ pub use file::{
     guard_place, read_policy_bytes, system_policy, AllowedPlugin, AllowedRemote, AllowedStep,
     PolicyError, PolicyFile, Reader, POLICY_FILE_NAME, POLICY_VARIABLE, SYSTEM_POLICY,
 };
+pub use http::{
+    body_regex, body_regex_window, carries_server_value, is_a_client_header, is_a_header_token,
+    HostPattern, HttpRule, HttpRules, Seat, BODY_REGEX_CAP, BODY_REGEX_SIZE, BODY_REGEX_WINDOW,
+    CARRIES_SERVER_VALUE, HTTP_PLUGIN,
+};
 pub use judge::{
     is_a_control_argument, sets_a_control_variable, AdminEntry, Image, PluginSource, Rule,
     StepFacts, Verdict,
 };
 pub use load_script::{files_folder, LoadPlaces, ALLOW_LOAD_FOLDER, LOAD_SCRIPT_RULE};
-pub use refusal::{Place, PlanRefusal, RefusedStep, HOW_TO_ALLOW};
+pub use refusal::{Place, PlanRefusal, RefusedStep, HOW_TO_ALLOW, HOW_TO_ALLOW_HOST};
 /// The target of a log event that holds a filled value: it stays in the
 /// log of the service and is never exported.
 pub use tumult_otel::logging::SERVICE_ONLY;
@@ -67,15 +73,6 @@ pub struct PluginRecord {
     pub origin: String,
     /// The SHA-256 of its tree, as 64 hex digits.
     pub tree_sha256: String,
-}
-
-/// Who runs the steps of a policy.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Seat {
-    /// The CLI: its user owns the host and the SSH identity.
-    Cli,
-    /// The daemon or MCP: the caller does not own the host.
-    Service,
 }
 
 /// The tool policy of one run: the policy file of the admin, if there is
@@ -159,6 +156,13 @@ impl ToolPolicy {
     #[must_use]
     pub fn seat(&self) -> Seat {
         self.seat
+    }
+
+    /// The rules for an HTTP step: the hosts of `http_hosts`, for the seat
+    /// of this policy.
+    #[must_use]
+    pub fn http_rules(&self) -> HttpRules {
+        HttpRules::new(&self.file.http_hosts, self.seat)
     }
 
     /// The policy file, as the admin wrote it.

@@ -27,6 +27,7 @@ use tumult_plugin::discovery::{DiscoveredPlugin, DiscoveryReport};
 
 pub mod check;
 mod copies;
+mod hold;
 mod native;
 pub mod policy;
 mod process;
@@ -36,6 +37,7 @@ use native::execute_native;
 use process::execute_process;
 use script::execute_script_provider;
 
+pub use hold::{HoldExecutor, MAX_HOLD, PLUGIN as HOLD_PLUGIN};
 pub use native::registry as native_registry;
 
 // ── Provider-based executor ───────────────────────────────────
@@ -230,9 +232,10 @@ fn timeout_of(timeout_s: Option<&f64>) -> Result<Option<std::time::Duration>, St
 
 impl ProviderExecutor {
     /// Run `activity` with its provider. A `stop` that fires ends a
-    /// `process` or a `script` step and kills its process group. A `native`
-    /// step runs in this process and cannot be ended from outside: it runs
-    /// to its end.
+    /// `process` or a `script` step and kills its process group, and ends a
+    /// step of `tumult-http` or `tumult-hold`. Another `native` step runs
+    /// in this process and cannot be ended from outside: it runs to its
+    /// end.
     fn dispatch(&self, activity: &Activity, stop: Option<&CancellationToken>) -> ActivityOutcome {
         self.dispatch_with(activity, stop, None)
     }
@@ -300,7 +303,7 @@ impl ProviderExecutor {
                 plugin,
                 function,
                 arguments,
-            } => execute_native(plugin, function, arguments),
+            } => execute_native(plugin, function, arguments, &self.policy, stop),
         }
     }
 }

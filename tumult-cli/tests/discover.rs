@@ -320,6 +320,8 @@ fn an_unknown_plugin_name_gets_the_list_of_known_names() {
     for name in [
         "tumult-cloud",
         "tumult-example",
+        "tumult-hold",
+        "tumult-http",
         "tumult-kubernetes",
         "tumult-process",
     ] {

@@ -440,7 +440,12 @@ fn plugin_details(
             .functions()
             .iter()
             .partition(|function| executor.is_probe(function));
-        let lines = |names: Vec<&str>| names.into_iter().map(str::to_string).collect();
+        let lines = |names: Vec<&str>| {
+            names
+                .into_iter()
+                .map(|name| native_line(name, executor.arguments(name)))
+                .collect()
+        };
         return (lines(actions), lines(probes));
     }
     // Each function with what it does and the arguments its manifest
@@ -468,6 +473,23 @@ fn plugin_details(
         .map(|(_, desc)| line(desc.name, desc.description, desc.arguments))
         .collect();
     (actions, probes)
+}
+
+/// The line of the native function `name`: its name, then one line for
+/// each argument it declares.
+fn native_line(name: &str, arguments: &[tumult_plugin::native::NativeArgument]) -> String {
+    use std::fmt::Write as _;
+
+    let mut line = name.to_string();
+    for argument in arguments {
+        let required = if argument.required { ", required" } else { "" };
+        let _ = write!(
+            line,
+            "\n      {} ({}{required}): {}",
+            argument.name, argument.kind, argument.meaning
+        );
+    }
+    line
 }
 
 /// A `header` block of `  - line` lines, after a blank line. Nothing when

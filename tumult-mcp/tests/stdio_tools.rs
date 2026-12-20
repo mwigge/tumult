@@ -556,6 +556,28 @@ fn shipped_declarations() -> Vec<(String, Vec<(String, bool)>)> {
     entries
 }
 
+/// Each `plugin::function` of a native plugin that declares its arguments,
+/// with those arguments and whether each is required.
+fn native_declared_arguments() -> Vec<(String, Vec<(String, bool)>)> {
+    let native = tumult_exec::native_registry();
+    let mut entries = Vec::new();
+    for name in native.plugin_names() {
+        let plugin = native.get(name).expect("a registered plugin");
+        for function in plugin.functions() {
+            let declared = plugin.arguments(function);
+            if declared.is_empty() {
+                continue;
+            }
+            let reads = declared
+                .iter()
+                .map(|argument| (argument.name.to_string(), argument.required))
+                .collect();
+            entries.push((format!("{name}::{function}"), reads));
+        }
+    }
+    entries
+}
+
 #[test]
 fn the_fault_catalog_names_the_arguments_each_function_declares() {
     let setup = Setup::new();
@@ -592,7 +614,10 @@ fn the_fault_catalog_names_the_arguments_each_function_declares() {
         })
         .collect();
     answered.sort();
-    assert_eq!(answered, shipped_declarations());
+    let mut expected = shipped_declarations();
+    expected.extend(native_declared_arguments());
+    expected.sort();
+    assert_eq!(answered, expected);
 }
 
 // ── Beside a daemon that holds the lake ───────────────────────

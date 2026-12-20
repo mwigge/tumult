@@ -115,40 +115,35 @@ fn a_fifo_in_a_tree_refuses_it_without_waiting() {
 
 /// A FIFO, a device or a socket in a tree is refused from what the folder
 /// says it is, before it is opened: opening a device can do something.
-/// A writer that waits on a FIFO goes on only when someone opens it.
-#[cfg(unix)]
+/// The kernel notes each open of the FIFO when it happens, so the test
+/// reads that note and does not wait on a clock.
+#[cfg(target_os = "linux")]
 #[test]
 fn a_fifo_in_a_tree_is_refused_before_it_is_opened() {
-    use std::sync::atomic::{AtomicBool, Ordering};
     let dir = TempDir::new().unwrap();
     let fifo = dir.path().join("pipe");
     let name = std::ffi::CString::new(fifo.to_str().unwrap()).unwrap();
     // SAFETY: mkfifo reads a valid C string and makes a FIFO in a temp dir.
     assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
-    let opened = std::sync::Arc::new(AtomicBool::new(false));
-    let writer = {
-        let (fifo, opened) = (fifo.clone(), std::sync::Arc::clone(&opened));
-        std::thread::spawn(move || {
-            let _file = std::fs::OpenOptions::new().write(true).open(&fifo).unwrap();
-            opened.store(true, Ordering::SeqCst);
-        })
-    };
+    // SAFETY: inotify_init1 takes flags only and returns a new descriptor.
+    let watch = unsafe { libc::inotify_init1(libc::IN_NONBLOCK | libc::IN_CLOEXEC) };
+    assert!(watch >= 0);
+    // SAFETY: the descriptor is open and the path is a valid C string.
+    assert!(unsafe { libc::inotify_add_watch(watch, name.as_ptr(), libc::IN_OPEN) } >= 0);
 
     let refused = PluginTree::read(dir.path()).unwrap_err();
-    // sleep: a writer the read let go of needs a moment to say so; there
-    // is no event for an open that did not happen.
-    std::thread::sleep(std::time::Duration::from_millis(300));
-    let opened_by_the_read = opened.load(Ordering::SeqCst);
-    let _release = std::os::unix::fs::OpenOptionsExt::custom_flags(
-        std::fs::OpenOptions::new().read(true),
-        libc::O_NONBLOCK,
-    )
-    .open(&fifo)
-    .unwrap();
-    writer.join().unwrap();
+    let mut events = [0_u8; 4096];
+    // SAFETY: the buffer is valid for its whole length.
+    let read = unsafe { libc::read(watch, events.as_mut_ptr().cast(), events.len()) };
+    let error = std::io::Error::last_os_error();
+    // SAFETY: the descriptor is ours and is closed once.
+    unsafe { libc::close(watch) };
 
     assert!(matches!(refused, TreeError::Special { .. }), "{refused}");
-    assert!(!opened_by_the_read, "the read opened the FIFO");
+    assert!(
+        read < 0 && error.kind() == std::io::ErrorKind::WouldBlock,
+        "the read opened the FIFO"
+    );
 }
 
 #[cfg(unix)]

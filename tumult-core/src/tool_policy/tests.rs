@@ -607,10 +607,10 @@ fn a_plugin_folder_that_is_not_absolute_is_refused_with_its_line() {
 #[test]
 fn a_policy_file_keeps_its_http_hosts_and_secret_sources() {
     let file =
-        PolicyFile::from_bytes(b"http_hosts[1]: \"*.test\"\nsecret_sources[1]: /run/secrets\n")
+        PolicyFile::from_bytes(b"http_hosts[1]: \"*.lab.test\"\nsecret_sources[1]: /run/secrets\n")
             .unwrap();
 
-    assert_eq!(file.http_hosts, ["*.test"]);
+    assert_eq!(file.http_hosts, ["*.lab.test"]);
     assert_eq!(file.secret_sources, ["/run/secrets"]);
 }
 

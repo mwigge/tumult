@@ -26,7 +26,8 @@ members = [
     "tumult-windows",
     # "tumult-db",
     # "tumult-kafka",
-    # "tumult-http",
+    # HTTP check, send and wait, under the host rules of the tool policy
+    "tumult-http",
     # Phase 3
     "tumult-mcp",
     # Phase 4

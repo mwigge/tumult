@@ -894,7 +894,12 @@ mod tests {
     #[test]
     fn a_game_day_gives_no_part_of_a_server_value_to_an_overlapping_guess() {
         const SERVER: &str = "Q7J9VZK3W8";
-        let dir = TempDir::new().unwrap();
+        // The name of the folder holds a part of the value, as a random
+        // name can: the path is the caller's own text, not the value.
+        let dir = tempfile::Builder::new()
+            .prefix("tmp-Q7J9-")
+            .tempdir()
+            .unwrap();
         let mut env = tumult_test_utils::EnvGuard::lock();
         env.set("MCP_DAY_ORACLE_TOK", SERVER);
         let guesses = tumult_test_utils::overlap_guesses_as_config();
@@ -926,9 +931,13 @@ mod tests {
         )
         .unwrap_err()
         .to_string();
+        // The path of the folder is the caller's own text: it is taken
+        // out before the scan for parts of the value.
+        let scanned = said.replace(dir.path().to_str().unwrap(), "");
 
+        assert!(said.contains(dir.path().to_str().unwrap()), "{said}");
         assert_eq!(
-            tumult_test_utils::parts_beyond(SERVER, &said, &toon),
+            tumult_test_utils::parts_beyond(SERVER, &scanned, &toon),
             Vec::<String>::new(),
             "{said}"
         );

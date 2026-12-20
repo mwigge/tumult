@@ -147,7 +147,8 @@ pub struct PolicyFile {
     /// Images that a step may start, besides the defaults of Tumult.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub images: Vec<String>,
-    /// Hosts that an HTTP step may call. Read and kept; no step uses it yet.
+    /// Hosts that an HTTP step may call with a server value, or at an
+    /// address it may not reach otherwise. See [`super::HttpRules`].
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub http_hosts: Vec<String>,
     /// Where a step may read a secret. Read and kept; no step uses it yet.
@@ -474,6 +475,9 @@ impl PolicyFile {
             if remote.host.is_empty() || remote.command.is_empty() {
                 return Err("an allow_remote entry needs a host and a command".into());
             }
+        }
+        for host in &self.http_hosts {
+            super::HostPattern::parse(host)?;
         }
         for plugin in &self.allow_plugins {
             let digest = &plugin.tree_sha256;

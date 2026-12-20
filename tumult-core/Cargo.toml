@@ -23,6 +23,9 @@ sha2 = { workspace = true }
 uuid = { workspace = true }
 indexmap = { workspace = true }
 regex-lite = { workspace = true }
+# The URL of an HTTP step (`tool_policy::http`), parsed as the HTTP client
+# parses it. Already in the tree through reqwest.
+url = "2"
 # Minimal features for `sync_bridge::sync_await` (`block_in_place` needs the
 # multi-thread scheduler); tokio is already in this crate's tree via tokio-util.
 tokio = { version = "1", features = ["rt", "rt-multi-thread"] }

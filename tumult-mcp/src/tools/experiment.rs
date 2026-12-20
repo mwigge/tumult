@@ -837,6 +837,89 @@ objective:
         }
     }
 
+    /// An HTTP step that carries a value of the server to a host that is
+    /// not in `http_hosts` is refused before the run. The answer names the
+    /// step as written and the rule, and no part of the filled URL or
+    /// header, also when caller values overlap the value of the server.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn an_http_step_with_a_server_value_is_refused_without_its_filled_url() {
+        const SERVER: &str = "Q7J9VZK3W8";
+        let dir = TempDir::new().unwrap();
+        let mut env = tumult_test_utils::EnvGuard::lock();
+        env.set("MCP_HTTP_TOK", SERVER);
+        let sources = oracle_sources("MCP_HTTP_TOK");
+        let pre = "P".repeat(40);
+        let toon = format!(
+            "title: oracle\n{sources}method[1]:\n  - name: call-shop\n    activity_type: \
+             action\n    provider:\n      type: native\n      plugin: tumult-http\n      \
+             function: send\n      arguments:\n        url: \"http://127.0.0.1:9/?t={pre}${{config.tok}}\"\n\
+             \x20       headers:\n          authorization: \"Bearer {pre}${{config.tok}}\"\n\
+             rollbacks[0]:\n"
+        );
+
+        let said = refusal_of(dir.path(), &toon);
+
+        assert!(
+            said.contains(&format!(
+                "activity 'call-shop': {}",
+                tumult_core::tool_policy::HttpRule::HostNotListed
+            )),
+            "{said}"
+        );
+        assert!(!said.contains("?t="), "{said}");
+        assert!(!said.contains("Bearer"), "{said}");
+        assert_eq!(
+            tumult_test_utils::parts_beyond(SERVER, &said, &toon),
+            Vec::<String>::new(),
+            "{said}"
+        );
+    }
+
+    /// A native step whose argument name or function is filled from a
+    /// value of the server is refused before the run: the answer names the
+    /// step as written and the rule, no part of the value, and no journal
+    /// is written.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_native_step_with_a_filled_name_is_refused_without_the_value() {
+        const SERVER: &str = "Q7J9VZK3W8";
+        let dir = TempDir::new().unwrap();
+        let mut env = tumult_test_utils::EnvGuard::lock();
+        env.set("MCP_NAME_TOK", SERVER);
+        let sources = oracle_sources("MCP_NAME_TOK");
+        for (function, key) in [
+            ("check", "\"${config.tok}\""),
+            ("\"${config.tok}\"", "body_contains"),
+        ] {
+            let toon = format!(
+                "title: oracle\n{sources}method[1]:\n  - name: call-shop\n    activity_type: \
+                 action\n    provider:\n      type: native\n      plugin: tumult-http\n      \
+                 function: {function}\n      arguments:\n        url: \"http://127.0.0.1:9/\"\n\
+                 \x20       {key}: x\nrollbacks[0]:\n"
+            );
+
+            let said = refusal_of(dir.path(), &toon);
+
+            // A filled key is refused by the tool policy; a filled function
+            // is refused first as a function this binary does not have,
+            // named as written.
+            assert!(
+                said.contains(&format!(
+                    "activity 'call-shop': {}",
+                    tumult_core::tool_policy::Rule::NativeNameFilled
+                )) || said.contains(
+                    "activity 'call-shop' uses unknown function 'tumult-http::${config.tok}'"
+                ),
+                "{said}"
+            );
+            assert_eq!(
+                tumult_test_utils::parts_beyond(SERVER, &said, &toon),
+                Vec::<String>::new(),
+                "{said}"
+            );
+            assert!(!dir.path().join("journal.toon").exists());
+        }
+    }
+
     /// The refusal keeps its full text for the log of the service: the
     /// events that hold the value are never exported, so they never reach a
     /// lake that a viewer reads.

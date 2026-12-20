@@ -7,7 +7,9 @@
 //!
 //! Each action and probe lists the arguments its manifest declares, the
 //! only ones a run takes. One that declares none is marked as taking none.
-//! Native plugins are not in this catalog.
+//! A function of a native plugin joins the catalog through
+//! [`add_native_functions`] when it declares its arguments, in the same
+//! shape.
 
 use serde::{Deserialize, Serialize};
 
@@ -260,6 +262,73 @@ pub fn catalog_from_plugins(plugins: &[DiscoveredPlugin]) -> FaultCatalog {
     FaultCatalog { domains, plugins }
 }
 
+/// Add to `catalog` each function of the native plugins of `native` that
+/// declares its arguments, with those arguments, in the domain of its
+/// plugin. A function that declares none is left out: the catalog could
+/// say nothing of what it takes.
+pub fn add_native_functions(
+    catalog: &mut FaultCatalog,
+    native: &tumult_plugin::native::NativeExecutorRegistry,
+) {
+    for name in native.plugin_names() {
+        let Some(plugin) = native.get(name) else {
+            continue;
+        };
+        let domain = domain_for(name);
+        for function in plugin.functions() {
+            let declared = plugin.arguments(function);
+            if declared.is_empty() {
+                continue;
+            }
+            let action = CatalogAction {
+                plugin: name.to_string(),
+                name: (*function).to_string(),
+                description: String::new(),
+                kind: if plugin.is_probe(function) {
+                    ActionKind::Probe
+                } else {
+                    ActionKind::Action
+                },
+                args: declared
+                    .iter()
+                    .map(|argument| CatalogArg {
+                        name: argument.name.to_string(),
+                        kind: argument.kind.to_string(),
+                        required: argument.required,
+                        description: argument.meaning.to_string(),
+                    })
+                    .collect(),
+                takes_no_arguments: false,
+            };
+            domain_bucket(catalog, domain).push(action);
+        }
+    }
+}
+
+/// The actions of `domain` in `catalog`, a new domain in its place when
+/// the catalog has none. The domains of a catalog are in the order of
+/// [`domain_order`].
+fn domain_bucket(catalog: &mut FaultCatalog, domain: Domain) -> &mut Vec<CatalogAction> {
+    let found = catalog
+        .domains
+        .binary_search_by_key(&domain_order(domain), |d| domain_order(d.domain));
+    let at = match found {
+        Ok(at) => at,
+        Err(at) => {
+            catalog.domains.insert(
+                at,
+                CatalogDomain {
+                    domain,
+                    label: domain.label().to_string(),
+                    actions: Vec::new(),
+                },
+            );
+            at
+        }
+    };
+    &mut catalog.domains[at].actions
+}
+
 /// Stable ordering weight for a domain, so catalog output is deterministic.
 fn domain_order(domain: Domain) -> i32 {
     match domain {
@@ -302,6 +371,112 @@ fn args_of(declared: &[tumult_plugin::manifest::ScriptArgument]) -> Vec<CatalogA
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A native plugin named `name` with one function, `act`, that
+    /// declares one argument, and one, `bare`, that declares none. The
+    /// `act` of `tumult-kafka` is a probe.
+    struct Native(&'static str);
+
+    const ACT_ARGUMENTS: &[tumult_plugin::native::NativeArgument] =
+        &[tumult_plugin::native::NativeArgument {
+            name: "target",
+            kind: "text",
+            required: true,
+            meaning: "what to act on",
+        }];
+
+    #[async_trait::async_trait(?Send)]
+    impl tumult_plugin::native::NativeExecutor for Native {
+        fn name(&self) -> &'static str {
+            self.0
+        }
+        fn functions(&self) -> &'static [&'static str] {
+            &["act", "bare"]
+        }
+        fn probes(&self) -> &'static [&'static str] {
+            if self.0 == "tumult-kafka" {
+                return &["act"];
+            }
+            &[]
+        }
+        fn arguments(&self, function: &str) -> &'static [tumult_plugin::native::NativeArgument] {
+            if function == "act" {
+                return ACT_ARGUMENTS;
+            }
+            &[]
+        }
+        async fn execute(
+            &self,
+            _function: &str,
+            _args: &tumult_plugin::native::NativeArgs,
+        ) -> Result<String, tumult_plugin::native::NativeError> {
+            Ok(String::new())
+        }
+    }
+
+    fn domain(domain: Domain, actions: usize) -> CatalogDomain {
+        CatalogDomain {
+            domain,
+            label: domain.label().to_string(),
+            actions: (0..actions)
+                .map(|n| CatalogAction {
+                    plugin: "script".into(),
+                    name: format!("a{n}"),
+                    description: String::new(),
+                    kind: ActionKind::Action,
+                    args: Vec::new(),
+                    takes_no_arguments: true,
+                })
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn a_native_function_with_arguments_joins_its_domain_in_order() {
+        let mut catalog = FaultCatalog {
+            domains: vec![domain(Domain::Network, 1), domain(Domain::Time, 1)],
+            plugins: Vec::new(),
+        };
+        let mut native = tumult_plugin::native::NativeExecutorRegistry::new();
+        native.register(Box::new(Native("tumult-network")));
+        native.register(Box::new(Native("tumult-db-redis")));
+        native.register(Box::new(Native("tumult-kafka")));
+
+        add_native_functions(&mut catalog, &native);
+
+        let shape: Vec<(Domain, Vec<String>)> = catalog
+            .domains
+            .iter()
+            .map(|d| {
+                let names = d
+                    .actions
+                    .iter()
+                    .map(|a| format!("{}::{}", a.plugin, a.name))
+                    .collect();
+                (d.domain, names)
+            })
+            .collect();
+        assert_eq!(
+            shape,
+            vec![
+                (
+                    Domain::Network,
+                    vec!["script::a0".to_string(), "tumult-network::act".to_string()]
+                ),
+                (Domain::State, vec!["tumult-db-redis::act".to_string()]),
+                (Domain::Time, vec!["script::a0".to_string()]),
+                (Domain::Messaging, vec!["tumult-kafka::act".to_string()]),
+            ]
+        );
+        let act = &catalog.domains[1].actions[0];
+        assert_eq!(act.kind, ActionKind::Action);
+        assert_eq!(act.args.len(), 1);
+        assert_eq!(act.args[0].name, "target");
+        assert!(act.args[0].required);
+        assert_eq!(act.args[0].kind, "text");
+        assert_eq!(act.args[0].description, "what to act on");
+        assert_eq!(catalog.domains[3].actions[0].kind, ActionKind::Probe);
+    }
 
     #[test]
     fn domain_mapping_is_curated() {

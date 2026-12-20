@@ -457,7 +457,7 @@ fn discover_labels_script_and_native_kinds() {
 
     let output = render_discover(None, &registry, native_registry(), &[]).unwrap();
 
-    assert!(output.contains("(1 script, 5 native)"));
+    assert!(output.contains("(1 script, 7 native)"));
     assert!(output.contains("tumult-kafka (script)"));
     assert!(output.contains("tumult-kafka::broker-kill"));
 }
@@ -571,6 +571,27 @@ fn discover_of_one_native_plugin_splits_its_actions_and_probes() {
 }
 
 #[test]
+fn discover_of_a_native_plugin_lists_the_arguments_each_function_declares() {
+    let registry = tumult_plugin::registry::PluginRegistry::new();
+
+    let http = render_discover(Some("tumult-http"), &registry, native_registry(), &[]).unwrap();
+    let hold = render_discover(Some("tumult-hold"), &registry, native_registry(), &[]).unwrap();
+
+    assert!(http.starts_with("Plugin: tumult-http (native)\n"), "{http}");
+    assert!(section(&http, "Actions:").contains(&"- send"), "{http}");
+    assert!(section(&http, "Probes:").contains(&"- check"), "{http}");
+    assert!(
+        http.contains("\n      url (text, required): an http or https URL"),
+        "{http}"
+    );
+    assert!(http.contains("\n      deadline_s (number): "), "{http}");
+    assert!(
+        hold.contains("- hold\n      seconds (number, required): how long to wait"),
+        "{hold}"
+    );
+}
+
+#[test]
 fn discover_of_an_unknown_plugin_lists_the_known_names() {
     let mut registry = tumult_plugin::registry::PluginRegistry::new();
     registry.register_script(example_plugin("tumult-example"));
@@ -579,11 +600,12 @@ fn discover_of_an_unknown_plugin_lists_the_known_names() {
 
     let message = err.to_string();
     assert!(
-        message.starts_with("plugin 'tumult-db' not found. Discovered 6 plugin(s): "),
+        message.starts_with("plugin 'tumult-db' not found. Discovered 8 plugin(s): "),
         "{message}"
     );
     assert!(
-        message.contains("tumult-cloud, tumult-example, tumult-kubernetes"),
+        message
+            .contains("tumult-cloud, tumult-example, tumult-hold, tumult-http, tumult-kubernetes"),
         "{message}"
     );
 }
