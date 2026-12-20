@@ -378,3 +378,28 @@ fn every_setting_of_the_operator_reaches_a_step() {
         }
     }
 }
+
+/// Each variable a rule leaves to the operator is a setting of the operator
+/// that a step gets and that an experiment never sets: one list holds them.
+#[test]
+fn each_setting_an_argument_rule_names_is_on_the_one_list_of_settings_of_the_operator() {
+    use tumult_spawn::environment::OPERATOR_SETTINGS;
+    let named: Vec<&str> = ARGUMENT_RULES
+        .iter()
+        .flat_map(|rule| match rule.bound {
+            Bound::Operator(settings) => settings.to_vec(),
+            Bound::Output { setting, .. } => vec![setting],
+            Bound::File => Vec::new(),
+        })
+        .chain([FILES_DIR])
+        .collect();
+
+    for name in named {
+        assert!(
+            OPERATOR_SETTINGS.contains(&name)
+                || tumult_spawn::environment::SET_FOR_A_RUN.contains(&name),
+            "{name}"
+        );
+    }
+    assert_eq!(FILES_DIR, tumult_spawn::environment::FILES_DIR);
+}

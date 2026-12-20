@@ -67,21 +67,36 @@ pub const LOADER_VARIABLES: [&str; 7] = [
 /// entry. An experiment can not set the ones that name what a plugin starts
 /// or writes: the argument that would set one is refused. Any other
 /// variable, such as `DOCKER_HOST`, reaches a step only through `step_env`.
+///
+/// The argument rules of the plugins name the settings they leave to the
+/// operator from this list too.
 pub const OPERATOR_SETTINGS: [&str; 13] = [
     "TUMULT_FAKETIME_CMD",
     "TUMULT_TARGET_CMD",
     "TUMULT_K6_BINARY",
     "TUMULT_KAFKA_DIR",
-    "TUMULT_PUMBA_IMAGE",
-    "TUMULT_STRESS_IMAGE",
-    "TUMULT_K8S_NETEM_IMAGE",
-    "TUMULT_K8S_STRESS_IMAGE",
+    PUMBA_IMAGE,
+    STRESS_IMAGE,
+    K8S_NETEM_IMAGE,
+    K8S_STRESS_IMAGE,
     "TUMULT_K6_PIDFILE",
-    "TUMULT_K6_OUT",
+    K6_OUT,
     "TUMULT_K6_RESULTS",
     "TUMULT_TW_STATE_DIR",
     "TUMULT_OTEL_ENDPOINT",
 ];
+
+/// The image of Pumba, a setting of the operator.
+pub const PUMBA_IMAGE: &str = "TUMULT_PUMBA_IMAGE";
+/// The image of the stress tool Pumba starts, a setting of the operator.
+pub const STRESS_IMAGE: &str = "TUMULT_STRESS_IMAGE";
+/// The image `pod_network_latency` starts, a setting of the operator.
+pub const K8S_NETEM_IMAGE: &str = "TUMULT_K8S_NETEM_IMAGE";
+/// The image `pod_stress` starts, a setting of the operator.
+pub const K8S_STRESS_IMAGE: &str = "TUMULT_K8S_STRESS_IMAGE";
+/// Where k6 sends its results when no argument names it, a setting of the
+/// operator.
+pub const K6_OUT: &str = "TUMULT_K6_OUT";
 
 /// The starts of the names of more variables of the loader: every name that
 /// starts with one of them is a variable of the loader.
@@ -281,18 +296,33 @@ fn kept_from_experiments(name: &str) -> bool {
         || (upper.starts_with("PG") && upper.ends_with("FILE"))
 }
 
-/// Whether `name` is a variable and none of the loader, of a service, or
-/// the `PATH`.
+/// Whether `name` is a variable and none of the loader, of a service, of
+/// the mark of an entry of a program ([`ENTRY_MARK_PREFIX`]), or the
+/// `PATH`.
 fn may_reach_a_step(name: &str) -> bool {
     is_a_variable_name(name)
         && !name.eq_ignore_ascii_case("PATH")
         && !is_a_loader_variable(name)
         && !is_a_service_variable(name)
+        && !starts_with_one_of(name, &[ENTRY_MARK_PREFIX])
 }
 
 /// The folders Tumult names for a step of a run by itself: the folder of
 /// the run and the folder of the files a step names.
-pub const SET_FOR_A_RUN: [&str; 2] = ["TUMULT_RUN_DIR", "TUMULT_FILES_DIR"];
+pub const SET_FOR_A_RUN: [&str; 2] = [RUN_DIR, FILES_DIR];
+
+/// The folder of the run of a script step: the private copy of its
+/// plugins, beside the folder of its programs. Removed with the run.
+pub const RUN_DIR: &str = "TUMULT_RUN_DIR";
+
+/// The folder for the files a step names. Without it the folder is
+/// `.tumult/files` in the home folder.
+pub const FILES_DIR: &str = "TUMULT_FILES_DIR";
+
+/// The start of the name in which the entry of a program of a script step
+/// keeps its mark, one name for each program. A step never sets one and
+/// the operator never passes one: only the entry does.
+pub const ENTRY_MARK_PREFIX: &str = "TUMULT_ENTRY_";
 
 /// The starts of the names under which the CLI gives a step the values of
 /// its configuration and secrets.
@@ -379,11 +409,7 @@ impl StepEnvironment {
     /// or others may write, is left out. The experiment never sets it.
     #[must_use]
     pub fn with_path(mut self, folders: &[std::path::PathBuf]) -> Self {
-        let kept: Vec<&std::path::PathBuf> = folders
-            .iter()
-            .filter(|folder| safe_folder(folder))
-            .collect();
-        let path = std::env::join_paths(kept).unwrap_or_default();
+        let path = listed_path(folders);
         if let Some(pair) = self.pairs.iter_mut().find(|(name, _)| name == "PATH") {
             pair.1 = path;
         }
@@ -485,6 +511,18 @@ pub fn step_path() -> OsString {
         .filter(|folder| safe_folder(Path::new(folder)))
         .collect();
     OsString::from(folders.join(":"))
+}
+
+/// The `PATH` of the folders `folders` the operator lists under
+/// `step_path`: each that is there and that neither the group nor others
+/// may write, in order.
+#[must_use]
+pub fn listed_path(folders: &[std::path::PathBuf]) -> OsString {
+    let kept: Vec<&std::path::PathBuf> = folders
+        .iter()
+        .filter(|folder| safe_folder(folder))
+        .collect();
+    std::env::join_paths(kept).unwrap_or_default()
 }
 
 /// Whether `folder` is a folder that neither its group nor others may
@@ -633,6 +671,16 @@ mod tests {
 
         assert!(safe_folder_for(dir.path(), owner));
         assert!(!safe_folder_for(dir.path(), owner + 1));
+    }
+
+    #[test]
+    fn a_step_never_sets_the_mark_of_an_entry_of_its_programs() {
+        for name in ["TUMULT_ENTRY_656e76", "tumult_entry_6b36", "TUMULT_ENTRY_"] {
+            assert!(!a_step_may_set(name), "{name}");
+            assert!(!a_service_step_may_set(name), "{name}");
+            assert!(!may_pass(name), "{name}");
+        }
+        assert!(a_step_may_set("TUMULT_ENTRYWAY"));
     }
 
     #[test]
