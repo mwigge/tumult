@@ -561,3 +561,54 @@ fn on_a_service_a_load_script_outside_the_listed_folders_is_refused_before_k6_st
     );
     assert!(!told.contains(&temp.path().display().to_string()), "{told}");
 }
+
+/// k6 gets the full path of the script that the tool policy took, with
+/// every link and every `..` resolved, and not the name the load gave.
+#[cfg(unix)]
+#[test]
+fn k6_gets_the_full_path_of_the_script_the_policy_took() {
+    let mut env = tumult_test_utils::EnvGuard::lock();
+    let temp = tempfile::tempdir().unwrap();
+    let files = temp.path().join("files");
+    std::fs::create_dir_all(files.join("sub")).unwrap();
+    let script = files.join("load.js");
+    std::fs::write(&script, "export default function () {}\n").unwrap();
+    env.set("TUMULT_FILES_DIR", &files);
+    let log = temp.path().join("k6.log");
+    let k6 = tumult_test_utils::fake_bin(
+        temp.path(),
+        "k6",
+        &format!("echo \"$@\" >> '{}'", log.display()),
+    );
+    env.set("TUMULT_K6_BINARY", &k6);
+    let mut experiment = minimal_experiment();
+    experiment.load = Some(LoadConfig {
+        tool: LoadTool::K6,
+        script: files.join("sub/../load.js"),
+        vus: Some(1),
+        duration_s: Some(1.0),
+        thresholds: HashMap::new(),
+        profile: None,
+    });
+    let policy =
+        crate::tool_policy::ToolPolicy::without_file().on_seat(crate::tool_policy::Seat::Cli);
+    let config = RunConfig {
+        tool_policy: Arc::new(policy),
+        ..RunConfig::default()
+    };
+    let executor: Arc<dyn ActivityExecutor> = Arc::new(MockExecutor::always_succeed());
+
+    let _ = run_experiment(
+        &experiment,
+        &executor,
+        &Arc::new(ControlRegistry::new()),
+        &config,
+    );
+
+    let called = std::fs::read_to_string(&log).expect("k6 was started");
+    let full = script.canonicalize().unwrap();
+    assert!(
+        called.trim_end().ends_with(&format!(" {}", full.display())),
+        "k6 got: {called}"
+    );
+}

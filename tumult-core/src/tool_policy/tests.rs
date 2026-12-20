@@ -1372,6 +1372,13 @@ fn the_seat_of_a_policy_is_the_cli_only_for_the_reader_of_the_cli() {
     assert_eq!(ToolPolicy::load(&service).unwrap().seat(), Seat::Service);
 }
 
+#[test]
+fn a_policy_put_on_a_seat_runs_the_steps_of_that_seat() {
+    let policy = ToolPolicy::without_file();
+    assert_eq!(policy.seat(), Seat::Service);
+    assert_eq!(policy.on_seat(Seat::Cli).seat(), Seat::Cli);
+}
+
 // ── load scripts ───────────────────────────────────────────────
 
 /// A policy of `seat` whose `load_scripts` lists `folders`.
