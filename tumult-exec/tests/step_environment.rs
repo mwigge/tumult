@@ -8,6 +8,7 @@ use std::collections::{BTreeSet, HashMap};
 
 use tumult_core::controls::{ControlIdentity, LifecycleEvent};
 use tumult_core::runner::ActivityExecutor;
+use tumult_core::tool_policy::Seat;
 use tumult_core::types::{Activity, ActivityType, Provider};
 use tumult_test_utils::EnvGuard;
 
@@ -146,14 +147,20 @@ fn a_step_may_not_set_a_variable_of_the_loader() {
         "PATH",
     ] {
         let step = printing_step(&[(name, "/nonexistent/x")]);
-        let executor =
-            tumult_exec::ProviderExecutor::new(policy::allowing(&[&step]), HashMap::new());
+        for seat in [Seat::Service, Seat::Cli] {
+            let Ok(policy) = std::sync::Arc::try_unwrap(policy::allowing(&[&step])) else {
+                panic!("the policy has one holder");
+            };
+            let policy = policy.on_seat(seat);
+            let executor =
+                tumult_exec::ProviderExecutor::new(std::sync::Arc::new(policy), HashMap::new());
 
-        let outcome = executor.execute(&step);
+            let outcome = executor.execute(&step);
 
-        assert!(!outcome.success, "{name}: the step ran");
-        let error = outcome.error.unwrap_or_default();
-        assert!(error.contains("is refused"), "{name}: {error}");
+            assert!(!outcome.success, "{name} on {seat:?}: the step ran");
+            let error = outcome.error.unwrap_or_default();
+            assert!(error.contains("is refused"), "{name} on {seat:?}: {error}");
+        }
     }
 }
 
