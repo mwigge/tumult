@@ -29,13 +29,13 @@ steady_state_hypothesis:
     - name: checkout
       activity_type: probe
       provider:
-        type: process
-        path: ${python}
-        arguments[3]: ${helper}, checkout, ${checkout}
-        timeout_s: 5.0
-      tolerance:
-        type: regex
-        pattern: "^200$"
+        type: native
+        plugin: tumult-http
+        function: check
+        arguments:
+          url: ${checkout}
+          expect_status: 200
+          timeout_s: 3
 
 guards[1]:
   - name: stop-if-checkouts-fail
@@ -43,13 +43,16 @@ guards[1]:
       name: checkout-works
       activity_type: probe
       provider:
-        type: process
-        path: ${python}
-        arguments[3]: ${helper}, checkout, ${checkout}
-        timeout_s: 5.0
+        type: native
+        plugin: tumult-http
+        function: check
+        arguments:
+          url: ${checkout}
+          expect_status: 200
+          timeout_s: 3
       tolerance:
         type: regex
-        pattern: "^200$"
+        pattern: "\"status\":200\\b"
     min_breaches: 3
 
 method[8]:
@@ -63,10 +66,11 @@ method[8]:
   - name: before-the-fault
     activity_type: probe
     provider:
-      type: process
-      path: ${python}
-      arguments[3]: ${shop_helper}, hold, "4"
-      timeout_s: 15.0
+      type: native
+      plugin: tumult-hold
+      function: hold
+      arguments:
+        seconds: 4
   - name: slow-payments
     activity_type: action
     provider:
@@ -77,10 +81,11 @@ method[8]:
   - name: hold-while-payments-are-slow
     activity_type: probe
     provider:
-      type: process
-      path: ${python}
-      arguments[3]: ${shop_helper}, hold, "13"
-      timeout_s: 25.0
+      type: native
+      plugin: tumult-hold
+      function: hold
+      arguments:
+        seconds: 13
   - name: keep-payments-slow
     activity_type: action
     provider:
@@ -91,10 +96,11 @@ method[8]:
   - name: hold-to-the-end-of-the-fault
     activity_type: probe
     provider:
-      type: process
-      path: ${python}
-      arguments[3]: ${shop_helper}, hold, "13"
-      timeout_s: 25.0
+      type: native
+      plugin: tumult-hold
+      function: hold
+      arguments:
+        seconds: 13
   - name: how-the-shop-paid
     activity_type: probe
     provider:

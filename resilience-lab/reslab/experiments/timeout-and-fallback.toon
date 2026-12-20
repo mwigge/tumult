@@ -45,22 +45,23 @@ steady_state_hypothesis:
     - name: checkout
       activity_type: probe
       provider:
-        type: process
-        path: ${python}
-        arguments[3]: ${helper}, checkout, ${checkout}
-        timeout_s: 5.0
-      tolerance:
-        type: regex
-        pattern: "^200$"
+        type: native
+        plugin: tumult-http
+        function: check
+        arguments:
+          url: ${checkout}
+          expect_status: 200
+          timeout_s: 3
 
 method[6]:
   - name: before-the-fault
     activity_type: probe
     provider:
-      type: process
-      path: ${python}
-      arguments[3]: ${shop_helper}, hold, "4"
-      timeout_s: 15.0
+      type: native
+      plugin: tumult-hold
+      function: hold
+      arguments:
+        seconds: 4
   - name: slow-payments
     activity_type: action
     provider:
@@ -71,10 +72,11 @@ method[6]:
   - name: hold-while-payments-are-slow
     activity_type: probe
     provider:
-      type: process
-      path: ${python}
-      arguments[3]: ${shop_helper}, hold, "13"
-      timeout_s: 25.0
+      type: native
+      plugin: tumult-hold
+      function: hold
+      arguments:
+        seconds: 13
   - name: keep-payments-slow
     activity_type: action
     provider:
@@ -85,10 +87,11 @@ method[6]:
   - name: hold-for-the-load
     activity_type: probe
     provider:
-      type: process
-      path: ${python}
-      arguments[3]: ${shop_helper}, hold, "14"
-      timeout_s: 25.0
+      type: native
+      plugin: tumult-hold
+      function: hold
+      arguments:
+        seconds: 14
   - name: how-the-shop-paid
     activity_type: probe
     provider:

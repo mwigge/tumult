@@ -109,8 +109,8 @@ def test_a_lesson_runs_tumult_with_its_slo_and_the_values_of_the_lab(
     experiment = read_toon(text)
     assert experiment["load"]["script"] == shop.url + "/checkout"
     checkout = experiment["steady_state_hypothesis"]["probes"][0]["provider"]
-    assert checkout["arguments"][0].endswith("reslab/resilience_activity.py")
-    assert checkout["arguments"][1:] == ["checkout", shop.url + "/checkout"]
+    assert checkout["plugin"] == "tumult-http"
+    assert checkout["arguments"]["url"] == shop.url + "/checkout"
     lost = experiment["steady_state_hypothesis"]["probes"][1]["provider"]
     assert lost["arguments"]["ledger_path"] == str((folder / "orders.ledger").resolve())
     steps = {step["name"]: step["provider"] for step in experiment["method"]}
@@ -118,8 +118,8 @@ def test_a_lesson_runs_tumult_with_its_slo_and_the_values_of_the_lab(
     assert crash[0].endswith("drlab/dr_activity.py")
     assert crash[1:] == ["stop", "lab-pg-primary", "kill"]
     assert steps["orders-app-writes-to-the-standby"]["arguments"][2] == orders_app.url
-    hold = steps["hold-for-the-load"]["arguments"]
-    assert hold[0].endswith("perflab/shop_activity.py")
+    hold = steps["hold-for-the-load"]
+    assert (hold["plugin"], hold["arguments"]) == ("tumult-hold", {"seconds": 40})
 
 
 def test_each_run_is_checked_against_the_slo_of_the_shop(lab):

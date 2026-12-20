@@ -44,7 +44,7 @@ ROOM = (
 )
 TOKEN = "kro_lab_runner_token_of_the_budget_tests"
 # The values the lab fills in for a test of the lesson.
-PAYMENT_VALUES = {"python", "helper", "shop_helper", "checkout", "payment", "shop"}
+PAYMENT_VALUES = {"python", "helper", "checkout", "payment", "shop"}
 
 
 @pytest.fixture(scope="module")
@@ -98,8 +98,15 @@ def test_the_small_test_injects_no_fault_and_every_band_allows_it(lesson):
     assert experiment["kind"] == "performance"
     assert experiment["load"]["vus"] == 1
     assert experiment["rollbacks"] == []
-    arguments = [step["provider"]["arguments"][1] for step in experiment["method"]]
-    assert arguments == ["hold", "paid"]
+    steps = [
+        (
+            "hold"
+            if step["provider"].get("plugin") == "tumult-hold"
+            else step["provider"]["arguments"][1]
+        )
+        for step in experiment["method"]
+    ]
+    assert steps == ["hold", "paid"]
     assert "scenarios" not in experiment["regulatory"]
 
 
