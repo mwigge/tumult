@@ -6,6 +6,7 @@ set -eu
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 . "${SCRIPT_DIR}/../../lib/validate.sh"
 . "${SCRIPT_DIR}/../lib/rehearsal.sh"
+. "${SCRIPT_DIR}/../lib/totals.sh"
 . "${SCRIPT_DIR}/../lib/control.sh"
 
 AREA="${TUMULT_AREA:?TUMULT_AREA is required}"
@@ -19,7 +20,7 @@ if [ "${#TEXT}" -gt 4096 ]; then
     rehearsal_fail "TUMULT_TEXT is longer than 4096 characters"
 fi
 umask 077
-mkdir -p "${AREA_DIR:?}"
+rehearsal_make_area
 printf '%s\n' "${TEXT}" > "${AREA_DIR:?}/${NAME:?}.new"
 mv "${AREA_DIR:?}/${NAME:?}.new" "${AREA_DIR:?}/${NAME:?}"
 echo written

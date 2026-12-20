@@ -841,3 +841,102 @@ fn a_step_can_not_write_or_remove_a_file_the_worker_keeps() {
     assert_eq!(run.ok("probes/worker-state.sh", &[area]), "running\n");
     run.ok("actions/stop-worker.sh", &[area]);
 }
+
+#[test]
+fn the_fills_of_a_run_hold_at_most_one_gibibyte_in_all() {
+    let run = Run::new();
+    std::fs::create_dir_all(run.area("old")).expect("an area");
+    // Sparse: it holds 1023 MiB as a file size, and no disk.
+    let held = std::fs::File::create(run.area("old").join("held")).expect("a file");
+    held.set_len(1023 * 1_048_576).expect("its size");
+    let fill = |mebibytes: &str| {
+        run.run(
+            "actions/fill.sh",
+            &[
+                ("TUMULT_AREA", "disk"),
+                ("TUMULT_NAME", "zeros"),
+                ("TUMULT_MEBIBYTES", mebibytes),
+            ],
+        )
+    };
+
+    let over = fill("2");
+    let at_the_bound = fill("1");
+
+    assert_ne!(over.0, 0, "a fill past 1024 MiB was taken");
+    assert!(over.2.contains("1024 MiB"), "{}", over.2);
+    assert_eq!(at_the_bound.0, 0, "{}", at_the_bound.2);
+}
+
+#[test]
+fn a_run_has_at_most_four_workers_and_a_worker_may_start_again_in_its_area() {
+    let run = Run::new();
+    let start = |area: &str| {
+        run.run(
+            "actions/start-worker.sh",
+            &[("TUMULT_AREA", area), ("TUMULT_BEAT_MS", "1000")],
+        )
+    };
+    for area in ["w-one", "w-two", "w-three", "w-four"] {
+        assert_eq!(start(area).0, 0, "{area}");
+    }
+
+    let fifth = start("w-five");
+    let again = start("w-two");
+    for area in ["w-one", "w-two", "w-three", "w-four", "w-five"] {
+        run.ok("actions/stop-worker.sh", &[("TUMULT_AREA", area)]);
+    }
+
+    assert_ne!(fifth.0, 0, "a fifth worker started");
+    assert!(fifth.2.contains("4 workers"), "{}", fifth.2);
+    assert_eq!(again.0, 0, "{}", again.2);
+}
+
+#[test]
+fn a_run_has_at_most_32_areas() {
+    let run = Run::new();
+    for number in 1..=32 {
+        std::fs::create_dir_all(run.area(&format!("a{number}"))).expect("an area");
+    }
+    let write = |area: &str| {
+        run.run(
+            "actions/write-file.sh",
+            &[("TUMULT_AREA", area), ("TUMULT_NAME", "f")],
+        )
+    };
+
+    let new = write("another");
+    let old = write("a7");
+
+    assert_ne!(new.0, 0, "a 33rd area was made");
+    assert!(new.2.contains("32 areas"), "{}", new.2);
+    assert!(!run.area("another").exists());
+    assert_eq!(old.0, 0, "{}", old.2);
+}
+
+#[test]
+fn the_areas_of_a_run_hold_at_most_1000_files_from_make_files() {
+    let run = Run::new();
+    std::fs::create_dir_all(run.area("batch")).expect("an area");
+    for number in 0..950 {
+        std::fs::write(run.area("batch").join(format!("old{number}")), "").expect("a file");
+    }
+    let make = |count: &str| {
+        run.run(
+            "actions/make-files.sh",
+            &[
+                ("TUMULT_AREA", "batch"),
+                ("TUMULT_PREFIX", "job"),
+                ("TUMULT_COUNT", count),
+                ("TUMULT_DELAY_MS", "0"),
+            ],
+        )
+    };
+
+    let over = make("51");
+    let at_the_bound = make("50");
+
+    assert_ne!(over.0, 0, "the run passed 1000 files");
+    assert!(over.2.contains("1000 files"), "{}", over.2);
+    assert_eq!(at_the_bound.0, 0, "{}", at_the_bound.2);
+}

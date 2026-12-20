@@ -6,6 +6,7 @@ set -eu
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 . "${SCRIPT_DIR}/../../lib/validate.sh"
 . "${SCRIPT_DIR}/../lib/rehearsal.sh"
+. "${SCRIPT_DIR}/../lib/totals.sh"
 
 AREA="${TUMULT_AREA:?TUMULT_AREA is required}"
 rehearsal_area
@@ -22,7 +23,11 @@ if [ "${DELAY_MS}" -gt 10000 ]; then
     rehearsal_fail "TUMULT_DELAY_MS must be at most 10000"
 fi
 umask 077
-mkdir -p "${AREA_DIR:?}"
+rehearsal_make_area
+rehearsal_files_held
+if [ $(( FILES_HELD + COUNT )) -gt 1000 ]; then
+    rehearsal_fail "the areas of a run hold at most 1000 files"
+fi
 PAUSE="$(( DELAY_MS / 1000 )).$(printf '%03d' $(( DELAY_MS % 1000 )))"
 I=1
 while [ "${I}" -le "${COUNT}" ]; do

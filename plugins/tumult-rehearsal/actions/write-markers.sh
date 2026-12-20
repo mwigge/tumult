@@ -9,6 +9,7 @@ set -eu
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 . "${SCRIPT_DIR}/../../lib/validate.sh"
 . "${SCRIPT_DIR}/../lib/rehearsal.sh"
+. "${SCRIPT_DIR}/../lib/totals.sh"
 . "${SCRIPT_DIR}/../lib/control.sh"
 . "${SCRIPT_DIR}/../lib/clock.sh"
 
@@ -35,7 +36,7 @@ if [ "${NAME}" = "${LEDGER}" ]; then
     rehearsal_fail "TUMULT_LEDGER must be another file than TUMULT_NAME"
 fi
 umask 077
-mkdir -p "${AREA_DIR:?}"
+rehearsal_make_area
 PAUSE="$(( INTERVAL_MS / 1000 )).$(printf '%03d' $(( INTERVAL_MS % 1000 )))"
 I=1
 while :; do

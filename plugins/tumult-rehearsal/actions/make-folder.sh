@@ -6,6 +6,7 @@ set -eu
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 . "${SCRIPT_DIR}/../../lib/validate.sh"
 . "${SCRIPT_DIR}/../lib/rehearsal.sh"
+. "${SCRIPT_DIR}/../lib/totals.sh"
 . "${SCRIPT_DIR}/../lib/control.sh"
 
 AREA="${TUMULT_AREA:?TUMULT_AREA is required}"
@@ -15,6 +16,6 @@ NAME="${TUMULT_NAME:?TUMULT_NAME is required}"
 rehearsal_name "TUMULT_NAME" "${NAME}"
 rehearsal_own_name "TUMULT_NAME" "${NAME}"
 umask 077
-mkdir -p "${AREA_DIR:?}"
+rehearsal_make_area
 mkdir -p "${AREA_DIR:?}/${NAME:?}"
 echo made

@@ -165,7 +165,7 @@ actions[15]:
     script: actions/fill.sh
     description: "Fill a file of an area with zeros: disk pressure on the file system of the run"
     on_a_service: listed
-    programs[3]: dd,dirname,mkdir
+    programs[4]: dd,dirname,mkdir,wc
     arguments[3]:
       - name: area
         type: text

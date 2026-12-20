@@ -35,6 +35,9 @@ flowchart TD
 - No step writes, moves or removes `worker.pid` or `beat`, the files of
   the worker.
 - A step that runs outside a run fails: there is no folder for it.
+- One run holds at most 32 areas, 4 workers, 1024 MiB of files and 1000
+  files. A step that would pass a bound fails and names it. Each bound is
+  checked when a step starts.
 - On the daemon or the MCP server, `fill`, `make-files`, `burn-cpu`,
   `start-worker`, `freeze-worker` and `kill-worker` run only when the
   operator lists each one, such as

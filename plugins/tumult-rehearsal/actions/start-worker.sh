@@ -10,6 +10,7 @@ set -eu
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 . "${SCRIPT_DIR}/../../lib/validate.sh"
 . "${SCRIPT_DIR}/../lib/rehearsal.sh"
+. "${SCRIPT_DIR}/../lib/totals.sh"
 . "${SCRIPT_DIR}/../lib/control.sh"
 . "${SCRIPT_DIR}/../lib/worker.sh"
 . "${SCRIPT_DIR}/../lib/beat.sh"
@@ -28,7 +29,19 @@ if [ "${LIFE_S}" -lt 1 ] || [ "${LIFE_S}" -gt 3600 ]; then
     rehearsal_fail "TUMULT_LIFE_S must be from 1 to 3600"
 fi
 umask 077
-mkdir -p "${AREA_DIR:?}"
+rehearsal_make_area
+# A run has at most 4 workers: count those of the other areas.
+OWN_AREA_DIR="${AREA_DIR}"
+WORKERS=0
+for AREA_DIR in "${RUN_DIR:?}/rehearsal"/*; do
+    if [ "${AREA_DIR}" != "${OWN_AREA_DIR}" ] && rehearsal_worker; then
+        WORKERS=$(( WORKERS + 1 ))
+    fi
+done
+AREA_DIR="${OWN_AREA_DIR}"
+if [ "${WORKERS}" -ge 4 ]; then
+    rehearsal_fail "a run has at most 4 workers"
+fi
 if rehearsal_worker; then
     kill -CONT "${WORKER_PID}" 2>/dev/null || true
     kill -TERM "${WORKER_PID}" 2>/dev/null || true
