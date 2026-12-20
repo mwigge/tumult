@@ -122,9 +122,11 @@ const CHANGEABLE: &str =
     "another user than root or the user of the service could change it or a folder above it";
 
 /// Why a script is refused when the service itself could change it.
-const WRITABLE: &str = "the service could change it or a folder between it and its folder of \
+pub(super) const WRITABLE: &str =
+    "the service could change it or a folder between it and its folder of \
      load_scripts. Make the folder and its scripts read-only to the user of the service (no \
-     write bit for the owner, or another owner such as root), or mount it read-only";
+     write bit for the owner, or another owner than that user), or mount it read-only. A \
+     service that runs as root may write any file, so it needs a read-only mount";
 
 /// The refusal on a service: the script as written and fixed words, to the
 /// caller. The full reason, which may name folders of the host, goes to
@@ -149,11 +151,28 @@ fn refusal(given: &Path, reason: &str) -> String {
     )
 }
 
+/// Whether the service, which runs as the user `service`, could write a
+/// file or folder of the user `owner` with the mode `mode`.
+/// Root writes any file whatever its owner and mode, so for a service that
+/// runs as root only a read-only mount keeps a script as it is.
+#[cfg_attr(not(unix), allow(dead_code))]
+pub(super) fn writable_by_the_service(
+    owner: u32,
+    service: u32,
+    mode: u32,
+    read_only_mount: bool,
+) -> bool {
+    if read_only_mount {
+        return false;
+    }
+    service == 0 || (owner == service && mode & 0o200 != 0)
+}
+
 /// Refuse a script that the service itself could change: the script, and
 /// each folder from it up to the listed folder `listed`, is on a read-only
 /// mount, belongs to another user than the service, or has no write bit
-/// for its owner. No file a service writes can then be started as a load
-/// script.
+/// for its owner; for a service that runs as root only the mount counts.
+/// No file a service writes can then be started as a load script.
 fn read_only(listed: &Path, script: &Path) -> Result<(), String> {
     #[cfg(unix)]
     {
@@ -161,8 +180,8 @@ fn read_only(listed: &Path, script: &Path) -> Result<(), String> {
         let service = super::file::reader_uid();
         for at in script.ancestors() {
             let metadata = std::fs::metadata(at).map_err(|error| error.to_string())?;
-            let writable = metadata.uid() == service && metadata.permissions().mode() & 0o200 != 0;
-            if writable && !on_a_read_only_mount(at) {
+            let mode = metadata.permissions().mode();
+            if writable_by_the_service(metadata.uid(), service, mode, on_a_read_only_mount(at)) {
                 return Err(format!("the service could change {}", at.display()));
             }
             if at == listed {
