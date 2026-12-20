@@ -7,10 +7,10 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 . "${SCRIPT_DIR}/../../lib/validate.sh"
 . "${SCRIPT_DIR}/../lib/rehearsal.sh"
 
-AREA="${TUMULT_AREA:-}"
+AREA="${TUMULT_AREA:?TUMULT_AREA is required}"
 rehearsal_area
-NAME="${TUMULT_NAME:-}"
-KEY="${TUMULT_KEY:-}"
+NAME="${TUMULT_NAME:?TUMULT_NAME is required}"
+KEY="${TUMULT_KEY:?TUMULT_KEY is required}"
 rehearsal_name "TUMULT_NAME" "${NAME}"
 validate_identifier "TUMULT_KEY" "${KEY}"
 if [ ! -f "${AREA_DIR:?}/${NAME:?}" ]; then

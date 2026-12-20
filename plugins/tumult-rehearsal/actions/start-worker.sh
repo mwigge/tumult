@@ -14,7 +14,7 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 . "${SCRIPT_DIR}/../lib/worker.sh"
 . "${SCRIPT_DIR}/../lib/beat.sh"
 
-AREA="${TUMULT_AREA:-}"
+AREA="${TUMULT_AREA:?TUMULT_AREA is required}"
 rehearsal_area
 rehearsal_acts_now || exit 0
 BEAT_MS="${TUMULT_BEAT_MS:-300}"

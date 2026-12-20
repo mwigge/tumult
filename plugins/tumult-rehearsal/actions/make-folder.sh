@@ -8,10 +8,10 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 . "${SCRIPT_DIR}/../lib/rehearsal.sh"
 . "${SCRIPT_DIR}/../lib/control.sh"
 
-AREA="${TUMULT_AREA:-}"
+AREA="${TUMULT_AREA:?TUMULT_AREA is required}"
 rehearsal_area
 rehearsal_acts_now || exit 0
-NAME="${TUMULT_NAME:-}"
+NAME="${TUMULT_NAME:?TUMULT_NAME is required}"
 rehearsal_name "TUMULT_NAME" "${NAME}"
 umask 077
 mkdir -p "${AREA_DIR:?}"

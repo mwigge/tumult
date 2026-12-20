@@ -9,10 +9,10 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 . "${SCRIPT_DIR}/../../lib/validate.sh"
 . "${SCRIPT_DIR}/../lib/rehearsal.sh"
 
-AREA="${TUMULT_AREA:-}"
+AREA="${TUMULT_AREA:?TUMULT_AREA is required}"
 rehearsal_area
-NAME="${TUMULT_NAME:-}"
-LEDGER="${TUMULT_LEDGER:-}"
+NAME="${TUMULT_NAME:?TUMULT_NAME is required}"
+LEDGER="${TUMULT_LEDGER:?TUMULT_LEDGER is required}"
 rehearsal_name "TUMULT_NAME" "${NAME}"
 rehearsal_name "TUMULT_LEDGER" "${LEDGER}"
 

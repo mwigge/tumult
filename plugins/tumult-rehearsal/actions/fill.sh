@@ -7,10 +7,10 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 . "${SCRIPT_DIR}/../../lib/validate.sh"
 . "${SCRIPT_DIR}/../lib/rehearsal.sh"
 
-AREA="${TUMULT_AREA:-}"
+AREA="${TUMULT_AREA:?TUMULT_AREA is required}"
 rehearsal_area
-NAME="${TUMULT_NAME:-}"
-MEBIBYTES="${TUMULT_MEBIBYTES:-}"
+NAME="${TUMULT_NAME:?TUMULT_NAME is required}"
+MEBIBYTES="${TUMULT_MEBIBYTES:?TUMULT_MEBIBYTES is required}"
 rehearsal_name "TUMULT_NAME" "${NAME}"
 validate_integer "TUMULT_MEBIBYTES" "${MEBIBYTES}"
 if [ "${MEBIBYTES}" -lt 1 ] || [ "${MEBIBYTES}" -gt 512 ]; then

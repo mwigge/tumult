@@ -211,10 +211,12 @@ fn gap_draft(gap: &Gap, reads: &Reads<'_>) -> Result<String, String> {
         },
         &catalog_from_plugins(std::slice::from_ref(found)),
     );
-    let set = draft_values(arguments, &HashMap::new());
+    let mut set = draft_values(arguments, &HashMap::new());
+    set.extend(declared_required(found, action));
     for step in &mut experiment.method {
         set_arguments(step, set.clone());
         fit_declarations(found, step);
+        refuse_unfit(found, step)?;
     }
     let mut rollbacks = Vec::new();
     for mut step in std::mem::take(&mut experiment.rollbacks) {
@@ -247,7 +249,8 @@ fn draft_values(
 
 /// Give each argument of the script step `step` that its declaration
 /// refuses at [`DRAFT_TARGET`] the value [`DRAFT_NAME`] instead, such as a
-/// database name that takes no `-`.
+/// database name that takes no `-`, or else an address, or else the least
+/// number it takes.
 pub(crate) fn fit_declarations(found: &DiscoveredPlugin, step: &mut Activity) {
     let Provider::Script {
         function,
@@ -265,14 +268,64 @@ pub(crate) fn fit_declarations(found: &DiscoveredPlugin, step: &mut Activity) {
         if takes(DRAFT_TARGET) {
             continue;
         }
-        let fitting = [DRAFT_NAME, DRAFT_ADDRESS]
+        let least = declaration.min.map(|min| min.to_string());
+        let fitting = [Some(DRAFT_NAME), Some(DRAFT_ADDRESS), least.as_deref()]
             .into_iter()
+            .flatten()
             .find(|value| takes(value))
             .unwrap_or(DRAFT_NAME);
         if let Some(value) = arguments.get_mut(&declaration.name) {
             *value = fitting.into();
         }
     }
+}
+
+/// The arguments the manifest of `found` says `function` needs, at
+/// [`DRAFT_TARGET`]: a script may read one with a default and still need it.
+fn declared_required(
+    found: &DiscoveredPlugin,
+    function: &str,
+) -> HashMap<String, serde_json::Value> {
+    found
+        .manifest
+        .function(function)
+        .map(|declared| {
+            declared
+                .arguments
+                .iter()
+                .filter(|argument| argument.required)
+                .map(|argument| (argument.name.clone(), DRAFT_TARGET.into()))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Fail when a draft value of the script step `step` is still one its
+/// declaration refuses, such as `confirm`, which only a person may set.
+fn refuse_unfit(found: &DiscoveredPlugin, step: &Activity) -> Result<(), String> {
+    let Provider::Script {
+        function,
+        arguments,
+        ..
+    } = &step.provider
+    else {
+        return Ok(());
+    };
+    let Some(declared) = found.manifest.function(function) else {
+        return Ok(());
+    };
+    for declaration in declared.arguments {
+        let Some(value) = arguments.get(&declaration.name).and_then(|v| v.as_str()) else {
+            continue;
+        };
+        if tumult_plugin::declared::check_value(declaration, value).is_err() {
+            return Err(format!(
+                "{function} needs {} from a person: no draft value fits it",
+                declaration.name
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// The function of a script step.

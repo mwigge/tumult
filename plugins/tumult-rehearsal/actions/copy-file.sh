@@ -8,11 +8,11 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 . "${SCRIPT_DIR}/../lib/rehearsal.sh"
 . "${SCRIPT_DIR}/../lib/control.sh"
 
-AREA="${TUMULT_AREA:-}"
+AREA="${TUMULT_AREA:?TUMULT_AREA is required}"
 rehearsal_area
 rehearsal_acts_now || exit 0
-FROM="${TUMULT_FROM:-}"
-TO="${TUMULT_TO:-}"
+FROM="${TUMULT_FROM:?TUMULT_FROM is required}"
+TO="${TUMULT_TO:?TUMULT_TO is required}"
 rehearsal_name "TUMULT_FROM" "${FROM}"
 rehearsal_name "TUMULT_TO" "${TO}"
 [ -f "${AREA_DIR:?}/${FROM:?}" ] || rehearsal_fail "the area has no file ${FROM}"

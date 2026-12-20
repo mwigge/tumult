@@ -725,3 +725,59 @@ fn a_draft_address_its_declaration_takes_is_a_documentation_address() {
     };
     assert_eq!(arguments["broker_ip"], "192.0.2.10");
 }
+
+#[test]
+fn a_draft_number_its_declaration_bounds_is_the_least_it_takes() {
+    let rehearsal = tumult_plugin::discovery::bundled()
+        .find("tumult-rehearsal")
+        .cloned()
+        .expect("the bundled plugin");
+    let mut step = Activity {
+        provider: Provider::Script {
+            plugin: "tumult-rehearsal".into(),
+            function: "fill".into(),
+            arguments: [
+                ("area".to_string(), serde_json::json!("demo-target")),
+                ("mebibytes".to_string(), serde_json::json!("demo-target")),
+                ("name".to_string(), serde_json::json!("demo-target")),
+            ]
+            .into_iter()
+            .collect(),
+            timeout_s: None,
+        },
+        ..Activity::default()
+    };
+
+    fit_declarations(&rehearsal, &mut step);
+
+    let Provider::Script { arguments, .. } = &step.provider else {
+        panic!("a script step");
+    };
+    assert_eq!(arguments["mebibytes"], "1");
+    assert_eq!(arguments["area"], "demo-target");
+}
+
+#[test]
+fn an_action_a_person_must_confirm_gets_no_draft_and_a_note_why() {
+    let postgres = tumult_plugin::discovery::bundled()
+        .find("tumult-db-postgres")
+        .cloned()
+        .expect("the bundled plugin");
+    let drop = Gap {
+        plugin: "tumult-db-postgres".to_string(),
+        actions: vec!["drop-database".to_string()],
+        script: Some(postgres),
+    };
+
+    let advice = advice_of(vec![drop]);
+
+    assert!(advice.items[0].draft_toon.is_none(), "{advice:?}");
+    assert!(
+        advice
+            .notes
+            .iter()
+            .any(|note| note.contains("drop-database needs confirm")),
+        "{:?}",
+        advice.notes
+    );
+}

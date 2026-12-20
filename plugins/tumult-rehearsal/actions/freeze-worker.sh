@@ -11,9 +11,9 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 . "${SCRIPT_DIR}/../lib/rehearsal.sh"
 . "${SCRIPT_DIR}/../lib/worker.sh"
 
-AREA="${TUMULT_AREA:-}"
+AREA="${TUMULT_AREA:?TUMULT_AREA is required}"
 rehearsal_area
-SECONDS_FROZEN="${TUMULT_SECONDS:-}"
+SECONDS_FROZEN="${TUMULT_SECONDS:?TUMULT_SECONDS is required}"
 validate_integer "TUMULT_SECONDS" "${SECONDS_FROZEN}"
 if [ "${SECONDS_FROZEN}" -lt 1 ] || [ "${SECONDS_FROZEN}" -gt 60 ]; then
     rehearsal_fail "TUMULT_SECONDS must be from 1 to 60"

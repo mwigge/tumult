@@ -7,10 +7,10 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 . "${SCRIPT_DIR}/../../lib/validate.sh"
 . "${SCRIPT_DIR}/../lib/rehearsal.sh"
 
-AREA="${TUMULT_AREA:-}"
+AREA="${TUMULT_AREA:?TUMULT_AREA is required}"
 rehearsal_area
-PREFIX="${TUMULT_PREFIX:-}"
-COUNT="${TUMULT_COUNT:-}"
+PREFIX="${TUMULT_PREFIX:?TUMULT_PREFIX is required}"
+COUNT="${TUMULT_COUNT:?TUMULT_COUNT is required}"
 DELAY_MS="${TUMULT_DELAY_MS:-0}"
 rehearsal_name "TUMULT_PREFIX" "${PREFIX}"
 validate_integer "TUMULT_COUNT" "${COUNT}"

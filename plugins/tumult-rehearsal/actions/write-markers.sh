@@ -12,11 +12,11 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 . "${SCRIPT_DIR}/../lib/control.sh"
 . "${SCRIPT_DIR}/../lib/clock.sh"
 
-AREA="${TUMULT_AREA:-}"
+AREA="${TUMULT_AREA:?TUMULT_AREA is required}"
 rehearsal_area
 rehearsal_acts_now || exit 0
-NAME="${TUMULT_NAME:-}"
-LEDGER="${TUMULT_LEDGER:-}"
+NAME="${TUMULT_NAME:?TUMULT_NAME is required}"
+LEDGER="${TUMULT_LEDGER:?TUMULT_LEDGER is required}"
 MARKER_COUNT="${TUMULT_MARKER_COUNT:-1}"
 INTERVAL_MS="${TUMULT_INTERVAL_MS:-500}"
 rehearsal_name "TUMULT_NAME" "${NAME}"

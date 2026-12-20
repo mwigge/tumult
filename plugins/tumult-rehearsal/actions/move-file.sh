@@ -8,10 +8,10 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 . "${SCRIPT_DIR}/../../lib/validate.sh"
 . "${SCRIPT_DIR}/../lib/rehearsal.sh"
 
-AREA="${TUMULT_AREA:-}"
+AREA="${TUMULT_AREA:?TUMULT_AREA is required}"
 rehearsal_area
-FROM="${TUMULT_FROM:-}"
-TO="${TUMULT_TO:-}"
+FROM="${TUMULT_FROM:?TUMULT_FROM is required}"
+TO="${TUMULT_TO:?TUMULT_TO is required}"
 IF_PRESENT="${TUMULT_IF_PRESENT:-false}"
 rehearsal_name "TUMULT_FROM" "${FROM}"
 rehearsal_name "TUMULT_TO" "${TO}"
