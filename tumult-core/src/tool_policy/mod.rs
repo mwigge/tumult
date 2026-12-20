@@ -127,6 +127,9 @@ pub struct ToolPolicy {
     source: Option<(PathBuf, String)>,
     /// Who runs the steps: the CLI, or a service.
     seat: Seat,
+    /// More folders of Tumult itself, which the server that reads this
+    /// policy knows: no secret folder holds, lies above or lies in one.
+    own: Vec<PathBuf>,
 }
 
 impl ToolPolicy {
@@ -138,6 +141,7 @@ impl ToolPolicy {
             file: PolicyFile::default(),
             source: None,
             seat: Seat::Service,
+            own: Vec::new(),
         }
     }
 
@@ -196,6 +200,7 @@ impl ToolPolicy {
             file,
             source: Some((path.to_path_buf(), file::sha256_hex(&bytes))),
             seat: Seat::Service,
+            own: Vec::new(),
         }))
     }
 
@@ -203,6 +208,14 @@ impl ToolPolicy {
     #[must_use]
     pub fn on_seat(self, seat: Seat) -> Self {
         Self { seat, ..self }
+    }
+
+    /// This policy with `folder` as one more folder of Tumult itself: no
+    /// secret folder holds it, lies above it or lies in it.
+    #[must_use]
+    pub fn with_own_folder(mut self, folder: &Path) -> Self {
+        self.own.push(folder.to_path_buf());
+        self
     }
 
     /// Who runs the steps of this policy.

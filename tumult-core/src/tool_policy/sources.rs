@@ -95,7 +95,10 @@ impl ToolPolicy {
         let Some((folder, rest)) = listed_folder_of(path, &folders) else {
             return Err(SourceRule::FileNotInFolder);
         };
-        let roots = super::roots::Roots::of_this_service(self.path());
+        let roots = self.own.iter().fold(
+            super::roots::Roots::of_this_service(self.path()),
+            |roots, own| roots.with_own(own),
+        );
         read_below(&folder, &rest, reader(), &roots).map_err(|reason| {
             tracing::warn!(
                 name: "tool_policy.secret_file_not_read",

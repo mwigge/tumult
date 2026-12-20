@@ -30,23 +30,26 @@ impl Roots {
     /// file at `policy`: the folders of the system and its temp folder,
     /// in which each run makes its own folders and its copies of the
     /// plugins; the home folder of the service and `/root`; and as its own
-    /// files the folder `.tumult` of its home (the lake, the policy and
-    /// the tokens by default), the policy file of the system, the policy
-    /// file of the service, and each
-    /// absolute path a setting of Tumult names (a `TUMULT_`, `TUMULTD_` or
-    /// `KRONIKA_` variable: the lake, the stores, the keys, the token files
-    /// and the folders of the daemon).
+    /// files the folder `.tumult` of its home as the store finds it (the
+    /// lake, the policy and the tokens by default), the policy file of the
+    /// system, the policy file of the service, each path a setting of
+    /// Tumult names (a `TUMULT_`, `TUMULTD_` or `KRONIKA_` variable: the
+    /// lake, the stores, the keys, the token files and the folders of the
+    /// daemon), and each key or certificate file of the OTLP exporter. A
+    /// relative path is taken from the working folder.
     #[must_use]
     pub fn of_this_service(policy: Option<&Path>) -> Self {
         let mut never: Vec<PathBuf> = NEVER_LISTED.iter().map(PathBuf::from).collect();
         never.push(std::env::temp_dir());
-        let home = std::env::var_os("HOME")
-            .filter(|home| !home.is_empty())
-            .map(PathBuf::from);
         let mut homes = vec![PathBuf::from("/root")];
-        homes.extend(home.clone());
+        homes.extend(
+            std::env::var_os("HOME")
+                .filter(|home| !home.is_empty())
+                .map(PathBuf::from),
+        );
+        homes.extend(dirs_next::home_dir());
         let mut own = vec![PathBuf::from(super::file::SYSTEM_POLICY)];
-        own.extend(home.map(|home| home.join(".tumult")));
+        own.extend(crate::store::default_folder());
         own.extend(policy.map(Path::to_path_buf));
         for (name, value) in std::env::vars_os() {
             let Some(name) = name.to_str() else {
@@ -55,13 +58,48 @@ impl Roots {
             let of_tumult = tumult_spawn::environment::TUMULT_PREFIXES
                 .iter()
                 .any(|prefix| name.starts_with(prefix));
-            let path = PathBuf::from(value);
-            if of_tumult && path.is_absolute() && path.parent().is_some() {
-                own.push(path);
+            if of_tumult || names_a_file_of_the_exporter(name) {
+                own.extend(path_of_a_setting(Path::new(&value)));
             }
         }
         Self { never, homes, own }
     }
+
+    /// These roots with `folder` as one more file or folder of Tumult.
+    #[must_use]
+    pub fn with_own(mut self, folder: &Path) -> Self {
+        self.own.push(folder.to_path_buf());
+        self
+    }
+}
+
+/// Whether `name` is a variable of the OTLP exporter that names a key or
+/// a certificate file, for all signals or for one.
+fn names_a_file_of_the_exporter(name: &str) -> bool {
+    let Some(rest) = name.strip_prefix("OTEL_EXPORTER_OTLP_") else {
+        return false;
+    };
+    let rest = ["TRACES_", "METRICS_", "LOGS_"]
+        .iter()
+        .find_map(|signal| rest.strip_prefix(signal))
+        .unwrap_or(rest);
+    ["CLIENT_KEY", "CLIENT_CERTIFICATE", "CERTIFICATE"].contains(&rest)
+}
+
+/// The path the value `value` of a setting names: an absolute path but
+/// the root, or a relative one taken from the working folder when it reads
+/// as a path (it holds a separator or starts with a dot) or names a file
+/// or folder there. A value such as `production` names none.
+fn path_of_a_setting(value: &Path) -> Option<PathBuf> {
+    if value.is_absolute() {
+        return value.parent().is_some().then(|| value.to_path_buf());
+    }
+    let text = value.to_string_lossy();
+    let working = std::env::current_dir().ok()?;
+    let reads_as_a_path =
+        text.contains(std::path::MAIN_SEPARATOR) || text.contains('/') || text.starts_with('.');
+    (!text.is_empty() && (reads_as_a_path || working.join(value).exists()))
+        .then(|| working.join(value))
 }
 
 /// Why `folder` may never be a secret folder, judged as written and as
@@ -108,10 +146,16 @@ pub fn refused_root(folder: &Path, roots: &Roots) -> Option<String> {
     None
 }
 
-/// `path` as written and, when it is there, as resolved.
+/// `path` as written and as resolved: when it is not there yet, its
+/// nearest parent that is there, resolved, with the rest of it.
 fn forms_of(path: &Path) -> Vec<PathBuf> {
     let mut forms = vec![path.to_path_buf()];
-    if let Ok(real) = std::fs::canonicalize(path) {
+    let real = path.ancestors().find_map(|parent| {
+        let real = std::fs::canonicalize(parent).ok()?;
+        let rest = path.strip_prefix(parent).ok()?;
+        Some(real.join(rest))
+    });
+    if let Some(real) = real {
         if real != path {
             forms.push(real);
         }

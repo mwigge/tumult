@@ -346,3 +346,117 @@ fn a_loop_of_links_in_a_secret_folder_is_refused() {
 
     assert!(got.is_err_and(|reason| reason.contains("too many links")));
 }
+
+#[test]
+fn the_roots_hold_the_key_files_of_the_exporter_in_every_signal_form() {
+    let mut env = tumult_test_utils::EnvGuard::lock();
+    let names = [
+        ("OTEL_EXPORTER_OTLP_CLIENT_KEY", "/srv/otel/client.key"),
+        (
+            "OTEL_EXPORTER_OTLP_CLIENT_CERTIFICATE",
+            "/srv/otel/client.crt",
+        ),
+        ("OTEL_EXPORTER_OTLP_CERTIFICATE", "/srv/otel/ca.crt"),
+        (
+            "OTEL_EXPORTER_OTLP_TRACES_CLIENT_KEY",
+            "/srv/traces/client.key",
+        ),
+        (
+            "OTEL_EXPORTER_OTLP_METRICS_CLIENT_CERTIFICATE",
+            "/srv/metrics/client.crt",
+        ),
+        ("OTEL_EXPORTER_OTLP_LOGS_CERTIFICATE", "/srv/logs/ca.crt"),
+    ];
+    for (name, value) in names {
+        env.set(name, value);
+    }
+
+    let roots = Roots::of_this_service(None);
+
+    for (name, value) in names {
+        assert!(roots.own.contains(&PathBuf::from(value)), "{name}");
+        let folder = Path::new(value).parent().unwrap();
+        assert!(refused_root(folder, &roots).is_some(), "{name}");
+    }
+}
+
+#[test]
+fn a_relative_path_of_a_setting_of_tumult_is_resolved_against_the_working_folder() {
+    let mut env = tumult_test_utils::EnvGuard::lock();
+    env.set("TUMULT_LAKE_PATH", "data/lake.duckdb");
+    env.set("KRONIKA_METRICS_DIR", "./metrics");
+    env.set("TUMULT_ENVIRONMENT", "production");
+    let working = std::env::current_dir().unwrap();
+
+    let roots = Roots::of_this_service(None);
+
+    assert!(roots.own.contains(&working.join("data/lake.duckdb")));
+    assert!(roots.own.contains(&working.join("./metrics")));
+    assert!(!roots.own.contains(&working.join("production")));
+    assert!(refused_root(&working.join("data"), &roots).is_some());
+}
+
+#[test]
+fn the_roots_hold_the_default_lake_as_the_store_finds_it_without_a_home_variable() {
+    let mut env = tumult_test_utils::EnvGuard::lock();
+    env.remove("HOME");
+    env.remove("TUMULT_LAKE_PATH");
+
+    let roots = Roots::of_this_service(None);
+
+    let folder = crate::store::default_folder().expect("the home of the user");
+    assert!(roots.own.contains(&folder), "{}", folder.display());
+    assert_eq!(
+        crate::store::default_lake_path(),
+        Some(folder.join("lake.duckdb"))
+    );
+}
+
+#[test]
+fn an_own_path_that_is_not_there_yet_is_judged_by_its_nearest_parent() {
+    let dir = tempfile::tempdir().unwrap();
+    let real = dir.path().join("real");
+    std::fs::create_dir(&real).unwrap();
+    let alias = dir.path().join("alias");
+    symlink(&real, &alias).unwrap();
+    let roots = Roots {
+        own: vec![alias.join("later").join("lake.duckdb")],
+        ..no_roots()
+    };
+
+    assert!(refused_root(&real.join("later"), &roots).is_some());
+    assert!(refused_root(&real, &roots).is_some());
+    assert_eq!(refused_root(&real.join("other"), &roots), None);
+}
+
+#[test]
+fn a_folder_a_server_adds_to_its_roots_holds_no_secret_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let workspace = dir.path().join("workspace");
+    let secrets = workspace.join("secrets");
+    std::fs::create_dir_all(&secrets).unwrap();
+    mode(&secrets, 0o700);
+    std::fs::write(secrets.join("token"), "t").unwrap();
+    mode(&secrets.join("token"), 0o600);
+
+    let policy_dir = dir.path().join("policy");
+    std::fs::create_dir(&policy_dir).unwrap();
+    let file = super::super::PolicyFile {
+        secret_sources: vec![secrets.display().to_string()],
+        ..Default::default()
+    };
+    let path = policy_dir.join("tools.toon");
+    std::fs::write(&path, file.to_toon().unwrap()).unwrap();
+    mode(&path, 0o600);
+    let policy = super::super::ToolPolicy::load(&super::super::Reader::Service {
+        operator: Some(path),
+    })
+    .unwrap();
+
+    let roots = Roots::of_this_service(None).with_own(&workspace);
+
+    assert!(refused_root(&secrets, &roots).is_some());
+    assert!(policy.read_secret_file(&secrets.join("token")).is_ok());
+    let policy = policy.with_own_folder(&workspace);
+    assert!(policy.read_secret_file(&secrets.join("token")).is_err());
+}
