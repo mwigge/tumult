@@ -17,7 +17,7 @@ actions[2]:
         type: text
         target: host
         default: "localhost"
-        pattern: "[a-zA-Z0-9._:][a-zA-Z0-9._:-]*"
+        pattern: "[a-zA-Z0-9.:][a-zA-Z0-9.:-]*"
       - name: mysql_password
         type: text
       - name: mysql_port
@@ -47,7 +47,7 @@ actions[2]:
         type: text
         target: host
         default: "localhost"
-        pattern: "[a-zA-Z0-9._:][a-zA-Z0-9._:-]*"
+        pattern: "[a-zA-Z0-9.:][a-zA-Z0-9.:-]*"
       - name: mysql_password
         type: text
       - name: mysql_port
@@ -74,7 +74,7 @@ probes[1]:
         type: text
         target: host
         default: "localhost"
-        pattern: "[a-zA-Z0-9._:][a-zA-Z0-9._:-]*"
+        pattern: "[a-zA-Z0-9.:][a-zA-Z0-9.:-]*"
       - name: mysql_password
         type: text
       - name: mysql_port

@@ -16,7 +16,7 @@ actions[7]:
         type: text
         target: host
         default: "localhost"
-        pattern: "[a-zA-Z0-9._:][a-zA-Z0-9._:-]*"
+        pattern: "[a-zA-Z0-9.:][a-zA-Z0-9.:-]*"
         description: "Redis host"
       - name: redis_port
         type: integer
@@ -42,7 +42,7 @@ actions[7]:
         type: text
         target: host
         default: "localhost"
-        pattern: "[a-zA-Z0-9._:][a-zA-Z0-9._:-]*"
+        pattern: "[a-zA-Z0-9.:][a-zA-Z0-9.:-]*"
         description: "Redis host"
       - name: redis_port
         type: integer
@@ -68,7 +68,7 @@ actions[7]:
         type: text
         target: host
         default: "localhost"
-        pattern: "[a-zA-Z0-9._:][a-zA-Z0-9._:-]*"
+        pattern: "[a-zA-Z0-9.:][a-zA-Z0-9.:-]*"
         description: "Redis host"
       - name: redis_port
         type: integer
@@ -105,8 +105,9 @@ actions[7]:
       - name: redis_host
         type: text
         target: host
+        reached_from: container
         default: "localhost"
-        pattern: "[a-zA-Z0-9._:][a-zA-Z0-9._:-]*"
+        pattern: "[a-zA-Z0-9.:][a-zA-Z0-9.:-]*"
       - name: redis_port
         type: integer
         default: "6379"
@@ -147,8 +148,9 @@ actions[7]:
       - name: redis_host
         type: text
         target: host
+        reached_from: container
         default: "localhost"
-        pattern: "[a-zA-Z0-9._:][a-zA-Z0-9._:-]*"
+        pattern: "[a-zA-Z0-9.:][a-zA-Z0-9.:-]*"
       - name: redis_port
         type: integer
         default: "6379"
@@ -184,8 +186,9 @@ actions[7]:
       - name: redis_host
         type: text
         target: host
+        reached_from: container
         default: "localhost"
-        pattern: "[a-zA-Z0-9._:][a-zA-Z0-9._:-]*"
+        pattern: "[a-zA-Z0-9.:][a-zA-Z0-9.:-]*"
       - name: redis_port
         type: integer
         default: "6379"
@@ -218,8 +221,9 @@ probes[5]:
       - name: redis_host
         type: text
         target: host
+        reached_from: container
         default: "localhost"
-        pattern: "[a-zA-Z0-9._:][a-zA-Z0-9._:-]*"
+        pattern: "[a-zA-Z0-9.:][a-zA-Z0-9.:-]*"
       - name: redis_port
         type: integer
         default: "6379"
@@ -241,7 +245,7 @@ probes[5]:
         type: text
         target: host
         default: "localhost"
-        pattern: "[a-zA-Z0-9._:][a-zA-Z0-9._:-]*"
+        pattern: "[a-zA-Z0-9.:][a-zA-Z0-9.:-]*"
       - name: redis_port
         type: integer
         default: "6379"
@@ -260,8 +264,8 @@ probes[5]:
       - name: key
         type: text
         required: true
-        pattern: "[a-zA-Z0-9_.:][a-zA-Z0-9_.:-]*"
-        description: "The key (required)"
+        pattern: "tumult:[a-zA-Z0-9_.:-]+"
+        description: "The key; it starts with tumult: (required)"
       - name: redis_auth
         type: text
       - name: redis_db
@@ -272,8 +276,9 @@ probes[5]:
       - name: redis_host
         type: text
         target: host
+        reached_from: container
         default: "localhost"
-        pattern: "[a-zA-Z0-9._:][a-zA-Z0-9._:-]*"
+        pattern: "[a-zA-Z0-9.:][a-zA-Z0-9.:-]*"
       - name: redis_port
         type: integer
         default: "6379"
@@ -297,8 +302,8 @@ probes[5]:
       - name: key
         type: text
         required: true
-        pattern: "[a-zA-Z0-9_.:][a-zA-Z0-9_.:-]*"
-        description: "The key (required)"
+        pattern: "tumult:[a-zA-Z0-9_.:-]+"
+        description: "The key; it starts with tumult: (required)"
       - name: redis_auth
         type: text
       - name: redis_db
@@ -309,8 +314,9 @@ probes[5]:
       - name: redis_host
         type: text
         target: host
+        reached_from: container
         default: "localhost"
-        pattern: "[a-zA-Z0-9._:][a-zA-Z0-9._:-]*"
+        pattern: "[a-zA-Z0-9.:][a-zA-Z0-9.:-]*"
       - name: redis_port
         type: integer
         default: "6379"
@@ -341,8 +347,9 @@ probes[5]:
       - name: redis_host
         type: text
         target: host
+        reached_from: container
         default: "localhost"
-        pattern: "[a-zA-Z0-9._:][a-zA-Z0-9._:-]*"
+        pattern: "[a-zA-Z0-9.:][a-zA-Z0-9.:-]*"
       - name: redis_port
         type: integer
         default: "6379"

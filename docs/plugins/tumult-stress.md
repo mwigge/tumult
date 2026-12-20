@@ -40,7 +40,8 @@ ends.
 | `spawn-latency` | Milliseconds to start and end one small program (`sh -c true`): it grows when the host is under load |
 
 The probes read `/proc` on Linux, and `top`, `vm_stat` and `iostat` on
-macOS. `spawn-latency` works on both.
+macOS. `spawn-latency` is Linux only: it needs a `date` that prints
+nanoseconds, and elsewhere it fails with a message.
 
 ## Example
 
@@ -74,6 +75,45 @@ method[1]:
         timeout: 60
       timeout_s: 90.0
 ```
+
+## Example: the host stays quick under memory and IO load
+
+```toon
+method[3]:
+  - name: load-memory-and-io
+    activity_type: action
+    background: true
+    provider:
+      type: script
+      plugin: tumult-stress
+      function: combined-stress
+      arguments:
+        timeout: 30
+      timeout_s: 60.0
+  - name: memory-in-use
+    activity_type: probe
+    pause_before_s: 5.0
+    provider:
+      type: script
+      plugin: tumult-stress
+      function: memory-utilization
+    tolerance:
+      type: range
+      from: 0.0
+      to: 95.0
+  - name: a-program-still-starts-quickly
+    activity_type: probe
+    provider:
+      type: script
+      plugin: tumult-stress
+      function: spawn-latency
+    tolerance:
+      type: range
+      from: 0
+      to: 200
+```
+
+`spawn-latency` times one start of `sh -c true`; on Linux only.
 
 To load another host, run `stress-ng` there with
 [tumult-ssh](tumult-ssh.md). To load one container, use

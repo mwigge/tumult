@@ -103,4 +103,19 @@ pub(crate) enum ToolsAction {
         #[arg(long)]
         policy: Option<PathBuf>,
     },
+    /// Let a step of a service call one function of tumult-cloud
+    ///
+    /// Writes a `cloud` entry. On the daemon and MCP a step of tumult-cloud
+    /// runs with the cloud account of the service, and only a listed
+    /// function runs. Run it as the admin who owns the policy file.
+    AllowCloud {
+        /// The function as `<provider>/<function>`, such as
+        /// `aws/ec2_stop_instance`; a function that destroys needs a `!` at
+        /// the end
+        function: String,
+        /// The policy file to write; by default the one the CLI reads, else
+        /// ~/.tumult/tools.toon
+        #[arg(long)]
+        policy: Option<PathBuf>,
+    },
 }

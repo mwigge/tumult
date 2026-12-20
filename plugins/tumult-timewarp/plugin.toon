@@ -101,7 +101,7 @@ actions[7]:
     description: Rollback — remove temp cert/token state (a faketime helper exits with the command it wraps)
     programs[2]: rm,rmdir
 
-probes[3]:
+probes[4]:
   - name: entropy-available
     script: probes/entropy-available.sh
     description: Read /proc/sys/kernel/random/entropy_avail (available entropy in bits)
@@ -133,3 +133,7 @@ probes[3]:
         target: container
         pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*"
         description: "container to compare against"
+  - name: token-result
+    script: probes/token-result.sh
+    description: The result line that token-ttl wrote in the folder of this run; it runs no check again
+    programs[1]: cat

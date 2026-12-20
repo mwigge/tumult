@@ -1,8 +1,8 @@
 #!/bin/sh
 # Probe: wait until a topic exists, asking once a second
-# Outputs: true when it exists. Fails when it does not exist after
-# TUMULT_DEADLINE_S seconds, or when a query fails, with the message of
-# the tool.
+# Outputs: true when it exists. Fails when it does not exist
+# TUMULT_DEADLINE_S seconds of wall-clock time after the first question,
+# or when a query fails, with the message of the tool.
 #
 # Environment variables:
 #   TUMULT_TOPIC           - The topic (required)
@@ -21,15 +21,16 @@ validate_topic "TUMULT_TOPIC" "${TOPIC}"
 validate_integer "TUMULT_DEADLINE_S" "${DEADLINE}"
 kafka_target
 
-ASKED=0
+# The deadline is wall-clock time: a slow query counts too.
+START=$(date +%s)
 while :; do
     FOUND=$(topic_exists "${TOPIC}")
     if [ "${FOUND}" = true ]; then
         echo true
         exit 0
     fi
-    ASKED=$((ASKED + 1))
-    if [ "${ASKED}" -gt "${DEADLINE}" ]; then
+    NOW=$(date +%s)
+    if [ $((NOW - START)) -ge "${DEADLINE}" ]; then
         echo "error: topic ${TOPIC} does not exist after ${DEADLINE} seconds" >&2
         exit 1
     fi

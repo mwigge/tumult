@@ -336,8 +336,9 @@ probes[3]:
       - name: ping_host
         type: text
         target: host
+        reached_from: container
         default: "8.8.8.8"
-        pattern: "[a-zA-Z0-9._:][a-zA-Z0-9._:-]*"
+        pattern: "[a-zA-Z0-9.:][a-zA-Z0-9.:-]*"
         description: "host to ping from inside container"
   - name: container-packet-stats
     script: probes/container-packet-stats.sh

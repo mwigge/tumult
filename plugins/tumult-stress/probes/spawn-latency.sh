@@ -1,6 +1,7 @@
 #!/bin/sh
 # Probe: how long the system takes to start a shell that does nothing
-# Outputs: whole milliseconds. A loaded CPU makes it slower.
+# Outputs: whole milliseconds. A loaded CPU makes it slower. Linux only:
+# it needs the nanoseconds of GNU date, and fails with a message elsewhere.
 set -eu
 
 # The time now in nanoseconds, from a date that prints them (GNU).

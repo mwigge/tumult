@@ -51,6 +51,7 @@ impl StepFacts for Facts<'_> {
                     name: (*name).to_string(),
                     kind: kind_of(*kind),
                     default: None,
+                    inside_container: false,
                 })
                 .collect();
         }
@@ -68,6 +69,8 @@ impl StepFacts for Facts<'_> {
                     name: argument.name.clone(),
                     kind: kind_of(argument.target?),
                     default: argument.default.clone(),
+                    inside_container: argument.reached_from
+                        == Some(tumult_plugin::manifest::ReachedFrom::Container),
                 })
             })
             .collect()
@@ -85,6 +88,7 @@ fn kind_of(kind: tumult_plugin::manifest::TargetKind) -> TargetKind {
         Declared::AddressList => TargetKind::AddressList,
         Declared::Container => TargetKind::Container,
         Declared::Url => TargetKind::Url,
+        Declared::Namespace => TargetKind::Namespace,
     }
 }
 
@@ -155,7 +159,51 @@ mod tests {
             name: name.into(),
             kind,
             default: default.map(str::to_string),
+            inside_container: false,
         }
+    }
+
+    #[test]
+    fn a_host_reached_inside_the_named_container_says_so_and_one_reached_here_does_not() {
+        let ping = facts().targets("tumult-db-redis", "redis-ping");
+        let stop = facts().targets("tumult-db-postgres", "stop-primary");
+
+        assert_eq!(
+            ping[1],
+            TargetArgument {
+                inside_container: true,
+                ..target("redis_host", TargetKind::Host, Some("localhost"))
+            }
+        );
+        assert_eq!(
+            stop.iter().find(|t| t.name == "pg_host"),
+            Some(&target("pg_host", TargetKind::Host, Some("localhost")))
+        );
+    }
+
+    #[test]
+    fn the_cloud_functions_of_the_policy_are_those_of_the_plugin() {
+        let plugin = crate::native::registry()
+            .get(tumult_core::tool_policy::CLOUD_PLUGIN)
+            .expect("tumult-cloud is registered");
+        assert_eq!(
+            plugin.functions(),
+            tumult_core::tool_policy::CLOUD_FUNCTIONS
+        );
+        assert!(tumult_core::tool_policy::CLOUD_DESTROYS
+            .iter()
+            .all(|function| plugin.functions().contains(function)));
+    }
+
+    #[test]
+    fn a_kubernetes_function_names_its_namespace_and_one_of_a_node_none() {
+        assert_eq!(
+            facts().targets("tumult-kubernetes", "delete_pod"),
+            [target("namespace", TargetKind::Namespace, None)]
+        );
+        assert!(facts()
+            .targets("tumult-kubernetes", "drain_node")
+            .is_empty());
     }
 
     #[test]
@@ -167,7 +215,10 @@ mod tests {
             ping,
             [
                 target("container_id", TargetKind::Container, None),
-                target("redis_host", TargetKind::Host, Some("localhost")),
+                TargetArgument {
+                    inside_container: true,
+                    ..target("redis_host", TargetKind::Host, Some("localhost"))
+                },
             ]
         );
         assert_eq!(lookup, [target("target_host", TargetKind::Host, None)]);

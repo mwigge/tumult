@@ -758,6 +758,44 @@ fn clock_stubs(answer: &str) -> Stubs {
     stubs
 }
 
+const TOKEN_RESULT: &str = "tumult-timewarp/probes/token-result.sh";
+
+#[test]
+fn token_result_reads_what_token_ttl_wrote_in_the_folder_of_the_run() {
+    let stubs = Stubs::new();
+    let run_dir = stubs.path("run");
+    std::fs::create_dir_all(run_dir.join("timewarp")).expect("the folder of the run");
+    let run_dir = run_dir.display().to_string();
+
+    let action = stubs.run(
+        "tumult-timewarp/actions/token-ttl.sh",
+        &[("TUMULT_RUN_DIR", &run_dir)],
+    );
+    let (code, stdout, stderr) = stubs.run(TOKEN_RESULT, &[("TUMULT_RUN_DIR", &run_dir)]);
+
+    assert_eq!(action.0, 0, "{}", action.2);
+    assert_eq!(code, 0, "{stderr}");
+    assert!(
+        stdout.starts_with("REJECTED_UNDER_SKEW skew=3600 ttl=2 "),
+        "{stdout}"
+    );
+    assert_eq!(stdout.lines().count(), 1, "{stdout}");
+}
+
+#[test]
+fn token_result_fails_when_no_token_check_ran_in_the_run() {
+    let stubs = Stubs::new();
+    let run_dir = stubs.path("run");
+    std::fs::create_dir_all(&run_dir).expect("the folder of the run");
+
+    let run = stubs.run(
+        TOKEN_RESULT,
+        &[("TUMULT_RUN_DIR", &run_dir.display().to_string())],
+    );
+
+    assert_failed_with(&run, "no token-ttl result in the folder of this run");
+}
+
 #[test]
 fn clock_offset_probe_fails_with_the_message_of_docker_when_exec_fails() {
     let stubs =
@@ -1030,6 +1068,53 @@ exit 2"#,
         stderr.contains("port 5432 failed: Connection refused"),
         "{stderr}"
     );
+}
+
+#[test]
+fn postgres_kill_connections_ends_the_idle_connections_of_every_database_when_asked_for_all() {
+    let stubs = Stubs::new();
+    stubs.tool("bin/psql", "printf ' t\\n t\\n'");
+
+    let (code, stdout, stderr) = stubs.run(
+        POSTGRES_KILL_CONNECTIONS,
+        &[("TUMULT_ALL", "true"), ("TUMULT_ONLY_IDLE", "true")],
+    );
+
+    assert_eq!(code, 0, "{stderr}");
+    assert_eq!(stdout, "terminated 2 connections to every database\n");
+    assert_eq!(
+        stubs.calls(),
+        [
+            "psql -h localhost -p 5432 -U postgres -d postgres -t -c SELECT \
+          pg_terminate_backend(pid) FROM pg_stat_activity WHERE \
+          pid <> pg_backend_pid() AND state = 'idle';"
+        ]
+    );
+}
+
+#[test]
+fn postgres_kill_connections_takes_one_database_or_all_but_not_both_and_not_neither() {
+    for (env, message) in [
+        (
+            vec![("TUMULT_ALL", "true"), ("TUMULT_PG_DATABASE", "app")],
+            "TUMULT_ALL and TUMULT_PG_DATABASE do not go together",
+        ),
+        (vec![], "TUMULT_PG_DATABASE is required"),
+        (vec![("TUMULT_ALL", "yes")], "TUMULT_ALL must be one of"),
+        (
+            vec![("TUMULT_ALL", "true")],
+            "TUMULT_ALL ends idle connections only: set TUMULT_ONLY_IDLE=true",
+        ),
+    ] {
+        let stubs = Stubs::new();
+        stubs.tool("bin/psql", "echo ''");
+
+        let (code, _, stderr) = stubs.run(POSTGRES_KILL_CONNECTIONS, &env);
+
+        assert_ne!(code, 0, "{env:?}");
+        assert!(stderr.contains(message), "{env:?}: {stderr}");
+        assert!(stubs.calls().is_empty(), "{env:?}");
+    }
 }
 
 // ── tumult-db-postgres: disaster recovery ─────────────────────
@@ -1955,6 +2040,43 @@ fn ping_latency_probe_reads_the_average_round_trip_on_linux() {
 }
 
 #[test]
+fn ping_latency_probe_waits_for_an_answer_as_long_as_it_is_told_on_each_system() {
+    for (system, answer, wait) in [
+        ("Linux", LINUX_PING, "-W 2"),
+        ("Darwin", DARWIN_PING, "-W 2000"),
+    ] {
+        let stubs = stubs_on(system, "ping", answer);
+
+        let (code, _, stderr) = stubs.run(
+            PING_LATENCY,
+            &[("TUMULT_TARGET_HOST", "db"), ("TUMULT_WAIT_S", "2")],
+        );
+
+        assert_eq!(code, 0, "{system}: {stderr}");
+        assert_eq!(
+            stubs.calls(),
+            ["uname -s".to_string(), format!("ping -c 3 {wait} -q db")],
+            "{system}"
+        );
+    }
+    for wait in ["0", "61", "2s", "-1"] {
+        let stubs = stubs_on("Linux", "ping", LINUX_PING);
+
+        let (code, _, stderr) = stubs.run(
+            PING_LATENCY,
+            &[("TUMULT_TARGET_HOST", "db"), ("TUMULT_WAIT_S", wait)],
+        );
+
+        assert_ne!(code, 0, "{wait}");
+        assert!(stderr.contains("TUMULT_WAIT_S"), "{wait}: {stderr}");
+        assert!(
+            !stubs.calls().iter().any(|c| c.starts_with("ping")),
+            "{wait}"
+        );
+    }
+}
+
+#[test]
 fn ping_latency_probe_fails_with_the_message_of_ping_when_the_host_does_not_answer() {
     // Linux ping writes its summary on stdout, also for a host that is down.
     let stubs = stubs_on(
@@ -2584,13 +2706,13 @@ type Values = &'static [(&'static str, &'static str)];
 
 /// The words a Pumba action gives Pumba before the container, one line of
 /// words for each set of values.
-const PUMBA_WORDS: [(&str, Values, &str); 11] = [
+const PUMBA_WORDS: [(&str, Values, &str); 12] = [
     (
         "iptables-loss",
         &[],
-        "iptables -d 30s loss --probability 10",
+        "iptables --duration 30s loss --probability 10",
     ),
-    ("kill-container", &[], "kill -s SIGKILL"),
+    ("kill-container", &[], "kill --signal SIGKILL"),
     (
         "kill-container",
         &[
@@ -2598,39 +2720,45 @@ const PUMBA_WORDS: [(&str, Values, &str); 11] = [
             ("TUMULT_RANDOM", "true"),
             ("TUMULT_SIGNAL", "SIGTERM"),
         ],
-        "--interval 10s --random kill -s SIGTERM",
+        "--interval 10s --random kill --signal SIGTERM",
     ),
     (
         "netem-corrupt",
         &[],
-        "-d 30s netem --interface eth0 corrupt -p 5",
+        "netem --duration 30s --interface eth0 corrupt --percent 5",
+    ),
+    (
+        "netem-delay",
+        &[("TUMULT_DURATION", "8")],
+        "netem --duration 8s --interface eth0 delay --time 100 --jitter 10 --correlation 20",
     ),
     (
         "netem-duplicate",
         &[],
-        "-d 30s netem --interface eth0 duplicate -p 5 -c 0",
+        "netem --duration 30s --interface eth0 duplicate --percent 5 --correlation 0",
     ),
     (
         "netem-loss",
         &[],
-        "-d 30s netem --interface eth0 loss -p 10 -c 25",
+        "netem --duration 30s --interface eth0 loss --percent 10 --correlation 25",
     ),
     (
         "netem-loss",
         &[("TUMULT_TARGET_IP", "10.0.1.0/24")],
-        "-d 30s netem --interface eth0 --target 10.0.1.0/24 loss -p 10 -c 25",
+        "netem --duration 30s --interface eth0 --target 10.0.1.0/24 loss --percent 10 \
+         --correlation 25",
     ),
     (
         "netem-rate",
         &[],
-        "-d 30s netem --interface eth0 rate -r 100kbit",
+        "netem --duration 30s --interface eth0 rate --rate 100kbit",
     ),
-    ("pause-container", &[], "pause -d 10s"),
-    ("stop-container", &[], "stop -d 30s"),
+    ("pause-container", &[], "pause --duration 10s"),
+    ("stop-container", &[], "stop --duration 30s"),
     (
         "stop-container",
         &[("TUMULT_RESTART", "true")],
-        "-d 30s restart",
+        "stop --duration 30s --restart",
     ),
 ];
 
@@ -2642,8 +2770,225 @@ fn every_pumba_action_gives_pumba_the_same_arguments_for_values_of_their_form() 
         let argv = docker_argv_of(&stubs, action, env);
 
         let first = PUMBA_RUN.split(' ').count() + 1;
-        let expected: Vec<&str> = words.split(' ').chain(["app"]).collect();
+        let expected: Vec<&str> = words.split_whitespace().chain(["app"]).collect();
         assert_eq!(argv[first..], expected, "{action} {env:?}");
+        if let Err(why) = pumba_reads(&argv[first..]) {
+            panic!("{action} {env:?}: pumba would refuse {argv:?}: {why}");
+        }
+    }
+}
+
+/// The options of Pumba that take a value, and those that take none, of
+/// each part of its command line: the global part, each command, and each
+/// sub-command of `netem` and `iptables`. Long and short names.
+fn pumba_options(part: &str) -> (&'static [&'static str], &'static [&'static str]) {
+    match part {
+        "global" => (
+            &[
+                "--host",
+                "-H",
+                "--log-level",
+                "-l",
+                "--interval",
+                "-i",
+                "--label",
+            ],
+            &[
+                "--json",
+                "-j",
+                "--random",
+                "-r",
+                "--dry-run",
+                "--skip-error",
+            ],
+        ),
+        "kill" => (&["--signal", "-s", "--limit"], &[]),
+        "pause" => (&["--duration", "-d", "--limit"], &[]),
+        "stop" => (
+            &["--time", "-t", "--duration", "-d", "--limit"],
+            &["--restart", "-r"],
+        ),
+        "netem" => (
+            &[
+                "--duration",
+                "-d",
+                "--interface",
+                "-i",
+                "--target",
+                "-t",
+                "--tc-image",
+            ],
+            &["--pull-image"],
+        ),
+        "iptables" => (
+            &[
+                "--duration",
+                "-d",
+                "--interface",
+                "-i",
+                "--protocol",
+                "-p",
+                "--source",
+                "--destination",
+                "--src-port",
+                "--dst-port",
+                "--iptables-image",
+            ],
+            &["--pull-image"],
+        ),
+        "stress" => (
+            &["--duration", "-d", "--stress-image", "--stressors"],
+            &["--pull-image"],
+        ),
+        "delay" => (
+            &[
+                "--time",
+                "-t",
+                "--jitter",
+                "-j",
+                "--correlation",
+                "-c",
+                "--distribution",
+            ],
+            &[],
+        ),
+        "loss" | "duplicate" | "corrupt" => (
+            &[
+                "--percent",
+                "-p",
+                "--correlation",
+                "-c",
+                "--mode",
+                "--probability",
+                "--every",
+                "--packet",
+            ],
+            &[],
+        ),
+        "rate" => (
+            &[
+                "--rate",
+                "-r",
+                "--packetoverhead",
+                "--cellsize",
+                "--celloverhead",
+            ],
+            &[],
+        ),
+        _ => (&[], &[]),
+    }
+}
+
+/// Read the options of `part` from the start of `words`, as Pumba reads
+/// them: `--name value`, `--name=value` or a flag. Returns the words after
+/// them.
+fn pumba_part<'a>(part: &str, mut words: &'a [String]) -> Result<&'a [String], String> {
+    let (valued, flags) = pumba_options(part);
+    while let Some(word) = words.first() {
+        if !word.starts_with('-') {
+            break;
+        }
+        let name = word.split('=').next().unwrap_or_default();
+        let one_word =
+            flags.contains(&word.as_str()) || valued.contains(&name) && word.contains('=');
+        if one_word {
+            words = &words[1..];
+        } else if valued.contains(&name) {
+            if words.len() < 2 {
+                return Err(format!("{part}: {word} needs a value"));
+            }
+            words = &words[2..];
+        } else {
+            return Err(format!("{part}: {word} is not an option there"));
+        }
+    }
+    Ok(words)
+}
+
+/// Whether Pumba reads `argv` as it parses its command line: its global
+/// options, a command, the options of that command, for `netem` and
+/// `iptables` a sub-command and its options, then one container or more.
+fn pumba_reads(argv: &[String]) -> Result<(), String> {
+    let rest = pumba_part("global", argv)?;
+    let (command, rest) = rest.split_first().ok_or("no command")?;
+    let commands = ["kill", "pause", "stop", "netem", "iptables", "stress"];
+    if !commands.contains(&command.as_str()) {
+        return Err(format!("{command} is not a command"));
+    }
+    let mut rest = pumba_part(command, rest)?;
+    let subs: &[&str] = match command.as_str() {
+        "netem" => &["delay", "loss", "duplicate", "corrupt", "rate"],
+        "iptables" => &["loss"],
+        _ => &[],
+    };
+    if !subs.is_empty() {
+        let (sub, after) = rest.split_first().ok_or("no sub-command")?;
+        if !subs.contains(&sub.as_str()) {
+            return Err(format!("{sub} is not a sub-command of {command}"));
+        }
+        rest = pumba_part(sub, after)?;
+    }
+    if rest.is_empty() || rest.iter().any(|word| word.starts_with('-')) {
+        return Err(format!("the containers are not last: {rest:?}"));
+    }
+    Ok(())
+}
+
+#[test]
+fn the_reader_of_pumba_refuses_a_global_duration_and_an_option_after_its_place() {
+    let words = |text: &str| -> Vec<String> { text.split(' ').map(str::to_string).collect() };
+
+    assert!(pumba_reads(&words("netem --duration 8s delay --time 100 app")).is_ok());
+    for wrong in [
+        "-d 8s netem delay --time 100 app",
+        "netem delay --duration 8s --time 100 app",
+        "-d 30s restart app",
+        "netem --duration 8s app",
+        "kill",
+    ] {
+        assert!(pumba_reads(&words(wrong)).is_err(), "{wrong}");
+    }
+}
+
+#[test]
+fn every_pumba_action_runs_a_command_line_that_pumba_reads() {
+    for action in pumba_actions() {
+        let stubs = docker_stubs();
+
+        let argv = docker_argv_of(&stubs, &action, &[]);
+
+        let first = PUMBA_RUN.split(' ').count() + 1;
+        if let Err(why) = pumba_reads(&argv[first..]) {
+            panic!("{action}: pumba would refuse {argv:?}: {why}");
+        }
+    }
+}
+
+#[test]
+fn a_pumba_action_that_fails_keeps_the_error_of_pumba_cut_to_a_bound() {
+    let long = "x".repeat(9000);
+    for action in pumba_actions() {
+        let stubs = Stubs::new();
+        stubs.tool(
+            "bin/docker",
+            &format!("echo 'pumba: no such container' >&2; echo '{long}' >&2; exit 3"),
+        );
+
+        let (code, _, stderr) = stubs.run_alone(
+            &format!("tumult-pumba/actions/{action}.sh"),
+            &[
+                ("TUMULT_CONTAINER", "app"),
+                ("DOCKER_HOST", "unix:///var/run/docker.sock"),
+            ],
+        );
+
+        assert_ne!(code, 0, "{action}");
+        assert!(
+            stderr.contains("pumba: no such container"),
+            "{action}: {stderr}"
+        );
+        assert!(stderr.contains("pumba exited 3"), "{action}: {stderr}");
+        assert!(stderr.len() < 4200, "{action}: {} bytes", stderr.len());
     }
 }
 
@@ -2940,6 +3285,121 @@ const IF_NOT_ACTIONS: [(&str, &str, &str, &str); 4] = [
 ];
 
 #[test]
+fn unpause_if_not_paused_passes_for_every_state_but_paused_without_acting() {
+    for state in ["running", "exited", "created", "dead", "absent"] {
+        let stubs = Stubs::new();
+        docker_in_state(&stubs, state);
+
+        let (code, stdout, stderr) = stubs.run(
+            CONTAINER_UNPAUSE,
+            &[
+                ("TUMULT_CONTAINER_ID", "app"),
+                ("TUMULT_IF_NOT", "not-paused"),
+            ],
+        );
+
+        assert_eq!(code, 0, "{state}: {stderr}");
+        assert_eq!(stubs.calls(), [INSPECT_APP], "{state}");
+        assert!(stdout.contains("nothing to do"), "{state}: {stdout}");
+    }
+    let stubs = Stubs::new();
+    docker_in_state(&stubs, "paused");
+
+    let (code, _, stderr) = stubs.run(
+        CONTAINER_UNPAUSE,
+        &[
+            ("TUMULT_CONTAINER_ID", "app"),
+            ("TUMULT_IF_NOT", "not-paused"),
+        ],
+    );
+
+    assert_eq!(code, 0, "{stderr}");
+    assert_eq!(stubs.calls(), [INSPECT_APP, "docker unpause app"]);
+    let stubs = Stubs::new();
+    stubs.tool(
+        "bin/docker",
+        "echo 'Cannot connect to the Docker daemon' >&2; exit 1",
+    );
+
+    let run = stubs.run(
+        CONTAINER_UNPAUSE,
+        &[
+            ("TUMULT_CONTAINER_ID", "app"),
+            ("TUMULT_IF_NOT", "not-paused"),
+        ],
+    );
+
+    assert_failed_with(&run, "Cannot connect to the Docker daemon");
+}
+
+#[test]
+fn kill_if_not_running_passes_for_every_state_but_running_without_acting() {
+    for state in ["paused", "exited", "created", "restarting", "absent"] {
+        let stubs = Stubs::new();
+        docker_in_state(&stubs, state);
+
+        let (code, stdout, stderr) = stubs.run(
+            CONTAINER_KILL,
+            &[
+                ("TUMULT_CONTAINER_ID", "app"),
+                ("TUMULT_IF_NOT", "not-running"),
+            ],
+        );
+
+        assert_eq!(code, 0, "{state}: {stderr}");
+        assert_eq!(stubs.calls(), [INSPECT_APP], "{state}");
+        assert!(
+            stdout.contains("not running; nothing to do"),
+            "{state}: {stdout}"
+        );
+    }
+    let stubs = Stubs::new();
+    docker_in_state(&stubs, "running");
+
+    let (code, _, stderr) = stubs.run(
+        CONTAINER_KILL,
+        &[
+            ("TUMULT_CONTAINER_ID", "app"),
+            ("TUMULT_IF_NOT", "not-running"),
+            ("TUMULT_SIGNAL", "SIGCONT"),
+        ],
+    );
+
+    assert_eq!(code, 0, "{stderr}");
+    assert_eq!(
+        stubs.calls(),
+        [INSPECT_APP, "docker kill --signal SIGCONT app"]
+    );
+}
+
+#[test]
+fn only_unpause_takes_if_not_paused_and_only_kill_takes_if_not_running() {
+    for (script, value) in [
+        (CONTAINER_START, "not-paused"),
+        (CONTAINER_STOP, "not-paused"),
+        (CONTAINER_KILL, "not-paused"),
+        (CONTAINER_START, "not-running"),
+        (CONTAINER_STOP, "not-running"),
+        (CONTAINER_UNPAUSE, "not-running"),
+    ] {
+        let stubs = Stubs::new();
+        docker_in_state(&stubs, "running");
+
+        let (code, _, stderr) = stubs.run(
+            script,
+            &[("TUMULT_CONTAINER_ID", "app"), ("TUMULT_IF_NOT", value)],
+        );
+
+        assert_ne!(code, 0, "{script} {value}");
+        assert!(
+            stderr.contains("TUMULT_IF_NOT must be one of"),
+            "{script}: {stderr}"
+        );
+        assert!(stubs.calls().is_empty(), "{script}");
+    }
+}
+
+#[test]
 fn if_not_ok_makes_a_container_in_that_state_already_a_success_without_acting() {
     for (script, done, _, _) in IF_NOT_ACTIONS {
         let stubs = Stubs::new();
@@ -3200,6 +3660,70 @@ fn postgres_question_refuses_free_sql_a_table_out_of_place_and_another_question(
 }
 
 #[test]
+fn postgres_row_count_refuses_a_table_of_the_system_catalog() {
+    for table in [
+        "pg_authid",
+        "PG_Shadow",
+        "pg_catalog.pg_user",
+        "information_schema.tables",
+        "INFORMATION_SCHEMA.columns",
+    ] {
+        let stubs = Stubs::new();
+        let mut env = IN_CONTAINER.to_vec();
+        env.extend([("TUMULT_QUESTION", "row-count"), ("TUMULT_PG_TABLE", table)]);
+
+        let (code, _, stderr) = stubs.run(POSTGRES_QUESTION, &env);
+
+        assert_ne!(code, 0, "{table}");
+        assert!(
+            stderr.contains("names a table of the system catalog"),
+            "{table}: {stderr}"
+        );
+        assert!(stubs.calls().is_empty(), "{table}");
+    }
+}
+
+#[test]
+fn postgres_checks_its_host_and_user_itself_before_any_program_runs() {
+    for (given, value, message) in [
+        (
+            "TUMULT_PG_HOST",
+            "-oProxyCommand=x",
+            "TUMULT_PG_HOST must be a host name",
+        ),
+        (
+            "TUMULT_PG_HOST",
+            "db host",
+            "TUMULT_PG_HOST must be a host name",
+        ),
+        (
+            "TUMULT_PG_USER",
+            "-W",
+            "TUMULT_PG_USER contains invalid characters",
+        ),
+        (
+            "TUMULT_PG_USER",
+            "a;b",
+            "TUMULT_PG_USER contains invalid characters",
+        ),
+        ("TUMULT_PG_PORT", "54x", "TUMULT_PG_PORT"),
+    ] {
+        for script in [POSTGRES_READY, POSTGRES_VERSION, POSTGRES_KILL_CONNECTIONS] {
+            let stubs = Stubs::new();
+            stubs.tool("bin/psql", "echo 1");
+            stubs.tool("bin/pg_isready", "echo ok");
+
+            let (code, _, stderr) =
+                stubs.run(script, &[(given, value), ("TUMULT_PG_DATABASE", "orders")]);
+
+            assert_ne!(code, 0, "{script} {given}={value}");
+            assert!(stderr.contains(message), "{script} {given}: {stderr}");
+            assert!(stubs.calls().is_empty(), "{script} {given}");
+        }
+    }
+}
+
+#[test]
 fn postgres_in_a_container_takes_no_host_port_or_password() {
     for given in ["TUMULT_PG_HOST", "TUMULT_PG_PORT", "TUMULT_PG_PASSWORD"] {
         for script in [POSTGRES_READY, POSTGRES_VERSION, POSTGRES_KILL_CONNECTIONS] {
@@ -3319,11 +3843,15 @@ fn redis_key_functions_send_their_one_command_on_the_named_database() {
             vec![("TUMULT_KEY", "tumult:test")],
             "DEL tumult:test",
         ),
-        (REDIS_GET, vec![("TUMULT_KEY", "orders:1")], "GET orders:1"),
+        (
+            REDIS_GET,
+            vec![("TUMULT_KEY", "tumult:orders:1")],
+            "GET tumult:orders:1",
+        ),
         (
             REDIS_EXISTS,
-            vec![("TUMULT_KEY", "orders:1")],
-            "EXISTS orders:1",
+            vec![("TUMULT_KEY", "tumult:orders:1")],
+            "EXISTS tumult:orders:1",
         ),
         (REDIS_DBSIZE, vec![], "DBSIZE"),
     ] {
@@ -3351,12 +3879,15 @@ fn redis_key_functions_send_their_one_command_on_the_named_database() {
 }
 
 #[test]
-fn redis_set_and_delete_touch_only_a_key_that_starts_with_tumult() {
+fn redis_set_get_exists_and_delete_touch_only_a_key_that_starts_with_tumult() {
     for (script, key, message) in [
         (REDIS_SET, "cache:warm", "must start with tumult:"),
         (REDIS_DELETE, "session:1", "must start with tumult:"),
+        (REDIS_GET, "orders:1", "must start with tumult:"),
+        (REDIS_EXISTS, "orders:1", "must start with tumult:"),
         (REDIS_DELETE, "tumult:*", "contains invalid characters"),
-        (REDIS_GET, "-a", "contains invalid characters"),
+        (REDIS_GET, "-a", "must start with tumult:"),
+        (REDIS_GET, "tumult:a b", "contains invalid characters"),
     ] {
         let stubs = Stubs::new();
 
@@ -3492,10 +4023,24 @@ fn topic_exists_reads_the_list_of_topics_whole_names_only() {
 }
 
 #[test]
-fn wait_topic_asks_until_the_topic_is_there_and_fails_at_its_deadline() {
-    let stubs = Stubs::new();
-    let count = stubs.path("asked");
-    stubs.tool(
+fn wait_topic_asks_until_the_topic_is_there_and_fails_at_its_deadline_of_wall_clock_time() {
+    // A clock that moves 10 seconds at each reading: the deadline counts
+    // the time the queries take, not the questions.
+    let clock = |stubs: &Stubs| {
+        let read = stubs.path("clock");
+        stubs.tool(
+            "bin/date",
+            &format!(
+                "n=$(cat '{0}' 2>/dev/null || echo 0); echo $((n+1)) > '{0}'; echo $((1000 + n*10))",
+                read.display()
+            ),
+        );
+        stubs.tool("bin/sleep", "exit 0");
+    };
+    let found_stubs = Stubs::new();
+    clock(&found_stubs);
+    let count = found_stubs.path("asked");
+    found_stubs.tool(
         "bin/kafka-topics",
         &format!(
             "n=$(cat '{0}' 2>/dev/null || echo 0); n=$((n+1)); echo $n > '{0}'\n\
@@ -3503,36 +4048,42 @@ fn wait_topic_asks_until_the_topic_is_there_and_fails_at_its_deadline() {
             count.display()
         ),
     );
-    stubs.tool("bin/sleep", "exit 0");
+    let missing_stubs = Stubs::new();
+    clock(&missing_stubs);
+    missing_stubs.tool("bin/kafka-topics", "exit 0");
 
-    let found = stubs.run(KAFKA_WAIT_TOPIC, &[("TUMULT_TOPIC", "orders")]);
-    let missing = stubs.run(
+    let found = found_stubs.run(KAFKA_WAIT_TOPIC, &[("TUMULT_TOPIC", "orders")]);
+    let missing = missing_stubs.run(
         KAFKA_WAIT_TOPIC,
-        &[("TUMULT_TOPIC", "payments"), ("TUMULT_DEADLINE_S", "2")],
+        &[("TUMULT_TOPIC", "payments"), ("TUMULT_DEADLINE_S", "30")],
     );
 
     assert_eq!(found.0, 0, "{}", found.2);
     assert_eq!(found.1, "true\n");
+    assert_eq!(
+        found_stubs.calls(),
+        ["date +%s", LIST_TOPICS, "date +%s", "sleep 1", LIST_TOPICS]
+    );
     assert_ne!(missing.0, 0);
     assert!(
         missing
             .2
-            .contains("topic payments does not exist after 2 seconds"),
+            .contains("topic payments does not exist after 30 seconds"),
         "{}",
         missing.2
     );
-    let calls = stubs.calls();
     assert_eq!(
-        calls,
+        missing_stubs.calls(),
         [
+            "date +%s",
             LIST_TOPICS,
+            "date +%s",
             "sleep 1",
             LIST_TOPICS,
-            LIST_TOPICS,
+            "date +%s",
             "sleep 1",
             LIST_TOPICS,
-            "sleep 1",
-            LIST_TOPICS
+            "date +%s"
         ]
     );
 }

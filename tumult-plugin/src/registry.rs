@@ -145,6 +145,7 @@ mod tests {
             values: Vec::new(),
             description: "The service".into(),
             target: None,
+            reached_from: None,
         }];
         registry.register_script(manifest);
 

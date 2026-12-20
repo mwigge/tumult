@@ -355,6 +355,48 @@ pub fn cmd_tools_allow_target(target: &str, policy: Option<&Path>) -> Result<()>
     Ok(())
 }
 
+/// Write the `cloud` entry `function` to the policy file `policy`, else the
+/// one the CLI reads, else `~/.tumult/tools.toon`, with the rules of
+/// `allow-target`.
+///
+/// # Errors
+///
+/// Returns an error when `function` names no function of tumult-cloud, or
+/// the policy file can not be read or written as it was.
+pub fn cmd_tools_allow_cloud(function: &str, policy: Option<&Path>) -> Result<()> {
+    tumult_core::tool_policy::CloudEntry::parse(function).map_err(anyhow::Error::msg)?;
+    let path = match policy {
+        Some(path) => path.to_path_buf(),
+        None => policy_to_write()?,
+    };
+    refuse_a_file_the_cli_does_not_read(&path)?;
+    let written = update_policy_file(&path, |file| {
+        if file.cloud.iter().any(|known| known == function) {
+            return Ok(false);
+        }
+        file.cloud.push(function.to_string());
+        Ok(true)
+    })?;
+    let made = match written {
+        Written::Unchanged => {
+            crate::outln!(
+                "The tool policy {} lets a service call {function} already.",
+                path.display()
+            );
+            return Ok(());
+        }
+        Written::Changed { new_system_file } => new_system_file,
+    };
+    crate::outln!(
+        "The tool policy {} now lets a service call {function}.",
+        path.display()
+    );
+    if let Some(made) = made {
+        crate::outln!("{made}");
+    }
+    Ok(())
+}
+
 /// Add the exact entry of `step` to `file`, unless an entry names the same
 /// command already.
 fn add_entry(

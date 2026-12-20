@@ -43,9 +43,17 @@ Every function takes `container_id` (a name or an ID, required) and
 | `ok` | The step passes and says so | The step fails |
 | `ok-or-absent` | The step passes and says so | The step passes and says so |
 
+Two more values act on one state only:
+
+| `if_not` | Function | The step acts when the container is | Any other state, or not there |
+|---|---|---|---|
+| `not-paused` | `unpause-container` | paused | The step passes and says so |
+| `not-running` | `kill-container` | running | The step passes and says so |
+
 A rollback that starts a container again uses `ok`: it passes when the
 method did not stop the container. A rollback that cleans up uses
-`ok-or-absent`.
+`ok-or-absent`. A rollback that must leave no container paused uses
+`not-paused`: a container that stopped or is gone passes too.
 
 ```toon
 rollbacks[1]:

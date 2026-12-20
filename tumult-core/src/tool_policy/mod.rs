@@ -11,6 +11,7 @@
 //! plan before the first step, and the executor judges each step again
 //! when it starts.
 
+mod cloud;
 mod file;
 mod folder;
 mod http;
@@ -21,6 +22,7 @@ mod targets;
 #[cfg(test)]
 mod tests;
 
+pub use cloud::{CloudEntry, CLOUD_DESTROYS, CLOUD_FUNCTIONS, CLOUD_PLUGIN};
 #[cfg(any(test, all(feature = "test-system-policy", debug_assertions)))]
 pub use file::TEST_SYSTEM_POLICY_VARIABLE;
 pub use file::{
@@ -39,7 +41,7 @@ pub use judge::{
 };
 pub use load_script::{files_folder, LoadPlaces, ALLOW_LOAD_FOLDER, LOAD_SCRIPT_RULE};
 pub use refusal::{Place, PlanRefusal, RefusedStep, HOW_TO_ALLOW, HOW_TO_ALLOW_HOST};
-pub use targets::{TargetArgument, TargetKind, TargetPattern};
+pub use targets::{canonical_host, TargetArgument, TargetKind, TargetPattern};
 /// The target of a log event that holds a filled value: it stays in the
 /// log of the service and is never exported.
 pub use tumult_otel::logging::SERVICE_ONLY;

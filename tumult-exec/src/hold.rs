@@ -106,12 +106,16 @@ fn how_long(function: &str, args: &NativeArgs) -> Result<Duration, NativeError> 
     Ok(held)
 }
 
-/// Refuse an argument of `args` other than `taken` and the arguments of a
-/// control.
+/// Refuse an argument of `args` other than `taken`, the arguments of a
+/// control and the mark of a server value that the fill sets.
 fn only_takes(args: &NativeArgs, function: &str, taken: &str) -> Result<(), NativeError> {
     let others = args
         .keys()
-        .filter(|key| *key != taken && !tumult_core::tool_policy::is_a_control_argument(key))
+        .filter(|key| {
+            *key != taken
+                && !tumult_core::tool_policy::is_a_control_argument(key)
+                && key.as_str() != tumult_core::tool_policy::CARRIES_SERVER_VALUE
+        })
         .count();
     if others == 0 {
         return Ok(());

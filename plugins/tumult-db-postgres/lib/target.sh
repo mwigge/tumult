@@ -14,6 +14,16 @@ pg_target() {
     RUNTIME="${TUMULT_RUNTIME:-docker}"
     HOST="${TUMULT_PG_HOST:-localhost}"
     PORT="${TUMULT_PG_PORT:-5432}"
+    # The manifest checks these too; the script does not rely on it.
+    validate_host "TUMULT_PG_HOST" "${HOST}"
+    case "${USER}" in
+        ''|[!a-zA-Z0-9_]*|*[!a-zA-Z0-9_.@-]*)
+            echo "error: TUMULT_PG_USER contains invalid characters: '${USER}'" >&2
+            echo "  allowed: letters, digits, '_', '.', '@', '-' (a letter, a digit or '_' first)" >&2
+            exit 1
+            ;;
+    esac
+    validate_integer "TUMULT_PG_PORT" "${PORT}"
     if [ -z "${CONTAINER}" ]; then
         need_tool "$1"
         return 0

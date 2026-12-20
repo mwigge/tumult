@@ -407,8 +407,13 @@ fn an_ssh_entry_holds_the_user_and_the_port_and_a_step_must_match_both() {
             serde_json::json!({"host": "db-1", "user": "ops", "port": 2222, "command": "uptime"}),
             false,
         ),
+        // The SSH tool reads the digits of a port a var fills in.
         (
             serde_json::json!({"host": "db-1", "user": "ops", "port": "22", "command": "uptime"}),
+            true,
+        ),
+        (
+            serde_json::json!({"host": "db-1", "user": "ops", "port": "22 ", "command": "uptime"}),
             false,
         ),
         (
@@ -513,7 +518,11 @@ fn only_a_known_hosts_check_needs_no_flag_in_an_ssh_entry() {
 
 #[test]
 fn an_image_runs_if_it_is_a_default_of_tumult_or_listed() {
-    let policy = policy("images[1]: registry.test/stress@sha256:00\n");
+    // On the CLI: a service judges the namespace of the step first.
+    let policy = ToolPolicy {
+        seat: Seat::Cli,
+        ..policy("images[1]: registry.test/stress@sha256:00\n")
+    };
     let starting = |name: &str, default: bool| Facts {
         source: None,
         images: vec![Image {
@@ -1281,6 +1290,18 @@ fn a_bundled_tool_over_ssh_with_a_key_file_or_another_key_check_needs_an_entry_f
         ),
         (
             serde_json::json!({"key_file": "/k", "host_key_policy": "trust-on-first-use", "port": 2222}),
+            false,
+        ),
+        (
+            serde_json::json!({"key_file": "/k", "host_key_policy": "trust-on-first-use", "port": "22"}),
+            true,
+        ),
+        (
+            serde_json::json!({"key_file": "/k", "host_key_policy": "trust-on-first-use", "port": "2222"}),
+            false,
+        ),
+        (
+            serde_json::json!({"key_file": "/k", "host_key_policy": "trust-on-first-use", "port": "22x"}),
             false,
         ),
     ];

@@ -93,30 +93,25 @@ invalid argument `pumba_image`: only the operator names what this plugin starts.
 
 ## Targets a service may reach
 
-Some arguments name a target: a host, an address, a container or a URL.
-Each manifest says which kind. On the daemon and MCP, the caller does not
-own the host, so such an argument must match an entry of `targets` in the
-tool policy. A URL must match `http_hosts`, as an HTTP step does. Tumult
-judges the filled value before the run, and again when the step starts.
+Some arguments name a target: a host, an address, a container, a
+Kubernetes namespace or a URL. Each manifest says which kind. On the
+daemon and MCP, the caller does not own the host, so such an argument must
+match an entry of `targets` in the tool policy. A URL must match
+`http_hosts`, as an HTTP step does. Tumult judges the filled value before
+the run, and again when the step starts.
 
 | Kind | An example value | The entries that hold it |
 |---|---|---|
-| `host` | `demo-postgres` | `demo-postgres`, or a range for an address |
+| `host` | `demo-postgres` | `demo-postgres`, `demo-*`, or a range for an address |
 | `host_port` | `demo-kafka:9092`, or several with commas | `demo-kafka:9092`, `demo-kafka` (every port) |
 | `address` | `10.0.0.7` | `10.0.0.7`, `10.0.0.0/8` |
 | `address_list` | `10.0.0.7,10.0.0.8` | Every address must be held |
 | `container` | `demo-redis` | `demo-redis`, `demo-*` |
+| `namespace` | `shop` (Kubernetes) | `namespace:shop`, exactly |
 | `url` | `http://demo-app:8080/` | An entry of `http_hosts` |
 
-A `host` entry holds a host argument only without a port: the port of a
-step is a separate argument. An argument the step does not give is judged
-by its default, such as `localhost`. A step that names a container reaches
-its hosts and addresses from inside that container, so their defaults are
-not judged then. The default of another container still is. A container pattern of Pumba, such as `re2:^web-`, matches no
-entry: only the CLI takes it.
-
 ```toon
-targets[4]: demo-postgres, demo-redis, "demo-kafka:9092", "demo-*"
+targets[5]: demo-postgres, demo-redis, "demo-kafka:9092", "demo-*", "namespace:shop"
 http_hosts[1]: "demo-app:8080"
 ```
 
@@ -128,12 +123,70 @@ argument, not its value:
 activity 'kill-idle-connections': on a service, the argument pg_host names a target only if the targets list of the tool policy holds it. An admin adds one with: tumult tools allow-target <target>
 ```
 
+### Defaults and containers
+
+An argument the step does not give is judged by its default, such as
+`localhost`. A function whose manifest says `reached_from: container` for
+an argument connects from inside the container the step names. Then that
+argument is not judged, and the container is. The manifest states the
+default of each target argument, and a test checks it against the script.
+
+### What an entry holds
+
+- A host is written in a plain form, or the step is refused as "not a host
+  name or address" before any program runs: an IPv4 address as four
+  decimal numbers without leading zeros, an IPv6 address in its standard
+  text, and a name of letters, digits, hyphens and dots whose last label
+  has a letter. A form such as `2130706433`, `0x7f.1` or `127.1` is refused.
+- An IPv4 address mapped into IPv6, such as `::ffff:10.0.0.7`, is judged as
+  its IPv4 address.
+- A range is `/8` or longer for IPv4 and `/32` or longer for IPv6. A wider
+  range, `/0` included, is refused with its line by the file reader and by
+  `allow-target`.
+- A range or a `prefix*` entry never holds a loopback, link-local, metadata
+  or unspecified address, such as `127.0.0.1`, `169.254.169.254` or
+  `0.0.0.0`. Each one needs its exact entry. On a service the name
+  `localhost` needs its exact entry too.
+- Tumult does not resolve names. A name that resolves to a metadata
+  address is not caught on the CLI. On a service only a listed name passes.
+
 On the CLI you own the host, so any target may be named. A link-local or
 cloud metadata address, such as `169.254.169.254`, is refused on both,
 unless an entry names that exact address.
 
+### Kubernetes
+
+On a service, a step of `tumult-kubernetes` reaches the cluster and the
+context of the service itself, not one of the caller. Its namespace must be
+listed as `namespace:<name>`. There is no wildcard, so `kube-system`,
+`kube-public` and `kube-node-lease` pass only by their exact entry. A call
+with no namespace, which reaches every namespace, is refused on a service.
+The functions of a node (`cordon_node`, `uncordon_node`, `drain_node`,
+`node_status`) name no namespace. The CLI is unchanged.
+
+### Cloud functions
+
 A step of `tumult-cloud` reaches the cloud account of the service. On a
-service it runs only when the policy file says `cloud: true`.
+service each function runs only when the `cloud` list of the policy names
+it as `<provider>/<function>`, exactly. A function that destroys needs a
+`!` at the end. An admin adds one with
+`tumult tools allow-cloud <provider>/<function>`.
+
+```toon
+cloud[2]: "aws/ec2_stop_instance", "aws/ec2_terminate_instance!"
+```
+
+| Entry | What the function can do with the account of the service |
+|---|---|
+| `aws/fis_start_experiment` | Start any FIS experiment template the account can start: the template decides what it stops or deletes |
+| `aws/fis_stop_experiment` | Stop FIS experiments |
+| `aws/fis_experiment_status` | Read the status of FIS experiments |
+| `aws/ec2_stop_instance` | Stop any EC2 instance the account can stop |
+| `aws/ec2_terminate_instance!` | Terminate any EC2 instance the account can terminate. It does not come back. |
+| `azure/chaos_start` | Start any Chaos Studio experiment the account can start: the experiment decides its faults |
+| `azure/chaos_cancel` | Cancel Chaos Studio experiments |
+| `azure/chaos_status` | Read the state of Chaos Studio experiments |
+| `gcp/compute_stop_instance` | Stop any Compute Engine instance the account can stop |
 
 ## Files of a step
 

@@ -78,6 +78,7 @@
   "docs": 2
  },
  "tc through sudo (the plugin runs tc as the user of Tumult)": {
-  "examples": 3
+  "examples": 3,
+  "templates": 3
  }
 }

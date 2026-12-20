@@ -48,3 +48,13 @@ nothing_to_do() {
     esac
     return 1
 }
+
+# With if_not not-$1, succeed, and say so, when the container is in any
+# state but $1, the one state the action acts on, or is absent: the
+# action has nothing to do. Fail otherwise, so the action runs.
+# Usage: if acts_only_when "paused"; then exit 0; fi
+acts_only_when() {
+    NOW=$(container_state) || exit 1
+    [ "${NOW}" != "$1" ] || return 1
+    echo "container ${CONTAINER} is ${NOW}, not $1; nothing to do"
+}

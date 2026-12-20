@@ -128,13 +128,14 @@ fn keep_native_names(written: &Experiment, filled: &mut Experiment) -> Result<()
 /// The text that stands for a server value in [`mark_server_values`].
 const SERVER_VALUE_MARK: &str = "@@tumult-server-value@@";
 
-/// Set [`CARRIES_SERVER_VALUE`] on each HTTP step of `filled` whose step,
-/// as `written`, takes a value from a secret or from a configuration value
-/// that is not inline (of type env): the fill runs again on the written
-/// step with a mark for each such value, and the step carries one when its
-/// text then holds a mark. A value the experiment writes for the argument
-/// is removed first. When the steps of the two do not line up, or the step
-/// can not be filled again, each HTTP step carries one.
+/// Set [`CARRIES_SERVER_VALUE`] on each HTTP step and each `noop` step of
+/// `filled` whose step, as `written`, takes a value from a secret or from a
+/// configuration value that is not inline (of type env): the fill runs
+/// again on the written step with a mark for each such value, and the step
+/// carries one when its text then holds a mark. A value the experiment
+/// writes for the argument is removed first. When the steps of the two do
+/// not line up, or the step can not be filled again, each such step
+/// carries one.
 ///
 /// [`CARRIES_SERVER_VALUE`]: crate::tool_policy::CARRIES_SERVER_VALUE
 fn mark_server_values<S, S1, S2>(
@@ -178,12 +179,16 @@ fn mark_server_values<S, S1, S2>(
     let lined_up = written_steps.len() == filled_steps.len();
     for (at, provider) in filled_steps.into_iter().enumerate() {
         let Provider::Native {
-            plugin, arguments, ..
+            plugin,
+            function,
+            arguments,
         } = provider
         else {
             continue;
         };
-        if plugin != HTTP_PLUGIN {
+        // An HTTP step, and a noop step whose text a placeholder may fill.
+        let noop = plugin == "tumult-hold" && function == "noop";
+        if plugin != HTTP_PLUGIN && !noop {
             continue;
         }
         arguments.remove(CARRIES_SERVER_VALUE);
@@ -1069,6 +1074,27 @@ mod tests {
         }));
         assert!(!carries(&written_true, &[]));
         assert!(carries(&written_false, &[]));
+    }
+
+    #[test]
+    fn a_noop_whose_text_takes_a_secret_carries_a_server_value() {
+        let noop = |text: &str| {
+            with_provider(Provider::Native {
+                plugin: "tumult-hold".into(),
+                function: "noop".into(),
+                arguments: HashMap::from([("text".into(), serde_json::json!(text))]),
+            })
+        };
+        let secrets = HashMap::from([("api.key".to_string(), "k".to_string())]);
+        let marked = |exp: &Experiment| {
+            let filled = apply_template_vars(exp, &no_vars(), &no_vars(), &secrets).unwrap();
+            let Provider::Native { arguments, .. } = &filled.method[0].provider else {
+                panic!("a native step");
+            };
+            arguments.contains_key(crate::tool_policy::CARRIES_SERVER_VALUE)
+        };
+        assert!(marked(&noop("key ${secrets.api.key}")));
+        assert!(!marked(&noop("ready")));
     }
 
     #[test]

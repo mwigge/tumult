@@ -162,10 +162,11 @@ impl Bench {
 }
 
 /// The targets that the steps of these tests name: this host, the
-/// stand-in containers and the hosts of the stand-in clients. Nothing is
-/// reached: every program is a stand-in.
+/// stand-in containers, the hosts of the stand-in clients and the
+/// namespace of the Kubernetes steps. Nothing is reached: every program is
+/// a stand-in. A loopback address needs its exact entry: no range lifts it.
 pub const LOCAL_TARGETS: &str =
-    "targets[5]: localhost, \"127.0.0.0/8\", \"::1\", app, \"tumult-*\"\n";
+    "targets[6]: localhost, \"127.0.0.1\", \"::1\", app, \"tumult-*\", \"namespace:lab\"\n";
 
 /// An executor whose policy file lists only [`LOCAL_TARGETS`], so the
 /// tools Tumult provides only: the native actions and the plugins bundled

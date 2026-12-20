@@ -18,8 +18,8 @@ actions[8]:
       - name: if_not
         type: choice
         default: "fail"
-        values[3]: "fail","ok","ok-or-absent"
-        description: "ok: a container that is not running is a success; ok-or-absent: so is a missing container"
+        values[4]: "fail","ok","ok-or-absent","not-running"
+        description: "ok: a container that is not running is a success; ok-or-absent: so is a missing container; not-running: so is a container in any state but running"
       - name: runtime
         type: choice
         default: "docker"
@@ -87,8 +87,8 @@ actions[8]:
       - name: if_not
         type: choice
         default: "fail"
-        values[3]: "fail","ok","ok-or-absent"
-        description: "ok: a running container is a success; ok-or-absent: so is a missing container"
+        values[4]: "fail","ok","ok-or-absent","not-paused"
+        description: "ok: a running container is a success; ok-or-absent: so is a missing container; not-paused: so is a container in any state but paused"
       - name: runtime
         type: choice
         default: "docker"

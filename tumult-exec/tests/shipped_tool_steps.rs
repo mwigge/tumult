@@ -203,9 +203,45 @@ fn refusal(provider: &Provider) -> Option<String> {
             }
         }
     }
-    match judge(&policy, &plugins, provider) {
+    match judge(&policy, &plugins, &without_placeholders(provider)) {
         Verdict::Cleared { admin: None } => None,
         other => Some(format!("{other:?}")),
+    }
+}
+
+/// `provider` without an argument whose value still holds a `${...}`: a
+/// run judges the step after the fill, and the check of its arguments
+/// leaves such a value to the run as well.
+fn without_placeholders(provider: &Provider) -> Provider {
+    let kept = |arguments: &HashMap<String, serde_json::Value>| {
+        arguments
+            .iter()
+            .filter(|(_, value)| !value.as_str().is_some_and(|text| text.contains("${")))
+            .map(|(name, value)| (name.clone(), value.clone()))
+            .collect()
+    };
+    match provider {
+        Provider::Script {
+            plugin,
+            function,
+            arguments,
+            timeout_s,
+        } => Provider::Script {
+            plugin: plugin.clone(),
+            function: function.clone(),
+            arguments: kept(arguments),
+            timeout_s: *timeout_s,
+        },
+        Provider::Native {
+            plugin,
+            function,
+            arguments,
+        } => Provider::Native {
+            plugin: plugin.clone(),
+            function: function.clone(),
+            arguments: kept(arguments),
+        },
+        process @ Provider::Process { .. } => process.clone(),
     }
 }
 

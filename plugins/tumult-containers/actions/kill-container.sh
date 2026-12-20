@@ -5,7 +5,9 @@
 #   TUMULT_CONTAINER_ID   - Container ID or name (required)
 #   TUMULT_RUNTIME        - Container runtime: docker or podman (default: docker)
 #   TUMULT_IF_NOT         - fail (default), ok: a container that is not running is a
-#                           success, ok-or-absent: so is a missing one
+#                           success, ok-or-absent: so is a missing one,
+#                           not-running: so is a container in any state but
+#                           running, a paused one too
 #   TUMULT_SIGNAL         - Signal to send (default: KILL)
 set -eu
 
@@ -18,7 +20,7 @@ IF_NOT="${TUMULT_IF_NOT:-fail}"
 SIGNAL="${TUMULT_SIGNAL:-KILL}"
 
 validate_enum "TUMULT_RUNTIME" "${RUNTIME}" "docker podman"
-validate_enum "TUMULT_IF_NOT" "${IF_NOT}" "fail ok ok-or-absent"
+validate_enum "TUMULT_IF_NOT" "${IF_NOT}" "fail ok ok-or-absent not-running"
 
 # Container names/IDs: letters, digits, '_', '.', '-' (docker naming rules).
 case "${CONTAINER}" in
@@ -43,7 +45,11 @@ if ! command -v "${RUNTIME}" >/dev/null 2>&1; then
     exit 1
 fi
 
-if nothing_to_do "exited created dead"; then
+if [ "${IF_NOT}" = not-running ]; then
+    if acts_only_when "running"; then
+        exit 0
+    fi
+elif nothing_to_do "exited created dead"; then
     exit 0
 fi
 

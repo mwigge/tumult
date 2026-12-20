@@ -7,9 +7,9 @@ use tumult_plugin::manifest::{ArgumentType, ScriptArgument, TargetKind};
 /// The arguments that look like a target but name none that the step
 /// reaches, each with the reason.
 const NOT_TARGETS: [(&str, &str, &str); 1] = [(
-    "tumult-network",
-    "dns_redirect",
-    "an address written into the DNS answers of this host; the step does not reach it",
+    "tumult-process",
+    "name",
+    "the name of a process on the host the step runs on",
 )];
 
 /// Whether the name or the pattern of `argument` looks like a target.
@@ -23,6 +23,11 @@ fn looks_like_a_target(argument: &ScriptArgument) -> bool {
         "container",
         "bootstrap",
         "server",
+        "domain",
+        "redirect",
+        "dns",
+        "fqdn",
+        "name",
     ]
     .iter()
     .any(|word| name.contains(word))
@@ -63,7 +68,8 @@ fn every_argument_that_looks_like_a_target_declares_its_kind() {
     let missing: Vec<String> = arguments()
         .into_iter()
         .filter(|(plugin, _, argument)| {
-            looks_like_a_target(argument)
+            argument.kind == ArgumentType::Text
+                && looks_like_a_target(argument)
                 && argument.target.is_none()
                 && !NOT_TARGETS
                     .iter()
@@ -88,10 +94,10 @@ fn a_target_is_text_and_each_skipped_argument_is_still_there() {
             );
         }
     }
-    for (plugin, name, _) in NOT_TARGETS {
+    for (plugin, name, _) in NOT_TARGETS.iter().chain(NOT_HOSTS.iter()) {
         assert!(
             all.iter()
-                .any(|(owner, _, argument)| owner == plugin && argument.name == name),
+                .any(|(owner, _, argument)| owner == *plugin && argument.name == *name),
             "{plugin} {name} is gone: drop it from the list"
         );
     }
@@ -112,4 +118,158 @@ fn a_manifest_names_the_kind_of_a_target_in_words() {
         kinds,
         [Some(TargetKind::HostPort), Some(TargetKind::AddressList)]
     );
+}
+
+/// The arguments whose pattern takes a host name or an address but name
+/// no target, each with the reason.
+const NOT_HOSTS: [(&str, &str, &str); 14] = [
+    (
+        "tumult-db-mysql",
+        "mysql_database",
+        "a database of the server",
+    ),
+    ("tumult-db-mysql", "mysql_table", "a table of the server"),
+    ("tumult-db-mysql", "mysql_user", "a login of the server"),
+    (
+        "tumult-db-postgres",
+        "pg_database",
+        "a database of the server",
+    ),
+    ("tumult-db-postgres", "pg_table", "a table of the server"),
+    ("tumult-db-postgres", "pg_user", "a login of the server"),
+    ("tumult-db-redis", "value", "the text written into a key"),
+    ("tumult-kafka", "consumer_group", "a group of the brokers"),
+    (
+        "tumult-kafka",
+        "interface",
+        "a network interface of the host",
+    ),
+    ("tumult-kafka", "topic", "a topic of the brokers"),
+    (
+        "tumult-network",
+        "interface",
+        "a network interface of the host",
+    ),
+    (
+        "tumult-pumba",
+        "interface",
+        "a network interface of the container",
+    ),
+    ("tumult-process", "name", "the name of a local process"),
+    (
+        "tumult-process",
+        "pattern",
+        "a pattern of local process command lines",
+    ),
+];
+
+/// Whether the pattern of `argument` takes a name with dots or an IPv4
+/// address.
+fn takes_a_host(argument: &ScriptArgument) -> bool {
+    let Some(pattern) = argument.pattern.as_deref() else {
+        return false;
+    };
+    let whole = regex_lite::Regex::new(&format!("^(?:{pattern})$")).unwrap();
+    ["db.lab.example", "10.0.0.7"]
+        .iter()
+        .any(|sample| whole.is_match(sample))
+}
+
+#[test]
+fn every_argument_whose_pattern_takes_a_host_declares_its_kind() {
+    let missing: Vec<String> = arguments()
+        .into_iter()
+        .filter(|(plugin, _, argument)| {
+            argument.kind == ArgumentType::Text
+                && takes_a_host(argument)
+                && argument.target.is_none()
+                && !NOT_HOSTS
+                    .iter()
+                    .any(|(skip, name, _)| skip == plugin && *name == argument.name)
+        })
+        .map(|(plugin, function, argument)| format!("{plugin}::{function} {}", argument.name))
+        .collect();
+
+    assert!(missing.is_empty(), "no target kind: {missing:#?}");
+}
+
+/// The default that the scripts of the folder `plugin` give the variable
+/// `TUMULT_<NAME>` of `name`: each `${TUMULT_<NAME>:-default}` they hold.
+fn script_defaults(plugin: &str, name: &str) -> Vec<(String, String)> {
+    let variable = format!("TUMULT_{}:-", name.to_ascii_uppercase());
+    let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../plugins")
+        .join(plugin);
+    let mut found = Vec::new();
+    let mut pending = vec![folder.clone()];
+    while let Some(next) = pending.pop() {
+        for entry in std::fs::read_dir(&next).unwrap().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                pending.push(path);
+                continue;
+            }
+            if path.extension().is_none_or(|ext| ext != "sh") {
+                continue;
+            }
+            let text = std::fs::read_to_string(&path).unwrap();
+            for (at, _) in text.match_indices(&variable) {
+                let rest = &text[at + variable.len()..];
+                let default = rest.split('}').next().unwrap_or_default();
+                let script = path
+                    .strip_prefix(&folder)
+                    .unwrap_or(&path)
+                    .display()
+                    .to_string();
+                found.push((script, default.to_string()));
+            }
+        }
+    }
+    found
+}
+
+#[test]
+fn the_default_of_a_target_in_the_manifest_is_the_default_of_its_scripts() {
+    let mut differs = Vec::new();
+    for (plugin, function, argument) in arguments() {
+        if argument.target.is_none() {
+            continue;
+        }
+        let declared = argument.default.clone().unwrap_or_default();
+        for (script, default) in script_defaults(&plugin, &argument.name) {
+            // `${TUMULT_X:-}` asks whether a value was given; it is no default.
+            if !default.is_empty() && default != declared {
+                differs.push(format!(
+                    "{plugin}::{function} {}: the manifest says `{declared}`, {script} `{default}`",
+                    argument.name
+                ));
+            }
+        }
+    }
+    differs.sort();
+    differs.dedup();
+
+    assert!(differs.is_empty(), "{differs:#?}");
+}
+
+#[test]
+fn only_a_function_with_a_container_reaches_a_target_from_inside_one() {
+    for plugin in tumult_plugin::discovery::bundled().plugins {
+        let manifest = &plugin.manifest;
+        let actions = manifest.actions.iter().map(|a| (&a.name, &a.arguments));
+        let probes = manifest.probes.iter().map(|p| (&p.name, &p.arguments));
+        for (function, declared) in actions.chain(probes) {
+            let inside = declared
+                .iter()
+                .any(|argument| argument.reached_from.is_some());
+            let container = declared
+                .iter()
+                .any(|argument| argument.target == Some(TargetKind::Container));
+            assert!(
+                !inside || container,
+                "{}::{function} reaches a target from inside a container it does not name",
+                manifest.name
+            );
+        }
+    }
 }

@@ -11,6 +11,7 @@ set -eu
 
 . "$(dirname "$0")/../../lib/validate.sh"
 . "$(dirname "$0")/../../lib/json.sh"
+. "$(dirname "$0")/../lib/pumba.sh"
 
 CONTAINER="${TUMULT_CONTAINER:?error: TUMULT_CONTAINER is required}"
 DURATION="${TUMULT_DURATION:-30s}"
@@ -24,19 +25,22 @@ validate_enum "TUMULT_RESTART" "${RESTART}" "true false"
 
 # The pumba argv as discrete quoted words, never one string that splits.
 if [ "$RESTART" = "true" ]; then
-    set -- -d "${DURATION}" restart
+    set -- stop --duration "${DURATION}" --restart
 else
-    set -- stop -d "${DURATION}"
+    set -- stop --duration "${DURATION}"
 fi
 
+# The error output of Pumba is kept for the journal; its output is not.
+PUMBA_STATUS=0
 if command -v pumba >/dev/null 2>&1; then
-    pumba "$@" "${CONTAINER}" >/dev/null 2>&1
+    PUMBA_ERRORS=$(pumba "$@" "${CONTAINER}" 2>&1 >/dev/null) || PUMBA_STATUS=$?
 else
     DOCKER_SOCK="${DOCKER_HOST:-unix:///var/run/docker.sock}"
     SOCK_PATH="$(echo "$DOCKER_SOCK" | sed 's|unix://||')"
-    docker run --rm -v "${SOCK_PATH}:${SOCK_PATH}" -e "DOCKER_HOST=${DOCKER_SOCK}" \
-        "${PUMBA_IMAGE}" "$@" "${CONTAINER}" >/dev/null 2>&1
+    PUMBA_ERRORS=$(docker run --rm -v "${SOCK_PATH}:${SOCK_PATH}" -e "DOCKER_HOST=${DOCKER_SOCK}" \
+        "${PUMBA_IMAGE}" "$@" "${CONTAINER}" 2>&1 >/dev/null) || PUMBA_STATUS=$?
 fi
+pumba_result "${PUMBA_STATUS}" "${PUMBA_ERRORS}"
 
 cat <<EOF
 {"chaos.tool":"pumba","chaos.type":"container","chaos.action":"stop","chaos.container":$(json_text "${CONTAINER}"),"chaos.duration":$(json_text "${DURATION}"),"chaos.restart":${RESTART},"traceparent":$(json_text "${TRACEPARENT:-}")}

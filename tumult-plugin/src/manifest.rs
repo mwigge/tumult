@@ -63,6 +63,18 @@ pub enum TargetKind {
     Container,
     /// An `http` or `https` URL.
     Url,
+    /// A Kubernetes namespace.
+    Namespace,
+}
+
+/// Where a function reaches the target an argument names, when that is
+/// not the host the step runs on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReachedFrom {
+    /// From inside the container that the step names: the target is not
+    /// judged then, the container is.
+    Container,
 }
 
 /// One argument that an action or a probe of a script plugin takes. It
@@ -97,6 +109,10 @@ pub struct ScriptArgument {
     /// The kind of target the argument names, when it names one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target: Option<TargetKind>,
+    /// Where the function reaches that target, when not from the host the
+    /// step runs on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reached_from: Option<ReachedFrom>,
 }
 
 /// A script-based action declared in a plugin manifest.

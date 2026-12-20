@@ -332,16 +332,53 @@ fn allow_target_writes_one_entry_once_for_its_owner_only() {
 fn allow_target_refuses_what_is_not_a_target_and_writes_nothing() {
     let lab = Lab::without_admin("ok");
 
-    for bad in ["http://shop.test", "a b", "10.0.0.0/33", "*", ""] {
+    for (bad, says) in [
+        (
+            "http://shop.test",
+            "is not a host, an address, a range, a container",
+        ),
+        ("a b", "is not a host, an address, a range, a container"),
+        (
+            "10.0.0.0/33",
+            "is not a host, an address, a range, a container",
+        ),
+        ("*", "is not a host, an address, a range, a container"),
+        ("", "is not a host, an address, a range, a container"),
+        ("0.0.0.0/0", "names too many addresses"),
+        ("fd00::/16", "names too many addresses"),
+    ] {
         let output = lab.tumult(&["tools", "allow-target", bad]);
         let error = String::from_utf8_lossy(&output.stderr);
         assert!(!output.status.success(), "{bad} was taken");
-        assert!(
-            error.contains("is not a host, an address, a range or a container"),
-            "{error}"
-        );
+        assert!(error.contains(says), "{error}");
     }
     assert!(!lab.path(".tumult/tools.toon").exists());
+}
+
+#[test]
+fn allow_cloud_writes_one_function_and_refuses_what_names_none() {
+    let lab = Lab::without_admin("ok");
+
+    let added = lab.tumult(&["tools", "allow-cloud", "aws/ec2_stop_instance"]);
+    let marked = lab.tumult(&["tools", "allow-cloud", "aws/ec2_terminate_instance!"]);
+    let again = lab.tumult(&["tools", "allow-cloud", "aws/ec2_stop_instance"]);
+    let bad = lab.tumult(&["tools", "allow-cloud", "aws/*"]);
+
+    assert!(added.status.success());
+    assert!(String::from_utf8_lossy(&added.stdout)
+        .contains("now lets a service call aws/ec2_stop_instance"));
+    assert!(marked.status.success());
+    assert!(String::from_utf8_lossy(&again.stdout).contains("already"));
+    assert!(!bad.status.success());
+    assert!(String::from_utf8_lossy(&bad.stderr).contains("names no function of tumult-cloud"));
+    let file = tumult_core::tool_policy::PolicyFile::from_bytes(
+        &std::fs::read(lab.path(".tumult/tools.toon")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        file.cloud,
+        ["aws/ec2_stop_instance", "aws/ec2_terminate_instance!"]
+    );
 }
 
 #[test]

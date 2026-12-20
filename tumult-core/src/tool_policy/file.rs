@@ -162,10 +162,11 @@ pub struct PolicyFile {
     /// container. See [`super::TargetPattern`].
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub targets: Vec<String>,
-    /// Whether a service may run the steps of `tumult-cloud`, which reach
-    /// the cloud account of the service.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub cloud: bool,
+    /// The functions of `tumult-cloud` a service may call with the cloud
+    /// account of the service, each as `<provider>/<function>`, with a `!`
+    /// at the end for one that destroys. See [`super::CloudEntry`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cloud: Vec<String>,
 }
 
 /// One `process` step that the admin allows: the whole command.
@@ -299,6 +300,36 @@ pub(super) fn tool_call(
     call_with(arguments, super::judge::RUN_TOOL)
 }
 
+/// Refuse the switch `cloud: true` of a file from before the `cloud` list,
+/// with its line: a service would else stop every cloud step with no word
+/// on why.
+fn refuse_cloud_true(text: &str) -> Result<(), String> {
+    let Some(index) = text.lines().position(|line| {
+        line.split_once(':')
+            .is_some_and(|(key, value)| key.trim() == "cloud" && value.trim() == "true")
+    }) else {
+        return Ok(());
+    };
+    Err(format!(
+        "line {}: `cloud: true` is gone: the cloud list names each function of tumult-cloud \
+         a service may call, such as cloud[1]: \"aws/ec2_stop_instance\". An admin adds one \
+         with: tumult tools allow-cloud <provider>/<function>",
+        index + 1
+    ))
+}
+
+/// The whole number `value` holds, as the SSH tool reads a port: a JSON
+/// number, or a text of ASCII digits only, as a `${var}` fills it in.
+fn digits_of(value: &serde_json::Value) -> Option<u64> {
+    let Some(text) = value.as_str() else {
+        return value.as_u64();
+    };
+    if text.is_empty() || !text.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    text.parse().ok()
+}
+
 fn call_with<'a>(
     arguments: &'a std::collections::HashMap<String, serde_json::Value>,
     command: &'a str,
@@ -306,7 +337,7 @@ fn call_with<'a>(
     let text = |name: &str| arguments.get(name).and_then(serde_json::Value::as_str);
     let port = match arguments.get("port") {
         None => SSH_DEFAULT_PORT,
-        Some(port) => u16::try_from(port.as_u64()?).ok()?,
+        Some(port) => u16::try_from(digits_of(port)?).ok()?,
     };
     let key_file = match arguments.get("key_file") {
         None => None,
@@ -410,11 +441,32 @@ impl PolicyFile {
         if text.trim().is_empty() {
             return Ok(Self::default());
         }
+        refuse_cloud_true(text)?;
         let file: Self = toon_format::decode_default(text).map_err(|error| error.to_string())?;
         file.check()?;
+        file.check_targets_and_cloud(text)?;
         file.check_plugin_folders(text)?;
         file.check_load_folders()?;
         Ok(file)
+    }
+
+    /// Refuse an entry of `targets` or of `cloud` that does not parse, with
+    /// the line of `text` that holds the list.
+    fn check_targets_and_cloud(&self, text: &str) -> Result<(), String> {
+        let line_of = |list: &str| {
+            text.lines()
+                .position(|line| line.trim_start().starts_with(list))
+                .map_or(0, |index| index + 1)
+        };
+        for target in &self.targets {
+            super::TargetPattern::parse(target)
+                .map_err(|reason| format!("line {}: {reason}", line_of("targets")))?;
+        }
+        for entry in &self.cloud {
+            super::CloudEntry::parse(entry)
+                .map_err(|reason| format!("line {}: {reason}", line_of("cloud")))?;
+        }
+        Ok(())
     }
 
     /// Refuse an `allow_plugins` folder that is not absolute, with the line
@@ -487,9 +539,6 @@ impl PolicyFile {
         }
         for host in &self.http_hosts {
             super::HostPattern::parse(host)?;
-        }
-        for target in &self.targets {
-            super::TargetPattern::parse(target)?;
         }
         for plugin in &self.allow_plugins {
             let digest = &plugin.tree_sha256;

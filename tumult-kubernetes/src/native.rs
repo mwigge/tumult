@@ -5,6 +5,7 @@
 //! (in-cluster service account, `KUBECONFIG`, or `~/.kube/config`) per call.
 
 use tumult_plugin::arguments::{K8S_NETEM_IMAGE, K8S_STRESS_IMAGE};
+use tumult_plugin::manifest::TargetKind;
 use tumult_plugin::native::{
     arg_num, arg_opt_str, arg_str, NativeArgs, NativeError, NativeExecutor,
 };
@@ -40,6 +41,14 @@ const FUNCTIONS: &[&str] = &[
     "service_has_endpoints",
     "count_pods_in_phase",
 ];
+
+/// The functions of [`FUNCTIONS`] that reach the whole cluster: they
+/// name a node, not a namespace.
+const CLUSTER_WIDE: &[&str] = &["cordon_node", "uncordon_node", "drain_node", "node_status"];
+
+/// The target of every other function: its namespace. On a service the
+/// tool policy lets a step name only a listed namespace.
+const NAMESPACE_TARGET: &[(&str, TargetKind)] = &[("namespace", TargetKind::Namespace)];
 
 /// The image of an in-pod fault: the one the operator names in `variable`,
 /// else `default`. The registry refuses an `image` argument.
@@ -103,6 +112,13 @@ impl NativeExecutor for KubernetesExecutor {
 
     fn probes(&self) -> &'static [&'static str] {
         PROBES
+    }
+
+    fn targets(&self, function: &str) -> &'static [(&'static str, TargetKind)] {
+        if CLUSTER_WIDE.contains(&function) || !FUNCTIONS.contains(&function) {
+            return &[];
+        }
+        NAMESPACE_TARGET
     }
 
     #[allow(clippy::too_many_lines)] // Flat dispatch over all registered functions; one match arm per function
@@ -283,6 +299,19 @@ impl NativeExecutor for KubernetesExecutor {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn each_function_but_those_of_a_node_names_its_namespace_as_its_target() {
+        for function in FUNCTIONS {
+            let expected: &[(&str, TargetKind)] = if function.contains("node") {
+                &[]
+            } else {
+                &[("namespace", TargetKind::Namespace)]
+            };
+            assert_eq!(KubernetesExecutor.targets(function), expected, "{function}");
+        }
+        assert!(KubernetesExecutor.targets("no_such").is_empty());
+    }
 
     #[test]
     fn the_six_read_only_functions_are_probes() {

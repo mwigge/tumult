@@ -3,7 +3,7 @@
 # Outputs: the value, or an empty line when there is no such key.
 #
 # Environment variables:
-#   TUMULT_KEY            - The key (required)
+#   TUMULT_KEY            - The key; it starts with tumult: (required)
 #   TUMULT_REDIS_DB       - Database number (default: the 0 of redis-cli)
 #   TUMULT_REDIS_HOST     - Redis host (default: localhost)
 #   TUMULT_REDIS_PORT     - Redis port (default: 6379)
@@ -16,7 +16,7 @@ set -eu
 . "$(dirname "$0")/../lib/redis.sh"
 
 KEY="${TUMULT_KEY:?TUMULT_KEY is required}"
-validate_key "TUMULT_KEY" "${KEY}"
+validate_test_key "TUMULT_KEY" "${KEY}"
 
 redis_target
 redis_at GET "${KEY}"

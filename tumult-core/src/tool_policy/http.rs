@@ -479,7 +479,7 @@ pub(super) fn is_metadata(address: IpAddr) -> bool {
 /// a site-local address (`fec0::/10`). [`forms_of`] reads `::1` and `::`
 /// as the compatible forms of `0.0.0.1` and `0.0.0.0`, so an IPv6
 /// address is local here only for its site-local prefix.
-fn is_local(address: IpAddr) -> bool {
+pub(super) fn is_local(address: IpAddr) -> bool {
     match address {
         IpAddr::V4(v4) => v4.is_loopback() || v4.octets()[0] == 0,
         IpAddr::V6(v6) => (v6.segments()[0] & 0xffc0) == 0xfec0,

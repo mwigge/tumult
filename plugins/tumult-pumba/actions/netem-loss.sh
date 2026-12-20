@@ -16,6 +16,7 @@ set -eu
 
 . "$(dirname "$0")/../../lib/validate.sh"
 . "$(dirname "$0")/../../lib/json.sh"
+. "$(dirname "$0")/../lib/pumba.sh"
 
 CONTAINER="${TUMULT_CONTAINER:?error: TUMULT_CONTAINER is required}"
 LOSS_PCT="${TUMULT_LOSS_PCT:-10}"
@@ -43,22 +44,25 @@ if [ -n "${TARGET_IP}" ]; then
 fi
 
 # The pumba argv as discrete quoted words, never one string that splits.
-set -- -d "${DURATION}" netem --interface "${INTERFACE}"
+set -- netem --duration "${DURATION}" --interface "${INTERFACE}"
 
 if [ -n "$TARGET_IP" ]; then
     set -- "$@" --target "${TARGET_IP}"
 fi
 
-set -- "$@" loss -p "${LOSS_PCT}" -c "${CORRELATION}"
+set -- "$@" loss --percent "${LOSS_PCT}" --correlation "${CORRELATION}"
 
+# The error output of Pumba is kept for the journal; its output is not.
+PUMBA_STATUS=0
 if command -v pumba >/dev/null 2>&1; then
-    pumba "$@" "${CONTAINER}" >/dev/null 2>&1
+    PUMBA_ERRORS=$(pumba "$@" "${CONTAINER}" 2>&1 >/dev/null) || PUMBA_STATUS=$?
 else
     DOCKER_SOCK="${DOCKER_HOST:-unix:///var/run/docker.sock}"
     SOCK_PATH="$(echo "$DOCKER_SOCK" | sed 's|unix://||')"
-    docker run --rm -v "${SOCK_PATH}:${SOCK_PATH}" -e "DOCKER_HOST=${DOCKER_SOCK}" \
-        "${PUMBA_IMAGE}" "$@" "${CONTAINER}" >/dev/null 2>&1
+    PUMBA_ERRORS=$(docker run --rm -v "${SOCK_PATH}:${SOCK_PATH}" -e "DOCKER_HOST=${DOCKER_SOCK}" \
+        "${PUMBA_IMAGE}" "$@" "${CONTAINER}" 2>&1 >/dev/null) || PUMBA_STATUS=$?
 fi
+pumba_result "${PUMBA_STATUS}" "${PUMBA_ERRORS}"
 
 TARGET_IP_JSON="null"
 [ -n "${TARGET_IP}" ] && TARGET_IP_JSON="$(json_text "${TARGET_IP}")"

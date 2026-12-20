@@ -39,7 +39,7 @@ The network faults need Linux and root. To remove the latency, run
 | `under-replicated` | The number of under-replicated partitions, 0 when healthy | `kafka_bootstrap` |
 | `broker-count` | The number of brokers in the cluster | `kafka_bootstrap` |
 | `topic-exists` | `true` when the topic is there, else `false` | `topic` (required), `kafka_bootstrap` |
-| `wait-topic` | Waits until the topic is there, then prints `true`; fails after the deadline | `topic` (required), `deadline_s` (30, 1 to 600), `kafka_bootstrap` |
+| `wait-topic` | Waits until the topic is there, then prints `true`; fails when the deadline, in seconds of wall-clock time, has passed | `topic` (required), `deadline_s` (30, 1 to 600), `kafka_bootstrap` |
 
 | Action | What it does | Arguments |
 |---|---|---|
@@ -106,3 +106,60 @@ The probe is a script of the bundled plugin. Its argument
 `kafka_bootstrap` reaches the script as `TUMULT_KAFKA_BOOTSTRAP`. A test runs
 this probe. The
 kill goes to the broker host through [tumult-ssh](tumult-ssh.md).
+
+## Example: a topic for the test
+
+Each step runs the Kafka tool inside the broker container `kafka-1`.
+
+```toon
+title: A topic for the test is there and the cluster has its brokers
+description: Create a topic, wait for it, then read it and the brokers
+
+method[4]:
+  - name: create-the-topic
+    activity_type: action
+    provider:
+      type: script
+      plugin: tumult-kafka
+      function: create-topic
+      arguments:
+        container_id: kafka-1
+        topic: tumult-orders
+        partitions: 3
+  - name: wait-for-the-topic
+    activity_type: probe
+    provider:
+      type: script
+      plugin: tumult-kafka
+      function: wait-topic
+      arguments:
+        container_id: kafka-1
+        topic: tumult-orders
+        deadline_s: 20
+    tolerance:
+      type: exact
+      value: true
+  - name: the-topic-is-there
+    activity_type: probe
+    provider:
+      type: script
+      plugin: tumult-kafka
+      function: topic-exists
+      arguments:
+        container_id: kafka-1
+        topic: tumult-orders
+    tolerance:
+      type: exact
+      value: true
+  - name: three-brokers
+    activity_type: probe
+    provider:
+      type: script
+      plugin: tumult-kafka
+      function: broker-count
+      arguments:
+        container_id: kafka-1
+    tolerance:
+      type: exact
+      value: 3
+```

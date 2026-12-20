@@ -37,6 +37,13 @@ case "${QUESTION}" in
     row-count)
         TABLE="${TUMULT_PG_TABLE:?TUMULT_PG_TABLE is required for row-count}"
         validate_identifier "TUMULT_PG_TABLE" "${TABLE}"
+        # A name of the system catalog, in any case, as PostgreSQL folds it.
+        case "${TABLE}" in
+            [Pp][Gg]_*|*.[Pp][Gg]_*|[Ii][Nn][Ff][Oo][Rr][Mm][Aa][Tt][Ii][Oo][Nn]_[Ss][Cc][Hh][Ee][Mm][Aa].*)
+                echo "error: TUMULT_PG_TABLE names a table of the system catalog; row-count counts a table of the application" >&2
+                exit 1
+                ;;
+        esac
         QUERY="SELECT count(*) FROM ${TABLE};"
         ;;
 esac

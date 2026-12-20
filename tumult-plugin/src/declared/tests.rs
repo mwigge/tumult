@@ -14,6 +14,7 @@ fn argument(name: &str, kind: ArgumentType) -> ScriptArgument {
         values: Vec::new(),
         description: String::new(),
         target: None,
+        reached_from: None,
     }
 }
 

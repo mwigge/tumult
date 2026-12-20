@@ -91,13 +91,28 @@ pub enum Rule {
     /// An argument that names a link-local or metadata address that no
     /// `targets` entry names exactly.
     TargetMetadata { argument: String },
-    /// On a service, a step of `tumult-cloud` while the policy file does
-    /// not say `cloud: true`.
-    CloudNotAllowed,
+    /// An argument that names a host or an address that is not written in
+    /// its plain form. It names the argument, never its value.
+    TargetNotAHost { argument: String },
+    /// On a service, a step of `tumult-cloud` whose function no `cloud`
+    /// entry lists.
+    CloudNotListed { function: String },
+    /// On a service, a step of `tumult-cloud` whose function destroys and
+    /// whose `cloud` entry does not end in `!`.
+    CloudDestroys { function: String },
+    /// On a service, a step of `tumult-kubernetes` that names no namespace:
+    /// it reaches the whole cluster.
+    ClusterWide,
+    /// On a service, a `noop` step whose text carries a value of the
+    /// server.
+    NoopServerValue,
 }
 
-/// The native plugin that reaches the cloud account of the service.
-const CLOUD_PLUGIN: &str = "tumult-cloud";
+/// The native plugin that reaches the Kubernetes cluster of the service.
+const KUBERNETES_PLUGIN: &str = "tumult-kubernetes";
+
+/// The native plugin whose `noop` gives back a text.
+const HOLD_PLUGIN: &str = "tumult-hold";
 
 /// The bundled plugin whose `k6-start` step can export to an OTLP endpoint.
 const LOAD_PLUGIN: &str = "tumult-loadtest";
@@ -168,9 +183,30 @@ impl std::fmt::Display for Rule {
                 "the argument {argument} names a link-local or cloud metadata address, which a \
                  step reaches only under an exact entry of the targets list of the tool policy"
             ),
-            Self::CloudNotAllowed => f.write_str(
-                "on a service, a step of tumult-cloud runs only when the tool policy says \
-                 cloud: true",
+            Self::TargetNotAHost { argument } => write!(
+                f,
+                "the argument {argument} is not a host name or address in its plain form: four \
+                 decimal parts, an IPv6 address, or a name whose last label is no number"
+            ),
+            Self::CloudNotListed { function } => write!(
+                f,
+                "on a service, the tumult-cloud function {function} runs only under an entry \
+                 of the cloud list of the tool policy. An admin adds one with: tumult tools \
+                 allow-cloud <provider>/<function>"
+            ),
+            Self::CloudDestroys { function } => write!(
+                f,
+                "on a service, the tumult-cloud function {function} destroys what it reaches: \
+                 it runs only under a cloud entry that ends in !"
+            ),
+            Self::ClusterWide => f.write_str(
+                "on a service, a step of tumult-kubernetes names a namespace of the targets \
+                 list of the tool policy; a step of the whole cluster, such as one on a node, \
+                 does not run there",
+            ),
+            Self::NoopServerValue => f.write_str(
+                "on a service, the text of a noop step may not carry a secret or a \
+                 configuration value of type env",
             ),
         }
     }
@@ -281,8 +317,23 @@ impl ToolPolicy {
                 if names_a_placeholder(function, arguments) {
                     return Verdict::refused(Rule::NativeNameFilled);
                 }
-                if plugin == CLOUD_PLUGIN && self.seat == Seat::Service && !self.file.cloud {
-                    return Verdict::refused(Rule::CloudNotAllowed);
+                if plugin == super::CLOUD_PLUGIN {
+                    let cloud = self.judge_cloud(function);
+                    if matches!(cloud, Verdict::Refused { .. }) {
+                        return cloud;
+                    }
+                }
+                let targets_of = facts.targets(plugin, function);
+                if self.seat == Seat::Service {
+                    let names_a_namespace = targets_of
+                        .iter()
+                        .any(|target| target.kind == super::TargetKind::Namespace);
+                    if plugin == KUBERNETES_PLUGIN && !names_a_namespace {
+                        return Verdict::refused(Rule::ClusterWide);
+                    }
+                    if plugin == HOLD_PLUGIN && super::carries_server_value(arguments) {
+                        return Verdict::refused(Rule::NoopServerValue);
+                    }
                 }
                 let remote = match (plugin.as_str(), function.as_str()) {
                     (SSH_PLUGIN, SSH_FUNCTION) => self.judge_remote(arguments),
@@ -291,7 +342,7 @@ impl ToolPolicy {
                     _ => Verdict::PROVIDED,
                 };
                 let images = self.judge_images(&facts.images(plugin, function));
-                let targets = self.judge_targets(&facts.targets(plugin, function), arguments);
+                let targets = self.judge_targets(&targets_of, arguments);
                 first_refusal(first_refusal(remote, images), targets)
             }
         }
@@ -369,7 +420,8 @@ impl ToolPolicy {
     }
 
     /// A `run_tool` step: the tool is a bundled script plugin, which needs
-    /// no entry for its command. The host rules still hold: on a service,
+    /// no entry for its command, and its target arguments are judged as
+    /// those of a script step. The host rules still hold: on a service,
     /// and on the CLI for a key file of the step or a check of the host
     /// key other than the known hosts, it needs an `allow_remote` entry
     /// that names the host, the user, the port, the key file and that
@@ -385,6 +437,22 @@ impl ToolPolicy {
             tool.and_then(|tool| facts.plugin_source(tool)) == Some(PluginSource::Bundled);
         if !bundled {
             return Verdict::refused(Rule::PluginNotProvided);
+        }
+        // The arguments of the tool name its targets as on this host; the
+        // types and bounds are checked with the declarations of the tool.
+        let function = arguments
+            .get("function")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or_default();
+        let inner: std::collections::HashMap<String, serde_json::Value> = arguments
+            .get("arguments")
+            .and_then(serde_json::Value::as_object)
+            .map(|map| map.iter().map(|(k, v)| (k.clone(), v.clone())).collect())
+            .unwrap_or_default();
+        let targets =
+            self.judge_targets(&facts.targets(tool.unwrap_or_default(), function), &inner);
+        if matches!(targets, Verdict::Refused { .. }) {
+            return targets;
         }
         let Some(call) = tool_call(arguments) else {
             return Verdict::refused(Rule::RemoteNotListed);

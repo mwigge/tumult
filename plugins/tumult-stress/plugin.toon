@@ -127,5 +127,5 @@ probes[4]:
     programs[5]: awk,"iostat?",sleep,tail,uname
   - name: spawn-latency
     script: probes/spawn-latency.sh
-    description: How long the system takes to start a shell that does nothing, in milliseconds
+    description: "How long the system takes to start a shell that does nothing, in milliseconds. Linux only: it needs a date that prints nanoseconds"
     programs[2]: date,sh
