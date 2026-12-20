@@ -49,10 +49,7 @@ fn new_from_template_applies_set_overrides() {
 
     cmd_new(
         Some("cpu-stress"),
-        &[
-            "target=staging-host".to_string(),
-            "seconds=30".to_string(),
-        ],
+        &["target=staging-host".to_string(), "seconds=30".to_string()],
         Some(&out),
     )
     .unwrap();

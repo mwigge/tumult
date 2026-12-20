@@ -183,9 +183,8 @@ fn every_template_passes_validate_and_a_dry_run() {
                     let mut named: Vec<&str> = args.to_vec();
                     named.push(path);
                     let output = lab.tumult(&named);
-                    (!output.status.success()).then(|| {
-                        format!("{}: {}", template.name, fatal_error(&output.stderr))
-                    })
+                    (!output.status.success())
+                        .then(|| format!("{}: {}", template.name, fatal_error(&output.stderr)))
                 })
                 .collect::<Vec<_>>()
         })
