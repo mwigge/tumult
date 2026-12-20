@@ -574,20 +574,17 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[tokio::test]
     async fn a_signal_is_sent_with_only_the_fixed_path() {
-        use std::os::unix::fs::PermissionsExt;
         let mut env = EnvGuard::lock();
         env.set("NET_3C_OF_THE_SERVICE", "value-of-the-server");
         let dir = tempfile::tempdir().unwrap();
-        let kill = dir.path().join("kill");
-        std::fs::write(
-            &kill,
-            format!(
-                "#!/bin/sh\ntr '\\0' '\\n' < /proc/$$/environ | sed 's/=.*//' > {}/names\n",
+        let kill = tumult_test_utils::fake_bin(
+            dir.path(),
+            "kill",
+            &format!(
+                "tr '\\0' '\\n' < /proc/$$/environ | sed 's/=.*//' > {}/names",
                 dir.path().display()
             ),
-        )
-        .unwrap();
-        std::fs::set_permissions(&kill, std::fs::Permissions::from_mode(0o700)).unwrap();
+        );
 
         let status = kill_command(kill.as_os_str())
             .arg("0")

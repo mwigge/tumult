@@ -3,7 +3,6 @@
 #![cfg(target_os = "linux")]
 
 use std::collections::BTreeSet;
-use std::os::unix::fs::PermissionsExt;
 
 fn free_addr() -> std::net::SocketAddr {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind an ephemeral port");
@@ -14,16 +13,14 @@ fn free_addr() -> std::net::SocketAddr {
 async fn the_proxy_daemon_gets_only_the_variables_of_its_log() {
     let mut env = tumult_test_utils::EnvGuard::lock();
     let dir = tempfile::tempdir().unwrap();
-    let daemon = dir.path().join("proxyd");
-    std::fs::write(
-        &daemon,
-        format!(
-            "#!/bin/sh\ntr '\\0' '\\n' < /proc/$$/environ | sed 's/=.*//' > {}/names\n",
+    let daemon = tumult_test_utils::fake_bin(
+        dir.path(),
+        "proxyd",
+        &format!(
+            "tr '\\0' '\\n' < /proc/$$/environ | sed 's/=.*//' > {}/names",
             dir.path().display()
         ),
-    )
-    .unwrap();
-    std::fs::set_permissions(&daemon, std::fs::Permissions::from_mode(0o700)).unwrap();
+    );
     env.set("TUMULT_NET_PROXYD", daemon.to_str().unwrap());
     env.set("NET_3C_OF_THE_SERVICE", "value-of-the-server");
     env.set("AWS_SECRET_ACCESS_KEY", "value-of-the-server");

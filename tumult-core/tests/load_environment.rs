@@ -5,7 +5,6 @@
 #![cfg(target_os = "linux")]
 
 use std::collections::{BTreeSet, HashMap};
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 use tumult_core::runner::load_executor_for;
@@ -15,15 +14,12 @@ use tumult_test_utils::EnvGuard;
 /// A stand-in driver in `dir` that writes the names of the environment it
 /// was started with, one line per name, to `names.<n>` in `dir`, and exits.
 fn stand_in(dir: &Path, name: &str) -> PathBuf {
-    let path = dir.join(name);
-    let script = format!(
-        "#!/bin/sh\nn=$(ls {dir}/names.* 2>/dev/null | wc -l)\n\
-         tr '\\0' '\\n' < /proc/$$/environ | sed 's/=.*//' > {dir}/names.$n\n",
+    let body = format!(
+        "n=$(ls {dir}/names.* 2>/dev/null | wc -l)\n\
+         tr '\\0' '\\n' < /proc/$$/environ | sed 's/=.*//' > {dir}/names.$n",
         dir = dir.display()
     );
-    std::fs::write(&path, script).unwrap();
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).unwrap();
-    path
+    tumult_test_utils::fake_bin(dir, name, &body)
 }
 
 /// The names each start of the stand-in in `dir` saw.
