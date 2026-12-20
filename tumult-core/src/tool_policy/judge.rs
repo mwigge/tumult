@@ -104,8 +104,12 @@ impl std::fmt::Display for Rule {
             ),
             Self::StepVariableRefused => f.write_str(
                 "a step may not set PATH, a variable the loader or a shell reads first (such as \
-                 LD_PRELOAD, any LD_ or DYLD_ name, BASH_ENV, ENV, IFS or PYTHONPATH), or a \
-                 variable Tumult uses for its own secrets",
+                 LD_PRELOAD, any LD_ or DYLD_ name, BASH_ENV, ENV, IFS or PYTHONPATH), a variable \
+                 that changes how a shell, a runtime, a tool, TLS or a proxy behaves (such as \
+                 HOME, NODE_OPTIONS, KUBECONFIG, any GIT_, SSH_ or DOCKER_ name, or HTTPS_PROXY), \
+                 a K6_, OTEL_ or TUMULT name, or a variable Tumult uses for its own secrets; an \
+                 admin passes one of the others to every step with: tumult tools allow-step-env \
+                 <NAME>",
             ),
             Self::LoadToolNotProvided => f.write_str(
                 "a load runs only with a load tool that Tumult provides (k6 or oha); see the \

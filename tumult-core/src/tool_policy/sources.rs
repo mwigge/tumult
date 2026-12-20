@@ -5,7 +5,7 @@
 
 use std::path::{Component, Path};
 
-use super::file::{open_without_waiting, same_file, writable_by_others};
+use super::file::{is_a_kernel_place, same_file, writable_by_others};
 use super::ToolPolicy;
 
 /// The largest secret file a service reads, in bytes.
@@ -64,7 +64,7 @@ impl ToolPolicy {
     ///
     /// The rule that keeps it from the run.
     pub fn reads_variable(&self, name: &str) -> Result<(), SourceRule> {
-        if tumult_spawn::environment::is_a_service_variable(name) {
+        if tumult_spawn::environment::a_run_never_reads(name) {
             return Err(SourceRule::ServiceVariable);
         }
         if !self.file.env_names.iter().any(|listed| listed == name) {
@@ -122,23 +122,30 @@ fn inside(path: &Path, folder: &Path) -> bool {
 
 /// The text of the file at `path`, which as written lies in one of
 /// `folders`, under the rules of [`ToolPolicy::read_secret_file`].
+///
+/// The path is resolved once; the file is opened at the resolved path
+/// without following a link, and the checks read the open file. Its
+/// folders are judged before the open and again after it, and the file at
+/// the resolved path must still be the open file.
 fn read_in(path: &Path, folders: &[&Path]) -> Result<String, String> {
     use std::io::Read as _;
     let real = std::fs::canonicalize(path).map_err(|error| error.to_string())?;
-    let in_a_folder = folders.iter().any(|folder| {
-        std::fs::canonicalize(folder)
-            .is_ok_and(|folder| real.starts_with(&folder) && real != folder)
-    });
-    if !in_a_folder {
-        return Err("its real path is not in the secret folder".into());
+    let folder = folders
+        .iter()
+        .filter_map(|folder| std::fs::canonicalize(folder).ok())
+        .find(|folder| real.starts_with(folder) && &real != folder)
+        .ok_or("its real path is not in the secret folder")?;
+    if let Some(reason) = refused_folder(&folder) {
+        return Err(reason);
     }
+    guard_the_way(&real)?;
     if !std::fs::metadata(&real)
         .map_err(|error| error.to_string())?
         .is_file()
     {
         return Err("it is not a regular file".into());
     }
-    let file = open_without_waiting(&real).map_err(|error| error.to_string())?;
+    let file = open_no_follow(&real).map_err(|error| error.to_string())?;
     let metadata = file.metadata().map_err(|error| error.to_string())?;
     if !metadata.is_file() {
         return Err("it is not a regular file".into());
@@ -149,6 +156,10 @@ fn read_in(path: &Path, folders: &[&Path]) -> Result<String, String> {
     if !owned_by_root_or_reader(&metadata) {
         return Err("it is owned by another user than root or the user of the service".into());
     }
+    if has_more_than_one_name(&metadata) {
+        return Err("it has more than one name: a hard link can lead to it from elsewhere".into());
+    }
+    guard_the_way(&real)?;
     let now = std::fs::metadata(&real).map_err(|error| error.to_string())?;
     if !same_file(&metadata, &now) {
         return Err("the file changed while it was read".into());
@@ -161,6 +172,144 @@ fn read_in(path: &Path, folders: &[&Path]) -> Result<String, String> {
         return Err(format!("it is larger than {SECRET_FILE_CAP} bytes"));
     }
     String::from_utf8(bytes).map_err(|_| "it is not UTF-8 text".to_string())
+}
+
+/// Why `folder` may not be a secret folder, as written when an admin
+/// lists it: it is not there or not a folder, it is the root or a file
+/// system of the kernel, or a folder on the way to it belongs to another
+/// user than root or the user of the service, or another user may write
+/// it. The same guard as the folders of the policy file.
+#[must_use]
+pub fn secret_folder_refusal(folder: &Path) -> Option<String> {
+    let real = match std::fs::canonicalize(folder) {
+        Ok(real) => real,
+        Err(error) => return Some(error.to_string()),
+    };
+    match std::fs::metadata(&real) {
+        Ok(metadata) if metadata.is_dir() => {}
+        Ok(_) => return Some("it is not a folder".into()),
+        Err(error) => return Some(error.to_string()),
+    }
+    if let Some(reason) = refused_folder(&real) {
+        return Some(reason);
+    }
+    guard_the_way(&real.join("file")).err()
+}
+
+/// Why the real `folder` may not hold secret files: it is the root or in a
+/// file system of the kernel.
+fn refused_folder(folder: &Path) -> Option<String> {
+    if is_a_kernel_place(folder) || in_a_kernel_file_system(folder) {
+        return Some("the folder is the root or a file system of the kernel".into());
+    }
+    None
+}
+
+/// Judge each folder on the way to the real path `real`: it belongs to
+/// root or the user of the service, and no other user may write it.
+fn guard_the_way(real: &Path) -> Result<(), String> {
+    #[cfg(unix)]
+    {
+        use super::PolicyError;
+        super::file::guard_folders(
+            real,
+            super::file::reader_uid(),
+            super::file::Missing::Refuse,
+        )
+        .map_err(|error| match error {
+            PolicyError::FolderWritableByOthers { path } => format!(
+                "the folder {} on the way to it may be written by others than its owner",
+                path.display()
+            ),
+            PolicyError::FolderNotOwned { path } => format!(
+                "the folder {} on the way to it is owned by another user than root or the \
+                     user of the service",
+                path.display()
+            ),
+            other => other.to_string(),
+        })
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = real;
+        Ok(())
+    }
+}
+
+/// Open the file at the real path `real` to read: a link there is not
+/// followed, and the open does not wait on a FIFO nor take a terminal.
+fn open_no_follow(real: &Path) -> std::io::Result<std::fs::File> {
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::custom_flags(
+        &mut options,
+        libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_NOCTTY,
+    );
+    options.open(real)
+}
+
+/// Whether the file of `metadata` has more than one name.
+fn has_more_than_one_name(metadata: &std::fs::Metadata) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        metadata.nlink() > 1
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = metadata;
+        false
+    }
+}
+
+/// The types of the file systems of the kernel on Linux, as `statfs` gives
+/// them: proc, sysfs, devpts, cgroup, cgroup2, debugfs, securityfs,
+/// tracefs, bpf, configfs, efivarfs, pstore and mqueue.
+#[cfg(target_os = "linux")]
+const KERNEL_FILE_SYSTEMS: [i64; 13] = [
+    0x9fa0,
+    0x6265_6572,
+    0x1cd1,
+    0x0027_e0eb,
+    0x6367_7270,
+    0x6462_6720,
+    0x7363_6673,
+    0x7472_6163,
+    0xcafe_4a11,
+    0x6265_6570,
+    0xde5e_81e4,
+    0x6165_676c,
+    0x1980_0202,
+];
+
+/// Whether `folder` lies in a file system of the kernel, by the type the
+/// platform gives. Where it gives none, [`is_a_kernel_place`] decides.
+#[cfg(target_os = "linux")]
+fn in_a_kernel_file_system(folder: &Path) -> bool {
+    use std::os::unix::ffi::OsStrExt;
+    let Ok(path) = std::ffi::CString::new(folder.as_os_str().as_bytes()) else {
+        return true;
+    };
+    // SAFETY: statfs is plain old data; zero is a valid value of it.
+    let mut stat: libc::statfs = unsafe { std::mem::zeroed() };
+    // SAFETY: the path is a valid C string and `stat` a valid out pointer.
+    if unsafe { libc::statfs(path.as_ptr(), &raw mut stat) } != 0 {
+        return true;
+    }
+    #[allow(
+        clippy::useless_conversion,
+        reason = "the type of f_type differs by target"
+    )]
+    let kind = i64::from(stat.f_type);
+    KERNEL_FILE_SYSTEMS.contains(&kind)
+}
+
+/// Whether `folder` lies in a file system of the kernel: the platform gives
+/// no type, so [`is_a_kernel_place`] decides alone.
+#[cfg(not(target_os = "linux"))]
+fn in_a_kernel_file_system(_folder: &Path) -> bool {
+    false
 }
 
 /// Whether root or the user of this process owns the file of `metadata`.

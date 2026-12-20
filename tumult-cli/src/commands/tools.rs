@@ -226,22 +226,21 @@ impl NameList {
         if !tumult_core::tool_policy::is_a_variable_name(name) {
             return Some(format!("`{name}` is not the exact name of a variable"));
         }
-        if step::is_a_service_variable(name) {
-            return Some(format!(
-                "{name} is a variable of a service of Tumult: a run never reads it and a step \
-                 never gets it"
-            ));
-        }
-        if self == Self::EnvNames {
-            return None;
-        }
-        if name == "PATH" || step::is_a_loader_variable(name) {
+        let steps = self == Self::StepEnv;
+        if steps && (name == "PATH" || step::is_a_loader_variable(name)) {
             return Some(format!(
                 "{name} steers the loader, a shell or the PATH: a step never gets it"
             ));
         }
-        if step::SET_BY_TUMULT.contains(&name) || step::OPERATOR_SETTINGS.contains(&name) {
+        if steps && (step::SET_BY_TUMULT.contains(&name) || step::OPERATOR_SETTINGS.contains(&name))
+        {
             return Some(format!("{name} is set for every step by Tumult itself"));
+        }
+        if step::a_run_never_reads(name) {
+            return Some(format!(
+                "{name} is a variable of Tumult, of a service of Tumult or of the export of its \
+                 telemetry: a run never reads it and a step never gets it"
+            ));
         }
         None
     }
@@ -282,21 +281,15 @@ pub fn cmd_tools_allow_name(list: NameList, name: &str, policy: Option<&Path>) -
 ///
 /// # Errors
 ///
-/// Returns an error when the folder is not there, is not a folder, its
-/// group or others may write it, or the policy file can not be read or
-/// written as it was.
+/// Returns an error when the folder is not there, is not a folder, is the
+/// root or a file system of the kernel, a folder on the way to it belongs
+/// to another user than root or this user or another user may write it, or
+/// the policy file can not be read or written as it was.
 pub fn cmd_tools_allow_secret_folder(folder: &Path, policy: Option<&Path>) -> Result<()> {
     let folder = std::fs::canonicalize(folder)
         .with_context(|| format!("can not find the folder {}", folder.display()))?;
-    let metadata = std::fs::metadata(&folder)?;
-    if !metadata.is_dir() {
-        bail!("{} is not a folder", folder.display());
-    }
-    if mode_of(&metadata) & 0o022 != 0 {
-        bail!(
-            "{} is a folder its group or others may write: another user could put a file in it",
-            folder.display()
-        );
+    if let Some(reason) = tumult_core::tool_policy::secret_folder_refusal(&folder) {
+        bail!("{} may not be a secret folder: {reason}", folder.display());
     }
     let path = match policy {
         Some(path) => path.to_path_buf(),

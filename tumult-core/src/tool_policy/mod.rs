@@ -30,7 +30,10 @@ pub use judge::{
     PluginSource, Rule, StepFacts, Verdict,
 };
 pub use refusal::{Place, PlanRefusal, RefusedStep, HOW_TO_ALLOW};
-pub use sources::{SourceRule, HOW_TO_ALLOW_ENV, HOW_TO_ALLOW_SECRET_FOLDER, SECRET_FILE_CAP};
+pub use sources::{
+    secret_folder_refusal, SourceRule, HOW_TO_ALLOW_ENV, HOW_TO_ALLOW_SECRET_FOLDER,
+    SECRET_FILE_CAP,
+};
 /// The target of a log event that holds a filled value: it stays in the
 /// log of the service and is never exported.
 pub use tumult_otel::logging::SERVICE_ONLY;

@@ -430,3 +430,148 @@ fn a_policy_file_lists_exact_names_and_folders_from_the_root() {
     assert_eq!(file.env_names, ["ZONE"]);
     assert_eq!(file.step_env, ["DOCKER_HOST"]);
 }
+
+#[test]
+fn a_secret_file_on_a_way_another_user_may_write_is_not_read() {
+    for mode in [0o777, 0o770, 0o1777] {
+        let rule = rule_for(|_, token| {
+            std::fs::write(token, VALUE).unwrap();
+            std::fs::set_permissions(token, std::fs::Permissions::from_mode(0o600)).unwrap();
+            let folder = token.parent().unwrap();
+            std::fs::set_permissions(folder, std::fs::Permissions::from_mode(mode)).unwrap();
+        });
+        assert_eq!(rule, SourceRule::FileNotReadable, "{mode:o}");
+    }
+    let _env = EnvGuard::lock();
+    let dir = tempfile::tempdir().unwrap();
+    let open = dir.path().join("open");
+    let folder = open.join("secrets");
+    std::fs::create_dir_all(&folder).unwrap();
+    let token = folder.join("token");
+    std::fs::write(&token, VALUE).unwrap();
+    std::fs::set_permissions(&token, std::fs::Permissions::from_mode(0o600)).unwrap();
+    std::fs::set_permissions(&open, std::fs::Permissions::from_mode(0o777)).unwrap();
+    let refused = refusal(
+        &experiment(
+            &file_secret(&token),
+            "t",
+            &argument("${secrets.vault.token}"),
+        ),
+        &policy(dir.path(), &[], &[&folder]),
+    );
+    assert!(
+        matches!(
+            refused.refused[..],
+            [RefusedSource::File {
+                rule: SourceRule::FileNotReadable,
+                ..
+            }]
+        ),
+        "{refused}"
+    );
+}
+
+#[test]
+fn a_secret_file_with_a_second_name_is_not_read() {
+    let rule = rule_for(|_, token| {
+        let first = token.with_file_name("first");
+        std::fs::write(&first, VALUE).unwrap();
+        std::fs::set_permissions(&first, std::fs::Permissions::from_mode(0o600)).unwrap();
+        std::fs::hard_link(&first, token).unwrap();
+    });
+    assert_eq!(rule, SourceRule::FileNotReadable);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_secret_folder_that_is_a_file_system_of_the_kernel_is_not_read() {
+    let _env = EnvGuard::lock();
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("secrets");
+    std::os::unix::fs::symlink("/proc", &folder).unwrap();
+    let token = folder.join("self").join("environ");
+    let refused = refusal(
+        &experiment(
+            &file_secret(&token),
+            "t",
+            &argument("${secrets.vault.token}"),
+        ),
+        &policy(dir.path(), &[], &[&folder]),
+    );
+    assert!(
+        matches!(
+            refused.refused[..],
+            [RefusedSource::File {
+                rule: SourceRule::FileNotReadable,
+                ..
+            }]
+        ),
+        "{refused}"
+    );
+}
+
+#[test]
+fn a_secret_folder_is_not_the_root_or_a_file_system_of_the_kernel() {
+    for folder in [
+        "/",
+        "/proc",
+        "/proc/1",
+        "/sys",
+        "/sys/kernel",
+        "/dev",
+        "/dev/shm",
+    ] {
+        let text = format!("secret_sources[1]: \"{folder}\"\n");
+        let refused = PolicyFile::from_bytes(text.as_bytes()).unwrap_err();
+        assert!(
+            refused.contains("may not be a secret folder"),
+            "{folder}: {refused}"
+        );
+    }
+    for folder in [
+        "/run/user/1000/secrets",
+        "/etc/tumult/secrets",
+        "/procfs",
+        "/devices",
+    ] {
+        let text = format!("secret_sources[1]: \"{folder}\"\n");
+        assert!(PolicyFile::from_bytes(text.as_bytes()).is_ok(), "{folder}");
+    }
+}
+
+#[test]
+fn a_policy_file_with_a_step_env_name_a_step_may_not_get_is_refused_with_its_line() {
+    for name in [
+        "LD_PRELOAD",
+        "PATH",
+        "TUMULT_DAEMON_TOKEN",
+        "HOME",
+        "TUMULT_MCP_WORKSPACE",
+    ] {
+        let text = format!("env_names[0]:\nstep_env[2]: HTTPS_PROXY,{name}\n");
+        let refused = PolicyFile::from_bytes(text.as_bytes()).unwrap_err();
+        assert!(refused.contains(name), "{refused}");
+        assert!(refused.contains("line 2"), "{refused}");
+    }
+    let taken = PolicyFile::from_bytes(b"step_env[2]: HTTPS_PROXY,KUBECONFIG\n").unwrap();
+    assert_eq!(taken.step_env, ["HTTPS_PROXY", "KUBECONFIG"]);
+}
+
+#[test]
+fn a_service_never_reads_a_variable_of_the_tumult_families() {
+    let _env = EnvGuard::lock();
+    let dir = tempfile::tempdir().unwrap();
+    let listed = [
+        "TUMULT_MCP_WORKSPACE",
+        "KRONIKA_ORG_FILE",
+        "TUMULTD_EXECUTION_BINDINGS",
+    ];
+    let policy = policy(dir.path(), &listed, &[]);
+    for name in listed {
+        assert_eq!(
+            policy.reads_variable(name),
+            Err(SourceRule::ServiceVariable),
+            "{name}"
+        );
+    }
+}

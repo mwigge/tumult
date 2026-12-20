@@ -382,6 +382,7 @@ impl PolicyFile {
         let file: Self = toon_format::decode_default(text).map_err(|error| error.to_string())?;
         file.check()?;
         file.check_plugin_folders(text)?;
+        file.check_step_env(text)?;
         Ok(file)
     }
 
@@ -409,6 +410,25 @@ impl PolicyFile {
         Err(format!(
             "line {line}: the plugin folder {folder} is not an absolute path; allow_plugins \
              names each folder from the root"
+        ))
+    }
+
+    /// Refuse a name under `step_env` that a step never gets from the
+    /// operator, with the line of `text` that names it, so no name of the
+    /// list is left out without a word: see
+    /// [`tumult_spawn::environment::may_pass`].
+    fn check_step_env(&self, text: &str) -> Result<(), String> {
+        let Some(name) = self
+            .step_env
+            .iter()
+            .find(|name| !tumult_spawn::environment::may_pass(name))
+        else {
+            return Ok(());
+        };
+        Err(format!(
+            "line {}: a step never gets `{name}` through step_env: it is a variable of the \
+             loader, of Tumult or of one of its services, or one Tumult sets or passes by itself",
+            line_naming(text, "step_env", name)
         ))
     }
 
@@ -456,6 +476,16 @@ impl PolicyFile {
                  folder from the root"
             ));
         }
+        if let Some(folder) = self
+            .secret_sources
+            .iter()
+            .find(|folder| is_a_kernel_place(Path::new(folder)))
+        {
+            return Err(format!(
+                "{folder} may not be a secret folder: it is the root or a file system of the \
+                 kernel"
+            ));
+        }
         for name in self.env_names.iter().chain(&self.step_env) {
             if !is_a_variable_name(name) {
                 return Err(format!(
@@ -480,11 +510,47 @@ impl PolicyFile {
 /// pattern is not a name.
 #[must_use]
 pub fn is_a_variable_name(name: &str) -> bool {
-    let mut chars = name.chars();
-    chars
-        .next()
-        .is_some_and(|first| first.is_ascii_alphabetic() || first == '_')
-        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
+    tumult_spawn::environment::is_a_variable_name(name)
+}
+
+/// Whether `folder`, read as written, is the root or lies in a file system
+/// of the kernel: `/proc`, `/sys` or `/dev`. None of them is a secret
+/// folder; `/run/user` is one a user may list.
+#[must_use]
+pub(super) fn is_a_kernel_place(folder: &Path) -> bool {
+    folder == Path::new("/")
+        || ["/proc", "/sys", "/dev"]
+            .iter()
+            .any(|place| folder.starts_with(place))
+}
+
+/// The number of the first line of `text` after the line that opens the
+/// field `field` that names `name`, as a value of an inline list or as an
+/// item; 0 when no line does.
+fn line_naming(text: &str, field: &str, name: &str) -> usize {
+    let mut in_field = false;
+    for (at, line) in text.lines().enumerate() {
+        let trimmed = line.trim_start();
+        let opens = trimmed.starts_with(field) && trimmed[field.len()..].starts_with(['[', ':']);
+        if opens {
+            in_field = true;
+        } else if !line.starts_with(' ') && !line.starts_with('\t') {
+            in_field = false;
+        }
+        if !in_field {
+            continue;
+        }
+        let value = trimmed.split_once(':').map_or(trimmed, |(_, value)| value);
+        let value = if opens { value } else { trimmed };
+        let named = value
+            .trim_start_matches("- ")
+            .split(',')
+            .any(|item| item.trim().trim_matches('"') == name);
+        if named {
+            return at + 1;
+        }
+    }
+    0
 }
 
 /// The date of an `expires` value.

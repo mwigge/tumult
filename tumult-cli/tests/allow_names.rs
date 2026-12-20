@@ -58,8 +58,15 @@ fn allow_env_refuses_a_variable_of_a_service_and_a_pattern() {
 
     refused(
         &tools(&lab, &["allow-env", "TUMULT_DAEMON_TOKEN"]),
-        "a variable of a service of Tumult",
+        "a variable of Tumult, of a service of Tumult",
     );
+    for name in [
+        "TUMULT_MCP_WORKSPACE",
+        "KRONIKA_ORG_FILE",
+        "OTEL_EXPORTER_OTLP_LOGS_HEADERS",
+    ] {
+        refused(&tools(&lab, &["allow-env", name]), "a run never reads it");
+    }
     refused(
         &tools(&lab, &["allow-env", "SHOP_*"]),
         "not the exact name of a variable",
@@ -75,24 +82,31 @@ fn allow_step_env_refuses_what_steers_a_program_or_what_tumult_sets() {
         ("LD_PRELOAD", "steers the loader"),
         ("DYLD_INSERT_LIBRARIES", "steers the loader"),
         ("PATH", "steers the loader"),
-        ("TUMULT_MCP_TOKEN", "a variable of a service of Tumult"),
+        (
+            "TUMULT_MCP_TOKEN",
+            "a variable of Tumult, of a service of Tumult",
+        ),
+        ("TUMULTD_EXECUTION_BINDINGS", "a run never reads it"),
         ("HOME", "set for every step by Tumult"),
         ("TUMULT_PUMBA_IMAGE", "set for every step by Tumult"),
     ] {
         refused(&tools(&lab, &["allow-step-env", name]), said);
     }
-    for name in ["KUBECONFIG", "DOCKER_HOST"] {
+    for name in ["KUBECONFIG", "DOCKER_HOST", "HTTPS_PROXY"] {
         let listed = tools(&lab, &["allow-step-env", name]);
         assert!(listed.status.success(), "{listed:?}");
         let said = String::from_utf8_lossy(&listed.stdout);
         assert!(said.contains(&format!("{name} under step_env")), "{said}");
     }
 
-    assert_eq!(policy(&lab).step_env, ["KUBECONFIG", "DOCKER_HOST"]);
+    assert_eq!(
+        policy(&lab).step_env,
+        ["KUBECONFIG", "DOCKER_HOST", "HTTPS_PROXY"]
+    );
 }
 
 #[test]
-fn allow_secret_folder_writes_the_real_folder_and_refuses_one_others_may_write() {
+fn allow_secret_folder_writes_the_real_folder_and_refuses_one_another_user_could_reach() {
     let lab = Lab::without_admin("up");
     let folder = lab.path("secrets");
     std::fs::create_dir(&folder).unwrap();
@@ -106,11 +120,27 @@ fn allow_secret_folder_writes_the_real_folder_and_refuses_one_others_may_write()
 
     refused(
         &tools(&lab, &["allow-secret-folder", &text("open")]),
-        "others may write",
+        "may be written by others",
     );
     refused(
         &tools(&lab, &["allow-secret-folder", &text("a-file")]),
         "is not a folder",
+    );
+    for kernel in ["/", "/proc", "/sys", "/dev"] {
+        refused(
+            &tools(&lab, &["allow-secret-folder", kernel]),
+            "the root or a file system of the kernel",
+        );
+    }
+    let below_open = open.join("secrets");
+    std::fs::create_dir(&below_open).unwrap();
+    std::fs::set_permissions(&below_open, std::fs::Permissions::from_mode(0o700)).unwrap();
+    refused(
+        &tools(
+            &lab,
+            &["allow-secret-folder", &below_open.display().to_string()],
+        ),
+        "on the way to it may be written by others",
     );
     let listed = tools(&lab, &["allow-secret-folder", &text("link")]);
 
