@@ -608,3 +608,21 @@ async fn the_files_beside_a_store_are_not_written_in_a_folder_of_load_scripts() 
         assert!(!served.loads.join("evil.js").exists(), "{beside}");
     }
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_store_is_not_made_at_or_above_a_folder_of_load_scripts() {
+    let tmp = tempfile::tempdir().unwrap();
+    let _env = private_home(tmp.path());
+    let served = served(tmp.path());
+
+    // The files beside such a store lie outside the folder: the store
+    // itself is judged.
+    for store in ["examples/k6", "examples"] {
+        assert_refused(
+            &served,
+            "tumult_coverage",
+            serde_json::json!({"store_path": store}),
+        )
+        .await;
+    }
+}
