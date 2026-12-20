@@ -210,8 +210,10 @@ fn a_bundled_tool_over_ssh_is_checked_against_its_declarations_before_the_run() 
         )),
         "{error}"
     );
+    let no_vars: HashMap<String, String> = HashMap::new();
     assert!(refuse_steps_that_cannot_run(
         &with_step(tool(serde_json::json!({"pid": "${PID}"}))),
+        &no_vars,
         &DiscoveryReport::default()
     )
     .is_ok());
@@ -224,7 +226,12 @@ fn a_bundled_tool_over_ssh_is_checked_against_its_declarations_before_the_run() 
             ("command".to_string(), serde_json::json!("uptime")),
         ]),
     };
-    assert!(refuse_steps_that_cannot_run(&with_step(command), &DiscoveryReport::default()).is_ok());
+    assert!(refuse_steps_that_cannot_run(
+        &with_step(command),
+        &no_vars,
+        &DiscoveryReport::default()
+    )
+    .is_ok());
 }
 
 #[test]
