@@ -1,7 +1,8 @@
 //! The steps of the shipped experiments that run a tool Tumult provides:
-//! the judge clears each of them with no policy file on the CLI, and the
-//! policy files of the demo stack and the labs stack list exactly the hosts
-//! that their `tumult-http` steps call.
+//! the judge clears each of them with no policy file on the CLI, the check
+//! before a run takes the arguments of each `tumult-http` and `tumult-hold`
+//! step, and the policy files of the demo stack and the labs stack list
+//! exactly the hosts that their `tumult-http` steps call.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
@@ -9,6 +10,7 @@ use std::path::{Path, PathBuf};
 use tumult_core::engine::parse_experiment;
 use tumult_core::tool_policy::{PolicyFile, Seat, ToolPolicy, Verdict, HTTP_PLUGIN};
 use tumult_core::types::{Experiment, Provider};
+use tumult_exec::check::tool_argument_fault;
 use tumult_exec::policy::{judge, plugins_of};
 use tumult_exec::HOLD_PLUGIN;
 
@@ -142,8 +144,9 @@ fn steps(experiment: &Experiment) -> Vec<(String, Provider)> {
     activities.chain(controls).collect()
 }
 
-/// Why the judge or the plugins refuse `provider` with no policy file on
-/// the CLI, or `None` when it may run. A process step is not judged here:
+/// Why the judge, the plugins or the check of the arguments of a tool
+/// refuse `provider` with no policy file on the CLI, or `None` when it may
+/// run. A process step is not judged here:
 /// the count of `scripts/check-process-steps.py` holds those.
 fn refusal(provider: &Provider) -> Option<String> {
     let policy = ToolPolicy::without_file().on_seat(Seat::Cli);
@@ -164,7 +167,9 @@ fn refusal(provider: &Provider) -> Option<String> {
             }
         }
         Provider::Native {
-            plugin, function, ..
+            plugin,
+            function,
+            arguments,
         } => {
             let known = match plugin.as_str() {
                 HTTP_PLUGIN => ["check", "send", "wait_until"].contains(&function.as_str()),
@@ -173,6 +178,9 @@ fn refusal(provider: &Provider) -> Option<String> {
             };
             if !known {
                 return Some(format!("{plugin} has no function {function}"));
+            }
+            if let Some(fault) = tool_argument_fault(plugin, function, arguments) {
+                return Some(fault);
             }
         }
     }

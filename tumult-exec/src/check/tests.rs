@@ -364,7 +364,10 @@ fn every_step_that_cannot_run_is_named_with_where_it_is() {
 fn a_file_of_process_steps_only_needs_no_plugin() {
     let experiment = with_step(process());
 
-    assert!(refuse_steps_that_cannot_run(&experiment, &DiscoveryReport::default()).is_ok());
+    let no_vars: HashMap<String, String> = HashMap::new();
+    assert!(
+        refuse_steps_that_cannot_run(&experiment, &no_vars, &DiscoveryReport::default()).is_ok()
+    );
 }
 
 // ── The rules of the arguments ────────────────────────────────
@@ -374,8 +377,18 @@ fn a_file_of_process_steps_only_needs_no_plugin() {
 /// before the method. The folder for files is in a temporary home.
 fn refusal_of_a_shipped_plugin(
     head: &str,
+    step: (&str, &str, &str),
+    arguments: &str,
+) -> Option<String> {
+    refusal_with_vars(head, step, arguments, &[])
+}
+
+/// [`refusal_of_a_shipped_plugin`] with the template values `vars`.
+fn refusal_with_vars(
+    head: &str,
     (kind, plugin, function): (&str, &str, &str),
     arguments: &str,
+    vars: &[(&str, &str)],
 ) -> Option<String> {
     let mut env = tumult_test_utils::EnvGuard::lock();
     let home = tempfile::tempdir().unwrap();
@@ -386,9 +399,12 @@ fn refusal_of_a_shipped_plugin(
          arguments:\n        {arguments}\n"
     );
     let experiment = tumult_core::engine::parse_experiment(&toon).unwrap();
-    let no_vars: HashMap<String, String> = HashMap::new();
+    let vars: HashMap<String, String> = vars
+        .iter()
+        .map(|(name, value)| ((*name).to_string(), (*value).to_string()))
+        .collect();
     let scripts = bundled();
-    let checked = check_experiment(&experiment, &no_vars, &scripts);
+    let checked = check_experiment(&experiment, &vars, &scripts);
     assert!(!home.path().join(".tumult").exists(), "a check only reads");
     checked.err().map(|error| error.to_string())
 }
@@ -447,6 +463,93 @@ fn a_configuration_value_does_not_bring_back_a_setting_of_the_operator() {
     assert_eq!(own_name, None);
     let error = filled.unwrap();
     assert!(error.contains("invalid argument `k6_binary`"), "{error}");
+}
+
+// ── The arguments of tumult-http and tumult-hold ──────────────
+
+const HOLD: (&str, &str, &str) = ("native", "tumult-hold", "hold");
+const HTTP_CHECK: (&str, &str, &str) = ("native", "tumult-http", "check");
+const HTTP_WAIT: (&str, &str, &str) = ("native", "tumult-http", "wait_until");
+
+#[test]
+fn a_hold_longer_than_its_limit_is_refused_before_the_first_step() {
+    let refused = refusal_of_a_shipped_plugin("", HOLD, "seconds: 7200");
+
+    assert_eq!(
+        refused.unwrap(),
+        cannot_run(
+            "tumult-hold::hold: invalid argument `seconds`: expected a number more than 0 and \
+             at most 3600"
+        )
+    );
+}
+
+#[test]
+fn an_argument_the_tool_does_not_take_is_named_before_the_first_step() {
+    let refused = refusal_of_a_shipped_plugin(
+        "",
+        HTTP_CHECK,
+        "url: \"http://shop:5000/\"\n        timeout: 3",
+    );
+
+    let error = refused.unwrap();
+    assert!(
+        error.starts_with(&cannot_run(
+            "tumult-http::check: argument `timeout` is not one that check takes"
+        )),
+        "{error}"
+    );
+    assert!(error.contains("timeout_s"), "the names it takes: {error}");
+}
+
+#[test]
+fn a_required_argument_that_is_missing_is_named_before_the_first_step() {
+    let refused = refusal_of_a_shipped_plugin("", HTTP_CHECK, "timeout_s: 3");
+
+    assert_eq!(
+        refused.unwrap(),
+        cannot_run("tumult-http::check: argument `url` is required")
+    );
+}
+
+#[test]
+fn a_value_of_the_wrong_type_or_outside_its_limits_is_refused_before_the_first_step() {
+    let url = "url: \"http://shop:5000/\"\n        ";
+    let wrong_type = refusal_of_a_shipped_plugin("", HTTP_CHECK, &format!("{url}timeout_s: soon"));
+    let too_long = refusal_of_a_shipped_plugin("", HTTP_WAIT, &format!("{url}deadline_s: 901"));
+    let bad_status =
+        refusal_of_a_shipped_plugin("", HTTP_CHECK, &format!("{url}expect_status: \"7xx\""));
+    let fine = refusal_of_a_shipped_plugin("", HTTP_WAIT, &format!("{url}deadline_s: 900"));
+
+    for (error, argument) in [
+        (wrong_type, "timeout_s"),
+        (too_long, "deadline_s"),
+        (bad_status, "expect_status"),
+    ] {
+        let error = error.unwrap();
+        let named = format!("invalid argument `{argument}`");
+        assert!(error.contains(&named), "{argument}: {error}");
+    }
+    assert_eq!(fine, None);
+}
+
+#[test]
+fn a_placeholder_is_judged_after_the_fill() {
+    let short = refusal_with_vars("", HOLD, "seconds: \"${hold_s}\"", &[("hold_s", "30")]);
+    let long = refusal_with_vars("", HOLD, "seconds: \"${hold_s}\"", &[("hold_s", "7200")]);
+    let head = "configuration:\n  health:\n    type: inline\n    value: \"http://shop:5000/\"\n";
+    let config_url = refusal_of_a_shipped_plugin(head, HTTP_CHECK, "url: \"${config.health}\"");
+
+    assert_eq!(short, None);
+    assert!(
+        long.as_deref()
+            .is_some_and(|error| error.contains("invalid argument `seconds`")),
+        "{long:?}"
+    );
+    assert_eq!(
+        config_url, None,
+        "a value only the run fills is judged then"
+    );
 }
 
 // ── The tool policy on the whole plan ─────────────────────────
