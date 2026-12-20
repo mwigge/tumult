@@ -58,6 +58,11 @@ MOVED = (
     "sleep or hold",
     "bundled script by its path",
     "container control",
+    "lab control call with a secret (a secret goes only to a listed host,"
+    " and lab tests run the shop on loopback at random ports)",
+    "lab step whose output a lesson checks",
+    "lab step whose output a guard reads",
+    "lab step that puts a path after a lab value",
 )
 
 # Steps that stay process steps, each group with why: (group, file
@@ -66,7 +71,13 @@ KEPT = [
     (
         "lab step that writes lab evidence",
         r"^chaos-lab/",
-        r"helper\}, \"?(steady|during|recovery|inject|reset)\b",
+        r"helper\}, \"?(steady|during|recovery)\b",
+    ),
+    (
+        "tests of the process provider (recorded runs, and tests that start"
+        " a process step under their own allow_steps entry)",
+        r"^(tumult-test-utils/recorded/|web/live-tests/)",
+        r"",
     ),
     (
         "lab control call with a secret (a secret goes only to a listed host,"
