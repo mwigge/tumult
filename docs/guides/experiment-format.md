@@ -40,9 +40,11 @@ steady_state_hypothesis:
     - name: redis-ping
       activity_type: probe
       provider:
-        type: process
-        path: sh
-        arguments[2]: "-c", "docker exec docker-redis-1 redis-cli ping"
+        type: script
+        plugin: tumult-db-redis
+        function: redis-ping
+        arguments:
+          container_id: docker-redis-1
         timeout_s: 5.0
       tolerance:
         type: regex
@@ -70,9 +72,11 @@ method[3]:
   - name: verify-recovered
     activity_type: probe
     provider:
-      type: process
-      path: sh
-      arguments[2]: "-c", "docker exec docker-redis-1 redis-cli ping"
+      type: script
+      plugin: tumult-db-redis
+      function: redis-ping
+      arguments:
+        container_id: docker-redis-1
       timeout_s: 5.0
     tolerance:
       type: regex
@@ -82,9 +86,12 @@ rollbacks[1]:
   - name: ensure-unpaused
     activity_type: action
     provider:
-      type: process
-      path: sh
-      arguments[2]: "-c", "docker unpause docker-redis-1 2>/dev/null || true"
+      type: script
+      plugin: tumult-containers
+      function: unpause-container
+      arguments:
+        container_id: docker-redis-1
+        if_not: ok-or-absent
       timeout_s: 10.0
 ```
 
@@ -240,9 +247,11 @@ method[1]:
   - name: restart-cache
     activity_type: action
     provider:
-      type: process
-      path: docker
-      arguments[2]: "restart", "checkout-cache-1"
+      type: script
+      plugin: tumult-containers
+      function: restart-container
+      arguments:
+        container_id: checkout-cache-1
 ```
 
 Events, in order: `before_experiment`, `before_hypothesis`,

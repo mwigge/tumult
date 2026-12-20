@@ -48,9 +48,11 @@ steady_state_hypothesis:
     - name: answers
       activity_type: probe
       provider:
-        type: process
-        path: sh
-        arguments[2]: "-c", "echo ok"
+        type: native
+        plugin: tumult-hold
+        function: noop
+        arguments:
+          text: ok
       tolerance:
         type: regex
         pattern: "ok"
