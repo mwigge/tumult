@@ -65,6 +65,15 @@ COPY labs/engine/tour/ /app/tour/
 COPY labs/engine/labs_app.py /app/labs_app.py
 # The lab table: which labs the shell hosts, at which path, and their resets.
 COPY labs/labs.json /app/labs.json
+# The tool policy of the labs (docker/policies/labs.toon) as the system
+# policy, owned by root as Tumult wants of a policy file. The labs run
+# tumult on the CLI, where a plain request needs no entry; the list says
+# which hosts the lessons call, so a run on a service takes them too.
+# shop:5000: baseline, fault, regression, saturation, slo, soak, tail of
+#   the performance lab; budget-heavy, budget-small, gameday-fallback,
+#   gameday-payday, payday-failover, slow-third-party, timeout-and-fallback
+#   of the resilience lab
+COPY docker/policies/labs.toon /etc/tumult/tools.toon
 
 USER 10001:10001
 EXPOSE 8000

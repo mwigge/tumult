@@ -289,6 +289,16 @@ services:
       # the hosts of a proxy in TUMULT_MCP_ALLOWED_HOSTS of .env.
       TUMULT_MCP_ALLOWED_HOSTS: tumult-mcp,${TUMULT_MCP_ALLOWED_HOSTS:-}
       DEMO_EXPERIMENTS_DIR: /demo/experiments
+      # The tool policy of the demo (docker/policies/demo.toon, in the image
+      # by docker/Dockerfile.tumult-mcp). On the server a tumult-http step
+      # goes only to a host the policy lists. The hosts, and the experiments
+      # of demo/experiments that call them:
+      # demo-app:8080: demo-agentic, demo-agentic-trajectory, demo-guard-halt,
+      #   demo-net, demo-process, demo-stress, demo-timewarp-clock,
+      #   demo-topo-recommended
+      # demo-app:9999: demo-topo-blind, whose guard calls a port nothing serves
+      # 127.0.0.1:18080: demo-net, through the proxy it starts
+      TUMULT_TOOL_POLICY: /etc/tumult/policies/demo.toon
       OTEL_EXPORTER_OTLP_ENDPOINT: http://tumult-collector:4317
       OTEL_SERVICE_NAME: tumult-mcp
       TUMULT_OTEL_ENABLED: "true"

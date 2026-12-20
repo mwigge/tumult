@@ -1,0 +1,403 @@
+//! The steps of the shipped experiments that run a tool Tumult provides:
+//! the judge clears each of them with no policy file on the CLI, and the
+//! policy files of the demo stack and the labs stack list exactly the hosts
+//! that their `tumult-http` steps call.
+
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::path::{Path, PathBuf};
+
+use tumult_core::engine::parse_experiment;
+use tumult_core::tool_policy::{PolicyFile, Seat, ToolPolicy, Verdict, HTTP_PLUGIN};
+use tumult_core::types::{Experiment, Provider};
+use tumult_exec::policy::{judge, plugins_of};
+use tumult_exec::HOLD_PLUGIN;
+
+/// The folders of shipped experiment files, relative to the workspace.
+const EXPERIMENT_DIRS: &[&str] = &[
+    "examples",
+    "demo/experiments",
+    "demo/kronika/experiments",
+    "gamedays",
+    "scripts/proof/rip-phase2",
+    "scripts/proof/rip-phase4",
+    "scripts/docs-shots/experiments",
+    "chaos-lab/agent/experiments",
+    "dr-lab/drlab/experiments",
+    "perf-lab/perflab/experiments",
+    "resilience-lab/reslab/experiments",
+];
+
+/// The experiments that the demo stack runs on tumult-mcp, a service: the
+/// Tour and the agent run them there.
+const DEMO_DIRS: &[&str] = &["demo/experiments"];
+
+/// The experiments of the labs stack.
+const LAB_DIRS: &[&str] = &[
+    "chaos-lab/agent/experiments",
+    "dr-lab/drlab/experiments",
+    "perf-lab/perflab/experiments",
+    "resilience-lab/reslab/experiments",
+];
+
+const DEMO_POLICY: &str = "docker/policies/demo.toon";
+const LAB_POLICY: &str = "docker/policies/labs.toon";
+
+/// The files that put each policy file in place, with a comment line for
+/// each host that names the experiments that call it.
+const DEMO_WIRING: &str = "docker/docker-compose.demo.yml";
+const LAB_WIRING: &str = "labs/engine/Dockerfile";
+
+/// The values a lab fills in before Tumult reads the file, as the labs
+/// stack sets them, and the values the docs screenshots give.
+const VALUES: &[(&str, &str)] = &[
+    ("shop", "http://shop:5000"),
+    ("checkout", "http://shop:5000/checkout"),
+    ("orders", "http://dr-orders:8080"),
+    ("payment", "http://chaos-target:5000"),
+    ("port", "8080"),
+    ("hold_s", "30"),
+];
+
+fn workspace_root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("the crate sits in the workspace root")
+        .to_path_buf()
+}
+
+fn read(relative: &str) -> String {
+    let path = workspace_root().join(relative);
+    std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {relative}: {e}"))
+}
+
+fn experiment_files(dirs: &[&str]) -> Vec<String> {
+    let mut files = Vec::new();
+    for dir in dirs {
+        let entries = std::fs::read_dir(workspace_root().join(dir))
+            .unwrap_or_else(|e| panic!("read {dir}: {e}"));
+        for entry in entries {
+            let name = entry.expect("a directory entry").file_name();
+            let name = name.to_string_lossy();
+            let gameday = name.ends_with(".gameday.toon") || name.ends_with(".journal.toon");
+            if name.ends_with(".toon") && !gameday {
+                files.push(format!("{dir}/{name}"));
+            }
+        }
+    }
+    files.sort();
+    files
+}
+
+/// `text` with each `${name}` of [`VALUES`] filled in and any other plain
+/// `${name}` filled with a path, as a lab fills a value before Tumult reads
+/// the file. A namespaced `${config.x}` or `${secrets.x.y}` is left to
+/// Tumult.
+fn filled(text: &str) -> String {
+    let values: HashMap<&str, &str> = VALUES.iter().copied().collect();
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find("${") {
+        out.push_str(&rest[..at]);
+        let after = &rest[at + 2..];
+        let Some(end) = after.find('}') else {
+            out.push_str(&rest[at..]);
+            return out;
+        };
+        let name = &after[..end];
+        let plain = name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+        match values.get(name) {
+            Some(value) => out.push_str(value),
+            None if plain => out.push_str(&format!("/lab/{name}")),
+            None => out.push_str(&rest[at..at + 3 + end]),
+        }
+        rest = &after[end + 1..];
+    }
+    out.push_str(rest);
+    out
+}
+
+fn load(file: &str) -> Experiment {
+    parse_experiment(&filled(&read(file))).unwrap_or_else(|e| panic!("{file}: {e}"))
+}
+
+/// Every step of `experiment` with its name: the hypothesis, the guards,
+/// the controls, the method and the rollbacks.
+fn steps(experiment: &Experiment) -> Vec<(String, Provider)> {
+    let hypothesis = experiment
+        .steady_state_hypothesis
+        .iter()
+        .flat_map(|hypothesis| hypothesis.probes.iter());
+    let activities = hypothesis
+        .chain(experiment.guards.iter().map(|guard| &guard.probe))
+        .chain(experiment.method.iter())
+        .chain(experiment.rollbacks.iter())
+        .map(|step| (step.name.clone(), step.provider.clone()));
+    let controls = experiment
+        .controls
+        .iter()
+        .map(|control| (control.name.clone(), control.provider.clone()));
+    activities.chain(controls).collect()
+}
+
+/// Why the judge or the plugins refuse `provider` with no policy file on
+/// the CLI, or `None` when it may run. A process step is not judged here:
+/// the count of `scripts/check-process-steps.py` holds those.
+fn refusal(provider: &Provider) -> Option<String> {
+    let policy = ToolPolicy::without_file().on_seat(Seat::Cli);
+    let plugins = plugins_of(&policy);
+    match provider {
+        Provider::Process { .. } => return None,
+        Provider::Script {
+            plugin, function, ..
+        } => {
+            let Some(found) = plugins.find(plugin) else {
+                return Some(format!("{plugin} is not a bundled plugin"));
+            };
+            let manifest = &found.manifest;
+            let known = manifest.actions.iter().any(|a| &a.name == function)
+                || manifest.probes.iter().any(|p| &p.name == function);
+            if !known {
+                return Some(format!("{plugin} has no function {function}"));
+            }
+        }
+        Provider::Native {
+            plugin, function, ..
+        } => {
+            let known = match plugin.as_str() {
+                HTTP_PLUGIN => ["check", "send", "wait_until"].contains(&function.as_str()),
+                HOLD_PLUGIN => function == "hold",
+                _ => true,
+            };
+            if !known {
+                return Some(format!("{plugin} has no function {function}"));
+            }
+        }
+    }
+    match judge(&policy, &plugins, provider) {
+        Verdict::Cleared { admin: None } => None,
+        other => Some(format!("{other:?}")),
+    }
+}
+
+/// A step of the kinds the process steps moved to: `tumult-http`,
+/// `tumult-hold` and a script plugin. Another native tool, such as
+/// `tumult-ssh`, needs an entry of its own and is judged elsewhere.
+fn is_moved_kind(provider: &Provider) -> bool {
+    match provider {
+        Provider::Native { plugin, .. } => plugin == HTTP_PLUGIN || plugin == HOLD_PLUGIN,
+        Provider::Script { .. } => true,
+        Provider::Process { .. } => false,
+    }
+}
+
+#[test]
+fn the_judge_clears_every_tool_step_of_a_shipped_experiment_with_no_policy_file_on_the_cli() {
+    let mut refused = Vec::new();
+    let mut judged = 0;
+    for file in experiment_files(EXPERIMENT_DIRS) {
+        for (name, provider) in steps(&load(&file)) {
+            if !is_moved_kind(&provider) {
+                continue;
+            }
+            judged += 1;
+            if let Some(why) = refusal(&provider) {
+                refused.push(format!("{file} {name}: {why}"));
+            }
+        }
+    }
+    assert!(judged > 100, "only {judged} steps were judged");
+    assert!(refused.is_empty(), "{}", refused.join("\n"));
+}
+
+#[test]
+fn the_judge_clears_every_tool_step_of_a_template_filled_with_its_defaults() {
+    let mut refused = Vec::new();
+    for template in tumult_authoring::all_templates() {
+        let experiment = template
+            .instantiate(&HashMap::<String, String>::new())
+            .unwrap_or_else(|e| panic!("{}: {e}", template.name));
+        for (name, provider) in steps(&experiment) {
+            if !is_moved_kind(&provider) {
+                continue;
+            }
+            if let Some(why) = refusal(&provider) {
+                refused.push(format!("{} {name}: {why}", template.name));
+            }
+        }
+    }
+    assert!(refused.is_empty(), "{}", refused.join("\n"));
+}
+
+fn markdown_files(dir: &Path, out: &mut Vec<PathBuf>) {
+    let entries = std::fs::read_dir(dir).unwrap_or_else(|e| panic!("read {}: {e}", dir.display()));
+    for entry in entries {
+        let path = entry.expect("a directory entry").path();
+        if path.is_dir() {
+            markdown_files(&path, out);
+        } else if path.extension().is_some_and(|ext| ext == "md") {
+            out.push(path);
+        }
+    }
+}
+
+/// The `toon` blocks of a page that parse as an experiment.
+fn doc_experiments(page: &str) -> Vec<Experiment> {
+    let mut found = Vec::new();
+    let mut block: Option<String> = None;
+    for line in page.lines() {
+        match (&mut block, line.trim_start()) {
+            (None, "```toon") => block = Some(String::new()),
+            (Some(text), "```") => {
+                if let Ok(experiment) = parse_experiment(&filled(text)) {
+                    found.push(experiment);
+                }
+                block = None;
+            }
+            (Some(text), _) => {
+                text.push_str(line);
+                text.push('\n');
+            }
+            (None, _) => {}
+        }
+    }
+    found
+}
+
+/// The docs show a plugin of the reader's own in places; only the steps
+/// of Tumult's own tools and bundled plugins are judged.
+fn is_own_tool(provider: &Provider) -> bool {
+    let policy = ToolPolicy::without_file().on_seat(Seat::Cli);
+    match provider {
+        Provider::Native { plugin, .. } => plugin == HTTP_PLUGIN || plugin == HOLD_PLUGIN,
+        Provider::Script { plugin, .. } => plugins_of(&policy).find(plugin).is_some(),
+        Provider::Process { .. } => false,
+    }
+}
+
+#[test]
+fn the_judge_clears_every_step_of_tumults_own_tools_in_the_docs() {
+    let mut pages = Vec::new();
+    markdown_files(&workspace_root().join("docs"), &mut pages);
+    pages.sort();
+    let mut refused = Vec::new();
+    let mut judged = 0;
+    for page in pages {
+        let text = std::fs::read_to_string(&page).expect("a page");
+        for experiment in doc_experiments(&text) {
+            for (name, provider) in steps(&experiment) {
+                if !is_own_tool(&provider) {
+                    continue;
+                }
+                judged += 1;
+                if let Some(why) = refusal(&provider) {
+                    refused.push(format!("{} {name}: {why}", page.display()));
+                }
+            }
+        }
+    }
+    assert!(judged > 10, "only {judged} steps were judged");
+    assert!(refused.is_empty(), "{}", refused.join("\n"));
+}
+
+/// The `host:port` that each `tumult-http` step of the files of `dirs`
+/// calls, with the experiments that call it.
+fn called_hosts(dirs: &[&str]) -> BTreeMap<String, BTreeSet<String>> {
+    let mut hosts: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for file in experiment_files(dirs) {
+        let stem = Path::new(&file)
+            .file_stem()
+            .and_then(|stem| stem.to_str())
+            .expect("a file name")
+            .to_string();
+        for (_, provider) in steps(&load(&file)) {
+            let Provider::Native {
+                plugin, arguments, ..
+            } = provider
+            else {
+                continue;
+            };
+            if plugin != HTTP_PLUGIN {
+                continue;
+            }
+            let url = arguments["url"].as_str().expect("a url");
+            let url = url::Url::parse(url).unwrap_or_else(|e| panic!("{file}: {url}: {e}"));
+            let host = format!(
+                "{}:{}",
+                url.host_str().expect("a host"),
+                url.port_or_known_default().expect("a port")
+            );
+            hosts.entry(host).or_default().insert(stem.clone());
+        }
+    }
+    hosts
+}
+
+fn listed_hosts(policy: &str) -> BTreeSet<String> {
+    let file = PolicyFile::from_bytes(read(policy).as_bytes())
+        .unwrap_or_else(|e| panic!("{policy}: {e}"));
+    file.http_hosts.into_iter().collect()
+}
+
+/// The comments of `wiring` that say which experiments need a host: each
+/// run of comment lines, from a line that names a host to the next one.
+fn reasons(wiring: &str) -> Vec<String> {
+    let mut found: Vec<String> = Vec::new();
+    let mut open = false;
+    for line in read(wiring).lines().map(str::trim) {
+        let Some(comment) = line.strip_prefix('#') else {
+            open = false;
+            continue;
+        };
+        let names_a_host = comment.trim_start().split(' ').next().is_some_and(|word| {
+            word.ends_with(':') && word.trim_end_matches(':').contains(':')
+        });
+        match found.last_mut() {
+            Some(last) if open && !names_a_host => last.push_str(comment),
+            _ => found.push(comment.to_string()),
+        }
+        open = true;
+    }
+    found
+}
+
+fn assert_policy_matches(dirs: &[&str], policy: &str, wiring: &str) {
+    let called = called_hosts(dirs);
+    let listed = listed_hosts(policy);
+    let calls: BTreeSet<String> = called.keys().cloned().collect();
+    assert_eq!(
+        listed, calls,
+        "{policy} must list exactly the hosts the tumult-http steps call: {called:?}"
+    );
+    let reasons = reasons(wiring);
+    for (host, experiments) in &called {
+        let named = reasons.iter().any(|line| {
+            line.trim_start().starts_with(&format!("{host}:"))
+                && experiments.iter().all(|name| line.contains(name.as_str()))
+        });
+        assert!(
+            named,
+            "{wiring} needs a comment `# {host}: {}`",
+            experiments.iter().cloned().collect::<Vec<_>>().join(", ")
+        );
+    }
+    let policy_named = read(wiring).contains(policy.trim_start_matches("docker/"));
+    assert!(policy_named, "{wiring} does not put {policy} in place");
+}
+
+#[test]
+fn the_demo_policy_lists_exactly_the_hosts_the_demo_experiments_call() {
+    assert_policy_matches(DEMO_DIRS, DEMO_POLICY, DEMO_WIRING);
+}
+
+#[test]
+fn the_labs_policy_lists_exactly_the_hosts_the_lab_experiments_call() {
+    assert_policy_matches(LAB_DIRS, LAB_POLICY, LAB_WIRING);
+}
+
+#[test]
+fn a_lab_value_is_filled_and_a_namespaced_placeholder_is_left() {
+    assert_eq!(
+        filled("url: ${shop}/health ${config.x} ${helper} ${"),
+        "url: http://shop:5000/health ${config.x} /lab/helper ${"
+    );
+}
