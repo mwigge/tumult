@@ -228,12 +228,16 @@ async fn the_gameday_filter_of_the_run_list_keeps_the_scope_rule() {
 #[tokio::test]
 async fn preview_redacts_resolved_secrets() {
     let folder = tempfile::tempdir().unwrap();
-    let policy = tumult_test_utils::tool_policy_listing(folder.path(), &[], &[folder.path()], &[]);
+    // The secret folder is apart from the folder of the policy file.
+    let secrets = folder.path().join("secrets");
+    std::fs::create_dir(&secrets).unwrap();
+    let policy =
+        tumult_test_utils::tool_policy_listing(folder.path(), &[], &[secrets.as_path()], &[]);
     let sources: tumult_ingest::runs::ServerSources =
         std::sync::Arc::new(move || Ok(std::sync::Arc::clone(&policy)));
     let srv = spawn_server_reading(sources.clone()).await;
     let token = add_scoped_token(&srv, "preview-op", "operator", &[]).await;
-    let secret = tempfile::NamedTempFile::new_in(folder.path()).unwrap();
+    let secret = tempfile::NamedTempFile::new_in(&secrets).unwrap();
     std::fs::write(secret.path(), "synthetic-preview-secret-123").unwrap();
     let toon = format!("title: secret preview\nsecrets:\n  demo:\n    token:\n      type: file\n      path: {}\nmethod[1]:\n  - name: preview\n    activity_type: probe\n    provider:\n      type: process\n      path: echo\n      arguments[1]: \"${{secrets.demo.token}}\"\n", secret.path().display());
     let (status, registered) = post_auth(
