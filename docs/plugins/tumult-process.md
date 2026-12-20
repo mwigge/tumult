@@ -15,8 +15,8 @@ or `pattern`. When you give more than one, the first in this list wins:
 ```mermaid
 flowchart LR
     accTitle: How tumult-process finds the process
-    accDescr: The script uses pid when it is set. Otherwise it uses name, a match on the process name. Otherwise it uses pattern, a match on the whole command line.
-    pid[pid: one process ID] -->|not set| name[name: a match on the process name]
+    accDescr: The script uses pid when it is set. Otherwise it uses name, the whole process name. Otherwise it uses pattern, a match on the whole command line.
+    pid[pid: one process ID] -->|not set| name[name: the whole process name]
     name -->|not set| pattern[pattern: a match on the command line]
 ```
 
@@ -27,10 +27,14 @@ flowchart LR
   Tumult started. Tumult starts each script itself, so the script knows
   the pid of Tumult as the pid of its own parent. Over
   [tumult-ssh](tumult-ssh.md) the parent is the shell of the SSH session.
-- `pattern` holds at least 6 characters: letters, digits, spaces and
-  `_ . / : = @ -`, with 3 letters or digits in a row.
-- A `pattern` that matches more than one process is refused. Give `count`
-  to signal up to that many.
+- `name` is the whole name of the process, as `pgrep -x` matches it. A
+  `.` in it is a dot. On Linux a process name holds at most 15
+  characters.
+- `pattern` holds at least 6 characters other than `.`: letters, digits,
+  spaces and `_ . / : = @ -`, with 3 letters or digits in a row. In a
+  pattern a `.` stands for any character.
+- A `name` or a `pattern` that matches more than one process is refused.
+  Give `count`, from 1 to 16, to signal up to that many.
 
 What is not stopped: an experiment that may kill processes can stop any
 process of the user that runs Tumult, by its name. That includes the
