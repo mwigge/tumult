@@ -115,12 +115,13 @@ fn a_run_never_reads_a_variable_of_tumult_or_of_its_telemetry_export() {
         "KRONIKA_ORG_FILE",
         "TUMULT_MCP_WORKSPACE",
         "TUMULT_CRITICALITY_FILE",
-        "TUMULT_ANYTHING",
-        "TUMULTD_ANYTHING",
-        "KRONIKA_ANYTHING",
         "TUMULT_DAEMON_TOKEN",
     ] {
         assert!(a_run_never_reads(name), "{name}");
+    }
+    for family in ["TUMULT_", "TUMULTD_", "KRONIKA_"] {
+        let name = format!("{family}NEW_SETTING");
+        assert!(a_run_never_reads(&name), "{name}");
     }
     for name in [
         "TUMULT_ENVIRONMENT",
