@@ -40,29 +40,33 @@ steady_state_hypothesis:
     - name: shop-ready
       activity_type: probe
       provider:
-        type: process
-        path: ${python}
-        arguments[3]: ${helper}, ready, "1.0.0"
-        timeout_s: 30.0
-      tolerance:
-        type: regex
-        pattern: "\"ready\":\\s*true"
+        type: native
+        plugin: tumult-http
+        function: wait_until
+        arguments:
+          url: "${shop}/health"
+          json_pointer: "/build"
+          json_equals: "1.0.0"
+          timeout_s: 3
+          interval_s: 0.5
+          deadline_s: 20
     - name: checkout
       activity_type: probe
       provider:
-        type: process
-        path: ${python}
-        arguments[2]: ${helper}, checkout
-        timeout_s: 10.0
-      tolerance:
-        type: regex
-        pattern: "\"status\":\\s*200\\b"
+        type: native
+        plugin: tumult-http
+        function: check
+        arguments:
+          url: "${shop}/checkout"
+          expect_status: 200
+          timeout_s: 3
 method[1]:
   - name: hold-for-the-load
     activity_type: probe
     provider:
-      type: process
-      path: ${python}
-      arguments[3]: ${helper}, hold, "31"
-      timeout_s: 45.0
+      type: native
+      plugin: tumult-hold
+      function: hold
+      arguments:
+        seconds: 31
 rollbacks[0]:
