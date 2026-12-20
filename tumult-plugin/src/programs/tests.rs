@@ -178,6 +178,7 @@ fn run_for_a_while(entry: &Path, folder: &Path) -> (Option<i32>, String, String)
             child.kill().expect("stop");
             break;
         }
+        // sleep: a child process has no event to wait on with a deadline.
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
     let output = child.wait_with_output().expect("output");
