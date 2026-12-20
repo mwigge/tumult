@@ -1371,7 +1371,36 @@ fn a_bad_entry_is_refused_with_its_own_line() {
     let error = PolicyFile::from_bytes(inline.as_bytes()).unwrap_err();
     assert!(error.starts_with("line 2: "), "{error}");
 
+    let after_another = "http_hosts[1]:\n  - \"localhost:80\"\ntargets[2]:\n  - \"localhost:5432\"\n  - localhost\n";
+    let error = PolicyFile::from_bytes(after_another.as_bytes()).unwrap_err();
+    assert!(error.starts_with("line 5: "), "{error}");
+
     let cloud = "cloud[2]:\n  - \"aws/ec2_stop_instance\"\n  - aws/ec2_stop\n";
     let error = PolicyFile::from_bytes(cloud.as_bytes()).unwrap_err();
     assert!(error.starts_with("line 3: "), "{error}");
+}
+
+#[test]
+fn an_inline_list_has_one_item_per_comma_outside_quotes() {
+    use super::super::file::inline_items;
+    assert_eq!(inline_items(""), 0);
+    assert_eq!(inline_items("  "), 0);
+    assert_eq!(inline_items(" a, b, c"), 3);
+    assert_eq!(inline_items(r#" "a,b", c"#), 2);
+    assert_eq!(inline_items(r#" "a\",b", c"#), 2);
+    assert_eq!(inline_items(r" a\,b, c"), 3);
+}
+
+#[test]
+fn facts_that_know_no_function_declare_no_name() {
+    struct Nothing;
+    impl crate::tool_policy::StepFacts for Nothing {
+        fn plugin_source(&self, _plugin: &str) -> Option<crate::tool_policy::PluginSource> {
+            None
+        }
+        fn images(&self, _plugin: &str, _function: &str) -> Vec<crate::tool_policy::Image> {
+            Vec::new()
+        }
+    }
+    assert!(crate::tool_policy::StepFacts::argument_names(&Nothing, "p", "f").is_empty());
 }

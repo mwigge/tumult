@@ -1168,6 +1168,31 @@ mod tests {
         for value in ["0ms", "61s", "2m", "1h"] {
             assert!(!takes("net-latency", "delay", value), "{value}");
         }
+        let describe = |template: &str, param: &str| {
+            find_template(template)
+                .and_then(|t| t.param(param).map(|p| p.kind))
+                .expect("the parameter")
+                .describe()
+        };
+        assert_eq!(
+            describe("ssh-stress", "duration"),
+            "a duration from 1s to 1h, such as 30s or 5m"
+        );
+        assert_eq!(
+            describe("net-latency", "delay"),
+            "a duration from 1ms to 1m, such as 30s or 5m"
+        );
+        let from_none = ParamKind::Duration {
+            min_ms: 0,
+            max_ms: 90_000,
+            millis: true,
+        };
+        assert!(from_none.takes("0s"));
+        assert!(!from_none.takes("00s"));
+        assert_eq!(
+            from_none.describe(),
+            "a duration from 0h to 90s, such as 30s or 5m"
+        );
     }
 
     #[test]

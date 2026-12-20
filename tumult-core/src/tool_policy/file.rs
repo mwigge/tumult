@@ -344,7 +344,7 @@ fn item_lines(text: &str, list: &str) -> Vec<usize> {
 
 /// The number of items of the inline list `value`: its commas outside
 /// quotes, and one, or none when it is empty.
-fn inline_items(value: &str) -> usize {
+pub(super) fn inline_items(value: &str) -> usize {
     if value.trim().is_empty() {
         return 0;
     }

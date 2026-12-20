@@ -375,6 +375,27 @@ mod tests {
         }
     }
 
+    #[test]
+    fn the_plugin_names_the_argument_whose_value_is_out_of_its_form() {
+        let args = NativeArgs::from([
+            (
+                "subscription".into(),
+                serde_json::json!("00000000-0000-0000-0000-000000000000"),
+            ),
+            ("resource_group".into(), serde_json::json!("rg/../x")),
+            ("experiment_id".into(), serde_json::json!("exp1")),
+        ]);
+        assert_eq!(
+            CloudExecutor.malformed_argument("azure_chaos_cancel", &args),
+            Some("resource_group")
+        );
+        let fine = NativeArgs::from([("instance_id".into(), serde_json::json!("i-0123abcd"))]);
+        assert_eq!(
+            CloudExecutor.malformed_argument("aws_ec2_stop_instance", &fine),
+            None
+        );
+    }
+
     #[tokio::test]
     async fn gcp_missing_project_is_typed_error_before_network() {
         let err = CloudExecutor

@@ -162,9 +162,24 @@ pub(crate) fn in_plain_form(
         .collect()
 }
 
+/// The arguments a native step of `plugin::function` is sent: those of a
+/// `run_tool` step with each host of the tool it runs in the plain form
+/// the judge read, and the others as they are.
+pub(crate) fn native_in_plain_form<'a>(
+    facts: &Facts<'_>,
+    plugin: &str,
+    function: &str,
+    arguments: &'a std::collections::HashMap<String, serde_json::Value>,
+) -> std::borrow::Cow<'a, std::collections::HashMap<String, serde_json::Value>> {
+    if plugin == "tumult-ssh" && function == tumult_ssh::RUN_TOOL {
+        return std::borrow::Cow::Owned(remote_tool_in_plain_form(facts, arguments));
+    }
+    std::borrow::Cow::Borrowed(arguments)
+}
+
 /// The arguments of a `run_tool` step with each host of the tool it runs
 /// in the plain form the judge read; any other value as it is.
-pub(crate) fn remote_tool_in_plain_form(
+fn remote_tool_in_plain_form(
     facts: &Facts<'_>,
     arguments: &std::collections::HashMap<String, serde_json::Value>,
 ) -> std::collections::HashMap<String, serde_json::Value> {
@@ -429,10 +444,17 @@ mod tests {
             ),
         ]
         .into();
-        let sent = remote_tool_in_plain_form(&facts(), &step);
+        let sent = native_in_plain_form(&facts(), "tumult-ssh", "run_tool", &step);
         assert_eq!(sent["arguments"]["redis_host"], "fd00::1");
         assert_eq!(sent["arguments"]["redis_port"], 6379);
         assert_eq!(sent["host"], "10.0.0.5");
+        for (plugin, function) in [("tumult-ssh", "execute"), ("tumult-net", "run_tool")] {
+            let kept = native_in_plain_form(&facts(), plugin, function, &step);
+            assert_eq!(
+                kept["arguments"]["redis_host"], "[fd00::1]",
+                "{plugin}/{function}"
+            );
+        }
     }
 
     #[test]

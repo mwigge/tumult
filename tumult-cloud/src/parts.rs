@@ -322,6 +322,57 @@ mod tests {
     }
 
     #[test]
+    fn a_uuid_and_a_zone_are_refused_in_any_part_out_of_their_form() {
+        for value in [
+            "00000000-0000-0000-0000-00000000000",
+            "00000000-0000-0000-0000-0000000000000",
+            "0000000g-0000-0000-0000-000000000000",
+            "00000000-0000-0000-0000",
+            "00000000-0000-0000-0000-000000000000-0000",
+            "000000000-000-0000-0000-000000000000",
+        ] {
+            assert!(!IdKind::AzureSubscription.takes(value), "{value}");
+        }
+        for value in [
+            "-central1-a",
+            "us--a",
+            "us-central-a",
+            "us-1-a",
+            "us-central1-ab",
+            "us-central1-1",
+            "US-central1-a",
+            "us-central1a-a",
+            "us-central1-",
+            "u1-central1-a",
+            "us-central1",
+        ] {
+            assert!(!IdKind::GcpZone.takes(value), "{value}");
+        }
+    }
+
+    #[test]
+    fn each_kind_says_its_form_in_words() {
+        assert_eq!(
+            IdKind::GcpZone.describe(),
+            "a GCP zone, such as us-central1-a"
+        );
+        let kinds = [
+            IdKind::AwsRegion,
+            IdKind::FisTemplate,
+            IdKind::FisExperiment,
+            IdKind::Ec2Instance,
+            IdKind::AzureSubscription,
+            IdKind::AzureName,
+            IdKind::GcpProject,
+            IdKind::GcpZone,
+            IdKind::GcpInstance,
+        ];
+        let texts: std::collections::BTreeSet<&str> = kinds.iter().map(|k| k.describe()).collect();
+        assert_eq!(texts.len(), kinds.len());
+        assert!(texts.iter().all(|text| text.len() > 10));
+    }
+
+    #[test]
     fn a_refused_argument_is_named_and_a_left_out_one_is_not() {
         let args: NativeArgs = [
             (
