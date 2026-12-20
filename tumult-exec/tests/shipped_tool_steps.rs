@@ -29,9 +29,14 @@ const EXPERIMENT_DIRS: &[&str] = &[
     "resilience-lab/reslab/experiments",
 ];
 
-/// The experiments that the demo stack runs on tumult-mcp, a service: the
-/// Tour and the agent run them there.
-const DEMO_DIRS: &[&str] = &["demo/experiments"];
+/// The folders of experiments that the demo stack runs on tumult-mcp, a
+/// service: the Tour and the agent run them there, and the Tour step From
+/// SLO to DORA runs one of the Krönika folder.
+const DEMO_DIRS: &[&str] = &["demo/experiments", "demo/kronika/experiments"];
+
+/// The file that names the examples `scripts/demo-check.sh` runs in
+/// tumult-mcp: those of the proof `demo-check`.
+const DEMO_EXAMPLES: &str = "examples/expectations.json";
 
 /// The experiments of the labs stack.
 const LAB_DIRS: &[&str] = &[
@@ -310,11 +315,29 @@ fn the_judge_clears_every_step_of_tumults_own_tools_in_the_docs() {
     assert!(refused.is_empty(), "{}", refused.join("\n"));
 }
 
-/// The `host:port` that each `tumult-http` step of the files of `dirs`
-/// calls, with the experiments that call it.
-fn called_hosts(dirs: &[&str]) -> BTreeMap<String, BTreeSet<String>> {
+/// The experiments the demo stack runs in tumult-mcp: those of
+/// [`DEMO_DIRS`] and the examples of the proof `demo-check`.
+fn demo_files() -> Vec<String> {
+    let listing: serde_json::Value =
+        serde_json::from_str(&read(DEMO_EXAMPLES)).expect("the expectations of the examples");
+    let examples = listing["experiments"]
+        .as_object()
+        .expect("an object of experiments")
+        .iter()
+        .filter(|(_, entry)| entry["proof"] == "demo-check")
+        .map(|(name, _)| format!("examples/{name}"));
+    let mut files = experiment_files(DEMO_DIRS);
+    let before = files.len();
+    files.extend(examples);
+    assert!(files.len() > before, "demo-check runs no example");
+    files
+}
+
+/// The `host:port` that each `tumult-http` step of `files` calls, with the
+/// experiments that call it.
+fn called_hosts(files: Vec<String>) -> BTreeMap<String, BTreeSet<String>> {
     let mut hosts: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
-    for file in experiment_files(dirs) {
+    for file in files {
         let stem = Path::new(&file)
             .file_stem()
             .and_then(|stem| stem.to_str())
@@ -372,8 +395,8 @@ fn reasons(wiring: &str) -> Vec<String> {
     found
 }
 
-fn assert_policy_matches(dirs: &[&str], policy: &str, wiring: &str) {
-    let called = called_hosts(dirs);
+fn assert_policy_matches(files: Vec<String>, policy: &str, wiring: &str) {
+    let called = called_hosts(files);
     let listed = listed_hosts(policy);
     let calls: BTreeSet<String> = called.keys().cloned().collect();
     assert_eq!(
@@ -398,12 +421,12 @@ fn assert_policy_matches(dirs: &[&str], policy: &str, wiring: &str) {
 
 #[test]
 fn the_demo_policy_lists_exactly_the_hosts_the_demo_experiments_call() {
-    assert_policy_matches(DEMO_DIRS, DEMO_POLICY, DEMO_WIRING);
+    assert_policy_matches(demo_files(), DEMO_POLICY, DEMO_WIRING);
 }
 
 #[test]
 fn the_labs_policy_lists_exactly_the_hosts_the_lab_experiments_call() {
-    assert_policy_matches(LAB_DIRS, LAB_POLICY, LAB_WIRING);
+    assert_policy_matches(experiment_files(LAB_DIRS), LAB_POLICY, LAB_WIRING);
 }
 
 #[test]
