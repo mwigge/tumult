@@ -436,6 +436,43 @@ mod tests {
     }
 
     #[test]
+    fn the_old_name_of_a_hang_is_judged_at_the_host_of_the_hang() {
+        let plugins = tumult_plugin::discovery::bundled();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("tools.toon");
+        std::fs::write(&path, "targets[1]: \"demo-redis:6379\"\n").unwrap();
+        let service = ToolPolicy::load_first(&[path])
+            .unwrap()
+            .on_seat(Seat::Service);
+        let failover = |arguments: serde_json::Value| {
+            step("script", "tumult-db-redis", "simulate-failover", arguments)
+        };
+        assert!(matches!(
+            judge(
+                &service,
+                &plugins,
+                &failover(serde_json::json!({"redis_host": "demo-redis"}))
+            ),
+            Verdict::Cleared { .. }
+        ));
+        for arguments in [
+            serde_json::json!({}),
+            serde_json::json!({"redis_host": "other-redis"}),
+            serde_json::json!({"redis_host": "demo-redis", "redis_port": 6380}),
+        ] {
+            assert!(
+                matches!(
+                    judge(&service, &plugins, &failover(arguments.clone())),
+                    Verdict::Refused {
+                        rule: Rule::TargetNotListed { .. }
+                    }
+                ),
+                "{arguments}"
+            );
+        }
+    }
+
+    #[test]
     fn a_native_function_names_its_targets() {
         assert_eq!(
             facts().targets("tumult-net", "start_proxy"),

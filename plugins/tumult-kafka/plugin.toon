@@ -6,15 +6,9 @@ author: tumult
 actions[5]:
   - name: kill-broker
     script: actions/kill-broker.sh
-    description: Kill a Kafka broker process
+    description: Kill the Kafka broker process of the machine the step runs on
     programs[3]: dirname,head,pgrep
-    arguments[2]:
-      - name: broker_host
-        type: text
-        target: host
-        absent: nothing
-        pattern: "(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?[.])*[a-zA-Z](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?"
-        description: "Broker hostname or IP (required for SSH)"
+    arguments[1]:
       - name: signal
         type: text
         default: "KILL"

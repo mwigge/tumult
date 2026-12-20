@@ -63,11 +63,14 @@ fn functions(manifest: &serde_json::Value) -> Vec<(String, String, Vec<serde_jso
 }
 
 /// The text of `script` of the plugin in `folder`, with the files of the
-/// plugin that it loads in front.
+/// plugin that it loads in front, and the text of a script of the plugin
+/// that it runs in its place (`exec sh "$(dirname "$0")/other.sh"`) after
+/// it: the values and the programs of that script are those of the step.
 fn script_with_its_files(folder: &str, script: &str) -> String {
     let path = plugins().join(folder).join(script);
     let text = std::fs::read_to_string(&path).expect("a script");
     let mut whole = String::new();
+    let mut runs = Vec::new();
     for line in text.lines() {
         let loaded = [". \"$(dirname \"$0\")/", ". \"${SCRIPT_DIR}/"]
             .iter()
@@ -78,8 +81,21 @@ fn script_with_its_files(folder: &str, script: &str) -> String {
             whole.push_str(&std::fs::read_to_string(file).expect("a loaded file"));
             whole.push('\n');
         }
+        let run = line
+            .trim_start()
+            .strip_prefix("exec sh \"$(dirname \"$0\")/")
+            .and_then(|rest| rest.split_once('"'))
+            .map(|(other, _)| other);
+        if let Some(other) = run {
+            let dir = Path::new(script).parent().unwrap_or(Path::new(""));
+            runs.push(dir.join(other).to_string_lossy().to_string());
+        }
     }
     whole.push_str(&text);
+    for other in runs {
+        whole.push('\n');
+        whole.push_str(&script_with_its_files(folder, &other));
+    }
     whole
 }
 

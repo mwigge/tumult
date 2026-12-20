@@ -374,7 +374,8 @@ inside that container and the step takes no `redis_host`, `redis_port` or
 every database, `flush-all` is there, and it says so in its name.
 
 `simulate-failover` is the old name of `simulate-hang`. It still runs, and
-it writes a warning to the step: Redis hangs, nothing fails over. Use
+it writes a warning to the step: Redis hangs, nothing fails over. It takes
+the arguments of `simulate-hang`, and its host is judged the same way. Use
 `simulate-hang`.
 
 ## Example

@@ -51,6 +51,15 @@ an unquoted-value too. A package manager named by its path is a
 package-manager, `rmdir -p` a recursive-remove, and a download that is
 saved and then started by its path a download-and-run.
 
+Each `plugin.toon` is read with its scripts as well:
+
+- unread-argument: a declared argument whose `TUMULT_*` variable its
+  script never reads, nor a file of the plugin it sources or runs. The
+  value of such an argument changes nothing the script does.
+- exec-at-defaults: a function whose script runs another script of the
+  plugin, and that does not declare an argument of the function of that
+  script. The other script then takes its default, such as localhost.
+
 The scan reads the shell text with its quotes: text in quotes and
 comments is not code. It does not follow a value into another program,
 and it does not read here-documents.
@@ -710,6 +719,81 @@ def check_source(source):
     ]
 
 
+MANIFEST_FUNCTION = re.compile(r"^  - name: (\S+)$")
+MANIFEST_SCRIPT = re.compile(r"^    script: (\S+)$")
+MANIFEST_ARGUMENT = re.compile(r"^      - name: (\S+)$")
+# A file of the plugin, found from the folder of the script: `"$(dirname
+# "$0")/x"` or `"${SCRIPT_DIR}/x"`.
+OWN_FILE = r'"(?:\$\(dirname "\$0"\)|\$\{SCRIPT_DIR\}|\$SCRIPT_DIR)/([^"$]+)"'
+SOURCED = re.compile(BEFORE_WORD + r"(?:\.|source)\s+" + OWN_FILE, re.M)
+RUNS = re.compile(r"\bexec\s+(?:sh\s+|bash\s+)?" + OWN_FILE)
+
+
+def functions_of(manifest):
+    """Each function of `manifest`: its name, its script and its arguments."""
+    functions = []
+    for line in manifest.splitlines():
+        if match := MANIFEST_FUNCTION.match(line):
+            functions.append({"name": match.group(1), "script": None, "arguments": []})
+        elif functions and (match := MANIFEST_SCRIPT.match(line)):
+            functions[-1]["script"] = match.group(1).strip('"')
+        elif functions and (match := MANIFEST_ARGUMENT.match(line)):
+            functions[-1]["arguments"].append(match.group(1))
+    return functions
+
+
+def text_read_by(path, seen):
+    """The text of `path` and of each file of the plugin it sources or runs."""
+    if path in seen or not path.is_file():
+        return ""
+    seen.add(path)
+    source = path.read_text(encoding="utf-8")
+    # A comment reads nothing: drop each line that is only a comment.
+    text = "\n".join(
+        line for line in source.splitlines() if not line.lstrip().startswith("#")
+    )
+    for match in list(SOURCED.finditer(source)) + list(RUNS.finditer(source)):
+        text += text_read_by((path.parent / match.group(1)).resolve(), seen)
+    return text
+
+
+def check_manifests(root):
+    """The findings of each `plugin.toon` under `root` with its scripts."""
+    findings = []
+    for manifest in sorted((root / "plugins").glob("*/plugin.toon")):
+        plugin = manifest.parent
+        functions = functions_of(manifest.read_text(encoding="utf-8"))
+        by_script = {
+            (plugin / f["script"]).resolve(): f for f in functions if f["script"]
+        }
+        shown = manifest.relative_to(root)
+        for function in functions:
+            if not function["script"]:
+                continue
+            script = (plugin / function["script"]).resolve()
+            text = text_read_by(script, set())
+            for argument in function["arguments"]:
+                variable = "TUMULT_" + argument.upper()
+                if not re.search(r"\b" + variable + r"\b", text):
+                    findings.append(Finding(shown, 1, "unread-argument", (
+                        f"{function['name']} declares {argument}; "
+                        f"its scripts never read {variable}"
+                    )))
+            if not script.is_file():
+                continue
+            for match in RUNS.finditer(script.read_text(encoding="utf-8")):
+                other = by_script.get((script.parent / match.group(1)).resolve())
+                if other is None:
+                    continue
+                for argument in other["arguments"]:
+                    if argument not in function["arguments"]:
+                        findings.append(Finding(shown, 1, "exec-at-defaults", (
+                            f"{function['name']} runs {other['script']} "
+                            f"and does not declare {argument}"
+                        )))
+    return findings
+
+
 def scripts_under(root):
     return sorted(path for path in (root / "plugins").rglob("*.sh") if path.is_file())
 
@@ -737,6 +821,8 @@ def main(argv=None):
         print("check-plugin-scripts: no script found", file=sys.stderr)
         return 1
     findings = check_files(paths, root)
+    if not args.files:
+        findings += check_manifests(root)
     for finding in findings:
         print(finding.render())
     if findings:
