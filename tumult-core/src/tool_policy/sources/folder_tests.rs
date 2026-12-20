@@ -81,6 +81,30 @@ fn a_name_in_a_sticky_folder_is_resolved_only_through_entries_of_root_or_the_ser
 }
 
 #[test]
+fn a_file_right_in_a_sticky_folder_others_may_write_is_not_read() {
+    let dir = tempfile::tempdir().unwrap();
+    let volume = kubernetes_volume(dir.path());
+    mode(&volume, 0o755);
+    std::fs::write(volume.join("plain"), "x").unwrap();
+    mode(&volume.join("plain"), 0o600);
+    mode(&volume, 0o1777);
+
+    let refused = read_in(
+        &volume.join("plain"),
+        &[volume.as_path()],
+        me(dir.path()),
+        &no_roots(),
+    );
+
+    assert!(
+        refused
+            .unwrap_err()
+            .contains("that holds it may be written by others"),
+        "a name there could be added by another user"
+    );
+}
+
+#[test]
 fn a_link_in_a_secret_folder_leads_nowhere_outside_it() {
     let dir = tempfile::tempdir().unwrap();
     let volume = kubernetes_volume(dir.path());
