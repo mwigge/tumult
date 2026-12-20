@@ -295,3 +295,89 @@ fn a_noop_placeholder_and_the_agentic_plugin_run_through_the_cli() {
     let smoke = journal.method_results[0].output.as_deref().unwrap();
     assert!(smoke.contains("result: pass"), "{smoke}");
 }
+
+#[test]
+fn allow_target_writes_one_entry_once_for_its_owner_only() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let lab = Lab::without_admin("ok");
+
+    let added = lab.tumult(&["tools", "allow-target", "demo-postgres"]);
+    let range = lab.tumult(&["tools", "allow-target", "10.20.0.0/16"]);
+    let again = lab.tumult(&["tools", "allow-target", "demo-postgres"]);
+
+    let said = String::from_utf8_lossy(&added.stdout);
+    assert!(added.status.success(), "{said}");
+    assert!(
+        said.contains("now lets a step of a service name the target demo-postgres"),
+        "{said}"
+    );
+    assert!(range.status.success());
+    assert!(
+        String::from_utf8_lossy(&again.stdout).contains("already"),
+        "the second call changed the file"
+    );
+    let policy = lab.path(".tumult/tools.toon");
+    let file =
+        tumult_core::tool_policy::PolicyFile::from_bytes(&std::fs::read(&policy).unwrap()).unwrap();
+    assert_eq!(file.targets, ["demo-postgres", "10.20.0.0/16"]);
+    let mode = std::fs::metadata(&policy).unwrap().permissions().mode();
+    assert_eq!(
+        mode & 0o777,
+        0o600,
+        "a new policy file is for its owner only"
+    );
+}
+
+#[test]
+fn allow_target_refuses_what_is_not_a_target_and_writes_nothing() {
+    let lab = Lab::without_admin("ok");
+
+    for bad in ["http://shop.test", "a b", "10.0.0.0/33", "*", ""] {
+        let output = lab.tumult(&["tools", "allow-target", bad]);
+        let error = String::from_utf8_lossy(&output.stderr);
+        assert!(!output.status.success(), "{bad} was taken");
+        assert!(
+            error.contains("is not a host, an address, a range or a container"),
+            "{error}"
+        );
+    }
+    assert!(!lab.path(".tumult/tools.toon").exists());
+}
+
+#[test]
+fn the_cli_refuses_a_step_that_names_a_metadata_address_before_the_run() {
+    let lab = Lab::without_admin("ok");
+    let step = "  - name: look-up-metadata
+    activity_type: action
+    provider:
+      type: script
+      plugin: tumult-network
+      function: host-lookup
+      arguments:
+        target_host: \"169.254.169.254\"
+";
+    let experiment = format!(
+        "title: A step names a metadata address
+description: The CLI refuses it
+
+method[1]:
+{step}rollbacks[0]:
+"
+    );
+
+    let output = lab.run_command(&experiment).output().expect("run tumult");
+
+    let error = fatal_error(&output.stderr);
+    assert!(!output.status.success(), "the run went ahead: {error}");
+    assert!(
+        error.contains(
+            "activity 'look-up-metadata': the argument target_host names a link-local or cloud \
+             metadata address"
+        ),
+        "{error}"
+    );
+    assert!(
+        !lab.path("journal.toon").exists(),
+        "a refused run wrote a journal"
+    );
+}

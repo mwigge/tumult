@@ -560,6 +560,7 @@ mod tests {
             max: None,
             values: Vec::new(),
             description: "Latency in milliseconds".into(),
+            target: None,
         }];
 
         let catalog = catalog_from_plugins(&[plugin]);

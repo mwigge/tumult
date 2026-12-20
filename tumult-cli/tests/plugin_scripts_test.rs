@@ -2920,7 +2920,7 @@ fn container_state_prints_the_state_or_absent_and_fails_on_another_error() {
     assert_failed_with(&run, "Cannot connect to the Docker daemon");
 }
 
-/// Each action with if_not, the state that is "done already" for it, its
+/// Each action with `if_not`, the state that is "done already" for it, its
 /// call to the runtime, and a state in which it still acts.
 const IF_NOT_ACTIONS: [(&str, &str, &str, &str); 4] = [
     (CONTAINER_START, "running", "docker start app", "exited"),

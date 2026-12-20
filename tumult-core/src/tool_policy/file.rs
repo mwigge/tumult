@@ -157,6 +157,15 @@ pub struct PolicyFile {
     /// Folders whose files a run on a service may start as a load script.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub load_scripts: Vec<PathBuf>,
+    /// The targets that a step of a service may name: a host or an
+    /// address with an optional port, a range of addresses, or a
+    /// container. See [`super::TargetPattern`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub targets: Vec<String>,
+    /// Whether a service may run the steps of `tumult-cloud`, which reach
+    /// the cloud account of the service.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub cloud: bool,
 }
 
 /// One `process` step that the admin allows: the whole command.
@@ -478,6 +487,9 @@ impl PolicyFile {
         }
         for host in &self.http_hosts {
             super::HostPattern::parse(host)?;
+        }
+        for target in &self.targets {
+            super::TargetPattern::parse(target)?;
         }
         for plugin in &self.allow_plugins {
             let digest = &plugin.tree_sha256;

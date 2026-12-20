@@ -311,6 +311,50 @@ pub fn cmd_tools_allow_load_folder(
     Ok(())
 }
 
+/// Write the `targets` entry `target` to the policy file `policy`, else
+/// the one the CLI reads, else `~/.tumult/tools.toon`. An entry that is
+/// there already is kept as it is. The file is written with the lock, the
+/// temp file, the owner and the mode rules of `allow-step`.
+///
+/// # Errors
+///
+/// Returns an error when `target` is not a host, an address, a range or a
+/// container prefix, or the policy file can not be read or written as it
+/// was.
+pub fn cmd_tools_allow_target(target: &str, policy: Option<&Path>) -> Result<()> {
+    tumult_core::tool_policy::TargetPattern::parse(target).map_err(anyhow::Error::msg)?;
+    let path = match policy {
+        Some(path) => path.to_path_buf(),
+        None => policy_to_write()?,
+    };
+    refuse_a_file_the_cli_does_not_read(&path)?;
+    let written = update_policy_file(&path, |file| {
+        if file.targets.iter().any(|known| known == target) {
+            return Ok(false);
+        }
+        file.targets.push(target.to_string());
+        Ok(true)
+    })?;
+    let made = match written {
+        Written::Unchanged => {
+            crate::outln!(
+                "The tool policy {} lets a step of a service name the target {target} already.",
+                path.display()
+            );
+            return Ok(());
+        }
+        Written::Changed { new_system_file } => new_system_file,
+    };
+    crate::outln!(
+        "The tool policy {} now lets a step of a service name the target {target}.",
+        path.display()
+    );
+    if let Some(made) = made {
+        crate::outln!("{made}");
+    }
+    Ok(())
+}
+
 /// Add the exact entry of `step` to `file`, unless an entry names the same
 /// command already.
 fn add_entry(

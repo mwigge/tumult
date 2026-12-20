@@ -40,6 +40,7 @@ fn declared(names: &[&str]) -> Vec<ScriptArgument> {
             max: None,
             values: Vec::new(),
             description: String::new(),
+            target: None,
         })
         .collect()
 }

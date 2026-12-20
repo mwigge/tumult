@@ -53,6 +53,11 @@ pub trait StepFacts {
     fn plugin_source(&self, plugin: &str) -> Option<PluginSource>;
     /// The images that `plugin::function` starts.
     fn images(&self, plugin: &str, function: &str) -> Vec<Image>;
+    /// The arguments of `plugin::function` that name a target. None by
+    /// default.
+    fn targets(&self, _plugin: &str, _function: &str) -> Vec<super::TargetArgument> {
+        Vec::new()
+    }
 }
 
 /// The rule that refuses a step. Its words name no value of the step.
@@ -80,7 +85,19 @@ pub enum Rule {
     Http(super::HttpRule),
     /// A native step whose function or argument name holds a placeholder.
     NativeNameFilled,
+    /// On a service, an argument that names a target no `targets` entry
+    /// holds. It names the argument, never its value.
+    TargetNotListed { argument: String },
+    /// An argument that names a link-local or metadata address that no
+    /// `targets` entry names exactly.
+    TargetMetadata { argument: String },
+    /// On a service, a step of `tumult-cloud` while the policy file does
+    /// not say `cloud: true`.
+    CloudNotAllowed,
 }
+
+/// The native plugin that reaches the cloud account of the service.
+const CLOUD_PLUGIN: &str = "tumult-cloud";
 
 /// The bundled plugin whose `k6-start` step can export to an OTLP endpoint.
 const LOAD_PLUGIN: &str = "tumult-loadtest";
@@ -139,6 +156,21 @@ impl std::fmt::Display for Rule {
             Self::NativeNameFilled => f.write_str(
                 "a native step takes no placeholder in its function or in the name of an \
                  argument; only a value may be filled in",
+            ),
+            Self::TargetNotListed { argument } => write!(
+                f,
+                "on a service, the argument {argument} names a target only if the targets list \
+                 of the tool policy holds it. An admin adds one with: tumult tools allow-target \
+                 <target>"
+            ),
+            Self::TargetMetadata { argument } => write!(
+                f,
+                "the argument {argument} names a link-local or cloud metadata address, which a \
+                 step reaches only under an exact entry of the targets list of the tool policy"
+            ),
+            Self::CloudNotAllowed => f.write_str(
+                "on a service, a step of tumult-cloud runs only when the tool policy says \
+                 cloud: true",
             ),
         }
     }
@@ -235,7 +267,11 @@ impl ToolPolicy {
                 };
                 let folder = self.judge_source(source);
                 let images = self.judge_images(&facts.images(plugin, function));
-                first_refusal(first_refusal(folder, endpoint), images)
+                let targets = self.judge_targets(&facts.targets(plugin, function), arguments);
+                first_refusal(
+                    first_refusal(first_refusal(folder, endpoint), images),
+                    targets,
+                )
             }
             Provider::Native {
                 plugin,
@@ -245,6 +281,9 @@ impl ToolPolicy {
                 if names_a_placeholder(function, arguments) {
                     return Verdict::refused(Rule::NativeNameFilled);
                 }
+                if plugin == CLOUD_PLUGIN && self.seat == Seat::Service && !self.file.cloud {
+                    return Verdict::refused(Rule::CloudNotAllowed);
+                }
                 let remote = match (plugin.as_str(), function.as_str()) {
                     (SSH_PLUGIN, SSH_FUNCTION) => self.judge_remote(arguments),
                     (SSH_PLUGIN, RUN_TOOL) => self.judge_remote_tool(arguments, facts),
@@ -252,7 +291,8 @@ impl ToolPolicy {
                     _ => Verdict::PROVIDED,
                 };
                 let images = self.judge_images(&facts.images(plugin, function));
-                first_refusal(remote, images)
+                let targets = self.judge_targets(&facts.targets(plugin, function), arguments);
+                first_refusal(first_refusal(remote, images), targets)
             }
         }
     }

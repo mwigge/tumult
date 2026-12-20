@@ -233,7 +233,7 @@ enum Listing {
 
 /// The host and the port of an entry. A port that is there must be a
 /// number; an IPv6 address needs its brackets.
-fn split_port(entry: &str) -> Option<(&str, Option<u16>)> {
+pub(super) fn split_port(entry: &str) -> Option<(&str, Option<u16>)> {
     if entry.starts_with('[') {
         let end = entry.find(']')?;
         let (host, rest) = entry.split_at(end + 1);
@@ -251,7 +251,7 @@ fn split_port(entry: &str) -> Option<(&str, Option<u16>)> {
 
 /// `host` with an IPv4-mapped IPv6 address as its IPv4 address, so both
 /// forms are one host.
-fn canonical_host(host: Host<String>) -> Host<String> {
+pub(super) fn canonical_host(host: Host<String>) -> Host<String> {
     match host {
         Host::Ipv6(v6) => match v6.to_ipv4_mapped() {
             Some(v4) => Host::Ipv4(v4),
@@ -423,7 +423,7 @@ pub fn is_a_client_header(name: &str) -> bool {
 /// `address`, and each IPv4 address an IPv6 address holds: mapped
 /// (`::ffff:0:0/96`), compatible (`::/96`), NAT64 (`64:ff9b::/96`), 6to4
 /// (`2002::/16`), and the server and the client of Teredo (`2001::/32`).
-fn forms_of(address: IpAddr) -> Vec<IpAddr> {
+pub(super) fn forms_of(address: IpAddr) -> Vec<IpAddr> {
     let IpAddr::V6(v6) = address else {
         return vec![address];
     };
@@ -468,7 +468,7 @@ fn host_and_port(url: &Url) -> Option<(Host<String>, u16)> {
 }
 
 /// A link-local address, or a cloud metadata address.
-fn is_metadata(address: IpAddr) -> bool {
+pub(super) fn is_metadata(address: IpAddr) -> bool {
     match address {
         IpAddr::V4(v4) => v4.is_link_local() || METADATA_V4.contains(&v4),
         IpAddr::V6(v6) => (v6.segments()[0] & 0xffc0) == 0xfe80 || v6 == AWS_METADATA_V6,

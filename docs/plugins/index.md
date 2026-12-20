@@ -91,6 +91,50 @@ A step that gives one of them as an argument is refused before the run:
 invalid argument `pumba_image`: only the operator names what this plugin starts. Remove it from the experiment, and set TUMULT_PUMBA_IMAGE in the environment of Tumult
 ```
 
+## Targets a service may reach
+
+Some arguments name a target: a host, an address, a container or a URL.
+Each manifest says which kind. On the daemon and MCP, the caller does not
+own the host, so such an argument must match an entry of `targets` in the
+tool policy. A URL must match `http_hosts`, as an HTTP step does. Tumult
+judges the filled value before the run, and again when the step starts.
+
+| Kind | An example value | The entries that hold it |
+|---|---|---|
+| `host` | `demo-postgres` | `demo-postgres`, or a range for an address |
+| `host_port` | `demo-kafka:9092`, or several with commas | `demo-kafka:9092`, `demo-kafka` (every port) |
+| `address` | `10.0.0.7` | `10.0.0.7`, `10.0.0.0/8` |
+| `address_list` | `10.0.0.7,10.0.0.8` | Every address must be held |
+| `container` | `demo-redis` | `demo-redis`, `demo-*` |
+| `url` | `http://demo-app:8080/` | An entry of `http_hosts` |
+
+A `host` entry holds a host argument only without a port: the port of a
+step is a separate argument. An argument the step does not give is judged
+by its default, such as `localhost`. A step that names a container reaches
+its other targets from inside that container, so their defaults are not
+judged then. A container pattern of Pumba, such as `re2:^web-`, matches no
+entry: only the CLI takes it.
+
+```toon
+targets[4]: demo-postgres, demo-redis, "demo-kafka:9092", "demo-*"
+http_hosts[1]: "demo-app:8080"
+```
+
+An admin adds one entry with `tumult tools allow-target <target>`. A step
+whose target is not listed is refused, and the refusal names the
+argument, not its value:
+
+```text
+activity 'kill-idle-connections': on a service, the argument pg_host names a target only if the targets list of the tool policy holds it. An admin adds one with: tumult tools allow-target <target>
+```
+
+On the CLI you own the host, so any target may be named. A link-local or
+cloud metadata address, such as `169.254.169.254`, is refused on both,
+unless an entry names that exact address.
+
+A step of `tumult-cloud` reaches the cloud account of the service. On a
+service it runs only when the policy file says `cloud: true`.
+
 ## Files of a step
 
 Some arguments name a file or a folder that a step writes, reads or
@@ -160,7 +204,7 @@ form for each action:
 
 ## Bundled plugins
 
-### Native (7)
+### Native (8)
 
 | Plugin | What it does |
 |---|---|
@@ -170,7 +214,8 @@ form for each action:
 | [tumult-net](tumult-net.md) | A TCP proxy that adds latency, limits bandwidth, splits, corrupts or cuts connections |
 | [tumult-cloud](tumult-cloud.md) | Starts and stops AWS FIS and Azure Chaos Studio experiments, stops EC2 and GCP instances |
 | [tumult-http](tumult-http.md) | Checks a URL, sends a control call, waits until a URL passes |
-| [tumult-hold](tumult-http.md#tumult-hold) | Waits a number of seconds, and stops at once when the run is stopped |
+| [tumult-hold](tumult-http.md#tumult-hold) | Waits a number of seconds, and stops at once when the run is stopped; `noop` gives back a fixed text |
+| [tumult-agentic](tumult-agentic.md) | Runs the bundled agentic smoke and trajectory packs as steps |
 
 ### Script (11)
 

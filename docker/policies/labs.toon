@@ -1,1 +1,2 @@
 http_hosts[1]: "shop:5000"
+targets[2]: lab-pg-primary, lab-pg-standby

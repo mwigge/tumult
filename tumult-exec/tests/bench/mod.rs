@@ -161,11 +161,22 @@ impl Bench {
     }
 }
 
-/// An executor with no policy file, so the tools Tumult provides only:
-/// the native actions and the plugins bundled in the binary. It injects
-/// `injected_env`.
+/// The targets that the steps of these tests name: this host, the
+/// stand-in containers and the hosts of the stand-in clients. Nothing is
+/// reached: every program is a stand-in.
+pub const LOCAL_TARGETS: &str =
+    "targets[5]: localhost, \"127.0.0.0/8\", \"::1\", app, \"tumult-*\"\n";
+
+/// An executor whose policy file lists only [`LOCAL_TARGETS`], so the
+/// tools Tumult provides only: the native actions and the plugins bundled
+/// in the binary. It injects `injected_env`.
 pub fn provided_only(injected_env: HashMap<String, String>) -> ProviderExecutor {
-    let reader = tumult_core::tool_policy::Reader::Service { operator: None };
+    let folder = tempfile::tempdir().expect("a folder");
+    let path = folder.path().join("tools.toon");
+    std::fs::write(&path, LOCAL_TARGETS).expect("the policy file");
+    let reader = tumult_core::tool_policy::Reader::Service {
+        operator: Some(path),
+    };
     let policy = tumult_core::tool_policy::ToolPolicy::load(&reader).expect("the policy");
     ProviderExecutor::new(std::sync::Arc::new(policy), injected_env)
 }
@@ -173,9 +184,11 @@ pub fn provided_only(injected_env: HashMap<String, String>) -> ProviderExecutor 
 /// An executor whose policy file lists `images`, written in the folder of
 /// `bench`, besides the tools Tumult provides.
 pub fn listing_images(bench: &Bench, images: &[&str]) -> ProviderExecutor {
+    let local = tumult_core::tool_policy::PolicyFile::from_bytes(LOCAL_TARGETS.as_bytes())
+        .expect("the local targets");
     let file = tumult_core::tool_policy::PolicyFile {
         images: images.iter().map(|image| (*image).to_string()).collect(),
-        ..Default::default()
+        ..local
     };
     let path = bench.write("tools.toon", &file.to_toon().expect("the policy as TOON"));
     let reader = tumult_core::tool_policy::Reader::Service {
@@ -188,6 +201,14 @@ pub fn listing_images(bench: &Bench, images: &[&str]) -> ProviderExecutor {
 /// Run one step of a bundled script plugin.
 pub fn script(plugin: &str, function: &str, arguments: &[(&str, &str)]) -> ActivityOutcome {
     script_with(&provided_only(HashMap::new()), plugin, function, arguments)
+}
+
+/// An executor of the CLI with no policy file: a step may name any target
+/// but a metadata address.
+pub fn on_the_cli() -> ProviderExecutor {
+    let policy = tumult_core::tool_policy::ToolPolicy::without_file()
+        .on_seat(tumult_core::tool_policy::Seat::Cli);
+    ProviderExecutor::new(std::sync::Arc::new(policy), HashMap::new())
 }
 
 /// Run one step of a bundled script plugin with `executor`.

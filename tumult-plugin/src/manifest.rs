@@ -45,6 +45,26 @@ impl ArgumentType {
     }
 }
 
+/// The kind of target an argument names. On a service the tool policy
+/// lets such an argument name only a target of its `targets` list, or for
+/// a URL of its `http_hosts`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TargetKind {
+    /// A host name or an address, without a port.
+    Host,
+    /// `host:port`, or several with commas between them.
+    HostPort,
+    /// An IPv4 or IPv6 address, without a port.
+    Address,
+    /// Addresses with commas between them.
+    AddressList,
+    /// The name of a container.
+    Container,
+    /// An `http` or `https` URL.
+    Url,
+}
+
 /// One argument that an action or a probe of a script plugin takes. It
 /// reaches the script as `TUMULT_<NAME>`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -74,6 +94,9 @@ pub struct ScriptArgument {
     /// What it means, in one line.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub description: String,
+    /// The kind of target the argument names, when it names one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target: Option<TargetKind>,
 }
 
 /// A script-based action declared in a plugin manifest.

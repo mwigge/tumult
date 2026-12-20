@@ -56,10 +56,10 @@ fn only_takes(args: &NativeArgs, function: &str, taken: Option<&str>) -> Result<
     let Some(other) = args.keys().find(|key| Some(key.as_str()) != taken) else {
         return Ok(());
     };
-    let takes = taken.map_or("no argument".to_string(), |name| format!("only {name}"));
+    let what = taken.map_or("no argument".to_string(), |name| format!("only {name}"));
     Err(NativeError::invalid_argument(
         other.clone(),
-        format!("{function} takes {takes}"),
+        format!("{function} takes {what}"),
     ))
 }
 

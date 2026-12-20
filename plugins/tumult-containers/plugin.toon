@@ -11,6 +11,7 @@ actions[8]:
     arguments[4]:
       - name: container_id
         type: text
+        target: container
         required: true
         pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*"
         description: "Container ID or name (required)"
@@ -36,6 +37,7 @@ actions[8]:
     arguments[4]:
       - name: container_id
         type: text
+        target: container
         required: true
         pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*"
         description: "Container ID or name (required)"
@@ -62,6 +64,7 @@ actions[8]:
     arguments[2]:
       - name: container_id
         type: text
+        target: container
         required: true
         pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*"
         description: "Container ID or name (required)"
@@ -77,6 +80,7 @@ actions[8]:
     arguments[3]:
       - name: container_id
         type: text
+        target: container
         required: true
         pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*"
         description: "Container ID or name (required)"
@@ -97,6 +101,7 @@ actions[8]:
     arguments[4]:
       - name: container_id
         type: text
+        target: container
         required: true
         pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*"
         description: "Container ID or name (required)"
@@ -124,6 +129,7 @@ actions[8]:
     arguments[3]:
       - name: container_id
         type: text
+        target: container
         required: true
         pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*"
         description: "Container ID or name (required)"
@@ -144,6 +150,7 @@ actions[8]:
     arguments[3]:
       - name: container_id
         type: text
+        target: container
         required: true
         pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*"
         description: "Container ID or name (required)"
@@ -164,6 +171,7 @@ actions[8]:
     arguments[3]:
       - name: container_id
         type: text
+        target: container
         required: true
         pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*"
         description: "Container ID or name (required)"
@@ -187,6 +195,7 @@ probes[3]:
     arguments[2]:
       - name: container_id
         type: text
+        target: container
         required: true
         pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*"
         description: "Container ID or name (required)"
@@ -202,6 +211,7 @@ probes[3]:
     arguments[2]:
       - name: container_id
         type: text
+        target: container
         required: true
         pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*"
         description: "Container ID or name (required)"
@@ -217,6 +227,7 @@ probes[3]:
     arguments[2]:
       - name: container_id
         type: text
+        target: container
         required: true
         pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*"
         description: "Container ID or name (required)"

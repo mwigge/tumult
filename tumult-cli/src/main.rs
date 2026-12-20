@@ -301,6 +301,9 @@ async fn dispatch(command: Commands) -> anyhow::Result<()> {
                     policy: policy.as_deref(),
                 },
             )?,
+            ToolsAction::AllowTarget { target, policy } => {
+                commands::cmd_tools_allow_target(&target, policy.as_deref())?;
+            }
             ToolsAction::AllowLoadFolder { folder, policy } => {
                 commands::cmd_tools_allow_load_folder(
                     &folder,

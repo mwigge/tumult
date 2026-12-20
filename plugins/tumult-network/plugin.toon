@@ -28,6 +28,7 @@ actions[11]:
         description: "Jitter in milliseconds"
       - name: target_ip
         type: text
+        target: address
         pattern: "[0-9a-fA-F.:]+"
         description: "Only affect traffic to this IP (optional)"
   - name: add-packet-loss
@@ -150,6 +151,7 @@ actions[11]:
         description: "Block direction: both, ingress, egress"
       - name: target_ip
         type: text
+        target: address
         required: true
         pattern: "[0-9a-fA-F.:]+"
         description: "IP address to partition (required)"
@@ -165,6 +167,7 @@ actions[11]:
         description: "Block direction used: both, ingress, egress"
       - name: target_ip
         type: text
+        target: address
         required: true
         pattern: "[0-9a-fA-F.:]+"
         description: "IP address that was partitioned (required)"
@@ -183,6 +186,7 @@ probes[4]:
         description: "Number of pings"
       - name: target_host
         type: text
+        target: host
         required: true
         pattern: "[a-zA-Z0-9._:][a-zA-Z0-9._:-]*"
         description: "Host to ping (required)"
@@ -193,6 +197,7 @@ probes[4]:
     arguments[1]:
       - name: target_host
         type: text
+        target: host
         required: true
         pattern: "[a-zA-Z0-9._:][a-zA-Z0-9._:-]*"
         description: "Hostname to resolve (required)"
@@ -203,6 +208,7 @@ probes[4]:
     arguments[1]:
       - name: target_host
         type: text
+        target: host
         required: true
         pattern: "[a-zA-Z0-9._:][a-zA-Z0-9._:-]*"
         description: "Host name to look up (required)"
@@ -213,10 +219,12 @@ probes[4]:
     arguments[2]:
       - name: dns_server
         type: text
+        target: address
         pattern: "[a-zA-Z0-9._:][a-zA-Z0-9._:-]*"
         description: "DNS server to query (optional, uses system default)"
       - name: target_host
         type: text
+        target: host
         required: true
         pattern: "[a-zA-Z0-9._:][a-zA-Z0-9._:-]*"
         description: "Hostname to resolve (required)"

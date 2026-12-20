@@ -3,7 +3,8 @@
 use std::path::PathBuf;
 
 // Each variant names its subcommand: `allow-step`, `allow-host`,
-// `allow-plugin` and `allow-load-folder` share the prefix the user types.
+// `allow-plugin`, `allow-load-folder` and `allow-target` share the prefix
+// the user types.
 #[allow(clippy::enum_variant_names)]
 #[derive(clap::Subcommand, Debug)]
 pub(crate) enum ToolsAction {
@@ -82,6 +83,21 @@ pub(crate) enum ToolsAction {
     AllowLoadFolder {
         /// The folder of the load scripts
         folder: PathBuf,
+        /// The policy file to write; by default the one the CLI reads, else
+        /// ~/.tumult/tools.toon
+        #[arg(long)]
+        policy: Option<PathBuf>,
+    },
+    /// Let a step of a service name one target in the tool policy
+    ///
+    /// Writes a `targets` entry. On the daemon and MCP an argument of a
+    /// step that names a host, an address or a container must match an
+    /// entry. Run it as the admin who owns the policy file.
+    AllowTarget {
+        /// The target: a name or an address with `:port` or without (every
+        /// port), an IPv6 address in brackets with a port, a range such as
+        /// `10.0.0.0/8`, or the start of container names and `*`
+        target: String,
         /// The policy file to write; by default the one the CLI reads, else
         /// ~/.tumult/tools.toon
         #[arg(long)]

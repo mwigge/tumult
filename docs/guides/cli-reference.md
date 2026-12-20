@@ -448,6 +448,7 @@ folder, so the `allow` commands refuse to write it and name the system file.
 | `allow-host` | `--policy <POLICY>` | Allow HTTP steps to reach one host. On the daemon and MCP every HTTP step needs its host here; on the CLI a step that carries a secret or a configuration value of type env does. An exact host may be reached at any address, loopback and metadata too; a name under a wildcard may not. The host is a name, `*.` and a suffix of two labels or more, an IPv4 address or an IPv6 address in brackets, with `:port` or without (every port). See [tumult-http](../plugins/tumult-http.md#where-a-request-may-go) |
 | `allow-plugin` | `--reason <REASON>`, `--policy <POLICY>` | Allow the script plugin in a folder: write the folder and the digest of its tree. A run takes the plugin only from that folder and only while its tree has that digest. A tree with a link, a device or a FIFO is refused |
 | `allow-load-folder` | `--policy <POLICY>` | List a folder of k6 scripts in `load_scripts`. On a service, a run starts a load script only from a listed folder, or a bundled one. The folder and each folder above it must belong to root or to you, and no one else may write them. A k6 script is code: list a folder only when you trust every script in it. The root, a system folder such as `/etc` or `/usr`, and a folder of the kernel are refused |
+| `allow-target` | `--policy <POLICY>` | Let a step of the daemon or MCP name one target: write a `targets` entry. The target is a name or an address with `:port` or without (every port), an IPv6 address in brackets, a range such as `10.0.0.0/8`, or the start of container names and `*`. See [targets a service may reach](../plugins/index.md#targets-a-service-may-reach) |
 
 ```bash
 tumult tools allow-step experiment.toon restart-worker --reason "the worker has no native action"
@@ -460,6 +461,10 @@ tumult tools allow-plugin /srv/tumult/plugins/acme-queue --reason "the queue of 
 
 ```bash
 tumult tools allow-load-folder /srv/tumult/load --policy /etc/tumult/tools.toon
+```
+
+```bash
+tumult tools allow-target demo-postgres --policy /etc/tumult/tools.toon
 ```
 
 A run that uses an entry warns in its log, and the journal records the

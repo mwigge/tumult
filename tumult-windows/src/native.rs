@@ -8,6 +8,7 @@
 
 use std::time::Duration;
 
+use tumult_plugin::manifest::TargetKind;
 use tumult_plugin::native::{arg_num, arg_opt_str, NativeArgs, NativeError, NativeExecutor};
 
 use crate::error::WindowsError;
@@ -23,6 +24,9 @@ const FUNCTIONS: &[&str] = &[
 
 /// Default CPU-stress duration, in seconds, when `duration_secs` is absent.
 const DEFAULT_CPU_DURATION_SECS: u64 = 10;
+
+/// The target of a blackhole: the remote host whose traffic it blocks.
+const BLACKHOLE_TARGETS: &[(&str, TargetKind)] = &[("remote_host", TargetKind::Host)];
 
 /// [`NativeExecutor`] for the `tumult-windows` native-fault plugin.
 pub struct WindowsExecutor;
@@ -50,6 +54,13 @@ impl NativeExecutor for WindowsExecutor {
 
     fn functions(&self) -> &'static [&'static str] {
         FUNCTIONS
+    }
+
+    fn targets(&self, function: &str) -> &'static [(&'static str, TargetKind)] {
+        match function {
+            "network_blackhole" | "network_blackhole_rollback" => BLACKHOLE_TARGETS,
+            _ => &[],
+        }
     }
 
     async fn execute(&self, function: &str, args: &NativeArgs) -> Result<String, NativeError> {

@@ -6,6 +6,7 @@
 
 use std::net::{SocketAddr, ToSocketAddrs};
 
+use tumult_plugin::manifest::TargetKind;
 use tumult_plugin::native::{arg_float, arg_num, arg_str, NativeArgs, NativeError, NativeExecutor};
 
 use crate::actions;
@@ -29,6 +30,19 @@ const FUNCTIONS: &[&str] = &[
 /// `port`, not the proxy addresses.
 const PROBES: &[&str] = &["reachable", "measured_latency"];
 
+/// The target of a probe: the host it connects to. Its port is not a
+/// target: an entry of a host without a port holds every port.
+const PROBE_TARGETS: &[(&str, TargetKind)] = &[("host", TargetKind::Host)];
+
+/// The targets of a proxy: where it listens and where it connects.
+const PROXY_TARGETS: &[(&str, TargetKind)] = &[
+    ("listen", TargetKind::HostPort),
+    ("upstream", TargetKind::HostPort),
+];
+
+/// The target of `stop_proxy`: where the proxy listens.
+const STOP_TARGETS: &[(&str, TargetKind)] = &[("listen", TargetKind::HostPort)];
+
 /// [`NativeExecutor`] for the `tumult-net` TCP chaos-proxy plugin.
 pub struct NetExecutor;
 
@@ -44,6 +58,15 @@ impl NativeExecutor for NetExecutor {
 
     fn probes(&self) -> &'static [&'static str] {
         PROBES
+    }
+
+    fn targets(&self, function: &str) -> &'static [(&'static str, TargetKind)] {
+        match function {
+            "stop_proxy" => STOP_TARGETS,
+            probe if PROBES.contains(&probe) => PROBE_TARGETS,
+            proxy if FUNCTIONS.contains(&proxy) => PROXY_TARGETS,
+            _ => &[],
+        }
     }
 
     async fn execute(&self, function: &str, args: &NativeArgs) -> Result<String, NativeError> {

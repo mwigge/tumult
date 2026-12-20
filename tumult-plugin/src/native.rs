@@ -304,6 +304,12 @@ pub trait NativeExecutor: Send + Sync {
         &[]
     }
 
+    /// The arguments of `function` that name a target, and the kind of
+    /// each. The tool policy of a service judges them. None by default.
+    fn targets(&self, _function: &str) -> &'static [(&'static str, crate::manifest::TargetKind)] {
+        &[]
+    }
+
     /// Execute `function` with `args`, returning its textual output.
     ///
     /// # Errors

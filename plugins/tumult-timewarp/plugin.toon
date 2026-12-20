@@ -17,6 +17,7 @@ actions[7]:
         description: "Offset in seconds; may be negative"
       - name: target
         type: text
+        target: container
         pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*"
         description: "Optional container to docker exec into"
   - name: advance-clock-past-cert-expiry
@@ -108,6 +109,7 @@ probes[3]:
     arguments[1]:
       - name: target
         type: text
+        target: container
         pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*"
         description: "optional container to read from via docker exec"
   - name: crypto-throughput
@@ -128,5 +130,6 @@ probes[3]:
     arguments[1]:
       - name: target
         type: text
+        target: container
         pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*"
         description: "container to compare against"

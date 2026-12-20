@@ -14,6 +14,7 @@ actions[7]:
         description: "AUTH password (optional)"
       - name: redis_host
         type: text
+        target: host
         default: "localhost"
         pattern: "[a-zA-Z0-9._:][a-zA-Z0-9._:-]*"
         description: "Redis host"
@@ -39,6 +40,7 @@ actions[7]:
         description: "AUTH password (optional)"
       - name: redis_host
         type: text
+        target: host
         default: "localhost"
         pattern: "[a-zA-Z0-9._:][a-zA-Z0-9._:-]*"
         description: "Redis host"
@@ -64,6 +66,7 @@ actions[7]:
         description: "AUTH password (optional)"
       - name: redis_host
         type: text
+        target: host
         default: "localhost"
         pattern: "[a-zA-Z0-9._:][a-zA-Z0-9._:-]*"
         description: "Redis host"
@@ -84,6 +87,7 @@ actions[7]:
     arguments[8]:
       - name: container_id
         type: text
+        target: container
         pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*"
         description: "Run redis-cli inside this container, in place of redis_host"
       - name: key
@@ -100,6 +104,7 @@ actions[7]:
         description: "Database number (default: 0)"
       - name: redis_host
         type: text
+        target: host
         default: "localhost"
         pattern: "[a-zA-Z0-9._:][a-zA-Z0-9._:-]*"
       - name: redis_port
@@ -124,6 +129,7 @@ actions[7]:
     arguments[7]:
       - name: container_id
         type: text
+        target: container
         pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*"
         description: "Run redis-cli inside this container, in place of redis_host"
       - name: key
@@ -140,6 +146,7 @@ actions[7]:
         description: "Database number (default: 0)"
       - name: redis_host
         type: text
+        target: host
         default: "localhost"
         pattern: "[a-zA-Z0-9._:][a-zA-Z0-9._:-]*"
       - name: redis_port
@@ -163,6 +170,7 @@ actions[7]:
         description: "Must be true: the action deletes every key of its database (required)"
       - name: container_id
         type: text
+        target: container
         pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*"
         description: "Run redis-cli inside this container, in place of redis_host"
       - name: redis_auth
@@ -175,6 +183,7 @@ actions[7]:
         description: "The test database, 1 or more (required)"
       - name: redis_host
         type: text
+        target: host
         default: "localhost"
         pattern: "[a-zA-Z0-9._:][a-zA-Z0-9._:-]*"
       - name: redis_port
@@ -196,6 +205,7 @@ probes[5]:
     arguments[6]:
       - name: container_id
         type: text
+        target: container
         pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*"
         description: "Run redis-cli inside this container, in place of redis_host"
       - name: redis_auth
@@ -207,6 +217,7 @@ probes[5]:
         description: "Database number (default: 0)"
       - name: redis_host
         type: text
+        target: host
         default: "localhost"
         pattern: "[a-zA-Z0-9._:][a-zA-Z0-9._:-]*"
       - name: redis_port
@@ -228,6 +239,7 @@ probes[5]:
         type: text
       - name: redis_host
         type: text
+        target: host
         default: "localhost"
         pattern: "[a-zA-Z0-9._:][a-zA-Z0-9._:-]*"
       - name: redis_port
@@ -242,6 +254,7 @@ probes[5]:
     arguments[7]:
       - name: container_id
         type: text
+        target: container
         pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*"
         description: "Run redis-cli inside this container, in place of redis_host"
       - name: key
@@ -258,6 +271,7 @@ probes[5]:
         description: "Database number (default: 0)"
       - name: redis_host
         type: text
+        target: host
         default: "localhost"
         pattern: "[a-zA-Z0-9._:][a-zA-Z0-9._:-]*"
       - name: redis_port
@@ -277,6 +291,7 @@ probes[5]:
     arguments[7]:
       - name: container_id
         type: text
+        target: container
         pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*"
         description: "Run redis-cli inside this container, in place of redis_host"
       - name: key
@@ -293,6 +308,7 @@ probes[5]:
         description: "Database number (default: 0)"
       - name: redis_host
         type: text
+        target: host
         default: "localhost"
         pattern: "[a-zA-Z0-9._:][a-zA-Z0-9._:-]*"
       - name: redis_port
@@ -312,6 +328,7 @@ probes[5]:
     arguments[6]:
       - name: container_id
         type: text
+        target: container
         pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*"
         description: "Run redis-cli inside this container, in place of redis_host"
       - name: redis_auth
@@ -323,6 +340,7 @@ probes[5]:
         description: "Database number (default: 0)"
       - name: redis_host
         type: text
+        target: host
         default: "localhost"
         pattern: "[a-zA-Z0-9._:][a-zA-Z0-9._:-]*"
       - name: redis_port

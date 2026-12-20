@@ -17,6 +17,7 @@ mod http;
 mod judge;
 mod load_script;
 mod refusal;
+mod targets;
 #[cfg(test)]
 mod tests;
 
@@ -38,6 +39,7 @@ pub use judge::{
 };
 pub use load_script::{files_folder, LoadPlaces, ALLOW_LOAD_FOLDER, LOAD_SCRIPT_RULE};
 pub use refusal::{Place, PlanRefusal, RefusedStep, HOW_TO_ALLOW, HOW_TO_ALLOW_HOST};
+pub use targets::{TargetArgument, TargetKind, TargetPattern};
 /// The target of a log event that holds a filled value: it stays in the
 /// log of the service and is never exported.
 pub use tumult_otel::logging::SERVICE_ONLY;
