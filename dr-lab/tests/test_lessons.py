@@ -999,3 +999,17 @@ def test_the_standby_check_takes_only_the_standby_as_the_server(experiments, les
         "lab-pg-primary:5432",
     ]:
         assert not re.search(pattern, printed(other)), other
+
+
+@pytest.mark.parametrize("lesson_id", LESSON_IDS)
+def test_a_lesson_file_says_it_restores_nothing_when_it_runs_alone(
+    experiments, lesson_id
+):
+    """The lab restores a lost database after the run; the file has no
+    rollback, so its description says what to do when it runs alone."""
+    experiment = experiments[lesson_id]
+    assert experiment["rollbacks"] == []
+    description = experiment["description"]
+    assert "rollback restores" not in description
+    assert "Run alone, outside the lab, the file restores nothing" in description
+    assert "restore of tumult-db-postgres" in description

@@ -78,6 +78,9 @@ Krönika, in the environment `lab`, under Tumult Learning Lab: see
 If you stop a run after the database is lost, the lab checks the
 database and restores the last backup, so the next lesson finds the
 orders app taking orders.
+The lesson files have no rollback: the lab does this restore. If you
+run a lesson file alone, outside the lab, nothing restores the database.
+Run the `restore` action of `tumult-db-postgres` yourself.
 
 The switchover and the failover move the primary role to the standby.
 The lab resets the pair before and after each of them, as **Reset the
