@@ -1566,3 +1566,20 @@ fn on_the_cli_the_otel_endpoint_of_a_k6_load_is_no_metadata_or_link_local_addres
         );
     }
 }
+
+#[test]
+fn an_otel_endpoint_left_empty_or_of_another_plugin_is_not_judged() {
+    let service = policy("");
+    assert_eq!(judge_bundled(&service, &k6_start_to("")), PROVIDED);
+
+    let Provider::Script { arguments, .. } = k6_start_to("http://169.254.169.254/") else {
+        panic!("a script step");
+    };
+    let other = Provider::Script {
+        plugin: "tumult-network".into(),
+        function: "act".into(),
+        arguments,
+        timeout_s: None,
+    };
+    assert_eq!(judge_bundled(&service, &other), PROVIDED);
+}
