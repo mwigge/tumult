@@ -81,6 +81,10 @@ fn shell_syntax_in_a_text_value_runs_nothing() {
                     let mut arguments: Vec<(String, String)> = declared
                         .iter()
                         .filter(|a| a.name != tried_argument.name)
+                        // A PostgreSQL step names a container or a host, not
+                        // both: with no container, each value reaches the
+                        // programs of the host path, where they read it.
+                        .filter(|a| !(plugin == "tumult-db-postgres" && a.name == "container_id"))
                         .map(|a| (a.name.clone(), fitting(a)))
                         .collect();
                     arguments.push((tried_argument.name.clone(), value.clone()));
