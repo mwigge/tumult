@@ -836,7 +836,7 @@ async fn run_tool_sends_the_bundled_script_to_sh_and_each_value_as_text() {
         "{sent}"
     );
     assert!(sent.contains("validate_process_name() {"), "{sent}");
-    assert_eq!(std::fs::read_to_string(&calls).unwrap(), "--\nweb server\n");
+    assert_eq!(std::fs::read_to_string(&calls).unwrap(), "-x\n--\nweb server\n");
     assert_eq!(output, "true");
 }
 
