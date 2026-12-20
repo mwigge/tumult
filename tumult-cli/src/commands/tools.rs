@@ -283,6 +283,7 @@ pub fn cmd_tools_allow_load_folder(
         Some(path) => path.to_path_buf(),
         None => policy_to_write()?,
     };
+    refuse_a_file_the_cli_does_not_read(&path)?;
     let written = update_policy_file(&path, |file| {
         if file.load_scripts.contains(&folder) {
             return Ok(false);
