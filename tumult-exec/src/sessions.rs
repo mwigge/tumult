@@ -96,10 +96,99 @@ mod tests {
         std::thread::sleep(std::time::Duration::from_millis(200));
 
         end_sessions(sessions.path(), copy.path());
-        let still = child.try_wait().expect("ask").is_none();
-        let _ = child.kill();
-        let _ = child.wait();
+        let still = !ends(&mut child);
 
         assert!(still, "a session the copy did not start was ended");
+    }
+
+    /// A script `name` in the folder `folder` that waits 30 s, and the
+    /// claim of its pid in a folder of sessions.
+    fn waiting_script(folder: &Path, name: &str) -> std::path::PathBuf {
+        std::fs::create_dir_all(folder).expect("the folder");
+        let script = folder.join(name);
+        std::fs::write(&script, "sleep 30\n").expect("the script");
+        script
+    }
+
+    fn claim(sessions: &Path, child: &std::process::Child) {
+        let pid = child.id().to_string();
+        std::fs::write(sessions.join(pid), "").expect("a claim");
+        // sleep: setsid execs sh, which then leads its session.
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    }
+
+    /// Whether `child` ends within 1 s. It is ended after that.
+    fn ends(child: &mut std::process::Child) -> bool {
+        for _ in 0..10 {
+            if child.try_wait().expect("ask").is_some() {
+                return true;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        let _ = child.kill();
+        let _ = child.wait();
+        false
+    }
+
+    #[test]
+    fn a_session_a_script_of_the_copy_leads_is_ended_even_when_stopped() {
+        let root = tempfile::tempdir().expect("root");
+        let copy = root.path().join("copy");
+        let script = waiting_script(&copy, "stay.sh");
+        let sessions = tempfile::tempdir().expect("sessions");
+        let mut child = std::process::Command::new("setsid")
+            .arg("sh")
+            .arg(&script)
+            .spawn()
+            .expect("a script in a session of its own");
+        claim(sessions.path(), &child);
+        let pid = i32::try_from(child.id()).expect("a pid");
+        // SAFETY: the pid is of the child this test started.
+        unsafe { libc::kill(pid, libc::SIGSTOP) };
+
+        end_sessions(sessions.path(), &copy);
+
+        assert!(ends(&mut child), "the session of the copy still runs");
+    }
+
+    #[test]
+    fn a_script_of_the_copy_that_leads_no_session_is_not_signalled() {
+        use std::os::unix::process::CommandExt;
+
+        let root = tempfile::tempdir().expect("root");
+        let copy = root.path().join("copy");
+        let script = waiting_script(&copy, "stay.sh");
+        let sessions = tempfile::tempdir().expect("sessions");
+        // It leads a process group of its own, in the session of this test.
+        let mut child = std::process::Command::new("sh")
+            .arg(&script)
+            .process_group(0)
+            .spawn()
+            .expect("a script in the session of this test");
+        claim(sessions.path(), &child);
+
+        end_sessions(sessions.path(), &copy);
+
+        let still = !ends(&mut child);
+        assert!(still, "a process that leads no session was signalled");
+    }
+
+    #[test]
+    fn a_session_of_a_folder_whose_name_starts_like_the_copy_is_not_ended() {
+        let root = tempfile::tempdir().expect("root");
+        let copy = root.path().join("copy");
+        let script = waiting_script(&root.path().join("copy-next"), "stay.sh");
+        let sessions = tempfile::tempdir().expect("sessions");
+        let mut child = std::process::Command::new("setsid")
+            .arg("sh")
+            .arg(&script)
+            .spawn()
+            .expect("a script in a session of its own");
+        claim(sessions.path(), &child);
+
+        end_sessions(sessions.path(), &copy);
+
+        let still = !ends(&mut child);
+        assert!(still, "a session of another folder was ended");
     }
 }

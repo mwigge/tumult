@@ -43,3 +43,14 @@ fn check_host_refuses_a_host_that_is_no_host() {
 
     assert!(!output.status.success());
 }
+
+#[test]
+fn check_host_asks_for_one_host_when_given_a_pattern() {
+    let lab = Lab::with_state("ok");
+
+    let output = lab.tumult(&["tools", "check-host", "*.shop.example"]);
+
+    assert!(!output.status.success());
+    let said = fatal_error(&output.stderr);
+    assert!(said.contains("is a pattern: name one host"), "{said}");
+}
