@@ -767,7 +767,10 @@ def test_a_switch_lesson_promotes_the_standby_once_the_old_primary_is_down(
         "deadline_s": 30,
         "timeout_s": 3,
     }
-    assert follows["tolerance"] == {"type": "regex", "pattern": "lab-pg-standby:5432"}
+    assert follows["tolerance"] == {
+        "type": "regex",
+        "pattern": r'server\\":\s*\\"lab-pg-standby:5432\\"',
+    }
     # Never start the old primary again in the run: two servers would take
     # writes. The hooks after the run put the pair back.
     text = json.dumps(experiment["method"])
@@ -976,3 +979,23 @@ def test_a_switch_lesson_says_what_an_auditor_reads(manifest, lesson_id):
     assert "Art. 12(6)" in lesson.auditor
     # The hooks and the run of the lesson fit in the time it allows.
     assert lesson.timeout_s >= 180
+
+
+@pytest.mark.parametrize("lesson_id", SWITCH_IDS)
+def test_the_standby_check_takes_only_the_standby_as_the_server(experiments, lesson_id):
+    """The tolerance reads the server of the body that tumult-http prints,
+    as a whole value: a longer or a prefixed name is not the standby."""
+    follows = step_named(experiments[lesson_id], "orders-app-writes-to-the-standby")
+    pattern = follows["tolerance"]["pattern"]
+
+    def printed(server):
+        body = json.dumps({"ok": True, "server": server})
+        return json.dumps({"host": "dr-orders", "status": 200, "body": body})
+
+    assert re.search(pattern, printed(NEW_PRIMARY))
+    for other in [
+        "lab-pg-standby:54321",
+        "old-lab-pg-standby:5432",
+        "lab-pg-primary:5432",
+    ]:
+        assert not re.search(pattern, printed(other)), other

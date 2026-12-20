@@ -114,7 +114,7 @@ method[8]:
         url: "${shop}/health"
         json_pointer: /build
         json_equals: "1.0.0"
-        body_regex: "\"downstream\":\\s*\\{"
+        body_regex: "\"faults\":\\s*\\[[^\\]]*\\],\\s*\"downstream\":\\s*\\{[^{}]*\\}\\}\\s*$"
         interval_s: 0.5
         deadline_s: 20
         timeout_s: 3
@@ -187,7 +187,7 @@ method[8]:
         timeout_s: 3
     tolerance:
       type: regex
-      pattern: "lab-pg-standby:5432"
+      pattern: "server\\\\\":\\s*\\\\\"lab-pg-standby:5432\\\\\""
   - name: hold-after-the-failover
     activity_type: probe
     provider:

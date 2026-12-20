@@ -136,6 +136,6 @@ method[5]:
         timeout_s: 3
     tolerance:
       type: regex
-      pattern: "lab-pg-standby:5432"
+      pattern: "server\\\\\":\\s*\\\\\"lab-pg-standby:5432\\\\\""
 
 rollbacks[0]:
