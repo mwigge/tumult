@@ -56,7 +56,21 @@ The script is a regular file. Tumult follows every link, and a `..` may
 not lead out of the folder. Any other script is refused before k6 starts.
 
 A k6 script is code. It can import or open any file that k6 can read. List
-a folder only when you trust every script in it. Tumult refuses to list
+a folder only when you trust every script in it. On the daemon and the MCP
+server two more rules keep a caller from adding a script:
+
+| Rule | What you do |
+|---|---|
+| No tool of the server writes a file in a listed folder, also through a link | Nothing: the tool is refused |
+| The script and each folder from it up to the listed folder are read-only to the user of the service | Make them read-only (`chmod a-w <folder> <folder>/*.js`), give them another owner such as root, or mount the folder read-only, as the compose files do |
+
+```bash
+tumult tools allow-load-folder /srv/tumult/load --policy /etc/tumult/tools.toon
+chmod a-w /srv/tumult/load /srv/tumult/load/*.js
+```
+
+`scripts/gameday-demo.sh` makes `examples/k6` read-only while its server
+runs. Tumult refuses to list
 the root folder, a system folder (`/etc`, `/usr`, `/bin`, `/sbin`,
 `/lib*`, `/var`, `/boot`, `/root` or `/home` itself) and a folder of the
 kernel or of devices (`/proc`, `/sys`, `/dev`, or a pseudo file system).

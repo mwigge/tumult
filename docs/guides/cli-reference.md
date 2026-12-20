@@ -211,6 +211,10 @@ probes.
 `--plugin` shows one plugin in detail, with the description of each script
 action and probe. A name it does not know gets the list of known names.
 
+```bash
+tumult discover --plugin tumult-http
+```
+
 The bundled script plugins are in the binary. An admin adds a plugin with
 `tumult tools allow-plugin <folder>`. Each script plugin shows where it
 comes from (bundled, or its admin folder) and the digest of its tree. No
@@ -370,6 +374,10 @@ starts the method with the first probe of that script plugin; a native
 plugin gets the plain starter, and a plugin that is not installed is
 refused.
 
+```bash
+tumult init
+```
+
 ## tumult new
 
 `tumult new [OPTIONS]` asks you to pick a fault step by step (domain,
@@ -448,7 +456,7 @@ folder, so the `allow` commands refuse to write it and name the system file.
 | `allow-host` | `--policy <POLICY>` | Allow HTTP steps to reach one host. On the daemon and MCP every HTTP step needs its host here; on the CLI a step that carries a secret or a configuration value of type env does. An exact host may be reached at any address, loopback and metadata too; a name under a wildcard may not. The host is a name, `*.` and a suffix of two labels or more, an IPv4 address or an IPv6 address in brackets, with `:port` or without (every port). See [tumult-http](../plugins/tumult-http.md#where-a-request-may-go) |
 | `allow-plugin` | `--reason <REASON>`, `--policy <POLICY>` | Allow the script plugin in a folder: write the folder and the digest of its tree. A run takes the plugin only from that folder and only while its tree has that digest. A tree with a link, a device or a FIFO is refused |
 | `allow-env` | `--policy <POLICY>` | Let the runs of a service (the daemon or MCP) read one variable of the host, by its exact name. The value may fill only a step argument or a step env entry. A `TUMULT_*`, `TUMULTD_*` or `KRONIKA_*` variable (but `TUMULT_ENVIRONMENT`) and a header, a key or a certificate file of the OTLP export are never read |
-| `allow-load-folder` | `--policy <POLICY>` | List a folder of k6 scripts in `load_scripts`. On a service, a run starts a load script only from a listed folder, or a bundled one. The folder and each folder above it must belong to root or to you, and no one else may write them. A k6 script is code: list a folder only when you trust every script in it. The root, a system folder such as `/etc` or `/usr`, a folder of the kernel, and a folder that holds, lies above or lies in a file or folder of Tumult (the policy file, `.tumult` of the home, the lake, a path a `TUMULT_*` setting names) are refused. The workspace of the MCP server is not such a folder here: its k6 scripts are what you list |
+| `allow-load-folder` | `--policy <POLICY>` | List a folder of k6 scripts in `load_scripts`. On a service, a run starts a load script only from a listed folder, or a bundled one. The folder and each folder above it must belong to root or to you, and no one else may write them. A k6 script is code: list a folder only when you trust every script in it. The root, a system folder such as `/etc` or `/usr`, a folder of the kernel, and a folder that holds, lies above or lies in a file or folder of Tumult (the policy file, `.tumult` of the home, the lake, a path a `TUMULT_*` setting names) are refused. The workspace of the MCP server is not such a folder here: its k6 scripts are what you list. No tool of the server writes a file in a listed folder, and on a service a script runs only while it and its folders are read-only to the service; see [Load testing](load-testing-guide.md#where-a-k6-script-may-be) |
 | `allow-secret-folder` | `--policy <POLICY>` | Let the runs of a service read the secret files in one folder. The folder may not be `/`, `/proc`, `/sys`, `/dev` or another file system of the kernel. Root or the user of the service owns it and each folder on the way to it, and no other user may write them. A file must be a regular file with one name, owned by root or the user of the service, that no other user may write, of at most 64 KiB |
 | `allow-step-env` | `--policy <POLICY>` | Pass one variable of the environment of Tumult to every step and to the load drivers. PATH, a variable of the loader, a variable Tumult sets itself and a variable `allow-env` never reads are never passed |
 
@@ -495,36 +503,36 @@ tumult tools allow-secret-folder /etc/tumult/secrets --policy /etc/tumult/tools.
 tumult tools allow-step-env KUBECONFIG --policy /etc/tumult/tools.toon
 ```
 
-Every step starts with a small environment: a fixed `PATH`, `HOME` and
-`TMPDIR` in a folder of its run, `LANG` and `LC_ALL`, the settings of the
-bundled plugins (such as `TUMULT_PUMBA_IMAGE` and `TUMULT_K6_BINARY`), the names
-under `step_env`, and the values of the step. The `PATH` holds the folders
-of the system that no other user may write, or the folders the policy file
-lists under `step_path`, each owned by root or the user of the service. A
-script step finds the programs its plugin declares on the same path; its
-own `PATH` is a private folder with an entry for each of them. The folder
-of the run (`HOME` and `TMPDIR`) and the private copy of the plugins of the
-run (with `TUMULT_RUN_DIR` of a script step) are two folders, and both are
-removed when the run ends. k6
-and oha start the same way, without the settings of the plugins, plus the
-`K6_*` values the run sets for k6. The journal names the
-variables and the secret files a run read, and the `step_env` names it
-passed, never a value.
+Every step starts with a small environment, and nothing else of the
+environment of Tumult:
+
+| Name | Value |
+|---|---|
+| `PATH` | The folders of the system that no other user may write, or the folders the policy lists under `step_path`, each owned by root or the user of the service. A script step gets a private folder with an entry for each program its plugin declares, found on that path |
+| `HOME`, `TMPDIR` | Folders of the run, removed when it ends |
+| `LANG`, `LC_ALL` | `C.UTF-8` |
+| Settings of the bundled plugins | Each one the process has, such as `TUMULT_PUMBA_IMAGE` and `TUMULT_K6_BINARY` |
+| The names of `step_env` | Each one the process has |
+| `TUMULT_RUN_DIR` | A script step only: its folder in the private copy of the plugins of the run, removed when the run ends |
+| The values of the step | Its `env`, or its arguments as `TUMULT_<NAME>` |
+
+k6 and oha start the same way, without the settings of the plugins, plus the
+`K6_*` values the run sets for k6. The journal names the variables and the
+secret files a run read, and the `step_env` names it passed, never a value.
 
 A policy file that lists a name under `step_env` that no step may get is
-refused, with its line. The `env` of a step in an experiment may not set a
-name that changes how a shell, a language runtime, a tool, the C library,
-TLS or a proxy behaves (such as `HOME`, `NODE_OPTIONS`, `PYTHON*`, `GIT_*`,
-`SSH_*`, `DOCKER_*`, `KUBECONFIG`, `PGPASSFILE`, `SSL_CERT_*`,
-`REQUESTS_CA_BUNDLE` and the proxy variables), nor a `K6_*`, `OTEL_*` or
-`TUMULT_ENTRY_*` name, nor a variable of a service of Tumult, in any case. The operator
-passes such a variable with `allow-step-env`. The settings of a bundled
-plugin, such as `TUMULT_KAFKA_BOOTSTRAP`, stay open to an experiment.
+refused, with its line. The `env` of a step may not set these names, in any
+case. The operator passes such a variable with `allow-step-env`:
 
-On a daemon or MCP server a step also may not set a setting of the operator
-(such as `TUMULT_K6_BINARY`), `TUMULT_RUN_DIR`, `TUMULT_FILES_DIR`, or a
-`TUMULT_CONFIG_*` or `TUMULT_SECRET_*` name, even under an `allow_steps`
-entry. `allow-step` still writes the entry for the CLI and says so.
+| Refused in the `env` of a step | Such as |
+|---|---|
+| A name that changes how a shell, a runtime, a tool, the C library, TLS or a proxy behaves | `HOME`, `NODE_OPTIONS`, `PYTHON*`, `GIT_*`, `SSH_*`, `DOCKER_*`, `KUBECONFIG`, `PGPASSFILE`, `SSL_CERT_*`, `REQUESTS_CA_BUNDLE`, the proxy variables |
+| A name of a load driver, of the export or of an entry | `K6_*`, `OTEL_*`, `TUMULT_ENTRY_*` |
+| A variable of a service of Tumult | `TUMULT_DAEMON_TOKEN` |
+| On a daemon or MCP server, even under an `allow_steps` entry | A setting of the operator such as `TUMULT_K6_BINARY`, `TUMULT_RUN_DIR`, `TUMULT_FILES_DIR`, a `TUMULT_CONFIG_*` or `TUMULT_SECRET_*` name |
+
+The settings of a bundled plugin, such as `TUMULT_KAFKA_BOOTSTRAP`, stay open
+to an experiment. `allow-step` still writes an entry for the CLI and says so.
 
 `allow-step` finds the step by its name as the run fills it in. A step whose
 name takes a value from the environment, `--var` or a secret is refused:
@@ -543,6 +551,10 @@ It gives one item for each finding, in this order:
 3. Stale experiments: one item for each experiment whose last run started
    more than 30 days ago. This is the window of the risk scan and the
    compliance score.
+
+```bash
+tumult recommend --format json
+```
 
 Each item says what it is about, why, and the next step. A store with no
 runs gets one item: run a first experiment. A store path that does not

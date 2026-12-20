@@ -148,17 +148,26 @@ A `--var` with the full name wins: `--var config.retries=5` overrides the
 lists each missing name.
 
 On the CLI, `process` and `script` steps also get each value as an
-environment variable: `TUMULT_CONFIG_RETRIES`, `TUMULT_SECRET_DB_PASSWORD`. A
-value the step sets itself wins over them. A name that is not a valid shell
+environment variable:
+
+| Value | Variable of the step |
+|---|---|
+| `${config.retries}` | `TUMULT_CONFIG_RETRIES` |
+| `${secrets.db.password}` | `TUMULT_SECRET_DB_PASSWORD` |
+
+A value the step sets itself wins over them. A name that is not a valid shell
 name after upper casing is skipped, with a warning. `native` steps get none,
 and on the daemon and MCP no step gets them.
 
 ## Check the placeholders
 
 `tumult validate` refuses a `${...}` that nothing fills, so no run sends one
-to a step as it stands. Give it the values of the run:
-`tumult validate --var name=value experiment.toon`. `tumult run` makes the
+to a step as it stands. Give it the values of the run. `tumult run` makes the
 same check before its first step.
+
+```bash
+tumult validate --var name=value experiment.toon
+```
 
 - With a `--var`, a `configuration` or a `secrets` section, every `${...}`
   needs a value, as in the run. A declared entry fills its `${config.*}` or
