@@ -687,6 +687,7 @@ fn the_documented_kafka_check_passes_on_a_healthy_cluster() {
 
     let output = lab
         .run_command(&guarded_by(DOCUMENTED_REPLICA_CHECK))
+        .env("TUMULT_TEST_SYSTEM_PATH", stubs.system_path())
         .env("PATH", stubs.system_path())
         .output()
         .expect("run tumult");
@@ -717,6 +718,7 @@ fn a_consumer_lag_check_aborts_the_run_when_the_kafka_tool_is_down() {
 
     let output = lab
         .run_command(&guarded_by(DOCUMENTED_LAG_CHECK))
+        .env("TUMULT_TEST_SYSTEM_PATH", stubs.system_path())
         .env("PATH", stubs.system_path())
         .output()
         .expect("run tumult");
