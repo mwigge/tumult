@@ -884,3 +884,41 @@ rollbacks[0]:
         assert!(error.contains("needs no entry"), "{error}");
     }
 }
+
+/// While a system policy is there the CLI reads only it, so the allow
+/// commands refuse to write the file in the home folder: an entry there
+/// would do nothing. The refusal names the file the CLI reads.
+#[test]
+fn an_allow_command_refuses_the_home_file_a_system_policy_hides() {
+    let lab = Lab::without_admin("ok");
+    let system = lab.path("etc/tools.toon");
+    std::fs::create_dir_all(system.parent().unwrap()).expect("a folder");
+    std::fs::write(&system, "http_hosts[1]: \"shop:5000\"\n").expect("a system policy");
+    let home_file = lab.path(".tumult/tools.toon");
+    std::fs::create_dir_all(home_file.parent().unwrap()).expect("a folder");
+    std::fs::write(lab.path("experiment.toon"), writes_a_file(&lab.path(""))).expect("experiment");
+
+    let commands: [&[&str]; 2] = [
+        &["tools", "allow-host", "orders:8080"],
+        &["tools", "allow-step", "experiment.toon", "write-a-file"],
+    ];
+    for args in commands {
+        let output = lab
+            .command(&[args, &["--policy", home_file.to_str().unwrap()]].concat())
+            .env("USER", ADMIN)
+            .env("TUMULT_TEST_SYSTEM_POLICY", &system)
+            .output()
+            .expect("run tumult");
+
+        let said = fatal_error(&output.stderr);
+        assert!(!output.status.success(), "{args:?}: {said}");
+        assert!(
+            said.contains(&format!(
+                "the CLI reads the tool policy {}",
+                system.display()
+            )),
+            "{args:?}: {said}"
+        );
+        assert!(!home_file.exists(), "{args:?}: the home file was written");
+    }
+}

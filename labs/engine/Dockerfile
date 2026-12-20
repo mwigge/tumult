@@ -69,6 +69,8 @@ COPY labs/labs.json /app/labs.json
 # policy, owned by root as Tumult wants of a policy file. The labs run
 # tumult on the CLI, where a plain request needs no entry; the list says
 # which hosts the lessons call, so a run on a service takes them too.
+# While this file is there the CLI does not read ~/.tumult/tools.toon, and
+# the tumult tools allow commands refuse to write it.
 # shop:5000: baseline, fault, regression, saturation, slo, soak, tail of
 #   the performance lab; budget-heavy, budget-small, gameday-fallback,
 #   gameday-payday, payday-failover, slow-third-party, timeout-and-fallback

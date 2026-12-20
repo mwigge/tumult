@@ -59,6 +59,7 @@ pub fn cmd_tools_allow_step<S: BuildHasher>(
         Some(path) => path.to_path_buf(),
         None => policy_to_write()?,
     };
+    refuse_a_file_the_cli_does_not_read(&path)?;
     refuse_values_from_outside(
         &Picked {
             experiment: &experiment,
@@ -120,6 +121,7 @@ pub fn cmd_tools_allow_host(host: &str, policy: Option<&Path>) -> Result<()> {
         Some(path) => path.to_path_buf(),
         None => policy_to_write()?,
     };
+    refuse_a_file_the_cli_does_not_read(&path)?;
     let written = update_policy_file(&path, |file| {
         if file.http_hosts.iter().any(|known| known == host) {
             return Ok(false);
@@ -184,6 +186,7 @@ pub fn cmd_tools_allow_plugin(folder: &Path, options: &AllowPluginOptions<'_>) -
         Some(path) => path.to_path_buf(),
         None => policy_to_write()?,
     };
+    refuse_a_file_the_cli_does_not_read(&path)?;
     let added_by = std::env::var("USER").ok().filter(|user| !user.is_empty());
     let written = update_policy_file(&path, |file| {
         if file
@@ -576,6 +579,34 @@ fn same_remote(old: &AllowedRemote, new: &AllowedRemote) -> bool {
         reason: None,
         ..old.clone()
     } == *new
+}
+
+/// Refuse to write `path` when it is a policy file of the CLI that the CLI
+/// does not read: the CLI reads the first one that is there, so the file
+/// in the home folder does nothing while the system file is there.
+fn refuse_a_file_the_cli_does_not_read(path: &Path) -> Result<()> {
+    let absolute =
+        std::path::absolute(path).with_context(|| format!("can not look at {}", path.display()))?;
+    let candidates = Reader::Cli.candidates()?;
+    let Some(at) = candidates
+        .iter()
+        .position(|candidate| *candidate == absolute)
+    else {
+        return Ok(());
+    };
+    let Some(read) = candidates[..at]
+        .iter()
+        .find(|candidate| std::fs::symlink_metadata(candidate).is_ok())
+    else {
+        return Ok(());
+    };
+    bail!(
+        "the CLI reads the tool policy {} and no other file while it is there, so it would never \
+         read {}. Ask the admin of {} to add the entry there",
+        read.display(),
+        path.display(),
+        read.display()
+    )
 }
 
 /// The policy file the CLI reads, else the one in the home folder.

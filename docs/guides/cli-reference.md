@@ -439,6 +439,8 @@ and not to the store, and warns that ClickHouse is deprecated.
 `tumult tools <SUBCOMMAND>` looks after the tool policy: what an experiment
 may run. Without a policy file, a run uses only the tools Tumult provides.
 The CLI reads `/etc/tumult/tools.toon`, else `~/.tumult/tools.toon`.
+While the system file is there, the CLI does not read the file in the home
+folder, so the `allow` commands refuse to write it and name the system file.
 
 | Subcommand | Flags | What it does |
 |---|---|---|
