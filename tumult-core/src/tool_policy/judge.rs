@@ -82,6 +82,12 @@ pub enum Rule {
     NativeNameFilled,
 }
 
+/// The bundled plugin whose `k6-start` step can export to an OTLP endpoint.
+const LOAD_PLUGIN: &str = "tumult-loadtest";
+
+/// The argument of that step that names the OTLP endpoint.
+const OTEL_ENDPOINT: &str = "otel_endpoint";
+
 impl std::fmt::Display for Rule {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
@@ -204,11 +210,20 @@ impl ToolPolicy {
                 ..
             } => self.judge_process(path, arguments, env, today),
             Provider::Script {
-                plugin, function, ..
+                plugin,
+                function,
+                arguments,
+                ..
             } => {
-                let folder = self.judge_source(facts.plugin_source(plugin));
+                let source = facts.plugin_source(plugin);
+                let endpoint = if source == Some(PluginSource::Bundled) && plugin == LOAD_PLUGIN {
+                    self.judge_otel_endpoint(arguments)
+                } else {
+                    Verdict::PROVIDED
+                };
+                let folder = self.judge_source(source);
                 let images = self.judge_images(&facts.images(plugin, function));
-                first_refusal(folder, images)
+                first_refusal(first_refusal(folder, endpoint), images)
             }
             Provider::Native {
                 plugin,
@@ -334,6 +349,32 @@ impl ToolPolicy {
             Some(entry) => Verdict::admin("allow_remote", entry.added_by.as_ref()),
             None if self.seat == Seat::Service => Verdict::refused(Rule::RemoteHostNotListed),
             None => Verdict::refused(Rule::RemoteNotListed),
+        }
+    }
+
+    /// The verdict on the OTLP endpoint of a k6 load, the `otel_endpoint`
+    /// of the bundled load plugin: the host rules of an HTTP step. On a
+    /// service it is a listed host; on the CLI it is no metadata or
+    /// link-local address.
+    fn judge_otel_endpoint(
+        &self,
+        arguments: &std::collections::HashMap<String, serde_json::Value>,
+    ) -> Verdict {
+        let Some(endpoint) = arguments
+            .iter()
+            .find(|(name, _)| name.eq_ignore_ascii_case(OTEL_ENDPOINT))
+            .map(|(_, value)| value)
+        else {
+            return Verdict::PROVIDED;
+        };
+        let text = match endpoint {
+            serde_json::Value::String(text) if text.is_empty() => return Verdict::PROVIDED,
+            serde_json::Value::String(text) => text,
+            _ => return Verdict::refused(Rule::Http(super::HttpRule::UrlNotValid)),
+        };
+        match self.http_rules().judge_url(text, false) {
+            Ok(_) => Verdict::PROVIDED,
+            Err(rule) => Verdict::refused(Rule::Http(rule)),
         }
     }
 

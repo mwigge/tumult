@@ -30,7 +30,10 @@ flowchart LR
 | `k6-metrics` | probe | JSON with `avg`, `min`, `max` and `count` of each k6 metric | `k6_results` (the file `k6-start` wrote) |
 
 With `otel_endpoint` set, k6 also sends its metrics over OTLP, so they sit
-next to the traces of the run. Install k6 first:
+next to the traces of the run. The endpoint follows the host rules of an
+HTTP step: on the daemon and MCP its host is in `http_hosts` (`tumult tools
+allow-host`), and on the CLI it is no metadata or link-local address.
+Install k6 first:
 [k6 installation](https://grafana.com/docs/k6/latest/set-up/install-k6/).
 The plugin runs the `k6` on the system path of Tumult. For a
 [script with an extension](../guides/load-testing-guide.md#a-k6-script-with-an-extension),

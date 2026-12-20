@@ -1518,3 +1518,51 @@ fn a_load_script_folder_of_the_policy_is_absolute() {
     let file = PolicyFile::from_bytes(b"load_scripts[1]: /srv/load\n").unwrap();
     assert_eq!(file.load_scripts, [PathBuf::from("/srv/load")]);
 }
+
+// ── the OTLP endpoint of a k6 load ─────────────────────────────
+
+/// A `k6-start` step of the bundled load plugin with `otel_endpoint`.
+fn k6_start_to(endpoint: &str) -> Provider {
+    Provider::Script {
+        plugin: "tumult-loadtest".into(),
+        function: "k6-start".into(),
+        arguments: [
+            ("k6_script".to_string(), serde_json::json!("load.js")),
+            ("otel_endpoint".to_string(), serde_json::json!(endpoint)),
+        ]
+        .into_iter()
+        .collect(),
+        timeout_s: None,
+    }
+}
+
+#[test]
+fn on_a_service_the_otel_endpoint_of_a_k6_load_is_a_listed_host() {
+    let service = policy("http_hosts[1]: otel.lab.test\n");
+
+    assert_eq!(
+        judge_bundled(&service, &k6_start_to("http://otel.lab.test:4318")),
+        PROVIDED
+    );
+    assert_eq!(
+        judge_bundled(&service, &k6_start_to("http://collector.other.test:4318")),
+        refused(Rule::Http(HttpRule::ServiceHostNotListed))
+    );
+}
+
+#[test]
+fn on_the_cli_the_otel_endpoint_of_a_k6_load_is_no_metadata_or_link_local_address() {
+    let cli = policy("").on_seat(Seat::Cli);
+
+    assert_eq!(
+        judge_bundled(&cli, &k6_start_to("http://127.0.0.1:4318")),
+        PROVIDED
+    );
+    for endpoint in ["http://169.254.169.254/", "http://169.254.10.1:4318"] {
+        assert_eq!(
+            judge_bundled(&cli, &k6_start_to(endpoint)),
+            refused(Rule::Http(HttpRule::MetadataAddress)),
+            "{endpoint}"
+        );
+    }
+}
