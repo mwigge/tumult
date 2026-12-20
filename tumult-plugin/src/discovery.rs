@@ -218,6 +218,7 @@ pub fn admin_plugin(folder: &Path, listed: &str) -> Result<DiscoveredPlugin, Ref
     read_admin_plugin(folder, listed).map_err(|(name, full, hidden)| {
         if !shown {
             tracing::warn!(
+                name: "plugin.admin_folder.refused",
                 target: tumult_otel::logging::SERVICE_ONLY,
                 folder = %folder.display(),
                 reason = %full,

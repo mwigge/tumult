@@ -167,6 +167,7 @@ fn unreadable_copy(name: &str, error: &tumult_plugin::tree::TreeError) -> String
         return full;
     }
     tracing::warn!(
+        name: "plugin.private_copy.unreadable",
         target: tumult_core::tool_policy::SERVICE_ONLY,
         plugin = %name,
         reason = %full,

@@ -86,6 +86,7 @@ fn log_admin_folder(plugin: &tumult_plugin::discovery::DiscoveredPlugin) {
         return;
     }
     tracing::info!(
+        name: "plugin.admin_folder.used",
         target: tumult_core::tool_policy::SERVICE_ONLY,
         plugin = %plugin.manifest.name,
         tree_sha256 = %plugin.digest,
