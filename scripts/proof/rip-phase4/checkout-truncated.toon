@@ -21,9 +21,10 @@ method[1]:
   - name: hold-for-the-plan
     activity_type: probe
     provider:
-      type: process
-      path: sh
-      arguments[2]: "-c", "sleep 14"
-      timeout_s: 30.0
+      type: native
+      plugin: tumult-hold
+      function: hold
+      arguments:
+        seconds: 14
 
 rollbacks[0]:

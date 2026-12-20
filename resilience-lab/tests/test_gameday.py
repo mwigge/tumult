@@ -24,7 +24,6 @@ DAY_VALUES = {
     "python",
     "helper",
     "dr_helper",
-    "shop_helper",
     "checkout",
     "shop",
     "orders",
@@ -143,8 +142,8 @@ def test_the_shared_load_lasts_longer_than_the_runs_hold_it(day, runs):
     for run in runs:
         for step in run["method"]:
             arguments = step["provider"].get("arguments") or []
-            if isinstance(arguments, list) and arguments[1:2] == ["hold"]:
-                held += float(arguments[2])
+            if step["provider"].get("plugin") == "tumult-hold":
+                held += float(arguments["seconds"])
             held += step.get("pause_after_s", 0)
     # The holds, the 15 s of markers and the 10 s to decide take 65 s; the
     # steps between them and the recovery watch take some seconds more.
@@ -158,7 +157,12 @@ def test_each_run_holds_its_part_of_the_run_sheet(day, runs):
         assert run["blast_radius"].startswith("The ")
         [guard] = run["guards"]
         assert guard["min_breaches"] == 3
-        assert guard["probe"]["tolerance"] == {"type": "regex", "pattern": "^200$"}
+        probe = guard["probe"]
+        if probe["provider"].get("plugin") != "tumult-http":
+            assert probe["tolerance"] == {"type": "regex", "pattern": "^200$"}
+            continue
+        assert probe["provider"]["arguments"]["expect_status"] == 200
+        assert probe["tolerance"] == {"type": "regex", "pattern": '"status":200\\b'}
     plan = day["plan"]
     assert [role["role"] for role in plan["roles"]] == [
         "facilitator",

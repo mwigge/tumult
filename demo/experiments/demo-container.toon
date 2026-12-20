@@ -26,17 +26,21 @@ method[2]:
   - name: pause-postgres
     activity_type: action
     provider:
-      type: process
-      path: sh
-      arguments[2]: "-c", "docker pause demo-postgres && echo paused"
+      type: script
+      plugin: tumult-containers
+      function: pause-container
+      arguments:
+        container_id: demo-postgres
       timeout_s: 10.0
     pause_after_s: 3.0
   - name: unpause-postgres
     activity_type: action
     provider:
-      type: process
-      path: sh
-      arguments[2]: "-c", "docker unpause demo-postgres && echo unpaused"
+      type: script
+      plugin: tumult-containers
+      function: unpause-container
+      arguments:
+        container_id: demo-postgres
       timeout_s: 10.0
     pause_after_s: 2.0
 

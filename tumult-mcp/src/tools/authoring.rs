@@ -43,12 +43,13 @@ pub struct ScaffoldArgs<'a> {
     pub args: &'a serde_json::Map<String, serde_json::Value>,
     /// Logical target of the fault.
     pub target: &'a str,
-    /// Shell command for the steady-state probe (mutually exclusive with
-    /// `probe_url`; falls back to a default health check when both are absent).
+    /// A shell command for the steady-state probe: refused, since a step
+    /// runs only the tools Tumult provides.
     pub probe_command: Option<&'a str>,
-    /// HTTP URL for the steady-state probe (health check via `curl`).
+    /// HTTP URL for the steady-state probe, a check of `tumult-http`.
+    /// Without it, the probe checks `http://<target>/health`.
     pub probe_url: Option<&'a str>,
-    /// Regex the probe output/response must match.
+    /// Regex the body of the answer must match.
     pub probe_expect: Option<&'a str>,
     /// Experiment title (defaults to `<action> — <target>`).
     pub title: Option<&'a str>,
@@ -88,9 +89,9 @@ pub fn scaffold_experiment(args: &ScaffoldArgs<'_>) -> Result<StructuredReport, 
         },
     )
     .map_err(|e| match e {
-        ScaffoldError::UnqualifiedAction | ScaffoldError::UnknownAction(_) => {
-            ToolError::InvalidInput(e.to_string())
-        }
+        ScaffoldError::UnqualifiedAction
+        | ScaffoldError::UnknownAction(_)
+        | ScaffoldError::ProbeCommand => ToolError::InvalidInput(e.to_string()),
         ScaffoldError::Encode(inner) => ToolError::Execution(inner.to_string()),
     })?;
 
@@ -196,8 +197,8 @@ mod tests {
             action: "add-latency",
             args: &args,
             target: "x",
-            probe_command: Some("echo hi"),
-            probe_url: None,
+            probe_command: None,
+            probe_url: Some("http://x/health"),
             probe_expect: Some("(unclosed"),
             title: None,
         })

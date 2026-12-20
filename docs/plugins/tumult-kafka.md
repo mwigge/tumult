@@ -56,10 +56,11 @@ steady_state_hypothesis:
     - name: check-replicas
       activity_type: probe
       provider:
-        type: process
-        path: plugins/tumult-kafka/probes/under-replicated.sh
-        env:
-          TUMULT_KAFKA_BOOTSTRAP: broker-1:9092
+        type: script
+        plugin: tumult-kafka
+        function: under-replicated
+        arguments:
+          kafka_bootstrap: "broker-1:9092"
       tolerance:
         type: exact
         value: 0
@@ -91,6 +92,7 @@ rollbacks[1]:
         command: /opt/kafka/bin/kafka-server-start.sh -daemon /opt/kafka/config/server.properties
 ```
 
-The probe names its script by path with the `process` provider, so its
-argument is the environment variable itself. A test runs this probe. The
+The probe is a script of the bundled plugin. Its argument
+`kafka_bootstrap` reaches the script as `TUMULT_KAFKA_BOOTSTRAP`. A test runs
+this probe. The
 kill goes to the broker host through [tumult-ssh](tumult-ssh.md).

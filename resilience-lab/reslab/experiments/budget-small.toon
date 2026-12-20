@@ -42,22 +42,23 @@ steady_state_hypothesis:
     - name: checkout
       activity_type: probe
       provider:
-        type: process
-        path: ${python}
-        arguments[3]: ${helper}, checkout, ${checkout}
-        timeout_s: 5.0
-      tolerance:
-        type: regex
-        pattern: "^200$"
+        type: native
+        plugin: tumult-http
+        function: check
+        arguments:
+          url: ${checkout}
+          expect_status: 200
+          timeout_s: 3
 
 method[2]:
   - name: hold-for-the-load
     activity_type: probe
     provider:
-      type: process
-      path: ${python}
-      arguments[3]: ${shop_helper}, hold, "21"
-      timeout_s: 30.0
+      type: native
+      plugin: tumult-hold
+      function: hold
+      arguments:
+        seconds: 21
   - name: how-the-shop-paid
     activity_type: probe
     provider:

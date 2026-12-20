@@ -201,7 +201,7 @@ pub(crate) fn check_experiment<S: BuildHasher>(
     for warning in &discovery.warnings {
         crate::errln!("warning: {warning}");
     }
-    tumult_exec::check::refuse_steps_that_cannot_run(experiment, &discovery)?;
+    tumult_exec::check::refuse_steps_that_cannot_run(experiment, vars, &discovery)?;
     Ok(())
 }
 

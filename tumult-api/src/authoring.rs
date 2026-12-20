@@ -105,9 +105,9 @@ pub fn scaffold_json(
     tumult_authoring::scaffold_from_catalog(catalog, &input)
         .map(|outcome| Value::Object(outcome.to_json()))
         .map_err(|e| match e {
-            ScaffoldError::UnqualifiedAction | ScaffoldError::UnknownAction(_) => {
-                bad_request(e.to_string())
-            }
+            ScaffoldError::UnqualifiedAction
+            | ScaffoldError::UnknownAction(_)
+            | ScaffoldError::ProbeCommand => bad_request(e.to_string()),
             ScaffoldError::Encode(_) => internal(e.to_string()),
         })
 }

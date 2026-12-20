@@ -9,13 +9,13 @@ steady_state_hypothesis:
     - name: app-health
       activity_type: probe
       provider:
-        type: process
-        path: sh
-        arguments[2]: "-c", "curl -sf -m 5 ${health_url}"
-        timeout_s: 8.0
-      tolerance:
-        type: regex
-        pattern: "${health_pattern}"
+        type: native
+        plugin: tumult-http
+        function: check
+        arguments:
+          url: "${health_url}"
+          body_regex: "${health_pattern}"
+          timeout_s: 5
 
 method[2]:
   - name: inject-clock-skew
@@ -29,13 +29,13 @@ method[2]:
   - name: app-still-healthy
     activity_type: probe
     provider:
-      type: process
-      path: sh
-      arguments[2]: "-c", "curl -sf -m 5 ${health_url}"
-      timeout_s: 8.0
-    tolerance:
-      type: regex
-      pattern: "${health_pattern}"
+      type: native
+      plugin: tumult-http
+      function: check
+      arguments:
+        url: "${health_url}"
+        body_regex: "${health_pattern}"
+        timeout_s: 5
 
 rollbacks[1]:
   - name: restore-clock

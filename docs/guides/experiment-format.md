@@ -52,16 +52,20 @@ method[3]:
   - name: pause-container
     activity_type: action
     provider:
-      type: process
-      path: sh
-      arguments[2]: "-c", "docker pause docker-redis-1 && echo paused"
+      type: script
+      plugin: tumult-containers
+      function: pause-container
+      arguments:
+        container_id: docker-redis-1
       timeout_s: 10.0
   - name: unpause-container
     activity_type: action
     provider:
-      type: process
-      path: sh
-      arguments[2]: "-c", "docker unpause docker-redis-1 && echo unpaused"
+      type: script
+      plugin: tumult-containers
+      function: unpause-container
+      arguments:
+        container_id: docker-redis-1
       timeout_s: 10.0
   - name: verify-recovered
     activity_type: probe
@@ -140,7 +144,7 @@ written twice, is an error.
 
 | Provider `type` | Fields | Runs | Example |
 |---|---|---|---|
-| `process` | `path`, `arguments` (list), `env` (map), `timeout_s` | A program on this machine. Use `curl` to probe an HTTP endpoint | `path: sh` |
+| `process` | `path`, `arguments` (list), `env` (map), `timeout_s` | A program on this machine. It runs only under an `allow_steps` entry of the tool policy. To probe an HTTP endpoint, use `tumult-http` | `path: sh` |
 | `script` | `plugin`, `function`, `arguments` (map), `timeout_s` | An action or probe of a script plugin, through `/bin/sh` (not on Windows) | `plugin: tumult-db-postgres` |
 | `native` | `plugin`, `function`, `arguments` (map) | A function built into Tumult: `tumult-ssh`, `tumult-net`, `tumult-kubernetes`, `tumult-cloud`, `tumult-windows`, `tumult-http`, `tumult-hold` | `plugin: tumult-kubernetes` |
 
@@ -215,12 +219,15 @@ guards[1]:
       name: checkout-health
       activity_type: probe
       provider:
-        type: process
-        path: curl
-        arguments[2]: "-fsS", "http://localhost:8080/health"
+        type: native
+        plugin: tumult-http
+        function: check
+        arguments:
+          url: "http://localhost:8080/health"
+          body_contains: ok
       tolerance:
         type: regex
-        pattern: "ok"
+        pattern: "\"status\":2[0-9][0-9]"
 
 controls[1]:
   - name: event-log
