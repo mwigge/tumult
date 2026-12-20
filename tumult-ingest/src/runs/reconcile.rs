@@ -23,9 +23,9 @@ enum OrphanOutcome {
 }
 
 /// Reconcile runs left active by a previous process lifetime. Called once at
-/// daemon startup, before the servers accept traffic. It holds
-/// [`ROLLBACKS`], as a retry of an admin does. Returns the number of
-/// orphaned runs processed.
+/// daemon startup, before the servers accept traffic. It holds the lock of
+/// the rollbacks of earlier runs, as a retry of an admin does. Returns the
+/// number of orphaned runs processed.
 ///
 /// Fault cleanup is the primary duty: rollbacks are attempted even when the
 /// state/audit writes themselves fail (a store error never skips a rollback
