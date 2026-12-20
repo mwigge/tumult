@@ -12,6 +12,7 @@ rehearsal_area
 NAME="${TUMULT_NAME:?TUMULT_NAME is required}"
 MEBIBYTES="${TUMULT_MEBIBYTES:?TUMULT_MEBIBYTES is required}"
 rehearsal_name "TUMULT_NAME" "${NAME}"
+rehearsal_own_name "TUMULT_NAME" "${NAME}"
 validate_integer "TUMULT_MEBIBYTES" "${MEBIBYTES}"
 if [ "${MEBIBYTES}" -lt 1 ] || [ "${MEBIBYTES}" -gt 512 ]; then
     rehearsal_fail "TUMULT_MEBIBYTES must be from 1 to 512"

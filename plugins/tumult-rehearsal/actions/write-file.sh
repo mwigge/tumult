@@ -14,6 +14,7 @@ rehearsal_acts_now || exit 0
 NAME="${TUMULT_NAME:?TUMULT_NAME is required}"
 TEXT="${TUMULT_TEXT:-}"
 rehearsal_name "TUMULT_NAME" "${NAME}"
+rehearsal_own_name "TUMULT_NAME" "${NAME}"
 if [ "${#TEXT}" -gt 4096 ]; then
     rehearsal_fail "TUMULT_TEXT is longer than 4096 characters"
 fi

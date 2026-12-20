@@ -674,3 +674,164 @@ fn a_marker_writer_refuses_a_count_or_a_pace_out_of_bounds_and_a_path_as_ledger(
     assert_ne!(code, 0);
     assert!(run.outside().is_empty());
 }
+
+/// The state letter of the process `pid` (`T` when it is stopped), or
+/// `None` when it is gone or a zombie.
+fn state_of(pid: &str) -> Option<char> {
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    let state = stat.rsplit_once(')')?.1.trim_start().chars().next()?;
+    (state != 'Z').then_some(state)
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_worker_whose_freeze_step_was_killed_ends_within_two_beats_of_its_area_going() {
+    let run = Run::new();
+    let area = ("TUMULT_AREA", "held");
+    run.ok(
+        "actions/start-worker.sh",
+        &[area, ("TUMULT_BEAT_MS", "200"), ("TUMULT_LIFE_S", "600")],
+    );
+    let pid = std::fs::read_to_string(run.area("held").join("worker.pid")).expect("the pid");
+    let pid = pid.trim().to_string();
+    let mut freeze = Command::new("sh")
+        .arg(script("actions/freeze-worker.sh"))
+        .env_clear()
+        .env("PATH", "/usr/bin:/bin")
+        .env("TUMULT_RUN_DIR", run.folder())
+        .env("TUMULT_AREA", "held")
+        .env("TUMULT_SECONDS", "30")
+        .spawn()
+        .expect("the freeze");
+    assert!(eventually(|| state_of(&pid) == Some('T')), "never frozen");
+
+    // As a step timeout ends a step: SIGKILL, so no trap of the step runs.
+    freeze.kill().expect("kill the freeze");
+    freeze.wait().expect("the freeze ends");
+    let stopped = state_of(&pid);
+    std::fs::remove_dir_all(run.area("held")).expect("the area goes");
+    let gone_at = Instant::now();
+    let gone = eventually(|| state_of(&pid).is_none());
+
+    assert_eq!(stopped, Some('T'), "the kill left the worker stopped");
+    assert!(gone, "the stopped worker {pid} lives on");
+    assert!(
+        gone_at.elapsed() <= Duration::from_millis(400 + 300),
+        "{:?}",
+        gone_at.elapsed()
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_freeze_step_that_is_stopped_lets_the_worker_go_on() {
+    let run = Run::new();
+    let area = ("TUMULT_AREA", "held");
+    run.ok("actions/start-worker.sh", &[area, ("TUMULT_BEAT_MS", "100")]);
+    let pid = std::fs::read_to_string(run.area("held").join("worker.pid")).expect("the pid");
+    let pid = pid.trim().to_string();
+    let mut freeze = Command::new("sh")
+        .arg(script("actions/freeze-worker.sh"))
+        .env_clear()
+        .env("PATH", "/usr/bin:/bin")
+        .env("TUMULT_RUN_DIR", run.folder())
+        .env("TUMULT_AREA", "held")
+        .env("TUMULT_SECONDS", "30")
+        .spawn()
+        .expect("the freeze");
+    assert!(eventually(|| state_of(&pid) == Some('T')), "never frozen");
+
+    let term = Command::new("kill")
+        .args(["-TERM", &freeze.id().to_string()])
+        .status()
+        .expect("send TERM");
+    freeze.wait().expect("the freeze ends");
+
+    assert!(term.success());
+    assert!(
+        eventually(|| matches!(state_of(&pid), Some(state) if state != 'T')),
+        "the worker {pid} stays stopped"
+    );
+    run.ok("actions/stop-worker.sh", &[area]);
+}
+
+#[test]
+fn a_worker_of_one_area_is_no_worker_of_an_area_whose_name_it_starts_with() {
+    let run = Run::new();
+    run.ok(
+        "actions/start-worker.sh",
+        &[("TUMULT_AREA", "ab"), ("TUMULT_BEAT_MS", "100")],
+    );
+    let pid = std::fs::read_to_string(run.area("ab").join("worker.pid")).expect("the pid");
+    std::fs::create_dir_all(run.area("a")).expect("area a");
+    std::fs::write(run.area("a").join("worker.pid"), &pid).expect("a forged pid file");
+
+    let state = run.ok("probes/worker-state.sh", &[("TUMULT_AREA", "a")]);
+    let kill = run.run(
+        "actions/kill-worker.sh",
+        &[("TUMULT_AREA", "a"), ("TUMULT_SIGNAL", "kill")],
+    );
+
+    assert_eq!(state, "missing\n");
+    assert_ne!(kill.0, 0);
+    assert!(alive(pid.trim()), "the worker of ab was signalled");
+    run.ok("actions/stop-worker.sh", &[("TUMULT_AREA", "ab")]);
+}
+
+#[test]
+fn a_step_can_not_write_or_remove_a_file_the_worker_keeps() {
+    let run = Run::new();
+    let area = ("TUMULT_AREA", "jobs");
+    run.ok("actions/start-worker.sh", &[area, ("TUMULT_BEAT_MS", "100")]);
+    run.ok("actions/write-file.sh", &[area, ("TUMULT_NAME", "plain")]);
+    let pid_file = run.area("jobs").join("worker.pid");
+    let pid = std::fs::read_to_string(&pid_file).expect("the pid");
+
+    let mut refused = Vec::new();
+    for reserved in ["worker.pid", "beat", "worker.pid.new", "beat.new"] {
+        let steps: [(&str, Vec<(&str, &str)>); 7] = [
+            (
+                "actions/write-file.sh",
+                vec![area, ("TUMULT_NAME", reserved), ("TUMULT_TEXT", "1")],
+            ),
+            (
+                "actions/copy-file.sh",
+                vec![area, ("TUMULT_FROM", "plain"), ("TUMULT_TO", reserved)],
+            ),
+            (
+                "actions/move-file.sh",
+                vec![area, ("TUMULT_FROM", "plain"), ("TUMULT_TO", reserved)],
+            ),
+            (
+                "actions/move-file.sh",
+                vec![area, ("TUMULT_FROM", reserved), ("TUMULT_TO", "taken")],
+            ),
+            (
+                "actions/set-line.sh",
+                vec![
+                    area,
+                    ("TUMULT_NAME", reserved),
+                    ("TUMULT_KEY", "k"),
+                    ("TUMULT_VALUE", "1"),
+                ],
+            ),
+            ("actions/remove.sh", vec![area, ("TUMULT_NAME", reserved)]),
+            (
+                "actions/clear-files.sh",
+                vec![area, ("TUMULT_PREFIX", &reserved[..1])],
+            ),
+        ];
+        for (relative, env) in steps {
+            let (code, _, _) = run.run(relative, &env);
+            if code == 0 {
+                refused.push(format!("{relative} took {reserved}"));
+            }
+        }
+    }
+
+    assert!(refused.is_empty(), "{refused:?}");
+    assert_eq!(std::fs::read_to_string(&pid_file).expect("the pid"), pid);
+    assert!(run.area("jobs").join("beat").exists());
+    assert_eq!(run.ok("probes/worker-state.sh", &[area]), "running\n");
+    run.ok("actions/stop-worker.sh", &[area]);
+}

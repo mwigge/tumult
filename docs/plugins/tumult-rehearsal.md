@@ -28,7 +28,12 @@ flowchart TD
   the run. A file name is a plain name, never a path.
 - The plugin starts one program in the background: its own stand-in
   worker. No step can name another program.
-- The worker stops after `life_s`, or when its area is gone.
+- The worker is a watchdog and a beat. A freeze stops only the beat. The
+  watchdog ends the beat after `life_s`, or when its area is gone, even
+  when the freeze step was killed.
+- At the end of every run, Tumult ends any worker the run started.
+- No step writes, moves or removes `worker.pid` or `beat`, the files of
+  the worker.
 - A step that runs outside a run fails: there is no folder for it.
 
 ## Faults

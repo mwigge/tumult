@@ -44,3 +44,30 @@ rehearsal_name() {
         rehearsal_fail "$1 is longer than 64 characters"
     fi
 }
+
+# The files the stand-in worker keeps in its area: worker.pid, beat, and
+# the .new file each is written through. A step that writes, moves or
+# removes a file never takes one: it could forge the worker.
+
+# Fail when the value $2 of the variable named $1 is a file the worker
+# keeps.
+rehearsal_own_name() {
+    case "$2" in
+        worker.pid|worker.pid.new|beat|beat.new)
+            rehearsal_fail "$1 names $2, a file the worker keeps"
+            ;;
+    esac
+}
+
+# Fail when the prefix $2 (the variable named $1) starts a file the worker
+# keeps.
+rehearsal_own_prefix() {
+    WORKER_FILE="worker.pid"
+    if [ "${WORKER_FILE#"$2"}" != "${WORKER_FILE}" ]; then
+        rehearsal_fail "$1 starts worker.pid, a file the worker keeps"
+    fi
+    WORKER_FILE="beat"
+    if [ "${WORKER_FILE#"$2"}" != "${WORKER_FILE}" ]; then
+        rehearsal_fail "$1 starts beat, a file the worker keeps"
+    fi
+}

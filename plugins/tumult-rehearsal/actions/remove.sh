@@ -14,6 +14,7 @@ rehearsal_area
 NAME="${TUMULT_NAME:?TUMULT_NAME is required}"
 FAIL_AFTER="${TUMULT_FAIL_AFTER:-false}"
 rehearsal_name "TUMULT_NAME" "${NAME}"
+rehearsal_own_name "TUMULT_NAME" "${NAME}"
 validate_enum "TUMULT_FAIL_AFTER" "${FAIL_AFTER}" "true false"
 if [ -d "${AREA_DIR:?}/${NAME:?}" ]; then
     rmdir "${AREA_DIR:?}/${NAME:?}"

@@ -14,6 +14,7 @@ NAME="${TUMULT_NAME:?TUMULT_NAME is required}"
 KEY="${TUMULT_KEY:?TUMULT_KEY is required}"
 NEW_VALUE="${TUMULT_VALUE:?TUMULT_VALUE is required}"
 rehearsal_name "TUMULT_NAME" "${NAME}"
+rehearsal_own_name "TUMULT_NAME" "${NAME}"
 validate_identifier "TUMULT_KEY" "${KEY}"
 case "${NEW_VALUE}" in
     *[!a-zA-Z0-9._:/-]*)

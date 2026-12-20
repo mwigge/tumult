@@ -13,6 +13,7 @@ rehearsal_area
 rehearsal_acts_now || exit 0
 PREFIX="${TUMULT_PREFIX:?TUMULT_PREFIX is required}"
 rehearsal_name "TUMULT_PREFIX" "${PREFIX}"
+rehearsal_own_prefix "TUMULT_PREFIX" "${PREFIX}"
 umask 077
 mkdir -p "${AREA_DIR:?}"
 for FILE in "${AREA_DIR:?}/${PREFIX:?}"*; do

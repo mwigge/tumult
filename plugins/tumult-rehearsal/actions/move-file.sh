@@ -14,7 +14,9 @@ FROM="${TUMULT_FROM:?TUMULT_FROM is required}"
 TO="${TUMULT_TO:?TUMULT_TO is required}"
 IF_PRESENT="${TUMULT_IF_PRESENT:-false}"
 rehearsal_name "TUMULT_FROM" "${FROM}"
+rehearsal_own_name "TUMULT_FROM" "${FROM}"
 rehearsal_name "TUMULT_TO" "${TO}"
+rehearsal_own_name "TUMULT_TO" "${TO}"
 validate_enum "TUMULT_IF_PRESENT" "${IF_PRESENT}" "true false"
 if [ ! -f "${AREA_DIR:?}/${FROM:?}" ]; then
     if [ "${IF_PRESENT}" = "true" ]; then

@@ -13,6 +13,7 @@ rehearsal_area
 rehearsal_acts_now || exit 0
 NAME="${TUMULT_NAME:?TUMULT_NAME is required}"
 rehearsal_name "TUMULT_NAME" "${NAME}"
+rehearsal_own_name "TUMULT_NAME" "${NAME}"
 umask 077
 mkdir -p "${AREA_DIR:?}"
 mkdir -p "${AREA_DIR:?}/${NAME:?}"
