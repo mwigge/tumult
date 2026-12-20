@@ -155,6 +155,16 @@ whole interface. On a service that needs its own entry,
 targets[1]: "any-address:tumult-network/add-latency"
 ```
 
+Three functions take such an entry: `add-latency` and `block-dns` of
+`tumult-network`, and `network_blackhole` of `tumult-windows`. An entry of
+any other function is refused with its line.
+
+### Names of arguments
+
+The names of the arguments of a step are exact, on every seat. A step
+that gives one name twice in two cases, such as `host` and `HOST`, or a
+declared name in another case, is refused before the run.
+
 ### What an entry holds
 
 | Entry or value | Taken | Why |
@@ -174,7 +184,11 @@ targets[1]: "any-address:tumult-network/add-latency"
 The script gets each host in the plain form the judge read: a name in
 lower case, `::ffff:10.0.0.7` as `10.0.0.7`. Tumult does not resolve
 names. A name that resolves to a metadata address is not caught on the
-CLI. On a service only a listed name passes.
+CLI. On a service the address rules hold for every target. An argument
+used inside a listed container is judged by the container and the address
+rules, not by the list: the Kafka functions connect from the broker
+container to `kafka_bootstrap`, and the Pumba ping connects from the
+container to `ping_host`.
 
 On the CLI you own the host, so any target may be named. A link-local or
 cloud metadata address, such as `169.254.169.254`, is refused on both,
