@@ -42,8 +42,17 @@ pub enum ParamKind {
     Port,
     /// A whole number from `min` to `max`.
     Whole { min: i64, max: i64 },
-    /// A duration: 1 to 6 digits and a unit of `ms`, `s`, `m` or `h`.
-    Duration,
+    /// A duration from `min_ms` to `max_ms` milliseconds: 1 to 6 digits
+    /// with no leading zero and a unit of `s`, `m` or `h`, and `ms` too
+    /// when `millis`, for a tool that reads it.
+    Duration {
+        /// The shortest duration, in milliseconds.
+        min_ms: u64,
+        /// The longest duration, in milliseconds.
+        max_ms: u64,
+        /// Whether the tool reads `ms`.
+        millis: bool,
+    },
     /// A size: 1 to 6 digits and an optional `K`, `M` or `G`.
     Size,
     /// A name: 1 to 63 letters, digits, `_`, `.` and `-`, starting with a
@@ -86,9 +95,11 @@ impl ParamKind {
                     && (unsigned == "0" || !unsigned.starts_with('0'))
                     && value.parse::<i64>().is_ok_and(|n| (min..=max).contains(&n))
             }
-            Self::Duration => ["ms", "s", "m", "h"]
-                .iter()
-                .any(|unit| value.strip_suffix(unit).is_some_and(|n| digits(n, 6))),
+            Self::Duration {
+                min_ms,
+                max_ms,
+                millis,
+            } => duration_ms(value, millis).is_some_and(|ms| (min_ms..=max_ms).contains(&ms)),
             Self::Size => {
                 let number = value.strip_suffix(['K', 'M', 'G']).unwrap_or(value);
                 digits(number, 6)
@@ -144,7 +155,11 @@ impl ParamKind {
             Self::Host => "a host name or an address in its plain form".into(),
             Self::Port => "a port from 1 to 65535".into(),
             Self::Whole { min, max } => format!("a whole number from {min} to {max}"),
-            Self::Duration => "a duration such as 30s, 500ms, 5m or 1h".into(),
+            Self::Duration { min_ms, max_ms, .. } => format!(
+                "a duration from {} to {}, such as 30s or 5m",
+                shown_ms(min_ms),
+                shown_ms(max_ms)
+            ),
             Self::Size => "a size such as 256M".into(),
             Self::Name => "a name of letters, digits, '_', '.' and '-'".into(),
             Self::Namespace => "a Kubernetes namespace".into(),
@@ -153,6 +168,33 @@ impl ParamKind {
             Self::Url => "an http or https URL".into(),
             Self::Pattern => "a regular expression of printable characters".into(),
         }
+    }
+}
+
+/// The milliseconds of the duration `value`: 1 to 6 digits with no leading
+/// zero and a unit of `s`, `m` or `h`, or `ms` when `millis`.
+fn duration_ms(value: &str, millis: bool) -> Option<u64> {
+    let units: &[(&str, u64)] = if millis {
+        &[("ms", 1), ("s", 1_000), ("m", 60_000), ("h", 3_600_000)]
+    } else {
+        &[("s", 1_000), ("m", 60_000), ("h", 3_600_000)]
+    };
+    units.iter().find_map(|(unit, factor)| {
+        let number = value.strip_suffix(unit)?;
+        let plain = (1..=6).contains(&number.len())
+            && number.bytes().all(|b| b.is_ascii_digit())
+            && !(number.len() > 1 && number.starts_with('0'));
+        plain.then(|| number.parse::<u64>().ok().map(|n| n * factor))?
+    })
+}
+
+/// `ms` milliseconds in the largest unit that holds it whole.
+fn shown_ms(ms: u64) -> String {
+    match ms {
+        _ if ms.is_multiple_of(3_600_000) => format!("{}h", ms / 3_600_000),
+        _ if ms.is_multiple_of(60_000) => format!("{}m", ms / 60_000),
+        _ if ms.is_multiple_of(1_000) => format!("{}s", ms / 1_000),
+        _ => format!("{ms}ms"),
     }
 }
 
@@ -205,7 +247,11 @@ const NET_LATENCY_PARAMS: &[TemplateParam] = &[
         "delay",
         "100ms",
         "Added latency, as tc netem reads it",
-        ParamKind::Duration
+        ParamKind::Duration {
+            min_ms: 1,
+            max_ms: 60_000,
+            millis: true,
+        }
     ),
 ];
 
@@ -295,7 +341,11 @@ const SSH_STRESS_PARAMS: &[TemplateParam] = &[
         "duration",
         "3s",
         "Remote stress duration, e.g. 3s",
-        ParamKind::Duration
+        ParamKind::Duration {
+            min_ms: 1_000,
+            max_ms: 3_600_000,
+            millis: false,
+        }
     ),
 ];
 
@@ -924,7 +974,7 @@ mod tests {
                             matches!(
                                 p.kind,
                                 ParamKind::Whole { .. }
-                                    | ParamKind::Duration
+                                    | ParamKind::Duration { .. }
                                     | ParamKind::Size
                                     | ParamKind::Port
                                     | ParamKind::Name
@@ -1093,6 +1143,31 @@ mod tests {
             matches!(err, AuthoringError::BadOverride(ref entry) if entry == "broken"),
             "the malformed entry must be named: {err}"
         );
+    }
+
+    #[test]
+    fn a_duration_of_a_template_is_bounded_by_the_template() {
+        let takes = |template: &str, param: &str, value: &str| {
+            find_template(template)
+                .and_then(|t| t.param(param).map(|p| p.kind))
+                .expect("the parameter")
+                .takes(value)
+        };
+        for value in ["1s", "60m", "1h", "3600s"] {
+            assert!(takes("ssh-stress", "duration", value), "{value}");
+        }
+        // stress-ng reads no `ms`, and a timeout of 0 runs for ever.
+        for value in [
+            "0s", "0ms", "999ms", "1000ms", "61m", "2h", "3601s", "0001s", "1234567s",
+        ] {
+            assert!(!takes("ssh-stress", "duration", value), "{value}");
+        }
+        for value in ["1ms", "100ms", "60s"] {
+            assert!(takes("net-latency", "delay", value), "{value}");
+        }
+        for value in ["0ms", "61s", "2m", "1h"] {
+            assert!(!takes("net-latency", "delay", value), "{value}");
+        }
     }
 
     #[test]
