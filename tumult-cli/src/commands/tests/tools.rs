@@ -1,7 +1,7 @@
 //! The file write of `tumult tools allow-step`.
 
 use super::super::tools::{
-    files_in, go_on_after_the_check, needs_an_entry, replace_file, temp_beside,
+    files_in, go_on_after_the_check, needs_an_entry, not_of_root, replace_file, temp_beside,
 };
 use tumult_core::types::Provider;
 
@@ -129,4 +129,15 @@ fn a_folder_to_list_is_read_up_to_the_most_files() {
     let some = files_in(dir.path(), 2);
     assert_eq!(some.count, 2);
     assert!(some.more);
+}
+
+/// A file root owns is not one the user of a service could have written.
+#[test]
+fn a_file_of_root_is_not_shown_as_one_a_service_could_have_written() {
+    let dir = tempfile::tempdir().unwrap();
+    let own = dir.path().join("own.js");
+    std::fs::write(&own, "// a load\n").unwrap();
+
+    assert!(!not_of_root(&std::fs::symlink_metadata("/").unwrap()));
+    assert!(not_of_root(&std::fs::symlink_metadata(&own).unwrap()));
 }

@@ -537,7 +537,7 @@ pub(crate) fn files_in(folder: &Path, most: usize) -> Holds {
 }
 
 /// Whether a user other than root owns the file of `metadata`.
-fn not_of_root(metadata: &std::fs::Metadata) -> bool {
+pub(crate) fn not_of_root(metadata: &std::fs::Metadata) -> bool {
     #[cfg(unix)]
     {
         std::os::unix::fs::MetadataExt::uid(metadata) != 0
