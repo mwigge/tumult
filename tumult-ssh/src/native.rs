@@ -15,7 +15,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use tumult_plugin::native::{
-    arg_num, arg_opt_str, arg_str, NativeArgs, NativeError, NativeExecutor,
+    arg_num_or_digits, arg_opt_str, arg_str, NativeArgs, NativeError, NativeExecutor,
 };
 
 use crate::config::{AuthMethod, HostKeyPolicy, SshConfig};
@@ -75,13 +75,42 @@ fn parse_host_key_policy(args: &NativeArgs) -> Result<HostKeyPolicy, NativeError
     }
 }
 
+/// The most seconds a step may wait for its connection or its command.
+const MAX_WAIT_S: u64 = 3600;
+
+/// The wait the argument `name` gives, in whole seconds from 1 to
+/// [`MAX_WAIT_S`], as a number or its digits: `None` when not given.
+fn seconds_of(args: &NativeArgs, name: &str) -> Result<Option<Duration>, NativeError> {
+    let refused = || {
+        let value = args.get(name).map(|value| match value {
+            serde_json::Value::String(_) => format!("the text {value}"),
+            other => other.to_string(),
+        });
+        NativeError::invalid_argument(
+            name,
+            format!(
+                "expected a whole number of seconds from 1 to {MAX_WAIT_S}, got {}",
+                value.unwrap_or_default()
+            ),
+        )
+    };
+    let Some(seconds) = arg_num_or_digits::<u64>(args, name).map_err(|_| refused())? else {
+        return Ok(None);
+    };
+    if seconds == 0 || seconds > MAX_WAIT_S {
+        return Err(refused());
+    }
+    Ok(Some(Duration::from_secs(seconds)))
+}
+
 /// Build an [`SshConfig`] from activity arguments.
 ///
-/// Requires `host` and `user`; `port` defaults to 22. Authentication uses
+/// Requires `host` and `user`; `port` defaults to 22, and `connect_timeout_s`
+/// and `command_timeout_s` to 30 and 60 seconds. Authentication uses
 /// the key at `key_file` when given, otherwise the SSH agent.
 fn build_config(args: &NativeArgs) -> Result<SshConfig, NativeError> {
     let host = arg_str(args, "host")?;
-    let port = arg_num::<u16>(args, "port")?.unwrap_or(22);
+    let port = arg_num_or_digits::<u16>(args, "port")?.unwrap_or(22);
     let user = arg_str(args, "user")?;
 
     let key_path = arg_opt_str(args, "key_file")?.map(PathBuf::from);
@@ -101,8 +130,10 @@ fn build_config(args: &NativeArgs) -> Result<SshConfig, NativeError> {
         user: user.to_string(),
         auth,
         host_key_policy: parse_host_key_policy(args)?,
-        connect_timeout: Duration::from_secs(30),
-        command_timeout: Some(Duration::from_mins(1)),
+        connect_timeout: seconds_of(args, "connect_timeout_s")?.unwrap_or(Duration::from_secs(30)),
+        command_timeout: Some(
+            seconds_of(args, "command_timeout_s")?.unwrap_or(Duration::from_mins(1)),
+        ),
         known_hosts_path: None,
     })
 }
@@ -392,11 +423,46 @@ mod tests {
     }
 
     #[test]
-    fn a_port_written_as_text_is_refused_and_not_replaced_by_22() {
+    fn a_port_from_a_var_reads_its_digits_and_text_that_is_not_a_port_is_refused() {
+        let mut args = base_args();
+        args.insert("port".into(), serde_json::json!("12222"));
+        assert_eq!(build_config(&args).unwrap().port, 12222);
         assert_eq!(
-            error_with("port", serde_json::json!("2222")),
-            "invalid argument `port`: expected a whole number from 0 to 65535, got the text \"2222\""
+            error_with("port", serde_json::json!("22x")),
+            "invalid argument `port`: expected a whole number from 0 to 65535, got the text \"22x\""
         );
+        assert_eq!(
+            error_with("port", serde_json::json!("70000")),
+            "invalid argument `port`: expected a whole number from 0 to 65535, got the text \"70000\""
+        );
+    }
+
+    #[test]
+    fn the_waits_for_the_connection_and_the_command_are_the_steps_own() {
+        let mut args = base_args();
+        let config = build_config(&args).unwrap();
+        assert_eq!(config.connect_timeout, Duration::from_secs(30));
+        assert_eq!(config.command_timeout, Some(Duration::from_mins(1)));
+
+        args.insert("connect_timeout_s".into(), serde_json::json!(10));
+        args.insert("command_timeout_s".into(), serde_json::json!("30"));
+        let config = build_config(&args).unwrap();
+        assert_eq!(config.connect_timeout, Duration::from_secs(10));
+        assert_eq!(config.command_timeout, Some(Duration::from_secs(30)));
+
+        for (name, value) in [
+            ("connect_timeout_s", serde_json::json!(0)),
+            ("connect_timeout_s", serde_json::json!(3601)),
+            ("command_timeout_s", serde_json::json!("0")),
+            ("command_timeout_s", serde_json::json!(2.5)),
+        ] {
+            assert_eq!(
+                error_with(name, value.clone()),
+                format!("invalid argument `{name}`: expected a whole number of seconds from 1 to 3600, got {value}")
+                    .replace("got \"0\"", "got the text \"0\""),
+                "{name} {value}"
+            );
+        }
     }
 
     #[test]

@@ -240,6 +240,45 @@ pub fn arg_num<T: WholeNumber>(args: &NativeArgs, key: &str) -> Result<Option<T>
         })
 }
 
+/// The whole number `value` holds: a JSON number that is whole and not
+/// below zero, or a text of ASCII digits only, as a `${var}` fills it in.
+#[must_use]
+pub fn digits_of(value: &serde_json::Value) -> Option<u64> {
+    let Some(text) = value.as_str() else {
+        return value.as_u64();
+    };
+    if text.is_empty() || !text.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    text.parse().ok()
+}
+
+/// As [`arg_num`], and a text of digits as well, so a value a `${var}`
+/// fills in reads as the number it names, with the same bounds.
+///
+/// # Errors
+///
+/// As [`arg_num`].
+pub fn arg_num_or_digits<T: WholeNumber>(
+    args: &NativeArgs,
+    key: &str,
+) -> Result<Option<T>, NativeError> {
+    let Some(value) = given_value(args, key) else {
+        return Ok(None);
+    };
+    if !value.is_string() {
+        return arg_num(args, key);
+    }
+    digits_of(value)
+        .and_then(|number| i64::try_from(number).ok())
+        .and_then(|number| T::try_from(number).ok())
+        .map(Some)
+        .ok_or_else(|| {
+            let wanted = format!("a whole number from {} to {}", T::LOWEST, T::HIGHEST);
+            wrong_type(key, &wanted, value)
+        })
+}
+
 /// Extract an optional number argument, whole or with a fraction: `None`
 /// when the key is absent or `null`.
 ///
@@ -699,6 +738,37 @@ mod tests {
             refusal(arg_num::<u64>(&args, "bytes")),
             "invalid argument `bytes`: expected a whole number from 0 to 9223372036854775807, got -1"
         );
+    }
+
+    #[test]
+    fn a_whole_number_argument_from_a_var_reads_its_digits_with_the_same_bounds() {
+        let args = NativeArgs::from([
+            ("port".into(), serde_json::json!("2222")),
+            ("number".into(), serde_json::json!(22)),
+            ("far".into(), serde_json::json!("70000")),
+            ("signed".into(), serde_json::json!("-1")),
+            ("spaced".into(), serde_json::json!(" 22")),
+            ("empty".into(), serde_json::json!("")),
+            ("fraction".into(), serde_json::json!("2.5")),
+            ("huge".into(), serde_json::json!("99999999999999999999999")),
+        ]);
+        assert_eq!(arg_num_or_digits::<u16>(&args, "port").unwrap(), Some(2222));
+        assert_eq!(arg_num_or_digits::<u16>(&args, "number").unwrap(), Some(22));
+        assert_eq!(arg_num_or_digits::<u16>(&args, "absent").unwrap(), None);
+        assert_eq!(
+            refusal(arg_num_or_digits::<u16>(&args, "far")),
+            "invalid argument `far`: expected a whole number from 0 to 65535, got the text \"70000\""
+        );
+        for refused in ["signed", "spaced", "empty", "fraction", "huge"] {
+            assert!(
+                refusal(arg_num_or_digits::<u16>(&args, refused))
+                    .contains("expected a whole number from 0 to 65535"),
+                "{refused}"
+            );
+        }
+        assert_eq!(digits_of(&serde_json::json!("0042")), Some(42));
+        assert_eq!(digits_of(&serde_json::json!(7)), Some(7));
+        assert_eq!(digits_of(&serde_json::json!("+7")), None);
     }
 
     #[test]
