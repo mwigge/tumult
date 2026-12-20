@@ -268,6 +268,7 @@ const POSTGRES_START_PRIMARY: &str = "tumult-db-postgres/actions/start-primary.s
 const POSTGRES_PROMOTE_REPLICA: &str = "tumult-db-postgres/actions/promote-replica.sh";
 const POSTGRES_WRITE_MARKERS: &str = "tumult-db-postgres/actions/write-markers.sh";
 const POSTGRES_MARKERS_LOST: &str = "tumult-db-postgres/probes/markers-lost.sh";
+const POSTGRES_DROP_DATABASE: &str = "tumult-db-postgres/actions/drop-database.sh";
 
 /// The service tools the scripts look for on `PATH`, and the tools of the
 /// machine they read or change.
@@ -1258,6 +1259,151 @@ exit 1"#,
     assert_eq!(code, 1, "the status of pg_restore: {stderr}");
     assert_eq!(stdout, "");
     assert!(stderr.contains("role \"shop\" does not exist"), "{stderr}");
+}
+
+/// The call of `psql` that drops `sql` names, with the flags of the line
+/// the DR lab ran before: `ON_ERROR_STOP`, so a failed drop fails.
+fn drop_call(sql: &str) -> String {
+    format!("psql {PG_CONNECTION} -d postgres -v ON_ERROR_STOP=1 -c {sql}")
+}
+
+#[test]
+fn postgres_drop_database_drops_the_named_database_with_force_and_prints_it() {
+    let stubs = pg_stubs();
+    stubs.tool("bin/psql", "echo 'DROP DATABASE'");
+
+    let (code, stdout, stderr) = stubs.run(
+        POSTGRES_DROP_DATABASE,
+        &[
+            ("TUMULT_PG_DATABASE", "orders"),
+            ("TUMULT_CONFIRM", "true"),
+            ("TUMULT_FORCE", "true"),
+        ],
+    );
+
+    assert_eq!(code, 0, "{stderr}");
+    assert_eq!(
+        stubs.calls(),
+        [
+            drop_call("DROP DATABASE orders WITH (FORCE)"),
+            NOW_CALL.to_string()
+        ]
+    );
+    assert_eq!(
+        stdout,
+        format!("{{\"database\":\"orders\",\"dropped_at\":{NOW},\"force\":true}}\n")
+    );
+}
+
+#[test]
+fn postgres_drop_database_without_force_waits_for_no_session_to_end() {
+    let stubs = pg_stubs();
+    stubs.tool("bin/psql", "echo 'DROP DATABASE'");
+
+    let (code, stdout, stderr) = stubs.run(
+        POSTGRES_DROP_DATABASE,
+        &[("TUMULT_PG_DATABASE", "shop_2"), ("TUMULT_CONFIRM", "true")],
+    );
+
+    assert_eq!(code, 0, "{stderr}");
+    assert_eq!(
+        stubs.calls(),
+        [drop_call("DROP DATABASE shop_2"), NOW_CALL.to_string()]
+    );
+    assert!(stdout.ends_with(",\"force\":false}\n"), "{stdout}");
+}
+
+#[test]
+fn postgres_drop_database_drops_nothing_without_confirm_true() {
+    for confirm in [None, Some(""), Some("false"), Some("yes"), Some("TRUE")] {
+        let stubs = pg_stubs();
+        let mut env = vec![("TUMULT_PG_DATABASE", "orders")];
+        if let Some(confirm) = confirm {
+            env.push(("TUMULT_CONFIRM", confirm));
+        }
+
+        let (code, stdout, stderr) = stubs.run(POSTGRES_DROP_DATABASE, &env);
+
+        assert!(stubs.calls().is_empty(), "{confirm:?}: {:?}", stubs.calls());
+        assert_ne!(code, 0, "{confirm:?}: {stdout}");
+        assert_eq!(stdout, "");
+        assert!(stderr.contains("TUMULT_CONFIRM"), "{confirm:?}: {stderr}");
+    }
+}
+
+#[test]
+fn postgres_drop_database_refuses_a_system_database_or_a_hostile_name() {
+    let long = "a".repeat(64);
+    for name in [
+        "postgres",
+        "template0",
+        "template1",
+        "",
+        "Orders",
+        "orders; DROP DATABASE shop",
+        "orders WITH (FORCE)",
+        "-c",
+        "a b",
+        "orders\nshop",
+        "$(id)",
+        "\"orders\"",
+        "shop.orders",
+        "9orders",
+        long.as_str(),
+    ] {
+        let stubs = pg_stubs();
+
+        let (code, stdout, stderr) = stubs.run(
+            POSTGRES_DROP_DATABASE,
+            &[
+                ("TUMULT_PG_DATABASE", name),
+                ("TUMULT_CONFIRM", "true"),
+                ("TUMULT_FORCE", "true"),
+            ],
+        );
+
+        assert!(stubs.calls().is_empty(), "{name:?}: {:?}", stubs.calls());
+        assert_ne!(code, 0, "{name:?}: {stdout}");
+        assert_eq!(stdout, "", "{name:?}");
+        assert!(stderr.contains("TUMULT_PG_DATABASE"), "{name:?}: {stderr}");
+    }
+}
+
+#[test]
+fn postgres_drop_database_refuses_a_force_that_is_not_true_or_false() {
+    let stubs = pg_stubs();
+
+    let (code, _, stderr) = stubs.run(
+        POSTGRES_DROP_DATABASE,
+        &[
+            ("TUMULT_PG_DATABASE", "orders"),
+            ("TUMULT_CONFIRM", "true"),
+            ("TUMULT_FORCE", "yes"),
+        ],
+    );
+
+    assert!(stubs.calls().is_empty(), "{:?}", stubs.calls());
+    assert_ne!(code, 0);
+    assert!(stderr.contains("TUMULT_FORCE"), "{stderr}");
+}
+
+#[test]
+fn postgres_drop_database_fails_with_the_status_and_message_of_psql() {
+    let stubs = pg_stubs();
+    stubs.tool(
+        "bin/psql",
+        "echo 'ERROR:  database \"orders\" does not exist' >&2\nexit 1",
+    );
+
+    let (code, stdout, stderr) = stubs.run(
+        POSTGRES_DROP_DATABASE,
+        &[("TUMULT_PG_DATABASE", "orders"), ("TUMULT_CONFIRM", "true")],
+    );
+
+    assert_eq!(stubs.calls(), [drop_call("DROP DATABASE orders")]);
+    assert_eq!(code, 1, "the status of psql: {stderr}");
+    assert_eq!(stdout, "");
+    assert!(stderr.contains("does not exist"), "{stderr}");
 }
 
 const IN_RECOVERY: &str = "SELECT pg_is_in_recovery();";

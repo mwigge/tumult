@@ -65,6 +65,7 @@ flowchart LR
 |---|---|---|---|
 | `backup` | action | Writes the database to a file with `pg_dump -Fc`. Prints `path`, `size_bytes` and `finished_at`. A failed dump keeps an older file at the path | `pg_database`, `backup_path` (both required) |
 | `restore` | action | Drops the database, makes it again and restores the file in one transaction. Prints `finished_at`. A file that is no archive drops nothing | `pg_database`, `backup_path` (both required) |
+| `drop-database` | action | Drops one database on purpose: the loss a test then restores from. Prints `dropped_at` | `pg_database`, `confirm: true` (both required), `force` (`false`) |
 | `stop-primary` | action | Checks that the server is a primary, then stops its container. Prints `stopped_at` | `container_id` (required), `stop_mode` (`fast`, or `kill` for a crash), `runtime` (`docker`), `timeout` in seconds (10) |
 | `start-primary` | action | Starts the container of the primary again: the rollback of `stop-primary` | `container_id` (required), `runtime` (`docker`) |
 | `promote-replica` | action | Promotes the standby with `pg_promote()`, then checks that it takes writes. Prints `writable_at`, by the clock of the server | `timeout` in seconds (60) |
@@ -213,6 +214,38 @@ method[4]:
         pg_database: orders
         backup_path: orders.dump
 ```
+
+### Example: lose the database
+
+`drop-database` is the disaster of a restore test. It runs one fixed
+statement, `DROP DATABASE <name>`, and takes no SQL of the step.
+
+> **Warning:** the database and its data are gone. Run it only on a
+> database you can restore, and restore it in the same run.
+
+| Argument | Type | Meaning | Example |
+|---|---|---|---|
+| `pg_database` | text, required | The database: a lower-case letter or `_`, then letters, digits and `_`, at most 63. Never `postgres`, `template0` or `template1` | `orders` |
+| `confirm` | `true`, required | Says the step means to drop it. Any other value fails the step | `true` |
+| `force` | true or false | `true` ends the sessions on it first, as `WITH (FORCE)` does. Default `false` | `true` |
+| `pg_host`, `pg_port`, `pg_user`, `pg_password` | as above | The server | `db.internal` |
+
+```toon
+  - name: lose-the-database
+    activity_type: action
+    provider:
+      type: script
+      plugin: tumult-db-postgres
+      function: drop-database
+      arguments:
+        pg_host: db.internal
+        pg_database: orders
+        confirm: true
+        force: true
+```
+
+The output is one line:
+`{"database":"orders","dropped_at":1700000000.250,"force":true}`.
 
 ### Example: read the data lost
 

@@ -3,7 +3,7 @@ version: 0.1.0
 description: PostgreSQL chaos actions and probes
 author: tumult
 
-actions[10]:
+actions[11]:
   - name: kill-connections
     script: actions/kill-connections.sh
     description: Terminate active database connections
@@ -328,6 +328,44 @@ actions[10]:
         min: 1
         max: 65535
         description: "PostgreSQL port"
+      - name: pg_user
+        type: text
+        default: "postgres"
+        pattern: "[a-zA-Z0-9_][a-zA-Z0-9_.@-]*"
+        description: "PostgreSQL user"
+  - name: drop-database
+    script: actions/drop-database.sh
+    description: "Drop one database on purpose, the loss a DR test restores from (needs confirm: true)"
+    programs[7]: awk,date,dirname,mktemp,psql,rm,sed
+    arguments[7]:
+      - name: confirm
+        type: choice
+        required: true
+        values[1]: "true"
+        description: "Must be true: the action drops the database"
+      - name: force
+        type: boolean
+        default: "false"
+        description: "true: end the sessions on the database first (WITH (FORCE))"
+      - name: pg_database
+        type: text
+        required: true
+        pattern: "[a-z_][a-z0-9_]{0,62}"
+        description: "The database to drop: a lower-case name; never postgres, template0 or template1"
+      - name: pg_host
+        type: text
+        default: "localhost"
+        pattern: "[a-zA-Z0-9._:][a-zA-Z0-9._:-]*"
+        description: "Host of the server"
+      - name: pg_password
+        type: text
+        description: "Password (optional)"
+      - name: pg_port
+        type: integer
+        default: "5432"
+        min: 1
+        max: 65535
+        description: "Port of the server"
       - name: pg_user
         type: text
         default: "postgres"
