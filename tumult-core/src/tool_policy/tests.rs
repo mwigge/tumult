@@ -1259,3 +1259,75 @@ fn a_listed_name_is_the_exact_name_of_a_variable() {
         assert!(!is_a_variable_name(name), "{name}");
     }
 }
+
+#[test]
+fn a_step_of_a_service_sets_no_setting_of_the_operator_even_under_its_entry() {
+    for name in [
+        "TUMULT_FILES_DIR",
+        "TUMULT_RUN_DIR",
+        "TUMULT_K6_BINARY",
+        "tumult_config_zone",
+        "TUMULT_SECRET_TOKEN",
+    ] {
+        let text = format!(
+            "allow_steps[1]:\n  - program: sh\n    arguments[0]:\n    env:\n      {name}: x\n"
+        );
+        let step = process("sh", &[], &[(name, "x")]);
+        let on_a_service = policy(&text);
+        let on_the_cli = policy(&text).on_seat(Seat::Cli);
+
+        assert_eq!(
+            judge(&on_a_service, &step),
+            refused(Rule::ServiceStepVariableRefused),
+            "{name}"
+        );
+        assert_eq!(
+            judge(&on_the_cli, &step),
+            by_admin("allow_steps", None),
+            "{name}"
+        );
+    }
+    let kafka = policy(
+        "allow_steps[1]:\n  - program: sh\n    arguments[0]:\n    env:\n      \
+         TUMULT_KAFKA_BOOTSTRAP: broker-1:9092\n",
+    );
+    assert_eq!(
+        judge(
+            &kafka,
+            &process("sh", &[], &[("TUMULT_KAFKA_BOOTSTRAP", "broker-1:9092")])
+        ),
+        by_admin("allow_steps", None)
+    );
+}
+
+#[test]
+fn a_script_step_of_a_service_names_no_setting_of_the_operator_by_an_argument() {
+    let mut step = script("tumult-loadtest");
+    if let Provider::Script { arguments, .. } = &mut step {
+        arguments.insert("files_dir".into(), "/tmp".into());
+    }
+
+    let bundled = Facts {
+        source: Some(PluginSource::Bundled),
+        ..Facts::default()
+    };
+    let judge = |policy: ToolPolicy| policy.judge_on(&step, &bundled, day("2026-12-18"));
+
+    assert_eq!(
+        judge(ToolPolicy::without_file()),
+        refused(Rule::ServiceStepVariableRefused)
+    );
+    assert_eq!(
+        judge(ToolPolicy::without_file().on_seat(Seat::Cli)),
+        PROVIDED
+    );
+    let mut kept = script("tumult-loadtest");
+    if let Provider::Script { arguments, .. } = &mut kept {
+        arguments.insert("k6_out".into(), "summary.json".into());
+    }
+    assert_eq!(
+        ToolPolicy::without_file().judge_on(&kept, &bundled, day("2026-12-18")),
+        PROVIDED,
+        "a file of a step stays in the folder of the files"
+    );
+}

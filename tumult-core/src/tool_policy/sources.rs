@@ -67,7 +67,12 @@ impl ToolPolicy {
         if tumult_spawn::environment::a_run_never_reads(name) {
             return Err(SourceRule::ServiceVariable);
         }
-        if !self.file.env_names.iter().any(|listed| listed == name) {
+        if !self
+            .file
+            .env_names
+            .iter()
+            .any(|listed| same_variable(listed, name))
+        {
             return Err(SourceRule::VariableNotListed);
         }
         Ok(())
@@ -100,6 +105,16 @@ impl ToolPolicy {
             );
             SourceRule::FileNotReadable
         })
+    }
+}
+
+/// Whether `listed` and `name` name one variable: in any case on Windows,
+/// which reads the name of a variable in any case; as written elsewhere.
+fn same_variable(listed: &str, name: &str) -> bool {
+    if cfg!(windows) {
+        listed.eq_ignore_ascii_case(name)
+    } else {
+        listed == name
     }
 }
 
@@ -531,6 +546,16 @@ mod tests {
         std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o777)).unwrap();
         let open = secret_folder_refusal_none(&folder).unwrap();
         assert!(open.contains("may be written by others"), "{open}");
+    }
+
+    #[test]
+    fn a_listed_name_matches_by_case_only_where_the_system_reads_it_so() {
+        assert!(super::same_variable("SHOP_ZONE", "SHOP_ZONE"));
+        assert_eq!(
+            super::same_variable("SHOP_ZONE", "shop_zone"),
+            cfg!(windows)
+        );
+        assert!(!super::same_variable("SHOP_ZONE", "SHOP_ZONES"));
     }
 
     #[test]

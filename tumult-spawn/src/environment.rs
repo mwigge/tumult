@@ -49,9 +49,10 @@ pub const SET_BY_TUMULT: [&str; 5] = ["PATH", "HOME", "TMPDIR", "LANG", "LC_ALL"
 
 /// The variables that the loader or a shell reads before the program runs.
 /// A step never gets them and may not set them.
-pub const LOADER_VARIABLES: [&str; 6] = [
+pub const LOADER_VARIABLES: [&str; 7] = [
     "LD_PRELOAD",
     "LD_LIBRARY_PATH",
+    "GLIBC_TUNABLES",
     "BASH_ENV",
     "ENV",
     "IFS",
@@ -129,17 +130,28 @@ pub const SERVICE_VARIABLES: [&str; 25] = [
 /// Whether the loader or a shell reads `name` before the program runs.
 #[must_use]
 pub fn is_a_loader_variable(name: &str) -> bool {
-    LOADER_VARIABLES.contains(&name)
-        || LOADER_PREFIXES
-            .iter()
-            .any(|prefix| name.starts_with(prefix))
+    is_one_of(name, &LOADER_VARIABLES) || starts_with_one_of(name, &LOADER_PREFIXES)
+}
+
+/// Whether `name` is one of `names`, in any case: Windows reads the name of
+/// a variable in any case, and a list kept by case alone is easy to miss.
+fn is_one_of(name: &str, names: &[&str]) -> bool {
+    names.iter().any(|listed| listed.eq_ignore_ascii_case(name))
+}
+
+/// Whether `name` starts with one of `prefixes`, in any case.
+fn starts_with_one_of(name: &str, prefixes: &[&str]) -> bool {
+    prefixes.iter().any(|prefix| {
+        name.get(..prefix.len())
+            .is_some_and(|start| start.eq_ignore_ascii_case(prefix))
+    })
 }
 
 /// Whether Tumult or one of its services reads `name` for its own token,
 /// password, key, database or policy.
 #[must_use]
 pub fn is_a_service_variable(name: &str) -> bool {
-    SERVICE_VARIABLES.contains(&name)
+    is_one_of(name, &SERVICE_VARIABLES)
 }
 
 /// The variables of Tumult and its services that a run may read when the
@@ -155,7 +167,7 @@ pub const TUMULT_PREFIXES: [&str; 3] = ["TUMULT_", "TUMULTD_", "KRONIKA_"];
 /// C library, TLS or a proxy behaves, besides those of
 /// [`KEPT_PREFIXES`]. An experiment never sets one in the `env` of a step;
 /// the operator may pass one with `step_env`.
-pub const KEPT_FROM_EXPERIMENTS: [&str; 37] = [
+pub const KEPT_FROM_EXPERIMENTS: [&str; 41] = [
     // Shells.
     "SHELLOPTS",
     "BASHOPTS",
@@ -166,15 +178,16 @@ pub const KEPT_FROM_EXPERIMENTS: [&str; 37] = [
     "HOME",
     "TMPDIR",
     "SHELL",
-    // Language runtimes.
+    "ZDOTDIR",
+    // Language runtimes, but those of Python: see [`KEPT_PREFIXES`].
     "PERL5LIB",
     "PERL5OPT",
+    "PERL5DB",
     "RUBYOPT",
     "RUBYLIB",
     "NODE_OPTIONS",
     "NODE_PATH",
-    "PYTHONSTARTUP",
-    "PYTHONHOME",
+    "NODE_EXTRA_CA_CERTS",
     "JAVA_TOOL_OPTIONS",
     "_JAVA_OPTIONS",
     // Tools.
@@ -186,8 +199,11 @@ pub const KEPT_FROM_EXPERIMENTS: [&str; 37] = [
     "NLSPATH",
     "GCONV_PATH",
     "TZDIR",
+    "LOCALDOMAIN",
     // TLS and proxies.
     "CURL_CA_BUNDLE",
+    "REQUESTS_CA_BUNDLE",
+    "SSLKEYLOGFILE",
     "http_proxy",
     "HTTP_PROXY",
     "https_proxy",
@@ -201,11 +217,13 @@ pub const KEPT_FROM_EXPERIMENTS: [&str; 37] = [
 ];
 
 /// The starts of the names an experiment never sets in the `env` of a
-/// step: tool families (git, ssh, docker), the allocator, the certificates
-/// of TLS, k6 and OpenTelemetry. A `TUMULT_*` name stays open to a step,
-/// as the bundled plugins read their settings from one, but for the
-/// variables of the services.
-pub const KEPT_PREFIXES: [&str; 7] = [
+/// step: Python, tool families (git, ssh, docker), the allocator, the
+/// certificates of TLS, k6 and OpenTelemetry. A `TUMULT_*` name stays open
+/// to a step of the CLI, as the bundled plugins read their settings from
+/// one, but for the variables of the services; see
+/// [`a_service_step_may_set`] for a step of a service.
+pub const KEPT_PREFIXES: [&str; 8] = [
+    "PYTHON",
     "GIT_",
     "SSH_",
     "DOCKER_",
@@ -234,11 +252,9 @@ pub fn is_a_variable_name(name: &str) -> bool {
 #[must_use]
 pub fn a_run_never_reads(name: &str) -> bool {
     is_a_service_variable(name)
-        || is_an_export_credential(name)
-        || (TUMULT_PREFIXES
-            .iter()
-            .any(|prefix| name.starts_with(prefix))
-            && !HARMLESS_TUMULT_VARIABLES.contains(&name))
+        || is_an_export_credential(&name.to_ascii_uppercase())
+        || (starts_with_one_of(name, &TUMULT_PREFIXES)
+            && !is_one_of(name, &HARMLESS_TUMULT_VARIABLES))
 }
 
 /// Whether `name` is a header or a client key of an OTLP exporter, for all
@@ -259,18 +275,46 @@ fn is_an_export_credential(name: &str) -> bool {
 /// [`KEPT_PREFIXES`]. The files of a postgres client (`PGPASSFILE`,
 /// `PGSERVICEFILE`, ...) are kept too.
 fn kept_from_experiments(name: &str) -> bool {
-    KEPT_FROM_EXPERIMENTS.contains(&name)
-        || KEPT_PREFIXES.iter().any(|prefix| name.starts_with(prefix))
-        || (name.starts_with("PG") && name.ends_with("FILE"))
+    let upper = name.to_ascii_uppercase();
+    is_one_of(name, &KEPT_FROM_EXPERIMENTS)
+        || starts_with_one_of(name, &KEPT_PREFIXES)
+        || (upper.starts_with("PG") && upper.ends_with("FILE"))
 }
 
 /// Whether `name` is a variable and none of the loader, of a service, or
 /// the `PATH`.
 fn may_reach_a_step(name: &str) -> bool {
     is_a_variable_name(name)
-        && name != "PATH"
+        && !name.eq_ignore_ascii_case("PATH")
         && !is_a_loader_variable(name)
         && !is_a_service_variable(name)
+}
+
+/// The folders Tumult names for a step of a run by itself: the folder of
+/// the run and the folder of the files a step names.
+pub const SET_FOR_A_RUN: [&str; 2] = ["TUMULT_RUN_DIR", "TUMULT_FILES_DIR"];
+
+/// The starts of the names under which the CLI gives a step the values of
+/// its configuration and secrets.
+pub const VALUE_PREFIXES: [&str; 2] = ["TUMULT_CONFIG_", "TUMULT_SECRET_"];
+
+/// Whether a step of a service may set `name`: as [`a_step_may_set`], and
+/// not a setting of the operator ([`OPERATOR_SETTINGS`]), a folder Tumult
+/// names for the run ([`SET_FOR_A_RUN`]), nor a name of a value of the
+/// configuration or the secrets ([`VALUE_PREFIXES`]). On a service those
+/// are the operator's, and an `allow_steps` entry does not change that.
+#[must_use]
+pub fn a_service_step_may_set(name: &str) -> bool {
+    a_step_may_set(name)
+        && !is_one_of(name, &OPERATOR_SETTINGS)
+        && !names_a_folder_or_a_value_of_the_run(name)
+}
+
+/// Whether `name` is a folder Tumult names for a run ([`SET_FOR_A_RUN`]) or
+/// a name of a value of its configuration or secrets ([`VALUE_PREFIXES`]).
+#[must_use]
+pub fn names_a_folder_or_a_value_of_the_run(name: &str) -> bool {
+    is_one_of(name, &SET_FOR_A_RUN) || starts_with_one_of(name, &VALUE_PREFIXES)
 }
 
 /// Whether a step may set `name` in its own `env`: a variable name, not a
@@ -290,8 +334,8 @@ pub fn a_step_may_set(name: &str) -> bool {
 pub fn may_pass(name: &str) -> bool {
     may_reach_a_step(name)
         && !a_run_never_reads(name)
-        && !SET_BY_TUMULT.contains(&name)
-        && !OPERATOR_SETTINGS.contains(&name)
+        && !is_one_of(name, &SET_BY_TUMULT)
+        && !is_one_of(name, &OPERATOR_SETTINGS)
 }
 
 /// The small environment of the steps of one run, before the values of a
@@ -503,6 +547,64 @@ mod tests {
         }
         assert!(!is_a_loader_variable("OLD_PRELOAD"));
         assert!(!is_a_loader_variable("ENVIRONMENT"));
+    }
+
+    #[test]
+    fn an_experiment_sets_no_variable_that_steers_a_runtime_tls_or_the_resolver_in_any_case() {
+        for name in [
+            "GLIBC_TUNABLES",
+            "PERL5DB",
+            "PYTHONWARNINGS",
+            "PYTHONINSPECT",
+            "PYTHONSTARTUP",
+            "ZDOTDIR",
+            "LOCALDOMAIN",
+            "SSLKEYLOGFILE",
+            "REQUESTS_CA_BUNDLE",
+            "NODE_EXTRA_CA_CERTS",
+            "ld_preload",
+            "Ld_Audit",
+            "dyld_insert_libraries",
+            "pythonpath",
+            "Bash_Env",
+            "node_options",
+            "Https_Proxy",
+            "git_dir",
+            "tumult_daemon_token",
+            "path",
+        ] {
+            assert!(!a_step_may_set(name), "{name}");
+        }
+        assert!(a_step_may_set("RETRIES"));
+        assert!(is_a_loader_variable("GLIBC_TUNABLES"));
+        assert!(is_a_loader_variable("glibc_tunables"));
+        assert!(a_run_never_reads("tumult_daemon_token"));
+        assert!(a_run_never_reads("Kronika_Db"));
+        assert!(!a_run_never_reads("tumult_environment"));
+        assert!(may_pass("REQUESTS_CA_BUNDLE"), "the operator may pass one");
+        assert!(!may_pass("glibc_tunables"));
+    }
+
+    #[test]
+    fn a_step_of_a_service_sets_no_setting_of_the_operator_nor_a_folder_or_value_of_tumult() {
+        for name in [
+            "TUMULT_K6_BINARY",
+            "tumult_kafka_dir",
+            "TUMULT_RUN_DIR",
+            "TUMULT_FILES_DIR",
+            "TUMULT_CONFIG_ZONE",
+            "TUMULT_SECRET_TOKEN",
+            "Tumult_Secret_X",
+            "LD_PRELOAD",
+        ] {
+            assert!(!a_service_step_may_set(name), "{name}");
+        }
+        assert!(
+            a_step_may_set("TUMULT_FILES_DIR"),
+            "the user of the CLI may"
+        );
+        assert!(a_service_step_may_set("TUMULT_KAFKA_BOOTSTRAP"));
+        assert!(a_service_step_may_set("RETRIES"));
     }
 
     #[test]

@@ -33,10 +33,11 @@ pub use http::{
     CARRIES_SERVER_VALUE, HTTP_PLUGIN,
 };
 pub use judge::{
-    is_a_control_argument, sets_a_control_variable, sets_a_refused_variable, AdminEntry, Image,
-    PluginSource, Rule, StepFacts, Verdict,
+    is_a_control_argument, sets_a_control_variable, sets_a_refused_variable,
+    sets_a_setting_of_the_service, AdminEntry, Image, PluginSource, Rule, StepFacts, Verdict,
 };
 pub use refusal::{Place, PlanRefusal, RefusedStep, HOW_TO_ALLOW, HOW_TO_ALLOW_HOST};
+pub use roots::{refused_root, Roots, NEVER_LISTED};
 pub use sources::{
     secret_folder_refusal, SourceRule, HOW_TO_ALLOW_ENV, HOW_TO_ALLOW_SECRET_FOLDER,
     SECRET_FILE_CAP,

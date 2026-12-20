@@ -501,12 +501,17 @@ passed, never a value.
 A policy file that lists a name under `step_env` that no step may get is
 refused, with its line. The `env` of a step in an experiment may not set a
 name that changes how a shell, a language runtime, a tool, the C library,
-TLS or a proxy behaves (such as `HOME`, `NODE_OPTIONS`, `GIT_*`, `SSH_*`,
-`DOCKER_*`, `KUBECONFIG`, `PGPASSFILE`, `SSL_CERT_*` and the proxy
-variables), nor a `K6_*` or `OTEL_*` name, nor a variable of a service of
-Tumult. The operator passes such a variable with `allow-step-env`. The
-settings of a bundled plugin, such as `TUMULT_KAFKA_BOOTSTRAP`, stay open to
-an experiment.
+TLS or a proxy behaves (such as `HOME`, `NODE_OPTIONS`, `PYTHON*`, `GIT_*`,
+`SSH_*`, `DOCKER_*`, `KUBECONFIG`, `PGPASSFILE`, `SSL_CERT_*`,
+`REQUESTS_CA_BUNDLE` and the proxy variables), nor a `K6_*` or `OTEL_*`
+name, nor a variable of a service of Tumult, in any case. The operator
+passes such a variable with `allow-step-env`. The settings of a bundled
+plugin, such as `TUMULT_KAFKA_BOOTSTRAP`, stay open to an experiment.
+
+On a daemon or MCP server a step also may not set a setting of the operator
+(such as `TUMULT_K6_BINARY`), `TUMULT_RUN_DIR`, `TUMULT_FILES_DIR`, or a
+`TUMULT_CONFIG_*` or `TUMULT_SECRET_*` name, even under an `allow_steps`
+entry. `allow-step` still writes the entry for the CLI and says so.
 
 `allow-step` finds the step by its name as the run fills it in. A step whose
 name takes a value from the environment, `--var` or a secret is refused:

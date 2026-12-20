@@ -106,6 +106,16 @@ pub fn cmd_tools_allow_step<S: BuildHasher>(
     if let Some(made) = made {
         crate::outln!("{made}");
     }
+    if steps
+        .iter()
+        .any(|step| tumult_core::tool_policy::sets_a_setting_of_the_service(step))
+    {
+        crate::outln!(
+            "A daemon or an MCP server does not run '{activity}' under this entry: {}. The \
+             CLI runs it.",
+            Rule::ServiceStepVariableRefused
+        );
+    }
     Ok(())
 }
 
