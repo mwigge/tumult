@@ -33,21 +33,20 @@ steady_state_hypothesis:
     - name: health
       activity_type: probe
       provider:
-        type: process
-        path: sh
-        arguments[2]: "-c", "sleep 0.05; echo ok"
-        timeout_s: 5.0
-      tolerance:
-        type: regex
-        pattern: "ok"
+        type: native
+        plugin: tumult-hold
+        function: hold
+        arguments:
+          seconds: 0.05
 
 method[1]:
   - name: hold-fault
     activity_type: action
     provider:
-      type: process
-      path: sh
-      arguments[2]: "-c", "sleep 3; echo done"
-      timeout_s: 10.0
+      type: native
+      plugin: tumult-hold
+      function: hold
+      arguments:
+        seconds: 3
 
 rollbacks[0]:

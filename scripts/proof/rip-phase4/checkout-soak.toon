@@ -30,10 +30,12 @@ steady_state_hypothesis:
     - name: health
       activity_type: probe
       provider:
-        type: process
-        path: sh
-        arguments[2]: "-c", "curl -fsS -o /dev/null http://127.0.0.1:44380/ready"
-        timeout_s: 5.0
+        type: native
+        plugin: tumult-http
+        function: check
+        arguments:
+          url: "http://127.0.0.1:44380/ready"
+          timeout_s: 5
 
 method[1]:
   - name: hold-for-the-soak

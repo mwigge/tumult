@@ -17,13 +17,23 @@ load:
     type: soak
     sample_interval_s: 1
 
-method[1]:
+method[2]:
   - name: hold-for-the-soak
     activity_type: probe
     provider:
-      type: process
-      path: sh
-      arguments[2]: "-c", "sleep 7 && curl -fsS -o /dev/null http://127.0.0.1:44382/ready"
-      timeout_s: 60.0
+      type: native
+      plugin: tumult-hold
+      function: hold
+      arguments:
+        seconds: 7
+  - name: ready-after-the-soak
+    activity_type: probe
+    provider:
+      type: native
+      plugin: tumult-http
+      function: check
+      arguments:
+        url: "http://127.0.0.1:44382/ready"
+        timeout_s: 53
 
 rollbacks[0]:
