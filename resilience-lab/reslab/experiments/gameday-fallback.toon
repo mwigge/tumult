@@ -86,7 +86,7 @@ method[9]:
         url: "${shop}/health"
         json_pointer: /build
         json_equals: "1.5.0"
-        body_regex: "\"payment\":\\s*\\{"
+        body_regex: "\"faults\":\\s*\\[[^\\]]*\\],\\s*\"payment\":\\s*\\{[^{}]*\\}\\}\\s*$"
         interval_s: 0.5
         deadline_s: 20
         timeout_s: 3

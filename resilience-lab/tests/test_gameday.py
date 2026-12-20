@@ -133,7 +133,11 @@ def shop_runs(build: str, calls: str) -> dict:
         "url": "${shop}/health",
         "json_pointer": "/build",
         "json_equals": build,
-        "body_regex": f'"{calls}":\\s*\\{{',
+        # The block it calls is the only one after the faults, and the
+        # body ends with it: the other block is not there.
+        "body_regex": (
+            r'"faults":\s*\[[^\]]*\],\s*"' + calls + r'":\s*\{[^{}]*\}\}\s*$'
+        ),
         "interval_s": 0.5,
         "deadline_s": 20,
         "timeout_s": 3,
@@ -434,3 +438,35 @@ def test_only_a_gameday_lesson_has_a_forecast(tmp_path):
         load_lessons(path)
     assert "lessons[0].forecast" in refused.value.fields
     assert "only a GameDay lesson has a forecast" in str(refused.value)
+
+
+def health(build: str, *blocks: str) -> str:
+    """The health body of the shop as it sends it: one block for each name
+    of `blocks`, after the faults, as the shop adds them."""
+    body = {
+        "status": "ok",
+        "build": build,
+        "faults": [{"fault": "workers", "lose": 6, "remaining_s": 3.0}],
+    }
+    for name in blocks:
+        body[name] = {"url": "http://x", "calls": 3, "failed": 0, "fallbacks": 1}
+    return json.dumps(body)
+
+
+def test_the_wait_for_the_build_takes_only_the_block_it_calls(runs):
+    """A run waits until the shop calls what it tests and nothing else: the
+    other block of the health must not be there."""
+    waits = {}
+    for run in runs:
+        step = run["method"][1]["provider"]["arguments"]
+        waits[step["json_equals"]] = step["body_regex"]
+    payment, orders = waits["1.5.0"], waits["1.0.0"]
+
+    assert re.search(payment, health("1.5.0", "payment"))
+    assert not re.search(payment, health("1.5.0", "downstream"))
+    assert not re.search(payment, health("1.5.0", "payment", "downstream"))
+    assert not re.search(payment, health("1.5.0", "downstream", "payment"))
+    assert re.search(orders, health("1.0.0", "downstream"))
+    assert not re.search(orders, health("1.0.0", "payment"))
+    assert not re.search(orders, health("1.0.0", "downstream", "payment"))
+    assert not re.search(orders, health("1.0.0", "payment", "downstream"))
