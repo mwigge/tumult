@@ -1950,6 +1950,9 @@ fn a_script_in_a_listed_system_folder_is_refused_on_a_service() {
         .unwrap_err();
 
     assert!(refused.contains("system folder"), "{refused}");
+    // The caller gets fixed words; the judge the run asks names the rule.
+    let reason = super::load_folder_refusal(Path::new("/etc"), None).unwrap_or_default();
+    assert!(reason.contains("a system folder"), "{reason}");
 }
 
 // ── writes a caller asks for ───────────────────────────────────
