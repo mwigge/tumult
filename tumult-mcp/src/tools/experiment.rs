@@ -1027,14 +1027,22 @@ objective:
         let mut env = tumult_test_utils::EnvGuard::lock();
         env.set("TUMULT_OHA_BINARY", dir.path().join("no-oha"));
 
-        let err = run_experiment(run_request(
-            path.to_str().unwrap(),
-            "on-deviation",
-            &journal_path,
-            "unused",
-            true,
-            "json",
-        ))
+        let tools = Ok(crate::tools::test_support::tools_in_with_hosts(
+            dir.path(),
+            &["127.0.0.1:9"],
+        ));
+
+        let err = run_experiment(RunExperimentRequest {
+            tool_policy: &tools,
+            ..run_request(
+                path.to_str().unwrap(),
+                "on-deviation",
+                &journal_path,
+                "unused",
+                true,
+                "json",
+            )
+        })
         .unwrap_err();
 
         assert_eq!(

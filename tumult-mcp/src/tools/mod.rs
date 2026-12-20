@@ -143,6 +143,31 @@ pub(crate) mod test_support {
         Ok(tumult_test_utils::tool_policy_for_folder(folder))
     }
 
+    /// [`tools_in`] `folder`, with `hosts` in `http_hosts` too: an admin
+    /// lists the host of the URL of an `oha` load.
+    pub(crate) fn tools_in_with_hosts(
+        folder: &std::path::Path,
+        hosts: &[&str],
+    ) -> std::sync::Arc<tumult_core::tool_policy::ToolPolicy> {
+        let home = tempfile::tempdir().expect("a home for the policy");
+        let file = home.path().join(".tumult").join("tools.toon");
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        let policy = tumult_core::tool_policy::PolicyFile {
+            http_hosts: hosts.iter().map(|host| (*host).to_string()).collect(),
+            ..Default::default()
+        };
+        std::fs::write(&file, policy.to_toon().unwrap()).unwrap();
+        std::fs::set_permissions(&file, std::os::unix::fs::PermissionsExt::from_mode(0o600))
+            .unwrap();
+        tumult_test_utils::allow_steps_in_folder(home.path(), folder);
+        let reader = tumult_core::tool_policy::Reader::Service {
+            operator: Some(file),
+        };
+        std::sync::Arc::new(
+            tumult_core::tool_policy::ToolPolicy::load(&reader).expect("the policy of the test"),
+        )
+    }
+
     /// [`tools_in`] the folder of the experiment at `path`, kept for the
     /// rest of the test run. An experiment that is not there has no step
     /// to allow.

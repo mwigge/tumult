@@ -1251,7 +1251,10 @@ objective:
             false,
             &[],
             Path::new("unused.duckdb"),
-            &crate::tools::test_support::tools_in(dir.path()),
+            &Ok(crate::tools::test_support::tools_in_with_hosts(
+                dir.path(),
+                &["127.0.0.1:9"],
+            )),
         )
         .unwrap();
 
