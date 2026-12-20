@@ -1,7 +1,16 @@
 http_hosts[5]: "chaos-target:5000", "dr-orders:8080", "lab-pg-primary:8008", "lab-pg-standby:8008", "shop:5000"
-allow_steps[1]:
+allow_steps[4]:
   - program: psql
     arguments[11]: "-h", lab-pg-primary, "-U", postgres, "-d", postgres, "-w", "-v", "ON_ERROR_STOP=1", "-c", "DROP DATABASE orders WITH (FORCE)"
     reason: "the DR lab loses the orders database on purpose, then restores it; no Tumult function drops a database yet"
-step_env[1]: PGPASSWORD
+  - program: /usr/local/bin/python
+    arguments[2]: /app/chaos/agent/lab_activity.py, steady
+    reason: "the chaos lab measures 8 requests 80 ms apart and keeps them as its evidence; no Tumult tool samples that way yet"
+  - program: /usr/local/bin/python
+    arguments[2]: /app/chaos/agent/lab_activity.py, during
+    reason: "the chaos lab measures 8 requests 80 ms apart and keeps them as its evidence; no Tumult tool samples that way yet"
+  - program: /usr/local/bin/python
+    arguments[2]: /app/chaos/agent/lab_activity.py, recovery
+    reason: "the chaos lab measures 8 requests 80 ms apart and keeps them as its evidence; no Tumult tool samples that way yet"
+step_env[3]: PGPASSWORD, LAB_RUN_DIR, LAB_TARGET_URL
 step_path[7]: /usr/lib/postgresql/16/bin, /usr/local/sbin, /usr/local/bin, /usr/sbin, /usr/bin, /sbin, /bin

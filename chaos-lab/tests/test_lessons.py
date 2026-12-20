@@ -14,7 +14,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 import yaml
-from conftest import SLO_CHECKS, slo_aware
+from conftest import ALLOWED, SLO_CHECKS, slo_aware
 from fastapi.testclient import TestClient
 
 from agent import engine as module
@@ -54,11 +54,17 @@ LESSONS = [
     ),
 ]
 EXPERIMENT = r"""title: lab chaos {fault} on the teaching API
-description: Fixed process activities against an isolated educational HTTP target
+description: Fixed activities against an isolated educational HTTP target
 tags[2]: lab, simulation
 target:
   system: chaos-target
   environment: lab
+secrets:
+  lab:
+    control_token:
+      type: env
+      key: LAB_CONTROL_TOKEN
+
 steady_state_hypothesis:
   title: All responses succeed and p95 is at most 200 ms
   probes[1]:
@@ -76,10 +82,18 @@ method[2]:
   - name: inject
     activity_type: action
     provider:
-      type: process
-      path: {python}
-      arguments[2]: {helper}, "inject"
-      timeout_s: 20.0
+      type: native
+      plugin: tumult-http
+      function: send
+      arguments:
+        url: "{target}/fault"
+        headers:
+          authorization: "Bearer ${{secrets.lab.control_token}}"
+        json:
+          fault: {fault}
+          duration_s: 12
+        expect_status: 200
+        timeout_s: 2
   - name: during
     activity_type: probe
     provider:
@@ -94,10 +108,16 @@ rollbacks[2]:
   - name: reset
     activity_type: action
     provider:
-      type: process
-      path: {python}
-      arguments[2]: {helper}, "reset"
-      timeout_s: 20.0
+      type: native
+      plugin: tumult-http
+      function: send
+      arguments:
+        url: "{target}/reset"
+        headers:
+          authorization: "Bearer ${{secrets.lab.control_token}}"
+        json:
+        expect_status: 200
+        timeout_s: 2
   - name: recovery
     activity_type: probe
     provider:
@@ -209,14 +229,26 @@ def test_each_lesson_runs_the_same_experiment_with_its_own_fault(
     run = asyncio.run(finished_run(engine, lesson_id))
     assert run["verdict"] == "held"
     assert run["title"] == dict((item[0], item[1]) for item in LESSONS)[lesson_id]
-    assert environments[0]["LAB_FAULT"] == lesson_id
+    assert environments[0]["LAB_CONTROL_TOKEN"] == "private-token"
     experiment = engine.experiment_path(run["id"])
     assert experiment is not None
     assert experiment.read_text() == EXPERIMENT.format(
         python=json.dumps(sys.executable),
         helper=json.dumps(str(HELPER.resolve())),
         fault=lesson_id,
+        target="http://127.0.0.1:1",
     )
+    # The run may send the control token to the teaching API alone.
+    [(args, options)] = ALLOWED
+    folder = tmp_path / run["id"]
+    assert args[1:] == (
+        "tools",
+        "allow-host",
+        "127.0.0.1:1",
+        "--policy",
+        str(folder / ".tumult" / "tools.toon"),
+    )
+    assert options["env"]["HOME"] == str(folder)
 
 
 def test_each_run_is_checked_against_the_slo_of_the_teaching_api(tmp_path, monkeypatch):

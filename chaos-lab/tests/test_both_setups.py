@@ -35,6 +35,8 @@ import json, os, pathlib, sys
 if sys.argv[1:] == ["--version"]:
     print("tumult 3.0.10")
     raise SystemExit(0)
+if sys.argv[1:3] == ["tools", "allow-host"]:
+    raise SystemExit(0)
 if sys.argv[1:3] == ["slo", "check"]:
     print(pathlib.Path({said!r}).read_text(), end="")
     raise SystemExit(1)

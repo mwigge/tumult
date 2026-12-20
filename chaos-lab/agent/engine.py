@@ -5,9 +5,9 @@ import json
 import logging
 import math
 import os
+import re
 import sys
 from pathlib import Path
-from string import Template
 from typing import Literal
 from urllib.parse import urlsplit
 
@@ -20,6 +20,7 @@ from agent.lab_activity import (
     sample,
 )
 from labkit.estimate import Estimate, estimate_block
+from labkit.hooks import Target
 from labkit.journal import check_results, journal_facts
 from labkit.kronika import Kronika, Sending
 from labkit.manifest import Lesson, Manifest, Phase, load_manifest
@@ -38,6 +39,9 @@ STAGES = ("baseline", "during", "recovery")
 TARGET_HOSTS = frozenset(
     {"target", "chaos-target", "api", "localhost", "127.0.0.1", "::1"}
 )
+# A value the lab fills in: `${name}`. `${secrets.lab.control_token}` is
+# Tumult's to fill.
+VALUE = re.compile(r"\$\{(\w+)\}")
 HYPOTHESIS = "All responses succeed and measured p95 stays at or below 200 ms."
 TARGET = "Isolated teaching API; dependencies are simulated"
 
@@ -94,6 +98,8 @@ class LabEngine(RunLifecycle):
             slot=slot,
             name="chaos lab",
             kronika=kronika,
+            # The run sends the control token to the teaching API alone.
+            targets={"chaos-target": Target(target_url.rstrip("/"), control_token)},
             slo=SLO_FILE,
         )
         self.book = LessonBook(self.manifest, self.data_dir)
@@ -213,17 +219,31 @@ class LabEngine(RunLifecycle):
         super()._refresh(record)
 
     def _experiment(self, lesson: ChaosLesson, estimate: Estimate | None = None) -> str:
-        """The lesson's experiment file, with the paths of Python and the helper.
+        """The lesson's experiment file, with the paths of Python and the
+        helper that measures, the fault and the address of the teaching API.
 
         Its title names the fault, so each lesson has runs of its own name in
-        Krönika. The prediction of the learner is its `estimate` block.
+        Krönika. The control token stays `${secrets.lab.control_token}`:
+        Tumult reads it from the environment of the run. The prediction of
+        the learner is its `estimate` block.
         """
         helper = str(Path(__file__).with_name("lab_activity.py").resolve())
-        text = Template(lesson.experiment_file.read_text()).substitute(
-            python=json.dumps(sys.executable),
-            helper=json.dumps(helper),
-            fault=lesson.fault,
-        )
+        values = {
+            "python": json.dumps(sys.executable),
+            "helper": json.dumps(helper),
+            "fault": lesson.fault,
+            "target": self.target_url,
+        }
+
+        def value(found: re.Match[str]) -> str:
+            if found[1] not in values:
+                raise ValueError(
+                    f"The experiment names ${{{found[1]}}}, a value the chaos lab "
+                    "does not fill in."
+                )
+            return values[found[1]]
+
+        text = VALUE.sub(value, lesson.experiment_file.read_text())
         return text + estimate_block(estimate) if estimate else text
 
     async def _execute(
@@ -245,7 +265,6 @@ class LabEngine(RunLifecycle):
                 "LAB_TARGET_URL": self.target_url,
                 "LAB_CONTROL_TOKEN": self.control_token,
                 "LAB_RUN_DIR": str(folder.resolve()),
-                "LAB_FAULT": lesson.fault,
                 "NO_COLOR": "1",
                 **sent.environment,
             }

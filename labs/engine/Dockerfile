@@ -72,15 +72,17 @@ COPY labs/labs.json /app/labs.json
 # step that sends the control token of the lab goes only to a listed host,
 # on the CLI too. While this file is there the CLI does not read
 # ~/.tumult/tools.toon, and the tumult tools allow commands refuse to
-# write it. The file also lists the one process step the labs keep (the
-# DR lab drops the orders database with psql), passes PGPASSWORD to the
-# steps, and puts the PostgreSQL 16 client first on their path.
+# write it. The file also lists the process steps the labs keep (the DR
+# lab drops the orders database with psql; the chaos lab measures with its
+# helper), passes PGPASSWORD and the run folder and target of the chaos lab
+# to the steps, and puts the PostgreSQL 16 client first on their path.
 # shop:5000: baseline, fault, regression, saturation, slo, soak, tail of
 #   the performance lab; budget-heavy, budget-small, gameday-fallback,
 #   gameday-payday, payday-failover, slow-third-party, timeout-and-fallback
 #   of the resilience lab
-# chaos-target:5000: budget-heavy, gameday-fallback, slow-third-party,
-#   timeout-and-fallback of the resilience lab (the payment provider)
+# chaos-target:5000: bounded of the chaos lab; budget-heavy,
+#   gameday-fallback, slow-third-party, timeout-and-fallback of the
+#   resilience lab (the payment provider)
 # dr-orders:8080: backup-restore, failover, missed-target, rto-rpo,
 #   switchover of the DR lab; gameday-payday, payday-failover of the
 #   resilience lab

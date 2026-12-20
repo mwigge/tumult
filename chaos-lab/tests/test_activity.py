@@ -19,8 +19,6 @@ def activity_context(tmp_path, monkeypatch):
     monkeypatch.setattr(activity, "bind_parent_lifetime", lambda: None)
     monkeypatch.setenv("LAB_RUN_DIR", str(tmp_path))
     monkeypatch.setenv("LAB_TARGET_URL", "http://target:5000")
-    monkeypatch.setenv("LAB_CONTROL_TOKEN", "private-control-token")
-    monkeypatch.setenv("LAB_FAULT", "latency")
     return tmp_path
 
 
@@ -61,30 +59,18 @@ def test_repeated_steady_probe_preserves_original_snapshots(
     assert json.loads((activity_context / "during.json").read_text())["original"]
 
 
-@pytest.mark.parametrize(
-    "mode,path,payload",
-    [
-        ("inject", "/fault", {"fault": "latency", "duration_s": 12}),
-        ("reset", "/reset", {}),
-    ],
-)
-def test_control_only_sends_fixed_payload(
-    activity_context, monkeypatch, mode, path, payload
+@pytest.mark.parametrize("mode", ["inject", "reset"])
+def test_the_control_calls_are_steps_of_tumult_not_of_the_helper(
+    activity_context, monkeypatch, mode
 ):
-    request = Mock(return_value=(200, {"status": "acknowledged"}))
+    # The experiment sends the fault and the reset with tumult-http.
+    request = Mock()
     monkeypatch.setattr(activity, "request", request)
     monkeypatch.setattr(activity.sys, "argv", ["helper", mode])
-    assert activity.main() == 0
-    request.assert_called_once_with(
-        "http://target:5000", path, "private-control-token", payload
-    )
-
-
-def test_control_rejection_is_not_reported_as_success(activity_context, monkeypatch):
-    monkeypatch.setattr(activity, "request", lambda *args: (401, {"error": "denied"}))
-    monkeypatch.setattr(activity.sys, "argv", ["helper", "inject"])
-    with pytest.raises(RuntimeError, match="HTTP 401"):
+    with pytest.raises(ValueError, match="Unknown activity"):
         activity.main()
+    request.assert_not_called()
+    assert not list(activity_context.iterdir())
 
 
 @pytest.mark.parametrize(

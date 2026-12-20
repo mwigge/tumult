@@ -25,6 +25,7 @@ OPENER = build_opener(ProxyHandler({}), NoRedirect())
 SAMPLE_COUNT = 8
 SAMPLE_INTERVAL_S = 0.08
 THRESHOLD_MS = 200
+# The lease of a fault: the inject step of the experiment sends it.
 FAULT_DURATION_S = 12
 
 
@@ -106,10 +107,13 @@ def bind_parent_lifetime() -> None:
 
 
 def main() -> int:
-    """Run one allowlisted experiment activity using private environment context."""
+    """Run one allowlisted measurement using private environment context.
+
+    The experiment sends the fault and the reset itself, with tumult-http.
+    """
     bind_parent_lifetime()
     mode = sys.argv[1] if len(sys.argv) == 2 else ""
-    if mode not in {"baseline", "during", "recovery", "inject", "reset", "steady"}:
+    if mode not in {"baseline", "during", "recovery", "steady"}:
         raise ValueError("Unknown activity")
     folder = Path(os.environ["LAB_RUN_DIR"])
     target = os.environ["LAB_TARGET_URL"]
@@ -119,26 +123,10 @@ def main() -> int:
             return 0
         mode = "baseline"
     atomic_json(folder / "phase.json", {"phase": mode})
-    if mode in {"baseline", "during", "recovery"}:
-        result = sample(target)
-        atomic_json(folder / (mode + ".json"), result)
-        sys.stdout.write(json.dumps(result) + "\n")
-        return 1 if mode == "baseline" and not result["healthy"] else 0
-    payload = (
-        {"fault": os.environ["LAB_FAULT"], "duration_s": FAULT_DURATION_S}
-        if mode == "inject"
-        else {}
-    )
-    status, result = request(
-        target,
-        "/fault" if mode == "inject" else "/reset",
-        os.environ["LAB_CONTROL_TOKEN"],
-        payload,
-    )
-    if status != 200:
-        raise RuntimeError("Target control request failed with HTTP " + str(status))
+    result = sample(target)
+    atomic_json(folder / (mode + ".json"), result)
     sys.stdout.write(json.dumps(result) + "\n")
-    return 0
+    return 1 if mode == "baseline" and not result["healthy"] else 0
 
 
 if __name__ == "__main__":
