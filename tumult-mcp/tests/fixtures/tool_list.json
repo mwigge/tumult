@@ -2731,7 +2731,7 @@
       "openWorldHint": false,
       "readOnlyHint": true
     },
-    "description": "Scaffold a validated experiment from a chosen fault action. Give `plugin`+`action` (or a fully-qualified `action` as plugin::action), an `args` object, a `target`, an optional steady-state probe (probe_command or probe_url, plus probe_expect), and an optional title. Read-only w.r.t. the store — pure generation. Structured content is {action, toon, valid, validation_error?}: the generated TOON and whether it passes `tumult validate`.",
+    "description": "Scaffold a validated experiment from a chosen fault action. Give `plugin`+`action` (or a fully-qualified `action` as plugin::action), an `args` object, a `target`, an optional steady-state probe (probe_url, a check of tumult-http, plus probe_expect; probe_command is refused), and an optional title. Read-only w.r.t. the store — pure generation. Structured content is {action, toon, valid, validation_error?}: the generated TOON and whether it passes `tumult validate`.",
     "inputSchema": {
       "properties": {
         "action": {
@@ -2748,17 +2748,17 @@
           "type": "string"
         },
         "probe_command": {
-          "description": "Shell command for the steady-state probe (health check).",
+          "description": "Refused: a step runs only the tools Tumult provides. Give\n`probe_url`.",
           "nullable": true,
           "type": "string"
         },
         "probe_expect": {
-          "description": "Regex the probe output/response must match.",
+          "description": "Regex the body of the answer must match.",
           "nullable": true,
           "type": "string"
         },
         "probe_url": {
-          "description": "HTTP URL for the steady-state probe (checked with `curl`).",
+          "description": "HTTP URL for the steady-state probe, a check of `tumult-http`.",
           "nullable": true,
           "type": "string"
         },

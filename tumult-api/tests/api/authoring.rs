@@ -51,8 +51,8 @@ async fn scaffold_returns_validated_toon() {
             "action": "pause-container",
             "args": {"container_id": "demo-postgres"},
             "target": "demo-postgres",
-            "probe_command": "pg_isready -h demo-postgres",
-            "probe_expect": "accepting connections",
+            "probe_url": "http://demo-app:8080/health",
+            "probe_expect": "ok",
         }),
     )
     .await;
@@ -85,7 +85,7 @@ async fn scaffold_reports_invalid_experiments_without_registering() {
             "action": "pause-container",
             "args": {"container_id": "demo-postgres"},
             "target": "demo-postgres",
-            "probe_command": "echo hi",
+            "probe_url": "http://demo-app:8080/health",
             "probe_expect": "(unclosed",
         }),
     )

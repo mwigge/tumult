@@ -20,6 +20,12 @@ FROM ${BASE}
 # TUMULT_MCP_WORKSPACE names another: the tools read and write files there only.
 WORKDIR /workspace
 
+# The tool policy of the demo stack: docker/docker-compose.demo.yml names it
+# with TUMULT_TOOL_POLICY. COPY leaves it owned by root, as Tumult wants of a
+# policy file; a bind mount would be owned by the user of the host and be
+# refused. No other stack names it, so it changes nothing there.
+COPY docker/policies/demo.toon /etc/tumult/policies/demo.toon
+
 # tini comes from the base image and stays PID 1, as in the CLI image.
 ENTRYPOINT ["/usr/bin/tini", "--", "tumult-mcp"]
 CMD ["--transport", "http", "--host", "0.0.0.0"]

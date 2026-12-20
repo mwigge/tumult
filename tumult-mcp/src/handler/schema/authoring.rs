@@ -17,7 +17,7 @@ pub struct FaultCatalogTool {}
 tool!(
     ScaffoldExperimentTool,
     name = "tumult_scaffold_experiment",
-    description = "Scaffold a validated experiment from a chosen fault action. Give `plugin`+`action` (or a fully-qualified `action` as plugin::action), an `args` object, a `target`, an optional steady-state probe (probe_command or probe_url, plus probe_expect), and an optional title. Read-only w.r.t. the store — pure generation. Structured content is {action, toon, valid, validation_error?}: the generated TOON and whether it passes `tumult validate`.",
+    description = "Scaffold a validated experiment from a chosen fault action. Give `plugin`+`action` (or a fully-qualified `action` as plugin::action), an `args` object, a `target`, an optional steady-state probe (probe_url, a check of tumult-http, plus probe_expect; probe_command is refused), and an optional title. Read-only w.r.t. the store — pure generation. Structured content is {action, toon, valid, validation_error?}: the generated TOON and whether it passes `tumult validate`.",
     destructive_hint = false,
     read_only_hint = true,
     idempotent_hint = true,
@@ -40,11 +40,12 @@ pub struct ScaffoldExperimentTool {
     pub args: serde_json::Map<String, serde_json::Value>,
     /// Logical target of the fault (host / container / service).
     pub target: String,
-    /// Shell command for the steady-state probe (health check).
+    /// Refused: a step runs only the tools Tumult provides. Give
+    /// `probe_url`.
     pub probe_command: Option<String>,
-    /// HTTP URL for the steady-state probe (checked with `curl`).
+    /// HTTP URL for the steady-state probe, a check of `tumult-http`.
     pub probe_url: Option<String>,
-    /// Regex the probe output/response must match.
+    /// Regex the body of the answer must match.
     pub probe_expect: Option<String>,
     /// Experiment title (defaults to `<action> — <target>`).
     pub title: Option<String>,

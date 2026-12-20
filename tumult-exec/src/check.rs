@@ -77,23 +77,26 @@ pub fn check_experiment<S: BuildHasher>(
     scripts: &DiscoveryReport,
 ) -> Result<(), CheckError> {
     check_definition(experiment, vars)?;
-    refuse_steps_that_cannot_run(experiment, scripts)
+    refuse_steps_that_cannot_run(experiment, vars, scripts)
 }
 
 /// Refuse an experiment that names a plugin, function or action this
 /// binary cannot run, or a script step that the executor would refuse when
 /// it starts. Such a step fails only when the run reaches it, which can be
-/// after a fault is in place. `scripts` are the script plugins that may
-/// run, and those of an admin folder that were refused.
+/// after a fault is in place. `vars` are the template values, filled in
+/// before an argument of a tool of Tumult is judged. `scripts` are the
+/// script plugins that may run, and those of an admin folder that were
+/// refused.
 ///
 /// # Errors
 ///
 /// Returns [`CheckError::CannotRun`] with one line per such step.
-pub fn refuse_steps_that_cannot_run(
+pub fn refuse_steps_that_cannot_run<S: BuildHasher>(
     experiment: &Experiment,
+    vars: &HashMap<String, String, S>,
     scripts: &DiscoveryReport,
 ) -> Result<(), CheckError> {
-    let faults = steps_that_cannot_run(experiment, crate::native_registry(), scripts);
+    let faults = steps_that_cannot_run(experiment, vars, crate::native_registry(), scripts);
     if faults.is_empty() {
         return Ok(());
     }
@@ -102,8 +105,9 @@ pub fn refuse_steps_that_cannot_run(
 
 /// One line per provider that names an unknown plugin, function or action,
 /// or a script step that the executor would refuse when it starts.
-fn steps_that_cannot_run(
+fn steps_that_cannot_run<S: BuildHasher>(
     experiment: &Experiment,
+    vars: &HashMap<String, String, S>,
     native: &NativeExecutorRegistry,
     scripts: &DiscoveryReport,
 ) -> Vec<String> {
@@ -116,7 +120,8 @@ fn steps_that_cannot_run(
                     plugin,
                     function,
                     arguments,
-                } => native_fault(native, plugin, function, arguments),
+                } => native_fault(native, plugin, function, arguments)
+                    .or_else(|| tool_argument_fault(plugin, function, &filled(arguments, vars))),
                 Provider::Script {
                     plugin,
                     function,
@@ -184,6 +189,90 @@ fn native_fault(
     refuse_operator_settings(plugin, arguments)
         .err()
         .map(|refused| format!("{plugin}::{function}: {refused}"))
+}
+
+/// What stops a step of `tumult-http` or `tumult-hold` from starting: an
+/// argument the function does not take, a required one that is missing,
+/// or a value of the wrong type or outside its limits. The names come from
+/// the listing of the tool and the values are judged by the code the run
+/// uses. A value that still holds a placeholder after the fill of the
+/// template values is judged when the run fills it.
+///
+/// `None` for a step of another plugin.
+#[must_use]
+pub fn tool_argument_fault(plugin: &str, function: &str, arguments: &NativeArgs) -> Option<String> {
+    let parse: fn(&str, &NativeArgs) -> Result<(), tumult_plugin::native::NativeError> =
+        match plugin {
+            tumult_http::PLUGIN => tumult_http::check_arguments,
+            crate::hold::PLUGIN => crate::hold::check_arguments,
+            _ => return None,
+        };
+    let declared = crate::native_registry().get(plugin)?.arguments(function);
+    let fault = argument_names_fault(function, declared, arguments).or_else(|| {
+        let known: NativeArgs = arguments
+            .iter()
+            .filter(|(name, value)| !name.contains("${") && !value.to_string().contains("${"))
+            .map(|(name, value)| (name.clone(), value.clone()))
+            .collect();
+        let unfilled = declared
+            .iter()
+            .any(|argument| argument.required && !known.contains_key(argument.name));
+        if unfilled {
+            return None;
+        }
+        parse(function, &known).err().map(|error| error.to_string())
+    })?;
+    Some(format!("{plugin}::{function}: {fault}"))
+}
+
+/// The first argument of `arguments` that `declared` does not list, or the
+/// first one it lists as required that is missing.
+fn argument_names_fault(
+    function: &str,
+    declared: &[tumult_plugin::native::NativeArgument],
+    arguments: &NativeArgs,
+) -> Option<String> {
+    let mut given: Vec<&String> = arguments.keys().collect();
+    given.sort();
+    // A name a value fills is refused by the tool policy, with its own rule.
+    let unknown = given.into_iter().find(|name| {
+        !name.contains("${")
+            && !declared
+                .iter()
+                .any(|argument| argument.name == name.as_str())
+            && !tumult_core::tool_policy::is_a_control_argument(name)
+            && name.as_str() != tumult_core::tool_policy::CARRIES_SERVER_VALUE
+    });
+    if let Some(name) = unknown {
+        let names: Vec<&str> = declared.iter().map(|argument| argument.name).collect();
+        return Some(format!(
+            "argument `{name}` is not one that {function} takes (it takes {})",
+            names.join(", ")
+        ));
+    }
+    declared
+        .iter()
+        .find(|argument| argument.required && !arguments.contains_key(argument.name))
+        .map(|argument| format!("argument `{}` is required", argument.name))
+}
+
+/// `arguments` with each `${name}` of `vars` filled in a text value.
+fn filled<S: BuildHasher>(arguments: &NativeArgs, vars: &HashMap<String, String, S>) -> NativeArgs {
+    arguments
+        .iter()
+        .map(|(name, value)| {
+            let value = match value {
+                serde_json::Value::String(text) => {
+                    let text = vars.iter().fold(text.clone(), |text, (var, filling)| {
+                        text.replace(&format!("${{{var}}}"), filling)
+                    });
+                    serde_json::Value::String(text)
+                }
+                other => other.clone(),
+            };
+            (name.clone(), value)
+        })
+        .collect()
 }
 
 /// What stops a script step from starting: its plugin was refused or is

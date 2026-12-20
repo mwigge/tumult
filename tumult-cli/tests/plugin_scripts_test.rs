@@ -622,10 +622,11 @@ EOF",
 const DOCUMENTED_REPLICA_CHECK: &str = "    - name: check-replicas
       activity_type: probe
       provider:
-        type: process
-        path: plugins/tumult-kafka/probes/under-replicated.sh
-        env:
-          TUMULT_KAFKA_BOOTSTRAP: broker-1:9092
+        type: script
+        plugin: tumult-kafka
+        function: under-replicated
+        arguments:
+          kafka_bootstrap: \"broker-1:9092\"
       tolerance:
         type: exact
         value: 0
@@ -636,11 +637,12 @@ const DOCUMENTED_REPLICA_CHECK: &str = "    - name: check-replicas
 const DOCUMENTED_LAG_CHECK: &str = "    - name: consumer-lag
       activity_type: probe
       provider:
-        type: process
-        path: plugins/tumult-kafka/probes/consumer-lag.sh
-        env:
-          TUMULT_KAFKA_BOOTSTRAP: broker-1:9092
-          TUMULT_CONSUMER_GROUP: orders
+        type: script
+        plugin: tumult-kafka
+        function: consumer-lag
+        arguments:
+          kafka_bootstrap: \"broker-1:9092\"
+          consumer_group: orders
       tolerance:
         type: range
         from: 0
@@ -648,11 +650,8 @@ const DOCUMENTED_LAG_CHECK: &str = "    - name: consumer-lag
 ";
 
 /// An experiment whose steady state is `probe` and whose method does
-/// nothing. A `plugins` link in the lab lets the probe name its script by
-/// the path the docs give. A script step takes the bundled plugin.
-fn guarded_by(lab: &Lab, probe: &str) -> String {
-    std::os::unix::fs::symlink(ws().join("plugins"), lab.path("plugins"))
-        .expect("link the plugins");
+/// nothing. A script step takes the bundled plugin.
+fn guarded_by(probe: &str) -> String {
     format!(
         "title: A plugin probe guards the steady state
 description: The method does nothing
@@ -687,7 +686,7 @@ fn the_documented_kafka_check_passes_on_a_healthy_cluster() {
     stubs.tool("bin/kafka-topics", "exit 0");
 
     let output = lab
-        .run_command(&guarded_by(&lab, DOCUMENTED_REPLICA_CHECK))
+        .run_command(&guarded_by(DOCUMENTED_REPLICA_CHECK))
         .env("PATH", stubs.system_path())
         .output()
         .expect("run tumult");
@@ -717,7 +716,7 @@ fn a_consumer_lag_check_aborts_the_run_when_the_kafka_tool_is_down() {
     stubs.tool("bin/kafka-consumer-groups", &kafka_down());
 
     let output = lab
-        .run_command(&guarded_by(&lab, DOCUMENTED_LAG_CHECK))
+        .run_command(&guarded_by(DOCUMENTED_LAG_CHECK))
         .env("PATH", stubs.system_path())
         .output()
         .expect("run tumult");
@@ -1827,7 +1826,7 @@ fn a_markers_lost_check_through_tumult_reads_the_seconds_a_restore_lost() {
     );
 
     let output = lab
-        .run_command(&guarded_by(&lab, MARKERS_LOST_CHECK))
+        .run_command(&guarded_by(MARKERS_LOST_CHECK))
         .env("TUMULT_TEST_SYSTEM_PATH", &path)
         .env("PATH", path)
         .env("TMPDIR", lab.path(""))

@@ -4,8 +4,6 @@
         title: string;
         target: string;
         args: Record<string, string>;
-        probeKind: 'exec' | 'http';
-        probeCommand: string;
         probeUrl: string;
         probeExpect: string;
     }
@@ -15,8 +13,6 @@
             title: '',
             target: '',
             args: {},
-            probeKind: 'exec',
-            probeCommand: '',
             probeUrl: '',
             probeExpect: '',
         };
@@ -25,12 +21,6 @@
 
 <script lang="ts">
     import type { CatalogAction } from '#lib/types.js';
-    import Segmented from './Segmented.svelte';
-
-    const PROBE_KINDS = [
-        { value: 'exec', label: 'Command' },
-        { value: 'http', label: 'HTTP URL' },
-    ] as const;
 
     let { action, form = $bindable() }: { action: CatalogAction; form: AuthorForm } = $props();
 </script>
@@ -66,39 +56,16 @@
 {/if}
 
 <h3>Steady-state probe</h3>
-<Segmented
-    label="probe kind"
-    options={PROBE_KINDS}
-    value={form.probeKind}
-    onchange={(kind) => (form.probeKind = kind)}
-/>
-<div class="grid cols-2" style="margin-top: var(--space-3)">
-    {#if form.probeKind === 'exec'}
-        <label>
-            <span class="label-caps">
-                Probe command <i>(optional — a default health check is used)</i>
-            </span>
-            <input
-                type="text"
-                placeholder="pg_isready -h demo-postgres"
-                bind:value={form.probeCommand}
-            />
-        </label>
-    {:else}
-        <label>
-            <span class="label-caps">
-                Probe URL <i>(optional — a default health check is used)</i>
-            </span>
-            <input
-                type="text"
-                placeholder="http://demo-app:8080/health"
-                bind:value={form.probeUrl}
-            />
-        </label>
-    {/if}
+<div class="grid cols-2">
     <label>
-        <span class="label-caps">Expected output <i>(regex, optional)</i></span>
-        <input type="text" placeholder="accepting connections" bind:value={form.probeExpect} />
+        <span class="label-caps">
+            Health URL <i>(optional, a tumult-http check; else http://target/health)</i>
+        </span>
+        <input type="text" placeholder="http://demo-app:8080/health" bind:value={form.probeUrl} />
+    </label>
+    <label>
+        <span class="label-caps">Body regex <i>(optional)</i></span>
+        <input type="text" placeholder="ok" bind:value={form.probeExpect} />
     </label>
 </div>
 

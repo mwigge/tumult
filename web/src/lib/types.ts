@@ -1670,7 +1670,6 @@ export interface ScaffoldRequest {
     action: string;
     args: Record<string, string>;
     target: string;
-    probe_command?: string;
     probe_url?: string;
     probe_expect?: string;
     title?: string;

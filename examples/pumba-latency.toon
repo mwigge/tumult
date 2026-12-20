@@ -26,9 +26,11 @@ method[3]:
   - name: packet-stats-before
     activity_type: probe
     provider:
-      type: process
-      path: sh
-      arguments[2]: "-c", "TUMULT_CONTAINER=docker-redis-1 plugins/tumult-pumba/probes/container-packet-stats.sh"
+      type: script
+      plugin: tumult-pumba
+      function: container-packet-stats
+      arguments:
+        container: docker-redis-1
       timeout_s: 10.0
   - name: inject-200ms-latency
     activity_type: action
@@ -40,9 +42,11 @@ method[3]:
   - name: packet-stats-after
     activity_type: probe
     provider:
-      type: process
-      path: sh
-      arguments[2]: "-c", "TUMULT_CONTAINER=docker-redis-1 plugins/tumult-pumba/probes/container-packet-stats.sh"
+      type: script
+      plugin: tumult-pumba
+      function: container-packet-stats
+      arguments:
+        container: docker-redis-1
       timeout_s: 10.0
 
 rollbacks[0]:

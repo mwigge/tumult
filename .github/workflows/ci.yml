@@ -411,6 +411,10 @@ jobs:
       # the pin behind.
       - run: python3 scripts/test-check-lab-pin.py
       - run: python3 scripts/check-lab-pin.py
+      # Free process steps per group and place must not go up; the groups
+      # that moved to tumult-http, tumult-hold or a bundled script stay at zero.
+      - run: python3 scripts/test-check-process-steps.py
+      - run: python3 scripts/check-process-steps.py --check
       - run: python3 scripts/test-demo-slos.py
       - run: bash -n scripts/smoke-daemon-image.sh
       - run: python3 scripts/test-smoke-daemon-image.py

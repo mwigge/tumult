@@ -1,0 +1,105 @@
+{
+ "HTTP check with a URL the shell builds": {
+  "examples": 1
+ },
+ "bundled timewarp script (waits for its arguments)": {
+  "demo": 8,
+  "templates": 2
+ },
+ "container fault (pumba)": {
+  "demo": 1,
+  "examples": 6,
+  "gamedays": 3
+ },
+ "container step that takes any state": {
+  "demo": 3,
+  "docs": 1,
+  "examples": 5,
+  "gamedays": 1,
+  "templates": 1
+ },
+ "container stop, start or restart (no start or stop function yet)": {
+  "demo": 3,
+  "docs": 3,
+  "gamedays": 1
+ },
+ "database change": {
+  "demo": 3,
+  "examples": 2,
+  "gamedays": 1,
+  "labs": 6,
+  "templates": 1
+ },
+ "database question": {
+  "demo": 6,
+  "docs": 3,
+  "examples": 8,
+  "gamedays": 7,
+  "templates": 2
+ },
+ "hold of a length the proof sets": {
+  "proofs+shots": 1
+ },
+ "host network": {
+  "examples": 8,
+  "templates": 5
+ },
+ "host stress": {
+  "examples": 3,
+  "kronika demo": 1,
+  "templates": 2
+ },
+ "kafka question or start": {
+  "docs": 1,
+  "examples": 2
+ },
+ "lab control call with a secret (a secret goes only to a listed host, and lab tests run the shop on loopback at random ports)": {
+  "labs": 22
+ },
+ "lab step that puts a path after a lab value": {
+  "docs": 1,
+  "labs": 12
+ },
+ "lab step that writes lab evidence": {
+  "labs": 5,
+  "test data": 5
+ },
+ "lab step whose output a guard reads": {
+  "labs": 1
+ },
+ "lab step whose output a lesson checks": {
+  "labs": 9
+ },
+ "load tool": {
+  "examples": 1
+ },
+ "local file work": {
+  "docs": 2,
+  "kronika demo": 24,
+  "proofs+shots": 21,
+  "test data": 31
+ },
+ "local worker process": {
+  "examples": 6,
+  "kronika demo": 16
+ },
+ "placeholder or host facts": {
+  "docs": 3,
+  "examples": 4,
+  "kronika demo": 2,
+  "proofs+shots": 7,
+  "templates": 10
+ },
+ "redis": {
+  "docs": 5,
+  "examples": 8,
+  "templates": 6
+ },
+ "remote shell (ssh)": {
+  "examples": 3,
+  "templates": 3
+ },
+ "tumult's own command": {
+  "demo": 4
+ }
+}

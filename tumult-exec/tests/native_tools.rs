@@ -60,7 +60,8 @@ async fn hold_refuses_a_time_out_of_its_bounds() {
     for seconds in [
         serde_json::json!(0),
         serde_json::json!(3601),
-        serde_json::json!("5"),
+        serde_json::json!("3601"),
+        serde_json::json!("five"),
     ] {
         let step = native(
             "tumult-hold",

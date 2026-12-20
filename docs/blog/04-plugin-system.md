@@ -37,12 +37,13 @@ From the experiment definition's perspective, a script plugin and a native plugi
 - name: inject-latency
   activity_type: action
   provider:
-    type: process
-    path: plugins/tumult-network/actions/add-latency.sh
-    env:
-      TUMULT_INTERFACE: eth0
-      TUMULT_DELAY_MS: "200"
-      TUMULT_JITTER_MS: "20"
+    type: script
+    plugin: tumult-network
+    function: add-latency
+    arguments:
+      interface: eth0
+      delay_ms: 200
+      jitter_ms: 20
 ```
 
 The experiment author does not need to know whether the plugin is compiled Rust or a bash script. The engine executes both, captures stdout/stderr, records timing, and emits OTel spans with identical structure. The journal entry for a script action and a native action are indistinguishable.
@@ -141,8 +142,9 @@ The probe outputs a number. The experiment's tolerance definition determines whe
 - name: check-connections
   activity_type: probe
   provider:
-    type: process
-    path: plugins/tumult-nginx/probes/connection-count.sh
+    type: script
+    plugin: tumult-nginx
+    function: connection-count
   tolerance:
     type: range
     from: 0
@@ -256,10 +258,11 @@ steady_state_hypothesis:
     - name: backends-available
       activity_type: probe
       provider:
-        type: process
-        path: plugins/tumult-haproxy/probes/active-backends.sh
-        env:
-          TUMULT_BACKEND: web-servers
+        type: script
+        plugin: tumult-haproxy
+        function: active-backends
+        arguments:
+          backend: web-servers
       tolerance:
         type: range
         from: 2
@@ -269,22 +272,24 @@ method[1]:
   - name: disable-web-03
     activity_type: action
     provider:
-      type: process
-      path: plugins/tumult-haproxy/actions/disable-backend.sh
-      env:
-        TUMULT_BACKEND: web-servers
-        TUMULT_SERVER: web-03
+      type: script
+      plugin: tumult-haproxy
+      function: disable-backend
+      arguments:
+        backend: web-servers
+        server: web-03
     pause_after_s: 10.0
 
 rollbacks[1]:
   - name: re-enable-web-03
     activity_type: action
     provider:
-      type: process
-      path: plugins/tumult-haproxy/actions/enable-backend.sh
-      env:
-        TUMULT_BACKEND: web-servers
-        TUMULT_SERVER: web-03
+      type: script
+      plugin: tumult-haproxy
+      function: enable-backend
+      arguments:
+        backend: web-servers
+        server: web-03
 ```
 
 ---

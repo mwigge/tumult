@@ -152,7 +152,7 @@ fn with_kind_and_target(
         namespace: None,
         version: None,
     });
-    toon_format::encode_default(&experiment).map_err(|e| e.to_string())
+    tumult_authoring::encode_experiment(&experiment).map_err(|e| e.to_string())
 }
 
 struct Registered {

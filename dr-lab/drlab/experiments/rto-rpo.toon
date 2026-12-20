@@ -118,10 +118,11 @@ method[7]:
   - name: notice-the-loss
     activity_type: action
     provider:
-      type: process
-      path: sleep
-      arguments[1]: "6"
-      timeout_s: 15.0
+      type: native
+      plugin: tumult-hold
+      function: hold
+      arguments:
+        seconds: 6
   - name: restore-the-backup
     activity_type: action
     provider:
