@@ -301,7 +301,8 @@ services:
       # 127.0.0.1:18080: demo-net, through the proxy it starts
       # The targets list names the containers and the database hosts that a
       # step of a script plugin names: demo-app, demo-postgres and
-      # demo-postgres-standby.
+      # demo-postgres-standby. load_scripts names /demo/examples/k6, the
+      # k6 scripts of the examples, mounted read-only above.
       TUMULT_TOOL_POLICY: /etc/tumult/policies/demo.toon
       OTEL_EXPORTER_OTLP_ENDPOINT: http://tumult-collector:4317
       OTEL_SERVICE_NAME: tumult-mcp

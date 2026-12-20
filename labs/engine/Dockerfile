@@ -75,6 +75,9 @@ COPY labs/labs.json /app/labs.json
 #   the performance lab; budget-heavy, budget-small, gameday-fallback,
 #   gameday-payday, payday-failover, slow-third-party, timeout-and-fallback
 #   of the resilience lab
+# A step starts with a small environment: step_env passes the variables
+# the lab helpers read (LAB_*) and PGPASSWORD for psql, and step_path puts
+# the PostgreSQL 16 client first, as PATH does above.
 COPY docker/policies/labs.toon /etc/tumult/tools.toon
 
 USER 10001:10001
