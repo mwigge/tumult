@@ -311,7 +311,8 @@ mod tests {
 
     #[test]
     fn noop_refuses_an_empty_long_or_control_text_and_another_argument() {
-        let long = "a".repeat(NOOP_TEXT_MAX + 1);
+        // The bound the docs give: 200 characters.
+        let long = "a".repeat(201);
         for text in [
             serde_json::json!(""),
             serde_json::json!(long),
@@ -328,7 +329,7 @@ mod tests {
                 "{text}: {refused}"
             );
         }
-        let at_the_bound = "a".repeat(NOOP_TEXT_MAX);
+        let at_the_bound = "a".repeat(200);
         let other = check_arguments(
             "noop",
             &args(serde_json::json!({"text": "ok", "seconds": 1})),

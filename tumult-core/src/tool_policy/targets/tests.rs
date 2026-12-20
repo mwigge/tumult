@@ -403,4 +403,11 @@ fn a_default_host_is_not_judged_when_the_step_names_a_container() {
     assert!(cleared(&judged(&service, both(), &inside)));
     assert_eq!(judged(&service, both(), &named), not_listed("pg_host"));
     assert_eq!(judged(&service, both(), &outside), not_listed("pg_host"));
+
+    // The default of a second container is judged all the same.
+    let two = vec![
+        argument("container_id", TargetKind::Container, None),
+        argument("sidecar", TargetKind::Container, Some("other-box")),
+    ];
+    assert_eq!(judged(&service, two, &inside), not_listed("sidecar"));
 }
