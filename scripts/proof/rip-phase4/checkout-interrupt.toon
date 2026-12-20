@@ -32,7 +32,11 @@ rollbacks[1]:
   - name: mark-the-rollback
     activity_type: action
     provider:
-      type: process
-      path: sh
-      arguments[2]: "-c", "touch \"$PROOF_ROLLBACK_MARK\""
+      type: script
+      plugin: tumult-rehearsal
+      function: write-file
+      arguments:
+        area: proof
+        name: rolled-back
+        text: rolled-back
       timeout_s: 5.0
