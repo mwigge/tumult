@@ -596,3 +596,81 @@ fn a_cpu_burn_ends_after_its_seconds_and_refuses_a_longer_one() {
     assert!(started.elapsed() < Duration::from_secs(5));
     assert_ne!(refused.0, 0);
 }
+
+#[test]
+fn markers_kept_in_a_store_and_a_ledger_measure_the_seconds_a_restore_lost() {
+    let run = Run::new();
+    let area = ("TUMULT_AREA", "config");
+    let store = [area, ("TUMULT_NAME", "store"), ("TUMULT_LEDGER", "ledger")];
+    let write = |count: &str| {
+        run.ok(
+            "actions/write-markers.sh",
+            &[
+                store[0],
+                store[1],
+                store[2],
+                ("TUMULT_MARKER_COUNT", count),
+                ("TUMULT_INTERVAL_MS", "200"),
+            ],
+        )
+    };
+    let lost = |run: &Run| run.run("probes/markers-lost.sh", &store);
+
+    let first = write("1");
+    let none = lost(&run);
+    run.ok(
+        "actions/copy-file.sh",
+        &[area, ("TUMULT_FROM", "store"), ("TUMULT_TO", "backup")],
+    );
+    write("6");
+    run.ok("actions/remove.sh", &[area, ("TUMULT_NAME", "store")]);
+    let gone = lost(&run);
+    run.ok(
+        "actions/copy-file.sh",
+        &[area, ("TUMULT_FROM", "backup"), ("TUMULT_TO", "store")],
+    );
+    let after = lost(&run);
+
+    assert_eq!(first, "wrote 1 markers\n");
+    assert_eq!((none.0, none.1.as_str()), (0, "0.00\n"));
+    assert_ne!(gone.0, 0, "a lost store can not be read: {}", gone.1);
+    assert_eq!(after.0, 0, "{}", after.2);
+    let seconds: f64 = after.1.trim().parse().expect("seconds");
+    // Six markers 200 ms apart: the newest is 1 s to 1.5 s after the backup.
+    assert!((0.9..=1.6).contains(&seconds), "{seconds}");
+    let ledger = std::fs::read_to_string(run.area("config").join("ledger")).expect("the ledger");
+    assert_eq!(ledger.lines().count(), 7);
+}
+
+#[test]
+fn a_marker_writer_refuses_a_count_or_a_pace_out_of_bounds_and_a_path_as_ledger() {
+    let run = Run::new();
+    for (key, value) in [
+        ("TUMULT_MARKER_COUNT", "0"),
+        ("TUMULT_MARKER_COUNT", "121"),
+        ("TUMULT_INTERVAL_MS", "99"),
+        ("TUMULT_INTERVAL_MS", "1001"),
+        ("TUMULT_LEDGER", "../outside/ledger"),
+    ] {
+        let mut env = vec![
+            ("TUMULT_AREA", "config"),
+            ("TUMULT_NAME", "store"),
+            ("TUMULT_LEDGER", "ledger"),
+            ("TUMULT_MARKER_COUNT", "1"),
+        ];
+        env.retain(|(name, _)| *name != key);
+        env.push((key, value));
+        let (code, stdout, _) = run.run("actions/write-markers.sh", &env);
+        assert_ne!(code, 0, "{key}={value} was taken: {stdout}");
+    }
+    let (code, _, _) = run.run(
+        "probes/markers-lost.sh",
+        &[
+            ("TUMULT_AREA", "config"),
+            ("TUMULT_NAME", "store"),
+            ("TUMULT_LEDGER", "/etc/passwd"),
+        ],
+    );
+    assert_ne!(code, 0);
+    assert!(run.outside().is_empty());
+}

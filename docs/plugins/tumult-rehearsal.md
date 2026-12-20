@@ -49,6 +49,7 @@ flowchart TD
 | `kill-worker` | Kills the worker and waits until it is gone | `area`, `signal` (term) |
 | `stop-worker` | Stops the worker if it runs; safe to run twice | `area`, `at` |
 | `burn-cpu` | Keeps one CPU busy for some seconds | `seconds` (1 to 30) |
+| `write-markers` | Writes markers (the time in ms) to a store, and each one to a ledger | `area`, `name`, `ledger`, `marker_count` (1, at most 120), `interval_ms` (500, 100 to 1000), `at` |
 
 `fail_after: true` makes `remove` fail after it removes the file, as a
 restart that does not come back.
@@ -63,11 +64,16 @@ restart that does not come back.
 | `count-files` | How many files start with a prefix | `area`, `prefix` |
 | `disk-used` | Percent in use of the disk that holds the run | `area` |
 | `worker-state` | `running` or `missing` | `area` |
+| `markers-lost` | Seconds of confirmed markers the store no longer has, such as `2.01`. Fails while the store is gone | `area`, `name`, `ledger` |
 | `heartbeat-age` | Time since the last beat, in `s` or `ms` | `area`, `unit` (s), `within`, `tries` (1), `interval_ms` (100) |
 
 With `within`, `heartbeat-age` asks again until the age is at most
 `within`, up to `tries` times. It then prints the last age, so a tolerance
 decides.
+
+A store that loses its newest markers, such as a restore from an old
+backup, makes `markers-lost` rise. An `rpo` objective reads it as
+`probe.<name>.lost_s`.
 
 ## As a control
 

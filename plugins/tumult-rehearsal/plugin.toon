@@ -3,7 +3,7 @@ version: 0.1.0
 description: Rehearse a fault on files and a stand-in worker in the folder of the run, never outside it
 author: tumult
 
-actions[14]:
+actions[15]:
   - name: write-file
     script: actions/write-file.sh
     description: "Write a file of an area (as a control too)"
@@ -293,8 +293,45 @@ actions[14]:
         min: 1
         max: 30
         description: "Seconds of load"
+  - name: write-markers
+    script: actions/write-markers.sh
+    description: "Write markers to a store of an area, and each one the store has to a ledger (as a control too)"
+    programs[4]: date,dirname,mkdir,sleep
+    arguments[6]:
+      - name: area
+        type: text
+        required: true
+        pattern: "[a-z][a-z0-9-]{0,31}"
+        description: "The area: a folder of its own in the folder of the run"
+      - name: at
+        type: choice
+        default: "before_experiment"
+        values[3]: "before_experiment","after_experiment","both"
+        description: "As a control: the event it acts at"
+      - name: interval_ms
+        type: integer
+        default: "500"
+        min: 100
+        max: 1000
+        description: "Milliseconds between two markers"
+      - name: ledger
+        type: text
+        required: true
+        pattern: "[a-z0-9][a-z0-9._-]{0,63}"
+        description: "The file of the markers the store confirmed"
+      - name: marker_count
+        type: integer
+        default: "1"
+        min: 1
+        max: 120
+        description: "How many markers"
+      - name: name
+        type: text
+        required: true
+        pattern: "[a-z0-9][a-z0-9._-]{0,63}"
+        description: "The store"
 
-probes[7]:
+probes[8]:
   - name: file-state
     script: probes/file-state.sh
     description: "Whether a file or a folder of an area is there: present or missing"
@@ -421,3 +458,23 @@ probes[7]:
         min: 0
         max: 3600000
         description: "Ask again until the age is at most this"
+  - name: markers-lost
+    script: probes/markers-lost.sh
+    description: "The seconds of markers the ledger confirmed that the store of an area no longer has; fails while the store is gone"
+    programs[2]: dirname,tail
+    arguments[3]:
+      - name: area
+        type: text
+        required: true
+        pattern: "[a-z][a-z0-9-]{0,31}"
+        description: "The area: a folder of its own in the folder of the run"
+      - name: ledger
+        type: text
+        required: true
+        pattern: "[a-z0-9][a-z0-9._-]{0,63}"
+        description: "The file of the markers the store confirmed"
+      - name: name
+        type: text
+        required: true
+        pattern: "[a-z0-9][a-z0-9._-]{0,63}"
+        description: "The store"
