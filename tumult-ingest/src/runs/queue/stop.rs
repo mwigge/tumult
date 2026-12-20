@@ -36,4 +36,28 @@ impl RunQueue {
         .await
         .map_err(StopError::Store)
     }
+
+    /// Run the stored rollback of the run `run_id`, in `rollback_pending`,
+    /// once more, at the request of `actor`: an admin who fixed what kept
+    /// it from running. One retry runs at a time.
+    ///
+    /// # Errors
+    ///
+    /// The store can not be read.
+    pub async fn retry_rollback(
+        &self,
+        run_id: &str,
+        actor: Option<&str>,
+    ) -> Result<crate::runs::RetriedRollback, String> {
+        let _one = self.shared.retrying.lock().await;
+        crate::runs::reconcile::retry_rollback(
+            &self.shared.ingest,
+            &self.shared.db_path,
+            &self.shared.factory,
+            &self.shared.sources,
+            run_id,
+            actor,
+        )
+        .await
+    }
 }

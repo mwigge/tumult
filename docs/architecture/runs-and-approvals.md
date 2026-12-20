@@ -82,8 +82,25 @@ Its error starts with "a fault may still be active", its audit trail has
 command that lists what it reads.
 
 To run a pending rollback, fix the cause (list the variable or the folder
-again, set the variable in the environment of the daemon), then restart the
-daemon. Each start runs the rollback of every run in `rollback_pending`.
+again, set the variable in the environment of the daemon), then retry it:
+
+```bash
+tumult rollback retry <run-id>
+```
+
+This calls `POST /api/runs/{id}/retry-rollback`. Only an admin may call it:
+an operator, a viewer or an approver gets 403, and MCP has no tool for it.
+The daemon runs the stored rollback by the same path as a start of the
+daemon, one retry at a time. The audit trail of the run gets
+`rollback_retry_requested` with who asked. The answer is in fixed words:
+`completed`, or `still pending` with no value and no path of the host; the
+log of the service says why. A run that is not in `rollback_pending` gets
+409. A start of the daemon still runs the rollback of every run in
+`rollback_pending`.
+
+The retry is an action of the daemon, not a new part of it, so it adds no
+row to platform health: a pending rollback already shows there as a run in
+`rollback_pending`.
 
 The worker takes the tool policy for each run it starts. When the file can
 not be taken, every run fails before its first step, and the log of the

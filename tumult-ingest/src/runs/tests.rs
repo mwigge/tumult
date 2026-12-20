@@ -672,6 +672,8 @@ fn shared(fx: &Fixture) -> Shared {
         check: queue::definition_check(),
         shutdown: CancellationToken::new(),
         sources: no_server_sources(),
+        factory: recording_factory(&fx.executed, Duration::ZERO),
+        retrying: tokio::sync::Mutex::new(()),
     }
 }
 
@@ -3268,4 +3270,154 @@ async fn a_stored_rollback_that_can_not_be_filled_leaves_a_fault_that_may_be_act
         );
         assert!(!error.contains("zone-of-the-daemon"), "{error}");
     }
+}
+
+/// A run `id` whose stored rollback reads the listed variable
+/// `INGEST_RETRY_ZONE`, left in `rollback_pending` by a start of the
+/// daemon while the variable was unset; and the sources of that daemon.
+async fn pending_rollback(fx: &Fixture, env: &mut EnvGuard, id: &'static str) -> ServerSources {
+    env.set("INGEST_RETRY_ZONE", "zone-of-the-daemon");
+    let toon =
+        format!("configuration:\n  zone:\n    type: env\n    key: INGEST_RETRY_ZONE\n{TEST_TOON}");
+    let dir = fx._tmp.path().join(id);
+    let sources = listing_sources(&dir, &["INGEST_RETRY_ZONE"], &[]);
+    let listed = tumult_test_utils::tool_policy_listing(
+        &dir.join("capture"),
+        &["INGEST_RETRY_ZONE"],
+        &[],
+        &[],
+    );
+    let plan = super::recovery_plan::RecoveryPlan::capture(&toon, &HashMap::new(), &listed);
+    let stored = serde_json::to_string(&plan.unwrap()).unwrap();
+    exec_write(&fx.ingest, move |writer| {
+        writer
+            .insert_run(&NewRun {
+                id: id.into(),
+                registry_id: "reg-1".into(),
+                params_json: None,
+                queued_at_ns: 1,
+                actor: None,
+            })
+            .and_then(|()| writer.claim_run(id))
+            .and_then(|()| writer.begin_run_execution(id, &stored, None))
+            .and_then(|()| writer.set_run_state(id, run_state::ORPHANED))
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .unwrap();
+    env.remove("INGEST_RETRY_ZONE");
+    reconcile_orphans(
+        &fx.ingest,
+        &fx.db_path,
+        &recording_factory(&fx.executed, Duration::ZERO),
+        &sources,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        run_row(fx, id)["state"],
+        serde_json::json!(run_state::ROLLBACK_PENDING)
+    );
+    sources
+}
+
+fn retrying_queue(fx: &Fixture, sources: ServerSources) -> RunQueue {
+    RunQueue::spawn_serving(
+        fx.ingest.clone(),
+        fx.db_path.clone(),
+        RunQueueConfig {
+            concurrency: 1,
+            queue_depth: 4,
+            sweep_interval: Duration::from_secs(3600),
+        },
+        recording_factory(&fx.executed, Duration::ZERO),
+        definition_check(),
+        sources,
+    )
+}
+
+#[tokio::test]
+async fn a_pending_rollback_runs_on_a_retry_once_what_it_reads_is_listed_again() {
+    let fx = fixture().await;
+    let mut env = EnvGuard::lock();
+    let sources = pending_rollback(&fx, &mut env, "retried").await;
+    let queue = retrying_queue(&fx, sources);
+    env.set("INGEST_RETRY_ZONE", "zone-of-the-daemon");
+
+    let outcome = queue.retry_rollback("retried", Some("admin-3c")).await;
+
+    assert_eq!(outcome, Ok(RetriedRollback::Completed));
+    let run = run_row(&fx, "retried");
+    assert_eq!(run["state"], serde_json::json!(run_state::ABORTED));
+    assert_eq!(
+        run["rollback_status"],
+        serde_json::json!(rollback_status::COMPLETED)
+    );
+    assert_eq!(*fx.executed.lock().unwrap(), ["rollback-1"]);
+    let trail = Store::at(&fx.db_path)
+        .read_only()
+        .unwrap()
+        .run_audit_trail("retried")
+        .unwrap();
+    let asked = trail
+        .iter()
+        .find(|event| event["event"] == "rollback_retry_requested")
+        .expect("an audit line of the retry");
+    assert_eq!(asked["actor"], "admin-3c");
+    assert!(audit_events(&fx, "retried").contains(&"rollback_completed".to_string()));
+}
+
+#[tokio::test]
+async fn a_retry_of_a_rollback_that_still_can_not_run_leaves_it_pending() {
+    let fx = fixture().await;
+    let mut env = EnvGuard::lock();
+    let sources = pending_rollback(&fx, &mut env, "still").await;
+    let queue = retrying_queue(&fx, sources);
+
+    let outcome = queue.retry_rollback("still", Some("admin-3c")).await;
+
+    assert_eq!(outcome, Ok(RetriedRollback::StillPending));
+    let run = run_row(&fx, "still");
+    assert_eq!(run["state"], serde_json::json!(run_state::ROLLBACK_PENDING));
+    assert!(fx.executed.lock().unwrap().is_empty());
+    let events = audit_events(&fx, "still");
+    assert!(events.contains(&"rollback_retry_requested".to_string()));
+    assert_eq!(
+        events
+            .iter()
+            .filter(|event| *event == "rollback_failed")
+            .count(),
+        2,
+        "{events:?}"
+    );
+    assert!(!run.to_string().contains("zone-of-the-daemon"));
+}
+
+#[tokio::test]
+async fn a_retry_names_a_run_with_no_pending_rollback_and_an_unknown_run() {
+    let fx = fixture().await;
+    let queue = retrying_queue(&fx, no_server_sources());
+    exec_write(&fx.ingest, |writer| {
+        writer
+            .insert_run(&NewRun {
+                id: "queued".into(),
+                registry_id: "reg-1".into(),
+                params_json: None,
+                queued_at_ns: 1,
+                actor: None,
+            })
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .unwrap();
+
+    assert_eq!(
+        queue.retry_rollback("queued", None).await,
+        Ok(RetriedRollback::NotPending(run_state::QUEUED.to_string()))
+    );
+    assert_eq!(
+        queue.retry_rollback("no-such-run", None).await,
+        Ok(RetriedRollback::NotFound)
+    );
+    assert!(fx.executed.lock().unwrap().is_empty());
 }

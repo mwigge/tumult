@@ -79,44 +79,141 @@ pub async fn reconcile_orphans(
             );
         let outcome = if execution_started {
             let prepared = prepare_orphan(&orphan, &toon, sources);
-            attempt_orphan_rollback(ingest, &run_id, prepared, factory).await
+            attempt_orphan_rollback(ingest, &run_id, prepared, factory, "orphan recovery").await
         } else {
             OrphanOutcome::NothingExecuted
         };
-
-        let id = run_id.clone();
-        if let Err(e) = exec_write(ingest, move |writer| {
-            let result = match &outcome {
-                OrphanOutcome::NothingExecuted => writer.finish_run(
-                    &id,
-                    run_state::ABORTED,
-                    None,
-                    Some(rollback_status::NOT_NEEDED),
-                    Some("orphaned before execution"),
-                ),
-                OrphanOutcome::RolledBack => writer.finish_run(
-                    &id,
-                    run_state::ABORTED,
-                    None,
-                    Some(rollback_status::COMPLETED),
-                    Some("orphaned; rollback completed after restart"),
-                ),
-                OrphanOutcome::RollbackFailed(e) => writer.finish_run(
-                    &id,
-                    run_state::ROLLBACK_PENDING,
-                    None,
-                    Some(rollback_status::FAILED),
-                    Some(e),
-                ),
-            };
-            result.map_err(|e| e.to_string())
-        })
-        .await
-        {
-            tracing::error!(run_id = %run_id, error = %e, "orphan terminal state write failed");
-        }
+        record(
+            ingest,
+            &run_id,
+            &outcome,
+            "orphaned; rollback completed after restart",
+        )
+        .await;
     }
     Ok(count)
+}
+
+/// Write the state `outcome` leaves the run `run_id` in; `completed` says
+/// how a rollback that ran came about.
+async fn record(
+    ingest: &IngestWriter,
+    run_id: &str,
+    outcome: &OrphanOutcome,
+    completed: &'static str,
+) {
+    let id = run_id.to_string();
+    let failed = match outcome {
+        OrphanOutcome::RollbackFailed(e) => Some(e.clone()),
+        _ => None,
+    };
+    let ran = matches!(outcome, OrphanOutcome::RolledBack);
+    if let Err(e) = exec_write(ingest, move |writer| {
+        let result = match (failed, ran) {
+            (Some(e), _) => writer.finish_run(
+                &id,
+                run_state::ROLLBACK_PENDING,
+                None,
+                Some(rollback_status::FAILED),
+                Some(&e),
+            ),
+            (None, true) => writer.finish_run(
+                &id,
+                run_state::ABORTED,
+                None,
+                Some(rollback_status::COMPLETED),
+                Some(completed),
+            ),
+            (None, false) => writer.finish_run(
+                &id,
+                run_state::ABORTED,
+                None,
+                Some(rollback_status::NOT_NEEDED),
+                Some("orphaned before execution"),
+            ),
+        };
+        result.map_err(|e| e.to_string())
+    })
+    .await
+    {
+        tracing::error!(run_id = %run_id, error = %e, "orphan terminal state write failed");
+    }
+}
+
+/// What a retry of the pending rollback of one run came to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RetriedRollback {
+    /// The rollback ran to its end; the run left `rollback_pending`.
+    Completed,
+    /// The rollback can still not run, or a step of it failed; the run
+    /// keeps `rollback_pending`, and the log of the service says why.
+    StillPending,
+    /// The run is in this state, not in `rollback_pending`.
+    NotPending(String),
+    /// No run has this id.
+    NotFound,
+}
+
+/// Run the stored rollback of the run `run_id`, in `rollback_pending`,
+/// once more: by the path a start of the daemon takes, at the request of
+/// `actor`, whose request is in the audit trail of the run.
+///
+/// # Errors
+///
+/// The store can not be read.
+pub(crate) async fn retry_rollback(
+    ingest: &IngestWriter,
+    db_path: &Path,
+    factory: &ExecutorFactory,
+    sources: &ServerSources,
+    run_id: &str,
+    actor: Option<&str>,
+) -> Result<RetriedRollback, String> {
+    let Some(state) = super::read_run_state(db_path, run_id) else {
+        return Ok(RetriedRollback::NotFound);
+    };
+    if state != run_state::ROLLBACK_PENDING {
+        return Ok(RetriedRollback::NotPending(state));
+    }
+    let run = {
+        let reader = Store::at(db_path)
+            .read_only()
+            .map_err(|e| format!("open store read-only: {e}"))?;
+        reader
+            .active_runs()
+            .map_err(|e| e.to_string())?
+            .into_iter()
+            .find(|run| run["id"].as_str() == Some(run_id))
+    };
+    let Some(run) = run else {
+        return Ok(RetriedRollback::NotFound);
+    };
+    let id = run_id.to_string();
+    let who = actor.map(str::to_string);
+    if let Err(error) = exec_write(ingest, move |writer| {
+        writer
+            .insert_run_audit(&id, "rollback_retry_requested", None, who.as_deref())
+            .map_err(|e| e.to_string())
+    })
+    .await
+    {
+        tracing::error!(%run_id, %error, "rollback retry audit failed");
+    }
+    let toon = run["definition_toon"].as_str().unwrap_or_default();
+    let prepared = prepare_orphan(&run, toon, sources);
+    let outcome =
+        attempt_orphan_rollback(ingest, run_id, prepared, factory, "retry by an admin").await;
+    record(
+        ingest,
+        run_id,
+        &outcome,
+        "rollback completed on a retry by an admin",
+    )
+    .await;
+    Ok(match outcome {
+        OrphanOutcome::RolledBack => RetriedRollback::Completed,
+        _ => RetriedRollback::StillPending,
+    })
 }
 
 /// Run the rollback phase of an orphaned run's definition; audit the attempt.
@@ -125,11 +222,12 @@ async fn attempt_orphan_rollback(
     run_id: &str,
     prepared: Result<(tumult_core::types::Experiment, HashMap<String, String>), String>,
     factory: &ExecutorFactory,
+    why: &'static str,
 ) -> OrphanOutcome {
     let id = run_id.to_string();
     if let Err(error) = exec_write(ingest, move |writer| {
         writer
-            .insert_run_audit(&id, "rollback_started", Some("orphan recovery"), None)
+            .insert_run_audit(&id, "rollback_started", Some(why), None)
             .map_err(|e| e.to_string())
     })
     .await
@@ -192,7 +290,8 @@ async fn attempt_orphan_rollback(
 /// being filled (the tool policy, a listed variable that is now unset, a
 /// stored plan that can not be read). The run keeps `rollback_pending`,
 /// its audit trail says why, and the log of the service names what the
-/// admin may do: fix the cause, then start the daemon again, which runs the
+/// admin may do: fix the cause, then retry the rollback
+/// (`tumult rollback retry`) or start the daemon again, which runs the
 /// rollback of each run in `rollback_pending`.
 async fn trapped(ingest: &IngestWriter, run_id: &str, error: &str) -> OrphanOutcome {
     let cause = if error.starts_with("parse:") {
@@ -206,8 +305,8 @@ async fn trapped(ingest: &IngestWriter, run_id: &str, error: &str) -> OrphanOutc
         target: tumult_core::tool_policy::SERVICE_ONLY,
         { run_id = %run_id, reason = %error },
         "a fault may still be active: the stored rollback of the run can not run; when what it \
-         reads can be read again under the tool policy of this server ({}; {}), restart the \
-         daemon to run it",
+         reads can be read again under the tool policy of this server ({}; {}), run \
+         `tumult rollback retry` with the id of the run, or restart the daemon",
         tumult_core::tool_policy::HOW_TO_ALLOW_ENV,
         tumult_core::tool_policy::HOW_TO_ALLOW_SECRET_FOLDER
     );

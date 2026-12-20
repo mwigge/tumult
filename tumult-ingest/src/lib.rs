@@ -46,7 +46,9 @@ pub use config::Config;
 pub use entity_events::{EntityEvents, EntitySettings};
 pub use error::IngestError;
 pub use manual::{ImportSummary, ManualImporter};
-pub use runs::{prepare_run, EnqueueError, RunQueue, RunQueueConfig, RunRequest, StopError};
+pub use runs::{
+    prepare_run, EnqueueError, RetriedRollback, RunQueue, RunQueueConfig, RunRequest, StopError,
+};
 pub use writer::{Batch, EntityPurgeRequest, IngestWriter};
 
 /// Current time as epoch nanoseconds — the receipt timestamp given to

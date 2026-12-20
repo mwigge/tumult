@@ -38,7 +38,7 @@ pub use queue::{
     definition_check, no_server_sources, prepare_run, DispatchError, EnqueueError, ExecutorFactory,
     RunCheck, RunQueue, RunQueueConfig, RunRequest, ServerSources, StopError,
 };
-pub use reconcile::reconcile_orphans;
+pub use reconcile::{reconcile_orphans, RetriedRollback};
 pub use slos::{held_by, slos_for_run, Held, SlosRefused};
 
 struct Shared {
@@ -50,6 +50,10 @@ struct Shared {
     check: RunCheck,
     /// What a run reads of the host of the daemon.
     sources: ServerSources,
+    /// The executor of a rollback that an admin retries.
+    factory: ExecutorFactory,
+    /// Held while an admin retries a rollback: one at a time.
+    retrying: tokio::sync::Mutex<()>,
     /// Signals the background sweeper to stop on daemon shutdown, releasing
     /// the `IngestWriter` clone inside this struct so the ingest channel
     /// can close and the writer drain can complete.

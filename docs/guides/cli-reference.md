@@ -1169,6 +1169,22 @@ auth, `--by` names who records the change. With auth on, the user of the
 token does. The command exits `1` when the daemon refuses a request, and
 shows what it said.
 
+## tumult rollback
+
+`tumult rollback retry <RUN_ID>` asks the daemon to run the stored rollback
+of a run in `rollback_pending` once more, after you fixed what kept it from
+running. It is a request to `POST /api/runs/{id}/retry-rollback` with
+`--daemon-url <DAEMON_URL>` (default `TUMULT_DAEMON_URL`) and
+`TUMULT_DAEMON_TOKEN`. Only an admin token may ask.
+
+```bash
+tumult rollback retry 7f3c2a
+```
+
+| Subcommand | Flags (default) | What it does |
+|---|---|---|
+| `retry` | `--json` | Run the pending rollback of the run once more. Exits `0` when it ran to its end, and `1` when it is still pending (a fault may still be active; the log of the daemon says why) or the daemon refuses the request |
+
 ## tumult incident
 
 `tumult incident <SUBCOMMAND>` imports the reports of major ICT-related

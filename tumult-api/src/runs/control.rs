@@ -173,6 +173,43 @@ pub async fn stop(
     }
 }
 
+/// `POST /api/runs/{id}/retry-rollback` (admin): run the stored rollback
+/// of a run in `rollback_pending` once more, after the admin fixed what
+/// kept it from running, without a restart of the daemon. The audit trail
+/// of the run names who asked. The answer is in fixed words: it holds no
+/// value and no path of the host; the log of the service says why a
+/// rollback is still pending.
+pub async fn retry_rollback(
+    State(state): State<ApiState>,
+    Extension(principal): Extension<Principal>,
+    Path(id): Path<String>,
+) -> Result<Json<Value>, ApiError> {
+    use tumult_ingest::RetriedRollback;
+    let Some(queue) = state.runs_handle() else {
+        return Err(unavailable("run queue is not wired"));
+    };
+    crate::auth::scopes::authorize_run(&state, &principal, &id).await?;
+    match queue
+        .retry_rollback(&id, principal.actor().as_deref())
+        .await
+    {
+        Ok(RetriedRollback::Completed) => Ok(Json(json!({"run_id": id, "rollback": "completed"}))),
+        Ok(RetriedRollback::StillPending) => Ok(Json(json!({
+            "run_id": id,
+            "rollback": "still pending",
+            "reason": "the stored rollback did not run to its end; the log of the service says why",
+        }))),
+        Ok(RetriedRollback::NotPending(state)) => Err((
+            StatusCode::CONFLICT,
+            Json(json!({"error": "the run has no pending rollback", "state": state})),
+        )
+            .into_response()
+            .into()),
+        Ok(RetriedRollback::NotFound) => Err(not_found(format!("unknown run id {id:?}"))),
+        Err(e) => Err(internal(e)),
+    }
+}
+
 /// Active (non-terminal) run states the global halt e-stops.
 const HALTABLE_STATES: &[&str] = &[
     run_state::QUEUED,

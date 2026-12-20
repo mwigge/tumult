@@ -73,8 +73,12 @@ A secret folder may not be `/`, `/proc`, `/sys`, `/dev` or another file
 system of the kernel. It may not be `/etc`, `/home`, `/root`, `/var`,
 `/run` or the temp folder as a whole (a folder below one is fine), or the
 home folder of a user. It may not hold, lie above or lie in a file or a
-folder of Tumult: the policy file, the folder `.tumult` of the home, the
-lake and each file a `TUMULT_` or `KRONIKA_` setting names.
+folder of Tumult: the policy file, the folder `.tumult` of the home (found
+as the lake finds it, also when `HOME` is unset), the lake, each file a
+`TUMULT_` or `KRONIKA_` setting names (a relative path is taken from the
+working folder), the key and certificate files of the OTLP exporter, and the
+workspace of the MCP server. A file that is not there yet is judged by its
+nearest folder that is.
 
 Root or the user of the service owns the folder and each folder on the
 way to it, and no other user may write them. The listed folder itself may
@@ -93,6 +97,10 @@ A file written as `/var/run/secrets/app/token` is in the listed folder
 | Kubernetes secret volume | A sticky mount folder of root with `..data` and one link per key | The mount folder, for example `/var/run/secrets/app` |
 | Docker swarm secret | Files of root, mode 0444, in `/run/secrets` | `/run/secrets` |
 | Compose bind mount | The folder and files of the user who made them on the host | Refused unless root or the user of the service owns them: change the owner on the host |
+
+When a listing is fixed after a run could not roll back, an admin runs the
+pending rollback again with `tumult rollback retry <run-id>`; see
+[Runs and approvals](../architecture/runs-and-approvals.md).
 
 Such a value may fill only the value of a step argument or of a step env
 entry, never a title, a name or an id. A step gets it only there: the

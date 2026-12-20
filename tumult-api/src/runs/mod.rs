@@ -28,7 +28,7 @@ use crate::error::{bad_request, not_found};
 use crate::sql_util::with_reader;
 use crate::ApiState;
 
-pub use control::{create, stop, stop_all, CreateRunRequest};
+pub use control::{create, retry_rollback, stop, stop_all, CreateRunRequest};
 pub use plan::{dry_run, DryRunRequest};
 pub use read::{audit_verify, detail, list, ListParams};
 pub use registry::{registry_detail, registry_list, validate, ValidateRequest};
