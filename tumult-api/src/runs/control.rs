@@ -69,7 +69,8 @@ pub async fn create(
     let def = super::registry_or_404(&state, &req.registry_id).await?;
     super::require_runnable(&state, &def).await?;
     let (experiment, injected) =
-        crate::runs::prepare_for_api(&def.definition_toon, &req.vars).map_err(bad_request)?;
+        crate::runs::prepare_for_api(&state.server_sources(), &def.definition_toon, &req.vars)
+            .map_err(bad_request)?;
     if let Some(refusal) = super::slo_refusal(&state, &experiment, &def.definition_toon).await? {
         return Err(bad_request(refusal));
     }
@@ -122,6 +123,7 @@ pub async fn create(
                 .into_response()
                 .into()),
             Err(EnqueueError::Store(e)) => Err(internal(e)),
+            Err(EnqueueError::Refused(reason)) => Err(refused_source(&reason)),
         };
     }
     match queue
@@ -140,6 +142,7 @@ pub async fn create(
             .into_response()
             .into()),
         Err(EnqueueError::Store(e)) => Err(internal(e)),
+        Err(EnqueueError::Refused(reason)) => Err(refused_source(&reason)),
     }
 }
 
@@ -167,6 +170,43 @@ pub async fn stop(
             .into_response()
             .into()),
         Err(StopError::Store(e)) => Err(internal(e)),
+    }
+}
+
+/// `POST /api/runs/{id}/retry-rollback` (admin): run the stored rollback
+/// of a run in `rollback_pending` once more, after the admin fixed what
+/// kept it from running, without a restart of the daemon. The audit trail
+/// of the run names who asked. The answer is in fixed words: it holds no
+/// value and no path of the host; the log of the service says why a
+/// rollback is still pending.
+pub async fn retry_rollback(
+    State(state): State<ApiState>,
+    Extension(principal): Extension<Principal>,
+    Path(id): Path<String>,
+) -> Result<Json<Value>, ApiError> {
+    use tumult_ingest::RetriedRollback;
+    let Some(queue) = state.runs_handle() else {
+        return Err(unavailable("run queue is not wired"));
+    };
+    crate::auth::scopes::authorize_run(&state, &principal, &id).await?;
+    match queue
+        .retry_rollback(&id, principal.actor().as_deref())
+        .await
+    {
+        Ok(RetriedRollback::Completed) => Ok(Json(json!({"run_id": id, "rollback": "completed"}))),
+        Ok(RetriedRollback::StillPending) => Ok(Json(json!({
+            "run_id": id,
+            "rollback": "still pending",
+            "reason": "the stored rollback did not run to its end; the log of the service says why",
+        }))),
+        Ok(RetriedRollback::NotPending(state)) => Err((
+            StatusCode::CONFLICT,
+            Json(json!({"error": "the run has no pending rollback", "state": state})),
+        )
+            .into_response()
+            .into()),
+        Ok(RetriedRollback::NotFound) => Err(not_found(format!("unknown run id {id:?}"))),
+        Err(e) => Err(internal(e)),
     }
 }
 
@@ -287,6 +327,17 @@ fn haltable_sql(scopes: &[String]) -> Bound {
         crate::auth::scopes::run_telemetry_join()
     );
     Bound { sql, binds }
+}
+
+/// The answer to a run whose tool policy refuses a value of the host it
+/// names. The text holds no value: see [`EnqueueError::Refused`].
+fn refused_source(reason: &str) -> ApiError {
+    (
+        StatusCode::UNPROCESSABLE_ENTITY,
+        Json(json!({"error": reason})),
+    )
+        .into_response()
+        .into()
 }
 
 /// The statements of the run controls, for the SQL corpus.

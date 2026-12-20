@@ -176,7 +176,7 @@ pub fn resolve_secrets(
 /// Most editors and `echo` end a file with a newline that is not part of the
 /// secret. Only one line ending goes, so a secret that must end with a
 /// newline is a file that ends with two.
-fn without_last_line_ending(text: &str) -> &str {
+pub(super) fn without_last_line_ending(text: &str) -> &str {
     text.strip_suffix("\r\n")
         .or_else(|| text.strip_suffix('\n'))
         .unwrap_or(text)

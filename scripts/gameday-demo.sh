@@ -31,10 +31,18 @@ BASE="http://${HOST}:${PORT}/mcp"
 
 # ── Helpers ──────────────────────────────────────────────────
 
+# The k6 scripts of the GameDay. On a service a load script runs only from
+# a folder the tool policy lists (an admin runs once:
+# tumult tools allow-load-folder <repository>/examples/k6), and only while
+# the folder and its scripts are read-only to the service. The demo makes
+# them read-only while the server runs, and writable again at the end.
+K6_DIR="${PROJECT_DIR}/examples/k6"
+
 cleanup() {
     echo ""
     echo "Cleaning up..."
     [ -n "$MCP_PID" ] && kill "$MCP_PID" 2>/dev/null && wait "$MCP_PID" 2>/dev/null
+    chmod u+w "$K6_DIR" "$K6_DIR"/*.js 2>/dev/null || true
     echo "MCP server stopped."
     echo "Run './start.sh down' to stop infrastructure."
 }
@@ -94,6 +102,8 @@ echo ""
 # ── Step 1: Start MCP server ────────────────────────────────
 
 echo "── Starting MCP server (Streamable HTTP on :${PORT}) ───────────────"
+
+chmod a-w "$K6_DIR" "$K6_DIR"/*.js
 
 if [ -f "./target/release/tumult-mcp" ]; then
     ./target/release/tumult-mcp --transport http --port "$PORT" &

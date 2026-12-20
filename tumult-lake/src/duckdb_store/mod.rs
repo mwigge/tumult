@@ -175,14 +175,13 @@ impl AnalyticsStore {
                 return Ok(PathBuf::from(path));
             }
         }
-        let home = dirs_next::home_dir().ok_or_else(|| {
+        tumult_core::store::default_lake_path().ok_or_else(|| {
             AnalyticsError::Internal(
                 "cannot determine home directory; set TUMULT_LAKE_PATH to an explicit \
                  store path"
                     .to_string(),
             )
-        })?;
-        Ok(home.join(".tumult").join("lake.duckdb"))
+        })
     }
 
     /// # Errors

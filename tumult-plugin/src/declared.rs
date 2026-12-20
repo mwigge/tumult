@@ -196,16 +196,17 @@ fn duration_seconds(value: &str) -> Option<f64> {
     Some(seconds)
 }
 
-/// Whether `number` is inside the range of `declaration`.
+/// Whether `number` is inside the range of `declaration`. A refusal says
+/// the bound and never the value: a filled value may be a secret.
 #[allow(clippy::cast_precision_loss)]
 fn in_range(declaration: &ScriptArgument, number: f64, value: &str) -> Result<(), String> {
     // A `-` before a zero is no number at a bound of zero or more.
     let below = |min: i64| number < min as f64 || (value.starts_with('-') && min >= 0);
     if let Some(min) = declaration.min.filter(|min| below(*min)) {
-        return Err(format!("it must be at least {min}, got {value}"));
+        return Err(format!("it must be at least {min}"));
     }
     if let Some(max) = declaration.max.filter(|max| number > *max as f64) {
-        return Err(format!("it must be at most {max}, got {value}"));
+        return Err(format!("it must be at most {max}"));
     }
     Ok(())
 }

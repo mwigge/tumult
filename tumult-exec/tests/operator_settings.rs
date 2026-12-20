@@ -141,11 +141,12 @@ fn an_argument_that_names_a_program_or_an_image_is_refused_and_starts_nothing() 
 #[test]
 fn the_operator_names_the_image_in_the_environment() {
     let mut bench = Bench::new();
-    // The image of the operator is not a default of Tumult, so the admin
-    // lists it in the tool policy.
-    let executor = bench::listing_images(&bench, &[IMAGE]);
     for step in steps_that_start_what_an_argument_names(&bench) {
         bench.env.set(step.variable, &step.value);
+        // The image of the operator is not a default of Tumult, so the admin
+        // lists it in the tool policy. A run takes the settings as they are
+        // when its first step starts.
+        let executor = bench::listing_images(&bench, &[IMAGE]);
 
         let outcome = bench::script_with(&executor, step.plugin, step.function, step.others);
 
@@ -363,4 +364,37 @@ fn k6_gets_no_other_binary_for_an_extension() {
         calls.contains(&"extensions=false,false".to_string()),
         "{calls:?}"
     );
+}
+
+/// On a service, the Pumba image the operator sets for the service reaches
+/// the Pumba script through the small environment of the step, and the same
+/// setting given by the experiment is refused.
+#[test]
+fn a_pumba_image_of_the_service_reaches_the_script_and_one_of_the_experiment_is_refused() {
+    let mut bench = Bench::new();
+    bench.env.set("TUMULT_PUMBA_IMAGE", IMAGE);
+    let executor = bench::listing_images(&bench, &[IMAGE]);
+
+    let outcome = bench::script_with(
+        &executor,
+        "tumult-pumba",
+        "pause-container",
+        &[("container", "app")],
+    );
+    assert!(
+        started(&bench),
+        "the image of the service was lost: {outcome:?}"
+    );
+
+    let outcome = bench::script_with(
+        &executor,
+        "tumult-pumba",
+        "pause-container",
+        &[("container", "app"), ("pumba_image", IMAGE)],
+    );
+    assert!(
+        refused(&outcome, "pumba_image", "TUMULT_PUMBA_IMAGE"),
+        "{outcome:?}"
+    );
+    assert!(!started(&bench), "the image of the experiment was used");
 }

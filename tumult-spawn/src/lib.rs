@@ -13,6 +13,8 @@
 //! this crate of its own so that every crate that spawns can take the same
 //! lock, also the crates that `tumult-core` does not reach.
 
+pub mod environment;
+
 use std::sync::{Mutex, PoisonError};
 
 /// Held while a child process is spawned.

@@ -183,7 +183,14 @@ async fn a_load_script_of_a_gameday_runs_only_from_a_folder_the_operator_listed(
     let file = admin.join("tools.toon");
     std::fs::write(&file, policy.to_toon().unwrap()).unwrap();
     std::fs::set_permissions(&file, std::os::unix::fs::PermissionsExt::from_mode(0o600)).unwrap();
+    // The service can change a script in a folder it may write: refused.
+    let writable = fenced.run_day(&k6_load).await;
+    fenced.assert_nothing_ran(&writable, "read-only");
+    let read_only = |mode: u32| std::os::unix::fs::PermissionsExt::from_mode(mode);
+    std::fs::set_permissions(&script, read_only(0o444)).unwrap();
+    std::fs::set_permissions(&folder, read_only(0o555)).unwrap();
     fenced.run_day(&k6_load).await;
+    std::fs::set_permissions(&folder, read_only(0o755)).unwrap();
 
     let log = std::fs::read_to_string(fenced.log_of("k6")).expect("k6 was started");
     let script = script.canonicalize().unwrap();

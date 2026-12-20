@@ -192,7 +192,7 @@ mod tests {
                 "TUMULT_CONFIG_DB_HOST".to_string(),
                 "db.internal".to_string(),
             ),
-            ("TUMULT_SECRET_TOKEN".to_string(), "injected".to_string()),
+            ("SHOP_TOKEN".to_string(), "injected".to_string()),
         ]);
         let activity = tumult_core::types::Activity {
             name: "injection-test".into(),
@@ -201,11 +201,11 @@ mod tests {
                 path: "sh".into(),
                 arguments: vec![
                     "-c".into(),
-                    "echo \"$TUMULT_CONFIG_DB_HOST/$TUMULT_SECRET_TOKEN\"".into(),
+                    "echo \"$TUMULT_CONFIG_DB_HOST/$SHOP_TOKEN\"".into(),
                 ],
                 // The declared entry must win over the injected one.
                 env: std::collections::HashMap::from([(
-                    "TUMULT_SECRET_TOKEN".to_string(),
+                    "SHOP_TOKEN".to_string(),
                     "declared".to_string(),
                 )]),
                 timeout_s: Some(5.0),

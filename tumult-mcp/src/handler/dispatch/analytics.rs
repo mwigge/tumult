@@ -95,7 +95,7 @@ pub(super) fn recommend(handler: &TumultHandler, params: &CallToolRequestParams)
     let generate_dir = args
         .generate_experiments_dir
         .as_deref()
-        .map(|p| handler.resolve_output_path(p))
+        .map(|p| handler.resolve_output_folder(p))
         .transpose()?;
     let store_path = handler.confined_store_path(&args.store_path)?;
     Ok(tokio::task::block_in_place(|| {

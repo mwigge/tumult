@@ -74,7 +74,37 @@ The queue runs 2 runs at a time and holds 32 more (`TUMULTD_RUN_CONCURRENCY`,
 
 When the daemon starts, a run that was still active is marked `orphaned`,
 and its rollbacks run again. If one fails, the run shows `rollback_pending`
-for an operator to check.
+for an operator to check. So does a run whose stored rollback can not be
+filled again: the tool policy can not be taken or no longer lists what it
+reads, a listed variable is now unset, or the stored plan can not be read.
+Its error starts with "a fault may still be active", its audit trail has
+`rollback_failed`, and the log of the service names the `tumult tools`
+command that lists what it reads.
+
+To run a pending rollback, fix the cause (list the variable or the folder
+again, set the variable in the environment of the daemon), then retry it:
+
+```bash
+tumult rollback retry <run-id>
+```
+
+This calls `POST /api/runs/{id}/retry-rollback`. Only an admin may call it:
+an operator, a viewer or an approver gets 403, and MCP has no tool for it.
+The daemon runs the stored rollback by the same path as a start of the
+daemon, one retry at a time. The audit trail of the run gets
+`rollback_retry_requested` with who asked. The answer is in fixed words:
+`completed`, or `still pending` with no value and no path of the host; the
+log of the service says why. A run that is not in `rollback_pending` gets
+409. A start of the daemon still runs the rollback of every run in
+`rollback_pending`.
+
+The retry is an action of the daemon, not a new part of it, so it adds no
+row to platform health: a pending rollback already shows there as a run in
+`rollback_pending`.
+
+The worker takes the tool policy for each run it starts. When the file can
+not be taken, every run fails before its first step, and the log of the
+service says why.
 
 ## The states of a run
 

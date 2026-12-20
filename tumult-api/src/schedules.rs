@@ -159,7 +159,8 @@ pub async fn create(
     .ok_or_else(|| not_found("unknown registry id"))?;
     crate::runs::require_runnable(&state, &def).await?;
     let (experiment, injected) =
-        crate::runs::prepare_for_api(&def.definition_toon, &req.vars).map_err(bad_request)?;
+        crate::runs::prepare_for_api(&state.server_sources(), &def.definition_toon, &req.vars)
+            .map_err(bad_request)?;
     tumult_ingest::execution_policy::classify_execution(
         &state.db_path,
         &experiment,

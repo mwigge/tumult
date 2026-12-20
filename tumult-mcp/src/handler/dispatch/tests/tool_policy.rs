@@ -124,15 +124,26 @@ async fn a_policy_file_that_is_not_taken_refuses_the_run_and_names_no_path() {
     let handler = TumultHandler::with_auth(tmp.path().to_path_buf(), McpAuth::none())
         .with_tool_policy(Some(operator.clone()));
 
-    let result = run(
-        &handler,
-        serde_json::json!({ "experiment_path": "test.toon", "no_ingest": true }),
-    )
-    .await;
-
-    let text = result_text(&result);
-    assert_eq!(result.is_error, Some(true), "{text}");
+    // Nothing is written either: the journal of the run is refused first.
+    let text = match handler
+        .handle_call_tool_request(
+            call_params(
+                "tumult_run_experiment",
+                serde_json::json!({ "experiment_path": "test.toon", "no_ingest": true }),
+                None,
+            ),
+            stub_runtime(),
+        )
+        .await
+    {
+        Err(error) => error.to_string(),
+        Ok(result) => {
+            assert_eq!(result.is_error, Some(true), "{}", result_text(&result));
+            result_text(&result)
+        }
+    };
     assert!(!mark.exists(), "the step ran");
+    assert!(!tmp.path().join("journal.toon").exists());
     assert!(text.contains(tumult_exec::POLICY_NOT_TAKEN), "{text}");
     for hidden in [operator.display().to_string(), "written by others".into()] {
         assert!(!text.contains(&hidden), "{text}");

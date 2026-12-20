@@ -69,6 +69,18 @@ const NO_COLOR_ENV: &str = "NO_COLOR";
 const RESOURCE_ATTRIBUTES_ENV: &str = "OTEL_RESOURCE_ATTRIBUTES";
 const BACKTRACE_ENV: &str = "RUST_BACKTRACE";
 
+/// The variables that shape the log of a Tumult program: its format, its
+/// filter, its colour, its resource and its backtraces. A program Tumult
+/// starts only to write such a log gets these and no other variable.
+pub const LOG_VARIABLES: [&str; 6] = [
+    FORMAT_ENV,
+    RUST_LOG_ENV,
+    NO_COLOR_ENV,
+    RESOURCE_ATTRIBUTES_ENV,
+    ENVIRONMENT_ENV,
+    BACKTRACE_ENV,
+];
+
 const FATAL_EVENT: &str = "process.fatal";
 const FATAL_MESSAGE: &str = "exiting because of an unrecoverable error";
 const PANIC_EVENT: &str = "process.panic";

@@ -61,10 +61,8 @@ impl Config {
                     );
                     PathBuf::from(p)
                 }
-                _ => dirs_next::home_dir()
-                    .ok_or("cannot determine home directory; set TUMULT_LAKE_PATH")?
-                    .join(".tumult")
-                    .join("lake.duckdb"),
+                _ => tumult_core::store::default_lake_path()
+                    .ok_or("cannot determine home directory; set TUMULT_LAKE_PATH")?,
             },
         };
         let otlp_grpc_addr = std::env::var("KRONIKA_OTLP_GRPC_ADDR")

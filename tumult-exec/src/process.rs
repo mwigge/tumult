@@ -12,7 +12,9 @@ const TRUNCATION_NOTE: &str = "[output truncated at 8 MiB]";
 /// The reason in the error of a process that was ended by a stop.
 const STOPPED: &str = "stopped before it finished";
 
-/// Execute a process with one timeout covering both exit and output draining.
+/// Execute a process in the small environment `base` of its run, with the
+/// values `env` of the step, and one timeout covering both exit and output
+/// draining.
 /// The shared bridge also supports the runner's plain background threads.
 /// On Unix, a timeout or a `stop` that fires kills the process group,
 /// including descendants whose parent already exited. Pipe readers are
@@ -21,6 +23,7 @@ pub(super) fn execute_process(
     path: &str,
     arguments: &[String],
     env: &std::collections::HashMap<String, String>,
+    base: &tumult_core::spawn::environment::StepEnvironment,
     timeout_s: Option<&f64>,
     stop: Option<&CancellationToken>,
 ) -> ActivityOutcome {
@@ -31,8 +34,12 @@ pub(super) fn execute_process(
     };
     sync_await(async {
         let mut command = tokio::process::Command::new(path);
+        // The small environment of the run, then the values of the step:
+        // nothing of the environment of this process.
         command
             .args(arguments)
+            .env_clear()
+            .envs(base.pairs())
             .envs(env)
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::piped())

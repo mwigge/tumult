@@ -7,14 +7,33 @@
 
 use std::path::Path;
 
+use super::driver_environment::{self, DriverEnvironment};
 use super::{load_profile, LoadExecutor, LoadHandle};
 use crate::types::{LoadConfig, LoadResult, LoadTool};
 
 /// K6 load test executor.
 ///
 /// The k6 binary is resolved from the `TUMULT_K6_BINARY` env var, falling
-/// back to `k6` on `PATH`.
-pub struct K6LoadExecutor;
+/// back to `k6` on the `PATH` of a step. k6 starts in the environment of a
+/// driver: see [`driver_environment`].
+#[derive(Debug, Clone, Default)]
+pub struct K6LoadExecutor {
+    environment: DriverEnvironment,
+}
+
+impl K6LoadExecutor {
+    /// An executor whose k6 starts in `environment`.
+    #[must_use]
+    pub fn new(environment: DriverEnvironment) -> Self {
+        Self { environment }
+    }
+}
+
+/// The path of the script `config` runs. Every k6 run takes the path of
+/// its script here, and only here.
+fn script_path(config: &LoadConfig) -> &std::path::Path {
+    &config.script
+}
 
 /// Handle holding the k6 child process.
 ///
@@ -27,6 +46,8 @@ struct K6Handle {
     tool: LoadTool,
     vus: u32,
     summary_file: tempfile::NamedTempFile,
+    /// The folder of `HOME` and `TMPDIR` of k6, held while it runs.
+    _folder: Option<crate::spawn::environment::RunFolder>,
 }
 
 /// The statistics k6 writes for a trend metric. It leaves the 99th
@@ -93,6 +114,45 @@ fn wait_with_timeout(
     })
 }
 
+/// The OTLP endpoint of the process, as k6 gets it: the scheme, host, port
+/// and path of an `http` or `https` URL, which a step could read from the
+/// environment of k6. A user, a password, a query or a fragment is taken
+/// out; an endpoint that is not such a URL is not given. Either is said
+/// once, in the log of the service only.
+fn endpoint_for_k6(endpoint: &str) -> Option<String> {
+    static SAID: std::sync::Once = std::sync::Once::new();
+    let say = |what: &'static str| {
+        SAID.call_once(|| {
+            tracing::warn!(
+                name: "load.k6.otlp_endpoint",
+                target: crate::tool_policy::SERVICE_ONLY,
+                "the OTLP endpoint of the process {what}"
+            );
+        });
+    };
+    let Ok(mut url) = url::Url::parse(endpoint) else {
+        say("is not a URL; k6 gets none");
+        return None;
+    };
+    if !matches!(url.scheme(), "http" | "https") {
+        say("is not an http or https URL; k6 gets none");
+        return None;
+    }
+    let bare = url.username().is_empty()
+        && url.password().is_none()
+        && url.query().is_none()
+        && url.fragment().is_none();
+    if bare {
+        return Some(endpoint.to_string());
+    }
+    say("holds more than a scheme, host, port and path; k6 gets only those");
+    url.set_username("").ok()?;
+    url.set_password(None).ok()?;
+    url.set_query(None);
+    url.set_fragment(None);
+    Some(url.to_string())
+}
+
 impl LoadExecutor for K6LoadExecutor {
     fn start(&self, config: &LoadConfig) -> Result<LoadHandle, String> {
         let vus = config.vus.unwrap_or(load_profile::DEFAULT_VUS);
@@ -105,7 +165,9 @@ impl LoadExecutor for K6LoadExecutor {
             .tempfile()
             .map_err(|e| format!("failed to create k6 summary file: {e}"))?;
 
+        let folder = self.environment.make()?;
         let mut cmd = std::process::Command::new(&k6_binary);
+        driver_environment::apply(&mut cmd, &folder);
         cmd.arg("run");
         for arg in k6_shape_args(config) {
             cmd.arg(arg);
@@ -114,7 +176,7 @@ impl LoadExecutor for K6LoadExecutor {
             .arg(K6_TREND_STATS)
             .arg("--summary-export")
             .arg(summary_file.path())
-            .arg(config.script.as_os_str())
+            .arg(script_path(config).as_os_str())
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::piped());
 
@@ -125,8 +187,11 @@ impl LoadExecutor for K6LoadExecutor {
             .env("K6_BINARY_PROVISIONING", "false");
 
         // Propagate OTel endpoint to k6 if available
-        if let Ok(endpoint) = std::env::var("OTEL_EXPORTER_OTLP_ENDPOINT") {
-            cmd.env("K6_OTEL_EXPORTER_OTLP_ENDPOINT", &endpoint);
+        if let Some(endpoint) = std::env::var("OTEL_EXPORTER_OTLP_ENDPOINT")
+            .ok()
+            .and_then(|endpoint| endpoint_for_k6(&endpoint))
+        {
+            cmd.env("K6_OTEL_EXPORTER_OTLP_ENDPOINT", endpoint);
         }
 
         let child =
@@ -141,6 +206,7 @@ impl LoadExecutor for K6LoadExecutor {
                 tool: config.tool.clone(),
                 vus,
                 summary_file,
+                _folder: Some(folder),
             }),
         })
     }
@@ -479,6 +545,35 @@ pub fn parse_k6_rate(output: &str, counter_name: &str) -> Option<f64> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_endpoint_k6_gets_holds_no_user_or_password() {
+        assert_eq!(
+            super::endpoint_for_k6("https://user:pw@otel.example:4318/v1").as_deref(),
+            Some("https://otel.example:4318/v1")
+        );
+        assert_eq!(
+            super::endpoint_for_k6("http://collector:4318").as_deref(),
+            Some("http://collector:4318")
+        );
+        assert_eq!(super::endpoint_for_k6("user:pw@collector:4318"), None);
+        assert_eq!(
+            super::endpoint_for_k6("http://user@collector:4318/").as_deref(),
+            Some("http://collector:4318/")
+        );
+        assert_eq!(
+            super::endpoint_for_k6("http://:pw@collector:4318/").as_deref(),
+            Some("http://collector:4318/")
+        );
+        assert_eq!(
+            super::endpoint_for_k6("https://collector:4318/v1?api-key=k6-3c#part").as_deref(),
+            Some("https://collector:4318/v1")
+        );
+        assert_eq!(
+            super::endpoint_for_k6("https://collector:4318/v1?").as_deref(),
+            Some("https://collector:4318/v1")
+        );
+    }
+
     use super::*;
     use crate::types::LoadProfile;
 
@@ -570,6 +665,7 @@ mod tests {
             tool: LoadTool::K6,
             vus: 2,
             summary_file: tempfile::NamedTempFile::new().expect("temp file"),
+            _folder: None,
         };
 
         let events = logged(|| {

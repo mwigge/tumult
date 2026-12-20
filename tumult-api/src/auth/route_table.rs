@@ -177,6 +177,8 @@ pub const ROUTE_TABLE: &[(&str, &str, Role)] = &[
     ("POST", "/api/runs/{id}/approve", Role::Approver),
     ("POST", "/api/runs/{id}/reject", Role::Approver),
     ("POST", "/api/runs/{id}/break-glass", Role::Admin),
+    // A pending rollback runs again at the request of an admin only.
+    ("POST", "/api/runs/{id}/retry-rollback", Role::Admin),
     // Admin: removing stored entities with their history.
     ("DELETE", "/api/entities", Role::Admin),
     // Admin: replacing the org file.

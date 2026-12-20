@@ -28,6 +28,7 @@ async fn traceparent_seen_in(context: Context) -> String {
         &script,
         dir.path(),
         &HashMap::<String, String>::new(),
+        &tumult_spawn::environment::StepEnvironment::new(dir.path(), dir.path(), &[]),
         &programs,
         None,
         never,

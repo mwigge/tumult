@@ -27,6 +27,7 @@ fn run_script(
         script,
         root,
         &HashMap::<String, String>::new(),
+        &tumult_spawn::environment::StepEnvironment::new(root, root, &[]),
         &programs,
         Some(Duration::from_secs(5)),
         std::future::pending(),

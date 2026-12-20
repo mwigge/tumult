@@ -8,6 +8,7 @@ use tokio_util::sync::CancellationToken;
 use crate::controls::{ControlRegistry, LifecycleEvent};
 use crate::engine::{conclude, Conclusion, RunFacts};
 use crate::execution::{actions_succeeded as method_actions_succeeded, probes_held};
+use crate::tool_policy::ToolPolicyRecord;
 use crate::types::{
     ActivityStatus, ActivityType, BlastRadiusRecord, Experiment, ExperimentStatus,
     HypothesisResult, Journal, ObjectiveOutcome, PostResult, SamplePhase, TargetVersion,
@@ -102,6 +103,10 @@ pub fn run_experiment_with_sampling(
     let tool_policy = executor
         .clear_plan(experiment)
         .map_err(RunnerError::ToolPolicy)?;
+    // Every entry point read each value of the host the plan names before
+    // the run: the journal names them.
+    let tool_policy =
+        ToolPolicyRecord::with_host_read(tool_policy, &crate::engine::host_read_of(experiment));
     let journal = run_cleared(experiment, executor, controls, config, sampling)?;
     Ok(Journal {
         tool_policy,

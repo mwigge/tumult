@@ -65,6 +65,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use super::driver_environment::{self, DriverEnvironment};
 use super::{load_profile, LoadExecutor, LoadHandle};
 use crate::types::{
     bounded_log_text, LoadConfig, LoadExecution, LoadResult, LoadSample, LoadTool, RequestCounts,
@@ -103,13 +104,16 @@ const DRAIN_WAIT: Duration = Duration::from_secs(2);
 /// oha load executor.
 ///
 /// The binary is resolved from `TUMULT_OHA_BINARY`, falling back to `oha`
-/// on `PATH`. `LoadConfig::script` carries the URL to hit.
+/// on the `PATH` of a step. oha starts in the environment of a driver: see
+/// [`driver_environment`]. `LoadConfig::script` carries the URL to hit.
 #[derive(Debug, Clone)]
 pub struct OhaLoadExecutor {
     window_grace: Duration,
     /// `None` reads `TUMULT_OHA_REQUEST_TIMEOUT_S`, then the per-window
     /// default.
     request_timeout: Option<Duration>,
+    /// What the environment of oha is made from.
+    environment: DriverEnvironment,
 }
 
 impl Default for OhaLoadExecutor {
@@ -117,11 +121,19 @@ impl Default for OhaLoadExecutor {
         Self {
             window_grace: DEFAULT_WINDOW_GRACE,
             request_timeout: None,
+            environment: DriverEnvironment::default(),
         }
     }
 }
 
 impl OhaLoadExecutor {
+    /// This executor with oha started in `environment`.
+    #[must_use]
+    pub fn with_environment(mut self, environment: DriverEnvironment) -> Self {
+        self.environment = environment;
+        self
+    }
+
     /// An executor whose windows are killed `grace` after their length
     /// plus the request timeout (tests use a short one; production keeps
     /// the default).
@@ -129,7 +141,7 @@ impl OhaLoadExecutor {
     pub fn with_window_grace(grace: Duration) -> Self {
         Self {
             window_grace: grace,
-            request_timeout: None,
+            ..Self::default()
         }
     }
 
@@ -683,6 +695,8 @@ struct WindowRunner {
     request_timeout: Option<Duration>,
     grace: Duration,
     control: Arc<Control>,
+    /// The folder of `HOME` and `TMPDIR` of oha, held while it runs.
+    folder: Arc<crate::spawn::environment::RunFolder>,
 }
 
 impl WindowRunner {
@@ -708,6 +722,7 @@ impl WindowHost for WindowRunner {
             .request_timeout
             .unwrap_or_else(|| default_request_timeout(window.duration_s));
         let mut cmd = std::process::Command::new(&self.binary);
+        driver_environment::apply(&mut cmd, &self.folder);
         #[cfg(unix)]
         {
             // Its own process group, so a signal reaches every process oha
@@ -1051,7 +1066,10 @@ impl LoadExecutor for OhaLoadExecutor {
 
         // Fail fast on a missing binary instead of discovering it in the
         // worker thread, so `start` errors like the k6 adapter does.
-        let probe = std::process::Command::new(&binary)
+        let folder = Arc::new(self.environment.make()?);
+        let mut probe = std::process::Command::new(&binary);
+        driver_environment::apply(&mut probe, &folder);
+        let probe = probe
             .arg("--version")
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
@@ -1067,6 +1085,7 @@ impl LoadExecutor for OhaLoadExecutor {
             request_timeout,
             grace: self.window_grace,
             control: Arc::clone(&control),
+            folder,
         };
         let started_at_ns = super::epoch_nanos_now();
         let window_count = windows.len();
@@ -1827,6 +1846,7 @@ mod tests {
             request_timeout: None,
             grace: Duration::from_secs(5),
             control: Arc::new(Control::default()),
+            folder: Arc::new(DriverEnvironment::default().make().unwrap()),
         };
         for length_s in [f64::INFINITY, f64::NAN, f64::NEG_INFINITY, -1.0] {
             let window = load_profile::Window {

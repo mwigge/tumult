@@ -190,7 +190,7 @@ fn stop_collects_metrics_from_the_json_summary_export() {
     let dir = tempfile::tempdir().expect("tempdir");
     install_fake_k6(&mut env, &dir, FAKE_K6_WITH_SUMMARY);
 
-    let executor = K6LoadExecutor;
+    let executor = K6LoadExecutor::default();
     let handle = executor.start(&config()).expect("fake k6 starts");
     let result: LoadResult = executor.stop(handle).expect("fake k6 stops");
 
@@ -232,7 +232,7 @@ fn the_error_rate_of_an_http_script_counts_its_failed_requests_not_its_checks() 
     let dir = tempfile::tempdir().expect("tempdir");
     install_fake_k6(&mut env, &dir, FAKE_K6_HTTP_WITHOUT_CHECKS);
 
-    let executor = K6LoadExecutor;
+    let executor = K6LoadExecutor::default();
     let handle = executor.start(&config()).expect("fake k6 starts");
     let result = executor.stop(handle).expect("fake k6 stops");
 
@@ -301,7 +301,7 @@ fn the_error_rate_of_a_text_summary_counts_the_failed_checks() {
     let dir = tempfile::tempdir().expect("tempdir");
     install_fake_k6(&mut env, &dir, FAKE_K6_TEXT_WITH_SHARES);
 
-    let executor = K6LoadExecutor;
+    let executor = K6LoadExecutor::default();
     let handle = executor.start(&config()).expect("fake k6 starts");
     let result = executor.stop(handle).expect("fake k6 stops");
 
@@ -334,7 +334,7 @@ fn a_script_that_sent_no_http_request_is_measured_by_its_checks_and_iterations()
     let dir = tempfile::tempdir().expect("tempdir");
     install_fake_k6(&mut env, &dir, FAKE_K6_NO_HTTP_REQUEST_SENT);
 
-    let executor = K6LoadExecutor;
+    let executor = K6LoadExecutor::default();
     let handle = executor.start(&config()).expect("fake k6 starts");
     let result = executor.stop(handle).expect("fake k6 stops");
 
@@ -360,7 +360,7 @@ fn k6_is_asked_for_the_percentiles_the_result_carries() {
     let dir = tempfile::tempdir().expect("tempdir");
     install_fake_k6(&mut env, &dir, FAKE_K6_KEEPS_ITS_ARGUMENTS);
 
-    let executor = K6LoadExecutor;
+    let executor = K6LoadExecutor::default();
     let handle = executor.start(&config()).expect("fake k6 starts");
     executor.stop(handle).expect("fake k6 stops");
 
@@ -382,7 +382,7 @@ fn stop_falls_back_to_text_parsing_without_a_summary_export() {
     let dir = tempfile::tempdir().expect("tempdir");
     install_fake_k6(&mut env, &dir, FAKE_K6_TEXT_ONLY);
 
-    let executor = K6LoadExecutor;
+    let executor = K6LoadExecutor::default();
     let handle = executor.start(&config()).expect("fake k6 starts");
     let result = executor.stop(handle).expect("fake k6 stops");
 
@@ -401,7 +401,7 @@ fn stop_marks_thresholds_unmet_when_k6_exits_nonzero() {
     let dir = tempfile::tempdir().expect("tempdir");
     install_fake_k6(&mut env, &dir, "#!/bin/sh\nexit 1\n");
 
-    let executor = K6LoadExecutor;
+    let executor = K6LoadExecutor::default();
     let handle = executor.start(&config()).expect("fake k6 starts");
     let result = executor
         .stop(handle)
@@ -426,8 +426,12 @@ fn the_load_of_a_run_gets_no_other_k6_binary_for_an_extension() {
     env.set("K6_AUTO_EXTENSION_RESOLUTION", "true")
         .set("K6_BINARY_PROVISIONING", "true");
 
-    let handle = K6LoadExecutor.start(&config()).expect("fake k6 starts");
-    K6LoadExecutor.stop(handle).expect("fake k6 stops");
+    let handle = K6LoadExecutor::default()
+        .start(&config())
+        .expect("fake k6 starts");
+    K6LoadExecutor::default()
+        .stop(handle)
+        .expect("fake k6 stops");
 
     assert_eq!(
         std::fs::read_to_string(seen).expect("seen"),
@@ -440,7 +444,7 @@ fn start_errors_when_the_k6_binary_cannot_be_spawned() {
     let mut env = EnvGuard::lock();
     env.set("TUMULT_K6_BINARY", "/nonexistent/tumult-k6-test-binary");
 
-    let executor = K6LoadExecutor;
+    let executor = K6LoadExecutor::default();
     let Err(error) = executor.start(&config()) else {
         panic!("a missing binary must fail to start");
     };
@@ -453,7 +457,7 @@ fn start_errors_when_the_k6_binary_cannot_be_spawned() {
 
 #[test]
 fn stop_rejects_a_handle_from_another_executor() {
-    let executor = K6LoadExecutor;
+    let executor = K6LoadExecutor::default();
     let error = executor
         .stop(LoadHandle {
             inner: Box::new(()),
@@ -476,7 +480,7 @@ fn k6_starts_only_when_no_other_spawn_runs() {
     install_fake_k6(&mut env, &dir, &body);
 
     let starting = tumult_core::spawn::alone(|| {
-        let starting = std::thread::spawn(|| K6LoadExecutor.start(&config()));
+        let starting = std::thread::spawn(|| K6LoadExecutor::default().start(&config()));
         // sleep: there is no event for a file that must stay absent; wait
         // past the time k6 would need to start.
         std::thread::sleep(std::time::Duration::from_millis(500));
@@ -488,7 +492,7 @@ fn k6_starts_only_when_no_other_spawn_runs() {
         .join()
         .expect("the start ends")
         .expect("fake k6 starts");
-    let result = K6LoadExecutor
+    let result = K6LoadExecutor::default()
         .abort(handle)
         .expect("an aborted k6 has a result");
     assert!(result.execution.aborted);
@@ -500,7 +504,7 @@ fn abort_kills_a_running_k6_at_once() {
     let dir = tempfile::tempdir().expect("tempdir");
     install_fake_k6(&mut env, &dir, "#!/bin/sh\nexec sleep 30\n");
 
-    let executor = K6LoadExecutor;
+    let executor = K6LoadExecutor::default();
     let handle = executor.start(&config()).expect("fake k6 starts");
     let started = std::time::Instant::now();
     let outcome = executor.abort(handle);
@@ -612,7 +616,7 @@ fn abort_collects_a_k6_that_already_finished() {
     );
     install_fake_k6(&mut env, &dir, &body);
 
-    let executor = K6LoadExecutor;
+    let executor = K6LoadExecutor::default();
     let handle = executor.start(&config()).expect("fake k6 starts");
     wait_for_exit(&pid_file);
     let result = executor.abort(handle).expect("a finished k6 is collected");

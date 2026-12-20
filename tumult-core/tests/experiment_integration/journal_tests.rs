@@ -186,6 +186,7 @@ fn the_journal_keeps_the_tool_policy_record_of_a_plan_the_executor_clears() {
             origin: "bundled".into(),
             tree_sha256: "cd".repeat(32),
         }],
+        ..tumult_core::tool_policy::ToolPolicyRecord::default()
     };
     let plugin: Arc<dyn ActivityExecutor> = Arc::new(Judging {
         plugin: MockPlugin::new(),

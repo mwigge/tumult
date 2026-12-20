@@ -178,9 +178,10 @@ fn a_failed_action_does_not_stop_the_method_as_both_pages_say() {
 // ── CLI reference ─────────────────────────────────────────────
 
 /// The crates whose sources read the variables of the table.
-const READERS: [&str; 7] = [
+const READERS: [&str; 8] = [
     "tumult-cli/src",
     "tumult-core/src",
+    "tumult-spawn/src",
     "tumult-otel/src",
     "tumult-lake/src",
     "tumult-plugin/src",

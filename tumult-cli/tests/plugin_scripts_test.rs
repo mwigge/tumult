@@ -1814,6 +1814,26 @@ const MARKERS_LOST_CHECK: &str = "    - name: data-lost
         to: 3600
 ";
 
+/// As the admin of `lab`, name `stand_ins` first on the `PATH` of a step,
+/// then the folders of the system.
+fn steps_find_programs_in(lab: &Lab, stand_ins: &std::path::Path) {
+    use std::os::unix::fs::PermissionsExt as _;
+    let path = lab.path(".tumult/tools.toon");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let mut step_path = vec![stand_ins.display().to_string()];
+    step_path.extend(
+        tumult_core::spawn::environment::STEP_PATH
+            .iter()
+            .map(ToString::to_string),
+    );
+    let file = tumult_core::tool_policy::PolicyFile {
+        step_path,
+        ..Default::default()
+    };
+    std::fs::write(&path, file.to_toon().unwrap()).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+}
+
 #[test]
 fn a_markers_lost_check_through_tumult_reads_the_seconds_a_restore_lost() {
     let lab = Lab::with_state("ok");
@@ -1824,8 +1844,10 @@ fn a_markers_lost_check_through_tumult_reads_the_seconds_a_restore_lost() {
     let path = format!(
         "{}:{}",
         stubs.path("bin").display(),
-        tumult_plugin::programs::SYSTEM_PATH
+        tumult_core::spawn::environment::STEP_PATH.join(":")
     );
+    // A step finds its programs on the PATH the operator names.
+    steps_find_programs_in(&lab, &stubs.path("bin"));
 
     let output = lab
         .run_command(&guarded_by(MARKERS_LOST_CHECK))

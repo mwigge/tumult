@@ -62,4 +62,12 @@ exclude_re = [
     # The open flags of a file of a plugin tree are three different bits:
     # `^` of them is the same number as `|`.
     "tumult-plugin/src/tree\\.rs.*replace \\| with \\^ in read_file",
+    # A test makes files as the user that runs it, and a file owned by
+    # another user than root needs root to make. The rule itself is
+    # `owner_may_hold`, which its own tests pin.
+    "tumult-core/src/tool_policy/sources\\.rs.*replace owned_by_root_or_reader -> bool with true",
+    # A read-only mount needs a mount privilege that no test has, so "no
+    # mount is read-only" passes the tests. A folder the service may write
+    # on a mount that is not read-only is pinned by the tests of read_only.
+    "tumult-core/src/tool_policy/load_script\\.rs.*(replace on_a_read_only_mount -> bool with false|replace == with != in on_a_read_only_mount)",
 ]

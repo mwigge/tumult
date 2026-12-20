@@ -24,7 +24,7 @@ use crate::manifest::{ArgumentType, ScriptArgument};
 
 /// The variable that names the folder for files. Without it the folder is
 /// `.tumult/files` in the home folder.
-pub const FILES_DIR: &str = "TUMULT_FILES_DIR";
+pub const FILES_DIR: &str = tumult_spawn::environment::FILES_DIR;
 
 /// What an experiment may give for one argument.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -66,12 +66,15 @@ const fn rule(plugin: &'static str, argument: &'static str, bound: Bound) -> Arg
 }
 
 /// The variable for the image that `pod_network_latency` starts.
-pub const K8S_NETEM_IMAGE: &str = "TUMULT_K8S_NETEM_IMAGE";
+pub const K8S_NETEM_IMAGE: &str = tumult_spawn::environment::K8S_NETEM_IMAGE;
 
 /// The variable for the image that `pod_stress` starts.
-pub const K8S_STRESS_IMAGE: &str = "TUMULT_K8S_STRESS_IMAGE";
+pub const K8S_STRESS_IMAGE: &str = tumult_spawn::environment::K8S_STRESS_IMAGE;
 
-/// Every argument that has a rule.
+/// Every argument that has a rule. The variables a rule leaves to the
+/// operator are on the one list of the settings of the operator,
+/// [`tumult_spawn::environment::OPERATOR_SETTINGS`]: a step gets them from
+/// the environment of Tumult, and a step of a service never sets them.
 pub const ARGUMENT_RULES: &[ArgumentRule] = &[
     rule("tumult-loadtest", "k6_results", Bound::File),
     rule(
@@ -87,18 +90,18 @@ pub const ARGUMENT_RULES: &[ArgumentRule] = &[
                 "json",
                 "opentelemetry",
             ],
-            setting: "TUMULT_K6_OUT",
+            setting: tumult_spawn::environment::K6_OUT,
         },
     ),
     rule(
         "tumult-pumba",
         "pumba_image",
-        Bound::Operator(&["TUMULT_PUMBA_IMAGE"]),
+        Bound::Operator(&[tumult_spawn::environment::PUMBA_IMAGE]),
     ),
     rule(
         "tumult-pumba",
         "stress_image",
-        Bound::Operator(&["TUMULT_STRESS_IMAGE"]),
+        Bound::Operator(&[tumult_spawn::environment::STRESS_IMAGE]),
     ),
     rule(
         "tumult-kubernetes",

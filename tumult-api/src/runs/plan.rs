@@ -56,7 +56,7 @@ pub async fn dry_run(
     let requester = principal
         .actor()
         .unwrap_or_else(|| crate::release::OPEN_REQUESTER.into());
-    match crate::runs::prepare_for_api(&def.definition_toon, &req.vars) {
+    match crate::runs::prepare_for_api(&state.server_sources(), &def.definition_toon, &req.vars) {
         Err(e) => Ok(Json(json!({"valid": false, "error": e}))),
         Ok((resolved, injected)) => {
             if let Some(refusal) =

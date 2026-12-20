@@ -49,6 +49,8 @@ pub mod runner;
 /// Service level objectives: the SLO file, its rules and its `OpenSLO` form.
 pub mod slo;
 pub mod spawn;
+/// Where the lake of Tumult is when no setting names it.
+pub mod store;
 /// Bridge for driving async futures from synchronous code.
 pub mod sync_bridge;
 pub mod tool_policy;

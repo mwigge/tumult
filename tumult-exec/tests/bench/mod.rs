@@ -165,9 +165,36 @@ impl Bench {
 /// the native actions and the plugins bundled in the binary. It injects
 /// `injected_env`.
 pub fn provided_only(injected_env: HashMap<String, String>) -> ProviderExecutor {
-    let reader = tumult_core::tool_policy::Reader::Service { operator: None };
+    let calls = PathBuf::from(std::env::var_os("CALLS").expect("a bench"));
+    let path = calls.with_file_name("provided.toon");
+    std::fs::write(
+        &path,
+        with_calls(tumult_core::tool_policy::PolicyFile::default()),
+    )
+    .expect("write the policy");
+    let reader = tumult_core::tool_policy::Reader::Service {
+        operator: Some(path),
+    };
     let policy = tumult_core::tool_policy::ToolPolicy::load(&reader).expect("the policy");
     ProviderExecutor::new(std::sync::Arc::new(policy), injected_env)
+}
+
+/// `file` as TOON, with `CALLS`, where the stand-ins write what they were
+/// called with, passed to the steps, and the folder of the stand-ins as
+/// the `PATH` of the steps.
+pub fn with_calls(mut file: tumult_core::tool_policy::PolicyFile) -> String {
+    file.step_env.push("CALLS".into());
+    file.step_path = bench_path()
+        .iter()
+        .map(|folder| folder.display().to_string())
+        .collect();
+    file.to_toon().expect("the policy as TOON")
+}
+
+/// The folder of the stand-ins and the shell tools, as the `PATH` of the
+/// steps: the bench put it in `PATH`.
+fn bench_path() -> Vec<PathBuf> {
+    std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()).collect()
 }
 
 /// An executor whose policy file lists `images`, written in the folder of
@@ -177,7 +204,7 @@ pub fn listing_images(bench: &Bench, images: &[&str]) -> ProviderExecutor {
         images: images.iter().map(|image| (*image).to_string()).collect(),
         ..Default::default()
     };
-    let path = bench.write("tools.toon", &file.to_toon().expect("the policy as TOON"));
+    let path = bench.write("tools.toon", &with_calls(file));
     let reader = tumult_core::tool_policy::Reader::Service {
         operator: Some(path),
     };
@@ -261,8 +288,9 @@ pub fn bundled_plugins() -> PathBuf {
 /// a test. A wrapper on the `PATH` of the caller that looks up its own name
 /// again would find itself in the folder of the bench.
 fn on_the_machine(tool: &str) -> PathBuf {
-    std::env::split_paths(tumult_plugin::programs::SYSTEM_PATH)
-        .map(|folder| folder.join(tool))
+    tumult_core::spawn::environment::STEP_PATH
+        .iter()
+        .map(|folder| Path::new(folder).join(tool))
         .find(|path| path.is_file())
         .unwrap_or_else(|| panic!("{tool} is not on this machine"))
 }

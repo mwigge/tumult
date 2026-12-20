@@ -14,8 +14,8 @@ use cli::{
     AgenticAction, AutopilotAction, ChangeAction, ChaosGraphAction, Cli, Commands, DoraAction,
     DoraExport, GameDayAction, GateFailOn, GateFormatArg, GateRetestArg, GraphFormat,
     IncidentAction, ManualAction, ManualPlansAction, McpAction, McpTransport, OrgAction,
-    OscalProfileArg, OutputFormat, PerfFailOnArg, RoiAction, RoiExportArgs, RollbackStrategy,
-    SloAction, StoreAction, ToolsAction, TopologyAction, TrendFormat,
+    OscalProfileArg, OutputFormat, PerfFailOnArg, RoiAction, RoiExportArgs, RollbackAction,
+    RollbackStrategy, SloAction, StoreAction, ToolsAction, TopologyAction, TrendFormat,
 };
 
 mod cli;
@@ -300,6 +300,19 @@ async fn dispatch(command: Commands) -> anyhow::Result<()> {
                     reason: reason.as_deref(),
                     policy: policy.as_deref(),
                 },
+            )?,
+            ToolsAction::AllowEnv { name, policy } => commands::cmd_tools_allow_name(
+                commands::NameList::EnvNames,
+                &name,
+                policy.as_deref(),
+            )?,
+            ToolsAction::AllowSecretFolder { folder, policy } => {
+                commands::cmd_tools_allow_secret_folder(&folder, policy.as_deref())?;
+            }
+            ToolsAction::AllowStepEnv { name, policy } => commands::cmd_tools_allow_name(
+                commands::NameList::StepEnv,
+                &name,
+                policy.as_deref(),
             )?,
             ToolsAction::AllowLoadFolder { folder, policy } => {
                 commands::cmd_tools_allow_load_folder(
@@ -797,6 +810,14 @@ async fn dispatch(command: Commands) -> anyhow::Result<()> {
         }
         Commands::Incident { daemon_url, action } => {
             dispatch_incident(daemon_url.as_deref(), action).await?;
+        }
+        Commands::Rollback { daemon_url, action } => {
+            let daemon = commands::Daemon::connect(daemon_url.as_deref())?;
+            match action {
+                RollbackAction::Retry { run_id, json } => {
+                    commands::cmd_rollback_retry(&daemon, &run_id, json).await?;
+                }
+            }
         }
         Commands::Tui {
             store,

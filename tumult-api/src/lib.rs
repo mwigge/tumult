@@ -414,6 +414,16 @@ impl ApiState {
         self
     }
 
+    /// What the runs of this daemon may read of its host: the tool policy
+    /// of its run queue, or nothing without one.
+    #[must_use]
+    pub fn server_sources(&self) -> tumult_ingest::runs::ServerSources {
+        self.runs.as_ref().map_or_else(
+            tumult_ingest::runs::no_server_sources,
+            tumult_ingest::RunQueue::sources,
+        )
+    }
+
     /// The shared state of the DORA score endpoints.
     #[must_use]
     pub fn score_runtime(&self) -> &Arc<score::ScoreRuntime> {
@@ -867,6 +877,7 @@ pub fn router(state: ApiState) -> Router {
         .route("/api/runs/{id}", get(runs::detail))
         .route("/api/runs/{id}/audit/verify", get(runs::audit_verify))
         .route("/api/runs/{id}/stop", post(runs::stop))
+        .route("/api/runs/{id}/retry-rollback", post(runs::retry_rollback))
         .route("/api/approvals", get(approvals::queue))
         .route("/api/runs/{id}/approve", post(approvals::approve))
         .route("/api/runs/{id}/reject", post(approvals::reject))
