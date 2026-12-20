@@ -35,7 +35,8 @@ HTTP step: on the daemon and MCP its host is in `http_hosts` (`tumult tools
 allow-host`), and on the CLI it is no metadata or link-local address.
 Install k6 first:
 [k6 installation](https://grafana.com/docs/k6/latest/set-up/install-k6/).
-The plugin runs the `k6` on the system path of Tumult. For a
+The plugin runs the `k6` on the path of the steps: the `step_path` of the
+tool policy, or else the system path. For a
 [script with an extension](../guides/load-testing-guide.md#a-k6-script-with-an-extension),
 install a k6 built with it there.
 

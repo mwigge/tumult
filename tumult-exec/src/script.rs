@@ -25,6 +25,8 @@ pub(super) struct OfTheRun<'a> {
     pub(super) base: &'a tumult_core::spawn::environment::StepEnvironment,
     /// The tool policy of the run, which names the folders of load scripts.
     pub(super) policy: &'a ToolPolicy,
+    /// The path the programs of its steps are looked up on.
+    pub(super) programs: &'a std::ffi::OsStr,
 }
 
 /// Dispatch a script provider call to the discovered plugin's script.
@@ -65,6 +67,7 @@ pub(super) fn execute_script_provider(
         copies,
         base,
         policy,
+        programs: lookup,
     } = *run;
     let start = std::time::Instant::now();
     let timeout = match script_timeout(timeout_s) {
@@ -150,11 +153,11 @@ pub(super) fn execute_script_provider(
     if let Err(reason) = settle_load_script(policy, discovered, &root, &mut arguments) {
         return refused(reason);
     }
-    let missing = tumult_plugin::programs::missing(declared.programs);
+    let missing = tumult_plugin::programs::missing_on(declared.programs, lookup);
     if !missing.is_empty() {
         return refused(missing_programs(plugin, &missing));
     }
-    let programs = match copies.programs_of(discovered, function, declared.programs) {
+    let programs = match copies.programs_of(discovered, function, declared.programs, lookup) {
         Ok(programs) => programs,
         Err(reason) => return refused(reason),
     };

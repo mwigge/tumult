@@ -1844,7 +1844,7 @@ fn a_markers_lost_check_through_tumult_reads_the_seconds_a_restore_lost() {
     let path = format!(
         "{}:{}",
         stubs.path("bin").display(),
-        tumult_plugin::programs::SYSTEM_PATH
+        tumult_core::spawn::environment::STEP_PATH.join(":")
     );
     // A step finds its programs on the PATH the operator names.
     steps_find_programs_in(&lab, &stubs.path("bin"));

@@ -182,7 +182,7 @@ pub fn provided_only(injected_env: HashMap<String, String>) -> ProviderExecutor 
 /// `file` as TOON, with `CALLS`, where the stand-ins write what they were
 /// called with, passed to the steps, and the folder of the stand-ins as
 /// the `PATH` of the steps.
-fn with_calls(mut file: tumult_core::tool_policy::PolicyFile) -> String {
+pub fn with_calls(mut file: tumult_core::tool_policy::PolicyFile) -> String {
     file.step_env.push("CALLS".into());
     file.step_path = bench_path()
         .iter()
@@ -288,8 +288,9 @@ pub fn bundled_plugins() -> PathBuf {
 /// a test. A wrapper on the `PATH` of the caller that looks up its own name
 /// again would find itself in the folder of the bench.
 fn on_the_machine(tool: &str) -> PathBuf {
-    std::env::split_paths(tumult_plugin::programs::SYSTEM_PATH)
-        .map(|folder| folder.join(tool))
+    tumult_core::spawn::environment::STEP_PATH
+        .iter()
+        .map(|folder| Path::new(folder).join(tool))
         .find(|path| path.is_file())
         .unwrap_or_else(|| panic!("{tool} is not on this machine"))
 }

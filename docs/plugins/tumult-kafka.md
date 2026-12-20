@@ -39,9 +39,10 @@ The network faults need Linux and root. To remove the latency, run
 | `under-replicated` | The number of under-replicated partitions, 0 when healthy | `kafka_bootstrap` |
 | `broker-count` | The number of brokers in the cluster | `kafka_bootstrap` |
 
-A probe runs the tool from the system path of Tumult: `kafka-topics`, or
+A probe runs the tool from the path of the steps: `kafka-topics`, or
 `kafka-topics.sh` of an Apache Kafka install. Link the tools of
-`/opt/kafka/bin` into `/usr/local/bin` if they are not there. A probe whose
+`/opt/kafka/bin` into `/usr/local/bin` if they are not there, or list
+`/opt/kafka/bin` under `step_path` of the tool policy. A probe whose
 query fails exits with the message of the Kafka tool and prints no number.
 
 ## Example: kill a broker

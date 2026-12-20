@@ -4,11 +4,13 @@
 //! programs its script starts. When the step starts, its `PATH` is one
 //! folder of the run that holds an entry for each of those programs and
 //! for nothing else. Each entry is a small script that starts the program
-//! found first on the fixed system path [`SYSTEM_PATH`], read once when the
-//! folder is made, never on the `PATH` of Tumult. The builtins of the
-//! shell, such as `echo`, `kill` and `test`, still work. On macOS the
-//! system path starts with `/opt/homebrew/bin`, a folder that the user who
-//! installed Homebrew owns.
+//! found first on the path of the steps of the run, read once when the
+//! folder is made, never on the `PATH` of Tumult: the folders the operator
+//! lists under `step_path` in the tool policy, else the fixed system path
+//! [`tumult_spawn::environment::STEP_PATH`], the one list of both. The
+//! builtins of the shell, such as `echo`, `kill` and `test`, still work. On
+//! macOS the system path starts with `/opt/homebrew/bin`, a folder that the
+//! user who installed Homebrew owns.
 //!
 //! An entry `a|b` names alternatives: the script starts the one that is
 //! there, and at least one must be. A name that ends in `?` gets an entry
@@ -18,29 +20,31 @@
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 
-/// The folders where a program of a script is looked up, in this order.
-#[cfg(not(target_os = "macos"))]
-pub const SYSTEM_PATH: &str = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
-
-/// The folders where a program of a script is looked up, in this order.
-/// Homebrew puts its programs in `/opt/homebrew/bin` on Apple silicon.
-#[cfg(target_os = "macos")]
-pub const SYSTEM_PATH: &str =
-    "/opt/homebrew/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
-
 /// With the `test-programs` feature, which only the tests of the workspace
-/// turn on, this variable replaces [`SYSTEM_PATH`]: a test then finds its
-/// stand-ins and never a real program of the machine.
+/// turn on, this variable replaces the fixed system path: a test then finds
+/// its stand-ins and never a real program of the machine.
 pub const TEST_SYSTEM_PATH: &str = "TUMULT_TEST_SYSTEM_PATH";
 
-/// The system path that programs are looked up on.
+/// The fixed system path that programs are looked up on when the operator
+/// lists no `step_path`: [`tumult_spawn::environment::step_path`], the
+/// `PATH` a process step gets too.
 #[must_use]
 pub fn system_path() -> OsString {
     #[cfg(feature = "test-programs")]
     if let Some(path) = std::env::var_os(TEST_SYSTEM_PATH) {
         return path;
     }
-    OsString::from(SYSTEM_PATH)
+    tumult_spawn::environment::step_path()
+}
+
+/// The path the programs of a step are looked up on: the `step_path` the
+/// operator lists, as `listed` gives it, else [`system_path`].
+#[must_use]
+pub fn path_of_the_steps(listed: Option<&[PathBuf]>) -> OsString {
+    match listed {
+        Some(folders) if !folders.is_empty() => tumult_spawn::environment::listed_path(folders),
+        _ => system_path(),
+    }
 }
 
 /// One entry of a list of programs: its alternatives, and whether it may
@@ -104,7 +108,9 @@ pub fn missing(programs: &[String]) -> Vec<String> {
     missing_on(programs, &system_path())
 }
 
-fn missing_on(programs: &[String], path: &OsStr) -> Vec<String> {
+/// [`missing`], on the path `path` (see [`path_of_the_steps`]).
+#[must_use]
+pub fn missing_on(programs: &[String], path: &OsStr) -> Vec<String> {
     programs
         .iter()
         .filter(|text| {
@@ -131,7 +137,14 @@ pub fn link_programs(programs: &[String], folder: &Path) -> std::io::Result<()> 
     link_programs_on(programs, folder, &system_path())
 }
 
-fn link_programs_on(programs: &[String], folder: &Path, path: &OsStr) -> std::io::Result<()> {
+/// [`link_programs`], with the programs found on the path `path` (see
+/// [`path_of_the_steps`]).
+///
+/// # Errors
+///
+/// Returns the error of the file system when the folder or an entry cannot
+/// be made.
+pub fn link_programs_on(programs: &[String], folder: &Path, path: &OsStr) -> std::io::Result<()> {
     let mut builder = std::fs::DirBuilder::new();
     builder.recursive(true);
     #[cfg(unix)]

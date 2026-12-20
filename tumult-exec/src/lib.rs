@@ -310,6 +310,7 @@ impl ProviderExecutor {
                         copies: &self.copies,
                         base,
                         policy: &self.policy,
+                        programs: &self.environment.path_of_programs(),
                     },
                     plugins,
                     plugin,
@@ -505,7 +506,9 @@ impl ActivityExecutor for ProviderExecutor {
                 return Err(PlanRefusal::NotTaken(PRIVATE_COPY_FAILED.into()));
             }
         }
-        if let Some(reason) = missing_programs_of(experiment, plugins) {
+        if let Some(reason) =
+            missing_programs_of(experiment, plugins, &self.environment.path_of_programs())
+        {
             return Err(PlanRefusal::NotTaken(reason));
         }
         for step in &admin_steps {
@@ -549,9 +552,13 @@ pub const PRIVATE_COPY_FAILED: &str =
 /// Each script plugin of `plugins` that a step of `experiment` names, once,
 /// in the order of the plan.
 /// Why the run of `experiment` can not start: a program that one of its
-/// script steps declares is not on the system path. Names each plugin and
-/// the programs it lacks, before the first step.
-fn missing_programs_of(experiment: &Experiment, plugins: &DiscoveryReport) -> Option<String> {
+/// script steps declares is not on `path`, the path of the programs of the
+/// run. Names each plugin and the programs it lacks, before the first step.
+fn missing_programs_of(
+    experiment: &Experiment,
+    plugins: &DiscoveryReport,
+    path: &std::ffi::OsStr,
+) -> Option<String> {
     let mut lacking: Vec<(String, Vec<String>)> = Vec::new();
     for (_, provider) in Place::providers_of(experiment) {
         let Provider::Script {
@@ -566,7 +573,7 @@ fn missing_programs_of(experiment: &Experiment, plugins: &DiscoveryReport) -> Op
         else {
             continue;
         };
-        let missing = tumult_plugin::programs::missing(declared.programs);
+        let missing = tumult_plugin::programs::missing_on(declared.programs, path);
         if missing.is_empty() {
             continue;
         }

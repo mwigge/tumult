@@ -33,6 +33,13 @@ impl RunEnvironment {
         }
     }
 
+    /// The path the programs of a script step of the run are looked up on:
+    /// the `step_path` of the operator, else the fixed system path. The
+    /// folder of the run is not made for it.
+    pub(crate) fn path_of_programs(&self) -> std::ffi::OsString {
+        tumult_plugin::programs::path_of_the_steps(self.path.as_deref())
+    }
+
     /// The environment of a step of the run, its folder made the first
     /// time.
     ///

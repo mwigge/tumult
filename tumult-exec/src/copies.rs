@@ -77,17 +77,19 @@ impl RunCopies {
         Ok(folder)
     }
 
-    /// The `PATH` of the step `plugin::function`: a folder with a link to
-    /// each of `programs` that is on the system path.
+    /// The `PATH` of the step `plugin::function`: a folder with an entry
+    /// for each of `programs` that is on `path`, the path of the programs
+    /// of the run.
     pub(crate) fn programs_of(
         &self,
         plugin: &DiscoveredPlugin,
         function: &str,
         programs: &[String],
+        path: &std::ffi::OsStr,
     ) -> Result<PathBuf, String> {
         let tree = self.tree_of(plugin)?;
         let folder = beside(&tree, "bin").join(function);
-        tumult_plugin::programs::link_programs(programs, &folder).map_err(|error| {
+        tumult_plugin::programs::link_programs_on(programs, &folder, path).map_err(|error| {
             format!(
                 "the programs of '{}::{function}' could not be linked: {error}",
                 plugin.manifest.name

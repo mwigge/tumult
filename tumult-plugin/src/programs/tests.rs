@@ -59,13 +59,30 @@ fn a_program_is_looked_up_on_the_system_path_of_tumult() {
     assert_eq!(missing(&programs), ["tumult-no-such-program"]);
     link_programs(&programs, &folder.path().join("bin")).expect("links");
     assert!(folder.path().join("bin/sh").exists());
-    assert_eq!(system_path(), OsString::from(SYSTEM_PATH));
+    assert_eq!(system_path(), tumult_spawn::environment::step_path());
 }
 
 #[test]
-fn the_system_path_is_fixed() {
-    assert!(SYSTEM_PATH.ends_with("/usr/sbin:/usr/bin:/sbin:/bin"));
-    assert!(std::env::split_paths(SYSTEM_PATH).all(|folder| folder.is_absolute()));
+fn the_system_path_is_the_one_fixed_path_of_the_steps() {
+    let path = system_path();
+    assert!(std::env::split_paths(&path).all(|folder| folder.is_absolute()));
+    assert!(std::env::split_paths(&path)
+        .all(|folder| tumult_spawn::environment::STEP_PATH.contains(&folder.to_str().unwrap())));
+}
+
+#[test]
+fn the_programs_of_a_step_are_looked_up_on_the_path_the_operator_lists() {
+    let listed = tempfile::tempdir().expect("dir");
+    program(listed.path(), "tool", 0o755);
+    let folders = [listed.path().to_path_buf()];
+
+    assert_eq!(
+        path_of_the_steps(Some(&folders)),
+        OsString::from(listed.path())
+    );
+    assert_eq!(path_of_the_steps(Some(&[])), system_path());
+    assert_eq!(path_of_the_steps(None), system_path());
+    assert!(missing_on(&["tool".to_string()], &path_of_the_steps(Some(&folders))).is_empty());
 }
 
 #[test]
