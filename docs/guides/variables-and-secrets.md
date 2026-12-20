@@ -106,7 +106,7 @@ Such a value may fill only the value of a step argument or of a step env
 entry, never a title, a name or an id. A step gets it only there: the
 daemon and MCP give no `TUMULT_CONFIG_*` or `TUMULT_SECRET_*` variable. A
 `TUMULT_*`, `TUMULTD_*` or `KRONIKA_*` variable (but `TUMULT_ENVIRONMENT`)
-and a header or a client key of the OTLP export are never read.
+and a header, a key or a certificate file of the OTLP export are never read.
 `tumult run` reads your environment as before.
 
 What to assume about a value you list:

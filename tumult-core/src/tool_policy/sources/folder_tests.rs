@@ -386,12 +386,14 @@ fn a_relative_path_of_a_setting_of_tumult_is_resolved_against_the_working_folder
     env.set("TUMULT_LAKE_PATH", "data/lake.duckdb");
     env.set("KRONIKA_METRICS_DIR", "./metrics");
     env.set("TUMULT_ENVIRONMENT", "production");
+    env.set("TUMULT_FILES_DIR", ".files");
     let working = std::env::current_dir().unwrap();
 
     let roots = Roots::of_this_service(None);
 
     assert!(roots.own.contains(&working.join("data/lake.duckdb")));
     assert!(roots.own.contains(&working.join("./metrics")));
+    assert!(roots.own.contains(&working.join(".files")));
     assert!(!roots.own.contains(&working.join("production")));
     assert!(refused_root(&working.join("data"), &roots).is_some());
 }

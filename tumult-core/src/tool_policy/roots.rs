@@ -45,12 +45,9 @@ impl Roots {
     pub fn of_this_service(policy: Option<&Path>) -> Self {
         let mut never: Vec<PathBuf> = NEVER_LISTED.iter().map(PathBuf::from).collect();
         never.push(std::env::temp_dir());
+        // The home of the service: `HOME` when it is set and not empty,
+        // else the home the system gives the user.
         let mut homes = vec![PathBuf::from("/root"), PathBuf::from("/home/*")];
-        homes.extend(
-            std::env::var_os("HOME")
-                .filter(|home| !home.is_empty())
-                .map(PathBuf::from),
-        );
         homes.extend(dirs_next::home_dir());
         Self {
             never,
@@ -103,24 +100,11 @@ fn own_files(policy: Option<&Path>, left: &[&str]) -> Vec<PathBuf> {
         let of_tumult = tumult_spawn::environment::TUMULT_PREFIXES
             .iter()
             .any(|prefix| name.starts_with(prefix));
-        if of_tumult || names_a_file_of_the_exporter(name) {
+        if of_tumult || tumult_spawn::environment::names_a_file_of_the_exporter(name) {
             own.extend(path_of_a_setting(Path::new(&value)));
         }
     }
     own
-}
-
-/// Whether `name` is a variable of the OTLP exporter that names a key or
-/// a certificate file, for all signals or for one.
-fn names_a_file_of_the_exporter(name: &str) -> bool {
-    let Some(rest) = name.strip_prefix("OTEL_EXPORTER_OTLP_") else {
-        return false;
-    };
-    let rest = ["TRACES_", "METRICS_", "LOGS_"]
-        .iter()
-        .find_map(|signal| rest.strip_prefix(signal))
-        .unwrap_or(rest);
-    ["CLIENT_KEY", "CLIENT_CERTIFICATE", "CERTIFICATE"].contains(&rest)
 }
 
 /// The path the value `value` of a setting names: an absolute path but
@@ -133,8 +117,7 @@ fn path_of_a_setting(value: &Path) -> Option<PathBuf> {
     }
     let text = value.to_string_lossy();
     let working = std::env::current_dir().ok()?;
-    let reads_as_a_path =
-        text.contains(std::path::MAIN_SEPARATOR) || text.contains('/') || text.starts_with('.');
+    let reads_as_a_path = text.contains(std::path::is_separator) || text.starts_with('.');
     (!text.is_empty() && (reads_as_a_path || working.join(value).exists()))
         .then(|| working.join(value))
 }

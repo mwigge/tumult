@@ -261,7 +261,7 @@ pub fn is_a_variable_name(name: &str) -> bool {
 
 /// Whether a run never reads `name` as a value of the server, even when
 /// the operator lists it under `env_names`, and never passes it to a step:
-/// a variable of a service, a header or a client key of the export of the
+/// a variable of a service, a header, a key or a certificate file of the export of the
 /// telemetry of the services, or a variable of Tumult or its services that
 /// is not in [`HARMLESS_TUMULT_VARIABLES`].
 #[must_use]
@@ -272,17 +272,35 @@ pub fn a_run_never_reads(name: &str) -> bool {
             && !is_one_of(name, &HARMLESS_TUMULT_VARIABLES))
 }
 
-/// Whether `name` is a header or a client key of an OTLP exporter, for all
-/// signals or for one.
-fn is_an_export_credential(name: &str) -> bool {
-    let Some(rest) = name.strip_prefix("OTEL_EXPORTER_OTLP_") else {
-        return false;
-    };
-    let rest = ["TRACES_", "METRICS_", "LOGS_"]
-        .iter()
-        .find_map(|signal| rest.strip_prefix(signal))
-        .unwrap_or(rest);
-    rest == "HEADERS" || rest == "CLIENT_KEY"
+/// Whether `name` is a header, or names a key or a certificate file, of an
+/// OTLP exporter, for all signals or for one: see [`EXPORT_FILES`].
+#[must_use]
+pub fn is_an_export_credential(name: &str) -> bool {
+    export_setting(name).is_some_and(|rest| rest == "HEADERS" || EXPORT_FILES.contains(&rest))
+}
+
+/// The settings of an OTLP exporter that name a file, after
+/// `OTEL_EXPORTER_OTLP_` and the signal, if one: its client key, its client
+/// certificate and the certificate it trusts.
+pub const EXPORT_FILES: [&str; 3] = ["CLIENT_KEY", "CLIENT_CERTIFICATE", "CERTIFICATE"];
+
+/// Whether `name` names a key or a certificate file of an OTLP exporter,
+/// for all signals or for one.
+#[must_use]
+pub fn names_a_file_of_the_exporter(name: &str) -> bool {
+    export_setting(name).is_some_and(|rest| EXPORT_FILES.contains(&rest))
+}
+
+/// The setting `name` names of an OTLP exporter, without
+/// `OTEL_EXPORTER_OTLP_` and the signal (`TRACES_`, `METRICS_`, `LOGS_`).
+fn export_setting(name: &str) -> Option<&str> {
+    let rest = name.strip_prefix("OTEL_EXPORTER_OTLP_")?;
+    Some(
+        ["TRACES_", "METRICS_", "LOGS_"]
+            .iter()
+            .find_map(|signal| rest.strip_prefix(signal))
+            .unwrap_or(rest),
+    )
 }
 
 /// Whether an experiment may not set `name` in the `env` of a step,
@@ -671,6 +689,24 @@ mod tests {
 
         assert!(safe_folder_for(dir.path(), owner));
         assert!(!safe_folder_for(dir.path(), owner + 1));
+    }
+
+    #[test]
+    fn a_run_never_reads_a_header_a_key_or_a_certificate_of_the_export() {
+        for setting in ["HEADERS", "CLIENT_KEY", "CLIENT_CERTIFICATE", "CERTIFICATE"] {
+            for signal in ["", "TRACES_", "METRICS_", "LOGS_"] {
+                let name = format!("OTEL_EXPORTER_OTLP_{signal}{setting}");
+                assert!(a_run_never_reads(&name), "{name}");
+                assert!(!may_pass(&name), "{name}");
+                assert_eq!(
+                    names_a_file_of_the_exporter(&name),
+                    setting != "HEADERS",
+                    "{name}"
+                );
+            }
+        }
+        assert!(!a_run_never_reads("OTEL_EXPORTER_OTLP_ENDPOINT"));
+        assert!(!names_a_file_of_the_exporter("OTEL_EXPORTER_OTLP_ENDPOINT"));
     }
 
     #[test]

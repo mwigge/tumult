@@ -6,7 +6,7 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-use tumult_spawn::environment::SERVICE_VARIABLES;
+use tumult_spawn::environment::{is_an_export_credential, SERVICE_VARIABLES};
 
 /// Names that look like one but are not a secret of a service, and why.
 const NOT_OF_A_SERVICE: [(&str, &str); 10] = [
@@ -120,6 +120,9 @@ fn every_variable_of_a_service_secret_has_a_decision() {
         .iter()
         .filter(|name| {
             !SERVICE_VARIABLES.contains(&name.as_str())
+                // A header, a key or a certificate of the export, for any
+                // signal: one rule decides them all.
+                && !is_an_export_credential(name)
                 && !NOT_OF_A_SERVICE.iter().any(|(not, _)| not == name)
                 && !OF_A_TEST.contains(&name.as_str())
         })
