@@ -146,7 +146,10 @@ pub(super) async fn process(item: WorkItem, shared: &Shared, factory: &ExecutorF
         })?;
         // The tool policy judges the whole plan, its values filled in. The
         // runner judges it again and records the policy in the journal.
-        let executor = factory(injected_env);
+        // The values of the run stay in the fingerprint above; a step gets
+        // a value of the server only where its own argument or env value
+        // names it, so the executor adds no variable.
+        let executor = factory(std::collections::HashMap::new());
         executor
             .clear_plan(&experiment)
             .map_err(|refusal| Refused {

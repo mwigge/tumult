@@ -299,9 +299,7 @@ pub(super) fn check_replaces<J: serde::de::DeserializeOwned>(
 pub fn run_experiment(request: RunExperimentRequest<'_>) -> Result<StructuredReport, ToolError> {
     use std::sync::Arc;
     use tumult_core::controls::{ControlRegistry, ProviderControl};
-    use tumult_core::engine::{
-        apply_template_vars, build_config_env, build_secret_env, flatten_secrets, parse_experiment,
-    };
+    use tumult_core::engine::{apply_template_vars, flatten_secrets, parse_experiment};
     use tumult_core::journal::{encode_journal, ExistingJournal, JournalOutput};
     use tumult_core::runner::{run_experiment as run, ActivityExecutor, RunConfig};
     use tumult_core::slo::note_advice_at_start;
@@ -341,28 +339,9 @@ pub fn run_experiment(request: RunExperimentRequest<'_>) -> Result<StructuredRep
     let tool_policy = check_filled(&experiment, &written, &slos, request.tool_policy)
         .map_err(|(Filled::Invalid(said) | Filled::Refused(said))| ToolError::Validation(said))?;
 
-    // The warnings name keys only, never values: these maps carry resolved
-    // secrets, and logs must never see a secret value.
-    let (config_env, skipped_config) = build_config_env(&config);
-    let (secret_env, skipped_secrets) = build_secret_env(&secrets_flat);
-    for key in &skipped_config {
-        tracing::warn!(
-            name: "mcp.experiment.config_key.skipped",
-            { config.key = %key },
-            "configuration key does not form a valid env var name after uppercasing; \
-             usable in templates but not injected as TUMULT_CONFIG_*"
-        );
-    }
-    for key in &skipped_secrets {
-        tracing::warn!(
-            name: "mcp.experiment.secret_key.skipped",
-            { config.key = %key },
-            "secret key does not form a valid env var name after uppercasing; \
-             usable in templates but not injected as TUMULT_SECRET_*"
-        );
-    }
-    let mut injected_env = config_env;
-    injected_env.extend(secret_env);
+    // A step of a service gets a value of the server only where its own
+    // argument or env value names the placeholder: no variable is added.
+    let injected_env = std::collections::HashMap::new();
 
     let executor: Arc<dyn ActivityExecutor> = Arc::new(crate::handler::ProcessExecutor::new(
         request.tool_policy,
@@ -1198,12 +1177,10 @@ objective:
     }
 
     /// End-to-end proof for the config/secrets/controls wiring on the MCP
-    /// run path: resolved configuration is injected into provider
-    /// subprocesses as `TUMULT_CONFIG_*`, and experiment-declared controls
-    /// fire at lifecycle events (previously this path injected nothing and
-    /// built an empty registry).
+    /// run path: a step of the server gets no `TUMULT_CONFIG_*` variable,
+    /// and experiment-declared controls fire at lifecycle events.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn run_injects_config_env_and_fires_declared_controls() {
+    async fn run_gives_no_config_variable_and_fires_declared_controls() {
         let dir = TempDir::new().unwrap();
         let events_file = dir.path().join("control-events.txt");
         let exp_path = dir.path().join("wired.toon");
@@ -1249,12 +1226,9 @@ method[1]:
         ))
         .unwrap();
 
-        // The resolved config reached the method subprocess as TUMULT_CONFIG_*.
-        assert!(
-            result.text.contains("cfg=mcp-wired"),
-            "TUMULT_CONFIG_* env injection missing from journal: {}",
-            result.text
-        );
+        // The step names no placeholder, so it gets no value of the run.
+        assert!(result.text.contains("cfg="), "{}", result.text);
+        assert!(!result.text.contains("cfg=mcp-wired"), "{}", result.text);
 
         // The declared control fired at lifecycle events.
         let events = std::fs::read_to_string(&events_file).unwrap();
@@ -1492,5 +1466,68 @@ method[1]:
             assert!(!said.contains("value-of-the-server"), "{said}");
         }
         assert_eq!(read, "value-of-the-server");
+    }
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_run_refuses_a_name_that_is_not_plain_before_it_reads_the_server() {
+        let dir = TempDir::new().unwrap();
+        let mut env = tumult_test_utils::EnvGuard::lock();
+        env.set("MCP_3C_LISTED", "value-of-the-server");
+        let listed = listing(dir.path(), &["MCP_3C_LISTED"], &[]);
+        let shapes = [
+            "title: \"run ${config.a\\\"b}\"\nconfiguration:\n  \"a\\\\\\\"b\":\n    type: env\n    \
+             key: MCP_3C_LISTED\nmethod[1]:\n  - name: s\n    activity_type: action\n    \
+             provider:\n      type: process\n      path: /bin/echo\nrollbacks[0]:\n",
+            "title: run\nsecrets:\n  g:\n    \"t\\\\\\\\\":\n      type: env\n      key: \
+             MCP_3C_LISTED\nmethod[1]:\n  - name: \"step ${secrets.g.t\\\\}\"\n    activity_type: \
+             action\n    provider:\n      type: process\n      path: /bin/echo\nrollbacks[0]:\n",
+        ];
+
+        for toon in shapes {
+            let said = refused_run(dir.path(), toon, &listed);
+            assert!(said.contains("is not a plain name"), "{said}");
+            assert!(!said.contains("value-of-the-server"), "{said}");
+        }
+    }
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_run_gives_a_step_no_value_of_the_server_by_an_implicit_variable() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = TempDir::new().unwrap();
+        let mut env = tumult_test_utils::EnvGuard::lock();
+        env.set("MCP_3C_LISTED", "value-of-the-server");
+        let printing = tumult_core::types::Provider::Process {
+            path: "/usr/bin/env".into(),
+            arguments: Vec::new(),
+            env: std::collections::HashMap::new(),
+            timeout_s: None,
+        };
+        let file = tumult_core::tool_policy::PolicyFile {
+            allow_steps: tumult_core::tool_policy::AllowedStep::exactly(&printing)
+                .into_iter()
+                .collect(),
+            env_names: vec!["MCP_3C_LISTED".into()],
+            ..Default::default()
+        };
+        let path = dir.path().join("listing.toon");
+        std::fs::write(&path, file.to_toon().unwrap()).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+        let reader = tumult_core::tool_policy::Reader::Service {
+            operator: Some(path),
+        };
+        let policy: tumult_exec::TakenPolicy = Ok(std::sync::Arc::new(
+            tumult_core::tool_policy::ToolPolicy::load(&reader).unwrap(),
+        ));
+        let toon = "title: sources\nconfiguration:\n  zone:\n    type: env\n    key: \
+                    MCP_3C_LISTED\nmethod[1]:\n  - name: a\n    activity_type: action\n    \
+                    provider:\n      type: process\n      path: /usr/bin/env\nrollbacks[0]:\n";
+
+        let (printed, record) = read_run(dir.path(), toon, &policy);
+
+        assert!(!printed.is_empty(), "the step printed its environment");
+        assert!(!printed.contains("value-of-the-server"), "{printed}");
+        assert!(!printed.contains("TUMULT_CONFIG_"), "{printed}");
+        assert_eq!(
+            record["host_variables"],
+            serde_json::json!(["MCP_3C_LISTED"])
+        );
     }
 }

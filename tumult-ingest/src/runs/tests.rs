@@ -2805,3 +2805,163 @@ async fn a_daemon_run_whose_slo_window_holds_no_event_keeps_no_band() {
     assert_eq!(await_terminal(&fx, &run_id).await, run_state::PASSED);
     assert_eq!(bands_at_start(&fx, &run_id), [serde_json::Value::Null]);
 }
+
+/// A definition with a configuration value, whose rollback runs.
+const CONFIGURED_TOON: &str = r#"
+title: queue test experiment
+configuration:
+  tier:
+    type: inline
+    value: gold
+method[1]:
+  - name: action-1
+    activity_type: action
+    provider:
+      type: native
+      plugin: test
+      function: noop
+rollbacks[1]:
+  - name: rollback-1
+    activity_type: action
+    provider:
+      type: native
+      plugin: test
+      function: noop
+"#;
+
+/// A factory that records the variables each executor it makes is given.
+fn env_recording_factory(given: &Arc<Mutex<Vec<HashMap<String, String>>>>) -> ExecutorFactory {
+    let given = Arc::clone(given);
+    let executed = Arc::new(Mutex::new(Vec::new()));
+    Arc::new(move |env| {
+        given.lock().unwrap().push(env);
+        Arc::new(RecordingExecutor {
+            executed: Arc::clone(&executed),
+            delay: Duration::ZERO,
+        })
+    })
+}
+
+#[tokio::test]
+async fn a_step_of_the_daemon_gets_no_value_of_the_run_by_an_implicit_variable() {
+    let fx = fixture_for(CONFIGURED_TOON).await;
+    let given = Arc::new(Mutex::new(Vec::new()));
+    let queue = RunQueue::spawn(
+        fx.ingest.clone(),
+        fx.db_path.clone(),
+        RunQueueConfig {
+            concurrency: 1,
+            queue_depth: 4,
+            sweep_interval: Duration::from_secs(3600),
+        },
+        env_recording_factory(&given),
+    );
+
+    let run_id = queue
+        .enqueue(
+            RunRequest {
+                definition_toon: CONFIGURED_TOON.into(),
+                ..request()
+            },
+            None,
+        )
+        .await
+        .unwrap();
+    assert_eq!(await_terminal(&fx, &run_id).await, run_state::PASSED);
+    let plan = super::recovery_plan::RecoveryPlan::capture(
+        CONFIGURED_TOON,
+        &HashMap::new(),
+        &tumult_core::tool_policy::ToolPolicy::without_file(),
+    )
+    .unwrap();
+    let encoded = serde_json::to_string(&plan).unwrap();
+    exec_write(&fx.ingest, move |writer| {
+        writer
+            .insert_run(&NewRun {
+                id: "orphan".into(),
+                registry_id: "reg-1".into(),
+                params_json: None,
+                queued_at_ns: 1,
+                actor: None,
+            })
+            .and_then(|()| writer.claim_run("orphan"))
+            .and_then(|()| writer.begin_run_execution("orphan", &encoded, None))
+            .and_then(|()| writer.set_run_state("orphan", run_state::ORPHANED))
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .unwrap();
+    reconcile_orphans(
+        &fx.ingest,
+        &fx.db_path,
+        &env_recording_factory(&given),
+        &no_server_sources(),
+    )
+    .await
+    .unwrap();
+
+    let given = given.lock().unwrap();
+    assert_eq!(given.len(), 2, "the run and the recovery");
+    assert!(given.iter().all(HashMap::is_empty), "{given:?}");
+}
+
+#[tokio::test]
+async fn a_stored_rollback_the_tool_policy_no_longer_lets_read_leaves_a_fault_that_may_be_active() {
+    let fx = fixture().await;
+    let folder = fx._tmp.path().join("secrets");
+    std::fs::create_dir(&folder).unwrap();
+    let secret = folder.join("credential");
+    std::fs::write(&secret, "original-credential").unwrap();
+    let toon = format!(
+        "secrets:\n  account:\n    token:\n      type: file\n      path: {}\n{}",
+        secret.display(),
+        TEST_TOON
+    );
+    let listed =
+        tumult_test_utils::tool_policy_listing(&fx._tmp.path().join("p"), &[], &[&folder], &[]);
+    let plan = super::recovery_plan::RecoveryPlan::capture(&toon, &HashMap::new(), &listed);
+    let encoded = serde_json::to_string(&plan.unwrap()).unwrap();
+    exec_write(&fx.ingest, move |writer| {
+        writer
+            .insert_run(&NewRun {
+                id: "trapped".into(),
+                registry_id: "reg-1".into(),
+                params_json: None,
+                queued_at_ns: 1,
+                actor: None,
+            })
+            .and_then(|()| writer.claim_run("trapped"))
+            .and_then(|()| writer.begin_run_execution("trapped", &encoded, None))
+            .and_then(|()| writer.set_run_state("trapped", run_state::ORPHANED))
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .unwrap();
+
+    reconcile_orphans(
+        &fx.ingest,
+        &fx.db_path,
+        &recording_factory(&fx.executed, Duration::ZERO),
+        &no_server_sources(),
+    )
+    .await
+    .unwrap();
+
+    assert!(fx.executed.lock().unwrap().is_empty());
+    let run = run_row(&fx, "trapped");
+    assert_eq!(run["state"], serde_json::json!(run_state::ROLLBACK_PENDING));
+    assert_eq!(
+        run["rollback_status"],
+        serde_json::json!(rollback_status::FAILED)
+    );
+    let error = run["error"].as_str().unwrap();
+    assert!(error.starts_with("a fault may still be active"), "{error}");
+    assert!(!error.contains("original-credential"), "{error}");
+    let events = audit_events(&fx, "trapped");
+    assert!(
+        events
+            .windows(2)
+            .any(|pair| pair == ["rollback_started", "rollback_failed"]),
+        "{events:?}"
+    );
+}

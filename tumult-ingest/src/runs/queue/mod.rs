@@ -183,9 +183,12 @@ pub struct RunQueue {
 /// Parse, resolve and validate a run request: the pipeline of `tumult run`,
 /// where configuration and secrets are read of the host of the daemon only
 /// as the tool policy of `sources` lists them. Returns the resolved
-/// experiment and the `TUMULT_CONFIG_*` / `TUMULT_SECRET_*` environment to
-/// inject. Shared by the worker (enqueue path) and the API (validate /
-/// dry-run).
+/// experiment and the values of the run by the `TUMULT_CONFIG_*` /
+/// `TUMULT_SECRET_*` names of older releases: the fingerprint of an
+/// execution binding covers them, so a stored binding keeps matching. No
+/// step of the daemon gets them: a step gets a value of the server only
+/// where its own argument or env value names it. Shared by the worker
+/// (enqueue path) and the API (validate / dry-run).
 ///
 /// # Errors
 /// Returns a stage-prefixed message (`parse:` / `sources:` / `config:` /
@@ -203,9 +206,12 @@ pub fn prepare_run(
     prepare_parsed(&definition, vars, &policy)
 }
 
-/// The tool policy that judges what `definition` reads of the host: the
-/// one of `sources`, or none when it reads nothing, so a policy file that
-/// can not be taken does not stop a run that needs none of it.
+/// The tool policy that judges what `definition` reads of the host, for a
+/// validate or a dry run of the API: the one of `sources`, or none when it
+/// reads nothing, so a policy file that can not be taken does not stop the
+/// check of a run that needs none of it. The worker takes the policy for
+/// every run it starts, so there a policy file that can not be taken
+/// refuses each run.
 fn policy_for(
     definition: &Experiment,
     sources: &ServerSources,

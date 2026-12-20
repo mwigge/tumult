@@ -202,9 +202,7 @@ pub fn gameday_run(
     tool_policy: &tumult_exec::TakenPolicy,
 ) -> Result<String, ToolError> {
     use tumult_core::controls::{ControlRegistry, ProviderControl};
-    use tumult_core::engine::{
-        apply_template_vars, build_config_env, build_secret_env, flatten_secrets, parse_experiment,
-    };
+    use tumult_core::engine::{apply_template_vars, flatten_secrets, parse_experiment};
     use tumult_core::journal::{ExistingJournal, JournalOutput};
     use tumult_core::runner::{run_gameday_with_wiring, ExperimentWiring, RunConfig};
 
@@ -283,18 +281,9 @@ pub fn gameday_run(
             },
         )?;
 
-        let (config_env, skipped_config) = build_config_env(&config);
-        let (secret_env, skipped_secrets) = build_secret_env(&secrets_flat);
-        for key in skipped_config.iter().chain(&skipped_secrets) {
-            tracing::warn!(
-                name: "mcp.gameday.env_key.skipped",
-                { config.key = %key, file.path = %exp_path.display() },
-                "config/secret key does not form a valid env var name after uppercasing; \
-                 usable in templates but not injected as TUMULT_*"
-            );
-        }
-        let mut injected_env = config_env;
-        injected_env.extend(secret_env);
+        // A step of a service gets a value of the server only where its own
+        // argument or env value names the placeholder: no variable is added.
+        let injected_env = std::collections::HashMap::new();
 
         let executor: std::sync::Arc<dyn tumult_core::runner::ActivityExecutor> =
             std::sync::Arc::new(crate::handler::ProcessExecutor::new(

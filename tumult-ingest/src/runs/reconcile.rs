@@ -137,17 +137,13 @@ async fn attempt_orphan_rollback(
         tracing::error!(%run_id, %error, "rollback start audit failed");
     }
 
-    let (experiment, injected_env) = match prepared {
-        Ok(prepared) => prepared,
-        Err(error) => {
-            return OrphanOutcome::RollbackFailed(if error.starts_with("parse:") {
-                format!("definition unparseable: {error}")
-            } else {
-                error
-            })
-        }
+    let experiment = match prepared {
+        Ok((experiment, _)) => experiment,
+        Err(error) => return trapped(ingest, run_id, &error).await,
     };
-    let executor = factory(injected_env);
+    // A step gets a value of the server only where its own argument or env
+    // value names it, so the executor adds no variable.
+    let executor = factory(HashMap::new());
     let controls = build_controls(&experiment, &executor);
     let results = tokio::task::spawn_blocking(move || {
         tumult_core::runner::run_orphan_rollback(&experiment, &executor, &controls)
@@ -189,6 +185,45 @@ async fn attempt_orphan_rollback(
         tracing::error!(%run_id, %error, "rollback outcome audit failed");
     }
     outcome
+}
+
+/// The outcome of a stored rollback that can not run, because of `error`:
+/// a fault of the run may still be active. The run keeps
+/// `rollback_pending`, its audit trail says why, and the log of the service
+/// names what the admin may do. A refusal of the tool policy names the
+/// command that lists what the rollback reads.
+async fn trapped(ingest: &IngestWriter, run_id: &str, error: &str) -> OrphanOutcome {
+    let reason = if error.starts_with("parse:") {
+        format!("definition unparseable: {error}")
+    } else if error.starts_with("sources:") {
+        format!("a fault may still be active: the stored rollback can not run: {error}")
+    } else {
+        error.to_string()
+    };
+    if error.starts_with("sources:") {
+        tracing::error!(
+            name: "run.rollback.trapped",
+            target: tumult_core::tool_policy::SERVICE_ONLY,
+            { run_id = %run_id, reason = %error },
+            "a fault may still be active: the stored rollback of the run can not run under the \
+             tool policy of this server; when the policy can be taken and lists what the rollback \
+             reads ({}; {}), restart the daemon to run it",
+            tumult_core::tool_policy::HOW_TO_ALLOW_ENV,
+            tumult_core::tool_policy::HOW_TO_ALLOW_SECRET_FOLDER
+        );
+    }
+    let id = run_id.to_string();
+    let detail = reason.clone();
+    if let Err(write) = exec_write(ingest, move |writer| {
+        writer
+            .insert_run_audit(&id, "rollback_failed", Some(&detail), None)
+            .map_err(|e| e.to_string())
+    })
+    .await
+    {
+        tracing::error!(%run_id, error = %write, "rollback outcome audit failed");
+    }
+    OrphanOutcome::RollbackFailed(reason)
 }
 
 /// New runs use their durable snapshot. Legacy runs resolve saved variables;
