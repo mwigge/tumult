@@ -102,7 +102,7 @@ the run, and again when the step starts.
 
 | Kind | An example value | The entries that hold it |
 |---|---|---|
-| `host` | `demo-postgres` | `demo-postgres`, `demo-*`, or a range for an address |
+| `host` | `demo-postgres` | `demo-postgres`, or a range for an address |
 | `host_port` | `demo-kafka:9092`, or several with commas | `demo-kafka:9092`, `demo-kafka` (every port) |
 | `address` | `10.0.0.7` | `10.0.0.7`, `10.0.0.0/8` |
 | `address_list` | `10.0.0.7,10.0.0.8` | Every address must be held |
@@ -143,10 +143,10 @@ default of each target argument, and a test checks it against the script.
 - A range is `/8` or longer for IPv4 and `/32` or longer for IPv6. A wider
   range, `/0` included, is refused with its line by the file reader and by
   `allow-target`.
-- A range or a `prefix*` entry never holds a loopback, link-local, metadata
-  or unspecified address, such as `127.0.0.1`, `169.254.169.254` or
-  `0.0.0.0`. Each one needs its exact entry. On a service the name
-  `localhost` needs its exact entry too.
+- A range never holds a loopback, link-local, metadata or unspecified
+  address, such as `127.0.0.1`, `169.254.169.254` or `0.0.0.0`. Each one
+  needs its exact entry. A `prefix*` entry holds container names only. On
+  a service the name `localhost` needs its exact entry too.
 - Tumult does not resolve names. A name that resolves to a metadata
   address is not caught on the CLI. On a service only a listed name passes.
 
