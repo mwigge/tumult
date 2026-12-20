@@ -226,10 +226,21 @@ pub fn script(plugin: &str, function: &str, arguments: &[(&str, &str)]) -> Activ
     script_with(&provided_only(HashMap::new()), plugin, function, arguments)
 }
 
-/// An executor of the CLI with no policy file: a step may name any target
-/// but a metadata address.
+/// An executor of the CLI whose policy file lists no target, only what
+/// the stand-ins need: a step may name any target but a metadata address.
 pub fn on_the_cli() -> ProviderExecutor {
-    let policy = tumult_core::tool_policy::ToolPolicy::without_file()
+    let calls = PathBuf::from(std::env::var_os("CALLS").expect("a bench"));
+    let path = calls.with_file_name("cli.toon");
+    std::fs::write(
+        &path,
+        with_calls(tumult_core::tool_policy::PolicyFile::default()),
+    )
+    .expect("write the policy");
+    let reader = tumult_core::tool_policy::Reader::Service {
+        operator: Some(path),
+    };
+    let policy = tumult_core::tool_policy::ToolPolicy::load(&reader)
+        .expect("the policy")
         .on_seat(tumult_core::tool_policy::Seat::Cli);
     ProviderExecutor::new(std::sync::Arc::new(policy), HashMap::new())
 }
