@@ -301,6 +301,6 @@ fn scaffold_json_writes_an_http_probe_as_a_check_of_tumult_http() {
     .unwrap();
     assert_eq!(body["valid"], json!(true), "{body}");
     let toon = body["toon"].as_str().unwrap();
-    assert!(toon.contains("plugin: tumult-http"), "{toon}");
+    assert!(toon.contains("plugin: \"tumult-http\""), "{toon}");
     assert!(!toon.contains("type: process"), "{toon}");
 }
