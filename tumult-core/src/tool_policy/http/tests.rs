@@ -202,13 +202,7 @@ fn a_redirect_is_judged_as_a_request_and_keeps_a_server_value_on_its_origin() {
 
 #[test]
 fn an_entry_of_http_hosts_is_a_host_with_an_optional_port() {
-    for entry in [
-        "api.test",
-        "*.lab.test:8443",
-        "10.0.0.1:80",
-        "[::1]:8080",
-        "[::1]",
-    ] {
+    for entry in ["api.test", "*.lab.test:8443", "10.0.0.1:80", "[::1]:8080"] {
         assert!(HostPattern::parse(entry).is_ok(), "{entry}");
     }
     for entry in [
@@ -715,6 +709,53 @@ fn the_local_use_nat64_and_the_siit_forms_are_judged_by_the_address_inside() {
         assert_eq!(
             judged(&rules(&[], Seat::Service), url, false),
             Err(HttpRule::LocalAddress),
+            "{url}"
+        );
+    }
+}
+
+/// The names that mean this machine, as the review listed them.
+const THIS_MACHINE: [&str; 13] = [
+    "localhost",
+    "app.localhost",
+    "127.0.0.1",
+    "[::1]",
+    "0.0.0.0",
+    "[::]",
+    "ip6-localhost",
+    "ip6-loopback",
+    "localhost.localdomain",
+    "host.docker.internal",
+    "host.containers.internal",
+    "gateway.docker.internal",
+    "kubernetes.docker.internal",
+];
+
+#[test]
+fn an_entry_of_this_machine_names_its_port_and_a_port_is_plain() {
+    for entry in THIS_MACHINE {
+        assert!(HostPattern::parse(entry).is_err(), "{entry}");
+        let with_port = format!("{entry}:8080");
+        assert!(HostPattern::parse(&with_port).is_ok(), "{with_port}");
+    }
+    for entry in [
+        "api.test:+80",
+        "api.test:080",
+        "api.test:0",
+        "api.test:65536",
+        "[::1]:+80",
+    ] {
+        assert!(HostPattern::parse(entry).is_err(), "{entry}");
+    }
+    let listed = rules(&["api.test:80"], Seat::Service);
+    assert_eq!(
+        listed.judge_url("http://api.test:80/", false).map(|_| ()),
+        Ok(())
+    );
+    for url in ["http://api.test:080/", "http://api.test:0080/"] {
+        assert_eq!(
+            listed.judge_url(url, false).map(|_| ()),
+            Err(HttpRule::UrlNotValid),
             "{url}"
         );
     }

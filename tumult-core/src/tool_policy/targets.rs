@@ -235,14 +235,16 @@ impl TargetPattern {
             return false;
         };
         match address {
-            IpAddr::V4(v4) => {
-                let [first, second, ..] = v4.octets();
-                (bits >= 8 && matches!(first, 0 | 127))
-                    || (bits >= 16 && first == 169 && second == 254)
-            }
+            IpAddr::V4(v4) => v4_clears_nothing(v4, bits),
             IpAddr::V6(v6) => {
                 let top = v6.segments()[0] & 0xffc0;
-                bits >= 10 && matches!(top, 0xfe80 | 0xfec0)
+                // An address of `::/96` holds an IPv4 address in its last
+                // 32 bits, `::1` the loopback among them.
+                let [.., a, b, c, d] = v6.octets();
+                let in_v4 = u128::from(v6) >> 32 == 0
+                    && bits >= 96
+                    && v4_clears_nothing(Ipv4Addr::new(a, b, c, d), bits - 96);
+                in_v4 || (bits >= 10 && matches!(top, 0xfe80 | 0xfec0))
             }
         }
     }
@@ -251,6 +253,13 @@ impl TargetPattern {
     fn names_exactly(&self, address: IpAddr) -> bool {
         matches!(&self.form, Form::Host { host, .. } if *host == host_of_address(address))
     }
+}
+
+/// Whether the IPv4 range of `start` and `bits` holds only addresses that a
+/// range never holds: in `0.0.0.0/8`, `127.0.0.0/8` or `169.254.0.0/16`.
+fn v4_clears_nothing(start: Ipv4Addr, bits: u8) -> bool {
+    let [first, second, ..] = start.octets();
+    (bits >= 8 && matches!(first, 0 | 127)) || (bits >= 16 && first == 169 && second == 254)
 }
 
 /// The reason to refuse the range `entry` when it names too many
@@ -304,18 +313,36 @@ fn host_and_port(entry: &str, bare_v6: bool) -> Option<(&str, Option<u16>)> {
 
 /// The port `text` names in its plain form: decimal digits of 1 to 65535,
 /// with no sign and no leading zero.
-fn plain_port(text: &str) -> Option<u16> {
+pub(super) fn plain_port(text: &str) -> Option<u16> {
     if text.starts_with('0') || !text.bytes().all(|b| b.is_ascii_digit()) {
         return None;
     }
     text.parse().ok()
 }
 
-/// Whether `host` is this machine: `localhost`, or a loopback or
-/// unspecified address in any of its forms.
-fn is_this_machine(host: &Host<String>) -> bool {
+/// The names other than `localhost` that systems and container runtimes
+/// give this machine.
+const THIS_MACHINE_NAMES: [&str; 7] = [
+    "ip6-localhost",
+    "ip6-loopback",
+    "localhost.localdomain",
+    "host.docker.internal",
+    "host.containers.internal",
+    "gateway.docker.internal",
+    "kubernetes.docker.internal",
+];
+
+/// Whether `host` is this machine: `localhost`, a name of
+/// [`THIS_MACHINE_NAMES`], or a loopback or unspecified address in any of
+/// its forms.
+pub(super) fn is_this_machine(host: &Host<String>) -> bool {
     match host {
-        Host::Domain(name) => name == "localhost" || name.ends_with(".localhost"),
+        Host::Domain(name) => {
+            let name = name.strip_suffix('.').unwrap_or(name);
+            name == "localhost"
+                || name.ends_with(".localhost")
+                || THIS_MACHINE_NAMES.contains(&name)
+        }
         Host::Ipv4(_) | Host::Ipv6(_) => address_of(host).is_some_and(|address| {
             super::http::forms_of(address)
                 .into_iter()

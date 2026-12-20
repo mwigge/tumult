@@ -179,6 +179,12 @@ impl HostPattern {
             None => (false, host),
         };
         let host = Host::parse(host).map_err(|_| invalid())?;
+        if port.is_none() && !wildcard && super::targets::is_this_machine(&host) {
+            return Err(format!(
+                "the http_hosts entry `{entry}` names every port of this machine: give the one \
+                 port a step calls, such as localhost:8080"
+            ));
+        }
         let two_labels =
             matches!(&host, Host::Domain(name) if name.contains('.') && !name.ends_with('.'));
         if wildcard && !two_labels {
@@ -231,22 +237,43 @@ enum Listing {
     Exact,
 }
 
-/// The host and the port of an entry. A port that is there must be a
-/// number; an IPv6 address needs its brackets.
+/// The host and the port of an entry. A port that is there is in its
+/// plain form, 1 to 65535 with no sign and no leading zero; an IPv6
+/// address needs its brackets.
 pub(super) fn split_port(entry: &str) -> Option<(&str, Option<u16>)> {
     if entry.starts_with('[') {
         let end = entry.find(']')?;
         let (host, rest) = entry.split_at(end + 1);
         return match rest.strip_prefix(':') {
-            Some(port) => Some((host, Some(port.parse().ok()?))),
+            Some(port) => Some((host, Some(super::targets::plain_port(port)?))),
             None if rest.is_empty() => Some((host, None)),
             None => None,
         };
     }
     match entry.rsplit_once(':') {
-        Some((host, port)) => Some((host, Some(port.parse().ok()?))),
+        Some((host, port)) => Some((host, Some(super::targets::plain_port(port)?))),
         None => Some((entry, None)),
     }
+}
+
+/// Whether the port written in the URL `text`, if any, is in its plain
+/// form. A URL parser takes `080` as port 80; the judge does not.
+fn has_a_plain_port(text: &str) -> bool {
+    let Some((_, rest)) = text.split_once("://") else {
+        return true;
+    };
+    let authority = rest.split(['/', '?', '#', '\\']).next().unwrap_or_default();
+    let host_port = authority
+        .rsplit_once('@')
+        .map_or(authority, |(_, after)| after);
+    let port = if host_port.starts_with('[') {
+        host_port
+            .split_once(']')
+            .and_then(|(_, after)| after.strip_prefix(':'))
+    } else {
+        host_port.rsplit_once(':').map(|(_, port)| port)
+    };
+    port.is_none_or(|port| super::targets::plain_port(port).is_some())
 }
 
 /// `host` with an IPv4-mapped IPv6 address as its IPv4 address, so both
@@ -298,6 +325,9 @@ impl HttpRules {
     ///
     /// Returns the rule that refuses the request.
     pub fn judge_url(&self, text: &str, carries: bool) -> Result<Url, HttpRule> {
+        if !has_a_plain_port(text) {
+            return Err(HttpRule::UrlNotValid);
+        }
         let url = Url::parse(text).map_err(|_| HttpRule::UrlNotValid)?;
         self.judge_parsed(&url, carries)?;
         Ok(url)

@@ -176,10 +176,16 @@ declared name in another case, is refused before the run.
 | `fd00::7:9092`, `demo:+80`, `demo:080` | No | A port is 1 to 65535, with no sign and no leading zero |
 | `10.0.0.0/8`, `fd00:ab::/32` | Yes | The shortest range is `/8` (IPv6: `/32`), so `fd00::/8` is listed as its `/32` parts |
 | `0.0.0.0/0`, `fd00::/16` | No | Too wide; refused with the line of the entry |
-| `127.0.0.0/8` | Warned | A range never holds a loopback, link-local, metadata or unspecified address |
+| `127.0.0.0/8`, `::1/128` | Warned | A range never holds a loopback, link-local, metadata or unspecified address |
 | `localhost:5432`, `[::1]:6379` | Yes | An entry of this machine names one port |
-| `localhost`, `127.0.0.1` | No | Without a port it would open every local service |
+| `localhost`, `127.0.0.1`, `host.docker.internal` | No | Without a port it would open every local service; this holds in `http_hosts` too |
 | `demo-*` | Containers | A `prefix*` entry holds container names only |
+
+These names mean this machine as `localhost` does, and need a port too:
+`ip6-localhost`, `ip6-loopback`, `localhost.localdomain`,
+`host.docker.internal`, `host.containers.internal`,
+`gateway.docker.internal` and `kubernetes.docker.internal`. A port in an
+entry or a URL is 1 to 65535, with no sign and no leading zero.
 
 The script gets each host in the plain form the judge read: a name in
 lower case, `::ffff:10.0.0.7` as `10.0.0.7`. Tumult does not resolve

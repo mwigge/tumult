@@ -1311,3 +1311,52 @@ fn a_target_value_reaches_the_script_in_the_plain_form_the_judge_read() {
         assert_eq!(plain_target(kind, value), None, "{value}");
     }
 }
+
+#[test]
+fn each_name_of_this_machine_names_one_port() {
+    for name in [
+        "ip6-localhost",
+        "ip6-loopback",
+        "localhost.localdomain",
+        "host.docker.internal",
+        "host.containers.internal",
+        "gateway.docker.internal",
+        "kubernetes.docker.internal",
+    ] {
+        assert!(TargetPattern::parse(name).is_err(), "{name}");
+        let with_port = format!("{name}:5432");
+        assert!(TargetPattern::parse(&with_port).is_ok(), "{with_port}");
+    }
+}
+
+#[test]
+fn an_ipv6_loopback_or_a_mapped_loopback_range_clears_nothing_on_a_service() {
+    for entry in ["::1/128", "::/128", "::/127", "::/120", "::7f00:0/104"] {
+        assert!(
+            TargetPattern::parse(entry)
+                .unwrap()
+                .clears_nothing_on_a_service(),
+            "{entry}"
+        );
+    }
+    // A mapped range is the IPv4 range it maps, or refused.
+    for entry in [
+        "::ffff:127.0.0.0/104",
+        "::ffff:7f00:0/104",
+        "::ffff:0.0.0.0/104",
+        "::ffff:169.254.0.0/112",
+    ] {
+        assert!(
+            TargetPattern::parse(entry)
+                .map_or(true, |pattern| pattern.clears_nothing_on_a_service()),
+            "{entry}"
+        );
+    }
+    for entry in ["::/32", "::/96", "::a00:0/104", "::ffff:10.0.0.0/104"] {
+        assert!(
+            TargetPattern::parse(entry)
+                .map_or(true, |pattern| !pattern.clears_nothing_on_a_service()),
+            "{entry}"
+        );
+    }
+}
