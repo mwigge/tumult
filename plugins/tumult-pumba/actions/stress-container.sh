@@ -20,6 +20,7 @@
 set -eu
 
 . "$(dirname "$0")/../../lib/validate.sh"
+. "$(dirname "$0")/../../lib/json.sh"
 
 CONTAINER="${TUMULT_CONTAINER:?error: TUMULT_CONTAINER is required}"
 DURATION="${TUMULT_DURATION:-30s}"
@@ -60,5 +61,5 @@ else
 fi
 
 cat <<EOF
-{"chaos.tool":"pumba","chaos.type":"stress","chaos.action":"${STRESS_TYPE}","chaos.container":"${CONTAINER}","chaos.duration":"${DURATION}","stress.cpu_workers":${CPU_WORKERS},"stress.mem_workers":${MEM_WORKERS},"stress.io_workers":${IO_WORKERS},"traceparent":"${TRACEPARENT:-}"}
+{"chaos.tool":"pumba","chaos.type":"stress","chaos.action":$(json_text "${STRESS_TYPE}"),"chaos.container":$(json_text "${CONTAINER}"),"chaos.duration":$(json_text "${DURATION}"),"stress.cpu_workers":${CPU_WORKERS},"stress.mem_workers":${MEM_WORKERS},"stress.io_workers":${IO_WORKERS},"traceparent":$(json_text "${TRACEPARENT:-}")}
 EOF

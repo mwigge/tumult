@@ -10,11 +10,12 @@
 # needs no cleanup: it exits with the command it wrapped, leaving no host state.
 # Always exits 0.
 #
-# Environment variables:
-#   TUMULT_TW_STATE_DIR - state/marker dir to remove (default: /tmp/tumult-timewarp)
+# It takes no argument.
 set -eu
 
-STATE_DIR="${TUMULT_TW_STATE_DIR:-/tmp/tumult-timewarp}"
+# The files of the clock actions live in the folder that Tumult gives
+# each run, under a fixed name.
+STATE_DIR="${TUMULT_RUN_DIR:?Tumult gives each run a folder in TUMULT_RUN_DIR}/timewarp"
 
 if [ -d "${STATE_DIR}" ]; then
     rm -f "${STATE_DIR}/timewarp.key" "${STATE_DIR}/timewarp.crt" \

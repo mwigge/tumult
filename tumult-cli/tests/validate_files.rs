@@ -21,6 +21,9 @@ actions[1]:
   - name: {action}
     script: actions/{action}.sh
     description: change the target
+    arguments[1]:
+      - name: node
+        type: text
 
 probes[1]:
   - name: {probe}

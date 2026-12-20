@@ -2,10 +2,12 @@
 # Capture k6 end-of-test summary metrics as JSON
 #
 # Environment variables:
-#   TUMULT_K6_RESULTS - Path to k6 JSON output (default: /tmp/tumult-k6-results.json)
+#   TUMULT_K6_RESULTS - Path to k6 JSON output (default: k6-results.json in
+#                       the folder of the run)
 set -eu
 
-RESULTS="${TUMULT_K6_RESULTS:-/tmp/tumult-k6-results.json}"
+RUN_DIR="${TUMULT_RUN_DIR:?Tumult gives each run a folder in TUMULT_RUN_DIR}"
+RESULTS="${TUMULT_K6_RESULTS:-${RUN_DIR}/k6-results.json}"
 
 if [ ! -f "${RESULTS}" ]; then
     echo '{"error": "k6 results file not found"}'

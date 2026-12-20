@@ -88,6 +88,19 @@ pub(crate) enum ToolsAction {
         #[arg(long)]
         policy: Option<PathBuf>,
     },
+    /// List a folder of load scripts in the tool policy
+    ///
+    /// Adds the folder to `load_scripts`. A run on a service starts a load
+    /// script only from a folder of that list, or a bundled one. Run it as
+    /// the admin who owns the policy file.
+    AllowLoadFolder {
+        /// The folder of the load scripts
+        folder: PathBuf,
+        /// The policy file to write; by default the one the CLI reads, else
+        /// ~/.tumult/tools.toon
+        #[arg(long)]
+        policy: Option<PathBuf>,
+    },
     /// Let the runs of a service read the secret files in one folder
     ///
     /// Writes the folder under `secret_sources`. A run of the daemon or of

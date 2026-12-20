@@ -13,7 +13,7 @@ case "${OS}" in
         iowait_delta=$((iowait2 - iowait1))
         total=$((user2 + nice2 + system2 + idle2 + iowait2 - user1 - nice1 - system1 - idle1 - iowait1))
         if [ "${total}" -gt 0 ]; then
-            awk "BEGIN { printf \"%.1f\", ${iowait_delta} / ${total} * 100 }"
+            awk -v iowait="${iowait_delta}" -v total="${total}" 'BEGIN { printf "%.1f", iowait / total * 100 }'
         else
             echo "0.0"
         fi

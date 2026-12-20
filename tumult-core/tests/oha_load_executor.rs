@@ -792,7 +792,7 @@ fn an_oha_run_with_an_unknown_threshold_name_deviates() {
             &experiment,
             &executor,
             &Arc::new(ControlRegistry::new()),
-            &RunConfig::default(),
+            &RunConfig::without_policy_file(),
         )
         .expect("the run ends")
     };

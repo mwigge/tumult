@@ -4,8 +4,8 @@ use std::path::PathBuf;
 
 use crate::types::{LoadTool, Provider};
 
-use super::file::{expiry_date, remote_call, AllowedStep};
-use super::ToolPolicy;
+use super::file::{expiry_date, remote_call, tool_call, AllowedStep};
+use super::{Seat, ToolPolicy};
 
 /// The native plugin whose one function runs a command on a remote host.
 pub(super) const SSH_PLUGIN: &str = "tumult-ssh";
@@ -13,6 +13,11 @@ pub(super) const SSH_PLUGIN: &str = "tumult-ssh";
 /// The function of [`SSH_PLUGIN`] that runs the command. Any other name is
 /// not a function of the plugin, and the step fails without a connection.
 pub(super) const SSH_FUNCTION: &str = "execute";
+
+/// The function of [`SSH_PLUGIN`] that runs an action or a probe of a
+/// bundled script plugin on the remote host. The judge takes the tool as
+/// a bundled script, so the command needs no entry; the host does.
+pub(super) const RUN_TOOL: &str = "run_tool";
 
 /// The variables a control gets from Tumult at each event. They name the
 /// event, so an entry does not hold them.
@@ -62,6 +67,9 @@ pub enum Rule {
     PluginNotProvided,
     /// An SSH command that no `allow_remote` entry names exactly.
     RemoteNotListed,
+    /// An SSH step of a service whose host, user and port no
+    /// `allow_remote` entry names.
+    RemoteHostNotListed,
     /// An image that is not a default of Tumult and not in `images`.
     ImageNotListed,
     /// A load tool that Tumult does not provide.
@@ -80,6 +88,21 @@ pub enum Rule {
     /// A native step whose function or argument name holds a placeholder.
     NativeNameFilled,
 }
+
+/// The bundled plugin whose `k6-start` step can export to an OTLP endpoint.
+const LOAD_PLUGIN: &str = "tumult-loadtest";
+
+/// The argument of that step that names the OTLP endpoint.
+const OTEL_ENDPOINT: &str = "otel_endpoint";
+
+/// The argument of that step that names the output of k6.
+const K6_OUT: &str = "k6_out";
+
+/// The output of k6 that sends to an address: `influxdb=<url>`.
+const INFLUXDB: &str = "influxdb";
+
+/// Where k6 sends the `influxdb` output that names no address.
+const INFLUXDB_DEFAULT: &str = "http://localhost:8086";
 
 impl std::fmt::Display for Rule {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -100,6 +123,11 @@ impl std::fmt::Display for Rule {
             Self::RemoteNotListed => f.write_str(
                 "an SSH command runs only under an exact allow_remote entry of the tool policy, \
                  with its user, its port, its key file and its host key policy",
+            ),
+            Self::RemoteHostNotListed => f.write_str(
+                "on a service, an SSH step runs only under an allow_remote entry of the tool \
+                 policy that names its host, its user and its port. An admin adds one with: \
+                 tumult tools allow-step <experiment file> <activity name>",
             ),
             Self::ImageNotListed => f.write_str(
                 "an image runs only if it is a default of Tumult or under images in the tool \
@@ -225,11 +253,23 @@ impl ToolPolicy {
                 ..
             } => self.judge_process(path, arguments, env, today),
             Provider::Script {
-                plugin, function, ..
+                plugin,
+                function,
+                arguments,
+                ..
             } => {
-                let folder = self.judge_source(facts.plugin_source(plugin));
+                let source = facts.plugin_source(plugin);
+                let endpoint = if source == Some(PluginSource::Bundled) && plugin == LOAD_PLUGIN {
+                    first_refusal(
+                        self.judge_otel_endpoint(arguments),
+                        self.judge_k6_output(arguments),
+                    )
+                } else {
+                    Verdict::PROVIDED
+                };
+                let folder = self.judge_source(source);
                 let images = self.judge_images(&facts.images(plugin, function));
-                first_refusal(folder, images)
+                first_refusal(first_refusal(folder, endpoint), images)
             }
             Provider::Native {
                 plugin,
@@ -239,12 +279,11 @@ impl ToolPolicy {
                 if names_a_placeholder(function, arguments) {
                     return Verdict::refused(Rule::NativeNameFilled);
                 }
-                let remote = if plugin == SSH_PLUGIN && function == SSH_FUNCTION {
-                    self.judge_remote(arguments)
-                } else if plugin == super::HTTP_PLUGIN {
-                    self.judge_http(arguments)
-                } else {
-                    Verdict::PROVIDED
+                let remote = match (plugin.as_str(), function.as_str()) {
+                    (SSH_PLUGIN, SSH_FUNCTION) => self.judge_remote(arguments),
+                    (SSH_PLUGIN, RUN_TOOL) => self.judge_remote_tool(arguments, facts),
+                    (plugin, _) if plugin == super::HTTP_PLUGIN => self.judge_http(arguments),
+                    _ => Verdict::PROVIDED,
                 };
                 let images = self.judge_images(&facts.images(plugin, function));
                 first_refusal(remote, images)
@@ -320,6 +359,94 @@ impl ToolPolicy {
         {
             Some(entry) => Verdict::admin("allow_remote", entry.added_by.as_ref()),
             None => Verdict::refused(Rule::RemoteNotListed),
+        }
+    }
+
+    /// A `run_tool` step: the tool is a bundled script plugin, which needs
+    /// no entry for its command. The host rules still hold: on a service,
+    /// and on the CLI for a key file of the step or a check of the host
+    /// key other than the known hosts, it needs an `allow_remote` entry
+    /// that names the host, the user, the port, the key file and that
+    /// check, whatever its command. A service has the SSH identity and the
+    /// known hosts of its own user, which the caller does not own.
+    fn judge_remote_tool(
+        &self,
+        arguments: &std::collections::HashMap<String, serde_json::Value>,
+        facts: &dyn StepFacts,
+    ) -> Verdict {
+        let tool = arguments.get("plugin").and_then(serde_json::Value::as_str);
+        let bundled =
+            tool.and_then(|tool| facts.plugin_source(tool)) == Some(PluginSource::Bundled);
+        if !bundled {
+            return Verdict::refused(Rule::PluginNotProvided);
+        }
+        let Some(call) = tool_call(arguments) else {
+            return Verdict::refused(Rule::RemoteNotListed);
+        };
+        if call.is_plain() && self.seat == Seat::Cli {
+            return Verdict::PROVIDED;
+        }
+        match self
+            .file
+            .allow_remote
+            .iter()
+            .find(|entry| entry.allows_the_host_of(&call))
+        {
+            Some(entry) => Verdict::admin("allow_remote", entry.added_by.as_ref()),
+            None if self.seat == Seat::Service => Verdict::refused(Rule::RemoteHostNotListed),
+            None => Verdict::refused(Rule::RemoteNotListed),
+        }
+    }
+
+    /// The verdict on the OTLP endpoint of a k6 load, the `otel_endpoint`
+    /// of the bundled load plugin: the host rules of an HTTP step. On a
+    /// service it is a listed host; on the CLI it is no metadata or
+    /// link-local address.
+    fn judge_otel_endpoint(
+        &self,
+        arguments: &std::collections::HashMap<String, serde_json::Value>,
+    ) -> Verdict {
+        let Some(endpoint) = arguments
+            .iter()
+            .find(|(name, _)| name.eq_ignore_ascii_case(OTEL_ENDPOINT))
+            .map(|(_, value)| value)
+        else {
+            return Verdict::PROVIDED;
+        };
+        let text = match endpoint {
+            serde_json::Value::String(text) if text.is_empty() => return Verdict::PROVIDED,
+            serde_json::Value::String(text) => text,
+            _ => return Verdict::refused(Rule::Http(super::HttpRule::UrlNotValid)),
+        };
+        match self.http_rules().judge_url(text, false) {
+            Ok(_) => Verdict::PROVIDED,
+            Err(rule) => Verdict::refused(Rule::Http(rule)),
+        }
+    }
+
+    /// The verdict on the output of a k6 load, the `k6_out` of the bundled
+    /// load plugin: an `influxdb` output, with its address or the local one
+    /// k6 takes without, follows the host rules of an HTTP step. Every
+    /// other output names no address: the plugin check allows only those.
+    fn judge_k6_output(
+        &self,
+        arguments: &std::collections::HashMap<String, serde_json::Value>,
+    ) -> Verdict {
+        let output = arguments
+            .iter()
+            .find(|(name, _)| name.eq_ignore_ascii_case(K6_OUT))
+            .and_then(|(_, value)| value.as_str());
+        let Some(rest) = output.and_then(|output| output.strip_prefix(INFLUXDB)) else {
+            return Verdict::PROVIDED;
+        };
+        let address = match rest.strip_prefix('=') {
+            Some(address) => address,
+            None if rest.is_empty() => INFLUXDB_DEFAULT,
+            None => return Verdict::PROVIDED,
+        };
+        match self.http_rules().judge_url(address, false) {
+            Ok(_) => Verdict::PROVIDED,
+            Err(rule) => Verdict::refused(Rule::Http(rule)),
         }
     }
 

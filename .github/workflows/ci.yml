@@ -392,6 +392,11 @@ jobs:
       # in ALLOWED inside the script.
       - run: python3 scripts/test-check-sql-quoting.py
       - run: python3 scripts/check-sql-quoting.py
+      # A value of a step reaches a bundled plugin script as a TUMULT_*
+      # variable, and no script runs it as code or changes the host beyond
+      # its fault (the rules are in the script).
+      - run: python3 scripts/test-check-plugin-scripts.py
+      - run: python3 scripts/check-plugin-scripts.py
       # The lake column reference (docs/reference/lake/) lists every table,
       # view and column of the kept catalog of a fresh lake, with its type.
       - run: python3 scripts/test-check-lake-docs.py

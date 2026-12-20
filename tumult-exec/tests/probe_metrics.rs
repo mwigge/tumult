@@ -77,7 +77,7 @@ fn run(probe: Activity) -> (ExperimentStatus, [f64; 3]) {
         &experiment,
         &executor,
         &Arc::new(ControlRegistry::new()),
-        &RunConfig::default(),
+        &RunConfig::without_policy_file(),
         &sampling,
     )
     .expect("run");

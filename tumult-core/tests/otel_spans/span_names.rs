@@ -34,7 +34,13 @@ fn runner_emits_resilience_action_span_name() {
 
     let executor: Arc<dyn ActivityExecutor> = Arc::new(MockExecutor);
     let controls = Arc::new(ControlRegistry::new());
-    run_experiment(&exp, &executor, &controls, &RunConfig::default()).unwrap();
+    run_experiment(
+        &exp,
+        &executor,
+        &controls,
+        &RunConfig::without_policy_file(),
+    )
+    .unwrap();
 
     let names = span_names(&exporter);
     assert!(
@@ -72,7 +78,13 @@ fn runner_emits_resilience_probe_span_name() {
 
     let executor: Arc<dyn ActivityExecutor> = Arc::new(MockExecutor);
     let controls = Arc::new(ControlRegistry::new());
-    run_experiment(&exp, &executor, &controls, &RunConfig::default()).unwrap();
+    run_experiment(
+        &exp,
+        &executor,
+        &controls,
+        &RunConfig::without_policy_file(),
+    )
+    .unwrap();
 
     let names = span_names(&exporter);
     assert!(
@@ -90,7 +102,13 @@ fn runner_emits_resilience_experiment_root_span() {
     let exp = simple_experiment();
     let executor: Arc<dyn ActivityExecutor> = Arc::new(MockExecutor);
     let controls = Arc::new(ControlRegistry::new());
-    run_experiment(&exp, &executor, &controls, &RunConfig::default()).unwrap();
+    run_experiment(
+        &exp,
+        &executor,
+        &controls,
+        &RunConfig::without_policy_file(),
+    )
+    .unwrap();
 
     let names = span_names(&exporter);
     assert!(
@@ -108,7 +126,13 @@ fn runner_emits_resilience_hypothesis_spans() {
     let exp = simple_experiment();
     let executor: Arc<dyn ActivityExecutor> = Arc::new(MockExecutor);
     let controls = Arc::new(ControlRegistry::new());
-    run_experiment(&exp, &executor, &controls, &RunConfig::default()).unwrap();
+    run_experiment(
+        &exp,
+        &executor,
+        &controls,
+        &RunConfig::without_policy_file(),
+    )
+    .unwrap();
 
     let names = span_names(&exporter);
     assert!(
@@ -145,7 +169,7 @@ fn runner_emits_resilience_rollback_span() {
         parent_context: None,
         load_executor: None,
         slos: Vec::new(),
-        ..Default::default()
+        ..RunConfig::without_policy_file()
     };
     run_experiment(&exp, &executor, &controls, &config).unwrap();
 
@@ -194,7 +218,13 @@ fn runner_emits_test_kind_and_target_on_root_span() {
     });
     let executor: Arc<dyn ActivityExecutor> = Arc::new(MockExecutor);
     let controls = Arc::new(ControlRegistry::new());
-    run_experiment(&exp, &executor, &controls, &RunConfig::default()).unwrap();
+    run_experiment(
+        &exp,
+        &executor,
+        &controls,
+        &RunConfig::without_policy_file(),
+    )
+    .unwrap();
 
     let root = root_span_for(&exporter, "payments-api");
     let attr = |key: &str| -> Option<String> {
@@ -253,7 +283,7 @@ fn runner_emits_the_target_version_and_its_source_on_the_root_span() {
     let controls = Arc::new(ControlRegistry::new());
     let config = RunConfig {
         version_resolver: Some(Arc::new(Seen)),
-        ..RunConfig::default()
+        ..RunConfig::without_policy_file()
     };
     let version_on_root = |exp: &Experiment| -> (Option<String>, Option<String>) {
         exporter.reset();
@@ -333,7 +363,13 @@ fn the_span_of_a_step_says_what_it_did_and_which_plugin_served_it() {
     };
     let executor: Arc<dyn ActivityExecutor> = Arc::new(MockExecutor);
     let controls = Arc::new(ControlRegistry::new());
-    run_experiment(&exp, &executor, &controls, &RunConfig::default()).unwrap();
+    run_experiment(
+        &exp,
+        &executor,
+        &controls,
+        &RunConfig::without_policy_file(),
+    )
+    .unwrap();
 
     let action = step_span(&exporter, "cut-the-ledger-link");
     assert_eq!(action.name, "resilience.action");

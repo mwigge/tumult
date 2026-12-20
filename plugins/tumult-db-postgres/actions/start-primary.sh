@@ -11,6 +11,7 @@ set -eu
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 . "${SCRIPT_DIR}/../../lib/validate.sh"
+. "${SCRIPT_DIR}/../../lib/json.sh"
 . "${SCRIPT_DIR}/../lib/postgres.sh"
 
 CONTAINER="${TUMULT_CONTAINER_ID:?TUMULT_CONTAINER_ID is required}"
@@ -20,9 +21,9 @@ validate_enum "TUMULT_RUNTIME" "${RUNTIME}" "docker podman"
 
 # Container names/IDs: letters, digits, '_', '.', '-' (docker naming rules).
 case "${CONTAINER}" in
-    ''|*[!a-zA-Z0-9_.-]*)
+    ''|-*|*[!a-zA-Z0-9_.-]*)
         echo "error: TUMULT_CONTAINER_ID contains invalid characters: '${CONTAINER}'" >&2
-        echo "  allowed: letters, digits, '_', '.', '-'" >&2
+        echo "  allowed: letters, digits, '_', '.', '-' ('-' not first)" >&2
         exit 1
         ;;
 esac
@@ -31,4 +32,4 @@ need_tool "${RUNTIME}"
 
 "${RUNTIME}" start "${CONTAINER}" >/dev/null
 
-printf '{"container":"%s","started_at":%s}\n' "${CONTAINER}" "$(epoch_now)"
+printf '{"container":%s,"started_at":%s}\n' "$(json_text "${CONTAINER}")" "$(epoch_now)"

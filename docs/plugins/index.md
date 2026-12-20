@@ -53,7 +53,11 @@ method[1]:
 
 Each argument reaches the script as an environment variable:
 `container_id` becomes `TUMULT_CONTAINER_ID`. Numbers and `true` or
-`false` arrive as text. `timeout_s` ends a script that runs too long. A
+`false` arrive as text. Each count, time, size and rate of a bundled
+plugin has a lowest and a highest value, and a percentage runs from 0 to
+100. A value outside them is refused before the run. `timeout_s` ends a
+script that runs too long: 300 seconds when the step gives none, and at
+most 3600 seconds. A
 native step names `plugin`, `function` and `arguments` the same way, with
 `type: native`; its arguments stay JSON values.
 
@@ -77,17 +81,14 @@ server.
 
 | Variable | What it names | Default |
 |---|---|---|
-| `TUMULT_K6_BINARY` | The k6 of [tumult-loadtest](tumult-loadtest.md) and of the `load` section | `k6` |
-| `TUMULT_KAFKA_DIR` | The folder of the tools of [tumult-kafka](tumult-kafka.md) | `/opt/kafka` |
-| `TUMULT_FAKETIME_CMD` | The command that `skew-clock` of [tumult-timewarp](tumult-timewarp.md) runs | `date -u +%s` |
-| `TUMULT_TARGET_CMD` | The command that `clock-offset` of tumult-timewarp runs in its target | `date -u +%s` |
+| `TUMULT_K6_BINARY` | The k6 of the `load` section | `k6` |
 | `TUMULT_PUMBA_IMAGE`, `TUMULT_STRESS_IMAGE` | The images of [tumult-pumba](tumult-pumba.md#images) | Pinned by digest |
 | `TUMULT_K8S_NETEM_IMAGE`, `TUMULT_K8S_STRESS_IMAGE` | The images of [tumult-kubernetes](tumult-kubernetes.md#images) | See there |
 
 A step that gives one of them as an argument is refused before the run:
 
 ```text
-invalid argument `k6_binary`: only the operator names what this plugin starts. Remove it from the experiment, and set TUMULT_K6_BINARY in the environment of Tumult
+invalid argument `pumba_image`: only the operator names what this plugin starts. Remove it from the experiment, and set TUMULT_PUMBA_IMAGE in the environment of Tumult
 ```
 
 ## Files of a step
@@ -99,13 +100,15 @@ another one in `TUMULT_FILES_DIR`.
 | Plugin | Arguments |
 |---|---|
 | `tumult-db-postgres` | `backup_path`, `ledger_path` |
-| `tumult-loadtest` | `k6_pidfile`, `k6_out`, `k6_results` |
-| `tumult-timewarp` | `tw_state_dir` |
+| `tumult-loadtest` | `k6_out`, `k6_results` |
 
 A plain name such as `orders.dump` starts in that folder. A full path must
 lead into it. Any other path is refused before the run, also when a link
 leads outside. In a container, name a folder on a volume when a file must
 outlive the container.
+
+On a service, all runs share this folder for now, whatever the environment
+of the run.
 
 ## Where Tumult finds script plugins
 
@@ -139,6 +142,9 @@ Some rules for a folder of your own:
   the tool policy runs and a warning names the other.
 - The daemon and MCP name a plugin of your own by its name and digest to
   their callers. The folder is in the log of the service only.
+- A plugin that lists an interpreter, such as `sh` or `python3`, in its
+  `programs` can run any code with it. Allow it only when you trust it in
+  full.
 
 Native plugins are always there. `tumult discover` lists both kinds:
 

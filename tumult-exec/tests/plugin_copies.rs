@@ -22,7 +22,8 @@ fn write_plugin(folder: &Path, word: &str) {
             "plugin.toon",
             "name: admin-plugin\nversion: 0.1.0\ndescription: A plugin of the admin\n\
              actions[1]:\n  - name: say\n    script: actions/say.sh\n    \
-             description: Print a word\nprobes[0]:\n"
+             description: Print a word\n    programs[4]: cat,dirname,ln,touch\n    arguments[1]:\n      \
+             - name: marker\n        type: text\nprobes[0]:\n"
                 .to_string(),
         ),
         (
@@ -383,7 +384,7 @@ fn the_private_folder_is_gone_after_a_run_a_failed_run_and_a_refused_run() {
             &plan(steps),
             &executor,
             &Arc::new(ControlRegistry::new()),
-            &RunConfig::default(),
+            &RunConfig::without_policy_file(),
         );
         drop(executor);
 
@@ -527,7 +528,7 @@ fn a_copy_broken_during_a_run_is_named_without_its_path_in_the_journal() {
         &plan(vec![say("admin-plugin", None), say("admin-plugin", None)]),
         &executor,
         &Arc::new(ControlRegistry::new()),
-        &RunConfig::default(),
+        &RunConfig::without_policy_file(),
     )
     .expect("the run ends");
     drop(executor);

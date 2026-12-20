@@ -19,6 +19,13 @@ opentelemetry = { workspace = true }
 tracing = { workspace = true }
 libc = { workspace = true }
 sha2 = { workspace = true }
+# The patterns that a manifest gives its arguments.
+regex-lite = { workspace = true }
+
+[features]
+# Only for the tests of the workspace: TUMULT_TEST_SYSTEM_PATH replaces the
+# system path that the programs of a script are looked up on.
+test-programs = []
 
 [build-dependencies]
 # The build takes the digest of each bundled plugin tree.

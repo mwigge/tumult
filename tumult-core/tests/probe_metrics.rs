@@ -156,7 +156,7 @@ fn journal_of(experiment: &Experiment, target: Target) -> (Journal, Counted) {
         experiment,
         &executor,
         &Arc::new(ControlRegistry::new()),
-        &RunConfig::default(),
+        &RunConfig::without_policy_file(),
         &sampling,
     )
     .expect("run");

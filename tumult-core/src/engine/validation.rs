@@ -234,13 +234,23 @@ fn validate_step_seconds(owner: &str, activity: &Activity) -> Result<(), EngineE
     validate_seconds(owner, "pause_after_s", activity.pause_after_s)
 }
 
-/// The timeout of a process or a script provider. A native provider has none.
+/// The timeout of a process or a script provider. A native provider has
+/// none. A script step runs at most [`crate::types::MAX_SCRIPT_TIMEOUT_S`].
 fn validate_timeout(owner: &str, provider: &Provider) -> Result<(), EngineError> {
     let (Provider::Process { timeout_s, .. } | Provider::Script { timeout_s, .. }) = provider
     else {
         return Ok(());
     };
-    validate_seconds(owner, "timeout_s", *timeout_s)
+    validate_seconds(owner, "timeout_s", *timeout_s)?;
+    let too_long = timeout_s.filter(|seconds| *seconds > crate::types::MAX_SCRIPT_TIMEOUT_S);
+    match (provider, too_long) {
+        (Provider::Script { .. }, Some(value)) => Err(EngineError::ScriptTimeoutTooLong {
+            owner: owner.to_string(),
+            max: crate::types::MAX_SCRIPT_TIMEOUT_S,
+            value,
+        }),
+        _ => Ok(()),
+    }
 }
 
 /// A number of seconds the runner waits on must be one a `Duration` can

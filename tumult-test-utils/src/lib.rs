@@ -23,6 +23,7 @@
 
 #[cfg(feature = "builders")]
 mod builders;
+mod door;
 mod env;
 #[cfg(unix)]
 mod exec;
@@ -42,6 +43,7 @@ mod tool_policy;
 
 #[cfg(feature = "builders")]
 pub use builders::{action, background_action, minimal_experiment};
+pub use door::Door;
 pub use env::EnvGuard;
 #[cfg(unix)]
 pub use exec::{fake_bin, write_executable};
@@ -59,5 +61,6 @@ pub use tls::{TestCa, TestCaFiles};
 pub use tool_policy::{
     allow_plugin_folders, allow_steps_in_folder, allow_steps_named_by, plugin_folders_in,
     providers_of, tool_policy_allowing, tool_policy_allowing_plugins, tool_policy_expiring,
-    tool_policy_for, tool_policy_for_folder, tool_policy_listing, write_tool_policy,
+    tool_policy_for, tool_policy_for_folder, tool_policy_listing, write_remote_policy,
+    write_tool_policy, UNLISTED,
 };

@@ -42,7 +42,8 @@ tokio = { workspace = true, features = ["test-util"] }
 http-body = "1"
 tempfile.workspace = true
 # Finds the shipped plugin scripts, to check what the catalog names.
-tumult-plugin = { path = "../tumult-plugin" }
+# The tests find their stand-in programs, never a real program of the machine.
+tumult-plugin = { path = "../tumult-plugin", features = ["test-programs"] }
 async-trait.workspace = true
 opentelemetry_sdk = { workspace = true, features = ["testing"] }
 # Captures what a request logs (`logging::testing`).

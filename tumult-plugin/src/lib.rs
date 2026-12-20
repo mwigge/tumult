@@ -35,11 +35,14 @@
 pub mod arguments;
 mod bundled;
 pub mod catalog;
+pub mod declared;
 pub mod discovery;
 pub mod executor;
 pub mod manifest;
 pub mod native;
+pub mod programs;
 pub mod registry;
+pub mod remote;
 // Script execution telemetry is emitted only by the POSIX executor path.
 #[cfg(not(windows))]
 pub(crate) mod telemetry;
@@ -94,11 +97,15 @@ mod tests {
                 name: "cpu-stress".into(),
                 script: PathBuf::from("actions/cpu-stress.sh"),
                 description: "Stress CPU cores".into(),
+                arguments: Vec::new(),
+                programs: Vec::new(),
             }],
             probes: vec![manifest::ScriptProbe {
                 name: "cpu-utilization".into(),
                 script: PathBuf::from("probes/cpu-util.sh"),
                 description: "Current CPU usage".into(),
+                arguments: Vec::new(),
+                programs: Vec::new(),
             }],
         };
         let encoded = toon_format::encode_default(&manifest).unwrap();

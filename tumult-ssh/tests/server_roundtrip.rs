@@ -649,3 +649,316 @@ async fn native_execute_maps_nonzero_exit_to_failed_error() {
         "stderr must be reported: {message}"
     );
 }
+
+// ── A bundled tool sent to `sh -s` ────────────────────────────
+
+/// A server whose `sh -s` runs what it reads in a local `sh` with only the
+/// stand-ins of `bin` on its path, and records what it read in `got`.
+#[derive(Clone)]
+struct ShellHandler {
+    bin: PathBuf,
+    got: PathBuf,
+    input: Vec<u8>,
+    command: String,
+}
+
+impl server::Handler for ShellHandler {
+    type Error = russh::Error;
+
+    fn auth_publickey(
+        &mut self,
+        _user: &str,
+        _key: server::VerifiedPublicKey<'_>,
+    ) -> impl Future<Output = Result<Auth, Self::Error>> + Send {
+        ready(Ok(Auth::Accept))
+    }
+
+    async fn channel_open_session(
+        &mut self,
+        _channel: Channel<Msg>,
+        reply: server::ChannelOpenHandle,
+        _session: &mut Session,
+    ) -> Result<(), Self::Error> {
+        reply.accept().await;
+        Ok(())
+    }
+
+    fn exec_request(
+        &mut self,
+        channel: ChannelId,
+        data: &[u8],
+        session: &mut Session,
+    ) -> impl Future<Output = Result<(), Self::Error>> + Send {
+        self.command = String::from_utf8_lossy(data).to_string();
+        ready(session.channel_success(channel))
+    }
+
+    fn data(
+        &mut self,
+        _channel: ChannelId,
+        data: &[u8],
+        _session: &mut Session,
+    ) -> impl Future<Output = Result<(), Self::Error>> + Send {
+        self.input.extend_from_slice(data);
+        ready(Ok(()))
+    }
+
+    fn channel_eof(
+        &mut self,
+        channel: ChannelId,
+        session: &mut Session,
+    ) -> impl Future<Output = Result<(), Self::Error>> + Send {
+        ready(self.run(channel, session))
+    }
+}
+
+impl ShellHandler {
+    fn run(&self, channel: ChannelId, session: &mut Session) -> Result<(), russh::Error> {
+        use std::io::Write as _;
+        std::fs::write(
+            &self.got,
+            format!("{}\n{}", self.command, String::from_utf8_lossy(&self.input)),
+        )
+        .expect("record the input");
+        if self.command != "sh -s" {
+            session.exit_status_request(channel, 127)?;
+            session.eof(channel)?;
+            return session.close(channel);
+        }
+        let mut child = std::process::Command::new("/bin/sh")
+            .arg("-s")
+            .env_clear()
+            .env("PATH", &self.bin)
+            .current_dir(&self.bin)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .expect("a local sh");
+        child
+            .stdin
+            .take()
+            .expect("stdin")
+            .write_all(&self.input)
+            .expect("write the program");
+        let output = child.wait_with_output().expect("sh output");
+        session.data(channel, output.stdout)?;
+        session.extended_data(channel, 1, output.stderr)?;
+        let code = output.status.code().map_or(137, i32::unsigned_abs);
+        session.exit_status_request(channel, code)?;
+        session.eof(channel)?;
+        session.close(channel)
+    }
+}
+
+/// Spawn a server with [`ShellHandler`] for `bin` and `got`; its port.
+async fn spawn_shell_server(bin: PathBuf, got: PathBuf) -> u16 {
+    let listener = TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind loopback");
+    let port = listener.local_addr().expect("local addr").port();
+    let host_key = russh::keys::decode_secret_key(HOST_KEY, None).expect("parse host key");
+    let config = Arc::new(server::Config {
+        auth_rejection_time: Duration::ZERO,
+        auth_rejection_time_initial: Some(Duration::ZERO),
+        keys: vec![host_key],
+        ..Default::default()
+    });
+    tokio::spawn(async move {
+        while let Ok((stream, _)) = listener.accept().await {
+            let handler = ShellHandler {
+                bin: bin.clone(),
+                got: got.clone(),
+                input: Vec::new(),
+                command: String::new(),
+            };
+            let config = Arc::clone(&config);
+            tokio::spawn(async move {
+                if let Ok(session) = server::run_stream(config, stream, handler).await {
+                    let _ = session.await;
+                }
+            });
+        }
+    });
+    port
+}
+
+/// A folder with the stand-in `pgrep`, which records its arguments in
+/// `calls` and says it found the process 4242.
+fn stand_ins(dir: &tempfile::TempDir) -> (PathBuf, PathBuf) {
+    use std::os::unix::fs::PermissionsExt as _;
+    let bin = dir.path().join("bin");
+    std::fs::create_dir(&bin).expect("bin");
+    let calls = dir.path().join("calls");
+    let pgrep = bin.join("pgrep");
+    std::fs::write(
+        &pgrep,
+        format!(
+            "#!/bin/sh\nprintf '%s\\n' \"$@\" >> '{}'\necho 4242\n",
+            calls.display()
+        ),
+    )
+    .expect("pgrep");
+    std::fs::set_permissions(&pgrep, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    (bin, calls)
+}
+
+fn tool_arguments(pairs: &[(&str, &str)]) -> std::collections::HashMap<String, String> {
+    pairs
+        .iter()
+        .map(|(name, value)| ((*name).to_string(), (*value).to_string()))
+        .collect()
+}
+
+#[tokio::test]
+async fn run_tool_sends_the_bundled_script_to_sh_and_each_value_as_text() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let (bin, calls) = stand_ins(&dir);
+    let got = dir.path().join("got");
+    let port = spawn_shell_server(bin, got.clone()).await;
+    let known_hosts = dir.path().join("known_hosts");
+    let config = config_for(port, write_client_key(&dir))
+        .host_key_policy(HostKeyPolicy::TrustOnFirstUse)
+        .known_hosts_path(known_hosts);
+
+    let output = tumult_ssh::run_bundled_tool(
+        config,
+        "tumult-process",
+        "process-exists",
+        &tool_arguments(&[("name", "web server")]),
+    )
+    .await
+    .expect("run_tool");
+
+    let sent = std::fs::read_to_string(&got).unwrap();
+    assert!(
+        sent.starts_with("sh -s\nTUMULT_NAME='web server'\n#!/bin/sh\n"),
+        "{sent}"
+    );
+    assert!(sent.contains("validate_process_name() {"), "{sent}");
+    assert_eq!(
+        std::fs::read_to_string(&calls).unwrap(),
+        "-x\n--\nweb server\n"
+    );
+    assert_eq!(output, "true");
+}
+
+#[tokio::test]
+async fn run_tool_refuses_before_it_connects() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let (bin, _calls) = stand_ins(&dir);
+    let got = dir.path().join("got");
+    let port = spawn_shell_server(bin, got.clone()).await;
+    let key = write_client_key(&dir);
+    let checked = |policy| {
+        config_for(port, key.clone())
+            .host_key_policy(policy)
+            .known_hosts_path(dir.path().join("known_hosts"))
+    };
+    let cases = [
+        (
+            checked(HostKeyPolicy::AcceptAny),
+            "tumult-process",
+            "process-exists",
+            vec![("name", "nginx")],
+            "always checks the host key",
+        ),
+        (
+            checked(HostKeyPolicy::TrustOnFirstUse),
+            "tumult-process",
+            "process-exists",
+            vec![("command", "id")],
+            "takes no such argument",
+        ),
+        (
+            checked(HostKeyPolicy::TrustOnFirstUse),
+            "tumult-process",
+            "process-exists",
+            vec![("name", "-9")],
+            "must match",
+        ),
+        (
+            checked(HostKeyPolicy::TrustOnFirstUse),
+            "tumult-ssh",
+            "execute",
+            vec![],
+            "is none",
+        ),
+        (
+            checked(HostKeyPolicy::TrustOnFirstUse),
+            "tumult-db-postgres",
+            "backup",
+            vec![("pg_database", "a"), ("backup_path", "a.dump")],
+            "this host only",
+        ),
+    ];
+    for (config, plugin, function, pairs, expected) in cases {
+        let refused =
+            tumult_ssh::run_bundled_tool(config, plugin, function, &tool_arguments(&pairs))
+                .await
+                .expect_err("refused");
+        assert!(
+            matches!(refused, NativeError::InvalidArgument { .. }),
+            "{refused:?}"
+        );
+        assert!(refused.to_string().contains(expected), "{refused}");
+    }
+    assert!(!got.exists(), "a refused tool reached the host");
+}
+
+#[tokio::test]
+async fn native_run_tool_checks_the_host_key_and_the_arguments_before_it_connects() {
+    let args = |extra: serde_json::Value| {
+        let mut args = NativeArgs::from([
+            ("host".into(), serde_json::json!("127.0.0.1")),
+            ("port".into(), serde_json::json!(1)),
+            ("user".into(), serde_json::json!("chaos")),
+            ("plugin".into(), serde_json::json!("tumult-process")),
+            ("function".into(), serde_json::json!("process-exists")),
+            ("arguments".into(), serde_json::json!({"name": "nginx"})),
+        ]);
+        let serde_json::Value::Object(extra) = extra else {
+            panic!("an object")
+        };
+        args.extend(extra);
+        args
+    };
+    let refused = |extra| async move {
+        SshExecutor
+            .execute("run_tool", &args(extra))
+            .await
+            .expect_err("refused")
+            .to_string()
+    };
+
+    assert!(
+        refused(serde_json::json!({"host_key_policy": "accept-any"}))
+            .await
+            .contains("always checks the host key")
+    );
+    assert!(
+        refused(serde_json::json!({"arguments": {"name": "nginx", "x": "1"}}))
+            .await
+            .contains("takes no such argument")
+    );
+    assert!(refused(serde_json::json!({"arguments": "name=nginx"}))
+        .await
+        .contains("a map of argument names"));
+    assert!(tumult_ssh::check_run_tool(&args(serde_json::json!({})), true).is_ok());
+    for refused in [
+        serde_json::json!({"host_key_policy": "accept-any"}),
+        serde_json::json!({"arguments": {"pid": "${PID}"}}),
+        serde_json::json!({"plugin": "tumult-ssh"}),
+        serde_json::json!({"function": "no-such"}),
+    ] {
+        assert!(
+            tumult_ssh::check_run_tool(&args(refused.clone()), true).is_err(),
+            "{refused}"
+        );
+    }
+    assert!(tumult_ssh::check_run_tool(
+        &args(serde_json::json!({"arguments": {"pid": "${PID}"}})),
+        false
+    )
+    .is_ok());
+}

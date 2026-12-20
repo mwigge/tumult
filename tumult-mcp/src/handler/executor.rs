@@ -75,6 +75,14 @@ impl ActivityExecutor for ProcessExecutor {
     > {
         self.inner.clear_plan(experiment)
     }
+
+    fn tool_policy(&self) -> std::sync::Arc<tumult_core::tool_policy::ToolPolicy> {
+        self.inner.tool_policy()
+    }
+
+    fn load_places(&self) -> tumult_core::tool_policy::LoadPlaces {
+        self.inner.load_places()
+    }
 }
 
 #[cfg(test)]
@@ -102,6 +110,18 @@ mod tests {
 
         let outcome = allowing(&activity, HashMap::new()).execute(&activity);
         assert!(outcome.error.as_ref().unwrap().contains("timed out"));
+    }
+
+    #[test]
+    fn the_run_finds_its_load_with_the_policy_and_the_places_of_the_inner_executor() {
+        let policy = std::sync::Arc::new(tumult_core::tool_policy::ToolPolicy::without_file());
+        let executor = ProcessExecutor::new(&Ok(policy.clone()), HashMap::new());
+
+        let places = executor.load_places();
+
+        assert_eq!(places.bundled.len(), 1, "{places:?}");
+        assert!(places.bundled[0].join("examples/http-api.js").is_file());
+        assert!(std::sync::Arc::ptr_eq(&executor.tool_policy(), &policy));
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

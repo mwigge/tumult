@@ -48,7 +48,7 @@ pub use native::registry as native_registry;
 /// Supports Process, Script, and Native (Rust) providers. Script plugins
 /// are those the tool policy lets a step run, read once per executor; each
 /// runs from the private copy of the run via
-/// `tumult_plugin::executor::execute_script_until`; native plugins dispatch
+/// `tumult_plugin::executor::execute_script_on`; native plugins dispatch
 /// through the `tumult_plugin::native::NativeExecutorRegistry` composition
 /// root in the native executor, via async execution on the Tokio runtime.
 ///
@@ -309,6 +309,7 @@ impl ProviderExecutor {
                     &script::OfTheRun {
                         copies: &self.copies,
                         base,
+                        policy: &self.policy,
                     },
                     plugins,
                     plugin,
@@ -467,6 +468,20 @@ impl ActivityExecutor for ProviderExecutor {
         self.dispatch_with(activity, None, Some(identity))
     }
 
+    fn tool_policy(&self) -> Arc<ToolPolicy> {
+        self.policy.clone()
+    }
+
+    /// The places of this process, and the bundled k6 scripts in the
+    /// private copy of the load plugin for this run.
+    fn load_places(&self) -> tumult_core::tool_policy::LoadPlaces {
+        let mut places = tumult_core::tool_policy::LoadPlaces::of_this_process();
+        if let Some(root) = script::bundled_load_root(self.plugins(), &self.copies) {
+            places.bundled.push(root);
+        }
+        places
+    }
+
     /// The verdict on the plan, then the private copy of each script
     /// plugin it uses, written before the first step from the bytes that
     /// were checked. The record names the policy file and each plugin.
@@ -489,6 +504,9 @@ impl ActivityExecutor for ProviderExecutor {
                 );
                 return Err(PlanRefusal::NotTaken(PRIVATE_COPY_FAILED.into()));
             }
+        }
+        if let Some(reason) = missing_programs_of(experiment, plugins) {
+            return Err(PlanRefusal::NotTaken(reason));
         }
         for step in &admin_steps {
             tracing::warn!(
@@ -530,6 +548,47 @@ pub const PRIVATE_COPY_FAILED: &str =
 
 /// Each script plugin of `plugins` that a step of `experiment` names, once,
 /// in the order of the plan.
+/// Why the run of `experiment` can not start: a program that one of its
+/// script steps declares is not on the system path. Names each plugin and
+/// the programs it lacks, before the first step.
+fn missing_programs_of(experiment: &Experiment, plugins: &DiscoveryReport) -> Option<String> {
+    let mut lacking: Vec<(String, Vec<String>)> = Vec::new();
+    for (_, provider) in Place::providers_of(experiment) {
+        let Provider::Script {
+            plugin, function, ..
+        } = provider
+        else {
+            continue;
+        };
+        let Some(declared) = plugins
+            .find(plugin)
+            .and_then(|found| found.manifest.function(function))
+        else {
+            continue;
+        };
+        let missing = tumult_plugin::programs::missing(declared.programs);
+        if missing.is_empty() {
+            continue;
+        }
+        let at = if let Some(at) = lacking.iter().position(|(name, _)| name == plugin) {
+            at
+        } else {
+            lacking.push((plugin.clone(), Vec::new()));
+            lacking.len() - 1
+        };
+        for program in missing {
+            if !lacking[at].1.contains(&program) {
+                lacking[at].1.push(program);
+            }
+        }
+    }
+    let reasons: Vec<String> = lacking
+        .iter()
+        .map(|(plugin, missing)| script::missing_programs(plugin, missing))
+        .collect();
+    (!reasons.is_empty()).then(|| reasons.join("; "))
+}
+
 fn plugins_used<'a>(
     experiment: &Experiment,
     plugins: &'a DiscoveryReport,

@@ -20,6 +20,7 @@
 set -eu
 
 . "$(dirname "$0")/../../lib/validate.sh"
+. "$(dirname "$0")/../../lib/json.sh"
 
 CONTAINER="${TUMULT_CONTAINER:?error: TUMULT_CONTAINER is required}"
 DELAY_MS="${TUMULT_DELAY_MS:-100}"
@@ -42,9 +43,9 @@ validate_integer "TUMULT_DURATION" "$DURATION"
 
 # Interface names: letters, digits, and _ . : - (eth0, ens1f0.50, br-9f2d1c).
 case "${INTERFACE}" in
-    ''|*[!a-zA-Z0-9_.:-]*)
+    ''|-*|*[!a-zA-Z0-9_.:-]*)
         echo "error: TUMULT_INTERFACE contains invalid characters: '${INTERFACE}'" >&2
-        echo "  allowed: letters, digits, '_', '.', ':', '-'" >&2
+        echo "  allowed: letters, digits, '_', '.', ':', '-' ('-' not first)" >&2
         exit 1
         ;;
 esac
@@ -96,8 +97,8 @@ fi
 # Structured JSON output for OTel enrichment + DuckDB analytics
 # Fields follow the resilience.* namespace convention
 TARGET_IP_JSON="null"
-[ -n "${TARGET_IP}" ] && TARGET_IP_JSON="\"${TARGET_IP}\""
+[ -n "${TARGET_IP}" ] && TARGET_IP_JSON="$(json_text "${TARGET_IP}")"
 
 cat <<EOF
-{"chaos.tool":"pumba","chaos.type":"netem","chaos.action":"delay","chaos.container":"${CONTAINER}","chaos.interface":"${INTERFACE}","chaos.duration":"${DURATION}s","chaos.target_ip":${TARGET_IP_JSON},"netem.delay_ms":${DELAY_MS},"netem.jitter_ms":${JITTER_MS},"netem.correlation_pct":${CORRELATION},"traceparent":"${TRACEPARENT:-}"}
+{"chaos.tool":"pumba","chaos.type":"netem","chaos.action":"delay","chaos.container":$(json_text "${CONTAINER}"),"chaos.interface":$(json_text "${INTERFACE}"),"chaos.duration":$(json_text "${DURATION}s"),"chaos.target_ip":${TARGET_IP_JSON},"netem.delay_ms":${DELAY_MS},"netem.jitter_ms":${JITTER_MS},"netem.correlation_pct":${CORRELATION},"traceparent":$(json_text "${TRACEPARENT:-}")}
 EOF

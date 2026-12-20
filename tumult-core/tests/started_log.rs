@@ -108,7 +108,7 @@ fn the_lines_that_a_run_started_and_ended_are_logged_under_the_trace_of_that_run
             &one_action(),
             &executor,
             &Arc::new(ControlRegistry::new()),
-            &RunConfig::default(),
+            &RunConfig::without_policy_file(),
             &SamplingConfig::default(),
         )
         .expect("run")

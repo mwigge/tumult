@@ -7,7 +7,7 @@ MARKER="tumult-dns-block"
 
 # Remove /etc/hosts entries if any
 if grep -q "${MARKER}" /etc/hosts 2>/dev/null; then
-    sed -i.bak "/${MARKER}/d" /etc/hosts
+    sed -i.bak '/tumult-dns-block/d' /etc/hosts
     rm -f /etc/hosts.bak
     echo "DNS block entries removed from /etc/hosts"
 fi

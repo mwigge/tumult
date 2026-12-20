@@ -54,7 +54,7 @@ fn full_experiment_run_produces_complete_journal() {
         parent_context: None,
         load_executor: None,
         slos: Vec::new(),
-        ..RunConfig::default()
+        ..RunConfig::without_policy_file()
     };
 
     let journal = run_experiment(&exp, &plugin, &controls, &config).unwrap();
@@ -120,7 +120,8 @@ fn journal_serializes_to_toon_and_back() {
     let plugin: Arc<dyn ActivityExecutor> = Arc::new(MockPlugin::new());
     let controls = Arc::new(ControlRegistry::new());
 
-    let journal = run_experiment(&exp, &plugin, &controls, &RunConfig::default()).unwrap();
+    let journal =
+        run_experiment(&exp, &plugin, &controls, &RunConfig::without_policy_file()).unwrap();
 
     // Round-trip through TOON
     let toon = tumult_core::journal::encode_journal(&journal).unwrap();
@@ -141,7 +142,8 @@ fn a_run_with_an_executor_that_starts_no_program_records_no_tool_policy() {
     let plugin: Arc<dyn ActivityExecutor> = Arc::new(MockPlugin::new());
     let controls = Arc::new(ControlRegistry::new());
 
-    let journal = run_experiment(&exp, &plugin, &controls, &RunConfig::default()).unwrap();
+    let journal =
+        run_experiment(&exp, &plugin, &controls, &RunConfig::without_policy_file()).unwrap();
 
     assert_eq!(journal.tool_policy, None);
 }
@@ -195,7 +197,7 @@ fn the_journal_keeps_the_tool_policy_record_of_a_plan_the_executor_clears() {
         &exp,
         &plugin,
         &Arc::new(ControlRegistry::new()),
-        &RunConfig::default(),
+        &RunConfig::without_policy_file(),
     )
     .unwrap();
 
@@ -222,7 +224,7 @@ fn a_plan_the_executor_refuses_runs_no_step() {
         &exp,
         &plugin,
         &Arc::new(ControlRegistry::new()),
-        &RunConfig::default(),
+        &RunConfig::without_policy_file(),
     );
 
     let error = refused

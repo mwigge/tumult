@@ -4,6 +4,9 @@
 # Fails when redis-cli fails or its reply lacks a field; the reply goes to stderr.
 set -eu
 
+. "$(dirname "$0")/../../lib/validate.sh"
+. "$(dirname "$0")/../../lib/json.sh"
+
 HOST="${TUMULT_REDIS_HOST:-localhost}"
 PORT="${TUMULT_REDIS_PORT:-6379}"
 
@@ -39,5 +42,5 @@ KEYSPACE_HITS=$(field keyspace_hits)
 KEYSPACE_MISSES=$(field keyspace_misses)
 UPTIME=$(field uptime_in_seconds)
 
-printf '{"connected_clients": %s, "used_memory_bytes": %s, "used_memory_human": "%s", "ops_per_sec": %s, "keyspace_hits": %s, "keyspace_misses": %s, "uptime_seconds": %s}' \
-    "${CONNECTED}" "${USED_MEM}" "${USED_MEM_HUMAN}" "${OPS_SEC}" "${KEYSPACE_HITS}" "${KEYSPACE_MISSES}" "${UPTIME}"
+printf '{"connected_clients": %s, "used_memory_bytes": %s, "used_memory_human": %s, "ops_per_sec": %s, "keyspace_hits": %s, "keyspace_misses": %s, "uptime_seconds": %s}' \
+    "${CONNECTED}" "${USED_MEM}" "$(json_text "${USED_MEM_HUMAN}")" "${OPS_SEC}" "${KEYSPACE_HITS}" "${KEYSPACE_MISSES}" "${UPTIME}"

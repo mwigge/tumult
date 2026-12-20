@@ -12,7 +12,7 @@ use std::collections::HashMap;
 use opentelemetry::trace::{Span, TraceContextExt, Tracer, TracerProvider};
 use opentelemetry::Context;
 use opentelemetry_sdk::trace::SdkTracerProvider;
-use tumult_plugin::executor::execute_script_until;
+use tumult_plugin::executor::execute_script_on;
 
 /// Run a script that prints its `TRACEPARENT` while `context` is current,
 /// and return what it printed.
@@ -22,11 +22,14 @@ async fn traceparent_seen_in(context: Context) -> String {
     tumult_test_utils::write_executable(&script, "#!/bin/sh\nprintf '%s' \"${TRACEPARENT-}\"\n");
     let _attached = context.attach();
     let never = std::future::pending();
-    execute_script_until(
+    let programs = dir.path().join(".programs");
+    tumult_plugin::programs::link_programs(&[], &programs).unwrap();
+    execute_script_on(
         &script,
         dir.path(),
         &HashMap::<String, String>::new(),
         &tumult_spawn::environment::StepEnvironment::new(dir.path(), dir.path(), &[]),
+        &programs,
         None,
         never,
     )

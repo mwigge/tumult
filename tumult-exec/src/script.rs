@@ -1,18 +1,21 @@
 //! Script plugin dispatch: resolve a `type: script` provider among the
 //! plugins the tool policy lets a step run, and run the manifest-declared
 //! script from the private copy of the run via
-//! [`tumult_plugin::executor::execute_script_until`].
+//! [`tumult_plugin::executor::execute_script_on`].
 
 use std::collections::HashMap;
 
 use tokio_util::sync::CancellationToken;
 use tumult_core::runner::ActivityOutcome;
 use tumult_core::sync_bridge::sync_await;
+use tumult_core::tool_policy::{LoadPlaces, ToolPolicy};
 use tumult_plugin::arguments::arguments_of_a_step;
-use tumult_plugin::discovery::{DiscoveryReport, ALLOW_PLUGIN};
-use tumult_plugin::executor::execute_script_until;
+use tumult_plugin::declared::RUN_DIR;
+use tumult_plugin::discovery::{DiscoveredPlugin, DiscoveryReport, PluginOrigin, ALLOW_PLUGIN};
+use tumult_plugin::executor::execute_script_on;
 
 use super::{fired, timeout_of};
+use tumult_core::types::{MAX_SCRIPT_TIMEOUT_S, SCRIPT_TIMEOUT_S};
 
 /// What a script step takes of its run: the private copies of the plugins
 /// and the small environment of its steps.
@@ -20,6 +23,8 @@ use super::{fired, timeout_of};
 pub(super) struct OfTheRun<'a> {
     pub(super) copies: &'a crate::copies::RunCopies,
     pub(super) base: &'a tumult_core::spawn::environment::StepEnvironment,
+    /// The tool policy of the run, which names the folders of load scripts.
+    pub(super) policy: &'a ToolPolicy,
 }
 
 /// Dispatch a script provider call to the discovered plugin's script.
@@ -46,6 +51,7 @@ pub(super) struct OfTheRun<'a> {
 ///
 /// Panics if called from outside a Tokio multi-threaded runtime context; see
 /// [`sync_await`].
+#[allow(clippy::too_many_arguments)]
 pub(super) fn execute_script_provider(
     run: &OfTheRun<'_>,
     report: &DiscoveryReport,
@@ -55,10 +61,14 @@ pub(super) fn execute_script_provider(
     timeout_s: Option<&f64>,
     stop: Option<&CancellationToken>,
 ) -> ActivityOutcome {
-    let OfTheRun { copies, base } = *run;
+    let OfTheRun {
+        copies,
+        base,
+        policy,
+    } = *run;
     let start = std::time::Instant::now();
-    let timeout = match timeout_of(timeout_s) {
-        Ok(timeout) => timeout,
+    let timeout = match script_timeout(timeout_s) {
+        Ok(timeout) => Some(timeout),
         Err(reason) => {
             return ActivityOutcome {
                 success: false,
@@ -103,21 +113,7 @@ pub(super) fn execute_script_provider(
     };
 
     // Actions first, then probes — a probe activity names a manifest probe.
-    let script_rel = discovered
-        .manifest
-        .actions
-        .iter()
-        .find(|a| a.name == function)
-        .map(|a| &a.script)
-        .or_else(|| {
-            discovered
-                .manifest
-                .probes
-                .iter()
-                .find(|p| p.name == function)
-                .map(|p| &p.script)
-        });
-    let Some(script_rel) = script_rel else {
+    let Some(declared) = discovered.manifest.function(function) else {
         let available = discovered
             .manifest
             .actions
@@ -135,36 +131,47 @@ pub(super) fn execute_script_provider(
             duration_ms: u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX),
         };
     };
+    let script_rel = declared.script;
 
-    let arguments = match arguments_of_a_step(plugin, arguments) {
+    let refused = |reason: String| ActivityOutcome {
+        success: false,
+        output: None,
+        error: Some(reason),
+        duration_ms: u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX),
+    };
+    let mut arguments = match arguments_of_a_step(plugin, function, declared.arguments, arguments) {
         Ok(arguments) => arguments,
-        Err(refused) => {
-            return ActivityOutcome {
-                success: false,
-                output: None,
-                error: Some(refused.to_string()),
-                duration_ms: u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX),
-            };
-        }
+        Err(refused_argument) => return refused(refused_argument.to_string()),
     };
     let root = match copies.root_of(discovered) {
         Ok(root) => root,
-        Err(reason) => {
-            return ActivityOutcome {
-                success: false,
-                output: None,
-                error: Some(reason),
-                duration_ms: u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX),
-            };
-        }
+        Err(reason) => return refused(reason),
     };
+    if let Err(reason) = settle_load_script(policy, discovered, &root, &mut arguments) {
+        return refused(reason);
+    }
+    let missing = tumult_plugin::programs::missing(declared.programs);
+    if !missing.is_empty() {
+        return refused(missing_programs(plugin, &missing));
+    }
+    let programs = match copies.programs_of(discovered, function, declared.programs) {
+        Ok(programs) => programs,
+        Err(reason) => return refused(reason),
+    };
+    match copies.run_folder_of(discovered) {
+        Ok(folder) => {
+            arguments.insert(RUN_DIR.to_string(), folder.display().to_string());
+        }
+        Err(reason) => return refused(reason),
+    }
     let script_path = root.join(script_rel);
 
-    let result = sync_await(execute_script_until(
+    let result = sync_await(execute_script_on(
         &script_path,
         &root,
         &arguments,
         base,
+        &programs,
         timeout,
         fired(stop),
     ));
@@ -208,5 +215,147 @@ pub(super) fn execute_script_provider(
             error: Some(e.to_string()),
             duration_ms,
         },
+    }
+}
+
+/// Why a step of `plugin` can not start: `missing`, the programs it needs,
+/// are not on the system path.
+pub(crate) fn missing_programs(plugin: &str, missing: &[String]) -> String {
+    format!(
+        "the plugin '{plugin}' needs these programs, which are not on the system path of \
+         Tumult: {}. Install them, or ask an admin to",
+        missing.join(", ")
+    )
+}
+
+/// The plugin whose `k6-start` step takes a load script.
+const LOAD_PLUGIN: &str = "tumult-loadtest";
+
+/// The argument that names the load script.
+const LOAD_SCRIPT: &str = "k6_script";
+
+/// How long a script step may run: its `timeout_s`, or
+/// [`SCRIPT_TIMEOUT_S`] when it gives none, and never more than
+/// [`MAX_SCRIPT_TIMEOUT_S`]. When the time is up, the process group of the
+/// script is killed.
+///
+/// # Errors
+///
+/// Returns why `timeout_s` is no time a script step may run.
+fn script_timeout(timeout_s: Option<&f64>) -> Result<std::time::Duration, String> {
+    if let Some(seconds) = timeout_s.filter(|seconds| **seconds > MAX_SCRIPT_TIMEOUT_S) {
+        return Err(format!(
+            "invalid timeout_s: a script step runs at most {MAX_SCRIPT_TIMEOUT_S} seconds, got \
+             {seconds}"
+        ));
+    }
+    let given = timeout_of(timeout_s)?;
+    Ok(given.unwrap_or(std::time::Duration::from_secs_f64(SCRIPT_TIMEOUT_S)))
+}
+
+/// The folder of the private copy of the bundled load plugin, where its
+/// k6 scripts are, made for the run if it is not yet. `None` when the
+/// plugin is not bundled here or the copy can not be made; the second is
+/// logged.
+pub(crate) fn bundled_load_root(
+    plugins: &DiscoveryReport,
+    copies: &crate::copies::RunCopies,
+) -> Option<std::path::PathBuf> {
+    let plugin = plugins
+        .find(LOAD_PLUGIN)
+        .filter(|plugin| plugin.origin == PluginOrigin::Bundled)?;
+    copies
+        .root_of(plugin)
+        .map_err(|reason| {
+            tracing::error!(
+                name: "load.bundled_scripts",
+                target: tumult_core::tool_policy::SERVICE_ONLY,
+                { reason = %reason },
+                "the bundled k6 scripts could not be copied for the run"
+            );
+        })
+        .ok()
+}
+
+/// Give the `k6_script` of a step of the bundled load plugin as the full
+/// path the rule of the tool policy takes
+/// ([`ToolPolicy::load_script`]), the rule of the `load:` block. The files
+/// of the bundled plugin, in the copy `root` of the run, are bundled
+/// scripts.
+fn settle_load_script(
+    policy: &ToolPolicy,
+    discovered: &DiscoveredPlugin,
+    root: &std::path::Path,
+    arguments: &mut HashMap<String, String>,
+) -> Result<(), String> {
+    if discovered.manifest.name != LOAD_PLUGIN || discovered.origin != PluginOrigin::Bundled {
+        return Ok(());
+    }
+    let Some((name, given)) = arguments
+        .iter()
+        .find(|(name, _)| name.eq_ignore_ascii_case(LOAD_SCRIPT))
+        .map(|(name, value)| (name.clone(), value.clone()))
+    else {
+        return Ok(());
+    };
+    let places = LoadPlaces {
+        bundled: vec![root.to_path_buf()],
+        ..LoadPlaces::of_this_process()
+    };
+    let path = policy.load_script(std::path::Path::new(&given), &places)?;
+    let path = path
+        .into_os_string()
+        .into_string()
+        .map_err(|_| format!("the load script {given} is not a UTF-8 path"))?;
+    arguments.insert(name, path);
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_script_step_without_a_timeout_runs_five_minutes_and_none_runs_over_an_hour() {
+        assert_eq!(
+            script_timeout(None),
+            Ok(std::time::Duration::from_secs(300))
+        );
+        assert_eq!(
+            script_timeout(Some(&3600.0)),
+            Ok(std::time::Duration::from_secs(3600))
+        );
+        assert_eq!(
+            script_timeout(Some(&0.5)),
+            Ok(std::time::Duration::from_millis(500))
+        );
+        let refused = script_timeout(Some(&3600.5)).unwrap_err();
+        assert!(refused.contains("at most 3600 seconds"), "{refused}");
+        assert!(script_timeout(Some(&-1.0)).is_err());
+    }
+
+    /// The k6 script rule of a step holds for the bundled load plugin. A
+    /// plugin of an admin with the same name runs its own files, and its
+    /// arguments stay as the step gave them.
+    #[test]
+    fn the_load_script_of_a_plugin_of_an_admin_stays_as_given() {
+        let mut plugin = tumult_plugin::discovery::bundled()
+            .find(LOAD_PLUGIN)
+            .cloned()
+            .expect("the bundled load plugin");
+        plugin.origin = PluginOrigin::Admin {
+            folder: std::path::PathBuf::from("/srv/plugins/load"),
+        };
+        let mut arguments = HashMap::from([(LOAD_SCRIPT.to_string(), "load.js".to_string())]);
+
+        let settled = settle_load_script(
+            &ToolPolicy::without_file(),
+            &plugin,
+            std::path::Path::new("/srv/copy"),
+            &mut arguments,
+        );
+
+        assert_eq!(settled, Ok(()));
+        assert_eq!(arguments[LOAD_SCRIPT], "load.js");
     }
 }

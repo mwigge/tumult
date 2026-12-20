@@ -1,11 +1,11 @@
 #!/bin/sh
 # Stop a running k6 load test
 #
-# Environment variables:
-#   TUMULT_K6_PIDFILE - PID file location (default: /tmp/tumult-k6.pid)
+# It takes no argument: it reads and removes only k6.pid in the folder that
+# Tumult gives each run, which k6-start of the same run wrote.
 set -eu
 
-PIDFILE="${TUMULT_K6_PIDFILE:-/tmp/tumult-k6.pid}"
+PIDFILE="${TUMULT_RUN_DIR:?Tumult gives each run a folder in TUMULT_RUN_DIR}/k6.pid"
 
 if [ ! -f "${PIDFILE}" ]; then
     echo "warning: no k6 PID file found at ${PIDFILE}" >&2
@@ -23,8 +23,7 @@ remove_pidfile() {
     echo "warning: ${PIDFILE} stays: k6-start did not write it" >&2
 }
 
-# The pidfile lives in world-writable /tmp — never signal a PID that cannot
-# be identified as k6 (PID reuse or a planted file).
+# Never signal a PID that cannot be identified as k6 (PID reuse).
 case "${PID}" in
     ''|*[!0-9]*)
         echo "warning: ${PIDFILE} does not contain a numeric PID ('${PID}')" >&2

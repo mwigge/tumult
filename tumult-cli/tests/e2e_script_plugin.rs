@@ -178,7 +178,7 @@ async fn e2e_script_plugin_produces_complete_journal() {
     // Use the CLI's ProviderExecutor
     let executor: Arc<dyn ActivityExecutor> = Arc::new(executor_for(&experiment, dir.path()));
     let controls = Arc::new(ControlRegistry::new());
-    let config = RunConfig::default();
+    let config = RunConfig::without_policy_file();
 
     let journal = run_experiment(&experiment, &executor, &controls, &config).unwrap();
 
@@ -262,7 +262,13 @@ async fn e2e_failing_script_marks_failed() {
     let executor: Arc<dyn ActivityExecutor> = Arc::new(executor_for(&experiment, dir.path()));
     let controls = Arc::new(ControlRegistry::new());
 
-    let journal = run_experiment(&experiment, &executor, &controls, &RunConfig::default()).unwrap();
+    let journal = run_experiment(
+        &experiment,
+        &executor,
+        &controls,
+        &RunConfig::without_policy_file(),
+    )
+    .unwrap();
 
     assert_eq!(journal.status, ExperimentStatus::Failed);
     assert_eq!(journal.method_results[0].status, ActivityStatus::Failed);
@@ -287,6 +293,9 @@ actions[2]:
   - name: inject
     script: actions/inject.sh
     description: Inject fault
+    arguments[1]:
+      - name: broker_id
+        type: integer
   - name: cleanup
     script: actions/cleanup.sh
     description: Clean up
@@ -371,7 +380,7 @@ async fn e2e_script_provider_dispatches_through_discovery() {
     // RollbackStrategy::Always: a clean run still exercises rollback dispatch.
     let config = RunConfig {
         rollback_strategy: tumult_core::execution::RollbackStrategy::Always,
-        ..RunConfig::default()
+        ..RunConfig::without_policy_file()
     };
 
     let journal = run_experiment(&experiment, &executor, &controls, &config).unwrap();

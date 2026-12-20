@@ -26,7 +26,9 @@ Pumba image `ghcr.io/alexei-led/pumba:1.6.0`, pinned by digest.
 ## Functions
 
 Every function takes `container` (a name or an ID, required). A fault also
-takes a pattern, such as `re2:^web`.
+takes a pattern, such as `re2:^web`. A name holds letters, digits and
+`_ . -`, and does not start with `-`. A pattern holds letters, digits and
+`_ . ^ $ * + ? ( ) | { } , : [ ] -`, and no space, quote or backslash.
 
 | Function | What it does | More arguments |
 |---|---|---|

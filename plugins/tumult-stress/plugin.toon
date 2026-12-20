@@ -7,23 +7,121 @@ actions[4]:
   - name: cpu-stress
     script: actions/cpu-stress.sh
     description: Inject CPU stress using stress-ng
+    programs[2]: dirname,stress-ng
+    arguments[3]:
+      - name: load
+        type: integer
+        default: "100"
+        min: 0
+        max: 100
+        description: "CPU load percentage 0-100"
+      - name: timeout
+        type: integer
+        default: "30"
+        min: 0
+        max: 3600
+        description: "Duration in seconds"
+      - name: workers
+        type: integer
+        default: "0"
+        min: 0
+        max: 64
+        description: "Number of CPU workers"
   - name: memory-stress
     script: actions/memory-stress.sh
     description: Inject memory pressure using stress-ng
+    programs[2]: dirname,stress-ng
+    arguments[3]:
+      - name: bytes
+        type: text
+        default: "256m"
+        pattern: "(?:[0-9]{1,11}[bB]?|[0-9]{1,8}[kK]|[0-9]{1,5}[mM]|[0-9]{1,2}[gG])|(?:100|[1-9]?[0-9])%"
+        description: "Memory per worker"
+      - name: timeout
+        type: integer
+        default: "30"
+        min: 0
+        max: 3600
+        description: "Duration in seconds"
+      - name: workers
+        type: integer
+        default: "1"
+        min: 0
+        max: 64
+        description: "Number of memory workers"
   - name: io-stress
     script: actions/io-stress.sh
     description: Inject IO stress using stress-ng
+    programs[2]: dirname,stress-ng
+    arguments[3]:
+      - name: hdd_bytes
+        type: text
+        default: "1g"
+        pattern: "(?:[0-9]{1,11}[bB]?|[0-9]{1,8}[kK]|[0-9]{1,5}[mM]|[0-9]{1,2}[gG])|(?:100|[1-9]?[0-9])%"
+        description: "Bytes per write operation"
+      - name: timeout
+        type: integer
+        default: "30"
+        min: 0
+        max: 3600
+        description: "Duration in seconds"
+      - name: workers
+        type: integer
+        default: "1"
+        min: 0
+        max: 64
+        description: "Number of IO workers"
   - name: combined-stress
     script: actions/combined-stress.sh
     description: Inject combined CPU + memory + IO stress
+    programs[1]: stress-ng
+    arguments[6]:
+      - name: cpu_load
+        type: integer
+        default: "80"
+        min: 0
+        max: 100
+        description: "CPU load percentage"
+      - name: cpu_workers
+        type: integer
+        default: "2"
+        min: 0
+        max: 64
+        description: "CPU workers"
+      - name: hdd_workers
+        type: integer
+        default: "1"
+        min: 0
+        max: 64
+        description: "IO workers"
+      - name: timeout
+        type: integer
+        default: "30"
+        min: 0
+        max: 3600
+        description: "Duration in seconds"
+      - name: vm_bytes
+        type: text
+        default: "256m"
+        pattern: "(?:[0-9]{1,11}[bB]?|[0-9]{1,8}[kK]|[0-9]{1,5}[mM]|[0-9]{1,2}[gG])|(?:100|[1-9]?[0-9])%"
+        description: "Memory per worker"
+      - name: vm_workers
+        type: integer
+        default: "1"
+        min: 0
+        max: 64
+        description: "Memory workers"
 
 probes[3]:
   - name: cpu-utilization
     script: probes/cpu-utilization.sh
     description: Measure current CPU utilization percentage
+    programs[4]: awk,sleep,"top?",uname
   - name: memory-utilization
     script: probes/memory-utilization.sh
     description: Measure current memory utilization percentage
+    programs[4]: awk,"sysctl?",uname,"vm_stat?"
   - name: io-utilization
     script: probes/io-utilization.sh
     description: Measure current IO wait percentage
+    programs[5]: awk,"iostat?",sleep,tail,uname

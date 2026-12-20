@@ -29,7 +29,7 @@ load:
 | Field | Meaning |
 |---|---|
 | `tool` | `k6` or `oha` |
-| `script` | The k6 script, or the URL that oha calls |
+| `script` | The k6 script, or the URL that oha calls. See [where a k6 script may be](#where-a-k6-script-may-be) |
 | `vus` | Virtual users (default 10) |
 | `duration_s` | Seconds of load (default 30). A `profile` needs it |
 | `thresholds` | Bounds for oha: `latency_p50_ms`, `latency_p95_ms`, `latency_p99_ms`, `error_rate` (upper) and `throughput_rps` (lower). k6 uses the thresholds of its script and ignores these, with a warning |
@@ -41,6 +41,25 @@ The same from the command line, which replaces the `load` of the file:
 tumult run experiment.toon --load oha --load-script http://127.0.0.1:8080/health --load-vus 20 --load-duration 60s
 tumult run experiment.toon --load none   # run without the load of the file
 ```
+
+## Where a k6 script may be
+
+The `script` of the load section and the `k6_script` of a
+[tumult-loadtest](../plugins/tumult-loadtest.md) step follow one rule:
+
+| Where the run starts | The k6 script is |
+|---|---|
+| `tumult run` | A file inside the working folder of the run, or the folder for files (`~/.tumult/files`, or `TUMULT_FILES_DIR`) |
+| The daemon or the MCP server | A bundled script, or a file in a folder that the admin lists with `tumult tools allow-load-folder <folder>` |
+
+The script is a regular file. Tumult follows every link, and a `..` may
+not lead out of the folder. Any other script is refused before k6 starts.
+
+A k6 script is code. It can import or open any file that k6 can read. List
+a folder only when you trust every script in it. Tumult refuses to list
+the root folder, a system folder (`/etc`, `/usr`, `/bin`, `/sbin`,
+`/lib*`, `/var`, `/boot`, `/root` or `/home` itself) and a folder of the
+kernel or of devices (`/proc`, `/sys`, `/dev`, or a pseudo file system).
 
 ## When the load runs
 

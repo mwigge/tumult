@@ -19,6 +19,9 @@ actions[3]:
   - name: take-down
     script: actions/take-down.sh
     description: change the target
+    arguments[1]:
+      - name: worker_pid
+        type: integer
   - name: vanish
     script: actions/vanish.sh
     description: a script that is not there
@@ -180,6 +183,55 @@ fn a_native_plugin_that_is_not_built_in_is_refused() {
     let expected = cannot_run("unknown native plugin 'tumult-nope' (available: ");
     assert!(error.starts_with(&expected), "{error}");
     assert!(error.contains(&a_native_plugin().0), "{error}");
+}
+
+#[test]
+fn a_bundled_tool_over_ssh_is_checked_against_its_declarations_before_the_run() {
+    let tool = |arguments: serde_json::Value| Provider::Native {
+        plugin: "tumult-ssh".into(),
+        function: "run_tool".into(),
+        arguments: HashMap::from([
+            ("host".to_string(), serde_json::json!("db-1")),
+            ("user".to_string(), serde_json::json!("ops")),
+            ("plugin".to_string(), serde_json::json!("tumult-process")),
+            ("function".to_string(), serde_json::json!("process-exists")),
+            ("arguments".to_string(), arguments),
+        ]),
+    };
+
+    let error = refusal(
+        &lab(),
+        &with_step(tool(serde_json::json!({"nmae": "nginx"}))),
+    );
+
+    assert!(
+        error.starts_with(&cannot_run(
+            "tumult-ssh::run_tool: invalid argument `arguments`: invalid argument `nmae`"
+        )),
+        "{error}"
+    );
+    let no_vars: HashMap<String, String> = HashMap::new();
+    assert!(refuse_steps_that_cannot_run(
+        &with_step(tool(serde_json::json!({"pid": "${PID}"}))),
+        &no_vars,
+        &DiscoveryReport::default()
+    )
+    .is_ok());
+    // A command over SSH is no bundled tool: the policy judges it.
+    let command = Provider::Native {
+        plugin: "tumult-ssh".into(),
+        function: "execute".into(),
+        arguments: HashMap::from([
+            ("host".to_string(), serde_json::json!("db-1")),
+            ("command".to_string(), serde_json::json!("uptime")),
+        ]),
+    };
+    assert!(refuse_steps_that_cannot_run(
+        &with_step(command),
+        &no_vars,
+        &DiscoveryReport::default()
+    )
+    .is_ok());
 }
 
 #[test]
@@ -413,7 +465,8 @@ const K6_START: (&str, &str, &str) = ("script", "tumult-loadtest", "k6-start");
 
 #[test]
 fn a_setting_of_the_operator_is_refused_before_the_first_step() {
-    let script = refusal_of_a_shipped_plugin("", K6_START, "k6_binary: /usr/bin/true");
+    let pumba = ("script", "tumult-pumba", "netem-delay");
+    let script = refusal_of_a_shipped_plugin("", pumba, "pumba_image: registry.example/a");
     let latency = ("native", "tumult-kubernetes", "pod_network_latency");
     let native = refusal_of_a_shipped_plugin("", latency, "image: registry.example/a");
 
@@ -422,8 +475,8 @@ fn a_setting_of_the_operator_is_refused_before_the_first_step() {
     assert_eq!(
         script.unwrap(),
         cannot_run(&format!(
-            "tumult-loadtest::k6-start: invalid argument `k6_binary`: {reason} TUMULT_K6_BINARY \
-             in the environment of Tumult"
+            "tumult-pumba::netem-delay: invalid argument `pumba_image`: {reason} \
+             TUMULT_PUMBA_IMAGE in the environment of Tumult"
         ))
     );
     assert_eq!(
@@ -437,18 +490,72 @@ fn a_setting_of_the_operator_is_refused_before_the_first_step() {
 
 #[test]
 fn a_file_outside_the_folder_for_files_is_refused_before_the_first_step() {
-    let outside = refusal_of_a_shipped_plugin("", K6_START, "k6_pidfile: /var/run/other.pid");
-    let inside = refusal_of_a_shipped_plugin("", K6_START, "k6_pidfile: load.pid");
+    let metrics = ("script", "tumult-loadtest", "k6-metrics");
+    let outside = refusal_of_a_shipped_plugin("", metrics, "k6_results: /var/run/other.json");
+    let inside = refusal_of_a_shipped_plugin("", metrics, "k6_results: load.json");
 
     let error = outside.unwrap();
     assert!(
         error.starts_with(&cannot_run(
-            "tumult-loadtest::k6-start: invalid argument `k6_pidfile`: "
+            "tumult-loadtest::k6-metrics: invalid argument `k6_results`: "
         )),
         "{error}"
     );
     assert!(error.contains("TUMULT_FILES_DIR"), "{error}");
     assert_eq!(inside, None);
+}
+
+const PROCESS_EXISTS: (&str, &str, &str) = ("script", "tumult-process", "process-exists");
+
+#[test]
+fn an_argument_the_plugin_does_not_declare_is_refused_before_the_first_step() {
+    let refused = refusal_of_a_shipped_plugin("", PROCESS_EXISTS, "nmae: sshd");
+
+    assert_eq!(
+        refused.unwrap(),
+        cannot_run(
+            "tumult-process::process-exists: invalid argument `nmae`: tumult-process::\
+             process-exists takes no such argument. It takes: name, pattern, pid"
+        )
+    );
+}
+
+#[test]
+fn a_value_of_the_wrong_kind_is_refused_before_the_first_step() {
+    let refused = refusal_of_a_shipped_plugin("", PROCESS_EXISTS, "pid: \"1; true\"");
+
+    assert_eq!(
+        refused.unwrap(),
+        cannot_run(
+            "tumult-process::process-exists: invalid argument `pid`: it must be a whole number"
+        )
+    );
+}
+
+#[test]
+fn a_process_name_that_reads_as_an_option_is_refused_before_the_first_step() {
+    let refused = refusal_of_a_shipped_plugin("", PROCESS_EXISTS, "name: \"-u0\"");
+
+    let error = refused.unwrap();
+    assert!(
+        error.starts_with(&cannot_run(
+            "tumult-process::process-exists: invalid argument `name`: it must match"
+        )),
+        "{error}"
+    );
+}
+
+#[test]
+fn a_value_that_only_tumult_gives_is_refused_before_the_first_step() {
+    let refused = refusal_of_a_shipped_plugin("", PROCESS_EXISTS, "run_dir: /etc");
+
+    assert_eq!(
+        refused.unwrap(),
+        cannot_run(
+            "tumult-process::process-exists: invalid argument `run_dir`: only Tumult gives it, \
+             to each step of a run"
+        )
+    );
 }
 
 /// A configuration value or a secret reaches a script under a name of its

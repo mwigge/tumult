@@ -114,6 +114,10 @@ pub enum EngineError {
         field: String,
         value: f64,
     },
+    /// The timeout of a script step is longer than
+    /// [`crate::types::MAX_SCRIPT_TIMEOUT_S`].
+    #[error("invalid timeout_s in {owner}: a script step runs at most {max} seconds, got {value}")]
+    ScriptTimeoutTooLong { owner: String, max: f64, value: f64 },
     /// A requirement of the regulatory block names a DORA requirement the
     /// registry does not know.
     #[error("regulatory requirement: {0}")]

@@ -104,7 +104,7 @@ fn run(experiment: &Experiment) -> (Journal, Vec<SpanData>) {
             experiment,
             &executor,
             &Arc::new(ControlRegistry::new()),
-            &RunConfig::default(),
+            &RunConfig::without_policy_file(),
             &sampling,
         )
         .expect("run")

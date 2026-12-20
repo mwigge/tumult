@@ -1,36 +1,152 @@
 //! Script plugin manifest types.
 //!
 //! Community plugins are directories with a `plugin.toon` manifest
-//! declaring available actions and probes as executable scripts.
+//! declaring available actions and probes as executable scripts. Each
+//! action and probe declares the arguments it takes and the programs its
+//! script starts.
 
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
-/// A script-based action declared in a plugin manifest.
+/// The kind of value an argument takes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ArgumentType {
+    /// Any text. A `pattern` can narrow it.
+    Text,
+    /// A whole number. `min` and `max` can narrow it.
+    Integer,
+    /// A number, whole or with a fraction. `min` and `max` can narrow it.
+    Number,
+    /// `true` or `false`.
+    Boolean,
+    /// A duration such as `30`, `30s`, `5m` or `1h30m`.
+    Duration,
+    /// One of the words in `values`.
+    Choice,
+    /// A file inside the folder for files.
+    Path,
+}
+
+impl ArgumentType {
+    /// The kind of value in words, as a listing shows it.
+    #[must_use]
+    pub fn words(self) -> &'static str {
+        match self {
+            Self::Text => "text",
+            Self::Integer => "whole number",
+            Self::Number => "number",
+            Self::Boolean => "true or false",
+            Self::Duration => "duration",
+            Self::Choice => "one of a list",
+            Self::Path => "file in the folder for files",
+        }
+    }
+}
+
+/// One argument that an action or a probe of a script plugin takes. It
+/// reaches the script as `TUMULT_<NAME>`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ScriptArgument {
+    /// The name, as a step writes it under `arguments`.
+    pub name: String,
+    #[serde(rename = "type")]
+    pub kind: ArgumentType,
+    /// Whether a step must give it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub required: bool,
+    /// What the script takes when a step gives none, as text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default: Option<String>,
+    /// A regular expression that the whole of a text must match.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pattern: Option<String>,
+    /// The lowest value of a number.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min: Option<i64>,
+    /// The highest value of a number.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max: Option<i64>,
+    /// The words of a choice.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub values: Vec<String>,
+    /// What it means, in one line.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub description: String,
+}
+
+/// A script-based action declared in a plugin manifest.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ScriptAction {
     pub name: String,
     pub script: PathBuf,
     pub description: String,
+    /// The arguments it takes. A step that gives another is refused.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub arguments: Vec<ScriptArgument>,
+    /// The programs its script starts, by name. See [`crate::programs`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub programs: Vec<String>,
 }
 
 /// A script-based probe declared in a plugin manifest.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ScriptProbe {
     pub name: String,
     pub script: PathBuf,
     pub description: String,
+    /// The arguments it takes. A step that gives another is refused.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub arguments: Vec<ScriptArgument>,
+    /// The programs its script starts, by name. See [`crate::programs`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub programs: Vec<String>,
 }
 
 /// Manifest for a script-based community plugin.
 ///
 /// Loaded from `plugin.toon` in the plugin directory.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ScriptPluginManifest {
     pub name: String,
     pub version: String,
     pub description: String,
     pub actions: Vec<ScriptAction>,
     pub probes: Vec<ScriptProbe>,
+}
+
+impl ScriptPluginManifest {
+    /// The function `name`: its action, else its probe of that name, as a
+    /// run looks them up.
+    #[must_use]
+    pub fn function(&self, name: &str) -> Option<Function<'_>> {
+        let action = self
+            .actions
+            .iter()
+            .find(|a| a.name == name)
+            .map(|a| Function {
+                script: &a.script,
+                arguments: &a.arguments,
+                programs: &a.programs,
+            });
+        action.or_else(|| {
+            self.probes
+                .iter()
+                .find(|p| p.name == name)
+                .map(|p| Function {
+                    script: &p.script,
+                    arguments: &p.arguments,
+                    programs: &p.programs,
+                })
+        })
+    }
+}
+
+/// What the manifest says of one action or probe.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Function<'a> {
+    pub script: &'a PathBuf,
+    pub arguments: &'a [ScriptArgument],
+    pub programs: &'a [String],
 }

@@ -1703,7 +1703,7 @@ async fn run_to_its_end(
     tokio::task::spawn_blocking(move || {
         let mut journal = None;
         let logs = tumult_otel::logging::testing::capture_json(tracing::Level::INFO, || {
-            let config = tumult_core::runner::RunConfig::default();
+            let config = tumult_core::runner::RunConfig::without_policy_file();
             journal =
                 tumult_core::runner::run_experiment(&experiment, &executor, &controls, &config)
                     .ok();
@@ -3420,4 +3420,124 @@ async fn a_retry_names_a_run_with_no_pending_rollback_and_an_unknown_run() {
         Ok(RetriedRollback::NotFound)
     );
     assert!(fx.executed.lock().unwrap().is_empty());
+}
+
+// ── the load block of a daemon run follows the policy of the run ──
+
+/// A definition with a k6 load of `script` and one `true` step.
+fn k6_load_toon(script: &str) -> &'static str {
+    let toon = format!(
+        "title: k6 load queue experiment\nload:\n  tool: k6\n  script: \"{script}\"\n  vus: 1\n  \
+         duration_s: 1.0\nmethod[1]:\n  - name: action-1\n    activity_type: action\n    \
+         provider:\n      type: process\n      path: \"true\"\n"
+    );
+    Box::leak(toon.into_boxed_str())
+}
+
+/// The real executor under an operator policy file in `dir` that allows
+/// the steps of `toon` and lists the load folder `listed`.
+fn load_factory(dir: &std::path::Path, toon: &str, listed: &std::path::Path) -> ExecutorFactory {
+    let experiment = tumult_core::engine::parse_experiment(toon).unwrap();
+    let providers = tumult_test_utils::providers_of(&experiment);
+    let path = tumult_test_utils::write_tool_policy(&dir.join("policy"), &providers);
+    let mut file =
+        tumult_core::tool_policy::PolicyFile::from_bytes(&std::fs::read(&path).unwrap()).unwrap();
+    file.load_scripts = vec![listed.to_path_buf()];
+    std::fs::write(&path, file.to_toon().unwrap()).unwrap();
+    let reader = tumult_core::tool_policy::Reader::Service {
+        operator: Some(path),
+    };
+    let policy = Arc::new(tumult_core::tool_policy::ToolPolicy::load(&reader).unwrap());
+    Arc::new(move |env| {
+        Arc::new(tumult_exec::ProviderExecutor::new(policy.clone(), env))
+            as Arc<dyn ActivityExecutor>
+    })
+}
+
+/// Queue a run of `toon` on the real executor; the final state and the
+/// scripts the k6 stand-in in `tools` was started with.
+async fn k6_load_run(
+    tools: &std::path::Path,
+    listed: &std::path::Path,
+    toon: &'static str,
+) -> (String, Vec<String>) {
+    let fx = fixture_for(toon).await;
+    let factory = load_factory(fx.db_path.parent().unwrap(), toon, listed);
+    let queue = RunQueue::spawn(
+        fx.ingest.clone(),
+        fx.db_path.clone(),
+        RunQueueConfig {
+            concurrency: 1,
+            queue_depth: 4,
+            sweep_interval: Duration::from_secs(3600),
+        },
+        factory,
+    );
+    let run_id = queue
+        .enqueue(
+            RunRequest {
+                definition_toon: toon.into(),
+                ..request()
+            },
+            None,
+        )
+        .await
+        .unwrap();
+    // A run with a load waits for its plan: longer than `await_terminal`.
+    let mut state = String::new();
+    for _ in 0..600 {
+        state = read_run_state(&fx.db_path, &run_id).unwrap_or_default();
+        if run_state::TERMINAL.contains(&state.as_str()) || state == run_state::ROLLBACK_PENDING {
+            break;
+        }
+        // sleep: poll interval, the loop gives up after 600 attempts
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let started = std::fs::read_to_string(tools.join("k6-scripts"))
+        .map(|text| text.lines().map(str::to_string).collect())
+        .unwrap_or_default();
+    let _ = std::fs::remove_file(tools.join("k6-scripts"));
+    (state, started)
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_daemon_run_starts_its_k6_load_from_a_listed_folder_or_a_bundled_script_only() {
+    let mut env = EnvGuard::lock();
+    let tools = tempfile::TempDir::new().unwrap();
+    // The last argument of k6 is the script.
+    let k6 = tumult_test_utils::fake_bin(
+        tools.path(),
+        "k6",
+        "for last in \"$@\"; do :; done\necho \"$last\" >> \"$(dirname \"$0\")/k6-scripts\"",
+    );
+    env.set("TUMULT_K6_BINARY", &k6);
+    let place = tempfile::TempDir::new().unwrap();
+    let listed = place.path().join("listed");
+    let other = place.path().join("other");
+    for folder in [&listed, &other] {
+        std::fs::create_dir(folder).unwrap();
+        std::fs::write(folder.join("load.js"), "").unwrap();
+    }
+    let listed_script = listed.join("load.js");
+
+    let (state, started) = k6_load_run(
+        tools.path(),
+        &listed,
+        k6_load_toon(&listed_script.display().to_string()),
+    )
+    .await;
+    let real = std::fs::canonicalize(&listed_script).unwrap();
+    assert_eq!(started, [real.display().to_string()], "{state}");
+
+    let (state, started) =
+        k6_load_run(tools.path(), &listed, k6_load_toon("examples/http-api.js")).await;
+    assert_eq!(started.len(), 1, "{state}");
+    assert!(started[0].ends_with("/examples/http-api.js"), "{started:?}");
+
+    let elsewhere = other.join("load.js").display().to_string();
+    let (state, started) = k6_load_run(tools.path(), &listed, k6_load_toon(&elsewhere)).await;
+    // The runner refuses the load before the first step, after the durable
+    // start: the run waits for its rollbacks.
+    assert_eq!(state, run_state::ROLLBACK_PENDING);
+    assert_eq!(started, Vec::<String>::new());
 }

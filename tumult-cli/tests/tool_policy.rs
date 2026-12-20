@@ -912,10 +912,13 @@ fn an_allow_command_refuses_the_home_file_a_system_policy_hides() {
     .expect("a manifest");
     std::fs::write(plugin.join("actions/take-down.sh"), "true\n").expect("a script");
 
-    let commands: [&[&str]; 3] = [
+    std::fs::create_dir_all(lab.path("load")).expect("a load folder");
+
+    let commands: [&[&str]; 4] = [
         &["tools", "allow-host", "orders:8080"],
         &["tools", "allow-step", "experiment.toon", "write-a-file"],
         &["tools", "allow-plugin", "admin-plugins/lab-target"],
+        &["tools", "allow-load-folder", "load"],
     ];
     for args in commands {
         let output = lab

@@ -5,13 +5,11 @@
 #   TUMULT_BROKER_HOST - Broker hostname or IP (required for SSH)
 #   TUMULT_BROKER_ID   - Broker ID (used to find the right process)
 #   TUMULT_SIGNAL      - Signal to send (default: KILL)
-#   TUMULT_KAFKA_DIR   - Kafka install directory (default: /opt/kafka)
 set -eu
 
 . "$(dirname "$0")/../../lib/validate.sh"
 
 SIGNAL="${TUMULT_SIGNAL:-KILL}"
-KAFKA_DIR="${TUMULT_KAFKA_DIR:-/opt/kafka}"
 # Documented as optional (only relevant when driving the kill over SSH) — give
 # it a default so `set -u` does not abort on the unset read below.
 BROKER_HOST="${TUMULT_BROKER_HOST:-}"

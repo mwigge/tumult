@@ -129,7 +129,7 @@ fn run_cleared(
     let load_executor = experiment
         .load
         .as_ref()
-        .map(|declared| load::executor_for(declared, config))
+        .map(|declared| load::executor_for(declared, config, Some(executor.as_ref())))
         .transpose()?;
     if experiment.method.is_empty() {
         return Err(RunnerError::EmptyMethod);

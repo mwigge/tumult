@@ -1438,3 +1438,67 @@ fn the_operator_names_the_tool_policy_by_flag_else_by_its_variable() {
     assert_eq!(named, operator("/srv/tools.toon"));
     assert_eq!(flagged, operator("/opt/tools.toon"));
 }
+
+/// An SSH step that runs the bundled tool `tumult-process::process-exists`
+/// on `port` of loopback.
+fn bundled_tool_over_ssh(port: u16) -> tumult_core::types::Activity {
+    tumult_core::types::Activity {
+        name: "look on the host".into(),
+        activity_type: tumult_core::types::ActivityType::Probe,
+        provider: tumult_core::types::Provider::Native {
+            plugin: "tumult-ssh".into(),
+            function: "run_tool".into(),
+            arguments: serde_json::json!({
+                "host": "127.0.0.1", "user": "ops", "port": port,
+                "plugin": "tumult-process", "function": "process-exists",
+                "arguments": {"name": "nginx"}
+            })
+            .as_object()
+            .unwrap()
+            .clone()
+            .into_iter()
+            .collect(),
+        },
+        ..tumult_core::types::Activity::default()
+    }
+}
+
+/// A run of the daemon makes no SSH connection to a host that no
+/// `allow_remote` entry of the operator names, with its user and its
+/// port. The entry that `tumult tools allow-step` writes lets it connect.
+#[test]
+fn a_daemon_run_connects_over_ssh_only_to_a_host_the_operator_listed() {
+    let mut env = EnvGuard::lock();
+    let dir = tempfile::tempdir().unwrap();
+    env.set("HOME", dir.path()).set("TUMULT_TOOL_POLICY", "");
+    let door = tumult_test_utils::Door::open();
+    let step = bundled_tool_over_ssh(door.port());
+    let experiment = tumult_core::types::Experiment {
+        title: "remote".into(),
+        method: vec![step.clone()],
+        ..tumult_core::types::Experiment::default()
+    };
+    let factory = |reader: &tumult_core::tool_policy::Reader| {
+        tumult_exec::for_service(reader, std::collections::HashMap::new())
+    };
+
+    let unlisted = factory(&super::tool_policy_reader(None));
+    let refused = unlisted.clear_plan(&experiment).unwrap_err();
+    let outcome = unlisted.execute(&step);
+
+    assert!(
+        refused
+            .named_in(&experiment)
+            .contains("names its host, its user and its port"),
+        "{}",
+        refused.named_in(&experiment)
+    );
+    assert!(!outcome.success);
+    assert_eq!(door.knocks(), 0, "the run connected to an unlisted host");
+
+    let policy = tumult_test_utils::write_remote_policy(dir.path(), [&step.provider]);
+    let listed = factory(&super::tool_policy_reader(Some(policy)));
+    assert!(listed.clear_plan(&experiment).is_ok());
+    let _ = listed.execute(&step);
+    assert_eq!(door.knocks(), 1, "the listed host was not reached");
+}

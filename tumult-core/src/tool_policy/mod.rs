@@ -12,8 +12,10 @@
 //! when it starts.
 
 mod file;
+mod folder;
 mod http;
 mod judge;
+mod load_script;
 mod refusal;
 mod roots;
 mod sources;
@@ -27,6 +29,7 @@ pub use file::{
     AllowedRemote, AllowedStep, PolicyError, PolicyFile, Reader, POLICY_FILE_NAME, POLICY_VARIABLE,
     SYSTEM_POLICY,
 };
+pub use folder::{refuse_system_folder, SYSTEM_FOLDERS};
 pub use http::{
     body_regex, body_regex_window, carries_server_value, is_a_client_header, is_a_header_token,
     HostPattern, HttpRule, HttpRules, Seat, BODY_REGEX_CAP, BODY_REGEX_SIZE, BODY_REGEX_WINDOW,
@@ -36,6 +39,7 @@ pub use judge::{
     is_a_control_argument, sets_a_control_variable, sets_a_refused_variable,
     sets_a_setting_of_the_service, AdminEntry, Image, PluginSource, Rule, StepFacts, Verdict,
 };
+pub use load_script::{files_folder, LoadPlaces, ALLOW_LOAD_FOLDER, LOAD_SCRIPT_RULE};
 pub use refusal::{Place, PlanRefusal, RefusedStep, HOW_TO_ALLOW, HOW_TO_ALLOW_HOST};
 pub use roots::{refused_root, Roots, NEVER_LISTED};
 pub use sources::{

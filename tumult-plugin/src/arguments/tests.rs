@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use tumult_test_utils::EnvGuard;
 
 use super::*;
+use crate::manifest::{ArgumentType, ScriptArgument};
 
 /// A temporary home with no folder for files named by the operator.
 struct Home {
@@ -25,6 +26,24 @@ impl Home {
     }
 }
 
+/// Each of `names`, declared as text that takes any value.
+fn declared(names: &[&str]) -> Vec<ScriptArgument> {
+    names
+        .iter()
+        .map(|name| ScriptArgument {
+            name: (*name).to_string(),
+            kind: ArgumentType::Text,
+            required: false,
+            default: None,
+            pattern: None,
+            min: None,
+            max: None,
+            values: Vec::new(),
+            description: String::new(),
+        })
+        .collect()
+}
+
 fn arguments(pairs: &[(&str, &str)]) -> HashMap<String, String> {
     pairs
         .iter()
@@ -35,14 +54,25 @@ fn arguments(pairs: &[(&str, &str)]) -> HashMap<String, String> {
 /// What a step of `tumult-db-postgres` gets for the backup file `value`.
 fn backup_path(value: &str) -> Result<String, ArgumentRefused> {
     let given = arguments(&[("backup_path", value)]);
-    arguments_of_a_step("tumult-db-postgres", &given)
-        .map(|mut got| got.remove("backup_path").unwrap())
+    arguments_of_a_step(
+        "tumult-db-postgres",
+        "backup",
+        &declared(&["backup_path"]),
+        &given,
+    )
+    .map(|mut got| got.remove("backup_path").unwrap())
 }
 
 /// What a step of `tumult-loadtest` gets for the k6 output `value`.
 fn k6_out(value: &str) -> Result<String, ArgumentRefused> {
     let given = arguments(&[("k6_out", value)]);
-    arguments_of_a_step("tumult-loadtest", &given).map(|mut got| got.remove("k6_out").unwrap())
+    arguments_of_a_step(
+        "tumult-loadtest",
+        "k6-start",
+        &declared(&["k6_out"]),
+        &given,
+    )
+    .map(|mut got| got.remove("k6_out").unwrap())
 }
 
 #[test]
@@ -60,23 +90,24 @@ fn an_argument_has_one_rule_and_its_name_is_in_small_letters() {
 
 #[test]
 fn the_refusal_of_a_setting_names_the_argument_and_the_variable() {
-    let given = arguments(&[("K6_Binary", "/usr/bin/secret"), ("k6_vus", "3")]);
+    let given = arguments(&[("Pumba_Image", "registry/other"), ("duration", "3")]);
 
-    let refused = refuse_operator_settings("tumult-loadtest", &given).unwrap_err();
+    let refused = refuse_operator_settings("tumult-pumba", &given).unwrap_err();
 
     assert_eq!(
         refused.to_string(),
-        "invalid argument `K6_Binary`: only the operator names what this plugin starts. Remove it \
-         from the experiment, and set TUMULT_K6_BINARY in the environment of Tumult"
+        "invalid argument `Pumba_Image`: only the operator names what this plugin starts. Remove \
+         it from the experiment, and set TUMULT_PUMBA_IMAGE in the environment of Tumult"
     );
 }
 
 #[test]
 fn a_setting_of_one_plugin_is_a_plain_argument_of_another() {
-    let given = arguments(&[("k6_binary", "x"), ("image", "y")]);
+    let given = arguments(&[("pumba_image", "x"), ("image", "y")]);
+    let both = declared(&["pumba_image", "image"]);
 
     assert_eq!(refuse_operator_settings("other", &given), Ok(()));
-    assert_eq!(arguments_of_a_step("other", &given), Ok(given));
+    assert_eq!(arguments_of_a_step("other", "f", &both, &given), Ok(given));
 }
 
 #[test]
@@ -84,7 +115,8 @@ fn an_argument_with_no_rule_and_an_empty_file_stay_as_they_are() {
     let home = Home::new();
     let given = arguments(&[("pg_database", "/orders"), ("backup_path", "")]);
 
-    let got = arguments_of_a_step("tumult-db-postgres", &given);
+    let both = declared(&["pg_database", "backup_path"]);
+    let got = arguments_of_a_step("tumult-db-postgres", "backup", &both, &given);
 
     assert_eq!(got, Ok(given));
     assert!(!home.path(".tumult").exists(), "no step named a file");
@@ -195,7 +227,13 @@ fn an_output_that_writes_a_file_writes_it_in_the_folder() {
 #[test]
 fn an_output_that_writes_no_file_stays_as_it_is() {
     let home = Home::new();
-    for value in ["cloud", "json", "influxdb=http://localhost:8086/k6"] {
+    for value in [
+        "cloud",
+        "json",
+        "influxdb",
+        "influxdb=http://localhost:8086/k6",
+        "opentelemetry",
+    ] {
         assert_eq!(k6_out(value).as_deref(), Ok(value));
     }
     assert!(!home.path(".tumult").exists(), "no output named a file");
@@ -212,13 +250,18 @@ fn an_output_that_can_write_another_file_is_refused() {
         "web-dashboard=export=page.html",
         "cloudy",
         "=x",
+        "cloud=https://ingest.example.test",
+        "opentelemetry=http://collector.example.test",
+        "experimental-prometheus-rw=http://metrics.example.test",
+        "json=",
     ] {
         let refused = k6_out(value).unwrap_err().to_string();
         assert_eq!(
             refused,
-            "invalid argument `k6_out`: it must be json= or csv= and a plain file name, or one of \
-             cloud, experimental-opentelemetry, experimental-prometheus-rw, influxdb, json, \
-             opentelemetry. The operator can name another output in TUMULT_K6_OUT",
+            "invalid argument `k6_out`: it must be json= or csv= and a plain file name, influxdb \
+             alone or with = and an address, or one of cloud, experimental-opentelemetry, \
+             experimental-prometheus-rw, json, opentelemetry. The operator can name another \
+             output in TUMULT_K6_OUT",
             "{value}"
         );
     }
@@ -229,7 +272,10 @@ fn an_output_that_can_write_another_file_is_refused() {
 #[test]
 fn a_check_refuses_the_files_a_step_would_and_makes_no_folder() {
     let home = Home::new();
-    let check = |pairs: &[(&str, &str)]| check_arguments("tumult-db-postgres", &arguments(pairs));
+    let all = declared(&["ledger_path", "backup_path", "pg_port"]);
+    let check = |pairs: &[(&str, &str)]| {
+        check_arguments("tumult-db-postgres", "backup", &all, &arguments(pairs))
+    };
 
     assert_eq!(check(&[("ledger_path", "orders.ledger")]), Ok(()));
     assert!(!home.path(".tumult").exists(), "a check only reads");
@@ -243,11 +289,76 @@ fn a_check_refuses_the_files_a_step_would_and_makes_no_folder() {
 #[test]
 fn a_check_leaves_a_value_that_is_not_filled_yet_to_the_step() {
     let _home = Home::new();
-    let unfilled = arguments(&[("k6_out", "${OUT}"), ("k6_pidfile", "/tmp/${NAME}.pid")]);
+    let unfilled = arguments(&[("k6_out", "${OUT}"), ("k6_results", "/tmp/${NAME}.json")]);
+    let both = declared(&["k6_out", "k6_results"]);
 
-    assert_eq!(check_arguments("tumult-loadtest", &unfilled), Ok(()));
-    let refused = check_arguments("tumult-loadtest", &arguments(&[("k6_binary", "${K6}")]));
-    assert_eq!(refused.unwrap_err().argument, "k6_binary");
+    assert_eq!(
+        check_arguments("tumult-loadtest", "k6-start", &both, &unfilled),
+        Ok(())
+    );
+    let image = arguments(&[("pumba_image", "${IMAGE}")]);
+    let refused = check_arguments("tumult-pumba", "netem-delay", &[], &image);
+    assert_eq!(refused.unwrap_err().argument, "pumba_image");
+}
+
+#[test]
+fn an_argument_that_its_function_does_not_declare_is_refused_before_the_run_and_at_the_step() {
+    let _home = Home::new();
+    let given = arguments(&[("other", "x")]);
+    let one = declared(&["name"]);
+    let reason = "invalid argument `other`: p::f takes no such argument. It takes: name";
+
+    let checked = check_arguments("p", "f", &one, &given).unwrap_err();
+    let stepped = arguments_of_a_step("p", "f", &one, &given).unwrap_err();
+
+    assert_eq!(checked.to_string(), reason);
+    assert_eq!(stepped.to_string(), reason);
+}
+
+#[test]
+fn a_value_still_to_fill_is_checked_against_its_declaration_at_the_step() {
+    let _home = Home::new();
+    let mut count = declared(&["count"]);
+    count[0].kind = ArgumentType::Integer;
+    let given = arguments(&[("count", "${COUNT}")]);
+
+    assert_eq!(check_arguments("p", "f", &count, &given), Ok(()));
+    let refused = arguments_of_a_step("p", "f", &count, &given).unwrap_err();
+    assert_eq!(refused.reason, "it must be a whole number");
+}
+
+#[test]
+fn a_path_that_a_plugin_declares_stays_in_the_folder_for_files() {
+    let home = Home::new();
+    let mut dump = declared(&["dump"]);
+    dump[0].kind = ArgumentType::Path;
+
+    let got = arguments_of_a_step("other", "f", &dump, &arguments(&[("dump", "a.dump")]));
+    let expected = home.path(".tumult/files/a.dump").display().to_string();
+    assert_eq!(got.unwrap()["dump"], expected);
+
+    for value in ["../a.dump", "/etc/passwd"] {
+        let given = arguments(&[("dump", value)]);
+        assert!(
+            check_arguments("other", "f", &dump, &given).is_err(),
+            "{value}"
+        );
+        assert!(
+            arguments_of_a_step("other", "f", &dump, &given).is_err(),
+            "{value}"
+        );
+    }
+    // A plugin with rules of its own binds its declared paths too.
+    let mut both = declared(&["backup_path", "dump"]);
+    both[1].kind = ArgumentType::Path;
+    let given = arguments(&[("pg_database", "a"), ("dump", "/etc/passwd")]);
+    let mut with_database = both.clone();
+    with_database.extend(declared(&["pg_database"]));
+    assert!(check_arguments("tumult-db-postgres", "f", &with_database, &given).is_err());
+    // A text argument of that name in another plugin is not a path.
+    let text = declared(&["dump"]);
+    let given = arguments(&[("dump", "../a.dump")]);
+    assert_eq!(arguments_of_a_step("other", "f", &text, &given), Ok(given));
 }
 
 /// A setting the operator names a program, an image or an output in reaches

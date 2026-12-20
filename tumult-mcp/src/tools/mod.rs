@@ -265,6 +265,8 @@ pub(crate) mod test_support {
                         name: (*action).into(),
                         script: format!("actions/{action}.sh").into(),
                         description: "test action".into(),
+                        arguments: Vec::new(),
+                        programs: Vec::new(),
                     })
                     .collect(),
                 probes: vec![],

@@ -224,12 +224,13 @@ fn a_rollback_gets_only_the_small_environment() {
         rollbacks: vec![rollback.clone()],
         ..Default::default()
     };
+    let allowing = policy::allowing(&[&method, &rollback]);
     let executor: std::sync::Arc<dyn ActivityExecutor> = std::sync::Arc::new(
-        tumult_exec::ProviderExecutor::new(policy::allowing(&[&method, &rollback]), HashMap::new()),
+        tumult_exec::ProviderExecutor::new(allowing.clone(), HashMap::new()),
     );
     let config = tumult_core::runner::RunConfig {
         rollback_strategy: tumult_core::execution::RollbackStrategy::Always,
-        ..Default::default()
+        ..tumult_core::runner::RunConfig::new(allowing)
     };
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()

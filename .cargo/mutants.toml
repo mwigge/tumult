@@ -17,7 +17,17 @@ exclude_re = [
     # so a change to them cannot fail a test there. The POSIX functions of
     # the same name return a type with no default: the same change does not
     # compile for them.
-    "tumult-plugin/src/executor\\.rs.*replace execute_script(_until)? -> Result<ScriptResult, ExecutorError>",
+    "tumult-plugin/src/executor\\.rs.*replace execute_script(_until|_on)? -> Result<ScriptResult, ExecutorError>",
+    # The twin of runnable for other systems than Unix is not compiled on
+    # Linux. The line pins it, so the Unix one is still mutated.
+    "tumult-plugin/src/programs\\.rs:96:5: replace runnable -> bool",
+    # The twin of write_wrapper for other systems than Unix is not compiled
+    # on Linux. The line pins it, so the Unix one is still mutated.
+    "tumult-plugin/src/programs\\.rs:173:5: replace write_wrapper -> std::io::Result<\\(\\)>",
+    # The twin of on_a_pseudo_file_system for other systems than Linux is
+    # not compiled on Linux. The line pins it, so the Linux one is still
+    # mutated.
+    "tumult-core/src/tool_policy/folder\\.rs:90:5: replace on_a_pseudo_file_system -> bool",
     # A list item closes the objects at its own indent and deeper. With `<=`
     # it would keep an object at its own indent open. A document that
     # decodes has none: the decoder wants the items of a list two levels
@@ -49,10 +59,6 @@ exclude_re = [
     # The default verdict of an executor on a plan is `Ok(None)`: the
     # mutant is the same code.
     "tumult-core/src/runner/mod\\.rs.*replace ActivityExecutor::clear_plan -> .* with Ok\\(None\\)",
-    # The game day of the MCP server gives the runner its tool policy for
-    # the load. The verdict on a load depends on the tool only, so the
-    # default policy gives the same verdict as any other.
-    "tumult-mcp/src/tools/gameday\\.rs.*delete field tool_policy from struct RunConfig expression in gameday_run",
     # The open flags of a file of a plugin tree are three different bits:
     # `^` of them is the same number as `|`.
     "tumult-plugin/src/tree\\.rs.*replace \\| with \\^ in read_file",

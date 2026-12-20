@@ -148,7 +148,7 @@ fn run(lab: &Path, experiment: &Experiment) -> Result<Journal, RunnerError> {
         experiment,
         &executor,
         &Arc::new(ControlRegistry::new()),
-        &RunConfig::default(),
+        &RunConfig::without_policy_file(),
     )
 }
 
@@ -333,7 +333,7 @@ fn a_game_day_watches_each_run_for_the_window_of_its_experiment() {
         &[experiment],
         &executor,
         &Arc::new(ControlRegistry::new()),
-        &RunConfig::default(),
+        &RunConfig::without_policy_file(),
     )
     .expect("the game day runs");
 

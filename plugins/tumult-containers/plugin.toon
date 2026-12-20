@@ -7,26 +7,150 @@ actions[6]:
   - name: kill-container
     script: actions/kill-container.sh
     description: Kill a running container (SIGKILL)
+    programs[2]: dirname,"docker|podman"
+    arguments[3]:
+      - name: container_id
+        type: text
+        required: true
+        pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*"
+        description: "Container ID or name (required)"
+      - name: runtime
+        type: choice
+        default: "docker"
+        values[2]: "docker","podman"
+        description: "Container runtime: docker or podman"
+      - name: signal
+        type: text
+        default: "KILL"
+        pattern: "[a-zA-Z0-9]+"
+        description: "Signal to send"
   - name: stop-container
     script: actions/stop-container.sh
     description: Gracefully stop a container
+    programs[2]: dirname,"docker|podman"
+    arguments[3]:
+      - name: container_id
+        type: text
+        required: true
+        pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*"
+        description: "Container ID or name (required)"
+      - name: runtime
+        type: choice
+        default: "docker"
+        values[2]: "docker","podman"
+        description: "Container runtime: docker or podman"
+      - name: timeout
+        type: integer
+        default: "10"
+        min: 0
+        max: 3600
+        description: "Grace period in seconds"
   - name: pause-container
     script: actions/pause-container.sh
     description: Pause a running container (freeze all processes)
+    programs[2]: dirname,"docker|podman"
+    arguments[2]:
+      - name: container_id
+        type: text
+        required: true
+        pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*"
+        description: "Container ID or name (required)"
+      - name: runtime
+        type: choice
+        default: "docker"
+        values[2]: "docker","podman"
+        description: "Container runtime: docker or podman"
   - name: unpause-container
     script: actions/unpause-container.sh
     description: Unpause a paused container
+    programs[2]: dirname,"docker|podman"
+    arguments[2]:
+      - name: container_id
+        type: text
+        required: true
+        pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*"
+        description: "Container ID or name (required)"
+      - name: runtime
+        type: choice
+        default: "docker"
+        values[2]: "docker","podman"
+        description: "Container runtime: docker or podman"
   - name: limit-cpu
     script: actions/limit-cpu.sh
     description: Inject CPU resource limit on a container
+    programs[2]: dirname,"docker|podman"
+    arguments[4]:
+      - name: container_id
+        type: text
+        required: true
+        pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*"
+        description: "Container ID or name (required)"
+      - name: cpu_period
+        type: integer
+        default: "100000"
+        min: 0
+        max: 1000000
+        description: "CPU period in microseconds"
+      - name: cpu_quota
+        type: integer
+        default: "50000"
+        min: 0
+        max: 100000000
+        description: "CPU quota in microseconds per period"
+      - name: runtime
+        type: choice
+        default: "docker"
+        values[2]: "docker","podman"
+        description: "Container runtime: docker or podman"
   - name: limit-memory
     script: actions/limit-memory.sh
     description: Inject memory resource limit on a container
+    programs[2]: dirname,"docker|podman"
+    arguments[3]:
+      - name: container_id
+        type: text
+        required: true
+        pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*"
+        description: "Container ID or name (required)"
+      - name: memory_limit
+        type: text
+        default: "128m"
+        pattern: "(?:[0-9]{1,11}[bB]?|[0-9]{1,8}[kK]|[0-9]{1,5}[mM]|[0-9]{1,2}[gG])"
+        description: "Memory limit"
+      - name: runtime
+        type: choice
+        default: "docker"
+        values[2]: "docker","podman"
+        description: "Container runtime: docker or podman"
 
 probes[2]:
   - name: container-status
     script: probes/container-status.sh
     description: Check if a container is running
+    programs[2]: dirname,"docker|podman"
+    arguments[2]:
+      - name: container_id
+        type: text
+        required: true
+        pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*"
+        description: "Container ID or name (required)"
+      - name: runtime
+        type: choice
+        default: "docker"
+        values[2]: "docker","podman"
+        description: "Container runtime: docker or podman"
   - name: container-health
     script: probes/container-health.sh
     description: Check container health check status
+    programs[2]: dirname,"docker|podman"
+    arguments[2]:
+      - name: container_id
+        type: text
+        required: true
+        pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*"
+        description: "Container ID or name (required)"
+      - name: runtime
+        type: choice
+        default: "docker"
+        values[2]: "docker","podman"
+        description: "Container runtime: docker or podman"

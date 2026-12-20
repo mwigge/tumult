@@ -96,7 +96,7 @@ async fn e2e_run_analyze_export() {
             std::collections::HashMap::new(),
         ));
     let controls = std::sync::Arc::new(tumult_core::controls::ControlRegistry::new());
-    let config = tumult_core::runner::RunConfig::default();
+    let config = tumult_core::runner::RunConfig::without_policy_file();
     let journal =
         tumult_core::runner::run_experiment(&experiment, &executor, &controls, &config).unwrap();
 

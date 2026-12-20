@@ -4,7 +4,7 @@
 #
 # Environment variables:
 #   TUMULT_PID       - Process ID to check (optional, preferred)
-#   TUMULT_NAME      - Process name to check via pgrep (optional)
+#   TUMULT_NAME      - Whole process name to check via pgrep -x (optional)
 #   TUMULT_PATTERN   - Process pattern to check via pgrep -f (optional)
 set -eu
 
@@ -15,6 +15,12 @@ set -eu
 TUMULT_PID="${TUMULT_PID:-}"
 TUMULT_NAME="${TUMULT_NAME:-}"
 TUMULT_PATTERN="${TUMULT_PATTERN:-}"
+
+# A name or a pattern reaches pgrep or pkill after `--`, and may not read as
+# an option or match every process.
+[ -z "${TUMULT_NAME}" ] || validate_process_name "TUMULT_NAME" "${TUMULT_NAME}"
+[ -z "${TUMULT_PATTERN}" ] || validate_process_name "TUMULT_PATTERN" "${TUMULT_PATTERN}"
+[ -z "${TUMULT_PATTERN}" ] || validate_pattern_length "TUMULT_PATTERN" "${TUMULT_PATTERN}"
 
 if [ -n "${TUMULT_PID}" ]; then
     validate_integer "TUMULT_PID" "${TUMULT_PID}"
@@ -27,13 +33,13 @@ if [ -n "${TUMULT_PID}" ]; then
         echo "false"
     fi
 elif [ -n "${TUMULT_NAME}" ]; then
-    if pgrep "${TUMULT_NAME}" >/dev/null 2>&1; then
+    if pgrep -x -- "$(literal_process_name "${TUMULT_NAME}")" >/dev/null 2>&1; then
         echo "true"
     else
         echo "false"
     fi
 elif [ -n "${TUMULT_PATTERN}" ]; then
-    if pgrep -f "${TUMULT_PATTERN}" >/dev/null 2>&1; then
+    if pgrep -f -- "${TUMULT_PATTERN}" >/dev/null 2>&1; then
         echo "true"
     else
         echo "false"

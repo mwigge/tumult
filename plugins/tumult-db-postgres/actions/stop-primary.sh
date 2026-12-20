@@ -17,6 +17,7 @@ set -eu
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 . "${SCRIPT_DIR}/../../lib/validate.sh"
+. "${SCRIPT_DIR}/../../lib/json.sh"
 . "${SCRIPT_DIR}/../lib/postgres.sh"
 
 HOST="${TUMULT_PG_HOST:-localhost}"
@@ -33,9 +34,9 @@ validate_integer "TUMULT_TIMEOUT" "${TIMEOUT}"
 
 # Container names/IDs: letters, digits, '_', '.', '-' (docker naming rules).
 case "${CONTAINER}" in
-    ''|*[!a-zA-Z0-9_.-]*)
+    ''|-*|*[!a-zA-Z0-9_.-]*)
         echo "error: TUMULT_CONTAINER_ID contains invalid characters: '${CONTAINER}'" >&2
-        echo "  allowed: letters, digits, '_', '.', '-'" >&2
+        echo "  allowed: letters, digits, '_', '.', '-' ('-' not first)" >&2
         exit 1
         ;;
 esac
@@ -66,5 +67,5 @@ case "${MODE}" in
     fast) "${RUNTIME}" stop --time "${TIMEOUT}" "${CONTAINER}" >/dev/null ;;
 esac
 
-printf '{"container":"%s","mode":"%s","stopped_at":%s}\n' \
-    "${CONTAINER}" "${MODE}" "$(epoch_now)"
+printf '{"container":%s,"mode":%s,"stopped_at":%s}\n' \
+    "$(json_text "${CONTAINER}")" "$(json_text "${MODE}")" "$(epoch_now)"

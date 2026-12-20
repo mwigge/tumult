@@ -18,7 +18,6 @@
 # Environment variables:
 #   TUMULT_DRAIN_WORKERS  - number of reader workers (default: 4)
 #   TUMULT_DRAIN_DURATION - seconds each worker runs before self-exit (default: 60)
-#   TUMULT_TW_STATE_DIR   - state/pidfile dir (default: /tmp/tumult-timewarp)
 #
 # Exit codes: 0 = workers started.
 set -eu
@@ -27,7 +26,9 @@ set -eu
 
 WORKERS="${TUMULT_DRAIN_WORKERS:-4}"
 DURATION="${TUMULT_DRAIN_DURATION:-60}"
-STATE_DIR="${TUMULT_TW_STATE_DIR:-/tmp/tumult-timewarp}"
+# The files of the clock actions live in the folder that Tumult gives
+# each run, under a fixed name.
+STATE_DIR="${TUMULT_RUN_DIR:?Tumult gives each run a folder in TUMULT_RUN_DIR}/timewarp"
 
 validate_integer "TUMULT_DRAIN_WORKERS" "${WORKERS}"
 validate_integer "TUMULT_DRAIN_DURATION" "${DURATION}"

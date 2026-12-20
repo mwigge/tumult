@@ -30,6 +30,7 @@ case "${BROKER_IP}" in
 esac
 
 # Validate every cluster IP before any iptables rule is touched.
+# The list splits on its commas on purpose (set -f is on above).
 OLD_IFS="$IFS"
 IFS=','
 for IP in ${CLUSTER_IPS}; do
@@ -50,6 +51,7 @@ if ! command -v iptables >/dev/null 2>&1; then
 fi
 
 # Split comma-separated IPs (same parsing as partition-broker.sh)
+# The list splits on its commas on purpose (set -f is on above).
 OLD_IFS="$IFS"
 IFS=','
 for IP in ${CLUSTER_IPS}; do

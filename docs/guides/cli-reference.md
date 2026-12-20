@@ -448,6 +448,7 @@ folder, so the `allow` commands refuse to write it and name the system file.
 | `allow-host` | `--policy <POLICY>` | Allow HTTP steps to reach one host. On the daemon and MCP every HTTP step needs its host here; on the CLI a step that carries a secret or a configuration value of type env does. An exact host may be reached at any address, loopback and metadata too; a name under a wildcard may not. The host is a name, `*.` and a suffix of two labels or more, an IPv4 address or an IPv6 address in brackets, with `:port` or without (every port). See [tumult-http](../plugins/tumult-http.md#where-a-request-may-go) |
 | `allow-plugin` | `--reason <REASON>`, `--policy <POLICY>` | Allow the script plugin in a folder: write the folder and the digest of its tree. A run takes the plugin only from that folder and only while its tree has that digest. A tree with a link, a device or a FIFO is refused |
 | `allow-env` | `--policy <POLICY>` | Let the runs of a service (the daemon or MCP) read one variable of the host, by its exact name. The value may fill only a step argument or a step env entry. A `TUMULT_*`, `TUMULTD_*` or `KRONIKA_*` variable (but `TUMULT_ENVIRONMENT`) and a header or client key of the OTLP export are never read |
+| `allow-load-folder` | `--policy <POLICY>` | List a folder of k6 scripts in `load_scripts`. On a service, a run starts a load script only from a listed folder, or a bundled one. The folder and each folder above it must belong to root or to you, and no one else may write them. A k6 script is code: list a folder only when you trust every script in it. The root, a system folder such as `/etc` or `/usr`, and a folder of the kernel are refused |
 | `allow-secret-folder` | `--policy <POLICY>` | Let the runs of a service read the secret files in one folder. The folder may not be `/`, `/proc`, `/sys`, `/dev` or another file system of the kernel. Root or the user of the service owns it and each folder on the way to it, and no other user may write them. A file must be a regular file with one name, owned by root or the user of the service, that no other user may write, of at most 64 KiB |
 | `allow-step-env` | `--policy <POLICY>` | Pass one variable of the environment of Tumult to every step and to the load drivers. PATH, a variable of the loader, a variable Tumult sets itself and a variable `allow-env` never reads are never passed |
 
@@ -458,6 +459,10 @@ tumult tools allow-host api.shop.test:8443
 
 ```bash
 tumult tools allow-plugin /srv/tumult/plugins/acme-queue --reason "the queue of the shop"
+```
+
+```bash
+tumult tools allow-load-folder /srv/tumult/load --policy /etc/tumult/tools.toon
 ```
 
 A run that uses an entry warns in its log, and the journal records the
@@ -544,7 +549,8 @@ An item that suggests a new experiment carries a draft of it in TOON, which
 `tumult validate` accepts. The next step names every argument the script of
 the action reads. A script runs on the host that runs tumult: with no
 argument set, it acts there, with the defaults of the script. The draft sets
-only the arguments the script needs, each to `demo-target`. Set the real
+only the arguments the script needs, each to `demo-target`, or to
+`demo_target` where the plugin takes no `-`. Set the real
 values before you run it. A native plugin lists no arguments, so its item has
 no draft, and a note says so.
 The text output prints the first draft. With `--format json`, each item has
@@ -1317,7 +1323,7 @@ command asks the daemon (`GET /api/topology/suggest`) instead.
 | `TUMULT_K6_BINARY`, `TUMULT_OHA_BINARY` | Path of the load tool. Default `k6` and `oha`; see [Load testing](load-testing-guide.md) |
 | `TUMULT_K6_OUT` | An output of k6 for [tumult-loadtest](../plugins/tumult-loadtest.md) that an experiment may not name |
 | `TUMULT_FILES_DIR` | The folder for the files that a step names. Default `~/.tumult/files`; see [Files of a step](../plugins/index.md#files-of-a-step) |
-| `TUMULT_KAFKA_DIR`, `TUMULT_FAKETIME_CMD`, `TUMULT_TARGET_CMD`, `TUMULT_PUMBA_IMAGE`, `TUMULT_STRESS_IMAGE`, `TUMULT_K8S_NETEM_IMAGE`, `TUMULT_K8S_STRESS_IMAGE` | What a plugin starts; see [What only the operator names](../plugins/index.md#what-only-the-operator-names) |
+| `TUMULT_PUMBA_IMAGE`, `TUMULT_STRESS_IMAGE`, `TUMULT_K8S_NETEM_IMAGE`, `TUMULT_K8S_STRESS_IMAGE` | What a plugin starts; see [What only the operator names](../plugins/index.md#what-only-the-operator-names) |
 | `TUMULT_OHA_REQUEST_TIMEOUT_S` | Seconds one oha request may take. Default the length of its window, at most 30 |
 | `TUMULT_CONTROL_EVENT`, `TUMULT_CONTROL_ACTIVITY` | Set by the run for a control: the event, and the step of a step event; see [Guards and controls](experiment-format.md#guards-and-controls) |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | Where traces, metrics and logs go. Unset: they are not sent |

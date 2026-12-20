@@ -204,7 +204,9 @@ pub(super) async fn process(item: WorkItem, shared: &Shared, factory: &ExecutorF
             &shared.db_path,
         ))),
         slos,
-        ..RunConfig::default()
+        // The load block is judged by the policy the executor judges each
+        // step with.
+        ..RunConfig::new(executor.tool_policy())
     };
     let run_experiment = {
         let experiment = experiment.clone();

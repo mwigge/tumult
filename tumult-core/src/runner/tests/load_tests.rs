@@ -90,7 +90,7 @@ fn load_result_populated_when_load_executor_present() {
 
     let config = RunConfig {
         load_executor: Some(Arc::new(mock_load)),
-        ..RunConfig::default()
+        ..RunConfig::without_policy_file()
     };
 
     let journal = run_experiment(&exp, &executor, &controls, &config).unwrap();
@@ -132,7 +132,7 @@ fn load_not_started_when_hypothesis_fails() {
 
     let config = RunConfig {
         load_executor: Some(Arc::new(mock_load)),
-        ..RunConfig::default()
+        ..RunConfig::without_policy_file()
     };
 
     let journal = run_experiment(&exp, &executor, &controls, &config).unwrap();
@@ -220,7 +220,7 @@ fn run_with_load(outcome: Result<LoadResult, String>) -> (Journal, Vec<String>) 
     let (load, events) = ScriptedLoad::answering(outcome);
     let config = RunConfig {
         load_executor: Some(Arc::new(load)),
-        ..RunConfig::default()
+        ..RunConfig::without_policy_file()
     };
     let journal = run_experiment(&exp, &executor, &controls, &config).unwrap();
     let events = events.lock().expect("lock").clone();
@@ -303,7 +303,7 @@ fn probe_only_run(outcome: Result<LoadResult, String>) -> (Journal, bool) {
     let (load, _) = ScriptedLoad::answering(outcome);
     let config = RunConfig {
         load_executor: Some(Arc::new(load)),
-        ..RunConfig::default()
+        ..RunConfig::without_policy_file()
     };
     let journal =
         run_experiment(&exp, &executor, &Arc::new(ControlRegistry::new()), &config).unwrap();
@@ -447,7 +447,7 @@ fn an_interrupted_method_aborts_the_load_before_the_rollbacks() {
     let config = RunConfig {
         cancellation_token: Some(token),
         load_executor: Some(Arc::new(load)),
-        ..RunConfig::default()
+        ..RunConfig::without_policy_file()
     };
 
     let journal =
@@ -508,11 +508,107 @@ fn a_declared_load_runs_with_the_adapter_of_its_tool() {
         &exp,
         &executor,
         &Arc::new(ControlRegistry::new()),
-        &RunConfig::default(),
+        &RunConfig::without_policy_file(),
     );
 
     let journal = run.expect("the run has a load executor");
     let load = journal.load_result.expect("the load left its result");
     assert_eq!(load.tool, LoadTool::Oha);
     assert_eq!(load.total_requests, 40);
+}
+
+/// On a service the load block of a run starts only a script in a folder
+/// the operator listed. The refusal comes before the tool starts.
+#[test]
+fn on_a_service_a_load_script_outside_the_listed_folders_is_refused_before_k6_starts() {
+    let temp = tempfile::tempdir().unwrap();
+    let script = temp.path().join("load.js");
+    std::fs::write(&script, "export default function () {}\n").unwrap();
+    let mut experiment = minimal_experiment();
+    experiment.load = Some(LoadConfig {
+        tool: LoadTool::K6,
+        script,
+        vus: Some(1),
+        duration_s: Some(1.0),
+        thresholds: HashMap::new(),
+        profile: None,
+    });
+    let config = RunConfig {
+        tool_policy: Arc::new(crate::tool_policy::ToolPolicy::without_file()),
+        ..RunConfig::without_policy_file()
+    };
+
+    let executor: Arc<dyn ActivityExecutor> = Arc::new(MockExecutor::always_succeed());
+    let controls = Arc::new(ControlRegistry::new());
+
+    let result = run_experiment(&experiment, &executor, &controls, &config);
+
+    let Err(refused) = result else {
+        panic!(
+            "the run went on: {:?}",
+            result.map(|journal| journal.status)
+        );
+    };
+    let reason = refused.to_string();
+    assert!(
+        reason.contains("tumult tools allow-load-folder <folder>"),
+        "{reason}"
+    );
+    let told = refused.for_caller(Some(&experiment));
+    assert!(
+        told.contains("tumult tools allow-load-folder <folder>"),
+        "{told}"
+    );
+    assert!(!told.contains(&temp.path().display().to_string()), "{told}");
+}
+
+/// k6 gets the full path of the script that the tool policy took, with
+/// every link and every `..` resolved, and not the name the load gave.
+#[cfg(unix)]
+#[test]
+fn k6_gets_the_full_path_of_the_script_the_policy_took() {
+    let mut env = tumult_test_utils::EnvGuard::lock();
+    let temp = tempfile::tempdir().unwrap();
+    let files = temp.path().join("files");
+    std::fs::create_dir_all(files.join("sub")).unwrap();
+    let script = files.join("load.js");
+    std::fs::write(&script, "export default function () {}\n").unwrap();
+    env.set("TUMULT_FILES_DIR", &files);
+    let log = temp.path().join("k6.log");
+    let k6 = tumult_test_utils::fake_bin(
+        temp.path(),
+        "k6",
+        &format!("echo \"$@\" >> '{}'", log.display()),
+    );
+    env.set("TUMULT_K6_BINARY", &k6);
+    let mut experiment = minimal_experiment();
+    experiment.load = Some(LoadConfig {
+        tool: LoadTool::K6,
+        script: files.join("sub/../load.js"),
+        vus: Some(1),
+        duration_s: Some(1.0),
+        thresholds: HashMap::new(),
+        profile: None,
+    });
+    let policy =
+        crate::tool_policy::ToolPolicy::without_file().on_seat(crate::tool_policy::Seat::Cli);
+    let config = RunConfig {
+        tool_policy: Arc::new(policy),
+        ..RunConfig::without_policy_file()
+    };
+    let executor: Arc<dyn ActivityExecutor> = Arc::new(MockExecutor::always_succeed());
+
+    let _ = run_experiment(
+        &experiment,
+        &executor,
+        &Arc::new(ControlRegistry::new()),
+        &config,
+    );
+
+    let called = std::fs::read_to_string(&log).expect("k6 was started");
+    let full = script.canonicalize().unwrap();
+    assert!(
+        called.trim_end().ends_with(&format!(" {}", full.display())),
+        "k6 got: {called}"
+    );
 }

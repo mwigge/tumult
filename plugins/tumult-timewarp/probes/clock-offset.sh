@@ -8,18 +8,15 @@
 # when the target process's perceived time is shifted (e.g. a faketime-wrapped
 # command via skew-clock), which is exactly the signal to assert on.
 #
+# The target answers the fixed command `date -u +%s`: no value names it.
+#
 # Environment variables:
 #   TUMULT_TARGET       - container to compare against (default: none -> reads 0)
-#   TUMULT_TARGET_CMD   - command giving target epoch (default: "date -u +%s").
-#                         A shell command on purpose: it goes as one argument
-#                         to `sh -c` in the target. Only the operator sets
-#                         it: Tumult refuses it as an argument.
 set -eu
 
 . "$(dirname "$0")/../../lib/validate.sh"
 
 TARGET="${TUMULT_TARGET:-}"
-TARGET_CMD="${TUMULT_TARGET_CMD:-date -u +%s}"
 
 [ -z "${TARGET}" ] || validate_container "TUMULT_TARGET" "${TARGET}"
 
@@ -32,10 +29,10 @@ fi
 
 # A failed docker exec ends the probe with the status and the message of
 # docker. An answer that is not an epoch is no measurement either.
-TGT="$(docker exec "${TARGET}" sh -c "${TARGET_CMD}")"
+TGT="$(docker exec "${TARGET}" date -u +%s)"
 case "${TGT}" in
     ''|*[!0-9]*)
-        echo "error: ${TARGET} answered '${TGT}' to '${TARGET_CMD}', not an epoch in seconds" >&2
+        echo "error: ${TARGET} answered '${TGT}' to 'date -u +%s', not an epoch in seconds" >&2
         exit 1
         ;;
 esac

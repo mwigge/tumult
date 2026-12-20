@@ -30,6 +30,14 @@ const PRECONDITIONS: [&str; 2] = [
 /// target of `tumult new`.
 const DRAFT_TARGET: &str = "demo-target";
 
+/// The value of a draft for an argument whose declaration refuses
+/// [`DRAFT_TARGET`].
+const DRAFT_NAME: &str = "demo_target";
+
+/// The value of a draft for an argument that takes an address: one of the
+/// addresses kept for documentation (RFC 5737), which no host has.
+const DRAFT_ADDRESS: &str = "192.0.2.10";
+
 /// The end of the next step of a gap.
 const CHECK_AND_RUN: &str = "Check it with `tumult validate`, then run it with `tumult run`.";
 
@@ -206,6 +214,7 @@ fn gap_draft(gap: &Gap, reads: &Reads<'_>) -> Result<String, String> {
     let set = draft_values(arguments, &HashMap::new());
     for step in &mut experiment.method {
         set_arguments(step, set.clone());
+        fit_declarations(found, step);
     }
     let mut rollbacks = Vec::new();
     for mut step in std::mem::take(&mut experiment.rollbacks) {
@@ -214,6 +223,7 @@ fn gap_draft(gap: &Gap, reads: &Reads<'_>) -> Result<String, String> {
         };
         let undo = read_arguments(found, &path)?;
         set_arguments(&mut step, draft_values(&undo, &set));
+        fit_declarations(found, &mut step);
         rollbacks.push(step);
     }
     experiment.rollbacks = rollbacks;
@@ -233,6 +243,36 @@ fn draft_values(
         .filter(|argument| argument.required || set.contains_key(&argument.name))
         .map(|argument| (argument.name.clone(), DRAFT_TARGET.into()))
         .collect()
+}
+
+/// Give each argument of the script step `step` that its declaration
+/// refuses at [`DRAFT_TARGET`] the value [`DRAFT_NAME`] instead, such as a
+/// database name that takes no `-`.
+pub(crate) fn fit_declarations(found: &DiscoveredPlugin, step: &mut Activity) {
+    let Provider::Script {
+        function,
+        arguments,
+        ..
+    } = &mut step.provider
+    else {
+        return;
+    };
+    let Some(declared) = found.manifest.function(function) else {
+        return;
+    };
+    for declaration in declared.arguments {
+        let takes = |value: &str| tumult_plugin::declared::check_value(declaration, value).is_ok();
+        if takes(DRAFT_TARGET) {
+            continue;
+        }
+        let fitting = [DRAFT_NAME, DRAFT_ADDRESS]
+            .into_iter()
+            .find(|value| takes(value))
+            .unwrap_or(DRAFT_NAME);
+        if let Some(value) = arguments.get_mut(&declaration.name) {
+            *value = fitting.into();
+        }
+    }
 }
 
 /// The function of a script step.

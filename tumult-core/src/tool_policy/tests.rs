@@ -1336,3 +1336,508 @@ fn a_script_step_of_a_service_names_no_setting_of_the_operator_by_an_argument() 
         "a file of a step stays in the folder of the files"
     );
 }
+fn run_tool(extra: serde_json::Value) -> Provider {
+    let mut arguments = serde_json::json!({
+        "host": "db-1", "user": "ops", "plugin": "tumult-process",
+        "function": "process-exists", "arguments": {"name": "nginx"}
+    });
+    if let serde_json::Value::Object(extra) = extra {
+        arguments.as_object_mut().unwrap().extend(extra);
+    }
+    native("tumult-ssh", "run_tool", arguments)
+}
+
+fn judge_bundled(policy: &ToolPolicy, provider: &Provider) -> Verdict {
+    let facts = Facts {
+        source: Some(PluginSource::Bundled),
+        ..Facts::default()
+    };
+    policy.judge_on(provider, &facts, day("2026-12-18"))
+}
+
+#[test]
+fn a_bundled_tool_over_ssh_needs_no_entry_for_its_command() {
+    let empty = policy("").on_seat(Seat::Cli);
+
+    assert_eq!(
+        judge_bundled(&empty, &run_tool(serde_json::json!({}))),
+        Verdict::Cleared { admin: None }
+    );
+    assert_eq!(
+        judge_bundled(
+            &empty,
+            &run_tool(serde_json::json!({"host_key_policy": "verify"}))
+        ),
+        Verdict::Cleared { admin: None }
+    );
+    assert_eq!(
+        judge(&empty, &run_tool(serde_json::json!({}))),
+        refused(Rule::PluginNotProvided)
+    );
+    assert_eq!(
+        judge_bundled(&empty, &run_tool(serde_json::json!({"user": 7}))),
+        refused(Rule::RemoteNotListed)
+    );
+}
+
+#[test]
+fn a_bundled_tool_over_ssh_with_a_key_file_or_another_key_check_needs_an_entry_for_the_host() {
+    let entry = policy(
+        "allow_remote[1]:\n  - host: db-1\n    user: ops\n    command: uptime\n    key_file: /k\n    trust_on_first_use: true\n",
+    )
+    .on_seat(Seat::Cli);
+    let empty = policy("").on_seat(Seat::Cli);
+    let cases = [
+        (serde_json::json!({"key_file": "/k"}), true),
+        (
+            serde_json::json!({"host_key_policy": "trust-on-first-use"}),
+            false,
+        ),
+        (
+            serde_json::json!({"key_file": "/k", "host_key_policy": "trust-on-first-use"}),
+            true,
+        ),
+        (
+            serde_json::json!({"key_file": "/k", "host_key_policy": "accept-any"}),
+            false,
+        ),
+        (
+            serde_json::json!({"key_file": "/other", "host_key_policy": "trust-on-first-use"}),
+            false,
+        ),
+        (
+            serde_json::json!({"key_file": "/k", "host_key_policy": "trust-on-first-use", "host": "db-2"}),
+            false,
+        ),
+        (
+            serde_json::json!({"key_file": "/k", "host_key_policy": "trust-on-first-use", "port": 2222}),
+            false,
+        ),
+    ];
+    for (extra, cleared) in cases {
+        let step = run_tool(extra.clone());
+        let expected = if cleared {
+            by_admin("allow_remote", None)
+        } else {
+            refused(Rule::RemoteNotListed)
+        };
+        assert_eq!(judge_bundled(&entry, &step), expected, "{extra}");
+        assert_eq!(
+            judge_bundled(&empty, &step),
+            refused(Rule::RemoteNotListed),
+            "{extra}"
+        );
+    }
+}
+
+#[test]
+fn the_exact_entry_of_a_bundled_tool_over_ssh_names_its_host_and_the_tool() {
+    let entry = AllowedRemote::exactly(&run_tool(serde_json::json!({"port": 2222}))).unwrap();
+
+    assert_eq!(entry.host, "db-1");
+    assert_eq!(entry.port, Some(2222));
+    assert_eq!(entry.command, "run_tool");
+    assert!(
+        AllowedRemote::exactly(&native("tumult-ssh", "other", serde_json::json!({}))).is_none()
+    );
+}
+
+#[test]
+fn on_a_service_each_ssh_step_needs_an_entry_for_its_host_user_and_port() {
+    let empty = policy("");
+    let host = policy(
+        "allow_remote[1]:\n  - host: db-1\n    user: ops\n    port: 22\n    command: run_tool\n",
+    );
+    let step = run_tool(serde_json::json!({}));
+
+    assert_eq!(
+        judge_bundled(&empty, &step),
+        refused(Rule::RemoteHostNotListed)
+    );
+    assert_eq!(judge_bundled(&host, &step), by_admin("allow_remote", None));
+    for other in [
+        serde_json::json!({"host": "db-2"}),
+        serde_json::json!({"user": "root"}),
+        serde_json::json!({"port": 2222}),
+    ] {
+        assert_eq!(
+            judge_bundled(&host, &run_tool(other.clone())),
+            refused(Rule::RemoteHostNotListed),
+            "{other}"
+        );
+    }
+    assert_eq!(
+        judge_bundled(&empty.clone().on_seat(Seat::Cli), &step),
+        Verdict::Cleared { admin: None }
+    );
+    let written = AllowedRemote::exactly(&step).unwrap();
+    let from_the_cli = ToolPolicy {
+        file: PolicyFile {
+            allow_remote: vec![written],
+            ..PolicyFile::default()
+        },
+        source: None,
+        seat: Seat::Service,
+        own: Vec::new(),
+    };
+    assert_eq!(
+        judge_bundled(&from_the_cli, &step),
+        by_admin("allow_remote", None)
+    );
+}
+
+#[test]
+fn the_seat_of_a_policy_is_the_cli_only_for_the_reader_of_the_cli() {
+    assert_eq!(ToolPolicy::without_file().seat(), Seat::Service);
+    assert_eq!(ToolPolicy::load_first(&[]).unwrap().seat(), Seat::Service);
+    assert_eq!(
+        ToolPolicy::without_file().on_seat(Seat::Cli).seat(),
+        Seat::Cli
+    );
+    let dir = tempfile::tempdir().unwrap();
+    let mut env = tumult_test_utils::EnvGuard::lock();
+    env.set("HOME", dir.path());
+    env.remove(TEST_SYSTEM_POLICY_VARIABLE);
+    assert_eq!(ToolPolicy::load(&Reader::Cli).unwrap().seat(), Seat::Cli);
+    let service = Reader::Service { operator: None };
+    assert_eq!(ToolPolicy::load(&service).unwrap().seat(), Seat::Service);
+}
+
+#[test]
+fn a_policy_put_on_a_seat_runs_the_steps_of_that_seat() {
+    let policy = ToolPolicy::without_file();
+    assert_eq!(policy.seat(), Seat::Service);
+    assert_eq!(policy.on_seat(Seat::Cli).seat(), Seat::Cli);
+}
+
+// ── load scripts ───────────────────────────────────────────────
+
+#[test]
+fn the_folder_for_files_is_the_one_set_else_the_one_in_the_home_folder() {
+    let mut env = tumult_test_utils::EnvGuard::lock();
+    env.set("TUMULT_FILES_DIR", "/srv/files")
+        .set("HOME", "/home/someone");
+    assert_eq!(files_folder(), Some(PathBuf::from("/srv/files")));
+
+    env.set("TUMULT_FILES_DIR", "");
+    assert_eq!(
+        files_folder(),
+        Some(PathBuf::from("/home/someone/.tumult/files"))
+    );
+
+    env.remove("TUMULT_FILES_DIR").set("HOME", "");
+    assert_eq!(files_folder(), None);
+}
+
+/// A policy of `seat` whose `load_scripts` lists `folders`.
+fn listing_load_folders(seat: Seat, folders: &[&Path]) -> ToolPolicy {
+    ToolPolicy {
+        file: PolicyFile {
+            load_scripts: folders.iter().map(|f| f.to_path_buf()).collect(),
+            ..PolicyFile::default()
+        },
+        source: None,
+        seat,
+        own: Vec::new(),
+    }
+}
+
+/// A folder of the test with the mode `mode`, and a script in it.
+fn script_folder(root: &Path, name: &str, mode: u32) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let folder = root.join(name);
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("load.js"), "export default function () {}\n").unwrap();
+    std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(mode)).unwrap();
+    folder
+}
+
+#[cfg(unix)]
+#[test]
+fn on_a_service_a_load_script_is_a_file_in_a_listed_folder_or_a_bundled_one() {
+    let temp = tempfile::tempdir().unwrap();
+    let listed = script_folder(temp.path(), "listed", 0o755);
+    let other = script_folder(temp.path(), "other", 0o755);
+    let bundled = script_folder(temp.path(), "bundled", 0o755);
+    let open = script_folder(temp.path(), "open", 0o777);
+    std::os::unix::fs::symlink(other.join("load.js"), listed.join("link.js")).unwrap();
+    std::fs::create_dir(listed.join("folder.js")).unwrap();
+    let policy = listing_load_folders(Seat::Service, &[&listed, &open]);
+    let places = LoadPlaces {
+        work: Some(other.clone()),
+        files: Some(other.clone()),
+        bundled: vec![bundled.clone()],
+    };
+    let real = |path: &Path| std::fs::canonicalize(path).unwrap();
+
+    assert_eq!(
+        policy.load_script(Path::new("load.js"), &places),
+        Ok(real(&listed.join("load.js")))
+    );
+    assert_eq!(
+        policy.load_script(&listed.join("load.js"), &places),
+        Ok(real(&listed.join("load.js")))
+    );
+    assert_eq!(
+        policy.load_script(&bundled.join("load.js"), &places),
+        Ok(real(&bundled.join("load.js")))
+    );
+    for refused in [
+        other.join("load.js"),
+        listed.join("link.js"),
+        listed.join("folder.js"),
+        listed.join("../other/load.js"),
+        open.join("load.js"),
+        PathBuf::from("missing.js"),
+    ] {
+        let reason = policy.load_script(&refused, &places).unwrap_err();
+        assert!(
+            reason.contains("tumult tools allow-load-folder <folder>"),
+            "{}: {reason}",
+            refused.display()
+        );
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn on_the_cli_a_load_script_is_a_file_in_the_working_folder_or_the_files_folder() {
+    let temp = tempfile::tempdir().unwrap();
+    let work = script_folder(temp.path(), "work", 0o755);
+    let files = script_folder(temp.path(), "files", 0o755);
+    let other = script_folder(temp.path(), "other", 0o755);
+    std::fs::create_dir(work.join("k6")).unwrap();
+    std::fs::write(work.join("k6/smoke.js"), "export default function () {}\n").unwrap();
+    std::os::unix::fs::symlink(other.join("load.js"), work.join("link.js")).unwrap();
+    let policy = listing_load_folders(Seat::Cli, &[&other]);
+    let places = LoadPlaces {
+        work: Some(work.clone()),
+        files: Some(files.clone()),
+        bundled: Vec::new(),
+    };
+    let real = |path: &Path| std::fs::canonicalize(path).unwrap();
+
+    assert_eq!(
+        policy.load_script(Path::new("k6/smoke.js"), &places),
+        Ok(real(&work.join("k6/smoke.js")))
+    );
+    assert_eq!(
+        policy.load_script(&files.join("load.js"), &places),
+        Ok(real(&files.join("load.js")))
+    );
+    for refused in [
+        PathBuf::from("../other/load.js"),
+        other.join("load.js"),
+        work.join("link.js"),
+        work.join("k6"),
+    ] {
+        let reason = policy.load_script(&refused, &places).unwrap_err();
+        assert!(
+            reason.contains("the working folder of the run or the folder for files"),
+            "{}: {reason}",
+            refused.display()
+        );
+    }
+}
+
+#[test]
+fn a_load_script_folder_of_the_policy_is_absolute() {
+    let refused = PolicyFile::from_bytes(b"load_scripts[1]: load\n").unwrap_err();
+    assert!(
+        refused.contains("load_scripts names each folder from the root"),
+        "{refused}"
+    );
+    let file = PolicyFile::from_bytes(b"load_scripts[1]: /srv/load\n").unwrap();
+    assert_eq!(file.load_scripts, [PathBuf::from("/srv/load")]);
+}
+
+// ── the OTLP endpoint of a k6 load ─────────────────────────────
+
+/// A `k6-start` step of the bundled load plugin with `otel_endpoint`.
+fn k6_start_to(endpoint: &str) -> Provider {
+    Provider::Script {
+        plugin: "tumult-loadtest".into(),
+        function: "k6-start".into(),
+        arguments: [
+            ("k6_script".to_string(), serde_json::json!("load.js")),
+            ("otel_endpoint".to_string(), serde_json::json!(endpoint)),
+        ]
+        .into_iter()
+        .collect(),
+        timeout_s: None,
+    }
+}
+
+#[test]
+fn on_a_service_the_otel_endpoint_of_a_k6_load_is_a_listed_host() {
+    let service = policy("http_hosts[1]: otel.lab.test\n");
+
+    assert_eq!(
+        judge_bundled(&service, &k6_start_to("http://otel.lab.test:4318")),
+        PROVIDED
+    );
+    assert_eq!(
+        judge_bundled(&service, &k6_start_to("http://collector.other.test:4318")),
+        refused(Rule::Http(HttpRule::ServiceHostNotListed))
+    );
+}
+
+#[test]
+fn on_the_cli_the_otel_endpoint_of_a_k6_load_is_no_metadata_or_link_local_address() {
+    let cli = policy("").on_seat(Seat::Cli);
+
+    assert_eq!(
+        judge_bundled(&cli, &k6_start_to("http://127.0.0.1:4318")),
+        PROVIDED
+    );
+    for endpoint in ["http://169.254.169.254/", "http://169.254.10.1:4318"] {
+        assert_eq!(
+            judge_bundled(&cli, &k6_start_to(endpoint)),
+            refused(Rule::Http(HttpRule::MetadataAddress)),
+            "{endpoint}"
+        );
+    }
+}
+
+#[test]
+fn an_otel_endpoint_left_empty_or_of_another_plugin_is_not_judged() {
+    let service = policy("");
+    assert_eq!(judge_bundled(&service, &k6_start_to("")), PROVIDED);
+
+    let Provider::Script { arguments, .. } = k6_start_to("http://169.254.169.254/") else {
+        panic!("a script step");
+    };
+    let other = Provider::Script {
+        plugin: "tumult-network".into(),
+        function: "act".into(),
+        arguments,
+        timeout_s: None,
+    };
+    assert_eq!(judge_bundled(&service, &other), PROVIDED);
+}
+
+// ── the outputs of a k6 load that name an address ─────────────
+
+/// A `k6-start` step of the bundled load plugin with `k6_out`.
+fn k6_out_to(output: &str) -> Provider {
+    Provider::Script {
+        plugin: "tumult-loadtest".into(),
+        function: "k6-start".into(),
+        arguments: [
+            ("k6_script".to_string(), serde_json::json!("load.js")),
+            ("k6_out".to_string(), serde_json::json!(output)),
+        ]
+        .into_iter()
+        .collect(),
+        timeout_s: None,
+    }
+}
+
+#[test]
+fn on_a_service_an_influxdb_output_of_a_k6_load_is_a_listed_host() {
+    let service = policy("http_hosts[1]: influx.lab.test\n");
+
+    for output in ["influxdb=http://influx.lab.test:8086/k6", "json", "cloud"] {
+        assert_eq!(
+            judge_bundled(&service, &k6_out_to(output)),
+            PROVIDED,
+            "{output}"
+        );
+    }
+    assert_eq!(
+        judge_bundled(
+            &service,
+            &k6_out_to("influxdb=http://other.example.test/k6")
+        ),
+        refused(Rule::Http(HttpRule::ServiceHostNotListed))
+    );
+    // Another output with the same start is left to the plugin check,
+    // which refuses it.
+    assert_eq!(judge_bundled(&service, &k6_out_to("influxdb-v2")), PROVIDED);
+    // Without an address the output writes to the local default.
+    assert_eq!(
+        judge_bundled(&service, &k6_out_to("influxdb")),
+        refused(Rule::Http(HttpRule::ServiceHostNotListed))
+    );
+    assert_eq!(
+        judge_bundled(&service, &k6_out_to("influxdb=not an address")),
+        refused(Rule::Http(HttpRule::UrlNotValid))
+    );
+}
+
+#[test]
+fn on_the_cli_an_influxdb_output_of_a_k6_load_is_no_metadata_address() {
+    let cli = policy("").on_seat(Seat::Cli);
+
+    for output in ["influxdb", "influxdb=http://127.0.0.1:8086/k6"] {
+        assert_eq!(
+            judge_bundled(&cli, &k6_out_to(output)),
+            PROVIDED,
+            "{output}"
+        );
+    }
+    assert_eq!(
+        judge_bundled(&cli, &k6_out_to("influxdb=http://169.254.169.254/k6")),
+        refused(Rule::Http(HttpRule::MetadataAddress))
+    );
+}
+
+// ── a folder an entry lists is no system folder ──────────────
+
+#[test]
+fn the_root_a_system_folder_or_a_pseudo_file_system_is_no_folder_of_an_entry() {
+    let refused = [
+        "/",
+        "/etc",
+        "/usr",
+        "/bin",
+        "/sbin",
+        "/lib",
+        "/lib64",
+        "/var",
+        "/boot",
+        "/root",
+        "/home",
+        "/proc",
+        "/proc/self",
+        "/sys",
+        "/sys/kernel",
+        "/dev",
+        "/dev/shm",
+    ];
+    for folder in refused {
+        let reason = refuse_system_folder(Path::new(folder), SYSTEM_FOLDERS).unwrap_err();
+        assert!(reason.contains(folder), "{folder}: {reason}");
+    }
+    let dir = tempfile::tempdir().unwrap();
+    // A folder below a system folder, or beside one at the root, is the
+    // folder of an entry.
+    let others = [
+        "/home/someone/load",
+        "/srv/load",
+        "/srv",
+        "/lib/tumult",
+        "/usr/share/load",
+    ];
+    for folder in std::iter::once(dir.path()).chain(others.iter().map(Path::new)) {
+        assert_eq!(
+            refuse_system_folder(folder, SYSTEM_FOLDERS),
+            Ok(()),
+            "{folder:?}"
+        );
+    }
+    // The caller names the roots: another unit refuses its own.
+    assert!(refuse_system_folder(Path::new("/srv"), &["/srv"]).is_err());
+    assert_eq!(refuse_system_folder(Path::new("/etc"), &[]), Ok(()));
+}
+
+#[test]
+fn a_script_in_a_listed_system_folder_is_refused_on_a_service() {
+    let policy = listing_load_folders(Seat::Service, &[Path::new("/etc")]);
+
+    let refused = policy
+        .load_script(Path::new("/etc/hostname"), &LoadPlaces::default())
+        .unwrap_err();
+
+    assert!(refused.contains("system folder"), "{refused}");
+}
