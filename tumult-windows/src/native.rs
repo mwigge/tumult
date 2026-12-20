@@ -157,6 +157,19 @@ mod tests {
     }
 
     #[test]
+    fn only_the_blackhole_reaches_every_address_without_its_remote_host() {
+        let executor = WindowsExecutor;
+        assert_eq!(
+            executor.absent_means_all("network_blackhole"),
+            ["remote_host"]
+        );
+        assert!(executor
+            .absent_means_all("network_blackhole_rollback")
+            .is_empty());
+        assert!(executor.absent_means_all("cpu_stress").is_empty());
+    }
+
+    #[test]
     fn metadata_names_plugin_and_functions() {
         let executor = WindowsExecutor;
         assert_eq!(executor.name(), "tumult-windows");

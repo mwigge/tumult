@@ -203,6 +203,15 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_probe_names_the_argument_of_its_port_and_a_proxy_none() {
+        let executor = NetExecutor;
+        for probe in PROBES {
+            assert_eq!(executor.target_ports(probe), [("host", "port")]);
+        }
+        assert!(executor.target_ports("start_proxy").is_empty());
+    }
+
+    #[test]
     fn each_function_names_the_targets_it_reaches() {
         let executor = NetExecutor;
         let proxy = [

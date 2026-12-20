@@ -971,6 +971,7 @@ fn an_entry_for_this_machine_names_one_port() {
         "0.0.0.0",
         "::",
         "::ffff:127.0.0.1",
+        "app.localhost",
     ] {
         let error = TargetPattern::parse(entry).unwrap_err();
         assert_eq!(
@@ -1031,6 +1032,9 @@ fn a_target_left_out_that_means_every_address_needs_an_entry_of_its_function() {
         "any-address:",
         "any-address:tumult-network",
         "any-address:a b/c",
+        "any-address:tumult-network/",
+        "any-address:Tumult/add-latency",
+        "any-address:/add-latency",
     ] {
         assert!(TargetPattern::parse(bad).is_err(), "{bad}");
     }
@@ -1164,7 +1168,15 @@ fn a_bad_entry_is_refused_with_the_line_it_is_on() {
 
 #[test]
 fn an_entry_that_can_clear_nothing_on_a_service_says_so() {
-    for entry in ["127.0.0.0/8", "127.0.0.0/16", "0.0.0.0/8", "fec0::/32"] {
+    for entry in [
+        "127.0.0.0/8",
+        "127.0.0.0/16",
+        "0.0.0.0/8",
+        "fec0::/32",
+        "169.254.0.0/16",
+        "169.254.169.0/24",
+        "fe80::/32",
+    ] {
         assert!(
             TargetPattern::parse(entry)
                 .unwrap()
@@ -1174,6 +1186,9 @@ fn an_entry_that_can_clear_nothing_on_a_service_says_so() {
     }
     for entry in [
         "10.0.0.0/8",
+        "169.0.0.0/8",
+        "170.254.0.0/16",
+        "169.253.0.0/16",
         "demo",
         "localhost:5432",
         "fd00::/32",
@@ -1238,5 +1253,39 @@ fn a_network_policy_names_no_namespace_but_the_one_of_its_step() {
 fn no_number_in_another_form_is_a_host() {
     for form in super::super::NUMERIC_HOST_FORMS {
         assert_eq!(super::super::canonical_host(form), None, "{form}");
+    }
+}
+
+#[test]
+fn a_target_value_reaches_the_script_in_the_plain_form_the_judge_read() {
+    use super::super::plain_target;
+
+    for (kind, value, plain) in [
+        (TargetKind::Host, "Demo-Redis.Lab", "demo-redis.lab"),
+        (TargetKind::Host, "[fd00::1]", "fd00::1"),
+        (TargetKind::Host, "::ffff:10.0.0.2", "10.0.0.2"),
+        (TargetKind::Address, "FD00:0::1", "fd00::1"),
+        (
+            TargetKind::AddressList,
+            "10.0.0.1, 10.0.0.2",
+            "10.0.0.1,10.0.0.2",
+        ),
+        (
+            TargetKind::HostPort,
+            "Kafka:9092,[FD00::1]:9093",
+            "kafka:9092,[fd00::1]:9093",
+        ),
+        (TargetKind::HostPort, "kafka", "kafka"),
+    ] {
+        assert_eq!(plain_target(kind, value).as_deref(), Some(plain), "{value}");
+    }
+    for (kind, value) in [
+        (TargetKind::Host, "0x7f.1"),
+        (TargetKind::HostPort, "fd00::1:9092"),
+        (TargetKind::Container, "Demo"),
+        (TargetKind::Namespace, "shop"),
+        (TargetKind::Url, "http://Demo/"),
+    ] {
+        assert_eq!(plain_target(kind, value), None, "{value}");
     }
 }

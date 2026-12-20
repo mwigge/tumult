@@ -866,6 +866,11 @@ mod tests {
                 "{name}={value}"
             );
         }
+        assert_eq!(
+            WORKERS.describe(),
+            "a whole number from 1 to 64",
+            "the words of a kind"
+        );
         let filled = ssh
             .instantiate(&HashMap::from([
                 ("cpus".to_string(), "4".to_string()),
@@ -884,7 +889,9 @@ mod tests {
             (ParamKind::Namespace, "shop-1", "Shop"),
             (ParamKind::Selector, "app=web,tier!=db", "app=web; x"),
             (ParamKind::Url, "http://demo-app:8080/health", "http://a b"),
-            (ParamKind::Pattern, "ok|healthy", "a\"b"),
+            (ParamKind::Pattern, "ok|all good", "a\"b"),
+            (ParamKind::Path, "/keys/lab", "/keys/../lab"),
+            (ParamKind::Path, "/keys/lab", "keys/lab"),
             (ParamKind::Whole { min: -5, max: 5 }, "-5", "-05"),
             (ParamKind::Name, "docker-redis-1", "-x"),
             (ParamKind::Host, "Demo-Redis", "1.2.3"),

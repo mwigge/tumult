@@ -311,9 +311,8 @@ fn is_this_machine(host: &Host<String>) -> bool {
                 .into_iter()
                 .chain([address])
                 .any(|form| {
-                    form.is_loopback()
-                        || form.is_unspecified()
-                        || matches!(form, IpAddr::V4(v4) if v4.octets()[0] == 0)
+                    // An IPv6 unspecified address reads as `0.0.0.0` here.
+                    form.is_loopback() || matches!(form, IpAddr::V4(v4) if v4.octets()[0] == 0)
                 })
         }),
     }
