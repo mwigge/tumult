@@ -16,7 +16,7 @@ use crate::gcp::ComputeClient;
 const PROBES: &[&str] = &["aws_fis_experiment_status", "azure_chaos_status"];
 
 /// Functions `tumult-cloud` provides to the experiment runner.
-const FUNCTIONS: &[&str] = &[
+pub(crate) const FUNCTIONS: &[&str] = &[
     "aws_fis_start_experiment",
     "aws_fis_stop_experiment",
     "aws_fis_experiment_status",
@@ -133,6 +133,10 @@ impl NativeExecutor for CloudExecutor {
 
     fn probes(&self) -> &'static [&'static str] {
         PROBES
+    }
+
+    fn malformed_argument(&self, function: &str, args: &NativeArgs) -> Option<&'static str> {
+        crate::parts::refused_argument(function, args)
     }
 
     async fn execute(&self, function: &str, args: &NativeArgs) -> Result<String, NativeError> {

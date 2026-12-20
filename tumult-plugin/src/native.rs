@@ -363,6 +363,14 @@ pub trait NativeExecutor: Send + Sync {
         &[]
     }
 
+    /// The first argument of a step of `function` with `args` whose value
+    /// is not of the form the function takes for it, such as a cloud id
+    /// that becomes a part of the path of a call. The judge refuses such a
+    /// step before the run, on every seat. None by default.
+    fn malformed_argument(&self, _function: &str, _args: &NativeArgs) -> Option<&'static str> {
+        None
+    }
+
     /// Execute `function` with `args`, returning its textual output.
     ///
     /// # Errors

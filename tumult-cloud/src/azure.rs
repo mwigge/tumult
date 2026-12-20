@@ -10,6 +10,7 @@ use serde::Deserialize;
 use zeroize::Zeroizing;
 
 use crate::error::CloudError;
+use crate::parts::{path, IdKind, Part};
 
 /// ARM API version for the `Microsoft.Chaos` resource provider (stable GA).
 const API_VERSION: &str = "2024-01-01";
@@ -67,12 +68,22 @@ impl ChaosClient {
         }
     }
 
-    /// Resource path of a Chaos experiment.
-    fn experiment_path(subscription: &str, resource_group: &str, experiment: &str) -> String {
-        format!(
-            "/subscriptions/{subscription}/resourceGroups/{resource_group}\
-             /providers/Microsoft.Chaos/experiments/{experiment}"
-        )
+    /// Resource path of a Chaos experiment, each given part checked.
+    fn experiment_path(
+        subscription: &str,
+        resource_group: &str,
+        experiment: &str,
+    ) -> Result<String, CloudError> {
+        path(&[
+            Part::Fixed("subscriptions"),
+            Part::Given("subscription", IdKind::AzureSubscription, subscription),
+            Part::Fixed("resourceGroups"),
+            Part::Given("resource_group", IdKind::AzureName, resource_group),
+            Part::Fixed("providers"),
+            Part::Fixed("Microsoft.Chaos"),
+            Part::Fixed("experiments"),
+            Part::Given("experiment_id", IdKind::AzureName, experiment),
+        ])
     }
 
     /// Send one bearer-authenticated request, returning the body text on 2xx
@@ -110,7 +121,7 @@ impl ChaosClient {
         resource_group: &str,
         experiment: &str,
     ) -> Result<String, CloudError> {
-        let path = Self::experiment_path(subscription, resource_group, experiment);
+        let path = Self::experiment_path(subscription, resource_group, experiment)?;
         let url = format!("{}{path}/start?api-version={API_VERSION}", self.endpoint);
         self.send("POST", url).await?;
         Ok(format!("started Azure Chaos experiment {experiment}"))
@@ -128,7 +139,7 @@ impl ChaosClient {
         resource_group: &str,
         experiment: &str,
     ) -> Result<String, CloudError> {
-        let path = Self::experiment_path(subscription, resource_group, experiment);
+        let path = Self::experiment_path(subscription, resource_group, experiment)?;
         let url = format!("{}{path}/cancel?api-version={API_VERSION}", self.endpoint);
         self.send("POST", url).await?;
         Ok(format!("cancelled Azure Chaos experiment {experiment}"))
@@ -150,7 +161,7 @@ impl ChaosClient {
         resource_group: &str,
         experiment: &str,
     ) -> Result<String, CloudError> {
-        let path = Self::experiment_path(subscription, resource_group, experiment);
+        let path = Self::experiment_path(subscription, resource_group, experiment)?;
         let url = format!("{}{path}?api-version={API_VERSION}", self.endpoint);
         let text = self.send("GET", url).await?;
         let state = serde_json::from_str::<ExperimentResource>(&text)
@@ -172,10 +183,11 @@ mod tests {
 
     #[test]
     fn experiment_path_is_arm_shaped() {
-        let path = ChaosClient::experiment_path("sub1", "rg1", "exp1");
+        let sub = "00000000-0000-0000-0000-000000000000";
+        let path = ChaosClient::experiment_path(sub, "rg1", "exp1").unwrap();
         assert_eq!(
             path,
-            "/subscriptions/sub1/resourceGroups/rg1/providers/Microsoft.Chaos/experiments/exp1"
+            format!("/subscriptions/{sub}/resourceGroups/rg1/providers/Microsoft.Chaos/experiments/exp1")
         );
     }
 

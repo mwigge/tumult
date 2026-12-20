@@ -1,0 +1,366 @@
+//! The forms of the ids a step gives a cloud call, and the one function
+//! that builds the path of every call from them.
+//!
+//! A value of a step goes into the URL, the query or the body of a call
+//! only after it is checked against the form its provider gives that id.
+//! No form takes `/`, `?`, `#`, `%`, `&` or a part of only dots, so a value
+//! can not change which call is sent: one entry of `cloud` stands for the
+//! calls of its own function only.
+
+use tumult_plugin::native::NativeArgs;
+
+use crate::error::CloudError;
+
+/// The kind of an id a cloud call takes from a step.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum IdKind {
+    /// An AWS region, such as `eu-north-1`: it names the host of a call.
+    AwsRegion,
+    /// An FIS experiment template id, such as `EXT1a2b3c`: 1 to 64 letters,
+    /// digits, `-` and `_`.
+    FisTemplate,
+    /// An FIS experiment id, such as `EXP1a2b3c`.
+    FisExperiment,
+    /// An EC2 instance id: `i-` and 8 or 17 hexadecimal digits.
+    Ec2Instance,
+    /// An Azure subscription id: a UUID.
+    AzureSubscription,
+    /// An Azure resource group or Chaos Studio experiment name: 1 to 90
+    /// letters, digits, `-`, `_`, `.`, `(` and `)`, not ending in `.`.
+    AzureName,
+    /// A GCP project id: 6 to 30 lower case letters, digits and `-`,
+    /// starting with a letter and not ending in `-`.
+    GcpProject,
+    /// A GCP zone, such as `us-central1-a`.
+    GcpZone,
+    /// A GCP instance name: 1 to 63 lower case letters, digits and `-`,
+    /// starting with a letter and not ending in `-`.
+    GcpInstance,
+}
+
+impl IdKind {
+    /// Whether `value` is an id of this kind.
+    #[must_use]
+    pub fn takes(self, value: &str) -> bool {
+        match self {
+            Self::AwsRegion => aws_region(value),
+            Self::FisTemplate | Self::FisExperiment => fis_id(value),
+            Self::Ec2Instance => value.strip_prefix("i-").is_some_and(|hex| {
+                matches!(hex.len(), 8 | 17)
+                    && hex
+                        .bytes()
+                        .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+            }),
+            Self::AzureSubscription => uuid(value),
+            Self::AzureName => {
+                (1..=90).contains(&value.len())
+                    && !value.ends_with('.')
+                    && value.bytes().all(|b| {
+                        b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'(' | b')')
+                    })
+            }
+            Self::GcpProject => (6..=30).contains(&value.len()) && gcp_name(value),
+            Self::GcpZone => gcp_zone(value),
+            Self::GcpInstance => (1..=63).contains(&value.len()) && gcp_name(value),
+        }
+    }
+
+    /// The form of this kind, in words.
+    #[must_use]
+    pub fn describe(self) -> &'static str {
+        match self {
+            Self::AwsRegion => "an AWS region, such as eu-north-1",
+            Self::FisTemplate => "an FIS template id: 1 to 64 letters, digits, - and _",
+            Self::FisExperiment => "an FIS experiment id: 1 to 64 letters, digits, - and _",
+            Self::Ec2Instance => "an EC2 instance id: i- and 8 or 17 hexadecimal digits",
+            Self::AzureSubscription => "an Azure subscription id, a UUID",
+            Self::AzureName => {
+                "an Azure name: 1 to 90 letters, digits, -, _, ., ( and ), not ending in ."
+            }
+            Self::GcpProject => {
+                "a GCP project id: 6 to 30 lower case letters, digits and -, from a letter"
+            }
+            Self::GcpZone => "a GCP zone, such as us-central1-a",
+            Self::GcpInstance => {
+                "a GCP instance name: 1 to 63 lower case letters, digits and -, from a letter"
+            }
+        }
+    }
+}
+
+/// `<area>-<place>-<digits>`, with an optional middle part, all lower case:
+/// `us-east-1`, `us-gov-west-1`, `ap-southeast-2`.
+fn aws_region(value: &str) -> bool {
+    let parts: Vec<&str> = value.split('-').collect();
+    let Some((number, words)) = parts.split_last() else {
+        return false;
+    };
+    (3..=4).contains(&parts.len())
+        && value.len() <= 32
+        && !number.is_empty()
+        && number.bytes().all(|b| b.is_ascii_digit())
+        && words
+            .iter()
+            .all(|word| !word.is_empty() && word.bytes().all(|b| b.is_ascii_lowercase()))
+}
+
+/// 1 to 64 letters, digits, `-` and `_`: the ids FIS gives.
+fn fis_id(value: &str) -> bool {
+    (1..=64).contains(&value.len())
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+}
+
+/// A UUID in its 8-4-4-4-12 hexadecimal form.
+fn uuid(value: &str) -> bool {
+    let parts: Vec<&str> = value.split('-').collect();
+    parts.len() == 5
+        && parts
+            .iter()
+            .zip([8, 4, 4, 4, 12])
+            .all(|(part, len)| part.len() == len && part.bytes().all(|b| b.is_ascii_hexdigit()))
+}
+
+/// Lower case letters, digits and `-`, from a letter, not ending in `-`.
+fn gcp_name(value: &str) -> bool {
+    value.bytes().next().is_some_and(|b| b.is_ascii_lowercase())
+        && !value.ends_with('-')
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
+
+/// `<area>-<place><digits>-<letter>`, such as `europe-west4-b`.
+fn gcp_zone(value: &str) -> bool {
+    let parts: Vec<&str> = value.split('-').collect();
+    let [area, place, letter] = parts.as_slice() else {
+        return false;
+    };
+    let digits = place.trim_start_matches(|c: char| c.is_ascii_lowercase());
+    !area.is_empty()
+        && area.bytes().all(|b| b.is_ascii_lowercase())
+        && digits.len() < place.len()
+        && !digits.is_empty()
+        && digits.bytes().all(|b| b.is_ascii_digit())
+        && letter.len() == 1
+        && letter.bytes().all(|b| b.is_ascii_lowercase())
+}
+
+/// The arguments of each function of `tumult-cloud` that become a part of
+/// its call, with the kind of id each one is.
+const ARGUMENTS: &[(&str, &[(&str, IdKind)])] = &[
+    (
+        "aws_fis_start_experiment",
+        &[
+            ("experiment_template_id", IdKind::FisTemplate),
+            ("region", IdKind::AwsRegion),
+        ],
+    ),
+    (
+        "aws_fis_stop_experiment",
+        &[
+            ("experiment_id", IdKind::FisExperiment),
+            ("experiment_template_id", IdKind::FisTemplate),
+            ("region", IdKind::AwsRegion),
+        ],
+    ),
+    (
+        "aws_fis_experiment_status",
+        &[
+            ("experiment_id", IdKind::FisExperiment),
+            ("experiment_template_id", IdKind::FisTemplate),
+            ("region", IdKind::AwsRegion),
+        ],
+    ),
+    (
+        "aws_ec2_stop_instance",
+        &[
+            ("instance_id", IdKind::Ec2Instance),
+            ("region", IdKind::AwsRegion),
+        ],
+    ),
+    (
+        "aws_ec2_terminate_instance",
+        &[
+            ("instance_id", IdKind::Ec2Instance),
+            ("region", IdKind::AwsRegion),
+        ],
+    ),
+    ("azure_chaos_start", AZURE),
+    ("azure_chaos_cancel", AZURE),
+    ("azure_chaos_status", AZURE),
+    (
+        "gcp_compute_stop_instance",
+        &[
+            ("project", IdKind::GcpProject),
+            ("zone", IdKind::GcpZone),
+            ("instance", IdKind::GcpInstance),
+        ],
+    ),
+];
+
+/// The arguments of the Azure Chaos Studio functions.
+const AZURE: &[(&str, IdKind)] = &[
+    ("subscription", IdKind::AzureSubscription),
+    ("resource_group", IdKind::AzureName),
+    ("experiment_id", IdKind::AzureName),
+];
+
+/// The arguments of `function` that become a part of its call, with their
+/// kind.
+#[must_use]
+pub fn arguments_of(function: &str) -> &'static [(&'static str, IdKind)] {
+    ARGUMENTS
+        .iter()
+        .find(|(name, _)| *name == function)
+        .map_or(&[], |(_, arguments)| arguments)
+}
+
+/// The first argument of a step of `function` with `args` whose value is
+/// not an id of its kind, or `None`. An argument left out is the concern
+/// of the function; a value that is not text is never an id.
+#[must_use]
+pub fn refused_argument(function: &str, args: &NativeArgs) -> Option<&'static str> {
+    arguments_of(function)
+        .iter()
+        .find(|(name, kind)| match args.get(*name) {
+            None | Some(serde_json::Value::Null) => false,
+            Some(serde_json::Value::String(text)) => !kind.takes(text),
+            Some(_) => true,
+        })
+        .map(|(name, _)| *name)
+}
+
+/// `value`, when it is an id of `kind`.
+///
+/// # Errors
+///
+/// [`CloudError::InvalidConfig`] naming `field` and the form, without the
+/// value, when it is not.
+pub fn checked<'a>(
+    field: &'static str,
+    kind: IdKind,
+    value: &'a str,
+) -> Result<&'a str, CloudError> {
+    if kind.takes(value) {
+        return Ok(value);
+    }
+    Err(CloudError::InvalidConfig {
+        field,
+        reason: format!("is not {}", kind.describe()),
+    })
+}
+
+/// One part of the path of a call.
+pub(crate) enum Part<'a> {
+    /// A part the function names itself.
+    Fixed(&'static str),
+    /// A part a step gives, with the name of its argument and its kind.
+    Given(&'static str, IdKind, &'a str),
+}
+
+/// The path of a call, `/` and its parts: each given part is checked first.
+///
+/// # Errors
+///
+/// [`CloudError::InvalidConfig`] for the first given part that is not an
+/// id of its kind.
+pub(crate) fn path(parts: &[Part<'_>]) -> Result<String, CloudError> {
+    let mut path = String::new();
+    for part in parts {
+        path.push('/');
+        match part {
+            Part::Fixed(text) => path.push_str(text),
+            Part::Given(field, kind, value) => path.push_str(checked(field, *kind, value)?),
+        }
+    }
+    Ok(path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_kind_takes_the_form_of_its_provider_and_no_text_that_changes_a_url() {
+        let fits: &[(IdKind, &[&str])] = &[
+            (
+                IdKind::AwsRegion,
+                &["us-east-1", "us-gov-west-1", "ap-southeast-2"],
+            ),
+            (IdKind::FisTemplate, &["EXTabc123EXAMPLE", "EXT1"]),
+            (IdKind::FisExperiment, &["EXP9", "EXPabc123"]),
+            (IdKind::Ec2Instance, &["i-0123abcd", "i-0123456789abcdef0"]),
+            (
+                IdKind::AzureSubscription,
+                &["00000000-0000-0000-0000-000000000000"],
+            ),
+            (IdKind::AzureName, &["rg-chaos", "exp_vm.shutdown(1)"]),
+            (IdKind::GcpProject, &["tumult-lab", "proj-123456"]),
+            (IdKind::GcpZone, &["us-central1-a", "europe-west4-b"]),
+            (IdKind::GcpInstance, &["vm-1", "a"]),
+        ];
+        for (kind, values) in fits {
+            for value in *values {
+                assert!(kind.takes(value), "{kind:?} {value}");
+            }
+            for value in [
+                "", ".", "..", "a/b", "a?b", "a#b", "a%2F", "a&b", "a b", "é",
+            ] {
+                assert!(!kind.takes(value), "{kind:?} {value:?}");
+            }
+        }
+        assert!(!IdKind::AzureName.takes(&"a".repeat(91)));
+        assert!(!IdKind::AzureName.takes("rg."));
+        assert!(!IdKind::GcpProject.takes("Tumult-lab"));
+        assert!(!IdKind::GcpProject.takes("lab"));
+        assert!(!IdKind::GcpInstance.takes("vm-"));
+        assert!(!IdKind::Ec2Instance.takes("i-0123ABCD"));
+        assert!(!IdKind::FisExperiment.takes(&"E".repeat(65)));
+        assert!(!IdKind::AwsRegion.takes("us-east-1.evil.test"));
+    }
+
+    #[test]
+    fn a_refused_argument_is_named_and_a_left_out_one_is_not() {
+        let args: NativeArgs = [
+            (
+                "subscription".to_string(),
+                serde_json::json!("00000000-0000-0000-0000-000000000000"),
+            ),
+            ("resource_group".to_string(), serde_json::json!("rg/../x")),
+        ]
+        .into_iter()
+        .collect();
+        assert_eq!(
+            refused_argument("azure_chaos_cancel", &args),
+            Some("resource_group")
+        );
+        let number: NativeArgs = [("instance_id".to_string(), serde_json::json!(5))]
+            .into_iter()
+            .collect();
+        assert_eq!(
+            refused_argument("aws_ec2_stop_instance", &number),
+            Some("instance_id")
+        );
+        assert_eq!(
+            refused_argument("aws_ec2_stop_instance", &NativeArgs::new()),
+            None
+        );
+    }
+
+    #[test]
+    fn every_function_names_the_arguments_of_its_call() {
+        for function in crate::native::FUNCTIONS {
+            assert!(!arguments_of(function).is_empty(), "{function}");
+        }
+    }
+
+    #[test]
+    fn a_refusal_names_the_field_and_the_form_but_not_the_value() {
+        let error = checked("zone", IdKind::GcpZone, "secret-value/x").unwrap_err();
+        let text = error.to_string();
+        assert!(text.contains("zone"), "{text}");
+        assert!(!text.contains("secret-value"), "{text}");
+    }
+}

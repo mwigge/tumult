@@ -201,6 +201,11 @@ it as `<provider>/<function>`, exactly. A function that destroys needs a
 names the one it may start, one per entry. An admin adds one with
 `tumult tools allow-cloud <provider>/<function>`.
 
+An entry allows the calls of its own function only. Each id a step gives,
+and the AWS region, must be in the form its provider gives it, or the
+step is refused before the run, on every seat. See
+[the forms of the ids](tumult-cloud.md#the-forms-of-the-ids).
+
 ```toon
 cloud[3]: "aws/ec2_stop_instance", "aws/ec2_terminate_instance!", "aws/fis_start_experiment:EXT1a2b3c4d"
 ```

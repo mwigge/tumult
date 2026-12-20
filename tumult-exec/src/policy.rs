@@ -42,6 +42,18 @@ impl StepFacts for Facts<'_> {
         images_of(plugin, function, |name| std::env::var(name).ok())
     }
 
+    fn malformed_argument(
+        &self,
+        plugin: &str,
+        function: &str,
+        arguments: &std::collections::HashMap<String, serde_json::Value>,
+    ) -> Option<String> {
+        crate::native::registry()
+            .get(plugin)?
+            .malformed_argument(function, arguments)
+            .map(str::to_string)
+    }
+
     fn targets(&self, plugin: &str, function: &str) -> Vec<TargetArgument> {
         if let Some(native) = crate::native::registry().get(plugin) {
             let ports = native.target_ports(function);
@@ -397,5 +409,48 @@ mod tests {
             judge(&open("").on_seat(Seat::Cli), &plugins, &step),
             Verdict::Cleared { .. }
         ));
+    }
+
+    #[test]
+    fn a_cloud_id_out_of_its_form_is_refused_on_every_seat_by_its_name_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("tools.toon");
+        std::fs::write(&path, "cloud[1]: \"azure/chaos_cancel\"\n").unwrap();
+        let service = ToolPolicy::load_first(&[path])
+            .unwrap()
+            .on_seat(Seat::Service);
+        let plugins = tumult_plugin::discovery::bundled();
+        let cancel = |group: &str| Provider::Native {
+            plugin: "tumult-cloud".into(),
+            function: "azure_chaos_cancel".into(),
+            arguments: [
+                ("subscription", "00000000-0000-0000-0000-000000000000"),
+                ("resource_group", group),
+                ("experiment_id", "exp-1"),
+            ]
+            .into_iter()
+            .map(|(name, value)| (name.to_string(), serde_json::json!(value)))
+            .collect(),
+        };
+        for policy in [service.clone(), service.clone().on_seat(Seat::Cli)] {
+            assert!(matches!(
+                judge(&policy, &plugins, &cancel("rg-chaos")),
+                Verdict::Cleared { .. }
+            ));
+            for group in ["rg-chaos/../../other", "rg?x=1", "..", "secret-group#"] {
+                let verdict = judge(&policy, &plugins, &cancel(group));
+                let Verdict::Refused { rule } = verdict else {
+                    panic!("{group}: {verdict:?}");
+                };
+                assert_eq!(
+                    rule,
+                    Rule::ArgumentForm {
+                        argument: "resource_group".into(),
+                        function: "tumult-cloud/azure_chaos_cancel".into(),
+                    }
+                );
+                assert!(!rule.to_string().contains(group), "{rule}");
+            }
+        }
     }
 }

@@ -12,6 +12,7 @@ use serde::Deserialize;
 
 use crate::creds::AwsCredentials;
 use crate::error::CloudError;
+use crate::parts::{checked, path, IdKind, Part};
 use crate::sigv4::{encode_query_value, sign, SignRequest};
 
 /// EC2 Query-protocol API version.
@@ -185,6 +186,14 @@ struct ListedPage {
     next_token: Option<String>,
 }
 
+/// The path of the FIS experiment `experiment_id`.
+fn experiment_path(experiment_id: &str) -> Result<String, CloudError> {
+    path(&[
+        Part::Fixed("experiments"),
+        Part::Given("experiment_id", IdKind::FisExperiment, experiment_id),
+    ])
+}
+
 /// The path and query of one `ListExperiments` page. The query is in the
 /// form `SigV4` signs: sorted by key, every key and value encoded.
 fn list_path(template_id: &str, next_token: Option<&str>) -> String {
@@ -299,6 +308,7 @@ impl FisClient {
             "tumult-{}",
             Utc::now().timestamp_nanos_opt().unwrap_or_default()
         );
+        let template_id = checked("experiment_template_id", IdKind::FisTemplate, template_id)?;
         let body = serde_json::json!({
             "clientToken": client_token,
             "experimentTemplateId": template_id,
@@ -331,7 +341,7 @@ impl FisClient {
     /// Returns a typed [`CloudError`] on transport failure or a non-2xx
     /// response.
     pub async fn stop_experiment(&self, experiment_id: &str) -> Result<String, CloudError> {
-        let path = format!("/experiments/{experiment_id}");
+        let path = experiment_path(experiment_id)?;
         let text = self
             .signer
             .send("fis", "DELETE", &path, Vec::new(), None)
@@ -347,7 +357,7 @@ impl FisClient {
     /// Returns a typed [`CloudError`] on transport failure or a non-2xx
     /// response.
     pub async fn experiment_status(&self, experiment_id: &str) -> Result<String, CloudError> {
-        let path = format!("/experiments/{experiment_id}");
+        let path = experiment_path(experiment_id)?;
         let text = self
             .signer
             .send("fis", "GET", &path, Vec::new(), None)
@@ -370,6 +380,7 @@ impl FisClient {
         &self,
         template_id: &str,
     ) -> Result<Vec<ListedExperiment>, CloudError> {
+        checked("experiment_template_id", IdKind::FisTemplate, template_id)?;
         let mut experiments = Vec::new();
         let mut next_token: Option<String> = None;
         for _ in 0..MAX_LIST_PAGES {
@@ -457,6 +468,7 @@ impl Ec2Client {
     async fn instance_action(&self, action: &str, instance_id: &str) -> Result<String, CloudError> {
         // EC2 Query protocol: parameters go in the x-www-form-urlencoded body,
         // which is what gets signed as the payload.
+        let instance_id = checked("instance_id", IdKind::Ec2Instance, instance_id)?;
         let body = format!(
             "Action={action}&Version={EC2_API_VERSION}&InstanceId.1={}",
             crate::sigv4::encode_query_value(instance_id)

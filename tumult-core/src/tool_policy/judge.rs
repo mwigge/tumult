@@ -58,6 +58,17 @@ pub trait StepFacts {
     fn targets(&self, _plugin: &str, _function: &str) -> Vec<super::TargetArgument> {
         Vec::new()
     }
+    /// The first argument of a native step of `plugin::function` with
+    /// `arguments` whose value is not of the form the function takes, or
+    /// `None`. None by default.
+    fn malformed_argument(
+        &self,
+        _plugin: &str,
+        _function: &str,
+        _arguments: &std::collections::HashMap<String, serde_json::Value>,
+    ) -> Option<String> {
+        None
+    }
 }
 
 /// The rule that refuses a step. Its words name no value of the step.
@@ -124,6 +135,15 @@ pub enum Rule {
     /// A Kubernetes network policy whose own namespace is not the one its
     /// step names.
     NetworkPolicyNamespace,
+    /// An argument whose value is not of the form its function takes for
+    /// it, such as a cloud id that would become a part of the path of a
+    /// call.
+    ArgumentForm {
+        /// The argument.
+        argument: String,
+        /// The function, as `<plugin>/<function>`.
+        function: String,
+    },
 }
 
 /// The native plugin that reaches the Kubernetes cluster of the service.
@@ -272,6 +292,11 @@ impl std::fmt::Display for Rule {
                 "the network policy of the step names a namespace of its own that is not the \
                  namespace of the step; leave it out or name the same one",
             ),
+            Self::ArgumentForm { argument, function } => write!(
+                f,
+                "the argument `{argument}` of {function} is not of the form its function takes; \
+                 a cloud id is in the form its provider gives it"
+            ),
             Self::NoopServerValue => f.write_str(
                 "on a service, the text of a noop step may not carry a secret or a \
                  configuration value of type env",
@@ -399,6 +424,14 @@ impl ToolPolicy {
             } => {
                 if names_a_placeholder(function, arguments) {
                     return Verdict::refused(Rule::NativeNameFilled);
+                }
+                // On every seat: a value out of its form could change the
+                // call the function makes.
+                if let Some(argument) = facts.malformed_argument(plugin, function, arguments) {
+                    return Verdict::refused(Rule::ArgumentForm {
+                        argument,
+                        function: format!("{plugin}/{function}"),
+                    });
                 }
                 if plugin == super::CLOUD_PLUGIN {
                     let cloud = self.judge_cloud(function, arguments);
