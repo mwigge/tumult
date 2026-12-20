@@ -83,3 +83,29 @@ fn allow_load_folder_refuses_the_root_and_a_system_folder() {
         );
     }
 }
+
+#[test]
+fn allow_load_folder_shows_what_the_folder_holds_and_asks_for_a_check() {
+    let lab = Lab::with_state("ok");
+    std::fs::create_dir_all(lab.path("load/deeper")).expect("a folder of scripts");
+    std::fs::write(lab.path("load/pg-load.js"), "// a load\n").expect("a script");
+    std::fs::write(lab.path("load/deeper/ramp.js"), "// a load\n").expect("a script");
+
+    let output = allow_load_folder(&lab, &["load"]);
+
+    assert!(output.status.success(), "{}", fatal_error(&output.stderr));
+    let said = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(said.contains("holds 2 files"), "{said}");
+    for script in ["pg-load.js", "ramp.js"] {
+        assert!(said.contains(script), "{script}: {said}");
+    }
+    assert!(
+        said.contains("check that the folder holds only your own scripts"),
+        "{said}"
+    );
+    assert_eq!(listed(&lab).len(), 1);
+}

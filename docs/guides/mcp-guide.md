@@ -136,8 +136,13 @@ Where no tool writes, also through a link, and also when the file exists:
 | A folder a run makes in the temp folder | It holds the copy of the plugins of a run |
 
 A path there is refused with the path as the call wrote it. A store,
-`store_path`, follows the same rule, and so does the journal of a GameDay,
-written beside the GameDay file.
+`store_path`, follows the same rule, with its `.wal` file and `.tmp`
+folder, and so does the journal of a GameDay, written beside the GameDay
+file. A path with a `..` is refused, and a part of a path that is not
+there yet meets a listed folder in any case.
+
+A `TUMULT_*` setting that names a folder above the workspace makes every
+write of the server refuse: each path lies in a folder of Tumult.
 
 The `store_path` of a tool is a lake in the workspace, or the lake the
 server is set up with (`TUMULT_LAKE_PATH`, or `~/.tumult/lake.duckdb`). A

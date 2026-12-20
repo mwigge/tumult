@@ -15,6 +15,9 @@ enum Use {
     /// The tool reads the file or the folder it names, under the rule of
     /// `resolve_path`.
     Reads,
+    /// The name reads as a path, but the value is no path: the tool never
+    /// opens it as a file. The text says what it is.
+    NoPath(&'static str),
 }
 
 /// Each argument of a tool whose name reads as a path, and what the tool
@@ -203,14 +206,70 @@ const ARGUMENTS: &[(&str, &str, Use)] = &[
         "store_path",
         Use::Writes(|at| serde_json::json!({"store_path": at})),
     ),
+    (
+        "tumult_trend",
+        "target",
+        Use::NoPath("a filter on the system a journal names"),
+    ),
+    (
+        "tumult_scaffold_experiment",
+        "target",
+        Use::NoPath("the host, container or service of the fault, written into the experiment"),
+    ),
+    (
+        "tumult_manual_list",
+        "target",
+        Use::NoPath("a filter on the target system of a record"),
+    ),
+    (
+        "tumult_manual_list",
+        "from",
+        Use::NoPath("a date or time a record is executed at or after"),
+    ),
+    (
+        "tumult_manual_list",
+        "to",
+        Use::NoPath("a date or time a record is executed before"),
+    ),
+    (
+        "tumult_manual_create_draft",
+        "experiment_name",
+        Use::NoPath("the name of a record in the lake"),
+    ),
+    (
+        "tumult_manual_plans_list",
+        "target",
+        Use::NoPath("a filter on the target system of a plan"),
+    ),
 ];
 
 /// Whether the name of an argument reads as a path.
 fn reads_as_a_path(name: &str) -> bool {
-    name.ends_with("_path")
-        || name.ends_with("_paths")
-        || name.ends_with("_dir")
-        || ["output", "dir", "file", "path", "name"].contains(&name)
+    const ENDINGS: [&str; 7] = [
+        "_path", "_paths", "_dir", "_file", "_folder", "_name", "_uri",
+    ];
+    const WORDS: [&str; 19] = [
+        "output",
+        "out",
+        "dir",
+        "file",
+        "path",
+        "name",
+        "to",
+        "from",
+        "target",
+        "destination",
+        "dest",
+        "filename",
+        "file_name",
+        "folder",
+        "location",
+        "uri",
+        "url",
+        "prefix",
+        "store",
+    ];
+    ENDINGS.iter().any(|ending| name.ends_with(ending)) || WORDS.contains(&name)
 }
 
 /// A server over a workspace in `root` whose operator lists the folder
@@ -349,13 +408,19 @@ async fn every_path_a_tool_writes_is_refused_in_a_folder_the_operator_lists() {
             tools.iter().any(|listed| listed.name == *tool),
             "{tool} is not listed"
         );
+        assert!(
+            reads_as_a_path(argument),
+            "{tool} {argument}: on the list, but its name does not read as a path"
+        );
+        if let Use::NoPath(what) = used {
+            assert!(!what.is_empty(), "{tool} {argument}: say what it is");
+        }
         let Use::Writes(call) = used else {
             continue;
         };
         for at in ["examples/k6/new.toon", "examples/k6/load.js"] {
             assert_refused(&served, tool, call(at)).await;
         }
-        let _ = argument;
     }
 }
 
@@ -521,4 +586,25 @@ async fn a_policy_file_that_is_not_taken_lets_no_tool_write() {
     assert!(text.contains(tumult_exec::POLICY_NOT_TAKEN), "{text}");
     assert!(!text.contains(policy.to_str().unwrap()), "{text}");
     assert!(!tmp.path().join("new.toon").exists());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_files_beside_a_store_are_not_written_in_a_folder_of_load_scripts() {
+    for (beside, to) in [
+        ("store.duckdb.wal", "examples/k6/evil.js"),
+        ("store.duckdb.tmp", "examples/k6"),
+    ] {
+        let tmp = tempfile::tempdir().unwrap();
+        let _env = private_home(tmp.path());
+        let served = served(tmp.path());
+        std::os::unix::fs::symlink(tmp.path().join(to), tmp.path().join(beside)).unwrap();
+
+        assert_refused(
+            &served,
+            "tumult_coverage",
+            serde_json::json!({"store_path": "store.duckdb"}),
+        )
+        .await;
+        assert!(!served.loads.join("evil.js").exists(), "{beside}");
+    }
 }
