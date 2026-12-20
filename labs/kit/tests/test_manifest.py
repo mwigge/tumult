@@ -911,6 +911,18 @@ def test_parameter_values_stay_inside_their_ranges(tmp_path):
             {"rollbacks": True},
             False,
         ),
+        # A body value a step got may be text: a bound on a number is not
+        # met by it, and the check fails instead of raising.
+        (
+            {"fact": "step.paid.body.payment.fallbacks", "op": "at_least", "value": 1},
+            {"step.paid.body.payment.fallbacks": "many"},
+            False,
+        ),
+        (
+            {"fact": "step.paid.body.payment.fallbacks", "op": "at_least", "value": 1},
+            {"step.paid.body.payment.fallbacks": 2},
+            True,
+        ),
         (
             {"fact": "rpo_measured_s", "op": "at_most", "value": 5},
             {"rpo_measured_s": 4.5},

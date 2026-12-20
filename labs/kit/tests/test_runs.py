@@ -12,7 +12,14 @@ from conftest import DemoLab
 from labkit import runs
 from labkit.estimate import Estimate
 from labkit.hooks import Target
-from labkit.runs import MAX_RUNS, LabBusy, RunSlot, atomic_json, control_token
+from labkit.runs import (
+    MAX_RUNS,
+    LabBusy,
+    RunSlot,
+    atomic_json,
+    control_token,
+    target_host,
+)
 
 
 async def test_a_stopped_run_keeps_its_prediction_unjudged(tmp_path, fake_tumult):
@@ -441,3 +448,16 @@ async def test_a_policy_tumult_does_not_write_in_time_stops_the_run(
             ["run", "x"], cwd=home, env={"HOME": str(home)}, timeout_s=10
         )
     assert calls(bin_folder, "ran") == []
+
+
+@pytest.mark.parametrize(
+    "url,host",
+    [
+        ("http://shop:5000", "shop:5000"),
+        ("http://shop", "shop:80"),
+        ("https://shop", "shop:443"),
+        ("https://127.0.0.1:8443/", "127.0.0.1:8443"),
+    ],
+)
+def test_the_host_of_a_target_has_the_port_of_its_scheme_when_it_names_none(url, host):
+    assert target_host(url) == host
