@@ -1599,6 +1599,30 @@ method[1]:
             assert!(!said.contains("value-of-the-server"), "{said}");
         }
     }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_run_puts_no_listed_value_in_a_tolerance() {
+        let dir = TempDir::new().unwrap();
+        let mut env = tumult_test_utils::EnvGuard::lock();
+        env.set("MCP_3C_LISTED", "value-of-the-server");
+        let listed = listing(dir.path(), &["MCP_3C_LISTED"], &[]);
+        let toon = "title: t\nconfiguration:\n  zone:\n    type: env\n    key: MCP_3C_LISTED\nguards[1]:\n  \
+         - name: g\n    probe:\n      name: p\n      activity_type: probe\n      provider:\n        \
+         type: process\n        path: /bin/true\n      tolerance:\n        type: exact\n        \
+         value:\n          provider:\n            arguments: \"${config.zone}\"\nmethod[1]:\n  \
+         - name: s\n    activity_type: action\n    provider:\n      type: process\n      path: \
+         /bin/true\nrollbacks[0]:\n";
+
+        let said = refused_run(dir.path(), toon, &listed);
+
+        assert!(
+            said.contains("guards[0].probe.tolerance.value.provider.arguments"),
+            "{said}"
+        );
+        assert!(!said.contains("value-of-the-server"), "{said}");
+        assert!(!dir.path().join("journal.toon").exists());
+    }
+
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn a_run_gives_a_step_no_value_of_the_server_by_an_implicit_variable() {
         use std::os::unix::fs::PermissionsExt as _;

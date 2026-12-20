@@ -166,3 +166,37 @@ fn a_daemon_run_refuses_a_name_that_is_not_plain_before_it_reads_the_server() {
         assert!(!refused.contains("value-of-the-server"), "{refused}");
     }
 }
+
+/// An experiment whose guard has a tolerance of type exact that names a
+/// listed value at the place where a step keeps its arguments.
+pub(super) fn listed_value_in_a_tolerance(variable: &str) -> String {
+    format!(
+        "title: t\nconfiguration:\n  zone:\n    type: env\n    key: {variable}\nguards[1]:\n  \
+         - name: g\n    probe:\n      name: p\n      activity_type: probe\n      provider:\n        \
+         type: process\n        path: /bin/true\n      tolerance:\n        type: exact\n        \
+         value:\n          provider:\n            arguments: \"${{config.zone}}\"\nmethod[1]:\n  \
+         - name: s\n    activity_type: action\n    provider:\n      type: process\n      path: \
+         /bin/true\n"
+    )
+}
+
+#[test]
+fn a_daemon_run_puts_no_listed_value_in_a_tolerance() {
+    let mut env = EnvGuard::lock();
+    env.set("INGEST_3C_LISTED", "value-of-the-server");
+    let dir = tempfile::tempdir().unwrap();
+    let listed = listing(dir.path(), &["INGEST_3C_LISTED"], &[]);
+
+    let refused = prepare_run(
+        &listed_value_in_a_tolerance("INGEST_3C_LISTED"),
+        &HashMap::new(),
+        &listed,
+    )
+    .unwrap_err();
+
+    assert!(
+        refused.contains("guards[0].probe.tolerance.value.provider.arguments"),
+        "{refused}"
+    );
+    assert!(!refused.contains("value-of-the-server"), "{refused}");
+}

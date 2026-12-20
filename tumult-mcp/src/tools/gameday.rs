@@ -1309,6 +1309,47 @@ objective:
             .ends_with("nested/x.gameday.toon"));
     }
 
+    #[test]
+    fn a_game_day_puts_no_listed_value_in_a_tolerance() {
+        let dir = TempDir::new().unwrap();
+        let mut env = tumult_test_utils::EnvGuard::lock();
+        env.set("MCP_3C_DAY", "value-of-the-server");
+        let toon = "title: t\nconfiguration:\n  zone:\n    type: env\n    key: MCP_3C_DAY\nguards[1]:\n  \
+         - name: g\n    probe:\n      name: p\n      activity_type: probe\n      provider:\n        \
+         type: process\n        path: /bin/true\n      tolerance:\n        type: exact\n        \
+         value:\n          provider:\n            arguments: \"${config.zone}\"\nmethod[1]:\n  \
+         - name: s\n    activity_type: action\n    provider:\n      type: process\n      path: \
+         /bin/true\nrollbacks[0]:\n";
+        std::fs::write(dir.path().join("tolerance.toon"), toon).unwrap();
+        let out = dir.path().join("tolerance.gameday.toon");
+        gameday_create(&create_request(
+            &out,
+            &["tolerance.toon".to_string()],
+            None,
+            None,
+        ))
+        .unwrap();
+        let listed = crate::tools::test_support::listing(dir.path(), &["MCP_3C_DAY"], &[]);
+
+        let said = gameday_run(
+            dir.path(),
+            out.to_str().unwrap(),
+            false,
+            &[],
+            Path::new("unused.duckdb"),
+            &listed,
+        )
+        .unwrap_err()
+        .to_string();
+
+        assert!(
+            said.contains("guards[0].probe.tolerance.value.provider.arguments"),
+            "{said}"
+        );
+        assert!(!said.contains("value-of-the-server"), "{said}");
+        assert!(!out.with_extension("journal.toon").exists(), "the day ran");
+    }
+
     /// A game day reads no variable of the server that the operator did
     /// not name, and reads one that the operator names.
     #[test]

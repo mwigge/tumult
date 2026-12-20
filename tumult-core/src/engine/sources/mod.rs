@@ -14,7 +14,9 @@ use std::collections::HashMap;
 use crate::tool_policy::{
     HostRead, Seat, SourceRule, ToolPolicy, HOW_TO_ALLOW_ENV, HOW_TO_ALLOW_SECRET_FOLDER,
 };
-use crate::types::{ConfigValue, Experiment, SecretValue};
+use crate::types::{
+    Activity, ConfigValue, Control, Experiment, Guard, Hypothesis, Provider, SecretValue,
+};
 
 use super::config::{resolve_config, resolve_secrets, without_last_line_ending};
 use super::EngineError;
@@ -334,17 +336,18 @@ fn misplaced<S: std::hash::BuildHasher>(
     experiment: &Experiment,
     vars: &HashMap<String, String, S>,
 ) -> Vec<RefusedSource> {
-    let (filled, placeholders) = match crate::engine::template::fill_marked(experiment, vars) {
+    let (mut filled, placeholders) = match crate::engine::template::fill_marked(experiment, vars) {
         Ok(marked) => marked,
         Err(error) => return refused_fill(&error).into_iter().collect(),
     };
+    each_provider(&mut filled, &mut without_marks_in_values);
     let Ok(tree) = serde_json::to_value(&filled) else {
         return vec![RefusedSource::Unchecked];
     };
     let mut refused = Vec::new();
     walk(&tree, &mut Vec::new(), &mut |path, text, is_value| {
         let marks = marks_in(text);
-        if marks.is_empty() || (is_value && is_a_step_value(path)) {
+        if marks.is_empty() {
             return;
         }
         let field = unmarked(&field_name(path, is_value), &placeholders);
@@ -432,16 +435,122 @@ fn walk(
     }
 }
 
-/// Whether `path` leads to the value of an argument or of an env entry of
-/// a step: below `provider.arguments` or `provider.env`. Both are lists or
-/// maps, so a text is always below them.
-fn is_a_step_value(path: &[String]) -> bool {
-    path.iter().enumerate().any(|(at, part)| {
-        part == "provider"
-            && path
-                .get(at + 1)
-                .is_some_and(|next| next == "arguments" || next == "env")
-    })
+/// Call `visit` with the provider of each step of `experiment`: the
+/// controls, the probes of the hypothesis, the probes of the guards, the
+/// method and the rollbacks. Each struct is taken apart field by field, so
+/// a new field of one of them does not compile until it is placed here.
+fn each_provider(experiment: &mut Experiment, visit: &mut dyn FnMut(&mut Provider)) {
+    let Experiment {
+        version: _,
+        title: _,
+        description: _,
+        tags: _,
+        kind: _,
+        target: _,
+        nfr: _,
+        rto_target_s: _,
+        rpo_target_s: _,
+        recovery: _,
+        configuration: _,
+        secrets: _,
+        controls,
+        steady_state_hypothesis,
+        guards,
+        blast_radius: _,
+        max_concurrent_faults: _,
+        method,
+        rollbacks,
+        estimate: _,
+        baseline: _,
+        load: _,
+        regulatory: _,
+    } = experiment;
+    for Control { name: _, provider } in controls {
+        visit(provider);
+    }
+    if let Some(Hypothesis { title: _, probes }) = steady_state_hypothesis {
+        for probe in probes {
+            visit(own_provider(probe));
+        }
+    }
+    for Guard {
+        name: _,
+        probe,
+        min_breaches: _,
+    } in guards
+    {
+        visit(own_provider(probe));
+    }
+    for step in method.iter_mut().chain(rollbacks.iter_mut()) {
+        visit(own_provider(step));
+    }
+}
+
+/// The provider of `step`. Its tolerance and label selector hold no value
+/// of a step.
+fn own_provider(step: &mut Activity) -> &mut Provider {
+    let Activity {
+        name: _,
+        activity_type: _,
+        provider,
+        tolerance: _,
+        pause_before_s: _,
+        pause_after_s: _,
+        background: _,
+        label_selector: _,
+    } = step;
+    provider
+}
+
+/// Take each mark out of the values of the arguments and of the env of
+/// `provider`, which a value of the host may fill. The plugin, the
+/// function, the path and every name or key keep theirs.
+fn without_marks_in_values(provider: &mut Provider) {
+    match provider {
+        Provider::Native {
+            plugin: _,
+            function: _,
+            arguments,
+        }
+        | Provider::Script {
+            plugin: _,
+            function: _,
+            arguments,
+            timeout_s: _,
+        } => arguments.values_mut().for_each(without_marks_in_json),
+        Provider::Process {
+            path: _,
+            arguments,
+            env,
+            timeout_s: _,
+        } => {
+            arguments.iter_mut().for_each(without_marks);
+            env.values_mut().for_each(without_marks);
+        }
+    }
+}
+
+/// Take each mark out of each text of `value` that is a value: the keys of
+/// an object keep theirs.
+fn without_marks_in_json(value: &mut serde_json::Value) {
+    match value {
+        serde_json::Value::String(text) => without_marks(text),
+        serde_json::Value::Array(items) => items.iter_mut().for_each(without_marks_in_json),
+        serde_json::Value::Object(fields) => fields.values_mut().for_each(without_marks_in_json),
+        _ => {}
+    }
+}
+
+/// Take each mark of a value of the host out of `text`.
+fn without_marks(text: &mut String) {
+    use crate::engine::template::{HOST_MARK_END, HOST_MARK_START};
+    while let Some(start) = text.find(HOST_MARK_START) {
+        let after = start + HOST_MARK_START.len();
+        let Some(end) = text[after..].find(HOST_MARK_END) else {
+            return;
+        };
+        text.replace_range(start..after + end + HOST_MARK_END.len(), "");
+    }
 }
 
 /// The field at `path`, for a caller: `the title`, or `the field
