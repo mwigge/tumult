@@ -29,12 +29,17 @@ fn the_bundled_functions_an_operator_lists_are_these() {
 
     let expected: BTreeSet<String> = [
         "tumult-db-postgres/drop-database",
+        "tumult-db-redis/flush-all",
         "tumult-rehearsal/burn-cpu",
         "tumult-rehearsal/fill",
         "tumult-rehearsal/freeze-worker",
         "tumult-rehearsal/kill-worker",
         "tumult-rehearsal/make-files",
         "tumult-rehearsal/start-worker",
+        "tumult-stress/combined-stress",
+        "tumult-stress/cpu-stress",
+        "tumult-stress/io-stress",
+        "tumult-stress/memory-stress",
     ]
     .into_iter()
     .map(String::from)

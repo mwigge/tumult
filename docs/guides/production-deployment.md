@@ -163,6 +163,8 @@ are the marked functions:
 | `tumult-rehearsal/make-files` | It makes files on the disk of the service |
 | `tumult-rehearsal/burn-cpu` | It keeps a CPU of the service busy |
 | `tumult-rehearsal/start-worker`, `freeze-worker`, `kill-worker` | They start and signal a process on the service |
+| `tumult-db-redis/flush-all` | It deletes every key of a Redis server |
+| `tumult-stress/cpu-stress`, `memory-stress`, `io-stress`, `combined-stress` | They load the host of the service with stress-ng |
 
 List only the ones your experiments use:
 

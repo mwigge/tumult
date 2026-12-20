@@ -344,7 +344,7 @@ Arguments of every function: `redis_host` (`localhost`), `redis_port`
 
 | Function | Kind | What it does | More arguments |
 |---|---|---|---|
-| `flush-all` | action | Deletes every key in every database (`FLUSHALL`). It cannot be undone. | |
+| `flush-all` | action | Deletes every key in every database (`FLUSHALL`). It cannot be undone. On the daemon or the MCP server it needs `tumult tools allow-function tumult-db-redis/flush-all` | |
 | `block-clients` | action | Pauses all clients (`CLIENT PAUSE`) | `duration` in milliseconds (5000) |
 | `simulate-hang` | action | Makes Redis hang (`DEBUG SLEEP`) and returns at once | `duration` in seconds (5) |
 | `redis-ping` | probe | `PONG` when Redis answers | |
