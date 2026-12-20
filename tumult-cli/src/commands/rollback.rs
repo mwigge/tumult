@@ -16,7 +16,10 @@ use super::manual::Daemon;
 /// Returns an error when the daemon refuses the request, or when the
 /// rollback is still pending: a fault of the run may still be active.
 pub async fn cmd_rollback_retry(daemon: &Daemon, run_id: &str, json: bool) -> Result<()> {
-    let path = format!("/api/runs/{}/retry-rollback", urlencoding(run_id));
+    let path = format!(
+        "/api/runs/{}/retry-rollback",
+        super::gate::encode_segment(run_id)
+    );
     let answer = daemon.post(&path, &serde_json::json!({})).await?;
     if json {
         crate::outln!("{}", serde_json::to_string_pretty(&answer)?);
@@ -35,16 +38,4 @@ pub async fn cmd_rollback_retry(daemon: &Daemon, run_id: &str, json: bool) -> Re
                 .unwrap_or("the log of the daemon says why")
         ),
     }
-}
-
-/// `id` as one part of a URL path.
-fn urlencoding(id: &str) -> String {
-    id.bytes()
-        .map(|byte| match byte {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
-                char::from(byte).to_string()
-            }
-            _ => format!("%{byte:02X}"),
-        })
-        .collect()
 }
