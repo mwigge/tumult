@@ -90,6 +90,8 @@ pub enum OnAService {
 }
 
 impl OnAService {
+    // serde's skip_serializing_if passes the field by reference.
+    #[allow(clippy::trivially_copy_pass_by_ref)]
     fn is_cleared(&self) -> bool {
         *self == Self::Cleared
     }
