@@ -2111,6 +2111,10 @@ fn on_a_service_a_load_script_the_service_could_change_is_refused() {
     let listed = script_folder(temp.path(), "listed", 0o755);
     std::fs::create_dir(listed.join("deeper")).unwrap();
     std::fs::write(listed.join("deeper/load.js"), "// a load\n").unwrap();
+    for script in ["load.js", "deeper/load.js"] {
+        std::fs::set_permissions(listed.join(script), std::fs::Permissions::from_mode(0o444))
+            .unwrap();
+    }
     let policy = listing_load_folders(Seat::Service, &[&listed]);
     let places = LoadPlaces::default();
     let refused = |given: &str| {
@@ -2142,7 +2146,8 @@ fn on_a_service_a_load_script_the_service_could_change_is_refused() {
     )
     .unwrap();
     assert!(policy.load_script(Path::new("load.js"), &places).is_ok());
-    // The service may write a folder between the script and the listed one.
+    // The service may write a folder between the script and the listed
+    // one; the script itself is read-only.
     refused("deeper/load.js");
     let deeper = ReadOnly::of(&listed.join("deeper"));
     assert!(policy
