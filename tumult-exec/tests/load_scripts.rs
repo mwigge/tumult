@@ -20,7 +20,8 @@ fn executor(bench: &Bench, seat: Seat, listed: &[&str]) -> ProviderExecutor {
         load_scripts: listed.iter().map(|name| bench.path(name)).collect(),
         ..PolicyFile::default()
     };
-    let path = bench.write("admin/tools.toon", &file.to_toon().expect("TOON"));
+    // The steps get `CALLS`, where the stand-in of k6 writes its calls.
+    let path = bench.write("admin/tools.toon", &bench::with_calls(file));
     let reader = Reader::Service {
         operator: Some(path),
     };

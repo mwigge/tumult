@@ -106,8 +106,8 @@ fn a_script_plugin_gets_only_the_small_environment_and_its_arguments() {
     std::fs::write(
         folder.join("plugin.toon"),
         "name: print-env-plugin\nversion: 0.1.0\ndescription: prints its environment\n\
-         actions[1]:\n  - name: print\n    script: actions/print.sh\n    description: print\n\
-         probes[0]:\n",
+         actions[1]:\n  - name: print\n    script: actions/print.sh\n    description: print\n    \
+         arguments[1]:\n      - name: zone\n        type: text\nprobes[0]:\n",
     )
     .unwrap();
     std::fs::write(folder.join("actions/print.sh"), "/usr/bin/env\n").unwrap();
@@ -133,7 +133,8 @@ fn a_script_plugin_gets_only_the_small_environment_and_its_arguments() {
         .into_iter()
         .filter(|name| !["PWD", "SHLVL", "_", "OLDPWD"].contains(&name.as_str()))
         .collect();
-    assert_eq!(names, expected(&["TUMULT_ZONE"]));
+    // The folder of the run of the script is its own: TUMULT_RUN_DIR.
+    assert_eq!(names, expected(&["TUMULT_RUN_DIR", "TUMULT_ZONE"]));
     assert!(!output.contains("value-of-the-service"));
 }
 
