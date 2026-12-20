@@ -14,10 +14,11 @@ steady_state_hypothesis:
     - name: host-alive
       activity_type: probe
       provider:
-        type: process
-        path: sh
-        arguments[2]: "-c", "echo alive"
-        timeout_s: 5.0
+        type: native
+        plugin: tumult-hold
+        function: noop
+        arguments:
+          text: alive
       tolerance:
         type: regex
         pattern: "^alive$"
@@ -35,10 +36,11 @@ method[2]:
   - name: verify-responsive
     activity_type: probe
     provider:
-      type: process
-      path: sh
-      arguments[2]: "-c", "echo alive"
-      timeout_s: 5.0
+      type: native
+      plugin: tumult-hold
+      function: noop
+      arguments:
+        text: alive
     tolerance:
       type: regex
       pattern: "^alive$"

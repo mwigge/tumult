@@ -21,10 +21,11 @@ method[1]:
   - name: hold-for-ten-minutes
     activity_type: action
     provider:
-      type: process
-      path: sh
-      arguments[2]: "-c", "true"
-      timeout_s: 5.0
+      type: native
+      plugin: tumult-hold
+      function: noop
+      arguments:
+        text: held
     pause_after_s: 600.0
 
 rollbacks[1]:
