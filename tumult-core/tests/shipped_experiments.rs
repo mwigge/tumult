@@ -1069,7 +1069,7 @@ fn breaks_something(step: &Activity) -> bool {
         return false;
     }
     match &step.provider {
-        Provider::Native { .. } => true,
+        Provider::Native { plugin, .. } => plugin != "tumult-hold",
         Provider::Script {
             plugin, function, ..
         } => !ACTIONS_THAT_BREAK_NOTHING.contains(&(plugin.as_str(), function.as_str())),

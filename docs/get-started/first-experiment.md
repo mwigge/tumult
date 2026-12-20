@@ -33,7 +33,7 @@ wizard:
 
 ## Or write it by hand
 
-This file checks a health URL, stops a dependency, and starts it again.
+This file checks a health URL, pauses a dependency, and unpauses it.
 
 ```toon
 title: My service health check
@@ -45,40 +45,44 @@ steady_state_hypothesis:
     - name: health-check
       activity_type: probe
       provider:
-        type: process
-        path: curl
-        arguments[6]: "-s", "-o", "/dev/null", "-w", "%{http_code}", "http://localhost:8080/health"
-        timeout_s: 5.0
-      tolerance:
-        type: regex
-        pattern: "200"
+        type: native
+        plugin: tumult-http
+        function: check
+        arguments:
+          url: "http://localhost:8080/health"
+          expect_status: 200
+          timeout_s: 5
 
 method[1]:
-  - name: kill-dependency
+  - name: pause-dependency
     activity_type: action
     provider:
-      type: process
-      path: sh
-      arguments[2]: "-c", "docker stop my-dependency-container"
+      type: script
+      plugin: tumult-containers
+      function: pause-container
+      arguments:
+        container_id: my-dependency-container
       timeout_s: 10.0
     pause_after_s: 5.0
 
 rollbacks[1]:
-  - name: restart-dependency
+  - name: unpause-dependency
     activity_type: action
     provider:
-      type: process
-      path: sh
-      arguments[2]: "-c", "docker start my-dependency-container"
+      type: script
+      plugin: tumult-containers
+      function: unpause-container
+      arguments:
+        container_id: my-dependency-container
       timeout_s: 10.0
 ```
 
 | Part | Here |
 |---|---|
 | `steady_state_hypothesis` | The health URL answers 200, before and after. |
-| `tolerance` | What a probe must return to pass: here the text `200`. |
-| `method` | Stop the dependency, then wait 5 seconds. |
-| `rollbacks` | Start the dependency again. |
+| `tumult-http` | Tumult's own HTTP tool: `expect_status` is the status that passes. |
+| `method` | Pause the dependency, then wait 5 seconds. |
+| `rollbacks` | Unpause the dependency. |
 
 Arrays carry their length: `probes[1]` has one item.
 
@@ -91,7 +95,7 @@ tumult run my-experiment.toon --rollback-strategy always
 ```
 
 By default the rollbacks run only when the steady state fails. This file
-stops the dependency, so `--rollback-strategy always` starts it again after
+pauses the dependency, so `--rollback-strategy always` unpauses it after
 every run, also a run that passes.
 
 `tumult discover` lists every action and probe you can use.

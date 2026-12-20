@@ -141,18 +141,19 @@ steady_state_hypothesis:
     - name: app-responds
       activity_type: probe
       provider:
-        type: process
-        path: curl
-        arguments[6]: "-s", "-o", "/dev/null", "-w", "%{http_code}", "http://localhost:8080/health"
-        timeout_s: 3.0
-      tolerance:
-        type: exact
-        value: 200
+        type: native
+        plugin: tumult-http
+        function: check
+        arguments:
+          url: "http://localhost:8080/health"
+          expect_status: 200
+          timeout_s: 3
     - name: cache-available
       activity_type: probe
       provider:
-        type: process
-        path: plugins/tumult-db-redis/probes/redis-ping.sh
+        type: script
+        plugin: tumult-db-redis
+        function: redis-ping
       tolerance:
         type: regex
         pattern: "PONG"
@@ -181,24 +182,31 @@ method[3]:
   - name: flush-redis-cache
     activity_type: action
     provider:
-      type: process
-      path: plugins/tumult-db-redis/actions/flush-all.sh
-      env:
-        TUMULT_REDIS_HOST: ${config.redis_host}
+      type: script
+      plugin: tumult-db-redis
+      function: flush-all
+      arguments:
+        redis_host: "${config.redis_host}"
     pause_after_s: 2.0
   - name: measure-cache-miss-rate
     activity_type: probe
     provider:
-      type: process
-      path: plugins/tumult-db-redis/probes/redis-info.sh
+      type: script
+      plugin: tumult-db-redis
+      function: redis-info
     background: false
   - name: send-load-spike
     activity_type: action
     provider:
-      type: process
-      path: curl
-      arguments[6]: "-s", "-X", "POST", "-d", "requests=500", "http://localhost:8080/simulate-load"
-      timeout_s: 10.0
+      type: native
+      plugin: tumult-http
+      function: send
+      arguments:
+        url: "http://localhost:8080/simulate-load"
+        headers:
+          content-type: application/x-www-form-urlencoded
+        body: requests=500
+        timeout_s: 10
     background: true
 ```
 
@@ -229,7 +237,7 @@ provider:
   timeout_s: 5.0
 ```
 
-*(Update 2026-07: the experimental `http` provider was removed in favor of script/native plugins; use `type: process` or a plugin action.)*
+*(Update 2026-07: the experimental `http` provider was removed in favor of script/native plugins. Update 3.1.2: use the native `tumult-http` tool or a plugin action.)*
 
 **Process provider**; run a script or binary:
 ```toon
@@ -373,11 +381,12 @@ steady_state_hypothesis:
     - name: consumer-lag
       activity_type: probe
       provider:
-        type: process
-        path: plugins/tumult-kafka/probes/consumer-lag.sh
-        env:
-          TUMULT_KAFKA_BOOTSTRAP: ${config.kafka_bootstrap}
-          TUMULT_CONSUMER_GROUP: ${config.consumer_group}
+        type: script
+        plugin: tumult-kafka
+        function: consumer-lag
+        arguments:
+          kafka_bootstrap: "${config.kafka_bootstrap}"
+          consumer_group: "${config.consumer_group}"
       tolerance:
         type: range
         from: 0
@@ -387,10 +396,11 @@ method[1]:
   - name: kill-kafka-broker-1
     activity_type: action
     provider:
-      type: process
-      path: plugins/tumult-kafka/actions/kill-broker.sh
-      env:
-        TUMULT_BROKER_ID: "1"
+      type: script
+      plugin: tumult-kafka
+      function: kill-broker
+      arguments:
+        broker_id: 1
     pause_after_s: 5.0
     background: false
 

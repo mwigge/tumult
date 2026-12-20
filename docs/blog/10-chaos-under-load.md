@@ -61,25 +61,27 @@ method[1]:
   - name: inject-latency
     activity_type: action
     provider:
-      type: process
-      path: plugins/tumult-network/actions/add-latency.sh
-      env:
-        TUMULT_INTERFACE: eth0
-        TUMULT_DELAY_MS: 200
-        TUMULT_JITTER_MS: 20
-        TUMULT_TARGET_IP: 10.0.1.50
+      type: script
+      plugin: tumult-network
+      function: add-latency
+      arguments:
+        interface: eth0
+        delay_ms: 200
+        jitter_ms: 20
+        target_ip: "10.0.1.50"
 
 rollbacks[1]:
   - name: cleanup-latency
     activity_type: action
     provider:
-      type: process
-      path: plugins/tumult-network/actions/reset-tc.sh
-      env:
-        TUMULT_INTERFACE: eth0
+      type: script
+      plugin: tumult-network
+      function: reset-tc
+      arguments:
+        interface: eth0
 ```
 
-`TUMULT_TARGET_IP` is optional; omit it to apply latency to all traffic on the interface. Include it to target a specific peer (a database, a downstream service, a specific pod IP).
+`target_ip` is optional; omit it to apply latency to all traffic on the interface. Include it to target a specific peer (a database, a downstream service, a specific pod IP).
 
 The rollback calls `reset-tc.sh`, which removes all netem rules from the interface. Always register this as a rollback; `tc netem` rules are persistent across the experiment unless explicitly cleared.
 
@@ -90,15 +92,16 @@ method[1]:
   - name: inject-packet-loss
     activity_type: action
     provider:
-      type: process
-      path: plugins/tumult-network/actions/add-packet-loss.sh
-      env:
-        TUMULT_INTERFACE: eth0
-        TUMULT_LOSS_PCT: 5
-        TUMULT_CORRELATION: 25
+      type: script
+      plugin: tumult-network
+      function: add-packet-loss
+      arguments:
+        interface: eth0
+        loss_pct: 5
+        correlation: 25
 ```
 
-`TUMULT_CORRELATION` (0–100) controls temporal correlation between dropped packets; a value of 25 means each drop is 25% correlated with the previous one, simulating burst loss rather than uniform random loss. This matters: TCP behaves differently under burst loss than under uniform loss, and burst loss is what you see in practice on congested links.
+`correlation` (0–100) controls temporal correlation between dropped packets; a value of 25 means each drop is 25% correlated with the previous one, simulating burst loss rather than uniform random loss. This matters: TCP behaves differently under burst loss than under uniform loss, and burst loss is what you see in practice on congested links.
 
 ### Partitioning a Host
 
@@ -109,14 +112,15 @@ method[1]:
   - name: partition-db
     activity_type: action
     provider:
-      type: process
-      path: plugins/tumult-network/actions/partition-host.sh
-      env:
-        TUMULT_TARGET_IP: 10.0.1.50
-        TUMULT_DIRECTION: both
+      type: script
+      plugin: tumult-network
+      function: partition-host
+      arguments:
+        target_ip: "10.0.1.50"
+        direction: both
 ```
 
-`TUMULT_DIRECTION` accepts `inbound`, `outbound`, or `both`. A one-directional partition (outbound drops, inbound still arrives) produces an asymmetric failure mode that some applications handle very differently than a full blackout.
+`direction` accepts `inbound`, `outbound`, or `both`. A one-directional partition (outbound drops, inbound still arrives) produces an asymmetric failure mode that some applications handle very differently than a full blackout.
 
 Rollback for iptables rules requires removing rules by their comment tag:
 
@@ -135,10 +139,11 @@ steady_state_hypothesis:
     - name: baseline-latency
       activity_type: probe
       provider:
-        type: process
-        path: plugins/tumult-network/probes/ping-latency.sh
-        env:
-          TUMULT_TARGET_HOST: 10.0.1.50
+        type: script
+        plugin: tumult-network
+        function: ping-latency
+        arguments:
+          target_host: "10.0.1.50"
       tolerance:
         type: range
         from: 0
@@ -147,10 +152,11 @@ steady_state_hypothesis:
     - name: baseline-dns
       activity_type: probe
       provider:
-        type: process
-        path: plugins/tumult-network/probes/dns-resolve.sh
-        env:
-          TUMULT_DNS_HOST: payments.internal
+        type: script
+        plugin: tumult-network
+        function: dns-resolve
+        arguments:
+          target_host: payments.internal
 ```
 
 Hypothesis probes run before the method (to confirm the network is clean to start) and again after it (to detect deviation). The journal records both values, and the analytics pipeline surfaces the delta automatically.
@@ -170,16 +176,17 @@ method[1]:
   - name: start-load
     activity_type: action
     provider:
-      type: process
-      path: plugins/tumult-loadtest/drivers/k6-start.sh
-      env:
-        TUMULT_K6_SCRIPT: load/payment-api.js
-        TUMULT_K6_VUS: 50
-        TUMULT_K6_DURATION: 5m
+      type: script
+      plugin: tumult-loadtest
+      function: k6-start
+      arguments:
+        k6_script: "load/payment-api.js"
+        k6_vus: 50
+        k6_duration: "5m"
     background: true
 ```
 
-`TUMULT_K6_VUS` sets virtual users (concurrent connections). `TUMULT_K6_DURATION` sets how long k6 runs; this should be longer than the full experiment duration so load continues through the fault window.
+`k6_vus` sets virtual users (concurrent connections). `k6_duration` sets how long k6 runs; this should be longer than the full experiment duration so load continues through the fault window.
 
 Stopping and collecting metrics in rollbacks:
 
@@ -188,14 +195,16 @@ rollbacks[2]:
   - name: stop-load
     activity_type: action
     provider:
-      type: process
-      path: plugins/tumult-loadtest/drivers/k6-stop.sh
+      type: script
+      plugin: tumult-loadtest
+      function: k6-stop
 
   - name: collect-metrics
     activity_type: probe
     provider:
-      type: process
-      path: plugins/tumult-loadtest/drivers/k6-metrics.sh
+      type: script
+      plugin: tumult-loadtest
+      function: k6-metrics
 ```
 
 `k6-stop.sh` sends a signal to terminate the k6 process. `k6-metrics.sh` reads k6's output and returns the summary; p95 latency, error rate, throughput; as probe output recorded in the journal.
@@ -228,20 +237,21 @@ steady_state_hypothesis:
     - name: baseline-api-health
       activity_type: probe
       provider:
-        type: process
-        path: curl
-        arguments[8]: "-s", "-o", "/dev/null", "-w", "%{http_code}", "--max-time", "5", "http://localhost:8080/health"
-        timeout_s: 10.0
-      tolerance:
-        type: regex
-        pattern: "200"
+        type: native
+        plugin: tumult-http
+        function: check
+        arguments:
+          url: "http://localhost:8080/health"
+          expect_status: 200
+          timeout_s: 5
     - name: baseline-network-latency
       activity_type: probe
       provider:
-        type: process
-        path: plugins/tumult-network/probes/ping-latency.sh
-        env:
-          TUMULT_TARGET_HOST: 10.0.1.50
+        type: script
+        plugin: tumult-network
+        function: ping-latency
+        arguments:
+          target_host: "10.0.1.50"
       tolerance:
         type: range
         from: 0
@@ -257,38 +267,44 @@ method[3]:
   - name: degrade-network
     activity_type: action
     provider:
-      type: process
-      path: plugins/tumult-network/actions/add-latency.sh
-      env:
-        TUMULT_INTERFACE: eth0
-        TUMULT_DELAY_MS: "100"
-        TUMULT_JITTER_MS: "10"
-        TUMULT_TARGET_IP: 10.0.1.50
+      type: script
+      plugin: tumult-network
+      function: add-latency
+      arguments:
+        interface: eth0
+        delay_ms: 100
+        jitter_ms: 10
+        target_ip: "10.0.1.50"
     pause_after_s: 15.0
   - name: kill-db-connections
     activity_type: action
     provider:
-      type: process
-      path: plugins/tumult-db-postgres/actions/kill-connections.sh
-      env:
-        TUMULT_PG_DATABASE: payments
+      type: script
+      plugin: tumult-db-postgres
+      function: kill-connections
+      arguments:
+        pg_database: payments
     pause_after_s: 10.0
   - name: observe-under-load
     activity_type: probe
     provider:
-      type: process
-      path: curl
-      arguments[8]: "-s", "-o", "/dev/null", "-w", "%{http_code}", "--max-time", "5", "http://localhost:8080/health"
-      timeout_s: 10.0
+      type: native
+      plugin: tumult-http
+      function: check
+      arguments:
+        url: "http://localhost:8080/health"
+        expect_status[4]: "2xx", "3xx", "4xx", "5xx"
+        timeout_s: 5
 
 rollbacks[1]:
   - name: restore-network
     activity_type: action
     provider:
-      type: process
-      path: plugins/tumult-network/actions/reset-tc.sh
-      env:
-        TUMULT_INTERFACE: eth0
+      type: script
+      plugin: tumult-network
+      function: reset-tc
+      arguments:
+        interface: eth0
 ```
 
 This example passes `tumult validate` as written.
