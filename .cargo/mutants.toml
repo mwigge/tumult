@@ -24,6 +24,10 @@ exclude_re = [
     # The twin of write_wrapper for other systems than Unix is not compiled
     # on Linux. The line pins it, so the Unix one is still mutated.
     "tumult-plugin/src/programs\\.rs:173:5: replace write_wrapper -> std::io::Result<\\(\\)>",
+    # The twin of on_a_pseudo_file_system for other systems than Linux is
+    # not compiled on Linux. The line pins it, so the Linux one is still
+    # mutated.
+    "tumult-core/src/tool_policy/folder\\.rs:90:5: replace on_a_pseudo_file_system -> bool",
     # A list item closes the objects at its own indent and deeper. With `<=`
     # it would keep an object at its own indent open. A document that
     # decodes has none: the decoder wants the items of a list two levels

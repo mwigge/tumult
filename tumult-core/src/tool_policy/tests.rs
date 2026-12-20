@@ -1619,6 +1619,9 @@ fn on_a_service_an_influxdb_output_of_a_k6_load_is_a_listed_host() {
         ),
         refused(Rule::Http(HttpRule::ServiceHostNotListed))
     );
+    // Another output with the same start is left to the plugin check,
+    // which refuses it.
+    assert_eq!(judge_bundled(&service, &k6_out_to("influxdb-v2")), PROVIDED);
     // Without an address the output writes to the local default.
     assert_eq!(
         judge_bundled(&service, &k6_out_to("influxdb")),
@@ -1675,11 +1678,16 @@ fn the_root_a_system_folder_or_a_pseudo_file_system_is_no_folder_of_an_entry() {
         assert!(reason.contains(folder), "{folder}: {reason}");
     }
     let dir = tempfile::tempdir().unwrap();
-    for folder in [
-        dir.path(),
-        Path::new("/home/someone/load"),
-        Path::new("/srv/load"),
-    ] {
+    // A folder below a system folder, or beside one at the root, is the
+    // folder of an entry.
+    let others = [
+        "/home/someone/load",
+        "/srv/load",
+        "/srv",
+        "/lib/tumult",
+        "/usr/share/load",
+    ];
+    for folder in std::iter::once(dir.path()).chain(others.iter().map(Path::new)) {
         assert_eq!(
             refuse_system_folder(folder, SYSTEM_FOLDERS),
             Ok(()),

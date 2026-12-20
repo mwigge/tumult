@@ -99,3 +99,21 @@ fn on_the_cli_a_k6_step_starts_a_file_in_the_working_folder_or_the_files_folder(
         assert_eq!(calls, Vec::<String>::new(), "{refused}");
     }
 }
+
+#[test]
+fn a_run_looks_for_a_bundled_k6_script_in_the_copy_of_the_load_plugin() {
+    use tumult_core::runner::ActivityExecutor as _;
+    let bench = Bench::new();
+    let service = executor(&bench, Seat::Service, &[]);
+
+    let places = service.load_places();
+
+    assert_eq!(places.bundled.len(), 1, "{places:?}");
+    assert!(
+        places.bundled[0].join("examples/http-api.js").is_file(),
+        "{places:?}"
+    );
+    let policy = service.tool_policy();
+    assert_eq!(policy.digest(), service.policy().digest());
+    assert_eq!(policy.seat(), Seat::Service);
+}
