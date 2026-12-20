@@ -1294,11 +1294,9 @@ class ResilienceLab(RunLifecycle):
             "TUMULT_PG_PASSWORD": password,
             "PGPASSWORD": password,
             "TUMULT_OHA_BINARY": self.oha_bin,
-            # The step that crashes the primary calls its control program
-            # (dr_activity.py stop).
+            # The step that crashes the primary sends this token to its
+            # control program, as ${secrets.lab.control_token}.
             "LAB_CONTROL_TOKEN": self.control_token,
-            "LAB_PG_PRIMARY_URL": self.targets[PRIMARY].url,
-            "LAB_PG_STANDBY_URL": self.targets[STANDBY].url,
             **sent.environment,
         }
         return environment

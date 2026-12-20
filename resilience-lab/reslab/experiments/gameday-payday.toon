@@ -105,7 +105,7 @@ method[8]:
           downstream: true
         timeout_s: 3
   - name: the-shop-runs-build-1.0.0
-    activity_type: probe
+    activity_type: action
     provider:
       type: native
       plugin: tumult-http

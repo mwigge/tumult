@@ -664,3 +664,20 @@ def test_a_run_lesson_with_no_prediction_is_refused(tmp_path):
     refused = broken(tmp_path, lambda lesson, folder: lesson.pop("predict"))
     assert "lessons[0].predict" in refused.fields
     assert "a run lesson of this lab asks for a prediction first" in str(refused)
+
+
+def test_a_wait_for_the_build_of_the_shop_fails_as_the_switch_it_was_part_of():
+    """The helper switched the build and waited for it in one action. Now a
+    send switches it and a wait_until waits: the wait is an action too, so a
+    shop that does not switch fails the fault as before and is no finding
+    about the shop."""
+    waits = []
+    for path in sorted((LESSONS.parent / "experiments").glob("*.toon")):
+        experiment = journal_reader.read_toon(path.read_text())
+        for step in experiment.get("method") or []:
+            if step["name"].startswith("the-shop-runs-build-"):
+                waits.append((path.name, step["name"], step["activity_type"]))
+    assert waits == [
+        ("gameday-fallback.toon", "the-shop-runs-build-1.5.0", "action"),
+        ("gameday-payday.toon", "the-shop-runs-build-1.0.0", "action"),
+    ]

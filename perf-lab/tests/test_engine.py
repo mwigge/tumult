@@ -23,7 +23,6 @@ from perflab.engine import (
     read_comparison,
     verdict_words,
 )
-from perflab.shop_activity import fault_body
 
 DAEMON_TOKEN = "kro_lab_runner_token_of_the_perf_lab_tests"
 DAEMON_URL = "http://127.0.0.1:1"
@@ -1101,7 +1100,8 @@ def test_the_fault_lesson_sends_its_fault_with_tumult_http_and_the_token_of_the_
     header = {"authorization": "Bearer ${secrets.lab.control_token}"}
     steps = {step["name"]: step for step in experiment["method"]}
     steps |= {step["name"]: step for step in experiment["rollbacks"]}
-    # The same calls as shop_activity.py fault workers 6 20 and reset made.
+    # The same calls as the helper of the lab made before (fault workers 6
+    # 20, and reset), now steps of tumult-http.
     assert steps["lose-6-of-8-workers"]["provider"] == {
         "type": "native",
         "plugin": "tumult-http",
@@ -1109,7 +1109,7 @@ def test_the_fault_lesson_sends_its_fault_with_tumult_http_and_the_token_of_the_
         "arguments": {
             "url": shop.url + "/admin/fault",
             "headers": header,
-            "json": fault_body("workers", "6", "20"),
+            "json": {"fault": "workers", "lose": 6, "duration_s": 20},
             "timeout_s": 3,
         },
     }
