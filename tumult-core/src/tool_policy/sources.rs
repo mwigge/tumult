@@ -229,13 +229,15 @@ fn guard_listed(real: &Path, reader: u32, roots: &super::roots::Roots) -> Result
     if in_a_kernel_file_system(real) {
         return Err("the folder is the root or a file system of the kernel".into());
     }
+    let metadata = std::fs::metadata(real).map_err(|error| error.to_string())?;
+    if !metadata.is_dir() {
+        return Err("it is not a folder".into());
+    }
+    #[cfg(not(unix))]
+    let _ = (metadata, reader);
     #[cfg(unix)]
     {
         use super::PolicyError;
-        let metadata = std::fs::metadata(real).map_err(|error| error.to_string())?;
-        if !metadata.is_dir() {
-            return Err("it is not a folder".into());
-        }
         judge_folder(real, &metadata, reader)?;
         super::file::guard_folders(real, reader, super::file::Missing::Refuse).map_err(
             |error| match error {
@@ -503,6 +505,21 @@ fn read_in(
 
 #[cfg(all(test, unix))]
 mod folder_tests;
+
+#[cfg(test)]
+mod every_platform_tests {
+    #[test]
+    fn a_listed_entry_that_is_a_file_is_not_a_secret_folder_on_any_platform() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("token");
+        std::fs::write(&file, "x").unwrap();
+        let real = std::fs::canonicalize(&file).unwrap();
+
+        let judged = super::guard_listed(&real, 0, &super::super::roots::Roots::default());
+
+        assert_eq!(judged, Err("it is not a folder".to_string()));
+    }
+}
 
 #[cfg(all(test, unix))]
 mod tests {
