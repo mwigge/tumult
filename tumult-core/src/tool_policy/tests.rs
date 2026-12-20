@@ -1218,7 +1218,7 @@ fn the_policy_gives_the_step_env_and_the_step_path_it_lists() {
 fn a_step_path_folder_must_be_named_from_the_root() {
     let error = PolicyFile::from_bytes(b"step_path[1]: tools/bin\n").unwrap_err();
 
-    assert!(error.to_string().contains("step_path"), "{error}");
+    assert!(error.contains("step_path"), "{error}");
 }
 
 #[test]
