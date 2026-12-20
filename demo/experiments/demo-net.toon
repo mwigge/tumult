@@ -21,13 +21,13 @@ steady_state_hypothesis:
     - name: app-health
       activity_type: probe
       provider:
-        type: process
-        path: sh
-        arguments[2]: "-c", "curl -sf -m 5 http://demo-app:8080/health"
-        timeout_s: 8.0
-      tolerance:
-        type: regex
-        pattern: "ok"
+        type: native
+        plugin: tumult-http
+        function: check
+        arguments:
+          url: "http://demo-app:8080/health"
+          body_contains: ok
+          timeout_s: 5
 
 method[3]:
   - name: inject-latency
@@ -46,13 +46,13 @@ method[3]:
   - name: health-through-delayed-proxy
     activity_type: probe
     provider:
-      type: process
-      path: sh
-      arguments[2]: "-c", "curl -sf -m 10 http://127.0.0.1:18080/health"
-      timeout_s: 12.0
-    tolerance:
-      type: regex
-      pattern: "ok"
+      type: native
+      plugin: tumult-http
+      function: check
+      arguments:
+        url: "http://127.0.0.1:18080/health"
+        body_contains: ok
+        timeout_s: 10
   - name: remove-latency
     activity_type: action
     provider:
