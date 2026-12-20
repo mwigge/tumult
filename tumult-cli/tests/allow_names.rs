@@ -179,3 +179,40 @@ fn allow_secret_folder_refuses_a_folder_of_the_system_a_home_or_one_that_holds_t
     }
     assert!(policy(&lab).secret_sources.is_empty());
 }
+
+/// While a system policy is there the CLI reads only it, so allow-env,
+/// allow-step-env and allow-secret-folder refuse to write the file in the
+/// home folder, as the other allow commands do, and name the file the CLI
+/// reads.
+#[test]
+fn an_allow_name_command_refuses_the_home_file_a_system_policy_hides() {
+    let lab = Lab::without_admin("up");
+    let system = lab.path("etc/tools.toon");
+    std::fs::create_dir_all(system.parent().unwrap()).unwrap();
+    std::fs::write(&system, "http_hosts[1]: \"shop:5000\"\n").unwrap();
+    let home_file = lab.path(".tumult/tools.toon");
+    std::fs::create_dir_all(home_file.parent().unwrap()).unwrap();
+    let folder = lab.path("secrets");
+    std::fs::create_dir(&folder).unwrap();
+    std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let folder = folder.display().to_string();
+
+    let commands: [&[&str]; 3] = [
+        &["tools", "allow-env", "SHOP_ZONE"],
+        &["tools", "allow-step-env", "KUBECONFIG"],
+        &["tools", "allow-secret-folder", &folder],
+    ];
+    for args in commands {
+        let output = lab
+            .command(&[args, &["--policy", home_file.to_str().unwrap()]].concat())
+            .env("TUMULT_TEST_SYSTEM_POLICY", &system)
+            .output()
+            .expect("run tumult");
+
+        refused(
+            &output,
+            &format!("the CLI reads the tool policy {}", system.display()),
+        );
+        assert!(!home_file.exists(), "{args:?}: the home file was written");
+    }
+}

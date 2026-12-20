@@ -316,6 +316,7 @@ pub fn cmd_tools_allow_name(list: NameList, name: &str, policy: Option<&Path>) -
         Some(path) => path.to_path_buf(),
         None => policy_to_write()?,
     };
+    refuse_a_file_the_cli_does_not_read(&path)?;
     let field = list.field();
     let written = update_policy_file(&path, |file| {
         let names = list.names(file);
@@ -346,6 +347,7 @@ pub fn cmd_tools_allow_secret_folder(folder: &Path, policy: Option<&Path>) -> Re
         Some(path) => path.to_path_buf(),
         None => policy_to_write()?,
     };
+    refuse_a_file_the_cli_does_not_read(&path)?;
     if let Some(reason) = tumult_core::tool_policy::secret_folder_refusal(&folder, Some(&path)) {
         bail!("{} may not be a secret folder: {reason}", folder.display());
     }
