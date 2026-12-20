@@ -3204,3 +3204,68 @@ async fn the_worker_tells_a_refused_plan_as_written_and_in_full_to_the_service_l
         .iter()
         .all(|event| event.body.as_deref() != Some("the filled plan is refused")));
 }
+
+/// A stored rollback that can not be filled again, because a listed
+/// variable is now unset or the stored plan can not be read, leaves the
+/// run in `rollback_pending`, marked as a fault that may still be active.
+#[tokio::test]
+async fn a_stored_rollback_that_can_not_be_filled_leaves_a_fault_that_may_be_active() {
+    let fx = fixture().await;
+    let mut env = EnvGuard::lock();
+    env.set("INGEST_REC_ZONE", "zone-of-the-daemon");
+    let toon =
+        format!("configuration:\n  zone:\n    type: env\n    key: INGEST_REC_ZONE\n{TEST_TOON}");
+    let dir = fx._tmp.path().join("recovery");
+    let sources = listing_sources(&dir, &["INGEST_REC_ZONE"], &[]);
+    let listed = tumult_test_utils::tool_policy_listing(
+        &dir.join("capture"),
+        &["INGEST_REC_ZONE"],
+        &[],
+        &[],
+    );
+    let plan = super::recovery_plan::RecoveryPlan::capture(&toon, &HashMap::new(), &listed);
+    let encoded = serde_json::to_string(&plan.unwrap()).unwrap();
+    for (id, stored) in [
+        ("unset", encoded),
+        ("unread", "{\"not\": \"a plan\"}".into()),
+    ] {
+        exec_write(&fx.ingest, move |writer| {
+            writer
+                .insert_run(&NewRun {
+                    id: id.into(),
+                    registry_id: "reg-1".into(),
+                    params_json: None,
+                    queued_at_ns: 1,
+                    actor: None,
+                })
+                .and_then(|()| writer.claim_run(id))
+                .and_then(|()| writer.begin_run_execution(id, &stored, None))
+                .and_then(|()| writer.set_run_state(id, run_state::ORPHANED))
+                .map_err(|e| e.to_string())
+        })
+        .await
+        .unwrap();
+    }
+    env.remove("INGEST_REC_ZONE");
+
+    reconcile_orphans(
+        &fx.ingest,
+        &fx.db_path,
+        &recording_factory(&fx.executed, Duration::ZERO),
+        &sources,
+    )
+    .await
+    .unwrap();
+
+    assert!(fx.executed.lock().unwrap().is_empty());
+    for id in ["unset", "unread"] {
+        let run = run_row(&fx, id);
+        assert_eq!(run["state"], serde_json::json!(run_state::ROLLBACK_PENDING));
+        let error = run["error"].as_str().unwrap();
+        assert!(
+            error.starts_with("a fault may still be active"),
+            "{id}: {error}"
+        );
+        assert!(!error.contains("zone-of-the-daemon"), "{error}");
+    }
+}

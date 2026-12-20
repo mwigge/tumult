@@ -188,30 +188,29 @@ async fn attempt_orphan_rollback(
 }
 
 /// The outcome of a stored rollback that can not run, because of `error`:
-/// a fault of the run may still be active. The run keeps
-/// `rollback_pending`, its audit trail says why, and the log of the service
-/// names what the admin may do. A refusal of the tool policy names the
-/// command that lists what the rollback reads.
+/// a fault of the run may still be active, whatever kept the rollback from
+/// being filled (the tool policy, a listed variable that is now unset, a
+/// stored plan that can not be read). The run keeps `rollback_pending`,
+/// its audit trail says why, and the log of the service names what the
+/// admin may do: fix the cause, then start the daemon again, which runs the
+/// rollback of each run in `rollback_pending`.
 async fn trapped(ingest: &IngestWriter, run_id: &str, error: &str) -> OrphanOutcome {
-    let reason = if error.starts_with("parse:") {
+    let cause = if error.starts_with("parse:") {
         format!("definition unparseable: {error}")
-    } else if error.starts_with("sources:") {
-        format!("a fault may still be active: the stored rollback can not run: {error}")
     } else {
         error.to_string()
     };
-    if error.starts_with("sources:") {
-        tracing::error!(
-            name: "run.rollback.trapped",
-            target: tumult_core::tool_policy::SERVICE_ONLY,
-            { run_id = %run_id, reason = %error },
-            "a fault may still be active: the stored rollback of the run can not run under the \
-             tool policy of this server; when the policy can be taken and lists what the rollback \
-             reads ({}; {}), restart the daemon to run it",
-            tumult_core::tool_policy::HOW_TO_ALLOW_ENV,
-            tumult_core::tool_policy::HOW_TO_ALLOW_SECRET_FOLDER
-        );
-    }
+    let reason = format!("a fault may still be active: the stored rollback can not run: {cause}");
+    tracing::error!(
+        name: "run.rollback.trapped",
+        target: tumult_core::tool_policy::SERVICE_ONLY,
+        { run_id = %run_id, reason = %error },
+        "a fault may still be active: the stored rollback of the run can not run; when what it \
+         reads can be read again under the tool policy of this server ({}; {}), restart the \
+         daemon to run it",
+        tumult_core::tool_policy::HOW_TO_ALLOW_ENV,
+        tumult_core::tool_policy::HOW_TO_ALLOW_SECRET_FOLDER
+    );
     let id = run_id.to_string();
     let detail = reason.clone();
     if let Err(write) = exec_write(ingest, move |writer| {
