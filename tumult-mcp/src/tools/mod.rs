@@ -267,7 +267,7 @@ pub(crate) mod test_support {
                         description: "test action".into(),
                         arguments: Vec::new(),
                         programs: Vec::new(),
-                        on_a_service: Default::default(),
+                        on_a_service: tumult_plugin::manifest::OnAService::default(),
                     })
                     .collect(),
                 probes: vec![],

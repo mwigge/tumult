@@ -520,7 +520,7 @@ mod tests {
                     description: "add latency".into(),
                     arguments: Vec::new(),
                     programs: Vec::new(),
-                    on_a_service: Default::default(),
+                    on_a_service: tumult_plugin::manifest::OnAService::default(),
                 }],
                 probes: vec![ScriptProbe {
                     name: "ping-latency".into(),
@@ -528,7 +528,7 @@ mod tests {
                     description: "ping".into(),
                     arguments: Vec::new(),
                     programs: Vec::new(),
-                    on_a_service: Default::default(),
+                    on_a_service: tumult_plugin::manifest::OnAService::default(),
                 }],
             },
         }

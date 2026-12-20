@@ -61,7 +61,7 @@ fn plugin(folder: &Path, name: &str) {
             description: "Break the thing".to_string(),
             arguments: Vec::new(),
             programs: Vec::new(),
-            on_a_service: Default::default(),
+            on_a_service: tumult_plugin::manifest::OnAService::default(),
         }],
         probes: vec![ScriptProbe {
             name: "thing-is-up".to_string(),
@@ -69,7 +69,7 @@ fn plugin(folder: &Path, name: &str) {
             description: "Say if the thing is up".to_string(),
             arguments: Vec::new(),
             programs: Vec::new(),
-            on_a_service: Default::default(),
+            on_a_service: tumult_plugin::manifest::OnAService::default(),
         }],
     };
     let root = folder.join(name);

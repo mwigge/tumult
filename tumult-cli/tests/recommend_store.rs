@@ -99,7 +99,7 @@ fn plugin(dir: &Path, name: &str, actions: &[&str]) {
                 description: format!("{action} of the test"),
                 arguments: Vec::new(),
                 programs: Vec::new(),
-                on_a_service: Default::default(),
+                on_a_service: tumult_plugin::manifest::OnAService::default(),
             })
             .collect(),
         probes: vec![],

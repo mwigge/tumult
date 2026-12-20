@@ -567,7 +567,7 @@ fn not_cleared(policy: &ToolPolicy, files: &[String]) -> Vec<(String, Verdict)> 
             }
             match judge(policy, &plugins, &provider) {
                 Verdict::Cleared { .. } => {}
-                other => found.push((format!("{file} {name}"), other)),
+                other @ Verdict::Refused { .. } => found.push((format!("{file} {name}"), other)),
             }
         }
     }
