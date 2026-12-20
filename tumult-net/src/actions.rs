@@ -209,7 +209,15 @@ async fn spawn_proxy(
     // *why* a dead-on-arrival daemon failed. The log removes itself when
     // this function leaves without a running daemon.
     let (log, stderr_file) = create_startup_log(log_dirs(listen)).await?;
+    // The daemon reads its spec from its arguments; of the environment it
+    // gets only the variables that shape its log.
     let mut command = std::process::Command::new(&daemon);
+    command.env_clear();
+    for name in tumult_otel::logging::LOG_VARIABLES {
+        if let Some(value) = std::env::var_os(name) {
+            command.env(name, value);
+        }
+    }
     command
         .args(spec.to_argv())
         .stdin(Stdio::null())
@@ -252,11 +260,22 @@ async fn spawn_proxy(
 /// Best-effort `kill <pid>`. The caller carries on either way (the daemon
 /// may already be gone), so the outcome is logged rather than returned.
 async fn terminate(pid: u32) {
-    let result = tokio::process::Command::new("kill")
+    let result = kill_command("kill".as_ref())
         .arg(pid.to_string())
         .status()
         .await;
     log_kill_result(pid, &result);
+}
+
+/// The command that runs `program`, the `kill` program, to send a signal.
+/// `kill` reads nothing of the environment: it gets the fixed `PATH` of a
+/// step, so it is found, and no other variable.
+fn kill_command(program: &std::ffi::OsStr) -> tokio::process::Command {
+    let mut command = tokio::process::Command::new(program);
+    command
+        .env_clear()
+        .env("PATH", tumult_spawn::environment::step_path());
+    command
 }
 
 /// Logs a `kill` that did not deliver its signal: a warning when `kill`
@@ -495,7 +514,7 @@ async fn is_proxyd_process(_pid: u32) -> bool {
 /// reaped yet.
 #[cfg(any(test, all(unix, not(target_os = "linux"))))]
 async fn can_be_signalled(pid: u32) -> bool {
-    tokio::process::Command::new("kill")
+    kill_command("kill".as_ref())
         .args(["-0", &pid.to_string()])
         .stderr(Stdio::null())
         .status()
@@ -551,6 +570,35 @@ mod tests {
     use tumult_test_utils::EnvGuard;
 
     use super::*;
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn a_signal_is_sent_with_only_the_fixed_path() {
+        use std::os::unix::fs::PermissionsExt;
+        let mut env = EnvGuard::lock();
+        env.set("NET_3C_OF_THE_SERVICE", "value-of-the-server");
+        let dir = tempfile::tempdir().unwrap();
+        let kill = dir.path().join("kill");
+        std::fs::write(
+            &kill,
+            format!(
+                "#!/bin/sh\ntr '\\0' '\\n' < /proc/$$/environ | sed 's/=.*//' > {}/names\n",
+                dir.path().display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&kill, std::fs::Permissions::from_mode(0o700)).unwrap();
+
+        let status = kill_command(kill.as_os_str())
+            .arg("0")
+            .status()
+            .await
+            .unwrap();
+
+        assert!(status.success());
+        let names = std::fs::read_to_string(dir.path().join("names")).unwrap();
+        assert_eq!(names.lines().collect::<Vec<_>>(), ["PATH"]);
+    }
 
     fn addr(s: &str) -> SocketAddr {
         s.parse().expect("valid socket addr")
