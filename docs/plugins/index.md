@@ -182,19 +182,24 @@ declared name in another case, is refused before the run.
 | `demo-*` | Containers | A `prefix*` entry holds container names only |
 
 These names mean this machine as `localhost` does, and need a port too:
-`ip6-localhost`, `ip6-loopback`, `localhost.localdomain`,
-`host.docker.internal`, `host.containers.internal`,
-`gateway.docker.internal` and `kubernetes.docker.internal`. A port in an
-entry or a URL is 1 to 65535, with no sign and no leading zero.
+
+| Names of this machine |
+|---|
+| `ip6-localhost`, `ip6-loopback`, `localhost.localdomain` |
+| `host.docker.internal`, `host.containers.internal` |
+| `gateway.docker.internal`, `kubernetes.docker.internal` |
 
 The script gets each host in the plain form the judge read: a name in
 lower case, `::ffff:10.0.0.7` as `10.0.0.7`. Tumult does not resolve
 names. A name that resolves to a metadata address is not caught on the
 CLI. On a service the address rules hold for every target. An argument
 used inside a listed container is judged by the container and the address
-rules, not by the list: the Kafka functions connect from the broker
-container to `kafka_bootstrap`, and the Pumba ping connects from the
-container to `ping_host`.
+rules, not by the list. Two functions then connect out of the container:
+
+| Function | Argument it reaches from the container |
+|---|---|
+| The Kafka probes and `create-topic` | `kafka_bootstrap` |
+| The Pumba ping | `ping_host` |
 
 On the CLI you own the host, so any target may be named. A link-local or
 cloud metadata address, such as `169.254.169.254`, is refused on both,
