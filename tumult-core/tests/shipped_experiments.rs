@@ -90,7 +90,8 @@ fn read(path: &Path) -> String {
 }
 
 /// The `--var` values a file is run with, for the files that take any.
-/// The scripts of the docs screenshots give these two their values.
+/// The scripts of the docs screenshots and the phase 4 proof give these
+/// their values.
 const VARS: &[(&str, &[(&str, &str)])] = &[
     (
         "scripts/docs-shots/experiments/checkout-soak.toon",
@@ -99,6 +100,10 @@ const VARS: &[(&str, &[(&str, &str)])] = &[
     (
         "scripts/docs-shots/experiments/mq-consumer-pause.toon",
         &[("hold_s", "30")],
+    ),
+    (
+        "scripts/proof/rip-phase4/checkout-soak.toon",
+        &[("hold_s", "25")],
     ),
 ];
 
