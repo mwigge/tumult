@@ -371,7 +371,7 @@ fn resolve_below(folder: &Path, rest: &Path, reader: u32) -> Result<PathBuf, Str
 
 /// Why `folder` may not be a secret folder, as written when an admin
 /// lists it with the tool policy file at `policy`: by the same rule as
-/// each read, [`guard_listed`]. It is not there or not a folder; it is the
+/// each read. It is not there or not a folder; it is the
 /// root, a file system of the kernel, a folder of the system as a whole, a
 /// home folder or a folder that holds, lies above or lies in a file of
 /// Tumult; or a folder on the way to it belongs to another user than root
