@@ -34,6 +34,8 @@ const VARS: &[(&str, &str)] = &[
         "scripts/docs-shots/experiments/mq-consumer-pause.toon",
         "hold_s=30",
     ),
+    // The proof gives the length of its soak hold (PROOF_HOLD_S, 25 s).
+    ("scripts/proof/rip-phase4/checkout-soak.toon", "hold_s=25"),
 ];
 
 /// The SLO file of each file whose objectives name an SLO, given with
