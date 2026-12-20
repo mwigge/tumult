@@ -118,6 +118,18 @@ class StepsOfTest(unittest.TestCase):
         self.assertEqual(found[0]["place"], "test data")
         self.assertTrue(found[0]["group"].startswith("tests of the process provider"))
 
+    def test_a_step_of_the_forecast_proof_is_kept_under_the_proofs_own_entry(self):
+        text = EXPERIMENT.replace(
+            '"-c", "{command}"', '"@PROOF_DIR@/probe.sh", "@STATE_DIR@", "2", "20"'
+        )
+
+        kept = steps(text, "scripts/proof/rip-phase3-forecast/latency-fault.toon.in")
+        other = steps(text, "scripts/proof/rip-phase4/checkout.toon.in")
+
+        self.assertEqual(kept[0]["group"], "proof harness with its own operator entry")
+        self.assertEqual(kept[0]["place"], "proofs+shots")
+        self.assertEqual(other[0]["group"], "local file work")
+
     def test_a_measure_of_the_chaos_lab_moved_as_its_fault_call_did(self):
         def group(command):
             text = EXPERIMENT.replace('"-c", "{command}"', f'${{helper}}, "{command}"')

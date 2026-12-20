@@ -92,6 +92,15 @@ KEPT = [
         r"",
         r"helper\}, \"?(health|wait-down)\"?, \"?\$\{orders\}",
     ),
+    (
+        # The forecast proof reads how long each probe call took, with a slow
+        # tail after the fault: no tool of Tumult answers with that shape.
+        # The proof runs its own daemon and allows these two steps in a
+        # policy file of its work folder, as the operator of that daemon.
+        "proof harness with its own operator entry",
+        r"^scripts/proof/rip-phase3-forecast/",
+        r"",
+    ),
     ("hold of a length the proof sets", r"", r"PROOF_HOLD_S"),
     ("bundled timewarp script (waits for its arguments)", r"", r"tumult-timewarp/"),
     ("HTTP check with a URL the shell builds", r"", r"curl .*\$id\b"),

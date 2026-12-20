@@ -52,13 +52,15 @@
   "examples": 1
  },
  "local file work": {
-  "docs": 2,
-  "proofs+shots": 14
+  "docs": 2
  },
  "placeholder or host facts": {
   "docs": 3,
   "examples": 4,
   "templates": 10
+ },
+ "proof harness with its own operator entry": {
+  "proofs+shots": 2
  },
  "redis": {
   "docs": 5,
