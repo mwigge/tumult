@@ -13,22 +13,9 @@ use tumult_core::engine::{parse_experiment, read_sources, RefusedSource, Sources
 use tumult_core::tool_policy::{PolicyFile, ToolPolicy};
 use tumult_core::types::{ConfigValue, Experiment, SecretValue};
 
-/// The folders of shipped experiment files and templates, relative to the
-/// workspace.
-const DIRS: &[&str] = &[
-    "examples",
-    "demo/experiments",
-    "demo/kronika/experiments",
-    "gamedays",
-    "scripts/proof/rip-phase2",
-    "scripts/proof/rip-phase4",
-    "scripts/docs-shots/experiments",
-    "chaos-lab/agent/experiments",
-    "dr-lab/drlab/experiments",
-    "perf-lab/perflab/experiments",
-    "resilience-lab/reslab/experiments",
-    "tumult-authoring/src/templates",
-];
+/// The folders the walk for experiment files skips: built or fetched
+/// files, never shipped as experiments.
+const SKIPPED: &[&str] = &[".git", "target", "node_modules", "web/build"];
 
 /// The folders of the docs whose `toon` examples are judged.
 const DOC_DIRS: &[&str] = &["docs"];
@@ -40,23 +27,39 @@ fn workspace_root() -> PathBuf {
         .to_path_buf()
 }
 
-/// Each `.toon` experiment file of `dirs`, but game days and journals.
-fn experiment_files(dirs: &[&str]) -> Vec<PathBuf> {
-    let mut files = Vec::new();
-    for dir in dirs {
-        let entries = std::fs::read_dir(workspace_root().join(dir))
-            .unwrap_or_else(|e| panic!("read {dir}: {e}"));
-        for entry in entries {
-            let path = entry.expect("a directory entry").path();
-            let name = path.file_name().unwrap().to_string_lossy().to_string();
-            let other = name.ends_with(".gameday.toon") || name.ends_with(".journal.toon");
-            if path.extension().is_some_and(|ext| ext == "toon") && !other {
-                files.push(path);
+/// Whether the TOON `text` reads as a whole experiment: a title and a
+/// method at its top level.
+fn is_an_experiment(text: &str) -> bool {
+    text.lines().any(|line| line.starts_with("title:"))
+        && text.lines().any(|line| line.starts_with("method"))
+}
+
+/// Each `.toon` experiment file below `dir`, but game days, journals and
+/// the folders of [`SKIPPED`].
+fn experiment_files(dir: &Path, found: &mut Vec<PathBuf>) {
+    let entries = std::fs::read_dir(dir).unwrap_or_else(|e| panic!("read {}: {e}", dir.display()));
+    for entry in entries {
+        let path = entry.expect("a directory entry").path();
+        let relative = path.strip_prefix(workspace_root()).unwrap_or(&path);
+        if SKIPPED
+            .iter()
+            .any(|skip| relative == Path::new(skip) || path.file_name() == Some(skip.as_ref()))
+        {
+            continue;
+        }
+        if path.is_dir() {
+            experiment_files(&path, found);
+            continue;
+        }
+        let name = path.file_name().unwrap().to_string_lossy().to_string();
+        let other = name.ends_with(".gameday.toon") || name.ends_with(".journal.toon");
+        if path.extension().is_some_and(|ext| ext == "toon") && !other {
+            let text = std::fs::read_to_string(&path).unwrap();
+            if is_an_experiment(&text) {
+                found.push(path);
             }
         }
     }
-    files.sort();
-    files
 }
 
 /// Each markdown file below `dir`.
@@ -182,7 +185,9 @@ fn broken(text: &str, scratch: &Path) -> Option<String> {
 #[test]
 fn every_shipped_experiment_and_template_keeps_the_rules_of_names_and_fields() {
     let scratch = tempfile::tempdir().unwrap();
-    let files = experiment_files(DIRS);
+    let mut files = Vec::new();
+    experiment_files(&workspace_root(), &mut files);
+    files.sort();
     assert!(files.len() > 50, "found only {} files", files.len());
 
     let broken: Vec<String> = files
