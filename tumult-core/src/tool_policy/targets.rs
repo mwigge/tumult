@@ -125,6 +125,16 @@ impl TargetPattern {
         if let Some(reason) = too_wide(entry) {
             return Err(reason);
         }
+        if entry
+            .strip_prefix(ANY_ADDRESS_ENTRY)
+            .is_some_and(|call| !is_a_call(call))
+        {
+            return Err(format!(
+                "the targets entry `{entry}` names no function whose target, left out, means \
+                 every address; those are {}",
+                ANY_ADDRESS_FUNCTIONS.join(", ")
+            ));
+        }
         let form = Self::form_of(entry).ok_or_else(|| {
             format!(
                 "the targets entry `{entry}` is not a host, an address, a range, a container \
@@ -318,22 +328,18 @@ fn is_this_machine(host: &Host<String>) -> bool {
     }
 }
 
-/// Whether `text` is `<plugin>/<function>`: a plugin name of lower case
-/// letters, digits and `-`, and a function name of letters, digits, `_`
-/// and `-`.
+/// The functions whose target, left out, means every address: the only
+/// ones an `any-address:` entry can name. A test of tumult-exec holds that
+/// these are the bundled and native functions with such a target.
+pub const ANY_ADDRESS_FUNCTIONS: [&str; 3] = [
+    "tumult-network/add-latency",
+    "tumult-network/block-dns",
+    "tumult-windows/network_blackhole",
+];
+
+/// Whether `text` names a function of [`ANY_ADDRESS_FUNCTIONS`].
 fn is_a_call(text: &str) -> bool {
-    let Some((plugin, function)) = text.split_once('/') else {
-        return false;
-    };
-    let plugin_ok = !plugin.is_empty()
-        && plugin
-            .bytes()
-            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
-    let function_ok = !function.is_empty()
-        && function
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'));
-    plugin_ok && function_ok
+    ANY_ADDRESS_FUNCTIONS.contains(&text)
 }
 
 /// Whether `text` is a name of a container: letters, digits, `_`, `.`

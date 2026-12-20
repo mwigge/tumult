@@ -352,6 +352,14 @@ fn allow_target_refuses_what_is_not_a_target_and_writes_nothing() {
             "demo:080",
             "is not a host, an address, a range, a container",
         ),
+        (
+            "any-address:tumult-network/no-such-function",
+            "names no function whose target, left out, means every address",
+        ),
+        (
+            "any-address:tumult-db-redis/redis-ping",
+            "names no function whose target, left out, means every address",
+        ),
     ] {
         let output = lab.tumult(&["tools", "allow-target", bad]);
         let error = String::from_utf8_lossy(&output.stderr);

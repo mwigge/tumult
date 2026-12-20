@@ -52,7 +52,7 @@ pub use sources::{
 };
 pub use targets::{
     canonical_host, plain_target, PortArgument, TargetArgument, TargetKind, TargetPattern,
-    NUMERIC_HOST_FORMS,
+    ANY_ADDRESS_FUNCTIONS, NUMERIC_HOST_FORMS,
 };
 /// The target of a log event that holds a filled value: it stays in the
 /// log of the service and is never exported.

@@ -1005,11 +1005,22 @@ fn a_target_left_out_that_means_every_address_needs_an_entry_of_its_function() {
             ..argument("target_ip", TargetKind::Address, None)
         }]
     };
-    let left_out = script(serde_json::json!({}));
-    let given = script(serde_json::json!({ "target_ip": "10.20.0.1" }));
+    let latency_step = |arguments: serde_json::Value| {
+        let serde_json::Value::Object(map) = arguments else {
+            panic!("arguments are an object");
+        };
+        Provider::Script {
+            plugin: "tumult-network".into(),
+            function: "add-latency".into(),
+            arguments: map.into_iter().collect(),
+            timeout_s: None,
+        }
+    };
+    let left_out = latency_step(serde_json::json!({}));
+    let given = latency_step(serde_json::json!({ "target_ip": "10.20.0.1" }));
     let every = refused(Rule::TargetEveryAddress {
         argument: "target_ip".into(),
-        function: "tumult-db-redis/redis-ping".into(),
+        function: "tumult-network/add-latency".into(),
     });
 
     assert_eq!(
@@ -1027,12 +1038,12 @@ fn a_target_left_out_that_means_every_address_needs_an_entry_of_its_function() {
         &left_out
     )));
     let entry = policy(
-        "targets[1]: \"any-address:tumult-db-redis/redis-ping\"\n",
+        "targets[1]: \"any-address:tumult-network/add-latency\"\n",
         Seat::Service,
     );
     assert!(cleared(&judged(&entry, latency(), &left_out)));
     let other = policy(
-        "targets[1]: \"any-address:tumult-db-redis/dbsize\"\n",
+        "targets[1]: \"any-address:tumult-network/block-dns\"\n",
         Seat::Service,
     );
     assert_eq!(judged(&other, latency(), &left_out), every);
@@ -1043,6 +1054,9 @@ fn a_target_left_out_that_means_every_address_needs_an_entry_of_its_function() {
         "any-address:tumult-network/",
         "any-address:Tumult/add-latency",
         "any-address:/add-latency",
+        "any-address:tumult-network/no-such-function",
+        "any-address:tumult-nothing/add-latency",
+        "any-address:tumult-db-redis/redis-ping",
     ] {
         assert!(TargetPattern::parse(bad).is_err(), "{bad}");
     }

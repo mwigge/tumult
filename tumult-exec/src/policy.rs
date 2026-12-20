@@ -473,6 +473,40 @@ mod tests {
     }
 
     #[test]
+    fn an_any_address_entry_names_each_function_whose_target_left_out_means_every_address() {
+        let plugins = tumult_plugin::discovery::bundled();
+        let mut found = std::collections::BTreeSet::new();
+        for plugin in &plugins.plugins {
+            let manifest = &plugin.manifest;
+            let actions = manifest.actions.iter().map(|action| &action.name);
+            for function in actions.chain(manifest.probes.iter().map(|probe| &probe.name)) {
+                if facts()
+                    .targets(&manifest.name, function)
+                    .iter()
+                    .any(|target| target.absent_all)
+                {
+                    found.insert(format!("{}/{function}", manifest.name));
+                }
+            }
+        }
+        let registry = crate::native::registry();
+        for name in registry.plugin_names() {
+            let native = registry.get(name).expect("a registered plugin");
+            for function in native.functions() {
+                if !native.absent_means_all(function).is_empty() {
+                    found.insert(format!("{name}/{function}"));
+                }
+            }
+        }
+        let listed: std::collections::BTreeSet<String> =
+            tumult_core::tool_policy::ANY_ADDRESS_FUNCTIONS
+                .iter()
+                .map(ToString::to_string)
+                .collect();
+        assert_eq!(found, listed);
+    }
+
+    #[test]
     fn a_native_function_names_its_targets() {
         assert_eq!(
             facts().targets("tumult-net", "start_proxy"),
