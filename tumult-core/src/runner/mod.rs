@@ -20,10 +20,11 @@ use thiserror::Error;
 use tokio_util::sync::CancellationToken;
 
 mod activity;
+/// K6 load executor — spawns k6 and parses its summary into a `LoadResult`.
+pub mod driver_environment;
 mod experiment;
 mod gameday;
 mod guard;
-/// K6 load executor — spawns k6 and parses its summary into a `LoadResult`.
 pub mod k6;
 mod load;
 pub mod load_profile;
@@ -296,8 +297,13 @@ pub fn load_executor_for(
     policy: &crate::tool_policy::ToolPolicy,
 ) -> Result<std::sync::Arc<dyn LoadExecutor>, String> {
     let adapter: std::sync::Arc<dyn LoadExecutor> = match tool {
-        LoadTool::K6 => std::sync::Arc::new(k6::K6LoadExecutor),
-        LoadTool::Oha => std::sync::Arc::new(oha::OhaLoadExecutor::default()),
+        LoadTool::K6 => std::sync::Arc::new(k6::K6LoadExecutor::new(
+            driver_environment::DriverEnvironment::of(policy),
+        )),
+        LoadTool::Oha => std::sync::Arc::new(
+            oha::OhaLoadExecutor::default()
+                .with_environment(driver_environment::DriverEnvironment::of(policy)),
+        ),
         LoadTool::Jmeter => {
             return Err("no load adapter for jmeter; supported tools: k6, oha".into())
         }

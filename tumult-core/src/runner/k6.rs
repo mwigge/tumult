@@ -7,14 +7,33 @@
 
 use std::path::Path;
 
+use super::driver_environment::{self, DriverEnvironment};
 use super::{load_profile, LoadExecutor, LoadHandle};
 use crate::types::{LoadConfig, LoadResult, LoadTool};
 
 /// K6 load test executor.
 ///
 /// The k6 binary is resolved from the `TUMULT_K6_BINARY` env var, falling
-/// back to `k6` on `PATH`.
-pub struct K6LoadExecutor;
+/// back to `k6` on the `PATH` of a step. k6 starts in the environment of a
+/// driver: see [`driver_environment`].
+#[derive(Debug, Clone, Default)]
+pub struct K6LoadExecutor {
+    environment: DriverEnvironment,
+}
+
+impl K6LoadExecutor {
+    /// An executor whose k6 starts in `environment`.
+    #[must_use]
+    pub fn new(environment: DriverEnvironment) -> Self {
+        Self { environment }
+    }
+}
+
+/// The path of the script `config` runs. Every k6 run takes the path of
+/// its script here, and only here.
+fn script_path(config: &LoadConfig) -> &std::path::Path {
+    &config.script
+}
 
 /// Handle holding the k6 child process.
 ///
@@ -27,6 +46,8 @@ struct K6Handle {
     tool: LoadTool,
     vus: u32,
     summary_file: tempfile::NamedTempFile,
+    /// The folder of `HOME` and `TMPDIR` of k6, held while it runs.
+    _folder: Option<crate::spawn::environment::RunFolder>,
 }
 
 /// The statistics k6 writes for a trend metric. It leaves the 99th
@@ -105,7 +126,9 @@ impl LoadExecutor for K6LoadExecutor {
             .tempfile()
             .map_err(|e| format!("failed to create k6 summary file: {e}"))?;
 
+        let folder = self.environment.make()?;
         let mut cmd = std::process::Command::new(&k6_binary);
+        driver_environment::apply(&mut cmd, &folder);
         cmd.arg("run");
         for arg in k6_shape_args(config) {
             cmd.arg(arg);
@@ -114,7 +137,7 @@ impl LoadExecutor for K6LoadExecutor {
             .arg(K6_TREND_STATS)
             .arg("--summary-export")
             .arg(summary_file.path())
-            .arg(config.script.as_os_str())
+            .arg(script_path(config).as_os_str())
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::piped());
 
@@ -141,6 +164,7 @@ impl LoadExecutor for K6LoadExecutor {
                 tool: config.tool.clone(),
                 vus,
                 summary_file,
+                _folder: Some(folder),
             }),
         })
     }
@@ -570,6 +594,7 @@ mod tests {
             tool: LoadTool::K6,
             vus: 2,
             summary_file: tempfile::NamedTempFile::new().expect("temp file"),
+            _folder: None,
         };
 
         let events = logged(|| {
