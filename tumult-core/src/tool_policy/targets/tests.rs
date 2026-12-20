@@ -280,7 +280,7 @@ fn a_url_follows_the_http_hosts_of_the_policy() {
 }
 
 #[test]
-fn a_missing_argument_is_judged_by_its_default_and_any_case_of_its_name() {
+fn a_missing_argument_is_judged_by_its_default_and_a_name_in_another_case_is_refused() {
     let service = policy(LISTED, Seat::Service);
     let local = || vec![argument("redis_host", TargetKind::Host, Some("localhost"))];
     let none = || vec![argument("redis_host", TargetKind::Host, None)];
@@ -290,7 +290,14 @@ fn a_missing_argument_is_judged_by_its_default_and_any_case_of_its_name() {
 
     assert_eq!(judged(&service, local(), &empty), not_listed("redis_host"));
     assert!(cleared(&judged(&service, none(), &empty)));
-    assert_eq!(judged(&service, none(), &upper), not_listed("redis_host"));
+    assert_eq!(
+        judged(&service, none(), &upper),
+        Verdict::Refused {
+            rule: Rule::ArgumentNameCase {
+                argument: "redis_host".into()
+            }
+        }
+    );
 }
 
 #[test]

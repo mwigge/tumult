@@ -54,6 +54,33 @@ impl StepFacts for Facts<'_> {
             .map(str::to_string)
     }
 
+    fn argument_names(&self, plugin: &str, function: &str) -> Vec<String> {
+        if let Some(native) = crate::native::registry().get(plugin) {
+            let declared = native
+                .arguments(function)
+                .iter()
+                .map(|argument| argument.name);
+            let targets = native.targets(function).iter().map(|(name, _)| *name);
+            let ports = native.target_ports(function).iter().map(|(_, port)| *port);
+            return declared
+                .chain(targets)
+                .chain(ports)
+                .map(str::to_string)
+                .collect();
+        }
+        self.plugins
+            .find(plugin)
+            .and_then(|found| found.manifest.function(function))
+            .map(|declared| {
+                declared
+                    .arguments
+                    .iter()
+                    .map(|argument| argument.name.clone())
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
     fn targets(&self, plugin: &str, function: &str) -> Vec<TargetArgument> {
         if let Some(native) = crate::native::registry().get(plugin) {
             let ports = native.target_ports(function);
@@ -122,7 +149,7 @@ pub(crate) fn in_plain_form(
         .map(|(name, value)| {
             let plain = targets
                 .iter()
-                .find(|target| target.name.eq_ignore_ascii_case(name))
+                .find(|target| target.name == *name)
                 .zip(value.as_str())
                 .and_then(|(target, text)| {
                     tumult_core::tool_policy::plain_target(target.kind, text)
@@ -133,6 +160,38 @@ pub(crate) fn in_plain_form(
             )
         })
         .collect()
+}
+
+/// The arguments of a `run_tool` step with each host of the tool it runs
+/// in the plain form the judge read; any other value as it is.
+pub(crate) fn remote_tool_in_plain_form(
+    facts: &Facts<'_>,
+    arguments: &std::collections::HashMap<String, serde_json::Value>,
+) -> std::collections::HashMap<String, serde_json::Value> {
+    let text = |name: &str| {
+        arguments
+            .get(name)
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or_default()
+    };
+    let Some(inner) = arguments
+        .get("arguments")
+        .and_then(serde_json::Value::as_object)
+    else {
+        return arguments.clone();
+    };
+    let inner: std::collections::HashMap<String, serde_json::Value> =
+        inner.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+    let plain = in_plain_form(
+        &tumult_core::tool_policy::StepFacts::targets(facts, text("plugin"), text("function")),
+        &inner,
+    );
+    let mut sent = arguments.clone();
+    sent.insert(
+        "arguments".to_string(),
+        serde_json::Value::Object(plain.into_iter().collect()),
+    );
+    sent
 }
 
 /// The kind of target of the tool policy for the kind a manifest or a
@@ -359,6 +418,24 @@ mod tests {
     }
 
     #[test]
+    fn a_tool_on_a_remote_host_gets_each_host_in_the_plain_form_the_judge_read() {
+        let step: std::collections::HashMap<String, serde_json::Value> = [
+            ("host".to_string(), serde_json::json!("10.0.0.5")),
+            ("plugin".to_string(), serde_json::json!("tumult-db-redis")),
+            ("function".to_string(), serde_json::json!("redis-ping")),
+            (
+                "arguments".to_string(),
+                serde_json::json!({"redis_host": "[fd00::1]", "redis_port": 6379}),
+            ),
+        ]
+        .into();
+        let sent = remote_tool_in_plain_form(&facts(), &step);
+        assert_eq!(sent["arguments"]["redis_host"], "fd00::1");
+        assert_eq!(sent["arguments"]["redis_port"], 6379);
+        assert_eq!(sent["host"], "10.0.0.5");
+    }
+
+    #[test]
     fn a_native_function_names_its_targets() {
         assert_eq!(
             facts().targets("tumult-net", "start_proxy"),
@@ -450,6 +527,136 @@ mod tests {
                     }
                 );
                 assert!(!rule.to_string().contains(group), "{rule}");
+            }
+        }
+    }
+
+    /// A step of `plugin::function` with `arguments`.
+    fn step(kind: &str, plugin: &str, function: &str, arguments: serde_json::Value) -> Provider {
+        let serde_json::Value::Object(map) = arguments else {
+            panic!("arguments are an object");
+        };
+        let arguments = map.into_iter().collect();
+        if kind == "script" {
+            return Provider::Script {
+                plugin: plugin.into(),
+                function: function.into(),
+                arguments,
+                timeout_s: None,
+            };
+        }
+        Provider::Native {
+            plugin: plugin.into(),
+            function: function.into(),
+            arguments,
+        }
+    }
+
+    #[test]
+    fn the_names_of_the_arguments_of_a_step_are_exact_on_every_seat() {
+        use serde_json::json;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("tools.toon");
+        std::fs::write(&path, "targets[2]: \"10.0.0.0/8\", \"namespace:shop\"\n").unwrap();
+        let service = ToolPolicy::load_first(&[path])
+            .unwrap()
+            .on_seat(Seat::Service);
+        let plugins = tumult_plugin::discovery::bundled();
+        let remote = |inner: serde_json::Value| {
+            json!({
+                "host": "10.0.0.5",
+                "user": "lab",
+                "plugin": "tumult-db-redis",
+                "function": "redis-ping",
+                "arguments": inner,
+            })
+        };
+        // Each step: a declared name, and the step with the name twice in
+        // two cases, and with the name in another case only.
+        let cases: Vec<(&str, &str, &str, &str, serde_json::Value, serde_json::Value)> = vec![
+            (
+                "native",
+                "tumult-net",
+                "reachable",
+                "host",
+                json!({"host": "10.0.0.1", "HOST": "169.254.169.254", "port": 80}),
+                json!({"Host": "169.254.169.254", "port": 80}),
+            ),
+            (
+                "native",
+                "tumult-windows",
+                "network_blackhole",
+                "remote_host",
+                json!({"remote_host": "10.0.0.1", "Remote_Host": "8.8.8.8", "port": 80}),
+                json!({"REMOTE_HOST": "10.0.0.1", "port": 80}),
+            ),
+            (
+                "native",
+                "tumult-http",
+                "check",
+                "url",
+                json!({"url": "http://10.0.0.1/", "URL": "http://169.254.169.254/"}),
+                json!({"Url": "http://10.0.0.1/"}),
+            ),
+            (
+                "native",
+                "tumult-hold",
+                "noop",
+                "text",
+                json!({"text": "ready", "Text": "other"}),
+                json!({"TEXT": "ready"}),
+            ),
+            (
+                "native",
+                "tumult-kubernetes",
+                "delete_pod",
+                "namespace",
+                json!({"namespace": "shop", "Namespace": "kube-system", "name": "web-1"}),
+                json!({"NameSpace": "shop", "name": "web-1"}),
+            ),
+            (
+                "native",
+                "tumult-ssh",
+                "run_tool",
+                "redis_host",
+                remote(json!({"redis_host": "10.0.0.2", "REDIS_HOST": "169.254.169.254"})),
+                remote(json!({"Redis_Host": "10.0.0.2"})),
+            ),
+            (
+                "script",
+                "tumult-db-redis",
+                "redis-ping",
+                "redis_host",
+                json!({"redis_host": "10.0.0.2", "Redis_Host": "169.254.169.254"}),
+                json!({"REDIS_HOST": "10.0.0.2"}),
+            ),
+        ];
+        for policy in [service.clone(), service.clone().on_seat(Seat::Cli)] {
+            for (kind, plugin, function, name, twice, other_case) in &cases {
+                let verdict = judge(
+                    &policy,
+                    &plugins,
+                    &step(kind, plugin, function, twice.clone()),
+                );
+                assert!(
+                    matches!(&verdict, Verdict::Refused { rule: Rule::ArgumentNameTwice { argument } }
+                        if argument.eq_ignore_ascii_case(name)),
+                    "{plugin}/{function} twice: {verdict:?}"
+                );
+                let verdict = judge(
+                    &policy,
+                    &plugins,
+                    &step(kind, plugin, function, other_case.clone()),
+                );
+                assert_eq!(
+                    verdict,
+                    Verdict::Refused {
+                        rule: Rule::ArgumentNameCase {
+                            argument: (*name).to_string()
+                        }
+                    },
+                    "{plugin}/{function} in another case"
+                );
             }
         }
     }

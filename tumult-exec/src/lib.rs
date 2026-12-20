@@ -331,7 +331,16 @@ impl ProviderExecutor {
                 plugin,
                 function,
                 arguments,
-            } => execute_native(plugin, function, arguments, &self.policy, stop),
+            } => {
+                if plugin == "tumult-ssh" && function == tumult_ssh::RUN_TOOL {
+                    // The tool on the remote host gets each host as the
+                    // judge read it.
+                    let plain =
+                        policy::remote_tool_in_plain_form(&policy::Facts { plugins }, arguments);
+                    return execute_native(plugin, function, &plain, &self.policy, stop);
+                }
+                execute_native(plugin, function, arguments, &self.policy, stop)
+            }
         }
     }
 }

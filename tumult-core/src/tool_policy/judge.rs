@@ -69,6 +69,56 @@ pub trait StepFacts {
     ) -> Option<String> {
         None
     }
+    /// The names of the arguments `plugin::function` declares. None by
+    /// default.
+    fn argument_names(&self, _plugin: &str, _function: &str) -> Vec<String> {
+        Vec::new()
+    }
+}
+
+/// The names `plugin::function` declares: its arguments and its targets.
+fn declared_names(facts: &dyn StepFacts, plugin: &str, function: &str) -> Vec<String> {
+    let mut names = facts.argument_names(plugin, function);
+    names.extend(
+        facts
+            .targets(plugin, function)
+            .into_iter()
+            .flat_map(|target| {
+                std::iter::once(target.name).chain(target.port.map(|port| port.name))
+            }),
+    );
+    names
+}
+
+/// The rule the names of `arguments` break, with the names `declared`: a
+/// name given twice in two cases, or a declared name in another case.
+fn exact_names(
+    arguments: &std::collections::HashMap<String, serde_json::Value>,
+    declared: &[String],
+) -> Option<Rule> {
+    let mut names: Vec<&String> = arguments.keys().collect();
+    names.sort();
+    for (at, name) in names.iter().enumerate() {
+        if names[at + 1..]
+            .iter()
+            .any(|other| other.eq_ignore_ascii_case(name))
+        {
+            return Some(Rule::ArgumentNameTwice {
+                argument: (*name).clone(),
+            });
+        }
+    }
+    names.iter().find_map(|name| {
+        if declared.iter().any(|known| known == *name) {
+            return None;
+        }
+        declared
+            .iter()
+            .find(|known| known.eq_ignore_ascii_case(name))
+            .map(|known| Rule::ArgumentNameCase {
+                argument: known.clone(),
+            })
+    })
 }
 
 /// The rule that refuses a step. Its words name no value of the step.
@@ -135,6 +185,16 @@ pub enum Rule {
     /// A Kubernetes network policy whose own namespace is not the one its
     /// step names.
     NetworkPolicyNamespace,
+    /// A step that names one argument twice, in two cases.
+    ArgumentNameTwice {
+        /// One of the two names.
+        argument: String,
+    },
+    /// A step that names a declared argument in another case.
+    ArgumentNameCase {
+        /// The declared name.
+        argument: String,
+    },
     /// An argument whose value is not of the form its function takes for
     /// it, such as a cloud id that would become a part of the path of a
     /// call.
@@ -292,6 +352,16 @@ impl std::fmt::Display for Rule {
                 "the network policy of the step names a namespace of its own that is not the \
                  namespace of the step; leave it out or name the same one",
             ),
+            Self::ArgumentNameTwice { argument } => write!(
+                f,
+                "the step names the argument `{argument}` twice, in two cases; the names of \
+                 arguments are exact"
+            ),
+            Self::ArgumentNameCase { argument } => write!(
+                f,
+                "the step names the argument `{argument}` in another case; the names of \
+                 arguments are exact"
+            ),
             Self::ArgumentForm { argument, function } => write!(
                 f,
                 "the argument `{argument}` of {function} is not of the form its function takes; \
@@ -382,6 +452,24 @@ impl ToolPolicy {
         // gives a run are the operator's: an entry does not open them.
         if self.seat == super::Seat::Service && sets_a_setting_of_the_service(provider) {
             return Verdict::refused(Rule::ServiceStepVariableRefused);
+        }
+        // The judge and the tool read the same name: a name twice in two
+        // cases, or a declared name in another case, is refused.
+        if let Provider::Script {
+            plugin,
+            function,
+            arguments,
+            ..
+        }
+        | Provider::Native {
+            plugin,
+            function,
+            arguments,
+        } = provider
+        {
+            if let Some(rule) = exact_names(arguments, &declared_names(facts, plugin, function)) {
+                return Verdict::refused(rule);
+            }
         }
         match provider {
             Provider::Process {
@@ -573,6 +661,9 @@ impl ToolPolicy {
             .map(|map| map.iter().map(|(k, v)| (k.clone(), v.clone())).collect())
             .unwrap_or_default();
         let tool = tool.unwrap_or_default();
+        if let Some(rule) = exact_names(&inner, &declared_names(facts, tool, function)) {
+            return Verdict::refused(rule);
+        }
         let targets = self.judge_targets(
             &format!("{tool}/{function}"),
             &facts.targets(tool, function),
@@ -607,11 +698,7 @@ impl ToolPolicy {
         &self,
         arguments: &std::collections::HashMap<String, serde_json::Value>,
     ) -> Verdict {
-        let Some(endpoint) = arguments
-            .iter()
-            .find(|(name, _)| name.eq_ignore_ascii_case(OTEL_ENDPOINT))
-            .map(|(_, value)| value)
-        else {
+        let Some(endpoint) = arguments.get(OTEL_ENDPOINT) else {
             return Verdict::PROVIDED;
         };
         let text = match endpoint {
@@ -633,10 +720,7 @@ impl ToolPolicy {
         &self,
         arguments: &std::collections::HashMap<String, serde_json::Value>,
     ) -> Verdict {
-        let output = arguments
-            .iter()
-            .find(|(name, _)| name.eq_ignore_ascii_case(K6_OUT))
-            .and_then(|(_, value)| value.as_str());
+        let output = arguments.get(K6_OUT).and_then(serde_json::Value::as_str);
         let Some(rest) = output.and_then(|output| output.strip_prefix(INFLUXDB)) else {
             return Verdict::PROVIDED;
         };

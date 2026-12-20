@@ -561,18 +561,20 @@ fn port_of(
         })
 }
 
-/// Each value of the argument `name` in `arguments`, in any case of the
-/// name, as text: a number as its digits, and `None` for a value that is
-/// not text or a number. An empty text is no value: a script reads it as
-/// one not given.
+/// The value of the argument `name` in `arguments`, by its exact name, as
+/// text: a number as its digits, and `None` for a value that is not text
+/// or a number. An empty text is no value: a script reads it as one not
+/// given. The tool reads the same name: the judge refuses a step that
+/// gives a name in another case.
 fn value_of<'a>(
     arguments: &'a std::collections::HashMap<String, serde_json::Value>,
     name: &str,
 ) -> Vec<Option<std::borrow::Cow<'a, str>>> {
     arguments
-        .iter()
-        .filter(|(key, value)| key.eq_ignore_ascii_case(name) && value.as_str() != Some(""))
-        .map(|(_, value)| match value {
+        .get(name)
+        .filter(|value| value.as_str() != Some(""))
+        .into_iter()
+        .map(|value| match value {
             serde_json::Value::String(text) => Some(std::borrow::Cow::Borrowed(text.as_str())),
             serde_json::Value::Number(number) => Some(std::borrow::Cow::Owned(number.to_string())),
             _ => None,
