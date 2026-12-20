@@ -443,6 +443,18 @@ pub fn step_path() -> OsString {
 /// Whether `folder` is a folder that neither its group nor others may
 /// write.
 fn safe_folder(folder: &Path) -> bool {
+    #[cfg(unix)]
+    // SAFETY: geteuid has no preconditions and can not fail.
+    let reader = unsafe { libc::geteuid() };
+    #[cfg(not(unix))]
+    let reader = 0;
+    safe_folder_for(folder, reader)
+}
+
+/// Whether `folder` is a folder that neither its group nor others may
+/// write, owned by root or by the user `reader`.
+#[cfg_attr(not(unix), allow(unused_variables))]
+fn safe_folder_for(folder: &Path, reader: u32) -> bool {
     let Ok(metadata) = std::fs::metadata(folder) else {
         return false;
     };
@@ -452,8 +464,6 @@ fn safe_folder(folder: &Path) -> bool {
     #[cfg(unix)]
     {
         use std::os::unix::fs::{MetadataExt, PermissionsExt};
-        // SAFETY: geteuid has no preconditions and can not fail.
-        let reader = unsafe { libc::geteuid() };
         metadata.permissions().mode() & 0o022 == 0 && owner_may_hold(metadata.uid(), reader)
     }
     #[cfg(not(unix))]
@@ -497,6 +507,18 @@ mod tests {
         assert!(owner_may_hold(0, 1000));
         assert!(owner_may_hold(1000, 1000));
         assert!(!owner_may_hold(1001, 1000));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_of_another_user_is_left_out_of_the_path() {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o755)).unwrap();
+        let owner = std::fs::metadata(dir.path()).unwrap().uid();
+
+        assert!(safe_folder_for(dir.path(), owner));
+        assert!(!safe_folder_for(dir.path(), owner + 1));
     }
 
     #[test]

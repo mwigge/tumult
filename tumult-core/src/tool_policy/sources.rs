@@ -325,3 +325,19 @@ fn owned_by_root_or_reader(metadata: &std::fs::Metadata) -> bool {
         true
     }
 }
+
+#[cfg(all(test, unix))]
+mod tests {
+    #[test]
+    fn a_secret_file_is_opened_without_following_a_link() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("file");
+        std::fs::write(&file, "text").unwrap();
+        let link = dir.path().join("link");
+        std::os::unix::fs::symlink(&file, &link).unwrap();
+
+        assert!(super::open_no_follow(&file).is_ok());
+        let refused = super::open_no_follow(&link).unwrap_err();
+        assert_eq!(refused.raw_os_error(), Some(libc::ELOOP));
+    }
+}
