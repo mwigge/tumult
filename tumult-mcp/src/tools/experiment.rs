@@ -950,6 +950,95 @@ objective:
         }
     }
 
+    /// A step that the plan names by a value written in the experiment, and
+    /// an HTTP step that carries a value of the server to a host that is not
+    /// listed: the caller is told each step as written, with no part of the
+    /// value of the server, and the full text goes to the log of the
+    /// service only.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_refused_plan_is_told_as_written_and_in_full_to_the_service_log_only() {
+        const SERVER: &str = "Q7J9VZK3W8";
+        const WRITTEN: &str = "caller-value-of-the-name";
+        let dir = TempDir::new().unwrap();
+        let mut env = tumult_test_utils::EnvGuard::lock();
+        env.set("MCP_TOLD_TOK", SERVER);
+        let toon = format!(
+            "title: told\nconfiguration:\n  tok:\n    type: env\n    key: MCP_TOLD_TOK\n  \
+             pre:\n    type: inline\n    value: {WRITTEN}\nmethod[2]:\n  - name: \
+             \"step-${{config.pre}}\"\n    activity_type: action\n    provider:\n      type: \
+             process\n      path: \"true\"\n  - name: call-shop\n    activity_type: action\n    \
+             provider:\n      type: native\n      plugin: tumult-http\n      function: send\n      \
+             arguments:\n        url: \"http://127.0.0.1:9/?t=${{config.tok}}\"\nrollbacks[0]:\n"
+        );
+        let capture = tumult_otel::logging::testing::ExportCapture::start(
+            &tumult_otel::logging::LogOptions::new("tumult-mcp"),
+        );
+
+        let said = refusal_listing(dir.path(), &toon, "MCP_TOLD_TOK");
+
+        assert!(said.contains("activity 'step-${config.pre}'"), "{said}");
+        assert!(!said.contains(WRITTEN), "{said}");
+        assert!(said.contains("activity 'call-shop'"), "{said}");
+        assert_eq!(
+            tumult_test_utils::parts_beyond(SERVER, &said, &toon),
+            Vec::<String>::new(),
+            "{said}"
+        );
+        assert!(
+            capture
+                .local()
+                .events
+                .iter()
+                .any(|event| event.to_string().contains(&format!("step-{WRITTEN}"))),
+            "the full text is not in the log of the service"
+        );
+        assert!(
+            capture
+                .exported()
+                .iter()
+                .all(|event| event.event_name.as_deref()
+                    != Some("mcp.experiment.tool_policy_refused"))
+        );
+    }
+
+    /// A filled plan that is not valid, two objective ids written apart and
+    /// one when filled in, is told in fixed words, with no value filled in
+    /// and no part of a value of the server in an argument of a step.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_filled_plan_that_is_not_valid_is_told_in_fixed_words() {
+        const SERVER: &str = "Q7J9VZK3W8";
+        const WRITTEN: &str = "caller-objective-id";
+        let dir = TempDir::new().unwrap();
+        let mut env = tumult_test_utils::EnvGuard::lock();
+        env.set("MCP_FIXED_TOK", SERVER);
+        let objective = |id: &str| {
+            format!(
+                "  - id: \"{id}\"\n    kind: error_rate\n    metric: during.error_rate\n    \
+                 operator: lte\n    threshold: 0.5\n"
+            )
+        };
+        let toon = format!(
+            "title: fixed\nconfiguration:\n  tok:\n    type: env\n    key: MCP_FIXED_TOK\n  \
+             a:\n    type: inline\n    value: {WRITTEN}\n  b:\n    type: inline\n    value: \
+             {WRITTEN}\nnfr[2]:\n{}{}method[1]:\n  - name: call-shop\n    activity_type: \
+             action\n    provider:\n      type: native\n      plugin: tumult-http\n      \
+             function: send\n      arguments:\n        url: \
+             \"http://127.0.0.1:9/?t=${{config.tok}}\"\nrollbacks[0]:\n",
+            objective("${config.a}"),
+            objective("${config.b}")
+        );
+
+        let said = refusal_listing(dir.path(), &toon, "MCP_FIXED_TOK");
+
+        assert!(said.contains("the log of the service says why"), "{said}");
+        assert!(!said.contains(WRITTEN), "{said}");
+        assert_eq!(
+            tumult_test_utils::parts_beyond(SERVER, &said, &toon),
+            Vec::<String>::new(),
+            "{said}"
+        );
+    }
+
     /// A run that would put a value of the server in the name of a step is
     /// refused before the value is read: no log, local or exported, holds
     /// it.

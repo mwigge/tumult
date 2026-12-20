@@ -3151,3 +3151,56 @@ async fn a_queued_native_step_with_a_filled_name_is_refused_without_the_value() 
     }
     assert!(server.requests().is_empty());
 }
+
+/// The worker tells a refused plan as written: a step named by a value of
+/// the caller shows its placeholder, and an HTTP step that carries a value
+/// of the daemon to a host that is not listed shows no part of it. The
+/// full text goes to the log of the service only.
+#[tokio::test(flavor = "current_thread")]
+async fn the_worker_tells_a_refused_plan_as_written_and_in_full_to_the_service_log_only() {
+    const SERVER: &str = "Q7J9VZK3W8";
+    const CALLER: &str = "caller-value-of-the-name";
+    let fx = fixture().await;
+    let mut env = EnvGuard::lock();
+    env.set("INGEST_HTTP_TOK", SERVER);
+    let definition =
+        "title: told\nconfiguration:\n  tok:\n    type: env\n    key: INGEST_HTTP_TOK\n\
+         method[2]:\n  - name: \"step-${v}\"\n    activity_type: action\n    provider:\n      \
+         type: process\n      path: \"true\"\n  - name: call-shop\n    activity_type: action\n    \
+         provider:\n      type: native\n      plugin: tumult-http\n      function: send\n      \
+         arguments:\n        url: \"http://127.0.0.1:9/?t=${config.tok}\"\n"
+            .to_string();
+    let queue = http_queue(&fx, &[]);
+    let capture = tumult_otel::logging::testing::ExportCapture::start(
+        &tumult_otel::logging::LogOptions::new("tumultd"),
+    );
+
+    let error = run_error(
+        &fx,
+        &queue,
+        definition.clone(),
+        HashMap::from([("v".to_string(), CALLER.to_string())]),
+    )
+    .await;
+
+    assert!(error.contains("activity 'step-${v}'"), "{error}");
+    assert!(!error.contains(CALLER), "{error}");
+    assert!(error.contains("activity 'call-shop'"), "{error}");
+    assert_eq!(
+        tumult_test_utils::parts_beyond(SERVER, &error, &definition),
+        Vec::<String>::new(),
+        "{error}"
+    );
+    assert!(
+        capture
+            .local()
+            .events
+            .iter()
+            .any(|event| event.to_string().contains(&format!("step-{CALLER}"))),
+        "the full text is not in the log of the service"
+    );
+    assert!(capture
+        .exported()
+        .iter()
+        .all(|event| event.body.as_deref() != Some("the filled plan is refused")));
+}

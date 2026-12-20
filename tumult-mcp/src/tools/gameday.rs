@@ -929,6 +929,58 @@ mod tests {
         assert!(said.contains("the field method[0].name"), "{said}");
     }
 
+    /// A game day tells a refused plan as written: a step named by a value
+    /// written in the experiment shows its placeholder, and an HTTP step
+    /// that carries a value of the server to a host that is not listed
+    /// shows no part of it.
+    #[test]
+    fn a_game_day_tells_a_refused_plan_as_written() {
+        const SERVER: &str = "Q7J9VZK3W8";
+        const WRITTEN: &str = "caller-value-of-the-name";
+        let dir = TempDir::new().unwrap();
+        let mut env = tumult_test_utils::EnvGuard::lock();
+        env.set("MCP_DAY_TOLD_TOK", SERVER);
+        let toon = format!(
+            "title: told\nconfiguration:\n  tok:\n    type: env\n    key: MCP_DAY_TOLD_TOK\n  \
+             pre:\n    type: inline\n    value: {WRITTEN}\nmethod[2]:\n  - name: \
+             \"step-${{config.pre}}\"\n    activity_type: action\n    provider:\n      type: \
+             process\n      path: \"true\"\n  - name: call-shop\n    activity_type: action\n    \
+             provider:\n      type: native\n      plugin: tumult-http\n      function: send\n      \
+             arguments:\n        url: \"http://127.0.0.1:9/?t=${{config.tok}}\"\nrollbacks[0]:\n"
+        );
+        std::fs::write(dir.path().join("told.toon"), &toon).unwrap();
+        let out = dir.path().join("told.gameday.toon");
+        gameday_create(&create_request(
+            &out,
+            &["told.toon".to_string()],
+            None,
+            None,
+        ))
+        .unwrap();
+        let listed = crate::tools::test_support::listing(dir.path(), &["MCP_DAY_TOLD_TOK"], &[]);
+
+        let said = gameday_run(
+            dir.path(),
+            out.to_str().unwrap(),
+            false,
+            &[],
+            Path::new("unused.duckdb"),
+            &listed,
+        )
+        .unwrap_err()
+        .to_string();
+        let scanned = said.replace(dir.path().to_str().unwrap(), "");
+
+        assert!(said.contains("activity 'step-${config.pre}'"), "{said}");
+        assert!(!said.contains(WRITTEN), "{said}");
+        assert!(said.contains("activity 'call-shop'"), "{said}");
+        assert_eq!(
+            tumult_test_utils::parts_beyond(SERVER, &scanned, &toon),
+            Vec::<String>::new(),
+            "{said}"
+        );
+    }
+
     #[test]
     fn gameday_run_executes_campaign_and_writes_journal() {
         let dir = TempDir::new().unwrap();

@@ -255,3 +255,57 @@ async fn a_value_of_the_daemon_in_an_slo_reaches_no_log() {
         assert!(!exported.body.unwrap_or_default().contains(SERVER));
     }
 }
+
+/// The refusal of an SLO named by a value of the caller tells the SLO as
+/// written, and no part of a value of the daemon in an argument of a step.
+/// The full text goes to the log of the service only.
+#[tokio::test]
+async fn an_slo_refusal_is_told_as_written_and_in_full_to_the_service_log_only() {
+    const SERVER: &str = "Q7J9VZK3W8";
+    const CALLER: &str = "caller-slo-id";
+    let mut env = tumult_test_utils::EnvGuard::lock();
+    env.set("API_TOLD_TOK", SERVER);
+    let dir = tempfile::tempdir().unwrap();
+    let policy = tumult_test_utils::tool_policy_listing(dir.path(), &["API_TOLD_TOK"], &[], &[]);
+    let srv = spawn_server_reading(std::sync::Arc::new(move || {
+        Ok(std::sync::Arc::clone(&policy))
+    }))
+    .await;
+    let toon = format!(
+        "configuration:\n  tok:\n    type: env\n    key: API_TOLD_TOK\n{}      arguments:\n        \
+         value: \"${{config.tok}}\"\n",
+        NAMING.replace("slo: orders-availability", "slo: \"slo-${v}\"")
+    );
+    let capture = tumult_otel::logging::testing::ExportCapture::start(
+        &tumult_otel::logging::LogOptions::new("tumultd"),
+    );
+
+    let (status, body) = post(
+        &srv.base,
+        "/api/runs/validate",
+        json!({"toon": toon, "vars": {"v": CALLER}}),
+    )
+    .await;
+
+    assert_eq!(status, 200, "{body}");
+    let said = body["error"].as_str().unwrap_or_default();
+    assert!(said.contains("the SLO slo-${v}"), "{said}");
+    assert!(!body.to_string().contains(CALLER), "{body}");
+    assert_eq!(
+        tumult_test_utils::parts_beyond(SERVER, said, &toon),
+        Vec::<String>::new(),
+        "{said}"
+    );
+    assert!(
+        capture
+            .local()
+            .events
+            .iter()
+            .any(|event| event.to_string().contains(&format!("slo-{CALLER}"))),
+        "the full text is not in the log of the service"
+    );
+    assert!(capture
+        .exported()
+        .iter()
+        .all(|event| event.body.as_deref() != Some("a run names an SLO that is not in use")));
+}
