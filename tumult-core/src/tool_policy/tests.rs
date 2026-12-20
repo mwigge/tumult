@@ -2123,6 +2123,127 @@ fn a_link_in_the_workspace_does_not_lead_a_write_into_a_listed_folder() {
 }
 
 #[test]
+fn a_write_whose_path_steps_up_a_folder_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let Listing {
+        policy,
+        workspace,
+        _env,
+    } = listing_in_the_workspace(dir.path());
+
+    assert!(policy.may_write(&workspace.join("other/new.js"), Written::File));
+    for written in [
+        workspace.join("missing/../examples/k6/new.js"),
+        workspace.join("examples/../examples/k6/new.js"),
+        workspace.join("missing/../other.js"),
+        // Any `..` is refused, also one that leads to a place outside the
+        // kept folders.
+        workspace.join("examples/../new.js"),
+    ] {
+        assert!(
+            !policy.may_write(&written, Written::File),
+            "{}",
+            written.display()
+        );
+    }
+    assert!(!policy.may_write(&workspace.join("missing/../examples/k6"), Written::FilesIn));
+    // A link whose target steps up a folder that is not there.
+    std::os::unix::fs::symlink("missing/../examples/k6/new.js", workspace.join("up.js")).unwrap();
+    assert!(!policy.may_write(&workspace.join("up.js"), Written::File));
+}
+
+#[test]
+fn a_folder_that_is_there_in_another_case_than_a_kept_one_takes_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let Listing {
+        policy,
+        workspace,
+        _env,
+    } = listing_in_the_workspace(dir.path());
+    // On a file system that keeps case, `K6` is a folder of its own.
+    std::fs::create_dir(workspace.join("examples/K6")).unwrap();
+
+    assert!(policy.may_write(&workspace.join("examples/K6/new.js"), Written::File));
+    assert!(!policy.may_write(&workspace.join("examples/k6/new.js"), Written::File));
+}
+
+#[test]
+fn a_part_of_a_path_that_is_not_there_yet_meets_a_kept_folder_in_any_case() {
+    let meets = |form: &str, there: &str, kept: &str, written| {
+        written::meets(Path::new(form), Path::new(there), Path::new(kept), written)
+    };
+
+    // Not there yet: on a file system that ignores case it becomes the
+    // kept folder.
+    assert!(meets(
+        "/ws/examples/K6/new.js",
+        "/ws/examples",
+        "/ws/examples/k6",
+        Written::File
+    ));
+    assert!(meets(
+        "/ws/EXAMPLES/k6",
+        "/ws",
+        "/ws/examples/k6",
+        Written::FilesIn
+    ));
+    // There, with the case the file system keeps: another folder.
+    assert!(!meets(
+        "/ws/examples/K6/new.js",
+        "/ws/examples/K6",
+        "/ws/examples/k6",
+        Written::File
+    ));
+    // A file may not lie above a kept folder; files in a folder above may.
+    assert!(meets(
+        "/ws/Examples",
+        "/ws",
+        "/ws/examples/k6",
+        Written::File
+    ));
+    assert!(!meets(
+        "/ws/Examples",
+        "/ws",
+        "/ws/examples/k6",
+        Written::FilesIn
+    ));
+    assert!(!meets(
+        "/ws/other/k6/new.js",
+        "/ws",
+        "/ws/examples/k6",
+        Written::File
+    ));
+    assert!(meets(
+        "/ws/examples/k6/new.js",
+        "/ws/examples/k6",
+        "/ws/examples/k6",
+        Written::File
+    ));
+}
+
+#[test]
+fn a_service_that_runs_as_root_may_change_any_script_off_a_read_only_mount() {
+    let writable = load_script::writable_by_the_service;
+    // (owner, service, mode, on a read-only mount)
+    assert!(writable(1000, 1000, 0o644, false));
+    assert!(!writable(1000, 1000, 0o444, false));
+    assert!(!writable(0, 1000, 0o644, false));
+    assert!(!writable(1000, 1000, 0o644, true));
+    // Root writes a file whatever its mode and owner.
+    assert!(writable(0, 0, 0o444, false));
+    assert!(writable(1000, 0, 0o444, false));
+    assert!(!writable(0, 0, 0o644, true));
+}
+
+#[test]
+fn the_refusal_of_a_script_the_service_could_change_tells_a_root_service_to_mount_it() {
+    let words = load_script::WRITABLE;
+    assert!(words.contains("runs as root"), "{words}");
+    assert!(words.contains("read-only mount"), "{words}");
+    assert!(!words.contains("such as root"), "{words}");
+}
+
+#[test]
 fn the_rule_of_a_refused_write_names_no_folder() {
     assert!(!WRITE_RULE.contains('/'), "{WRITE_RULE}");
     assert!(WRITE_RULE.contains("choose another path"), "{WRITE_RULE}");

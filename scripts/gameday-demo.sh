@@ -7,7 +7,14 @@
 # Prerequisites: Docker, Rust toolchain (or pre-built tumult binary)
 #
 # Usage:
-#   ./scripts/gameday-demo.sh
+#   ./scripts/gameday-demo.sh [--not-a-checkout]
+#
+# The demo makes examples/k6 read-only while its server runs (see below),
+# and first checks that the folder holds only the scripts git tracks, as
+# the index has them. Outside a git checkout it can not check, and starts
+# only with --not-a-checkout, once you have checked the folder yourself.
+# A run that is killed leaves the folder read-only; put it back with:
+#   chmod u+w examples/k6 examples/k6/*.js
 #
 # What happens:
 #   1. Starts chaos targets (PostgreSQL, Redis, Kafka, SSH)
@@ -37,6 +44,41 @@ BASE="http://${HOST}:${PORT}/mcp"
 # the folder and its scripts are read-only to the service. The demo makes
 # them read-only while the server runs, and writable again at the end.
 K6_DIR="${PROJECT_DIR}/examples/k6"
+
+NOT_A_CHECKOUT=0
+case "${1:-}" in
+    --not-a-checkout) NOT_A_CHECKOUT=1 ;;
+    "") ;;
+    *)
+        echo "usage: $0 [--not-a-checkout]" >&2
+        exit 2
+        ;;
+esac
+
+# A file in examples/k6 that git does not track, or that differs from the
+# index, is refused before the folder is made read-only: read-only, it
+# would pass as a load script of the operator.
+check_k6_dir() {
+    if ! git -C "$PROJECT_DIR" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+        if [ "$NOT_A_CHECKOUT" = 1 ]; then
+            echo "Not a git checkout: you checked that examples/k6 holds only your own scripts."
+            return 0
+        fi
+        echo "Not a git checkout, so the demo can not check that examples/k6 holds only" >&2
+        echo "the scripts of the repository. Check the folder, then run again with" >&2
+        echo "--not-a-checkout." >&2
+        exit 1
+    fi
+    found=$( (git -C "$PROJECT_DIR" ls-files --others -- examples/k6 &&
+        git -C "$PROJECT_DIR" diff --name-only -- examples/k6) | sort -u)
+    if [ -n "$found" ]; then
+        echo "examples/k6 holds files git does not track or that differ from the index:" >&2
+        echo "$found" | sed 's/^/  /' >&2
+        echo "Remove or restore them; the demo makes the folder read-only and its server" >&2
+        echo "would then take them as load scripts." >&2
+        exit 1
+    fi
+}
 
 cleanup() {
     echo ""
@@ -78,6 +120,8 @@ echo "║  Tumult GameDay E2E Demo                                           ║
 echo "║  DORA-compliant resilience testing against live infrastructure     ║"
 echo "╚══════════════════════════════════════════════════════════════════════╝"
 echo ""
+
+check_k6_dir
 
 # ── Step 0: Start infrastructure ─────────────────────────────
 
