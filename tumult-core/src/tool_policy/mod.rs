@@ -15,6 +15,7 @@ mod file;
 mod http;
 mod judge;
 mod refusal;
+mod roots;
 mod sources;
 #[cfg(test)]
 mod tests;
@@ -180,6 +181,16 @@ impl ToolPolicy {
             path: path.to_path_buf(),
             reason,
         })?;
+        let roots = roots::Roots::of_this_service(Some(path));
+        if let Some(reason) = file.secret_sources.iter().find_map(|folder| {
+            roots::refused_root(Path::new(folder), &roots)
+                .map(|reason| format!("{folder} may not be a secret folder: {reason}"))
+        }) {
+            return Err(PolicyError::Invalid {
+                path: path.to_path_buf(),
+                reason,
+            });
+        }
         Ok(Some(Self {
             file,
             source: Some((path.to_path_buf(), file::sha256_hex(&bytes))),

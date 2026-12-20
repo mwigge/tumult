@@ -148,3 +148,34 @@ fn allow_secret_folder_writes_the_real_folder_and_refuses_one_another_user_could
     let real = std::fs::canonicalize(&folder).unwrap();
     assert_eq!(policy(&lab).secret_sources, [real.display().to_string()]);
 }
+
+#[test]
+fn allow_secret_folder_refuses_a_folder_of_the_system_a_home_or_one_that_holds_the_policy() {
+    let lab = Lab::without_admin("up");
+    let home = lab.path("");
+    std::fs::create_dir_all(lab.path(".tumult/keys")).unwrap();
+
+    for folder in ["/etc", "/home", "/root", "/var", "/run"] {
+        refused(
+            &tools(&lab, &["allow-secret-folder", folder]),
+            "a folder of the system as a whole",
+        );
+    }
+    refused(
+        &tools(&lab, &["allow-secret-folder", &home.display().to_string()]),
+        "the home folder of a user",
+    );
+    for folder in [".tumult", ".tumult/keys"] {
+        refused(
+            &tools(
+                &lab,
+                &[
+                    "allow-secret-folder",
+                    &lab.path(folder).display().to_string(),
+                ],
+            ),
+            "a file or a folder of Tumult itself",
+        );
+    }
+    assert!(policy(&lab).secret_sources.is_empty());
+}

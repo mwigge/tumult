@@ -329,13 +329,13 @@ pub fn cmd_tools_allow_name(list: NameList, name: &str, policy: Option<&Path>) -
 pub fn cmd_tools_allow_secret_folder(folder: &Path, policy: Option<&Path>) -> Result<()> {
     let folder = std::fs::canonicalize(folder)
         .with_context(|| format!("can not find the folder {}", folder.display()))?;
-    if let Some(reason) = tumult_core::tool_policy::secret_folder_refusal(&folder) {
-        bail!("{} may not be a secret folder: {reason}", folder.display());
-    }
     let path = match policy {
         Some(path) => path.to_path_buf(),
         None => policy_to_write()?,
     };
+    if let Some(reason) = tumult_core::tool_policy::secret_folder_refusal(&folder, Some(&path)) {
+        bail!("{} may not be a secret folder: {reason}", folder.display());
+    }
     let entry = folder.display().to_string();
     let written = update_policy_file(&path, |file| {
         if file.secret_sources.contains(&entry) {

@@ -70,11 +70,29 @@ tumult tools allow-secret-folder /etc/tumult/secrets --policy /etc/tumult/tools.
 ```
 
 A secret folder may not be `/`, `/proc`, `/sys`, `/dev` or another file
-system of the kernel. Root or the user of the service owns it and each
-folder on the way to it, and no other user may write them. A secret file
-must be a regular file with one name in a listed folder, owned by root or
-the user of the service, that no other user may write, of at most 64 KiB.
-The service checks the folders and the file each time it reads it.
+system of the kernel. It may not be `/etc`, `/home`, `/root`, `/var`,
+`/run` or the temp folder as a whole (a folder below one is fine), or the
+home folder of a user. It may not hold, lie above or lie in a file or a
+folder of Tumult: the policy file, the folder `.tumult` of the home, the
+lake and each file a `TUMULT_` or `KRONIKA_` setting names.
+
+Root or the user of the service owns the folder and each folder on the
+way to it, and no other user may write them. The listed folder itself may
+be one that others may write only when it is sticky. A secret file must be
+a regular file with one name, owned by root or the user of the service, of
+at most 64 KiB, in a folder no other user may write. Each folder and link
+on the way from the listed folder to the file is owned by root or the user
+of the service, and a link leads only to a place in the listed folder.
+`allow-secret-folder` and each read check the same rule.
+
+A file written as `/var/run/secrets/app/token` is in the listed folder
+`/run/secrets/app` when `/var/run` leads to `/run`.
+
+| Layout | What the service sees | Entry to write |
+|---|---|---|
+| Kubernetes secret volume | A sticky mount folder of root with `..data` and one link per key | The mount folder, for example `/var/run/secrets/app` |
+| Docker swarm secret | Files of root, mode 0444, in `/run/secrets` | `/run/secrets` |
+| Compose bind mount | The folder and files of the user who made them on the host | Refused unless root or the user of the service owns them: change the owner on the host |
 
 Such a value may fill only the value of a step argument or of a step env
 entry, never a title, a name or an id. A step gets it only there: the

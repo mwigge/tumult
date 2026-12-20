@@ -1,0 +1,275 @@
+//! One rule lists a secret folder and reads a file in it, for the layouts
+//! of real deployments; and the folders that may never be listed.
+
+use std::os::unix::fs::{symlink, MetadataExt, PermissionsExt};
+use std::path::{Path, PathBuf};
+
+use super::super::roots::{refused_root, Roots};
+use super::{read_in, secret_folder_refusal_as};
+
+fn mode(path: &Path, mode: u32) {
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+}
+
+/// The user of this test, who stands for root or the user of the service.
+fn me(dir: &Path) -> u32 {
+    std::fs::metadata(dir).unwrap().uid()
+}
+
+/// Roots with nothing of Tumult in them.
+fn no_roots() -> Roots {
+    Roots {
+        never: Vec::new(),
+        homes: Vec::new(),
+        own: Vec::new(),
+    }
+}
+
+/// The layout of a Kubernetes secret volume in `dir`: a sticky folder
+/// others may write, a folder per update, a `..data` link to the current
+/// one and a link per key. Returns the mounted folder.
+fn kubernetes_volume(dir: &Path) -> PathBuf {
+    let volume = dir.join("volume");
+    std::fs::create_dir(&volume).unwrap();
+    let stamp = volume.join("..2026_12_20_10_00_00.123");
+    std::fs::create_dir(&stamp).unwrap();
+    std::fs::write(stamp.join("token"), "kubernetes-token").unwrap();
+    mode(&stamp.join("token"), 0o644);
+    mode(&stamp, 0o755);
+    symlink("..2026_12_20_10_00_00.123", volume.join("..data")).unwrap();
+    symlink("..data/token", volume.join("token")).unwrap();
+    mode(&volume, 0o1777);
+    volume
+}
+
+#[test]
+fn a_kubernetes_secret_volume_is_listed_and_read() {
+    let dir = tempfile::tempdir().unwrap();
+    let volume = kubernetes_volume(dir.path());
+    let me = me(dir.path());
+
+    assert_eq!(secret_folder_refusal_as(&volume, me, &no_roots()), None);
+    let read = read_in(&volume.join("token"), &[volume.as_path()], me, &no_roots());
+    assert_eq!(read.as_deref(), Ok("kubernetes-token"));
+}
+
+#[test]
+fn a_name_in_a_sticky_folder_is_resolved_only_through_entries_of_root_or_the_service() {
+    let dir = tempfile::tempdir().unwrap();
+    let volume = kubernetes_volume(dir.path());
+    let me = me(dir.path());
+    // A folder below the sticky one that others may write: a name in it
+    // could be replaced.
+    let open = volume.join("open");
+    std::fs::create_dir(&open).unwrap();
+    std::fs::write(open.join("token"), "x").unwrap();
+    mode(&open, 0o777);
+
+    let refused = read_in(&open.join("token"), &[volume.as_path()], me, &no_roots()).unwrap_err();
+    assert!(refused.contains("may be written by others"), "{refused}");
+    // Seen by another user, the links and folders of the volume belong to
+    // someone else: none of them is followed.
+    let other = read_in(
+        &volume.join("token"),
+        &[volume.as_path()],
+        me + 1,
+        &no_roots(),
+    );
+    assert!(other
+        .unwrap_err()
+        .contains("owned by another user than root or the user of the service"));
+}
+
+#[test]
+fn a_link_in_a_secret_folder_leads_nowhere_outside_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let volume = kubernetes_volume(dir.path());
+    std::fs::write(dir.path().join("outside"), "x").unwrap();
+    mode(&volume, 0o755);
+    symlink("../outside", volume.join("up")).unwrap();
+    symlink(dir.path().join("outside"), volume.join("away")).unwrap();
+    let me = me(dir.path());
+
+    for name in ["up", "away"] {
+        let refused = read_in(&volume.join(name), &[volume.as_path()], me, &no_roots());
+        assert!(
+            refused
+                .unwrap_err()
+                .contains("leads out of the secret folder"),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn a_docker_swarm_secret_is_read() {
+    let dir = tempfile::tempdir().unwrap();
+    let secrets = dir.path().join("secrets");
+    std::fs::create_dir(&secrets).unwrap();
+    std::fs::write(secrets.join("db_password"), "swarm-secret").unwrap();
+    mode(&secrets.join("db_password"), 0o444);
+    let me = me(dir.path());
+
+    assert_eq!(secret_folder_refusal_as(&secrets, me, &no_roots()), None);
+    let read = read_in(
+        &secrets.join("db_password"),
+        &[secrets.as_path()],
+        me,
+        &no_roots(),
+    );
+    assert_eq!(read.as_deref(), Ok("swarm-secret"));
+}
+
+#[test]
+fn a_bind_mount_of_another_user_is_refused_by_the_owner_rule() {
+    let dir = tempfile::tempdir().unwrap();
+    let mount = dir.path().join("mount");
+    std::fs::create_dir(&mount).unwrap();
+    std::fs::write(mount.join("token"), "x").unwrap();
+    let another = me(dir.path()) + 1;
+
+    let listed = secret_folder_refusal_as(&mount, another, &no_roots()).unwrap();
+    let read = read_in(
+        &mount.join("token"),
+        &[mount.as_path()],
+        another,
+        &no_roots(),
+    );
+
+    assert!(
+        listed.contains("owned by another user than root or the user of the service"),
+        "{listed}"
+    );
+    assert!(read
+        .unwrap_err()
+        .contains("owned by another user than root or the user of the service"));
+}
+
+#[test]
+fn an_entry_matches_a_file_written_by_another_path_to_the_same_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let real = dir.path().join("run");
+    std::fs::create_dir(&real).unwrap();
+    let secrets = real.join("secrets");
+    std::fs::create_dir(&secrets).unwrap();
+    std::fs::write(secrets.join("token"), "same").unwrap();
+    let alias = dir.path().join("var-run");
+    symlink(&real, &alias).unwrap();
+    let me = me(dir.path());
+    let by_alias = alias.join("secrets");
+
+    let written_by_alias = read_in(
+        &by_alias.join("token"),
+        &[secrets.as_path()],
+        me,
+        &no_roots(),
+    );
+    let listed_by_alias = read_in(
+        &secrets.join("token"),
+        &[by_alias.as_path()],
+        me,
+        &no_roots(),
+    );
+
+    assert_eq!(written_by_alias.as_deref(), Ok("same"));
+    assert_eq!(listed_by_alias.as_deref(), Ok("same"));
+}
+
+#[test]
+fn a_folder_of_the_system_a_home_or_a_folder_of_tumult_is_never_listed() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("home-of-the-service");
+    let own = home.join(".tumult");
+    std::fs::create_dir_all(&own).unwrap();
+    let lake = dir.path().join("data").join("lake.duckdb");
+    std::fs::create_dir_all(lake.parent().unwrap()).unwrap();
+    let roots = Roots {
+        never: ["/etc", "/home", "/root", "/var", "/run"]
+            .map(PathBuf::from)
+            .to_vec(),
+        homes: vec![home.clone()],
+        own: vec![own.clone(), lake.clone()],
+    };
+
+    for folder in [
+        "/etc",
+        "/home",
+        "/root",
+        "/var",
+        "/run",
+        "/home/someone",
+        "/",
+    ] {
+        assert!(
+            refused_root(Path::new(folder), &roots).is_some(),
+            "{folder}"
+        );
+    }
+    for folder in [
+        home.as_path(),
+        own.as_path(),
+        dir.path(),
+        lake.parent().unwrap(),
+    ] {
+        assert!(
+            refused_root(folder, &roots).is_some(),
+            "{}",
+            folder.display()
+        );
+    }
+    for folder in ["/etc/ssl/private", "/run/secrets", "/var/run/secrets/app"] {
+        assert_eq!(refused_root(Path::new(folder), &roots), None, "{folder}");
+    }
+}
+
+#[test]
+fn a_file_of_tumult_is_not_read_even_in_a_listed_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let listed = dir.path().join("listed");
+    let own = listed.join("files-of-tumult");
+    std::fs::create_dir_all(&own).unwrap();
+    std::fs::write(own.join("token"), "x").unwrap();
+    let roots = Roots {
+        never: Vec::new(),
+        homes: Vec::new(),
+        own: vec![own.clone()],
+    };
+
+    let refused = read_in(
+        &own.join("token"),
+        &[listed.as_path()],
+        me(dir.path()),
+        &roots,
+    );
+
+    assert!(refused.unwrap_err().contains("a folder of Tumult itself"));
+}
+
+#[test]
+fn the_roots_of_a_service_hold_its_home_and_the_files_its_settings_name() {
+    let mut env = tumult_test_utils::EnvGuard::lock();
+    let dir = tempfile::tempdir().unwrap();
+    env.set("HOME", dir.path().to_str().unwrap());
+    env.set("TUMULT_LAKE_PATH", "/srv/tumult/lake.duckdb");
+    env.set("KRONIKA_TLS_KEY", "/srv/keys/tls.key");
+    env.set("TUMULT_ENVIRONMENT", "production");
+
+    let roots = Roots::of_this_service(Some(Path::new("/srv/policy/tools.toon")));
+
+    for own in [
+        dir.path().join(".tumult"),
+        PathBuf::from("/etc/tumult/tools.toon"),
+        PathBuf::from("/srv/tumult/lake.duckdb"),
+        PathBuf::from("/srv/keys/tls.key"),
+        PathBuf::from("/srv/policy/tools.toon"),
+    ] {
+        assert!(roots.own.contains(&own), "{}", own.display());
+    }
+    assert!(roots.homes.contains(&dir.path().to_path_buf()));
+    assert!(roots.never.contains(&std::env::temp_dir()));
+    assert!(refused_root(Path::new("/srv/keys"), &roots).is_some());
+    assert!(refused_root(Path::new("/srv"), &roots).is_some());
+    assert_eq!(refused_root(Path::new("/srv/secrets"), &roots), None);
+    assert!(refused_root(Path::new("/etc/tumult"), &roots).is_some());
+    assert_eq!(refused_root(Path::new("/etc/tumult/secrets"), &roots), None);
+}

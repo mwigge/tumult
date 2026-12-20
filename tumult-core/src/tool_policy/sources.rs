@@ -3,9 +3,9 @@
 //! `secret_sources`. By default it reads none. A CLI reads the environment
 //! and the files of its user and does not ask here.
 
-use std::path::{Component, Path};
+use std::path::{Component, Path, PathBuf};
 
-use super::file::{is_a_kernel_place, same_file, writable_by_others};
+use super::file::{same_file, writable_by_others};
 use super::ToolPolicy;
 
 /// The largest secret file a service reads, in bytes.
@@ -86,17 +86,12 @@ impl ToolPolicy {
     ///
     /// The rule that keeps the file from the run.
     pub fn read_secret_file(&self, path: &Path) -> Result<String, SourceRule> {
-        let folders: Vec<&Path> = self
-            .file
-            .secret_sources
-            .iter()
-            .map(Path::new)
-            .filter(|folder| inside(path, folder))
-            .collect();
-        if folders.is_empty() {
+        let folders: Vec<&Path> = self.file.secret_sources.iter().map(Path::new).collect();
+        let Some((folder, rest)) = listed_folder_of(path, &folders) else {
             return Err(SourceRule::FileNotInFolder);
-        }
-        read_in(path, &folders).map_err(|reason| {
+        };
+        let roots = super::roots::Roots::of_this_service(self.path());
+        read_below(&folder, &rest, reader(), &roots).map_err(|reason| {
             tracing::warn!(
                 name: "tool_policy.secret_file_not_read",
                 target: super::SERVICE_ONLY,
@@ -108,43 +103,70 @@ impl ToolPolicy {
     }
 }
 
-/// Whether the written `path` lies in `folder`, read as written: both
-/// absolute, no `..` in the path, and the path below the folder.
-fn inside(path: &Path, folder: &Path) -> bool {
-    path.is_absolute()
-        && folder.is_absolute()
-        && !path
-            .components()
-            .any(|part| matches!(part, Component::ParentDir))
-        && path.starts_with(folder)
-        && path != folder
+/// The user that reads the secret files: the user of this process.
+fn reader() -> u32 {
+    #[cfg(unix)]
+    {
+        super::file::reader_uid()
+    }
+    #[cfg(not(unix))]
+    {
+        0
+    }
 }
 
-/// The text of the file at `path`, which as written lies in one of
-/// `folders`, under the rules of [`ToolPolicy::read_secret_file`].
-///
-/// The path is resolved once; the file is opened at the resolved path
-/// without following a link, and the checks read the open file. Its
-/// folders are judged before the open and again after it, and the file at
-/// the resolved path must still be the open file.
-fn read_in(path: &Path, folders: &[&Path]) -> Result<String, String> {
-    use std::io::Read as _;
-    let real = std::fs::canonicalize(path).map_err(|error| error.to_string())?;
-    let folder = folders
-        .iter()
-        .filter_map(|folder| std::fs::canonicalize(folder).ok())
-        .find(|folder| real.starts_with(folder) && &real != folder)
-        .ok_or("its real path is not in the secret folder")?;
-    if let Some(reason) = refused_folder(&folder) {
-        return Err(reason);
-    }
-    guard_the_way(&real)?;
-    if !std::fs::metadata(&real)
-        .map_err(|error| error.to_string())?
-        .is_file()
+/// The listed folder that holds the written `path`, resolved, and the rest
+/// of the path below it. `path` is absolute and climbs nowhere. A folder
+/// holds it when the folder, as written or as resolved, is the start of
+/// the path as written or of the path with that start resolved: an entry
+/// `/run/secrets/app` holds `/var/run/secrets/app/token` when `/var/run`
+/// leads to `/run`. Only the start is resolved; the rest is walked by
+/// [`read_below`], which judges each name on its way.
+fn listed_folder_of(path: &Path, folders: &[&Path]) -> Option<(PathBuf, PathBuf)> {
+    if !path.is_absolute()
+        || path
+            .components()
+            .any(|part| matches!(part, Component::ParentDir | Component::CurDir))
     {
-        return Err("it is not a regular file".into());
+        return None;
     }
+    for folder in folders.iter().filter(|folder| folder.is_absolute()) {
+        let Ok(real) = std::fs::canonicalize(folder) else {
+            continue;
+        };
+        for start in path.ancestors().skip(1) {
+            let same = start == *folder
+                || start == real
+                || std::fs::canonicalize(start).is_ok_and(|start| start == real);
+            if same {
+                let rest = path.strip_prefix(start).ok()?.to_path_buf();
+                return Some((real, rest));
+            }
+        }
+    }
+    None
+}
+
+/// The text of the file `rest` below the listed folder `folder` (its real
+/// path), for the user `reader`, under the rules of
+/// [`ToolPolicy::read_secret_file`].
+///
+/// The listed folder is judged by [`guard_listed`], the rule an admin
+/// lists it by, and the path below it by [`resolve_below`], name by name.
+/// A listed folder neither holds nor lies in a file of Tumult, and a link
+/// leads nowhere outside it, so no file of Tumult is read.
+/// The file is opened at its real path without following a link, checked
+/// on the open file, and the walk is done again after the open: it must
+/// end at the open file.
+fn read_below(
+    folder: &Path,
+    rest: &Path,
+    reader: u32,
+    roots: &super::roots::Roots,
+) -> Result<String, String> {
+    use std::io::Read as _;
+    guard_listed(folder, reader, roots)?;
+    let real = resolve_below(folder, rest, reader)?;
     let file = open_no_follow(&real).map_err(|error| error.to_string())?;
     let metadata = file.metadata().map_err(|error| error.to_string())?;
     if !metadata.is_file() {
@@ -153,15 +175,16 @@ fn read_in(path: &Path, folders: &[&Path]) -> Result<String, String> {
     if writable_by_others(&metadata) {
         return Err("the group or others may write it".into());
     }
-    if !owned_by_root_or_reader(&metadata) {
+    if !owned_by(&metadata, reader) {
         return Err("it is owned by another user than root or the user of the service".into());
     }
     if has_more_than_one_name(&metadata) {
         return Err("it has more than one name: a hard link can lead to it from elsewhere".into());
     }
-    guard_the_way(&real)?;
-    let now = std::fs::metadata(&real).map_err(|error| error.to_string())?;
-    if !same_file(&metadata, &now) {
+    guard_listed(folder, reader, roots)?;
+    let again = resolve_below(folder, rest, reader)?;
+    let now = std::fs::metadata(&again).map_err(|error| error.to_string())?;
+    if again != real || !same_file(&metadata, &now) {
         return Err("the file changed while it was read".into());
     }
     let mut bytes = Vec::new();
@@ -174,13 +197,188 @@ fn read_in(path: &Path, folders: &[&Path]) -> Result<String, String> {
     String::from_utf8(bytes).map_err(|_| "it is not UTF-8 text".to_string())
 }
 
+/// Judge the listed folder at its real path `real`, for the user
+/// `reader`: when an admin lists it and at each read alike.
+///
+/// It may not be a folder of [`super::roots::refused_root`]. Root or
+/// `reader` owns it and each folder above it, and no other user may write
+/// a folder above it. The listed folder itself may be one that others may
+/// write only when it is sticky, as the mount folder of a Kubernetes
+/// secret volume is: in a sticky folder another user may add a name but
+/// can not remove or rename a name they do not own, so a name there is
+/// safe to follow when root or `reader` owns it, which [`resolve_below`]
+/// asks of every name it follows.
+fn guard_listed(real: &Path, reader: u32, roots: &super::roots::Roots) -> Result<(), String> {
+    if let Some(reason) = super::roots::refused_root(real, roots) {
+        return Err(reason);
+    }
+    if in_a_kernel_file_system(real) {
+        return Err("the folder is the root or a file system of the kernel".into());
+    }
+    #[cfg(unix)]
+    {
+        use super::PolicyError;
+        let metadata = std::fs::metadata(real).map_err(|error| error.to_string())?;
+        if !metadata.is_dir() {
+            return Err("it is not a folder".into());
+        }
+        judge_folder(real, &metadata, reader)?;
+        super::file::guard_folders(real, reader, super::file::Missing::Refuse).map_err(
+            |error| match error {
+                PolicyError::FolderWritableByOthers { path } => format!(
+                    "the folder {} on the way to it may be written by others than its owner",
+                    path.display()
+                ),
+                PolicyError::FolderNotOwned { path } => format!(
+                    "the folder {} on the way to it is owned by another user than root or the \
+                     user of the service",
+                    path.display()
+                ),
+                other => other.to_string(),
+            },
+        )?;
+    }
+    Ok(())
+}
+
+/// Judge the folder `folder` of `metadata` on the way to a secret: root or
+/// `reader` owns it, and others may write it only when it is sticky.
+#[cfg(unix)]
+fn judge_folder(folder: &Path, metadata: &std::fs::Metadata, reader: u32) -> Result<(), String> {
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    if !super::file::owner_may_hold(metadata.uid(), reader) {
+        return Err(format!(
+            "the folder {} on the way to it is owned by another user than root or the user of \
+             the service",
+            folder.display()
+        ));
+    }
+    let mode = metadata.permissions().mode();
+    if mode & 0o022 != 0 && mode & 0o1000 == 0 {
+        return Err(format!(
+            "the folder {} on the way to it may be written by others than its owner",
+            folder.display()
+        ));
+    }
+    Ok(())
+}
+
+/// The real path of `rest` below the listed folder `folder`, walked one
+/// name at a time, so that no name another user placed is followed.
+///
+/// Why each step is safe: a folder others may write lets them add, remove
+/// or rename names in it, unless it is sticky; in a sticky folder they may
+/// still add a name, but not remove or rename one they do not own. So each
+/// folder passed must be owned by root or `reader` and be sticky when
+/// others may write it ([`judge_folder`]), and each name followed in it, a
+/// folder or a link, must be owned by root or `reader`: such a name can not
+/// be swapped by another user. A link is followed only to a place inside
+/// the listed folder. The folder that holds the file itself may not be one
+/// that others may write at all: they could add a second name there.
+fn resolve_below(folder: &Path, rest: &Path, reader: u32) -> Result<PathBuf, String> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let out = || "a link on the way to it leads out of the secret folder".to_string();
+        let mut at = folder.to_path_buf();
+        let mut names: std::collections::VecDeque<std::ffi::OsString> =
+            rest.iter().map(std::ffi::OsStr::to_os_string).collect();
+        let mut links = 0;
+        while let Some(name) = names.pop_front() {
+            if name == "." || name == "/" {
+                continue;
+            }
+            if name == ".." {
+                if at == folder {
+                    return Err(out());
+                }
+                at.pop();
+                continue;
+            }
+            let here = std::fs::metadata(&at).map_err(|error| error.to_string())?;
+            judge_folder(&at, &here, reader)?;
+            let next = at.join(&name);
+            let entry = std::fs::symlink_metadata(&next).map_err(|error| error.to_string())?;
+            if !super::file::owner_may_hold(entry.uid(), reader) {
+                return Err(format!(
+                    "{} on the way to it is owned by another user than root or the user of the \
+                     service",
+                    next.display()
+                ));
+            }
+            if !entry.file_type().is_symlink() {
+                at = next;
+                continue;
+            }
+            links += 1;
+            if links > 40 {
+                return Err("it is reached through too many links".into());
+            }
+            let target = std::fs::read_link(&next).map_err(|error| error.to_string())?;
+            let below = if target.is_absolute() {
+                target
+                    .strip_prefix(folder)
+                    .map_err(|_| out())?
+                    .to_path_buf()
+            } else {
+                at.strip_prefix(folder).map_err(|_| out())?.join(target)
+            };
+            at = folder.to_path_buf();
+            for (place, name) in below.iter().enumerate() {
+                names.insert(place, name.to_os_string());
+            }
+        }
+        let holder = at.parent().ok_or_else(out)?;
+        let mode = std::os::unix::fs::PermissionsExt::mode(
+            &std::fs::metadata(holder)
+                .map_err(|error| error.to_string())?
+                .permissions(),
+        );
+        if !super::file::folder_mode_may_hold(mode, true) {
+            return Err(format!(
+                "the folder {} that holds it may be written by others than its owner",
+                holder.display()
+            ));
+        }
+        Ok(at)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = reader;
+        let real = std::fs::canonicalize(folder.join(rest)).map_err(|error| error.to_string())?;
+        if real.starts_with(folder) {
+            Ok(real)
+        } else {
+            Err("a link on the way to it leads out of the secret folder".into())
+        }
+    }
+}
+
 /// Why `folder` may not be a secret folder, as written when an admin
-/// lists it: it is not there or not a folder, it is the root or a file
-/// system of the kernel, or a folder on the way to it belongs to another
-/// user than root or the user of the service, or another user may write
-/// it. The same guard as the folders of the policy file.
+/// lists it with the tool policy file at `policy`: by the same rule as
+/// each read, [`guard_listed`]. It is not there or not a folder; it is the
+/// root, a file system of the kernel, a folder of the system as a whole, a
+/// home folder or a folder that holds, lies above or lies in a file of
+/// Tumult; or a folder on the way to it belongs to another user than root
+/// or the user of the service, or another user may write it.
 #[must_use]
-pub fn secret_folder_refusal(folder: &Path) -> Option<String> {
+pub fn secret_folder_refusal(folder: &Path, policy: Option<&Path>) -> Option<String> {
+    secret_folder_refusal_as(
+        folder,
+        reader(),
+        &super::roots::Roots::of_this_service(policy),
+    )
+}
+
+/// [`secret_folder_refusal`], for the user `reader` and the roots `roots`.
+fn secret_folder_refusal_as(
+    folder: &Path,
+    reader: u32,
+    roots: &super::roots::Roots,
+) -> Option<String> {
+    if let Some(reason) = super::roots::refused_root(folder, roots) {
+        return Some(reason);
+    }
     let real = match std::fs::canonicalize(folder) {
         Ok(real) => real,
         Err(error) => return Some(error.to_string()),
@@ -190,50 +388,7 @@ pub fn secret_folder_refusal(folder: &Path) -> Option<String> {
         Ok(_) => return Some("it is not a folder".into()),
         Err(error) => return Some(error.to_string()),
     }
-    if let Some(reason) = refused_folder(&real) {
-        return Some(reason);
-    }
-    guard_the_way(&real.join("file")).err()
-}
-
-/// Why the real `folder` may not hold secret files: it is the root or in a
-/// file system of the kernel.
-fn refused_folder(folder: &Path) -> Option<String> {
-    if is_a_kernel_place(folder) || in_a_kernel_file_system(folder) {
-        return Some("the folder is the root or a file system of the kernel".into());
-    }
-    None
-}
-
-/// Judge each folder on the way to the real path `real`: it belongs to
-/// root or the user of the service, and no other user may write it.
-fn guard_the_way(real: &Path) -> Result<(), String> {
-    #[cfg(unix)]
-    {
-        use super::PolicyError;
-        super::file::guard_folders(
-            real,
-            super::file::reader_uid(),
-            super::file::Missing::Refuse,
-        )
-        .map_err(|error| match error {
-            PolicyError::FolderWritableByOthers { path } => format!(
-                "the folder {} on the way to it may be written by others than its owner",
-                path.display()
-            ),
-            PolicyError::FolderNotOwned { path } => format!(
-                "the folder {} on the way to it is owned by another user than root or the \
-                     user of the service",
-                path.display()
-            ),
-            other => other.to_string(),
-        })
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = real;
-        Ok(())
-    }
+    guard_listed(&real, reader, roots).err()
 }
 
 /// Open the file at the real path `real` to read: a link there is not
@@ -312,22 +467,43 @@ fn in_a_kernel_file_system(_folder: &Path) -> bool {
     false
 }
 
-/// Whether root or the user of this process owns the file of `metadata`.
-fn owned_by_root_or_reader(metadata: &std::fs::Metadata) -> bool {
+/// Whether root or `reader` owns the file of `metadata`.
+fn owned_by(metadata: &std::fs::Metadata, reader: u32) -> bool {
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
-        super::file::owner_may_hold(metadata.uid(), super::file::reader_uid())
+        super::file::owner_may_hold(metadata.uid(), reader)
     }
     #[cfg(not(unix))]
     {
-        let _ = metadata;
+        let _ = (metadata, reader);
         true
     }
 }
 
+/// The text of the secret file at `path` in one of `folders`, for the user
+/// `reader` and the roots `roots`.
+#[cfg(test)]
+fn read_in(
+    path: &Path,
+    folders: &[&Path],
+    reader: u32,
+    roots: &super::roots::Roots,
+) -> Result<String, String> {
+    let (folder, rest) =
+        listed_folder_of(path, folders).ok_or("it is not in a listed folder".to_string())?;
+    read_below(&folder, &rest, reader, roots)
+}
+
+#[cfg(all(test, unix))]
+mod folder_tests;
+
 #[cfg(all(test, unix))]
 mod tests {
+    fn secret_folder_refusal_none(folder: &std::path::Path) -> Option<String> {
+        super::secret_folder_refusal(folder, None)
+    }
+
     #[test]
     fn a_secret_folder_is_a_folder_of_its_own_away_from_the_kernel() {
         use std::os::unix::fs::PermissionsExt;
@@ -338,22 +514,22 @@ mod tests {
         let file = folder.join("token");
         std::fs::write(&file, "x").unwrap();
 
-        assert_eq!(super::secret_folder_refusal(&folder), None);
+        assert_eq!(secret_folder_refusal_none(&folder), None);
         assert_eq!(
-            super::secret_folder_refusal(&file).as_deref(),
+            secret_folder_refusal_none(&file).as_deref(),
             Some("it is not a folder")
         );
-        assert!(super::secret_folder_refusal(&folder.join("missing")).is_some());
+        assert!(secret_folder_refusal_none(&folder.join("missing")).is_some());
         assert_eq!(
-            super::secret_folder_refusal(std::path::Path::new("/proc")).as_deref(),
+            secret_folder_refusal_none(std::path::Path::new("/proc")).as_deref(),
             Some("the folder is the root or a file system of the kernel")
         );
         assert_eq!(
-            super::secret_folder_refusal(std::path::Path::new("/")).as_deref(),
+            secret_folder_refusal_none(std::path::Path::new("/")).as_deref(),
             Some("the folder is the root or a file system of the kernel")
         );
         std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o777)).unwrap();
-        let open = super::secret_folder_refusal(&folder).unwrap();
+        let open = secret_folder_refusal_none(&folder).unwrap();
         assert!(open.contains("may be written by others"), "{open}");
     }
 

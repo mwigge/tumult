@@ -280,11 +280,13 @@ fn a_fifo_a_folder_or_a_large_file_in_a_secret_folder_is_not_read() {
 fn a_secret_file_of_the_largest_size_is_read_whole() {
     let _env = EnvGuard::lock();
     let dir = tempfile::tempdir().unwrap();
-    let token = dir.path().join("token");
+    let secrets = dir.path().join("secrets");
+    std::fs::create_dir(&secrets).unwrap();
+    let token = secrets.join("token");
     let size = usize::try_from(crate::tool_policy::SECRET_FILE_CAP).unwrap();
     std::fs::write(&token, "x".repeat(size)).unwrap();
     std::fs::set_permissions(&token, std::fs::Permissions::from_mode(0o600)).unwrap();
-    let policy = policy(dir.path(), &[], &[dir.path()]);
+    let policy = policy(dir.path(), &[], &[&secrets]);
     let plan = experiment(
         &file_secret(&token),
         "t",
@@ -494,23 +496,18 @@ fn a_secret_folder_that_is_a_file_system_of_the_kernel_is_not_read() {
     let dir = tempfile::tempdir().unwrap();
     let folder = dir.path().join("secrets");
     std::os::unix::fs::symlink("/proc", &folder).unwrap();
-    let token = folder.join("self").join("environ");
-    let refused = refusal(
-        &experiment(
-            &file_secret(&token),
-            "t",
-            &argument("${secrets.vault.token}"),
-        ),
-        &policy(dir.path(), &[], &[&folder]),
-    );
+    let file = PolicyFile {
+        secret_sources: vec![folder.display().to_string()],
+        ..PolicyFile::default()
+    };
+    let path = dir.path().join("tools.toon");
+    std::fs::write(&path, file.to_toon().unwrap()).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+
+    let refused = ToolPolicy::load_first(&[path]).unwrap_err().to_string();
+
     assert!(
-        matches!(
-            refused.refused[..],
-            [RefusedSource::File {
-                rule: SourceRule::FileNotReadable,
-                ..
-            }]
-        ),
+        refused.contains("the root or a file system of the kernel"),
         "{refused}"
     );
 }
@@ -581,5 +578,64 @@ fn a_service_never_reads_a_variable_of_the_tumult_families() {
             Err(SourceRule::ServiceVariable),
             "{name}"
         );
+    }
+}
+
+#[test]
+fn a_listed_folder_matches_a_secret_written_by_another_path_to_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let run = dir.path().join("run");
+    let secrets = run.join("secrets");
+    std::fs::create_dir_all(&secrets).unwrap();
+    std::fs::write(secrets.join("token"), "same").unwrap();
+    let alias = dir.path().join("var-run");
+    std::os::unix::fs::symlink(&run, &alias).unwrap();
+    let by_alias = alias.join("secrets");
+
+    for (listed, written) in [
+        (secrets.as_path(), by_alias.join("token")),
+        (by_alias.as_path(), secrets.join("token")),
+    ] {
+        let policy = policy(dir.path(), &[], &[listed]);
+        let read = read_sources(
+            &experiment(&file_secret(&written), "t", &argument("x")),
+            &no_vars(),
+            &policy,
+        );
+        assert_eq!(
+            read.map(|read| read.secrets["vault"]["token"].clone()).ok(),
+            Some("same".to_string()),
+            "{}",
+            written.display()
+        );
+    }
+}
+
+#[test]
+fn a_policy_file_that_lists_a_folder_of_the_system_or_of_tumult_is_not_taken() {
+    let _env = EnvGuard::lock();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("tools.toon");
+
+    for (folder, said) in [
+        ("/etc".to_string(), "a folder of the system as a whole"),
+        ("/run".to_string(), "a folder of the system as a whole"),
+        (
+            dir.path().display().to_string(),
+            "a file or a folder of Tumult itself",
+        ),
+    ] {
+        let file = PolicyFile {
+            secret_sources: vec![folder.clone()],
+            ..PolicyFile::default()
+        };
+        std::fs::write(&path, file.to_toon().unwrap()).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+
+        let refused = ToolPolicy::load_first(std::slice::from_ref(&path))
+            .unwrap_err()
+            .to_string();
+
+        assert!(refused.contains(said), "{folder}: {refused}");
     }
 }
