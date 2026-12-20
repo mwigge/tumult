@@ -650,7 +650,7 @@ fn a_marker_writer_refuses_a_count_or_a_pace_out_of_bounds_and_a_path_as_ledger(
         ("TUMULT_MARKER_COUNT", "121"),
         ("TUMULT_INTERVAL_MS", "99"),
         ("TUMULT_INTERVAL_MS", "1001"),
-        ("TUMULT_LEDGER", "../outside/ledger"),
+        ("TUMULT_LEDGER", "../../../outside/ledger"),
     ] {
         let mut env = vec![
             ("TUMULT_AREA", "config"),
