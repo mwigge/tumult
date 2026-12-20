@@ -68,7 +68,7 @@ MOVED = (
 
 # The places that run only the tools Tumult provides: any process step in
 # one fails, whatever its group.
-CLEARED = ("labs",)
+CLEARED = ("labs", "kronika demo")
 
 # Steps that stay process steps, each group with why: (group, file
 # pattern, pattern on "program arguments"). These come first.

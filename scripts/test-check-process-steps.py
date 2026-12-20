@@ -183,6 +183,20 @@ class ProblemsTest(unittest.TestCase):
             ],
         )
 
+    def test_a_step_in_the_kronika_demo_fails_as_it_runs_only_tumults_tools(self):
+        group = "local worker process"
+        held = {group: {"kronika demo": 16}}
+
+        found = counter.problems({group: {"kronika demo": 1}}, held)
+
+        self.assertEqual(
+            found,
+            [
+                f"{group} in kronika demo: 1 steps; kronika demo runs only the"
+                " tools Tumult provides"
+            ],
+        )
+
     def test_unsorted_steps_fail(self):
         found = counter.problems({"UNSORTED": {"docs": 2}}, {"UNSORTED": {"docs": 2}})
 

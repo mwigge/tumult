@@ -36,16 +36,12 @@
   "gamedays": 7,
   "templates": 2
  },
- "hold of a length the proof sets": {
-  "proofs+shots": 1
- },
  "host network": {
   "examples": 8,
   "templates": 5
  },
  "host stress": {
   "examples": 3,
-  "kronika demo": 1,
   "templates": 2
  },
  "kafka question or start": {
@@ -57,18 +53,11 @@
  },
  "local file work": {
   "docs": 2,
-  "kronika demo": 24,
-  "proofs+shots": 21
- },
- "local worker process": {
-  "examples": 6,
-  "kronika demo": 16
+  "proofs+shots": 14
  },
  "placeholder or host facts": {
   "docs": 3,
   "examples": 4,
-  "kronika demo": 2,
-  "proofs+shots": 7,
   "templates": 10
  },
  "redis": {
