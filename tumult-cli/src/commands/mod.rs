@@ -26,6 +26,7 @@ mod query_guard;
 mod recommend;
 mod report;
 mod roi;
+mod rollback;
 mod run;
 mod slo;
 mod store;
@@ -56,6 +57,7 @@ pub use manual::{
 pub use perf::{cmd_perf, exit_code_of, PerfArgs, PerfFailOn};
 pub use recommend::{cmd_agents, cmd_recommend, AgentArgs};
 pub use report::cmd_report;
+pub use rollback::cmd_rollback_retry;
 pub use run::{cmd_run, cmd_run_with_baseline_mode, NotCompleted, NotStored};
 pub use slo::{cmd_slo_check, cmd_slo_export, cmd_slo_import, cmd_slo_suggest, SloCheckFailed};
 pub use store::{
@@ -63,9 +65,9 @@ pub use store::{
     cmd_store_path, cmd_store_purge, cmd_store_restore, cmd_store_stats,
 };
 pub use tools::{
-    cmd_tools_allow_cloud, cmd_tools_allow_host, cmd_tools_allow_load_folder,
-    cmd_tools_allow_plugin, cmd_tools_allow_step, cmd_tools_allow_target, AllowLoadFolderOptions,
-    AllowPluginOptions, AllowStepOptions,
+    cmd_tools_allow_cloud, cmd_tools_allow_host, cmd_tools_allow_load_folder, cmd_tools_allow_name,
+    cmd_tools_allow_plugin, cmd_tools_allow_secret_folder, cmd_tools_allow_step,
+    cmd_tools_allow_target, AllowLoadFolderOptions, AllowPluginOptions, AllowStepOptions, NameList,
 };
 pub use tumult_exec::ProviderExecutor;
 

@@ -364,3 +364,46 @@ fn a_path_that_a_plugin_declares_stays_in_the_folder_for_files() {
     let given = arguments(&[("dump", "../a.dump")]);
     assert_eq!(arguments_of_a_step("other", "f", &text, &given), Ok(given));
 }
+
+/// A setting the operator names a program, an image or an output in reaches
+/// the step by itself: a step does not start with the environment of
+/// Tumult, so a setting missing from the list would be lost without a word.
+#[test]
+fn every_setting_of_the_operator_reaches_a_step() {
+    let passed = tumult_spawn::environment::OPERATOR_SETTINGS;
+    for rule in ARGUMENT_RULES {
+        let settings: &[&str] = match &rule.bound {
+            Bound::Operator(settings) => settings,
+            Bound::Output { setting, .. } => std::slice::from_ref(setting),
+            Bound::File => &[],
+        };
+        for setting in settings {
+            assert!(passed.contains(setting), "{}: {setting}", rule.argument);
+        }
+    }
+}
+
+/// Each variable a rule leaves to the operator is a setting of the operator
+/// that a step gets and that an experiment never sets: one list holds them.
+#[test]
+fn each_setting_an_argument_rule_names_is_on_the_one_list_of_settings_of_the_operator() {
+    use tumult_spawn::environment::OPERATOR_SETTINGS;
+    let named: Vec<&str> = ARGUMENT_RULES
+        .iter()
+        .flat_map(|rule| match rule.bound {
+            Bound::Operator(settings) => settings.to_vec(),
+            Bound::Output { setting, .. } => vec![setting],
+            Bound::File => Vec::new(),
+        })
+        .chain([FILES_DIR])
+        .collect();
+
+    for name in named {
+        assert!(
+            OPERATOR_SETTINGS.contains(&name)
+                || tumult_spawn::environment::SET_FOR_A_RUN.contains(&name),
+            "{name}"
+        );
+    }
+    assert_eq!(FILES_DIR, tumult_spawn::environment::FILES_DIR);
+}

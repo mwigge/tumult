@@ -125,9 +125,14 @@ impl TumultHandler {
     }
 
     /// The tool policy of one run, taken when the run starts: an edit of
-    /// the file holds from the next run on.
+    /// the file holds from the next run on. The workspace of the server is
+    /// a folder of Tumult to it: no secret folder holds it or lies in it.
     pub(crate) fn tool_policy(&self) -> tumult_exec::TakenPolicy {
-        tumult_exec::take_policy(&self.tool_policy)
+        tumult_exec::take_policy(&self.tool_policy).map(|policy| {
+            std::sync::Arc::new(
+                std::sync::Arc::unwrap_or_clone(policy).with_own_folder(&self.workspace_root),
+            )
+        })
     }
 
     /// Replace the rate limiter (tests need deterministic buckets, not the

@@ -140,13 +140,17 @@ sudo install -m 0644 metrics/*.yaml /var/lib/tumult/metrics/
 ```
 
 Put `KRONIKA_INGEST_TOKEN` in `/etc/tumult/tumultd.env`. The bundled
-plugins are in the binary. Allow each plugin of your own in the tool
-policy of the daemon with `tumult tools allow-plugin <folder> --policy <file>`.
-List each folder of k6 scripts with
-`tumult tools allow-load-folder <folder> --policy <file>`. Each SSH step of
-a run on the daemon or the MCP server needs an entry for its host, its user
-and its port, also for a bundled tool: add it with
-`tumult tools allow-step <experiment file> <activity name> --policy <file>`.
+plugins are in the binary. In the tool policy of the daemon, list each
+plugin of your own and each folder of k6 scripts. Each SSH step of a run on
+the daemon or the MCP server needs an entry for its host, its user and its
+port, also for a bundled tool:
+
+```bash
+tumult tools allow-plugin <folder> --policy /etc/tumult/tools.toon
+tumult tools allow-load-folder <folder> --policy /etc/tumult/tools.toon
+tumult tools allow-step <experiment file> <activity name> --policy /etc/tumult/tools.toon
+```
+
 Create the first admin with `tumultd create-admin` while the service is stopped.
 
 ### MCP server
@@ -160,7 +164,13 @@ Create the first admin with `tumultd create-admin` while the service is stopped.
 Both give the server a [workspace](mcp-guide.md#the-workspace) apart from the
 lake: `/var/lib/tumult-workspace`, and the claim `tumult-workspace` at
 `/workspace`. Put your experiments there. Do the same in a deployment of your
-own, with `TUMULT_MCP_WORKSPACE`.
+own, with `TUMULT_MCP_WORKSPACE`. A folder of k6 scripts you list in the
+workspace stays read-only to the server, and no tool writes in it:
+
+```bash
+TUMULT_MCP_WORKSPACE=/var/lib/tumult-workspace tumult mcp serve
+chmod a-w /var/lib/tumult-workspace/k6 /var/lib/tumult-workspace/k6/*.js
+```
 
 Up to 3.1.1 the workspace was the folder the server started in: `/` in a
 container, `/var/lib/tumult` with systemd and the folder of the lake on

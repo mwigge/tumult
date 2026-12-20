@@ -40,7 +40,6 @@ serde_json.workspace = true
 csv.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
-dirs-next.workspace = true
 
 [features]
 # Compiles the generated OTel-Arrow gRPC clients. The daemon only serves, so

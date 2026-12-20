@@ -256,6 +256,7 @@ new events are sent.
 | `GET /api/runs/{id}/impact` | viewer | What each probe of a run did, against a forecast without the fault. |
 | `POST /api/runs/{id}/stop` | operator | Stop a run. Its rollbacks run. |
 | `POST /api/runs/stop-all` | operator | Stop every active run. |
+| `POST /api/runs/{id}/retry-rollback` | admin | Run the stored rollback of a run in `rollback_pending` once more, after you fixed what kept it from running. See [Retry a rollback](#retry-a-rollback). |
 | `GET /api/approvals` | viewer | The runs that wait for approval. |
 | `POST /api/runs/{id}/approve` | approver | Approve a run, and start it: one approval is enough. Tier T3 needs the admin role. You cannot approve your own run. |
 | `POST /api/runs/{id}/reject` | approver | Reject a run. |
@@ -496,7 +497,7 @@ Scopes are `env_scopes` or `environments`.
 | `POST /api/runs/{id}/approve` | `{"note"?}`. Any other field is a 422. |
 | `POST /api/runs/{id}/reject` | `{"note"?}`. Any other field is a 422. |
 | `POST /api/runs/{id}/break-glass` | `{"justification"}`, 10 characters or more |
-| `POST /api/runs/{id}/stop`, `POST /api/runs/stop-all` | none |
+| `POST /api/runs/{id}/stop`, `POST /api/runs/stop-all`, `POST /api/runs/{id}/retry-rollback` | none |
 | `POST /api/schedules` | `{"name", "registry_id", "interval_s", "vars"?, "env"?, "target"?}`. `interval_s` is 60 or more. |
 | `POST /api/schedules/{id}/enable` | `{"enabled": true}` or `false` |
 | `POST /api/gamedays/validate` | `{"toon", "experiments"?}`: the GameDay as TOON text, and the TOON text of each experiment it names, by the path the GameDay uses |
@@ -521,6 +522,23 @@ One person approves a run. `approver_role` is `admin` for T3, else
 | 422 with `rule` and `reason` | A rule of a tier T3 run holds it. The run keeps waiting. |
 | 422 without a `rule` | The autopilot policy file of the daemon did not load, so no T3 run can be approved. |
 | 429 | The run queue is full. Approve again later. |
+
+### Retry a rollback
+
+```bash
+curl -X POST "$TUMULT_DAEMON_URL/api/runs/8b7e.../retry-rollback" \
+  -H "Authorization: Bearer $ADMIN_TOKEN"
+```
+
+| Status | Answer |
+|---|---|
+| `200` | `{"run_id": "8b7e...", "rollback": "completed"}`: the run is now `aborted` |
+| `200` | `{"run_id": "8b7e...", "rollback": "still pending", "reason": "the stored rollback did not run to its end; the log of the service says why"}` |
+| `404` | `{"error": "unknown run id \"8b7e...\""}` |
+| `409` | `{"error": "the run has no pending rollback", "state": "completed"}` |
+
+The audit trail of the run gets `rollback_retry_requested` with your name.
+The CLI does the same with `tumult rollback retry <RUN_ID>`.
 
 ### Evidence, risks and reports
 

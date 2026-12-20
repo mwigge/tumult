@@ -8230,6 +8230,7 @@ name = "tumult-core"
 version = "3.1.1"
 dependencies = [
  "chrono",
+ "dirs-next",
  "indexmap",
  "libc",
  "opentelemetry",
@@ -8343,7 +8344,6 @@ dependencies = [
  "chrono",
  "ciborium",
  "csv",
- "dirs-next",
  "flatbuffers",
  "flate2",
  "hex",
@@ -8434,7 +8434,6 @@ version = "3.1.1"
 dependencies = [
  "arrow",
  "chrono",
- "dirs-next",
  "duckdb",
  "opentelemetry",
  "parquet",
@@ -8514,6 +8513,7 @@ dependencies = [
  "opentelemetry",
  "rustix 1.1.6",
  "serde_json",
+ "tempfile",
  "thiserror 2.0.21",
  "tokio",
  "tokio-netem",
@@ -8635,6 +8635,10 @@ dependencies = [
 [[package]]
 name = "tumult-spawn"
 version = "3.1.1"
+dependencies = [
+ "libc",
+ "tempfile",
+]
 
 [[package]]
 name = "tumult-ssh"

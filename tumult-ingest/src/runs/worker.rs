@@ -108,14 +108,22 @@ pub(super) async fn process(item: WorkItem, shared: &Shared, factory: &ExecutorF
         return;
     }
 
-    let plan = match RecoveryPlan::capture(&request.definition_toon, &request.vars) {
+    // What the run may read of the host: the policy as it is now.
+    let policy = match super::queue::taken(&shared.sources) {
+        Ok(policy) => policy,
+        Err(error) => {
+            record_failure(ingest, &run_id, &error).await;
+            return;
+        }
+    };
+    let plan = match RecoveryPlan::capture(&request.definition_toon, &request.vars, &policy) {
         Ok(plan) => plan,
         Err(error) => {
             record_failure(ingest, &run_id, &error).await;
             return;
         }
     };
-    let (experiment, injected_env) = match plan.prepare() {
+    let (experiment, injected_env) = match plan.prepare(&policy) {
         Ok(prepared) => prepared,
         Err(error) => {
             record_failure(ingest, &run_id, &error).await;
@@ -138,7 +146,10 @@ pub(super) async fn process(item: WorkItem, shared: &Shared, factory: &ExecutorF
         })?;
         // The tool policy judges the whole plan, its values filled in. The
         // runner judges it again and records the policy in the journal.
-        let executor = factory(injected_env);
+        // The values of the run stay in the fingerprint above; a step gets
+        // a value of the server only where its own argument or env value
+        // names it, so the executor adds no variable.
+        let executor = factory(std::collections::HashMap::new());
         executor
             .clear_plan(&experiment)
             .map_err(|refusal| Refused {

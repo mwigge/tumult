@@ -2418,3 +2418,30 @@ async fn events_feed_enforces_viewer_role() {
     let (status, _body) = get_auth(&srv.base, "/api/events", &vie).await;
     assert_eq!(status, 200);
 }
+
+/// The retry of a pending rollback is an action of an admin only; the
+/// answer is in fixed words.
+#[tokio::test]
+async fn a_rollback_retry_is_for_an_admin_only() {
+    let srv = spawn_server().await;
+    let (admin, anna, _, vicky, olga) = approval_tokens(&srv).await;
+    let registry_id = register_run_def_auth(&srv.base, &admin).await;
+    let (run_id, _) = create_gated(&srv.base, &admin, &registry_id, "dev").await;
+    let path = format!("/api/runs/{run_id}/retry-rollback");
+
+    for (name, token) in [("viewer", &vicky), ("operator", &olga), ("approver", &anna)] {
+        let (status, _) = post_auth(&srv.base, &path, token, json!({})).await;
+        assert_eq!(status, 403, "{name} must not retry a rollback");
+    }
+    let (status, body) = post_auth(&srv.base, &path, &admin, json!({})).await;
+    assert_eq!(status, 409, "{body}");
+    assert_eq!(body["error"], "the run has no pending rollback", "{body}");
+    let (status, _) = post_auth(
+        &srv.base,
+        "/api/runs/no-such-run/retry-rollback",
+        &admin,
+        json!({}),
+    )
+    .await;
+    assert_eq!(status, 404);
+}

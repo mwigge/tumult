@@ -548,3 +548,39 @@ async fn only_an_admin_imports_a_topology() {
         assert!(refused.contains("requires the 'admin' role"), "{refused}");
     }
 }
+
+#[test]
+fn a_run_of_the_server_reads_no_secret_in_its_workspace() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let workspace = dir.path().join("workspace");
+    let secrets = workspace.join("secrets");
+    std::fs::create_dir_all(&secrets).unwrap();
+    std::fs::set_permissions(&secrets, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let token = secrets.join("token");
+    std::fs::write(&token, "t").unwrap();
+    std::fs::set_permissions(&token, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let policy_dir = dir.path().join("policy");
+    std::fs::create_dir(&policy_dir).unwrap();
+    let file = tumult_core::tool_policy::PolicyFile {
+        secret_sources: vec![secrets.display().to_string()],
+        ..Default::default()
+    };
+    let path = policy_dir.join("tools.toon");
+    std::fs::write(&path, file.to_toon().unwrap()).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let outside = TumultHandler::with_workspace_root(dir.path().join("elsewhere"))
+        .with_tool_policy(Some(path.clone()));
+    let inside = TumultHandler::with_workspace_root(workspace).with_tool_policy(Some(path));
+
+    assert!(outside
+        .tool_policy()
+        .unwrap()
+        .read_secret_file(&token)
+        .is_ok());
+    assert!(inside
+        .tool_policy()
+        .unwrap()
+        .read_secret_file(&token)
+        .is_err());
+}

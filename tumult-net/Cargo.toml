@@ -38,6 +38,7 @@ opentelemetry = { workspace = true }
 rustix = { version = "1", features = ["fs", "process"] }
 
 [dev-dependencies]
+tempfile = { workspace = true }
 tumult-test-utils = { path = "../tumult-test-utils", default-features = false, features = ["otel"] }
 
 [lints]

@@ -18,29 +18,38 @@ mod http;
 mod judge;
 mod load_script;
 mod refusal;
+mod roots;
+mod sources;
 mod targets;
 #[cfg(test)]
 mod tests;
+mod written;
 
 pub use cloud::{CloudEntry, CLOUD_DESTROYS, CLOUD_FUNCTIONS, CLOUD_PLUGIN, CLOUD_STARTS};
 #[cfg(any(test, all(feature = "test-system-policy", debug_assertions)))]
 pub use file::TEST_SYSTEM_POLICY_VARIABLE;
 pub use file::{
-    guard_place, read_policy_bytes, system_policy, AllowedPlugin, AllowedRemote, AllowedStep,
-    PolicyError, PolicyFile, Reader, POLICY_FILE_NAME, POLICY_VARIABLE, SYSTEM_POLICY,
+    guard_place, is_a_variable_name, read_policy_bytes, system_policy, AllowedPlugin,
+    AllowedRemote, AllowedStep, PolicyError, PolicyFile, Reader, POLICY_FILE_NAME, POLICY_VARIABLE,
+    SYSTEM_POLICY,
 };
-pub use folder::{refuse_system_folder, SYSTEM_FOLDERS};
+pub use folder::{load_folder_refusal, refuse_system_folder, SYSTEM_FOLDERS};
 pub use http::{
     body_regex, body_regex_window, carries_server_value, is_a_client_header, is_a_header_token,
     HostPattern, HttpRule, HttpRules, Seat, BODY_REGEX_CAP, BODY_REGEX_SIZE, BODY_REGEX_WINDOW,
     CARRIES_SERVER_VALUE, HTTP_PLUGIN,
 };
 pub use judge::{
-    is_a_control_argument, sets_a_control_variable, AdminEntry, Image, PluginSource, Rule,
-    StepFacts, Verdict,
+    is_a_control_argument, sets_a_control_variable, sets_a_refused_variable,
+    sets_a_setting_of_the_service, AdminEntry, Image, PluginSource, Rule, StepFacts, Verdict,
 };
 pub use load_script::{files_folder, LoadPlaces, ALLOW_LOAD_FOLDER, LOAD_SCRIPT_RULE};
 pub use refusal::{Place, PlanRefusal, RefusedStep, HOW_TO_ALLOW, HOW_TO_ALLOW_HOST};
+pub use roots::{judge_root, refused_root, RefusedRoot, Roots, NEVER_LISTED};
+pub use sources::{
+    secret_folder_refusal, SourceRule, HOW_TO_ALLOW_ENV, HOW_TO_ALLOW_SECRET_FOLDER,
+    SECRET_FILE_CAP,
+};
 pub use targets::{
     canonical_host, plain_target, PortArgument, TargetArgument, TargetKind, TargetPattern,
     NUMERIC_HOST_FORMS,
@@ -48,6 +57,7 @@ pub use targets::{
 /// The target of a log event that holds a filled value: it stays in the
 /// log of the service and is never exported.
 pub use tumult_otel::logging::SERVICE_ONLY;
+pub use written::{Written, WRITE_RULE};
 
 use std::path::{Path, PathBuf};
 
@@ -70,6 +80,43 @@ pub struct ToolPolicyRecord {
     /// the digest of its tree. Empty in a journal written before 3.1.2.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub plugins: Vec<PluginRecord>,
+    /// The name of each variable of the host the run read for its
+    /// configuration and secrets. Never a value.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub host_variables: Vec<String>,
+    /// Each secret file the run read, as the experiment names it. Never its
+    /// text.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub secret_files: Vec<String>,
+    /// The name of each variable of `step_env` that the steps of the run
+    /// got from the process that started them. Never a value.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub step_env: Vec<String>,
+}
+
+/// What a run read of its host for its configuration and secrets: names
+/// only, never a value.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct HostRead {
+    /// The name of each variable it read.
+    pub variables: Vec<String>,
+    /// Each secret file it read, as the experiment names it.
+    pub files: Vec<String>,
+}
+
+impl ToolPolicyRecord {
+    /// `record` with the names of what the run read of its host. A run
+    /// that read nothing keeps `record` as it is.
+    #[must_use]
+    pub fn with_host_read(record: Option<Self>, read: &HostRead) -> Option<Self> {
+        if read.variables.is_empty() && read.files.is_empty() {
+            return record;
+        }
+        let mut record = record.unwrap_or_default();
+        record.host_variables.clone_from(&read.variables);
+        record.secret_files.clone_from(&read.files);
+        Some(record)
+    }
 }
 
 /// One script plugin a run used.
@@ -93,6 +140,9 @@ pub struct ToolPolicy {
     source: Option<(PathBuf, String)>,
     /// Who runs the steps: the CLI, or a service.
     seat: Seat,
+    /// More folders of Tumult itself, which the server that reads this
+    /// policy knows: no secret folder holds, lies above or lies in one.
+    own: Vec<PathBuf>,
 }
 
 impl ToolPolicy {
@@ -104,6 +154,7 @@ impl ToolPolicy {
             file: PolicyFile::default(),
             source: None,
             seat: Seat::Service,
+            own: Vec::new(),
         }
     }
 
@@ -148,10 +199,21 @@ impl ToolPolicy {
             path: path.to_path_buf(),
             reason,
         })?;
+        let roots = roots::Roots::of_this_service(Some(path));
+        if let Some(reason) = file.secret_sources.iter().find_map(|folder| {
+            roots::refused_root(Path::new(folder), &roots)
+                .map(|reason| format!("{folder} may not be a secret folder: {reason}"))
+        }) {
+            return Err(PolicyError::Invalid {
+                path: path.to_path_buf(),
+                reason,
+            });
+        }
         Ok(Some(Self {
             file,
             source: Some((path.to_path_buf(), file::sha256_hex(&bytes))),
             seat: Seat::Service,
+            own: Vec::new(),
         }))
     }
 
@@ -159,6 +221,14 @@ impl ToolPolicy {
     #[must_use]
     pub fn on_seat(self, seat: Seat) -> Self {
         Self { seat, ..self }
+    }
+
+    /// This policy with `folder` as one more folder of Tumult itself: no
+    /// secret folder holds it, lies above it or lies in it.
+    #[must_use]
+    pub fn with_own_folder(mut self, folder: &Path) -> Self {
+        self.own.push(folder.to_path_buf());
+        self
     }
 
     /// Who runs the steps of this policy.
@@ -191,6 +261,24 @@ impl ToolPolicy {
     #[must_use]
     pub fn digest(&self) -> Option<&str> {
         self.source.as_ref().map(|(_, digest)| digest.as_str())
+    }
+
+    /// The variables a step gets from the environment of the process that
+    /// starts it, as the policy file lists them under `step_env`.
+    #[must_use]
+    pub fn step_env(&self) -> &[String] {
+        &self.file.step_env
+    }
+
+    /// The folders of the `PATH` of a step, as the policy file lists them
+    /// under `step_path`; none for the system folders.
+    #[must_use]
+    pub fn step_path(&self) -> Vec<std::path::PathBuf> {
+        self.file
+            .step_path
+            .iter()
+            .map(std::path::PathBuf::from)
+            .collect()
     }
 
     /// Each `allow_plugins` folder of the policy file and the digest it

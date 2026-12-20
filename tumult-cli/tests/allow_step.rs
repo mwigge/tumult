@@ -160,14 +160,15 @@ rollbacks[0]:
     }
 
     // An inline value is part of the experiment; told, the admin keeps a
-    // value from the environment too, also in a name.
+    // value from the environment too. The name of a variable is a plain
+    // name, so the inline value fills the name here.
     let output = allow(
         &lab,
         "told.toon",
         &one_step(
             "t",
             "true",
-            &[("${config.zone}", "${config.site}")],
+            &[("${config.site}", "${config.zone}")],
             SOURCES,
         ),
         "t",
@@ -241,6 +242,29 @@ fn allow_step_refuses_a_step_that_sets_a_control_variable() {
     assert!(!output.status.success(), "{said}");
     assert!(said.contains("TUMULT_CONTROL_EVENT"), "{said}");
     assert_eq!(policy_text(&lab), "");
+}
+
+/// An entry for a step that sets a folder of the run in its env is written
+/// for the CLI, and allow-step says that a daemon or an MCP server does not
+/// run the step under it.
+#[test]
+fn allow_step_says_a_service_does_not_run_a_step_that_sets_a_setting_of_tumult() {
+    let lab = Lab::without_admin("ok");
+    let output = allow(
+        &lab,
+        "files.toon",
+        &one_step("f", "true", &[("TUMULT_FILES_DIR", "/srv/files")], ""),
+        "f",
+        &[],
+    );
+
+    let said = String::from_utf8_lossy(&output.stdout);
+    assert!(output.status.success(), "{output:?}");
+    assert!(said.contains("now allows activity 'f'"), "{said}");
+    assert!(
+        said.contains("A daemon or an MCP server does not run 'f' under this entry"),
+        "{said}"
+    );
 }
 
 /// allow-step reads the file it rewrites with the checks of the loader:

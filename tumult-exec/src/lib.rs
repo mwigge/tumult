@@ -27,6 +27,7 @@ use tumult_plugin::discovery::{DiscoveredPlugin, DiscoveryReport};
 
 pub mod check;
 mod copies;
+mod environment;
 mod hold;
 mod native;
 pub mod policy;
@@ -70,6 +71,8 @@ pub struct ProviderExecutor {
     plugins: OnceLock<DiscoveryReport>,
     /// The private copy of the plugins the run uses.
     copies: copies::RunCopies,
+    /// The folder of the run and the small environment of its steps.
+    environment: environment::RunEnvironment,
 }
 
 /// When the texts of this process name no folder of the host, the record
@@ -83,6 +86,7 @@ fn log_admin_folder(plugin: &tumult_plugin::discovery::DiscoveredPlugin) {
         return;
     }
     tracing::info!(
+        name: "plugin.admin_folder.used",
         target: tumult_core::tool_policy::SERVICE_ONLY,
         plugin = %plugin.manifest.name,
         tree_sha256 = %plugin.digest,
@@ -117,6 +121,10 @@ impl ProviderExecutor {
         today: Today,
     ) -> Self {
         Self {
+            environment: environment::RunEnvironment::new(
+                policy.step_env(),
+                Some(policy.step_path()).filter(|folders| !folders.is_empty()),
+            ),
             injected_env,
             policy,
             today,
@@ -279,10 +287,14 @@ impl ProviderExecutor {
                 env,
                 timeout_s,
             } => {
+                let base = match self.environment.get() {
+                    Ok(base) => base,
+                    Err(reason) => return not_started(&reason),
+                };
                 // The declared env, with the identity, wins over the
                 // injected env.
                 let env = self.merged_process_env(env);
-                execute_process(path, arguments, &env, timeout_s.as_ref(), stop)
+                execute_process(path, arguments, &env, base, timeout_s.as_ref(), stop)
             }
             Provider::Script {
                 plugin,
@@ -290,6 +302,10 @@ impl ProviderExecutor {
                 arguments,
                 timeout_s,
             } => {
+                let base = match self.environment.get() {
+                    Ok(base) => base,
+                    Err(reason) => return not_started(&reason),
+                };
                 // The script gets each host as the judge read it.
                 let facts = policy::Facts { plugins };
                 let plain = policy::in_plain_form(
@@ -297,8 +313,12 @@ impl ProviderExecutor {
                     arguments,
                 );
                 execute_script_provider(
-                    &self.copies,
-                    &self.policy,
+                    &script::OfTheRun {
+                        copies: &self.copies,
+                        base,
+                        policy: &self.policy,
+                        programs: &self.environment.path_of_programs(),
+                    },
                     plugins,
                     plugin,
                     function,
@@ -313,6 +333,16 @@ impl ProviderExecutor {
                 arguments,
             } => execute_native(plugin, function, arguments, &self.policy, stop),
         }
+    }
+}
+
+/// The outcome of a step that did not start, for `reason`.
+fn not_started(reason: &str) -> ActivityOutcome {
+    ActivityOutcome {
+        success: false,
+        output: None,
+        error: Some(reason.to_string()),
+        duration_ms: 0,
     }
 }
 
@@ -483,7 +513,9 @@ impl ActivityExecutor for ProviderExecutor {
                 return Err(PlanRefusal::NotTaken(PRIVATE_COPY_FAILED.into()));
             }
         }
-        if let Some(reason) = missing_programs_of(experiment, plugins) {
+        if let Some(reason) =
+            missing_programs_of(experiment, plugins, &self.environment.path_of_programs())
+        {
             return Err(PlanRefusal::NotTaken(reason));
         }
         for step in &admin_steps {
@@ -505,13 +537,16 @@ impl ActivityExecutor for ProviderExecutor {
                 tree_sha256: plugin.digest.clone(),
             })
             .collect();
-        if self.policy.digest().is_none() && plugins.is_empty() {
+        let step_env = tumult_core::spawn::environment::passed_names(self.policy.step_env());
+        if self.policy.digest().is_none() && plugins.is_empty() && step_env.is_empty() {
             return Ok(None);
         }
         Ok(Some(ToolPolicyRecord {
             digest: self.policy.digest().unwrap_or_default().to_string(),
             admin_steps,
             plugins,
+            step_env,
+            ..ToolPolicyRecord::default()
         }))
     }
 }
@@ -524,9 +559,13 @@ pub const PRIVATE_COPY_FAILED: &str =
 /// Each script plugin of `plugins` that a step of `experiment` names, once,
 /// in the order of the plan.
 /// Why the run of `experiment` can not start: a program that one of its
-/// script steps declares is not on the system path. Names each plugin and
-/// the programs it lacks, before the first step.
-fn missing_programs_of(experiment: &Experiment, plugins: &DiscoveryReport) -> Option<String> {
+/// script steps declares is not on `path`, the path of the programs of the
+/// run. Names each plugin and the programs it lacks, before the first step.
+fn missing_programs_of(
+    experiment: &Experiment,
+    plugins: &DiscoveryReport,
+    path: &std::ffi::OsStr,
+) -> Option<String> {
     let mut lacking: Vec<(String, Vec<String>)> = Vec::new();
     for (_, provider) in Place::providers_of(experiment) {
         let Provider::Script {
@@ -541,7 +580,7 @@ fn missing_programs_of(experiment: &Experiment, plugins: &DiscoveryReport) -> Op
         else {
             continue;
         };
-        let missing = tumult_plugin::programs::missing(declared.programs);
+        let missing = tumult_plugin::programs::missing_on(declared.programs, path);
         if missing.is_empty() {
             continue;
         }

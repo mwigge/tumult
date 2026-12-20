@@ -4,10 +4,11 @@ use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use tumult_core::engine::{parse_experiment, resolve_config};
+use tumult_core::engine::parse_experiment;
+use tumult_core::tool_policy::ToolPolicy;
 use tumult_core::types::Experiment;
 
-use super::queue::prepare_definition;
+use super::queue::{prepare_definition, read_sources};
 
 type PreparedRun = (Experiment, HashMap<String, String>);
 
@@ -19,14 +20,19 @@ pub(super) struct RecoveryPlan {
 }
 
 impl RecoveryPlan {
-    pub(super) fn capture(toon: &str, vars: &HashMap<String, String>) -> Result<Self, String> {
+    /// The plan of a run of `toon` with `vars`, its configuration read of
+    /// the host as `policy` lists it.
+    pub(super) fn capture(
+        toon: &str,
+        vars: &HashMap<String, String>,
+        policy: &ToolPolicy,
+    ) -> Result<Self, String> {
         let definition = parse_experiment(toon).map_err(|_| preparation_error("parse"))?;
-        let resolved =
-            resolve_config(&definition.configuration).map_err(|_| preparation_error("config"))?;
+        let read = read_sources(&definition, vars, policy).map_err(|error| safe_error(&error))?;
         Ok(Self {
+            config_hash: configuration_hash(&read.config)?,
             definition,
             vars: vars.clone(),
-            config_hash: configuration_hash(&resolved)?,
         })
     }
 
@@ -43,25 +49,34 @@ impl RecoveryPlan {
         &self.definition
     }
 
-    pub(super) fn prepare(&self) -> Result<PreparedRun, String> {
-        let resolved = resolve_config(&self.definition.configuration)
-            .map_err(|_| preparation_error("config"))?;
-        if configuration_hash(&resolved)? != self.config_hash {
+    /// The run of the plan, its values read of the host as `policy` lists
+    /// them.
+    pub(super) fn prepare(&self, policy: &ToolPolicy) -> Result<PreparedRun, String> {
+        let read = read_sources(&self.definition, &self.vars, policy)
+            .map_err(|error| safe_error(&error))?;
+        if configuration_hash(&read.config)? != self.config_hash {
             return Err(
                 "configuration changed since execution; restore original bindings before cleanup"
                     .into(),
             );
         }
-        prepare_definition(&self.definition, &self.vars, &resolved).map_err(|diagnostic| {
-            // Resolved validation/parser diagnostics can quote credential values.
-            // These errors are persisted to public run state and audit records.
-            let stage = ["parse", "config", "secrets", "template", "validate"]
-                .into_iter()
-                .find(|stage| diagnostic.starts_with(&format!("{stage}:")))
-                .unwrap_or("prepare");
-            preparation_error(stage)
-        })
+        prepare_definition(&self.definition, &self.vars, &read).map_err(|e| safe_error(&e))
     }
+}
+
+/// The error of a preparation as the run row keeps it. A refusal of the
+/// values of the host is made of fixed words and the names of the
+/// experiment as written, so it is kept. Any other diagnostic can quote a
+/// value, so only its stage is kept.
+fn safe_error(diagnostic: &str) -> String {
+    if diagnostic.starts_with("sources:") {
+        return diagnostic.to_string();
+    }
+    let stage = ["parse", "config", "secrets", "template", "validate"]
+        .into_iter()
+        .find(|stage| diagnostic.starts_with(&format!("{stage}:")))
+        .unwrap_or("prepare");
+    preparation_error(stage)
 }
 
 pub(super) fn preparation_error(stage: &str) -> String {
@@ -80,33 +95,56 @@ mod tests {
 
     use super::*;
 
+    /// The policy of a service in `dir` that lists the folder of `secret`
+    /// and the variables `env_names`.
+    fn listing(
+        dir: &std::path::Path,
+        secret: Option<&std::path::Path>,
+        env_names: &[&str],
+    ) -> std::sync::Arc<ToolPolicy> {
+        let folders: Vec<&std::path::Path> = secret
+            .and_then(std::path::Path::parent)
+            .into_iter()
+            .collect();
+        tumult_test_utils::tool_policy_listing(dir, env_names, &folders, &[])
+    }
+
+    /// A secret placed in a field that is not the value of a step argument
+    /// is refused before it is read, and the error holds no value.
     #[test]
-    fn rotated_secret_validation_error_is_safe_to_persist() {
-        let secret = tempfile::NamedTempFile::new().unwrap();
-        std::fs::write(secret.path(), "valid_plugin").unwrap();
+    fn a_secret_in_the_plugin_name_is_refused_before_it_is_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let secret = dir.path().join("secrets").join("token");
+        std::fs::create_dir(secret.parent().unwrap()).unwrap();
+        let credential = "synthetic secret with whitespace";
+        std::fs::write(&secret, credential).unwrap();
         let toon = format!(
             "title: safe failure\nsecrets:\n  service:\n    token:\n      type: file\n      path: {}\nmethod[1]:\n  - name: resolved plugin\n    activity_type: action\n    provider:\n      type: script\n      plugin: ${{secrets.service.token}}\n      function: run\n",
-            secret.path().display()
+            secret.display()
         );
-        let plan = RecoveryPlan::capture(&toon, &HashMap::new()).unwrap();
-        plan.prepare().unwrap();
-        let credential = "synthetic rotated secret with whitespace";
-        std::fs::write(secret.path(), credential).unwrap();
-        let error = plan.prepare().unwrap_err();
+        let error = RecoveryPlan::capture(
+            &toon,
+            &HashMap::new(),
+            &listing(dir.path(), Some(&secret), &[]),
+        )
+        .err()
+        .unwrap();
+        assert!(!error.contains(credential), "{error}");
+        assert!(error.starts_with("sources:"), "{error}");
         assert!(
-            !error.contains(credential),
-            "persistable error leaked credential: {error}"
-        );
-        assert!(
-            error.starts_with("validate:"),
-            "safe stage is retained: {error}"
+            error.contains("the field method[0].provider.plugin"),
+            "{error}"
         );
     }
 
     #[test]
     fn snapshot_preserves_bindings_and_secret_references() {
-        let secret = tempfile::NamedTempFile::new().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("secrets");
+        std::fs::create_dir(&folder).unwrap();
+        let secret = tempfile::NamedTempFile::new_in(&folder).unwrap();
         std::fs::write(secret.path(), "old-credential").unwrap();
+        let policy = listing(dir.path(), Some(secret.path()), &[]);
         let toon = format!(
             r#"
 title: recovery binding
@@ -139,13 +177,14 @@ rollbacks[1]:
         let plan = RecoveryPlan::capture(
             &toon,
             &HashMap::from([("target".into(), "original-target".into())]),
+            &policy,
         )
         .unwrap();
         let encoded = serde_json::to_string(&plan).unwrap();
         assert!(!encoded.contains("old-credential"));
         std::fs::write(secret.path(), "rotated-credential").unwrap();
         let restored: RecoveryPlan = serde_json::from_str(&encoded).unwrap();
-        let (experiment, env) = restored.prepare().unwrap();
+        let (experiment, env) = restored.prepare(&policy).unwrap();
         let tumult_core::types::Provider::Process { arguments, .. } =
             &experiment.rollbacks[0].provider
         else {
@@ -168,19 +207,21 @@ rollbacks[1]:
     #[test]
     fn environment_configuration_is_hashed_and_drift_refuses_cleanup() {
         let mut env = EnvGuard::lock();
-        const KEY: &str = "TUMULT_TEST_RECOVERY_CONFIG_SECRET";
+        const KEY: &str = "RECOVERY_TEST_CONFIG_SECRET";
         env.set(KEY, "original-sensitive-value");
         let toon = format!("title: binding\nconfiguration:\n  target:\n    type: env\n    key: {KEY}\nmethod[1]:\n  - name: action\n    activity_type: action\n    provider:\n      type: process\n      path: echo\n      arguments[1]: ${{config.target}}\n");
-        let plan = RecoveryPlan::capture(&toon, &HashMap::new()).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let policy = listing(dir.path(), None, &[KEY]);
+        let plan = RecoveryPlan::capture(&toon, &HashMap::new(), &policy).unwrap();
         assert!(!serde_json::to_string(&plan)
             .unwrap()
             .contains("original-sensitive-value"));
         env.set(KEY, "changed-destination");
         assert!(plan
-            .prepare()
+            .prepare(&policy)
             .unwrap_err()
             .contains("configuration changed"));
         env.set(KEY, "original-sensitive-value");
-        assert!(plan.prepare().is_ok());
+        assert!(plan.prepare(&policy).is_ok());
     }
 }

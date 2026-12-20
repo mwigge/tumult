@@ -151,9 +151,24 @@ pub struct PolicyFile {
     /// address it may not reach otherwise. See [`super::HttpRules`].
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub http_hosts: Vec<String>,
-    /// Where a step may read a secret. Read and kept; no step uses it yet.
+    /// The folders from which a service reads a secret of type file, each
+    /// from the root. A CLI reads the files of its user.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub secret_sources: Vec<String>,
+    /// The variables of its own environment that a service reads for a
+    /// configuration or a secret of type env, by their exact names. A CLI
+    /// reads the environment of its user.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub env_names: Vec<String>,
+    /// The variables that a step gets from the environment of the process
+    /// that starts it, by their exact names, such as `DOCKER_HOST`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub step_env: Vec<String>,
+    /// The folders, from the root, of the `PATH` a step gets, in place of
+    /// the system folders. A folder that is not there, or that its group or
+    /// others may write, is left out. An experiment never names one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub step_path: Vec<String>,
     /// Folders whose files a run on a service may start as a load script.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub load_scripts: Vec<PathBuf>,
@@ -464,6 +479,7 @@ impl PolicyFile {
         file.check()?;
         file.check_targets_and_cloud(text)?;
         file.check_plugin_folders(text)?;
+        file.check_step_env(text)?;
         file.check_load_folders()?;
         Ok(file)
     }
@@ -517,6 +533,25 @@ impl PolicyFile {
         ))
     }
 
+    /// Refuse a name under `step_env` that a step never gets from the
+    /// operator, with the line of `text` that names it, so no name of the
+    /// list is left out without a word: see
+    /// [`tumult_spawn::environment::may_pass`].
+    fn check_step_env(&self, text: &str) -> Result<(), String> {
+        let Some(name) = self
+            .step_env
+            .iter()
+            .find(|name| !tumult_spawn::environment::may_pass(name))
+        else {
+            return Ok(());
+        };
+        Err(format!(
+            "line {}: a step never gets `{name}` through step_env: it is a variable of the \
+             loader, of Tumult or of one of its services, or one Tumult sets or passes by itself",
+            line_naming(text, "step_env", name)
+        ))
+    }
+
     /// Refuse a `load_scripts` folder that is not absolute: a relative
     /// folder would depend on the working folder of a run.
     fn check_load_folders(&self) -> Result<(), String> {
@@ -558,6 +593,43 @@ impl PolicyFile {
                 return Err("an allow_remote entry needs a host and a command".into());
             }
         }
+        if let Some(folder) = self
+            .step_path
+            .iter()
+            .find(|folder| !Path::new(folder).is_absolute())
+        {
+            return Err(format!(
+                "the folder {folder} of step_path is not an absolute path; step_path names each \
+                 folder from the root"
+            ));
+        }
+        if let Some(folder) = self
+            .secret_sources
+            .iter()
+            .find(|folder| !Path::new(folder).is_absolute())
+        {
+            return Err(format!(
+                "the secret folder {folder} is not an absolute path; secret_sources names each \
+                 folder from the root"
+            ));
+        }
+        if let Some(folder) = self
+            .secret_sources
+            .iter()
+            .find(|folder| is_a_kernel_place(Path::new(folder)))
+        {
+            return Err(format!(
+                "{folder} may not be a secret folder: it is the root or a file system of the \
+                 kernel"
+            ));
+        }
+        for name in self.env_names.iter().chain(&self.step_env) {
+            if !is_a_variable_name(name) {
+                return Err(format!(
+                    "`{name}` in env_names or step_env is not the exact name of a variable"
+                ));
+            }
+        }
         for host in &self.http_hosts {
             super::HostPattern::parse(host)?;
         }
@@ -572,6 +644,53 @@ impl PolicyFile {
         }
         Ok(())
     }
+}
+
+/// Whether `name` is the name of a variable: `[A-Za-z_][A-Za-z0-9_]*`. A
+/// pattern is not a name.
+#[must_use]
+pub fn is_a_variable_name(name: &str) -> bool {
+    tumult_spawn::environment::is_a_variable_name(name)
+}
+
+/// Whether `folder`, read as written, is the root or lies in a file system
+/// of the kernel: `/proc`, `/sys` or `/dev`. None of them is a secret
+/// folder; `/run/user` is one a user may list.
+#[must_use]
+pub(super) fn is_a_kernel_place(folder: &Path) -> bool {
+    folder == Path::new("/")
+        || ["/proc", "/sys", "/dev"]
+            .iter()
+            .any(|place| folder.starts_with(place))
+}
+
+/// The number of the first line of `text` after the line that opens the
+/// field `field` that names `name`, as a value of an inline list or as an
+/// item; 0 when no line does.
+fn line_naming(text: &str, field: &str, name: &str) -> usize {
+    let mut in_field = false;
+    for (at, line) in text.lines().enumerate() {
+        let trimmed = line.trim_start();
+        let opens = trimmed.starts_with(field) && trimmed[field.len()..].starts_with(['[', ':']);
+        if opens {
+            in_field = true;
+        } else if !line.starts_with(' ') && !line.starts_with('\t') {
+            in_field = false;
+        }
+        if !in_field {
+            continue;
+        }
+        let value = trimmed.split_once(':').map_or(trimmed, |(_, value)| value);
+        let value = if opens { value } else { trimmed };
+        let named = value
+            .trim_start_matches("- ")
+            .split(',')
+            .any(|item| item.trim().trim_matches('"') == name);
+        if named {
+            return at + 1;
+        }
+    }
+    0
 }
 
 /// The date of an `expires` value.
@@ -793,7 +912,7 @@ pub(super) fn folder_mode_may_hold(mode: u32, nearest: bool) -> bool {
 
 /// Whether the group or everyone may write the file. Windows has no mode
 /// bits; the access list of the folder guards the file there.
-fn writable_by_others(metadata: &std::fs::Metadata) -> bool {
+pub(super) fn writable_by_others(metadata: &std::fs::Metadata) -> bool {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;

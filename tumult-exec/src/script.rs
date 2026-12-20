@@ -17,6 +17,18 @@ use tumult_plugin::executor::execute_script_on;
 use super::{fired, timeout_of};
 use tumult_core::types::{MAX_SCRIPT_TIMEOUT_S, SCRIPT_TIMEOUT_S};
 
+/// What a script step takes of its run: the private copies of the plugins
+/// and the small environment of its steps.
+#[derive(Clone, Copy)]
+pub(super) struct OfTheRun<'a> {
+    pub(super) copies: &'a crate::copies::RunCopies,
+    pub(super) base: &'a tumult_core::spawn::environment::StepEnvironment,
+    /// The tool policy of the run, which names the folders of load scripts.
+    pub(super) policy: &'a ToolPolicy,
+    /// The path the programs of its steps are looked up on.
+    pub(super) programs: &'a std::ffi::OsStr,
+}
+
 /// Dispatch a script provider call to the discovered plugin's script.
 ///
 /// The plugin manifest is resolved among `report`, the plugins the tool
@@ -32,6 +44,9 @@ use tumult_core::types::{MAX_SCRIPT_TIMEOUT_S, SCRIPT_TIMEOUT_S};
 /// warnings so a skipped path or malformed manifest is visible instead of
 /// silently shrinking the available set.
 ///
+/// The script runs from the private copy of its plugin, in the small
+/// environment of its run: both are in `run`.
+///
 /// A `stop` that fires ends the script and the children it started.
 ///
 /// # Panics
@@ -40,8 +55,7 @@ use tumult_core::types::{MAX_SCRIPT_TIMEOUT_S, SCRIPT_TIMEOUT_S};
 /// [`sync_await`].
 #[allow(clippy::too_many_arguments)]
 pub(super) fn execute_script_provider(
-    copies: &crate::copies::RunCopies,
-    policy: &ToolPolicy,
+    run: &OfTheRun<'_>,
     report: &DiscoveryReport,
     plugin: &str,
     function: &str,
@@ -49,6 +63,12 @@ pub(super) fn execute_script_provider(
     timeout_s: Option<&f64>,
     stop: Option<&CancellationToken>,
 ) -> ActivityOutcome {
+    let OfTheRun {
+        copies,
+        base,
+        policy,
+        programs: lookup,
+    } = *run;
     let start = std::time::Instant::now();
     let timeout = match script_timeout(timeout_s) {
         Ok(timeout) => Some(timeout),
@@ -133,11 +153,11 @@ pub(super) fn execute_script_provider(
     if let Err(reason) = settle_load_script(policy, discovered, &root, &mut arguments) {
         return refused(reason);
     }
-    let missing = tumult_plugin::programs::missing(declared.programs);
+    let missing = tumult_plugin::programs::missing_on(declared.programs, lookup);
     if !missing.is_empty() {
         return refused(missing_programs(plugin, &missing));
     }
-    let programs = match copies.programs_of(discovered, function, declared.programs) {
+    let programs = match copies.programs_of(discovered, function, declared.programs, lookup) {
         Ok(programs) => programs,
         Err(reason) => return refused(reason),
     };
@@ -153,6 +173,7 @@ pub(super) fn execute_script_provider(
         &script_path,
         &root,
         &arguments,
+        base,
         &programs,
         timeout,
         fired(stop),

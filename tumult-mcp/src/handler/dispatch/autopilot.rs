@@ -21,6 +21,7 @@ pub(super) fn autopilot_run(handler: &TumultHandler, params: &CallToolRequestPar
     let store_path = handler.confined_store_path(&args.store_path)?;
     let policy_path = handler.resolve_path(&args.policy_path)?;
     let execute = args.execute.unwrap_or(false);
+    refuse_kept_journals(handler, &args.store_path, &store_path)?;
     // The enactment ledger: a pass that will run faults must hold the
     // server-wide slot, and its gate evaluation reads
     // `concurrent_experiments = 0` (it *is* the one allowed enactment). A
@@ -80,6 +81,7 @@ pub(super) fn autopilot_respond(
 ) -> Dispatched {
     let args: AutopilotRespondTool = parse_args(params)?;
     let store_path = handler.confined_store_path(&args.store_path)?;
+    refuse_kept_journals(handler, &args.store_path, &store_path)?;
     let policy_path = args
         .policy_path
         .as_deref()
@@ -124,7 +126,7 @@ pub(super) fn autopilot_export(
 ) -> Dispatched {
     let args: AutopilotExportTool = parse_args(params)?;
     let store_path = handler.confined_store_path(&args.store_path)?;
-    let dir = handler.resolve_output_path(&args.dir)?;
+    let dir = handler.resolve_output_folder(&args.dir)?;
     Ok(
         tokio::task::block_in_place(|| tools::autopilot_export(&store_path, &dir))
             .map(ToolOutput::from),
@@ -148,4 +150,28 @@ pub(super) fn autopilot_notify(
         )
     })
     .map(ToolOutput::from))
+}
+
+/// A playbook the autopilot runs writes its journal in `autopilot-journals`
+/// beside the store. For a store the call names, that folder goes through
+/// the rule of every path a call names; the folder beside the configured
+/// lake is the operator's.
+fn refuse_kept_journals(
+    handler: &TumultHandler,
+    requested: &str,
+    store_path: &str,
+) -> std::result::Result<(), crate::handler::CallToolError> {
+    if store_path == crate::handler::schema::default_store_path() {
+        return Ok(());
+    }
+    let journals = std::path::Path::new(store_path)
+        .parent()
+        .unwrap_or(std::path::Path::new("."))
+        .join("autopilot-journals");
+    handler.refuse_a_kept_place(
+        "store_path",
+        &format!("the journals beside {requested}"),
+        &journals,
+        tumult_core::tool_policy::Written::FilesIn,
+    )
 }

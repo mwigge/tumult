@@ -609,11 +609,35 @@ pub async fn spawn_server_with_a_broken_autopilot_policy() -> TestServer {
     .await
 }
 
+/// The test server of a daemon whose runs read the values of its host
+/// that the tool policy of `sources` lists.
+pub async fn spawn_server_reading(sources: tumult_ingest::runs::ServerSources) -> TestServer {
+    spawn_with_sources(
+        Arc::new(|_env| Arc::new(SlowNoopExecutor)),
+        ORG_YAML,
+        &[],
+        |state| state,
+        sources,
+    )
+    .await
+}
+
 async fn spawn(
     factory: tumult_ingest::runs::ExecutorFactory,
     org_yaml: &str,
     definitions: &[&str],
     tune: impl FnOnce(tumult_api::ApiState) -> tumult_api::ApiState,
+) -> TestServer {
+    let sources = tumult_ingest::runs::no_server_sources();
+    spawn_with_sources(factory, org_yaml, definitions, tune, sources).await
+}
+
+async fn spawn_with_sources(
+    factory: tumult_ingest::runs::ExecutorFactory,
+    org_yaml: &str,
+    definitions: &[&str],
+    tune: impl FnOnce(tumult_api::ApiState) -> tumult_api::ApiState,
+    sources: tumult_ingest::runs::ServerSources,
 ) -> TestServer {
     let tmp = tempfile::TempDir::new().unwrap();
     let db_path = tmp.path().join("k.duckdb");
@@ -640,7 +664,12 @@ async fn spawn(
     .iter()
     .chain(definitions)
     {
-        let (experiment, injected) = tumult_ingest::prepare_run(toon, &Default::default()).unwrap();
+        let (experiment, injected) = tumult_ingest::prepare_run(
+            toon,
+            &Default::default(),
+            &tumult_ingest::runs::no_server_sources(),
+        )
+        .unwrap();
         let hash = tumult_ingest::execution_policy::execution_hash(&experiment, &injected).unwrap();
         for env in ["dev", "staging", "prod", "production"] {
             bindings.push(serde_json::json!({"sha256":hash,"env":env,"target":null}));
@@ -667,7 +696,7 @@ async fn spawn(
     // plus a real bounded run queue over a slow noop executor (HTTP tests can
     // catch a run mid-method for the e-stop endpoint).
     let ingest = tumult_ingest::IngestWriter::spawn(Store::at(&db_path).writer().unwrap(), 16).0;
-    let run_queue = tumult_ingest::RunQueue::spawn(
+    let run_queue = tumult_ingest::RunQueue::spawn_serving(
         ingest.clone(),
         db_path.clone(),
         tumult_ingest::RunQueueConfig {
@@ -676,6 +705,8 @@ async fn spawn(
             sweep_interval: std::time::Duration::from_secs(3600),
         },
         factory,
+        tumult_ingest::runs::definition_check(),
+        sources,
     );
     let state = tumult_api::ApiState::new(
         db_path.clone(),

@@ -32,6 +32,8 @@ tokio = { version = "1", features = ["rt", "rt-multi-thread"] }
 tokio-util = { workspace = true }
 # k6 load executor (`runner::k6`) writes its --summary-export JSON to a tempfile.
 tempfile = { workspace = true }
+# The home folder of the user, as the store finds it (`store`).
+dirs-next = { workspace = true }
 
 # oha load executor (`runner::oha`) kills a window's whole process group.
 [features]

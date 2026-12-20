@@ -62,6 +62,7 @@ fn policy(text: &str, seat: Seat) -> ToolPolicy {
         file: PolicyFile::from_bytes(text.as_bytes()).unwrap(),
         source: None,
         seat,
+        own: Vec::new(),
     }
 }
 

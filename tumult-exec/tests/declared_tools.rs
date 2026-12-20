@@ -1,6 +1,7 @@
 //! A script step takes only the arguments its manifest declares, and finds
-//! only the programs its function declares: each one from the system path
-//! of Tumult, linked in a private folder of the run. A declared program that
+//! only the programs its function declares: each one from the path of the
+//! steps of the run (the `step_path` of the operator, else the system
+//! path), linked in a private folder of the run. A declared program that
 //! is not there refuses the run before its first step.
 #![cfg(unix)]
 
@@ -68,7 +69,7 @@ fn plan(step: Activity) -> Experiment {
 struct Bench {
     executor: tumult_exec::ProviderExecutor,
     _env: tumult_test_utils::EnvGuard,
-    _temp: tempfile::TempDir,
+    temp: tempfile::TempDir,
 }
 
 fn bench(programs: &[&str]) -> Bench {
@@ -92,7 +93,7 @@ fn bench(programs: &[&str]) -> Bench {
     Bench {
         executor,
         _env: env,
-        _temp: temp,
+        temp,
     }
 }
 
@@ -146,4 +147,67 @@ fn an_argument_the_manifest_does_not_declare_is_refused_when_the_step_starts() {
         Some("invalid argument `other`: tool-user::look takes no such argument. It takes: word")
     );
     assert_eq!(outcome.output, None, "the script ran");
+}
+
+/// The operator lists the folder `listed` under `step_path`: the program of
+/// a script step comes from there, and the system path is not looked at.
+#[test]
+fn a_script_step_finds_its_programs_on_the_path_the_operator_lists() {
+    let bench = bench(&["listed-only"]);
+    let listed = bench.temp.path().join("listed");
+    std::fs::create_dir_all(&listed).unwrap();
+    std::fs::set_permissions(&listed, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    std::fs::write(
+        listed.join("listed-only"),
+        "#!/bin/sh\necho listed-program\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(
+        listed.join("listed-only"),
+        std::os::unix::fs::PermissionsExt::from_mode(0o755),
+    )
+    .unwrap();
+    let folder = bench.temp.path().join("tool-user");
+    std::fs::write(folder.join("actions/look.sh"), "listed-only\n").unwrap();
+    let policy = policy::of_file(&tumult_core::tool_policy::PolicyFile {
+        allow_plugins: vec![policy::plugin_entry(&folder)],
+        step_path: vec![listed.display().to_string()],
+        ..tumult_core::tool_policy::PolicyFile::default()
+    });
+    let executor = tumult_exec::ProviderExecutor::new(policy, HashMap::new());
+    let step = look(&[]);
+
+    executor
+        .clear_plan(&plan(step.clone()))
+        .expect("the program is on the listed path");
+    let outcome = executor.execute(&step);
+
+    assert!(outcome.success, "{:?}", outcome.error);
+    assert_eq!(outcome.output.as_deref(), Some("listed-program"));
+}
+
+/// The entry of a program keeps its mark in a `TUMULT_ENTRY_*` variable,
+/// and the program it starts keeps it too.
+#[test]
+fn the_program_an_entry_starts_keeps_the_mark_of_the_entry() {
+    let bench = bench(&["env"]);
+    let system = bench.temp.path().join("system");
+    std::os::unix::fs::symlink(Path::new("/usr/bin/env"), system.join("env"))
+        .or_else(|_| std::os::unix::fs::symlink(Path::new("/bin/env"), system.join("env")))
+        .unwrap();
+    let folder = bench.temp.path().join("tool-user");
+    std::fs::write(folder.join("actions/look.sh"), "env\n").unwrap();
+    let policy = policy::allowing_with_plugins(&[&folder], []);
+    let executor = tumult_exec::ProviderExecutor::new(policy, HashMap::new());
+
+    let outcome = executor.execute(&look(&[]));
+
+    let output = outcome.output.unwrap_or_default();
+    assert!(outcome.success, "{:?}", outcome.error);
+    assert!(
+        output
+            .lines()
+            .any(|line| line.starts_with("TUMULT_ENTRY_656e76=")),
+        "{output}"
+    );
 }

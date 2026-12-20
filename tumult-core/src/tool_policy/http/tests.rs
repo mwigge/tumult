@@ -506,6 +506,7 @@ fn a_placeholder_in_the_function_or_an_argument_name_of_a_native_step_is_refused
             file: file.clone(),
             source: None,
             seat: Seat::Service,
+            own: Vec::new(),
         },
     ] {
         for step in [

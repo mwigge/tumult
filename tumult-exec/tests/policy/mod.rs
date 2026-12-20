@@ -95,3 +95,14 @@ pub fn executor_with_plugins(folders: &[&Path], steps: &[&Activity]) -> Provider
 pub fn experiment_executor(experiment: &Experiment) -> ProviderExecutor {
     ProviderExecutor::new(allowing_providers(providers_of(experiment)), HashMap::new())
 }
+
+/// The policy of the file `file`, in a folder of its own.
+pub fn of_file(file: &PolicyFile) -> Arc<ToolPolicy> {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let path = dir.path().join("tools.toon");
+    std::fs::write(&path, file.to_toon().expect("the policy as TOON")).expect("the policy file");
+    let reader = Reader::Service {
+        operator: Some(path),
+    };
+    Arc::new(ToolPolicy::load(&reader).expect("the policy"))
+}

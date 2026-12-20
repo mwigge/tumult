@@ -155,26 +155,14 @@ fn a_range_holds_its_ends() {
     port.max = Some(10);
     assert_eq!(value(&port, "1"), Ok(()));
     assert_eq!(value(&port, "10"), Ok(()));
-    assert_eq!(
-        value(&port, "0"),
-        Err("it must be at least 1, got 0".into())
-    );
-    assert_eq!(
-        value(&port, "11"),
-        Err("it must be at most 10, got 11".into())
-    );
+    assert_eq!(value(&port, "0"), Err("it must be at least 1".into()));
+    assert_eq!(value(&port, "11"), Err("it must be at most 10".into()));
     let mut ratio = argument("ratio", ArgumentType::Number);
     ratio.min = Some(0);
     ratio.max = Some(1);
     assert_eq!(value(&ratio, "0.5"), Ok(()));
-    assert_eq!(
-        value(&ratio, "1.5"),
-        Err("it must be at most 1, got 1.5".into())
-    );
-    assert_eq!(
-        value(&ratio, "-0.5"),
-        Err("it must be at least 0, got -0.5".into())
-    );
+    assert_eq!(value(&ratio, "1.5"), Err("it must be at most 1".into()));
+    assert_eq!(value(&ratio, "-0.5"), Err("it must be at least 0".into()));
 }
 
 #[test]
@@ -299,7 +287,7 @@ fn a_minus_before_zero_is_no_number_at_a_bound_of_zero() {
     ] {
         assert_eq!(
             value(declaration, text),
-            Err(format!("it must be at least 0, got {text}")),
+            Err("it must be at least 0".to_string()),
             "{text}"
         );
     }
@@ -317,10 +305,38 @@ fn a_duration_holds_its_bounds_in_seconds() {
     }
     assert_eq!(
         value(&duration, "1h1s"),
-        Err("it must be at most 3600, got 1h1s".into())
+        Err("it must be at most 3600".into())
     );
     assert_eq!(
         value(&duration, "500ms"),
-        Err("it must be at least 1, got 500ms".into())
+        Err("it must be at least 1".into())
     );
+}
+
+/// A filled value may be a secret the operator lists: no refusal of a
+/// value holds it, whatever rule refuses it.
+#[test]
+fn the_refusal_of_a_value_never_holds_the_value() {
+    const VALUE: &str = "987654";
+    let mut whole = argument("count", ArgumentType::Integer);
+    whole.max = Some(10);
+    let mut small = argument("count", ArgumentType::Integer);
+    small.min = Some(1_000_000);
+    let mut ratio = argument("ratio", ArgumentType::Number);
+    ratio.max = Some(1);
+    let mut wait = argument("wait", ArgumentType::Duration);
+    wait.max = Some(60);
+    let mut pick = argument("pick", ArgumentType::Choice);
+    pick.values = vec!["a".into(), "b".into()];
+    let mut shaped = argument("shaped", ArgumentType::Text);
+    shaped.pattern = Some("[a-z]+".into());
+    let flag = argument("flag", ArgumentType::Boolean);
+    for declaration in [&whole, &small, &ratio, &wait, &pick, &shaped, &flag] {
+        let refused = verdict(
+            std::slice::from_ref(declaration),
+            &[(declaration.name.as_str(), VALUE)],
+        )
+        .expect_err("the value is refused");
+        assert!(!refused.contains(VALUE), "{}: {refused}", declaration.name);
+    }
 }

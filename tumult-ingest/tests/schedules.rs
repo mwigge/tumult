@@ -68,7 +68,11 @@ async fn fixture() -> Fixture {
     let db_path = tmp.path().join("kronika.duckdb");
     let store = Store::open(&db_path).unwrap();
     let bindings: Vec<_> = [FAULT_TOON, PROBE_TOON].iter().map(|toon| {
-        let (experiment, injected) = tumult_ingest::prepare_run(toon, &std::collections::HashMap::new()).unwrap();
+        let (experiment, injected) = tumult_ingest::prepare_run(
+            toon,
+            &std::collections::HashMap::new(),
+            &tumult_ingest::runs::no_server_sources(),
+        ).unwrap();
         serde_json::json!({"sha256":tumult_ingest::execution_policy::execution_hash(&experiment,&injected).unwrap(),"env":"dev","target":null})
     }).collect();
     std::fs::write(
@@ -229,7 +233,9 @@ async fn register_bound(fx: &Fixture, id: &str, toon: &str) {
     let mut bindings: Vec<serde_json::Value> =
         serde_json::from_slice(&std::fs::read(&bindings_path).unwrap()).unwrap();
     let no_vars = std::collections::HashMap::new();
-    let (experiment, injected) = tumult_ingest::prepare_run(toon, &no_vars).unwrap();
+    let (experiment, injected) =
+        tumult_ingest::prepare_run(toon, &no_vars, &tumult_ingest::runs::no_server_sources())
+            .unwrap();
     let sha256 = tumult_ingest::execution_policy::execution_hash(&experiment, &injected).unwrap();
     bindings.push(serde_json::json!({"sha256": sha256, "env": "dev", "target": null}));
     std::fs::write(&bindings_path, serde_json::to_vec(&bindings).unwrap()).unwrap();
@@ -303,5 +309,27 @@ async fn a_schedule_whose_definition_is_gone_moves_to_its_next_fire() {
         "a broken schedule does not fail on every tick: {}",
         schedules[0].next_run_at_ns
     );
+    assert!(reader.runs(None, 10).unwrap().is_empty());
+}
+
+/// A schedule whose definition reads as written but whose run can not
+/// start this tick stays due, so the next tick tries it again.
+#[tokio::test]
+async fn a_schedule_that_could_not_start_stays_due_for_the_next_tick() {
+    let fx = fixture().await;
+    std::fs::write(
+        fx.db_path.with_extension("execution-bindings.json"),
+        "not json",
+    )
+    .unwrap();
+    create_schedule(&fx, schedule("s-later", "reg-probe", true, 1)).await;
+
+    let fired = tumult_ingest::schedules::fire_due_schedules(&fx.db_path, &fx.ingest, &fx.runs)
+        .await
+        .unwrap();
+
+    assert_eq!(fired, 0);
+    let reader = Store::at(&fx.db_path).read_only().unwrap();
+    assert_eq!(reader.list_schedules().unwrap()[0].next_run_at_ns, 1);
     assert!(reader.runs(None, 10).unwrap().is_empty());
 }

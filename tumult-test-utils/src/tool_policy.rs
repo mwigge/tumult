@@ -140,6 +140,38 @@ fn plugin_entry(folder: &Path) -> AllowedPlugin {
     }
 }
 
+/// The tool policy of a service whose operator file, `tools.toon` in
+/// `folder`, lists the variables `env_names` and the secret folders
+/// `secret_sources` it may read for a run, and the variables `step_env`
+/// a step gets, and allows nothing else.
+///
+/// # Panics
+///
+/// Panics when the file can not be written or read back.
+#[must_use]
+pub fn tool_policy_listing(
+    folder: &Path,
+    env_names: &[&str],
+    secret_sources: &[&Path],
+    step_env: &[&str],
+) -> Arc<ToolPolicy> {
+    let file = PolicyFile {
+        env_names: env_names.iter().map(ToString::to_string).collect(),
+        secret_sources: secret_sources
+            .iter()
+            .map(|source| source.display().to_string())
+            .collect(),
+        step_env: step_env.iter().map(ToString::to_string).collect(),
+        ..PolicyFile::default()
+    };
+    let path = folder.join("tools.toon");
+    write_private(&path, &file);
+    let reader = Reader::Service {
+        operator: Some(path),
+    };
+    Arc::new(ToolPolicy::load(&reader).expect("load the tool policy"))
+}
+
 /// [`tool_policy_allowing`] the `process` steps of `experiment`.
 /// A tool policy in `folder` that allows each `process` step of
 /// `experiment` exactly, each entry until the day `expires` (YYYY-MM-DD).

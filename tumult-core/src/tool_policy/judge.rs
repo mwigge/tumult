@@ -81,6 +81,13 @@ pub enum Rule {
     LoadToolNotProvided,
     /// A step that sets a variable or an argument only Tumult sets.
     ControlVariableSet,
+    /// A step that sets `PATH`, a variable the loader or a shell reads
+    /// before the program runs, or a variable of a service of Tumult.
+    StepVariableRefused,
+    /// A step of a service that sets, in its env or by an argument of a
+    /// script, a setting of the operator, a folder Tumult names for the
+    /// run, or a name of a value of the configuration or the secrets.
+    ServiceStepVariableRefused,
     /// An HTTP step whose request the host rules refuse.
     Http(super::HttpRule),
     /// A native step whose function or argument name holds a placeholder.
@@ -192,6 +199,22 @@ impl std::fmt::Display for Rule {
                 "a step may not set TUMULT_CONTROL_EVENT or TUMULT_CONTROL_ACTIVITY, nor pass \
                  the arguments control_event or control_activity; only Tumult sets them, for a \
                  control",
+            ),
+            Self::StepVariableRefused => f.write_str(
+                "a step may not set PATH, a variable the loader or a shell reads first (such as \
+                 LD_PRELOAD, any LD_ or DYLD_ name, BASH_ENV, ENV, IFS or PYTHONPATH), a variable \
+                 that changes how a shell, a runtime, a tool, TLS or a proxy behaves (such as \
+                 HOME, NODE_OPTIONS, KUBECONFIG, any GIT_, SSH_ or DOCKER_ name, or HTTPS_PROXY), \
+                 a K6_ or OTEL_ name, or a variable Tumult uses for its own secrets; an \
+                 admin passes one of the others to every step with: tumult tools allow-step-env \
+                 <NAME>",
+            ),
+            Self::ServiceStepVariableRefused => f.write_str(
+                "a step of this server may not set a setting of the operator (such as \
+                 TUMULT_K6_BINARY or TUMULT_KAFKA_DIR) in its env, nor TUMULT_RUN_DIR, \
+                 TUMULT_FILES_DIR or a TUMULT_CONFIG_ or TUMULT_SECRET_ name in its env or as an \
+                 argument of a script, also under an allow_steps entry; the operator sets them \
+                 in the environment of the service",
             ),
             Self::LoadToolNotProvided => f.write_str(
                 "a load runs only with a load tool that Tumult provides (k6 or oha); see the \
@@ -323,6 +346,17 @@ impl ToolPolicy {
         // judges: a step that sets it is refused, with an entry or not.
         if sets_a_control_variable(provider) {
             return Verdict::refused(Rule::ControlVariableSet);
+        }
+        // The program of a step starts in a small environment: its own env
+        // may not steer the loader, the shell or the PATH, with an entry or
+        // not.
+        if sets_a_refused_variable(provider) {
+            return Verdict::refused(Rule::StepVariableRefused);
+        }
+        // On a service the settings of the operator and the names Tumult
+        // gives a run are the operator's: an entry does not open them.
+        if self.seat == super::Seat::Service && sets_a_setting_of_the_service(provider) {
+            return Verdict::refused(Rule::ServiceStepVariableRefused);
         }
         match provider {
             Provider::Process {
@@ -639,6 +673,37 @@ pub fn is_a_control_argument(key: &str) -> bool {
     CONTROL_ARGUMENTS
         .iter()
         .any(|name| name.to_uppercase() == upper)
+}
+
+/// Whether `provider` sets, in the environment of a `process` step, a
+/// variable no step may set: see
+/// [`crate::spawn::environment::a_step_may_set`].
+#[must_use]
+pub fn sets_a_refused_variable(provider: &Provider) -> bool {
+    let Provider::Process { env, .. } = provider else {
+        return false;
+    };
+    env.keys()
+        .any(|name| !crate::spawn::environment::a_step_may_set(name))
+}
+
+/// Whether `provider` sets a name that a step of a service may not set:
+/// in the environment of a `process` step, any name of
+/// [`crate::spawn::environment::a_service_step_may_set`]; as an argument of
+/// a `script` step, which the script gets as `TUMULT_` and its name in
+/// upper case, a folder or a value of the run. The arguments that name a
+/// setting of the operator are judged by the rules of the plugin: refused,
+/// or kept inside the folder of the files of a step.
+#[must_use]
+pub fn sets_a_setting_of_the_service(provider: &Provider) -> bool {
+    use crate::spawn::environment::{a_service_step_may_set, names_a_folder_or_a_value_of_the_run};
+    match provider {
+        Provider::Process { env, .. } => env.keys().any(|name| !a_service_step_may_set(name)),
+        Provider::Script { arguments, .. } => arguments.keys().any(|key| {
+            names_a_folder_or_a_value_of_the_run(&format!("TUMULT_{}", key.to_uppercase()))
+        }),
+        Provider::Native { .. } => false,
+    }
 }
 
 /// Whether the function or an argument name of a native step, as the fill

@@ -463,11 +463,24 @@ async fn serve_with(bound: Bound, tool_policy: tumult_core::tool_policy::Reader)
         let reader = tool_policy.clone();
         std::sync::Arc::new(move |env| tumult_exec::for_service(&reader, env))
     };
+    // What a run may read of this host: the variables and the secret
+    // folders the tool policy lists, read again for each run.
+    let run_sources: tumult_ingest::runs::ServerSources = {
+        let reader = tool_policy.clone();
+        std::sync::Arc::new(move || tumult_exec::take_policy(&reader))
+    };
 
     // Reconcile runs left active by a previous process lifetime (crash,
     // kill -9) before accepting traffic: mark orphaned, attempt rollbacks,
     // record the outcome in each run's audit trail.
-    match tumult_ingest::runs::reconcile_orphans(&ingest, &config.db_path, &run_factory).await {
+    match tumult_ingest::runs::reconcile_orphans(
+        &ingest,
+        &config.db_path,
+        &run_factory,
+        &run_sources,
+    )
+    .await
+    {
         Ok(0) => {}
         Ok(count) => tracing::warn!(
             name: "runs.orphans.reconciled",
@@ -481,12 +494,13 @@ async fn serve_with(bound: Bound, tool_policy: tumult_core::tool_policy::Reader)
         ),
     }
 
-    let run_queue = tumult_ingest::RunQueue::spawn_with_check(
+    let run_queue = tumult_ingest::RunQueue::spawn_serving(
         ingest.clone(),
         config.db_path.clone(),
         tumult_ingest::RunQueueConfig::from_env(),
         run_factory,
         run_check(tool_policy),
+        run_sources,
     );
 
     // OTLP/gRPC server (tumult exporter target) — TLS when configured.

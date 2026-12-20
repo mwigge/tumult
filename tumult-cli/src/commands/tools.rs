@@ -8,8 +8,8 @@ use anyhow::{bail, Context, Result};
 
 use tumult_core::engine::{fill_in, flatten_secrets, resolve_config, resolve_secrets};
 use tumult_core::tool_policy::{
-    guard_place, read_policy_bytes, sets_a_control_variable, AllowedPlugin, AllowedRemote,
-    AllowedStep, PolicyFile, Reader, Rule,
+    guard_place, read_policy_bytes, sets_a_control_variable, sets_a_refused_variable,
+    AllowedPlugin, AllowedRemote, AllowedStep, PolicyFile, Reader, Rule,
 };
 use tumult_core::types::{ConfigValue, Experiment, Provider};
 
@@ -78,6 +78,9 @@ pub fn cmd_tools_allow_step<S: BuildHasher>(
     if steps.iter().any(|step| sets_a_control_variable(step)) {
         bail!("'{activity}' is refused: {}", Rule::ControlVariableSet);
     }
+    if steps.iter().any(|step| sets_a_refused_variable(step)) {
+        bail!("'{activity}' is refused: {}", Rule::StepVariableRefused);
+    }
     let added_by = std::env::var("USER").ok().filter(|user| !user.is_empty());
     let written = update_policy_file(&path, |file| {
         let before = file.allow_steps.len() + file.allow_remote.len();
@@ -103,6 +106,16 @@ pub fn cmd_tools_allow_step<S: BuildHasher>(
     );
     if let Some(made) = made {
         crate::outln!("{made}");
+    }
+    if steps
+        .iter()
+        .any(|step| tumult_core::tool_policy::sets_a_setting_of_the_service(step))
+    {
+        crate::outln!(
+            "A daemon or an MCP server does not run '{activity}' under this entry: {}. The \
+             CLI runs it.",
+            Rule::ServiceStepVariableRefused
+        );
     }
     Ok(())
 }
@@ -237,6 +250,139 @@ pub fn cmd_tools_allow_plugin(folder: &Path, options: &AllowPluginOptions<'_>) -
     Ok(())
 }
 
+/// Which list of names of the tool policy a command writes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NameList {
+    /// `env_names`: the variables a run of a service may read.
+    EnvNames,
+    /// `step_env`: the variables every step gets.
+    StepEnv,
+}
+
+impl NameList {
+    fn field(self) -> &'static str {
+        match self {
+            Self::EnvNames => "env_names",
+            Self::StepEnv => "step_env",
+        }
+    }
+
+    fn names(self, file: &mut PolicyFile) -> &mut Vec<String> {
+        match self {
+            Self::EnvNames => &mut file.env_names,
+            Self::StepEnv => &mut file.step_env,
+        }
+    }
+
+    /// Why `name` may not be on this list, if it may not.
+    fn refusal(self, name: &str) -> Option<String> {
+        use tumult_core::spawn::environment as step;
+        if !tumult_core::tool_policy::is_a_variable_name(name) {
+            return Some(format!("`{name}` is not the exact name of a variable"));
+        }
+        let steps = self == Self::StepEnv;
+        if steps && (name == "PATH" || step::is_a_loader_variable(name)) {
+            return Some(format!(
+                "{name} steers the loader, a shell or the PATH: a step never gets it"
+            ));
+        }
+        if steps && (step::SET_BY_TUMULT.contains(&name) || step::OPERATOR_SETTINGS.contains(&name))
+        {
+            return Some(format!("{name} is set for every step by Tumult itself"));
+        }
+        if step::a_run_never_reads(name) {
+            return Some(format!(
+                "{name} is a variable of Tumult, of a service of Tumult or of the export of its \
+                 telemetry: a run never reads it and a step never gets it"
+            ));
+        }
+        None
+    }
+}
+
+/// Write `name` on the list `list` of the tool policy, with the lock, the
+/// temp file, the owner and the mode rules of `allow-step`.
+///
+/// # Errors
+///
+/// Returns an error when `name` is not the exact name of a variable, or a
+/// name the list may not hold, or the policy file can not be read or
+/// written as it was.
+pub fn cmd_tools_allow_name(list: NameList, name: &str, policy: Option<&Path>) -> Result<()> {
+    if let Some(reason) = list.refusal(name) {
+        bail!("{reason}");
+    }
+    let path = match policy {
+        Some(path) => path.to_path_buf(),
+        None => policy_to_write()?,
+    };
+    refuse_a_file_the_cli_does_not_read(&path)?;
+    let field = list.field();
+    let written = update_policy_file(&path, |file| {
+        let names = list.names(file);
+        if names.iter().any(|old| old == name) {
+            return Ok(false);
+        }
+        names.push(name.to_string());
+        Ok(true)
+    })?;
+    say_written(&path, written, &format!("lists {name} under {field}"));
+    Ok(())
+}
+
+/// Write `folder` under `secret_sources` of the tool policy, with the lock,
+/// the temp file, the owner and the mode rules of `allow-step`. The entry
+/// is the real path of the folder.
+///
+/// # Errors
+///
+/// Returns an error when the folder is not there, is not a folder, is the
+/// root or a file system of the kernel, a folder on the way to it belongs
+/// to another user than root or this user or another user may write it, or
+/// the policy file can not be read or written as it was.
+pub fn cmd_tools_allow_secret_folder(folder: &Path, policy: Option<&Path>) -> Result<()> {
+    let folder = std::fs::canonicalize(folder)
+        .with_context(|| format!("can not find the folder {}", folder.display()))?;
+    let path = match policy {
+        Some(path) => path.to_path_buf(),
+        None => policy_to_write()?,
+    };
+    refuse_a_file_the_cli_does_not_read(&path)?;
+    if let Some(reason) = tumult_core::tool_policy::secret_folder_refusal(&folder, Some(&path)) {
+        bail!("{} may not be a secret folder: {reason}", folder.display());
+    }
+    let entry = folder.display().to_string();
+    let written = update_policy_file(&path, |file| {
+        if file.secret_sources.contains(&entry) {
+            return Ok(false);
+        }
+        file.secret_sources.push(entry.clone());
+        Ok(true)
+    })?;
+    say_written(
+        &path,
+        written,
+        &format!("lists {entry} under secret_sources"),
+    );
+    Ok(())
+}
+
+/// Say what [`update_policy_file`] did to the file at `path`: `what` is
+/// what the file now holds.
+fn say_written(path: &Path, written: Written, what: &str) {
+    match written {
+        Written::Unchanged => {
+            crate::outln!("The tool policy {} {what} already.", path.display());
+        }
+        Written::Changed { new_system_file } => {
+            crate::outln!("The tool policy {} now {what}.", path.display());
+            if let Some(made) = new_system_file {
+                crate::outln!("{made}");
+            }
+        }
+    }
+}
+
 /// How `tumult tools allow-load-folder` writes its entry.
 #[derive(Debug, Default)]
 pub struct AllowLoadFolderOptions<'a> {
@@ -253,9 +399,10 @@ pub struct AllowLoadFolderOptions<'a> {
 /// # Errors
 ///
 /// Returns an error when the folder is not there, is not a folder, is the
-/// root, a system folder or a folder of the kernel or of devices, another
-/// user than root or the user that runs could change it or a folder above
-/// it, or the policy file can not be read or written as it was.
+/// root, a system folder or a folder of the kernel or of devices, holds,
+/// lies above or lies in a file or folder of Tumult, another user than root
+/// or the user that runs could change it or a folder above it, or the
+/// policy file can not be read or written as it was.
 pub fn cmd_tools_allow_load_folder(
     folder: &Path,
     options: &AllowLoadFolderOptions<'_>,
@@ -265,11 +412,13 @@ pub fn cmd_tools_allow_load_folder(
     if !folder.is_dir() {
         bail!("{} is not a folder", folder.display());
     }
-    tumult_core::tool_policy::refuse_system_folder(
-        &folder,
-        tumult_core::tool_policy::SYSTEM_FOLDERS,
-    )
-    .map_err(anyhow::Error::msg)?;
+    let path = match options.policy {
+        Some(path) => path.to_path_buf(),
+        None => policy_to_write()?,
+    };
+    if let Some(reason) = tumult_core::tool_policy::load_folder_refusal(&folder, Some(&path)) {
+        bail!("{reason}");
+    }
     // The same owner and mode rule as a plugin folder: no other user than
     // root or the user that runs could change the folder or one above it.
     tumult_core::tool_policy::guard_place(&folder.join("load.js")).map_err(|_| {
@@ -279,10 +428,6 @@ pub fn cmd_tools_allow_load_folder(
             folder.display()
         )
     })?;
-    let path = match options.policy {
-        Some(path) => path.to_path_buf(),
-        None => policy_to_write()?,
-    };
     refuse_a_file_the_cli_does_not_read(&path)?;
     let written = update_policy_file(&path, |file| {
         if file.load_scripts.contains(&folder) {

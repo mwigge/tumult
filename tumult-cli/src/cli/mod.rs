@@ -22,6 +22,7 @@ mod manual;
 mod mcp;
 mod org;
 mod roi;
+mod rollback;
 mod slo;
 mod store;
 mod tools;
@@ -46,6 +47,7 @@ pub(crate) use manual::{ManualAction, ManualPlansAction};
 pub(crate) use mcp::{McpAction, McpTransport};
 pub(crate) use org::OrgAction;
 pub(crate) use roi::{RoiAction, RoiExportArgs};
+pub(crate) use rollback::RollbackAction;
 pub(crate) use slo::SloAction;
 pub(crate) use store::StoreAction;
 pub(crate) use tools::ToolsAction;
@@ -581,6 +583,15 @@ pub(crate) enum Commands {
         daemon_url: Option<String>,
         #[command(subcommand)]
         action: ChangeAction,
+    },
+    /// A rollback the daemon could not run: run it once more after the
+    /// cause is fixed (`/api/runs/{id}/retry-rollback`, admin only)
+    Rollback {
+        /// Daemon base URL (default: `TUMULT_DAEMON_URL`)
+        #[arg(long, global = true)]
+        daemon_url: Option<String>,
+        #[command(subcommand)]
+        action: RollbackAction,
     },
     /// Major ICT-related incidents in the daemon: import the reports an
     /// entity sent to its authority, list and show them, and change their

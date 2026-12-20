@@ -111,8 +111,9 @@ already exist in the workspace.
 The rule also holds for the files that such a file names:
 
 - The experiments of a GameDay file start at the folder of that file.
-- The k6 script of a GameDay file starts at the workspace. With oha the
-  script is the `http` or `https` address to load.
+- The k6 script of a GameDay file starts at the workspace, and runs only
+  from a folder the operator lists in `load_scripts`. With oha the script
+  is the `http` or `https` address to load.
 - A playbook of an autopilot policy starts at the workspace. One that is
   outside is not read: its decision is a `veto`.
 
@@ -123,6 +124,20 @@ What a tool may write over:
 - `tumult_report` and `tumult_create_experiment` refuse a file that exists.
 - No tool writes a file at the path of the lake, or at one that DuckDB
   keeps next to it, such as `lake.duckdb.wal`.
+
+Where no tool writes, also through a link, and also when the file exists:
+
+| Place | Why |
+|---|---|
+| A folder of `load_scripts` | A load script is code that k6 starts |
+| A folder of `secret_sources` | A run reads its secrets there |
+| A folder of `allow_plugins` or `step_path` | It holds programs a step starts |
+| The folder of the tool policy file, `.tumult` of the home, and a path a `TUMULT_*` setting names but the workspace | It is a file or folder of Tumult itself |
+| A folder a run makes in the temp folder | It holds the copy of the plugins of a run |
+
+A path there is refused with the path as the call wrote it. A store,
+`store_path`, follows the same rule, and so does the journal of a GameDay,
+written beside the GameDay file.
 
 The `store_path` of a tool is a lake in the workspace, or the lake the
 server is set up with (`TUMULT_LAKE_PATH`, or `~/.tumult/lake.duckdb`). A
@@ -340,40 +355,38 @@ No origin is allowed beyond these, and there is no wildcard.
 ## Safety
 
 Every tool says whether it is read-only, destructive, idempotent and open
-world. Five tools are destructive: `tumult_run_experiment`,
-`tumult_gameday_run`, `tumult_autopilot_run` with `execute=true`,
-`tumult_autopilot_respond` with `approve=true`, and `tumult_topology_import`,
-which replaces the declared topology. Make your client ask a person before
-each of them, by name.
+world. Five tools are destructive. Make your client ask a person before
+each of them, by name:
 
-- `tumult_gameday_run` makes the checks of `tumult gameday run` before the
-  first experiment: the plan of the day and the requirements it names.
+| Tool | Destructive when |
+|---|---|
+| `tumult_run_experiment` | always: it runs faults |
+| `tumult_gameday_run` | always: it runs faults |
+| `tumult_autopilot_run` | `execute=true` |
+| `tumult_autopilot_respond` | `approve=true` |
+| `tumult_topology_import` | always: it replaces the declared topology |
 
-- An autopilot approval checks the whole policy gate again first, and only
-  one autopilot fault runs at a time on a server.
-- `tumult_autopilot_run` with `execute=false` injects nothing, but it runs the
-  guard probes once against the target.
-- A viewer cannot pick the store of a tool. Each tool reads the lake of the
-  server, and ignores the `store_path` of a viewer.
-- `tumult_analyze_store` reads only the evidence tables of the lake and the
-  views over them: runs, telemetry, experiments, manual records, DORA, SLOs,
-  incidents and changes. For every role it refuses SQL that reads a table of
-  sign-in or webhooks (`users`, `sessions`, `tokens`, `user_env_scopes`,
-  `webhooks`), the catalog (`duckdb_tables()`, `information_schema`) or a
-  file. It refuses `PIVOT`, more than one statement, and table functions
-  that pick a table as the query runs (`query`, `query_table`,
-  `histogram_values`); `range`, `generate_series` and `unnest` work. Tumult checks the plan of each query before
-  it runs, so a view, a CTE or a subquery cannot hide a table, and the error
-  names what it refused. `tumult_analyze` follows the same rule. The lists
-  are in `tumult-lake/src/caller_sql.rs`.
-- The manual tools list and read the manual registry and draft a record.
-  None of them submits, signs off, verifies or attaches evidence: an agent
-  may draft, a person signs. The manual tools read and write the lake file,
-  so the daemon must not hold it.
-- `tumult_recommend` with an agent may call a model; any experiment it
-  proposes is still parsed and validated before it is written. The agent CLI
-  gets no token of the server: see
-  [Over MCP](agentic-recommendations.md#over-mcp).
+| Tool | What keeps it safe |
+|---|---|
+| `tumult_gameday_run` | It makes the checks of `tumult gameday run` before the first experiment: the plan of the day and the requirements it names |
+| `tumult_autopilot_respond` | An approval checks the whole policy gate again first, and only one autopilot fault runs at a time on a server |
+| `tumult_autopilot_run` | With `execute=false` it injects nothing, but it runs the guard probes once against the target |
+| Every tool with a `store_path` | A viewer cannot pick the store: each tool reads the lake of the server |
+| The manual tools | They list and read the manual registry and draft a record. None submits, signs off, verifies or attaches evidence: an agent may draft, a person signs. They read and write the lake file, so the daemon must not hold it |
+| `tumult_recommend` | With an agent it may call a model; an experiment it proposes is parsed and validated before it is written. The agent CLI gets no token of the server: see [Over MCP](agentic-recommendations.md#over-mcp) |
+
+`tumult_analyze_store` reads only the evidence tables of the lake and the
+views over them: runs, telemetry, experiments, manual records, DORA, SLOs,
+incidents and changes. For every role it refuses SQL that reads a table of
+sign-in or webhooks (`users`, `sessions`, `tokens`, `user_env_scopes`,
+`webhooks`), the catalog (`duckdb_tables()`, `information_schema`) or a
+file. It refuses `PIVOT`, more than one statement, and table functions that
+pick a table as the query runs (`query`, `query_table`,
+`histogram_values`); `range`, `generate_series` and `unnest` work. Tumult
+checks the plan of each query before it runs, so a view, a CTE or a
+subquery cannot hide a table, and the error names what it refused.
+`tumult_analyze` follows the same rule. The lists are in
+`tumult-lake/src/caller_sql.rs`.
 
 ## Keep the context small
 
