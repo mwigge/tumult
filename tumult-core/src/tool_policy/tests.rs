@@ -2119,6 +2119,9 @@ fn a_write_whose_path_steps_up_a_folder_is_refused() {
         );
     }
     assert!(!policy.may_write(&workspace.join("missing/../examples/k6"), Written::FilesIn));
+    // A link whose target steps up a folder that is not there.
+    std::os::unix::fs::symlink("missing/../examples/k6/new.js", workspace.join("up.js")).unwrap();
+    assert!(!policy.may_write(&workspace.join("up.js"), Written::File));
 }
 
 #[test]
