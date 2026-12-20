@@ -72,7 +72,7 @@ What a script gets, and what it gives back:
 | | |
 |---|---|
 | In | Each argument of the step as `TUMULT_<NAME>`: `worker_pid` becomes `TUMULT_WORKER_PID`. Every value is text. |
-| In | `TUMULT_CONFIG_<NAME>` and `TUMULT_SECRET_<GROUP>_<KEY>` from the `configuration:` and `secrets:` of the experiment |
+| In | On the CLI only, `TUMULT_CONFIG_<NAME>` and `TUMULT_SECRET_<GROUP>_<KEY>` from the `configuration:` and `secrets:` of the experiment. On the daemon and MCP, pass a value as an argument |
 | In | `TRACEPARENT` of the step, so a tool the script calls can join the trace |
 | Out | stdout is the result of the step. stderr is kept as the error text. |
 | Out | Exit code `0` means success. Any other code fails the step. |

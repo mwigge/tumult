@@ -74,7 +74,15 @@ The queue runs 2 runs at a time and holds 32 more (`TUMULTD_RUN_CONCURRENCY`,
 
 When the daemon starts, a run that was still active is marked `orphaned`,
 and its rollbacks run again. If one fails, the run shows `rollback_pending`
-for an operator to check.
+for an operator to check. So does a run whose stored rollback can not run
+because the tool policy can not be taken or no longer lists what it reads:
+its error starts with "a fault may still be active", its audit trail has
+`rollback_failed`, and the log of the service names the `tumult tools`
+command that lists it again. The next start of the daemon tries again.
+
+The worker takes the tool policy for each run it starts. When the file can
+not be taken, every run fails before its first step, and the log of the
+service says why.
 
 ## The states of a run
 
