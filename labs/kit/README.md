@@ -371,6 +371,7 @@ the same names and values there (see [Journal checks](#journal-checks)).
 | `rto_measured_s`, `rpo_measured_s` | A number of seconds | `equals`, `at_least`, `at_most` |
 | `objectives.<id>` | The state of one objective: met, breached or inconclusive | `equals`, `in` |
 | `step.<name>` | The text a step of the method printed, such as `lab-pg-standby:5432` | `equals`, `in` |
+| `step.<name>.body.<key>` | A value of the JSON body a `tumult-http` step got, with a `.<key>` for each object it is in, such as `step.how-the-shop-paid.body.payment.fallbacks` | `equals`, `in`, `at_least`, `at_most` |
 | `windows.during_outage`, `windows.with_errors_during_outage` | A whole number, 0 or more: the windows of the load that overlap the outage, and those of them with errors | `equals`, `at_least`, `at_most` |
 | `windows.cover_outage` | true or false: the windows of the load span the whole outage | `equals` |
 | `slo.<SLO id>.budget_burned`, `slo.<SLO id>.downtime_seen_s` | A number, 0 or more: the share of the error budget of one window the run spent, and the downtime its events saw in seconds | `equals`, `at_least`, `at_most` |
@@ -580,6 +581,7 @@ journal as TOON.
 | `rpo_measured_s` | `objectives.rpo_measured_s` |
 | `objectives.<id>` | The `state` of objective `<id>` in `objectives.verdicts` |
 | `step.<name>` | The `output` of step `<name>` in `method_results`, none when it printed nothing |
+| `step.<name>.body.<key>` | The value at that key of `body` in the `output` of a `tumult-http` step, when `body` is a JSON object; none for a list |
 | `windows.<fact>` | The `samples` of `load_result` against `outage_started_at_ns` and `recovered_at_ns` of `post_result`; none when the run had no windows, saw no outage or did not recover |
 | `slo.<SLO id>.<fact>` | The entry of `slo_impacts` for that SLO; `rts_met` is `rts.criterion_met`, none when the run cannot tell |
 

@@ -58,6 +58,11 @@ STATUSES = ("completed", "deviated", "aborted", "failed", "interrupted", "halted
 OBJECTIVE_STATES = ("met", "breached", "inconclusive")
 OBJECTIVE = re.compile(r"objectives\.[A-Za-z0-9_.:-]{1,120}")
 STEP = re.compile(r"step\.[A-Za-z0-9_.:-]{1,120}")
+# A value of the JSON body a tumult-http step got: `step.<name>.body.<key>`,
+# with a `.<key>` for each object it is in (labkit.journal).
+STEP_BODY = re.compile(
+    r"step\.[A-Za-z0-9_:-]{1,120}\.body(?:\.[A-Za-z0-9_-]{1,64}){1,8}"
+)
 # What a run cost an SLO its objectives name: `slo.<SLO id>.<number>`.
 SLO = re.compile(r"slo\.[a-z0-9]+(?:-[a-z0-9]+)*\.(\w+)")
 SCHEMA_DIALECT = "https://json-schema.org/draft/2020-12/schema"
@@ -167,6 +172,18 @@ def _is_amount(value: object) -> bool:
     )
 
 
+def _is_number(value: object) -> bool:
+    return (
+        isinstance(value, (int, float))
+        and not isinstance(value, bool)
+        and math.isfinite(value)
+    )
+
+
+def _is_body_value(value: object) -> bool:
+    return isinstance(value, (str, bool)) or _is_number(value)
+
+
 TEXT = frozenset({"equals", "in"})
 FLAG = frozenset({"equals"})
 NUMBER = frozenset({"equals", "at_least", "at_most"})
@@ -201,6 +218,11 @@ OBJECTIVE_FACT = Fact(
 )
 # What a step of the method printed, such as the server an app writes to.
 STEP_FACT = Fact(TEXT, lambda value: isinstance(value, str), "the text a step printed")
+# A value of the JSON body a tumult-http step got: text, a number or true
+# or false.
+STEP_BODY_FACT = Fact(
+    TEXT | NUMBER, _is_body_value, "a text, a number, or true or false"
+)
 # A band of the test advice of an SLO: room, care, protect or freeze.
 BAND = Fact(TEXT, lambda value: value in BANDS, "one of " + ", ".join(BANDS))
 # What a run cost an SLO its objectives name, from `slo_impacts` of the
@@ -257,6 +279,8 @@ def _run_fact(name: str) -> Fact | None:
     `step.<name>` or `slo.<SLO id>.<one of SLO_FACTS>`."""
     if OBJECTIVE.fullmatch(name):
         return OBJECTIVE_FACT
+    if STEP_BODY.fullmatch(name):
+        return STEP_BODY_FACT
     if STEP.fullmatch(name):
         return STEP_FACT
     found = SLO.fullmatch(name)
@@ -508,7 +532,9 @@ class Check(BaseModel):
         "rto_measured_s, rpo_measured_s, what the windows of the load saw of "
         "the outage (windows.during_outage, windows.with_errors_during_outage, "
         "windows.cover_outage), objectives.<objective id>, "
-        "step.<name of a step of the method>: the text the step printed, or "
+        "step.<name of a step of the method>: the text the step printed, "
+        "step.<name>.body.<key>: a value of the JSON body a tumult-http step "
+        "got, with a .<key> for each object it is in, or "
         "slo.<SLO id>.<budget_burned, downtime_seen_s, bad_events, "
         "valid_events, rts_met or band_at_start>: what the run cost an SLO it "
         "names, and the band of its test advice when the run started. The "
@@ -557,6 +583,9 @@ class Check(BaseModel):
         seen = facts.get(self.fact)
         fact = fact_named(self.fact)
         if fact is None or not fact.accepts(seen):
+            return False
+        compared = self.op in ("at_least", "at_most")
+        if compared and not (_is_number(seen) and _is_number(self.value)):
             return False
         match self.op:
             case "in":
