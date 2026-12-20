@@ -3,16 +3,13 @@
 //!
 //! The runner samples the probes of the steady state while the method runs,
 //! at any moment. These tests pick the moments that hurt: a sample between
-//! two steps, and a target that ends a moment after the kill returns. Each
-//! run must end as the expectations file of its set says.
+//! two steps. Each run must end as the expectations file of its set says.
 //!
-//! Each test renames what its experiment touches: the target of the process
-//! kill example gets a command line of its own. A Kronika experiment works
-//! only in the folder of its run, so it runs as it ships. So a test never
-//! ends a process that it did not start, and writes only in a folder of
-//! its own. The process
-//! kill example starts its target with `setsid`, so these tests run on Linux
-//! only.
+//! Each experiment works only in the folder of its run, and its target is
+//! the stand-in worker of tumult-rehearsal, so it runs as it ships. A test
+//! never ends a process that it did not start, and writes only in a folder
+//! of its own. The worker starts with `setsid`, so these tests run on
+//! Linux only.
 #![cfg(target_os = "linux")]
 
 mod policy;
@@ -38,12 +35,11 @@ const BATCH_POOL: &str = "demo/kronika/experiments/batch-worker-pool.toon";
 const JOBS_SLO: &str = "demo/kronika/experiments/api-worker-jobs-slo.toon";
 const JOBS_SLO_FILE: &str = "demo/kronika/slos/jobs-availability.json";
 
-/// The command line of the target of the process kill example.
-const SHIPPED_TARGET: &str = "sleep 300";
+/// The command line the target of the process kill example had when it
+/// killed by pattern: a process of the host that the run must not touch.
+const OLD_TARGET: [&str; 2] = ["sleep", "300"];
 /// The step of the process kill example that ends the target.
 const KILL_STEP: &str = "kill-process";
-/// How long the late target lives after the kill returns.
-const LATE_EXIT: Duration = Duration::from_millis(300);
 /// How long the method waits for the sampler to take one more sample.
 const SAMPLE_WAIT: Duration = Duration::from_secs(30);
 
@@ -122,38 +118,12 @@ fn assert_ends_as_expected(file: &str, journal: &Journal) {
 
 /// A command line that no other process on this host has: the shipped
 /// target with a fraction of a second that names this test.
-fn own_target(tag: u8) -> String {
-    format!("{SHIPPED_TARGET}.{}{tag}", std::process::id())
-}
-
-/// Ends every process with the command line `target` when it drops, so a
-/// failed test leaves nothing behind.
-struct Cleanup(String);
-
-impl Drop for Cleanup {
-    fn drop(&mut self) {
-        let _ = Command::new("pkill")
-            .args(["-f", &format!("^{}$", self.0)])
-            .status();
-    }
-}
-
-fn target_runs(target: &str) -> bool {
-    Command::new("pgrep")
-        .args(["-f", &format!("^{target}$")])
-        .output()
-        .expect("run pgrep")
-        .status
-        .success()
-}
-
 /// What the method does after each of its steps.
 enum Schedule {
     /// Wait until the sampler has taken one more sample of the steady state.
     SampleBetweenSteps,
-    /// After the kill, start a process with the command line of the target
-    /// that ends a moment later: a target that handles the signal late.
-    TargetEndsLate { target: String },
+    /// Run each step as it comes.
+    AsItComes,
 }
 
 #[derive(Default)]
@@ -218,28 +188,10 @@ impl Scheduled {
         }
     }
 
-    fn start_a_late_target(&self, target: &str) {
-        let (program, argument) = target.split_once(' ').expect("a command and its argument");
-        let Ok(mut late) = Command::new(program).arg(argument).spawn() else {
-            self.miss();
-            return;
-        };
-        std::thread::spawn(move || {
-            // sleep: the late exit is the fault under test; the target must
-            // still run when the check after the kill starts.
-            std::thread::sleep(LATE_EXIT);
-            let _ = late.kill();
-            let _ = late.wait();
-        });
-    }
-
-    fn after_step(&self, step: &Activity) {
+    fn after_step(&self) {
         match &self.schedule {
             Schedule::SampleBetweenSteps => self.wait_for_a_new_sample(),
-            Schedule::TargetEndsLate { target } if step.name == KILL_STEP => {
-                self.start_a_late_target(target);
-            }
-            Schedule::TargetEndsLate { .. } => {}
+            Schedule::AsItComes => {}
         }
     }
 }
@@ -260,7 +212,7 @@ impl ActivityExecutor for Scheduled {
 
     fn execute_until(&self, activity: &Activity, stop: &CancellationToken) -> ActivityOutcome {
         let outcome = self.provider.execute_until(activity, stop);
-        self.after_step(activity);
+        self.after_step();
         outcome
     }
 
@@ -299,11 +251,19 @@ fn run(experiment: &Experiment, scheduled: &Arc<Scheduled>) -> Journal {
     .expect("the run starts")
 }
 
+/// A process of the host that is not the target: ended when it drops.
+struct Bystander(std::process::Child);
+
+impl Drop for Bystander {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
 #[test]
 fn the_process_kill_example_completes_when_a_sample_runs_between_its_steps() {
-    let target = own_target(1);
-    let _cleanup = Cleanup(target.clone());
-    let experiment = shipped(PROCESS_KILL, &[(SHIPPED_TARGET, &target)]);
+    let experiment = shipped(PROCESS_KILL, &[]);
     let scheduled = Arc::new(Scheduled::new(&experiment, Schedule::SampleBetweenSteps));
 
     let journal = run(&experiment, &scheduled);
@@ -313,28 +273,31 @@ fn the_process_kill_example_completes_when_a_sample_runs_between_its_steps() {
         "the sampler took no sample between steps"
     );
     assert_ends_as_expected(PROCESS_KILL, &journal);
-    assert!(!target_runs(&target), "the run leaves no target behind");
 }
 
 #[test]
-fn the_process_kill_example_completes_when_the_target_ends_after_the_kill() {
-    let target = own_target(2);
-    let _cleanup = Cleanup(target.clone());
-    let experiment = shipped(PROCESS_KILL, &[(SHIPPED_TARGET, &target)]);
-    let schedule = Schedule::TargetEndsLate {
-        target: target.clone(),
-    };
-    let scheduled = Arc::new(Scheduled::new(&experiment, schedule));
+fn the_process_kill_example_ends_no_process_it_did_not_start() {
+    let [program, argument] = OLD_TARGET;
+    let mut bystander = Bystander(
+        Command::new(program)
+            .arg(argument)
+            .spawn()
+            .expect("start a bystander"),
+    );
+    let experiment = shipped(PROCESS_KILL, &[]);
+    let scheduled = Arc::new(Scheduled::new(&experiment, Schedule::AsItComes));
 
     let journal = run(&experiment, &scheduled);
 
-    assert!(!scheduled.missed(), "the late target did not start");
     assert!(
         journal.method_results.iter().any(|s| s.name == KILL_STEP),
         "the example has no step {KILL_STEP}"
     );
     assert_ends_as_expected(PROCESS_KILL, &journal);
-    assert!(!target_runs(&target), "the run leaves no target behind");
+    assert!(
+        bystander.0.try_wait().expect("ask the bystander").is_none(),
+        "the run ended a process of the host"
+    );
 }
 
 #[test]

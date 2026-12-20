@@ -754,7 +754,6 @@ const HOST_CHANGING: &[&str] = &[
     "examples/cpu-stress.toon",
     "examples/dns-redirect-chaos.toon",
     "examples/network-latency.toon",
-    "examples/process-kill.toon",
 ];
 
 const HOST_CHANGING_TAG: &str = "host-changing";
