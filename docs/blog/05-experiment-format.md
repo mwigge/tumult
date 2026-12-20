@@ -206,6 +206,7 @@ method[3]:
         headers:
           content-type: application/x-www-form-urlencoded
         body: requests=500
+        expect_status[4]: "2xx", "3xx", "4xx", "5xx"
         timeout_s: 10
     background: true
 ```
