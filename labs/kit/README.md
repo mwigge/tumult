@@ -423,6 +423,11 @@ the same names and values there (see [Journal checks](#journal-checks)).
 | `gameday.runs` | A whole number, 0 or more: the runs of a GameDay | `equals`, `at_least`, `at_most` |
 | `gameday.stopped`, `gameday.passed` | true or false: the GameDay stopped before its last experiment; it ran every experiment and scored 0.90 or more | `equals` |
 | `run.<n>.<fact>` | A fact of run `<n>` of a GameDay, from 1, such as `run.2.objectives.rto` | the ops of that fact |
+
+A missing fact fails its check. A check of a `step.<name>.body.<key>` may
+name a `missing` value: the fact reads as that value when the object the
+key is in is there and leaves the key out, such as `"missing": 0` for a
+count. When that object is not there, the check fails.
 | `exit_code` | A whole number, 0 or more: the exit code of the Tumult command, which the lab adds to the facts | `equals`, `at_least`, `at_most` |
 
 `in` takes a list of values. A fact that the journal does not have fails its

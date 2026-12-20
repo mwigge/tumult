@@ -554,6 +554,12 @@ class Check(BaseModel):
         description="How the fact is compared with the value."
     )
     value: Any = Field(description="One value, or a list of values for `in`.")
+    missing: Any = Field(
+        default=None,
+        description="Only for step.<name>.body.<key>: the value the fact reads "
+        "as when the object the key is in is there and leaves the key out, "
+        "such as 0 for a count. When that object is not there, the check fails.",
+    )
 
     @model_validator(mode="after")
     def _fits_the_fact(self) -> Self:
@@ -576,11 +582,27 @@ class Check(BaseModel):
         wrong = [value for value in values if not fact.accepts(value)]
         if wrong:
             raise Problem("value", f"{json.dumps(wrong[0])} is not {fact.says}")
+        if self.missing is not None:
+            if ".body." not in self.fact:
+                raise Problem("missing", "only a step.<name>.body.<key> fact takes it")
+            if not fact.accepts(self.missing):
+                raise Problem(
+                    "missing", f"{json.dumps(self.missing)} is not {fact.says}"
+                )
         return self
 
+    def _block_was_read(self, facts: Mapping[str, object]) -> bool:
+        """Whether `facts` hold a value of the object the fact is a key of."""
+        block = self.fact.rsplit(".", 1)[0] + "."
+        return any(name.startswith(block) for name in facts)
+
     def holds(self, facts: Mapping[str, object]) -> bool:
-        """True when `facts` has the fact and it passes. A missing fact fails."""
+        """True when `facts` has the fact and it passes. A missing fact fails,
+        unless the check names its `missing` value and the object the fact
+        is a key of is there."""
         seen = facts.get(self.fact)
+        if seen is None and self.missing is not None and self._block_was_read(facts):
+            seen = self.missing
         fact = fact_named(self.fact)
         if fact is None or not fact.accepts(seen):
             return False

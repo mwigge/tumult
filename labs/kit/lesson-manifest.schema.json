@@ -24,6 +24,11 @@
         "value": {
           "description": "One value, or a list of values for `in`.",
           "title": "Value"
+        },
+        "missing": {
+          "default": null,
+          "description": "Only for step.<name>.body.<key>: the value the fact reads as when the object the key is in is there and leaves the key out, such as 0 for a count. When that object is not there, the check fails.",
+          "title": "Missing"
         }
       },
       "required": [

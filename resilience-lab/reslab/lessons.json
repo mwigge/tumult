@@ -117,7 +117,8 @@
         {
           "fact": "step.how-the-shop-paid.body.payment.fallbacks",
           "op": "equals",
-          "value": 0
+          "value": 0,
+          "missing": 0
         },
         { "fact": "hypothesis_after", "op": "equals", "value": true },
         { "fact": "rollback_failures", "op": "equals", "value": 0 }
