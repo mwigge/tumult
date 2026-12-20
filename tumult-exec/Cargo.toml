@@ -16,6 +16,7 @@ tumult-net = { path = "../tumult-net" }
 tumult-cloud = { path = "../tumult-cloud" }
 tumult-windows = { path = "../tumult-windows" }
 tumult-http = { path = "../tumult-http" }
+tumult-agentic = { path = "../tumult-agentic" }
 async-trait = { workspace = true }
 serde_json = { workspace = true }
 tokio = { workspace = true }

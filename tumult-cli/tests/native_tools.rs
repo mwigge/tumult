@@ -236,3 +236,62 @@ fn allow_host_refuses_what_is_not_a_host_and_writes_nothing() {
     }
     assert!(!lab.path(".tumult/tools.toon").exists());
 }
+
+/// An experiment whose steady state is a `noop` placeholder and whose
+/// method runs the agentic smoke and a trajectory pack.
+fn placeholder_and_agentic() -> String {
+    let ready = native_step(
+        "agent-ready",
+        "probe",
+        "tumult-hold",
+        "noop",
+        "        text: agentic-ready\n",
+    );
+    let smoke = native_step("agentic-smoke", "action", "tumult-agentic", "smoke", "");
+    let loop_found = native_step(
+        "observe-reflection-loop-detected",
+        "probe",
+        "tumult-agentic",
+        "trajectory",
+        "        pack: reflection-loop\n",
+    );
+    format!(
+        "title: The agent recovers from malformed output
+description: A placeholder and the native agentic plugin
+
+steady_state_hypothesis:
+  title: The agent is ready
+  probes[1]:
+{}      tolerance:
+        type: regex
+        pattern: \"agentic-ready\"
+method[2]:
+{smoke}{loop_found}    tolerance:
+      type: regex
+      pattern: \"actual: trajectory_contract_failed:loop_detected\"
+rollbacks[0]:
+",
+        indented(&ready)
+    )
+}
+
+#[test]
+fn a_noop_placeholder_and_the_agentic_plugin_run_through_the_cli() {
+    let lab = Lab::without_admin("ok");
+
+    let output = lab
+        .run_command(&placeholder_and_agentic())
+        .output()
+        .expect("run tumult");
+
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stderr}");
+    let journal = lab.journal(&output);
+    let ready = &journal.steady_state_before.as_ref().unwrap().probe_results[0];
+    assert_eq!(ready.output.as_deref(), Some("agentic-ready"));
+    for step in &journal.method_results {
+        assert!(step.error.is_none(), "{}: {:?}", step.name, step.error);
+    }
+    let smoke = journal.method_results[0].output.as_deref().unwrap();
+    assert!(smoke.contains("result: pass"), "{smoke}");
+}
