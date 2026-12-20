@@ -1381,6 +1381,23 @@ fn a_policy_put_on_a_seat_runs_the_steps_of_that_seat() {
 
 // ── load scripts ───────────────────────────────────────────────
 
+#[test]
+fn the_folder_for_files_is_the_one_set_else_the_one_in_the_home_folder() {
+    let mut env = tumult_test_utils::EnvGuard::lock();
+    env.set("TUMULT_FILES_DIR", "/srv/files")
+        .set("HOME", "/home/someone");
+    assert_eq!(files_folder(), Some(PathBuf::from("/srv/files")));
+
+    env.set("TUMULT_FILES_DIR", "");
+    assert_eq!(
+        files_folder(),
+        Some(PathBuf::from("/home/someone/.tumult/files"))
+    );
+
+    env.remove("TUMULT_FILES_DIR").set("HOME", "");
+    assert_eq!(files_folder(), None);
+}
+
 /// A policy of `seat` whose `load_scripts` lists `folders`.
 fn listing_load_folders(seat: Seat, folders: &[&Path]) -> ToolPolicy {
     ToolPolicy {
