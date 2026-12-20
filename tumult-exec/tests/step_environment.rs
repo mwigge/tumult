@@ -259,3 +259,79 @@ fn a_rollback_gets_only_the_small_environment() {
         .unwrap_or_default();
     assert_eq!(names_in(&output), expected(&[]));
 }
+
+/// On a service a script step gets exactly these names: the small
+/// environment of Tumult, each setting of the operator the process has,
+/// each name of `step_env`, each argument as `TUMULT_<NAME>`, the folder of
+/// its run, the trace context of its step, and as its `PATH` the private
+/// folder of its programs alone.
+#[test]
+fn on_a_service_a_script_step_gets_exactly_the_names_of_each_part() {
+    use opentelemetry::trace::{TraceContextExt, Tracer, TracerProvider};
+
+    let mut env = service_environment();
+    env.set("TUMULT_K6_OUT", "experimental-prometheus-rw")
+        .set("STEP_3C_LISTED", "listed");
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("print-env-plugin");
+    std::fs::create_dir_all(folder.join("actions")).unwrap();
+    std::fs::write(
+        folder.join("plugin.toon"),
+        "name: print-env-plugin\nversion: 0.1.0\ndescription: prints its environment\n\
+         actions[1]:\n  - name: print\n    script: actions/print.sh\n    description: print\n    \
+         arguments[1]:\n      - name: zone\n        type: text\nprobes[0]:\n",
+    )
+    .unwrap();
+    std::fs::write(folder.join("actions/print.sh"), "/usr/bin/env\n").unwrap();
+    let file = tumult_core::tool_policy::PolicyFile {
+        allow_plugins: vec![policy::plugin_entry(&folder)],
+        step_env: vec!["STEP_3C_LISTED".into()],
+        ..Default::default()
+    };
+    let executor = tumult_exec::ProviderExecutor::new(policy::of_file(&file), HashMap::new());
+    let step = Activity {
+        name: "print-env".into(),
+        activity_type: ActivityType::Action,
+        provider: Provider::Script {
+            plugin: "print-env-plugin".into(),
+            function: "print".into(),
+            arguments: HashMap::from([("zone".into(), serde_json::json!("zone-a"))]),
+            timeout_s: Some(10.0),
+        },
+        ..Activity::default()
+    };
+    let tracer = opentelemetry_sdk::trace::SdkTracerProvider::builder().build();
+    let span = tracer.tracer("step-environment").start("step");
+    let _attached = opentelemetry::Context::current_with_span(span).attach();
+
+    let outcome = executor.execute(&step);
+
+    assert!(outcome.success, "{:?}", outcome.error);
+    let output = outcome.output.unwrap_or_default();
+    let names: BTreeSet<String> = names_in(&output)
+        .into_iter()
+        .filter(|name| !["PWD", "SHLVL", "_", "OLDPWD"].contains(&name.as_str()))
+        .collect();
+    assert_eq!(
+        names,
+        expected(&[
+            "STEP_3C_LISTED",
+            "TRACEPARENT",
+            "TRACESTATE",
+            "TUMULT_K6_OUT",
+            "TUMULT_RUN_DIR",
+            "TUMULT_ZONE",
+        ])
+    );
+    let path = output
+        .lines()
+        .find_map(|line| line.strip_prefix("PATH="))
+        .expect("a PATH");
+    assert!(!path.contains(':'), "PATH={path}");
+    assert!(
+        std::path::Path::new(path).starts_with(std::env::temp_dir())
+            && path.contains("tumult-run-plugins-"),
+        "PATH={path}"
+    );
+    assert!(!output.contains("value-of-the-service"));
+}
