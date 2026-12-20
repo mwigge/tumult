@@ -57,6 +57,7 @@ edit `/etc/hosts`.
 | `ping-latency` | The mean round trip in milliseconds. A host that does not answer fails the probe. | `target_host` (required), `ping_count` (3) |
 | `dns-resolve` | The address of the name, or `failed` | `target_host` (required) |
 | `dns-latency` | The lookup time in milliseconds. A lookup that gives no time, such as one with no reply, fails the probe. | `target_host` (required), `dns_server` (optional) |
+| `host-lookup` | The first address of the name, from the resolver of the system (`getent hosts`). A name that does not resolve fails the probe. | `target_host` (required) |
 
 The probes work on Linux and macOS.
 

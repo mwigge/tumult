@@ -34,6 +34,52 @@ temporary `.pgpass` file, not to the command line).
 | `connection-count` | probe | The number of connections | `pg_database` (optional: only that database) |
 | `replication-lag` | probe | Replica lag in seconds, 0 on a primary | |
 | `pool-utilization` | probe | JSON: `current_connections`, `max_connections`, `utilization_pct` | |
+| `ready` | probe | `accepting connections` when the server takes connections (`pg_isready`) | `pg_database` (`postgres`) |
+| `server-version` | probe | The text of `SELECT version();` | `pg_database` (`postgres`) |
+| `query-scalar` | probe | The answer to one named question | `question` (required), `pg_database` (`postgres`), `pg_table` |
+| `restart-if-down` | action | Restarts the container when the server does not answer | `container_id` (required), `pg_database` (`postgres`), `runtime` |
+
+`kill-connections` also takes `only_idle` (`false`): with `true` it ends
+only the idle connections.
+
+### A server in a container
+
+`kill-connections`, `ready`, `server-version`, `query-scalar` and
+`restart-if-down` take `container_id` (a container name) and `runtime`
+(`docker` or `podman`, default `docker`). With `container_id` the client
+runs inside that container, as `docker exec` does, and the step takes no
+`pg_host`, `pg_port` or `pg_password`. The tool policy of a service judges
+`container_id` and `pg_host` against its targets (see
+[targets a service may reach](index.md#targets-a-service-may-reach)).
+
+### Named questions
+
+`query-scalar` asks one question from a fixed list. A step can not give
+SQL.
+
+| `question` | The answer |
+|---|---|
+| `select-one` | `1` when a query runs |
+| `connection-count` | The number of connections to `pg_database` |
+| `in-recovery` | `t` on a standby, `f` on a primary |
+| `row-count` | The number of rows in `pg_table` (a name of letters, digits and `_`) |
+
+```toon
+- name: orders-table-is-there
+  activity_type: probe
+  provider:
+    type: script
+    plugin: tumult-db-postgres
+    function: query-scalar
+    arguments:
+      container_id: demo-postgres
+      pg_database: orders
+      question: row-count
+      pg_table: orders
+  tolerance:
+    type: regex
+    pattern: "^[0-9]+$"
+```
 
 ## PostgreSQL disaster recovery
 
@@ -311,6 +357,21 @@ Arguments of every function: `redis_host` (`localhost`), `redis_port`
 | `simulate-hang` | action | Makes Redis hang (`DEBUG SLEEP`) and returns at once | `duration` in seconds (5) |
 | `redis-ping` | probe | `PONG` when Redis answers | |
 | `redis-info` | probe | JSON: `connected_clients`, `used_memory_bytes`, `ops_per_sec` and more. A reply without these fields fails the probe. | |
+| `set-key` | action | Sets a key a test owns: its name starts with `tumult:` | `key` (required), `value` (required, up to 512 letters, digits, spaces and `_.:,=/+-`) |
+| `delete-key` | action | Deletes a key that starts with `tumult:` | `key` (required) |
+| `flush-db` | action | Deletes every key of one numbered database (`FLUSHDB`) | `redis_db` (1 to 255, required), `confirm` (`true`, required) |
+| `get-key` | probe | The value of a key | `key` (required) |
+| `key-exists` | probe | `1` when the key is there, else `0` | `key` (required) |
+| `dbsize` | probe | The number of keys in the database | |
+
+The new functions and `redis-ping` also take `redis_db` (the database
+number), `container_id` and `runtime`. With `container_id` the client runs
+inside that container and the step takes no `redis_host`, `redis_port` or
+`redis_auth`.
+
+`flush-db` never empties database 0, the one most apps use, and it needs
+`confirm: true`. A test keeps its keys in a database of its own. To empty
+every database, `flush-all` is there, and it says so in its name.
 
 `simulate-failover` is the old name of `simulate-hang`. It still runs, and
 it writes a warning to the step: Redis hangs, nothing fails over. Use

@@ -38,6 +38,16 @@ The network faults need Linux and root. To remove the latency, run
 | `consumer-lag` | The lag of a consumer group, summed over all partitions | `consumer_group` (required), `kafka_bootstrap` (`localhost:9092`) |
 | `under-replicated` | The number of under-replicated partitions, 0 when healthy | `kafka_bootstrap` |
 | `broker-count` | The number of brokers in the cluster | `kafka_bootstrap` |
+| `topic-exists` | `true` when the topic is there, else `false` | `topic` (required), `kafka_bootstrap` |
+| `wait-topic` | Waits until the topic is there, then prints `true`; fails after the deadline | `topic` (required), `deadline_s` (30, 1 to 600), `kafka_bootstrap` |
+
+| Action | What it does | Arguments |
+|---|---|---|
+| `create-topic` | Creates a topic for a test, if it is not there. Its name starts with `tumult` and `.`, `_` or `-`. | `topic` (required), `partitions` (1), `replication_factor` (1), `kafka_bootstrap` |
+
+`broker-count`, `topic-exists`, `wait-topic` and `create-topic` also take
+`container_id` and `runtime`. With `container_id` the tool runs inside
+that container, from `/opt/kafka/bin`, as `docker exec` does.
 
 A probe runs the tool from the system path of Tumult: `kafka-topics`, or
 `kafka-topics.sh` of an Apache Kafka install. Link the tools of

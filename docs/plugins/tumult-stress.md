@@ -37,9 +37,10 @@ ends.
 | `cpu-utilization` | CPU in use, 0 to 100 |
 | `memory-utilization` | Memory in use, 0 to 100 |
 | `io-utilization` | Time waiting for IO, 0 to 100 |
+| `spawn-latency` | Milliseconds to start and end one small program (`sh -c true`): it grows when the host is under load |
 
 The probes read `/proc` on Linux, and `top`, `vm_stat` and `iostat` on
-macOS.
+macOS. `spawn-latency` works on both.
 
 ## Example
 
