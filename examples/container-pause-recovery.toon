@@ -26,16 +26,20 @@ method[3]:
   - name: pause-container
     activity_type: action
     provider:
-      type: process
-      path: sh
-      arguments[2]: "-c", "docker pause docker-redis-1 && echo paused"
+      type: script
+      plugin: tumult-containers
+      function: pause-container
+      arguments:
+        container_id: docker-redis-1
       timeout_s: 10.0
   - name: unpause-container
     activity_type: action
     provider:
-      type: process
-      path: sh
-      arguments[2]: "-c", "docker unpause docker-redis-1 && echo unpaused"
+      type: script
+      plugin: tumult-containers
+      function: unpause-container
+      arguments:
+        container_id: docker-redis-1
       timeout_s: 10.0
   - name: verify-recovered
     activity_type: probe
