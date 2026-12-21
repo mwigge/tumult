@@ -13,6 +13,7 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 . "${SCRIPT_DIR}/../lib/totals.sh"
 . "${SCRIPT_DIR}/../lib/control.sh"
 . "${SCRIPT_DIR}/../lib/worker.sh"
+. "${SCRIPT_DIR}/../../lib/session.sh"
 . "${SCRIPT_DIR}/../lib/beat.sh"
 
 AREA="${TUMULT_AREA:?TUMULT_AREA is required}"

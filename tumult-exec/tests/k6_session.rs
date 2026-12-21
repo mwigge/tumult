@@ -247,6 +247,8 @@ fn k6_stop_signals_only_the_claimed_session_of_the_k6_of_its_run() {
     .expect("a stale k6.pid");
     std::fs::write(run.join(format!("sessions/{other_pid}")), "1\n").expect("a claim");
     let stale = bench::script_with(&executor, "tumult-loadtest", "k6-stop", &[]);
+    // sleep: a process signalled by mistake ends a moment later; no event
+    // says when.
     std::thread::sleep(Duration::from_millis(200));
     let other_ran = other.try_wait().expect("ask").is_none();
 
