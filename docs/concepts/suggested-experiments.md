@@ -226,5 +226,5 @@ node records none, so the reason says so.
 
 A test builds a node for each shipped example with one fault, asks the
 generator, and checks that one suggestion has the same function, aims at
-the same target and probes with the same plugin. Today 6 of 29 match.
+the same target and probes with the same plugin. Today 6 of 36 match.
 Each miss has a kept reason, and the score can not drop below its floor.

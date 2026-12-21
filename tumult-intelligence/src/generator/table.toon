@@ -123,7 +123,7 @@ ends[8]:
     by: itself
     after: "after its duration, 5 s by default"
     killed: "the server ends DEBUG SLEEP on its own timer"
-never[134]:
+never[159]:
   - plugin: tumult-agentic
     function: smoke
     reason: "it tests an agent with a pack a person picks"
@@ -526,3 +526,78 @@ never[134]:
   - plugin: tumult-windows
     function: process_kill
     reason: "the Star Map has no class for a Windows host"
+  - plugin: tumult-db-postgres
+    function: drop-database
+    reason: "it drops a database for good, the loss a recovery drill restores from; a person plans it"
+  - plugin: tumult-http
+    function: sample
+    reason: "it times a few requests and judges no health; check reads the health"
+  - plugin: tumult-rehearsal
+    function: write-file
+    reason: "it rehearses a fault in the folder of the run on the machine that runs Tumult, not on a node of the Star Map; a person picks it"
+  - plugin: tumult-rehearsal
+    function: copy-file
+    reason: "it rehearses a fault in the folder of the run on the machine that runs Tumult, not on a node of the Star Map; a person picks it"
+  - plugin: tumult-rehearsal
+    function: move-file
+    reason: "it rehearses a fault in the folder of the run on the machine that runs Tumult, not on a node of the Star Map; a person picks it"
+  - plugin: tumult-rehearsal
+    function: make-folder
+    reason: "it rehearses a fault in the folder of the run on the machine that runs Tumult, not on a node of the Star Map; a person picks it"
+  - plugin: tumult-rehearsal
+    function: remove
+    reason: "it rehearses a fault in the folder of the run on the machine that runs Tumult, not on a node of the Star Map; a person picks it"
+  - plugin: tumult-rehearsal
+    function: clear-files
+    reason: "it rehearses a fault in the folder of the run on the machine that runs Tumult, not on a node of the Star Map; a person picks it"
+  - plugin: tumult-rehearsal
+    function: set-line
+    reason: "it rehearses a fault in the folder of the run on the machine that runs Tumult, not on a node of the Star Map; a person picks it"
+  - plugin: tumult-rehearsal
+    function: fill
+    reason: "it rehearses a fault in the folder of the run on the machine that runs Tumult, not on a node of the Star Map; a person picks it"
+  - plugin: tumult-rehearsal
+    function: make-files
+    reason: "it rehearses a fault in the folder of the run on the machine that runs Tumult, not on a node of the Star Map; a person picks it"
+  - plugin: tumult-rehearsal
+    function: start-worker
+    reason: "it rehearses a fault in the folder of the run on the machine that runs Tumult, not on a node of the Star Map; a person picks it"
+  - plugin: tumult-rehearsal
+    function: stop-worker
+    reason: "it rehearses a fault in the folder of the run on the machine that runs Tumult, not on a node of the Star Map; a person picks it"
+  - plugin: tumult-rehearsal
+    function: kill-worker
+    reason: "it rehearses a fault in the folder of the run on the machine that runs Tumult, not on a node of the Star Map; a person picks it"
+  - plugin: tumult-rehearsal
+    function: freeze-worker
+    reason: "it rehearses a fault in the folder of the run on the machine that runs Tumult, not on a node of the Star Map; a person picks it"
+  - plugin: tumult-rehearsal
+    function: burn-cpu
+    reason: "it rehearses a fault in the folder of the run on the machine that runs Tumult, not on a node of the Star Map; a person picks it"
+  - plugin: tumult-rehearsal
+    function: write-markers
+    reason: "it rehearses a fault in the folder of the run on the machine that runs Tumult, not on a node of the Star Map; a person picks it"
+  - plugin: tumult-rehearsal
+    function: file-state
+    reason: "it rehearses a fault in the folder of the run on the machine that runs Tumult, not on a node of the Star Map; a person picks it"
+  - plugin: tumult-rehearsal
+    function: read-file
+    reason: "it rehearses a fault in the folder of the run on the machine that runs Tumult, not on a node of the Star Map; a person picks it"
+  - plugin: tumult-rehearsal
+    function: line-value
+    reason: "it rehearses a fault in the folder of the run on the machine that runs Tumult, not on a node of the Star Map; a person picks it"
+  - plugin: tumult-rehearsal
+    function: count-files
+    reason: "it rehearses a fault in the folder of the run on the machine that runs Tumult, not on a node of the Star Map; a person picks it"
+  - plugin: tumult-rehearsal
+    function: disk-used
+    reason: "it rehearses a fault in the folder of the run on the machine that runs Tumult, not on a node of the Star Map; a person picks it"
+  - plugin: tumult-rehearsal
+    function: worker-state
+    reason: "it rehearses a fault in the folder of the run on the machine that runs Tumult, not on a node of the Star Map; a person picks it"
+  - plugin: tumult-rehearsal
+    function: heartbeat-age
+    reason: "it rehearses a fault in the folder of the run on the machine that runs Tumult, not on a node of the Star Map; a person picks it"
+  - plugin: tumult-rehearsal
+    function: markers-lost
+    reason: "it rehearses a fault in the folder of the run on the machine that runs Tumult, not on a node of the Star Map; a person picks it"
