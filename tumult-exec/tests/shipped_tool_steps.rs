@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
 use tumult_core::engine::parse_experiment;
-use tumult_core::tool_policy::{PolicyFile, Seat, ToolPolicy, Verdict, HTTP_PLUGIN};
+use tumult_core::tool_policy::{PolicyFile, Rule, Seat, ToolPolicy, Verdict, HTTP_PLUGIN};
 use tumult_core::types::{Experiment, Provider};
 use tumult_exec::check::tool_argument_fault;
 use tumult_exec::policy::{judge, plugins_of};
@@ -783,4 +783,105 @@ fn the_labs_policy_finds_the_programs_of_a_lab_step_on_the_path_of_the_image() {
         *system,
         "{LAB_POLICY} step_path keeps the system folders after them"
     );
+}
+
+/// Why the judge refuses the native step `provider` for its names, or for
+/// a rule it judges first that would hide them: a name its function does
+/// not declare, a name twice, a name in another case, a placeholder in the
+/// function or a variable no step may set. `None` for any other verdict,
+/// such as an entry the operator must add.
+fn names_refused(provider: &Provider, seat: Seat) -> Option<String> {
+    let policy = ToolPolicy::without_file().on_seat(seat);
+    let plugins = plugins_of(&policy);
+    match judge(&policy, &plugins, provider) {
+        Verdict::Refused {
+            rule:
+                rule @ (Rule::ArgumentNotDeclared { .. }
+                | Rule::ArgumentNameTwice { .. }
+                | Rule::ArgumentNameCase { .. }
+                | Rule::NativeNameFilled
+                | Rule::ControlVariableSet
+                | Rule::StepVariableRefused),
+        } => Some(rule.to_string()),
+        _ => None,
+    }
+}
+
+/// Each step of a native tool Tumult builds in, such as `tumult-ssh` or
+/// `tumult-kubernetes`, of the shipped experiments, of each template filled
+/// with its defaults and of the docs, with where it is.
+fn native_steps() -> Vec<(String, Provider)> {
+    let registry = tumult_exec::native_registry();
+    let is_native = |provider: &Provider| matches!(provider, Provider::Native { plugin, .. } if registry.get(plugin).is_some());
+    let mut found = Vec::new();
+    for file in experiment_files(EXPERIMENT_DIRS) {
+        for (name, provider) in steps(&load(&file)) {
+            found.push((format!("{file} {name}"), provider));
+        }
+    }
+    for template in tumult_authoring::all_templates() {
+        let experiment = template
+            .instantiate(&HashMap::<String, String>::new())
+            .unwrap_or_else(|e| panic!("{}: {e}", template.name));
+        for (name, provider) in steps(&experiment) {
+            found.push((format!("template {} {name}", template.name), provider));
+        }
+    }
+    let mut pages = Vec::new();
+    markdown_files(&workspace_root().join("docs"), &mut pages);
+    pages.sort();
+    for page in pages {
+        let text = std::fs::read_to_string(&page).expect("a page");
+        for experiment in doc_experiments(&text) {
+            for (name, provider) in steps(&experiment) {
+                found.push((format!("{} {name}", page.display()), provider));
+            }
+        }
+    }
+    found.retain(|(_, provider)| is_native(provider));
+    found
+}
+
+#[test]
+fn every_shipped_native_step_names_only_what_its_function_declares_on_both_seats() {
+    let steps = native_steps();
+    let mut refused = Vec::new();
+    let mut plugins = BTreeSet::new();
+    for (place, provider) in &steps {
+        if let Provider::Native { plugin, .. } = provider {
+            plugins.insert(plugin.clone());
+        }
+        for seat in [Seat::Cli, Seat::Service] {
+            if let Some(why) = names_refused(provider, seat) {
+                refused.push(format!("{place} ({seat:?}): {why}"));
+            }
+        }
+    }
+    assert!(steps.len() > 150, "only {} native steps", steps.len());
+    for plugin in [
+        "tumult-cloud",
+        "tumult-ssh",
+        "tumult-kubernetes",
+        "tumult-net",
+        "tumult-windows",
+    ] {
+        assert!(plugins.contains(plugin), "no shipped step of {plugin}");
+    }
+    assert!(refused.is_empty(), "{}", refused.join("\n"));
+}
+
+#[test]
+fn the_walk_of_native_steps_finds_a_name_a_function_does_not_declare() {
+    let step = Provider::Native {
+        plugin: "tumult-kubernetes".into(),
+        function: "drain_node".into(),
+        arguments: HashMap::from([
+            ("name".to_string(), serde_json::json!("node-1")),
+            ("label_selector".to_string(), serde_json::json!("app=x")),
+        ]),
+    };
+    for seat in [Seat::Cli, Seat::Service] {
+        let why = names_refused(&step, seat).expect("refused for its names");
+        assert!(why.contains("label_selector"), "{why}");
+    }
 }
