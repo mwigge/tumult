@@ -267,7 +267,7 @@ pub async fn serve(opts: ServeOptions) -> std::io::Result<()> {
         Ok(policy) => tumult_exec::warn_of_unknown_functions(&policy),
         Err(error) => tracing::error!(
             name: "tool_policy.not_taken",
-            { error.message = %error, file.path = %error.path().display() },
+            { error.message = %error.for_the_log(), file.path = %error.path().display() },
             "the tool policy file was not taken; every run is refused until it is fixed"
         ),
     }
