@@ -41,6 +41,12 @@ we did about each.
   namespaces and cloud functions the operator lists, and a run reads only
   the variables and secret files the operator lists. See
   [Server values](docs/security/server-values.md).
+- On the daemon and the MCP server, a bundled function that drops data on
+  purpose or acts on the host of the service, such as a database drop or a
+  disk fill, runs only when the operator lists it under
+  [`service_functions`](docs/security/tool-policy-file.md#service_functions).
+- When a run ends, Tumult ends the processes its bundled scripts started
+  to outlive a step, on Linux.
 - Tumult checks the whole plan before the first step, rollbacks too, and
   each step again when it starts. A plugin runs from a private copy of the
   files that were checked.

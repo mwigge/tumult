@@ -495,6 +495,8 @@ section says what an AI pentester found in Krönika, and what we did.
 An experiment runs only the tools Tumult provides. Anything else, and on a
 daemon each host, target and value of the host a run may reach, is listed
 by an admin in one [tool policy file](docs/security/tool-policy-file.md).
+A daemon starts a function that drops data or loads its host only when
+its operator lists it.
 Read [what an experiment may run](docs/security/what-an-experiment-may-run.md),
 and [set up a daemon after the upgrade](docs/security/daemon-after-the-upgrade.md).
 
