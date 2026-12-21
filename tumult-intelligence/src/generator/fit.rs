@@ -699,6 +699,32 @@ never[1]:
     }
 
     #[test]
+    fn a_row_that_names_an_argument_the_native_function_lacks_is_refused() {
+        let text = "native[1]:
+  - plugin: tumult-kubernetes
+    function: scale_deployment
+    fits[1]: k8s-workload
+    arguments[2]:
+      - name: name
+        from: name
+      - name: bogus
+        from: name
+healthy[0]:
+never[0]:
+";
+
+        let refused = FitTable::of_text(text, &[], tumult_exec::native_registry()).unwrap_err();
+
+        assert_eq!(
+            refused,
+            TableError::UnknownArgument {
+                function: "tumult-kubernetes::scale_deployment".into(),
+                argument: "bogus".into(),
+            }
+        );
+    }
+
+    #[test]
     fn every_class_reads_back_from_its_name() {
         for class in TargetClass::ALL {
             assert_eq!(TargetClass::parse(class.as_str()), Some(class));

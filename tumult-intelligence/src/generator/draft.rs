@@ -13,7 +13,7 @@ use tumult_core::types::{
 use tumult_plugin::discovery::DiscoveryReport;
 use tumult_plugin::manifest::ArgumentType;
 
-use super::fit::{ArgumentSource, FitEntry, FitTable, Property, TargetClass};
+use super::fit::{ArgumentSource, FitEntry, FitTable, FunctionKind, Property, TargetClass};
 use super::target::Target;
 
 /// The seconds a fault step may take before the run stops it. Each fault
@@ -309,10 +309,16 @@ fn rollback_for(
         .filter(|s| declared.iter().any(|d| d.name == s.name))
         .cloned()
         .collect();
+    // The undo is no entry of the table: its values go to the provider as
+    // text, as a script reads them.
     let undo_entry = FitEntry {
+        plugin: entry.plugin.clone(),
         function: undo.to_string(),
+        kind: FunctionKind::Action,
+        fits: entry.fits.clone(),
         arguments: Vec::new(),
-        ..entry.clone()
+        healthy: None,
+        native: entry.native,
     };
     let step = Step {
         function: undo_entry.id(),
@@ -379,7 +385,6 @@ pub(crate) fn draft(
     fault.pause_after_s = Some(SETTLE_S);
     let rollback = rollback_for(entry, &fault_arguments, plugins);
     let experiment = Experiment {
-        version: "v1".to_string(),
         title: format!("{} on {}", entry.function, target.label),
         description: Some(proves.to_string()),
         tags: vec![
@@ -499,7 +504,7 @@ mod tests {
         FitEntry {
             plugin: "lab".into(),
             function: "fault".into(),
-            kind: super::super::fit::FunctionKind::Action,
+            kind: FunctionKind::Action,
             fits: BTreeSet::from([fits]),
             arguments,
             healthy: None,
