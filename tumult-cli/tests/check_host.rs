@@ -54,3 +54,15 @@ fn check_host_asks_for_one_host_when_given_a_pattern() {
     let said = fatal_error(&output.stderr);
     assert!(said.contains("is a pattern: name one host"), "{said}");
 }
+
+#[test]
+fn check_host_fails_when_no_policy_file_lists_the_host() {
+    let lab = Lab::with_state("ok");
+    assert!(!lab.path(".tumult/tools.toon").exists());
+
+    let output = lab.tumult(&["tools", "check-host", "shop:5000"]);
+
+    assert!(!output.status.success(), "no file lists the host");
+    let said = fatal_error(&output.stderr);
+    assert!(said.contains("tumult tools allow-host shop:5000"), "{said}");
+}
