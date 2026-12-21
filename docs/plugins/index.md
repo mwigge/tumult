@@ -373,10 +373,11 @@ Tumult itself.
 |---|---|
 | `bind9-dnsutils` | `dig`, `nslookup` |
 | `bind9-host` | `host` |
-| `coreutils` | `cat`, `cut`, `date`, `dd`, `df`, `dirname`, `head`, `mkdir`, `mktemp`, `mv`, `rm`, `rmdir`, `sha256sum`, `sleep`, `tail`, `timeout`, `touch`, `tr`, `uname`, `wc` |
+| `coreutils` | `cat`, `cp`, `cut`, `date`, `dd`, `df`, `dirname`, `du`, `head`, `mkdir`, `mktemp`, `mv`, `rm`, `rmdir`, `sha256sum`, `sleep`, `tail`, `timeout`, `touch`, `tr`, `uname`, `wc` |
 | `dash` | `sh` |
 | `default-mysql-client` | `mysql` |
 | `docker.io` | `docker` |
+| `findutils` | `find` |
 | `grep` | `grep` |
 | `iproute2` | `ip`, `tc` |
 | `iptables` | `iptables` |
@@ -390,7 +391,7 @@ Tumult itself.
 | `sed` | `sed` |
 | `stress-ng` | `stress-ng` |
 | `tumult` | `tumult-net-proxyd` |
-| `util-linux` | `setsid` |
+| `util-linux` | `flock`, `setsid` |
 
 The image does not hold these programs:
 
@@ -413,6 +414,22 @@ The image does not hold these programs:
 
 The image has no compiler and no package lists. It runs as a user that
 is not root, so a step can not install a program there.
+
+### Which image runs which tools
+
+Each image that holds Tumult runs the native tools. The table says which
+plugins the stack of each image runs. The image holds the programs of
+those plugins, but for the rows of the tables above, and the rows below.
+
+| Image | Plugins it runs | Programs it does not hold |
+|---|---|---|
+| `tumult`, `tumult-mcp` | All | The table above |
+| `tumultd` (Krönika) | `tumult-rehearsal` | `k6`, `oha` |
+| Labs | `tumult-db-postgres` | `docker`, `k6`, `kill` |
+
+The labs hold no Docker socket, and no lesson stops, starts or restarts a
+database container. No lesson runs k6 or a proxy step of `tumult-net`,
+which stop a process with `kill`.
 
 ## Next
 

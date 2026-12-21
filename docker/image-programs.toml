@@ -1,11 +1,21 @@
-# The programs that the bundled tools start, and the Debian package of the
-# tumult image (docker/Dockerfile.tumult) that holds each. The image of
-# tumult-mcp is built on it. scripts/test-container-images.py checks this
-# table against the manifests of the bundled plugins, the native tools and
-# the Dockerfile, and docs/plugins/index.md shows it.
+# The programs that the bundled tools start, the Debian package that holds
+# each, and the images that run the tools: which plugins each runs.
+# scripts/test-container-images.py checks this table against the manifests
+# of the bundled plugins, the native tools, the experiments of each stack
+# and the Dockerfiles, and docs/plugins/index.md shows it.
 
-# The packages that debian:bookworm-slim has already.
-base = ["coreutils", "dash", "grep", "libc-bin", "mawk", "sed", "util-linux"]
+# The packages that each base has already: debian:bookworm-slim, and the
+# Debian 13 slim base of python:3.13-slim.
+base = [
+    "coreutils",
+    "dash",
+    "findutils",
+    "grep",
+    "libc-bin",
+    "mawk",
+    "sed",
+    "util-linux",
+]
 
 # The programs that the native tools start. They have no manifest: the Rust
 # code names each one.
@@ -16,6 +26,7 @@ native = ["df", "k6", "kill", "oha", "sh", "tumult-net-proxyd"]
 [packages]
 awk = "mawk"
 cat = "coreutils"
+cp = "coreutils"
 cut = "coreutils"
 date = "coreutils"
 dd = "coreutils"
@@ -23,6 +34,9 @@ df = "coreutils"
 dig = "bind9-dnsutils"
 dirname = "coreutils"
 docker = "docker.io"
+du = "coreutils"
+find = "findutils"
+flock = "util-linux"
 getent = "libc-bin"
 grep = "grep"
 head = "coreutils"
@@ -80,3 +94,32 @@ podman = "The image has docker, the other program of each such step."
 pumba = "Not in Debian. The Pumba steps run Pumba in a container with docker."
 python3 = "Optional. Without it the k6 summary step counts the lines of the output."
 vm_stat = "Optional. macOS only."
+
+# The images that run the tools. `plugins` names the plugins the stack of
+# an image runs, or "all". `experiments` names the folders of the
+# experiments of that stack. Each image also runs the native tools. A row
+# under `outside` of an image names a program that only this image does not
+# hold, and why.
+
+# The CLI image, and the image of tumult-mcp built on it: a user may run
+# any tool there.
+[images.tumult]
+dockerfile = "docker/Dockerfile.tumult"
+plugins = "all"
+
+# The image of the Krönika daemon. Its seed runs the experiments of
+# demo/kronika.
+[images.tumultd]
+dockerfile = "docker/Dockerfile.tumultd"
+plugins = ["tumult-rehearsal"]
+experiments = ["demo/kronika"]
+
+# The labs image. Its lessons run the Postgres plugin and native tools.
+[images.labs]
+dockerfile = "labs/engine/Dockerfile"
+plugins = ["tumult-db-postgres"]
+experiments = ["chaos-lab", "perf-lab", "dr-lab", "resilience-lab"]
+
+[images.labs.outside]
+docker = "The labs hold no Docker socket. No lesson stops, starts or restarts a database container."
+kill = "No lesson runs k6 or a proxy step of tumult-net, the native tools that stop a process with it."

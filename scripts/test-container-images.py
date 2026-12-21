@@ -24,6 +24,8 @@ TABLE = ROOT / "docker/image-programs.toml"
 CLI_IMAGE = ROOT / "docker/Dockerfile.tumult"
 MCP_IMAGE = ROOT / "docker/Dockerfile.tumult-mcp"
 DAEMON_IMAGE = ROOT / "docker/Dockerfile.tumultd"
+LABS_IMAGE = ROOT / "labs/engine/Dockerfile"
+SYSTEM_POLICY = "/etc/tumult/tools.toon"
 DEMO = ROOT / "docker/docker-compose.demo.yml"
 KRONIKA = ROOT / "docker/docker-compose.kronika.yml"
 LABS = ROOT / "docker/docker-compose.labs.yml"
@@ -171,6 +173,66 @@ def users(path):
     return re.findall(r"^USER (\S+)$", path.read_text(), re.M)
 
 
+def dockerfiles():
+    """Every Dockerfile of an image of Tumult: those of docker/ and the
+    labs image."""
+    return [*sorted((ROOT / "docker").glob("Dockerfile*")), LABS_IMAGE]
+
+
+def held(lines):
+    """The packages and programs that the lines of a runtime stage give:
+    each package that apt installs, by name or from a .deb file, each
+    program a COPY writes to /usr/local/bin, and each program the build
+    runs with --version."""
+    there = set()
+    for name in installed(lines):
+        there.add(Path(name).name.split("_", 1)[0])
+    for line in lines:
+        there.update(
+            re.findall(r"^COPY --from=\S+ \S*/([\w.-]+) /usr/local/bin/", line)
+        )
+        there.update(re.findall(r"\b([\w.-]+) --version\b", line))
+    return there
+
+
+def experiments(folders):
+    """The text of each experiment in these folders, tests left out."""
+    for folder in folders:
+        for path in sorted((ROOT / folder).rglob("*.toon")):
+            if "tests" not in path.parts:
+                yield path.read_text()
+
+
+def functions_of(folders):
+    """The plugin and function of each script step of the experiments in
+    these folders, for the bundled plugins only."""
+    bundled = {path.parent.name for path in (ROOT / "plugins").glob("*/plugin.toon")}
+    found = set()
+    for text in experiments(folders):
+        found.update(re.findall(r"^\s+plugin: (\S+)\n\s+function: (\S+)$", text, re.M))
+    return {(plugin, function) for plugin, function in found if plugin in bundled}
+
+
+def plugins_of(folders):
+    """The bundled script plugins that the experiments in these folders
+    name."""
+    return {plugin for plugin, _ in functions_of(folders)}
+
+
+def manifest_functions():
+    """The entries of the `programs` list of each function of each bundled
+    manifest, by plugin and function."""
+    found = {}
+    for manifest in sorted((ROOT / "plugins").glob("*/plugin.toon")):
+        for function, listed in re.findall(
+            r"^  - name: (\S+)\n(?:    .*\n)*?    programs\[\d+\]: (.+)$",
+            manifest.read_text(),
+            re.M,
+        ):
+            found[(manifest.parent.name, function)] = next(csv.reader([listed]))
+    return found
+
+
 class ProgramTableTests(unittest.TestCase):
     """Every program that a bundled tool starts has a row in the table, and
     the tumult image installs the package of each row."""
@@ -196,6 +258,71 @@ class ProgramTableTests(unittest.TestCase):
                 continue
             with self.subTest(plugin=plugin, entry=entry):
                 self.assertTrue(all(name in rows["outside"] for name in names))
+
+    def test_each_image_that_runs_tools_has_a_row(self):
+        # Each image that runs the tools holds the proxy daemon of
+        # tumult-net. tumult-mcp is built on the tumult image.
+        runs_tools = {
+            path.relative_to(ROOT).as_posix()
+            for path in dockerfiles()
+            if re.search(
+                r"(?m)^COPY --from=\S+ \S*/tumult-net-proxyd ", path.read_text()
+            )
+        }
+        listed = {setup["dockerfile"] for setup in table()["images"].values()}
+        self.assertEqual(sorted(listed), sorted(runs_tools))
+
+    def test_each_image_holds_the_programs_of_the_plugins_it_runs(self):
+        rows = table()
+        for image, setup in sorted(rows["images"].items()):
+            _, lines = runtime(ROOT / setup["dockerfile"])
+            there = held(lines) | set(rows["base"])
+            outside = {**rows["outside"], **setup.get("outside", {})}
+            runs = setup["plugins"]
+            needed = [
+                entry
+                for plugin, entry in manifest_entries()
+                if runs == "all" or plugin in runs
+            ]
+            for entry in [*needed, *rows["native"]]:
+                names, optional = alternatives(entry)
+                if optional or any(
+                    name in there or rows["packages"].get(name) in there
+                    for name in names
+                ):
+                    continue
+                with self.subTest(image=image, entry=entry):
+                    self.assertEqual([n for n in names if n not in outside], [])
+
+    def test_each_stack_runs_the_plugins_its_image_lists(self):
+        for image, setup in sorted(table()["images"].items()):
+            if setup["plugins"] == "all":
+                continue
+            with self.subTest(image=image):
+                found = plugins_of(setup["experiments"])
+                self.assertEqual(sorted(found), sorted(setup["plugins"]))
+
+    def test_each_function_a_stack_runs_finds_its_programs_in_its_image(self):
+        # A program that an image does not hold is no gap while no
+        # experiment of its stack runs a function that needs it.
+        rows = table()
+        programs = manifest_functions()
+        for image, setup in sorted(rows["images"].items()):
+            if setup["plugins"] == "all":
+                continue
+            _, lines = runtime(ROOT / setup["dockerfile"])
+            there = held(lines) | set(rows["base"])
+            for plugin, function in sorted(functions_of(setup["experiments"])):
+                for entry in programs.get((plugin, function), []):
+                    names, optional = alternatives(entry)
+                    with self.subTest(image=image, function=function, entry=entry):
+                        self.assertTrue(
+                            optional
+                            or any(
+                                name in there or rows["packages"].get(name) in there
+                                for name in names
+                            )
+                        )
 
     def test_the_tumult_image_installs_the_package_of_each_row(self):
         rows = table()
@@ -240,6 +367,24 @@ class ProgramTableTests(unittest.TestCase):
                 row = f"| `{program}` | {why} |"
                 self.assertTrue(row in page, row)
 
+    def test_the_plugins_page_says_which_image_runs_which_plugins(self):
+        page = PLUGINS_PAGE.read_text()
+        part = page.split("\n### Which image runs which tools\n", 1)[1]
+        lines = [line for line in part.splitlines() if line.startswith("| ")]
+        for image, setup in sorted(table()["images"].items()):
+            plugins = setup["plugins"]
+            runs = "All" if plugins == "all" else ", ".join(f"`{p}`" for p in plugins)
+            row = [
+                line
+                for line in lines
+                if line.split("|")[1].split()[0].strip("`,").lower() == image
+            ]
+            with self.subTest(image=image):
+                self.assertEqual(len(row), 1, image)
+                self.assertEqual(row[0].split("|")[2].strip(), runs)
+                for program in setup.get("outside", {}):
+                    self.assertIn(f"`{program}`", row[0].split("|")[3])
+
 
 class ImageUserTests(unittest.TestCase):
     """The images run as a fixed user that is not root, and the policy files
@@ -269,15 +414,31 @@ class ImageUserTests(unittest.TestCase):
         # context follows the umask of the checkout, and the policy reader
         # refuses a file that the group may write, so the COPY sets it.
         copied = 0
-        for image in sorted((ROOT / "docker").glob("Dockerfile*")):
+        for image in dockerfiles():
             for line in image.read_text().splitlines():
                 if not (line.startswith("COPY ") and "policies/" in line):
                     continue
                 copied += 1
-                with self.subTest(image=image.name, line=line):
+                with self.subTest(image=image.relative_to(ROOT).as_posix(), line=line):
                     self.assertIn(" --chmod=0644 ", line)
                     self.assertNotIn("--chown", line)
-        self.assertGreaterEqual(copied, 1)
+        self.assertGreaterEqual(copied, 3)
+
+    def test_no_image_has_the_system_policy_beside_a_named_one(self):
+        # Tumult does not start when the system policy file is there and
+        # TUMULT_TOOL_POLICY names another. Only the labs image has the
+        # system file, and its stack names none.
+        system = [
+            image.relative_to(ROOT).as_posix()
+            for image in dockerfiles()
+            for line in image.read_text().splitlines()
+            if line.startswith("COPY ") and line.endswith(f" {SYSTEM_POLICY}")
+        ]
+        self.assertEqual(system, ["labs/engine/Dockerfile"])
+        self.assertNotIn("TUMULT_TOOL_POLICY", service(LABS, "labs"))
+        for path in sorted((ROOT / "docker").glob("docker-compose*.yml")):
+            with self.subTest(file=path.name):
+                self.assertNotIn(SYSTEM_POLICY, path.read_text())
 
 
 class ImagePageTests(unittest.TestCase):
