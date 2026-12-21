@@ -524,7 +524,6 @@ async fn scoped_admin_cannot_escape_through_global_operations() {
     }
     for path in [
         "/api/users",
-        "/api/tokens",
         "/api/webhooks",
         "/api/lake/export",
         "/api/import/journal",
@@ -534,6 +533,14 @@ async fn scoped_admin_cannot_escape_through_global_operations() {
             403,
             "{path}"
         );
+    }
+    // A user with environments makes only a token for MCP of their own.
+    for body in [
+        json!({"name": "wider"}),
+        json!({"name": "wider", "kind": "mcp", "user_id": "u-other"}),
+    ] {
+        let (status, said) = post_auth(&srv.base, "/api/tokens", &token, body).await;
+        assert_eq!(status, 403, "{said}");
     }
 }
 
