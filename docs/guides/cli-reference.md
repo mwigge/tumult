@@ -1362,7 +1362,7 @@ command asks the daemon (`GET /api/topology/suggest`) instead.
 | `RUST_LOG`, `TUMULT_LOG_FORMAT` | Log level and format; see [Logging](logging.md) |
 | `TUMULT_MCP_TOKEN`, `TUMULT_MCP_AUTH_CONFIG` | Shared tokens of the MCP server; `--token` and `--auth-config` set them. Over HTTP they only read in this release; see [Tokens for agents](mcp-guide.md#tokens-for-agents) |
 | `TUMULT_DAEMON_URL` for `mcp serve` | Over HTTP the server asks this daemon who each token for MCP names, and every request needs a token. A daemon not over HTTPS must be on loopback, unless `TUMULT_DAEMON_INSECURE=1` |
-| `TUMULT_MCP_RATE_LIMIT_RPS`, `TUMULT_MCP_RATE_LIMIT_BURST`, `TUMULT_MCP_CALLS_AT_ONCE`, `TUMULT_MCP_LOOKUPS_AT_ONCE` | Limits of each caller of the MCP server, and of the questions to the daemon; see [Refusals and limits](mcp-guide.md#refusals-and-limits) |
+| `TUMULT_MCP_RATE_LIMIT_RPS`, `TUMULT_MCP_RATE_LIMIT_BURST`, `TUMULT_MCP_CALLS_AT_ONCE`, `TUMULT_MCP_LOOKUPS_AT_ONCE`, `TUMULT_MCP_BAD_TOKENS_PER_SOURCE` | Limits of each caller of the MCP server, and of the questions to the daemon; see [Refusals and limits](mcp-guide.md#refusals-and-limits) |
 | `TUMULT_MCP_WORKSPACE` | Folder the tools of the MCP server read and write files in. Default the folder the server starts in; see [The workspace](mcp-guide.md#the-workspace) |
 | `TUMULT_MCP_HTTP_ALLOW` | Options of a run that a caller over HTTP may use: `never`, `no_ingest`, separated by commas. Default none; see [Options that are off over HTTP](mcp-guide.md#options-that-are-off-over-http) |
 | `TUMULT_MCP_ALLOWED_HOSTS` | More host names the MCP server answers to over HTTP, separated by commas; see [Host names](mcp-guide.md#host-names) |

@@ -276,8 +276,9 @@ It opens no route of the API but the two MCP needs, and a token for the API
 does not open MCP.
 
 Each user makes their own, signed in with a session or a token for the API.
-It expires in 30 days, or at `expires_at_ns`, at most 90 days ahead. An
-admin may make one for any user. The form on the Users page makes tokens for
+It expires in 30 days, or at `expires_at_ns`, at most 90 days ahead. Its
+name has 1 to 128 characters. A user holds at most 20 live tokens for MCP;
+the 21st gets a 409. An admin may make one for any user, within the same 20. The form on the Users page makes tokens for
 the API only, for now.
 
 ```bash
@@ -292,8 +293,11 @@ The answer holds the token once. Set it in the client as a header:
 { "headers": { "Authorization": "Bearer kro_..." } }
 ```
 
-An admin revokes it with `POST /api/tokens/{id}/revoke`. A disabled user,
-an expired or revoked token, or a token for the API gets a 401.
+You can end your own token. `GET /api/tokens/mine` lists your tokens, without
+their secret, and `POST /api/tokens/{id}/revoke` ends one of your tokens for
+MCP. Both need a session or a token for the API. An admin revokes any token.
+A disabled user, an expired or revoked token, or a token for the API gets a
+401.
 
 A token for MCP may also start a run on the daemon itself, with
 `POST /api/runs`, within the role and environments of its user. Its user is
@@ -336,7 +340,9 @@ and the role of that token counts.
 One table gives each tool and each resource request its least role. A tool
 that reaches every environment is refused to a user with environments, as the
 API refuses its global routes to them. A tool or request with no row is
-refused to everyone.
+refused to everyone. The SDK answers a few requests itself, with no data of
+the workspace: `ping`, `initialize`, the `notifications/*`, and a "method not
+found" for what the server does not offer.
 
 | Least role | Tools |
 |---|---|
@@ -346,7 +352,7 @@ refused to everyone.
 | operator, every environment | `run_experiment`, `report`, `gameday_create`, `gameday_run`, `recommend`, `autopilot_run`, `autopilot_export`, `autopilot_notify`, `manual_create_draft` |
 | approver | `autopilot_respond`, as `POST /api/runs/{id}/approve` |
 | admin | `topology_import`, as `POST /api/topology` |
-| viewer, every environment | `resources/list` and `resources/read`: the journals and experiments of the workspace, as `read_journal` |
+| viewer, every environment | `resources/list`, `resources/read` and `resources/templates/list` (an empty list): the journals and experiments of the workspace, as `read_journal` |
 
 Each name starts with `tumult_`. `tumult_whoami` says who you are: your user,
 role and environments.
@@ -357,8 +363,8 @@ role and environments.
 |---|---|
 | 401 with `WWW-Authenticate: Bearer realm="tumult-mcp"` | No token. |
 | 401 with `error="invalid_token"` | A token that names no one. The answer is the same for an unknown, expired, revoked or wrong kind of token. |
-| 429 with `Retry-After` | The caller is over its rate, or has too many requests open, or too many tokens wait for the daemon. |
-| 503 with `Retry-After` | The daemon could not check the token. |
+| 429 with `Retry-After` | The caller is over its rate, or has too many requests open, or its address sent too many tokens that name no one. |
+| 503 with `Retry-After` | The daemon could not check the token, or the token waited 2 seconds for a place in the questions to the daemon. |
 
 Each caller has its own limits: a user, or all who share one token.
 `TUMULT_MCP_RATE_LIMIT_RPS` (default 20 a second, `0` turns it off) and
@@ -366,11 +372,27 @@ Each caller has its own limits: a user, or all who share one token.
 `TUMULT_MCP_CALLS_AT_ONCE` (default 4, `0` for no bound) sets how many
 requests one caller may have open.
 
-Before the server knows a token, it asks the daemon. At most
-`TUMULT_MCP_LOOKUPS_AT_ONCE` (default 8) such questions run at once. The
-server keeps the hash of a token that names no one for 30 seconds, so the same
-wrong token costs no new question. It keeps no good token: a revoked token
-stops at once.
+Before the server knows a token, it asks the daemon. These limits keep the
+questions small:
+
+| Limit | Default | Setting |
+|---|---|---|
+| Questions open from one address | 2 | |
+| Tokens that name no one from one address in 30 seconds | 20 | `TUMULT_MCP_BAD_TOKENS_PER_SOURCE` |
+| Questions open in all | 32 | `TUMULT_MCP_LOOKUPS_AT_ONCE` |
+| Wait for a place in the questions | 2 seconds, then 503 | |
+
+The address is the peer address of the connection, never a header. Over its
+limits an address gets 429 for each token the server does not already know,
+with no question to the daemon. The server keeps up to 4096 addresses, in
+memory only. Behind a reverse proxy every caller has the address of the
+proxy, so this limit then protects less: put the rate limit of the proxy in
+front.
+
+The server keeps the hash of a token that names no one for 30 seconds, so the
+same wrong token costs no new question. A token the daemon did not accept
+stays refused for up to 30 seconds, also when it becomes good in that time.
+The server keeps no good token: a revoked token stops at once.
 
 The server asks the daemon without a proxy and follows no redirect. A daemon
 that is not over HTTPS is refused at the start, unless it is on loopback or
@@ -391,13 +413,15 @@ digest of the arguments, never the arguments or the token:
 
 The outcome is `done`, `failed`, `refused`, `limited` or `invalid`. The
 client name is what the client says of itself, cut to 64 characters, with no
-control or format character. `mcp.through_agent` is true for the user of a
+control or format character and no parenthesis. `mcp.through_agent` is true for the user of a
 token for MCP only; `mcp.caller` says `user`, `shared token`, `terminal` or
 `open`.
 
 A request the gate refuses (401, 429 or 503) writes the line
 `mcp.http.refused` instead, with no token, at most once a second. The next
-line counts the refusals it left out in `suppressed`.
+line counts the refusals it left out in `suppressed`. The lines
+`mcp.http.daemon_unreachable` and `mcp.http.host_refused` are bounded the same
+way; the second shows at most 64 characters of the Host.
 
 ### Options that are off over HTTP
 
