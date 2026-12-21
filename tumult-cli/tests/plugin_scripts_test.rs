@@ -4513,7 +4513,12 @@ fn what_programs_got(
             }
         }
     }
-    let mut child = Command::new("sh")
+    // The run ends when the script and every program it started, in the
+    // background too, have closed its output: reading both pipes to their
+    // end waits on that. `timeout` ends the whole process group of a run
+    // that hangs.
+    let run = Command::new(tool_of_the_machine("timeout"))
+        .args(["10", "sh"])
         .arg(plugin_path(&format!("{plugin}/{}", script.display())))
         .current_dir(dir.path())
         .env_clear()
@@ -4523,22 +4528,11 @@ fn what_programs_got(
         .env("TUMULT_RUN_DIR", dir.path())
         .envs(env.iter().map(|(k, v)| (k.as_str(), v.as_str())))
         .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::fs::File::create(dir.path().join("err")).expect("err"))
-        .spawn()
+        .output()
         .expect("run sh");
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-    while child.try_wait().expect("wait").is_none() {
-        if std::time::Instant::now() > deadline {
-            let _ = child.kill();
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(20));
-    }
-    let _ = child.wait();
     (
         std::fs::read_to_string(&got).unwrap_or_default(),
-        std::fs::read_to_string(dir.path().join("err")).unwrap_or_default(),
+        String::from_utf8_lossy(&run.stderr).into_owned(),
     )
 }
 
