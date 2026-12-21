@@ -251,7 +251,12 @@ fn allow_function_writes_no_entry_for_a_plugin_that_takes_a_name_of_tumult() {
         .plugin_names()
         .into_iter()
         .map(ToString::to_string)
-        .chain(bundled.plugins.iter().map(|found| found.manifest.name.clone()))
+        .chain(
+            bundled
+                .plugins
+                .iter()
+                .map(|found| found.manifest.name.clone()),
+        )
         .collect();
     for name in &names {
         let plugin = lab.path(&format!("admin-plugins/own-{name}"));

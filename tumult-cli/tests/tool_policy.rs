@@ -1014,15 +1014,25 @@ fn the_system_file_named_with_policy_works_while_a_file_in_the_home_is_beside_it
             .expect("run tumult")
     };
 
-    let added = tumult(&["tools", "allow-host", "orders:8080", "--policy", system_text]);
-    let checked = tumult(&["tools", "check-host", "orders:8080", "--policy", system_text]);
+    let added = tumult(&[
+        "tools",
+        "allow-host",
+        "orders:8080",
+        "--policy",
+        system_text,
+    ]);
+    let checked = tumult(&[
+        "tools",
+        "check-host",
+        "orders:8080",
+        "--policy",
+        system_text,
+    ]);
 
     assert!(added.status.success(), "{}", fatal_error(&added.stderr));
     assert!(checked.status.success(), "{}", fatal_error(&checked.stderr));
-    assert!(
-        std::fs::read_to_string(&system)
-            .unwrap()
-            .contains("orders:8080")
-    );
+    assert!(std::fs::read_to_string(&system)
+        .unwrap()
+        .contains("orders:8080"));
     assert_eq!(std::fs::read_to_string(&own).unwrap(), "");
 }

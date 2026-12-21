@@ -177,8 +177,7 @@ fn on_a_service_a_missing_program_names_no_folder_of_the_host() {
     let bench = bench(&["cat", "not-in-the-listed-folders"]);
     let listed = bench.temp.path().join("listed");
     std::fs::create_dir_all(&listed).unwrap();
-    std::fs::set_permissions(&listed, std::os::unix::fs::PermissionsExt::from_mode(0o755))
-        .unwrap();
+    std::fs::set_permissions(&listed, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
     let folder = bench.temp.path().join("tool-user");
     let policy = policy::of_file(&tumult_core::tool_policy::PolicyFile {
         allow_plugins: vec![policy::plugin_entry(&folder)],

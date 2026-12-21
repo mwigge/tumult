@@ -35,9 +35,8 @@ pub use cloud::{CloudEntry, CLOUD_DESTROYS, CLOUD_FUNCTIONS, CLOUD_PLUGIN, CLOUD
 pub use file::TEST_SYSTEM_POLICY_VARIABLE;
 pub use file::{
     guard_place, is_a_function_name, is_a_variable_name, is_the_system_file, read_policy_bytes,
-    system_policy,
-    AllowedPlugin, AllowedRemote, AllowedStep, PolicyError, PolicyFile, Reader, POLICY_FILE_NAME,
-    POLICY_VARIABLE, SYSTEM_POLICY,
+    system_policy, AllowedPlugin, AllowedRemote, AllowedStep, PolicyError, PolicyFile, Reader,
+    POLICY_FILE_NAME, POLICY_VARIABLE, SYSTEM_POLICY,
 };
 pub use folder::{load_folder_refusal, refuse_system_folder, SYSTEM_FOLDERS};
 pub use http::{

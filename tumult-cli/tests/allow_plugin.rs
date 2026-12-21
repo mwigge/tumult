@@ -279,7 +279,11 @@ fn allow_plugin_refuses_a_plugin_with_the_name_of_a_plugin_of_tumult_and_writes_
     for name in ["tumult-process", "tumult-ssh"] {
         let folder = lab.path("admin-plugins").join(name);
         std::fs::create_dir_all(&folder).unwrap();
-        std::fs::write(folder.join("plugin.toon"), MANIFEST.replace("lab-target", name)).unwrap();
+        std::fs::write(
+            folder.join("plugin.toon"),
+            MANIFEST.replace("lab-target", name),
+        )
+        .unwrap();
 
         let output = allow_plugin(&lab, &[&format!("admin-plugins/{name}")]);
 
