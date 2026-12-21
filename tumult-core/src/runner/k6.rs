@@ -148,11 +148,7 @@ fn otel_for_k6(endpoint: &str) -> Option<Vec<(&'static str, String)>> {
         say("names no host; k6 gets none");
         return None;
     };
-    let bare = url.username().is_empty()
-        && url.password().is_none()
-        && url.query().is_none()
-        && url.fragment().is_none();
-    if !bare {
+    if holds_a_secret(&url) {
         say("holds more than a scheme, host, port and path; k6 gets only the host and port");
     }
     let mut settings = vec![
@@ -163,6 +159,15 @@ fn otel_for_k6(endpoint: &str) -> Option<Vec<(&'static str, String)>> {
         settings.push(("K6_OTEL_GRPC_EXPORTER_INSECURE", "true".to_string()));
     }
     Some(settings)
+}
+
+/// Whether `url` holds a user, a password, a query or a fragment, which
+/// may be a secret.
+fn holds_a_secret(url: &url::Url) -> bool {
+    !url.username().is_empty()
+        || url.password().is_some()
+        || url.query().is_some()
+        || url.fragment().is_some()
 }
 
 impl LoadExecutor for K6LoadExecutor {
@@ -609,6 +614,16 @@ mod tests {
         assert_eq!(settings("user:pw@collector:4317"), None);
         assert_eq!(settings("grpc://collector:4317"), None);
         assert_eq!(settings("collector:4317"), None);
+    }
+
+    #[test]
+    fn a_user_a_password_a_query_or_a_fragment_may_be_a_secret() {
+        let secret = |endpoint: &str| super::holds_a_secret(&url::Url::parse(endpoint).unwrap());
+        assert!(!secret("http://collector:4317/v1"));
+        assert!(secret("http://user@collector:4317"));
+        assert!(secret("http://:pw@collector:4317"));
+        assert!(secret("http://collector:4317/v1?key=k"));
+        assert!(secret("http://collector:4317/v1#part"));
     }
 
     use super::*;
