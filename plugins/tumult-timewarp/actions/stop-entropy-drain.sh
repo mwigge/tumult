@@ -5,7 +5,7 @@
 # pidfile holds process-group leader PIDs (== PGIDs). A line of the file is
 # only a claim: a group is signalled only when one of its processes, in the
 # session of the same id, runs the worker script of the private copy of
-# this run for this run. Then `kill -TERM -<pgid>` ends the worker and its
+# this run. Then `kill -TERM -<pgid>` ends the worker and its
 # reader together. A stale or forged line signals nothing. Safe to run
 # repeatedly and safe when no workers are active (always exits 0).
 #
@@ -17,15 +17,15 @@ set -eu
 STATE_DIR="${TUMULT_RUN_DIR:?Tumult gives each run a folder in TUMULT_RUN_DIR}/timewarp"
 PIDFILE="${STATE_DIR}/entropy-drain.pids"
 # The worker of the private copy of the run, by the path entropy-drain
-# and rng-pressure start it with.
+# and rng-pressure start it with. Each run has a copy of its own, so the
+# path names the run; the folder of the run after it would add nothing.
 WORKER="$(dirname "$0")/../lib/entropy-worker.sh"
 SEP=$(printf '\001')
-# The arguments after the shell of a worker of this run: the worker and
-# the folder of the run.
-WANT="${WORKER}${SEP}${TUMULT_RUN_DIR}${SEP}"
+# The first argument after the shell of a worker of this run.
+WANT="${WORKER}${SEP}"
 
 # Whether a process of the group $1, in the session $1, runs the worker of
-# this copy for this run.
+# this copy.
 own_group() {
     OWN_GROUP="$1"
     for OWN_STAT in /proc/[0-9]*/stat; do
