@@ -7,7 +7,8 @@
 //! copy, so a change to the source during the run does nothing. Before
 //! each step the copy is read again and its digest checked. The folder is
 //! removed when the executor of the run is dropped: after the run, a
-//! failed run, an aborted run and a refused run.
+//! failed run, an aborted run and a refused run. Just before, the sessions
+//! a script of the run left are ended ([`crate::sessions`]).
 //!
 //! Next to the copy of each plugin are two folders of the run: `run`, where
 //! its scripts keep the files that one step leaves for a later step of the
@@ -124,6 +125,19 @@ fn make_private_folder(folder: &Path) -> std::io::Result<()> {
     #[cfg(unix)]
     std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
     builder.create(folder)
+}
+
+impl Drop for Copies {
+    /// At every end of the run, before the folder goes: end the sessions
+    /// the scripts of the run left ([`crate::sessions`]).
+    fn drop(&mut self) {
+        let Some(folder) = self.folder.as_ref() else {
+            return;
+        };
+        for (tree, _) in self.made.values() {
+            crate::sessions::end_sessions(&beside(tree, "run").join("sessions"), folder.path());
+        }
+    }
 }
 
 impl Copies {

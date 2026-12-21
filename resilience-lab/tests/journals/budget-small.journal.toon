@@ -16,7 +16,7 @@ steady_state_after:
     checkout,probe,succeeded,1797334809544998776,84,"200","",""
 method_results[2]{name,activity_type,status,started_at_ns,duration_ms,output,trace_id,span_id}:
   "hold-for-the-load",probe,succeeded,1797334788321390569,21060,"{\"held_s\": 21.0}","",""
-  "how-the-shop-paid",probe,succeeded,1797334809382158617,74,waited,"",""
+  "how-the-shop-paid",probe,succeeded,1797334809382158617,74,"{\"body\":\"{\\\"payment\\\": {\\\"fallbacks\\\": 0}}\",\"body_truncated\":false,\"host\":\"shop\",\"port\":5000,\"status\":200,\"time_ms\":4}","",""
 rollback_results[0]:
 rollback_failures: 0
 estimate: null

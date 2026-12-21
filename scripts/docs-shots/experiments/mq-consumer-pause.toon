@@ -14,10 +14,11 @@ steady_state_hypothesis:
     - name: consumers-keep-up
       activity_type: probe
       provider:
-        type: process
-        path: sh
-        arguments[2]: "-c", "echo keeping-up"
-        timeout_s: 5.0
+        type: native
+        plugin: tumult-hold
+        function: noop
+        arguments:
+          text: keeping-up
       tolerance:
         type: regex
         pattern: "^keeping-up$"
@@ -36,7 +37,8 @@ rollbacks[1]:
   - name: resume-consumers
     activity_type: action
     provider:
-      type: process
-      path: sh
-      arguments[2]: "-c", "echo consumers-resumed"
-      timeout_s: 5.0
+      type: native
+      plugin: tumult-hold
+      function: noop
+      arguments:
+        text: consumers-resumed

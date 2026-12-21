@@ -9,7 +9,7 @@ has_toc: false
 # Plugins
 
 A plugin gives Tumult faults to inject and probes to read. Tumult ships
-16 plugins. This page lists them and shows how a step calls one.
+17 plugins. This page lists them and shows how a step calls one.
 
 ```mermaid
 flowchart TD
@@ -148,16 +148,33 @@ itself, so `localhost` passes there.
 An optional target with no default says what a step without it reaches,
 with `absent`. `absent: nothing` reaches no other target. `absent: all`
 reaches every address, such as `add-latency` without `target_ip` on the
-whole interface. On a service that needs its own entry,
-`any-address:<plugin>/<function>`:
+whole interface. Such a function acts on the host of the service, so its
+manifest marks it: on a service it runs only under its `service_functions`
+entry. The plain entry allows a step with the target, which needs its
+`targets` entry too. A step without the target needs the entry
+`<plugin>/<function>:every-address`:
 
 ```toon
-targets[1]: "any-address:tumult-network/add-latency"
+service_functions[1]: tumult-network/add-latency
+targets[1]: "10.20.0.0/16"
 ```
 
-Three functions take such an entry: `add-latency` and `block-dns` of
-`tumult-network`, and `network_blackhole` of `tumult-windows`. An entry of
-any other function is refused with its line.
+```toon
+service_functions[1]: "tumult-network/add-latency:every-address"
+```
+
+Three functions have such a target: `add-latency` and `block-dns` of
+`tumult-network`, and `network_blackhole` of `tumult-windows`.
+`tumult tools allow-function` writes the entry, with `--for every-address`
+for the wider one; see
+[Production deployment](../guides/production-deployment.md).
+
+`absent: all` and `entry_names` are for the bundled functions only. The
+loader refuses a plugin of an admin folder that uses one, and so does
+`python3 scripts/check-plugin-scripts.py --operator <plugin folder>`. In your own plugin,
+mark the function `on_a_service: listed` and take the value as a checked
+argument. `tumult tools allow-function <plugin>/<function>` then writes
+its plain entry, for a plugin in an `allow_plugins` folder of the file too.
 
 ### Names of arguments
 
@@ -325,11 +342,11 @@ form for each action:
 | [tumult-windows](tumult-windows.md) | Kills a process, loads the CPU or blocks traffic on a Windows host |
 | [tumult-net](tumult-net.md) | A TCP proxy that adds latency, limits bandwidth, splits, corrupts or cuts connections |
 | [tumult-cloud](tumult-cloud.md) | Starts and stops AWS FIS and Azure Chaos Studio experiments, stops EC2 and GCP instances |
-| [tumult-http](tumult-http.md) | Checks a URL, sends a control call, waits until a URL passes |
+| [tumult-http](tumult-http.md) | Checks a URL, sends a control call, waits until a URL passes, times a few requests |
 | [tumult-hold](tumult-http.md#tumult-hold) | Waits a number of seconds, and stops at once when the run is stopped; `noop` gives back a fixed text |
 | [tumult-agentic](tumult-agentic.md) | Runs the bundled agentic smoke and trajectory packs as steps |
 
-### Script (11)
+### Script (12)
 
 | Plugin | What it does |
 |---|---|
@@ -340,6 +357,7 @@ form for each action:
 | [tumult-network](tumult-network.md) | Latency, packet loss, DNS faults and partitions on the host |
 | [tumult-process](tumult-process.md) | Kills, suspends or resumes a process |
 | [tumult-pumba](tumult-pumba.md) | Network faults, kills and stress for one container, through Pumba |
+| [tumult-rehearsal](tumult-rehearsal.md) | Rehearses a fault on files and a stand-in worker in the folder of the run |
 | [tumult-stress](tumult-stress.md) | CPU, memory and disk load with `stress-ng` |
 | [tumult-timewarp](tumult-timewarp.md) | Clock skew, certificate and token expiry, load on the random number generator |
 

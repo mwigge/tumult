@@ -651,3 +651,81 @@ def test_the_kit_reads_journals_from_a_copy_outside_the_repository(tmp_path):
     assert {"journal", "journal_reader", "manifest", "runs"} <= set(result["names"])
     assert all(Path(file).parent == app / "labkit" for file in result["files"])
     assert result["facts"] == FACTS[SLOW_LEDGER]
+
+
+def http_journal(folder: Path, name: str, body: object) -> Path:
+    """A journal whose step `name` printed the line of a tumult-http step
+    that got `body` as the answer of its target."""
+    line = json.dumps(
+        {
+            "host": "shop",
+            "port": 5000,
+            "status": 200,
+            "time_ms": 4,
+            "body": body if isinstance(body, str) else json.dumps(body),
+            "body_truncated": False,
+        }
+    )
+    path = folder / "journal.toon"
+    path.write_text(
+        "status: completed\nmethod_results[1]:\n"
+        f"  - name: {name}\n    output: {json.dumps(line)}\n"
+    )
+    return path
+
+
+def test_an_http_step_gives_each_value_of_the_body_it_got_as_a_fact(tmp_path):
+    body = {
+        "server": "lab-pg-standby:5432",
+        "payment": {"fallbacks": 2, "breaker": None},
+        "simulation": True,
+        "faults": [],
+    }
+    facts = journal_facts(http_journal(tmp_path, "writes", body))
+    assert facts["step.writes.body.server"] == "lab-pg-standby:5432"
+    assert facts["step.writes.body.payment.fallbacks"] == 2
+    assert facts["step.writes.body.payment.breaker"] is None
+    assert facts["step.writes.body.simulation"] is True
+    # A list is no value a check can name.
+    assert "step.writes.body.faults" not in facts
+    # The line itself is still the text the step printed.
+    assert json.loads(facts["step.writes"])["status"] == 200
+
+
+@pytest.mark.parametrize("body", ["ready", "[1, 2]", "{not json"])
+def test_a_body_that_is_no_json_object_gives_no_value_fact(tmp_path, body):
+    facts = journal_facts(http_journal(tmp_path, "ready", body))
+    assert not [name for name in facts if name.startswith("step.ready.body.")]
+    assert "step.ready" in facts
+
+
+@pytest.mark.parametrize(
+    ("check", "passed"),
+    [
+        (
+            {"fact": "step.paid.body.payment.fallbacks", "op": "at_least", "value": 1},
+            True,
+        ),
+        (
+            {"fact": "step.paid.body.payment.fallbacks", "op": "equals", "value": 0},
+            False,
+        ),
+        (
+            {
+                "fact": "step.paid.body.server",
+                "op": "equals",
+                "value": "lab-pg-standby:5432",
+            },
+            True,
+        ),
+        ({"fact": "step.paid.body.server", "op": "in", "value": ["none"]}, False),
+        ({"fact": "step.paid.body.missing", "op": "equals", "value": "x"}, False),
+    ],
+)
+def test_a_lesson_checks_a_value_of_the_body_an_http_step_got(tmp_path, check, passed):
+    body = {"server": "lab-pg-standby:5432", "payment": {"fallbacks": 3}}
+    lesson = lesson_with(tmp_path, [check])
+    [result] = check_results(
+        lesson, journal_facts(http_journal(tmp_path, "paid", body))
+    )
+    assert result["passed"] is passed

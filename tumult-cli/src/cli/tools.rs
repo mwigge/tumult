@@ -56,6 +56,24 @@ pub(crate) enum ToolsAction {
         #[arg(long)]
         policy: Option<PathBuf>,
     },
+    /// Say whether the tool policy lists a host for HTTP steps
+    ///
+    /// Reads the policy the CLI reads, or the file `--policy` names, and
+    /// writes nothing. It ends with an error, which names the command that
+    /// adds the host, when an HTTP step that carries a secret may not call
+    /// the host.
+    CheckHost {
+        /// The host, with `:port` or without, as `allow-host` takes it
+        host: String,
+        /// The policy file to check, such as the file of a daemon (default:
+        /// the file the CLI reads)
+        #[arg(long)]
+        policy: Option<PathBuf>,
+        /// Judge with the rules of the CLI or of a service (the daemon or
+        /// MCP), which takes fewer forms of a host
+        #[arg(long, value_enum, default_value_t = SeatArg::Cli)]
+        seat: SeatArg,
+    },
     /// Allow the script plugin in a folder in the tool policy
     ///
     /// Writes an `allow_plugins` entry with the folder and the digest of
@@ -96,6 +114,28 @@ pub(crate) enum ToolsAction {
     AllowLoadFolder {
         /// The folder of the load scripts
         folder: PathBuf,
+        /// The policy file to write; by default the one the CLI reads, else
+        /// ~/.tumult/tools.toon
+        #[arg(long)]
+        policy: Option<PathBuf>,
+    },
+    /// Let a run on a service start one function its manifest marks
+    ///
+    /// Adds `plugin/function` to `service_functions`. A bundled function
+    /// that drops data on purpose or loads the host that runs it, such as
+    /// `tumult-db-redis/flush-all`, starts on a service only when that list
+    /// names it. An entry of `tumult-db-postgres/drop-database` or
+    /// `restore` names the one database it allows, with --for. A function
+    /// that reaches every address when a step leaves out its target needs
+    /// --for every-address for such a step. The CLI starts it with no
+    /// entry. Run it as the admin who owns the policy file.
+    AllowFunction {
+        /// The function, as plugin/function
+        function: String,
+        /// The value the entry allows: the database of a function that
+        /// drops or restores one, or every-address
+        #[arg(long = "for")]
+        value: Option<String>,
         /// The policy file to write; by default the one the CLI reads, else
         /// ~/.tumult/tools.toon
         #[arg(long)]
@@ -160,4 +200,22 @@ pub(crate) enum ToolsAction {
         #[arg(long)]
         policy: Option<PathBuf>,
     },
+}
+
+/// Who runs the steps a policy is judged for.
+#[derive(clap::ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SeatArg {
+    /// The CLI, as the user who starts it.
+    Cli,
+    /// A service: the daemon or the MCP server.
+    Service,
+}
+
+impl From<SeatArg> for tumult_core::tool_policy::Seat {
+    fn from(seat: SeatArg) -> Self {
+        match seat {
+            SeatArg::Cli => Self::Cli,
+            SeatArg::Service => Self::Service,
+        }
+    }
 }

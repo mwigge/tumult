@@ -1502,3 +1502,31 @@ fn a_daemon_run_connects_over_ssh_only_to_a_host_the_operator_listed() {
     let _ = listed.execute(&step);
     assert_eq!(door.knocks(), 1, "the listed host was not reached");
 }
+
+/// The start line of a tool policy file that was not taken names the file
+/// and the rule, and no word of the file.
+#[test]
+fn the_start_line_of_a_policy_that_was_not_taken_names_the_file_and_the_rule() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("tools.toon");
+    std::fs::write(&path, "secret_word: 1\n").unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let reader = tumult_core::tool_policy::Reader::Service {
+        operator: Some(path.clone()),
+    };
+
+    let logs = tumult_otel::logging::testing::capture_json(tracing::Level::ERROR, || {
+        super::announce_tool_policy(&reader);
+    });
+    tumult_plugin::discovery::set_listed_admin_folders(Vec::new());
+
+    let logged = logs.named("tool_policy.not_taken");
+    assert_eq!(logged.len(), 1, "{}", logs.raw);
+    assert_eq!(logged[0]["file.path"], path.display().to_string());
+    assert_eq!(
+        logged[0]["error.message"],
+        "the tool policy file the operator names is not valid"
+    );
+    assert!(!logs.raw.contains("secret_word"), "{}", logs.raw);
+}

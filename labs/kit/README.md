@@ -344,6 +344,45 @@ A failed `before` hook stops the run before Tumult starts, and the hooks
 after it in the list do not run. The `after` hooks still run. `LessonLab`
 in `tests/conftest.py` is a whole lab that runs its lessons this way.
 
+### Steps that call a target
+
+A step of an experiment calls a target with `tumult-http` `send`, and the
+control token as a secret of type env:
+
+```toon
+secrets:
+  lab:
+    control_token:
+      type: env
+      key: LAB_CONTROL_TOKEN
+method[1]:
+  - name: lose-6-of-8-workers
+    activity_type: action
+    provider:
+      type: native
+      plugin: tumult-http
+      function: send
+      arguments:
+        url: "${shop}/admin/fault"
+        headers:
+          authorization: "Bearer ${secrets.lab.control_token}"
+        json:
+          fault: workers
+          lose: 6
+          duration_s: 20
+        timeout_s: 3
+```
+
+A request that carries a secret goes only to a host the tool policy lists.
+`_run_tumult` sees to it for `tumult run` and `tumult gameday run`: while
+the system has no tool policy (`/etc/tumult/tools.toon`), it writes
+`.tumult/tools.toon` in the HOME of the run with
+`tumult tools allow-host <host:port> --policy <file>` for each target, and
+the run does not start when Tumult does not write it (`PolicyNotWritten`,
+an `OSError`). Give the run a HOME of its own, such as its folder. The labs
+image has a system policy that lists the targets of the stack
+(`docker/policies/labs.toon`), so the lab writes nothing there.
+
 ### Time limit
 
 A run lesson has a time limit, `timeout_s`, of 45 seconds unless it sets
@@ -371,6 +410,7 @@ the same names and values there (see [Journal checks](#journal-checks)).
 | `rto_measured_s`, `rpo_measured_s` | A number of seconds | `equals`, `at_least`, `at_most` |
 | `objectives.<id>` | The state of one objective: met, breached or inconclusive | `equals`, `in` |
 | `step.<name>` | The text a step of the method printed, such as `lab-pg-standby:5432` | `equals`, `in` |
+| `step.<name>.body.<key>` | A value of the JSON body a `tumult-http` step got, with a `.<key>` for each object it is in, such as `step.how-the-shop-paid.body.payment.fallbacks` | `equals`, `in`, `at_least`, `at_most` |
 | `windows.during_outage`, `windows.with_errors_during_outage` | A whole number, 0 or more: the windows of the load that overlap the outage, and those of them with errors | `equals`, `at_least`, `at_most` |
 | `windows.cover_outage` | true or false: the windows of the load span the whole outage | `equals` |
 | `slo.<SLO id>.budget_burned`, `slo.<SLO id>.downtime_seen_s` | A number, 0 or more: the share of the error budget of one window the run spent, and the downtime its events saw in seconds | `equals`, `at_least`, `at_most` |
@@ -383,6 +423,11 @@ the same names and values there (see [Journal checks](#journal-checks)).
 | `gameday.runs` | A whole number, 0 or more: the runs of a GameDay | `equals`, `at_least`, `at_most` |
 | `gameday.stopped`, `gameday.passed` | true or false: the GameDay stopped before its last experiment; it ran every experiment and scored 0.90 or more | `equals` |
 | `run.<n>.<fact>` | A fact of run `<n>` of a GameDay, from 1, such as `run.2.objectives.rto` | the ops of that fact |
+
+A missing fact fails its check. A check of a `step.<name>.body.<key>` may
+name a `missing` value: the fact reads as that value when the object the
+key is in is there and leaves the key out, such as `"missing": 0` for a
+count. When that object is not there, the check fails.
 | `exit_code` | A whole number, 0 or more: the exit code of the Tumult command, which the lab adds to the facts | `equals`, `at_least`, `at_most` |
 
 `in` takes a list of values. A fact that the journal does not have fails its
@@ -580,6 +625,7 @@ journal as TOON.
 | `rpo_measured_s` | `objectives.rpo_measured_s` |
 | `objectives.<id>` | The `state` of objective `<id>` in `objectives.verdicts` |
 | `step.<name>` | The `output` of step `<name>` in `method_results`, none when it printed nothing |
+| `step.<name>.body.<key>` | The value at that key of `body` in the `output` of a `tumult-http` step, when `body` is a JSON object; none for a list |
 | `windows.<fact>` | The `samples` of `load_result` against `outage_started_at_ns` and `recovered_at_ns` of `post_result`; none when the run had no windows, saw no outage or did not recover |
 | `slo.<SLO id>.<fact>` | The entry of `slo_impacts` for that SLO; `rts_met` is `rts.criterion_met`, none when the run cannot tell |
 

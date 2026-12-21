@@ -21,16 +21,28 @@ MISSED = 1
 
 
 SLO_CHECKS: list[tuple[Any, ...]] = []
+# The calls of `tumult tools allow-host` a run made, each with its options.
+ALLOWED: list[tuple[tuple[Any, ...], dict[str, Any]]] = []
 
 
 def slo_aware(
     launch: Callable[..., Awaitable[Any]],
 ) -> Callable[..., Awaitable[Any]]:
-    """`launch`, with the check of the SLO answered as the real command does.
-    The arguments of each check go to `SLO_CHECKS`."""
+    """`launch`, with the check of the SLO and the allow-host of a target
+    answered as the real commands do. The arguments of each check go to
+    `SLO_CHECKS`, and of each allow-host to `ALLOWED`."""
     SLO_CHECKS.clear()
+    ALLOWED.clear()
 
     async def either(*args: Any, **kwargs: Any) -> Any:
+        if args[1:3] == ("tools", "allow-host"):
+            ALLOWED.append((args, kwargs))
+            return SimpleNamespace(
+                returncode=0,
+                communicate=AsyncMock(return_value=(b"", b"")),
+                kill=lambda: None,
+                wait=AsyncMock(return_value=0),
+            )
         if args[1:3] == ("slo", "check"):
             SLO_CHECKS.append(args)
             return SimpleNamespace(

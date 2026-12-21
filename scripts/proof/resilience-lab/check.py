@@ -120,12 +120,15 @@ WANTED = {
     "chaos-target": "healthy",
 }
 # The lessons of a slow payment provider: the place of the right answer,
-# the build of the shop, and what the step how-the-shop-paid says.
+# the build of the shop, and the value the lesson checks of the fallbacks
+# the shop counts, which its step how-the-shop-paid reads: 0 when it waited
+# for each payment, at least 1 when it answered with its fallback.
 SLOW_LESSONS = (
-    ("slow-third-party", 1, "1.0.0", "waited"),
-    ("timeout-and-fallback", 2, "1.5.0", "fallback"),
+    ("slow-third-party", 1, "1.0.0", 0),
+    ("timeout-and-fallback", 2, "1.5.0", 1),
 )
-PAID = "step.how-the-shop-paid"
+PAID = "step.how-the-shop-paid.body.payment.fallbacks"
+PAID_WORDS = {0: "waited for each payment", 1: "answered with its fallback"}
 # Their hooks, in order: the fault of the provider ended and the shop paying
 # there before the run; the shop alone and the fault ended after it.
 SLOW_HOOKS = [
@@ -692,7 +695,10 @@ def run_slow_lesson(stack, lesson_id, choice, build, paid):
         f"failed {failed}: {record.get('explanation')})",
     )
     said = next((row for row in checks if row.get("fact") == PAID), {})
-    stack.line(said.get("seen") == paid, f"{lesson_id}: the shop {paid} ({said})")
+    stack.line(
+        said.get("value") == paid and said.get("passed") is True,
+        f"{lesson_id}: the shop {PAID_WORDS[paid]} ({said})",
+    )
     check_slo_line(stack, lesson_id, lesson_id, record)
     hooks = [
         event["message"]

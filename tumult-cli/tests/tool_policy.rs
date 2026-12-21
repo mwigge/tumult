@@ -78,41 +78,49 @@ fn a_gameday_refuses_a_free_process_step_before_its_first_run() {
 }
 
 /// The lesson of the chaos lab, as the lab kit runs it: the home of the
-/// run is its own folder, `PATH` is the default one, and the helper is a
-/// value the lab fills in.
+/// run is its own folder and `PATH` is the default one. The lesson runs
+/// only the tools Tumult provides: it needs no step entry, only its target
+/// as a host of the policy, since its control calls carry the lab's token.
+/// The dry run sends nothing.
 #[test]
-fn a_lab_lesson_run_through_the_cli_is_refused() {
+fn a_lab_lesson_needs_its_target_listed_and_no_step_entry() {
     let lab = Lab::without_admin("ok");
     let lesson =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../chaos-lab/agent/experiments/bounded.toon");
     std::fs::copy(&lesson, lab.path("experiment.toon")).expect("the lesson");
-    let helper = lab.path("helper.sh");
-    std::fs::write(&helper, format!("touch '{}'\n", lab.path(MARK).display())).expect("helper");
-
-    let output = lab
-        .command(&[
+    let dry_run = || {
+        lab.command(&[
             "run",
             "experiment.toon",
-            "--journal-path",
-            "journal.toon",
-            "--rollback-strategy",
-            "always",
-            "--no-ingest",
+            "--dry-run",
             "--var",
-            "python=sh",
-            "--var",
-            &format!("helper={}", helper.display()),
+            "target=http://127.0.0.1:9",
             "--var",
             "fault=latency",
         ])
         .env("PATH", "/usr/bin:/bin")
+        .env("LAB_CONTROL_TOKEN", "a-token-of-the-test")
         .output()
-        .expect("run tumult");
+        .expect("run tumult")
+    };
 
-    let error = fatal_error(&output.stderr);
-    assert!(!output.status.success(), "the lesson went ahead: {error}");
-    assert!(!lab.path(MARK).exists(), "a step of the lesson ran");
-    assert!(error.contains("tool policy"), "{error}");
+    let refused = dry_run();
+    let error = fatal_error(&refused.stderr);
+    assert!(!refused.status.success(), "the lesson went ahead");
+    assert!(
+        error.contains("activity 'inject'") && error.contains("http_hosts"),
+        "{error}"
+    );
+    assert!(!error.contains("allow_steps"), "{error}");
+
+    let listed = lab.tumult(&["tools", "allow-host", "127.0.0.1:9"]);
+    assert!(listed.status.success(), "{listed:?}");
+    let cleared = dry_run();
+    assert!(
+        cleared.status.success(),
+        "{}",
+        String::from_utf8_lossy(&cleared.stderr)
+    );
 }
 
 /// `tumult` with `args` in the lab; the exit, stdout and stderr.
@@ -939,4 +947,92 @@ fn an_allow_command_refuses_the_home_file_a_system_policy_hides() {
         );
         assert!(!home_file.exists(), "{args:?}: the home file was written");
     }
+}
+
+/// A policy file in the home folder beside the system file would never
+/// rule: each command that reads the policy refuses to start and names
+/// both files.
+#[test]
+fn a_policy_file_in_the_home_beside_the_system_file_stops_each_command_that_reads_it() {
+    let lab = Lab::without_admin("ok");
+    std::fs::write(lab.path("experiment.toon"), writes_a_file(&lab.path(""))).expect("experiment");
+    let system = lab.path("etc/tools.toon");
+    let own = lab.path(".tumult/tools.toon");
+    for file in [&system, &own] {
+        std::fs::create_dir_all(file.parent().unwrap()).expect("a folder");
+        std::fs::write(file, "").expect("a policy file");
+    }
+
+    let commands: [&[&str]; 5] = [
+        &["run", "experiment.toon", "--no-ingest"],
+        &["validate", "experiment.toon"],
+        &["tools", "allow-host", "orders:8080"],
+        &["tools", "check-host", "orders:8080"],
+        &["tools", "allow-step", "experiment.toon", "write-a-file"],
+    ];
+    for args in commands {
+        let output = lab
+            .command(args)
+            .env("TUMULT_TEST_SYSTEM_POLICY", &system)
+            .output()
+            .expect("run tumult");
+
+        let said = fatal_error(&output.stderr);
+        assert!(!output.status.success(), "{args:?}: {said}");
+        assert!(
+            said.contains(&format!("Only {} rules", system.display())),
+            "{args:?}: {said}"
+        );
+        assert!(
+            said.contains(&format!("then remove {} or move it away", own.display())),
+            "{args:?}: {said}"
+        );
+        assert!(!lab.path(MARK).exists(), "{args:?}: the step ran");
+    }
+    assert_eq!(std::fs::read_to_string(&system).unwrap(), "");
+    assert_eq!(std::fs::read_to_string(&own).unwrap(), "");
+}
+
+/// While a file in the home is beside the system file, the admin still
+/// reads and changes the system file by its name: naming the system file
+/// is the system file.
+#[test]
+fn the_system_file_named_with_policy_works_while_a_file_in_the_home_is_beside_it() {
+    let lab = Lab::without_admin("ok");
+    let system = lab.path("etc/tools.toon");
+    let own = lab.path(".tumult/tools.toon");
+    for file in [&system, &own] {
+        std::fs::create_dir_all(file.parent().unwrap()).expect("a folder");
+        std::fs::write(file, "").expect("a policy file");
+    }
+    let system_text = system.to_str().unwrap();
+    let tumult = |args: &[&str]| {
+        lab.command(args)
+            .env("TUMULT_TEST_SYSTEM_POLICY", &system)
+            .env("USER", "lab-admin")
+            .output()
+            .expect("run tumult")
+    };
+
+    let added = tumult(&[
+        "tools",
+        "allow-host",
+        "orders:8080",
+        "--policy",
+        system_text,
+    ]);
+    let checked = tumult(&[
+        "tools",
+        "check-host",
+        "orders:8080",
+        "--policy",
+        system_text,
+    ]);
+
+    assert!(added.status.success(), "{}", fatal_error(&added.stderr));
+    assert!(checked.status.success(), "{}", fatal_error(&checked.stderr));
+    assert!(std::fs::read_to_string(&system)
+        .unwrap()
+        .contains("orders:8080"));
+    assert_eq!(std::fs::read_to_string(&own).unwrap(), "");
 }

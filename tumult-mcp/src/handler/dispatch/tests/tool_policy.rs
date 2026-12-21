@@ -149,3 +149,55 @@ async fn a_policy_file_that_is_not_taken_refuses_the_run_and_names_no_path() {
         assert!(!text.contains(&hidden), "{text}");
     }
 }
+
+/// A broken policy file is the cause the caller learns: which file, which
+/// line and that it is not valid. Not the journal path, and nothing more
+/// of the file.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_broken_policy_file_is_the_cause_the_caller_learns_with_its_line() {
+    let tmp = tempfile::tempdir().unwrap();
+    let _home = private_home(tmp.path());
+    let mark = tmp.path().join("mark");
+    crate::tools::test_support::write_marking_experiment(tmp.path(), &mark);
+    let operator =
+        crate::handler::test_support::operator_policy_of(tmp.path()).expect("a policy file");
+    std::fs::write(
+        &operator,
+        "images[1]: x\nstep_path[1]: relative-folder-of-the-admin\n",
+    )
+    .unwrap();
+    let handler = TumultHandler::with_auth(tmp.path().to_path_buf(), McpAuth::none())
+        .with_tool_policy(Some(operator.clone()));
+
+    let text = match handler
+        .handle_call_tool_request(
+            call_params(
+                "tumult_run_experiment",
+                serde_json::json!({ "experiment_path": "test.toon", "no_ingest": true }),
+                None,
+            ),
+            stub_runtime(),
+        )
+        .await
+    {
+        Err(error) => error.to_string(),
+        Ok(result) => {
+            assert_eq!(result.is_error, Some(true), "{}", result_text(&result));
+            result_text(&result)
+        }
+    };
+
+    assert!(!mark.exists(), "the step ran");
+    assert!(text.contains(tumult_exec::POLICY_NOT_TAKEN), "{text}");
+    assert!(
+        text.contains("the tool policy file the operator names is not valid at line 2"),
+        "{text}"
+    );
+    for hidden in [
+        operator.display().to_string(),
+        "relative-folder-of-the-admin".into(),
+        "journal".into(),
+    ] {
+        assert!(!text.contains(&hidden), "{hidden}: {text}");
+    }
+}

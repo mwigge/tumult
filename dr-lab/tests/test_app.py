@@ -121,7 +121,7 @@ def test_a_learner_switches_over_then_fails_over_and_the_pair_is_reset_each_time
         [server] = [
             check
             for check in run["checks"]
-            if check["fact"] == "step.orders-app-writes-to-the-standby"
+            if check["fact"] == "step.orders-app-writes-to-the-standby.body.server"
         ]
         assert (server["seen"], server["passed"]) == ("lab-pg-standby:5432", True)
     assert runs["switchover"]["recovery"]["rpo_measured_s"] == 0

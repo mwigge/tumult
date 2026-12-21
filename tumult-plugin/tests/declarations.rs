@@ -38,7 +38,7 @@ fn manifests() -> BTreeMap<String, serde_json::Value> {
         let name = folder.file_name().unwrap().to_string_lossy().to_string();
         found.insert(name, value);
     }
-    assert_eq!(found.len(), 11, "the bundled plugins");
+    assert_eq!(found.len(), 12, "the bundled plugins");
     found
 }
 
@@ -63,7 +63,7 @@ fn functions(manifest: &serde_json::Value) -> Vec<(String, String, Vec<serde_jso
 }
 
 /// The text of `script` of the plugin in `folder`, with the files of the
-/// plugin that it loads in front, and the text of a script of the plugin
+/// plugin that it loads in front, each with the files it loads, and the text of a script of the plugin
 /// that it runs in its place (`exec sh "$(dirname "$0")/other.sh"`) after
 /// it: the values and the programs of that script are those of the step.
 fn script_with_its_files(folder: &str, script: &str) -> String {
@@ -72,13 +72,22 @@ fn script_with_its_files(folder: &str, script: &str) -> String {
     let mut whole = String::new();
     let mut runs = Vec::new();
     for line in text.lines() {
-        let loaded = [". \"$(dirname \"$0\")/", ". \"${SCRIPT_DIR}/"]
+        let sourced = [". \"$(dirname \"$0\")/", ". \"${SCRIPT_DIR}/"]
             .iter()
             .find_map(|start| line.strip_prefix(start))
             .and_then(|rest| rest.strip_suffix('"'));
+        // A script of the plugin that this one starts in a session of its
+        // own, a worker that outlives the step: its programs count too.
+        let started = line
+            .split_once("setsid sh \"$(dirname \"$0\")/")
+            .and_then(|(_, rest)| rest.split_once('"'))
+            .map(|(file, _)| file);
+        let loaded = sourced.or(started);
         if let Some(loaded) = loaded {
-            let file = path.parent().unwrap().join(loaded);
-            whole.push_str(&std::fs::read_to_string(file).expect("a loaded file"));
+            // With the files it loads in turn.
+            let dir = Path::new(script).parent().unwrap_or(Path::new(""));
+            let file = dir.join(loaded).to_string_lossy().to_string();
+            whole.push_str(&script_with_its_files(folder, &file));
             whole.push('\n');
         }
         let run = line
@@ -120,9 +129,11 @@ fn variables_read(text: &str) -> BTreeSet<String> {
 }
 
 /// What Tumult gives a script, which no step declares: the folder of the
-/// run, and the images that only the operator names.
-const GIVEN_BY_TUMULT: [&str; 3] = [
+/// run, the event of a control, and the images that only the operator
+/// names.
+const GIVEN_BY_TUMULT: [&str; 4] = [
     "TUMULT_RUN_DIR",
+    "TUMULT_CONTROL_EVENT",
     "TUMULT_PUMBA_IMAGE",
     "TUMULT_STRESS_IMAGE",
 ];

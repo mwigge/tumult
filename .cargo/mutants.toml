@@ -49,6 +49,9 @@ exclude_re = [
     # The default of `probes` is an empty list. An empty leaked Vec is the
     # same empty list, so no test can tell the two apart.
     "tumult-plugin/src/native\\.rs.*replace NativeExecutor::probes -> &'static\\[&'static str\\] with Vec::leak\\(Vec::new\\(\\)\\)",
+    # The default of `listed_on_a_service` is an empty list too, for the
+    # same reason.
+    "tumult-plugin/src/native\\.rs.*replace NativeExecutor::listed_on_a_service -> &'static\\[&'static str\\] with Vec::leak\\(Vec::new\\(\\)\\)",
     # The default of `arguments` is an empty list too, for the same reason.
     "tumult-plugin/src/native\\.rs.*replace NativeExecutor::arguments -> &'static\\[NativeArgument\\] with Vec::leak\\(Vec::new\\(\\)\\)",
     # The default of `targets` of the facts of a step is an empty list
@@ -75,4 +78,8 @@ exclude_re = [
     # mount is read-only" passes the tests. A folder the service may write
     # on a mount that is not read-only is pinned by the tests of read_only.
     "tumult-core/src/tool_policy/load_script\\.rs.*(replace on_a_read_only_mount -> bool with false|replace == with != in on_a_read_only_mount)",
+    # The end of a run skips a claim of pid 1 before it reads the process.
+    # With pid 1 let through, the check that follows refuses it too: init
+    # names no file of the private copy of a run.
+    "tumult-exec/src/sessions\\.rs.*replace > with >= in end_sessions",
 ]

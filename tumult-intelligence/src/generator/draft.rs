@@ -1,0 +1,844 @@
+//! A draft experiment from a fault and a target, with no model: each value
+//! of a step comes from the node, the manifest or a rule of the fit table,
+//! and the draft is kept only when it passes every check a run makes before
+//! its first step.
+
+use std::collections::{BTreeSet, HashMap};
+
+use serde::Serialize;
+use tumult_core::tool_policy::{Place, Seat, ToolPolicy};
+use tumult_core::types::{
+    Activity, ActivityType, Experiment, ExperimentTarget, Guard, Hypothesis, Provider,
+};
+use tumult_plugin::discovery::DiscoveryReport;
+use tumult_plugin::manifest::{ArgumentType, ReachedFrom};
+
+use super::fit::{ArgumentSource, Ending, FitEntry, FitTable, FunctionKind, Property, TargetClass};
+use super::target::Target;
+
+/// The seconds a fault step may take before the run stops it. Each fault
+/// the generator offers ends by itself well inside it.
+pub const FAULT_TIMEOUT_S: f64 = 120.0;
+
+/// The seconds a probe step may take.
+pub const PROBE_TIMEOUT_S: f64 = 10.0;
+
+/// The breaches in a row of the guard before it halts the run.
+const GUARD_BREACHES: u32 = 2;
+
+/// The pause after the fault, before the steady state is checked again.
+const SETTLE_S: f64 = 5.0;
+
+/// One argument a step sets, and where its value came from.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+pub struct SetArgument {
+    pub name: String,
+    pub value: String,
+    /// Such as `the Star Map detail endpoint`, `the default of the
+    /// manifest` or `a rule of the fit table`.
+    pub source: String,
+}
+
+/// A step of the draft, with its arguments.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Step {
+    /// `plugin::function`.
+    pub function: String,
+    /// The arguments it sets, sorted by name.
+    pub arguments: Vec<SetArgument>,
+}
+
+/// A draft and the steps it was built from.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Draft {
+    pub(crate) experiment: Experiment,
+    pub(crate) fault: Step,
+    pub(crate) probe: Step,
+    pub(crate) rollback: Option<Step>,
+}
+
+/// The arguments of a step of `entry` aimed at `target`, or why it can not
+/// be aimed there.
+///
+/// A target argument takes the property of the node of its kind: every one
+/// the node records. When the step runs in the container the node names,
+/// an optional host that the function reads from inside the container is
+/// left to its default there, which is that container. A port is set with
+/// its host. A secret is never set. A required argument that names no
+/// target takes a rule of the fit table, else the default of its manifest.
+/// A function that names no target acts on the machine that runs Tumult,
+/// and is never aimed at a node.
+///
+/// # Errors
+///
+/// Returns the reason when a required argument has no value, when the
+/// function names a target and the node gives none of it, or when the
+/// declaration of an argument refuses the value the node gives.
+pub(crate) fn aim(entry: &FitEntry, target: &Target) -> Result<Vec<SetArgument>, String> {
+    let in_container = entry
+        .arguments
+        .iter()
+        .any(|a| a.from == Some(Property::Container))
+        && target.properties.contains_key(&Property::Container);
+    let mut set = Vec::new();
+    for argument in &entry.arguments {
+        if let Some(value) = value_of(argument, target, in_container)? {
+            check(entry, argument, &value.value)?;
+            set.push(value);
+        }
+    }
+    drop_unaimed_ports(entry, &mut set);
+    let aims = entry
+        .arguments
+        .iter()
+        .filter(|a| a.from.is_some_and(Property::names_the_target))
+        .collect::<Vec<_>>();
+    if aims.is_empty() {
+        return Err(format!(
+            "{} names no target, so it acts on the machine that runs Tumult",
+            entry.id()
+        ));
+    }
+    let aimed = set.iter().any(|s| aims.iter().any(|a| a.name == s.name));
+    if !aimed {
+        let wanted: BTreeSet<&str> = aims
+            .iter()
+            .filter_map(|a| a.from.map(Property::as_str))
+            .collect();
+        return Err(format!(
+            "{} can not be aimed at {}: the node records no {}",
+            entry.id(),
+            target.label,
+            wanted.into_iter().collect::<Vec<_>>().join(" or ")
+        ));
+    }
+    set.sort();
+    Ok(set)
+}
+
+/// The value `argument` takes on `target`, none when it is left out.
+fn value_of(
+    argument: &ArgumentSource,
+    target: &Target,
+    in_container: bool,
+) -> Result<Option<SetArgument>, String> {
+    let missing = |what: &str| Err(format!("it needs {}, {what}", argument.name));
+    if argument.secret {
+        if argument.required {
+            return missing("a secret, and a draft never holds one");
+        }
+        return Ok(None);
+    }
+    if let Some(value) = &argument.value {
+        return Ok(Some(set(argument, value, "a rule of the fit table")));
+    }
+    if let Some(property) = argument.from {
+        let inside = argument
+            .declared
+            .as_ref()
+            .is_some_and(|d| d.reached_from == Some(ReachedFrom::Container));
+        if in_container && inside && !argument.required {
+            return Ok(None);
+        }
+        if target.unclean.contains(property.as_str()) && target.properties.contains_key(&property) {
+            return Err(format!(
+                "{}: the name holds characters a draft does not carry",
+                argument.name
+            ));
+        }
+        if let Some(known) = target.properties.get(&property) {
+            return Ok(Some(set(argument, &known.value, &known.source)));
+        }
+        if argument.required {
+            return missing(&format!(
+                "a {} that the node does not record",
+                property.as_str()
+            ));
+        }
+        return Ok(None);
+    }
+    if !argument.required {
+        return Ok(None);
+    }
+    match &argument.default {
+        Some(default) => Ok(Some(set(argument, default, "the default of the manifest"))),
+        None => missing("which no node property and no rule gives"),
+    }
+}
+
+fn set(argument: &ArgumentSource, value: &str, source: &str) -> SetArgument {
+    SetArgument {
+        name: argument.name.clone(),
+        value: value.to_string(),
+        source: source.to_string(),
+    }
+}
+
+/// Leave out a port whose host argument the step does not set: the port
+/// belongs to that host.
+fn drop_unaimed_ports(entry: &FitEntry, set: &mut Vec<SetArgument>) {
+    let names: BTreeSet<String> = set.iter().map(|s| s.name.clone()).collect();
+    set.retain(|s| {
+        let Some(argument) = entry.arguments.iter().find(|a| a.name == s.name) else {
+            return true;
+        };
+        let host = argument.declared.as_ref().and_then(|d| d.port_of.as_ref());
+        host.is_none_or(|host| names.contains(host))
+    });
+}
+
+/// Whether the declaration of `argument` takes `value`.
+fn check(entry: &FitEntry, argument: &ArgumentSource, value: &str) -> Result<(), String> {
+    let Some(declared) = &argument.declared else {
+        return Ok(());
+    };
+    tumult_plugin::declared::check_value(declared, value).map_err(|why| {
+        format!(
+            "{} refuses the value of {} that the node gives: {why}",
+            entry.id(),
+            argument.name
+        )
+    })
+}
+
+/// The arguments of `step` as the provider holds them: a number where the
+/// function takes a number.
+fn provider_arguments(
+    entry: &FitEntry,
+    step: &[SetArgument],
+) -> HashMap<String, serde_json::Value> {
+    step.iter()
+        .map(|s| {
+            let argument = entry.arguments.iter().find(|a| a.name == s.name);
+            let numeric = argument
+                .and_then(|a| a.declared.as_ref())
+                .is_some_and(|d| matches!(d.kind, ArgumentType::Integer | ArgumentType::Number));
+            let native_number = entry.native && s.value.parse::<i64>().is_ok();
+            let value = match s.value.parse::<i64>() {
+                Ok(number) if numeric || native_number => serde_json::Value::from(number),
+                _ => serde_json::Value::from(s.value.clone()),
+            };
+            (s.name.clone(), value)
+        })
+        .collect()
+}
+
+/// The provider of a step of `entry` with `step`.
+fn provider(entry: &FitEntry, step: &[SetArgument], timeout_s: f64) -> Provider {
+    let arguments = provider_arguments(entry, step);
+    if entry.native {
+        return Provider::Native {
+            plugin: entry.plugin.clone(),
+            function: entry.function.clone(),
+            arguments,
+        };
+    }
+    Provider::Script {
+        plugin: entry.plugin.clone(),
+        function: entry.function.clone(),
+        arguments,
+        timeout_s: Some(timeout_s),
+    }
+}
+
+fn activity(name: &str, kind: ActivityType, provider: Provider) -> Activity {
+    Activity {
+        name: name.to_string(),
+        activity_type: kind,
+        provider,
+        tolerance: None,
+        pause_before_s: None,
+        pause_after_s: None,
+        background: false,
+        label_selector: None,
+    }
+}
+
+/// The probes that fit `classes`: those of the most specific class first,
+/// and in a class those of the plugin of `fault` first, as they read what
+/// the fault changes.
+fn ordered_probes<'t>(
+    table: &'t FitTable,
+    fault: &FitEntry,
+    classes: &BTreeSet<TargetClass>,
+) -> Vec<&'t FitEntry> {
+    let mut ordered: Vec<&FitEntry> = Vec::new();
+    for class in TargetClass::ALL.into_iter().filter(|c| classes.contains(c)) {
+        let mut of_class = table.probes_for(&BTreeSet::from([class]));
+        of_class.sort_by_key(|probe| probe.plugin != fault.plugin);
+        for probe in of_class {
+            if !ordered.contains(&probe) {
+                ordered.push(probe);
+            }
+        }
+    }
+    ordered
+}
+
+/// The properties of the node that the fault step `set` aims with.
+fn aimed_with(entry: &FitEntry, set: &[SetArgument]) -> BTreeSet<Property> {
+    set.iter()
+        .filter_map(|s| entry.arguments.iter().find(|a| a.name == s.name))
+        .filter_map(|a| a.from)
+        .collect()
+}
+
+/// The first value of `set` that names this machine, by the rule of the
+/// tool policy: `localhost`, a name runtimes give this machine, or a
+/// loopback or unspecified address in any of its forms. A container is
+/// never one: the fault acts inside it.
+fn this_machine_in<'s>(entry: &FitEntry, set: &'s [SetArgument]) -> Option<&'s str> {
+    set.iter()
+        .filter(|s| {
+            entry.arguments.iter().any(|a| {
+                a.name == s.name
+                    && matches!(
+                        a.from,
+                        Some(
+                            Property::Host
+                                | Property::HostPort
+                                | Property::Address
+                                | Property::AddressList
+                                | Property::Url
+                        )
+                    )
+            })
+        })
+        .find(|s| s.value.split(',').any(|one| names_this_machine(one.trim())))
+        .map(|s| s.value.as_str())
+}
+
+/// Whether `value`, a host, `host:port`, an address or a URL, names this
+/// machine.
+fn names_this_machine(value: &str) -> bool {
+    let rest = value.split_once("://").map_or(value, |(_, rest)| rest);
+    let authority = rest.split('/').next().unwrap_or(rest);
+    let host = authority
+        .rsplit_once('@')
+        .map_or(authority, |(_, host)| host);
+    // The host without its port; a bare IPv6 address goes in brackets, as
+    // an entry of the policy has it.
+    let entry = match host.strip_prefix('[') {
+        Some(inner) => format!("[{}]", inner.split(']').next().unwrap_or(inner)),
+        None if host.matches(':').count() > 1 => format!("[{host}]"),
+        None => host.split(':').next().unwrap_or(host).to_string(),
+    };
+    tumult_core::tool_policy::HostPattern::parse(&entry)
+        .is_ok_and(|pattern| pattern.names_every_port_of_this_machine())
+}
+
+/// The first probe of [`ordered_probes`] that can be aimed at the same
+/// thing as the fault: the node with only the properties the fault step
+/// aims with, so the probe reads what the fault changes.
+fn probe_for<'t>(
+    table: &'t FitTable,
+    fault: &FitEntry,
+    fault_set: &[SetArgument],
+    target: &Target,
+) -> Result<(&'t FitEntry, Vec<SetArgument>), String> {
+    let classes = target.classes();
+    let mut same = target.clone();
+    let used = aimed_with(fault, fault_set);
+    same.properties
+        .retain(|property, _| used.contains(property) || *property == Property::Database);
+    let mut why = Vec::new();
+    for probe in ordered_probes(table, fault, &classes) {
+        match aim(probe, &same) {
+            Ok(arguments) => return Ok((probe, arguments)),
+            Err(reason) => why.push(reason),
+        }
+    }
+    if why.is_empty() {
+        return Err(format!("no probe fits {}", target.label));
+    }
+    Err(format!(
+        "no probe that fits {} aims at what the fault aims at ({})",
+        target.label,
+        why.join("; ")
+    ))
+}
+
+/// The undo of `entry` as a rollback step, when the fault ends by its
+/// rollback: it sets those arguments of the fault that the undo declares,
+/// and the values the fit table gives.
+///
+/// # Errors
+///
+/// Returns the reason when the plugin has no such undo.
+fn rollback_for(
+    entry: &FitEntry,
+    fault: &[SetArgument],
+    plugins: &DiscoveryReport,
+) -> Result<Option<(Activity, Step)>, String> {
+    let Some(Ending::Rollback { undo, set }) = &entry.ending else {
+        return Ok(None);
+    };
+    let declared = plugins
+        .find(&entry.plugin)
+        .and_then(|found| found.manifest.function(undo))
+        .map(|function| function.arguments.to_vec())
+        .ok_or_else(|| format!("{} has no undo {undo}", entry.plugin))?;
+    let mut arguments: Vec<SetArgument> = fault
+        .iter()
+        .filter(|s| declared.iter().any(|d| d.name == s.name))
+        .cloned()
+        .collect();
+    for value in set {
+        arguments.push(SetArgument {
+            name: value.name.clone(),
+            value: value.value.clone(),
+            source: "a rule of the fit table".to_string(),
+        });
+    }
+    arguments.sort();
+    // The undo is no entry of the table: its values go to the provider as
+    // text, as a script reads them.
+    let undo_entry = FitEntry {
+        plugin: entry.plugin.clone(),
+        function: undo.clone(),
+        kind: FunctionKind::Action,
+        fits: entry.fits.clone(),
+        arguments: Vec::new(),
+        healthy: None,
+        native: entry.native,
+        ending: None,
+    };
+    let step = Step {
+        function: undo_entry.id(),
+        arguments: arguments.clone(),
+    };
+    let provider = provider(&undo_entry, &arguments, FAULT_TIMEOUT_S);
+    Ok(Some((activity(undo, ActivityType::Action, provider), step)))
+}
+
+/// The words of the blast radius of `entry` on `target` in `environment`:
+/// what it acts on, and how it ends, by itself or by its rollback.
+pub(crate) fn blast_radius(entry: &FitEntry, target: &Target, environment: &str) -> String {
+    let classes = target.classes();
+    let class = TargetClass::ALL
+        .into_iter()
+        .find(|c| classes.contains(c) && entry.fits.contains(c))
+        .map_or("target", TargetClass::as_str);
+    let ends = match &entry.ending {
+        Some(Ending::Itself { after, .. }) => format!("it ends by itself, {after}"),
+        Some(Ending::Rollback { undo, .. }) => {
+            format!("it lasts until the rollback {undo} restores it")
+        }
+        None => "it says not how it ends".to_string(),
+    };
+    format!(
+        "One {class}, {}, in {environment}: {} acts on it alone, and {ends}.",
+        target.label,
+        entry.id()
+    )
+}
+
+/// The draft of `entry` on `target`, or why there is none.
+///
+/// # Errors
+///
+/// Returns the reason when the node names no environment, a step can not
+/// be aimed at the node, or the draft fails a check a run makes before its
+/// first step: `tumult validate`, the argument checks and the tool policy
+/// of the CLI with no policy file.
+pub(crate) fn draft(
+    entry: &FitEntry,
+    target: &Target,
+    table: &FitTable,
+    plugins: &DiscoveryReport,
+    proves: &str,
+) -> Result<Draft, String> {
+    if let Some(reason) = target.uncarried() {
+        return Err(reason);
+    }
+    let environment = target
+        .environment
+        .clone()
+        .ok_or_else(|| format!("{} names no environment", target.label))?;
+    if entry.ending.is_none() {
+        return Err(format!("{} says not how it ends", entry.id()));
+    }
+    let fault_arguments = aim(entry, target)?;
+    if let Some(value) = this_machine_in(entry, &fault_arguments) {
+        return Err(format!(
+            "{} records {value}, the machine that runs Tumult: a fault there acts on that machine",
+            target.label
+        ));
+    }
+    let (probe, probe_arguments) = probe_for(table, entry, &fault_arguments, target)?;
+    let healthy = probe
+        .healthy
+        .clone()
+        .ok_or_else(|| format!("{} has no healthy answer", probe.id()))?;
+    let mut check = activity(
+        &format!("{}-is-healthy", probe.function),
+        ActivityType::Probe,
+        self::provider(probe, &probe_arguments, PROBE_TIMEOUT_S),
+    );
+    check.tolerance = Some(healthy);
+    let mut fault = activity(
+        &entry.function,
+        ActivityType::Action,
+        self::provider(entry, &fault_arguments, FAULT_TIMEOUT_S),
+    );
+    fault.pause_after_s = Some(SETTLE_S);
+    let rollback = rollback_for(entry, &fault_arguments, plugins)?;
+    let experiment = Experiment {
+        title: format!("{} on {}", entry.function, target.label),
+        description: Some(proves.to_string()),
+        tags: vec![
+            tumult_authoring::domain_for(&entry.plugin)
+                .tag()
+                .to_string(),
+            "generated".to_string(),
+        ],
+        target: Some(ExperimentTarget {
+            system: target.label.clone(),
+            technology: target.technology.clone(),
+            environment: Some(environment.clone()),
+            criticality: None,
+            namespace: None,
+            version: None,
+        }),
+        steady_state_hypothesis: Some(Hypothesis {
+            title: format!("{} is healthy", target.label),
+            probes: vec![check.clone()],
+        }),
+        guards: vec![Guard {
+            name: format!("{}-guard", target.label),
+            probe: check,
+            min_breaches: GUARD_BREACHES,
+        }],
+        blast_radius: Some(blast_radius(entry, target, &environment)),
+        max_concurrent_faults: Some(1),
+        method: vec![fault],
+        rollbacks: rollback.iter().map(|(a, _)| a.clone()).collect(),
+        // A target already down before the method must stay as it was.
+        rollbacks_only_after_method: true,
+        ..Default::default()
+    };
+    passes_every_check(&experiment, plugins)?;
+    Ok(Draft {
+        experiment,
+        fault: Step {
+            function: entry.id(),
+            arguments: fault_arguments,
+        },
+        probe: Step {
+            function: probe.id(),
+            arguments: probe_arguments,
+        },
+        rollback: rollback.map(|(_, step)| step),
+    })
+}
+
+/// Whether `experiment` passes what a run checks before its first step:
+/// `tumult validate`, the argument checks of each step, and the judge of
+/// the CLI with no policy file. A `process` step is refused first.
+fn passes_every_check(experiment: &Experiment, plugins: &DiscoveryReport) -> Result<(), String> {
+    let process = Place::providers_of(experiment)
+        .into_iter()
+        .any(|(_, provider)| matches!(provider, Provider::Process { .. }));
+    if process {
+        return Err("a draft never holds a process step".to_string());
+    }
+    tumult_authoring::validate_built(experiment).map_err(|e| e.to_string())?;
+    tumult_exec::check::check_experiment(experiment, &HashMap::new(), plugins)
+        .map_err(|e| e.to_string())?;
+    tumult_exec::check::clear_plan(experiment, &ToolPolicy::without_file().on_seat(Seat::Cli))
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn secret(required: bool) -> ArgumentSource {
+        ArgumentSource {
+            name: "db_password".into(),
+            required,
+            from: Some(Property::Host),
+            value: Some("hunter".into()),
+            default: Some("hunter".into()),
+            secret: true,
+            declared: None,
+        }
+    }
+
+    #[test]
+    fn a_secret_is_never_set_and_a_required_one_leaves_the_draft_out() {
+        let target = Target::new("ext:db", "db", "ext").with(Property::Host, "db.lab", "a test");
+
+        assert_eq!(value_of(&secret(false), &target, false), Ok(None));
+        let refused = value_of(&secret(true), &target, false).unwrap_err();
+        assert!(refused.contains("a draft never holds one"), "{refused}");
+    }
+
+    /// An argument of `name` that takes `from`, declared by `declared`.
+    fn argument(
+        name: &str,
+        required: bool,
+        from: Option<Property>,
+        declared: &str,
+    ) -> ArgumentSource {
+        let declared: tumult_plugin::manifest::ScriptArgument =
+            serde_json::from_str(declared).expect("a declaration");
+        ArgumentSource {
+            name: name.into(),
+            required,
+            from,
+            value: None,
+            default: None,
+            secret: false,
+            declared: Some(declared),
+        }
+    }
+
+    /// A script function of the plugin `lab` with `arguments`.
+    fn entry(native: bool, fits: TargetClass, arguments: Vec<ArgumentSource>) -> FitEntry {
+        FitEntry {
+            plugin: "lab".into(),
+            function: "fault".into(),
+            kind: FunctionKind::Action,
+            fits: BTreeSet::from([fits]),
+            arguments,
+            healthy: None,
+            native,
+            ending: None,
+        }
+    }
+
+    /// A node with a container, a host and a port.
+    fn node() -> Target {
+        Target::new("ext:db", "db", "ext")
+            .with(Property::Container, "db-1", "a test")
+            .with(Property::Host, "db.lab", "a test")
+            .with(Property::Port, "5432", "a test")
+    }
+
+    fn names(set: &[SetArgument]) -> Vec<&str> {
+        set.iter().map(|s| s.name.as_str()).collect()
+    }
+
+    #[test]
+    fn in_a_container_a_host_read_from_inside_it_is_left_out_and_any_other_host_is_set() {
+        let container = || {
+            argument(
+                "container_id",
+                false,
+                Some(Property::Container),
+                r#"{"name": "container_id", "type": "text", "target": "container"}"#,
+            )
+        };
+        let host = |required| {
+            argument(
+                "host",
+                required,
+                Some(Property::Host),
+                r#"{"name": "host", "type": "text", "target": "host", "reached_from": "container"}"#,
+            )
+        };
+        let elsewhere = argument(
+            "host",
+            false,
+            Some(Property::Host),
+            r#"{"name": "host", "type": "text", "target": "host"}"#,
+        );
+        let port = argument(
+            "port",
+            false,
+            Some(Property::Port),
+            r#"{"name": "port", "type": "integer", "port_of": "host"}"#,
+        );
+        let optional = entry(
+            false,
+            TargetClass::Container,
+            vec![container(), host(false), port.clone()],
+        );
+        let required = entry(
+            false,
+            TargetClass::Container,
+            vec![container(), host(true), port],
+        );
+
+        let other = entry(false, TargetClass::Container, vec![container(), elsewhere]);
+
+        assert_eq!(names(&aim(&optional, &node()).unwrap()), ["container_id"]);
+        assert_eq!(
+            names(&aim(&required, &node()).unwrap()),
+            ["container_id", "host", "port"]
+        );
+        assert_eq!(
+            names(&aim(&other, &node()).unwrap()),
+            ["container_id", "host"]
+        );
+    }
+
+    #[test]
+    fn a_value_that_needed_cleaning_is_never_an_argument() {
+        let container = argument(
+            "container_id",
+            true,
+            Some(Property::Container),
+            r#"{"name": "container_id", "type": "text", "target": "container"}"#,
+        );
+        let fault = entry(false, TargetClass::Container, vec![container]);
+        let dirty = Target::new("ext:db", "db", "ext")
+            .with(Property::Container, "db-1\u{1b}[2J", "a test")
+            .cleaned();
+
+        let refused = aim(&fault, &dirty).unwrap_err();
+
+        assert!(
+            refused.contains("the name holds characters a draft does not carry"),
+            "{refused}"
+        );
+    }
+
+    #[test]
+    fn a_value_the_declaration_refuses_leaves_the_draft_out() {
+        let host = argument(
+            "host",
+            true,
+            Some(Property::Host),
+            r#"{"name": "host", "type": "text", "required": true, "pattern": "^[a-z]+$"}"#,
+        );
+        let refused = aim(&entry(false, TargetClass::Host, vec![host]), &node()).unwrap_err();
+
+        assert!(refused.contains("refuses the value of host"), "{refused}");
+    }
+
+    #[test]
+    fn this_machine_is_named_by_a_host_an_address_a_port_or_a_url() {
+        for value in [
+            "localhost",
+            "LOCALHOST:6379",
+            "127.0.0.1:5432",
+            "[::1]:80",
+            "::",
+            "0.0.0.0",
+            "http://localhost:8080/health",
+            "https://user@127.0.0.1/",
+            "http://[::1]/",
+        ] {
+            assert!(names_this_machine(value), "{value}");
+        }
+        for value in [
+            "db.shop",
+            "10.0.0.5:5432",
+            "http://web.shop/",
+            "fd00::1",
+            "redis-1",
+        ] {
+            assert!(!names_this_machine(value), "{value}");
+        }
+    }
+
+    #[test]
+    fn a_function_that_names_no_target_is_never_aimed_at_a_node() {
+        let mut cache = Target::new("host:cache", "cache", "host");
+        cache.technology = Some("redis".into());
+        let table = FitTable::bundled().unwrap();
+        let block = table.entry("tumult-db-redis", "block-clients").unwrap();
+        let workers = argument(
+            "workers",
+            false,
+            None,
+            r#"{"name": "workers", "type": "integer"}"#,
+        );
+        let local = entry(false, TargetClass::Host, vec![workers]);
+
+        let refused = aim(block, &cache).unwrap_err();
+        let local_refused = aim(&local, &cache).unwrap_err();
+
+        assert!(refused.contains("the node records no"), "{refused}");
+        assert!(
+            local_refused.contains("acts on the machine that runs Tumult"),
+            "{local_refused}"
+        );
+    }
+
+    #[test]
+    fn a_number_goes_to_the_provider_as_a_number_only_where_the_function_takes_one() {
+        let count = argument(
+            "count",
+            true,
+            None,
+            r#"{"name": "count", "type": "integer"}"#,
+        );
+        let label = argument("label", true, None, r#"{"name": "label", "type": "text"}"#);
+        let script = entry(false, TargetClass::Host, vec![count.clone(), label.clone()]);
+        let native = entry(true, TargetClass::Host, vec![count, label]);
+        let step = [
+            set(&script.arguments[0], "5", "a test"),
+            set(&script.arguments[1], "7", "a test"),
+        ];
+        let words = [set(&script.arguments[1], "seven", "a test")];
+
+        let of_script = provider_arguments(&script, &step);
+        let of_native = provider_arguments(&native, &step);
+
+        assert_eq!(of_script["count"], serde_json::json!(5));
+        assert_eq!(of_script["label"], serde_json::json!("7"));
+        assert_eq!(of_native["label"], serde_json::json!(7));
+        assert_eq!(
+            provider_arguments(&native, &words)["label"],
+            serde_json::json!("seven")
+        );
+    }
+
+    #[test]
+    fn a_rollback_runs_the_undo_with_the_arguments_of_the_fault_it_declares() {
+        let table = FitTable::bundled().unwrap();
+        let pause = table.entry("tumult-containers", "pause-container").unwrap();
+        let fault = [
+            set(&pause.arguments[0], "db-1", "a test"),
+            SetArgument {
+                name: "signal".into(),
+                value: "KILL".into(),
+                source: "a test".into(),
+            },
+        ];
+
+        let (activity, step) = rollback_for(pause, &fault, &tumult_plugin::discovery::bundled())
+            .unwrap()
+            .expect("pause ends by its rollback");
+
+        assert_eq!(step.function, "tumult-containers::unpause-container");
+        assert_eq!(names(&step.arguments), ["container_id", "if_not"]);
+        assert_eq!(step.arguments[1].value, "not-paused");
+        let block = table.entry("tumult-db-redis", "block-clients").unwrap();
+        assert_eq!(
+            rollback_for(block, &[], &tumult_plugin::discovery::bundled()),
+            Ok(None)
+        );
+        let Provider::Script { function, .. } = activity.provider else {
+            panic!("a script step");
+        };
+        assert_eq!(function, "unpause-container");
+    }
+
+    #[test]
+    fn the_blast_radius_says_how_the_fault_ends_and_nothing_else() {
+        let mut db = node();
+        db.technology = Some("redis".into());
+        let table = FitTable::bundled().unwrap();
+        let pause = table.entry("tumult-containers", "pause-container").unwrap();
+        let block = table.entry("tumult-db-redis", "block-clients").unwrap();
+        let mut unsaid = pause.clone();
+        unsaid.ending = None;
+
+        assert_eq!(
+            blast_radius(pause, &db, "staging"),
+            "One container, db, in staging: tumult-containers::pause-container acts on it \
+             alone, and it lasts until the rollback unpause-container restores it."
+        );
+        assert_eq!(
+            blast_radius(block, &db, "lab"),
+            "One redis, db, in lab: tumult-db-redis::block-clients acts on it alone, and \
+             it ends by itself, after its duration, 5000 ms by default."
+        );
+        assert!(!blast_radius(&unsaid, &db, "lab").contains("by itself"));
+    }
+}

@@ -115,6 +115,11 @@ services:
       # They are off by default in a real install. Set
       # KRONIKA_ENTITY_EVENTS=off in .env to switch them off here.
       KRONIKA_ENTITY_EVENTS: ${KRONIKA_ENTITY_EVENTS:-on}
+      # The tool policy of this stack (docker/policies/kronika.toon, in the
+      # image by docker/Dockerfile.tumultd). It lists the rehearsal
+      # functions the experiments of demo/kronika start, which a service
+      # starts only for an entry of its operator.
+      TUMULT_TOOL_POLICY: /etc/tumult/policies/kronika.toon
     volumes:
       - tumult-kronika-data:/data
       - ../demo/kronika/org.yaml:/data/org.yaml:ro

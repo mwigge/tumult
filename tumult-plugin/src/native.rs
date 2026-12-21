@@ -331,6 +331,21 @@ pub trait NativeExecutor: Send + Sync {
         &[]
     }
 
+    /// The functions of [`Self::functions`] that a service (`tumultd` or
+    /// the MCP server) starts only when the operator lists them under
+    /// `service_functions` of the tool policy: those that act on the
+    /// machine of the service or destroy data. None by default.
+    fn listed_on_a_service(&self) -> &'static [&'static str] {
+        &[]
+    }
+
+    /// The argument of `function`, one of [`Self::listed_on_a_service`],
+    /// whose value a `service_functions` entry names, as
+    /// `plugin/function:<value>`. None by default.
+    fn entry_names(&self, _function: &str) -> Option<&'static str> {
+        None
+    }
+
     /// Whether `function` is one of [`Self::probes`].
     fn is_probe(&self, function: &str) -> bool {
         self.probes().contains(&function)
@@ -381,6 +396,21 @@ pub trait NativeExecutor: Send + Sync {
     /// underlying operation fails.
     async fn execute(&self, function: &str, args: &NativeArgs) -> Result<String, NativeError>;
 }
+
+/// The names of the native plugins of Tumult, each that of a
+/// [`NativeExecutor`] the executor registers. No plugin of an admin folder
+/// may take one. A test of the executor keeps the list and the registry the
+/// same.
+pub const NATIVE_PLUGIN_NAMES: [&str; 8] = [
+    "tumult-agentic",
+    "tumult-cloud",
+    "tumult-hold",
+    "tumult-http",
+    "tumult-kubernetes",
+    "tumult-net",
+    "tumult-ssh",
+    "tumult-windows",
+];
 
 /// Dispatch table for [`NativeExecutor`] trait objects.
 ///
@@ -541,6 +571,12 @@ mod tests {
         async fn execute(&self, function: &str, _: &NativeArgs) -> Result<String, NativeError> {
             Ok(function.to_string())
         }
+    }
+
+    #[test]
+    fn a_plugin_that_marks_nothing_lists_no_function_for_an_entry() {
+        assert!(EchoExecutor.listed_on_a_service().is_empty());
+        assert_eq!(EchoExecutor.entry_names("echo"), None);
     }
 
     #[test]

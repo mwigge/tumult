@@ -22,12 +22,15 @@ judges the same facts as the proof checks of the repository:
         "rto_measured_s": 4.1,
         "rpo_measured_s": None,
         "objectives.rto": "met",
-        "step.orders-app-writes-to-the-standby": "lab-pg-standby:5432",
+        "step.how-the-shop-paid.body.payment.fallbacks": 1,
     }
 
 There is one `objectives.<id>` key for each objective the journal judged,
 and one `step.<name>` key for each step of the method that printed
-something: the text it printed, such as the server an app writes to.
+something: the text it printed, such as the server an app writes to. A
+`tumult-http` step prints one line of JSON with the body it got; when that
+body is a JSON object, each value in it is a fact too, such as
+`step.orders-app-writes-to-the-standby.body.server`.
 The `load.` facts are None when the run had no load. `rto_measured_s` is
 None when the run saw no outage, or did not recover.
 
@@ -59,6 +62,7 @@ learner sees it. A run without a journal, or with one that cannot be read,
 raises `JournalError`: its checks never pass.
 """
 
+import json
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
@@ -235,16 +239,52 @@ def _slo_costs(journal: dict[str, Any]) -> dict[str, object]:
 
 
 def _printed(journal: dict[str, Any]) -> dict[str, object]:
-    """What each step of the method printed, as `step.<name>`. A step that
-    printed nothing has no fact, so a check of it fails."""
+    """What each step of the method printed, as `step.<name>`, and each value
+    of the JSON body a tumult-http step got, as `step.<name>.body.<key>`. A
+    step that printed nothing has no fact, so a check of it fails."""
     steps = journal.get("method_results") or []
-    return {
-        f"step.{step['name']}": step["output"]
-        for step in steps
-        if isinstance(step, dict)
-        and isinstance(step.get("name"), str)
-        and isinstance(step.get("output"), str)
-    }
+    found: dict[str, object] = {}
+    for step in steps:
+        if not (
+            isinstance(step, dict)
+            and isinstance(step.get("name"), str)
+            and isinstance(step.get("output"), str)
+        ):
+            continue
+        name = f"step.{step['name']}"
+        found[name] = step["output"]
+        found |= _body_values(name + ".body", _http_body(step["output"]))
+    return found
+
+
+def _json_object(text: object) -> dict[str, Any] | None:
+    """`text` read as a JSON object; None when it is no JSON object."""
+    if not isinstance(text, str):
+        return None
+    try:
+        value = json.loads(text)
+    except ValueError:
+        return None
+    return value if isinstance(value, dict) else None
+
+
+def _http_body(printed: str) -> dict[str, Any] | None:
+    """The JSON object a tumult-http step got as its body, from the line the
+    step printed; None for any other line."""
+    line = _json_object(printed)
+    return _json_object(line.get("body")) if line else None
+
+
+def _body_values(prefix: str, body: dict[str, Any] | None) -> dict[str, object]:
+    """Each text, number, true, false or null of `body`, named `<prefix>.<key>`
+    with a `.<key>` for each object it is in. A list gives nothing."""
+    found: dict[str, object] = {}
+    for key, value in (body or {}).items():
+        if isinstance(value, dict):
+            found |= _body_values(f"{prefix}.{key}", value)
+        elif not isinstance(value, list):
+            found[f"{prefix}.{key}"] = value
+    return found
 
 
 def check_results(lesson: Lesson, facts: Mapping[str, object]) -> list[dict]:

@@ -97,6 +97,7 @@ mod tests {
                 background: false,
                 label_selector: None,
             }],
+            rollbacks_only_after_method: false,
             rollbacks: vec![Activity {
                 name: "restore-connections".into(),
                 activity_type: ActivityType::Action,

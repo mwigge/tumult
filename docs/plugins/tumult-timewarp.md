@@ -39,7 +39,9 @@ of the run, and the rollbacks of the same run find them there. The certificate a
 fail when the skew is too small to expire them. The certificate lives at
 least one day, so its skew must be longer than a day. On Linux 5.6 and
 later, a read of `/dev/random` never blocks, so `entropy-drain` adds load
-but does not empty the pool.
+but does not empty the pool. The workers of `entropy-drain` and
+`rng-pressure` end after their duration, at `stop-entropy-drain`, or when
+the run ends, whichever comes first.
 
 ## Probes
 

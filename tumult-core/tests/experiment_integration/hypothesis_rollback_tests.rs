@@ -222,3 +222,84 @@ fn hypothesis_after_failure_causes_deviation_with_rollback() {
     // OnDeviation strategy: rollbacks should execute
     assert_eq!(journal.rollback_results.len(), 1);
 }
+
+#[test]
+fn rollbacks_only_after_the_method_run_none_when_the_steady_state_fails_before() {
+    let mut exp = experiment_builder();
+    exp.steady_state_hypothesis = Some(hypothesis(
+        "System is healthy",
+        vec![probe_with_tolerance(
+            "health-check",
+            serde_json::Value::Number(200.into()),
+        )],
+    ));
+    exp.rollbacks = vec![action("start-container")];
+    exp.rollbacks_only_after_method = true;
+    let plugin: Arc<dyn ActivityExecutor> =
+        Arc::new(MockPlugin::new().on("health-check", true, Some("503")).on(
+            "start-container",
+            true,
+            Some("ok"),
+        ));
+    let controls = Arc::new(ControlRegistry::new());
+
+    for strategy in [RollbackStrategy::OnDeviation, RollbackStrategy::Always] {
+        let config = RunConfig {
+            rollback_strategy: strategy.clone(),
+            ..RunConfig::without_policy_file()
+        };
+        let journal = run_experiment(&exp, &plugin, &controls, &config).unwrap();
+
+        assert_eq!(journal.status, ExperimentStatus::Aborted);
+        assert!(journal.method_results.is_empty());
+        assert!(
+            journal.rollback_results.is_empty(),
+            "{strategy:?}: a rollback ran though the method never started"
+        );
+    }
+}
+
+#[test]
+fn rollbacks_only_after_the_method_still_run_once_the_method_ran() {
+    let mut exp = experiment_builder();
+    exp.steady_state_hypothesis = Some(hypothesis(
+        "System is healthy",
+        vec![probe_with_tolerance(
+            "health-check",
+            serde_json::Value::Number(200.into()),
+        )],
+    ));
+    exp.rollbacks = vec![action("start-container")];
+    exp.rollbacks_only_after_method = true;
+    let plugin: Arc<dyn ActivityExecutor> = Arc::new(
+        MockPlugin::new()
+            .on("health-check", true, Some("200"))
+            .on("start-container", true, Some("ok"))
+            .default_output("ok"),
+    );
+    let controls = Arc::new(ControlRegistry::new());
+    let config = RunConfig {
+        rollback_strategy: RollbackStrategy::Always,
+        ..RunConfig::without_policy_file()
+    };
+
+    let journal = run_experiment(&exp, &plugin, &controls, &config).unwrap();
+
+    assert!(!journal.method_results.is_empty());
+    assert_eq!(journal.rollback_results.len(), 1);
+}
+
+#[test]
+fn rollbacks_only_after_the_method_reads_from_a_file_and_is_left_out_when_unset() {
+    let text = "title: t\nrollbacks_only_after_method: true\nmethod[0]:\n";
+
+    let experiment = tumult_core::engine::parse_experiment(text).unwrap();
+    let unset = tumult_core::engine::parse_experiment("title: t\nmethod[0]:\n").unwrap();
+
+    assert!(experiment.rollbacks_only_after_method);
+    assert!(!unset.rollbacks_only_after_method);
+    let written = serde_json::to_value(&unset).unwrap();
+    assert!(written.get("rollbacks_only_after_method").is_none());
+    let set = serde_json::to_value(&experiment).unwrap();
+    assert_eq!(set["rollbacks_only_after_method"], true);
+}

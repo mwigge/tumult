@@ -31,19 +31,15 @@ JOURNAL = Path(__file__).with_name("journals") / "latency-estimate.journal.toon"
 SAID = Path(__file__).with_name("journals") / "latency-estimate.slo-check.txt"
 TOKEN = "private-integration-control-token"
 STAND_IN = """#!{python}
-import json, os, pathlib, sys
+import pathlib, sys
 if sys.argv[1:] == ["--version"]:
     print("tumult 3.0.10")
+    raise SystemExit(0)
+if sys.argv[1:3] == ["tools", "allow-host"]:
     raise SystemExit(0)
 if sys.argv[1:3] == ["slo", "check"]:
     print(pathlib.Path({said!r}).read_text(), end="")
     raise SystemExit(1)
-folder = pathlib.Path(os.environ["LAB_RUN_DIR"])
-for stage, healthy in (("baseline", True), ("during", False), ("recovery", True)):
-    p95 = 2 if healthy else 402
-    metrics = {{"healthy": healthy, "requests": 8, "errors": 0, "error_rate": 0,
-               "p95_ms": p95, "mean_ms": p95}}
-    (folder / (stage + ".json")).write_text(json.dumps(metrics))
 pathlib.Path(sys.argv[4]).write_text(pathlib.Path({journal!r}).read_text())
 raise SystemExit(1)
 """

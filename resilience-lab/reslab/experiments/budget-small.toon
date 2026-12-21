@@ -62,9 +62,12 @@ method[2]:
   - name: how-the-shop-paid
     activity_type: probe
     provider:
-      type: process
-      path: ${python}
-      arguments[3]: ${helper}, paid, ${shop}
-      timeout_s: 10.0
+      type: native
+      plugin: tumult-http
+      function: check
+      arguments:
+        url: "${shop}/health"
+        body_regex: "\"payment\":\\s*\\{"
+        timeout_s: 3
 
 rollbacks[0]:

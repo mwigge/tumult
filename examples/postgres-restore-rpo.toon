@@ -100,11 +100,16 @@ method[6]:
   - name: lose-the-database
     activity_type: action
     provider:
-      type: process
-      path: psql
-      arguments[10]: "-h", demo-postgres, "-U", demo, "-d", postgres, "-v", "ON_ERROR_STOP=1", "-c", "DROP DATABASE orders WITH (FORCE)"
-      env:
-        PGPASSWORD: demo
+      type: script
+      plugin: tumult-db-postgres
+      function: drop-database
+      arguments:
+        pg_host: demo-postgres
+        pg_user: demo
+        pg_password: demo
+        pg_database: orders
+        confirm: "true"
+        force: "true"
       timeout_s: 30.0
   - name: clients-lost-the-database
     activity_type: probe

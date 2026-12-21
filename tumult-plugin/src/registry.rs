@@ -95,6 +95,8 @@ mod tests {
                 description: "Restart the thing".into(),
                 arguments: Vec::new(),
                 programs: Vec::new(),
+                on_a_service: crate::manifest::OnAService::default(),
+                entry_names: None,
             }],
             probes: vec![ScriptProbe {
                 name: "is-up".into(),
@@ -102,6 +104,8 @@ mod tests {
                 description: "Check the thing".into(),
                 arguments: Vec::new(),
                 programs: Vec::new(),
+                on_a_service: crate::manifest::OnAService::default(),
+                entry_names: None,
             }],
         }
     }

@@ -7,6 +7,8 @@ actions[11]:
   - name: add-latency
     script: actions/add-latency.sh
     description: Add network latency using tc netem
+    fits[1]: host
+    on_a_service: listed
     programs[3]: dirname,tc,uname
     arguments[4]:
       - name: delay_ms
@@ -35,6 +37,8 @@ actions[11]:
   - name: add-packet-loss
     script: actions/add-packet-loss.sh
     description: Add packet loss using tc netem
+    fits[1]: host
+    on_a_service: listed
     programs[3]: dirname,tc,uname
     arguments[3]:
       - name: correlation
@@ -57,6 +61,8 @@ actions[11]:
   - name: add-corruption
     script: actions/add-corruption.sh
     description: Add packet corruption using tc netem
+    fits[1]: host
+    on_a_service: listed
     programs[3]: dirname,tc,uname
     arguments[2]:
       - name: corruption_pct
@@ -73,6 +79,7 @@ actions[11]:
   - name: reset-tc
     script: actions/reset-tc.sh
     description: Remove all tc netem rules (rollback)
+    on_a_service: listed
     programs[2]: tc,uname
     arguments[1]:
       - name: interface
@@ -83,6 +90,7 @@ actions[11]:
   - name: block-dns
     script: actions/block-dns.sh
     description: Block DNS resolution (all via iptables, or targeted via /etc/hosts with TUMULT_DNS_DOMAIN)
+    on_a_service: listed
     programs[2]: iptables,uname
     arguments[2]:
       - name: dns_domain
@@ -100,6 +108,7 @@ actions[11]:
   - name: delay-dns
     script: actions/delay-dns.sh
     description: Add latency to DNS queries using tc netem on port 53
+    on_a_service: listed
     programs[3]: dirname,tc,uname
     arguments[3]:
       - name: dns_delay_ms
@@ -122,6 +131,7 @@ actions[11]:
   - name: redirect-dns
     script: actions/redirect-dns.sh
     description: Redirect a domain to a wrong IP via /etc/hosts manipulation
+    on_a_service: listed
     programs[1]: dirname
     arguments[2]:
       - name: dns_domain
@@ -139,14 +149,18 @@ actions[11]:
   - name: block-dns-rollback
     script: actions/block-dns-rollback.sh
     description: Remove DNS block entries from /etc/hosts and iptables
+    on_a_service: listed
     programs[5]: grep,iptables,rm,sed,uname
   - name: redirect-dns-rollback
     script: actions/redirect-dns-rollback.sh
     description: Remove DNS redirect entries from /etc/hosts (idempotent)
+    on_a_service: listed
     programs[3]: grep,rm,sed
   - name: partition-host
     script: actions/partition-host.sh
     description: Network partition a host via iptables DROP
+    fits[1]: host
+    on_a_service: listed
     programs[2]: iptables,uname
     arguments[2]:
       - name: direction
@@ -163,6 +177,7 @@ actions[11]:
   - name: partition-host-rollback
     script: actions/partition-host-rollback.sh
     description: Remove the iptables DROP rules added by partition-host (idempotent)
+    on_a_service: listed
     programs[2]: iptables,uname
     arguments[2]:
       - name: direction
@@ -181,6 +196,7 @@ probes[4]:
   - name: ping-latency
     script: probes/ping-latency.sh
     description: Measure round-trip latency to a host
+    fits[1]: host
     programs[4]: awk,dirname,ping,uname
     arguments[3]:
       - name: ping_count
