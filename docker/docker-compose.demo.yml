@@ -303,8 +303,11 @@ services:
       # step of a script plugin names: demo-app, demo-postgres and
       # demo-postgres-standby. load_scripts names /demo/examples/k6, the
       # k6 scripts of the examples, mounted read-only above.
-      # It also lists the rehearsal functions of demo/kronika, which a
-      # service starts only for an entry of its operator.
+      # service_functions lists the marked functions the demo steps start,
+      # which a service starts only for an entry of its operator: the
+      # rehearsal functions of demo/kronika, the proxy steps of demo-net,
+      # rng-pressure and token-ttl of the timewarp demos, and the drop and
+      # the restore of the example postgres-restore-rpo.
       TUMULT_TOOL_POLICY: /etc/tumult/policies/demo.toon
       OTEL_EXPORTER_OTLP_ENDPOINT: http://tumult-collector:4317
       OTEL_SERVICE_NAME: tumult-mcp

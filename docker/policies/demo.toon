@@ -1,4 +1,4 @@
 http_hosts[3]: "demo-app:8080", "demo-app:9999", "127.0.0.1:18080"
-targets[3]: demo-app, demo-postgres, demo-postgres-standby
+targets[4]: "0.0.0.0:18080", demo-app, demo-postgres, demo-postgres-standby
 load_scripts[1]: /demo/examples/k6
-service_functions[9]: tumult-db-postgres/restore, tumult-net/inject_latency, tumult-net/stop_proxy, tumult-rehearsal/burn-cpu, tumult-rehearsal/fill, tumult-rehearsal/freeze-worker, tumult-rehearsal/kill-worker, tumult-rehearsal/make-files, tumult-rehearsal/start-worker
+service_functions[12]: tumult-db-postgres/drop-database, tumult-db-postgres/restore, tumult-net/inject_latency, tumult-net/stop_proxy, tumult-rehearsal/burn-cpu, tumult-rehearsal/fill, tumult-rehearsal/freeze-worker, tumult-rehearsal/kill-worker, tumult-rehearsal/make-files, tumult-rehearsal/start-worker, tumult-timewarp/rng-pressure, tumult-timewarp/token-ttl

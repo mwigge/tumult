@@ -89,9 +89,9 @@ COPY labs/labs.json /app/labs.json
 # lab-pg-primary:8008: failover, switchover of the DR lab; gameday-payday,
 #   payday-failover of the resilience lab
 # lab-pg-standby:8008: failover of the DR lab
-# A step starts with a small environment: step_env passes the variables
-# the lab helpers read (LAB_*) and PGPASSWORD for psql, and step_path puts
-# the PostgreSQL 16 client first, as PATH does above.
+# A step starts with a small environment: step_env passes PGPASSWORD to
+# the Postgres plugin, and step_path puts the PostgreSQL 16 client first,
+# as PATH does above.
 COPY docker/policies/labs.toon /etc/tumult/tools.toon
 
 USER 10001:10001

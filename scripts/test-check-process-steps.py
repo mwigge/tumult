@@ -224,10 +224,10 @@ class ProblemsTest(unittest.TestCase):
     def test_any_step_in_a_place_cleared_of_process_steps_fails_even_when_held(
         self,
     ):
-        held = {"database change": {"labs": 3}, "redis": {"examples": 2}}
+        held = {"database change": {"labs": 3}, "local file work": {"docs": 2}}
 
         found = counter.problems(
-            {"database change": {"labs": 1}, "redis": {"examples": 2}}, held
+            {"database change": {"labs": 1}, "local file work": {"docs": 2}}, held
         )
 
         self.assertEqual(

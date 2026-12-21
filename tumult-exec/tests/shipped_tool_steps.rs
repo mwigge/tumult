@@ -534,7 +534,10 @@ fn refused_on_a_service(files: &[String], policy: &ToolPolicy) -> Vec<String> {
     let mut refused = Vec::new();
     for file in files {
         for (name, provider) in steps(&load(file)) {
-            if !is_moved_kind(&provider) {
+            // Every step of a tool: a native one, such as a proxy of
+            // tumult-net, too. An SSH command is the operator's own, under
+            // an allow_remote entry: see the test of the SSH steps below.
+            if matches!(provider, Provider::Process { .. }) || is_an_ssh_command(&provider) {
                 continue;
             }
             if let Verdict::Refused { rule } = judge(policy, &plugins, &provider) {
@@ -545,27 +548,29 @@ fn refused_on_a_service(files: &[String], policy: &ToolPolicy) -> Vec<String> {
     refused
 }
 
-/// Every tool step of `files` runs on a service under `policy`, and each
-/// entry of its `targets` is needed: without it a step is refused.
+/// Every tool step of `files` runs on a service under `policy`, under all
+/// its rules, and each entry of its `targets` and its `service_functions`
+/// is needed: without it a step is refused.
 fn assert_targets_match(files: &[String], policy: &str) {
     let text = read(policy);
     let refused = refused_on_a_service(files, &on_a_service(&text));
     assert!(refused.is_empty(), "{policy}:\n{}", refused.join("\n"));
     let file = PolicyFile::from_bytes(text.as_bytes()).expect("the policy file");
+    let without = |list: fn(&mut PolicyFile) -> &mut Vec<String>, entry: &String| {
+        let mut less = file.clone();
+        list(&mut less).retain(|kept| kept != entry);
+        on_a_service(&less.to_toon().expect("the policy as TOON"))
+    };
     for entry in &file.targets {
-        let without = PolicyFile {
-            targets: file
-                .targets
-                .iter()
-                .filter(|t| *t != entry)
-                .cloned()
-                .collect(),
-            ..file.clone()
-        };
-        let policy_without = on_a_service(&without.to_toon().expect("the policy as TOON"));
         assert!(
-            !refused_on_a_service(files, &policy_without).is_empty(),
+            !refused_on_a_service(files, &without(|f| &mut f.targets, entry)).is_empty(),
             "{policy} lists the target {entry}, which no step needs"
+        );
+    }
+    for entry in &file.service_functions {
+        assert!(
+            !refused_on_a_service(files, &without(|f| &mut f.service_functions, entry)).is_empty(),
+            "{policy} lists the function {entry}, which no step starts"
         );
     }
 }
@@ -578,6 +583,39 @@ fn the_demo_policy_clears_every_tool_step_of_the_demo_on_a_service_and_lists_no_
 #[test]
 fn the_labs_policy_clears_every_tool_step_of_the_labs_on_a_service_and_lists_no_more() {
     assert_targets_match(&experiment_files(LAB_DIRS), LAB_POLICY);
+}
+
+/// Whether `provider` runs a command of its own on a remote host.
+fn is_an_ssh_command(provider: &Provider) -> bool {
+    matches!(provider, Provider::Native { plugin, function, .. }
+        if plugin == "tumult-ssh" && function == "execute")
+}
+
+#[test]
+fn the_only_ssh_commands_of_the_stacks_are_those_of_the_ssh_demo() {
+    // demo-check runs them with the CLI of tumult-mcp. A server runs one
+    // only under an exact allow_remote entry, which no shipped policy holds.
+    let mut files = demo_files();
+    files.extend(experiment_files(LAB_DIRS));
+    files.extend(experiment_files(&[KRONIKA_DIR]));
+    let found: BTreeSet<String> = files
+        .iter()
+        .filter(|file| {
+            steps(&load(file))
+                .iter()
+                .any(|(_, provider)| is_an_ssh_command(provider))
+        })
+        .cloned()
+        .collect();
+    assert_eq!(
+        found,
+        BTreeSet::from(["demo/experiments/demo-ssh.toon".to_string()])
+    );
+}
+
+#[test]
+fn the_kronika_policy_clears_every_tool_step_of_kronika_on_a_service_and_lists_no_more() {
+    assert_targets_match(&experiment_files(&[KRONIKA_DIR]), KRONIKA_POLICY);
 }
 
 /// The folder that the demo stack mounts the repository folders under, and
@@ -653,9 +691,12 @@ fn refused_sources(experiment: &Experiment, file: &PolicyFile) -> Vec<String> {
 
 #[test]
 fn every_step_of_each_stack_reads_only_the_sources_its_policy_lists() {
+    // The servers of the demo and of Krönika are services. The labs engine
+    // runs the CLI, which reads the variables and the files of its own
+    // environment: no source entry applies there.
     for (files, policy) in [
         (demo_files(), DEMO_POLICY),
-        (experiment_files(LAB_DIRS), LAB_POLICY),
+        (experiment_files(&[KRONIKA_DIR]), KRONIKA_POLICY),
     ] {
         let file = PolicyFile::from_bytes(read(policy).as_bytes()).expect("the policy file");
         let refused: Vec<String> = files
@@ -718,36 +759,24 @@ fn the_demo_policy_lists_the_folder_of_each_k6_script_the_demo_server_may_start_
     }
 }
 
-/// The helpers of the lab steps, and the variables of the environment of
-/// the run that a program of a lab step reads itself.
-const LAB_HELPERS: &[&str] = &[
-    "chaos-lab/agent/lab_activity.py",
-    "dr-lab/drlab/dr_activity.py",
-    "perf-lab/perflab/shop_activity.py",
-    "resilience-lab/reslab/resilience_activity.py",
-];
-const LAB_PROGRAM_VARIABLES: &[(&str, &str)] = &[("psql", "PGPASSWORD")];
+/// The variables of the environment of the run that a program of a lab
+/// step reads itself, by the program of a process step or the plugin of a
+/// script step: the Postgres plugin gives psql the password of the lab
+/// server this way.
+const LAB_PROGRAM_VARIABLES: &[(&str, &str)] =
+    &[("psql", "PGPASSWORD"), ("tumult-db-postgres", "PGPASSWORD")];
 
 #[test]
 fn the_labs_policy_passes_each_variable_a_lab_step_reads_and_no_more() {
     let file = PolicyFile::from_bytes(read(LAB_POLICY).as_bytes()).expect("the labs policy");
-    let quoted = regex_lite::Regex::new(r#""(LAB_[A-Z_]+)""#).expect("the pattern");
-    let mut read_by_steps: BTreeSet<String> = LAB_HELPERS
-        .iter()
-        .flat_map(|helper| {
-            let text = read(helper);
-            quoted
-                .captures_iter(&text)
-                .map(|found| found[1].to_string())
-                .collect::<Vec<_>>()
-        })
-        .collect();
+    let mut read_by_steps = BTreeSet::new();
     let programs: BTreeSet<String> = experiment_files(LAB_DIRS)
         .iter()
         .flat_map(|file| steps(&load(file)))
         .filter_map(|(_, provider)| match provider {
             Provider::Process { path, .. } => Some(path),
-            _ => None,
+            Provider::Script { plugin, .. } => Some(plugin),
+            Provider::Native { .. } => None,
         })
         .collect();
     for (program, name) in LAB_PROGRAM_VARIABLES {

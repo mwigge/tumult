@@ -409,6 +409,12 @@ when the operator lists it. Each such template and its entry:
 
 | Template | Entry the operator adds |
 |---|---|
+| `clock-skew` | `tumult tools allow-function tumult-timewarp/skew-clock` |
+| `cpu-stress` | `tumult tools allow-function tumult-stress/cpu-stress` |
+| `memory-stress` | `tumult tools allow-function tumult-stress/memory-stress` |
+
+A template step that names a target, such as a host or a container, also
+needs its `targets` entry (`tumult tools allow-target`).
 
 ## tumult import
 
@@ -468,7 +474,7 @@ folder, so the `allow` commands refuse to write it and name the system file.
 | `allow-function` | `--policy <POLICY>` | Let a run on a service start one marked bundled function, written as `plugin/function` under `service_functions`. These functions drop data on purpose or act on the host of the service, such as `tumult-db-postgres/drop-database`, `tumult-rehearsal/fill` or a proxy of `tumult-net`. The CLI starts them with no entry. A pattern, an unknown function and a function that needs no entry are refused; see [Production deployment](production-deployment.md) |
 | `allow-secret-folder` | `--policy <POLICY>` | Let the runs of a service read the secret files in one folder. The folder may not be `/`, `/proc`, `/sys`, `/dev` or another file system of the kernel. Root or the user of the service owns it and each folder on the way to it, and no other user may write them. A file must be a regular file with one name, owned by root or the user of the service, that no other user may write, of at most 64 KiB |
 | `allow-step-env` | `--policy <POLICY>` | Pass one variable of the environment of Tumult to every step and to the load drivers. PATH, a variable of the loader, a variable Tumult sets itself and a variable `allow-env` never reads are never passed |
-| `allow-target` | `--policy <POLICY>` | Let a step of the daemon or MCP name one target: write a `targets` entry. The target is a name or an address with `:port` or without (every port), an IPv6 address in brackets, a range of `/8` or longer (IPv6: `/32`) such as `10.0.0.0/8`, the start of container names and `*`, `namespace:<name>` for Kubernetes, or `any-address:<plugin>/<function>` for a fault that reaches every address without its target. An entry of this machine (`localhost`, a loopback or unspecified address) names one port. A range never holds a loopback, link-local, metadata or unspecified address, and `allow-target` warns of one that holds only those. See [targets a service may reach](../plugins/index.md#targets-a-service-may-reach) |
+| `allow-target` | `--policy <POLICY>` | Let a step of the daemon or MCP name one target: write a `targets` entry. The target is a name or an address with `:port` or without (every port), an IPv6 address in brackets, a range of `/8` or longer (IPv6: `/32`) such as `10.0.0.0/8`, the start of container names and `*`, or `namespace:<name>` for Kubernetes. A fault that reaches every address without its target needs no target entry: `allow-function` lists the function. An entry of this machine (`localhost`, a loopback or unspecified address) names one port. A range never holds a loopback, link-local, metadata or unspecified address, and `allow-target` warns of one that holds only those. See [targets a service may reach](../plugins/index.md#targets-a-service-may-reach) |
 | `allow-cloud` | `--policy <POLICY>` | Let a step of the daemon or MCP call one function of `tumult-cloud` with the cloud account of the service: write a `cloud` entry `<provider>/<function>`. A function that destroys needs a `!` at the end, such as `aws/ec2_terminate_instance!`. A function that starts a stored template names the one it may start, such as `aws/fis_start_experiment:<template id>` or `azure/chaos_start:<subscription>/<resource group>/<experiment>`. See [cloud functions](../plugins/index.md#cloud-functions) |
 
 ```bash

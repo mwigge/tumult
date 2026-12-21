@@ -148,11 +148,6 @@ KEPT = [
         r"docker exec docker-mysql-1 (sh -c \\?\"?)?mysql ",
     ),
     (
-        "database drop of the restore lesson (no function drops a database)",
-        r"",
-        r"DROP DATABASE",
-    ),
-    (
         "tc through sudo (the plugin runs tc as the user of Tumult)",
         r"",
         r"\bsudo tc qdisc\b",
