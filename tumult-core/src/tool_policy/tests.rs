@@ -2496,3 +2496,97 @@ fn on_a_service_a_load_refusal_names_no_folder_of_the_host() {
         assert!(reason.contains("the load script load.js"), "{reason}");
     }
 }
+
+#[test]
+fn a_caller_learns_the_rule_a_policy_file_breaks_and_its_line_but_no_path() {
+    let mut env = tumult_test_utils::EnvGuard::lock();
+    env.set(TEST_SYSTEM_POLICY_VARIABLE, "/etc/tumult/tools.toon");
+    let path = PathBuf::from("/srv/secret-place/tools.toon");
+    let system = PathBuf::from("/etc/tumult/tools.toon");
+    let named = "the tool policy file the operator names";
+    let cases = [
+        (PolicyError::Missing(path.clone()), format!("{named} is not there")),
+        (
+            PolicyError::Unreadable {
+                path: path.clone(),
+                reason: "denied".into(),
+            },
+            format!("{named} can not be read"),
+        ),
+        (
+            PolicyError::WritableByOthers { path: path.clone() },
+            format!("others than its owner may write {named}"),
+        ),
+        (
+            PolicyError::NotOwned { path: path.clone() },
+            format!("{named} is owned by another user than root or the user of the server"),
+        ),
+        (
+            PolicyError::FolderWritableByOthers { path: path.clone() },
+            format!("others than its owner may write a folder on the way to {named}"),
+        ),
+        (
+            PolicyError::FolderNotOwned { path: path.clone() },
+            format!(
+                "a folder on the way to {named} is owned by another user than root or the user \
+                 of the server"
+            ),
+        ),
+        (
+            PolicyError::NotAFile { path: path.clone() },
+            format!("{named} is not a regular file"),
+        ),
+        (
+            PolicyError::Invalid {
+                path: path.clone(),
+                reason: "line 7: the folder secret-value of step_path is not absolute".into(),
+            },
+            format!("{named} is not valid at line 7"),
+        ),
+        (
+            PolicyError::Invalid {
+                path: path.clone(),
+                reason: "Parse error at line 12, column 3: secret-value".into(),
+            },
+            format!("{named} is not valid at line 12"),
+        ),
+        (
+            PolicyError::Invalid {
+                path: path.clone(),
+                reason: "unknown field `secret-value`".into(),
+            },
+            format!("{named} is not valid"),
+        ),
+        (
+            PolicyError::Invalid {
+                path: system.clone(),
+                reason: "line x: secret-value".into(),
+            },
+            "the system tool policy file is not valid".to_string(),
+        ),
+        (
+            PolicyError::Shadowed {
+                system: system.clone(),
+                other: path.clone(),
+            },
+            "two tool policy files are there, and only the system file rules".to_string(),
+        ),
+    ];
+
+    for (error, said) in cases {
+        assert_eq!(error.for_a_caller(), said, "{error:?}");
+        assert!(!error.for_a_caller().contains("secret"), "{error:?}");
+    }
+    assert_eq!(
+        PolicyError::NotAFile { path: path.clone() }.path(),
+        path.as_path()
+    );
+    assert_eq!(
+        PolicyError::Shadowed {
+            system,
+            other: path.clone()
+        }
+        .path(),
+        path.as_path()
+    );
+}

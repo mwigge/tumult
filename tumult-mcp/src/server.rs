@@ -253,13 +253,20 @@ pub async fn serve(opts: ServeOptions) -> std::io::Result<()> {
     // requires a bearer token only when authentication is configured.
     let auth_configured = auth.is_configured();
     // A tool policy file the operator names must be there: no other file
-    // takes its place.
+    // takes its place. Beside the system file it would not rule, so that
+    // stops the start too.
     let tool_policy = settings::tool_policy(opts.tool_policy);
     tumult_core::tool_policy::Reader::Service {
         operator: tool_policy.clone(),
     }
     .candidates()
-    .map_err(|error| std::io::Error::new(std::io::ErrorKind::NotFound, error.to_string()))?;
+    .map_err(|error| {
+        let kind = match error {
+            tumult_core::tool_policy::PolicyError::Missing(_) => std::io::ErrorKind::NotFound,
+            _ => std::io::ErrorKind::InvalidInput,
+        };
+        std::io::Error::new(kind, error.to_string())
+    })?;
     if let Some(warning) = tumult_plugin::discovery::plugin_path_warning() {
         tracing::warn!(name: "tool_policy.plugin_path", { warning = %warning }, "a variable is no longer read");
     }

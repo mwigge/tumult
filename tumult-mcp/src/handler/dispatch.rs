@@ -235,8 +235,9 @@ impl TumultHandler {
     /// folder, a folder of the `PATH` of the steps, a folder of a run, or a
     /// file or folder of Tumult itself (see
     /// `tumult_core::tool_policy::ToolPolicy::may_write`). When the policy
-    /// can not be read, nothing is written. The refusal names the path as
-    /// the call wrote it, and no folder of the host.
+    /// can not be read, nothing is written, and the error names the policy
+    /// file as the cause, not the path of the call. The refusal names the
+    /// path as the call wrote it, and no folder of the host.
     ///
     /// # Errors
     ///
@@ -257,10 +258,10 @@ impl TumultHandler {
         match self.tool_policy() {
             Ok(policy) if policy.may_write(resolved, written) => Ok(()),
             Ok(_) => refused(tumult_core::tool_policy::WRITE_RULE),
-            Err(_) => refused(&format!(
-                "{}; nothing is written",
-                tumult_exec::POLICY_NOT_TAKEN
-            )),
+            // The cause is the policy file, not the path of the call.
+            Err(cause) => Err(CallToolError::from_message(format!(
+                "{cause}; nothing is written"
+            ))),
         }
     }
 

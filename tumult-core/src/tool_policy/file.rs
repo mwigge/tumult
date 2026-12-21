@@ -162,6 +162,68 @@ pub enum PolicyError {
     Shadowed { system: PathBuf, other: PathBuf },
 }
 
+impl PolicyError {
+    /// The file the error is about: the one that was not taken, or for
+    /// [`PolicyError::Shadowed`] the one that would not rule.
+    #[must_use]
+    pub fn path(&self) -> &Path {
+        match self {
+            Self::Missing(path) => path,
+            Self::Unreadable { path, .. }
+            | Self::WritableByOthers { path }
+            | Self::NotOwned { path }
+            | Self::FolderWritableByOthers { path }
+            | Self::FolderNotOwned { path }
+            | Self::NotAFile { path }
+            | Self::Invalid { path, .. } => path,
+            Self::Shadowed { other, .. } => other,
+        }
+    }
+
+    /// The cause, for a caller of a service: which file, the rule it
+    /// breaks and, for a file that is not valid, its line. Never its path
+    /// nor a word of its text: the log of the service has those.
+    #[must_use]
+    pub fn for_a_caller(&self) -> String {
+        let file = if system_policy().is_some_and(|system| system == self.path()) {
+            "the system tool policy file"
+        } else {
+            "the tool policy file the operator names"
+        };
+        let owner = "another user than root or the user of the server";
+        match self {
+            Self::Missing(_) => format!("{file} is not there"),
+            Self::Unreadable { .. } => format!("{file} can not be read"),
+            Self::WritableByOthers { .. } => format!("others than its owner may write {file}"),
+            Self::NotOwned { .. } => format!("{file} is owned by {owner}"),
+            Self::FolderWritableByOthers { .. } => {
+                format!("others than its owner may write a folder on the way to {file}")
+            }
+            Self::FolderNotOwned { .. } => {
+                format!("a folder on the way to {file} is owned by {owner}")
+            }
+            Self::NotAFile { .. } => format!("{file} is not a regular file"),
+            Self::Invalid { reason, .. } => match line_of(reason) {
+                Some(line) => format!("{file} is not valid at line {line}"),
+                None => format!("{file} is not valid"),
+            },
+            Self::Shadowed { .. } => {
+                "two tool policy files are there, and only the system file rules".to_string()
+            }
+        }
+    }
+}
+
+/// The line a reason of an invalid file starts with: `line N:` of the
+/// checks of the reader, or `Parse error at line N,` of the TOON decoder.
+fn line_of(reason: &str) -> Option<usize> {
+    let rest = reason
+        .strip_prefix("line ")
+        .or_else(|| reason.strip_prefix("Parse error at line "))?;
+    let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
+    digits.parse().ok()
+}
+
 /// What the admin allows, as the policy file holds it. A field it does not
 /// know refuses the file.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

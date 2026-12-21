@@ -356,7 +356,8 @@ fn not_started(reason: &str) -> ActivityOutcome {
 }
 
 /// What the caller of a service learns when the tool policy file of the
-/// service was not taken. The path and the reason go to the log only.
+/// service was not taken; the cause follows it. The path and the full
+/// reason go to the log only.
 pub const POLICY_NOT_TAKEN: &str = "the tool policy of this server could not be taken";
 
 /// The tool policy a run is judged by, as its caller took it: the policy,
@@ -365,19 +366,24 @@ pub type TakenPolicy = Result<Arc<ToolPolicy>, String>;
 
 /// The tool policy that `reader` finds, for a service. When a file can not
 /// be taken, every run under it is refused: the log of the service says
-/// which file and why, and the caller gets [`POLICY_NOT_TAKEN`] only.
+/// which file and why, and the caller gets [`POLICY_NOT_TAKEN`] with the
+/// rule the file breaks and its line
+/// ([`tumult_core::tool_policy::PolicyError::for_a_caller`]).
 ///
 /// # Errors
 ///
-/// [`POLICY_NOT_TAKEN`], when the file can not be taken.
+/// [`POLICY_NOT_TAKEN`] and the cause, when the file can not be taken.
 pub fn take_policy(reader: &tumult_core::tool_policy::Reader) -> TakenPolicy {
     ToolPolicy::load(reader).map(Arc::new).map_err(|error| {
         tracing::error!(
             name: "tool_policy.not_taken",
-            { error.message = %error },
+            { error.message = %error, file.path = %error.path().display() },
             "the tool policy file was not taken; the run is refused"
         );
-        POLICY_NOT_TAKEN.to_string()
+        format!(
+            "{POLICY_NOT_TAKEN}: {}. The log of the server says more",
+            error.for_a_caller()
+        )
     })
 }
 
@@ -684,32 +690,47 @@ mod tests {
             ..Experiment::default()
         };
         let refused = executor.clear_plan(&plan).unwrap_err();
-        assert_eq!(refused.to_string(), POLICY_NOT_TAKEN);
+        let cause = format!(
+            "{POLICY_NOT_TAKEN}: others than its owner may write the tool policy file the \
+             operator names. The log of the server says more"
+        );
+        assert_eq!(refused.to_string(), cause);
         let outcome = executor.execute(&step);
         assert!(!outcome.success);
         assert_eq!(
             outcome.error.as_deref(),
-            Some(format!("activity 'touch-step' is refused: {POLICY_NOT_TAKEN}").as_str())
+            Some(format!("activity 'touch-step' is refused: {cause}").as_str())
         );
         assert!(!mark.exists(), "the step ran");
     }
 
-    /// A caller of a service learns that the policy was not taken, and
-    /// nothing of the path of the file or of why: that goes to the log of
-    /// the service.
+    /// A caller of a service learns that the policy was not taken and the
+    /// rule the file breaks, and nothing of the path of the file: the log
+    /// of the service names it.
     #[test]
-    fn a_policy_that_was_not_taken_names_no_path_and_no_reason() {
+    fn a_policy_that_was_not_taken_names_the_rule_and_no_path() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("secret-place").join("tools.toon");
         std::fs::create_dir_all(&path).unwrap();
         let reader = tumult_core::tool_policy::Reader::Service {
-            operator: Some(path),
+            operator: Some(path.clone()),
         };
 
-        let taken = take_policy(&reader).unwrap_err();
+        let logs = tumult_otel::logging::testing::capture_json(tracing::Level::ERROR, || {
+            let taken = take_policy(&reader).unwrap_err();
+            assert_eq!(
+                taken,
+                format!(
+                    "{POLICY_NOT_TAKEN}: the tool policy file the operator names is not a \
+                     regular file. The log of the server says more"
+                )
+            );
+            assert!(!taken.contains("secret-place"), "{taken}");
+        });
 
-        assert_eq!(taken, POLICY_NOT_TAKEN);
-        assert!(!taken.contains("secret-place"), "{taken}");
+        let logged = logs.named("tool_policy.not_taken");
+        assert_eq!(logged.len(), 1, "{logged:?}");
+        assert_eq!(logged[0]["file.path"], path.display().to_string());
         assert_eq!(
             POLICY_NOT_TAKEN,
             "the tool policy of this server could not be taken"
