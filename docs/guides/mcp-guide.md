@@ -258,41 +258,111 @@ pack from a shell, use `tumult agentic run --scenario <pack>`.
 
 ## Tokens and roles
 
-Without a token the server is open, and only on loopback. Once a token is set:
+An agent acts as the user who starts it. It has the role and the
+environments of that user, and no more.
 
-- Over HTTP, every request needs `Authorization: Bearer <token>`. A request
-  without it gets a 401.
-- Over stdio, pass `_meta.authorization: "Bearer <token>"` in the params of
-  each request on tools and resources, `tools/list` included. `initialize`
-  needs no token, so a client can connect first.
+| How the server runs | Who calls |
+|---|---|
+| HTTP with `TUMULT_DAEMON_URL` | The user that a token for MCP names. The daemon checks the token. |
+| HTTP with a shared token | Anyone who holds it. It only reads in this release. |
+| HTTP with no token and no daemon | Anyone on this machine. Loopback only. |
+| stdio | You, at your terminal. |
 
-`TUMULT_MCP_TOKEN` (or `--token`) sets one operator token. For more tokens and
-roles, point `TUMULT_MCP_AUTH_CONFIG` (or `--auth-config`) at a file like
-this:
+### Tokens for agents
 
-```toml
-[[tokens]]
-token = "a-long-random-viewer-token"
-role = "viewer"
+A token for MCP is a `kro_` token of the daemon, made for MCP. The daemon
+keeps only its hash, with its user, its expiry and whether it is revoked.
+It opens no route of the API but the two MCP needs, and a token for the API
+does not open MCP. Today an admin makes it with the API. The form on the
+Users page makes tokens for the API only.
 
-[[tokens]]
-token = "a-long-random-operator-token"
-role = "operator"
+```bash
+curl -X POST "$TUMULT_DAEMON_URL/api/tokens" \
+  -H "Authorization: Bearer $ADMIN_TOKEN" -H 'Content-Type: application/json' \
+  -d '{"name": "claude code of olga", "user_id": "<id of olga>", "kind": "mcp"}'
 ```
 
-A role is `viewer`, `operator`, `approver` or `admin`. A viewer calls the
-read-only tools. An operator or approver calls every tool but
-`tumult_topology_import`. That one replaces the declared topology, so it
-needs an admin, as `POST /api/topology` of the daemon does. A file that
-cannot be read, or that names an unknown role, stops the start of the server
-with an error. The role belongs to the request, not to the session: two
-clients in one session each have the role of their own token.
+The answer holds the token once. Set it in the client as a header:
 
-The HTTP transport limits each client to 20 requests a second, in bursts of up
-to 60: `TUMULT_MCP_RATE_LIMIT_RPS` (`0` turns it off) and
-`TUMULT_MCP_RATE_LIMIT_BURST` change that. A client is a session, or a token
-when the revision has no sessions. Without sessions and tokens, all clients
-share one limit.
+```json
+{ "headers": { "Authorization": "Bearer kro_..." } }
+```
+
+Revoke it with `POST /api/tokens/{id}/revoke`. A disabled user, an expired
+or revoked token, or a token for the API gets a 401.
+
+```mermaid
+flowchart LR
+    accTitle: How an agent acts as its user
+    accDescr: An admin makes a token for MCP for a user in the daemon. The user gives it to the agent. The agent calls the MCP server with it. The server asks the daemon who the token names, then checks the role and environments of that user for the tool. It writes an audit line for each call. A run the agent asks for names the user as the requester, so the user can not approve it.
+    admin["Admin"] -->|"POST /api/tokens,<br/>kind mcp"| daemon[("tumultd")]
+    user["User"] -->|"gives the token"| agent["Agent"]
+    agent -->|"Bearer kro_..."| mcp["tumult-mcp"]
+    mcp -->|"GET /api/mcp/principal"| daemon
+    mcp --> rule{"Role and<br/>environments"}
+    rule -->|"allowed"| tool["Tool"]
+    rule -->|"refused"| refusal["Refusal"]
+    mcp --> audit["Audit line:<br/>user, client, tool"]
+    tool -->|"a run"| daemon
+```
+
+Old shared tokens, from `TUMULT_MCP_TOKEN` or the file of
+`TUMULT_MCP_AUTH_CONFIG`, still work over HTTP in this release, for the
+tools a viewer may call. Every other tool refuses them and says how to get a
+token for MCP. The server warns once at the start. They go in the next
+release.
+
+Over stdio the server is you, at your terminal. A token there is optional:
+pass `_meta.authorization: "Bearer <token>"` in the params of each request,
+and the role of that token counts.
+
+### What an agent may do
+
+One table gives each tool its least role. A tool that reaches every
+environment is refused to a user with environments, as the API refuses its
+global routes to them.
+
+| Least role | Tools |
+|---|---|
+| viewer, any user | `discover`, `fault_catalog`, `scaffold_experiment`, `agents`, the three `agentic_` tools, `validate`, `list_experiments`, `whoami` |
+| viewer, every environment | the journal, store, compliance, trend, coverage, `chaosgraph_`, topology map, autopilot status and manual tools |
+| operator, any user | `create_experiment` |
+| operator, every environment | `run_experiment`, `report`, `gameday_create`, `gameday_run`, `recommend`, `autopilot_run`, `autopilot_export`, `autopilot_notify`, `manual_create_draft` |
+| approver | `autopilot_respond`, as `POST /api/runs/{id}/approve` |
+| admin | `topology_import`, as `POST /api/topology` |
+
+Each name starts with `tumult_`. `tumult_whoami` says who you are: your user,
+role and environments.
+
+### Refusals and limits
+
+| Answer | When |
+|---|---|
+| 401 with `WWW-Authenticate: Bearer` | No token, or a token that names no one. The answer is the same for an unknown, expired, revoked or wrong kind of token. |
+| 429 with `Retry-After` | The caller is over its rate, or has too many requests open. |
+| 503 with `Retry-After` | The daemon could not check the token. |
+
+Each caller has its own limits: a user, or all who share one token.
+`TUMULT_MCP_RATE_LIMIT_RPS` (default 20 a second, `0` turns it off) and
+`TUMULT_MCP_RATE_LIMIT_BURST` (default 60) set the rate.
+`TUMULT_MCP_CALLS_AT_ONCE` (default 4, `0` for no bound) sets how many
+requests one caller may have open.
+
+### The audit line
+
+Each tool call writes one line, a refused call too. It names the user, the
+client and the tool, with a digest of the arguments, never the arguments or
+the token:
+
+```json
+{"name": "mcp.tool.audit", "enduser.id": "u-1f3c", "enduser.name": "olga",
+ "mcp.through_agent": true, "mcp.client.name": "claude-code",
+ "gen_ai.tool.name": "tumult_run_experiment",
+ "mcp.arguments.digest": "9b1c...e04a", "mcp.outcome": "done", "duration_ms": 8312}
+```
+
+The outcome is `done`, `failed`, `refused`, `limited` or `invalid`. The
+client name is what the client says of itself, cut to 64 characters.
 
 ### Options that are off over HTTP
 

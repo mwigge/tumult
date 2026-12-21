@@ -83,9 +83,11 @@ token = "<viewer-secret>"   # openssl rand -hex 32
 role  = "viewer"            # viewer, operator, approver or admin
 ```
 
-A **viewer** calls the read-only tools; operator, approver and admin call
-every tool. An unknown token is refused. An unknown role, or a file that
-cannot be read, stops the start with an error.
+Over HTTP these shared tokens only read in this release, whatever their
+role. Set `TUMULT_DAEMON_URL` and give each agent a
+[token for MCP](mcp-guide.md#tokens-for-agents) of its user. An unknown
+token is refused. An unknown role, or a file that cannot be read, stops the
+start with an error.
 
 ## Deploy
 
@@ -181,8 +183,8 @@ Kubernetes. When you upgrade:
 2. Change the paths your clients send: a path outside the workspace is
    refused.
 3. Give the caller of `tumult_topology_import` a token with the role `admin`.
-   `TUMULT_MCP_TOKEN` is an operator: name an admin in an
-   [auth file](mcp-guide.md#tokens-and-roles).
+   Over HTTP, give the agent a [token for MCP](mcp-guide.md#tokens-for-agents)
+   of an admin user.
 4. When a caller over HTTP needs `no_ingest` or the rollback strategy
    `never`, set `TUMULT_MCP_HTTP_ALLOW`.
 5. Set `TUMULT_MCP_ALLOWED_HOSTS` to the [host names](mcp-guide.md#host-names)
