@@ -43,14 +43,14 @@ pub enum ParamKind {
     /// A whole number from `min` to `max`.
     Whole { min: i64, max: i64 },
     /// A duration from `min_ms` to `max_ms` milliseconds: 1 to 6 digits
-    /// with no leading zero and a unit of `s`, `m` or `h`, and `ms` too
-    /// when `millis`, for a tool that reads it.
+    /// with no leading zero and a unit of `s`, `m` or `h`; when `millis`,
+    /// for `tc`, which reads no `m` or `h`, a unit of `ms` or `s`.
     Duration {
         /// The shortest duration, in milliseconds.
         min_ms: u64,
         /// The longest duration, in milliseconds.
         max_ms: u64,
-        /// Whether the tool reads `ms`.
+        /// Whether the tool reads `ms` and `s` only.
         millis: bool,
     },
     /// A size: 1 to 6 digits and an optional `K`, `M` or `G`.
@@ -155,10 +155,19 @@ impl ParamKind {
             Self::Host => "a host name or an address in its plain form".into(),
             Self::Port => "a port from 1 to 65535".into(),
             Self::Whole { min, max } => format!("a whole number from {min} to {max}"),
-            Self::Duration { min_ms, max_ms, .. } => format!(
+            Self::Duration {
+                min_ms,
+                max_ms,
+                millis: false,
+            } => format!(
                 "a duration from {} to {}, such as 30s or 5m",
-                shown_ms(min_ms),
-                shown_ms(max_ms)
+                shown_ms(min_ms, false),
+                shown_ms(max_ms, false)
+            ),
+            Self::Duration { min_ms, max_ms, .. } => format!(
+                "a duration from {} to {} in ms or s, such as 100ms or 2s",
+                shown_ms(min_ms, true),
+                shown_ms(max_ms, true)
             ),
             Self::Size => "a size such as 256M".into(),
             Self::Name => "a name of letters, digits, '_', '.' and '-'".into(),
@@ -172,10 +181,10 @@ impl ParamKind {
 }
 
 /// The milliseconds of the duration `value`: 1 to 6 digits with no leading
-/// zero and a unit of `s`, `m` or `h`, or `ms` when `millis`.
+/// zero and a unit of `s`, `m` or `h`, or of `ms` or `s` when `millis`.
 fn duration_ms(value: &str, millis: bool) -> Option<u64> {
     let units: &[(&str, u64)] = if millis {
-        &[("ms", 1), ("s", 1_000), ("m", 60_000), ("h", 3_600_000)]
+        &[("ms", 1), ("s", 1_000)]
     } else {
         &[("s", 1_000), ("m", 60_000), ("h", 3_600_000)]
     };
@@ -188,11 +197,12 @@ fn duration_ms(value: &str, millis: bool) -> Option<u64> {
     })
 }
 
-/// `ms` milliseconds in the largest unit that holds it whole.
-fn shown_ms(ms: u64) -> String {
+/// `ms` milliseconds in the largest unit that holds it whole, of `ms` and
+/// `s` only when `millis`.
+fn shown_ms(ms: u64, millis: bool) -> String {
     match ms {
-        _ if ms.is_multiple_of(3_600_000) => format!("{}h", ms / 3_600_000),
-        _ if ms.is_multiple_of(60_000) => format!("{}m", ms / 60_000),
+        _ if !millis && ms.is_multiple_of(3_600_000) => format!("{}h", ms / 3_600_000),
+        _ if !millis && ms.is_multiple_of(60_000) => format!("{}m", ms / 60_000),
         _ if ms.is_multiple_of(1_000) => format!("{}s", ms / 1_000),
         _ => format!("{ms}ms"),
     }
@@ -246,7 +256,7 @@ const NET_LATENCY_PARAMS: &[TemplateParam] = &[
     param!(
         "delay",
         "100ms",
-        "Added latency, as tc netem reads it",
+        "Added latency in ms or s, as tc netem reads it",
         ParamKind::Duration {
             min_ms: 1,
             max_ms: 60_000,
@@ -1165,7 +1175,8 @@ mod tests {
         for value in ["1ms", "100ms", "60s"] {
             assert!(takes("net-latency", "delay", value), "{value}");
         }
-        for value in ["0ms", "61s", "2m", "1h"] {
+        // tc reads `ms` and `s`; it reads no `m` and no `h`.
+        for value in ["0ms", "61s", "1m", "2m", "1h"] {
             assert!(!takes("net-latency", "delay", value), "{value}");
         }
         let describe = |template: &str, param: &str| {
@@ -1180,7 +1191,7 @@ mod tests {
         );
         assert_eq!(
             describe("net-latency", "delay"),
-            "a duration from 1ms to 1m, such as 30s or 5m"
+            "a duration from 1ms to 60s in ms or s, such as 100ms or 2s"
         );
         let from_none = ParamKind::Duration {
             min_ms: 0,
@@ -1191,7 +1202,7 @@ mod tests {
         assert!(!from_none.takes("00s"));
         assert_eq!(
             from_none.describe(),
-            "a duration from 0h to 90s, such as 30s or 5m"
+            "a duration from 0s to 90s in ms or s, such as 100ms or 2s"
         );
     }
 
