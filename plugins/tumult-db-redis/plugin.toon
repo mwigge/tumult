@@ -7,6 +7,7 @@ actions[7]:
   - name: flush-all
     script: actions/flush-all.sh
     description: Flush all data from Redis (FLUSHALL)
+    on_a_service: listed
     programs[1]: redis-cli
     arguments[3]:
       - name: redis_auth
@@ -196,6 +197,7 @@ actions[7]:
   - name: flush-db
     script: actions/flush-db.sh
     description: "Delete every key of one numbered test database (FLUSHDB), never database 0"
+    on_a_service: listed
     programs[2]: dirname,"redis-cli|docker|podman"
     arguments[7]:
       - name: confirm

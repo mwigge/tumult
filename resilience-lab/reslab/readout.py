@@ -24,6 +24,7 @@ verdicts, its time in the day and the forecast it was judged on.
 saw: the windows belong to the day, and no run has windows of its own.
 """
 
+import json
 from typing import Any, TypeGuard
 
 from drlab.engine import missed_targets, objective_states, recovery_numbers
@@ -342,10 +343,31 @@ def _seconds_in(origin: int | None, at: object) -> float | None:
     return round((at - origin) / 1e9, 1) + 0.0
 
 
+def _json_object(text: Any) -> dict[str, Any] | None:
+    """`text` read as a JSON object; None when it is no JSON object."""
+    if not isinstance(text, str):
+        return None
+    try:
+        value = json.loads(text)
+    except ValueError:
+        return None
+    return value if isinstance(value, dict) else None
+
+
+def _printed(output: str) -> dict[str, Any] | str:
+    """What a step printed: the JSON body a tumult-http step got, when the
+    step printed the line of tumult-http and the body is a JSON object, else
+    the text."""
+    line = _json_object(output)
+    body = _json_object(line.get("body")) if line else None
+    return output if body is None else body
+
+
 def day_runs(journal: dict[str, Any]) -> list[dict[str, Any]]:
     """Each run of a GameDay: its title, its kind and its status, its time
     in the day in seconds (`from_s`, `to_s`), whether it had a load of its
-    own, its objectives, its RTO and RPO, what its steps printed, and the
+    own, its objectives, its RTO and RPO, what its steps printed (the JSON
+    body a tumult-http step got), and the
     forecast it was judged on."""
     origin = _origin_ns(journal)
     runs = journal.get("experiment_journals") or []
@@ -361,7 +383,7 @@ def day_runs(journal: dict[str, Any]) -> list[dict[str, Any]]:
             "objectives": objective_states(run),
             "recovery": _recovery(run),
             "printed": {
-                step["name"]: step["output"]
+                step["name"]: _printed(step["output"])
                 for step in run.get("method_results") or []
                 if isinstance(step, dict) and isinstance(step.get("output"), str)
             },

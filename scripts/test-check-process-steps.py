@@ -42,6 +42,13 @@ method[3]:
       arguments[2]: "-c", "docker unpause demo-app 2>/dev/null || true"
 """
 
+# A step a lab builds in Python, as a dict.
+PYTHON_STEP = """STEP = {{
+    {quote}name{quote}: {quote}probe{quote},
+    {quote}provider{quote}: {{{quote}type{quote}: {quote}process{quote}, {quote}path{quote}: {quote}sh{quote}}},
+}}
+"""
+
 
 def steps(text, name="examples/one.toon"):
     found = list(counter.steps_of(name, text))
@@ -139,6 +146,35 @@ class StepsOfTest(unittest.TestCase):
         )
         self.assertEqual(found[0]["place"], "labs")
 
+    def test_a_step_of_a_recorded_run_is_a_test_of_the_process_provider(self):
+        found = steps(
+            EXPERIMENT.format(command="cat state"),
+            "tumult-test-utils/recorded/experiments/one.toon",
+        )
+
+        self.assertEqual(found[0]["place"], "test data")
+        self.assertTrue(found[0]["group"].startswith("tests of the process provider"))
+
+    def test_a_step_of_the_forecast_proof_is_kept_under_the_proofs_own_entry(self):
+        text = EXPERIMENT.replace(
+            '"-c", "{command}"', '"@PROOF_DIR@/probe.sh", "@STATE_DIR@", "2", "20"'
+        )
+
+        kept = steps(text, "scripts/proof/rip-phase3-forecast/latency-fault.toon.in")
+        other = steps(text, "scripts/proof/rip-phase4/checkout.toon.in")
+
+        self.assertEqual(kept[0]["group"], "proof harness with its own operator entry")
+        self.assertEqual(kept[0]["place"], "proofs+shots")
+        self.assertEqual(other[0]["group"], "local file work")
+
+    def test_a_measure_of_the_chaos_lab_moved_as_its_fault_call_did(self):
+        def group(command):
+            text = EXPERIMENT.replace('"-c", "{command}"', f'${{helper}}, "{command}"')
+            return steps(text, "chaos-lab/agent/experiments/one.toon")[0]["group"]
+
+        self.assertEqual(group("during"), "HTTP check")
+        self.assertEqual(group("inject"), "lab control call (HTTP POST)")
+
     def test_a_step_no_group_knows_is_unsorted(self):
         found = steps(EXPERIMENT.format(command="frobnicate"))
 
@@ -175,6 +211,46 @@ class ProblemsTest(unittest.TestCase):
 
         self.assertEqual(len(found), 1)
         self.assertIn("use tumult-http", found[0])
+
+    def test_a_lab_step_that_moved_to_tumult_http_fails_even_when_it_is_held(self):
+        group = "lab step that puts a path after a lab value"
+        held = {group: {"test data": 5}}
+
+        found = counter.problems({group: {"test data": 1}}, held)
+
+        self.assertEqual(len(found), 1)
+        self.assertIn("use tumult-http", found[0])
+
+    def test_any_step_in_a_place_cleared_of_process_steps_fails_even_when_held(
+        self,
+    ):
+        held = {"database change": {"labs": 3}, "local file work": {"docs": 2}}
+
+        found = counter.problems(
+            {"database change": {"labs": 1}, "local file work": {"docs": 2}}, held
+        )
+
+        self.assertEqual(
+            found,
+            [
+                "database change in labs: 1 steps; labs runs only the tools Tumult"
+                " provides"
+            ],
+        )
+
+    def test_a_step_in_the_kronika_demo_fails_as_it_runs_only_tumults_tools(self):
+        group = "local worker process"
+        held = {group: {"kronika demo": 16}}
+
+        found = counter.problems({group: {"kronika demo": 1}}, held)
+
+        self.assertEqual(
+            found,
+            [
+                f"{group} in kronika demo: 1 steps; kronika demo runs only the"
+                " tools Tumult provides"
+            ],
+        )
 
     def test_unsorted_steps_fail(self):
         found = counter.problems({"UNSORTED": {"docs": 2}}, {"UNSORTED": {"docs": 2}})
@@ -222,6 +298,63 @@ class CheckTest(unittest.TestCase):
                 self.assertEqual(counter.main(["--tree", str(tree), "--check"]), 0)
             finally:
                 counter.COUNTS = kept
+
+    def check_tree(self, files):
+        with tempfile.TemporaryDirectory() as folder:
+            tree = Path(folder) / "tree"
+            git_tree(tree, files)
+            counts = Path(folder) / "counts.json"
+            counts.write_text("{}", encoding="utf-8")
+            kept, counter.COUNTS = counter.COUNTS, counts
+            try:
+                return counter.main(["--tree", str(tree), "--check"])
+            finally:
+                counter.COUNTS = kept
+
+    def test_a_process_step_a_lab_writes_in_python_fails(self):
+        for name in [
+            "chaos-lab/agent/plan.py",
+            "labs/kit/labkit/hooks.py",
+            "dr-lab/drlab/engine.py",
+            "perf-lab/tests/helpers.py",
+        ]:
+            with self.subTest(name=name):
+                step = PYTHON_STEP.format(quote='"')
+                self.assertEqual(self.check_tree({name: step}), 1)
+                self.assertEqual(
+                    self.check_tree({name: PYTHON_STEP.format(quote="'")}), 1
+                )
+
+    def test_a_process_step_a_lab_writes_in_python_in_any_layout_fails(self):
+        layouts = {
+            "keys on lines of their own": (
+                'STEP = {\n    "provider": {\n        "type":\n'
+                '            "process",\n        "path": "sh",\n    },\n}\n'
+            ),
+            "dict with keywords": 'STEP = dict(type="process", path="sh")\n',
+            "a constant of the module": (
+                'KIND = "process"\nSTEP = {"type": KIND, "path": "sh"}\n'
+            ),
+            "a constant in dict()": 'KIND = "process"\nSTEP = dict(type=KIND)\n',
+        }
+        for layout, text in layouts.items():
+            with self.subTest(layout=layout):
+                self.assertEqual(self.check_tree({"dr-lab/drlab/engine.py": text}), 1)
+
+    def test_a_python_source_that_does_not_parse_fails(self):
+        self.assertEqual(self.check_tree({"dr-lab/drlab/engine.py": "def (:\n"}), 1)
+
+    def test_a_native_step_a_lab_writes_in_python_passes(self):
+        native = PYTHON_STEP.format(quote='"').replace('"process"', '"native"')
+
+        self.assertEqual(self.check_tree({"dr-lab/drlab/engine.py": native}), 0)
+
+    def test_a_python_process_step_outside_the_labs_is_not_counted_as_a_lab_one(
+        self,
+    ):
+        step = PYTHON_STEP.format(quote='"')
+
+        self.assertEqual(self.check_tree({"tools/plan.py": step}), 0)
 
     def test_the_held_counts_of_this_tree_hold_no_moved_group(self):
         held = json.loads(counter.COUNTS.read_text(encoding="utf-8"))

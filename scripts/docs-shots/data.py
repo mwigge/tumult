@@ -38,7 +38,6 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
 import subprocess
 import sys
 import time
@@ -85,7 +84,6 @@ SCENARIOS = {
 # The DR runs of config-service, in this order: the last one is the newest
 # DR test of the register, and a run that sees no outage is none.
 DR_RUNS = ("dr-config-replica-kill", "dr-config-zone-loss", "dr-config-restore")
-DR_LAB = EXPERIMENTS / "dr-lab" / "lab.sh"
 
 
 def log(message: str) -> None:
@@ -460,27 +458,13 @@ def html_report(stack: Stack, journal: Path) -> None:
     log(f"wrote the HTML report of {journal.name}")
 
 
-def fresh_lab(work: Path) -> Path:
-    """The lab of a DR run: a config store of files that answers, with one
-    marker kept, confirmed and backed up, and the script that works it."""
-    lab = work / "dr-lab"
-    shutil.rmtree(lab, ignore_errors=True)
-    lab.mkdir()
-    shutil.copy(DR_LAB, lab / "lab.sh")
-    marker = f"{time.time():.6f}\n"
-    for name in ("store", "ledger", "backup"):
-        (lab / name).write_text(marker, encoding="utf-8")
-    (lab / "up").touch()
-    return lab
-
-
 def dr_runs(stack: Stack) -> None:
-    """Three DR runs of config-service with the tumult CLI, each on a fresh
-    lab. The DR view must then hold the verdicts the pictures show."""
+    """Three DR runs of config-service with the tumult CLI. Each run makes
+    its store with tumult-rehearsal in the folder of the run. The DR view
+    must then hold the verdicts the pictures show."""
     for name in DR_RUNS:
-        lab = fresh_lab(stack.work)
         journal = stack.work / f"{name}.journal.toon"
-        stack.run(EXPERIMENTS / f"{name}.toon", journal, "--var", f"lab={lab}")
+        stack.run(EXPERIMENTS / f"{name}.toon", journal)
     wanted = {"met", "not_recovered", "not_measured"}
     found: set[str] = set()
     for _ in range(30):

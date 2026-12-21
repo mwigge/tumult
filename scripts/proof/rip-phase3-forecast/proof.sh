@@ -107,7 +107,7 @@ poll() {
 # Start the daemon; extra arguments are environment assignments.
 start_daemon() {
     require_free "${DAEMON_PORTS[@]}"
-    env "$@" RUST_LOG=warn "$BIN/tumultd" serve >>"$WORK/tumultd.log" 2>&1 &
+    env "$@" TUMULT_TOOL_POLICY="$WORK/tools.toon" RUST_LOG=warn "$BIN/tumultd" serve >>"$WORK/tumultd.log" 2>&1 &
     DPID=$!
     poll 60 "the daemon's /healthz" curl -fs -o /dev/null "$URL/healthz"
     owns "$DPID" "${DAEMON_PORTS[1]}" ||
@@ -201,6 +201,19 @@ fi
 
 command -v ss >/dev/null || { echo "  this proof needs ss (iproute2) to see who is listening"; exit 2; }
 
+# The run of step 4 has two steps of the proof's own: a probe that slows
+# down while the fault holds and settles over a tail of calls, and the
+# fault that raises its flag. The forecast reads how long each probe call
+# took, and no tool of Tumult answers with that shape on its own. As the
+# operator of this private daemon, the proof allows exactly these two
+# steps in a policy file of its work folder, and nothing else.
+sed -e "s|@PROOF_DIR@|$S|g" -e "s|@STATE_DIR@|$WORK/state|g" "$S/latency-fault.toon.in" >"$WORK/latency-fault.toon"
+for step in health hold-latency-fault; do
+    "$BIN/tumult" tools allow-step "$WORK/latency-fault.toon" "$step" \
+        --reason "the forecast proof's own probe and fault" --policy "$WORK/tools.toon" >/dev/null ||
+        fail "could not allow the step $step"
+done
+
 echo "[1] start tumultd on a fresh lake, no sidecar configured"
 require_free "$SIDECAR_PORT"
 start_daemon
@@ -257,7 +270,6 @@ pass "30-step forecast with an 80 % band; the second call is the cached row with
 
 echo "[4] launch a real run through the daemon: 12 s latency fault, sampled every second"
 owns "$DPID" "${DAEMON_PORTS[1]}" || fail "the daemon on ${DAEMON_PORTS[1]} is not the one this run started"
-sed -e "s|@PROOF_DIR@|$S|g" -e "s|@STATE_DIR@|$WORK/state|g" "$S/latency-fault.toon.in" >"$WORK/latency-fault.toon"
 post() { curl -fs -X POST -H 'content-type: application/json' -d "$2" "$URL$1"; }
 REG=$(python3 -c 'import json,sys; print(json.dumps({"toon": open(sys.argv[1]).read()}))' "$WORK/latency-fault.toon" |
     curl -fs -X POST -H 'content-type: application/json' -d @- "$URL/api/runs/validate" |

@@ -14,10 +14,15 @@ use bench::Bench;
 use tumult_core::tool_policy::{PolicyFile, Reader, Seat, ToolPolicy};
 use tumult_exec::ProviderExecutor;
 
-/// An executor of `seat` whose policy file lists the folders `listed`.
+/// An executor of `seat` whose policy file lists the folders `listed`, and
+/// `k6-start` and `k6-stop` as functions a run on a service may start.
 fn executor(bench: &Bench, seat: Seat, listed: &[&str]) -> ProviderExecutor {
     let file = PolicyFile {
         load_scripts: listed.iter().map(|name| bench.path(name)).collect(),
+        service_functions: vec![
+            "tumult-loadtest/k6-start".into(),
+            "tumult-loadtest/k6-stop".into(),
+        ],
         ..PolicyFile::default()
     };
     // The steps get `CALLS`, where the stand-in of k6 writes its calls.

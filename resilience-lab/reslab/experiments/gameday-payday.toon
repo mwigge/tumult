@@ -37,6 +37,12 @@ regulatory:
       evidence: The journal of the run in the GameDay, with the RTO and the RPO against their targets
   scenarios[2]: switchover, ict_asset_failure
 
+secrets:
+  lab:
+    control_token:
+      type: env
+      key: LAB_CONTROL_TOKEN
+
 steady_state_hypothesis:
   title: Checkouts work and the standby holds the markers the primary confirmed
   probes[2]:
@@ -71,23 +77,47 @@ guards[1]:
       name: the-shop-answers
       activity_type: probe
       provider:
-        type: process
-        path: ${python}
-        arguments[3]: ${helper}, shop-health, ${shop}
-        timeout_s: 5.0
+        type: native
+        plugin: tumult-http
+        function: check
+        arguments:
+          url: "${shop}/health"
+          expect_status: 200
+          timeout_s: 3
       tolerance:
         type: regex
-        pattern: "^200$"
+        pattern: "\"status\":200\\b"
     min_breaches: 3
 
-method[7]:
+method[8]:
   - name: the-shop-calls-the-orders-app
     activity_type: action
     provider:
-      type: process
-      path: ${python}
-      arguments[5]: ${helper}, shop-build, ${shop}, "1.0.0", orders
-      timeout_s: 30.0
+      type: native
+      plugin: tumult-http
+      function: send
+      arguments:
+        url: "${shop}/admin/build"
+        headers:
+          authorization: "Bearer ${secrets.lab.control_token}"
+        json:
+          build: "1.0.0"
+          downstream: true
+        timeout_s: 3
+  - name: the-shop-runs-build-1.0.0
+    activity_type: action
+    provider:
+      type: native
+      plugin: tumult-http
+      function: wait_until
+      arguments:
+        url: "${shop}/health"
+        json_pointer: /build
+        json_equals: "1.0.0"
+        body_regex: "\"faults\":\\s*\\[[^\\]]*\\],\\s*\"downstream\":\\s*\\{[^{}]*\\}\\}\\s*$"
+        interval_s: 0.5
+        deadline_s: 20
+        timeout_s: 3
   - name: write-under-load
     activity_type: action
     provider:
@@ -105,20 +135,32 @@ method[7]:
   - name: crash-the-primary
     activity_type: action
     provider:
-      type: process
-      path: ${python}
-      arguments[4]: ${dr_helper}, stop, lab-pg-primary, kill
-      timeout_s: 40.0
+      type: native
+      plugin: tumult-http
+      function: send
+      arguments:
+        url: "${pg_primary}/stop"
+        headers:
+          authorization: "Bearer ${secrets.lab.control_token}"
+        json:
+          mode: kill
+        expect_status: 200
+        timeout_s: 30
   - name: orders-app-lost-the-primary
     activity_type: probe
     provider:
-      type: process
-      path: ${python}
-      arguments[4]: ${dr_helper}, wait-down, ${orders}, "10"
-      timeout_s: 15.0
+      type: native
+      plugin: tumult-http
+      function: wait_until
+      arguments:
+        url: "${orders}/health"
+        expect_status: 503
+        interval_s: 0.5
+        deadline_s: 10
+        timeout_s: 3
     tolerance:
       type: regex
-      pattern: "^lost$"
+      pattern: "\"status\":503\\b"
     pause_after_s: 10.0
   - name: promote-the-standby
     activity_type: action
@@ -133,13 +175,19 @@ method[7]:
   - name: orders-app-writes-to-the-standby
     activity_type: probe
     provider:
-      type: process
-      path: ${python}
-      arguments[4]: ${dr_helper}, writes-to, ${orders}, "30"
-      timeout_s: 35.0
+      type: native
+      plugin: tumult-http
+      function: wait_until
+      arguments:
+        url: "${orders}/health"
+        expect_status: 200
+        body_regex: "\"server\":\\s*\""
+        interval_s: 0.5
+        deadline_s: 30
+        timeout_s: 3
     tolerance:
       type: regex
-      pattern: "^lab-pg-standby:5432$"
+      pattern: "server\\\\\":\\s*\\\\\"lab-pg-standby:5432\\\\\""
   - name: hold-after-the-failover
     activity_type: probe
     provider:

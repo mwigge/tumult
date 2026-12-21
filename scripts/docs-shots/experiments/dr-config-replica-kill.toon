@@ -1,5 +1,5 @@
 title: config-service replica stop, no outage
-description: Disaster recovery test of the config store of the docs pictures whose fault has no visible effect. One replica of three stops and the store keeps answering, so the probes see no outage and the RTO is inconclusive. The run is no evidence of recovery. The lab is a folder of files that data.py makes.
+description: Disaster recovery test of the config store of the docs pictures whose fault has no visible effect. One replica of three stops, and the store keeps answering: the step only holds for a second, as the other two replicas answer, so the probes see no outage and the RTO is inconclusive. The run is no evidence of recovery. The store is a file of tumult-rehearsal in the folder of the run, with one marker kept and backed up before the run.
 
 tags[2]: dr, replica
 kind: dr
@@ -9,27 +9,56 @@ target:
   environment: demo
 rto_target_s: 30
 
+controls[2]:
+  - name: seed-the-store
+    provider:
+      type: script
+      plugin: tumult-rehearsal
+      function: write-markers
+      arguments:
+        area: config
+        at: before_experiment
+        name: store
+        ledger: ledger
+        marker_count: 1
+      timeout_s: 5.0
+  - name: seed-the-backup
+    provider:
+      type: script
+      plugin: tumult-rehearsal
+      function: copy-file
+      arguments:
+        area: config
+        at: before_experiment
+        from: store
+        to: backup
+      timeout_s: 5.0
+
 steady_state_hypothesis:
   title: The config store answers
   probes[1]:
     - name: store-answers
       activity_type: probe
       provider:
-        type: process
-        path: sh
-        arguments[3]: "${lab}/lab.sh", "${lab}", up
+        type: script
+        plugin: tumult-rehearsal
+        function: file-state
+        arguments:
+          area: config
+          name: store
         timeout_s: 5.0
       tolerance:
         type: regex
-        pattern: "^up$"
+        pattern: "^present$"
 
 method[1]:
   - name: stop-one-replica
     activity_type: action
     provider:
-      type: process
-      path: sh
-      arguments[3]: "${lab}/lab.sh", "${lab}", replica
-      timeout_s: 5.0
+      type: native
+      plugin: tumult-hold
+      function: hold
+      arguments:
+        seconds: 1
 
 rollbacks[0]:

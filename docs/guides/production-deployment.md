@@ -140,7 +140,9 @@ sudo install -m 0644 metrics/*.yaml /var/lib/tumult/metrics/
 ```
 
 Put `KRONIKA_INGEST_TOKEN` in `/etc/tumult/tumultd.env`. The bundled
-plugins are in the binary. In the tool policy of the daemon, list each
+plugins are in the binary. See [The tool policy file](../security/tool-policy-file.md)
+and [Set up a daemon after the upgrade](../security/daemon-after-the-upgrade.md).
+In the tool policy of the daemon, list each
 plugin of your own and each folder of k6 scripts. Each SSH step of a run on
 the daemon or the MCP server needs an entry for its host, its user and its
 port, also for a bundled tool:
@@ -150,6 +152,102 @@ tumult tools allow-plugin <folder> --policy /etc/tumult/tools.toon
 tumult tools allow-load-folder <folder> --policy /etc/tumult/tools.toon
 tumult tools allow-step <experiment file> <activity name> --policy /etc/tumult/tools.toon
 ```
+
+Some bundled functions drop data on purpose, or act on the host of the
+service. A run on the daemon or the MCP server starts one only when the
+policy lists it under `service_functions`. The CLI needs no entry. These
+are the marked functions. A test checks this table against the plugins.
+
+| Function | Why it needs an entry |
+|---|---|
+| tumult-cloud/aws_ec2_terminate_instance | It ends an instance and its disks |
+| tumult-db-postgres/backup | It writes a dump of any size on the service host |
+| tumult-db-postgres/drop-database | It drops a database |
+| tumult-db-postgres/exhaust-connections | It takes every connection of a server |
+| tumult-db-postgres/restore | It writes a backup over a database |
+| tumult-db-redis/flush-all | It deletes every key of a Redis server |
+| tumult-db-redis/flush-db | It deletes every key of one test database of a Redis server |
+| tumult-kafka/add-broker-latency | It stops, cuts off or slows a broker |
+| tumult-kafka/kill-broker | It stops, cuts off or slows a broker |
+| tumult-kafka/partition-broker | It stops, cuts off or slows a broker |
+| tumult-kafka/partition-broker-rollback | It stops, cuts off or slows a broker |
+| tumult-kubernetes/delete_network_policy | It deletes a network policy |
+| tumult-kubernetes/delete_pod | It deletes a pod |
+| tumult-loadtest/k6-start | It starts or stops k6 on the service |
+| tumult-loadtest/k6-stop | It starts or stops k6 on the service |
+| tumult-net/corrupt_bytes | It runs a proxy on a port of the service |
+| tumult-net/fragment_stream | It runs a proxy on a port of the service |
+| tumult-net/inject_latency | It runs a proxy on a port of the service |
+| tumult-net/start_proxy | It runs a proxy on a port of the service |
+| tumult-net/stop_proxy | It runs a proxy on a port of the service |
+| tumult-net/terminate_connections | It runs a proxy on a port of the service |
+| tumult-net/throttle_bandwidth | It runs a proxy on a port of the service |
+| tumult-network/add-corruption | It changes the network or the name lookup of the service host |
+| tumult-network/add-latency | It changes the network or the name lookup of the service host |
+| tumult-network/add-packet-loss | It changes the network or the name lookup of the service host |
+| tumult-network/block-dns | It changes the network or the name lookup of the service host |
+| tumult-network/block-dns-rollback | It changes the network or the name lookup of the service host |
+| tumult-network/delay-dns | It changes the network or the name lookup of the service host |
+| tumult-network/partition-host | It changes the network or the name lookup of the service host |
+| tumult-network/partition-host-rollback | It changes the network or the name lookup of the service host |
+| tumult-network/redirect-dns | It changes the network or the name lookup of the service host |
+| tumult-network/redirect-dns-rollback | It changes the network or the name lookup of the service host |
+| tumult-network/reset-tc | It changes the network or the name lookup of the service host |
+| tumult-process/kill-process | It signals a process of the service host |
+| tumult-process/resume-process | It signals a process of the service host |
+| tumult-process/suspend-process | It signals a process of the service host |
+| tumult-rehearsal/burn-cpu | It keeps a CPU of the service busy |
+| tumult-rehearsal/fill | It writes to the disk of the service |
+| tumult-rehearsal/freeze-worker | It signals a process on the service |
+| tumult-rehearsal/kill-worker | It signals a process on the service |
+| tumult-rehearsal/make-files | It makes files on the disk of the service |
+| tumult-rehearsal/start-worker | It starts a process on the service |
+| tumult-stress/combined-stress | It loads the host of the service with stress-ng |
+| tumult-stress/cpu-stress | It loads the host of the service with stress-ng |
+| tumult-stress/io-stress | It loads the host of the service with stress-ng |
+| tumult-stress/memory-stress | It loads the host of the service with stress-ng |
+| tumult-timewarp/advance-clock-past-cert-expiry | It moves a clock of the service |
+| tumult-timewarp/entropy-drain | It drains the entropy of the service host |
+| tumult-timewarp/rng-pressure | It loads the random source of the service host |
+| tumult-timewarp/skew-clock | It moves a clock of the service |
+| tumult-timewarp/token-ttl | It moves a clock of the service |
+| tumult-windows/cpu_stress | It acts on the machine Tumult runs on |
+| tumult-windows/network_blackhole | It acts on the machine Tumult runs on |
+| tumult-windows/network_blackhole_rollback | It acts on the machine Tumult runs on |
+| tumult-windows/process_kill | It acts on the machine Tumult runs on |
+
+List only the ones your experiments use:
+
+```bash
+tumult tools allow-function tumult-db-redis/flush-all --policy /etc/tumult/tools.toon
+```
+
+An entry says exactly what it allows:
+
+| Entry | What it allows |
+|---|---|
+| `plugin/function` | Every step of the function. For a function that reaches every address without a target, only a step that names its target |
+| `plugin/function:every-address` | Also a step of such a function that leaves out its target. These are `add-latency` and `block-dns` of `tumult-network`, and `network_blackhole` of `tumult-windows` |
+| `tumult-db-postgres/drop-database:<database>` | A drop of this one database. The plain entry is refused |
+| `tumult-db-postgres/restore:<database>` | A restore of this one database. The plain entry is refused |
+
+The reader refuses an entry that can never match, and names the form that
+works: a value on another function, `every-address` on another function, a
+database that no step can give, such as `drop-database:Orders`, and the
+same entry twice.
+
+`--for` writes the wider forms:
+
+```bash
+tumult tools allow-function tumult-db-postgres/drop-database --for orders --policy /etc/tumult/tools.toon
+tumult tools allow-function tumult-network/add-latency --for every-address --policy /etc/tumult/tools.toon
+```
+
+Up to 3.1.1 a service started these functions with no entry. When you
+upgrade, a run that uses one is refused, and the error names the command
+that adds it, in the form the step needs. It names the database of a
+step in words, never its value. Add the ones your experiments and templates use before the
+first run.
 
 Create the first admin with `tumultd create-admin` while the service is stopped.
 
@@ -207,7 +305,7 @@ Backups: [Data portability](data-portability.md).
 
 | Runtime | What it includes |
 |---|---|
-| Release archives | `tumult`, or `tumultd`, each with the TCP helper `tumult-net-proxyd`; install plugin scripts and their tools yourself |
+| Release archives | `tumult`, or `tumultd`, each with the TCP helper `tumult-net-proxyd` and the bundled script plugins inside; install the programs the plugins start yourself |
 | CLI and MCP image | the CLI, `tumult-mcp`, the script plugins, examples and GameDays, the TCP helper, the Docker CLI and an SSH client |
 | Daemon image | `tumultd` with the web UI, the CLI, the script plugins, the metric definitions, the TCP helper, the Docker CLI, an SSH client and `stress-ng` |
 | MCP on Kubernetes | auth, a workspace and a temp directory; no target access and no Docker socket |

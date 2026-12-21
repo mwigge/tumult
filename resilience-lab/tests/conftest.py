@@ -67,6 +67,10 @@ if sys.argv[1:] == ["--version"]:
     raise SystemExit(0)
 here = pathlib.Path(sys.argv[0]).resolve().parent
 folder = pathlib.Path.cwd()
+if sys.argv[1:3] == ["tools", "allow-host"]:
+    with (folder / "allowed").open("a") as allowed:
+        allowed.write(json.dumps(sys.argv[1:]) + "\\n")
+    raise SystemExit(0)
 if sys.argv[1:3] == ["slo", "check"]:
     (folder / "slo-args").write_text(json.dumps(sys.argv[1:]))
     recorded = pathlib.Path((folder / "recorded").read_text())

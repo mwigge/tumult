@@ -131,7 +131,7 @@ fn a_plugin_that_is_not_installed_is_named_with_the_ones_that_are() {
         error,
         "1 step names something this binary cannot run:\n  \
          activity 'fault' uses unknown script plugin 'lab-cache' (available: tumult-containers, tumult-db-mysql, tumult-db-postgres, tumult-db-redis, \
-         tumult-kafka, tumult-loadtest, tumult-network, tumult-process, tumult-pumba, tumult-stress, \
+         tumult-kafka, tumult-loadtest, tumult-network, tumult-process, tumult-pumba, tumult-rehearsal, tumult-stress, \
          tumult-timewarp, lab-queue, lab-target); a script plugin runs only if it is bundled in the \
          binary or an admin allows its folder with: tumult tools allow-plugin <folder>"
     );
@@ -471,7 +471,7 @@ fn a_guard_of_a_script_plugin_that_is_not_installed_is_named() {
         error,
         "1 step names something this binary cannot run:\n  \
          guard 'watch' uses unknown script plugin 'lab-cache' (available: tumult-containers, tumult-db-mysql, tumult-db-postgres, tumult-db-redis, \
-         tumult-kafka, tumult-loadtest, tumult-network, tumult-process, tumult-pumba, tumult-stress, \
+         tumult-kafka, tumult-loadtest, tumult-network, tumult-process, tumult-pumba, tumult-rehearsal, tumult-stress, \
          tumult-timewarp, lab-queue, lab-target); a script plugin runs only if it is bundled in the \
          binary or an admin allows its folder with: tumult tools allow-plugin <folder>"
     );

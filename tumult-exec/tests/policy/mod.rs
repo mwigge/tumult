@@ -30,19 +30,37 @@ pub fn plugin_entry(folder: &Path) -> AllowedPlugin {
 }
 
 /// The policy whose file allows the plugin folders `folders`, with the
-/// digests their trees have now, and exactly the `process` steps among
-/// `providers`.
+/// digests their trees have now, exactly the `process` steps among
+/// `providers`, and each script and native function among them, as the operator of a
+/// service lists the functions a run may start.
 pub fn allowing_with_plugins<'a>(
     folders: &[&Path],
     providers: impl IntoIterator<Item = &'a Provider>,
 ) -> Arc<ToolPolicy> {
     let dir = tempfile::tempdir().expect("a temp dir");
     let path = dir.path().join("tools.toon");
+    let providers: Vec<&Provider> = providers.into_iter().collect();
+    let mut functions: Vec<String> = providers
+        .iter()
+        .filter_map(|provider| match provider {
+            Provider::Script {
+                plugin, function, ..
+            }
+            | Provider::Native {
+                plugin, function, ..
+            } => Some(format!("{plugin}/{function}")),
+            Provider::Process { .. } => None,
+        })
+        .collect();
+    functions.sort();
+    functions.dedup();
     let file = PolicyFile {
         allow_steps: providers
-            .into_iter()
+            .iter()
+            .copied()
             .filter_map(AllowedStep::exactly)
             .collect(),
+        service_functions: functions,
         allow_plugins: folders.iter().map(|folder| plugin_entry(folder)).collect(),
         ..PolicyFile::default()
     };

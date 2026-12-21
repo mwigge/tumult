@@ -63,6 +63,8 @@ secret that must end with a newline, end the file with two.
 A run of the daemon or of the MCP server reads a variable or a secret file of
 its host only when the tool policy of the operator lists it. Without a list
 it reads none, and the run is refused before it starts.
+[Server values](../security/server-values.md) shows where such a value may
+land, with a diagram and a worked example.
 
 ```bash
 tumult tools allow-env CHAOS_DB_HOST --policy /etc/tumult/tools.toon

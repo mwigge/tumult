@@ -1,5 +1,5 @@
 title: api-worker freeze — heartbeat recovers after SIGSTOP injection
-description: A heartbeat worker simulates an API service; SIGSTOP freezes it for 4 s (latency injection, long enough for the steady-state probe to see the stale heartbeat), SIGCONT restores it, and the heartbeat freshness probe confirms recovery. The api-worker control starts the worker before the run and stops it after, so the probe only reads.
+description: The stand-in worker of tumult-rehearsal simulates an API service and beats every 300 ms; SIGSTOP freezes it for 4 s (latency injection, long enough for the steady-state probe to see the stale heartbeat), SIGCONT restores it, and the heartbeat freshness probe confirms recovery. The api-worker control starts the worker before the run and api-worker-stop stops it after, so the probe only reads. Everything lives in the folder of the run.
 
 tags[2]: latency, resilience
 kind: chaos
@@ -8,12 +8,25 @@ target:
   technology: process
   environment: demo
 
-controls[1]:
+controls[2]:
   - name: api-worker
     provider:
-      type: process
-      path: sh
-      arguments[2]: "-c", "d=/tmp/kd-demo/api; stop() { [ -f $d/worker.pid ] && kill $(cat $d/worker.pid) 2>/dev/null; rm -f $d/worker.pid; }; case \"$TUMULT_CONTROL_EVENT\" in before_experiment) mkdir -p $d; stop; : > $d/heartbeat; (while :; do date +%s >> $d/heartbeat; sleep 0.3; done) >/dev/null 2>&1 < /dev/null & echo $! > $d/worker.pid.new; mv $d/worker.pid.new $d/worker.pid; sleep 0.5; echo started;; after_experiment) stop; echo stopped;; esac"
+      type: script
+      plugin: tumult-rehearsal
+      function: start-worker
+      arguments:
+        area: api
+        at: before_experiment
+        beat_ms: 300
+      timeout_s: 10.0
+  - name: api-worker-stop
+    provider:
+      type: script
+      plugin: tumult-rehearsal
+      function: stop-worker
+      arguments:
+        area: api
+        at: after_experiment
       timeout_s: 10.0
 
 steady_state_hypothesis:
@@ -22,9 +35,12 @@ steady_state_hypothesis:
     - name: heartbeat-fresh
       activity_type: probe
       provider:
-        type: process
-        path: sh
-        arguments[2]: "-c", "now=$(date +%s); last=$(tail -1 /tmp/kd-demo/api/heartbeat 2>/dev/null || echo 0); echo $((now - last))"
+        type: script
+        plugin: tumult-rehearsal
+        function: heartbeat-age
+        arguments:
+          area: api
+          unit: s
         timeout_s: 10.0
       tolerance:
         type: range
@@ -35,16 +51,25 @@ method[2]:
   - name: freeze-worker
     activity_type: action
     provider:
-      type: process
-      path: sh
-      arguments[2]: "-c", "kill -STOP $(cat /tmp/kd-demo/api/worker.pid); sleep 4; kill -CONT $(cat /tmp/kd-demo/api/worker.pid); echo froze-for-4s"
+      type: script
+      plugin: tumult-rehearsal
+      function: freeze-worker
+      arguments:
+        area: api
+        seconds: 4
       timeout_s: 10.0
   - name: verify-heartbeat-recovered
     activity_type: probe
     provider:
-      type: process
-      path: sh
-      arguments[2]: "-c", "i=0; while :; do now=$(date +%s); last=$(tail -1 /tmp/kd-demo/api/heartbeat 2>/dev/null || echo 0); [ $((now - last)) -le 1 ] || [ $i -ge 20 ] && break; i=$((i+1)); sleep 0.1; done; echo $((now - last))"
+      type: script
+      plugin: tumult-rehearsal
+      function: heartbeat-age
+      arguments:
+        area: api
+        unit: s
+        within: 1
+        tries: 21
+        interval_ms: 100
       timeout_s: 5.0
     tolerance:
       type: range
@@ -55,7 +80,9 @@ rollbacks[1]:
   - name: stop-worker
     activity_type: action
     provider:
-      type: process
-      path: sh
-      arguments[2]: "-c", "kill $(cat /tmp/kd-demo/api/worker.pid) 2>/dev/null; rm -f /tmp/kd-demo/api/worker.pid; echo stopped"
+      type: script
+      plugin: tumult-rehearsal
+      function: stop-worker
+      arguments:
+        area: api
       timeout_s: 5.0

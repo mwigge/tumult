@@ -21,7 +21,7 @@ method_results[5]{name,activity_type,status,started_at_ns,duration_ms,output,tra
   "stop-the-primary",action,succeeded,1795557202258919402,486,"{\"server\": \"lab-pg-primary\", \"state\": \"stopped\", \"replication\": null, \"changed\": true, \"escalated\": false}",6e2d4a9c1b7f3e05a8d1c4b2e9f07a63,e4b07c2a9d1f6538
   "orders-app-lost-the-primary",probe,succeeded,1795557202745312877,214,lost,6e2d4a9c1b7f3e05a8d1c4b2e9f07a63,7c1d5e9a3b08f264
   "promote-the-standby",action,succeeded,1795557204961778405,183,"{\"writable_at\":1795557205.142659}",6e2d4a9c1b7f3e05a8d1c4b2e9f07a63,a9e3f17c0d5b2846
-  "orders-app-writes-to-the-standby",probe,succeeded,1795557205146204913,236,"lab-pg-standby:5432",6e2d4a9c1b7f3e05a8d1c4b2e9f07a63,3b8d0f6e2a9c1475
+  "orders-app-writes-to-the-standby",probe,succeeded,1795557205146204913,236,"{\"attempts\":3,\"body\":\"{\\\"server\\\": \\\"lab-pg-standby:5432\\\", \\\"status\\\": \\\"ok\\\"}\",\"body_truncated\":false,\"host\":\"dr-orders\",\"port\":8080,\"status\":200,\"time_ms\":4}",6e2d4a9c1b7f3e05a8d1c4b2e9f07a63,3b8d0f6e2a9c1475
 rollback_results[0]:
 rollback_failures: 0
 estimate: null

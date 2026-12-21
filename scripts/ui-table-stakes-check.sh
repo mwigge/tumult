@@ -270,9 +270,11 @@ method[1]:
   - name: check-1
     activity_type: probe
     provider:
-      type: process
-      path: sh
-      arguments[2]: "-c", "true"
+      type: native
+      plugin: tumult-hold
+      function: noop
+      arguments:
+        text: ok
 TOON
 read -r -d '' EXP_TWO << 'TOON' || true
 title: smoke step two
@@ -280,9 +282,11 @@ method[1]:
   - name: check-1
     activity_type: probe
     provider:
-      type: process
-      path: sh
-      arguments[2]: "-c", "true"
+      type: native
+      plugin: tumult-hold
+      function: noop
+      arguments:
+        text: ok
 TOON
 GD_PAYLOAD=$(python3 -c '
 import json, sys

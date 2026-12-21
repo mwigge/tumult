@@ -67,6 +67,8 @@ fn write_plugin(root: &Path, name: &str, actions: &[&str]) {
                 description: format!("{action} of the test"),
                 arguments: Vec::new(),
                 programs: Vec::new(),
+                on_a_service: tumult_plugin::manifest::OnAService::default(),
+                entry_names: None,
             })
             .collect(),
         probes: vec![],

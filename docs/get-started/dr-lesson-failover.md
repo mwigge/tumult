@@ -75,7 +75,7 @@ failed, the promote and the first read that passed again.
 
 **Journal checks** says the run completed, the RTO and the RPO are met,
 the RPO is 3 seconds or more, and
-`step.orders-app-writes-to-the-standby` is `lab-pg-standby:5432`: the
+`step.orders-app-writes-to-the-standby.body.server` is `lab-pg-standby:5432`: the
 orders app writes to the new primary. The run never starts the old
 primary again. If it came back on its own, two servers would take
 writes, and the orders would split between them.

@@ -66,6 +66,8 @@ fn coverage_counts_tested_actions_and_lists_only_untested_ones() {
                 description: "already exercised".to_string(),
                 arguments: Vec::new(),
                 programs: Vec::new(),
+                on_a_service: tumult_plugin::manifest::OnAService::default(),
+                entry_names: None,
             },
             ScriptAction {
                 name: "uncovered-action".to_string(),
@@ -73,6 +75,8 @@ fn coverage_counts_tested_actions_and_lists_only_untested_ones() {
                 description: "never exercised".to_string(),
                 arguments: Vec::new(),
                 programs: Vec::new(),
+                on_a_service: tumult_plugin::manifest::OnAService::default(),
+                entry_names: None,
             },
         ],
         probes: vec![],
@@ -192,6 +196,8 @@ fn report_of_untested_catalog(actions: usize) -> String {
                 description: "never exercised".to_string(),
                 arguments: Vec::new(),
                 programs: Vec::new(),
+                on_a_service: tumult_plugin::manifest::OnAService::default(),
+                entry_names: None,
             })
             .collect(),
         probes: vec![],

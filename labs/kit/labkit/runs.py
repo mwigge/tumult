@@ -18,6 +18,16 @@ A lab with targets to call (labkit.hooks) calls the `before` hooks of a
 lesson with `_call_hooks` before it starts Tumult, and the `after` hooks
 once Tumult ended, also after a failure, a stop or the time limit.
 
+A lab with targets lets each `tumult run` and `tumult gameday run` send the
+control token to them, and to no other host: a request of a `tumult-http`
+step that carries a secret goes only to a host the tool policy lists. The
+CLI reads the policy of the system, else `.tumult/tools.toon` in its HOME,
+which a lab sets to the folder of the run. So, while the system has no
+policy, `_run_tumult` writes that file of the run with
+`tumult tools allow-host <host:port> --policy <file>` for each target,
+before Tumult starts. The labs image has a system policy that lists the
+targets of the stack, and the lab writes nothing there.
+
 A lab with the SLO file of its target (`slo`) checks each run against it
 with `_check_slo` once Tumult ended, before it judges the lesson: the run
 record keeps the result of `tumult slo check` as `slo_check`
@@ -38,6 +48,7 @@ from collections.abc import Callable, Coroutine, Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
+from urllib.parse import urlsplit
 
 from labkit.estimate import Estimate, journal_estimate, prediction
 from labkit.hooks import HookError, Target, call_hook
@@ -55,6 +66,12 @@ VERSION_TIMEOUT_S = 5
 LOG_NAME = "tumult.log"
 JOURNAL_NAME = "journal.toon"
 EXPERIMENT_NAME = "experiment.toon"
+# The tool policy of the system. While it is there the CLI reads no other
+# policy file, so it lists the targets of the lab itself.
+SYSTEM_POLICY = Path("/etc/tumult/tools.toon")
+# The commands whose steps may call the targets of the lab.
+RUNS = frozenset({"run", "gameday"})
+POLICY_TIMEOUT_S = 10
 Execute = Callable[[dict], Coroutine[Any, Any, None]]
 
 
@@ -100,6 +117,18 @@ class RunRefused(RuntimeError):
 
 class LabBusy(RunRefused):
     """A lab that shares the run slot, this one too, is running an experiment."""
+
+
+class PolicyNotWritten(OSError):
+    """Tumult did not write the tool policy of a run. The message says why."""
+
+
+def target_host(url: str) -> str:
+    """The `host:port` of the target at `url`, with the port of its scheme
+    when it names none."""
+    parts = urlsplit(url)
+    port = parts.port or (443 if parts.scheme == "https" else 80)
+    return f"{parts.hostname}:{port}"
 
 
 class RunSlot:
@@ -168,6 +197,7 @@ class RunLifecycle:
         self.kronika = kronika
         self.targets = dict(targets or {})
         self.slo = slo
+        self.system_policy = SYSTEM_POLICY
         self.data_dir = Path(data_dir)
         self.data_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
         resolved_binary = shutil.which(tumult_bin)
@@ -423,8 +453,11 @@ class RunLifecycle:
         Raises TimeoutError after `timeout_s`, the time limit of the lesson,
         with a message that names it; the caller then terminates Tumult.
         A stop that lands while the process starts still gets its handle, so
-        the process group can be signalled.
+        the process group can be signalled. A run first gets the tool policy
+        of its HOME (`_allow_the_targets`).
         """
+        if arguments[:1] and arguments[0] in RUNS and "HOME" in env:
+            await self._allow_the_targets(Path(env["HOME"]))
         with (cwd / LOG_NAME).open("wb") as log:
             os.chmod(cwd / LOG_NAME, 0o600)
             launch = asyncio.create_task(
@@ -451,6 +484,56 @@ class RunLifecycle:
                     "allows, so the lab stopped Tumult."
                 ) from error
         return self._process
+
+    async def _allow_the_targets(self, home: Path) -> None:
+        """Write `.tumult/tools.toon` in `home` with each target of the lab,
+        while the system has no tool policy. When it has one, the lab may
+        not write it: Tumult says whether it lists each target. Raises
+        PolicyNotWritten when a target is not allowed, so the run does not
+        start."""
+        hosts = sorted({target_host(target.url) for target in self.targets.values()})
+        if not hosts:
+            return
+        if self.system_policy.exists():
+            for host in hosts:
+                code, why = await self._tumult_tools(home, "check-host", host)
+                if code != 0:
+                    raise PolicyNotWritten(
+                        f"The system tool policy does not let the run call the "
+                        f"target {host} ({why}). An admin adds it with: tumult "
+                        f"tools allow-host {host} --policy {self.system_policy}"
+                    )
+            return
+        policy = home / ".tumult" / "tools.toon"
+        for host in hosts:
+            code, why = await self._tumult_tools(
+                home, "allow-host", host, "--policy", str(policy)
+            )
+            if code != 0:
+                raise PolicyNotWritten(
+                    f"Tumult did not let the run call the target {host}: {why}"
+                )
+
+    async def _tumult_tools(self, home: Path, *arguments: str) -> tuple[int, str]:
+        """Run `tumult tools` with `arguments` for the run of `home`: its
+        exit code, and the last line it said, or why there is none."""
+        process = await asyncio.create_subprocess_exec(
+            self.tumult_bin,
+            "tools",
+            *arguments,
+            stdout=asyncio.subprocess.DEVNULL,
+            stderr=asyncio.subprocess.PIPE,
+            cwd=home,
+            env={"PATH": os.defpath, "HOME": str(home), "NO_COLOR": "1"},
+        )
+        try:
+            _, said = await asyncio.wait_for(process.communicate(), POLICY_TIMEOUT_S)
+        except TimeoutError:
+            process.kill()
+            await process.wait()
+            return 1, "it took too long"
+        lines = said.decode(errors="replace").strip().splitlines()
+        return process.returncode or 0, lines[-1] if lines else "no reason given"
 
     async def _terminate(self) -> None:
         """Send SIGINT to the process group, then SIGKILL after a grace period."""

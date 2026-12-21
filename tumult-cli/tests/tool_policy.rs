@@ -78,41 +78,49 @@ fn a_gameday_refuses_a_free_process_step_before_its_first_run() {
 }
 
 /// The lesson of the chaos lab, as the lab kit runs it: the home of the
-/// run is its own folder, `PATH` is the default one, and the helper is a
-/// value the lab fills in.
+/// run is its own folder and `PATH` is the default one. The lesson runs
+/// only the tools Tumult provides: it needs no step entry, only its target
+/// as a host of the policy, since its control calls carry the lab's token.
+/// The dry run sends nothing.
 #[test]
-fn a_lab_lesson_run_through_the_cli_is_refused() {
+fn a_lab_lesson_needs_its_target_listed_and_no_step_entry() {
     let lab = Lab::without_admin("ok");
     let lesson =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../chaos-lab/agent/experiments/bounded.toon");
     std::fs::copy(&lesson, lab.path("experiment.toon")).expect("the lesson");
-    let helper = lab.path("helper.sh");
-    std::fs::write(&helper, format!("touch '{}'\n", lab.path(MARK).display())).expect("helper");
-
-    let output = lab
-        .command(&[
+    let dry_run = || {
+        lab.command(&[
             "run",
             "experiment.toon",
-            "--journal-path",
-            "journal.toon",
-            "--rollback-strategy",
-            "always",
-            "--no-ingest",
+            "--dry-run",
             "--var",
-            "python=sh",
-            "--var",
-            &format!("helper={}", helper.display()),
+            "target=http://127.0.0.1:9",
             "--var",
             "fault=latency",
         ])
         .env("PATH", "/usr/bin:/bin")
+        .env("LAB_CONTROL_TOKEN", "a-token-of-the-test")
         .output()
-        .expect("run tumult");
+        .expect("run tumult")
+    };
 
-    let error = fatal_error(&output.stderr);
-    assert!(!output.status.success(), "the lesson went ahead: {error}");
-    assert!(!lab.path(MARK).exists(), "a step of the lesson ran");
-    assert!(error.contains("tool policy"), "{error}");
+    let refused = dry_run();
+    let error = fatal_error(&refused.stderr);
+    assert!(!refused.status.success(), "the lesson went ahead");
+    assert!(
+        error.contains("activity 'inject'") && error.contains("http_hosts"),
+        "{error}"
+    );
+    assert!(!error.contains("allow_steps"), "{error}");
+
+    let listed = lab.tumult(&["tools", "allow-host", "127.0.0.1:9"]);
+    assert!(listed.status.success(), "{listed:?}");
+    let cleared = dry_run();
+    assert!(
+        cleared.status.success(),
+        "{}",
+        String::from_utf8_lossy(&cleared.stderr)
+    );
 }
 
 /// `tumult` with `args` in the lab; the exit, stdout and stderr.

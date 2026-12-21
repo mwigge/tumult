@@ -1037,26 +1037,30 @@ fn a_target_left_out_that_means_every_address_needs_an_entry_of_its_function() {
         latency(),
         &left_out
     )));
+    // The operator who lists the function with every-address accepts that
+    // it acts on every address of the host: a step that leaves out its
+    // target runs then. The plain entry of the function does not say that.
     let entry = policy(
-        "targets[1]: \"any-address:tumult-network/add-latency\"\n",
+        "service_functions[1]: \"tumult-network/add-latency:every-address\"\n",
         Seat::Service,
     );
     assert!(cleared(&judged(&entry, latency(), &left_out)));
+    let plain = policy(
+        "service_functions[1]: tumult-network/add-latency\n",
+        Seat::Service,
+    );
+    assert_eq!(judged(&plain, latency(), &left_out), every);
     let other = policy(
-        "targets[1]: \"any-address:tumult-network/block-dns\"\n",
+        "service_functions[1]: \"tumult-network/block-dns:every-address\"\n",
         Seat::Service,
     );
     assert_eq!(judged(&other, latency(), &left_out), every);
+    // The old form of that entry is no target.
     for bad in [
         "any-address:",
-        "any-address:tumult-network",
-        "any-address:a b/c",
-        "any-address:tumult-network/",
-        "any-address:Tumult/add-latency",
-        "any-address:/add-latency",
-        "any-address:tumult-network/no-such-function",
-        "any-address:tumult-nothing/add-latency",
-        "any-address:tumult-db-redis/redis-ping",
+        "any-address:tumult-network/add-latency",
+        "any-address:tumult-network/block-dns",
+        "any-address:tumult-windows/network_blackhole",
     ] {
         assert!(TargetPattern::parse(bad).is_err(), "{bad}");
     }

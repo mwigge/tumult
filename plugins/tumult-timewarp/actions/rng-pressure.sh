@@ -32,7 +32,7 @@ STATE_DIR="${TUMULT_RUN_DIR:?Tumult gives each run a folder in TUMULT_RUN_DIR}/t
 validate_integer "TUMULT_RNG_WORKERS" "${WORKERS}"
 validate_integer "TUMULT_RNG_DURATION" "${DURATION}"
 
-mkdir -p "${STATE_DIR}"
+mkdir -p "${STATE_DIR}" "${TUMULT_RUN_DIR:?}/sessions"
 PIDFILE="${STATE_DIR}/entropy-drain.pids"   # shared with entropy-drain for unified rollback
 touch "${PIDFILE}"
 
@@ -42,15 +42,16 @@ else
     MODE="dd"
 fi
 
-# Each worker runs in its own process group (setsid) and records its leader
-# PID (== PGID), so stop-entropy-drain kills the whole tree as a unit. timeout
-# is the safety net that stops the worker even without an explicit rollback.
-# The code of a worker is fixed text: the pid file, the duration and the
-# mode reach it as its arguments $0, $1 and $2, never in the text.
+# Each worker leads its own session (setsid) and records its pid, so
+# stop-entropy-drain ends the whole worker as a unit, and names its session
+# for Tumult, which ends it with the run. The worker ends itself after
+# the duration. The code of a worker is a fixed script: the duration
+# and the mode reach it as arguments.
 echo "timewarp: applying RNG pressure — ${WORKERS} worker(s) via ${MODE} for up to ${DURATION}s"
 i=0
 while [ "${i}" -lt "${WORKERS}" ]; do
-    setsid sh -c 'echo $$ >> "$0"; exec timeout "$1" sh -c '"'"'while :; do if [ "$0" = openssl ]; then openssl rand 1048576; else dd if=/dev/urandom of=/dev/null bs=1048576 count=1; fi >/dev/null 2>&1 || exit 0; done'"'"' "$2"' "${PIDFILE}" "${DURATION}" "${MODE}" >/dev/null 2>&1 &
+    setsid sh "$(dirname "$0")/../lib/entropy-worker.sh" "${TUMULT_RUN_DIR}" "${DURATION}" "${MODE}" \
+        >/dev/null 2>&1 </dev/null &
     i=$(( i + 1 ))
 done
 

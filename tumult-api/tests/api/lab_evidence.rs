@@ -130,9 +130,7 @@ fn perf_lab_run_at(lesson: &str, started_at_ns: i64, advice: Option<&Value>) -> 
     }
     let text = std::fs::read_to_string(lab.join(format!("perflab/experiments/{lesson}.toon")))
         .unwrap()
-        .replace("${shop}", "http://shop:5000")
-        .replace("${python}", "\"python3\"")
-        .replace("${helper}", "\"shop_activity.py\"");
+        .replace("${shop}", "http://shop:5000");
     let experiment = tumult_core::engine::parse_experiment(&text).unwrap();
     let id = journal.experiment_id.clone();
     (id, json!({"journal": journal, "experiment": experiment}))

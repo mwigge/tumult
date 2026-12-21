@@ -95,10 +95,12 @@ switches the shop between its runs this way. The lab still waits until
 the shop runs the build it asked for, up to 30 seconds, before a run
 starts, and a run ends only once the shop is back.
 
-The experiments call [perflab/shop_activity.py](perflab/shop_activity.py)
-for their steps: wait until the shop runs a build, ask for one checkout as
-a user does, hold while the load runs, set a fault, and end the faults.
-Only the baseline, the tail, the
+The experiments run only the tools Tumult provides: `tumult-http` waits
+until the shop runs a build, sets a fault and ends the faults, and
+`tumult-hold` holds while the load runs. A fault or a reset sends the
+control token as `${secrets.lab.control_token}`, which Tumult reads from
+`LAB_CONTROL_TOKEN` of the run, and only to the shop: the lab lists the
+shop in the tool policy of the run (see the lab kit). Only the baseline, the tail, the
 soak and the regression name a version (`target.version`), so the
 Performance page of Krönika does not take a run under 32 users or a fault
 as a baseline of build 1.0.0.

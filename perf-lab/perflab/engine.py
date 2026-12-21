@@ -12,10 +12,11 @@ for the shop before the hooks of a run, and after a hook that sets a build
 until the shop runs it. A run ends only once the shop is back, so the next
 lesson never meets a shop that is not listening.
 
-The experiments name the shop, Python and the step program as `${shop}`,
-`${python}` and `${helper}`; the lab fills them in for each run. In the demo
-stack each run goes to Krönika (labkit.kronika); alone, it keeps
-`--no-ingest`.
+The experiments name the shop as `${shop}`; the lab fills it in for each
+run. A step that calls the control API of the shop sends the control token
+as `${secrets.lab.control_token}`, which Tumult reads from LAB_CONTROL_TOKEN
+of the run, so the experiment never holds it. In the demo stack each run
+goes to Krönika (labkit.kronika); alone, it keeps `--no-ingest`.
 
 A lesson that compares two builds (`compare`) puts the load of an earlier
 lesson on a new build. Once its journal passes the checks, the lab asks
@@ -41,12 +42,11 @@ import json
 import logging
 import math
 import os
+import re
 import shutil
-import sys
 import time
 from collections.abc import Collection, Mapping, Sequence
 from pathlib import Path
-from string import Template
 from typing import Annotated, Any, Literal, Self
 from urllib.error import URLError
 from urllib.parse import urlsplit
@@ -74,7 +74,9 @@ from labkit.slo import check_facts, slo_id
 
 LOGGER = logging.getLogger(__name__)
 LESSONS = Path(__file__).with_name("lessons.json")
-HELPER = Path(__file__).with_name("shop_activity.py")
+# A value of the lab in an experiment: `${name}`. A namespaced
+# placeholder such as `${secrets.lab.control_token}` is Tumult's.
+VALUE = re.compile(r"\$\{(\w+)\}")
 NAME = "performance lab"
 SHOP = "shop"
 # The one SLO file of the shop; the resilience lab uses it too.
@@ -827,11 +829,17 @@ class PerfLab(RunLifecycle):
         }
 
     def _experiment_text(self, lesson: PerfLesson) -> str:
-        return Template(lesson.experiment_file.read_text()).substitute(
-            python=json.dumps(sys.executable),
-            helper=json.dumps(str(HELPER.resolve())),
-            shop=self.shop_url,
-        )
+        values = {"shop": self.shop_url}
+
+        def value(found: re.Match[str]) -> str:
+            if found[1] not in values:
+                raise ValueError(
+                    f"The experiment names ${{{found[1]}}}, a value the "
+                    "performance lab does not fill in."
+                )
+            return values[found[1]]
+
+        return VALUE.sub(value, lesson.experiment_file.read_text())
 
     def _judge(self, record: dict, lesson: PerfLesson) -> bool:
         """Read the journal and the SLO check into the record; True when
