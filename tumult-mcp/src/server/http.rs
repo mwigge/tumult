@@ -17,10 +17,14 @@
 //!    token for MCP names its user: the daemon says who it is. An old
 //!    shared token of the auth config file has its role. The caller goes
 //!    on the request, for the handler.
-//!    Before the server knows a token for MCP it asks the daemon: at most
-//!    a few such questions run at once, and the hash of a token that names
-//!    no one is kept for a short time, so the same token costs no new
-//!    question. A good token is never kept: a revoked token stops at once.
+//!    Before the server knows a token for MCP it asks the daemon. Each
+//!    source (the peer address) has at most two questions open, and a few
+//!    tokens that name no one in 30 seconds; over that, its tokens get 429
+//!    without a question. All sources share a pool of questions, and a
+//!    request waits up to 2 seconds for a place in it, then gets 503. The
+//!    hash of a token that names no one is kept for 30 seconds, so the same
+//!    token costs no new question. A good token is never kept: a revoked
+//!    token stops at once.
 //! 4. The limits of the caller: a rate, and a bound on the requests it has
 //!    open at once. A caller over either gets 429 with `Retry-After`.
 //!
@@ -28,11 +32,12 @@
 //! `mcp.http.refused`, with no token, at most once a second.
 
 use std::collections::HashMap;
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use axum::{
-    extract::{Request, State},
+    extract::{ConnectInfo, Request, State},
     http::{
         header::{AUTHORIZATION, ORIGIN, RETRY_AFTER, WWW_AUTHENTICATE},
         HeaderMap, HeaderValue, StatusCode,
@@ -51,6 +56,7 @@ use tokio_stream::StreamExt;
 use super::hosts::{AllowedHosts, ALLOWED_HOSTS_ENV};
 use super::identity::{DaemonUsers, Named};
 use super::sessions::Sessions;
+use super::sources::{Sources, Wait};
 use crate::handler::{bearer_token, AtOnce, Caller, McpAuth, RateLimiter, TumultHandler};
 
 /// The setting that names more origins a browser page may call from.
@@ -88,7 +94,8 @@ pub(super) async fn serve_http(
     gate: Gate,
 ) -> std::io::Result<()> {
     let listener = tokio::net::TcpListener::bind((host, port)).await?;
-    axum::serve(listener, router(handler, gate)).await
+    let app = router(handler, gate).into_make_service_with_connect_info::<SocketAddr>();
+    axum::serve(listener, app).await
 }
 
 /// The Streamable HTTP route, the one MCP transport over HTTP. The older
@@ -131,7 +138,10 @@ const DAEMON_RETRY_SECS: u64 = 5;
 const LOOKUPS_AT_ONCE_ENV: &str = "TUMULT_MCP_LOOKUPS_AT_ONCE";
 
 /// The questions to the daemon at once when the setting is not given.
-const LOOKUPS_AT_ONCE: usize = 8;
+const LOOKUPS_AT_ONCE: usize = 32;
+
+/// How long a request waits for a place in the pool of questions.
+const LOOKUP_WAIT: Duration = Duration::from_secs(2);
 
 /// How long the hash of a token that names no one is kept.
 const NO_ONE_KEPT: Duration = Duration::from_secs(30);
@@ -284,6 +294,7 @@ pub(super) struct Gate {
     rate: Arc<RateLimiter>,
     at_once: Arc<AtOnce>,
     lookups: Arc<tokio::sync::Semaphore>,
+    sources: Arc<Sources>,
     no_one: Arc<NoOne>,
     refusals: Arc<Refusals>,
 }
@@ -317,7 +328,12 @@ impl Gate {
     // A refusal is the whole answer, and it is built at most once a request.
     #[allow(clippy::result_large_err)]
     async fn admitted(&self, mut request: Request, next: Next) -> Result<Response, Response> {
-        let caller = self.caller(request.headers()).await?;
+        // The peer address of the connection, never a header a caller sets.
+        let source = request
+            .extensions()
+            .get::<ConnectInfo<SocketAddr>>()
+            .map_or(IpAddr::V4(Ipv4Addr::UNSPECIFIED), |info| info.0.ip());
+        let caller = self.caller(request.headers(), source).await?;
         let key = limit_key(&caller);
         if !self.rate.check(&key) {
             return Err(too_many(self.rate.retry_after_secs()));
@@ -371,6 +387,7 @@ impl Gate {
             rate: Arc::new(RateLimiter::from_env()),
             at_once: Arc::new(AtOnce::from_env()),
             lookups: Arc::new(tokio::sync::Semaphore::new(lookups_at_once())),
+            sources: Arc::new(Sources::from_env()),
             no_one: Arc::default(),
             refusals: Arc::default(),
         })
@@ -380,7 +397,7 @@ impl Gate {
     /// it. No token goes to the log or into the refusal.
     // A refusal is the whole answer, and it is built at most once a request.
     #[allow(clippy::result_large_err)]
-    async fn caller(&self, headers: &HeaderMap) -> Result<Caller, Response> {
+    async fn caller(&self, headers: &HeaderMap, source: IpAddr) -> Result<Caller, Response> {
         if !self.callers.required() {
             return Ok(Caller::Open);
         }
@@ -393,12 +410,18 @@ impl Gate {
             if self.no_one.knows(&hash) {
                 return Err(unauthorized(NAMES_NO_ONE));
             }
-            let Ok(_asking) = self.lookups.try_acquire() else {
-                return Err(too_many(1));
+            let _asking = self
+                .sources
+                .ask_at(source, Instant::now())
+                .map_err(|Wait(secs)| too_many(secs))?;
+            let Ok(Ok(_slot)) = tokio::time::timeout(LOOKUP_WAIT, self.lookups.acquire()).await
+            else {
+                return Err(daemon_unavailable());
             };
             return match daemon.named(&token).await {
                 Ok(Named::User(user)) => Ok(Caller::User(user)),
                 Ok(Named::NoOne) => {
+                    self.sources.failed_at(source, Instant::now());
                     self.no_one.keep(hash);
                     Err(unauthorized(NAMES_NO_ONE))
                 }
@@ -584,7 +607,7 @@ mod gate_tests {
         env.set("TUMULT_MCP_LOOKUPS_AT_ONCE", "3");
         assert_eq!(super::lookups_at_once(), 3);
         env.remove("TUMULT_MCP_LOOKUPS_AT_ONCE");
-        assert_eq!(super::lookups_at_once(), 8);
+        assert_eq!(super::lookups_at_once(), 32);
     }
 
     #[test]
@@ -609,11 +632,11 @@ mod gate_tests {
     }
 
     #[test]
-    fn the_bound_of_lookups_is_the_setting_or_eight() {
-        assert_eq!(lookups_from(None), 8);
+    fn the_bound_of_lookups_is_the_setting_or_thirty_two() {
+        assert_eq!(lookups_from(None), 32);
         assert_eq!(lookups_from(Some(" 3 ")), 3);
         assert_eq!(lookups_from(Some("1")), 1);
-        assert_eq!(lookups_from(Some("0")), 8);
-        assert_eq!(lookups_from(Some("many")), 8);
+        assert_eq!(lookups_from(Some("0")), 32);
+        assert_eq!(lookups_from(Some("many")), 32);
     }
 }

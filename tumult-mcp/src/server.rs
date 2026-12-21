@@ -9,6 +9,7 @@ mod http;
 mod identity;
 mod sessions;
 pub(crate) mod settings;
+mod sources;
 mod stdin;
 
 use std::sync::Arc;

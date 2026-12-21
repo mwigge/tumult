@@ -498,19 +498,19 @@ async fn a_token_the_daemon_can_not_check_now_gets_503_with_a_retry_hint() {
 
 /// A stand-in for the daemon: `answer` gives the reply to each question of
 /// who a token names, and the daemon counts the questions.
-struct StandIn {
-    url: String,
+pub(super) struct StandIn {
+    pub(super) url: String,
     asked: std::sync::Arc<std::sync::atomic::AtomicUsize>,
 }
 
 impl StandIn {
-    fn asked(&self) -> usize {
+    pub(super) fn asked(&self) -> usize {
         self.asked.load(std::sync::atomic::Ordering::SeqCst)
     }
 }
 
 /// The answer of the stand-in for a token that names olga.
-fn olga_named() -> axum::response::Response {
+pub(super) fn olga_named() -> axum::response::Response {
     use axum::response::IntoResponse;
     axum::Json(serde_json::json!({
         "user_id": "u-olga", "username": "olga", "role": "operator", "environments": []
@@ -518,7 +518,15 @@ fn olga_named() -> axum::response::Response {
     .into_response()
 }
 
-async fn stand_in<F>(answer: F) -> StandIn
+pub(super) async fn stand_in<F>(answer: F) -> StandIn
+where
+    F: Fn(Option<String>) -> axum::response::Response + Clone + Send + Sync + 'static,
+{
+    stand_in_slow(std::time::Duration::ZERO, answer).await
+}
+
+/// A stand-in for the daemon that takes `delay` to answer each question.
+pub(super) async fn stand_in_slow<F>(delay: std::time::Duration, answer: F) -> StandIn
 where
     F: Fn(Option<String>) -> axum::response::Response + Clone + Send + Sync + 'static,
 {
@@ -530,6 +538,7 @@ where
         let counted = std::sync::Arc::clone(&counted);
         async move {
             counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            tokio::time::sleep(delay).await;
             let token = headers
                 .get("authorization")
                 .and_then(|value| value.to_str().ok())
@@ -556,12 +565,12 @@ where
 }
 
 /// A token of the form of the daemon, made of `digit`.
-fn kro(digit: char) -> String {
+pub(super) fn kro(digit: char) -> String {
     format!("kro_{}", digit.to_string().repeat(64))
 }
 
 /// The status of an `initialize` with the token `token`.
-async fn status_of(port: u16, token: &str) -> Reply {
+pub(super) async fn status_of(port: u16, token: &str) -> Reply {
     let request = post_mcp(port, &[("Authorization", &bearer(token))], INITIALIZE);
     exchange(port, &request, Some("\r\n\r\n")).await
 }
@@ -600,46 +609,6 @@ async fn a_token_that_names_no_one_is_asked_of_the_daemon_once_and_a_good_one_ea
     assert_eq!(statuses[20..], [200; 3]);
     assert_eq!(bad_asks, 1, "a token that names no one is asked once");
     assert_eq!(daemon.asked(), 4, "a good token is asked each time");
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn lookups_over_their_bound_get_429_with_a_retry_hint() {
-    let mut env = EnvGuard::lock();
-    env.set("TUMULT_MCP_LOOKUPS_AT_ONCE", "2");
-    let daemon = stand_in(|_| {
-        use axum::response::IntoResponse;
-        // sleep: a daemon slow to answer holds each question it is asked
-        std::thread::sleep(std::time::Duration::from_millis(800));
-        axum::http::StatusCode::UNAUTHORIZED.into_response()
-    })
-    .await;
-    let server = start(
-        &mut env,
-        "127.0.0.1",
-        Tokens::Daemon(daemon.url.clone()),
-        None,
-    )
-    .await;
-
-    let asks = ['3', '4', '5', '6', '7', '8'].map(|digit| {
-        let port = server.port;
-        tokio::spawn(async move { status_of(port, &kro(digit)).await })
-    });
-    let mut replies = Vec::new();
-    for ask in asks {
-        replies.push(ask.await.unwrap());
-    }
-
-    let over: Vec<_> = replies.iter().filter(|reply| reply.status == 429).collect();
-    assert!(
-        !over.is_empty(),
-        "{:?}",
-        replies.iter().map(|r| r.status).collect::<Vec<_>>()
-    );
-    assert!(over
-        .iter()
-        .all(|reply| reply.header("retry-after").is_some()));
-    assert!(daemon.asked() <= 2, "{}", daemon.asked());
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
