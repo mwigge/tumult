@@ -7,6 +7,7 @@ actions[4]:
   - name: cpu-stress
     script: actions/cpu-stress.sh
     description: Inject CPU stress using stress-ng
+    fits[1]: host
     programs[2]: dirname,stress-ng
     arguments[3]:
       - name: load
@@ -30,6 +31,7 @@ actions[4]:
   - name: memory-stress
     script: actions/memory-stress.sh
     description: Inject memory pressure using stress-ng
+    fits[1]: host
     programs[2]: dirname,stress-ng
     arguments[3]:
       - name: bytes
@@ -52,6 +54,7 @@ actions[4]:
   - name: io-stress
     script: actions/io-stress.sh
     description: Inject IO stress using stress-ng
+    fits[1]: host
     programs[2]: dirname,stress-ng
     arguments[3]:
       - name: hdd_bytes
@@ -74,6 +77,7 @@ actions[4]:
   - name: combined-stress
     script: actions/combined-stress.sh
     description: Inject combined CPU + memory + IO stress
+    fits[1]: host
     programs[1]: stress-ng
     arguments[6]:
       - name: cpu_load
@@ -116,10 +120,12 @@ probes[4]:
   - name: cpu-utilization
     script: probes/cpu-utilization.sh
     description: Measure current CPU utilization percentage
+    fits[1]: host
     programs[4]: awk,sleep,"top?",uname
   - name: memory-utilization
     script: probes/memory-utilization.sh
     description: Measure current memory utilization percentage
+    fits[1]: host
     programs[4]: awk,"sysctl?",uname,"vm_stat?"
   - name: io-utilization
     script: probes/io-utilization.sh

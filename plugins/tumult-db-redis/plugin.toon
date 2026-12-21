@@ -28,6 +28,7 @@ actions[7]:
   - name: block-clients
     script: actions/block-clients.sh
     description: Block client connections using CLIENT PAUSE
+    fits[1]: redis
     programs[2]: dirname,redis-cli
     arguments[4]:
       - name: duration
@@ -55,6 +56,7 @@ actions[7]:
   - name: simulate-hang
     script: actions/simulate-hang.sh
     description: Make Redis hang with DEBUG SLEEP
+    fits[1]: redis
     programs[2]: dirname,redis-cli
     arguments[4]:
       - name: duration
@@ -236,6 +238,7 @@ probes[5]:
   - name: redis-ping
     script: probes/redis-ping.sh
     description: Check if Redis is responsive (PING)
+    fits[1]: redis
     programs[2]: dirname,"redis-cli|docker|podman"
     arguments[6]:
       - name: container_id

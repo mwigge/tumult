@@ -7,6 +7,7 @@ actions[10]:
   - name: netem-delay
     script: actions/netem-delay.sh
     description: Add network latency to container egress traffic
+    fits[1]: container
     programs[5]: awk,cat,dirname,"pumba|docker",sed
     arguments[7]:
       - name: container
@@ -53,6 +54,7 @@ actions[10]:
   - name: netem-loss
     script: actions/netem-loss.sh
     description: Add packet loss to container egress traffic
+    fits[1]: container
     programs[5]: awk,cat,dirname,"pumba|docker",sed
     arguments[6]:
       - name: container
@@ -93,6 +95,7 @@ actions[10]:
   - name: netem-duplicate
     script: actions/netem-duplicate.sh
     description: Duplicate packets on container egress
+    fits[1]: container
     programs[5]: awk,cat,dirname,"pumba|docker",sed
     arguments[5]:
       - name: container
@@ -127,6 +130,7 @@ actions[10]:
   - name: netem-corrupt
     script: actions/netem-corrupt.sh
     description: Corrupt packets on container egress
+    fits[1]: container
     programs[5]: awk,cat,dirname,"pumba|docker",sed
     arguments[4]:
       - name: container
@@ -155,6 +159,7 @@ actions[10]:
   - name: netem-rate
     script: actions/netem-rate.sh
     description: Limit bandwidth on container egress
+    fits[1]: container
     programs[5]: awk,cat,dirname,"pumba|docker",sed
     arguments[4]:
       - name: container
@@ -182,6 +187,7 @@ actions[10]:
   - name: iptables-loss
     script: actions/iptables-loss.sh
     description: Drop incoming packets to container via iptables
+    fits[1]: container
     programs[5]: awk,cat,dirname,"pumba|docker",sed
     arguments[3]:
       - name: container
@@ -205,6 +211,7 @@ actions[10]:
   - name: kill-container
     script: actions/kill-container.sh
     description: Kill container with configurable signal and timing
+    fits[1]: container
     programs[5]: awk,cat,dirname,"pumba|docker",sed
     arguments[4]:
       - name: container
@@ -230,6 +237,7 @@ actions[10]:
   - name: pause-container
     script: actions/pause-container.sh
     description: Pause container processes for a duration
+    fits[1]: container
     programs[5]: awk,cat,dirname,"pumba|docker",sed
     arguments[2]:
       - name: container
@@ -247,6 +255,7 @@ actions[10]:
   - name: stop-container
     script: actions/stop-container.sh
     description: Stop container with grace period and optional restart
+    fits[1]: container
     programs[5]: awk,cat,dirname,"pumba|docker",sed
     arguments[3]:
       - name: container
@@ -268,6 +277,7 @@ actions[10]:
   - name: stress-container
     script: actions/stress-container.sh
     description: CPU/memory/IO stress injection inside container
+    fits[1]: container
     programs[5]: awk,cat,dirname,"pumba|docker",sed
     arguments[6]:
       - name: container
@@ -310,6 +320,7 @@ probes[3]:
   - name: container-running
     script: probes/container-running.sh
     description: Check if target container is running
+    fits[1]: container
     programs[2]: dirname,docker
     arguments[1]:
       - name: container

@@ -7,6 +7,7 @@ actions[2]:
   - name: kill-connections
     script: actions/kill-connections.sh
     description: Kill active MySQL connections to a database
+    fits[1]: mysql
     programs[2]: dirname,mysql
     arguments[5]:
       - name: mysql_database
@@ -70,6 +71,7 @@ probes[1]:
   - name: connection-count
     script: probes/connection-count.sh
     description: Count active MySQL connections
+    fits[1]: mysql
     programs[1]: mysql
     arguments[4]:
       - name: mysql_host
