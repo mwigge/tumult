@@ -33,6 +33,7 @@ service, because the caller does not own the host.
 | Native action | `tumult-hold` `hold` | Runs | Runs |
 | HTTP request | `tumult-http` `check` | Any host but a link-local or metadata address. A step that carries a secret needs its host in `http_hosts` | Its host in `http_hosts`. No loopback or site-local address unless the host is an exact entry |
 | Bundled script plugin | `tumult-containers` `pause-container` | Runs | Runs. Each argument that names a target matches `targets` |
+| A marked function: it drops data on purpose or acts on the host of the service | `tumult-db-redis` `flush-all`, `tumult-rehearsal` `fill` | Runs | A [`service_functions`](tool-policy-file.md#service_functions) entry |
 | Your own script plugin | `acme-queue` `drain` | An `allow_plugins` entry with its digest | The same |
 | `process` step | `path: sh` | An exact `allow_steps` entry | The same |
 | SSH command | `tumult-ssh` `execute` | An exact `allow_remote` entry | The same |
@@ -47,6 +48,17 @@ On both seats a step may not set `PATH`, a variable of the loader or of a
 shell, or a variable that changes how a tool behaves (such as `HOME`,
 `KUBECONFIG` or a proxy). The admin passes such a variable to every step
 with `step_env`.
+
+## The order of the checks on a service
+
+| Order | The judge checks | A refused step learns |
+|---|---|---|
+| 1 | The form of the step: no placeholder in a name, only declared arguments, each value in its form | Which argument is wrong |
+| 2 | The `service_functions` entry of a marked function | The entry it needs, and the command that adds it |
+| 3 | The other lists: `targets`, `http_hosts`, `cloud`, `allow_plugins`, `images` | Which list and which argument |
+
+A caller without the entry of a marked function learns only that entry. It
+never learns whether its target is in `targets`.
 
 ## The check runs twice
 
@@ -145,6 +157,50 @@ step and the entry.
 
 <!-- Screenshot to come: docs/images/3.1.2/screenshots/run-refused-tool-policy.png, the run page of Krönika for a run the daemon refused before its first step, with the error that names the refused step and its rule. -->
 
+## Rehearse a fault in the folder of the run
+
+A fault on files or on a process used to be a `process` step that wrote
+under `/tmp` or killed a process by name. The bundled
+[`tumult-rehearsal`](../plugins/tumult-rehearsal.md) plugin does the same
+in the folder of the run, and runs with no entry on the CLI.
+
+| What it holds | Where | Bound of one run |
+|---|---|---|
+| Areas | `rehearsal/<area>` in the folder of the run | 32 |
+| Stand-in workers | One in each area, started by `start-worker` | 4 running |
+| Files | Written by `write-file`, `fill`, `make-files`, `write-markers` | 1024 MiB in all |
+| Files and folders | At any depth of the areas | 1000 |
+
+A step that would pass a bound fails, and its message names the bound.
+The eleventh `make-files` step of 100 files in one run gave:
+
+```text
+error: the areas of a run hold at most 1000 files and folders
+```
+
+The areas go with the folder of the run, so no file lasts from one run to
+the next. On a service, `fill`, `make-files`, `burn-cpu`, `start-worker`,
+`freeze-worker` and `kill-worker` need a `service_functions` entry each:
+they use the disk, a CPU or a process of the service.
+
+## Processes a run started end with the run
+
+Some bundled scripts start a process that outlives its step. Each one
+starts it in a session of its own and names that session in `sessions/`
+of the folder of the run. When the run ends, Tumult ends every process of
+each such session.
+
+| Function | Starts | Ends with the run, or before |
+|---|---|---|
+| `tumult-rehearsal` `start-worker` | The stand-in worker of an area | `stop-worker`, `kill-worker`, its `life_s`, or when its area is gone |
+| `tumult-timewarp` `entropy-drain`, `rng-pressure` | A reader of the random source | `stop-entropy-drain`, or when its seconds are up |
+| `tumult-loadtest` `k6-start` | k6, under a small wrapper that leads the session | `k6-stop` |
+
+A session file holds the start time of the leader. Tumult signals a
+session only while its leader is that process or is gone, so a pid that
+the system gave again is never signalled. `k6-stop` and
+`stop-entropy-drain` signal only the session of their own run.
+
 ## What the journal records
 
 | Field of `tool_policy` | What it holds | Example |
@@ -176,6 +232,10 @@ These are true, and the policy does not change them:
   from the home folder, such as `docker`, `psql` or `kubectl`, needs its
   variable under `step_env`, such as `DOCKER_CONFIG`, `PGPASSFILE` or
   `KUBECONFIG`.
+- The end of a run ends the sessions above only where Tumult reads
+  `/proc`, as on Linux. On another system, such as macOS, a k6 or a reader
+  of the random source runs until its own stop step or its own time. The
+  rehearsal worker still ends when its area is gone.
 - A daemon or MCP server that ran before 3.1.2 must list its entries after
   the upgrade: see [Set up a daemon after the upgrade](daemon-after-the-upgrade.md).
 
