@@ -10,7 +10,7 @@
 //! - `TUMULT_MCP_RATE_LIMIT_RPS` — sustained requests per second per
 //!   client (default 20). `0` disables limiting entirely.
 //! - `TUMULT_MCP_RATE_LIMIT_BURST` — bucket capacity (default 60).
-//! - `TUMULT_MCP_CALLS_AT_ONCE` — requests one caller may have open at
+//! - `TUMULT_MCP_CALLS_AT_ONCE`: requests one caller may have open at
 //!   once over HTTP (default 4). `0` takes no bound.
 
 use std::collections::HashMap;

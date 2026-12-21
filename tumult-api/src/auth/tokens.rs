@@ -68,7 +68,7 @@ fn token_kind(asked: Option<&str>) -> Result<&'static str, ApiError> {
     }
 }
 
-/// `POST /api/tokens {name, user_id?, expires_at_ns?, kind?}` — mint a
+/// `POST /api/tokens {name, user_id?, expires_at_ns?, kind?}`: mint a
 /// `kro_` token (default owner: the caller, default expiry: never, default
 /// kind: `api`). The plaintext token appears only in this response; the
 /// store keeps its sha256.
@@ -115,7 +115,7 @@ pub async fn create_token(
     ))
 }
 
-/// `GET /api/mcp/principal` — who the token for MCP of the request names:
+/// `GET /api/mcp/principal`: who the token for MCP of the request names:
 /// the user, with the role and the environments of that user and no more.
 /// Only a token for MCP opens this route (see the auth middleware). A
 /// daemon with no users names no one, so an open daemon makes no caller of
