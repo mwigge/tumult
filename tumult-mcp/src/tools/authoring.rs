@@ -106,13 +106,38 @@ fn as_a_service_offers(catalog: &mut tumult_authoring::FaultCatalog) {
                     rule: Rule::ClusterWide,
                 } => false,
                 Verdict::Refused { rule } => {
-                    action.on_a_service = Some(format!("needs an operator entry: {rule}"));
+                    action.on_a_service = Some(operator_note(&plugins, action, &rule));
                     true
                 }
             }
         });
     }
     catalog.domains.retain(|domain| !domain.actions.is_empty());
+}
+
+/// What a service needs before a step of `action` runs: the `rule` its
+/// sample step meets first, and the `service_functions` entry of a function
+/// its manifest marks, when that rule does not name it already.
+fn operator_note(
+    plugins: &tumult_plugin::discovery::DiscoveryReport,
+    action: &tumult_authoring::CatalogAction,
+    rule: &tumult_core::tool_policy::Rule,
+) -> String {
+    use tumult_core::tool_policy::Rule;
+    let note = format!("needs an operator entry: {rule}");
+    let names_the_entry = matches!(
+        rule,
+        Rule::FunctionNotListed { .. } | Rule::TargetEveryAddress { .. }
+    );
+    if names_the_entry
+        || !tumult_exec::policy::listed_on_a_service(plugins, &action.plugin, &action.name)
+    {
+        return note;
+    }
+    let function = Rule::FunctionNotListed {
+        function: format!("{}/{}", action.plugin, action.name),
+    };
+    format!("{note}; and {function}")
 }
 
 /// Inputs for [`scaffold_experiment`], mirroring the tool's argument schema.
@@ -272,7 +297,7 @@ mod tests {
             assert!(find("tumult-kubernetes", node).is_none(), "{node}");
         }
         // The mark names the rule a step of the function meets: a target
-        // it must name, or, left out, the any-address entry.
+        // it must name, or, left out, the entry of the function.
         for (plugin, name, rule) in [
             (
                 "tumult-net",
@@ -294,6 +319,11 @@ mod tests {
                 "network_blackhole",
                 "a step of tumult-windows/network_blackhole without the argument remote_host \
                  reaches every address",
+            ),
+            (
+                "tumult-process",
+                "kill-process",
+                "tumult-process/kill-process runs only when the operator lists it",
             ),
         ] {
             let action = find(plugin, name).expect("in the catalog");
@@ -323,11 +353,25 @@ mod tests {
                 }
                 Verdict::Refused { rule } => {
                     assert_ne!(rule, Rule::ClusterWide, "{action}");
-                    assert_eq!(
-                        action["on_a_service"],
-                        format!("needs an operator entry: {rule}"),
-                        "{action}"
+                    let mut note = format!("needs an operator entry: {rule}");
+                    // A function its manifest marks names its own entry
+                    // too, whatever rule a step meets first.
+                    let plugin = action["plugin"].as_str().unwrap();
+                    let name = action["name"].as_str().unwrap();
+                    let function = Rule::FunctionNotListed {
+                        function: format!("{plugin}/{name}"),
+                    };
+                    let plugins = tumult_exec::policy::plugins_of(&ToolPolicy::without_file());
+                    let names_the_entry = matches!(
+                        rule,
+                        Rule::FunctionNotListed { .. } | Rule::TargetEveryAddress { .. }
                     );
+                    if tumult_exec::policy::listed_on_a_service(&plugins, plugin, name)
+                        && !names_the_entry
+                    {
+                        note = format!("{note}; and {function}");
+                    }
+                    assert_eq!(action["on_a_service"], note, "{action}");
                 }
             }
         }
