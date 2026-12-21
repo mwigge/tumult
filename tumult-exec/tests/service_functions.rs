@@ -150,8 +150,8 @@ fn the_production_guide_lists_every_marked_function() {
     let text = std::fs::read_to_string(&page).expect("the production guide");
     let rows: std::collections::BTreeSet<String> = text
         .lines()
-        .filter_map(|line| line.strip_prefix("| `tumult-"))
-        .filter_map(|rest| rest.split_once("` |"))
+        .filter_map(|line| line.strip_prefix("| tumult-"))
+        .filter_map(|rest| rest.split_once(" |"))
         .map(|(name, _)| format!("tumult-{name}"))
         .collect();
 

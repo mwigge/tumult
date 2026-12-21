@@ -71,8 +71,9 @@ fn signal(pid: &str, name: &str) {
 fn the_end_of_a_run_ends_a_worker_that_is_stopped_whole() {
     // The private copy of the run goes to the temp folder: one of this test
     // alone, so it finds the processes of its own run by their full path.
+    let mut env = tumult_test_utils::EnvGuard::lock();
     let temp = tempfile::tempdir().expect("a temp folder");
-    std::env::set_var("TMPDIR", temp.path());
+    env.set("TMPDIR", temp.path());
     let experiment = parse_experiment(EXPERIMENT).expect("parse");
     let executor = policy::experiment_executor(&experiment);
     let outcome = executor.execute(&experiment.method[0]);

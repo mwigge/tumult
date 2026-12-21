@@ -33,21 +33,23 @@ users:
   user: {}
 ";
 
-/// One Kubernetes step: delete a pod.
-const DELETE_A_POD: &str = r"title: Delete a pod
+/// One Kubernetes step: scale a deployment. A server runs it with no
+/// entry of the operator, as it deletes nothing.
+const SCALE_A_DEPLOYMENT: &str = r#"title: Scale a deployment
 description: One Kubernetes step on a cluster that cannot be reached
 method[1]:
-  - name: delete-pod
+  - name: scale-api
     activity_type: action
     provider:
       type: native
       plugin: tumult-kubernetes
-      function: delete_pod
+      function: scale_deployment
       arguments:
         namespace: shop
-        name: api-0
+        name: api
+        replicas: 2
 rollbacks[0]:
-";
+"#;
 
 /// What the error of a step says when the cluster refused the connection.
 const NOT_REACHED: &str = "client error (Connect)";
@@ -131,7 +133,7 @@ impl Drop for Server {
 fn a_kubernetes_step_run_over_mcp_fails_with_a_connection_error() {
     let home = tempfile::tempdir().expect("a home");
     std::fs::write(home.path().join("kubeconfig.yaml"), KUBECONFIG).expect("kubeconfig");
-    std::fs::write(home.path().join("experiment.toon"), DELETE_A_POD).expect("experiment");
+    std::fs::write(home.path().join("experiment.toon"), SCALE_A_DEPLOYMENT).expect("experiment");
     let lake = home.path().join("lake.duckdb");
     let mut server = Server::start(home.path());
 
@@ -165,7 +167,7 @@ fn a_kubernetes_step_run_over_mcp_fails_with_a_connection_error() {
 
     let report = &ran["result"]["structuredContent"];
     let step = &report["journal"]["method_results"][0];
-    assert_eq!(step["name"], "delete-pod", "{ran}");
+    assert_eq!(step["name"], "scale-api", "{ran}");
     assert_eq!(step["status"], "failed", "{ran}");
     let error = step["error"].as_str().unwrap_or_default();
     assert!(!error.contains("panicked"), "{error}");

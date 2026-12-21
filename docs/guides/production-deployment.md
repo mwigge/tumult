@@ -158,60 +158,60 @@ are the marked functions. A test checks this table against the plugins.
 
 | Function | Why it needs an entry |
 |---|---|
-| `tumult-cloud/aws_ec2_terminate_instance` | It ends an instance and its disks |
-| `tumult-db-postgres/drop-database` | It drops a database |
-| `tumult-db-postgres/exhaust-connections` | It takes every connection of a server |
-| `tumult-db-postgres/restore` | It writes a backup over a database |
-| `tumult-db-redis/flush-all` | It deletes every key of a Redis server |
-| `tumult-db-redis/simulate-failover` | It stops a Redis server |
-| `tumult-kafka/add-broker-latency` | It stops, cuts off or slows a broker |
-| `tumult-kafka/kill-broker` | It stops, cuts off or slows a broker |
-| `tumult-kafka/partition-broker` | It stops, cuts off or slows a broker |
-| `tumult-kafka/partition-broker-rollback` | It stops, cuts off or slows a broker |
-| `tumult-kubernetes/delete_network_policy` | It deletes a network policy |
-| `tumult-kubernetes/delete_pod` | It deletes a pod |
-| `tumult-loadtest/k6-start` | It starts or stops k6 on the service |
-| `tumult-loadtest/k6-stop` | It starts or stops k6 on the service |
-| `tumult-net/corrupt_bytes` | It runs a proxy on a port of the service |
-| `tumult-net/fragment_stream` | It runs a proxy on a port of the service |
-| `tumult-net/inject_latency` | It runs a proxy on a port of the service |
-| `tumult-net/start_proxy` | It runs a proxy on a port of the service |
-| `tumult-net/stop_proxy` | It runs a proxy on a port of the service |
-| `tumult-net/terminate_connections` | It runs a proxy on a port of the service |
-| `tumult-net/throttle_bandwidth` | It runs a proxy on a port of the service |
-| `tumult-network/add-corruption` | It changes the network or the name lookup of the service host |
-| `tumult-network/add-latency` | It changes the network or the name lookup of the service host |
-| `tumult-network/add-packet-loss` | It changes the network or the name lookup of the service host |
-| `tumult-network/block-dns` | It changes the network or the name lookup of the service host |
-| `tumult-network/block-dns-rollback` | It changes the network or the name lookup of the service host |
-| `tumult-network/delay-dns` | It changes the network or the name lookup of the service host |
-| `tumult-network/partition-host` | It changes the network or the name lookup of the service host |
-| `tumult-network/partition-host-rollback` | It changes the network or the name lookup of the service host |
-| `tumult-network/redirect-dns` | It changes the network or the name lookup of the service host |
-| `tumult-network/redirect-dns-rollback` | It changes the network or the name lookup of the service host |
-| `tumult-network/reset-tc` | It changes the network or the name lookup of the service host |
-| `tumult-process/kill-process` | It signals a process of the service host |
-| `tumult-process/resume-process` | It signals a process of the service host |
-| `tumult-process/suspend-process` | It signals a process of the service host |
-| `tumult-rehearsal/burn-cpu` | It keeps a CPU of the service busy |
-| `tumult-rehearsal/fill` | It writes to the disk of the service |
-| `tumult-rehearsal/freeze-worker` | It signals a process on the service |
-| `tumult-rehearsal/kill-worker` | It signals a process on the service |
-| `tumult-rehearsal/make-files` | It makes files on the disk of the service |
-| `tumult-rehearsal/start-worker` | It starts a process on the service |
-| `tumult-stress/combined-stress` | It loads the host of the service with stress-ng |
-| `tumult-stress/cpu-stress` | It loads the host of the service with stress-ng |
-| `tumult-stress/io-stress` | It loads the host of the service with stress-ng |
-| `tumult-stress/memory-stress` | It loads the host of the service with stress-ng |
-| `tumult-timewarp/advance-clock-past-cert-expiry` | It moves a clock of the service |
-| `tumult-timewarp/entropy-drain` | It drains the entropy of the service host |
-| `tumult-timewarp/rng-pressure` | It loads the random source of the service host |
-| `tumult-timewarp/skew-clock` | It moves a clock of the service |
-| `tumult-timewarp/token-ttl` | It moves a clock of the service |
-| `tumult-windows/cpu_stress` | It acts on the machine Tumult runs on |
-| `tumult-windows/network_blackhole` | It acts on the machine Tumult runs on |
-| `tumult-windows/network_blackhole_rollback` | It acts on the machine Tumult runs on |
-| `tumult-windows/process_kill` | It acts on the machine Tumult runs on |
+| tumult-cloud/aws_ec2_terminate_instance | It ends an instance and its disks |
+| tumult-db-postgres/drop-database | It drops a database |
+| tumult-db-postgres/exhaust-connections | It takes every connection of a server |
+| tumult-db-postgres/restore | It writes a backup over a database |
+| tumult-db-redis/flush-all | It deletes every key of a Redis server |
+| tumult-db-redis/simulate-failover | It stops a Redis server |
+| tumult-kafka/add-broker-latency | It stops, cuts off or slows a broker |
+| tumult-kafka/kill-broker | It stops, cuts off or slows a broker |
+| tumult-kafka/partition-broker | It stops, cuts off or slows a broker |
+| tumult-kafka/partition-broker-rollback | It stops, cuts off or slows a broker |
+| tumult-kubernetes/delete_network_policy | It deletes a network policy |
+| tumult-kubernetes/delete_pod | It deletes a pod |
+| tumult-loadtest/k6-start | It starts or stops k6 on the service |
+| tumult-loadtest/k6-stop | It starts or stops k6 on the service |
+| tumult-net/corrupt_bytes | It runs a proxy on a port of the service |
+| tumult-net/fragment_stream | It runs a proxy on a port of the service |
+| tumult-net/inject_latency | It runs a proxy on a port of the service |
+| tumult-net/start_proxy | It runs a proxy on a port of the service |
+| tumult-net/stop_proxy | It runs a proxy on a port of the service |
+| tumult-net/terminate_connections | It runs a proxy on a port of the service |
+| tumult-net/throttle_bandwidth | It runs a proxy on a port of the service |
+| tumult-network/add-corruption | It changes the network or the name lookup of the service host |
+| tumult-network/add-latency | It changes the network or the name lookup of the service host |
+| tumult-network/add-packet-loss | It changes the network or the name lookup of the service host |
+| tumult-network/block-dns | It changes the network or the name lookup of the service host |
+| tumult-network/block-dns-rollback | It changes the network or the name lookup of the service host |
+| tumult-network/delay-dns | It changes the network or the name lookup of the service host |
+| tumult-network/partition-host | It changes the network or the name lookup of the service host |
+| tumult-network/partition-host-rollback | It changes the network or the name lookup of the service host |
+| tumult-network/redirect-dns | It changes the network or the name lookup of the service host |
+| tumult-network/redirect-dns-rollback | It changes the network or the name lookup of the service host |
+| tumult-network/reset-tc | It changes the network or the name lookup of the service host |
+| tumult-process/kill-process | It signals a process of the service host |
+| tumult-process/resume-process | It signals a process of the service host |
+| tumult-process/suspend-process | It signals a process of the service host |
+| tumult-rehearsal/burn-cpu | It keeps a CPU of the service busy |
+| tumult-rehearsal/fill | It writes to the disk of the service |
+| tumult-rehearsal/freeze-worker | It signals a process on the service |
+| tumult-rehearsal/kill-worker | It signals a process on the service |
+| tumult-rehearsal/make-files | It makes files on the disk of the service |
+| tumult-rehearsal/start-worker | It starts a process on the service |
+| tumult-stress/combined-stress | It loads the host of the service with stress-ng |
+| tumult-stress/cpu-stress | It loads the host of the service with stress-ng |
+| tumult-stress/io-stress | It loads the host of the service with stress-ng |
+| tumult-stress/memory-stress | It loads the host of the service with stress-ng |
+| tumult-timewarp/advance-clock-past-cert-expiry | It moves a clock of the service |
+| tumult-timewarp/entropy-drain | It drains the entropy of the service host |
+| tumult-timewarp/rng-pressure | It loads the random source of the service host |
+| tumult-timewarp/skew-clock | It moves a clock of the service |
+| tumult-timewarp/token-ttl | It moves a clock of the service |
+| tumult-windows/cpu_stress | It acts on the machine Tumult runs on |
+| tumult-windows/network_blackhole | It acts on the machine Tumult runs on |
+| tumult-windows/network_blackhole_rollback | It acts on the machine Tumult runs on |
+| tumult-windows/process_kill | It acts on the machine Tumult runs on |
 
 List only the ones your experiments use:
 

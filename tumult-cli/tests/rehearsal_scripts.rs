@@ -941,6 +941,35 @@ fn the_areas_of_a_run_hold_at_most_1000_files_from_make_files() {
     assert_eq!(at_the_bound.0, 0, "{}", at_the_bound.2);
 }
 
+#[test]
+fn the_files_in_a_folder_of_an_area_count_in_the_totals() {
+    let run = Run::new();
+    let deep = run.area("batch").join("one/two");
+    std::fs::create_dir_all(&deep).expect("the folders");
+    // The area holds two folders and 997 files in the deeper one: 999.
+    for number in 0..997 {
+        std::fs::write(deep.join(format!("old{number}")), "").expect("a file");
+    }
+    let make = |count: &str| {
+        run.run(
+            "actions/make-files.sh",
+            &[
+                ("TUMULT_AREA", "batch"),
+                ("TUMULT_PREFIX", "job"),
+                ("TUMULT_COUNT", count),
+                ("TUMULT_DELAY_MS", "0"),
+            ],
+        )
+    };
+
+    let over = make("2");
+    let at_the_bound = make("1");
+
+    assert_ne!(over.0, 0, "the run passed 1000 files");
+    assert!(over.2.contains("1000 files"), "{}", over.2);
+    assert_eq!(at_the_bound.0, 0, "{}", at_the_bound.2);
+}
+
 /// Hold `mebibytes` in a sparse file at `relative` under the area `area`,
 /// at any depth: its size counts, and it takes no disk.
 fn hold(run: &Run, area: &str, relative: &str, mebibytes: u64) {

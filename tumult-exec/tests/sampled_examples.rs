@@ -59,21 +59,7 @@ fn workspace_root() -> PathBuf {
 /// A shipped experiment, with each `(from, to)` of `renames` applied to its
 /// text. Every mention of `from` must be renamed, or the test would touch
 /// what the shipped file touches.
-/// The temp folder of the runs of this test binary, so a test finds the
-/// processes of its own runs by their full path. Set once, before the
-/// first run, as the private copies of the plugins go to the temp folder.
-fn own_temp() -> &'static Path {
-    static OWN: std::sync::OnceLock<tempfile::TempDir> = std::sync::OnceLock::new();
-    OWN.get_or_init(|| {
-        let folder = tempfile::tempdir().expect("a temp folder");
-        std::env::set_var("TMPDIR", folder.path());
-        folder
-    })
-    .path()
-}
-
 fn shipped(file: &str, renames: &[(&str, &str)]) -> Experiment {
-    own_temp();
     let mut text = std::fs::read_to_string(workspace_root().join(file)).expect("read the file");
     for (from, to) in renames {
         let mentions = text.matches(from).count();
@@ -151,14 +137,59 @@ enum Schedule {
 /// The process kill tests share the area of their target: one at a time.
 static ONE_TARGET: Mutex<()> = Mutex::new(());
 
-fn one_target() -> MutexGuard<'static, ()> {
-    ONE_TARGET.lock().unwrap_or_else(PoisonError::into_inner)
+/// The temp folder of the runs of the process kill test that holds
+/// [`ONE_TARGET`]: the private copies of the plugins go there, so the test
+/// finds the processes of its own runs by their full path.
+static TARGET_TEMP: Mutex<Option<PathBuf>> = Mutex::new(None);
+
+/// A temp folder of one test for the private copies of its runs, set as
+/// `TMPDIR` while the test holds it. Every test of this file takes one, so
+/// no run of one test makes its copy in the folder of another.
+struct OwnRuns {
+    _env: tumult_test_utils::EnvGuard,
+    temp: tempfile::TempDir,
+}
+
+fn own_runs() -> OwnRuns {
+    // The lock first: the folder of this test is made where no other test
+    // of this file moved the temp folder.
+    let mut env = tumult_test_utils::EnvGuard::lock();
+    let temp = tempfile::tempdir().expect("a temp folder");
+    env.set("TMPDIR", temp.path());
+    OwnRuns { _env: env, temp }
+}
+
+/// The target area for one test, with a temp folder of its own.
+struct OneTarget {
+    _runs: OwnRuns,
+    _one: MutexGuard<'static, ()>,
+}
+
+fn one_target() -> OneTarget {
+    let one = ONE_TARGET.lock().unwrap_or_else(PoisonError::into_inner);
+    let runs = own_runs();
+    *TARGET_TEMP.lock().unwrap_or_else(PoisonError::into_inner) =
+        Some(runs.temp.path().to_path_buf());
+    OneTarget {
+        _runs: runs,
+        _one: one,
+    }
+}
+
+/// The temp folder of the test that holds the target.
+fn target_temp() -> PathBuf {
+    TARGET_TEMP
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone()
+        .expect("a test that holds the target")
 }
 
 /// The beat of the stand-in worker of the target area of a run of this
 /// test binary: the process that the kill ends. None when no such process
 /// runs.
 fn target_beat() -> Option<libc::pid_t> {
+    let own = target_temp();
     let mut found = Vec::new();
     for entry in std::fs::read_dir("/proc").ok()?.flatten() {
         let Some(pid) = entry.file_name().to_str().and_then(|n| n.parse().ok()) else {
@@ -171,10 +202,10 @@ fn target_beat() -> Option<libc::pid_t> {
         let is_worker = words
             .get(1)
             .is_some_and(|w| w.ends_with(b"/rehearsal-worker.sh"));
-        let own = own_temp().as_os_str().as_encoded_bytes();
+        let prefix = own.as_os_str().as_encoded_bytes();
         let in_target = words.get(2).is_some_and(|w| {
-            w.starts_with(own)
-                && w.get(own.len()) == Some(&b'/')
+            w.starts_with(prefix)
+                && w.get(prefix.len()) == Some(&b'/')
                 && w.ends_with(TARGET_AREA.as_bytes())
         });
         if is_worker && in_target && words.get(5) == Some(&&b"beat"[..]) {
@@ -417,6 +448,7 @@ fn the_process_kill_example_completes_when_the_target_ends_after_the_kill() {
 
 #[test]
 fn the_batch_pool_experiment_completes_when_a_sample_runs_between_its_steps() {
+    let _runs = own_runs();
     let experiment = shipped(BATCH_POOL, &[]);
     let scheduled = Arc::new(Scheduled::new(&experiment, Schedule::SampleBetweenSteps));
 
@@ -473,6 +505,7 @@ fn run_the_jobs_slo_example(sampling: &SamplingConfig) -> Journal {
 
 #[test]
 fn the_jobs_slo_example_ends_the_same_and_costs_its_slo_at_each_cadence() {
+    let _runs = own_runs();
     let fast = SamplingConfig {
         interval: Duration::from_millis(100),
         recovery_interval: Duration::from_millis(100),
