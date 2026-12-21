@@ -905,6 +905,7 @@ pub fn router(state: ApiState) -> Router {
             "/api/tokens",
             get(auth::list_tokens).post(auth::create_token),
         )
+        .route("/api/tokens/mine", get(auth::my_tokens))
         .route("/api/tokens/{id}/revoke", post(auth::revoke_token))
         .route("/api/mcp/principal", get(auth::mcp_principal));
     // A path or a method that no route takes, and a request that an

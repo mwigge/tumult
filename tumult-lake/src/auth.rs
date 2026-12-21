@@ -205,6 +205,51 @@ impl Writer {
         Ok(changed > 0)
     }
 
+    /// Insert `token` when its user holds fewer than `live_at_most` live
+    /// tokens of its kind at `now_ns`: not revoked and not expired. The
+    /// count and the insert are one transaction. `false` when the user
+    /// holds that many already, and nothing is inserted.
+    ///
+    /// # Errors
+    /// Returns an error if the count or the insert fails.
+    pub fn create_token_within(
+        &self,
+        token: &TokenRow,
+        live_at_most: i64,
+        now_ns: i64,
+    ) -> Result<bool, StoreError> {
+        crate::with_tx(&self.conn, || {
+            let live: i64 = self.conn.query_row(
+                sql::auth::COUNT_LIVE_TOKENS,
+                params![token.kind, token.user_id, now_ns],
+                |row| row.get(0),
+            )?;
+            if live >= live_at_most {
+                return Ok(false);
+            }
+            self.create_token(token)?;
+            Ok(true)
+        })
+    }
+
+    /// Revoke the token `id` of `user_id` when it is of `kind`. `false`
+    /// when the user holds no such token: unknown, another's, or of
+    /// another kind look the same.
+    ///
+    /// # Errors
+    /// Returns an error if the update fails.
+    pub fn revoke_own_token(
+        &self,
+        id: &str,
+        user_id: &str,
+        kind: &str,
+    ) -> Result<bool, StoreError> {
+        let changed = self
+            .conn
+            .execute(sql::auth::REVOKE_OWN_TOKEN, params![id, user_id, kind])?;
+        Ok(changed > 0)
+    }
+
     /// Revoke every token owned by a user — any password change or reset
     /// invalidates all existing API tokens for that user.
     ///
@@ -310,6 +355,16 @@ impl Reader {
     /// Returns an error if the query fails.
     pub fn list_tokens(&self) -> Result<Vec<TokenRow>, StoreError> {
         let rows = self.query_json_rows(sql::auth::TOKENS)?;
+        Ok(rows.iter().map(row_to_token).collect())
+    }
+
+    /// The tokens of `user_id`, newest first, revoked ones too. Includes
+    /// `token_hash`: the API must never send it out.
+    ///
+    /// # Errors
+    /// Returns an error if the query fails.
+    pub fn tokens_of_user(&self, user_id: &str) -> Result<Vec<TokenRow>, StoreError> {
+        let rows = self.query_json_rows_bound(sql::auth::TOKENS_OF_USER, &[user_id])?;
         Ok(rows.iter().map(row_to_token).collect())
     }
 

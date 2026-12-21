@@ -2170,6 +2170,12 @@ INSERT INTO tokens (id, user_id, name, token_hash, created_at_ns, last_used_at_n
 -- tumult-lake/src/sql/auth.rs:REVOKE_TOKEN
 UPDATE tokens SET revoked = true WHERE id = ?;
 
+-- tumult-lake/src/sql/auth.rs:REVOKE_OWN_TOKEN
+UPDATE tokens SET revoked = true WHERE id = ? AND user_id = ? AND kind = ?;
+
+-- tumult-lake/src/sql/auth.rs:COUNT_LIVE_TOKENS
+SELECT count(*) AS c FROM tokens WHERE kind = ? AND user_id = ? AND revoked = false AND (expires_at_ns IS NULL OR expires_at_ns > ?);
+
 -- tumult-lake/src/sql/auth.rs:REVOKE_USER_TOKENS
 UPDATE tokens SET revoked = true WHERE user_id = ?;
 
@@ -2193,6 +2199,9 @@ SELECT * FROM users ORDER BY username;
 
 -- tumult-lake/src/sql/auth.rs:TOKENS
 SELECT * FROM tokens ORDER BY created_at_ns DESC, id DESC;
+
+-- tumult-lake/src/sql/auth.rs:TOKENS_OF_USER
+SELECT * FROM tokens WHERE user_id = ? ORDER BY created_at_ns DESC, id DESC;
 
 -- tumult-lake/src/sql/auth.rs:USER_BY_USERNAME
 SELECT * FROM users WHERE username = ?;

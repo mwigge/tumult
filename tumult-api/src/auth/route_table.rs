@@ -196,7 +196,10 @@ pub const ROUTE_TABLE: &[(&str, &str, Role)] = &[
     // Any signed-in user makes a token for MCP of their own; the handler
     // keeps every other token to an admin.
     ("POST", "/api/tokens", Role::Viewer),
-    ("POST", "/api/tokens/{id}/revoke", Role::Admin),
+    // Any signed-in user lists their own tokens, and revokes their own
+    // tokens for MCP; the handler keeps every other token to an admin.
+    ("GET", "/api/tokens/mine", Role::Viewer),
+    ("POST", "/api/tokens/{id}/revoke", Role::Viewer),
     ("GET", "/api/webhooks", Role::Admin),
     ("POST", "/api/webhooks", Role::Admin),
     ("POST", "/api/webhooks/{id}/enable", Role::Admin),
@@ -371,7 +374,8 @@ mod tests {
         assert_eq!(required_role("POST", "/api/users"), Role::Admin);
         assert_eq!(required_role("GET", "/api/tokens"), Role::Admin);
         assert_eq!(required_role("POST", "/api/tokens"), Role::Viewer);
-        assert_eq!(required_role("POST", "/api/tokens/x/revoke"), Role::Admin);
+        assert_eq!(required_role("POST", "/api/tokens/x/revoke"), Role::Viewer);
+        assert_eq!(required_role("GET", "/api/tokens/mine"), Role::Viewer);
         // Removing stored evidence is not an operator's to do.
         assert_eq!(required_role("DELETE", "/api/entities"), Role::Admin);
         // The register of information is read as the DORA score is.

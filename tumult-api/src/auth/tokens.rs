@@ -1,5 +1,7 @@
-//! Admin: `/api/tokens*` (create, revoke). And `GET /api/mcp/principal`,
-//! where the MCP server asks who a token for MCP names.
+//! `/api/tokens*`: an admin lists, makes and revokes any token; any other
+//! user makes, lists and revokes their own tokens for MCP. And
+//! `GET /api/mcp/principal`, where the MCP server asks who a token for MCP
+//! names.
 
 use crate::error::ApiError;
 use axum::extract::{Path, State};
@@ -70,6 +72,12 @@ fn token_kind(asked: Option<&str>) -> Result<&'static str, ApiError> {
     }
 }
 
+/// The longest name of a token, in characters.
+const NAME_AT_MOST: usize = 128;
+
+/// The live tokens for MCP one user holds at most.
+const MCP_TOKENS_AT_MOST: i64 = 20;
+
 /// The longest life of a token for MCP, in days.
 const MCP_TOKEN_MAX_DAYS: i64 = 90;
 
@@ -90,8 +98,11 @@ pub async fn create_token(
     Json(req): Json<CreateTokenRequest>,
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
     let name = req.name.trim().to_string();
-    if name.is_empty() {
-        return Err(bad_request("name must not be empty"));
+    let length = name.chars().count();
+    if length == 0 || length > NAME_AT_MOST || name.chars().any(char::is_control) {
+        return Err(bad_request(format!(
+            "a token name has 1 to {NAME_AT_MOST} characters and no control character"
+        )));
     }
     let kind = token_kind(req.kind.as_deref())?;
     let now = now_ns();
@@ -130,10 +141,26 @@ pub async fn create_token(
     };
     let id = row.id.clone();
     let expires_at_ns = row.expires_at_ns;
+    let made = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let seen = std::sync::Arc::clone(&made);
     exec_auth_write(&state, move |w| {
-        w.create_token(&row).map_err(|e| e.to_string())
+        let inserted = if for_mcp {
+            w.create_token_within(&row, MCP_TOKENS_AT_MOST, now)
+        } else {
+            w.create_token(&row).map(|()| true)
+        };
+        seen.store(
+            inserted.map_err(|e| e.to_string())?,
+            std::sync::atomic::Ordering::SeqCst,
+        );
+        Ok(())
     })
     .await?;
+    if !made.load(std::sync::atomic::Ordering::SeqCst) {
+        return Err(crate::error::conflict(format!(
+            "a user holds at most {MCP_TOKENS_AT_MOST} live tokens for MCP; revoke one first"
+        )));
+    }
     Ok((
         StatusCode::CREATED,
         Json(json!({"id": id, "token": token, "expires_at_ns": expires_at_ns, "kind": kind})),
@@ -172,16 +199,56 @@ pub async fn mcp_principal(
     })))
 }
 
+/// `GET /api/tokens/mine`: the tokens of the caller, newest first, revoked
+/// ones too; never a secret or a hash. Any signed-in user, by a session or
+/// a token for the API.
+pub async fn my_tokens(
+    State(state): State<ApiState>,
+    Extension(principal): Extension<Principal>,
+) -> Result<Json<Value>, ApiError> {
+    let user_id = principal.user_id.clone();
+    let tokens = with_reader(&state.db_path, move |reader| {
+        let tokens = reader.tokens_of_user(&user_id).map_err(|e| e.to_string())?;
+        Ok(tokens
+            .into_iter()
+            .map(|t| {
+                json!({
+                    "id": t.id,
+                    "user_id": t.user_id,
+                    "name": t.name,
+                    "created_at_ns": t.created_at_ns,
+                    "last_used_at_ns": t.last_used_at_ns,
+                    "revoked": t.revoked,
+                    "expires_at_ns": t.expires_at_ns,
+                    "kind": t.kind,
+                })
+            })
+            .collect::<Vec<_>>())
+    })
+    .await?;
+    Ok(Json(json!({"tokens": tokens})))
+}
+
 /// `POST /api/tokens/{id}/revoke` — revoke a token by its record id. 404
-/// when the lake has no token with that id.
+/// when the lake has no token with that id, or, for a caller who is not an
+/// admin, no token for MCP of the caller.
 pub async fn revoke_token(
     State(state): State<ApiState>,
+    Extension(principal): Extension<Principal>,
     Path(id): Path<String>,
 ) -> Result<Json<Value>, ApiError> {
+    // An admin revokes any token. Any other user revokes only a token for
+    // MCP of their own; any other id gets the 404 of an unknown one.
+    let own = (principal.role < Role::Admin || !principal.env_scopes.is_empty())
+        .then(|| principal.user_id.clone());
     let found = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let seen = std::sync::Arc::clone(&found);
     exec_auth_write(&state, move |w| {
-        let revoked = w.revoke_token(&id).map_err(|e| e.to_string())?;
+        let revoked = match &own {
+            None => w.revoke_token(&id),
+            Some(user_id) => w.revoke_own_token(&id, user_id, tumult_lake::TOKEN_FOR_MCP),
+        }
+        .map_err(|e| e.to_string())?;
         seen.store(revoked, std::sync::atomic::Ordering::SeqCst);
         Ok(())
     })

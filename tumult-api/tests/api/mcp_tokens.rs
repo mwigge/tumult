@@ -280,3 +280,185 @@ async fn a_token_for_mcp_expires_within_ninety_days() {
     );
     assert_eq!((made, for_api), (201, 201));
 }
+
+#[tokio::test]
+async fn a_token_name_has_one_to_128_characters_and_no_control_character() {
+    let srv = spawn_server().await;
+    let olga = add_scoped_token(&srv, "olga", "operator", &[]).await;
+
+    let mut statuses = Vec::new();
+    for name in [
+        "n".repeat(129),
+        "line\nbreak".to_string(),
+        "   ".to_string(),
+    ] {
+        let (status, said) = post_auth(
+            &srv.base,
+            "/api/tokens",
+            &olga,
+            json!({"name": name, "kind": "mcp"}),
+        )
+        .await;
+        statuses.push(status);
+        assert!(said["error"].as_str().is_some(), "{said}");
+    }
+    let (status, said) = post_auth(
+        &srv.base,
+        "/api/tokens",
+        &olga,
+        json!({"name": "n".repeat(129), "kind": "mcp"}),
+    )
+    .await;
+    let (longest, _) = post_auth(
+        &srv.base,
+        "/api/tokens",
+        &olga,
+        json!({"name": "n".repeat(128), "kind": "mcp"}),
+    )
+    .await;
+
+    assert_eq!(statuses, [400, 400, 400]);
+    assert_eq!(status, 400);
+    assert!(said["error"].as_str().unwrap().contains("128"), "{said}");
+    assert_eq!(longest, 201);
+}
+
+#[tokio::test]
+async fn a_user_holds_at_most_twenty_live_tokens_for_mcp() {
+    let srv = spawn_server().await;
+    let root = add_scoped_token(&srv, "root", "admin", &[]).await;
+    let olga = add_scoped_token(&srv, "olga", "operator", &[]).await;
+    let mut ids = Vec::new();
+    for n in 0..20 {
+        let (status, made) = post_auth(
+            &srv.base,
+            "/api/tokens",
+            &olga,
+            json!({"name": format!("agent {n}"), "kind": "mcp"}),
+        )
+        .await;
+        assert_eq!(status, 201, "{n}: {made}");
+        ids.push(made["id"].as_str().unwrap().to_string());
+    }
+
+    let (own, said) = post_auth(
+        &srv.base,
+        "/api/tokens",
+        &olga,
+        json!({"name": "one more", "kind": "mcp"}),
+    )
+    .await;
+    let (by_admin, _) = make_token(&srv.base, &root, "u-olga", json!({"kind": "mcp"})).await;
+    let (for_api, _) = make_token(&srv.base, &root, "u-olga", json!({})).await;
+    let (revoked, _) = post_auth(
+        &srv.base,
+        &format!("/api/tokens/{}/revoke", ids[0]),
+        &olga,
+        json!({}),
+    )
+    .await;
+    let (after, _) = post_auth(
+        &srv.base,
+        "/api/tokens",
+        &olga,
+        json!({"name": "in its place", "kind": "mcp"}),
+    )
+    .await;
+
+    assert_eq!(own, 409, "{said}");
+    assert!(said["error"].as_str().unwrap().contains("20"), "{said}");
+    assert_eq!((by_admin, for_api, revoked, after), (409, 201, 200, 201));
+}
+
+/// Make a token for MCP for olga, as olga with `olga_api`; its id.
+async fn own_token(base: &str, olga_api: &str) -> (String, String) {
+    let (status, made) = post_auth(
+        base,
+        "/api/tokens",
+        olga_api,
+        json!({"name": "agent", "kind": "mcp"}),
+    )
+    .await;
+    assert_eq!(status, 201, "{made}");
+    (
+        made["id"].as_str().unwrap().to_string(),
+        made["token"].as_str().unwrap().to_string(),
+    )
+}
+
+#[tokio::test]
+async fn a_user_lists_their_own_tokens_without_a_secret() {
+    let srv = spawn_server().await;
+    let root = add_scoped_token(&srv, "root", "admin", &[]).await;
+    let olga = add_scoped_token(&srv, "olga", "operator", &["staging"]).await;
+    let (id, mcp) = own_token(&srv.base, &olga).await;
+    make_token(&srv.base, &root, "u-root", json!({"kind": "mcp"})).await;
+
+    let (status, mine) = get_auth(&srv.base, "/api/tokens/mine", &olga).await;
+    let (by_mcp, _) = get_auth(&srv.base, "/api/tokens/mine", &mcp).await;
+
+    assert_eq!(status, 200, "{mine}");
+    let tokens = mine["tokens"].as_array().unwrap();
+    assert!(tokens.iter().all(|t| t["user_id"] == "u-olga"), "{mine}");
+    assert!(
+        tokens
+            .iter()
+            .any(|t| t["id"] == id.as_str() && t["kind"] == "mcp"),
+        "{mine}"
+    );
+    let text = mine.to_string();
+    assert!(
+        !text.contains("token_hash") && !text.contains(&mcp),
+        "{mine}"
+    );
+    assert_eq!(by_mcp, 401, "a token for MCP opens no route of the API");
+}
+
+#[tokio::test]
+async fn a_user_revokes_their_own_token_for_mcp_and_no_other() {
+    let srv = spawn_server().await;
+    let root = add_scoped_token(&srv, "root", "admin", &[]).await;
+    let olga = add_scoped_token(&srv, "olga", "operator", &["staging"]).await;
+    let (own_id, own_mcp) = own_token(&srv.base, &olga).await;
+    let (_, root_made) = make_token(&srv.base, &root, "u-root", json!({"kind": "mcp"})).await;
+    let (_, tokens) = get_auth(&srv.base, "/api/tokens/mine", &olga).await;
+    let api_id = tokens["tokens"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["kind"] == "api")
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+
+    let revoke = |id: String| {
+        let (base, olga) = (srv.base.clone(), olga.clone());
+        async move { post_auth(&base, &format!("/api/tokens/{id}/revoke"), &olga, json!({})).await }
+    };
+    let others = [
+        revoke(root_made["id"].as_str().unwrap().to_string()).await,
+        revoke(api_id).await,
+        revoke("no-such-token".to_string()).await,
+    ];
+    let own = revoke(own_id).await;
+    let (named, _) = get_auth(&srv.base, "/api/mcp/principal", &own_mcp).await;
+    let (still, _) = get_auth(
+        &srv.base,
+        "/api/mcp/principal",
+        root_made["token"].as_str().unwrap(),
+    )
+    .await;
+
+    assert_eq!(
+        others[0], others[2],
+        "another's token is as unknown as none"
+    );
+    assert_eq!(
+        others[1], others[2],
+        "an own token for the API is as unknown as none"
+    );
+    assert_eq!(others[2].0, 404);
+    assert_eq!(own.0, 200, "{}", own.1);
+    assert_eq!((named, still), (401, 200));
+}

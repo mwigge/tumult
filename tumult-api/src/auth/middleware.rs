@@ -304,9 +304,16 @@ pub async fn auth_middleware(
             ]
             .iter()
             .any(|prefix| path == *prefix || path.starts_with(&format!("{prefix}/")));
-            // A user with environments makes a token for MCP of their own:
-            // it has the same environments, and the handler checks the rest.
-            let own_token = method == "POST" && path == "/api/tokens";
+            // A user with environments makes, lists and revokes their own
+            // tokens for MCP: they have the same environments, and the
+            // handler checks the rest.
+            let own_token = (method == "POST" && path == "/api/tokens")
+                || (method == "GET" && path == "/api/tokens/mine")
+                || (method == "POST"
+                    && path
+                        .strip_prefix("/api/tokens/")
+                        .and_then(|rest| rest.strip_suffix("/revoke"))
+                        .is_some_and(|id| !id.is_empty() && !id.contains('/')));
             if global_resource && !own_token && !principal.env_scopes.is_empty() {
                 return forbidden("this global operation requires an unscoped principal")
                     .into_response();

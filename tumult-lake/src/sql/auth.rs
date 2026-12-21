@@ -24,6 +24,16 @@ pub(crate) const INSERT_TOKEN: &str = "INSERT INTO tokens (id, user_id, name, to
 
 pub(crate) const REVOKE_TOKEN: &str = "UPDATE tokens SET revoked = true WHERE id = ?";
 
+/// Revoke the token `?` of the user `?` when it is of the kind `?`.
+pub(crate) const REVOKE_OWN_TOKEN: &str =
+    "UPDATE tokens SET revoked = true WHERE id = ? AND user_id = ? AND kind = ?";
+
+/// How many tokens of the kind `?` the user `?` holds that are not revoked
+/// and not expired at the time `?`.
+pub(crate) const COUNT_LIVE_TOKENS: &str = "SELECT count(*) AS c FROM tokens \
+     WHERE kind = ? AND user_id = ? AND revoked = false \
+       AND (expires_at_ns IS NULL OR expires_at_ns > ?)";
+
 pub(crate) const REVOKE_USER_TOKENS: &str = "UPDATE tokens SET revoked = true WHERE user_id = ?";
 
 pub(crate) const TOUCH_TOKEN: &str = "UPDATE tokens SET last_used_at_ns = ? WHERE token_hash = ?";
@@ -39,6 +49,10 @@ pub(crate) const COUNT_REAL_USERS: &str = "SELECT count(*) AS c FROM users WHERE
 pub(crate) const USERS: &str = "SELECT * FROM users ORDER BY username";
 
 pub(crate) const TOKENS: &str = "SELECT * FROM tokens ORDER BY created_at_ns DESC, id DESC";
+
+/// The tokens of the user `?`, newest first.
+pub(crate) const TOKENS_OF_USER: &str =
+    "SELECT * FROM tokens WHERE user_id = ? ORDER BY created_at_ns DESC, id DESC";
 
 /// The user with the name `?`.
 pub(crate) const USER_BY_USERNAME: &str = "SELECT * FROM users WHERE username = ?";
@@ -88,6 +102,8 @@ pub(super) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
         DELETE_USER_SESSIONS,
         INSERT_TOKEN,
         REVOKE_TOKEN,
+        REVOKE_OWN_TOKEN,
+        COUNT_LIVE_TOKENS,
         REVOKE_USER_TOKENS,
         TOUCH_TOKEN,
         DELETE_ENV_SCOPES,
@@ -96,6 +112,7 @@ pub(super) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
         COUNT_REAL_USERS,
         USERS,
         TOKENS,
+        TOKENS_OF_USER,
         USER_BY_USERNAME,
         USER_BY_ID,
         SESSION_WITH_USER,
