@@ -557,9 +557,6 @@ impl ToolPolicy {
                 // The entry of a marked function first: a caller without it
                 // learns nothing of the other lists.
                 let listed = self.judge_service_function(plugin, function, arguments, facts);
-                if matches!(listed, Verdict::Refused { .. }) {
-                    return listed;
-                }
                 let source = facts.plugin_source(plugin);
                 let endpoint = if source == Some(PluginSource::Bundled) && plugin == LOAD_PLUGIN {
                     first_refusal(
