@@ -280,6 +280,24 @@ class ImageUserTests(unittest.TestCase):
         self.assertGreaterEqual(copied, 1)
 
 
+class ImagePageTests(unittest.TestCase):
+    """The deployment page says what each image is: its user, what it may
+    write, and where it holds the Docker socket."""
+
+    def test_the_deployment_page_has_a_row_for_each_image(self):
+        page = (ROOT / "docs/guides/production-deployment.md").read_text()
+        images = page.split("\n### The images\n", 1)[1].split("\n## ", 1)[0]
+        for image, user in (
+            ("tumult", "tumult"),
+            ("tumult-mcp", "tumult"),
+            ("tumultd", "kronika"),
+        ):
+            with self.subTest(image=image):
+                self.assertRegex(images, rf"(?m)^\| `{image}`[^|]*\| `{user}`, {USER}")
+        self.assertIn("DOCKER_SOCKET_GID", images)
+        self.assertIn("`/tmp` is a tmpfs that may run programs", images)
+
+
 class ComposeHardeningTests(unittest.TestCase):
     """In the compose files, the services of the images of Tumult run with a
     read-only root and write only the paths they need."""
@@ -624,7 +642,8 @@ class ReleaseOrderTests(unittest.TestCase):
 
     def test_the_release_order_puts_install_and_the_scans_before_the_tag(self):
         steps = section(ROOT / "CONTRIBUTING.md", "Release order")
-        numbered = re.findall(r"^(\d+)\. (.+(?:\n   .+)*)", steps, re.M)
+        parts = re.split(r"(?m)^(\d+)\. ", steps)[1:]
+        numbered = list(zip(parts[::2], parts[1::2]))
         self.assertEqual(
             [int(n) for n, _ in numbered], list(range(1, len(numbered) + 1))
         )

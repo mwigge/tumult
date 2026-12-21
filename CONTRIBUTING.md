@@ -244,7 +244,11 @@ that can stop a release runs before the tag, and a tag is never moved.
 3. Build the images of that commit (`docker/Dockerfile.tumult`,
    `docker/Dockerfile.tumult-mcp` and `docker/Dockerfile.tumultd`) and scan
    each with trivy 0.76.2, as the release does:
-   `trivy image --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 <image>`.
+
+   ```bash
+   trivy image --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 <image>
+   ```
+
 4. Run the Security workflow by hand (`workflow_dispatch`). Its secret scan
    reads the whole history, and its image scan reads the published images.
 5. Write the security pass of the release in `docs/security-assessment.md`.
