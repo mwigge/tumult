@@ -4,7 +4,7 @@
 //! of the steps hold programs. No caller may make or change a file there,
 //! nor in a folder of a run or a file or folder of Tumult itself.
 
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use super::roots::{forms_of, Roots};
 use super::ToolPolicy;
@@ -36,18 +36,27 @@ impl ToolPolicy {
     /// `secret_sources`, `allow_plugins`, `step_path`), the folder of the
     /// policy file, a folder of a run, or a file or folder of Tumult itself (see
     /// [`super::Roots::for_load_folders`]). A [`Written::File`] may not lie
-    /// above one either.
+    /// above one either. A path with a `..` is refused, and so is a form of
+    /// it with a `.` or `..` in the part that is not there yet. A part that
+    /// is not there yet meets a kept folder in any case, as it would on a
+    /// file system that ignores case.
     #[must_use]
     pub fn may_write(&self, path: &Path, written: Written) -> bool {
+        if path.components().any(|part| part == Component::ParentDir) {
+            return false;
+        }
         let forms = forms_with_link(path);
+        if forms.iter().any(|form| steps_where_nothing_is(form)) {
+            return false;
+        }
         let kept = self
             .kept_from_writes()
             .iter()
             .flat_map(|kept| forms_of(kept))
             .any(|kept| {
-                forms.iter().any(|form| {
-                    form.starts_with(&kept) || (written == Written::File && kept.starts_with(form))
-                })
+                forms
+                    .iter()
+                    .any(|form| meets(form, &there(form), &kept, written))
             });
         !kept && !forms.iter().any(|form| in_a_folder_of_a_run(form))
     }
@@ -64,6 +73,44 @@ impl ToolPolicy {
         kept.extend(self.path().and_then(Path::parent).map(Path::to_path_buf));
         kept
     }
+}
+
+/// Whether `form` lies in `kept`, or for a [`Written::File`] is or lies
+/// above it. `there` is the part of `form` that is there now, with the case
+/// the file system keeps: a part after it compares without case.
+pub(super) fn meets(form: &Path, there: &Path, kept: &Path, written: Written) -> bool {
+    let exact = there.components().count();
+    let form: Vec<Component> = form.components().collect();
+    let kept: Vec<Component> = kept.components().collect();
+    let same = |(at, (one, other)): (usize, (&Component, &Component))| {
+        if at < exact {
+            return one == other;
+        }
+        fold(one) == fold(other)
+    };
+    form.iter().zip(kept.iter()).enumerate().all(same)
+        && (form.len() >= kept.len() || written == Written::File)
+}
+
+/// A part of a path without case.
+fn fold(part: &Component) -> String {
+    part.as_os_str().to_string_lossy().to_lowercase()
+}
+
+/// The longest part of `form` that is there now.
+fn there(form: &Path) -> PathBuf {
+    form.ancestors()
+        .find(|part| part.symlink_metadata().is_ok())
+        .map_or_else(PathBuf::new, Path::to_path_buf)
+}
+
+/// Whether the part of `form` that is not there yet holds a `.` or `..`.
+fn steps_where_nothing_is(form: &Path) -> bool {
+    let Ok(rest) = form.strip_prefix(there(form)) else {
+        return false;
+    };
+    rest.components()
+        .any(|part| matches!(part, Component::ParentDir | Component::CurDir))
 }
 
 /// `path` as written and with every link followed, and when it is a link

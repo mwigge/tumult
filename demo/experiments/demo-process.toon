@@ -50,7 +50,11 @@ rollbacks[1]:
   - name: ensure-resumed
     activity_type: action
     provider:
-      type: process
-      path: sh
-      arguments[2]: "-c", "docker kill -s SIGCONT demo-app 2>/dev/null || true"
+      type: script
+      plugin: tumult-containers
+      function: kill-container
+      arguments:
+        container_id: demo-app
+        signal: SIGCONT
+        if_not: not-running
       timeout_s: 10.0

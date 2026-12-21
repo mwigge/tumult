@@ -246,7 +246,7 @@ async fn fis_list_signs_the_query_it_sends() {
     let mock = MockServer::start().await;
     mock.set_response(
         200,
-        r#"{"experiments":[{"id":"EXP1","experimentTemplateId":"EXT/lab+1","state":{"status":"running"},"creationTime":1700000000.0}]}"#,
+        r#"{"experiments":[{"id":"EXP1","experimentTemplateId":"EXT_lab-1","state":{"status":"running"},"creationTime":1700000000.0}]}"#,
     );
     let client = FisClient::with_endpoint(
         mock.base_url.clone(),
@@ -254,7 +254,7 @@ async fn fis_list_signs_the_query_it_sends() {
         fake_aws_creds(),
     );
 
-    let listed = client.list_experiments("EXT/lab+1").await.unwrap();
+    let listed = client.list_experiments("EXT_lab-1").await.unwrap();
 
     assert_eq!(listed.len(), 1);
     assert_eq!(listed[0].id, "EXP1");
@@ -262,10 +262,7 @@ async fn fis_list_signs_the_query_it_sends() {
     let req = mock.last();
     assert_eq!(req.method, "GET");
     assert_eq!(req.path, "/experiments");
-    assert_eq!(
-        req.query,
-        "experimentTemplateId=EXT%2Flab%2B1&maxResults=100"
-    );
+    assert_eq!(req.query, "experimentTemplateId=EXT_lab-1&maxResults=100");
     // Signed over the path without its query, and over the query as sent.
     let date = req.header("x-amz-date").unwrap();
     let signed_at = chrono::NaiveDateTime::parse_from_str(date, "%Y%m%dT%H%M%SZ")
@@ -397,7 +394,7 @@ async fn ec2_stop_signs_query_form_body() {
     let mock = MockServer::start().await;
     mock.set_response(
         200,
-        "<StopInstancesResponse><instancesSet><item><instanceId>i-0abc</instanceId>\
+        "<StopInstancesResponse><instancesSet><item><instanceId>i-0123abcd</instanceId>\
          <currentState><code>64</code><name>stopping</name></currentState></item>\
          </instancesSet></StopInstancesResponse>",
     );
@@ -407,14 +404,14 @@ async fn ec2_stop_signs_query_form_body() {
         fake_aws_creds(),
     );
 
-    let out = client.stop_instance("i-0abc").await.unwrap();
+    let out = client.stop_instance("i-0123abcd").await.unwrap();
     assert!(out.contains("stopping"), "out: {out}");
 
     let req = mock.last();
     assert_eq!(req.method, "POST");
     assert_eq!(req.path, "/");
     assert!(req.body.contains("Action=StopInstances"));
-    assert!(req.body.contains("InstanceId.1=i-0abc"));
+    assert!(req.body.contains("InstanceId.1=i-0123abcd"));
     assert!(req
         .header("authorization")
         .unwrap()
@@ -430,11 +427,14 @@ async fn ec2_terminate_uses_terminate_action() {
         "us-east-1".to_string(),
         fake_aws_creds(),
     );
-    let _ = client.terminate_instance("i-0abc").await.unwrap();
+    let _ = client.terminate_instance("i-0123abcd").await.unwrap();
     assert!(mock.last().body.contains("Action=TerminateInstances"));
 }
 
 // ── Azure Chaos Studio ─────────────────────────────────────────
+
+/// A subscription id in the form Azure gives one.
+const SUB: &str = "00000000-0000-0000-0000-000000000000";
 
 #[tokio::test]
 async fn azure_start_posts_bearer_authenticated() {
@@ -442,14 +442,14 @@ async fn azure_start_posts_bearer_authenticated() {
     mock.set_response(202, "");
     let client = ChaosClient::with_endpoint(mock.base_url.clone(), "faketoken".to_string());
 
-    let out = client.start("sub1", "rg1", "exp1").await.unwrap();
+    let out = client.start(SUB, "rg1", "exp1").await.unwrap();
     assert!(out.contains("exp1"));
 
     let req = mock.last();
     assert_eq!(req.method, "POST");
     assert_eq!(
         req.path,
-        "/subscriptions/sub1/resourceGroups/rg1/providers/Microsoft.Chaos/experiments/exp1/start"
+        format!("/subscriptions/{SUB}/resourceGroups/rg1/providers/Microsoft.Chaos/experiments/exp1/start")
     );
     assert!(req.query.contains("api-version="));
     assert_eq!(req.header("authorization").unwrap(), "Bearer faketoken");
@@ -460,7 +460,7 @@ async fn azure_cancel_hits_cancel_path() {
     let mock = MockServer::start().await;
     mock.set_response(202, "");
     let client = ChaosClient::with_endpoint(mock.base_url.clone(), "tok".to_string());
-    client.cancel("s", "r", "e").await.unwrap();
+    client.cancel(SUB, "r", "e").await.unwrap();
     assert!(mock.last().path.ends_with("/cancel"));
 }
 
@@ -469,7 +469,7 @@ async fn azure_status_parses_provisioning_state() {
     let mock = MockServer::start().await;
     mock.set_response(200, r#"{"properties":{"provisioningState":"Succeeded"}}"#);
     let client = ChaosClient::with_endpoint(mock.base_url.clone(), "tok".to_string());
-    let out = client.status("s", "r", "e").await.unwrap();
+    let out = client.status(SUB, "r", "e").await.unwrap();
     assert!(out.contains("Succeeded"));
     assert_eq!(mock.last().method, "GET");
 }
@@ -479,7 +479,7 @@ async fn azure_401_maps_to_auth_error() {
     let mock = MockServer::start().await;
     mock.set_response(401, "{\"error\":\"expired token\"}");
     let client = ChaosClient::with_endpoint(mock.base_url.clone(), "tok".to_string());
-    let err = client.start("s", "r", "e").await.unwrap_err();
+    let err = client.start(SUB, "r", "e").await.unwrap_err();
     assert!(
         matches!(err, CloudError::Auth { status: 401, .. }),
         "got: {err:?}"
@@ -495,7 +495,7 @@ async fn gcp_stop_posts_bearer_authenticated() {
     let client = ComputeClient::with_endpoint(mock.base_url.clone(), "gtoken".to_string());
 
     let out = client
-        .stop_instance("proj", "us-central1-a", "vm1")
+        .stop_instance("tumult-lab", "us-central1-a", "vm1")
         .await
         .unwrap();
     assert!(out.contains("operation-42"));
@@ -504,7 +504,7 @@ async fn gcp_stop_posts_bearer_authenticated() {
     assert_eq!(req.method, "POST");
     assert_eq!(
         req.path,
-        "/compute/v1/projects/proj/zones/us-central1-a/instances/vm1/stop"
+        "/compute/v1/projects/tumult-lab/zones/us-central1-a/instances/vm1/stop"
     );
     assert_eq!(req.header("authorization").unwrap(), "Bearer gtoken");
 }
@@ -515,7 +515,7 @@ async fn gcp_404_maps_to_not_found() {
     mock.set_response(404, "{\"error\":\"instance not found\"}");
     let client = ComputeClient::with_endpoint(mock.base_url.clone(), "gtoken".to_string());
     let err = client
-        .stop_instance("proj", "z", "missing")
+        .stop_instance("tumult-lab", "us-central1-a", "missing")
         .await
         .unwrap_err();
     assert!(matches!(err, CloudError::NotFound { .. }), "got: {err:?}");

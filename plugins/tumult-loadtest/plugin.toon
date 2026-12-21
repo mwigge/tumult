@@ -31,6 +31,8 @@ actions[2]:
         description: "Number of virtual users"
       - name: otel_endpoint
         type: text
+        target: url
+        absent: nothing
         pattern: "https?://[a-zA-Z0-9.-]+(?::[0-9]{1,5})?(?:/[a-zA-Z0-9._~/%-]*)?"
         description: "If set, k6 exports OTLP metrics for trace correlation"
   - name: k6-stop

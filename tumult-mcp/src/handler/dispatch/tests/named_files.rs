@@ -214,6 +214,16 @@ async fn a_gameday_whose_oha_load_names_no_web_address_runs_nothing() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_oha_load_of_a_gameday_takes_an_http_and_an_https_address() {
     let fenced = Fenced::new();
+    // On a server the host of the URL of an oha load must be listed.
+    let admin = fenced.workspace.join(".admin").join(".tumult");
+    std::fs::create_dir_all(&admin).unwrap();
+    let policy = tumult_core::tool_policy::PolicyFile {
+        http_hosts: vec!["shop.invalid".into()],
+        ..Default::default()
+    };
+    let file = admin.join("tools.toon");
+    std::fs::write(&file, policy.to_toon().unwrap()).unwrap();
+    std::fs::set_permissions(&file, std::os::unix::fs::PermissionsExt::from_mode(0o600)).unwrap();
     for address in ["http://shop.invalid/", "https://shop.invalid/"] {
         fenced
             .run_day(&day(&load("oha", address), &["test.toon"]))

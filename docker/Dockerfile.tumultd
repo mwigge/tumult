@@ -49,7 +49,7 @@ COPY --from=builder /build/target/release/tumultd /usr/local/bin/tumultd
 COPY --from=builder /build/target/release/tumult /usr/local/bin/tumult
 COPY --from=builder /build/target/release/tumult-net-proxyd /usr/local/bin/tumult-net-proxyd
 # Tumult runs its script plugins from the binary. The folder stays for the
-# clock-skew template, whose plugins_dir names it.
+# steps that name a plugin script by its path.
 COPY plugins/ /opt/tumult/plugins/
 # The tool policy of the Krönika stack (docker/docker-compose.kronika.yml
 # names it): its GameDay starts the rehearsal functions a service runs

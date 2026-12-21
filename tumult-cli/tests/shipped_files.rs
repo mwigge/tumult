@@ -158,3 +158,40 @@ fn every_file_with_values_is_a_shipped_experiment() {
         assert!(files.iter().any(|f| f == file), "{file} is not shipped");
     }
 }
+
+/// Every curated template, written by `tumult new --from` with its
+/// defaults, passes `tumult validate` and `tumult run --dry-run`: each
+/// function it names takes the values the template gives it.
+#[test]
+fn every_template_passes_validate_and_a_dry_run() {
+    let lab = Lab::with_state("ok");
+    let templates = tumult_authoring::templates::all_templates();
+
+    let refused: Vec<String> = templates
+        .iter()
+        .flat_map(|template| {
+            let file = lab.path(&format!("{}.toon", template.name));
+            let path = file.to_str().expect("a path in UTF-8");
+            let written = lab.tumult(&["new", "--from", template.name, "--out", path]);
+            assert!(
+                written.status.success(),
+                "{}: {}",
+                template.name,
+                fatal_error(&written.stderr)
+            );
+            [&["validate"][..], &["run", "--dry-run"][..]]
+                .into_iter()
+                .filter_map(|args| {
+                    let mut named: Vec<&str> = args.to_vec();
+                    named.push(path);
+                    let output = lab.tumult(&named);
+                    (!output.status.success())
+                        .then(|| format!("{}: {}", template.name, fatal_error(&output.stderr)))
+                })
+                .collect::<Vec<_>>()
+        })
+        .collect();
+
+    assert!(refused.is_empty(), "refused:\n{}", refused.join("\n"));
+    assert!(templates.len() > 10, "only {} templates", templates.len());
+}

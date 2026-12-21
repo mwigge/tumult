@@ -13,6 +13,10 @@ fn argument(name: &str, kind: ArgumentType) -> ScriptArgument {
         max: None,
         values: Vec::new(),
         description: String::new(),
+        target: None,
+        reached_from: None,
+        port_of: None,
+        absent: None,
     }
 }
 

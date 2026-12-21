@@ -617,7 +617,22 @@ fn the_fault_catalog_names_the_arguments_each_function_declares() {
     let mut expected = shipped_declarations();
     expected.extend(native_declared_arguments());
     expected.sort();
-    assert_eq!(answered, expected);
+    // The catalog leaves out what a service never runs: a Kubernetes
+    // function with no namespace, which the judge refuses as cluster wide.
+    let (left_out, offered): (Vec<_>, Vec<_>) = expected
+        .into_iter()
+        .partition(|entry| !answered.contains(entry));
+    assert_eq!(answered, offered);
+    assert!(!left_out.is_empty());
+    for (name, arguments) in &left_out {
+        assert!(name.starts_with("tumult-kubernetes::"), "{name} left out");
+        assert!(
+            !arguments
+                .iter()
+                .any(|(argument, _)| argument == "namespace"),
+            "{name} names a namespace and was left out"
+        );
+    }
 }
 
 // ── Beside a daemon that holds the lake ───────────────────────

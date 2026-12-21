@@ -57,9 +57,11 @@ method[1]:
   - name: kill-dependency
     activity_type: action
     provider:
-      type: process
-      path: sh
-      arguments[2]: "-c", "docker stop my-dependency-container"
+      type: script
+      plugin: tumult-containers
+      function: stop-container
+      arguments:
+        container_id: my-dependency-container
       timeout_s: 10.0
     pause_after_s: 5.0
 
@@ -67,9 +69,11 @@ rollbacks[1]:
   - name: restart-dependency
     activity_type: action
     provider:
-      type: process
-      path: sh
-      arguments[2]: "-c", "docker start my-dependency-container"
+      type: script
+      plugin: tumult-containers
+      function: start-container
+      arguments:
+        container_id: my-dependency-container
       timeout_s: 10.0
 ```
 

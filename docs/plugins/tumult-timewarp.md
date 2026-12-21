@@ -50,6 +50,7 @@ the run ends, whichever comes first.
 | `entropy-available` | The entropy of the kernel in bits, from `/proc/sys/kernel/random/entropy_avail` | `target` (none: the runner) |
 | `crypto-throughput` | Milliseconds to make a fixed amount of random bytes. It rises under `rng-pressure`. | `crypto_bytes` (33554432, 32 MiB) |
 | `clock-offset` | Seconds that the clock of `target` is ahead of the runner. 0 when `target` is not set. | `target` |
+| `token-result` | The line `token-ttl` wrote in the folder of this run, such as `REJECTED_UNDER_SKEW ...`. It fails when `token-ttl` did not run. | none |
 
 `target` names a container. The step then runs in it with `docker exec`.
 

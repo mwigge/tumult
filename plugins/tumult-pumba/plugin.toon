@@ -11,6 +11,7 @@ actions[10]:
     arguments[7]:
       - name: container
         type: text
+        target: container
         required: true
         pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*|re2:[a-zA-Z0-9_.^$*+?()|{},:\\[\\]-]+"
         description: "target container name or ID (required)"
@@ -45,7 +46,9 @@ actions[10]:
         description: "jitter in milliseconds"
       - name: target_ip
         type: text
-        pattern: "[0-9a-fA-F.:]+"
+        target: address
+        absent: nothing
+        pattern: "(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(?:[.](?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3}|[0-9a-fA-F]*:[0-9a-fA-F:.]*"
         description: "optional: only affect traffic to this IP"
   - name: netem-loss
     script: actions/netem-loss.sh
@@ -54,6 +57,7 @@ actions[10]:
     arguments[6]:
       - name: container
         type: text
+        target: container
         required: true
         pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*|re2:[a-zA-Z0-9_.^$*+?()|{},:\\[\\]-]+"
         description: "target container name or ID (required)"
@@ -82,7 +86,9 @@ actions[10]:
         description: "packet loss percentage 0-100"
       - name: target_ip
         type: text
-        pattern: "[0-9a-fA-F.:]+"
+        target: address
+        absent: nothing
+        pattern: "(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(?:[.](?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3}|[0-9a-fA-F]*:[0-9a-fA-F:.]*"
         description: "optional: only affect traffic to this IP"
   - name: netem-duplicate
     script: actions/netem-duplicate.sh
@@ -91,6 +97,7 @@ actions[10]:
     arguments[5]:
       - name: container
         type: text
+        target: container
         required: true
         pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*|re2:[a-zA-Z0-9_.^$*+?()|{},:\\[\\]-]+"
         description: "target container name or ID (required)"
@@ -124,6 +131,7 @@ actions[10]:
     arguments[4]:
       - name: container
         type: text
+        target: container
         required: true
         pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*|re2:[a-zA-Z0-9_.^$*+?()|{},:\\[\\]-]+"
         description: "target container name or ID (required)"
@@ -151,6 +159,7 @@ actions[10]:
     arguments[4]:
       - name: container
         type: text
+        target: container
         required: true
         pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*|re2:[a-zA-Z0-9_.^$*+?()|{},:\\[\\]-]+"
         description: "target container name or ID (required)"
@@ -177,6 +186,7 @@ actions[10]:
     arguments[3]:
       - name: container
         type: text
+        target: container
         required: true
         pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*|re2:[a-zA-Z0-9_.^$*+?()|{},:\\[\\]-]+"
         description: "target container name or ID (required)"
@@ -199,6 +209,7 @@ actions[10]:
     arguments[4]:
       - name: container
         type: text
+        target: container
         required: true
         pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*|re2:[a-zA-Z0-9_.^$*+?()|{},:\\[\\]-]+"
         description: "target container name or regex (required)"
@@ -223,6 +234,7 @@ actions[10]:
     arguments[2]:
       - name: container
         type: text
+        target: container
         required: true
         pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*|re2:[a-zA-Z0-9_.^$*+?()|{},:\\[\\]-]+"
         description: "target container name or ID (required)"
@@ -239,6 +251,7 @@ actions[10]:
     arguments[3]:
       - name: container
         type: text
+        target: container
         required: true
         pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*|re2:[a-zA-Z0-9_.^$*+?()|{},:\\[\\]-]+"
         description: "target container name or ID (required)"
@@ -259,6 +272,7 @@ actions[10]:
     arguments[6]:
       - name: container
         type: text
+        target: container
         required: true
         pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*|re2:[a-zA-Z0-9_.^$*+?()|{},:\\[\\]-]+"
         description: "target container name or ID (required)"
@@ -300,6 +314,7 @@ probes[3]:
     arguments[1]:
       - name: container
         type: text
+        target: container
         required: true
         pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*"
         description: "target container name or ID (required)"
@@ -310,6 +325,7 @@ probes[3]:
     arguments[3]:
       - name: container
         type: text
+        target: container
         required: true
         pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*"
         description: "target container name or ID (required)"
@@ -321,8 +337,10 @@ probes[3]:
         description: "number of pings"
       - name: ping_host
         type: text
+        target: host
+        reached_from: container
         default: "8.8.8.8"
-        pattern: "[a-zA-Z0-9._:][a-zA-Z0-9._:-]*"
+        pattern: "(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?[.])*[a-zA-Z](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?|(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(?:[.](?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3}|[0-9a-fA-F]*:[0-9a-fA-F:.]*"
         description: "host to ping from inside container"
   - name: container-packet-stats
     script: probes/container-packet-stats.sh
@@ -331,6 +349,7 @@ probes[3]:
     arguments[2]:
       - name: container
         type: text
+        target: container
         required: true
         pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*"
         description: "target container name or ID (required)"

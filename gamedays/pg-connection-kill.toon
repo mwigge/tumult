@@ -14,9 +14,13 @@ steady_state_hypothesis:
     - name: pg-version
       activity_type: probe
       provider:
-        type: process
-        path: sh
-        arguments[2]: "-c", "docker exec docker-postgres-1 psql -U tumult -d tumult_test -t -c 'SELECT version()' | head -1"
+        type: script
+        plugin: tumult-db-postgres
+        function: server-version
+        arguments:
+          container_id: docker-postgres-1
+          pg_user: tumult
+          pg_database: tumult_test
         timeout_s: 10.0
       tolerance:
         type: regex
@@ -26,24 +30,37 @@ method[2]:
   - name: kill-connections
     activity_type: action
     provider:
-      type: process
-      path: sh
-      arguments[2]: "-c", "docker exec docker-postgres-1 psql -U tumult -d tumult_test -c \"SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname='tumult_test' AND pid != pg_backend_pid()\""
+      type: script
+      plugin: tumult-db-postgres
+      function: kill-connections
+      arguments:
+        container_id: docker-postgres-1
+        pg_user: tumult
+        pg_database: tumult_test
       timeout_s: 10.0
     pause_after_s: 2.0
   - name: verify-connections-restored
     activity_type: probe
     provider:
-      type: process
-      path: sh
-      arguments[2]: "-c", "docker exec docker-postgres-1 psql -U tumult -d tumult_test -t -c 'SELECT 1' | tr -d ' \n'"
+      type: script
+      plugin: tumult-db-postgres
+      function: query-scalar
+      arguments:
+        container_id: docker-postgres-1
+        pg_user: tumult
+        pg_database: tumult_test
+        question: select-one
       timeout_s: 10.0
 
 rollbacks[1]:
   - name: ensure-pg-accessible
     activity_type: action
     provider:
-      type: process
-      path: sh
-      arguments[2]: "-c", "docker exec docker-postgres-1 psql -U tumult -d tumult_test -c 'SELECT 1' || docker restart docker-postgres-1"
+      type: script
+      plugin: tumult-db-postgres
+      function: restart-if-down
+      arguments:
+        container_id: docker-postgres-1
+        pg_user: tumult
+        pg_database: tumult_test
       timeout_s: 15.0

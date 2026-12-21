@@ -62,7 +62,13 @@ server two more rules keep a caller from adding a script:
 | Rule | What you do |
 |---|---|
 | No tool of the server writes a file in a listed folder, also through a link | Nothing: the tool is refused |
-| The script and each folder from it up to the listed folder are read-only to the user of the service | Make them read-only (`chmod a-w <folder> <folder>/*.js`), give them another owner such as root, or mount the folder read-only, as the compose files do |
+| The script and each folder from it up to the listed folder are read-only to the user of the service | Make them read-only (`chmod a-w <folder> <folder>/*.js`), give them another owner than that user, or mount the folder read-only, as the compose files do |
+| A service that runs as root may write any file | Mount the folder read-only: a mode bit or an owner is not enough |
+
+Check that the folder holds only your own scripts before you list it or
+make it read-only. A tool may have written a file there before the folder
+was listed, and read-only it would pass. `allow-load-folder` shows what
+the folder holds and asks you to check it.
 
 ```bash
 tumult tools allow-load-folder /srv/tumult/load --policy /etc/tumult/tools.toon
@@ -70,7 +76,9 @@ chmod a-w /srv/tumult/load /srv/tumult/load/*.js
 ```
 
 `scripts/gameday-demo.sh` makes `examples/k6` read-only while its server
-runs. Tumult refuses to list
+runs. It first checks that the folder holds only the scripts git tracks,
+as the index has them. A run that is killed leaves the folder read-only;
+put it back with `chmod u+w examples/k6 examples/k6/*.js`. Tumult refuses to list
 the root folder, a system folder (`/etc`, `/usr`, `/bin`, `/sbin`,
 `/lib*`, `/var`, `/boot`, `/root` or `/home` itself) and a folder of the
 kernel or of devices (`/proc`, `/sys`, `/dev`, or a pseudo file system).

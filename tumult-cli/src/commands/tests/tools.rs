@@ -1,6 +1,8 @@
 //! The file write of `tumult tools allow-step`.
 
-use super::super::tools::{needs_an_entry, replace_file, temp_beside};
+use super::super::tools::{
+    files_in, go_on_after_the_check, needs_an_entry, not_of_root, replace_file, temp_beside,
+};
 use tumult_core::types::Provider;
 
 /// The temp file is named by the full file name.
@@ -88,4 +90,54 @@ fn an_ssh_command_or_a_bundled_tool_over_ssh_can_get_an_entry() {
     assert!(needs_an_entry(&native("execute")));
     assert!(needs_an_entry(&native("run_tool")));
     assert!(!needs_an_entry(&native("other")));
+}
+
+/// At a terminal the admin answers; elsewhere the command goes on after it
+/// printed the files.
+#[test]
+fn the_admin_at_a_terminal_lists_a_folder_only_with_a_yes() {
+    let answer = |interactive: bool, text: &str| {
+        go_on_after_the_check(interactive, &mut std::io::Cursor::new(text.as_bytes())).unwrap()
+    };
+    assert!(answer(true, "y\n"));
+    assert!(answer(true, "yes\n"));
+    assert!(!answer(true, "n\n"));
+    assert!(!answer(true, "\n"));
+    assert!(!answer(true, ""));
+    assert!(answer(false, ""));
+}
+
+/// The files of a folder and below it, each by its path from the folder,
+/// and no more than the most it reads.
+#[test]
+fn a_folder_to_list_is_read_up_to_the_most_files() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir(dir.path().join("deeper")).unwrap();
+    for name in ["b.js", "a.js", "deeper/c.js"] {
+        std::fs::write(dir.path().join(name), "// a load\n").unwrap();
+    }
+
+    let all = files_in(dir.path(), 3);
+    assert_eq!(all.count, 3);
+    assert!(!all.more);
+    // The user that runs the test is not root, so it owns each of them.
+    assert_eq!(
+        all.owned,
+        ["a.js", "b.js", "deeper/c.js"].map(std::path::PathBuf::from)
+    );
+
+    let some = files_in(dir.path(), 2);
+    assert_eq!(some.count, 2);
+    assert!(some.more);
+}
+
+/// A file root owns is not one the user of a service could have written.
+#[test]
+fn a_file_of_root_is_not_shown_as_one_a_service_could_have_written() {
+    let dir = tempfile::tempdir().unwrap();
+    let own = dir.path().join("own.js");
+    std::fs::write(&own, "// a load\n").unwrap();
+
+    assert!(!not_of_root(&std::fs::symlink_metadata("/").unwrap()));
+    assert!(not_of_root(&std::fs::symlink_metadata(&own).unwrap()));
 }

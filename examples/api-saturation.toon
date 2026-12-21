@@ -55,10 +55,13 @@ method[2]:
       timeout_s: 180.0
   - name: process-still-up
     activity_type: probe
+    pause_before_s: 120.0
     provider:
-      type: process
-      path: sh
-      arguments[2]: "-c", "sleep 120 && docker inspect -f '{{.State.Running}}' demo-app"
+      type: script
+      plugin: tumult-pumba
+      function: container-running
+      arguments:
+        container: demo-app
       timeout_s: 130.0
     tolerance:
       type: regex

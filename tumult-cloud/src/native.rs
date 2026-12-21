@@ -16,7 +16,7 @@ use crate::gcp::ComputeClient;
 const PROBES: &[&str] = &["aws_fis_experiment_status", "azure_chaos_status"];
 
 /// Functions `tumult-cloud` provides to the experiment runner.
-const FUNCTIONS: &[&str] = &[
+pub(crate) const FUNCTIONS: &[&str] = &[
     "aws_fis_start_experiment",
     "aws_fis_stop_experiment",
     "aws_fis_experiment_status",
@@ -138,6 +138,14 @@ impl NativeExecutor for CloudExecutor {
 
     fn probes(&self) -> &'static [&'static str] {
         PROBES
+    }
+
+    fn arguments(&self, function: &str) -> &'static [tumult_plugin::native::NativeArgument] {
+        crate::parts::declared(function)
+    }
+
+    fn malformed_argument(&self, function: &str, args: &NativeArgs) -> Option<&'static str> {
+        crate::parts::refused_argument(function, args)
     }
 
     async fn execute(&self, function: &str, args: &NativeArgs) -> Result<String, NativeError> {
@@ -382,6 +390,27 @@ mod tests {
                 "{function}: {err}"
             );
         }
+    }
+
+    #[test]
+    fn the_plugin_names_the_argument_whose_value_is_out_of_its_form() {
+        let args = NativeArgs::from([
+            (
+                "subscription".into(),
+                serde_json::json!("00000000-0000-0000-0000-000000000000"),
+            ),
+            ("resource_group".into(), serde_json::json!("rg/../x")),
+            ("experiment_id".into(), serde_json::json!("exp1")),
+        ]);
+        assert_eq!(
+            CloudExecutor.malformed_argument("azure_chaos_cancel", &args),
+            Some("resource_group")
+        );
+        let fine = NativeArgs::from([("instance_id".into(), serde_json::json!("i-0123abcd"))]);
+        assert_eq!(
+            CloudExecutor.malformed_argument("aws_ec2_stop_instance", &fine),
+            None
+        );
     }
 
     #[tokio::test]

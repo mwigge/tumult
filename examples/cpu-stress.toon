@@ -14,9 +14,9 @@ steady_state_hypothesis:
     - name: process-start-ms
       activity_type: probe
       provider:
-        type: process
-        path: sh
-        arguments[2]: "-c", "start=$(date +%s%N); sh -c true; echo $(( ($(date +%s%N) - start) / 1000000 ))"
+        type: script
+        plugin: tumult-stress
+        function: spawn-latency
         timeout_s: 5.0
       tolerance:
         type: range
@@ -28,17 +28,20 @@ method[2]:
     activity_type: action
     background: true
     provider:
-      type: process
-      path: sh
-      arguments[2]: "-c", "stress-ng --cpu 0 --timeout 10s --metrics-brief 2>&1 | tail -1"
+      type: script
+      plugin: tumult-stress
+      function: cpu-stress
+      arguments:
+        workers: 0
+        timeout: 10
       timeout_s: 30.0
   - name: process-start-ms-under-stress
     activity_type: probe
     pause_before_s: 3.0
     provider:
-      type: process
-      path: sh
-      arguments[2]: "-c", "start=$(date +%s%N); sh -c true; echo $(( ($(date +%s%N) - start) / 1000000 ))"
+      type: script
+      plugin: tumult-stress
+      function: spawn-latency
       timeout_s: 10.0
     tolerance:
       type: range

@@ -202,13 +202,7 @@ fn a_redirect_is_judged_as_a_request_and_keeps_a_server_value_on_its_origin() {
 
 #[test]
 fn an_entry_of_http_hosts_is_a_host_with_an_optional_port() {
-    for entry in [
-        "api.test",
-        "*.lab.test:8443",
-        "10.0.0.1:80",
-        "[::1]:8080",
-        "[::1]",
-    ] {
+    for entry in ["api.test", "*.lab.test:8443", "10.0.0.1:80", "[::1]:8080"] {
         assert!(HostPattern::parse(entry).is_ok(), "{entry}");
     }
     for entry in [
@@ -715,6 +709,130 @@ fn the_local_use_nat64_and_the_siit_forms_are_judged_by_the_address_inside() {
         assert_eq!(
             judged(&rules(&[], Seat::Service), url, false),
             Err(HttpRule::LocalAddress),
+            "{url}"
+        );
+    }
+}
+
+/// The names that mean this machine, as the review listed them.
+const THIS_MACHINE: [&str; 13] = [
+    "localhost",
+    "app.localhost",
+    "127.0.0.1",
+    "[::1]",
+    "0.0.0.0",
+    "[::]",
+    "ip6-localhost",
+    "ip6-loopback",
+    "localhost.localdomain",
+    "host.docker.internal",
+    "host.containers.internal",
+    "gateway.docker.internal",
+    "kubernetes.docker.internal",
+];
+
+/// The wildcard entries that hold a name of this machine.
+const THIS_MACHINE_WILDCARDS: [&str; 3] = [
+    "*.dev.localhost",
+    "*.docker.internal",
+    "*.containers.internal",
+];
+
+#[test]
+fn an_entry_of_this_machine_without_a_port_holds_on_the_cli_only() {
+    for entry in THIS_MACHINE.iter().chain(&THIS_MACHINE_WILDCARDS) {
+        let pattern = HostPattern::parse(entry).unwrap_or_else(|e| panic!("{entry}: {e}"));
+        assert!(pattern.names_every_port_of_this_machine(), "{entry}");
+        let with_port = HostPattern::parse(&format!("{entry}:8080")).unwrap();
+        assert!(
+            !with_port.names_every_port_of_this_machine(),
+            "{entry}:8080"
+        );
+    }
+    for entry in ["*.lab.test", "api.test", "*.internal.test"] {
+        assert!(!HostPattern::parse(entry)
+            .unwrap()
+            .names_every_port_of_this_machine());
+    }
+    // On the CLI the entry holds every port, as before; on a service it
+    // holds none.
+    let cli = rules(&["localhost"], Seat::Cli);
+    assert_eq!(judged(&cli, "http://localhost:8080/", true), Ok(()));
+    let service = rules(&["localhost"], Seat::Service);
+    assert_eq!(
+        judged(&service, "http://localhost:8080/", false),
+        Err(HttpRule::ServiceHostNotListed)
+    );
+    let wildcard = rules(&["*.dev.localhost"], Seat::Service);
+    assert_eq!(
+        judged(&wildcard, "http://app.dev.localhost:8080/", false),
+        Err(HttpRule::ServiceHostNotListed)
+    );
+}
+
+#[test]
+fn a_service_refuses_a_file_with_an_entry_of_this_machine_without_a_port_and_the_cli_takes_it() {
+    let dir = tempfile::tempdir().unwrap();
+    for (entry, line) in [("localhost", 2), ("*.dev.localhost", 2), ("[::1]", 2)] {
+        let path = dir.path().join("tools.toon");
+        std::fs::write(
+            &path,
+            format!("images[1]: demo\nhttp_hosts[2]: \"api.test:80\", \"{entry}\"\n"),
+        )
+        .unwrap();
+        let cli = ToolPolicy::load_first_on(std::slice::from_ref(&path), Seat::Cli).unwrap();
+        assert_eq!(cli.seat(), Seat::Cli);
+        let error = ToolPolicy::load_first_on(&[path], Seat::Service)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            error.contains(&format!("line {line}: ")),
+            "{entry}: {error}"
+        );
+        assert!(error.contains("every port of this machine"), "{error}");
+    }
+}
+
+#[test]
+fn a_url_without_slashes_after_its_scheme_is_refused_on_every_seat() {
+    for seat in [Seat::Cli, Seat::Service] {
+        let listed = rules(&["api.test:80"], seat);
+        for url in [
+            "http:api.test/",
+            "http:/api.test/",
+            "https:api.test",
+            "http:\\api.test/",
+        ] {
+            assert_eq!(
+                judged(&listed, url, false),
+                Err(HttpRule::UrlNotValid),
+                "{url}"
+            );
+        }
+        assert_eq!(judged(&listed, "http://api.test/", false), Ok(()));
+    }
+}
+
+#[test]
+fn a_port_in_an_entry_is_plain() {
+    for entry in [
+        "api.test:+80",
+        "api.test:080",
+        "api.test:0",
+        "api.test:65536",
+        "[::1]:+80",
+    ] {
+        assert!(HostPattern::parse(entry).is_err(), "{entry}");
+    }
+    let listed = rules(&["api.test:80"], Seat::Service);
+    assert_eq!(
+        listed.judge_url("http://api.test:80/", false).map(|_| ()),
+        Ok(())
+    );
+    for url in ["http://api.test:080/", "http://api.test:0080/"] {
+        assert_eq!(
+            listed.judge_url(url, false).map(|_| ()),
+            Err(HttpRule::UrlNotValid),
             "{url}"
         );
     }

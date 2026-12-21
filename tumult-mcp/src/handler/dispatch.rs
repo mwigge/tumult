@@ -321,7 +321,8 @@ impl TumultHandler {
     /// (`TUMULT_LAKE_PATH` or the default path), or a store in the
     /// workspace. Like the other file arguments, a store path that leaves
     /// the workspace is refused, so a call cannot make, read or write a
-    /// lake anywhere else on the host.
+    /// lake anywhere else on the host. The store, its `.wal` file and its
+    /// `.tmp` folder are judged by the rule of the tool policy.
     ///
     /// # Errors
     ///
@@ -342,6 +343,12 @@ impl TumultHandler {
                 ))
             })?;
         self.refuse_a_kept_place("store_path", requested, &resolved, Written::File)?;
+        // DuckDB writes beside the store: its log and a folder of temp files.
+        for (ending, written) in [(".wal", Written::File), (".tmp", Written::FilesIn)] {
+            let mut beside = resolved.clone().into_os_string();
+            beside.push(ending);
+            self.refuse_a_kept_place("store_path", requested, beside.as_ref(), written)?;
+        }
         resolved
             .to_str()
             .map(std::string::ToString::to_string)

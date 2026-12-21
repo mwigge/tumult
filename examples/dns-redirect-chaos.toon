@@ -14,9 +14,11 @@ steady_state_hypothesis:
     - name: dns-baseline
       activity_type: probe
       provider:
-        type: process
-        path: sh
-        arguments[2]: "-c", "dig +short google.com 2>/dev/null | head -1 || echo failed"
+        type: script
+        plugin: tumult-network
+        function: dns-resolve
+        arguments:
+          target_host: google.com
         timeout_s: 10.0
       tolerance:
         type: regex
@@ -26,9 +28,11 @@ method[4]:
   - name: dns-latency-before
     activity_type: probe
     provider:
-      type: process
-      path: sh
-      arguments[2]: "-c", "dig +noall +stats google.com 2>/dev/null | awk '/Query time:/ {print $4}'"
+      type: script
+      plugin: tumult-network
+      function: dns-latency
+      arguments:
+        target_host: google.com
       timeout_s: 10.0
   - name: redirect-dns
     activity_type: action
@@ -43,9 +47,11 @@ method[4]:
   - name: redirect-visible
     activity_type: probe
     provider:
-      type: process
-      path: sh
-      arguments[2]: "-c", "getent hosts test-redirect.tumult.local || echo unresolved"
+      type: script
+      plugin: tumult-network
+      function: host-lookup
+      arguments:
+        target_host: test-redirect.tumult.local
       timeout_s: 10.0
     tolerance:
       type: regex

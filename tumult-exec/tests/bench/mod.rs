@@ -164,16 +164,29 @@ impl Bench {
     }
 }
 
+/// The targets that the steps of these tests name: this host, the
+/// stand-in containers, the hosts of the stand-in clients and the
+/// namespace of the Kubernetes steps. Nothing is reached: every program is
+/// a stand-in. An entry of this machine needs its port: no range lifts it.
+pub const LOCAL_TARGETS: &str = "targets[7]: \"localhost:5432\", \"localhost:6379\", \
+     \"localhost:3306\", \"localhost:9092\", app, \"tumult-*\", \"namespace:lab\"\n";
+
+/// A policy file with only the entries of [`LOCAL_TARGETS`].
+pub fn local_targets() -> tumult_core::tool_policy::PolicyFile {
+    tumult_core::tool_policy::PolicyFile::from_bytes(LOCAL_TARGETS.as_bytes())
+        .expect("the local targets")
+}
+
 /// An executor on a service with the tools Tumult provides only: the
-/// native actions and the plugins bundled in the binary, with every marked
-/// function listed, so a step meets the rules of its files and arguments.
-/// It injects `injected_env`.
+/// native actions and the plugins bundled in the binary. Its policy file
+/// lists [`LOCAL_TARGETS`] and every marked function, so a step meets the
+/// rules of its targets, files and arguments. It injects `injected_env`.
 pub fn provided_only(injected_env: HashMap<String, String>) -> ProviderExecutor {
     let calls = PathBuf::from(std::env::var_os("CALLS").expect("a bench"));
     let path = calls.with_file_name("provided.toon");
     let file = tumult_core::tool_policy::PolicyFile {
         service_functions: marked_functions(),
-        ..tumult_core::tool_policy::PolicyFile::default()
+        ..local_targets()
     };
     std::fs::write(&path, with_calls(file)).expect("write the policy");
     let reader = tumult_core::tool_policy::Reader::Service {
@@ -206,7 +219,7 @@ fn bench_path() -> Vec<PathBuf> {
 pub fn listing_images(bench: &Bench, images: &[&str]) -> ProviderExecutor {
     let file = tumult_core::tool_policy::PolicyFile {
         images: images.iter().map(|image| (*image).to_string()).collect(),
-        ..Default::default()
+        ..local_targets()
     };
     let path = bench.write("tools.toon", &with_calls(file));
     let reader = tumult_core::tool_policy::Reader::Service {
@@ -219,6 +232,25 @@ pub fn listing_images(bench: &Bench, images: &[&str]) -> ProviderExecutor {
 /// Run one step of a bundled script plugin.
 pub fn script(plugin: &str, function: &str, arguments: &[(&str, &str)]) -> ActivityOutcome {
     script_with(&provided_only(HashMap::new()), plugin, function, arguments)
+}
+
+/// An executor of the CLI whose policy file lists no target, only what
+/// the stand-ins need: a step may name any target but a metadata address.
+pub fn on_the_cli() -> ProviderExecutor {
+    let calls = PathBuf::from(std::env::var_os("CALLS").expect("a bench"));
+    let path = calls.with_file_name("cli.toon");
+    std::fs::write(
+        &path,
+        with_calls(tumult_core::tool_policy::PolicyFile::default()),
+    )
+    .expect("write the policy");
+    let reader = tumult_core::tool_policy::Reader::Service {
+        operator: Some(path),
+    };
+    let policy = tumult_core::tool_policy::ToolPolicy::load(&reader)
+        .expect("the policy")
+        .on_seat(tumult_core::tool_policy::Seat::Cli);
+    ProviderExecutor::new(std::sync::Arc::new(policy), HashMap::new())
 }
 
 /// Run one step of a bundled script plugin with `executor`.

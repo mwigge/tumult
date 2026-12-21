@@ -269,6 +269,96 @@ fn a_native_action_is_a_tool_tumult_provides() {
     assert_eq!(judge(&ToolPolicy::without_file(), &step), PROVIDED);
 }
 
+/// A native function that reads only `namespace` and its target `host`
+/// with the port `port`, or reads any name when `!only_declared`.
+struct Declared {
+    only_declared: bool,
+}
+
+impl StepFacts for Declared {
+    fn plugin_source(&self, _plugin: &str) -> Option<PluginSource> {
+        Some(PluginSource::Bundled)
+    }
+
+    fn images(&self, _plugin: &str, _function: &str) -> Vec<Image> {
+        Vec::new()
+    }
+
+    fn argument_names(&self, _plugin: &str, _function: &str) -> Vec<String> {
+        vec!["namespace".into()]
+    }
+
+    fn targets(&self, _plugin: &str, _function: &str) -> Vec<TargetArgument> {
+        vec![TargetArgument {
+            name: "host".into(),
+            kind: TargetKind::Host,
+            default: None,
+            inside_container: false,
+            port: Some(PortArgument {
+                name: "port".into(),
+                default: None,
+            }),
+            absent_all: false,
+        }]
+    }
+
+    fn reads_only_declared(&self, _plugin: &str, _function: &str) -> bool {
+        self.only_declared
+    }
+}
+
+#[test]
+fn a_native_step_names_only_what_its_function_reads() {
+    let policy = ToolPolicy::without_file();
+    let only = Declared {
+        only_declared: true,
+    };
+    let step = |arguments: serde_json::Value| native("tumult-lab", "act", arguments);
+    let not_declared = |argument: &str| Verdict::Refused {
+        rule: Rule::ArgumentNotDeclared {
+            argument: argument.into(),
+            function: "tumult-lab/act".into(),
+        },
+    };
+
+    let every_declared_name = step(serde_json::json!({
+        "namespace": "shop",
+        "host": "db.lab.test",
+        "port": 5432,
+        CARRIES_SERVER_VALUE: true,
+    }));
+    assert!(!matches!(
+        policy.judge(&every_declared_name, &only),
+        Verdict::Refused {
+            rule: Rule::ArgumentNotDeclared { .. }
+        }
+    ));
+    assert_eq!(
+        policy.judge(
+            &step(serde_json::json!({"namespace": "shop", "imgae": "x"})),
+            &only
+        ),
+        not_declared("imgae")
+    );
+    // The first of the names in order, whatever order the step gives.
+    assert_eq!(
+        policy.judge(&step(serde_json::json!({"b_name": 1, "a_name": 1})), &only),
+        not_declared("a_name")
+    );
+    // A function that may read other names is not judged by its list.
+    assert!(!matches!(
+        policy.judge(
+            &step(serde_json::json!({"imgae": "x"})),
+            &Declared {
+                only_declared: false
+            }
+        ),
+        Verdict::Refused {
+            rule: Rule::ArgumentNotDeclared { .. }
+        }
+    ));
+}
+
 #[test]
 fn the_admin_plugin_folders_are_each_allow_plugins_entry_with_its_digest() {
     let policy = policy(&format!(
@@ -413,8 +503,13 @@ fn an_ssh_entry_holds_the_user_and_the_port_and_a_step_must_match_both() {
             serde_json::json!({"host": "db-1", "user": "ops", "port": 2222, "command": "uptime"}),
             false,
         ),
+        // The SSH tool reads the digits of a port a var fills in.
         (
             serde_json::json!({"host": "db-1", "user": "ops", "port": "22", "command": "uptime"}),
+            true,
+        ),
+        (
+            serde_json::json!({"host": "db-1", "user": "ops", "port": "22 ", "command": "uptime"}),
             false,
         ),
         (
@@ -519,7 +614,11 @@ fn only_a_known_hosts_check_needs_no_flag_in_an_ssh_entry() {
 
 #[test]
 fn an_image_runs_if_it_is_a_default_of_tumult_or_listed() {
-    let policy = policy("images[1]: registry.test/stress@sha256:00\n");
+    // On the CLI: a service judges the namespace of the step first.
+    let policy = ToolPolicy {
+        seat: Seat::Cli,
+        ..policy("images[1]: registry.test/stress@sha256:00\n")
+    };
     let starting = |name: &str, default: bool| Facts {
         source: None,
         images: vec![Image {
@@ -1413,6 +1512,22 @@ fn a_bundled_tool_over_ssh_with_a_key_file_or_another_key_check_needs_an_entry_f
             serde_json::json!({"key_file": "/k", "host_key_policy": "trust-on-first-use", "port": 2222}),
             false,
         ),
+        (
+            serde_json::json!({"key_file": "/k", "host_key_policy": "trust-on-first-use", "port": "22"}),
+            true,
+        ),
+        (
+            serde_json::json!({"key_file": "/k", "host_key_policy": "trust-on-first-use", "port": "2222"}),
+            false,
+        ),
+        (
+            serde_json::json!({"key_file": "/k", "host_key_policy": "trust-on-first-use", "port": "22x"}),
+            false,
+        ),
+        (
+            serde_json::json!({"key_file": "/k", "host_key_policy": "trust-on-first-use", "port": "+22"}),
+            false,
+        ),
     ];
     for (extra, cleared) in cases {
         let step = run_tool(extra.clone());
@@ -2095,6 +2210,127 @@ fn a_link_in_the_workspace_does_not_lead_a_write_into_a_listed_folder() {
     assert!(!policy.may_write(&workspace.join("loads/a/b.js"), Written::File));
     assert!(!policy.may_write(&workspace.join("loads"), Written::FilesIn));
     assert!(!policy.may_write(&workspace.join("new.js"), Written::File));
+}
+
+#[test]
+fn a_write_whose_path_steps_up_a_folder_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let Listing {
+        policy,
+        workspace,
+        _env,
+    } = listing_in_the_workspace(dir.path());
+
+    assert!(policy.may_write(&workspace.join("other/new.js"), Written::File));
+    for written in [
+        workspace.join("missing/../examples/k6/new.js"),
+        workspace.join("examples/../examples/k6/new.js"),
+        workspace.join("missing/../other.js"),
+        // Any `..` is refused, also one that leads to a place outside the
+        // kept folders.
+        workspace.join("examples/../new.js"),
+    ] {
+        assert!(
+            !policy.may_write(&written, Written::File),
+            "{}",
+            written.display()
+        );
+    }
+    assert!(!policy.may_write(&workspace.join("missing/../examples/k6"), Written::FilesIn));
+    // A link whose target steps up a folder that is not there.
+    std::os::unix::fs::symlink("missing/../examples/k6/new.js", workspace.join("up.js")).unwrap();
+    assert!(!policy.may_write(&workspace.join("up.js"), Written::File));
+}
+
+#[test]
+fn a_folder_that_is_there_in_another_case_than_a_kept_one_takes_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let Listing {
+        policy,
+        workspace,
+        _env,
+    } = listing_in_the_workspace(dir.path());
+    // On a file system that keeps case, `K6` is a folder of its own.
+    std::fs::create_dir(workspace.join("examples/K6")).unwrap();
+
+    assert!(policy.may_write(&workspace.join("examples/K6/new.js"), Written::File));
+    assert!(!policy.may_write(&workspace.join("examples/k6/new.js"), Written::File));
+}
+
+#[test]
+fn a_part_of_a_path_that_is_not_there_yet_meets_a_kept_folder_in_any_case() {
+    let meets = |form: &str, there: &str, kept: &str, written| {
+        written::meets(Path::new(form), Path::new(there), Path::new(kept), written)
+    };
+
+    // Not there yet: on a file system that ignores case it becomes the
+    // kept folder.
+    assert!(meets(
+        "/ws/examples/K6/new.js",
+        "/ws/examples",
+        "/ws/examples/k6",
+        Written::File
+    ));
+    assert!(meets(
+        "/ws/EXAMPLES/k6",
+        "/ws",
+        "/ws/examples/k6",
+        Written::FilesIn
+    ));
+    // There, with the case the file system keeps: another folder.
+    assert!(!meets(
+        "/ws/examples/K6/new.js",
+        "/ws/examples/K6",
+        "/ws/examples/k6",
+        Written::File
+    ));
+    // A file may not lie above a kept folder; files in a folder above may.
+    assert!(meets(
+        "/ws/Examples",
+        "/ws",
+        "/ws/examples/k6",
+        Written::File
+    ));
+    assert!(!meets(
+        "/ws/Examples",
+        "/ws",
+        "/ws/examples/k6",
+        Written::FilesIn
+    ));
+    assert!(!meets(
+        "/ws/other/k6/new.js",
+        "/ws",
+        "/ws/examples/k6",
+        Written::File
+    ));
+    assert!(meets(
+        "/ws/examples/k6/new.js",
+        "/ws/examples/k6",
+        "/ws/examples/k6",
+        Written::File
+    ));
+}
+
+#[test]
+fn a_service_that_runs_as_root_may_change_any_script_off_a_read_only_mount() {
+    let writable = load_script::writable_by_the_service;
+    // (owner, service, mode, on a read-only mount)
+    assert!(writable(1000, 1000, 0o644, false));
+    assert!(!writable(1000, 1000, 0o444, false));
+    assert!(!writable(0, 1000, 0o644, false));
+    assert!(!writable(1000, 1000, 0o644, true));
+    // Root writes a file whatever its mode and owner.
+    assert!(writable(0, 0, 0o444, false));
+    assert!(writable(1000, 0, 0o444, false));
+    assert!(!writable(0, 0, 0o644, true));
+}
+
+#[test]
+fn the_refusal_of_a_script_the_service_could_change_tells_a_root_service_to_mount_it() {
+    let words = load_script::WRITABLE;
+    assert!(words.contains("runs as root"), "{words}");
+    assert!(words.contains("read-only mount"), "{words}");
+    assert!(!words.contains("such as root"), "{words}");
 }
 
 #[test]

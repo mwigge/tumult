@@ -81,6 +81,10 @@ fn shell_syntax_in_a_text_value_runs_nothing() {
                     let mut arguments: Vec<(String, String)> = declared
                         .iter()
                         .filter(|a| a.name != tried_argument.name)
+                        // A PostgreSQL step names a container or a host, not
+                        // both: with no container, each value reaches the
+                        // programs of the host path, where they read it.
+                        .filter(|a| !(plugin == "tumult-db-postgres" && a.name == "container_id"))
                         .map(|a| (a.name.clone(), fitting(a)))
                         .collect();
                     arguments.push((tried_argument.name.clone(), value.clone()));
@@ -124,4 +128,18 @@ fn shell_syntax_in_a_text_value_runs_nothing() {
     }
     assert!(tried > 100, "only {tried} steps were tried");
     assert!(holes.is_empty(), "{}", holes.join("\n"));
+}
+
+#[test]
+fn a_kafka_broker_kill_names_no_host_and_a_step_that_gives_one_is_refused() {
+    let _bench = Bench::new();
+    let outcome = bench::script("tumult-kafka", "kill-broker", &[("broker_host", "kafka-1")]);
+    assert!(!outcome.success, "{outcome:?}");
+    assert_eq!(
+        outcome.error.as_deref(),
+        Some(
+            "invalid argument `broker_host`: tumult-kafka::kill-broker takes no such \
+             argument. It takes: signal"
+        )
+    );
 }

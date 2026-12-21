@@ -14,9 +14,9 @@ steady_state_hypothesis:
     - name: entropy-available
       activity_type: probe
       provider:
-        type: process
-        path: sh
-        arguments[2]: "-c", "/opt/tumult/plugins/tumult-timewarp/probes/entropy-available.sh"
+        type: script
+        plugin: tumult-timewarp
+        function: entropy-available
         timeout_s: 8.0
       tolerance:
         type: regex
@@ -26,17 +26,22 @@ method[3]:
   - name: apply-rng-pressure
     activity_type: action
     provider:
-      type: process
-      path: sh
-      arguments[2]: "-c", "TUMULT_RNG_WORKERS=4 TUMULT_RNG_DURATION=20 /opt/tumult/plugins/tumult-timewarp/actions/rng-pressure.sh"
+      type: script
+      plugin: tumult-timewarp
+      function: rng-pressure
+      arguments:
+        rng_workers: 4
+        rng_duration: 20
       timeout_s: 15.0
     pause_after_s: 2.0
   - name: crypto-still-completes
     activity_type: probe
     provider:
-      type: process
-      path: sh
-      arguments[2]: "-c", "TUMULT_CRYPTO_BYTES=16777216 /opt/tumult/plugins/tumult-timewarp/probes/crypto-throughput.sh"
+      type: script
+      plugin: tumult-timewarp
+      function: crypto-throughput
+      arguments:
+        crypto_bytes: 16777216
       timeout_s: 20.0
     tolerance:
       type: regex
@@ -44,9 +49,9 @@ method[3]:
   - name: entropy-still-available
     activity_type: probe
     provider:
-      type: process
-      path: sh
-      arguments[2]: "-c", "/opt/tumult/plugins/tumult-timewarp/probes/entropy-available.sh"
+      type: script
+      plugin: tumult-timewarp
+      function: entropy-available
       timeout_s: 8.0
     tolerance:
       type: regex
@@ -56,7 +61,7 @@ rollbacks[1]:
   - name: stop-entropy-drain
     activity_type: action
     provider:
-      type: process
-      path: sh
-      arguments[2]: "-c", "/opt/tumult/plugins/tumult-timewarp/actions/stop-entropy-drain.sh"
+      type: script
+      plugin: tumult-timewarp
+      function: stop-entropy-drain
       timeout_s: 10.0

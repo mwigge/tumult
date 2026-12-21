@@ -792,7 +792,11 @@ fn an_oha_run_with_an_unknown_threshold_name_deviates() {
             &experiment,
             &executor,
             &Arc::new(ControlRegistry::new()),
-            &RunConfig::without_policy_file(),
+            // On the CLI: the URL is on this host, which a service may not reach.
+            &RunConfig::new(Arc::new(
+                tumult_core::tool_policy::ToolPolicy::without_file()
+                    .on_seat(tumult_core::tool_policy::Seat::Cli),
+            )),
         )
         .expect("the run ends")
     };

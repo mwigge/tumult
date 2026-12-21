@@ -129,11 +129,23 @@ pub fn cmd_tools_allow_step<S: BuildHasher>(
 /// Returns an error when `host` is not a host with an optional port, or
 /// the policy file can not be read or written as it was.
 pub fn cmd_tools_allow_host(host: &str, policy: Option<&Path>) -> Result<()> {
-    tumult_core::tool_policy::HostPattern::parse(host).map_err(anyhow::Error::msg)?;
+    let pattern = tumult_core::tool_policy::HostPattern::parse(host).map_err(anyhow::Error::msg)?;
     let path = match policy {
         Some(path) => path.to_path_buf(),
         None => policy_to_write()?,
     };
+    if pattern.names_every_port_of_this_machine() {
+        if a_service_reads(&path) {
+            anyhow::bail!(
+                "a daemon or an MCP server reads this file and refuses the entry {host}: name \
+                 the one port a step calls, such as localhost:8080"
+            );
+        }
+        crate::errln!(
+            "warning: a daemon or an MCP server refuses the tool policy with the entry {host}: \
+             name the one port a step calls, such as localhost:8080"
+        );
+    }
     refuse_a_file_the_cli_does_not_read(&path)?;
     let written = update_policy_file(&path, |file| {
         if file.http_hosts.iter().any(|known| known == host) {
@@ -160,6 +172,16 @@ pub fn cmd_tools_allow_host(host: &str, policy: Option<&Path>) -> Result<()> {
         crate::outln!("{made}");
     }
     Ok(())
+}
+
+/// How `tumult tools allow-plugin` writes its entry.
+#[derive(Debug, Default)]
+pub struct AllowPluginOptions<'a> {
+    /// Why the plugin is allowed; the entry keeps it.
+    pub reason: Option<&'a str>,
+    /// The policy file to write, else the one the CLI reads, else
+    /// `~/.tumult/tools.toon`.
+    pub policy: Option<&'a Path>,
 }
 
 /// Say whether the tool policy the CLI reads lets an HTTP step that
@@ -193,16 +215,6 @@ pub fn cmd_tools_check_host(host: &str) -> Result<()> {
     }
     crate::outln!("{place} lists {host} for HTTP steps.");
     Ok(())
-}
-
-/// How `tumult tools allow-plugin` writes its entry.
-#[derive(Debug, Default)]
-pub struct AllowPluginOptions<'a> {
-    /// Why the plugin is allowed; the entry keeps it.
-    pub reason: Option<&'a str>,
-    /// The policy file to write, else the one the CLI reads, else
-    /// `~/.tumult/tools.toon`.
-    pub policy: Option<&'a Path>,
 }
 
 /// Write the `allow_plugins` entry of the script plugin in `folder`: the
@@ -425,7 +437,8 @@ pub struct AllowLoadFolderOptions<'a> {
 }
 
 /// Add `folder`, by its full path, to the `load_scripts` list: a run on a
-/// service may start a file in it as a load script. The file is written
+/// service may start a file in it as a load script. It first shows what
+/// the folder holds, and at a terminal asks before it goes on. The file is written
 /// with the lock, the temp file, the owner and the mode rules of
 /// `allow-step`.
 ///
@@ -435,7 +448,8 @@ pub struct AllowLoadFolderOptions<'a> {
 /// root, a system folder or a folder of the kernel or of devices, holds,
 /// lies above or lies in a file or folder of Tumult, another user than root
 /// or the user that runs could change it or a folder above it, or the
-/// policy file can not be read or written as it was.
+/// policy file can not be read or written as it was, or the admin at a
+/// terminal does not say yes.
 pub fn cmd_tools_allow_load_folder(
     folder: &Path,
     options: &AllowLoadFolderOptions<'_>,
@@ -462,6 +476,7 @@ pub fn cmd_tools_allow_load_folder(
         )
     })?;
     refuse_a_file_the_cli_does_not_read(&path)?;
+    check_what_the_folder_holds(&folder)?;
     let written = update_policy_file(&path, |file| {
         if file.load_scripts.contains(&folder) {
             return Ok(false);
@@ -485,6 +500,100 @@ pub fn cmd_tools_allow_load_folder(
                 crate::outln!("{made}");
             }
         }
+    }
+    Ok(())
+}
+
+/// Write the `targets` entry `target` to the policy file `policy`, else
+/// the one the CLI reads, else `~/.tumult/tools.toon`. An entry that is
+/// there already is kept as it is. The file is written with the lock, the
+/// temp file, the owner and the mode rules of `allow-step`.
+///
+/// # Errors
+///
+/// Returns an error when `target` is not a host, an address, a range or a
+/// container prefix, or the policy file can not be read or written as it
+/// was.
+pub fn cmd_tools_allow_target(target: &str, policy: Option<&Path>) -> Result<()> {
+    let pattern =
+        tumult_core::tool_policy::TargetPattern::parse(target).map_err(anyhow::Error::msg)?;
+    if pattern.clears_nothing_on_a_service() {
+        crate::errln!(
+            "warning: the entry {target} clears no target on a service: a range never holds \
+             a loopback, unspecified, link-local or metadata address. Name the one address \
+             with its port in place of the range."
+        );
+    }
+    let path = match policy {
+        Some(path) => path.to_path_buf(),
+        None => policy_to_write()?,
+    };
+    refuse_a_file_the_cli_does_not_read(&path)?;
+    let written = update_policy_file(&path, |file| {
+        if file.targets.iter().any(|known| known == target) {
+            return Ok(false);
+        }
+        file.targets.push(target.to_string());
+        Ok(true)
+    })?;
+    let made = match written {
+        Written::Unchanged => {
+            crate::outln!(
+                "The tool policy {} lets a step of a service name the target {target} already.",
+                path.display()
+            );
+            return Ok(());
+        }
+        Written::Changed { new_system_file } => new_system_file,
+    };
+    crate::outln!(
+        "The tool policy {} now lets a step of a service name the target {target}.",
+        path.display()
+    );
+    if let Some(made) = made {
+        crate::outln!("{made}");
+    }
+    Ok(())
+}
+
+/// Write the `cloud` entry `function` to the policy file `policy`, else the
+/// one the CLI reads, else `~/.tumult/tools.toon`, with the rules of
+/// `allow-target`.
+///
+/// # Errors
+///
+/// Returns an error when `function` names no function of tumult-cloud, or
+/// the policy file can not be read or written as it was.
+pub fn cmd_tools_allow_cloud(function: &str, policy: Option<&Path>) -> Result<()> {
+    tumult_core::tool_policy::CloudEntry::parse(function).map_err(anyhow::Error::msg)?;
+    let path = match policy {
+        Some(path) => path.to_path_buf(),
+        None => policy_to_write()?,
+    };
+    refuse_a_file_the_cli_does_not_read(&path)?;
+    let written = update_policy_file(&path, |file| {
+        if file.cloud.iter().any(|known| known == function) {
+            return Ok(false);
+        }
+        file.cloud.push(function.to_string());
+        Ok(true)
+    })?;
+    let made = match written {
+        Written::Unchanged => {
+            crate::outln!(
+                "The tool policy {} lets a service call {function} already.",
+                path.display()
+            );
+            return Ok(());
+        }
+        Written::Changed { new_system_file } => new_system_file,
+    };
+    crate::outln!(
+        "The tool policy {} now lets a service call {function}.",
+        path.display()
+    );
+    if let Some(made) = made {
+        crate::outln!("{made}");
     }
     Ok(())
 }
@@ -550,6 +659,129 @@ pub fn cmd_tools_allow_function(
                 crate::outln!("{made}");
             }
         }
+    }
+    Ok(())
+}
+
+/// Whether `allow-load-folder` goes on after it showed what the folder
+/// holds: at a terminal the admin answers, elsewhere it goes on.
+///
+/// # Errors
+///
+/// Returns an error when the answer can not be read.
+pub(crate) fn go_on_after_the_check(
+    interactive: bool,
+    answer: &mut impl std::io::BufRead,
+) -> Result<bool> {
+    if !interactive {
+        return Ok(true);
+    }
+    crate::out!("List the folder? [y/N]: ");
+    std::io::Write::flush(&mut std::io::stdout()).ok();
+    let mut line = String::new();
+    answer
+        .read_line(&mut line)
+        .context("can not read the answer")?;
+    Ok(matches!(line.trim(), "y" | "Y" | "yes" | "Yes"))
+}
+
+/// The most files `allow-load-folder` reads in a folder, so a large tree
+/// does not keep it busy.
+const MOST_FILES: usize = 10_000;
+
+/// What `allow-load-folder` found in a folder.
+#[derive(Debug)]
+pub(crate) struct Holds {
+    /// How many files it read.
+    pub count: usize,
+    /// Whether the folder holds more than it read.
+    pub more: bool,
+    /// The files a user other than root owns, by their path from the
+    /// folder: such a user, as the user of a service, could have written
+    /// them.
+    pub owned: Vec<PathBuf>,
+}
+
+/// The files in `folder` and below it, up to `most` of them.
+pub(crate) fn files_in(folder: &Path, most: usize) -> Holds {
+    let mut holds = Holds {
+        count: 0,
+        more: false,
+        owned: Vec::new(),
+    };
+    let mut todo = vec![folder.to_path_buf()];
+    while let Some(at) = todo.pop() {
+        let Ok(entries) = std::fs::read_dir(&at) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let Ok(metadata) = entry.path().symlink_metadata() else {
+                continue;
+            };
+            if metadata.is_dir() {
+                todo.push(entry.path());
+                continue;
+            }
+            if holds.count == most {
+                holds.more = true;
+                holds.owned.sort();
+                return holds;
+            }
+            holds.count += 1;
+            if not_of_root(&metadata) {
+                let path = entry.path();
+                holds
+                    .owned
+                    .push(path.strip_prefix(folder).unwrap_or(&path).to_path_buf());
+            }
+        }
+    }
+    holds.owned.sort();
+    holds
+}
+
+/// Whether a user other than root owns the file of `metadata`.
+pub(crate) fn not_of_root(metadata: &std::fs::Metadata) -> bool {
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::MetadataExt::uid(metadata) != 0
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = metadata;
+        true
+    }
+}
+
+/// Show what `folder` holds and ask the admin to check it.
+///
+/// # Errors
+///
+/// Returns an error when the admin at a terminal does not say yes.
+fn check_what_the_folder_holds(folder: &Path) -> Result<()> {
+    let holds = files_in(folder, MOST_FILES);
+    let more = if holds.more { " or more" } else { "" };
+    crate::outln!(
+        "The folder {} holds {}{more} files.",
+        folder.display(),
+        holds.count
+    );
+    if !holds.owned.is_empty() {
+        crate::outln!(
+            "A user other than root owns these, so the user of a service could have written them:"
+        );
+        for path in &holds.owned {
+            crate::outln!("  {}", path.display());
+        }
+    }
+    crate::outln!(
+        "A run starts each of them as code: check that the folder holds only your own scripts \
+         before you list it or make it read-only."
+    );
+    let stdin = std::io::stdin();
+    let interactive = std::io::IsTerminal::is_terminal(&stdin);
+    if !go_on_after_the_check(interactive, &mut stdin.lock())? {
+        bail!("the folder {} is not listed", folder.display());
     }
     Ok(())
 }
@@ -925,6 +1157,25 @@ fn refuse_a_file_the_cli_does_not_read(path: &Path) -> Result<()> {
         path.display(),
         read.display()
     )
+}
+
+/// Whether a daemon or an MCP server reads the policy file at `path`: the
+/// file of the system, or the one `TUMULT_TOOL_POLICY` names.
+fn a_service_reads(path: &Path) -> bool {
+    let same = |other: &Path| {
+        other == path
+            || std::fs::canonicalize(other)
+                .ok()
+                .zip(std::fs::canonicalize(path).ok())
+                .is_some_and(|(other, path)| other == path)
+    };
+    let named = std::env::var_os(tumult_core::tool_policy::POLICY_VARIABLE)
+        .filter(|named| !named.is_empty())
+        .map(PathBuf::from);
+    tumult_core::tool_policy::system_policy()
+        .into_iter()
+        .chain(named)
+        .any(|other| same(&other))
 }
 
 /// The policy file the CLI reads, else the one in the home folder.

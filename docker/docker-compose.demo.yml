@@ -299,6 +299,10 @@ services:
       #   postgres-restore-rpo that demo-check runs here
       # demo-app:9999: demo-topo-blind, whose guard calls a port nothing serves
       # 127.0.0.1:18080: demo-net, through the proxy it starts
+      # The targets list names the containers and the database hosts that a
+      # step of a script plugin names: demo-app, demo-postgres and
+      # demo-postgres-standby. load_scripts names /demo/examples/k6, the
+      # k6 scripts of the examples, mounted read-only above.
       # It also lists the rehearsal functions of demo/kronika, which a
       # service starts only for an entry of its operator.
       TUMULT_TOOL_POLICY: /etc/tumult/policies/demo.toon

@@ -150,6 +150,16 @@ pub fn refuse_operator_settings<V, S: BuildHasher>(
     Ok(())
 }
 
+/// The names of the arguments of `plugin` that only the operator sets, which
+/// [`refuse_operator_settings`] refuses with the settings to use instead.
+#[must_use]
+pub fn operator_setting_names(plugin: &str) -> Vec<&'static str> {
+    rules_of(plugin)
+        .filter(|rule| matches!(rule.bound, Bound::Operator(_)))
+        .map(|rule| rule.argument)
+        .collect()
+}
+
 /// Check the arguments of `plugin::function`, a script step, before the
 /// run, against its rules and the arguments it `declared`. A value with a
 /// `${...}` in it is checked when the step starts.

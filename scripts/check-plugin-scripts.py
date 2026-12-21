@@ -51,6 +51,22 @@ an unquoted-value too. A package manager named by its path is a
 package-manager, `rmdir -p` a recursive-remove, and a download that is
 saved and then started by its path a download-and-run.
 
+Each `plugin.toon` is read with its scripts as well:
+
+- unread-argument: a declared argument whose `TUMULT_*` variable its
+  script never expands, nor a file of the plugin it sources or runs. The
+  value of such an argument changes nothing the script does. A read is
+  `$TUMULT_X` or `${TUMULT_X...}` in code or in double quotes, on a line
+  that does not start with `echo`, `printf` or a `log*` function. Limits:
+  a copy of the value (`X="$TUMULT_X"`) counts as a read even when the
+  copy only reaches a message; the sentinel test of the plugin scripts in
+  tumult-cli finds that case. A here-document is not read.
+- exec-at-defaults: a function whose script runs another script of the
+  plugin (`exec`, `sh`, `bash` or `.` of a file found from the folder of
+  the script), and that does not declare an argument of the function of
+  that script. The other script then takes its default, such as
+  localhost.
+
 The scan reads the shell text with its quotes: text in quotes and
 comments is not code. It does not follow a value into another program,
 and it does not read here-documents.
@@ -710,6 +726,99 @@ def check_source(source):
     ]
 
 
+MANIFEST_FUNCTION = re.compile(r"^  - name: (\S+)$")
+MANIFEST_SCRIPT = re.compile(r"^    script: (\S+)$")
+MANIFEST_ARGUMENT = re.compile(r"^      - name: (\S+)$")
+# A file of the plugin, found from the folder of the script: `"$(dirname
+# "$0")/x"` or `"${SCRIPT_DIR}/x"`.
+OWN_FILE = r'"(?:\$\(dirname "\$0"\)|\$\{SCRIPT_DIR\}|\$SCRIPT_DIR)/([^"$]+)"'
+SOURCED = re.compile(BEFORE_WORD + r"(?:\.|source)\s+" + OWN_FILE, re.M)
+RUNS = re.compile(
+    r"(?:\bexec\s+(?:sh\s+|bash\s+)?|(?:^|(?<=[\s;&|(]))(?:sh|bash|\.|source)\s+)" + OWN_FILE,
+    re.M,
+)
+EXPANSION = re.compile(r"\$\{?(TUMULT_[A-Z0-9_]+)")
+MESSAGE_LINE = re.compile(r"^\s*(?:echo|printf|log\w*)\b")
+
+
+def functions_of(manifest):
+    """Each function of `manifest`: its name, its script and its arguments."""
+    functions = []
+    for line in manifest.splitlines():
+        if match := MANIFEST_FUNCTION.match(line):
+            functions.append({"name": match.group(1), "script": None, "arguments": []})
+        elif functions and (match := MANIFEST_SCRIPT.match(line)):
+            functions[-1]["script"] = match.group(1).strip('"')
+        elif functions and (match := MANIFEST_ARGUMENT.match(line)):
+            functions[-1]["arguments"].append(match.group(1))
+    return functions
+
+
+def expanded(source):
+    """The `TUMULT_*` variables `source` expands in code or in double
+    quotes, outside a line of a message."""
+    states = quoting(source)
+    found = set()
+    for match in EXPANSION.finditer(source):
+        if states[match.start()] not in "nxd":
+            continue
+        start = source.rfind("\n", 0, match.start()) + 1
+        if MESSAGE_LINE.match(source[start:match.start()] + " "):
+            continue
+        found.add(match.group(1))
+    return found
+
+
+def variables_read_by(path, seen):
+    """The variables `path` and each file of the plugin it sources or runs
+    expand."""
+    if path in seen or not path.is_file():
+        return set()
+    seen.add(path)
+    source = path.read_text(encoding="utf-8")
+    found = expanded(source)
+    for match in list(SOURCED.finditer(source)) + list(RUNS.finditer(source)):
+        found |= variables_read_by((path.parent / match.group(1)).resolve(), seen)
+    return found
+
+
+def check_manifests(root):
+    """The findings of each `plugin.toon` under `root` with its scripts."""
+    findings = []
+    for manifest in sorted((root / "plugins").glob("*/plugin.toon")):
+        plugin = manifest.parent
+        functions = functions_of(manifest.read_text(encoding="utf-8"))
+        by_script = {
+            (plugin / f["script"]).resolve(): f for f in functions if f["script"]
+        }
+        shown = manifest.relative_to(root)
+        for function in functions:
+            if not function["script"]:
+                continue
+            script = (plugin / function["script"]).resolve()
+            read = variables_read_by(script, set())
+            for argument in function["arguments"]:
+                variable = "TUMULT_" + argument.upper()
+                if variable not in read:
+                    findings.append(Finding(shown, 1, "unread-argument", (
+                        f"{function['name']} declares {argument}; "
+                        f"its scripts never read {variable}"
+                    )))
+            if not script.is_file():
+                continue
+            for match in RUNS.finditer(script.read_text(encoding="utf-8")):
+                other = by_script.get((script.parent / match.group(1)).resolve())
+                if other is None:
+                    continue
+                for argument in other["arguments"]:
+                    if argument not in function["arguments"]:
+                        findings.append(Finding(shown, 1, "exec-at-defaults", (
+                            f"{function['name']} runs {other['script']} "
+                            f"and does not declare {argument}"
+                        )))
+    return findings
+
+
 def scripts_under(root):
     return sorted(path for path in (root / "plugins").rglob("*.sh") if path.is_file())
 
@@ -737,6 +846,8 @@ def main(argv=None):
         print("check-plugin-scripts: no script found", file=sys.stderr)
         return 1
     findings = check_files(paths, root)
+    if not args.files:
+        findings += check_manifests(root)
     for finding in findings:
         print(finding.render())
     if findings:

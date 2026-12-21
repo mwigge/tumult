@@ -21,6 +21,10 @@ sha2 = { workspace = true }
 hmac = "0.13"
 hex = "0.4"
 zeroize = { workspace = true }
+# A name part of a cloud id takes only letters and digits that are their own
+# NFKC form; both crates are already in the lock file.
+unicode-general-category = "1.1"
+unicode-normalization = "0.1.25"
 
 [dev-dependencies]
 # Hermetic mocked-HTTP tests: a local axum server records the signed request

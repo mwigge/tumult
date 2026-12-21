@@ -307,6 +307,12 @@ impl ProviderExecutor {
                     Ok(base) => base,
                     Err(reason) => return not_started(&reason),
                 };
+                // The script gets each host as the judge read it.
+                let facts = policy::Facts { plugins };
+                let plain = policy::in_plain_form(
+                    &tumult_core::tool_policy::StepFacts::targets(&facts, plugin, function),
+                    arguments,
+                );
                 execute_script_provider(
                     &script::OfTheRun {
                         copies: &self.copies,
@@ -317,7 +323,7 @@ impl ProviderExecutor {
                     plugins,
                     plugin,
                     function,
-                    &self.script_arguments(arguments),
+                    &self.script_arguments(&plain),
                     timeout_s.as_ref(),
                     stop,
                 )
@@ -326,7 +332,15 @@ impl ProviderExecutor {
                 plugin,
                 function,
                 arguments,
-            } => execute_native(plugin, function, arguments, &self.policy, stop),
+            } => {
+                let sent = policy::native_in_plain_form(
+                    &policy::Facts { plugins },
+                    plugin,
+                    function,
+                    arguments,
+                );
+                execute_native(plugin, function, &sent, &self.policy, stop)
+            }
         }
     }
 }

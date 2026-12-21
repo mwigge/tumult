@@ -460,14 +460,16 @@ folder, so the `allow` commands refuse to write it and name the system file.
 | Subcommand | Flags | What it does |
 |---|---|---|
 | `allow-step` | `--var <KEY=VALUE>`, `--reason <REASON>`, `--policy <POLICY>`, `--store-values-in-clear <KEY>` | Allow one exact process step of an experiment (its program, its arguments and its environment) or one SSH command (its host, user, port, command, key file and host key check), as the run fills them in. A value from the environment or `--var` goes into the file only when `--store-values-in-clear` names it: `config.<key>` for a configuration value of type env, or the name of a var. A secret never goes into the file |
-| `allow-host` | `--policy <POLICY>` | Allow HTTP steps to reach one host. On the daemon and MCP every HTTP step needs its host here; on the CLI a step that carries a secret or a configuration value of type env does. An exact host may be reached at any address, loopback and metadata too; a name under a wildcard may not. The host is a name, `*.` and a suffix of two labels or more, an IPv4 address or an IPv6 address in brackets, with `:port` or without (every port). See [tumult-http](../plugins/tumult-http.md#where-a-request-may-go) |
+| `allow-host` | `--policy <POLICY>` | Allow HTTP steps to reach one host. On the daemon and MCP every HTTP step needs its host here; on the CLI a step that carries a secret or a configuration value of type env does. An exact host may be reached at any address, loopback and metadata too; a name under a wildcard may not. The host is a name, `*.` and a suffix of two labels or more, an IPv4 address or an IPv6 address in brackets, with `:port` or without (every port). A daemon or MCP server refuses an entry of this machine without a port, such as `localhost`: `allow-host` refuses to write one into the system file or the file `TUMULT_TOOL_POLICY` names, and warns of one in any other file. See [tumult-http](../plugins/tumult-http.md#where-a-request-may-go) |
 | `check-host` | | Say whether the tool policy the CLI reads lists one host for HTTP steps. It writes nothing, and ends with an error that names the `allow-host` command when the host is missing. A lab asks it when the system has a policy file it may not write |
 | `allow-plugin` | `--reason <REASON>`, `--policy <POLICY>` | Allow the script plugin in a folder: write the folder and the digest of its tree. A run takes the plugin only from that folder and only while its tree has that digest. A tree with a link, a device or a FIFO is refused |
 | `allow-env` | `--policy <POLICY>` | Let the runs of a service (the daemon or MCP) read one variable of the host, by its exact name. The value may fill only a step argument or a step env entry. A `TUMULT_*`, `TUMULTD_*` or `KRONIKA_*` variable (but `TUMULT_ENVIRONMENT`) and a header, a key or a certificate file of the OTLP export are never read |
-| `allow-load-folder` | `--policy <POLICY>` | List a folder of k6 scripts in `load_scripts`. On a service, a run starts a load script only from a listed folder, or a bundled one. The folder and each folder above it must belong to root or to you, and no one else may write them. A k6 script is code: list a folder only when you trust every script in it. The root, a system folder such as `/etc` or `/usr`, a folder of the kernel, and a folder that holds, lies above or lies in a file or folder of Tumult (the policy file, `.tumult` of the home, the lake, a path a `TUMULT_*` setting names) are refused. The workspace of the MCP server is not such a folder here: its k6 scripts are what you list. No tool of the server writes a file in a listed folder, and on a service a script runs only while it and its folders are read-only to the service; see [Load testing](load-testing-guide.md#where-a-k6-script-may-be) |
+| `allow-load-folder` | `--policy <POLICY>` | List a folder of k6 scripts in `load_scripts`. On a service, a run starts a load script only from a listed folder, or a bundled one. The folder and each folder above it must belong to root or to you, and no one else may write them. A k6 script is code: list a folder only when you trust every script in it. The root, a system folder such as `/etc` or `/usr`, a folder of the kernel, and a folder that holds, lies above or lies in a file or folder of Tumult (the policy file, `.tumult` of the home, the lake, a path a `TUMULT_*` setting names) are refused. The workspace of the MCP server is not such a folder here: its k6 scripts are what you list. No tool of the server writes a file in a listed folder, and on a service a script runs only while it and its folders are read-only to the service (a service that runs as root needs a read-only mount). The command shows how many files the folder holds and each one a user other than root owns: check that the folder holds only your own scripts before you list it or make it read-only. At a terminal it asks before it writes; see [Load testing](load-testing-guide.md#where-a-k6-script-may-be) |
 | `allow-function` | `--policy <POLICY>` | Let a run on a service start one marked bundled function, written as `plugin/function` under `service_functions`. These functions drop data on purpose or act on the host of the service, such as `tumult-db-postgres/drop-database`, `tumult-rehearsal/fill` or a proxy of `tumult-net`. The CLI starts them with no entry. A pattern, an unknown function and a function that needs no entry are refused; see [Production deployment](production-deployment.md) |
 | `allow-secret-folder` | `--policy <POLICY>` | Let the runs of a service read the secret files in one folder. The folder may not be `/`, `/proc`, `/sys`, `/dev` or another file system of the kernel. Root or the user of the service owns it and each folder on the way to it, and no other user may write them. A file must be a regular file with one name, owned by root or the user of the service, that no other user may write, of at most 64 KiB |
 | `allow-step-env` | `--policy <POLICY>` | Pass one variable of the environment of Tumult to every step and to the load drivers. PATH, a variable of the loader, a variable Tumult sets itself and a variable `allow-env` never reads are never passed |
+| `allow-target` | `--policy <POLICY>` | Let a step of the daemon or MCP name one target: write a `targets` entry. The target is a name or an address with `:port` or without (every port), an IPv6 address in brackets, a range of `/8` or longer (IPv6: `/32`) such as `10.0.0.0/8`, the start of container names and `*`, `namespace:<name>` for Kubernetes, or `any-address:<plugin>/<function>` for a fault that reaches every address without its target. An entry of this machine (`localhost`, a loopback or unspecified address) names one port. A range never holds a loopback, link-local, metadata or unspecified address, and `allow-target` warns of one that holds only those. See [targets a service may reach](../plugins/index.md#targets-a-service-may-reach) |
+| `allow-cloud` | `--policy <POLICY>` | Let a step of the daemon or MCP call one function of `tumult-cloud` with the cloud account of the service: write a `cloud` entry `<provider>/<function>`. A function that destroys needs a `!` at the end, such as `aws/ec2_terminate_instance!`. A function that starts a stored template names the one it may start, such as `aws/fis_start_experiment:<template id>` or `azure/chaos_start:<subscription>/<resource group>/<experiment>`. See [cloud functions](../plugins/index.md#cloud-functions) |
 
 ```bash
 tumult tools allow-step experiment.toon restart-worker --reason "the worker has no native action"
@@ -480,6 +482,14 @@ tumult tools allow-plugin /srv/tumult/plugins/acme-queue --reason "the queue of 
 
 ```bash
 tumult tools allow-load-folder /srv/tumult/load --policy /etc/tumult/tools.toon
+```
+
+```bash
+tumult tools allow-target demo-postgres --policy /etc/tumult/tools.toon
+tumult tools allow-target namespace:shop --policy /etc/tumult/tools.toon
+tumult tools allow-target localhost:5432 --policy /etc/tumult/tools.toon
+tumult tools allow-cloud aws/fis_start_experiment:EXT1a2b3c4d --policy /etc/tumult/tools.toon
+tumult tools allow-cloud aws/ec2_stop_instance --policy /etc/tumult/tools.toon
 ```
 
 A run that uses an entry warns in its log, and the journal records the
@@ -738,18 +748,18 @@ The recovery share judges each run against its own `rto_target_s`, and a
 run that declares none against `scoring.mttr_target_s` (default `30`). A
 run that measured no recovery (no outage seen, method failed, watch cut
 short) is left out. With `scoring.recovery_required: true` it counts as
-late. `tumult gameday create` writes `recovery_required: true`. When no
-run is left, the recovery is `not measured` and the other three parts share
-its weight: the score is their weighted mean over `0.75`. How each run
-counts is in [Objectives](objectives.md#recovery-over-many-runs).
+late. `tumult gameday create` writes `recovery_required: true`. How each
+run counts is in [Objectives](objectives.md#recovery-over-many-runs).
 
-A GameDay campaign of the daemon runs no shared load. Its score reads a
-declared load as `not measured`, and the parts that were measured share
-its weight, as they do for a recovery. So a campaign that passes every
-step in time can reach `1.00` and gold. With no load declared, the load
-part is `1` and the four weights stay. When neither the load nor the
-recovery was measured, the score is the weighted mean of the pass rate and
-the compliance over `0.50`.
+A part that was not measured gives its weight to the parts that were:
+
+| Case | Score |
+|---|---|
+| No run is left for the recovery | The other three parts over `0.75` |
+| A campaign of the daemon declares a load (it runs no shared load) | The load is `not measured`; the other parts share its weight, so a campaign that passes every step in time can reach `1.00` and gold |
+| No load is declared | The load part is `1`; the four weights stay |
+| Neither the load nor the recovery was measured | The pass rate and the compliance over `0.50` |
+| No run passed or failed | The pass rate is `none` and the score is `0`: the GameDay proves nothing |
 
 A campaign of the daemon that stopped gets the part of its score that it
 reached. It stopped when it was aborted, or when fewer of its steps ran
@@ -758,18 +768,16 @@ reached is the steps that ran over the steps of the plan, and the score of
 the campaign is the score of its steps times that share. The medal comes
 from that score with the usual bars. So two of three steps that each pass
 in time score `0.67`, bronze. The scoreboard shows the reason beside the
-score and the medal, such as `stopped after 2 of 3 steps`. The change, the
-best campaign, **Comeback**, **Personal best** and **Over the bar** use
-the same score. **First GameDay** and **Regular** count a campaign that
-ran at least half of its steps. On the team board a passed step of such a
-campaign keeps its point for a verdict and for a recovery in time. The
-pass points of each team in the campaign are times the share, rounded
-down to a whole number. `gameday run` is stricter: a GameDay that stopped
-fails, whatever its score.
+score and the medal, such as `stopped after 2 of 3 steps`.
 
-When no run passed or failed, the pass rate is `none`. The GameDay then
-proves nothing: its score is `0`. A GameDay
-journal written before 3.0.7 keeps the score it was stored with. In that
+| Where | A campaign that stopped |
+|---|---|
+| The change, the best campaign, **Comeback**, **Personal best**, **Over the bar** | Use the same score |
+| **First GameDay**, **Regular** | Count it when it ran at least half of its steps |
+| The team board | A passed step keeps its point for a verdict and for a recovery in time; the pass points of each team are times the share, rounded down |
+| `gameday run` | Fails, whatever its score |
+
+A GameDay journal written before 3.0.7 keeps the score it was stored with. In that
 score an aborted or interrupted run counted as a run that did not pass.
 
 A GameDay journal written before 3.0.9 also holds a `compliance_status`

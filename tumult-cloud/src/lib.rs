@@ -42,6 +42,7 @@ pub mod error;
 pub mod gcp;
 mod http;
 pub mod native;
+pub mod parts;
 pub mod sigv4;
 
 pub use error::CloudError;

@@ -38,6 +38,11 @@ const DRAFT_NAME: &str = "demo_target";
 /// addresses kept for documentation (RFC 5737), which no host has.
 const DRAFT_ADDRESS: &str = "192.0.2.10";
 
+/// The values of a draft for an argument that takes a name with the
+/// prefix of a test: a key under `tumult:` and a topic that starts with
+/// `tumult-`.
+const DRAFT_PREFIXED: [&str; 2] = ["tumult:demo-target", "tumult-demo-target"];
+
 /// The end of the next step of a gap.
 const CHECK_AND_RUN: &str = "Check it with `tumult validate`, then run it with `tumult run`.";
 
@@ -274,10 +279,11 @@ pub(crate) fn fit_declarations(found: &DiscoveredPlugin, step: &mut Activity) {
         if takes(DRAFT_TARGET) {
             continue;
         }
-        let least = declaration.min.map(|min| min.to_string());
-        let fitting = [Some(DRAFT_NAME), Some(DRAFT_ADDRESS), least.as_deref()]
+        let typed = typed_value(declaration);
+        let fitting = [DRAFT_NAME, DRAFT_ADDRESS]
             .into_iter()
-            .flatten()
+            .chain(DRAFT_PREFIXED)
+            .chain(typed.as_deref())
             .find(|value| takes(value))
             .unwrap_or(DRAFT_NAME);
         if let Some(value) = arguments.get_mut(&declaration.name) {
@@ -332,6 +338,29 @@ fn refuse_unfit(found: &DiscoveredPlugin, step: &Activity) -> Result<(), String>
         }
     }
     Ok(())
+}
+
+/// The value of a draft for an argument of a type that takes no name: the
+/// first choice, the least number, or a switch left off.
+fn typed_value(declaration: &tumult_plugin::manifest::ScriptArgument) -> Option<String> {
+    match declaration.kind {
+        // A choice of one value that the step must set is a confirmation:
+        // only a person gives it.
+        tumult_plugin::manifest::ArgumentType::Choice
+            if declaration.required && declaration.values.len() == 1 =>
+        {
+            None
+        }
+        tumult_plugin::manifest::ArgumentType::Choice => declaration.values.first().cloned(),
+        tumult_plugin::manifest::ArgumentType::Boolean => Some("false".into()),
+        tumult_plugin::manifest::ArgumentType::Integer
+        | tumult_plugin::manifest::ArgumentType::Number
+        | tumult_plugin::manifest::ArgumentType::Duration => {
+            Some(declaration.min.unwrap_or(1).to_string())
+        }
+        tumult_plugin::manifest::ArgumentType::Text
+        | tumult_plugin::manifest::ArgumentType::Path => None,
+    }
 }
 
 /// The function of a script step.

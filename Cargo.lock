@@ -8024,6 +8024,7 @@ dependencies = [
 name = "tumult-agentic"
 version = "3.1.1"
 dependencies = [
+ "async-trait",
  "axum",
  "opentelemetry",
  "reqwest 0.12.28",
@@ -8035,6 +8036,7 @@ dependencies = [
  "toon-format",
  "tracing",
  "tumult-otel",
+ "tumult-plugin",
  "tumult-test-utils",
 ]
 
@@ -8193,6 +8195,8 @@ dependencies = [
  "tokio",
  "tumult-plugin",
  "tumult-test-utils",
+ "unicode-general-category",
+ "unicode-normalization",
  "zeroize",
 ]
 
@@ -8275,12 +8279,15 @@ dependencies = [
  "libc",
  "opentelemetry",
  "opentelemetry_sdk",
+ "regex-lite",
+ "russh",
  "serde_json",
  "tempfile",
  "tokio",
  "tokio-util",
  "toon-format",
  "tracing",
+ "tumult-agentic",
  "tumult-authoring",
  "tumult-cloud",
  "tumult-core",

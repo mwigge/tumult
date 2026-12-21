@@ -1,4 +1,5 @@
 http_hosts[5]: "chaos-target:5000", "dr-orders:8080", "lab-pg-primary:8008", "lab-pg-standby:8008", "shop:5000"
-step_env[1]: PGPASSWORD
+targets[2]: lab-pg-primary, lab-pg-standby
+step_env[9]: LAB_CONTROL_TOKEN, LAB_FAULT, LAB_PG_PRIMARY_URL, LAB_PG_STANDBY_URL, LAB_PLUGINS_DIR, LAB_RUN_DIR, LAB_SHOP_URL, LAB_TARGET_URL, PGPASSWORD
 step_path[7]: /usr/lib/postgresql/16/bin, /usr/local/sbin, /usr/local/bin, /usr/sbin, /usr/bin, /sbin, /bin
 service_functions[2]: tumult-db-postgres/drop-database, tumult-db-postgres/restore
