@@ -593,7 +593,7 @@ fn unauthorized(description: &'static str) -> Response {
 
 #[cfg(test)]
 mod gate_tests {
-    use super::{lookups_from, NoOne, Refusals, StatusCode, NO_ONE_KEPT};
+    use super::{lookups_from, shown_host, NoOne, Refusals, StatusCode, NO_ONE_KEPT};
     use std::time::{Duration, Instant};
 
     #[test]
@@ -675,5 +675,11 @@ mod gate_tests {
         assert_eq!(lookups_from(Some("1")), 1);
         assert_eq!(lookups_from(Some("0")), 32);
         assert_eq!(lookups_from(Some("many")), 32);
+    }
+
+    #[test]
+    fn a_host_is_shown_with_no_control_or_blank_character_and_cut() {
+        assert_eq!(shown_host("a b\tc\u{7}d"), "abcd");
+        assert_eq!(shown_host(&"h".repeat(65)), "h".repeat(64));
     }
 }

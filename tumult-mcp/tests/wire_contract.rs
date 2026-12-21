@@ -336,6 +336,7 @@ fn with_tokens_set_a_list_and_a_read_need_one_too() {
         ("tools/list", json!({})),
         ("resources/list", json!({})),
         ("resources/read", json!({ "uri": uri })),
+        ("resources/templates/list", json!({})),
     ] {
         let body = json!({ "jsonrpc": "2.0", "id": 7, "method": method, "params": params });
         let unknown = session.post_as(Some("a-token-no-one-has"), &body);

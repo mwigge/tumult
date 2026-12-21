@@ -310,10 +310,10 @@ pub async fn auth_middleware(
             let own_token = (method == "POST" && path == "/api/tokens")
                 || (method == "GET" && path == "/api/tokens/mine")
                 || (method == "POST"
-                    && path
-                        .strip_prefix("/api/tokens/")
-                        .and_then(|rest| rest.strip_suffix("/revoke"))
-                        .is_some_and(|id| !id.is_empty() && !id.contains('/')));
+                    && matches!(
+                        path.split('/').collect::<Vec<_>>()[..],
+                        ["", "api", "tokens", _, "revoke"]
+                    ));
             if global_resource && !own_token && !principal.env_scopes.is_empty() {
                 return forbidden("this global operation requires an unscoped principal")
                     .into_response();

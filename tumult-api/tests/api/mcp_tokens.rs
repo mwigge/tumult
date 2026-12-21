@@ -462,3 +462,37 @@ async fn a_user_revokes_their_own_token_for_mcp_and_no_other() {
     assert_eq!(own.0, 200, "{}", own.1);
     assert_eq!((named, still), (401, 200));
 }
+
+#[tokio::test]
+async fn only_an_admin_of_every_environment_revokes_the_token_of_another() {
+    let srv = spawn_server().await;
+    let root = add_scoped_token(&srv, "root", "admin", &[]).await;
+    let vera = add_scoped_token(&srv, "vera", "operator", &[]).await;
+    let sam = add_scoped_token(&srv, "sam", "admin", &["staging"]).await;
+    let (_, made) = make_token(&srv.base, &root, "u-root", json!({"kind": "mcp"})).await;
+    let other = made["id"].as_str().unwrap().to_string();
+    let (sam_own, _) = own_token(&srv.base, &sam).await;
+
+    let revoke = |token: String, id: String| {
+        let base = srv.base.clone();
+        async move {
+            post_auth(
+                &base,
+                &format!("/api/tokens/{id}/revoke"),
+                &token,
+                json!({}),
+            )
+            .await
+            .0
+        }
+    };
+    let by_operator = revoke(vera.clone(), other.clone()).await;
+    let by_bound_admin = revoke(sam.clone(), other.clone()).await;
+    let own_of_bound_admin = revoke(sam.clone(), sam_own).await;
+    let by_admin = revoke(root.clone(), other).await;
+
+    assert_eq!(
+        (by_operator, by_bound_admin, own_of_bound_admin, by_admin),
+        (404, 404, 200, 200)
+    );
+}
