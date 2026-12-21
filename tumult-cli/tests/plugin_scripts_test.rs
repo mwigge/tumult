@@ -271,8 +271,10 @@ const POSTGRES_MARKERS_LOST: &str = "tumult-db-postgres/probes/markers-lost.sh";
 
 /// The service tools the scripts look for on `PATH`, and the tools of the
 /// machine they read or change.
-const SERVICE_TOOLS: [&str; 19] = [
+const SERVICE_TOOLS: [&str; 21] = [
     "docker",
+    "ip",
+    "iptables",
     "getent",
     "podman",
     "pg_isready",
@@ -2679,6 +2681,167 @@ fn partition_broker_reads_a_cluster_ip_as_text_and_never_as_a_file_name_pattern(
     }
 }
 
+/// The addresses of a machine as `ip -o addr show` prints them, with the
+/// broker address `10.0.0.1` on it.
+const BROKER_ADDRESSES: &str = "printf '%s\\n' \
+    '1: lo    inet 127.0.0.1/8 scope host lo\\       valid_lft forever' \
+    '2: eth0    inet 10.0.0.1/24 brd 10.0.0.255 scope global eth0\\       valid_lft forever' \
+    '2: eth0    inet6 fe80::1/64 scope link \\       valid_lft forever'";
+
+/// The rule of `chain` between the broker `10.0.0.1` and `peer` on the
+/// Kafka port 9092, `way` being `--dport` or `--sport`, as `iptables`
+/// gets it with the command `command`.
+fn partition_rule(command: &str, chain: &str, peer: &str, way: &str) -> String {
+    let (from, to) = if chain == "INPUT" {
+        (peer, "10.0.0.1")
+    } else {
+        ("10.0.0.1", peer)
+    };
+    format!(
+        "iptables {command} {chain} -s {from} -d {to} -p tcp {way} 9092 -j DROP -m comment \
+         --comment tumult-kafka-partition"
+    )
+}
+
+/// The four rules between the broker and `peer`, in the order they are
+/// added: a connection the peer opens to the broker, the broker's answer,
+/// a connection the broker opens to the peer, and the peer's answer.
+fn partition_rules(command: &str, peer: &str) -> Vec<String> {
+    vec![
+        partition_rule(command, "INPUT", peer, "--dport"),
+        partition_rule(command, "OUTPUT", peer, "--sport"),
+        partition_rule(command, "OUTPUT", peer, "--dport"),
+        partition_rule(command, "INPUT", peer, "--sport"),
+    ]
+}
+
+/// The rules an older partition-broker added, which name no broker
+/// address, for `peer`.
+fn older_partition_rules(command: &str, peer: &str) -> Vec<String> {
+    vec![
+        format!(
+            "iptables {command} INPUT -s {peer} -p tcp --dport 9092 -j DROP -m comment --comment \
+             tumult-kafka-partition"
+        ),
+        format!(
+            "iptables {command} OUTPUT -d {peer} -p tcp --sport 9092 -j DROP -m comment \
+             --comment tumult-kafka-partition"
+        ),
+    ]
+}
+
+const PARTITION_ENV: [(&str, &str); 2] = [
+    ("TUMULT_BROKER_IP", "10.0.0.1"),
+    ("TUMULT_CLUSTER_IPS", "10.0.0.2, 10.0.0.3"),
+];
+
+#[test]
+fn partition_broker_drops_the_kafka_traffic_both_ways_between_the_broker_and_each_peer() {
+    let stubs = Stubs::new();
+    stubs.tool("bin/ip", BROKER_ADDRESSES);
+    stubs.tool("bin/iptables", "exit 0");
+
+    let (code, stdout, stderr) = stubs.run_alone(PARTITION_BROKER, &PARTITION_ENV);
+
+    assert_eq!(code, 0, "{stdout}{stderr}");
+    let mut expected = vec!["ip -o addr show".to_string()];
+    expected.extend(partition_rules("-A", "10.0.0.2"));
+    expected.extend(partition_rules("-A", "10.0.0.3"));
+    assert_eq!(stubs.calls(), expected);
+}
+
+#[test]
+fn partition_broker_runs_only_on_the_machine_of_the_broker() {
+    let stubs = Stubs::new();
+    stubs.tool(
+        "bin/ip",
+        "echo '1: lo    inet 127.0.0.1/8 scope host lo'\necho '2: eth0    inet 10.0.0.11/24 \
+         scope global eth0'",
+    );
+    stubs.tool("bin/iptables", "exit 0");
+
+    let (code, stdout, stderr) = stubs.run_alone(PARTITION_BROKER, &PARTITION_ENV);
+
+    assert_ne!(code, 0, "{stdout}");
+    assert_eq!(stubs.calls(), ["ip -o addr show"]);
+    assert!(
+        stderr.contains("10.0.0.1 is not an address of this machine"),
+        "{stderr}"
+    );
+}
+
+#[test]
+fn partition_broker_that_can_not_add_a_rule_removes_the_ones_it_added_and_fails() {
+    let stubs = Stubs::new();
+    stubs.tool("bin/ip", BROKER_ADDRESSES);
+    // The rules of the first peer are added; the first of the second
+    // fails. Each rule that was added is there when the removal checks.
+    stubs.tool(
+        "bin/iptables",
+        "case \"$*\" in\n  '-A '*10.0.0.3*) exit 1 ;;\n  '-C '*10.0.0.2*'-d 10.0.0.1 '*|'-C '*'-s \
+         10.0.0.1 -d 10.0.0.2 '*) exit 0 ;;\n  '-C '*) exit 1 ;;\nesac\nexit 0",
+    );
+
+    let (code, stdout, stderr) = stubs.run_alone(PARTITION_BROKER, &PARTITION_ENV);
+
+    assert_ne!(code, 0, "{stdout}");
+    assert!(stderr.contains("could not add"), "{stderr}");
+    let calls = stubs.calls();
+    let mut expected = vec!["ip -o addr show".to_string()];
+    expected.extend(partition_rules("-A", "10.0.0.2"));
+    expected.push(partition_rules("-A", "10.0.0.3")[0].clone());
+    for (check, remove) in partition_rules("-C", "10.0.0.2")
+        .into_iter()
+        .zip(partition_rules("-D", "10.0.0.2"))
+    {
+        expected.push(check);
+        expected.push(remove);
+    }
+    expected.extend(older_partition_rules("-C", "10.0.0.2"));
+    expected.extend(partition_rules("-C", "10.0.0.3"));
+    expected.extend(older_partition_rules("-C", "10.0.0.3"));
+    assert_eq!(calls, expected);
+}
+
+#[test]
+fn partition_broker_rollback_removes_each_form_that_is_there_and_no_other_rule() {
+    let stubs = Stubs::new();
+    // Of the rules for 10.0.0.2, the second rule of now and the first of
+    // an older version are there; none for 10.0.0.3.
+    let there = [
+        partition_rule("-C", "OUTPUT", "10.0.0.2", "--sport"),
+        older_partition_rules("-C", "10.0.0.2")[0].clone(),
+    ];
+    stubs.tool(
+        "bin/iptables",
+        &format!(
+            "case \"iptables $*\" in\n  '{}'|'{}') exit 0 ;;\n  'iptables -C '*) exit 1 ;;\nesac\nexit 0",
+            there[0], there[1]
+        ),
+    );
+
+    let (code, stdout, stderr) = stubs.run_alone(PARTITION_BROKER_ROLLBACK, &PARTITION_ENV);
+
+    assert_eq!(code, 0, "{stdout}{stderr}");
+    let mut expected = Vec::new();
+    for peer in ["10.0.0.2", "10.0.0.3"] {
+        let checks = partition_rules("-C", peer)
+            .into_iter()
+            .chain(older_partition_rules("-C", peer));
+        let removals = partition_rules("-D", peer)
+            .into_iter()
+            .chain(older_partition_rules("-D", peer));
+        for (check, remove) in checks.zip(removals) {
+            let present = there.contains(&check);
+            expected.push(check);
+            if present {
+                expected.push(remove);
+            }
+        }
+    }
+    assert_eq!(stubs.calls(), expected);
+}
+
 /// For a Pumba action, a variable and a value that is not of its form.
 const PUMBA_BAD_VALUES: [(&str, &str, &str); 21] = [
     ("iptables-loss", "TUMULT_DURATION", "30s 1m"),
@@ -4237,13 +4400,22 @@ const NOT_TRIED: [(&str, &str, &str, &str); 3] = [
 
 /// What a stand-in answers for one function, where the script needs an
 /// answer to go on to the program that gets the target.
-const ANSWERS: [(&str, &str, &str, &str); 1] = [(
-    "tumult-db-postgres",
-    "stop-primary",
-    "psql",
-    // The server is a primary, so the action stops it.
-    "echo f",
-)];
+const ANSWERS: [(&str, &str, &str, &str); 2] = [
+    (
+        "tumult-db-postgres",
+        "stop-primary",
+        "psql",
+        // The server is a primary, so the action stops it.
+        "echo f",
+    ),
+    (
+        "tumult-kafka",
+        "partition-broker",
+        "ip",
+        // The broker address is an address of this machine.
+        "echo '2: eth0    inet 10.77.0.9/24 scope global eth0'",
+    ),
+];
 
 /// A value that a required argument takes, for an argument that is not a
 /// target; the script takes its own default for the others. A path names

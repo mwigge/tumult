@@ -16,8 +16,8 @@ actions[5]:
         description: "Signal to send"
   - name: partition-broker
     script: actions/partition-broker.sh
-    description: Network partition a Kafka broker via iptables
-    programs[3]: dirname,iptables,tr
+    description: "On the machine of the broker, drop the Kafka traffic both ways between the broker and each peer, via iptables"
+    programs[5]: awk,dirname,ip,iptables,tr
     arguments[3]:
       - name: broker_ip
         type: text
