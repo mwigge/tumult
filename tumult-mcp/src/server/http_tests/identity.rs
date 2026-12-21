@@ -466,3 +466,32 @@ async fn a_caller_with_its_bound_of_requests_open_gets_429_and_another_caller_do
     assert_eq!(olga.status, 200, "{}", olga.body);
     drop(held);
 }
+
+// One thread, so that the capture of the logs sees every task of the
+// server.
+#[tokio::test]
+async fn a_token_the_daemon_can_not_check_now_gets_503_with_a_retry_hint() {
+    let mut env = EnvGuard::lock();
+    let capture = tumult_otel::logging::testing::LogCapture::start(tracing::Level::WARN);
+    // Nothing listens on port 1 of loopback.
+    let daemon = "http://user:a-password@127.0.0.1:1".to_string();
+    let server = start(&mut env, "127.0.0.1", Tokens::Daemon(daemon), None).await;
+    let token = format!("kro_{}", "0".repeat(64));
+
+    let request = post_mcp(
+        server.port,
+        &[("Authorization", &bearer(&token))],
+        INITIALIZE,
+    );
+    let reply = exchange(server.port, &request, Some("\r\n\r\n")).await;
+    let logs = capture.snapshot();
+
+    assert_eq!(reply.status, 503, "{}\n{}", reply.head, reply.body);
+    assert_eq!(reply.header("retry-after").as_deref(), Some("5"));
+    let lines = logs.named("mcp.http.daemon_unreachable");
+    assert_eq!(lines.len(), 1, "{}", logs.raw);
+    let shown = lines[0]["server.address"].as_str().unwrap_or_default();
+    assert!(shown.contains("127.0.0.1:1"), "{shown}");
+    assert!(!logs.raw.contains("a-password"), "{}", logs.raw);
+    assert!(!logs.raw.contains(&token), "a log shows the token");
+}
