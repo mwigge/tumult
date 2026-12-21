@@ -214,6 +214,11 @@ nfr[2]:
 - The [DORA score](dora-rows.md#what-counts-as-a-capacity-test) counts a
   load that ran its whole plan, with an objective on latency, throughput
   or capacity judged, for Art. 9 of RTS 2024/1774.
+- With `OTEL_EXPORTER_OTLP_ENDPOINT` set, k6 also sends its metrics to that
+  collector over OTLP gRPC, as Tumult sends its own: the output
+  `opentelemetry` of k6. It gets the host and port of the URL, with no TLS
+  for `http`. It gets no header, so a collector that wants a token does not
+  take them.
 
 To start k6 as a step of the method instead, see the
 [tumult-loadtest](../plugins/tumult-loadtest.md) plugin.
