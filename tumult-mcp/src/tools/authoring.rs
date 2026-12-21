@@ -137,10 +137,19 @@ mod tests {
         assert!(actions
             .iter()
             .any(|a| a["plugin"] == "tumult-hold" && a["name"] == "hold" && a["kind"] == "action"));
-        assert!(
-            !actions.iter().any(|a| a["plugin"] == "tumult-kubernetes"),
-            "a native plugin that declares no argument stays out"
-        );
+        // Every native function declares the arguments it reads, so it
+        // joins the catalog with them, in the order it declares them.
+        let delete_pod = actions
+            .iter()
+            .find(|a| a["plugin"] == "tumult-kubernetes" && a["name"] == "delete_pod")
+            .expect("tumult-kubernetes delete_pod in the catalog");
+        let names: Vec<&str> = delete_pod["args"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|arg| arg["name"].as_str().unwrap())
+            .collect();
+        assert_eq!(names, ["namespace", "name", "grace_period_seconds"]);
     }
 
     #[test]
