@@ -134,6 +134,19 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_service_starts_these_functions_only_under_an_entry_of_its_operator() {
+        assert_eq!(
+            WindowsExecutor.listed_on_a_service(),
+            [
+                "process_kill",
+                "cpu_stress",
+                "network_blackhole",
+                "network_blackhole_rollback",
+            ]
+        );
+    }
+
+    #[test]
     fn metadata_names_plugin_and_functions() {
         let executor = WindowsExecutor;
         assert_eq!(executor.name(), "tumult-windows");

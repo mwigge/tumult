@@ -267,6 +267,14 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_service_starts_these_functions_only_under_an_entry_of_its_operator() {
+        assert_eq!(
+            CloudExecutor.listed_on_a_service(),
+            ["aws_ec2_terminate_instance"]
+        );
+    }
+
+    #[test]
     fn metadata_names_plugin_and_functions() {
         let executor = CloudExecutor;
         assert_eq!(executor.name(), "tumult-cloud");

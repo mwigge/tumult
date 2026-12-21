@@ -290,6 +290,14 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_service_starts_these_functions_only_under_an_entry_of_its_operator() {
+        assert_eq!(
+            KubernetesExecutor.listed_on_a_service(),
+            ["delete_pod", "delete_network_policy"]
+        );
+    }
+
+    #[test]
     fn the_six_read_only_functions_are_probes() {
         assert_eq!(
             KubernetesExecutor.probes(),

@@ -183,6 +183,22 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_service_starts_these_functions_only_under_an_entry_of_its_operator() {
+        assert_eq!(
+            NetExecutor.listed_on_a_service(),
+            [
+                "start_proxy",
+                "stop_proxy",
+                "inject_latency",
+                "throttle_bandwidth",
+                "fragment_stream",
+                "corrupt_bytes",
+                "terminate_connections",
+            ]
+        );
+    }
+
+    #[test]
     fn metadata_names_plugin_and_functions() {
         let executor = NetExecutor;
         assert_eq!(executor.name(), "tumult-net");
