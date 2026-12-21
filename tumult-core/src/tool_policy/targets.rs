@@ -69,9 +69,9 @@ pub struct PortArgument {
 /// The text before the name of a namespace in an entry of `targets`.
 const NAMESPACE_ENTRY: &str = "namespace:";
 
-/// The text before `<plugin>/<function>` in an entry of `targets` that
-/// lets that function reach every address when a step leaves out its
-/// target.
+/// The text before `<plugin>/<function>` of an old form of entry that let
+/// that function reach every address when a step leaves out its target. A
+/// `service_functions` entry of the function says that now.
 const ANY_ADDRESS_ENTRY: &str = "any-address:";
 
 /// The shortest range of IPv4 addresses an entry may name.
@@ -107,9 +107,6 @@ enum Form {
     Prefix(String),
     /// One Kubernetes namespace.
     Namespace(String),
-    /// Every address, for the function `<plugin>/<function>` when a step
-    /// leaves out its target.
-    AnyAddress(String),
 }
 
 impl TargetPattern {
@@ -125,14 +122,11 @@ impl TargetPattern {
         if let Some(reason) = too_wide(entry) {
             return Err(reason);
         }
-        if entry
-            .strip_prefix(ANY_ADDRESS_ENTRY)
-            .is_some_and(|call| !is_a_call(call))
-        {
+        if let Some(call) = entry.strip_prefix(ANY_ADDRESS_ENTRY) {
             return Err(format!(
-                "the targets entry `{entry}` names no function whose target, left out, means \
-                 every address; those are {}",
-                ANY_ADDRESS_FUNCTIONS.join(", ")
+                "the targets entry `{entry}` is no target: a step of a function listed in \
+                 service_functions may leave out its target. An admin lists one with: tumult \
+                 tools allow-function {call}"
             ));
         }
         let form = Self::form_of(entry).ok_or_else(|| {
@@ -153,9 +147,6 @@ impl TargetPattern {
     fn form_of(entry: &str) -> Option<Form> {
         if let Some(name) = entry.strip_prefix(NAMESPACE_ENTRY) {
             return is_a_namespace(name).then(|| Form::Namespace(name.to_string()));
-        }
-        if let Some(call) = entry.strip_prefix(ANY_ADDRESS_ENTRY) {
-            return is_a_call(call).then(|| Form::AnyAddress(call.to_string()));
         }
         if let Some(prefix) = entry.strip_suffix('*') {
             return is_a_name(prefix).then(|| Form::Prefix(prefix.to_string()));
@@ -219,12 +210,6 @@ impl TargetPattern {
     /// exact namespace does.
     fn holds_namespace(&self, name: &str) -> bool {
         matches!(&self.form, Form::Namespace(own) if own == name)
-    }
-
-    /// Whether the entry lets the function `call`, as
-    /// `<plugin>/<function>`, reach every address.
-    fn holds_any_address(&self, call: &str) -> bool {
-        matches!(&self.form, Form::AnyAddress(own) if own == call)
     }
 
     /// Whether the entry can clear no target on a service: a range of
@@ -363,20 +348,6 @@ pub(super) fn holds_this_machine(suffix: &str) -> bool {
     suffix == "localhost"
         || suffix.ends_with(".localhost")
         || THIS_MACHINE_NAMES.iter().any(|name| name.ends_with(&under))
-}
-
-/// The functions whose target, left out, means every address: the only
-/// ones an `any-address:` entry can name. A test of tumult-exec holds that
-/// these are the bundled and native functions with such a target.
-pub const ANY_ADDRESS_FUNCTIONS: [&str; 3] = [
-    "tumult-network/add-latency",
-    "tumult-network/block-dns",
-    "tumult-windows/network_blackhole",
-];
-
-/// Whether `text` names a function of [`ANY_ADDRESS_FUNCTIONS`].
-fn is_a_call(text: &str) -> bool {
-    ANY_ADDRESS_FUNCTIONS.contains(&text)
 }
 
 /// Whether `text` is a name of a container: letters, digits, `_`, `.`
@@ -676,9 +647,7 @@ impl super::ToolPolicy {
                 }
                 // A call with no namespace reaches every namespace.
                 (None, TargetKind::Namespace) => values.push(None),
-                (None, _) if target.absent_all => {
-                    return self.judge_every_address(patterns, call, target)
-                }
+                (None, _) if target.absent_all => return self.judge_every_address(call, target),
                 (None, _) => return Ok(()),
             }
         }
@@ -688,16 +657,16 @@ impl super::ToolPolicy {
     }
 
     /// The verdict on a step of `call` that leaves out `target`, whose
-    /// absence reaches every address: on a service it needs the entry
-    /// `any-address:<call>`.
-    fn judge_every_address(
-        &self,
-        patterns: &[TargetPattern],
-        call: &str,
-        target: &TargetArgument,
-    ) -> Result<(), super::Rule> {
+    /// absence reaches every address: on a service it needs the
+    /// `service_functions` entry of `call`, by which the operator accepts
+    /// that the function acts on the host of the service.
+    fn judge_every_address(&self, call: &str, target: &TargetArgument) -> Result<(), super::Rule> {
         if self.seat != super::Seat::Service
-            || patterns.iter().any(|entry| entry.holds_any_address(call))
+            || self
+                .file
+                .service_functions
+                .iter()
+                .any(|listed| listed == call)
         {
             return Ok(());
         }

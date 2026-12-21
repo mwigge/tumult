@@ -148,16 +148,20 @@ itself, so `localhost` passes there.
 An optional target with no default says what a step without it reaches,
 with `absent`. `absent: nothing` reaches no other target. `absent: all`
 reaches every address, such as `add-latency` without `target_ip` on the
-whole interface. On a service that needs its own entry,
-`any-address:<plugin>/<function>`:
+whole interface. Such a function acts on the host of the service, so its
+manifest marks it: on a service it runs only under its `service_functions`
+entry, with or without the target. With the target, the target needs its
+`targets` entry too:
 
 ```toon
-targets[1]: "any-address:tumult-network/add-latency"
+service_functions[1]: tumult-network/add-latency
+targets[1]: "10.20.0.0/16"
 ```
 
-Three functions take such an entry: `add-latency` and `block-dns` of
-`tumult-network`, and `network_blackhole` of `tumult-windows`. An entry of
-any other function is refused with its line.
+Three functions have such a target: `add-latency` and `block-dns` of
+`tumult-network`, and `network_blackhole` of `tumult-windows`.
+`tumult tools allow-function` writes the entry; see
+[Production deployment](../guides/production-deployment.md).
 
 ### Names of arguments
 

@@ -207,7 +207,7 @@ pub enum Rule {
     TargetNotAPort { argument: String },
     /// On a service, a step that leaves out a target argument whose
     /// absence makes the function reach every address, under no
-    /// `any-address` entry of `targets` for that function.
+    /// `service_functions` entry for that function.
     TargetEveryAddress { argument: String, function: String },
     /// On a service, a step of `tumult-cloud` whose function no `cloud`
     /// entry lists.
@@ -382,8 +382,9 @@ impl std::fmt::Display for Rule {
             Self::TargetEveryAddress { argument, function } => write!(
                 f,
                 "on a service, a step of {function} without the argument {argument} reaches \
-                 every address: it runs only under the targets entry any-address:{function}. \
-                 An admin adds one with: tumult tools allow-target any-address:{function}"
+                 every address: it runs only when the operator lists {function} in \
+                 service_functions of the tool policy. The operator adds it with: tumult tools \
+                 allow-function {function}"
             ),
             Self::CloudNotListed { function } => write!(
                 f,

@@ -525,7 +525,7 @@ mod tests {
     }
 
     #[test]
-    fn an_any_address_entry_names_each_function_whose_target_left_out_means_every_address() {
+    fn each_function_whose_target_left_out_means_every_address_needs_an_operator_entry() {
         let plugins = tumult_plugin::discovery::bundled();
         let mut found = std::collections::BTreeSet::new();
         for plugin in &plugins.plugins {
@@ -550,12 +550,17 @@ mod tests {
                 }
             }
         }
-        let listed: std::collections::BTreeSet<String> =
-            tumult_core::tool_policy::ANY_ADDRESS_FUNCTIONS
-                .iter()
-                .map(ToString::to_string)
-                .collect();
-        assert_eq!(found, listed);
+        // Its `service_functions` entry is what lets a step on a service
+        // leave the target out.
+        assert!(!found.is_empty());
+        let unmarked: Vec<&String> = found
+            .iter()
+            .filter(|call| {
+                let (plugin, function) = call.split_once('/').expect("plugin/function");
+                !listed_on_a_service(&plugins, plugin, function)
+            })
+            .collect();
+        assert!(unmarked.is_empty(), "{unmarked:?}");
     }
 
     #[test]
