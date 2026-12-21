@@ -39,7 +39,7 @@ actions[2]:
     script: drivers/k6-stop.sh
     description: Stop a running k6 load test
     on_a_service: listed
-    programs[6]: head,ps,rm,sed,sleep,tr
+    programs[4]: dirname,rm,sed,sleep
 
 probes[1]:
   - name: k6-metrics

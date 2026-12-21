@@ -200,3 +200,62 @@ fn a_k6_of_a_load_folder_ends_with_the_run_when_its_leader_was_killed_alone() {
     assert!(!left, "the end of the run left the k6 of a load folder");
     assert!(other_ran, "the end of the run ended a process of another session");
 }
+
+#[test]
+fn k6_stop_signals_only_the_claimed_session_of_the_k6_of_its_run() {
+    let bench = Bench::new();
+    let seen = waiting_k6(&bench);
+    let executor = bench::provided_only(std::collections::HashMap::new());
+    // An unrelated process whose command line holds k6.
+    let mut other = std::process::Command::new("setsid")
+        .args(["sh", "-c", "sleep 600; true", "k6"])
+        .spawn()
+        .expect("a process whose command line holds k6");
+    let other_pid = other.id();
+
+    let start = bench::script_with(
+        &executor,
+        "tumult-loadtest",
+        "k6-start",
+        &[("k6_script", "examples/http-api.js")],
+    );
+    assert!(start.success, "{start:?}");
+    let begun = Instant::now();
+    while !seen.exists() && begun.elapsed() < Duration::from_secs(2) {
+        // sleep: the k6 starts in the background.
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let pid: i32 = std::fs::read_to_string(&seen)
+        .expect("the k6 started")
+        .trim()
+        .parse()
+        .expect("a pid");
+    // A stale k6.pid that names the unrelated process, and a claim of it
+    // with another start time.
+    let run = run_folder(&bench);
+    let written = std::fs::read_to_string(run.join("k6.pid")).expect("k6.pid");
+    std::fs::write(
+        run.join("k6.pid"),
+        format!("{other_pid}\nwritten by k6-start\n{other_pid}\n"),
+    )
+    .expect("a stale k6.pid");
+    std::fs::write(run.join(format!("sessions/{other_pid}")), "1\n").expect("a claim");
+    let stale = bench::script_with(&executor, "tumult-loadtest", "k6-stop", &[]);
+    std::thread::sleep(Duration::from_millis(200));
+    let other_ran = other.try_wait().expect("ask").is_none();
+
+    std::fs::write(run.join("k6.pid"), written).expect("k6.pid again");
+    let stop = bench::script_with(&executor, "tumult-loadtest", "k6-stop", &[]);
+    let stopped = !lives(pid);
+    // Safety: the group of the process this test started, which leads it.
+    unsafe {
+        libc::kill(-i32::try_from(other_pid).expect("a pid"), libc::SIGKILL);
+    }
+    let _ = other.wait();
+    drop(executor);
+
+    assert!(stale.success, "{stale:?}");
+    assert!(other_ran, "k6-stop signalled a process of another session");
+    assert!(stop.success, "{stop:?}");
+    assert!(stopped, "k6-stop left the k6 of its run");
+}
