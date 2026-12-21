@@ -70,4 +70,8 @@ exclude_re = [
     # mount is read-only" passes the tests. A folder the service may write
     # on a mount that is not read-only is pinned by the tests of read_only.
     "tumult-core/src/tool_policy/load_script\\.rs.*(replace on_a_read_only_mount -> bool with false|replace == with != in on_a_read_only_mount)",
+    # The end of a run skips a claim of pid 1 before it reads the process.
+    # With pid 1 let through, the check that follows refuses it too: init
+    # names no file of the private copy of a run.
+    "tumult-exec/src/sessions\\.rs.*replace > with >= in end_sessions",
 ]

@@ -5,8 +5,7 @@
 //! session of its own and names that session with an empty file in
 //! `sessions/` of the folder of the run: the file name is the pid of the
 //! leader. When the run ends, Tumult ends every such session that is still
-//! there: SIGCONT, so a stopped process can take the signal that follows,
-//! then SIGKILL to the whole group.
+//! there with SIGKILL to the whole group, which ends a stopped process too.
 //!
 //! A file name is only a claim. Before it signals, Tumult checks that the
 //! process leads its own session and that its command line names the
@@ -41,10 +40,9 @@ pub(crate) fn end_sessions(sessions: &Path, copy: &Path) {
             "the run ended a session a bundled script left"
         );
         // Safety: `leader` leads its own session, so it is the id of its
-        // process group; the signals reach only that group. ESRCH, when the
+        // process group; the signal reaches only that group. ESRCH, when the
         // group just ended, is no error.
         unsafe {
-            libc::kill(-leader, libc::SIGCONT);
             libc::kill(-leader, libc::SIGKILL);
         }
     }
@@ -78,7 +76,8 @@ fn started_from(leader: i32, copy: &Path) -> bool {
         .any(|argument| argument.starts_with(copy) && argument.get(copy.len()) == Some(&b'/'))
 }
 
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(test)]
+#[cfg(target_os = "linux")]
 mod tests {
     use super::*;
 
@@ -130,25 +129,53 @@ mod tests {
         false
     }
 
+    /// Whether the process `pid` is gone within 1 s.
+    fn gone(pid: i32) -> bool {
+        for _ in 0..10 {
+            // SAFETY: signal 0 only asks whether the process is there.
+            if unsafe { libc::kill(pid, 0) } != 0 {
+                return true;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        false
+    }
+
     #[test]
-    fn a_session_a_script_of_the_copy_leads_is_ended_even_when_stopped() {
+    fn a_stopped_session_a_script_of_the_copy_leads_is_ended_with_its_group() {
         let root = tempfile::tempdir().expect("root");
         let copy = root.path().join("copy");
-        let script = waiting_script(&copy, "stay.sh");
+        std::fs::create_dir_all(&copy).expect("the copy");
+        let script = copy.join("stay.sh");
+        // The script starts a process of its group and waits for it.
+        std::fs::write(&script, "sleep 30 &\necho $! > \"$1\"\nwait\n").expect("the script");
+        let started = root.path().join("started");
         let sessions = tempfile::tempdir().expect("sessions");
         let mut child = std::process::Command::new("setsid")
             .arg("sh")
             .arg(&script)
+            .arg(&started)
             .spawn()
             .expect("a script in a session of its own");
         claim(sessions.path(), &child);
         let pid = i32::try_from(child.id()).expect("a pid");
-        // SAFETY: the pid is of the child this test started.
-        unsafe { libc::kill(pid, libc::SIGSTOP) };
+        let member: i32 = std::fs::read_to_string(&started)
+            .expect("the pid the script started")
+            .trim()
+            .parse()
+            .expect("a pid");
+        // SAFETY: the group is of the child this test started.
+        unsafe { libc::kill(-pid, libc::SIGSTOP) };
 
         end_sessions(sessions.path(), &copy);
 
-        assert!(ends(&mut child), "the session of the copy still runs");
+        let leader_ended = ends(&mut child);
+        let member_gone = gone(member);
+        // SAFETY: the pid is of a process this test started. A failed run
+        // leaves nothing behind.
+        unsafe { libc::kill(member, libc::SIGKILL) };
+        assert!(leader_ended, "the leader of the session still runs");
+        assert!(member_gone, "a process of the group still runs");
     }
 
     #[test]

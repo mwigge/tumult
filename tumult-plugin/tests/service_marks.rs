@@ -66,3 +66,22 @@ fn a_manifest_takes_only_listed_as_a_mark() {
         Some(OnAService::Listed)
     );
 }
+
+#[test]
+fn a_manifest_written_back_names_only_the_mark_of_a_listed_function() {
+    let cleared = tumult_plugin::manifest::ScriptAction {
+        name: "read".into(),
+        ..Default::default()
+    };
+    let listed = tumult_plugin::manifest::ScriptAction {
+        name: "drop".into(),
+        on_a_service: OnAService::Listed,
+        ..Default::default()
+    };
+
+    let cleared = serde_json::to_value(&cleared).expect("the action as JSON");
+    let listed = serde_json::to_value(&listed).expect("the action as JSON");
+
+    assert_eq!(cleared.get("on_a_service"), None);
+    assert_eq!(listed["on_a_service"], "listed");
+}
