@@ -588,3 +588,40 @@ async fn one_token_in_a_flood_has_eight_questions_open_at_most_and_others_are_se
     assert_eq!(statuses, [200; 15]);
     assert!(daemon.most_open(&busy) <= 8, "{}", daemon.most_open(&busy));
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_known_token_the_daemon_refused_is_a_new_token_once_its_refusal_is_forgotten() {
+    let mut env = EnvGuard::lock();
+    env.set("TUMULT_MCP_BAD_TOKENS_PER_SOURCE", "1");
+    let daemon = daemon(Duration::ZERO).await;
+    let server = start(
+        &mut env,
+        "127.0.0.1",
+        Tokens::Daemon(daemon.url.clone()),
+        None,
+    )
+    .await;
+    let user = token("good", 0);
+    assert_eq!(ask_from(USER, server.port, &user).await.status, 200);
+    daemon.revoke(&user);
+    assert_eq!(ask_from(USER, server.port, &user).await.status, 401);
+    // sleep: the refusal of the token is kept for 30 seconds; the bad
+    // token below counts against the address for 30 seconds from then
+    tokio::time::sleep(Duration::from_secs(29)).await;
+    assert_eq!(
+        ask_from(USER, server.port, &token("bad", 0)).await.status,
+        401
+    );
+    // sleep: past the 30 seconds of the refusal of the token
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    let asked = daemon.asked();
+
+    let again = ask_from(USER, server.port, &user).await;
+
+    assert_eq!(
+        again.status, 429,
+        "a new token under the bound of its address: {}",
+        again.body
+    );
+    assert_eq!(daemon.asked(), asked, "no question to the daemon");
+}

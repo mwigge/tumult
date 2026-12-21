@@ -25,6 +25,7 @@
 //!    - Any other token is bounded by its source (see [`super::sources`]),
 //!      and such tokens hold at most half of the pool, so the callers who
 //!      are already in keep the other half.
+//!
 //!    A request waits up to 2 seconds for its places, then gets 503 (or 429
 //!    for the bound of its source). The hash of a token that names no one
 //!    is kept for 30 seconds, so the same token costs no new question.
