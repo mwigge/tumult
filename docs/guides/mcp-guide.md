@@ -273,13 +273,17 @@ environments of that user, and no more.
 A token for MCP is a `kro_` token of the daemon, made for MCP. The daemon
 keeps only its hash, with its user, its expiry and whether it is revoked.
 It opens no route of the API but the two MCP needs, and a token for the API
-does not open MCP. Today an admin makes it with the API. The form on the
-Users page makes tokens for the API only.
+does not open MCP.
+
+Each user makes their own, signed in with a session or a token for the API.
+It expires in 30 days, or at `expires_at_ns`, at most 90 days ahead. An
+admin may make one for any user. The form on the Users page makes tokens for
+the API only, for now.
 
 ```bash
 curl -X POST "$TUMULT_DAEMON_URL/api/tokens" \
-  -H "Authorization: Bearer $ADMIN_TOKEN" -H 'Content-Type: application/json' \
-  -d '{"name": "claude code of olga", "user_id": "<id of olga>", "kind": "mcp"}'
+  -H "Authorization: Bearer $MY_API_TOKEN" -H 'Content-Type: application/json' \
+  -d '{"name": "claude code", "kind": "mcp"}'
 ```
 
 The answer holds the token once. Set it in the client as a header:
@@ -288,22 +292,33 @@ The answer holds the token once. Set it in the client as a header:
 { "headers": { "Authorization": "Bearer kro_..." } }
 ```
 
-Revoke it with `POST /api/tokens/{id}/revoke`. A disabled user, an expired
-or revoked token, or a token for the API gets a 401.
+An admin revokes it with `POST /api/tokens/{id}/revoke`. A disabled user,
+an expired or revoked token, or a token for the API gets a 401.
+
+A token for MCP may also start a run on the daemon itself, with
+`POST /api/runs`, within the role and environments of its user. Its user is
+the requester and can not approve the run. The trail of the run has the event
+`through_agent` with the client name the caller stated, marked
+`(as stated)`, and the daemon writes the log line `api.run.through_agent`.
+
+A run of `tumult_run_experiment` still runs on the host of the MCP server, and
+the server sends the journal with its own `TUMULT_DAEMON_TOKEN`. The next part
+of this release moves those runs through the daemon, with the token of the
+caller.
 
 ```mermaid
 flowchart LR
     accTitle: How an agent acts as its user
-    accDescr: An admin makes a token for MCP for a user in the daemon. The user gives it to the agent. The agent calls the MCP server with it. The server asks the daemon who the token names, then checks the role and environments of that user for the tool. It writes an audit line for each call. A run the agent asks for names the user as the requester, so the user can not approve it.
-    admin["Admin"] -->|"POST /api/tokens,<br/>kind mcp"| daemon[("tumultd")]
-    user["User"] -->|"gives the token"| agent["Agent"]
+    accDescr: A user makes a token for MCP in the daemon and gives it to the agent. The agent calls the MCP server with it. The server asks the daemon who the token names, then checks the role and environments of that user for the tool or resource. It writes an audit line for each call. The daemon is ready to take a run with the same token; the runs of the MCP server move there in the next part of this release.
+    user["User"] -->|"POST /api/tokens,<br/>kind mcp"| daemon[("tumultd")]
+    user -->|"gives the token"| agent["Agent"]
     agent -->|"Bearer kro_..."| mcp["tumult-mcp"]
     mcp -->|"GET /api/mcp/principal"| daemon
     mcp --> rule{"Role and<br/>environments"}
     rule -->|"allowed"| tool["Tool"]
     rule -->|"refused"| refusal["Refusal"]
     mcp --> audit["Audit line:<br/>user, client, tool"]
-    tool -->|"a run"| daemon
+    tool -.->|"a run, next part<br/>of this release"| daemon
 ```
 
 Old shared tokens, from `TUMULT_MCP_TOKEN` or the file of
@@ -318,9 +333,10 @@ and the role of that token counts.
 
 ### What an agent may do
 
-One table gives each tool its least role. A tool that reaches every
-environment is refused to a user with environments, as the API refuses its
-global routes to them.
+One table gives each tool and each resource request its least role. A tool
+that reaches every environment is refused to a user with environments, as the
+API refuses its global routes to them. A tool or request with no row is
+refused to everyone.
 
 | Least role | Tools |
 |---|---|
@@ -330,6 +346,7 @@ global routes to them.
 | operator, every environment | `run_experiment`, `report`, `gameday_create`, `gameday_run`, `recommend`, `autopilot_run`, `autopilot_export`, `autopilot_notify`, `manual_create_draft` |
 | approver | `autopilot_respond`, as `POST /api/runs/{id}/approve` |
 | admin | `topology_import`, as `POST /api/topology` |
+| viewer, every environment | `resources/list` and `resources/read`: the journals and experiments of the workspace, as `read_journal` |
 
 Each name starts with `tumult_`. `tumult_whoami` says who you are: your user,
 role and environments.
@@ -338,8 +355,9 @@ role and environments.
 
 | Answer | When |
 |---|---|
-| 401 with `WWW-Authenticate: Bearer` | No token, or a token that names no one. The answer is the same for an unknown, expired, revoked or wrong kind of token. |
-| 429 with `Retry-After` | The caller is over its rate, or has too many requests open. |
+| 401 with `WWW-Authenticate: Bearer realm="tumult-mcp"` | No token. |
+| 401 with `error="invalid_token"` | A token that names no one. The answer is the same for an unknown, expired, revoked or wrong kind of token. |
+| 429 with `Retry-After` | The caller is over its rate, or has too many requests open, or too many tokens wait for the daemon. |
 | 503 with `Retry-After` | The daemon could not check the token. |
 
 Each caller has its own limits: a user, or all who share one token.
@@ -348,11 +366,21 @@ Each caller has its own limits: a user, or all who share one token.
 `TUMULT_MCP_CALLS_AT_ONCE` (default 4, `0` for no bound) sets how many
 requests one caller may have open.
 
+Before the server knows a token, it asks the daemon. At most
+`TUMULT_MCP_LOOKUPS_AT_ONCE` (default 8) such questions run at once. The
+server keeps the hash of a token that names no one for 30 seconds, so the same
+wrong token costs no new question. It keeps no good token: a revoked token
+stops at once.
+
+The server asks the daemon without a proxy and follows no redirect. A daemon
+that is not over HTTPS is refused at the start, unless it is on loopback or
+`TUMULT_DAEMON_INSECURE=1` is set, as on the network of a container stack.
+
 ### The audit line
 
-Each tool call writes one line, a refused call too. It names the user, the
-client and the tool, with a digest of the arguments, never the arguments or
-the token:
+Each tool call and each resource request that passes the gate writes one
+line, a refused call too. It names the user, the client and the tool, with a
+digest of the arguments, never the arguments or the token:
 
 ```json
 {"name": "mcp.tool.audit", "enduser.id": "u-1f3c", "enduser.name": "olga",
@@ -362,7 +390,14 @@ the token:
 ```
 
 The outcome is `done`, `failed`, `refused`, `limited` or `invalid`. The
-client name is what the client says of itself, cut to 64 characters.
+client name is what the client says of itself, cut to 64 characters, with no
+control or format character. `mcp.through_agent` is true for the user of a
+token for MCP only; `mcp.caller` says `user`, `shared token`, `terminal` or
+`open`.
+
+A request the gate refuses (401, 429 or 503) writes the line
+`mcp.http.refused` instead, with no token, at most once a second. The next
+line counts the refusals it left out in `suppressed`.
 
 ### Options that are off over HTTP
 

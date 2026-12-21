@@ -238,7 +238,7 @@ new events are sent.
 | `POST /api/users/{id}/disable` | admin | Turn a user off or on. You cannot turn off yourself. |
 | `POST /api/users/{id}/scopes` | admin | Replace the environment scopes of a user. |
 | `GET /api/tokens` | admin | The tokens, without their secret, each with its `kind`: `api` or `mcp`. |
-| `POST /api/tokens` | admin | Make a token. The answer holds its secret once. |
+| `POST /api/tokens` | viewer | Make a token. The answer holds its secret once. An admin makes any token for any user. Any other user makes only a token for MCP of their own. |
 | `POST /api/tokens/{id}/revoke` | admin | Revoke a token. An unknown id is a 404. |
 | `GET /api/mcp/principal` | viewer | Who a token for MCP names: `user_id`, `username`, `role` and `environments`. Only a token for MCP opens it. The MCP server asks it for each caller. See [Tokens for agents](../guides/mcp-guide.md#tokens-for-agents). |
 
@@ -250,7 +250,7 @@ new events are sent.
 | `GET /api/registry/{id}` | viewer | One definition. |
 | `POST /api/runs/validate` | operator | Check a definition and register it. Answers its `registry_id`. |
 | `POST /api/runs/dry-run` | operator | The plan of a registered definition, with nothing run. Secret values are masked. |
-| `POST /api/runs` | operator | Start a run. A T0 run goes in the queue, any other tier waits for approval. A full queue is a 429. A token for MCP may start a run too: its user is the requester, and the audit trail has the event `through_agent` with the name of the client. |
+| `POST /api/runs` | operator | Start a run. A T0 run goes in the queue, any other tier waits for approval. A full queue is a 429. A token for MCP may start a run too, within the role and environments of its user: its user is the requester, the trail has the event `through_agent` with the client name the caller stated, marked `(as stated)`, and the daemon logs `api.run.through_agent`. |
 | `GET /api/runs` | viewer | The runs, newest first. Query: `state`, `limit`, `gameday_id`, `registry_id`. |
 | `GET /api/runs/{id}` | viewer | One run with its audit trail, its approval and `cannot_approve`. |
 | `GET /api/runs/{id}/audit/verify` | viewer | Check the hash chain of the audit trail of a run. |
@@ -484,7 +484,7 @@ A field with `?` is optional.
 | `POST /api/users/{id}/password` | `{"password"}`, 12 characters or more |
 | `POST /api/users/{id}/disable` | `{"disabled": true}`, or `false` to turn the user on again |
 | `POST /api/users/{id}/scopes` | `{"environments": ["staging"]}`. An empty list means every environment. |
-| `POST /api/tokens` | `{"name", "user_id"?, "expires_at_ns"?, "kind"?}`. By default the token is yours, does not expire, and is for the API. `"kind": "mcp"` makes a token for MCP: it names its user to the MCP server and opens no other route than `GET /api/mcp/principal` and `POST /api/runs`. |
+| `POST /api/tokens` | `{"name", "user_id"?, "expires_at_ns"?, "kind"?}`. By default the token is yours, does not expire, and is for the API. `"kind": "mcp"` makes a token for MCP: it names its user to the MCP server and opens no other route than `GET /api/mcp/principal` and `POST /api/runs`. A token for MCP expires in 30 days by default, and at most 90 days ahead. |
 
 Scopes are `env_scopes` or `environments`.
 
