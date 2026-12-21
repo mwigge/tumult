@@ -260,13 +260,7 @@ pub async fn serve(opts: ServeOptions) -> std::io::Result<()> {
         operator: tool_policy.clone(),
     }
     .candidates()
-    .map_err(|error| {
-        let kind = match error {
-            tumult_core::tool_policy::PolicyError::Missing(_) => std::io::ErrorKind::NotFound,
-            _ => std::io::ErrorKind::InvalidInput,
-        };
-        std::io::Error::new(kind, error.to_string())
-    })?;
+    .map_err(|error| std::io::Error::new(std::io::ErrorKind::NotFound, error.to_string()))?;
     match tumult_exec::load_policy(&tumult_core::tool_policy::Reader::Service {
         operator: tool_policy.clone(),
     }) {
