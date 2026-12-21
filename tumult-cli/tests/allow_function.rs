@@ -165,6 +165,12 @@ fn allow_function_refuses_an_entry_that_can_never_match_and_says_what_is_listed_
         let said = fatal_error(&output.stderr);
         assert!(said.contains("can never match"), "{said}");
         assert!(said.contains(works), "{function} --for {value}: {said}");
+        let wider = format!("{function} --for every-address");
+        assert_eq!(
+            said.contains(&wider),
+            function == "tumult-network/add-latency",
+            "{function} --for {value}: {said}"
+        );
     }
     assert!(listed(&lab).is_empty());
 
