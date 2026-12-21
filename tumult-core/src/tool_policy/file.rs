@@ -168,8 +168,8 @@ impl PolicyError {
     #[must_use]
     pub fn path(&self) -> &Path {
         match self {
-            Self::Missing(path) => path,
-            Self::Unreadable { path, .. }
+            Self::Missing(path)
+            | Self::Unreadable { path, .. }
             | Self::WritableByOthers { path }
             | Self::NotOwned { path }
             | Self::FolderWritableByOthers { path }

@@ -155,8 +155,7 @@ pub(super) fn execute_script_provider(
     }
     let missing = tumult_plugin::programs::missing_on(declared.programs, lookup);
     if !missing.is_empty() {
-        let listed = !policy.step_path().is_empty();
-        return refused(missing_programs(plugin, function, &missing, lookup, listed));
+        return refused(missing_programs(plugin, function, &missing, lookup, policy));
     }
     let programs = match copies.programs_of(discovered, function, declared.programs, lookup) {
         Ok(programs) => programs,
@@ -224,16 +223,17 @@ pub(super) fn execute_script_provider(
 
 /// Why a step of `function` of `plugin` can not start: `missing`, the
 /// programs its manifest declares, are not in a folder of `path`, the path
-/// Tumult looked on. `listed` says whether that path is the `step_path` of
-/// the tool policy, else it is the system folders of the steps. Names the
-/// declared programs and the folders, and no value of the step.
+/// Tumult looked on: the `step_path` of `policy`, else the system folders
+/// of the steps. Names the declared programs and the folders, and no value
+/// of the step.
 pub(crate) fn missing_programs(
     plugin: &str,
     function: &str,
     missing: &[String],
     path: &std::ffi::OsStr,
-    listed: bool,
+    policy: &ToolPolicy,
 ) -> String {
+    let listed = !policy.step_path().is_empty();
     let (programs, it) = match missing {
         [one] => (format!("the program {one}"), "it"),
         _ => (format!("the programs {}", missing.join(", ")), "them"),

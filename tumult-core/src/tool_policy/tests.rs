@@ -1109,7 +1109,7 @@ fn naming_the_system_file_itself_is_the_system_file() {
         };
         let policy = ToolPolicy::load(&reader).unwrap();
         assert_eq!(policy.path(), Some(system.as_path()));
-        assert_eq!(reader.candidates().unwrap(), [system.clone()]);
+        assert_eq!(reader.candidates().unwrap(), std::slice::from_ref(&system));
     }
 }
 

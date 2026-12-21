@@ -583,12 +583,11 @@ impl ActivityExecutor for ProviderExecutor {
                 return Err(PlanRefusal::NotTaken(PRIVATE_COPY_FAILED.into()));
             }
         }
-        let listed = !self.policy.step_path().is_empty();
         if let Some(reason) = missing_programs_of(
             experiment,
             plugins,
             &self.environment.path_of_programs(),
-            listed,
+            &self.policy,
         ) {
             return Err(PlanRefusal::NotTaken(reason));
         }
@@ -634,13 +633,13 @@ pub const PRIVATE_COPY_FAILED: &str =
 /// in the order of the plan.
 /// Why the run of `experiment` can not start: a program that one of its
 /// script steps declares is not on `path`, the path of the programs of the
-/// run, which is the `step_path` of the tool policy when `listed`. Names
-/// each function and the programs it lacks, before the first step.
+/// run, which is the `step_path` of `policy` when it lists one. Names each
+/// function and the programs it lacks, before the first step.
 fn missing_programs_of(
     experiment: &Experiment,
     plugins: &DiscoveryReport,
     path: &std::ffi::OsStr,
-    listed: bool,
+    policy: &ToolPolicy,
 ) -> Option<String> {
     let mut lacking: Vec<((String, String), Vec<String>)> = Vec::new();
     for (_, provider) in Place::providers_of(experiment) {
@@ -676,7 +675,7 @@ fn missing_programs_of(
     let reasons: Vec<String> = lacking
         .iter()
         .map(|((plugin, function), missing)| {
-            script::missing_programs(plugin, function, missing, path, listed)
+            script::missing_programs(plugin, function, missing, path, policy)
         })
         .collect();
     (!reasons.is_empty()).then(|| reasons.join("; "))

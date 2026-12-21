@@ -273,7 +273,11 @@ fn code_files() -> Vec<PathBuf> {
             }
             if path.is_dir() {
                 todo.push(path);
-            } else if (name.ends_with(".rs") || name.ends_with(".sh")) && !lists.contains(&path) {
+            } else if path
+                .extension()
+                .is_some_and(|extension| extension == "rs" || extension == "sh")
+                && !lists.contains(&path)
+            {
                 files.push(path);
             }
         }
