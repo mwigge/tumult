@@ -3836,3 +3836,76 @@ async fn an_orphan_whose_method_started_is_rolled_back_though_it_rolls_back_only
 
     assert_eq!(fx.executed.lock().unwrap().as_slice(), ["rollback-1"]);
 }
+
+#[tokio::test]
+async fn a_daemon_run_calls_the_controls_its_definition_declares() {
+    let toon: &'static str = Box::leak(
+        TEST_TOON
+            .replacen(
+                "method[3]:",
+                "controls[1]:
+  - name: logger
+    provider:
+      type: native
+      plugin: test
+      function: noop
+method[3]:",
+                1,
+            )
+            .into_boxed_str(),
+    );
+    let fx = fixture_for(toon).await;
+
+    run_through_the_queue(&fx, toon).await;
+
+    let executed = fx.executed.lock().unwrap();
+    assert!(
+        executed.iter().any(|name| name == "control:logger"),
+        "{executed:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_late_stop_still_rolls_back_a_run_whose_method_ran() {
+    let toon = only_after_method("ok");
+    let fx = fixture_for(toon).await;
+    exec_write(&fx.ingest, |writer| {
+        writer
+            .insert_run(&NewRun {
+                id: "late-stop".into(),
+                registry_id: "reg-1".into(),
+                params_json: None,
+                queued_at_ns: 1,
+                actor: None,
+            })
+            .and_then(|()| writer.mark_run_started("late-stop", None))
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .unwrap();
+    let (experiment, _) = prepare_run(toon, &HashMap::new(), &no_server_sources()).unwrap();
+    let executor: Arc<dyn ActivityExecutor> = Arc::new(RecordingExecutor {
+        executed: Arc::clone(&fx.executed),
+        delay: Duration::ZERO,
+    });
+    let controls = Arc::new(tumult_core::controls::ControlRegistry::new());
+    let (journal, _) = run_to_its_end(&experiment, &executor, &controls).await;
+    assert!(!journal.method_results.is_empty());
+
+    let stop = CancellationToken::new();
+    stop.cancel();
+    complete_or_cleanup(
+        &fx.ingest,
+        "late-stop",
+        &experiment,
+        executor,
+        controls,
+        &stop,
+        journal,
+    )
+    .await;
+
+    assert_eq!(stored_journal(&fx)["rollback_count"], serde_json::json!(1));
+    let executed = fx.executed.lock().unwrap();
+    assert!(executed.contains(&"rollback-1".to_string()), "{executed:?}");
+}
