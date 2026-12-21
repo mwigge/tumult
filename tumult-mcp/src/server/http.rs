@@ -669,6 +669,35 @@ mod gate_tests {
         assert_eq!(lookups_from(Some("many")), 32);
     }
 
+    #[tokio::test]
+    async fn tokens_not_known_hold_at_most_half_of_the_pool() {
+        let mut env = tumult_test_utils::EnvGuard::lock();
+        env.set("TUMULT_MCP_LOOKUPS_AT_ONCE", "4");
+        let callers = super::Callers {
+            shared: crate::handler::McpAuth::default(),
+            daemon: None,
+        };
+        let gate = super::Gate::new("127.0.0.1", Vec::new(), callers).unwrap();
+        let soon = || tokio::time::Instant::now() + Duration::from_millis(100);
+        let address = |n| std::net::IpAddr::V4(std::net::Ipv4Addr::new(192, 0, 2, n));
+
+        let first = gate.new_lane(address(1), soon()).await;
+        let second = gate.new_lane(address(2), soon()).await;
+        let third = gate.new_lane(address(3), soon()).await;
+        let known = gate.known_lane("a", soon()).await;
+        let other_known = gate.known_lane("b", soon()).await;
+
+        assert!(first.is_ok() && second.is_ok());
+        assert_eq!(
+            third.err().map(|refused| refused.status()),
+            Some(StatusCode::SERVICE_UNAVAILABLE)
+        );
+        assert!(
+            known.is_ok() && other_known.is_ok(),
+            "the other half is kept"
+        );
+    }
+
     #[test]
     fn a_host_is_shown_with_no_control_or_blank_character_and_cut() {
         assert_eq!(shown_host("a b\tc\u{7}d"), "abcd");

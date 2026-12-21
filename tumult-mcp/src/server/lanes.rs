@@ -107,6 +107,8 @@ mod tests {
             let per_token = Arc::clone(&per_token);
             tokio::spawn(async move { per_token.take("a", later).await.is_some() })
         };
+        // sleep: the ninth is waiting before a place comes back
+        tokio::time::sleep(Duration::from_millis(100)).await;
         drop(open.pop());
 
         assert!(ninth.is_none());
