@@ -153,8 +153,7 @@ fn the_file_reader_refuses_a_plain_entry_of_a_function_that_names_a_value() {
     for function in [DROP, "tumult-db-postgres/restore"] {
         let refused =
             PolicyFile::from_bytes(format!("service_functions[1]: {function}\n").as_bytes())
-                .unwrap_err()
-                .to_string();
+                .unwrap_err();
         assert!(refused.contains(&format!("{function}:<")), "{refused}");
         let every = format!("service_functions[1]: \"{function}:every-address\"\n");
         assert!(PolicyFile::from_bytes(every.as_bytes()).is_err(), "{every}");

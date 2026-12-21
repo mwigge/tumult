@@ -252,7 +252,8 @@ fn stop_entropy_drain_signals_only_the_groups_of_its_run() {
     std::thread::sleep(Duration::from_millis(200));
     let file = pid_file(&bench);
     let mut lines = std::fs::read_to_string(&file).expect("the pid file");
-    lines.push_str(&format!("{}\n", other.id()));
+    lines.push_str(&other.id().to_string());
+    lines.push('\n');
     std::fs::write(&file, lines).expect("the stale line");
 
     let lines: Vec<String> = found

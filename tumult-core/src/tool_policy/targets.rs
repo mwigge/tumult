@@ -676,13 +676,7 @@ impl super::ToolPolicy {
     /// accepts that the function acts on every address of the host.
     fn judge_every_address(&self, call: &str, target: &TargetArgument) -> Result<(), super::Rule> {
         let entry = format!("{call}:{}", super::EVERY_ADDRESS);
-        if self.seat != super::Seat::Service
-            || self
-                .file
-                .service_functions
-                .iter()
-                .any(|listed| *listed == entry)
-        {
+        if self.seat != super::Seat::Service || self.file.service_functions.contains(&entry) {
             return Ok(());
         }
         Err(super::Rule::TargetEveryAddress {

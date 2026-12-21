@@ -641,7 +641,7 @@ pub fn cmd_tools_allow_function(
     };
     refuse_a_file_the_cli_does_not_read(&path)?;
     let written = update_policy_file(&path, |file| {
-        if file.service_functions.iter().any(|listed| *listed == entry) {
+        if file.service_functions.contains(&entry) {
             return Ok(false);
         }
         file.service_functions.push(entry.clone());
