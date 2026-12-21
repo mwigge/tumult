@@ -20,7 +20,7 @@ type FileStep = (
     &'static [(&'static str, &'static str)],
 );
 
-const FILE_STEPS: [FileStep; 6] = [
+const FILE_STEPS: [FileStep; 7] = [
     (
         "tumult-loadtest",
         "k6-start",
@@ -39,6 +39,13 @@ const FILE_STEPS: [FileStep; 6] = [
     (
         "tumult-db-postgres",
         "backup",
+        "backup_path",
+        "{}",
+        &[("pg_database", "orders")],
+    ),
+    (
+        "tumult-db-postgres",
+        "restore",
         "backup_path",
         "{}",
         &[("pg_database", "orders")],
@@ -345,4 +352,54 @@ fn an_output_of_k6_to_a_host_the_policy_does_not_list_starts_no_k6() {
         assert!(error.contains("http_hosts"), "{output}: {error}");
         assert!(bench.calls().is_empty(), "{output} started k6");
     }
+}
+
+/// Every argument of a bundled function that names a file, by its rule or
+/// its declared type, is one [`FILE_STEPS`] walks, so a new one is walked
+/// too.
+#[test]
+fn every_argument_that_names_a_file_is_walked() {
+    use tumult_plugin::arguments::{Bound, ARGUMENT_RULES};
+    use tumult_plugin::manifest::ArgumentType;
+
+    let walked: std::collections::BTreeSet<(String, String)> = FILE_STEPS
+        .iter()
+        .map(|(plugin, function, argument, _, _)| {
+            (format!("{plugin}::{function}"), (*argument).to_string())
+        })
+        .collect();
+    let plugins =
+        tumult_exec::policy::plugins_of(&tumult_core::tool_policy::ToolPolicy::without_file());
+    let mut named = std::collections::BTreeSet::new();
+    for found in &plugins.plugins {
+        let manifest = &found.manifest;
+        let functions = manifest
+            .actions
+            .iter()
+            .map(|action| (&action.name, &action.arguments))
+            .chain(
+                manifest
+                    .probes
+                    .iter()
+                    .map(|probe| (&probe.name, &probe.arguments)),
+            );
+        for (function, arguments) in functions {
+            for argument in arguments {
+                let ruled = ARGUMENT_RULES.iter().any(|rule| {
+                    rule.plugin == manifest.name
+                        && rule.argument == argument.name
+                        && matches!(rule.bound, Bound::File | Bound::Output { .. })
+                });
+                if ruled || argument.kind == ArgumentType::Path {
+                    named.insert((
+                        format!("{}::{function}", manifest.name),
+                        argument.name.clone(),
+                    ));
+                }
+            }
+        }
+    }
+
+    let missing: Vec<_> = named.difference(&walked).collect();
+    assert!(missing.is_empty(), "{missing:?}");
 }
