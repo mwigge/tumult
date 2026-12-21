@@ -595,6 +595,32 @@ mod tests {
     }
 
     #[test]
+    fn a_function_reaches_every_address_only_when_a_target_left_out_does() {
+        let plugins = tumult_plugin::discovery::bundled();
+
+        assert!(reaches_every_address(
+            &plugins,
+            "tumult-network",
+            "add-latency"
+        ));
+        assert!(reaches_every_address(
+            &plugins,
+            "tumult-windows",
+            "network_blackhole"
+        ));
+        assert!(!reaches_every_address(
+            &plugins,
+            "tumult-db-redis",
+            "flush-all"
+        ));
+        assert!(!reaches_every_address(
+            &plugins,
+            "tumult-network",
+            "dns-latency"
+        ));
+    }
+
+    #[test]
     fn the_functions_whose_entry_names_a_value_are_those_the_file_reader_knows() {
         let plugins = tumult_plugin::discovery::bundled();
         let mut bound = std::collections::BTreeSet::new();

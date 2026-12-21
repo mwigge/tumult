@@ -683,11 +683,10 @@ fn entry_of(
         ),
         (None, None) => return Ok(function.to_string()),
         (Some(EVERY_ADDRESS), None) if every => format!("{function}:{EVERY_ADDRESS}"),
-        (Some(_), None) if every => bail!(
-            "an entry of {function} takes only --for {EVERY_ADDRESS}: it lets a step leave \
-             out the target that reaches every address"
+        (Some(_), None) => bail!(
+            "an entry of {function} takes no --for but {EVERY_ADDRESS}, and that only for a \
+             function a step may give no target that reaches every address"
         ),
-        (Some(_), None) => bail!("an entry of {function} takes no --for"),
         (Some(value), Some(_)) => format!("{function}:{value}"),
     };
     tumult_core::tool_policy::split_entry(&entry).map_err(anyhow::Error::msg)?;

@@ -561,6 +561,7 @@ mod tests {
     #[test]
     fn a_plugin_that_marks_nothing_lists_no_function_for_an_entry() {
         assert!(EchoExecutor.listed_on_a_service().is_empty());
+        assert_eq!(EchoExecutor.entry_names("echo"), None);
     }
 
     #[test]

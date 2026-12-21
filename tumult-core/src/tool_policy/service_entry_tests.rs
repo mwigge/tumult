@@ -162,6 +162,7 @@ fn the_file_reader_refuses_a_plain_entry_of_a_function_that_names_a_value() {
         format!("service_functions[1]: \"{DROP}:orders\"\n"),
         format!("service_functions[1]: \"{LATENCY}:every-address\"\n"),
         format!("service_functions[1]: {LATENCY}\n"),
+        format!("service_functions[1]: \"{DROP}:_orders_2026.q4\"\n"),
     ] {
         assert!(PolicyFile::from_bytes(good.as_bytes()).is_ok(), "{good}");
     }
