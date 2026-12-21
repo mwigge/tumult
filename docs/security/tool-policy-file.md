@@ -235,7 +235,7 @@ On a service, each bundled function whose manifest marks it
 `on_a_service: listed`. Such a function drops data on purpose or acts on
 the host of the service, such as `tumult-db-redis` `flush-all` or
 `tumult-rehearsal` `fill`. The [production guide](../guides/production-deployment.md#daemon-under-systemd)
-lists every one, with why. The CLI does not read this list.
+lists every one, with why. The CLI needs no entry, but a bad entry refuses the file there too.
 
 | Entry | Allows | Example | Command |
 |---|---|---|---|
@@ -417,7 +417,7 @@ service_functions[3]: tumult-db-postgres/backup, "tumult-db-postgres/drop-databa
 service_functions[6]: tumult-rehearsal/burn-cpu, tumult-rehearsal/fill, tumult-rehearsal/freeze-worker, tumult-rehearsal/kill-worker, tumult-rehearsal/make-files, tumult-rehearsal/start-worker
 ```
 
-The labs run `tumult` on the CLI, which does not read `service_functions`.
+The labs run `tumult` on the CLI, which needs no `service_functions` entry.
 The list is there so the same lessons also run on a service.
 
 ## Next
