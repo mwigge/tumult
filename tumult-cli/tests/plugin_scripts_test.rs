@@ -4274,36 +4274,48 @@ fn fitting_value(argument: &tumult_plugin::manifest::ScriptArgument) -> Option<S
 }
 
 /// The sentinel of the target argument number `n` of kind `kind`, and the
-/// text of it that a program gets.
-fn sentinel(kind: tumult_plugin::manifest::TargetKind, n: usize) -> (String, String) {
+/// texts of it that programs get: each address of a list.
+fn sentinel(kind: tumult_plugin::manifest::TargetKind, n: usize) -> (String, Vec<String>) {
     use tumult_plugin::manifest::TargetKind;
     match kind {
-        TargetKind::Host => (format!("sentinel{n}.test"), format!("sentinel{n}.test")),
+        TargetKind::Host => (
+            format!("sentinel{n}.test"),
+            vec![format!("sentinel{n}.test")],
+        ),
         TargetKind::HostPort => (
             format!("sentinel{n}.test:9092"),
-            format!("sentinel{n}.test"),
+            vec![format!("sentinel{n}.test")],
         ),
-        TargetKind::Address => (format!("10.77.{n}.9"), format!("10.77.{n}.9")),
-        TargetKind::AddressList => (format!("10.77.{n}.9,10.77.{n}.10"), format!("10.77.{n}.9")),
-        TargetKind::Container => (format!("sentinel{n}-box"), format!("sentinel{n}-box")),
+        TargetKind::Address => (format!("10.77.{n}.9"), vec![format!("10.77.{n}.9")]),
+        TargetKind::AddressList => (
+            format!("10.77.{n}.9,10.77.{n}.10"),
+            vec![format!("10.77.{n}.9"), format!("10.77.{n}.10")],
+        ),
+        TargetKind::Container => (format!("sentinel{n}-box"), vec![format!("sentinel{n}-box")]),
         TargetKind::Url => (
             format!("http://sentinel{n}.test:8080/"),
-            format!("sentinel{n}.test"),
+            vec![format!("sentinel{n}.test")],
         ),
-        TargetKind::Namespace => (format!("sentinel{n}"), format!("sentinel{n}")),
+        TargetKind::Namespace => (format!("sentinel{n}"), vec![format!("sentinel{n}")]),
     }
 }
 
+/// The sentinel of the port argument number `n`: a port no default is.
+fn port_sentinel(n: usize) -> String {
+    format!("{}", 47_100 + n)
+}
+
 /// Run the script of `function` of `plugin` with `env`, with stand-ins for
-/// the programs it declares; what the stand-ins got: their arguments, their
-/// input and their environment but the `TUMULT_*` values.
+/// the programs it declares. What the stand-ins got (their arguments, their
+/// input and their environment but the `TUMULT_*` values), and apart from
+/// it what the script wrote on stderr, which no program got.
 fn what_programs_got(
     plugin: &str,
     function: &str,
     script: &std::path::Path,
     programs: &[String],
     env: &[(String, String)],
-) -> String {
+) -> (String, String) {
     let dir = tempfile::tempdir().expect("temp dir");
     let bin = dir.path().join("bin");
     std::fs::create_dir(&bin).expect("bin");
@@ -4352,18 +4364,19 @@ fn what_programs_got(
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
     let _ = child.wait();
-    let err = std::fs::read_to_string(dir.path().join("err")).unwrap_or_default();
-    format!(
-        "{}STDERR {err}",
-        std::fs::read_to_string(&got).unwrap_or_default()
+    (
+        std::fs::read_to_string(&got).unwrap_or_default(),
+        std::fs::read_to_string(dir.path().join("err")).unwrap_or_default(),
     )
 }
 
-/// Every target argument of every bundled function reaches a program: its
-/// value is in the arguments, the input or the environment of a program
-/// the script starts. An argument that names a target but reaches nothing
-/// would look like a target the policy judges while the function acts on
-/// something else.
+/// Every target argument of every bundled function, each address of a
+/// list and each port argument reaches a program: its value is in the
+/// arguments, the input or the environment of a program the script starts.
+/// What the script itself writes, such as a message on stderr, does not
+/// count. An argument that names a target but reaches nothing would look
+/// like a target the policy judges while the function acts on something
+/// else.
 #[test]
 fn every_target_argument_of_a_bundled_function_reaches_a_program() {
     let mut missed = Vec::new();
@@ -4391,9 +4404,10 @@ fn every_target_argument_of_a_bundled_function_reaches_a_program() {
             );
         for (function, script, arguments, programs) in functions {
             for (n, tried_argument) in arguments.iter().enumerate() {
-                let Some(kind) = tried_argument.target else {
+                let port = tried_argument.port_of.is_some();
+                if tried_argument.target.is_none() && !port {
                     continue;
-                };
+                }
                 let skipped = NOT_TRIED.iter().position(|(p, f, a, _)| {
                     *p == manifest.name && *f == function.as_str() && *a == tried_argument.name
                 });
@@ -4401,27 +4415,36 @@ fn every_target_argument_of_a_bundled_function_reaches_a_program() {
                     used[entry] = true;
                     continue;
                 }
-                let (_, seen) = sentinel(kind, n);
-                // The tried argument and each other required target get
-                // their sentinels; an optional target is left out, as one
-                // may exclude another, such as a container and a host.
+                let seen = match tried_argument.target {
+                    Some(kind) => sentinel(kind, n).1,
+                    None => vec![port_sentinel(n)],
+                };
+                // The tried argument, each other required target and the
+                // host of a tried port get their sentinels; an optional
+                // target is left out, as one may exclude another, such as a
+                // container and a host.
+                let host_of_port = tried_argument.port_of.as_deref();
                 let env: Vec<(String, String)> = arguments
                     .iter()
                     .enumerate()
                     .filter_map(|(m, a)| match a.target {
-                        Some(kind) if m == n || a.required => {
+                        Some(kind)
+                            if m == n || a.required || host_of_port == Some(a.name.as_str()) =>
+                        {
                             Some((a.name.clone(), sentinel(kind, m).0))
                         }
                         Some(_) => None,
+                        None if m == n => Some((a.name.clone(), port_sentinel(n))),
                         None => fitting_value(a).map(|v| (a.name.clone(), v)),
                     })
                     .map(|(name, v)| (format!("TUMULT_{}", name.to_uppercase()), v))
                     .collect();
                 tried += 1;
-                let got = what_programs_got(&manifest.name, function, script, programs, &env);
-                if !got.contains(&seen) {
+                let (got, err) =
+                    what_programs_got(&manifest.name, function, script, programs, &env);
+                for value in seen.iter().filter(|value| !got.contains(value.as_str())) {
                     missed.push(format!(
-                        "{}::{function} {}: no program got {seen}\n{got}",
+                        "{}::{function} {}: no program got {value}\n{got}STDERR {err}",
                         manifest.name, tried_argument.name
                     ));
                 }
