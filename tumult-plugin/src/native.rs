@@ -397,6 +397,21 @@ pub trait NativeExecutor: Send + Sync {
     async fn execute(&self, function: &str, args: &NativeArgs) -> Result<String, NativeError>;
 }
 
+/// The names of the native plugins of Tumult, each that of a
+/// [`NativeExecutor`] the executor registers. No plugin of an admin folder
+/// may take one. A test of the executor keeps the list and the registry the
+/// same.
+pub const NATIVE_PLUGIN_NAMES: [&str; 8] = [
+    "tumult-agentic",
+    "tumult-cloud",
+    "tumult-hold",
+    "tumult-http",
+    "tumult-kubernetes",
+    "tumult-net",
+    "tumult-ssh",
+    "tumult-windows",
+];
+
 /// Dispatch table for [`NativeExecutor`] trait objects.
 ///
 /// Plugins are keyed by [`NativeExecutor::name`]; lookup failures produce

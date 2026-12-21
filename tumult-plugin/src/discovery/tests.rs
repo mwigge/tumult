@@ -190,25 +190,50 @@ fn an_admin_folder_with_a_link_in_its_tree_is_refused() {
 }
 
 #[test]
-fn a_bundled_name_wins_over_an_admin_folder_and_says_so() {
+fn an_admin_plugin_with_the_name_of_a_bundled_plugin_is_refused_and_others_run() {
     let dir = TempDir::new().unwrap();
-    let folder = dir.path().join("own-containers");
-    write_plugin(&folder, "tumult-containers");
-    let digest = crate::tree::folder_digest(&folder).unwrap();
+    let native = crate::native::NATIVE_PLUGIN_NAMES;
+    let script: Vec<String> = bundled()
+        .plugins
+        .iter()
+        .map(|plugin| plugin.manifest.name.clone())
+        .collect();
+    let names: Vec<String> = native
+        .iter()
+        .map(ToString::to_string)
+        .chain(script)
+        .collect();
+    let own = dir.path().join("acme-queue");
+    write_plugin(&own, "acme-queue");
+    let mut admin = vec![(own.clone(), crate::tree::folder_digest(&own).unwrap())];
+    for name in &names {
+        let folder = dir.path().join(format!("own-{name}"));
+        write_plugin(&folder, name);
+        admin.push((folder.clone(), crate::tree::folder_digest(&folder).unwrap()));
+    }
     let _shown = host_paths(true);
 
-    let report = with_admin(&[(folder.clone(), digest)]);
+    let report = with_admin(&admin);
 
-    let used = report.find("tumult-containers").unwrap();
-    assert_eq!(used.origin, PluginOrigin::Bundled);
     assert_eq!(
-        report.warnings,
-        [format!(
-            "plugin 'tumult-containers' of the admin folder {} is not used: the bundled plugin \
-             of that name runs",
-            folder.display()
-        )]
+        report.find("acme-queue").map(|found| &found.origin),
+        Some(&PluginOrigin::Admin { folder: own })
     );
+    assert_eq!(report.refused.len(), names.len(), "{:?}", report.refused);
+    for (name, (folder, digest)) in names.iter().zip(&admin[1..]) {
+        let refused = admin_plugin(folder, digest).unwrap_err();
+        assert_eq!(refused.name.as_deref(), Some(name.as_str()));
+        assert_eq!(
+            refused.reason,
+            format!(
+                "the plugin '{name}' of an admin folder takes the name of a plugin of Tumult, so \
+                 it is refused. Give it a name of its own in its plugin.toon"
+            )
+        );
+        if let Some(found) = report.find(name) {
+            assert_eq!(found.origin, PluginOrigin::Bundled, "{name}");
+        }
+    }
 }
 
 #[test]

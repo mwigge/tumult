@@ -258,6 +258,14 @@ fn read_admin_plugin(folder: &Path, listed: &str) -> Result<DiscoveredPlugin, Re
     let tree = PluginTree::read(&real).map_err(|error| unknown(error.to_string()))?;
     let manifest = manifest_of(&tree)
         .map_err(|reason| unknown(format!("the plugin folder {}: {reason}", folder.display())))?;
+    if takes_a_name_of_tumult(&manifest.name) {
+        let reason = format!(
+            "the plugin '{}' of an admin folder takes the name of a plugin of Tumult, so it is \
+             refused. Give it a name of its own in its plugin.toon",
+            manifest.name
+        );
+        return Err((Some(manifest.name.clone()), reason.clone(), reason));
+    }
     if let Some(reason) = bundled_only_form(&manifest) {
         return Err((Some(manifest.name.clone()), reason.clone(), reason));
     }
@@ -284,6 +292,14 @@ fn read_admin_plugin(folder: &Path, listed: &str) -> Result<DiscoveredPlugin, Re
         digest,
         tree: Arc::new(tree),
     })
+}
+
+/// Whether `name` is the name of a plugin of Tumult: a native one or a
+/// bundled script plugin. A step of that name runs the plugin of Tumult,
+/// and an entry for a function of it would name a function it does not
+/// have.
+fn takes_a_name_of_tumult(name: &str) -> bool {
+    crate::native::NATIVE_PLUGIN_NAMES.contains(&name) || bundled().find(name).is_some()
 }
 
 /// Why an admin plugin may not run: a function of `manifest` uses a form
