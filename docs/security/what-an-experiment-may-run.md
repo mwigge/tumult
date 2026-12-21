@@ -1,0 +1,186 @@
+---
+title: What an experiment may run
+parent: Security
+nav_order: 1
+summary: "An experiment runs only the tools Tumult provides; an admin adds anything else in one policy file"
+---
+
+# What an experiment may run
+
+An experiment runs only the tools Tumult provides: its native actions and
+its bundled script plugins. Anything else, such as a free `process` step,
+runs only when an admin lists it in the [tool policy file](tool-policy-file.md).
+No switch turns this off.
+
+![What decides a step: two seats, one judge](../images/3.0/diagrams/flow-tool-policy.svg)
+
+## Two seats
+
+The same experiment can run on two seats. The rules are stricter on a
+service, because the caller does not own the host.
+
+| | Person at the terminal | A service |
+|---|---|---|
+| Programs | `tumult run`, `tumult validate`, `tumult gameday run`, `tumult autopilot` | `tumultd`, `tumult mcp serve`, `tumult-mcp` (stdio and HTTP) |
+| Who owns the host | You | The operator |
+| Policy file | `/etc/tumult/tools.toon`, else `~/.tumult/tools.toon` | `/etc/tumult/tools.toon`, else the file of the operator |
+| Reads values of the host | Your environment and files | Only what `env_names` and `secret_sources` list |
+
+## What decides each kind of step
+
+| Kind of step | Example | Person at the terminal | A service |
+|---|---|---|---|
+| Native action | `tumult-hold` `hold` | Runs | Runs |
+| HTTP request | `tumult-http` `check` | Any host but a link-local or metadata address. A step that carries a secret needs its host in `http_hosts` | Its host in `http_hosts`. No loopback or site-local address unless the host is an exact entry |
+| Bundled script plugin | `tumult-containers` `pause-container` | Runs | Runs. Each argument that names a target matches `targets` |
+| Your own script plugin | `acme-queue` `drain` | An `allow_plugins` entry with its digest | The same |
+| `process` step | `path: sh` | An exact `allow_steps` entry | The same |
+| SSH command | `tumult-ssh` `execute` | An exact `allow_remote` entry | The same |
+| A bundled tool over SSH | `tumult-ssh` `run_tool` | Runs with the agent key and known hosts | An `allow_remote` entry for its host, user and port |
+| Kubernetes | `tumult-kubernetes` `delete_pod` | Runs | Its namespace in `targets` as `namespace:<name>`. A step of a node, or of no namespace, does not run |
+| Cloud | `tumult-cloud` `aws_ec2_stop_instance` | Runs with your account | A `cloud` entry such as `aws/ec2_stop_instance` |
+| An image the operator sets | `TUMULT_PUMBA_IMAGE` | Its name in `images` | The same |
+| Load | `load:` with `tool: k6` | k6 or oha. A k6 script in the working folder or the folder for files | A bundled k6 script, or one in a `load_scripts` folder. An `oha` URL in `http_hosts` |
+| Any other load tool | `tool: jmeter` | Refused | Refused |
+
+On both seats a step may not set `PATH`, a variable of the loader or of a
+shell, or a variable that changes how a tool behaves (such as `HOME`,
+`KUBECONFIG` or a proxy). The admin passes such a variable to every step
+with `step_env`.
+
+## The check runs twice
+
+1. Before the first step, Tumult fills in the values and judges the whole
+   plan: the method, the rollbacks, the steady-state probes, the guards,
+   the controls and the load. It names every refused step at once. A run
+   whose rollback is refused does not start.
+2. When each step starts, Tumult judges it again. A script plugin runs from
+   a private copy of the files that were checked.
+
+`tumult validate` and `tumult run --dry-run` print the verdict without
+running a step.
+
+## A refused step, from start to fix
+
+This old step checks a URL with `curl` in a shell:
+
+```toon
+title: The shop answers
+method[1]:
+  - name: shop-health
+    activity_type: probe
+    provider:
+      type: process
+      path: sh
+      arguments[2]: "-c", "curl -sf -m 5 http://shop.internal:8080/health"
+```
+
+`tumult validate` names the step, the rule and the command that allows it.
+Nothing runs:
+
+```console
+$ tumult validate check-shop.toon
+error: 1 step is refused by the tool policy:
+  activity 'shop-health': a process step runs only under an exact allow_steps entry of the tool policy
+An admin allows one exact process step with: tumult tools allow-step <experiment file> <activity name>
+```
+
+There are two fixes. The first is better.
+
+**Use a tool Tumult provides.** The same check as a native step:
+
+```toon
+title: The shop answers
+method[1]:
+  - name: shop-health
+    activity_type: probe
+    provider:
+      type: native
+      plugin: tumult-http
+      function: check
+      arguments:
+        url: "http://shop.internal:8080/health"
+        body_contains: ok
+        timeout_s: 5
+```
+
+```console
+$ tumult validate check-shop.toon
+...
+Tool policy: every step is a tool Tumult provides
+
+Validation passed.
+```
+
+A check of `tumult-http` passes on a 2xx answer. `curl -f` also passed a
+3xx one.
+
+**Or let the admin allow this exact step.** Only when no tool does the job:
+
+```console
+$ tumult tools allow-step check-shop.toon shop-health --reason "shop health check until it moves to tumult-http"
+The tool policy ~/.tumult/tools.toon now allows activity 'shop-health' of check-shop.toon.
+```
+
+The entry holds the whole command, so any change to the step needs a new
+entry:
+
+```toon
+allow_steps[1]:
+  - program: sh
+    arguments[2]: "-c","curl -sf -m 5 http://shop.internal:8080/health"
+    added_by: "ops-admin"
+    reason: "shop health check until it moves to tumult-http"
+```
+
+```console
+$ tumult run --dry-run check-shop.toon
+...
+Tool policy: 1 step runs under an entry of the admin:
+  activity 'shop-health' runs under an allow_steps entry of the tool policy, added by ops-admin
+```
+
+A run that uses such an entry warns in its log, and its journal names the
+step and the entry.
+
+<!-- Screenshot to come: docs/images/3.1.2/screenshots/run-refused-tool-policy.png, the run page of Krönika for a run the daemon refused before its first step, with the error that names the refused step and its rule. -->
+
+## What the journal records
+
+| Field of `tool_policy` | What it holds | Example |
+|---|---|---|
+| `digest` | The SHA-256 of the policy file | `9b2f...` |
+| `admin_steps` | Each step that ran under an entry of the admin | `activity 'check-health' runs under an allow_steps entry of the tool policy` |
+| `plugins` | Each script plugin: name, origin and digest of its files | `tumult-containers`, `bundled` |
+| `host_variables` | The variables of the host the run read | `CHAOS_DB_HOST` |
+| `secret_files` | The secret files the run read, as written | `/run/secrets/db/password` |
+| `step_env` | The `step_env` variables the steps got | `DOCKER_HOST` |
+
+It holds names only, never a value.
+
+## Limits
+
+These are true, and the policy does not change them:
+
+- A tool Tumult provides can still do harm with a bad argument, such as a
+  stop of the wrong container. Approvals and [execution bindings](../guides/execution-bindings.md)
+  guard what a run may touch.
+- Access to Docker is root on that host. A tool that starts a container can
+  reach what root can.
+- A person with a shell on the host does not need Tumult to run a command.
+- The private copy of a plugin is not a sandbox. A script can read any file
+  its user can read.
+- A step finds its programs only on the fixed system path, or on the
+  folders of `step_path`.
+- `HOME` of a step is a folder of its run. A tool that reads its settings
+  from the home folder, such as `docker`, `psql` or `kubectl`, needs its
+  variable under `step_env`, such as `DOCKER_CONFIG`, `PGPASSFILE` or
+  `KUBECONFIG`.
+- A daemon or MCP server that ran before 3.1.2 must list its entries after
+  the upgrade: see [Set up a daemon after the upgrade](daemon-after-the-upgrade.md).
+
+## Next
+
+- [The tool policy file](tool-policy-file.md): every list and its command
+- [How to add a tool](add-a-tool.md)
+- [What only the operator names](../plugins/index.md#what-only-the-operator-names)
