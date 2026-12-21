@@ -296,8 +296,10 @@ pub fn client_name(said: Option<&str>) -> String {
     kept.to_string()
 }
 
-/// Whether `c` is in Unicode category Cf (format).
-fn is_format_char(c: char) -> bool {
+/// Whether `c` is in Unicode category Cf (format), such as a bidi
+/// override or a zero-width space.
+#[must_use]
+pub fn is_format_char(c: char) -> bool {
     matches!(
         u32::from(c),
         0x00AD

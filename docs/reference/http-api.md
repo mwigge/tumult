@@ -238,9 +238,9 @@ new events are sent.
 | `POST /api/users/{id}/disable` | admin | Turn a user off or on. You cannot turn off yourself. |
 | `POST /api/users/{id}/scopes` | admin | Replace the environment scopes of a user. |
 | `GET /api/tokens` | admin | The tokens, without their secret, each with its `kind`: `api` or `mcp`. |
-| `POST /api/tokens` | viewer | Make a token. The answer holds its secret once. An admin makes any token for any user. Any other user makes only a token for MCP of their own. A name has 1 to 128 characters (else 400). A user holds at most 20 live tokens for MCP (else 409). |
+| `POST /api/tokens` | viewer | Make a token. The answer holds its secret once. An admin makes any token for any user. Any other user makes only a token for MCP of their own. A name has 1 to 128 characters, with no control or format character (else 400). A user holds at most 20 live tokens for MCP (else 409). |
 | `GET /api/tokens/mine` | viewer | Your own tokens, without their secret. A session or a token for the API only. |
-| `POST /api/tokens/{id}/revoke` | viewer | Revoke a token. An admin revokes any token. Any other user revokes only a token for MCP of their own. Any other id is the same 404 as an unknown one. |
+| `POST /api/tokens/{id}/revoke` | viewer | Revoke a token. An admin revokes any token. Any other user revokes only a token for MCP of their own; one revoked before answers 200 again, as it is theirs. Any other id is the same 404 as an unknown one. |
 | `GET /api/mcp/principal` | viewer | Who a token for MCP names: `user_id`, `username`, `role` and `environments`. Only a token for MCP opens it. The MCP server asks it for each caller. See [Tokens for agents](../guides/mcp-guide.md#tokens-for-agents). |
 
 ### Runs, approvals and schedules
@@ -485,7 +485,7 @@ A field with `?` is optional.
 | `POST /api/users/{id}/password` | `{"password"}`, 12 characters or more |
 | `POST /api/users/{id}/disable` | `{"disabled": true}`, or `false` to turn the user on again |
 | `POST /api/users/{id}/scopes` | `{"environments": ["staging"]}`. An empty list means every environment. |
-| `POST /api/tokens` | `{"name", "user_id"?, "expires_at_ns"?, "kind"?}`. By default the token is yours, does not expire, and is for the API. `"kind": "mcp"` makes a token for MCP: it names its user to the MCP server and opens no other route than `GET /api/mcp/principal` and `POST /api/runs`. A token for MCP expires in 30 days by default, and at most 90 days ahead. The name has 1 to 128 characters and no control character. |
+| `POST /api/tokens` | `{"name", "user_id"?, "expires_at_ns"?, "kind"?}`. By default the token is yours, does not expire, and is for the API. `"kind": "mcp"` makes a token for MCP: it names its user to the MCP server and opens no other route than `GET /api/mcp/principal` and `POST /api/runs`. A token for MCP expires in 30 days by default, and at most 90 days ahead. The name has 1 to 128 characters and no control or format character. |
 
 Scopes are `env_scopes` or `environments`.
 

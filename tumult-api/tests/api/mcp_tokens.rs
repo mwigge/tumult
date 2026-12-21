@@ -282,7 +282,7 @@ async fn a_token_for_mcp_expires_within_ninety_days() {
 }
 
 #[tokio::test]
-async fn a_token_name_has_one_to_128_characters_and_no_control_character() {
+async fn a_token_name_has_one_to_128_characters_and_no_control_or_format_character() {
     let srv = spawn_server().await;
     let olga = add_scoped_token(&srv, "olga", "operator", &[]).await;
 
@@ -291,6 +291,8 @@ async fn a_token_name_has_one_to_128_characters_and_no_control_character() {
         "n".repeat(129),
         "line\nbreak".to_string(),
         "   ".to_string(),
+        "\u{200B}".to_string(),
+        "agent\u{202E}name".to_string(),
     ] {
         let (status, said) = post_auth(
             &srv.base,
@@ -317,7 +319,7 @@ async fn a_token_name_has_one_to_128_characters_and_no_control_character() {
     )
     .await;
 
-    assert_eq!(statuses, [400, 400, 400]);
+    assert_eq!(statuses, [400; 5]);
     assert_eq!(status, 400);
     assert!(said["error"].as_str().unwrap().contains("128"), "{said}");
     assert_eq!(longest, 201);
@@ -441,7 +443,8 @@ async fn a_user_revokes_their_own_token_for_mcp_and_no_other() {
         revoke(api_id).await,
         revoke("no-such-token".to_string()).await,
     ];
-    let own = revoke(own_id).await;
+    let own = revoke(own_id.clone()).await;
+    let again = revoke(own_id).await;
     let (named, _) = get_auth(&srv.base, "/api/mcp/principal", &own_mcp).await;
     let (still, _) = get_auth(
         &srv.base,
@@ -460,6 +463,7 @@ async fn a_user_revokes_their_own_token_for_mcp_and_no_other() {
     );
     assert_eq!(others[2].0, 404);
     assert_eq!(own.0, 200, "{}", own.1);
+    assert_eq!(again.0, 200, "an own token revoked before: {}", again.1);
     assert_eq!((named, still), (401, 200));
 }
 

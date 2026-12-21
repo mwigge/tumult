@@ -99,9 +99,10 @@ pub async fn create_token(
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
     let name = req.name.trim().to_string();
     let length = name.chars().count();
-    if length == 0 || length > NAME_AT_MOST || name.chars().any(char::is_control) {
+    let hidden = |c: char| c.is_control() || tumult_auth::is_format_char(c);
+    if length == 0 || length > NAME_AT_MOST || name.chars().any(hidden) {
         return Err(bad_request(format!(
-            "a token name has 1 to {NAME_AT_MOST} characters and no control character"
+            "a token name has 1 to {NAME_AT_MOST} characters and no control or format character"
         )));
     }
     let kind = token_kind(req.kind.as_deref())?;
