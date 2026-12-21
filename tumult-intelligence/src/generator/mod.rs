@@ -8,6 +8,7 @@ mod draft;
 mod fit;
 mod generate;
 mod knowledge;
+mod registered;
 mod rules;
 mod target;
 
@@ -18,6 +19,7 @@ pub use fit::{
 };
 pub use generate::{generate, Candidate, Generated, NotOffered, Proves, TierOf};
 pub use knowledge::{FaultRun, Knowledge, SloOn};
+pub use registered::{registered_targets, suggest, target_of_definition, Registered};
 pub use rules::{
     Fired, DEPENDENCY_WITHOUT_FALLBACK, FINDING_WITHOUT_RETEST, NEVER_TESTED, RULES,
     SLO_WITHOUT_EXPERIMENT, TESTED_LONG_AGO,

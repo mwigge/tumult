@@ -42,7 +42,28 @@ pub fn recommend_output(
     let context = build_context(&options.store_path);
     let mut result = heuristic_output(options, &context, advice);
     validate_draft(&mut result);
+    with_candidates(&mut result, &options.store_path);
     Ok(result)
+}
+
+/// Add the candidates of the generator for the registered definitions of
+/// the store. A definition that does not parse, or a lake the generator
+/// can not read, is named in the notes.
+fn with_candidates(output: &mut RecommendationOutput, store_path: &std::path::Path) {
+    match crate::generator::suggest(store_path) {
+        Ok((generated, unreadable)) => {
+            output.candidates = generated.candidates;
+            output.not_offered = generated.not_offered;
+            for definition in unreadable {
+                output.notes.push(format!(
+                    "The generator could not read the definition {definition}"
+                ));
+            }
+        }
+        Err(e) => output
+            .notes
+            .push(format!("The generator gave no candidates: {e}")),
+    }
 }
 
 /// Nanoseconds since the Unix epoch. A clock set before the epoch reads as

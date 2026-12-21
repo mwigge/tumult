@@ -83,6 +83,15 @@ pub struct RecommendationOutput {
     #[serde(default)]
     pub notes: Vec<String>,
     pub heuristic_context: String,
+    /// The experiments the generator suggests for the registered
+    /// definitions of the store, each with why and a checked draft. Left
+    /// out when there are none.
+    #[serde(default, skip_deserializing, skip_serializing_if = "Vec::is_empty")]
+    pub candidates: Vec<crate::generator::Candidate>,
+    /// The faults that fit a target and that the generator does not offer,
+    /// each with the reason. Left out when there are none.
+    #[serde(default, skip_deserializing, skip_serializing_if = "Vec::is_empty")]
+    pub not_offered: Vec<crate::generator::NotOffered>,
 }
 
 #[cfg(test)]

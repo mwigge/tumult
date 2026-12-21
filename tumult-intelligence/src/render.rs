@@ -63,6 +63,8 @@ pub(crate) fn render_text(output: &RecommendationOutput) -> String {
         writeln!(text, "{draft}").ok();
     }
 
+    render_candidates(&mut text, output);
+
     if !output.notes.is_empty() {
         writeln!(text).ok();
         writeln!(text, "Notes:").ok();
@@ -72,6 +74,31 @@ pub(crate) fn render_text(output: &RecommendationOutput) -> String {
     }
 
     text
+}
+
+/// The candidates of the generator: each fault and target, why, what it
+/// proves and its tier. The drafts are in the JSON output.
+fn render_candidates(text: &mut String, output: &RecommendationOutput) {
+    if output.candidates.is_empty() {
+        return;
+    }
+    writeln!(text).ok();
+    writeln!(text, "=== Suggested experiments ===").ok();
+    for (rank, candidate) in (1..).zip(&output.candidates) {
+        writeln!(
+            text,
+            "{rank}. {} on {}",
+            candidate.function, candidate.target
+        )
+        .ok();
+        for fired in &candidate.why {
+            writeln!(text, "   Why ({}): {}", fired.rule, fired.says).ok();
+        }
+        writeln!(text, "   Proves: {}", candidate.proves.hypothesis).ok();
+        writeln!(text, "   Blast radius: {}", candidate.blast_radius).ok();
+        writeln!(text, "   Tier: {}", candidate.tier.says).ok();
+    }
+    writeln!(text, "The draft of each is in the JSON output.").ok();
 }
 
 /// Where the text output shows the draft of an item: the first draft is

@@ -604,6 +604,8 @@ fn sample_output(draft_toon: Option<String>) -> RecommendationOutput {
         draft_validation_error: None,
         notes: vec!["Keep scope narrow".to_string()],
         heuristic_context: "coverage summary".to_string(),
+        candidates: Vec::new(),
+        not_offered: Vec::new(),
     }
 }
 

@@ -331,6 +331,8 @@ mod tests {
             draft_validation_error: None,
             notes: vec![],
             heuristic_context: "Coverage: 3/64 actions tested (5%)".to_string(),
+            candidates: Vec::new(),
+            not_offered: Vec::new(),
         }
     }
 
