@@ -114,12 +114,14 @@ fn wait_with_timeout(
     })
 }
 
-/// The OTLP endpoint of the process, as k6 gets it: the scheme, host, port
-/// and path of an `http` or `https` URL, which a step could read from the
-/// environment of k6. A user, a password, a query or a fragment is taken
-/// out; an endpoint that is not such a URL is not given. Either is said
-/// once, in the log of the service only.
-fn endpoint_for_k6(endpoint: &str) -> Option<String> {
+/// The settings of the output `opentelemetry` of k6 for the OTLP endpoint
+/// of the process. k6 sends its metrics over gRPC, as Tumult sends its own,
+/// to the host and port of an `http` or `https` URL: the port of the scheme
+/// when the URL names none. Over `http` it sends with no TLS. A user, a
+/// password, a path, a query or a fragment is left out, so a step can not
+/// read them from the environment of k6. An endpoint that is not such a
+/// URL gives none. Either is said once, in the log of the service only.
+fn otel_for_k6(endpoint: &str) -> Option<Vec<(&'static str, String)>> {
     static SAID: std::sync::Once = std::sync::Once::new();
     let say = |what: &'static str| {
         SAID.call_once(|| {
@@ -130,27 +132,37 @@ fn endpoint_for_k6(endpoint: &str) -> Option<String> {
             );
         });
     };
-    let Ok(mut url) = url::Url::parse(endpoint) else {
+    let Ok(url) = url::Url::parse(endpoint) else {
         say("is not a URL; k6 gets none");
         return None;
     };
-    if !matches!(url.scheme(), "http" | "https") {
-        say("is not an http or https URL; k6 gets none");
+    let insecure = match url.scheme() {
+        "http" => true,
+        "https" => false,
+        _ => {
+            say("is not an http or https URL; k6 gets none");
+            return None;
+        }
+    };
+    let (Some(host), Some(port)) = (url.host_str(), url.port_or_known_default()) else {
+        say("names no host; k6 gets none");
         return None;
-    }
+    };
     let bare = url.username().is_empty()
         && url.password().is_none()
         && url.query().is_none()
         && url.fragment().is_none();
-    if bare {
-        return Some(endpoint.to_string());
+    if !bare {
+        say("holds more than a scheme, host, port and path; k6 gets only the host and port");
     }
-    say("holds more than a scheme, host, port and path; k6 gets only those");
-    url.set_username("").ok()?;
-    url.set_password(None).ok()?;
-    url.set_query(None);
-    url.set_fragment(None);
-    Some(url.to_string())
+    let mut settings = vec![
+        ("K6_OTEL_EXPORTER_PROTOCOL", "grpc".to_string()),
+        ("K6_OTEL_GRPC_EXPORTER_ENDPOINT", format!("{host}:{port}")),
+    ];
+    if insecure {
+        settings.push(("K6_OTEL_GRPC_EXPORTER_INSECURE", "true".to_string()));
+    }
+    Some(settings)
 }
 
 impl LoadExecutor for K6LoadExecutor {
@@ -165,12 +177,21 @@ impl LoadExecutor for K6LoadExecutor {
             .tempfile()
             .map_err(|e| format!("failed to create k6 summary file: {e}"))?;
 
+        let otel = std::env::var("OTEL_EXPORTER_OTLP_ENDPOINT")
+            .ok()
+            .and_then(|endpoint| otel_for_k6(&endpoint));
+
         let folder = self.environment.make()?;
         let mut cmd = std::process::Command::new(&k6_binary);
         driver_environment::apply(&mut cmd, &folder);
         cmd.arg("run");
         for arg in k6_shape_args(config) {
             cmd.arg(arg);
+        }
+        // k6 sends its metrics only with this output; the settings below
+        // tell it where.
+        if otel.is_some() {
+            cmd.arg("--out").arg("opentelemetry");
         }
         cmd.arg("--summary-trend-stats")
             .arg(K6_TREND_STATS)
@@ -186,12 +207,8 @@ impl LoadExecutor for K6LoadExecutor {
         cmd.env("K6_AUTO_EXTENSION_RESOLUTION", "false")
             .env("K6_BINARY_PROVISIONING", "false");
 
-        // Propagate OTel endpoint to k6 if available
-        if let Some(endpoint) = std::env::var("OTEL_EXPORTER_OTLP_ENDPOINT")
-            .ok()
-            .and_then(|endpoint| endpoint_for_k6(&endpoint))
-        {
-            cmd.env("K6_OTEL_EXPORTER_OTLP_ENDPOINT", endpoint);
+        for (name, value) in otel.unwrap_or_default() {
+            cmd.env(name, value);
         }
 
         let child =
@@ -545,33 +562,47 @@ pub fn parse_k6_rate(output: &str, counter_name: &str) -> Option<f64> {
 
 #[cfg(test)]
 mod tests {
+    /// The settings of the endpoint, or `None`, as `name=value` lines.
+    fn settings(endpoint: &str) -> Option<Vec<String>> {
+        super::otel_for_k6(endpoint).map(|settings| {
+            settings
+                .into_iter()
+                .map(|(name, value)| format!("{name}={value}"))
+                .collect()
+        })
+    }
+
     #[test]
-    fn the_endpoint_k6_gets_holds_no_user_or_password() {
+    fn k6_gets_the_host_and_port_of_the_endpoint_and_no_user_or_password() {
+        let grpc = "K6_OTEL_EXPORTER_PROTOCOL=grpc";
+        let insecure = "K6_OTEL_GRPC_EXPORTER_INSECURE=true";
         assert_eq!(
-            super::endpoint_for_k6("https://user:pw@otel.example:4318/v1").as_deref(),
-            Some("https://otel.example:4318/v1")
+            settings("https://user:pw@otel.example:4318/v1"),
+            Some(vec![grpc.into(), "K6_OTEL_GRPC_EXPORTER_ENDPOINT=otel.example:4318".into()])
         );
         assert_eq!(
-            super::endpoint_for_k6("http://collector:4318").as_deref(),
-            Some("http://collector:4318")
-        );
-        assert_eq!(super::endpoint_for_k6("user:pw@collector:4318"), None);
-        assert_eq!(
-            super::endpoint_for_k6("http://user@collector:4318/").as_deref(),
-            Some("http://collector:4318/")
-        );
-        assert_eq!(
-            super::endpoint_for_k6("http://:pw@collector:4318/").as_deref(),
-            Some("http://collector:4318/")
+            settings("http://collector:4317"),
+            Some(vec![
+                grpc.into(),
+                "K6_OTEL_GRPC_EXPORTER_ENDPOINT=collector:4317".into(),
+                insecure.into()
+            ])
         );
         assert_eq!(
-            super::endpoint_for_k6("https://collector:4318/v1?api-key=k6-3c#part").as_deref(),
-            Some("https://collector:4318/v1")
+            settings("http://:pw@collector/"),
+            Some(vec![
+                grpc.into(),
+                "K6_OTEL_GRPC_EXPORTER_ENDPOINT=collector:80".into(),
+                insecure.into()
+            ])
         );
         assert_eq!(
-            super::endpoint_for_k6("https://collector:4318/v1?").as_deref(),
-            Some("https://collector:4318/v1")
+            settings("https://[::1]/v1?api-key=k6-3c#part"),
+            Some(vec![grpc.into(), "K6_OTEL_GRPC_EXPORTER_ENDPOINT=[::1]:443".into()])
         );
+        assert_eq!(settings("user:pw@collector:4317"), None);
+        assert_eq!(settings("grpc://collector:4317"), None);
+        assert_eq!(settings("collector:4317"), None);
     }
 
     use super::*;

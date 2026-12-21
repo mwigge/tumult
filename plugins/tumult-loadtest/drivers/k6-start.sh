@@ -7,7 +7,9 @@
 #   TUMULT_K6_DURATION  - Test duration (default: 30s)
 #   TUMULT_K6_OUT       - Output format (default: json=k6-results.json in the
 #                         folder of the run)
-#   TUMULT_OTEL_ENDPOINT - If set, k6 exports OTLP metrics for trace correlation
+#   TUMULT_OTEL_ENDPOINT - If set, k6 sends its metrics there over OTLP gRPC,
+#                          as Tumult sends its own (such as
+#                          http://collector:4317; a path is not used)
 # Tumult gives the files that an argument names as paths in its folder for
 # files (TUMULT_FILES_DIR). The k6 it starts is the k6 of its PATH, in a
 # session of its own that ends with the run, and the PID file is k6.pid in
@@ -51,10 +53,33 @@ fi
 # which would word-split and allow argument injection).
 set -- run --vus "${VUS}" --duration "${DURATION}" --out "${OUT}"
 
-# Add OTLP export if endpoint is configured
+# The output opentelemetry of k6 takes the address of a gRPC collector as
+# a host and a port, with no scheme: the port of the scheme when the URL
+# names none. Over http it sends with no TLS. A user and a password in the
+# URL are left out.
 if [ -n "${TUMULT_OTEL_ENDPOINT:-}" ]; then
-    set -- "$@" --out experimental-opentelemetry
-    export K6_OTEL_EXPORTER_OTLP_ENDPOINT="${TUMULT_OTEL_ENDPOINT}"
+    SCHEME="${TUMULT_OTEL_ENDPOINT%%://*}"
+    ADDRESS="${TUMULT_OTEL_ENDPOINT#*://}"
+    ADDRESS="${ADDRESS%%/*}"
+    ADDRESS="${ADDRESS##*@}"
+    case "${SCHEME}" in
+        http) PORT=80 ;;
+        https) PORT=443 ;;
+        *)
+            echo "error: TUMULT_OTEL_ENDPOINT must be an http or https URL" >&2
+            exit 1
+            ;;
+    esac
+    case "${ADDRESS}" in
+        *\]:*|[!\[]*:*) ;;
+        *) ADDRESS="${ADDRESS}:${PORT}" ;;
+    esac
+    set -- "$@" --out opentelemetry
+    export K6_OTEL_EXPORTER_PROTOCOL=grpc
+    export K6_OTEL_GRPC_EXPORTER_ENDPOINT="${ADDRESS}"
+    if [ "${SCHEME}" = http ]; then
+        export K6_OTEL_GRPC_EXPORTER_INSECURE=true
+    fi
 fi
 
 # k6 can fetch another k6 binary for the extensions that a script imports.
