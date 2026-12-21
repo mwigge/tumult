@@ -37,7 +37,9 @@ fn aims_apart(candidate: &Candidate, table: &FitTable) -> Vec<String> {
     let probe = aims_of(table, &candidate.probe);
     let mut apart = Vec::new();
     if probe.is_empty() || fault.is_empty() {
-        apart.push(format!("the probe aims at {probe:?}, the fault at {fault:?}"));
+        apart.push(format!(
+            "the probe aims at {probe:?}, the fault at {fault:?}"
+        ));
     }
     for aim in &probe {
         if !fault.contains(aim) {
@@ -247,7 +249,13 @@ fn every_draft_of_a_generated_graph_passes_every_check_and_holds_what_a_run_need
     let table = FitTable::bundled().unwrap();
     let plugins = tumult_plugin::discovery::bundled();
 
-    let generated = generate(&graph(), &table, &Knowledge::default(), &plugins, usize::MAX);
+    let generated = generate(
+        &graph(),
+        &table,
+        &Knowledge::default(),
+        &plugins,
+        usize::MAX,
+    );
 
     assert!(
         generated.candidates.len() > 300,

@@ -171,7 +171,13 @@ fn the_lake_gives_each_rule_its_fault_and_the_most_urgent_comes_first() {
     let knowledge = knowledge(&path);
 
     assert_eq!(knowledge.as_of_ns, Some(NEWEST_NS));
-    let generated = generate(&[cache(), orders_db()], &table(), &knowledge, &plugins(), 10);
+    let generated = generate(
+        &[cache(), orders_db()],
+        &table(),
+        &knowledge,
+        &plugins(),
+        10,
+    );
 
     let s = |v: &str| v.to_string();
     let found = summary(&generated);
@@ -279,8 +285,20 @@ fn the_same_input_gives_the_same_output_byte_for_byte_in_any_order() {
         ..knowledge.slos[0].clone()
     });
 
-    let once = generate(&[cache(), orders_db()], &table(), &knowledge, &plugins(), 10);
-    let again = generate(&[cache(), orders_db()], &table(), &knowledge, &plugins(), 10);
+    let once = generate(
+        &[cache(), orders_db()],
+        &table(),
+        &knowledge,
+        &plugins(),
+        10,
+    );
+    let again = generate(
+        &[cache(), orders_db()],
+        &table(),
+        &knowledge,
+        &plugins(),
+        10,
+    );
     let other_order = generate(
         &[orders_db(), cache(), orders_db()],
         &table(),
@@ -358,11 +376,19 @@ fn value_of<'a>(step: &'a tumult_intelligence::generator::Step, name: &str) -> O
 #[test]
 fn every_database_fault_and_its_check_aim_at_the_server_the_node_records() {
     let mut db = orders_db()
-        .with(Property::Host, "orders-db.shop", "the Star Map detail endpoint")
+        .with(
+            Property::Host,
+            "orders-db.shop",
+            "the Star Map detail endpoint",
+        )
         .with(Property::Database, "orders", "the Star Map detail database");
     db.label = "orders".into();
     let mut bare = Target::new("ext:ledger", "ledger", "ext")
-        .with(Property::Host, "ledger.shop", "the Star Map detail endpoint")
+        .with(
+            Property::Host,
+            "ledger.shop",
+            "the Star Map detail endpoint",
+        )
         .with(Property::Database, "ledger", "the Star Map detail database");
     bare.technology = Some("postgresql".into());
     bare.environment = Some("staging".into());
@@ -389,17 +415,14 @@ fn every_database_fault_and_its_check_aim_at_the_server_the_node_records() {
             assert_eq!(probe_host, Some("ledger.shop"), "{id}");
             continue;
         }
-        match fault_container {
-            Some(container) => {
-                assert_eq!(fault_host, None, "{id}: localhost in the container");
-                assert_eq!(probe_container, Some(container), "{id}");
-                assert_eq!(probe_host, None, "{id}");
-            }
-            None => {
-                assert_eq!(fault_host, Some("orders-db.shop"), "{id}");
-                assert_eq!(probe_host, Some("orders-db.shop"), "{id}");
-                assert_eq!(probe_container, None, "{id}");
-            }
+        if let Some(container) = fault_container {
+            assert_eq!(fault_host, None, "{id}: localhost in the container");
+            assert_eq!(probe_container, Some(container), "{id}");
+            assert_eq!(probe_host, None, "{id}");
+            continue;
         }
+        assert_eq!(fault_host, Some("orders-db.shop"), "{id}");
+        assert_eq!(probe_host, Some("orders-db.shop"), "{id}");
+        assert_eq!(probe_container, None, "{id}");
     }
 }

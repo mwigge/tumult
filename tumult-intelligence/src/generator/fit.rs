@@ -751,7 +751,9 @@ healthy[0]:
 ",
         )
         .unwrap();
-        let entry = table.entry("tumult-kubernetes", "scale_deployment").unwrap();
+        let entry = table
+            .entry("tumult-kubernetes", "scale_deployment")
+            .unwrap();
 
         let got: Vec<_> = entry
             .arguments

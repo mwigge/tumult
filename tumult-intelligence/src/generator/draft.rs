@@ -13,9 +13,7 @@ use tumult_core::types::{
 use tumult_plugin::discovery::DiscoveryReport;
 use tumult_plugin::manifest::{ArgumentType, ReachedFrom};
 
-use super::fit::{
-    ArgumentSource, Ending, FitEntry, FitTable, FunctionKind, Property, TargetClass,
-};
+use super::fit::{ArgumentSource, Ending, FitEntry, FitTable, FunctionKind, Property, TargetClass};
 use super::target::Target;
 
 /// The seconds a fault step may take before the run stops it. Each fault
@@ -142,8 +140,7 @@ fn value_of(
         if in_container && inside && !argument.required {
             return Ok(None);
         }
-        if target.unclean.contains(property.as_str()) && target.properties.contains_key(&property)
-        {
+        if target.unclean.contains(property.as_str()) && target.properties.contains_key(&property) {
             return Err(format!(
                 "{}: the name holds characters a draft does not carry",
                 argument.name
@@ -666,7 +663,12 @@ mod tests {
         cache.technology = Some("redis".into());
         let table = FitTable::bundled().unwrap();
         let block = table.entry("tumult-db-redis", "block-clients").unwrap();
-        let workers = argument("workers", false, None, r#"{"name": "workers", "type": "integer"}"#);
+        let workers = argument(
+            "workers",
+            false,
+            None,
+            r#"{"name": "workers", "type": "integer"}"#,
+        );
         let local = entry(false, TargetClass::Host, vec![workers]);
 
         let refused = aim(block, &cache).unwrap_err();

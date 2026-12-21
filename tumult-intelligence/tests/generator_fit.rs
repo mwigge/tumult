@@ -4,7 +4,9 @@
 
 use std::collections::BTreeSet;
 
-use tumult_intelligence::generator::{Ending, FitEntry, FitTable, FunctionKind, TargetClass};
+use tumult_intelligence::generator::{
+    Ending, FitEntry, FitTable, FunctionKind, Property, TargetClass,
+};
 
 fn table() -> FitTable {
     FitTable::bundled().expect("the fit table of the bundled plugins reads")
@@ -95,7 +97,7 @@ fn every_function_offered_names_its_target_so_none_acts_where_tumult_runs() {
         let aims = entry
             .arguments
             .iter()
-            .any(|a| a.from.is_some_and(|p| p.names_the_target()));
+            .any(|a| a.from.is_some_and(Property::names_the_target));
         assert!(aims, "{} names no target", entry.id());
     }
 }
@@ -105,7 +107,11 @@ fn every_fault_offered_ends_by_itself_or_by_an_undo_its_plugin_has() {
     let table = table();
     let plugins = tumult_plugin::discovery::bundled();
 
-    for entry in table.entries.iter().filter(|e| e.kind == FunctionKind::Action) {
+    for entry in table
+        .entries
+        .iter()
+        .filter(|e| e.kind == FunctionKind::Action)
+    {
         match &entry.ending {
             Some(Ending::Itself { after }) => assert!(!after.is_empty(), "{}", entry.id()),
             Some(Ending::Rollback { undo, set }) => {
@@ -136,9 +142,21 @@ fn a_failover_and_a_change_with_no_way_back_are_never_offered() {
         ("tumult-containers", "limit-memory", "a person"),
         ("tumult-pumba", "kill-container", "a person"),
         ("tumult-pumba", "stop-container", "a person"),
-        ("tumult-kafka", "partition-broker", "the machine that runs Tumult"),
-        ("tumult-stress", "cpu-stress", "the machine that runs Tumult"),
-        ("tumult-network", "add-packet-loss", "the machine that runs Tumult"),
+        (
+            "tumult-kafka",
+            "partition-broker",
+            "the machine that runs Tumult",
+        ),
+        (
+            "tumult-stress",
+            "cpu-stress",
+            "the machine that runs Tumult",
+        ),
+        (
+            "tumult-network",
+            "add-packet-loss",
+            "the machine that runs Tumult",
+        ),
     ];
 
     for (plugin, function, says) in cases {

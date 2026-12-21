@@ -252,11 +252,7 @@ fn candidate(
 
 /// The tier a run of `experiment` in `environment`, from `source`, gets:
 /// `T3` while no admin has bound it, and the tier of its shape once bound.
-fn tier_of(
-    experiment: &tumult_core::types::Experiment,
-    environment: &str,
-    source: &str,
-) -> TierOf {
+fn tier_of(experiment: &tumult_core::types::Experiment, environment: &str, source: &str) -> TierOf {
     let bound = classify(&TierInput {
         env: environment.to_string(),
         catalog_matched: false,

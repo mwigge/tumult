@@ -76,7 +76,9 @@ fn endings(table: &FitTable) -> String {
 
 /// The part of `page` from `start` to `end`, the marks included.
 fn section<'a>(page: &'a str, start: &str, end: &str) -> &'a str {
-    let from = page.find(start).expect("the page marks the start of the table");
+    let from = page
+        .find(start)
+        .expect("the page marks the start of the table");
     let to = page.find(end).expect("the page marks the end of the table") + end.len();
     &page[from..to]
 }

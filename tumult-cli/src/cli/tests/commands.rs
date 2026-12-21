@@ -386,7 +386,13 @@ fn parse_recommend_all_flags() {
 
 #[test]
 fn parse_recommend_limit_takes_1_to_50() {
-    for (value, ok) in [("1", true), ("50", true), ("0", false), ("51", false), ("x", false)] {
+    for (value, ok) in [
+        ("1", true),
+        ("50", true),
+        ("0", false),
+        ("51", false),
+        ("x", false),
+    ] {
         let parsed = Cli::try_parse_from(["tumult", "recommend", "--limit", value]);
         assert_eq!(parsed.is_ok(), ok, "--limit {value}");
         if let Ok(cli) = parsed {
