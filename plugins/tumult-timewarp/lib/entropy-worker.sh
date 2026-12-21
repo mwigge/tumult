@@ -10,6 +10,8 @@
 # Usage: sh entropy-worker.sh RUN_DIR SECONDS drain|dd|openssl [read]
 set -eu
 
+. "$(dirname "$0")/../../lib/session.sh"
+
 RUN_DIR="$1"
 SECONDS_LEFT="$2"
 KIND="$3"
@@ -28,7 +30,7 @@ if [ "${4:-}" = "read" ]; then
 fi
 
 SESSION="${RUN_DIR:?}/sessions/$$"
-: > "${SESSION}"
+claim_session "${RUN_DIR:?}/sessions"
 echo "$$" >> "${RUN_DIR:?}/timewarp/entropy-drain.pids"
 sh "$0" "${RUN_DIR}" "${SECONDS_LEFT}" "${KIND}" read &
 READER=$!

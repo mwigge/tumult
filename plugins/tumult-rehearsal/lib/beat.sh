@@ -32,8 +32,9 @@ rehearsal_beat() {
 # beat ($1 is the worker script) for the area $2, every $3 ms, for $4
 # seconds. A freeze stops only the beat, so the watchdog still ends it
 # (SIGCONT, then SIGKILL) when the area is gone or its life is over, and
-# then ends itself. It names its session in sessions/ of the folder of the
-# run, so Tumult can end it at the end of the run.
+# then ends itself. It claims its session in sessions/ of the folder of the
+# run with claim_session of session.sh, so Tumult can end it at the end of
+# the run.
 rehearsal_watch() {
     WATCH_SCRIPT="$1"
     WATCH_AREA="$2"
@@ -41,7 +42,7 @@ rehearsal_watch() {
     WATCH_LIFE_S="$4"
     WATCH_SESSIONS="${WATCH_AREA%/rehearsal/*}/sessions"
     mkdir -p "${WATCH_SESSIONS:?}"
-    : > "${WATCH_SESSIONS:?}/$$"
+    claim_session "${WATCH_SESSIONS:?}"
     sh "${WATCH_SCRIPT}" "${WATCH_AREA}" "${WATCH_EVERY_MS}" "${WATCH_LIFE_S}" beat \
         >/dev/null 2>&1 </dev/null &
     WATCH_BEAT=$!

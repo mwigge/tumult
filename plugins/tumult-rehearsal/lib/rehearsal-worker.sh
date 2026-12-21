@@ -7,6 +7,7 @@
 # Usage: sh rehearsal-worker.sh AREA_DIR BEAT_MS LIFE_S [beat]
 set -eu
 
+. "$(dirname "$0")/../../lib/session.sh"
 . "$(dirname "$0")/beat.sh"
 
 if [ "${4:-}" = "beat" ]; then

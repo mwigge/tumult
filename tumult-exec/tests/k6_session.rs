@@ -86,3 +86,117 @@ fn the_k6_of_k6_start_ends_with_the_run() {
     assert!(ran, "the k6 did not run after its step");
     assert!(!left, "the end of the run left the k6");
 }
+
+/// An executor on a service whose policy lists the load folder `listed` of
+/// `bench` and every marked function.
+fn listing_a_load_folder(bench: &Bench, listed: &str) -> tumult_exec::ProviderExecutor {
+    let file = tumult_core::tool_policy::PolicyFile {
+        load_scripts: vec![bench.path(listed)],
+        service_functions: bench::marked_functions(),
+        ..bench::local_targets()
+    };
+    let path = bench.write("admin/tools.toon", &bench::with_calls(file));
+    let reader = tumult_core::tool_policy::Reader::Service {
+        operator: Some(path),
+    };
+    let policy = tumult_core::tool_policy::ToolPolicy::load(&reader).expect("the policy");
+    tumult_exec::ProviderExecutor::new(
+        std::sync::Arc::new(policy),
+        std::collections::HashMap::new(),
+    )
+}
+
+/// The session of the process `pid`.
+fn session_of(pid: i32) -> i32 {
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).expect("the process");
+    let rest = stat.rsplit_once(')').expect("a stat line").1.to_string();
+    rest.split_whitespace()
+        .nth(3)
+        .and_then(|session| session.parse().ok())
+        .expect("a session")
+}
+
+/// The folder of the run of the one plugin copy of the bench.
+fn run_folder(bench: &Bench) -> std::path::PathBuf {
+    std::fs::read_dir(bench.path(""))
+        .expect("the bench")
+        .flatten()
+        .map(|entry| entry.path())
+        .find(|path| {
+            path.file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| name.starts_with("tumult-run-plugins-"))
+        })
+        .map(|copies| copies.join("0/run"))
+        .expect("the copies of the run")
+}
+
+#[test]
+fn a_k6_of_a_load_folder_ends_with_the_run_when_its_leader_was_killed_alone() {
+    let mode = |mode: u32| std::os::unix::fs::PermissionsExt::from_mode(mode);
+    let bench = Bench::new();
+    let seen = waiting_k6(&bench);
+    let script = bench.write("listed/load.js", "");
+    std::fs::set_permissions(&script, mode(0o444)).expect("mode");
+    std::fs::set_permissions(bench.path("listed"), mode(0o555)).expect("mode");
+    let executor = listing_a_load_folder(&bench, "listed");
+
+    let start = bench::script_with(
+        &executor,
+        "tumult-loadtest",
+        "k6-start",
+        &[("k6_script", &script.display().to_string())],
+    );
+    std::fs::set_permissions(bench.path("listed"), mode(0o755)).expect("mode");
+    assert!(start.success, "{start:?}");
+    let begun = Instant::now();
+    while !seen.exists() && begun.elapsed() < Duration::from_secs(2) {
+        // sleep: the k6 starts in the background.
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let pid: i32 = std::fs::read_to_string(&seen)
+        .expect("the k6 started")
+        .trim()
+        .parse()
+        .expect("a pid");
+    let leader = session_of(pid);
+    // A process of another session, and a claim of its pid with another
+    // start time, as a pid the system gave again.
+    let mut other = std::process::Command::new("setsid")
+        .args(["sleep", "600"])
+        .spawn()
+        .expect("a process of another session");
+    let other_pid = other.id();
+    std::fs::write(run_folder(&bench).join(format!("sessions/{other_pid}")), "1\n")
+        .expect("a claim of a pid given again");
+    // Safety: the leader of the session of the k6 this test started.
+    unsafe {
+        libc::kill(leader, libc::SIGKILL);
+    }
+    let killed = Instant::now();
+    while lives(leader) && killed.elapsed() < Duration::from_secs(2) {
+        // sleep: a killed process is reaped a moment later.
+        std::thread::sleep(Duration::from_millis(20));
+    }
+
+    drop(executor);
+    let dropped = Instant::now();
+    while lives(pid) && dropped.elapsed() < Duration::from_secs(2) {
+        // sleep: an ended process is reaped by its parent a moment later.
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let left = lives(pid);
+    let other_ran = other.try_wait().expect("ask").is_none();
+    let _ = other.kill();
+    let _ = other.wait();
+    if left {
+        // Safety: the stand-in this test started, left by a failed check.
+        unsafe {
+            libc::kill(pid, libc::SIGKILL);
+        }
+    }
+
+    assert_ne!(leader, pid, "the k6 leads its session");
+    assert!(!left, "the end of the run left the k6 of a load folder");
+    assert!(other_ran, "the end of the run ended a process of another session");
+}

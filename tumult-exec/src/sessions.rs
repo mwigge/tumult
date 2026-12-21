@@ -1,22 +1,36 @@
 //! The sessions a bundled script of a run left behind, ended with the run.
 //!
 //! A bundled script that starts a process to outlive its step, such as the
-//! stand-in worker of `tumult-rehearsal`, starts it as the leader of a
-//! session of its own and names that session with an empty file in
+//! stand-in worker of `tumult-rehearsal` or the k6 of `tumult-loadtest`,
+//! starts it in a session of its own and names that session with a file in
 //! `sessions/` of the folder of the run: the file name is the pid of the
-//! leader. When the run ends, Tumult ends every such session that is still
-//! there with SIGKILL to the whole group, which ends a stopped process too.
+//! leader, and the file holds the start time of the leader
+//! (`claim_session` of `plugins/lib/session.sh`). When the run ends,
+//! Tumult ends every such session that is still there with SIGKILL to each
+//! process group of the session, which ends a stopped process too.
 //!
-//! A file name is only a claim. Before it signals, Tumult checks that the
-//! process leads its own session and that its command line names the
-//! private copy of the plugins of this very run, so a stale or forged file
-//! can not make it signal another process. When the leader is gone and
-//! left processes in its session, such as a beat whose watchdog was
-//! killed, Tumult ends the groups of that session once one of its
-//! processes names the private copy in its command line. Linux gives no
-//! new process the id of a session that still has a process.
+//! A file is only a claim. Tumult signals a session only while the pid of
+//! the claim is the leader that started at the time the claim holds, or is
+//! gone. It finds the processes of the session by the session id that
+//! /proc shows for each of them at the time of the signal, and takes only
+//! those that started no earlier than the leader, so a pid the system gave
+//! again is not signalled. Linux gives no new process the id of a session
+//! that still has a process, so the processes a gone leader left are its
+//! own, whatever their command line: a k6 that runs a script of a load
+//! folder ends with the run too.
+//!
+//! A claim without a start time, where the script found no /proc, takes
+//! the second way: the leader leads its own session and its command line
+//! names the private copy of the plugins of this very run. When that
+//! leader is gone, Tumult ends the groups of its session once one of its
+//! processes names the private copy in its command line.
 
 use std::path::Path;
+
+/// How many times Tumult looks again for the processes of a session it
+/// ended: a process may start a child while it is signalled.
+#[cfg(target_os = "linux")]
+const ROUNDS: usize = 3;
 
 /// End each session named in the folder `sessions` that a script of the
 /// private copy `copy` started.
@@ -34,6 +48,10 @@ pub(crate) fn end_sessions(sessions: &Path, copy: &Path) {
         else {
             continue;
         };
+        if let Some(start) = claimed_start(&entry.path()) {
+            end_claimed(leader, start);
+            continue;
+        }
         if !started_from(leader, copy) {
             if !std::path::Path::new(&format!("/proc/{leader}")).exists() {
                 end_left_members(leader, copy);
@@ -60,6 +78,59 @@ pub(crate) fn end_sessions(sessions: &Path, copy: &Path) {
 #[cfg(not(target_os = "linux"))]
 pub(crate) fn end_sessions(_sessions: &Path, _copy: &Path) {}
 
+/// The start time of the leader that the claim `path` holds.
+#[cfg(target_os = "linux")]
+fn claimed_start(path: &Path) -> Option<u64> {
+    std::fs::read_to_string(path).ok()?.trim().parse().ok()
+}
+
+/// End the processes of the session `session` whose leader started at
+/// `start`: nothing while the pid `session` is a process that started at
+/// another time.
+#[cfg(target_os = "linux")]
+fn end_claimed(session: i32, start: u64) {
+    if stat_of(session).is_some_and(|leader| leader.start != start || leader.session != session) {
+        return;
+    }
+    for _ in 0..ROUNDS {
+        let groups = groups_of(session, start);
+        if groups.is_empty() {
+            return;
+        }
+        for group in groups {
+            tracing::info!(
+                name: "plugin.session.ended",
+                target: tumult_core::tool_policy::SERVICE_ONLY,
+                { process.pid = group },
+                "the run ended a group of a session a bundled script claimed"
+            );
+            // Safety: `group` is the process group of a process that /proc
+            // shows in the claimed session just now; a group lies in one
+            // session only.
+            unsafe {
+                libc::kill(-group, libc::SIGKILL);
+            }
+        }
+    }
+}
+
+/// The process groups of the live processes in the session `session` that
+/// started no earlier than `start`.
+#[cfg(target_os = "linux")]
+fn groups_of(session: i32, start: u64) -> std::collections::BTreeSet<i32> {
+    let Ok(entries) = std::fs::read_dir("/proc") else {
+        return std::collections::BTreeSet::new();
+    };
+    entries
+        .flatten()
+        .filter_map(|entry| entry.file_name().to_str()?.parse::<i32>().ok())
+        .filter_map(stat_of)
+        .filter(|stat| stat.session == session && stat.start >= start && !stat.ended)
+        .map(|stat| stat.group)
+        .filter(|group| *group > 1)
+        .collect()
+}
+
 /// End the process groups of the session `session`, whose leader is gone,
 /// when one of its processes names a file of `copy`.
 #[cfg(target_os = "linux")]
@@ -71,8 +142,8 @@ fn end_left_members(session: i32, copy: &Path) {
         .flatten()
         .filter_map(|entry| entry.file_name().to_str()?.parse::<i32>().ok())
         .filter_map(|pid| {
-            let (group, of) = group_and_session(pid)?;
-            (of == session).then_some((pid, group))
+            let stat = stat_of(pid)?;
+            (stat.session == session).then_some((pid, stat.group))
         })
         .collect();
     if !members.iter().any(|(pid, _)| names_the_copy(*pid, copy)) {
@@ -98,22 +169,37 @@ fn end_left_members(session: i32, copy: &Path) {
     }
 }
 
-/// The process group and the session of `pid`.
+/// What /proc shows of a process.
 #[cfg(target_os = "linux")]
-fn group_and_session(pid: i32) -> Option<(i32, i32)> {
+struct Stat {
+    group: i32,
+    session: i32,
+    /// Clock ticks since boot.
+    start: u64,
+    /// A zombie: it ended and waits for its parent.
+    ended: bool,
+}
+
+/// What /proc shows of `pid`.
+#[cfg(target_os = "linux")]
+fn stat_of(pid: i32) -> Option<Stat> {
     let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
-    // After the name in parentheses: state, ppid, pgrp, session.
-    let mut fields = stat.rsplit_once(')')?.1.split_whitespace().skip(2);
-    let group = fields.next()?.parse().ok()?;
-    let session = fields.next()?.parse().ok()?;
-    Some((group, session))
+    // After the name in parentheses: state, ppid, pgrp, session, and the
+    // start time as the 20th field.
+    let fields: Vec<&str> = stat.rsplit_once(')')?.1.split_whitespace().collect();
+    Some(Stat {
+        ended: *fields.first()? == "Z",
+        group: fields.get(2)?.parse().ok()?,
+        session: fields.get(3)?.parse().ok()?,
+        start: fields.get(19)?.parse().ok()?,
+    })
 }
 
 /// Whether `leader` leads its own session and its command line names a
 /// file of `copy`.
 #[cfg(target_os = "linux")]
 fn started_from(leader: i32, copy: &Path) -> bool {
-    group_and_session(leader).is_some_and(|(_, session)| session == leader)
+    stat_of(leader).is_some_and(|stat| stat.session == leader)
         && names_the_copy(leader, copy)
 }
 
@@ -335,5 +421,92 @@ mod tests {
         // SAFETY: the group is of the processes this test started.
         unsafe { libc::kill(-leader, libc::SIGKILL) };
         assert!(!member_gone, "a session of another folder was ended");
+    }
+
+    /// The shared file of the bundled scripts that claims a session.
+    fn session_lib() -> std::path::PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../plugins/lib/session.sh")
+    }
+
+    /// A session that claims itself in `sessions` with `claim_session`,
+    /// starts a script of `folder` in its session and one in a session of
+    /// its own, and ends. Returns the pids of the two scripts left.
+    fn claimed_session(folder: &Path, sessions: &Path, root: &Path) -> (i32, i32) {
+        std::fs::create_dir_all(folder).expect("the folder");
+        let lead = folder.join("lead.sh");
+        std::fs::write(folder.join("stay.sh"), "sleep 30\n").expect("the script left");
+        std::fs::write(
+            &lead,
+            format!(
+                ". {lib}\nclaim_session \"$2\"\nsh \"$(dirname \"$0\")/stay.sh\" &\n\
+                 echo $! > \"$1\"\nsetsid sh \"$(dirname \"$0\")/stay.sh\" &\n\
+                 echo $! > \"$1.other\"\n",
+                lib = session_lib().display()
+            ),
+        )
+        .expect("the leader");
+        let started = root.join("started");
+        let mut leader = std::process::Command::new("setsid")
+            .arg("sh")
+            .arg(&lead)
+            .arg(&started)
+            .arg(sessions)
+            .spawn()
+            .expect("a leader in a session of its own");
+        leader.wait().expect("the leader ends");
+        let read = |path: &Path| -> i32 {
+            std::fs::read_to_string(path)
+                .expect("a pid")
+                .trim()
+                .parse()
+                .expect("a pid")
+        };
+        (read(&started), read(&root.join("started.other")))
+    }
+
+    #[test]
+    fn the_members_a_gone_leader_left_are_ended_by_the_session_its_claim_names() {
+        let root = tempfile::tempdir().expect("root");
+        let copy = root.path().join("copy");
+        let sessions = tempfile::tempdir().expect("sessions");
+        // The scripts name no file of the copy, as a k6 of a load folder.
+        let (member, other) =
+            claimed_session(&root.path().join("load"), sessions.path(), root.path());
+        // sleep: the scripts the leader started in the background start.
+        std::thread::sleep(std::time::Duration::from_millis(200));
+
+        end_sessions(sessions.path(), &copy);
+
+        let member_gone = gone(member);
+        let other_stays = !gone(other);
+        // SAFETY: the pids are of processes this test started. A failed run
+        // leaves nothing behind.
+        unsafe {
+            libc::kill(member, libc::SIGKILL);
+            libc::kill(other, libc::SIGKILL);
+        }
+        assert!(member_gone, "a process the gone leader left still runs");
+        assert!(other_stays, "a process of another session was ended");
+    }
+
+    #[test]
+    fn a_claim_whose_start_time_is_not_of_its_process_is_not_signalled() {
+        let root = tempfile::tempdir().expect("root");
+        let copy = root.path().join("copy");
+        let script = waiting_script(&copy, "stay.sh");
+        let sessions = tempfile::tempdir().expect("sessions");
+        let mut child = std::process::Command::new("setsid")
+            .arg("sh")
+            .arg(&script)
+            .spawn()
+            .expect("a script of the copy in a session of its own");
+        claim(sessions.path(), &child);
+        // The pid as a later process that got it again: another start time.
+        std::fs::write(sessions.path().join(child.id().to_string()), "1\n").expect("a claim");
+
+        end_sessions(sessions.path(), &copy);
+
+        let still = !ends(&mut child);
+        assert!(still, "a process that started after the claim was signalled");
     }
 }
