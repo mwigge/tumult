@@ -4,9 +4,11 @@
 //! subcommand (in `tumult-cli`) call [`serve`][crate::server::serve], so the two front-ends share a
 //! single server implementation rather than duplicating transport wiring.
 
+mod hashes;
 mod hosts;
 mod http;
 mod identity;
+mod lanes;
 mod sessions;
 pub(crate) mod settings;
 mod sources;

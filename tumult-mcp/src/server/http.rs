@@ -17,21 +17,23 @@
 //!    token for MCP names its user: the daemon says who it is. An old
 //!    shared token of the auth config file has its role. The caller goes
 //!    on the request, for the handler.
-//!    Before the server knows a token for MCP it asks the daemon. Each
-//!    source (the peer address) has at most two questions open, and a few
-//!    tokens that name no one in 30 seconds; over that, its tokens get 429
-//!    without a question. All sources share a pool of questions, and a
-//!    request waits up to 2 seconds for a place in it, then gets 503. The
-//!    hash of a token that names no one is kept for 30 seconds, so the same
-//!    token costs no new question. A good token is never kept: a revoked
-//!    token stops at once.
+//!    Each request with a token for MCP asks the daemon who it names; no
+//!    answer is kept, so a revoked token stops at once. The question takes
+//!    one of two lanes into a shared pool:
+//!    - A token the daemon accepted in the last 10 minutes (a known token)
+//!      has at most 8 questions open; one more waits.
+//!    - Any other token is bounded by its source (see [`super::sources`]),
+//!      and such tokens hold at most half of the pool, so the callers who
+//!      are already in keep the other half.
+//!    A request waits up to 2 seconds for its places, then gets 503 (or 429
+//!    for the bound of its source). The hash of a token that names no one
+//!    is kept for 30 seconds, so the same token costs no new question.
 //! 4. The limits of the caller: a rate, and a bound on the requests it has
 //!    open at once. A caller over either gets 429 with `Retry-After`.
 //!
 //! A request refused with 401, 429 or 503 writes the log line
 //! `mcp.http.refused`, with no token, at most once a second.
 
-use std::collections::HashMap;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -53,11 +55,14 @@ use rmcp::transport::streamable_http_server::{
 
 use tokio_stream::StreamExt;
 
+use super::hashes::Hashes;
 use super::hosts::{AllowedHosts, ALLOWED_HOSTS_ENV};
 use super::identity::{DaemonUsers, Named};
+use super::lanes::{PerToken, TokenSlot};
 use super::sessions::Sessions;
-use super::sources::{Sources, Wait};
+use super::sources::{Held, Sources};
 use crate::handler::{bearer_token, AtOnce, Caller, McpAuth, RateLimiter, TumultHandler};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 /// The setting that names more origins a browser page may call from.
 const ALLOWED_ORIGINS_ENV: &str = "TUMULT_MCP_ALLOWED_ORIGINS";
@@ -143,82 +148,23 @@ const LOOKUPS_AT_ONCE: usize = 32;
 /// How long a request waits for a place in the pool of questions.
 const LOOKUP_WAIT: Duration = Duration::from_secs(2);
 
-/// How long the hash of a token that names no one is kept.
-const NO_ONE_KEPT: Duration = Duration::from_secs(30);
-
-/// How many hashes of tokens that name no one are kept at most.
-const NO_ONE_KEPT_AT_MOST: usize = 1024;
-
-/// The hashes of tokens that named no one a short time ago. A hash, never
-/// a token: the memory holds nothing a caller could use.
-struct NoOne {
-    seen: Mutex<HashMap<String, Instant>>,
-    at_most: usize,
+/// The places a question to the daemon holds until it ends.
+struct Places {
+    _token: Option<TokenSlot>,
+    _source: Option<OwnedSemaphorePermit>,
+    _new: Option<OwnedSemaphorePermit>,
+    _pool: OwnedSemaphorePermit,
 }
 
-impl Default for NoOne {
-    fn default() -> Self {
-        Self::at_most(NO_ONE_KEPT_AT_MOST)
-    }
-}
-
-impl NoOne {
-    /// A memory of at most `at_most` hashes.
-    fn at_most(at_most: usize) -> Self {
-        Self {
-            seen: Mutex::default(),
-            at_most,
-        }
-    }
-
-    /// Whether the token with the hash `hash` named no one in the last
-    /// [`NO_ONE_KEPT`].
-    fn knows(&self, hash: &str) -> bool {
-        self.knows_at(hash, Instant::now())
-    }
-
-    fn knows_at(&self, hash: &str, now: Instant) -> bool {
-        let seen = self
-            .seen
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        seen.get(hash)
-            .is_some_and(|at| now.saturating_duration_since(*at) < NO_ONE_KEPT)
-    }
-
-    /// Keep `hash`. When the memory is full, the expired hashes go first,
-    /// then the oldest.
-    fn keep(&self, hash: String) {
-        self.keep_at(hash, Instant::now());
-    }
-
-    fn keep_at(&self, hash: String, now: Instant) {
-        let mut seen = self
-            .seen
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if seen.len() >= self.at_most {
-            seen.retain(|_, at| now.saturating_duration_since(*at) < NO_ONE_KEPT);
-        }
-        if seen.len() >= self.at_most {
-            let oldest = seen
-                .iter()
-                .min_by_key(|(_, at)| **at)
-                .map(|(h, _)| h.clone());
-            if let Some(oldest) = oldest {
-                seen.remove(&oldest);
-            }
-        }
-        seen.insert(hash, now);
-    }
-
-    #[cfg(test)]
-    fn len(&self) -> usize {
-        self.seen
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .len()
-    }
+/// A place of `places`, waited for until `deadline`.
+async fn wait_for(
+    places: &Arc<Semaphore>,
+    deadline: tokio::time::Instant,
+) -> Option<OwnedSemaphorePermit> {
+    tokio::time::timeout_at(deadline, Arc::clone(places).acquire_owned())
+        .await
+        .ok()?
+        .ok()
 }
 
 /// One kind of log line, written at most once a second; the next line
@@ -318,9 +264,15 @@ pub(super) struct Gate {
     callers: Arc<Callers>,
     rate: Arc<RateLimiter>,
     at_once: Arc<AtOnce>,
-    lookups: Arc<tokio::sync::Semaphore>,
+    /// The pool of questions to the daemon.
+    lookups: Arc<Semaphore>,
+    /// The part of the pool that tokens not known yet may hold.
+    new_lookups: Arc<Semaphore>,
     sources: Arc<Sources>,
-    no_one: Arc<NoOne>,
+    per_token: Arc<PerToken>,
+    known: Arc<Hashes>,
+    no_one: Arc<Hashes>,
+    full_lines: Arc<OnceASecond>,
     refusals: Arc<Refusals>,
     unreachable_lines: Arc<OnceASecond>,
     host_lines: Arc<OnceASecond>,
@@ -407,15 +359,28 @@ impl Gate {
             &setting(ALLOWED_ORIGINS_ENV).to_string_lossy(),
         ));
         let named = setting(ALLOWED_HOSTS_ENV);
+        let pool = lookups_at_once();
+        let sources = Sources::from_env();
+        if sources.failed_bound_is_off() {
+            tracing::warn!(
+                name: "mcp.http.bad_token_bound_off",
+                "the bound of tokens that name no one per address is off; the proxy in front \
+                 bounds them"
+            );
+        }
         Ok(Self {
             allowed_hosts: AllowedHosts::new(host, &origins, &named.to_string_lossy())?,
             allowed_origins: origins.into(),
             callers: Arc::new(callers),
             rate: Arc::new(RateLimiter::from_env()),
             at_once: Arc::new(AtOnce::from_env()),
-            lookups: Arc::new(tokio::sync::Semaphore::new(lookups_at_once())),
-            sources: Arc::new(Sources::from_env()),
-            no_one: Arc::default(),
+            lookups: Arc::new(Semaphore::new(pool)),
+            new_lookups: Arc::new(Semaphore::new((pool / 2).max(1))),
+            sources: Arc::new(sources),
+            per_token: Arc::default(),
+            known: Arc::new(Hashes::known()),
+            no_one: Arc::new(Hashes::no_one()),
+            full_lines: Arc::default(),
             refusals: Arc::default(),
             unreachable_lines: Arc::default(),
             host_lines: Arc::default(),
@@ -439,18 +404,23 @@ impl Gate {
             if self.no_one.knows(&hash) {
                 return Err(unauthorized(NAMES_NO_ONE));
             }
-            let _asking = self
-                .sources
-                .ask_at(source, Instant::now())
-                .map_err(|Wait(secs)| too_many(secs))?;
-            let Ok(Ok(_slot)) = tokio::time::timeout(LOOKUP_WAIT, self.lookups.acquire()).await
-            else {
-                return Err(daemon_unavailable());
+            let deadline = tokio::time::Instant::now() + LOOKUP_WAIT;
+            let known = self.known.knows(&hash);
+            let _places = if known {
+                self.known_lane(&hash, deadline).await?
+            } else {
+                self.new_lane(source, deadline).await?
             };
             return match daemon.named(&token).await {
-                Ok(Named::User(user)) => Ok(Caller::User(user)),
+                Ok(Named::User(user)) => {
+                    self.known.keep(hash);
+                    Ok(Caller::User(user))
+                }
                 Ok(Named::NoOne) => {
-                    self.sources.failed_at(source, Instant::now());
+                    self.known.forget(&hash);
+                    if !known {
+                        self.sources.failed_at(source, Instant::now());
+                    }
                     self.no_one.keep(hash);
                     Err(unauthorized(NAMES_NO_ONE))
                 }
@@ -478,6 +448,78 @@ impl Gate {
             Ok(Some(role)) => Ok(Caller::Shared(role)),
             _ => Err(unauthorized(NAMES_NO_ONE)),
         }
+    }
+
+    /// The places of a question about a token the daemon accepted before:
+    /// one of the token, then one of the pool, each waited for until
+    /// `deadline`. Skips every bound of the source.
+    // A refusal is the whole answer, and it is built at most once a request.
+    #[allow(clippy::result_large_err)]
+    async fn known_lane(
+        &self,
+        hash: &str,
+        deadline: tokio::time::Instant,
+    ) -> Result<Places, Response> {
+        let token = self
+            .per_token
+            .take(hash, deadline)
+            .await
+            .ok_or_else(daemon_unavailable)?;
+        let pool = wait_for(&self.lookups, deadline)
+            .await
+            .ok_or_else(daemon_unavailable)?;
+        Ok(Places {
+            _token: Some(token),
+            _source: None,
+            _new: None,
+            _pool: pool,
+        })
+    }
+
+    /// The places of a question about a token not known yet: one of its
+    /// source, one of the part of the pool such tokens may hold, then one
+    /// of the pool, each waited for until `deadline`.
+    // A refusal is the whole answer, and it is built at most once a request.
+    #[allow(clippy::result_large_err)]
+    async fn new_lane(
+        &self,
+        address: IpAddr,
+        deadline: tokio::time::Instant,
+    ) -> Result<Places, Response> {
+        let places = match self.sources.ask_at(address, Instant::now()) {
+            Ok(places) => places,
+            Err(Held::Wait(secs)) => return Err(too_many(secs)),
+            Err(Held::Full) => {
+                if let Some(left_out) = self.full_lines.pass_at(Instant::now()) {
+                    tracing::warn!(
+                        name: "mcp.http.sources_full",
+                        { suppressed = left_out },
+                        "every kept address has a question open; a new address waits"
+                    );
+                }
+                return Err(daemon_unavailable());
+            }
+        };
+        let source = tokio::time::timeout_at(deadline, places.acquire_owned())
+            .await
+            .ok()
+            .and_then(Result::ok)
+            .ok_or_else(|| too_many(1))?;
+        if let Some(secs) = self.sources.waits_at(address, Instant::now()) {
+            return Err(too_many(secs));
+        }
+        let new = wait_for(&self.new_lookups, deadline)
+            .await
+            .ok_or_else(daemon_unavailable)?;
+        let pool = wait_for(&self.lookups, deadline)
+            .await
+            .ok_or_else(daemon_unavailable)?;
+        Ok(Places {
+            _token: None,
+            _source: Some(source),
+            _new: Some(new),
+            _pool: pool,
+        })
     }
 
     /// The refusal of a request, if it gets one.
@@ -593,50 +635,8 @@ fn unauthorized(description: &'static str) -> Response {
 
 #[cfg(test)]
 mod gate_tests {
-    use super::{lookups_from, shown_host, NoOne, Refusals, StatusCode, NO_ONE_KEPT};
+    use super::{lookups_from, shown_host, Refusals, StatusCode};
     use std::time::{Duration, Instant};
-
-    #[test]
-    fn a_hash_is_kept_for_its_time_and_no_longer() {
-        let memory = NoOne::at_most(4);
-        let at = Instant::now();
-        memory.keep_at("a".into(), at);
-
-        assert!(memory.knows_at("a", at + Duration::from_millis(29_999)));
-        assert!(!memory.knows_at("a", at + NO_ONE_KEPT));
-        assert!(!memory.knows_at("b", at));
-    }
-
-    #[test]
-    fn a_full_memory_lets_the_expired_hashes_go_and_then_the_oldest() {
-        let memory = NoOne::at_most(2);
-        let at = Instant::now();
-        memory.keep_at("old".into(), at);
-        memory.keep_at("mid".into(), at + Duration::from_secs(10));
-        // "old" has expired by now; it goes, and "mid" stays.
-        let later = at + NO_ONE_KEPT + Duration::from_secs(1);
-        memory.keep_at("new".into(), later);
-        assert!(!memory.knows_at("old", later));
-        assert!(memory.knows_at("mid", later));
-        assert!(memory.knows_at("new", later));
-        // Nothing has expired: the oldest goes.
-        memory.keep_at("newest".into(), later + Duration::from_secs(1));
-        let now = later + Duration::from_secs(1);
-        assert!(!memory.knows_at("mid", now));
-        assert!(memory.knows_at("new", now));
-        assert!(memory.knows_at("newest", now));
-        assert_eq!(memory.len(), 2);
-    }
-
-    #[test]
-    fn a_full_memory_lets_every_hash_of_its_full_time_go() {
-        let memory = NoOne::at_most(2);
-        let at = Instant::now();
-        memory.keep_at("a".into(), at);
-        memory.keep_at("b".into(), at);
-        memory.keep_at("c".into(), at + NO_ONE_KEPT);
-        assert_eq!(memory.len(), 1);
-    }
 
     #[test]
     fn the_bound_of_lookups_is_read_from_the_setting() {
@@ -645,15 +645,6 @@ mod gate_tests {
         assert_eq!(super::lookups_at_once(), 3);
         env.remove("TUMULT_MCP_LOOKUPS_AT_ONCE");
         assert_eq!(super::lookups_at_once(), 32);
-    }
-
-    #[test]
-    fn a_memory_under_its_bound_lets_no_hash_go() {
-        let memory = NoOne::at_most(3);
-        let at = Instant::now();
-        memory.keep_at("a".into(), at);
-        memory.keep_at("b".into(), at + NO_ONE_KEPT + Duration::from_secs(1));
-        assert_eq!(memory.len(), 2);
     }
 
     #[test]

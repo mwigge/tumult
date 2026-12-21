@@ -277,9 +277,10 @@ does not open MCP.
 
 Each user makes their own, signed in with a session or a token for the API.
 It expires in 30 days, or at `expires_at_ns`, at most 90 days ahead. Its
-name has 1 to 128 characters. A user holds at most 20 live tokens for MCP;
-the 21st gets a 409. An admin may make one for any user, within the same 20. The form on the Users page makes tokens for
-the API only, for now.
+name has 1 to 128 characters, with no control or format character. A user
+holds at most 20 live tokens for MCP; the 21st gets a 409. An admin may make
+one for any user, within the same 20. The form on the Users page makes
+tokens for the API only, for now.
 
 ```bash
 curl -X POST "$TUMULT_DAEMON_URL/api/tokens" \
@@ -363,8 +364,8 @@ role and environments.
 |---|---|
 | 401 with `WWW-Authenticate: Bearer realm="tumult-mcp"` | No token. |
 | 401 with `error="invalid_token"` | A token that names no one. The answer is the same for an unknown, expired, revoked or wrong kind of token. |
-| 429 with `Retry-After` | The caller is over its rate, or has too many requests open, or its address sent too many tokens that name no one. |
-| 503 with `Retry-After` | The daemon could not check the token, or the token waited 2 seconds for a place in the questions to the daemon. |
+| 429 with `Retry-After` | The caller is over its rate, or has too many requests open. Or a token that is not known yet comes from an address that sent too many tokens that name no one, or that has too many questions open. |
+| 503 with `Retry-After` | The daemon could not check the token, or the request waited 2 seconds for a place in the questions to the daemon. |
 
 Each caller has its own limits: a user, or all who share one token.
 `TUMULT_MCP_RATE_LIMIT_RPS` (default 20 a second, `0` turns it off) and
@@ -372,27 +373,54 @@ Each caller has its own limits: a user, or all who share one token.
 `TUMULT_MCP_CALLS_AT_ONCE` (default 4, `0` for no bound) sets how many
 requests one caller may have open.
 
-Before the server knows a token, it asks the daemon. These limits keep the
-questions small:
+Each request with a token for MCP asks the daemon who the token names. The
+server keeps no answer, so a revoked token or a lower role holds at once.
+The server does remember which tokens the daemon accepted in the last 10
+minutes: a known token. Only the hash is kept, in memory. A known token and
+any other token take two lanes to the daemon:
 
 | Limit | Default | Setting |
 |---|---|---|
-| Questions open from one address | 2 | |
-| Tokens that name no one from one address in 30 seconds | 20 | `TUMULT_MCP_BAD_TOKENS_PER_SOURCE` |
+| Questions open for one known token | 8, then the next waits | |
+| Questions open from one address for tokens not known | 2, then the next waits | `TUMULT_MCP_LOOKUPS_PER_SOURCE` |
+| Tokens that name no one from one address in 30 seconds | 20, then 429 for tokens not known | `TUMULT_MCP_BAD_TOKENS_PER_SOURCE` (`0` turns it off) |
 | Questions open in all | 32 | `TUMULT_MCP_LOOKUPS_AT_ONCE` |
-| Wait for a place in the questions | 2 seconds, then 503 | |
+| Of those, questions for tokens not known | half | |
+| Wait for a place | 2 seconds, then 503 (429 for the address) | |
 
-The address is the peer address of the connection, never a header. Over its
-limits an address gets 429 for each token the server does not already know,
-with no question to the daemon. The server keeps up to 4096 addresses, in
-memory only. Behind a reverse proxy every caller has the address of the
-proxy, so this limit then protects less: put the rate limit of the proxy in
-front.
+The address is the peer address of the connection, never a header. An IPv6
+address counts by its /64. The server keeps up to 4096 addresses, in memory
+only, and never drops one with a question open.
+
+A known token passes the limits of its address: what others send from the
+same address does not hold it back. A token that is not known yet, such as a
+new token or the first call after 10 minutes, has the limits of its address.
+When that address sent 20 tokens that name no one in the last 30 seconds,
+the request gets 429 with no question to the daemon. `Retry-After` says when
+to try again, at most 30 seconds after the bad tokens stop.
 
 The server keeps the hash of a token that names no one for 30 seconds, so the
 same wrong token costs no new question. A token the daemon did not accept
 stays refused for up to 30 seconds, also when it becomes good in that time.
-The server keeps no good token: a revoked token stops at once.
+A known token that the daemon refuses is no longer known.
+
+### Behind a reverse proxy
+
+Behind a proxy every caller has the address of the proxy:
+
+- A caller who is already in (who used the token in the last 10 minutes)
+  is not held back by what others send.
+- A new caller's first request can get 429 while someone sends tokens that
+  name no one through the same proxy, and for up to 30 seconds after they
+  stop.
+
+What to set:
+
+- A rate limit in the proxy for each client address. This keeps one client
+  from using up the bound of the address of the proxy.
+- When the proxy does that job, `TUMULT_MCP_BAD_TOKENS_PER_SOURCE=0` turns
+  the bound of tokens that name no one off. The server says so in one line
+  at the start.
 
 The server asks the daemon without a proxy and follows no redirect. A daemon
 that is not over HTTPS is refused at the start, unless it is on loopback or
@@ -413,15 +441,17 @@ digest of the arguments, never the arguments or the token:
 
 The outcome is `done`, `failed`, `refused`, `limited` or `invalid`. The
 client name is what the client says of itself, cut to 64 characters, with no
-control or format character and no parenthesis. `mcp.through_agent` is true for the user of a
-token for MCP only; `mcp.caller` says `user`, `shared token`, `terminal` or
-`open`.
+control or format character and no parenthesis. `mcp.through_agent` is true
+for the user of a token for MCP only; `mcp.caller` says `user`,
+`shared token`, `terminal` or `open`.
 
 A request the gate refuses (401, 429 or 503) writes the line
 `mcp.http.refused` instead, with no token, at most once a second. The next
 line counts the refusals it left out in `suppressed`. The lines
-`mcp.http.daemon_unreachable` and `mcp.http.host_refused` are bounded the same
-way; the second shows at most 64 characters of the Host.
+`mcp.http.daemon_unreachable`, `mcp.http.host_refused` and
+`mcp.http.sources_full` (every kept address has a question open, so a new
+address gets 503) are bounded the same way. The Host line shows at most 64
+characters of the Host.
 
 ### Options that are off over HTTP
 

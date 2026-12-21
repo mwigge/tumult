@@ -3,16 +3,16 @@
 //! calls from another source still gets through. Each test runs a stand-in
 //! for the daemon on loopback, and callers from several loopback addresses.
 
+use std::collections::{HashMap, HashSet};
 use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use axum::response::IntoResponse;
 use tokio::io::AsyncWriteExt;
 use tumult_test_utils::EnvGuard;
 
-use super::identity::{stand_in_slow, StandIn};
 use super::{post_mcp, read_reply, start, Reply, Tokens, INITIALIZE};
 
 /// A token of the form of the daemon, from `label` and `n`.
@@ -32,8 +32,78 @@ fn good_or_no_one(token: Option<String>) -> axum::response::Response {
     .into_response()
 }
 
-async fn daemon(delay: Duration) -> StandIn {
-    stand_in_slow(delay, good_or_no_one).await
+/// A stand-in for the daemon. It counts the questions, and for each token
+/// the most questions it had open at once; a revoked token names no one.
+struct Daemon {
+    url: String,
+    asked: Arc<AtomicUsize>,
+    revoked: Arc<Mutex<HashSet<String>>>,
+    /// For each token: the questions open now and the most at once.
+    open: Arc<Mutex<HashMap<String, (usize, usize)>>>,
+}
+
+impl Daemon {
+    fn asked(&self) -> usize {
+        self.asked.load(Ordering::SeqCst)
+    }
+
+    fn revoke(&self, token: &str) {
+        self.revoked.lock().unwrap().insert(token.to_string());
+    }
+
+    fn most_open(&self, token: &str) -> usize {
+        self.open
+            .lock()
+            .unwrap()
+            .get(token)
+            .map_or(0, |(_, most)| *most)
+    }
+}
+
+/// A stand-in that takes `delay` to answer each question.
+async fn daemon(delay: Duration) -> Daemon {
+    let asked = Arc::new(AtomicUsize::new(0));
+    let revoked = Arc::new(Mutex::new(HashSet::new()));
+    let open = Arc::new(Mutex::new(HashMap::<String, (usize, usize)>::new()));
+    let (counted, gone, held) = (Arc::clone(&asked), Arc::clone(&revoked), Arc::clone(&open));
+    let principal = move |headers: axum::http::HeaderMap| {
+        let (counted, gone, held) = (Arc::clone(&counted), Arc::clone(&gone), Arc::clone(&held));
+        async move {
+            counted.fetch_add(1, Ordering::SeqCst);
+            let token = headers
+                .get("authorization")
+                .and_then(|value| value.to_str().ok())
+                .and_then(|value| value.strip_prefix("Bearer "))
+                .unwrap_or_default()
+                .to_string();
+            {
+                let mut held = held.lock().unwrap();
+                let (now, most) = held.entry(token.clone()).or_default();
+                *now += 1;
+                *most = (*most).max(*now);
+            }
+            tokio::time::sleep(delay).await;
+            held.lock().unwrap().entry(token.clone()).or_default().0 -= 1;
+            if gone.lock().unwrap().contains(&token) {
+                return axum::http::StatusCode::UNAUTHORIZED.into_response();
+            }
+            good_or_no_one(Some(token))
+        }
+    };
+    let router = axum::Router::new().route("/api/mcp/principal", axum::routing::get(principal));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        axum::serve(listener, router)
+            .await
+            .expect("the stand-in serves");
+    });
+    Daemon {
+        url: format!("http://{addr}"),
+        asked,
+        revoked,
+        open,
+    }
 }
 
 /// The `initialize` of `token`, sent from the loopback address `source`.
@@ -54,18 +124,32 @@ const FLOOD: Ipv4Addr = Ipv4Addr::new(127, 0, 0, 2);
 const USER: Ipv4Addr = Ipv4Addr::new(127, 0, 0, 3);
 
 /// 64 connections from [`FLOOD`] send tokens that name no one, each a new
-/// token, until `stop`. Gives the count of answers by status.
+/// token, until `stop`. Gives the statuses of the answers.
 fn flood(port: u16, stop: Arc<AtomicBool>) -> tokio::task::JoinHandle<Vec<u16>> {
+    flood_from(vec![FLOOD; 64], port, stop, None)
+}
+
+/// One connection from each of `sources` sends requests until `stop`:
+/// with `same`, that token each time, else a new token that names no one
+/// each time. Gives the statuses of the answers.
+fn flood_from(
+    sources: Vec<Ipv4Addr>,
+    port: u16,
+    stop: Arc<AtomicBool>,
+    same: Option<String>,
+) -> tokio::task::JoinHandle<Vec<u16>> {
     tokio::spawn(async move {
         let sent = Arc::new(AtomicUsize::new(0));
-        let senders: Vec<_> = (0..64)
-            .map(|_| {
-                let (stop, sent) = (Arc::clone(&stop), Arc::clone(&sent));
+        let senders: Vec<_> = sources
+            .into_iter()
+            .map(|source| {
+                let (stop, sent, same) = (Arc::clone(&stop), Arc::clone(&sent), same.clone());
                 tokio::spawn(async move {
                     let mut statuses = Vec::new();
                     while !stop.load(Ordering::SeqCst) {
                         let n = sent.fetch_add(1, Ordering::SeqCst);
-                        statuses.push(ask_from(FLOOD, port, &token("bad", n)).await.status);
+                        let sent_token = same.clone().unwrap_or_else(|| token("bad", n));
+                        statuses.push(ask_from(source, port, &sent_token).await.status);
                         // sleep: a pace that keeps the ports of one source free
                         tokio::time::sleep(Duration::from_millis(100)).await;
                     }
@@ -176,6 +260,8 @@ async fn a_source_over_its_bound_of_failed_tokens_gets_429_without_a_daemon_ques
     )
     .await;
 
+    let known = token("good", 9);
+    let first = ask_from(FLOOD, server.port, &known).await.status;
     let mut statuses = Vec::new();
     for n in 0..3 {
         statuses.push(ask_from(FLOOD, server.port, &token("bad", n)).await.status);
@@ -184,23 +270,30 @@ async fn a_source_over_its_bound_of_failed_tokens_gets_429_without_a_daemon_ques
     let over = ask_from(FLOOD, server.port, &token("bad", 3)).await;
     let good_there = ask_from(FLOOD, server.port, &token("good", 0)).await;
     let good_elsewhere = ask_from(USER, server.port, &token("good", 1)).await;
+    let known_there = ask_from(FLOOD, server.port, &known).await;
 
+    assert_eq!(first, 200);
     assert_eq!(statuses, [401; 3]);
+    assert_eq!(
+        known_there.status, 200,
+        "a token already in passes: {}",
+        known_there.body
+    );
     assert_eq!(over.status, 429, "{}", over.body);
     assert!(over.header("retry-after").is_some(), "{}", over.head);
     assert_eq!(good_there.status, 429, "{}", good_there.body);
     assert_eq!(good_elsewhere.status, 200, "{}", good_elsewhere.body);
     assert_eq!(
         daemon.asked(),
-        asked + 1,
-        "only the good token of the other source"
+        asked + 2,
+        "the good token of the other source, and the known token: each asked"
     );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_source_with_two_questions_open_gets_429_for_a_third() {
+async fn a_third_new_token_of_a_source_waits_and_gets_429_after_two_seconds() {
     let mut env = EnvGuard::lock();
-    let daemon = daemon(Duration::from_millis(800)).await;
+    let daemon = daemon(Duration::from_secs(3)).await;
     let server = start(
         &mut env,
         "127.0.0.1",
@@ -260,4 +353,238 @@ async fn a_request_that_waits_too_long_for_a_question_to_the_daemon_gets_503() {
         "{waited:?}"
     );
     assert_eq!(first.await.unwrap().status, 200);
+}
+
+/// The statuses of `count` requests with `token` from `source`, sent at
+/// once.
+async fn at_once(source: Ipv4Addr, port: u16, token: &str, count: usize) -> Vec<u16> {
+    let asks: Vec<_> = (0..count)
+        .map(|_| {
+            let token = token.to_string();
+            tokio::spawn(async move { ask_from(source, port, &token).await.status })
+        })
+        .collect();
+    let mut statuses = Vec::new();
+    for ask in asks {
+        statuses.push(ask.await.unwrap());
+    }
+    statuses
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn eight_requests_at_once_with_one_good_token_from_one_address_all_get_through() {
+    let mut env = EnvGuard::lock();
+    // The bound of open requests of one caller is its own setting.
+    env.set("TUMULT_MCP_CALLS_AT_ONCE", "8");
+    let daemon = daemon(Duration::ZERO).await;
+    let server = start(
+        &mut env,
+        "127.0.0.1",
+        Tokens::Daemon(daemon.url.clone()),
+        None,
+    )
+    .await;
+    let user = token("good", 0);
+
+    let first_use = at_once(USER, server.port, &user, 8).await;
+    let known = at_once(USER, server.port, &user, 8).await;
+
+    assert_eq!(first_use, [200; 8], "the first use: none gets 429");
+    assert_eq!(known, [200; 8]);
+    assert_eq!(daemon.asked(), 16, "each request asks the daemon");
+}
+
+// The measured numbers go to the output of the test, for the record.
+#[allow(clippy::print_stderr)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_known_user_behind_the_address_of_a_flood_gets_through() {
+    let mut env = EnvGuard::lock();
+    for delay in [Duration::ZERO, Duration::from_millis(500)] {
+        let daemon = daemon(delay).await;
+        let server = start(
+            &mut env,
+            "127.0.0.1",
+            Tokens::Daemon(daemon.url.clone()),
+            None,
+        )
+        .await;
+        let user = token("good", 0);
+        assert_eq!(ask_from(FLOOD, server.port, &user).await.status, 200);
+        let stop = Arc::new(AtomicBool::new(false));
+        let flooding = flood(server.port, Arc::clone(&stop));
+        // sleep: the flood is over its bound before the user calls again
+        tokio::time::sleep(Duration::from_secs(1)).await;
+
+        let mut statuses = Vec::new();
+        for _ in 0..20 {
+            statuses.push(ask_from(FLOOD, server.port, &user).await.status);
+        }
+        stop.store(true, Ordering::SeqCst);
+        let flooded = flooding.await.unwrap();
+
+        let held = flooded.iter().filter(|status| **status == 429).count();
+        eprintln!(
+            "measured: one address, a daemon of {delay:?}: the known user got {} of 20 \
+             through; the flood sent {} ({held} got 429)",
+            statuses.iter().filter(|s| **s == 200).count(),
+            flooded.len()
+        );
+        assert_eq!(statuses, [200; 20], "a daemon of {delay:?}");
+        assert!(held > 0, "the flood is held back");
+    }
+}
+
+// The measured numbers go to the output of the test, for the record.
+#[allow(clippy::print_stderr)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_new_user_behind_the_address_of_a_flood_gets_429_until_the_window_ends() {
+    let mut env = EnvGuard::lock();
+    let daemon = daemon(Duration::ZERO).await;
+    let server = start(
+        &mut env,
+        "127.0.0.1",
+        Tokens::Daemon(daemon.url.clone()),
+        None,
+    )
+    .await;
+    let stop = Arc::new(AtomicBool::new(false));
+    let flooding = flood(server.port, Arc::clone(&stop));
+    // sleep: the flood is over its bound before the user calls
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    let user = token("good", 0);
+
+    let during = ask_from(FLOOD, server.port, &user).await;
+    stop.store(true, Ordering::SeqCst);
+    flooding.await.unwrap();
+    let stopped = std::time::Instant::now();
+    let mut after = ask_from(FLOOD, server.port, &user).await;
+    while after.status == 429 && stopped.elapsed() < Duration::from_secs(35) {
+        let wait: u64 = after.header("retry-after").unwrap().parse().unwrap();
+        // sleep: the answer says how long to wait
+        tokio::time::sleep(Duration::from_secs(wait)).await;
+        after = ask_from(FLOOD, server.port, &user).await;
+    }
+    let waited = stopped.elapsed();
+
+    eprintln!(
+        "measured: a new user behind the flood got {} first, then {} after {waited:?}",
+        during.status, after.status
+    );
+    assert_eq!(during.status, 429, "{}", during.body);
+    assert!(during.header("retry-after").is_some(), "{}", during.head);
+    assert_eq!(after.status, 200, "{}", after.body);
+    assert!(waited <= Duration::from_secs(31), "{waited:?}");
+}
+
+// The measured numbers go to the output of the test, for the record.
+#[allow(clippy::print_stderr)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn bad_tokens_from_two_hundred_addresses_leave_a_known_user_through_from_the_first_second() {
+    let mut env = EnvGuard::lock();
+    let daemon = daemon(Duration::from_millis(500)).await;
+    let server = start(
+        &mut env,
+        "127.0.0.1",
+        Tokens::Daemon(daemon.url.clone()),
+        None,
+    )
+    .await;
+    let user = token("good", 0);
+    assert_eq!(ask_from(USER, server.port, &user).await.status, 200);
+    let sources: Vec<_> = (1..=200).map(|n| Ipv4Addr::new(127, 0, 2, n)).collect();
+    let stop = Arc::new(AtomicBool::new(false));
+    let flooding = flood_from(sources, server.port, Arc::clone(&stop), None);
+
+    let mut statuses = Vec::new();
+    for _ in 0..20 {
+        statuses.push(ask_from(USER, server.port, &user).await.status);
+    }
+    stop.store(true, Ordering::SeqCst);
+    let flooded = flooding.await.unwrap();
+
+    eprintln!(
+        "measured: 200 addresses, a daemon of 500ms: the known user got {} of 20 through; the \
+         flood sent {} ({} got 429, {} got 503)",
+        statuses.iter().filter(|s| **s == 200).count(),
+        flooded.len(),
+        flooded.iter().filter(|s| **s == 429).count(),
+        flooded.iter().filter(|s| **s == 503).count()
+    );
+    assert_eq!(statuses, [200; 20]);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_known_token_the_daemon_then_refuses_is_refused_at_once() {
+    let mut env = EnvGuard::lock();
+    let daemon = daemon(Duration::ZERO).await;
+    let server = start(
+        &mut env,
+        "127.0.0.1",
+        Tokens::Daemon(daemon.url.clone()),
+        None,
+    )
+    .await;
+    let user = token("good", 0);
+
+    let before = ask_from(USER, server.port, &user).await.status;
+    daemon.revoke(&user);
+    let revoked = ask_from(USER, server.port, &user).await.status;
+    let asked = daemon.asked();
+    let again = ask_from(USER, server.port, &user).await.status;
+
+    assert_eq!((before, revoked, again), (200, 401, 401));
+    assert_eq!(
+        daemon.asked(),
+        asked,
+        "the refused token is kept as one that names no one"
+    );
+}
+
+// The measured numbers go to the output of the test, for the record.
+#[allow(clippy::print_stderr)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn one_token_in_a_flood_has_eight_questions_open_at_most_and_others_are_served() {
+    let mut env = EnvGuard::lock();
+    let daemon = daemon(Duration::from_millis(300)).await;
+    let server = start(
+        &mut env,
+        "127.0.0.1",
+        Tokens::Daemon(daemon.url.clone()),
+        None,
+    )
+    .await;
+    let busy = token("good", 0);
+    let others: Vec<_> = (1..4).map(|n| token("good", n)).collect();
+    for user in std::iter::once(&busy).chain(&others) {
+        assert_eq!(ask_from(USER, server.port, user).await.status, 200);
+    }
+    let stop = Arc::new(AtomicBool::new(false));
+    let flooding = flood_from(
+        vec![FLOOD; 64],
+        server.port,
+        Arc::clone(&stop),
+        Some(busy.clone()),
+    );
+    // sleep: the flood is under way before the others call
+    tokio::time::sleep(Duration::from_millis(500)).await;
+
+    let mut statuses = Vec::new();
+    for _ in 0..5 {
+        for user in &others {
+            statuses.push(ask_from(USER, server.port, user).await.status);
+        }
+    }
+    stop.store(true, Ordering::SeqCst);
+    let flooded = flooding.await.unwrap();
+
+    eprintln!(
+        "measured: one token on 64 connections: the others got {} of {} through; the token had \
+         {} questions open at most; its flood sent {}",
+        statuses.iter().filter(|s| **s == 200).count(),
+        statuses.len(),
+        daemon.most_open(&busy),
+        flooded.len()
+    );
+    assert_eq!(statuses, [200; 15]);
+    assert!(daemon.most_open(&busy) <= 8, "{}", daemon.most_open(&busy));
 }

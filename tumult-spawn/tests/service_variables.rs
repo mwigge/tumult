@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use tumult_spawn::environment::{is_an_export_credential, SERVICE_VARIABLES};
 
 /// Names that look like one but are not a secret of a service, and why.
-const NOT_OF_A_SERVICE: [(&str, &str); 10] = [
+const NOT_OF_A_SERVICE: [(&str, &str); 11] = [
     ("KRONIKA_GRPC_AUTH_TIMEOUT_SECS", "a number of seconds"),
     ("KRONIKA_LAKE_INTERVAL", "a number of seconds"),
     (
@@ -24,6 +24,7 @@ const NOT_OF_A_SERVICE: [(&str, &str); 10] = [
         "TUMULT_CONFIG_GOOD_KEY",
         "the value a step gets, made by a run",
     ),
+    ("TUMULT_MCP_BAD_TOKENS_PER_SOURCE", "a number of tokens"),
     ("TUMULT_SECRET_", "the start of the names a step gets"),
     (
         "TUMULT_SECRET_API_TOKEN",

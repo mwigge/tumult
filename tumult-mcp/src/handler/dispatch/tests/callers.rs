@@ -461,10 +461,10 @@ fn sdk_handler_source() -> String {
     let home = std::env::var_os("CARGO_HOME")
         .map(std::path::PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|home| std::path::Path::new(&home).join(".cargo")))
-        .expect("the home of cargo");
+        .expect("the home of cargo: set CARGO_HOME or HOME");
     let registry = home.join("registry").join("src");
     let found = std::fs::read_dir(&registry)
-        .expect("the registry of cargo")
+        .expect("the registry of cargo: set CARGO_HOME to the home of cargo")
         .filter_map(Result::ok)
         .map(|index| {
             index
@@ -472,7 +472,13 @@ fn sdk_handler_source() -> String {
                 .join(format!("rmcp-{version}/src/handler/server.rs"))
         })
         .find(|path| path.is_file())
-        .unwrap_or_else(|| panic!("the source of rmcp {version} under {}", registry.display()));
+        .unwrap_or_else(|| {
+            panic!(
+                "no source of rmcp {version} under {}: set CARGO_HOME to the home of cargo \
+                 that fetched it",
+                registry.display()
+            )
+        });
     std::fs::read_to_string(found).unwrap()
 }
 
