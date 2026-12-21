@@ -68,6 +68,7 @@ sudo install -o root -g root -m 0644 tools.toon /etc/tumult/tools.toon
 | [`http_hosts`](#http_hosts) | The hosts of HTTP steps | Both, more on a service | `tumult tools allow-host` |
 | [`targets`](#targets) | Hosts, addresses, containers and namespaces a step names | Service | `tumult tools allow-target` |
 | [`cloud`](#cloud) | One function of `tumult-cloud` | Service | `tumult tools allow-cloud` |
+| [`service_functions`](#service_functions) | A bundled function that drops data or acts on the host of the service | Service | `tumult tools allow-function` |
 | [`env_names`](#env_names) | A variable of the service that a run may read | Service | `tumult tools allow-env` |
 | [`secret_sources`](#secret_sources) | A folder of secret files a run may read | Service | `tumult tools allow-secret-folder` |
 | [`step_env`](#step_env) | A variable of Tumult that every step gets | Both | `tumult tools allow-step-env` |
@@ -210,7 +211,11 @@ arguments name a target. The full rules are in
 | A range of `/8` or longer (`/32` for IPv6) | Every address in it | `10.20.0.0/16` |
 | A prefix and `*` | Container names only | `"demo-*"` |
 | `namespace:<name>` | One Kubernetes namespace | `"namespace:shop"` |
-| `any-address:<plugin>/<function>` | A step that leaves out its target and so reaches every address | `"any-address:tumult-network/add-latency"` |
+
+A step that leaves out a target whose absence reaches every address needs
+a [`service_functions`](#service_functions) entry `:every-address`, not a
+target. The old form `any-address:<plugin>/<function>` refuses the file,
+and the refusal names the command that writes the new entry.
 
 ## `cloud`
 
@@ -223,6 +228,59 @@ the cloud account of the service. See
 | `<provider>/<function>` | `"aws/ec2_stop_instance"` |
 | A function that destroys ends in `!` | `"aws/ec2_terminate_instance!"` |
 | A function that starts a template names it | `"aws/fis_start_experiment:EXT1a2b3c4d"` |
+
+## `service_functions`
+
+On a service, each bundled function whose manifest marks it
+`on_a_service: listed`. Such a function drops data on purpose or acts on
+the host of the service, such as `tumult-db-redis` `flush-all` or
+`tumult-rehearsal` `fill`. The [production guide](../guides/production-deployment.md#daemon-under-systemd)
+lists every one, with why. The CLI does not read this list.
+
+| Entry | Allows | Example | Command |
+|---|---|---|---|
+| `<plugin>/<function>` | Every step of the function. For the three functions of the next row, only a step that names its target | `tumult-db-redis/flush-all` | `allow-function tumult-db-redis/flush-all` |
+| `<plugin>/<function>:every-address` | Also a step that leaves out its target. Only `add-latency` and `block-dns` of `tumult-network`, and `network_blackhole` of `tumult-windows` | `"tumult-network/add-latency:every-address"` | `allow-function tumult-network/add-latency --for every-address` |
+| `<plugin>/<function>:<database>` | A step on this one database. Only `drop-database` and `restore` of `tumult-db-postgres`, and the plain entry of these two is refused | `"tumult-db-postgres/drop-database:orders"` | `allow-function tumult-db-postgres/drop-database --for orders` |
+
+```console
+$ tumult tools allow-function tumult-db-postgres/drop-database --for orders --policy /etc/tumult/tools.toon
+The tool policy /etc/tumult/tools.toon now lets a run on a service start tumult-db-postgres/drop-database:orders.
+$ tumult tools allow-function tumult-db-redis/flush-all --policy /etc/tumult/tools.toon
+The tool policy /etc/tumult/tools.toon now lets a run on a service start tumult-db-redis/flush-all.
+$ tumult tools allow-function tumult-db-redis/flush-all --policy /etc/tumult/tools.toon
+The entry tumult-db-redis/flush-all is already listed in the tool policy /etc/tumult/tools.toon.
+```
+
+```toon
+service_functions[2]: "tumult-db-postgres/drop-database:orders","tumult-db-redis/flush-all"
+```
+
+The reader refuses an entry that can never match, and names the form that
+works:
+
+| Entry | Refused because |
+|---|---|
+| `tumult-db-postgres/restore` | `names no pg_database: an entry of tumult-db-postgres/restore allows one, as tumult-db-postgres/restore:<pg_database>` |
+| `tumult-db-postgres/drop-database:Orders` | `can never match: a step of tumult-db-postgres/drop-database gives a pg_database that matches [a-z_][a-z0-9_]{0,62}, at most 63 long` |
+| `tumult-db-redis/flush-all:orders` | `can never match: tumult-db-redis/flush-all binds no argument to its entries, so an entry names no value. List it as tumult-db-redis/flush-all` |
+| `tumult-db-redis/flush-all:every-address` | `can never match: no step of tumult-db-redis/flush-all leaves out a target whose absence reaches every address` |
+| The same entry twice | `the service_functions entry "tumult-db-redis/flush-all" is listed twice. Keep one` |
+| `flush-all` | `is not one plugin/function, such as tumult-db-postgres/exhaust-connections` |
+
+`allow-function` refuses the same entries, adds the command that works,
+and refuses a function that needs no entry:
+
+```text
+error: tumult-db-redis/redis-ping needs no entry: a run on a service starts it as it is
+```
+
+The reader does not know which functions a plugin has. A plain entry with
+a typing error, such as `tumult-db-redis/flush`, is taken and allows
+nothing.
+
+On a service the judge meets this entry before any other list. A caller
+without it learns the entry it needs, never whether its target is listed.
 
 ## `env_names`
 
@@ -330,25 +388,37 @@ allow_steps[1]:
 
 | File | Used by | What it lists |
 |---|---|---|
-| `docker/policies/demo.toon` | The demo stack, through `TUMULT_TOOL_POLICY` | The hosts and targets the demo steps call, and the k6 folder of the examples |
-| `docker/policies/labs.toon` | The labs image, as its system file | The shop, the two lab Postgres servers, the variables the lab steps read, and the PostgreSQL 16 client on the path |
+| `docker/policies/demo.toon` | The MCP server of the demo, through `TUMULT_TOOL_POLICY` | The hosts and targets the demo steps call, the k6 folder of the examples, and the marked functions of the demo: rehearsal, proxies, timewarp, and the backup, drop and restore of `orders` |
+| `docker/policies/labs.toon` | The labs image, as its system file | The hosts the lessons call, the two lab Postgres servers, `PGPASSWORD` for the steps, the PostgreSQL 16 client on the path, and the backup, drop and restore of `orders` |
+| `docker/policies/kronika.toon` | The daemon of the Krönika stack, through `TUMULT_TOOL_POLICY` | Only the rehearsal functions that the Krönika experiments start |
 
 `docker/policies/demo.toon`:
 
 ```toon
 http_hosts[3]: "demo-app:8080", "demo-app:9999", "127.0.0.1:18080"
-targets[3]: demo-app, demo-postgres, demo-postgres-standby
+targets[4]: "127.0.0.1:18080", demo-app, demo-postgres, demo-postgres-standby
 load_scripts[1]: /demo/examples/k6
+service_functions[13]: tumult-db-postgres/backup, "tumult-db-postgres/drop-database:orders", "tumult-db-postgres/restore:orders", tumult-net/inject_latency, tumult-net/stop_proxy, tumult-rehearsal/burn-cpu, tumult-rehearsal/fill, tumult-rehearsal/freeze-worker, tumult-rehearsal/kill-worker, tumult-rehearsal/make-files, tumult-rehearsal/start-worker, tumult-timewarp/rng-pressure, tumult-timewarp/token-ttl
 ```
 
 `docker/policies/labs.toon`:
 
 ```toon
-http_hosts[1]: "shop:5000"
+http_hosts[5]: "chaos-target:5000", "dr-orders:8080", "lab-pg-primary:8008", "lab-pg-standby:8008", "shop:5000"
 targets[2]: lab-pg-primary, lab-pg-standby
-step_env[9]: LAB_CONTROL_TOKEN, LAB_FAULT, LAB_PG_PRIMARY_URL, LAB_PG_STANDBY_URL, LAB_PLUGINS_DIR, LAB_RUN_DIR, LAB_SHOP_URL, LAB_TARGET_URL, PGPASSWORD
+step_env[1]: PGPASSWORD
 step_path[7]: /usr/lib/postgresql/16/bin, /usr/local/sbin, /usr/local/bin, /usr/sbin, /usr/bin, /sbin, /bin
+service_functions[3]: tumult-db-postgres/backup, "tumult-db-postgres/drop-database:orders", "tumult-db-postgres/restore:orders"
 ```
+
+`docker/policies/kronika.toon`:
+
+```toon
+service_functions[6]: tumult-rehearsal/burn-cpu, tumult-rehearsal/fill, tumult-rehearsal/freeze-worker, tumult-rehearsal/kill-worker, tumult-rehearsal/make-files, tumult-rehearsal/start-worker
+```
+
+The labs run `tumult` on the CLI, which does not read `service_functions`.
+The list is there so the same lessons also run on a service.
 
 ## Next
 
