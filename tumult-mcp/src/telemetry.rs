@@ -36,27 +36,31 @@ pub(crate) struct Audit<'a> {
     pub(crate) duration: std::time::Duration,
 }
 
-/// The audit line of one tool call: who called (the user and that the user
-/// acts through an agent, and the client), the tool, a digest of the
+/// The audit line of one tool call or resource request: who called (the
+/// user, whether the user acts through an agent, and the client), the tool, a digest of the
 /// arguments, the outcome and the duration. The arguments themselves are
 /// never written: they may hold a secret, and a digest still tells two
 /// calls apart. Nor is a token: the line names the user it found.
 pub(crate) fn audit_tool_call(audit: &Audit<'_>) {
     use crate::handler::Caller;
-    let (user_id, user_name) = match audit.caller {
-        Some(Caller::User(user)) => (user.id.as_str(), user.name.as_str()),
-        Some(Caller::Shared(_)) => ("", "shared token"),
-        Some(Caller::Terminal(_)) => ("", "terminal token"),
-        Some(Caller::Open) => ("", "open"),
-        None => ("", "none"),
+    // Only the user of a token for MCP, over HTTP, acts through an agent.
+    // Every other caller says what it is.
+    let (user_id, user_name, kind) = match audit.caller {
+        Some(Caller::User(user)) => (user.id.as_str(), user.name.as_str(), "user"),
+        Some(Caller::Shared(_)) => ("", "shared token", "shared token"),
+        Some(Caller::Terminal(_)) => ("", "terminal token", "terminal"),
+        Some(Caller::Open) => ("", "open", "open"),
+        None => ("", "none", "none"),
     };
+    let through_agent = matches!(audit.caller, Some(Caller::User(_)));
     let duration_ms = u64::try_from(audit.duration.as_millis()).unwrap_or(u64::MAX);
     tracing::info!(
         name: "mcp.tool.audit",
         {
             enduser.id = user_id,
             enduser.name = user_name,
-            mcp.through_agent = true,
+            mcp.through_agent = through_agent,
+            mcp.caller = kind,
             mcp.client.name = audit.client,
             gen_ai.tool.name = bounded_tool_name(audit.tool),
             mcp.arguments.digest = arguments_digest(audit.arguments).as_str(),

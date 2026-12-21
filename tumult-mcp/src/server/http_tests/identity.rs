@@ -8,7 +8,7 @@ use std::path::Path;
 use tumult_test_utils::EnvGuard;
 
 use super::{
-    call_tool, exchange, post_mcp, start, start_limited, Tokens, INITIALIZE, OPERATOR_TOKEN,
+    call_tool, exchange, post_mcp, start, start_limited, Reply, Tokens, INITIALIZE, OPERATOR_TOKEN,
     RUN_EXPERIMENT, VIEWER_TOKEN, WHOAMI,
 };
 
@@ -494,4 +494,306 @@ async fn a_token_the_daemon_can_not_check_now_gets_503_with_a_retry_hint() {
     assert!(shown.contains("127.0.0.1:1"), "{shown}");
     assert!(!logs.raw.contains("a-password"), "{}", logs.raw);
     assert!(!logs.raw.contains(&token), "a log shows the token");
+}
+
+/// A stand-in for the daemon: `answer` gives the reply to each question of
+/// who a token names, and the daemon counts the questions.
+struct StandIn {
+    url: String,
+    asked: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+}
+
+impl StandIn {
+    fn asked(&self) -> usize {
+        self.asked.load(std::sync::atomic::Ordering::SeqCst)
+    }
+}
+
+/// The answer of the stand-in for a token that names olga.
+fn olga_named() -> axum::response::Response {
+    use axum::response::IntoResponse;
+    axum::Json(serde_json::json!({
+        "user_id": "u-olga", "username": "olga", "role": "operator", "environments": []
+    }))
+    .into_response()
+}
+
+async fn stand_in<F>(answer: F) -> StandIn
+where
+    F: Fn(Option<String>) -> axum::response::Response + Clone + Send + Sync + 'static,
+{
+    use axum::response::IntoResponse;
+    let asked = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let counted = std::sync::Arc::clone(&asked);
+    let principal = move |headers: axum::http::HeaderMap| {
+        let answer = answer.clone();
+        let counted = std::sync::Arc::clone(&counted);
+        async move {
+            counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            let token = headers
+                .get("authorization")
+                .and_then(|value| value.to_str().ok())
+                .and_then(|value| value.strip_prefix("Bearer "))
+                .map(str::to_string);
+            answer(token)
+        }
+    };
+    let router = axum::Router::new()
+        .route("/api/mcp/principal", axum::routing::get(principal))
+        .route("/elsewhere", axum::routing::get(|| async { olga_named() }))
+        .fallback(|| async { axum::http::StatusCode::NOT_FOUND.into_response() });
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        axum::serve(listener, router)
+            .await
+            .expect("the stand-in serves");
+    });
+    StandIn {
+        url: format!("http://{addr}"),
+        asked,
+    }
+}
+
+/// A token of the form of the daemon, made of `digit`.
+fn kro(digit: char) -> String {
+    format!("kro_{}", digit.to_string().repeat(64))
+}
+
+/// The status of an `initialize` with the token `token`.
+async fn status_of(port: u16, token: &str) -> Reply {
+    let request = post_mcp(port, &[("Authorization", &bearer(token))], INITIALIZE);
+    exchange(port, &request, Some("\r\n\r\n")).await
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_token_that_names_no_one_is_asked_of_the_daemon_once_and_a_good_one_each_time() {
+    let mut env = EnvGuard::lock();
+    let good = kro('1');
+    let known = good.clone();
+    let daemon = stand_in(move |token| {
+        use axum::response::IntoResponse;
+        if token.as_deref() == Some(known.as_str()) {
+            return olga_named();
+        }
+        axum::http::StatusCode::UNAUTHORIZED.into_response()
+    })
+    .await;
+    let server = start(
+        &mut env,
+        "127.0.0.1",
+        Tokens::Daemon(daemon.url.clone()),
+        None,
+    )
+    .await;
+
+    let mut statuses = Vec::new();
+    for _ in 0..20 {
+        statuses.push(status_of(server.port, &kro('2')).await.status);
+    }
+    let bad_asks = daemon.asked();
+    for _ in 0..3 {
+        statuses.push(status_of(server.port, &good).await.status);
+    }
+
+    assert_eq!(statuses[..20], [401; 20]);
+    assert_eq!(statuses[20..], [200; 3]);
+    assert_eq!(bad_asks, 1, "a token that names no one is asked once");
+    assert_eq!(daemon.asked(), 4, "a good token is asked each time");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn lookups_over_their_bound_get_429_with_a_retry_hint() {
+    let mut env = EnvGuard::lock();
+    env.set("TUMULT_MCP_LOOKUPS_AT_ONCE", "2");
+    let daemon = stand_in(|_| {
+        use axum::response::IntoResponse;
+        // A daemon that is slow to answer.
+        std::thread::sleep(std::time::Duration::from_millis(800));
+        axum::http::StatusCode::UNAUTHORIZED.into_response()
+    })
+    .await;
+    let server = start(
+        &mut env,
+        "127.0.0.1",
+        Tokens::Daemon(daemon.url.clone()),
+        None,
+    )
+    .await;
+
+    let asks = ['3', '4', '5', '6', '7', '8'].map(|digit| {
+        let port = server.port;
+        tokio::spawn(async move { status_of(port, &kro(digit)).await })
+    });
+    let mut replies = Vec::new();
+    for ask in asks {
+        replies.push(ask.await.unwrap());
+    }
+
+    let over: Vec<_> = replies.iter().filter(|reply| reply.status == 429).collect();
+    assert!(
+        !over.is_empty(),
+        "{:?}",
+        replies.iter().map(|r| r.status).collect::<Vec<_>>()
+    );
+    assert!(over
+        .iter()
+        .all(|reply| reply.header("retry-after").is_some()));
+    assert!(daemon.asked() <= 2, "{}", daemon.asked());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_server_follows_no_redirect_of_the_daemon() {
+    let mut env = EnvGuard::lock();
+    let daemon = stand_in(|_| {
+        use axum::response::IntoResponse;
+        axum::response::Redirect::temporary("/elsewhere").into_response()
+    })
+    .await;
+    let server = start(
+        &mut env,
+        "127.0.0.1",
+        Tokens::Daemon(daemon.url.clone()),
+        None,
+    )
+    .await;
+
+    let reply = status_of(server.port, &kro('1')).await;
+
+    assert_eq!(reply.status, 503, "{}", reply.body);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_server_asks_the_daemon_without_a_proxy_of_the_environment() {
+    let mut env = EnvGuard::lock();
+    // Nothing listens on port 1: a request through this proxy fails.
+    env.set("HTTP_PROXY", "http://127.0.0.1:1");
+    env.set("http_proxy", "http://127.0.0.1:1");
+    env.set("ALL_PROXY", "http://127.0.0.1:1");
+    env.remove("NO_PROXY");
+    env.remove("no_proxy");
+    let daemon = stand_in(|_| olga_named()).await;
+    let server = start(
+        &mut env,
+        "127.0.0.1",
+        Tokens::Daemon(daemon.url.clone()),
+        None,
+    )
+    .await;
+
+    let reply = status_of(server.port, &kro('1')).await;
+
+    assert_eq!(reply.status, 200, "{}", reply.body);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_answer_of_the_daemon_over_its_size_bound_is_not_read() {
+    let mut env = EnvGuard::lock();
+    let daemon = stand_in(|_| {
+        use axum::response::IntoResponse;
+        axum::Json(serde_json::json!({
+            "user_id": "u-olga", "username": "o".repeat(70 * 1024),
+            "role": "operator", "environments": []
+        }))
+        .into_response()
+    })
+    .await;
+    let server = start(
+        &mut env,
+        "127.0.0.1",
+        Tokens::Daemon(daemon.url.clone()),
+        None,
+    )
+    .await;
+
+    let reply = status_of(server.port, &kro('1')).await;
+
+    assert_eq!(reply.status, 503, "{}", reply.body);
+}
+
+// One thread, so that the capture of the logs sees every task of the
+// server.
+#[tokio::test]
+async fn a_refusal_at_the_gate_writes_a_log_line_at_most_once_a_second() {
+    let mut env = EnvGuard::lock();
+    let capture = tumult_otel::logging::testing::LogCapture::start(tracing::Level::INFO);
+    let server = start(&mut env, "127.0.0.1", Tokens::ViewerAndOperator, None).await;
+
+    for _ in 0..5 {
+        assert_eq!(
+            status_of(server.port, "a-token-no-one-has").await.status,
+            401
+        );
+    }
+    let first = capture.snapshot();
+    let first = first.named("mcp.http.refused");
+    // sleep: past the second of the count-limited log line
+    tokio::time::sleep(std::time::Duration::from_millis(1100)).await;
+    assert_eq!(
+        status_of(server.port, "a-token-no-one-has").await.status,
+        401
+    );
+    let logs = capture.snapshot();
+
+    assert_eq!(first.len(), 1, "{}", logs.raw);
+    assert_eq!(first[0]["http.response.status_code"], 401);
+    let lines = logs.named("mcp.http.refused");
+    assert_eq!(lines.len(), 2, "{}", logs.raw);
+    assert_eq!(lines[1]["suppressed"], 4, "{}", logs.raw);
+    assert!(!logs.raw.contains("a-token-no-one-has"));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_request_without_a_token_gets_a_challenge_with_no_error_code() {
+    let mut env = EnvGuard::lock();
+    let server = start(&mut env, "127.0.0.1", Tokens::ViewerAndOperator, None).await;
+
+    let none = exchange(server.port, &post_mcp(server.port, &[], INITIALIZE), None).await;
+    let bad = status_of(server.port, "a-token-no-one-has").await;
+
+    assert_eq!(none.status, 401);
+    assert_eq!(
+        none.header("www-authenticate").as_deref(),
+        Some(r#"Bearer realm="tumult-mcp""#)
+    );
+    assert_eq!(bad.status, 401);
+    assert!(
+        bad.header("www-authenticate")
+            .is_some_and(|challenge| challenge.contains(r#"error="invalid_token""#)),
+        "{}",
+        bad.head
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_shared_token_of_the_form_of_the_daemon_stops_the_start_beside_a_daemon() {
+    let mut env = EnvGuard::lock();
+    let home = tempfile::tempdir().unwrap();
+    env.set("HOME", home.path());
+    env.set("TUMULT_LAKE_PATH", home.path().join("lake.duckdb"));
+    env.remove("TUMULT_MCP_AUTH_CONFIG");
+    env.set("TUMULT_MCP_TOKEN", kro('9'));
+    env.set("TUMULT_DAEMON_URL", "http://127.0.0.1:1");
+    let options = crate::server::ServeOptions {
+        transport: crate::server::Transport::Http,
+        host: "127.0.0.1".into(),
+        port: super::free_port(),
+        health_port: Some(super::free_port()),
+        workspace: Some(home.path().to_path_buf()),
+        tool_policy: Some(tumult_test_utils::write_tool_policy(
+            &home.path().join(".admin/.tumult"),
+            std::iter::empty(),
+        )),
+    };
+
+    let started = tokio::time::timeout(
+        std::time::Duration::from_secs(3),
+        crate::server::serve(options),
+    )
+    .await;
+
+    let error = started
+        .expect("the start stops at once")
+        .expect_err("the start is refused");
+    assert!(error.to_string().contains("kro_"), "{error}");
 }

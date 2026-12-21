@@ -9,10 +9,6 @@
 
 use super::Role;
 
-/// The longest client name kept for the audit and the run record, in
-/// characters. The name is what the client says of itself.
-const MAX_CLIENT_NAME_CHARS: usize = 64;
-
 /// A user of the daemon, as a token for MCP names it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct User {
@@ -60,15 +56,32 @@ const fn rule(least: Role, reach: Reach) -> ToolRule {
     ToolRule { least, reach }
 }
 
-/// What each tool asks of its caller. The one table of tool to least role,
-/// read by the dispatcher for every call. The roles are those the HTTP API
+/// What a tool or a request asks of its caller: the one table, read by the
+/// dispatcher for every tool call and every request it answers. A name in
+/// neither table has no rule, and is refused to every caller.
+pub(crate) fn rule_for(name: &str) -> Option<ToolRule> {
+    rule_for_tool(name).or_else(|| rule_for_request(name))
+}
+
+/// What each request method the server answers asks of its caller. A
+/// resource is a journal or an experiment of the workspace, as
+/// `tumult_read_journal` reads it, so the resource requests have its rule.
+/// `tools/call` has the rule of the tool it names.
+pub(crate) fn rule_for_request(method: &str) -> Option<ToolRule> {
+    match method {
+        "server/discover" | "tools/list" => Some(rule(Role::Viewer, Reach::NoEnvironment)),
+        "resources/list" | "resources/read" => rule_for_tool("tumult_read_journal"),
+        _ => None,
+    }
+}
+
+/// What each tool asks of its caller. The roles are those the HTTP API
 /// asks for the same act: an approval needs an approver, the import of a
 /// topology an admin. A user with environments acts only in them; the
 /// server can not keep a tool that reaches every environment to some of
 /// them, so such a user is refused it, as the API refuses its global
-/// routes. Fail closed: a tool this table does not name needs an operator
-/// and reaches every environment.
-pub(crate) fn rule_for_tool(name: &str) -> ToolRule {
+/// routes. A tool this table does not name has no rule.
+pub(crate) fn rule_for_tool(name: &str) -> Option<ToolRule> {
     use Reach::{EveryEnvironment as Every, NoEnvironment as NoEnv};
     use Role::{Admin, Approver, Operator, Viewer};
     match name {
@@ -81,7 +94,7 @@ pub(crate) fn rule_for_tool(name: &str) -> ToolRule {
         | "tumult_agentic_run_experiment"
         | "tumult_validate"
         | "tumult_list_experiments"
-        | "tumult_whoami" => rule(Viewer, NoEnv),
+        | "tumult_whoami" => Some(rule(Viewer, NoEnv)),
         "tumult_analyze"
         | "tumult_read_journal"
         | "tumult_list_journals"
@@ -103,17 +116,22 @@ pub(crate) fn rule_for_tool(name: &str) -> ToolRule {
         | "tumult_autopilot_status"
         | "tumult_manual_list"
         | "tumult_manual_get"
-        | "tumult_manual_plans_list" => rule(Viewer, Every),
-        "tumult_create_experiment" => rule(Operator, NoEnv),
+        | "tumult_manual_plans_list" => Some(rule(Viewer, Every)),
+        "tumult_create_experiment" => Some(rule(Operator, NoEnv)),
+        "tumult_run_experiment"
+        | "tumult_report"
+        | "tumult_gameday_run"
+        | "tumult_gameday_create"
+        | "tumult_recommend"
+        | "tumult_autopilot_run"
+        | "tumult_autopilot_export"
+        | "tumult_autopilot_notify"
+        | "tumult_manual_create_draft" => Some(rule(Operator, Every)),
         // As POST /api/runs/{id}/approve and /reject: an approval.
-        "tumult_autopilot_respond" => rule(Approver, Every),
+        "tumult_autopilot_respond" => Some(rule(Approver, Every)),
         // As POST /api/topology: the import replaces the declared topology.
-        "tumult_topology_import" => rule(Admin, Every),
-        // tumult_run_experiment, tumult_report, tumult_gameday_run,
-        // tumult_gameday_create, tumult_recommend, tumult_autopilot_run,
-        // tumult_autopilot_export, tumult_autopilot_notify,
-        // tumult_manual_create_draft, and any unknown tool.
-        _ => rule(Operator, Every),
+        "tumult_topology_import" => Some(rule(Admin, Every)),
+        _ => None,
     }
 }
 
@@ -135,9 +153,12 @@ impl Caller {
         }
     }
 
-    /// Why the caller may not call `tool`, or `None` when it may.
+    /// Why the caller may not call `tool`, a tool or a request method, or
+    /// `None` when it may. A name with no rule is refused to every caller.
     pub(crate) fn refusal(&self, tool: &str) -> Option<String> {
-        let rule = rule_for_tool(tool);
+        let Some(rule) = rule_for(tool) else {
+            return Some(format!("Unauthorized: tool {tool} has no rule"));
+        };
         let short = |role: Role| {
             format!(
                 "Unauthorized: tool {tool} requires the '{}' role; token has '{}'",
@@ -170,19 +191,8 @@ impl Caller {
     }
 }
 
-/// The name a client gives itself, as text that is safe to keep: no
-/// control character, at most [`MAX_CLIENT_NAME_CHARS`] characters, and
-/// `unknown` when it gives none.
+/// The name a client gives itself, as text that is safe to keep; see
+/// [`tumult_auth::client_name`].
 pub(crate) fn client_name(said: Option<&str>) -> String {
-    let kept: String = said
-        .unwrap_or_default()
-        .chars()
-        .filter(|c| !c.is_control())
-        .take(MAX_CLIENT_NAME_CHARS)
-        .collect();
-    let kept = kept.trim();
-    if kept.is_empty() {
-        return "unknown".to_string();
-    }
-    kept.to_string()
+    tumult_auth::client_name(said)
 }

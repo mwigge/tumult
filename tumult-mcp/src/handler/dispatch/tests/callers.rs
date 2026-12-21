@@ -220,3 +220,193 @@ async fn the_audit_line_says_how_each_call_ended() {
         logs.raw
     );
 }
+
+/// A journal of the workspace, `journal.toon`, as a resource reads it.
+fn a_journal_in(root: &std::path::Path) {
+    crate::tools::test_support::write_run_journal(root);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_resources_follow_the_rule_of_the_tools_that_read_the_same_journals() {
+    let tmp = tempfile::tempdir().unwrap();
+    let _env = private_home(tmp.path());
+    a_journal_in(tmp.path());
+    let handler = open_handler(tmp.path());
+    let read = || rmcp::model::ReadResourceRequestParams::new("tumult://journal/journal.toon");
+
+    for caller in [user(Role::Viewer, &[]), Caller::Shared(Role::Viewer)] {
+        let listed = handler
+            .handle_list_resources_request(None, sent_by(caller.clone()))
+            .await;
+        assert!(listed.is_ok(), "{caller:?}: {listed:?}");
+        let got = handler
+            .handle_read_resource_request(read(), sent_by(caller.clone()))
+            .await;
+        assert!(got.is_ok(), "{caller:?}: {got:?}");
+    }
+    let bound = user(Role::Admin, &["staging"]);
+    let listed = handler
+        .handle_list_resources_request(None, sent_by(bound.clone()))
+        .await
+        .expect_err("a user bound to staging lists no journal of every environment");
+    let got = handler
+        .handle_read_resource_request(read(), sent_by(bound))
+        .await
+        .expect_err("a user bound to staging reads no journal of every environment");
+
+    assert!(
+        listed.message.contains("may act only in staging"),
+        "{listed:?}"
+    );
+    assert!(got.message.contains("may act only in staging"), "{got:?}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn each_resource_call_writes_the_audit_line() {
+    let tmp = tempfile::tempdir().unwrap();
+    let _env = private_home(tmp.path());
+    a_journal_in(tmp.path());
+    let handler = open_handler(tmp.path());
+    let capture = tumult_otel::logging::testing::LogCapture::start(tracing::Level::INFO);
+    let read = rmcp::model::ReadResourceRequestParams::new("tumult://journal/journal.toon");
+
+    let _ = handler
+        .handle_list_resources_request(None, sent_by(user(Role::Viewer, &[])))
+        .await;
+    let _ = handler
+        .handle_read_resource_request(read, sent_by(user(Role::Viewer, &["qa"])))
+        .await;
+    let logs = capture.snapshot();
+
+    let lines = logs.named("mcp.tool.audit");
+    let said: Vec<_> = lines
+        .iter()
+        .map(|line| {
+            (
+                line["gen_ai.tool.name"].clone(),
+                line["mcp.outcome"].clone(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        said,
+        [
+            ("resources/list".into(), "done".into()),
+            ("resources/read".into(), "refused".into())
+        ],
+        "{}",
+        logs.raw
+    );
+    assert_eq!(
+        lines[1]["mcp.arguments.digest"],
+        tumult_auth::sha256_hex(r#"{"uri":"tumult://journal/journal.toon"}"#)
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_tool_with_no_row_in_the_table_is_refused_to_every_caller() {
+    let tmp = tempfile::tempdir().unwrap();
+    let _env = private_home(tmp.path());
+    let handler = open_handler(tmp.path());
+
+    for caller in [user(Role::Admin, &[]), Caller::Terminal(Role::Admin)] {
+        let params = call_params("tumult_no_such_tool", serde_json::json!({}), None);
+        let error = handler
+            .handle_call_tool_request(params, sent_by(caller.clone()))
+            .await
+            .expect_err("refused");
+        assert!(
+            error
+                .to_string()
+                .contains("tool tumult_no_such_tool has no rule"),
+            "{caller:?}: {error}"
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_audit_line_says_through_an_agent_only_for_a_user_of_a_token_for_mcp() {
+    let tmp = tempfile::tempdir().unwrap();
+    let _env = private_home(tmp.path());
+    let handler = open_handler(tmp.path());
+    let capture = tumult_otel::logging::testing::LogCapture::start(tracing::Level::INFO);
+
+    for caller in [
+        user(Role::Viewer, &[]),
+        Caller::Shared(Role::Viewer),
+        Caller::Terminal(Role::Viewer),
+        Caller::Open,
+    ] {
+        let params = call_params("tumult_whoami", serde_json::json!({}), None);
+        let _ = handler
+            .handle_call_tool_request(params, sent_by(caller))
+            .await;
+    }
+    let logs = capture.snapshot();
+
+    let said: Vec<_> = logs
+        .named("mcp.tool.audit")
+        .iter()
+        .map(|line| {
+            (
+                line["mcp.through_agent"].clone(),
+                line["mcp.caller"].clone(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        said,
+        [
+            (true.into(), "user".into()),
+            (false.into(), "shared token".into()),
+            (false.into(), "terminal".into()),
+            (false.into(), "open".into()),
+        ],
+        "{}",
+        logs.raw
+    );
+}
+
+#[test]
+fn a_client_name_keeps_no_control_or_format_character() {
+    let said = "code\u{202E}\u{200B} agent\u{7}\u{FEFF}";
+    assert_eq!(crate::handler::client_name(Some(said)), "code agent");
+}
+
+/// The request methods the server answers: the `async fn` of its
+/// `ServerHandler`, by the method of MCP each one answers. `call_tool` has
+/// the rule of the tool it names, checked above.
+const ANSWERED: &[(&str, &str)] = &[
+    ("discover", "server/discover"),
+    ("list_tools", "tools/list"),
+    ("call_tool", "tools/call"),
+    ("list_resources", "resources/list"),
+    ("read_resource", "resources/read"),
+];
+
+#[test]
+fn each_request_method_the_server_answers_has_a_row_in_the_table() {
+    let service = include_str!("../../service.rs");
+    let answered: Vec<&str> = service
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("async fn "))
+        .filter_map(|rest| rest.split('(').next())
+        .collect();
+
+    let named: Vec<&str> = ANSWERED.iter().map(|(name, _)| *name).collect();
+    assert_eq!(
+        answered, named,
+        "a request method of the server has no row here"
+    );
+    for (_, method) in ANSWERED.iter().filter(|(name, _)| *name != "call_tool") {
+        assert!(
+            crate::handler::caller::rule_for_request(method).is_some(),
+            "{method} has no rule"
+        );
+    }
+    assert_eq!(
+        crate::handler::caller::rule_for_request("resources/subscribe"),
+        None
+    );
+    assert!(Caller::Open.refusal("resources/subscribe").is_some());
+}

@@ -17,16 +17,24 @@
 //!    token for MCP names its user: the daemon says who it is. An old
 //!    shared token of the auth config file has its role. The caller goes
 //!    on the request, for the handler.
+//!    Before the server knows a token for MCP it asks the daemon: at most
+//!    a few such questions run at once, and the hash of a token that names
+//!    no one is kept for a short time, so the same token costs no new
+//!    question. A good token is never kept: a revoked token stops at once.
 //! 4. The limits of the caller: a rate, and a bound on the requests it has
 //!    open at once. A caller over either gets 429 with `Retry-After`.
+//!
+//! A request refused with 401, 429 or 503 writes the log line
+//! `mcp.http.refused`, with no token, at most once a second.
 
-use std::sync::Arc;
-use std::time::Duration;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use axum::{
     extract::{Request, State},
     http::{
-        header::{ORIGIN, RETRY_AFTER, WWW_AUTHENTICATE},
+        header::{AUTHORIZATION, ORIGIN, RETRY_AFTER, WWW_AUTHENTICATE},
         HeaderMap, HeaderValue, StatusCode,
     },
     middleware::{self, Next},
@@ -119,6 +127,95 @@ const NAMES_NO_ONE: &str = "The access token is not valid";
 /// How long a caller waits when the daemon could not check its token.
 const DAEMON_RETRY_SECS: u64 = 5;
 
+/// The setting that bounds the questions to the daemon at once.
+const LOOKUPS_AT_ONCE_ENV: &str = "TUMULT_MCP_LOOKUPS_AT_ONCE";
+
+/// The questions to the daemon at once when the setting is not given.
+const LOOKUPS_AT_ONCE: usize = 8;
+
+/// How long the hash of a token that names no one is kept.
+const NO_ONE_KEPT: Duration = Duration::from_secs(30);
+
+/// How many hashes of tokens that name no one are kept at most.
+const NO_ONE_KEPT_AT_MOST: usize = 1024;
+
+/// The hashes of tokens that named no one a short time ago. A hash, never
+/// a token: the memory holds nothing a caller could use.
+#[derive(Default)]
+struct NoOne {
+    seen: Mutex<HashMap<String, Instant>>,
+}
+
+impl NoOne {
+    /// Whether the token with the hash `hash` named no one in the last
+    /// [`NO_ONE_KEPT`].
+    fn knows(&self, hash: &str) -> bool {
+        let seen = self
+            .seen
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        seen.get(hash).is_some_and(|at| at.elapsed() < NO_ONE_KEPT)
+    }
+
+    /// Keep `hash`. When the memory is full, the old hashes go first.
+    fn keep(&self, hash: String) {
+        let mut seen = self
+            .seen
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if seen.len() >= NO_ONE_KEPT_AT_MOST {
+            seen.retain(|_, at| at.elapsed() < NO_ONE_KEPT);
+        }
+        if seen.len() >= NO_ONE_KEPT_AT_MOST {
+            let oldest = seen
+                .iter()
+                .min_by_key(|(_, at)| **at)
+                .map(|(h, _)| h.clone());
+            if let Some(oldest) = oldest {
+                seen.remove(&oldest);
+            }
+        }
+        seen.insert(hash, Instant::now());
+    }
+}
+
+/// The log line of a refused request, written at most once a second; the
+/// next line counts the lines left out.
+#[derive(Default)]
+struct Refusals {
+    state: Mutex<(Option<Instant>, u64)>,
+}
+
+impl Refusals {
+    fn note(&self, status: StatusCode) {
+        let mut state = self
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let (last, suppressed) = &mut *state;
+        if last.is_some_and(|at| at.elapsed() < Duration::from_secs(1)) {
+            *suppressed += 1;
+            return;
+        }
+        tracing::warn!(
+            name: "mcp.http.refused",
+            { http.response.status_code = status.as_u16(), suppressed = *suppressed },
+            "request refused at the gate"
+        );
+        *last = Some(Instant::now());
+        *suppressed = 0;
+    }
+}
+
+/// The questions to the daemon at once, from the setting.
+fn lookups_at_once() -> usize {
+    std::env::var(LOOKUPS_AT_ONCE_ENV)
+        .ok()
+        .and_then(|value| value.trim().parse::<usize>().ok())
+        .filter(|bound| *bound > 0)
+        .unwrap_or(LOOKUPS_AT_ONCE)
+}
+
 /// Who may call: the old shared tokens and the daemon that checks the
 /// tokens for MCP. A server with neither is open.
 pub(super) struct Callers {
@@ -141,40 +238,22 @@ pub(super) struct Gate {
     callers: Arc<Callers>,
     rate: Arc<RateLimiter>,
     at_once: Arc<AtOnce>,
+    lookups: Arc<tokio::sync::Semaphore>,
+    no_one: Arc<NoOne>,
+    refusals: Arc<Refusals>,
 }
 
-async fn checked(State(gate): State<Gate>, mut request: Request, next: Next) -> Response {
+async fn checked(State(gate): State<Gate>, request: Request, next: Next) -> Response {
     if let Err(refusal) = gate.check(&request) {
         return refusal;
     }
-    let caller = match gate.caller(request.headers()).await {
-        Ok(caller) => caller,
-        Err(refusal) => return refusal,
-    };
-    let key = limit_key(&caller);
-    if !gate.rate.check(&key) {
-        return too_many(gate.rate.retry_after_secs());
+    match gate.admitted(request, next).await {
+        Ok(response) => response,
+        Err(refusal) => {
+            gate.refusals.note(refusal.status());
+            refusal
+        }
     }
-    // A GET holds a stream open while the client listens: only the
-    // requests that carry a message count.
-    let held = if request.method() == axum::http::Method::POST {
-        let Some(held) = gate.at_once.take(&key) else {
-            return too_many(1);
-        };
-        Some(held)
-    } else {
-        None
-    };
-    request.extensions_mut().insert(caller);
-    let response = next.run(request).await;
-    // The slot comes back when the answer ends: a stream ends after the
-    // headers do.
-    let (parts, body) = response.into_parts();
-    let body = body.into_data_stream().map(move |chunk| {
-        let _open = &held;
-        chunk
-    });
-    Response::from_parts(parts, axum::body::Body::from_stream(body))
 }
 
 /// The bucket and the slots of a caller. A user has their own, so do the
@@ -188,6 +267,41 @@ fn limit_key(caller: &Caller) -> String {
 }
 
 impl Gate {
+    /// The answer to a request that passed the host and origin checks: the
+    /// caller, its limits, then the endpoint; or the refusal.
+    // A refusal is the whole answer, and it is built at most once a request.
+    #[allow(clippy::result_large_err)]
+    async fn admitted(&self, mut request: Request, next: Next) -> Result<Response, Response> {
+        let caller = self.caller(request.headers()).await?;
+        let key = limit_key(&caller);
+        if !self.rate.check(&key) {
+            return Err(too_many(self.rate.retry_after_secs()));
+        }
+        // A GET holds a stream open while the client listens: only the
+        // requests that carry a message count.
+        let held = if request.method() == axum::http::Method::POST {
+            let Some(held) = self.at_once.take(&key) else {
+                return Err(too_many(1));
+            };
+            Some(held)
+        } else {
+            None
+        };
+        request.extensions_mut().insert(caller);
+        let response = next.run(request).await;
+        // The slot comes back when the answer ends: a stream ends after the
+        // headers do.
+        let (parts, body) = response.into_parts();
+        let body = body.into_data_stream().map(move |chunk| {
+            let _open = &held;
+            chunk
+        });
+        Ok(Response::from_parts(
+            parts,
+            axum::body::Body::from_stream(body),
+        ))
+    }
+
     /// The gate of a server that binds `host`. A browser page may call from
     /// `origins` and from those the operator names in the setting. A
     /// request must carry a token when `callers` asks for one.
@@ -211,6 +325,9 @@ impl Gate {
             callers: Arc::new(callers),
             rate: Arc::new(RateLimiter::from_env()),
             at_once: Arc::new(AtOnce::from_env()),
+            lookups: Arc::new(tokio::sync::Semaphore::new(lookups_at_once())),
+            no_one: Arc::default(),
+            refusals: Arc::default(),
         })
     }
 
@@ -222,11 +339,24 @@ impl Gate {
         if !self.callers.required() {
             return Ok(Caller::Open);
         }
+        if headers.get(AUTHORIZATION).is_none() {
+            return Err(challenge());
+        }
         let token = bearer_token(headers).map_err(unauthorized)?;
         if let (Some(daemon), true) = (&self.callers.daemon, token.starts_with("kro_")) {
+            let hash = tumult_auth::sha256_hex(&token);
+            if self.no_one.knows(&hash) {
+                return Err(unauthorized(NAMES_NO_ONE));
+            }
+            let Ok(_asking) = self.lookups.try_acquire() else {
+                return Err(too_many(1));
+            };
             return match daemon.named(&token).await {
                 Ok(Named::User(user)) => Ok(Caller::User(user)),
-                Ok(Named::NoOne) => Err(unauthorized(NAMES_NO_ONE)),
+                Ok(Named::NoOne) => {
+                    self.no_one.keep(hash);
+                    Err(unauthorized(NAMES_NO_ONE))
+                }
                 Err(reason) => {
                     tracing::warn!(
                         name: "mcp.http.daemon_unreachable",
@@ -319,6 +449,19 @@ fn daemon_unavailable() -> Response {
     response
         .headers_mut()
         .insert(RETRY_AFTER, HeaderValue::from(DAEMON_RETRY_SECS));
+    response
+}
+
+/// A 401 for a request with no credential: the challenge, with no error
+/// code, as RFC 6750 asks. The server serves no metadata of an
+/// authorization server, so the challenge names none.
+fn challenge() -> Response {
+    let body = serde_json::json!({ "error_description": "An access token is needed" });
+    let mut response = (StatusCode::UNAUTHORIZED, Json(body)).into_response();
+    response.headers_mut().insert(
+        WWW_AUTHENTICATE,
+        HeaderValue::from_static(r#"Bearer realm="tumult-mcp""#),
+    );
     response
 }
 

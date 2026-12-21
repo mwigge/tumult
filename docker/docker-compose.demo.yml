@@ -315,6 +315,10 @@ services:
       # the lake of this container.
       TUMULT_DAEMON_URL: http://tumultd:4318
       TUMULT_DAEMON_TOKEN: ${TUMULT_MCP_DAEMON_TOKEN:-${KRONIKA_BOOTSTRAP_TOKEN:-}}
+      # The daemon is on the network of this stack, over plain HTTP. The MCP
+      # server asks it who each token for MCP names, and refuses a daemon
+      # that is not over HTTPS unless it is on loopback or this is set.
+      TUMULT_DAEMON_INSECURE: "1"
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3101/health >/dev/null 2>&1 || exit 1"]
       interval: 10s

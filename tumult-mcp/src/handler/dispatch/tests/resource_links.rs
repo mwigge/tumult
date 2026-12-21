@@ -542,8 +542,8 @@ fn required_roles_match_annotations() {
             tool.name
         );
     }
-    // Fail-closed default for an unknown tool.
-    assert_eq!(required_role_for_tool("tumult_nonexistent"), Role::Operator);
+    // A tool with no row has no rule: it is refused to every caller.
+    assert_eq!(crate::handler::caller::rule_for("tumult_nonexistent"), None);
 }
 
 /// A viewer token may call a read-only tool.

@@ -534,24 +534,25 @@ fn the_http_transport_refuses_with_the_status_and_the_body_it_gave_before() {
     let bearer = format!("Bearer {}", token("viewer"));
     let known = ("authorization", bearer.as_str());
 
-    for (headers, said) in [
-        (vec![], "Missing access token in Authorization header"),
-        (
-            vec![("authorization", "Basic dmlld2Vy")],
-            "Invalid Authorization header format, expected 'Bearer TOKEN'",
-        ),
-    ] {
-        let reply = http.post(&headers, &opening);
-        assert_eq!(reply.status, 401, "{}", reply.body);
-        assert_eq!(
-            reply.json(),
-            json!({ "error": "invalid_token", "error_description": said })
-        );
-        assert_eq!(
-            reply.header("www-authenticate"),
-            Some(format!(r#"Bearer error="invalid_token", error_description="{said}""#).as_str())
-        );
-    }
+    // A request with no credential gets the challenge with no error code,
+    // as RFC 6750 asks.
+    let reply = http.post(&[], &opening);
+    assert_eq!(reply.status, 401, "{}", reply.body);
+    assert_eq!(
+        reply.header("www-authenticate"),
+        Some(r#"Bearer realm="tumult-mcp""#)
+    );
+    let said = "Invalid Authorization header format, expected 'Bearer TOKEN'";
+    let reply = http.post(&[("authorization", "Basic dmlld2Vy")], &opening);
+    assert_eq!(reply.status, 401, "{}", reply.body);
+    assert_eq!(
+        reply.json(),
+        json!({ "error": "invalid_token", "error_description": said })
+    );
+    assert_eq!(
+        reply.header("www-authenticate"),
+        Some(format!(r#"Bearer error="invalid_token", error_description="{said}""#).as_str())
+    );
 
     // The origin is checked before the token.
     for headers in [vec![], vec![known]] {

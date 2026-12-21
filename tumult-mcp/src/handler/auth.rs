@@ -82,6 +82,16 @@ impl McpAuth {
         !matches!(self.mode, AuthMode::Open)
     }
 
+    /// Whether a shared token has the form of a token of the daemon. Beside
+    /// a daemon such a token would go to the daemon, not to this table.
+    #[must_use]
+    pub(crate) fn has_daemon_form(&self) -> bool {
+        match &self.mode {
+            AuthMode::Tokens(tokens) => tokens.iter().any(|(token, _)| token.starts_with("kro_")),
+            _ => false,
+        }
+    }
+
     /// Resolve authentication config from the environment, fail-closed.
     ///
     /// Priority:

@@ -234,6 +234,16 @@ pub async fn serve(opts: ServeOptions) -> std::io::Result<()> {
         Transport::Http => identity::DaemonUsers::from_env()?,
         Transport::Stdio => None,
     };
+    // Beside a daemon a `kro_` token goes to the daemon, so a shared token
+    // of that form would never be read as the shared token.
+    if daemon.is_some() && auth.has_daemon_form() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "a shared token of TUMULT_MCP_TOKEN or the auth config file starts with kro_, \
+             the form of a token of the daemon of TUMULT_DAEMON_URL; give the shared token \
+             another form, or use tokens for MCP of the daemon",
+        ));
+    }
     let callers = http::Callers {
         shared: auth.clone(),
         daemon,

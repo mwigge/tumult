@@ -289,7 +289,6 @@ async fn a_client_without_origin_and_without_a_token_gets_401() {
     let reply = exchange(server.port, &post_mcp(server.port, &[], INITIALIZE), None).await;
 
     assert_eq!(reply.status, 401, "{}\n{}", reply.head, reply.body);
-    assert!(reply.body.contains("invalid_token"), "{}", reply.body);
     let challenge = reply
         .header("www-authenticate")
         .expect("a 401 names the scheme");

@@ -21,6 +21,13 @@ const PRINCIPAL_PATH: &str = "/api/mcp/principal";
 /// How long the daemon has to answer. A caller waits for it.
 const ANSWER_TIME: Duration = Duration::from_secs(5);
 
+/// The setting with which the operator allows a daemon over plain HTTP that
+/// is not on loopback, as on the network of a container stack.
+const DAEMON_INSECURE_ENV: &str = "TUMULT_DAEMON_INSECURE";
+
+/// The largest answer of the daemon this server reads, in bytes.
+const MAX_ANSWER_BYTES: usize = 64 * 1024;
+
 /// The daemon that checks the tokens for MCP.
 pub(crate) struct DaemonUsers {
     url: String,
@@ -51,7 +58,9 @@ impl DaemonUsers {
     ///
     /// # Errors
     ///
-    /// Returns an error when no HTTP client can be made.
+    /// Returns an error when the URL is not one to send tokens to, or no
+    /// HTTP client can be made. A daemon not over HTTPS must be on loopback,
+    /// unless the operator sets `TUMULT_DAEMON_INSECURE=1`.
     pub(crate) fn from_env() -> std::io::Result<Option<Self>> {
         let Some(url) = std::env::var(DAEMON_URL_ENV)
             .ok()
@@ -59,8 +68,13 @@ impl DaemonUsers {
         else {
             return Ok(None);
         };
+        check_daemon_url(url.trim())?;
+        // The token goes to this daemon and no other: no proxy of the
+        // environment and no redirect.
         let client = reqwest::Client::builder()
             .timeout(ANSWER_TIME)
+            .redirect(reqwest::redirect::Policy::none())
+            .no_proxy()
             .build()
             .map_err(|e| std::io::Error::other(format!("no HTTP client: {}", err_sources(&e))))?;
         Ok(Some(Self {
@@ -91,12 +105,9 @@ impl DaemonUsers {
         if !status.is_success() {
             return Err(format!("the daemon answered {status}"));
         }
-        let principal: Principal = answer.json().await.map_err(|e| {
-            format!(
-                "the answer of the daemon is not read: {}",
-                err_sources(&e.without_url())
-            )
-        })?;
+        let body = bounded_body(answer).await?;
+        let principal: Principal = serde_json::from_slice(&body)
+            .map_err(|e| format!("the answer of the daemon is not read: {e}"))?;
         let Some(role) = Role::parse(&principal.role) else {
             return Ok(Named::NoOne);
         };
@@ -111,5 +122,81 @@ impl DaemonUsers {
     /// The daemon, for a log line: no credential of its URL.
     pub(crate) fn shown(&self) -> String {
         sanitize_url(&self.url)
+    }
+}
+
+/// Refuse a daemon URL that would send tokens in the clear off this host.
+fn check_daemon_url(url: &str) -> std::io::Result<()> {
+    let parsed = reqwest::Url::parse(url).map_err(|e| {
+        std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            format!("{DAEMON_URL_ENV} is not a URL: {e}"),
+        )
+    })?;
+    if parsed.scheme() == "https" {
+        return Ok(());
+    }
+    let on_loopback = parsed.host_str().is_some_and(tumult_auth::host_is_loopback);
+    let allowed = std::env::var(DAEMON_INSECURE_ENV).is_ok_and(|v| v.trim() == "1");
+    if parsed.scheme() == "http" && (on_loopback || allowed) {
+        return Ok(());
+    }
+    Err(std::io::Error::new(
+        std::io::ErrorKind::InvalidInput,
+        format!(
+            "{DAEMON_URL_ENV} must use https unless the daemon is on loopback; set \
+             {DAEMON_INSECURE_ENV}=1 to allow plain HTTP on a private network"
+        ),
+    ))
+}
+
+/// The body of `answer`, refused when it is over [`MAX_ANSWER_BYTES`].
+async fn bounded_body(mut answer: reqwest::Response) -> Result<Vec<u8>, String> {
+    let too_long = || format!("the answer of the daemon is over {MAX_ANSWER_BYTES} bytes");
+    if answer
+        .content_length()
+        .is_some_and(|length| length > MAX_ANSWER_BYTES as u64)
+    {
+        return Err(too_long());
+    }
+    let mut body = Vec::new();
+    while let Some(chunk) = answer
+        .chunk()
+        .await
+        .map_err(|e| format!("no answer: {}", err_sources(&e.without_url())))?
+    {
+        if body.len() + chunk.len() > MAX_ANSWER_BYTES {
+            return Err(too_long());
+        }
+        body.extend_from_slice(&chunk);
+    }
+    Ok(body)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::DaemonUsers;
+    use tumult_test_utils::EnvGuard;
+
+    fn daemon_at(env: &mut EnvGuard, url: &str) -> std::io::Result<Option<DaemonUsers>> {
+        env.set("TUMULT_DAEMON_URL", url);
+        DaemonUsers::from_env()
+    }
+
+    #[test]
+    fn a_daemon_not_over_https_is_refused_unless_it_is_on_loopback_or_the_operator_allows_it() {
+        let mut env = EnvGuard::lock();
+        env.remove("TUMULT_DAEMON_INSECURE");
+
+        let far = daemon_at(&mut env, "http://tumultd:8080").err();
+        let near = daemon_at(&mut env, "http://127.0.0.1:8080").map(|d| d.is_some());
+        let named = daemon_at(&mut env, "http://localhost:8080").map(|d| d.is_some());
+        let secure = daemon_at(&mut env, "https://tumultd:8443").map(|d| d.is_some());
+        env.set("TUMULT_DAEMON_INSECURE", "1");
+        let allowed = daemon_at(&mut env, "http://tumultd:8080").map(|d| d.is_some());
+
+        let far = far.expect("a far daemon over plain HTTP is refused");
+        assert!(far.to_string().contains("TUMULT_DAEMON_INSECURE"), "{far}");
+        assert!(near.unwrap() && named.unwrap() && secure.unwrap() && allowed.unwrap());
     }
 }

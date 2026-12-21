@@ -40,9 +40,12 @@ mod topology;
 
 /// Minimum [`Role`] required to invoke a tool: the least role of its rule
 /// in [`super::caller::rule_for_tool`], the one table the dispatcher reads.
+/// Every tool the server lists has a rule.
 #[cfg(test)]
 pub(crate) fn required_role_for_tool(name: &str) -> Role {
-    super::caller::rule_for_tool(name).least
+    super::caller::rule_for_tool(name)
+        .unwrap_or_else(|| panic!("the tool {name} has no rule"))
+        .least
 }
 
 /// Journal file name used when `tumult_run_experiment` receives no
@@ -325,8 +328,12 @@ impl TumultHandler {
         // tools), so it goes through the same bearer gate as resources/list:
         // when auth is configured a valid token (any role) is required; with
         // no auth configured (loopback-only mode) it stays open.
-        self.caller_of(meta, &sender)
+        let caller = self
+            .caller_of(meta, &sender)
             .map_err(|refusal| ErrorData::invalid_request(refusal, None))?;
+        if let Some(refusal) = caller.refusal("tools/list") {
+            return Err(ErrorData::invalid_request(refusal, None));
+        }
         macro_rules! listed {
             ($($tool:ty),* $(,)?) => {
                 vec![$(<$tool>::tool()),*]
@@ -538,8 +545,17 @@ impl TumultHandler {
         sender: Sender,
     ) -> std::result::Result<ListResourcesResult, ErrorData> {
         let params = params.unwrap_or_default();
-        self.check_resource_access(params.meta.as_ref(), &sender)?;
-        tokio::task::block_in_place(|| self.list_resources_page(params.cursor.as_deref()))
+        let mut arguments = serde_json::Map::new();
+        if let Some(cursor) = &params.cursor {
+            arguments.insert("cursor".into(), cursor.clone().into());
+        }
+        self.resource_request(
+            "resources/list",
+            params.meta.as_ref(),
+            &arguments,
+            &sender,
+            || tokio::task::block_in_place(|| self.list_resources_page(params.cursor.as_deref())),
+        )
     }
 
     #[allow(clippy::unused_async)] // as `handle_list_tools_request`
@@ -548,21 +564,69 @@ impl TumultHandler {
         params: ReadResourceRequestParams,
         sender: Sender,
     ) -> std::result::Result<ReadResourceResult, ErrorData> {
-        self.check_resource_access(params.meta.as_ref(), &sender)?;
-        tokio::task::block_in_place(|| self.read_resource_uri(&params.uri))
+        let mut arguments = serde_json::Map::new();
+        arguments.insert("uri".into(), params.uri.clone().into());
+        self.resource_request(
+            "resources/read",
+            params.meta.as_ref(),
+            &arguments,
+            &sender,
+            || tokio::task::block_in_place(|| self.read_resource_uri(&params.uri)),
+        )
     }
 
-    /// Resources go through the same gate as `tools/list`: the rate limit,
-    /// then a valid token of any role where tokens are configured.
-    fn check_resource_access(
+    /// A resource request goes through the gate of a tool call: the rate
+    /// limit, the caller, the rule of the request in the one table, then
+    /// `answer`. It writes the audit line, with the request method as the
+    /// tool and `arguments` digested.
+    fn resource_request<T>(
         &self,
+        method: &str,
         meta: Option<&RequestMetaObject>,
+        arguments: &serde_json::Map<String, serde_json::Value>,
         sender: &Sender,
-    ) -> std::result::Result<(), ErrorData> {
-        self.check_rate_limit(meta, sender)?;
-        self.caller_of(meta, sender)
-            .map(|_| ())
-            .map_err(|refusal| ErrorData::invalid_request(refusal, None))
+        answer: impl FnOnce() -> std::result::Result<T, ErrorData>,
+    ) -> std::result::Result<T, ErrorData> {
+        let started = std::time::Instant::now();
+        // Shed floods cheaply, before the caller is looked at.
+        let rate = self.check_rate_limit(meta, sender);
+        let caller = self.caller_of(meta, sender);
+        let (outcome, result) = match (&caller, rate) {
+            (_, Err(limited)) => (Outcome::Limited, Err(limited)),
+            (Err(refusal), Ok(())) => (
+                Outcome::Refused,
+                Err(ErrorData::invalid_request(refusal.clone(), None)),
+            ),
+            (Ok(caller), Ok(())) => Self::resource_as(caller, method, answer),
+        };
+        crate::telemetry::audit_tool_call(&crate::telemetry::Audit {
+            caller: caller.as_ref().ok(),
+            client: &client_name(sender.client.as_deref()),
+            tool: method,
+            arguments: Some(arguments),
+            outcome: outcome.as_str(),
+            duration: started.elapsed(),
+        });
+        result
+    }
+
+    /// Answer a resource request as `caller`: the rule, then the answer.
+    /// Says how the request ended, for the audit.
+    fn resource_as<T>(
+        caller: &Caller,
+        method: &str,
+        answer: impl FnOnce() -> std::result::Result<T, ErrorData>,
+    ) -> (Outcome, std::result::Result<T, ErrorData>) {
+        if let Some(refusal) = caller.refusal(method) {
+            return (
+                Outcome::Refused,
+                Err(ErrorData::invalid_request(refusal, None)),
+            );
+        }
+        match answer() {
+            Ok(answer) => (Outcome::Done, Ok(answer)),
+            Err(error) => (Outcome::Invalid, Err(error)),
+        }
     }
 }
 
