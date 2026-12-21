@@ -388,8 +388,18 @@ async fn each_call_writes_one_audit_line_that_names_the_user_and_the_client() {
     let capture = tumult_otel::logging::testing::LogCapture::start(tracing::Level::INFO);
     let (server, people, _lake) = beside_a_daemon(&mut env).await;
 
-    call_tool(server.port, &[("Authorization", &bearer(&people.vera))], WHOAMI).await;
-    call_tool(server.port, &[("Authorization", &bearer(&people.vera))], RUN_EXPERIMENT).await;
+    call_tool(
+        server.port,
+        &[("Authorization", &bearer(&people.vera))],
+        WHOAMI,
+    )
+    .await;
+    call_tool(
+        server.port,
+        &[("Authorization", &bearer(&people.vera))],
+        RUN_EXPERIMENT,
+    )
+    .await;
     let logs = capture.snapshot();
 
     let lines = logs.named("mcp.tool.audit");
@@ -406,12 +416,18 @@ async fn each_call_writes_one_audit_line_that_names_the_user_and_the_client() {
         tumult_auth::sha256_hex("{}"),
         "{read}"
     );
-    assert_eq!(refused["gen_ai.tool.name"], "tumult_run_experiment", "{refused}");
+    assert_eq!(
+        refused["gen_ai.tool.name"], "tumult_run_experiment",
+        "{refused}"
+    );
     assert_eq!(refused["mcp.outcome"], "refused", "{refused}");
     assert_eq!(
         refused["mcp.arguments.digest"],
         tumult_auth::sha256_hex(r#"{"experiment_path":"none.toon"}"#),
         "{refused}"
     );
-    assert!(!logs.raw.contains("none.toon"), "the arguments stay out of the log");
+    assert!(
+        !logs.raw.contains("none.toon"),
+        "the arguments stay out of the log"
+    );
 }

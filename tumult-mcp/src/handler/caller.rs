@@ -146,8 +146,7 @@ impl Caller {
             )
         };
         match self {
-            Self::Open => None,
-            Self::Terminal(role) => (*role < rule.least).then(|| short(*role)),
+            Self::Terminal(held) => (*held < rule.least).then(|| short(*held)),
             // The shared token only reads: a tool a viewer may call.
             Self::Shared(_) if rule.least > Role::Viewer => Some(format!(
                 "Unauthorized: tool {tool} is refused to the shared token of the server, which \
@@ -155,7 +154,6 @@ impl Caller {
                  your own user (POST /api/tokens with \"kind\": \"mcp\"), and send it as the \
                  bearer token"
             )),
-            Self::Shared(_) => None,
             Self::User(user) if user.role < rule.least => Some(short(user.role)),
             Self::User(user)
                 if rule.reach == Reach::EveryEnvironment && !user.environments.is_empty() =>
@@ -167,7 +165,7 @@ impl Caller {
                     user.environments.join(", ")
                 ))
             }
-            Self::User(_) => None,
+            Self::Open | Self::Shared(_) | Self::User(_) => None,
         }
     }
 }

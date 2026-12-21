@@ -1,6 +1,8 @@
 //! Dispatch bodies for meta/discovery tools: `discover`, `fault_catalog`,
 //! and `whoami`.
 
+use std::fmt::Write as _;
+
 use rmcp::model::CallToolRequestParams;
 
 use crate::handler::schema::{DiscoverTool, FaultCatalogTool, WhoamiTool};
@@ -41,15 +43,16 @@ pub(super) fn whoami(params: &CallToolRequestParams, caller: &Caller) -> Dispatc
         .map_or(("operator", false), |role| (role.as_str(), true));
     let mut report = tools::whoami(role_name, authenticated);
     if let Some(user) = caller.user() {
-        report.text.push_str(&format!(
-            "\nuser: {}\nenvironments: {}\nthrough an agent: yes",
-            user.name,
-            if user.environments.is_empty() {
-                "every one".to_string()
-            } else {
-                user.environments.join(", ")
-            }
-        ));
+        let environments = if user.environments.is_empty() {
+            "every one".to_string()
+        } else {
+            user.environments.join(", ")
+        };
+        let _ = write!(
+            report.text,
+            "\nuser: {}\nenvironments: {environments}\nthrough an agent: yes",
+            user.name
+        );
         report
             .structured
             .insert("user".into(), user.name.clone().into());
