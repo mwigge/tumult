@@ -4,11 +4,22 @@
 //! No model takes part. The same targets, catalog and lake give the same
 //! candidates and the same drafts, byte for byte.
 
+mod draft;
 mod fit;
+mod generate;
+mod knowledge;
+mod rules;
 mod target;
 
+pub use draft::{SetArgument, Step, FAULT_TIMEOUT_S, PROBE_TIMEOUT_S};
 pub use fit::{
     ArgumentSource, FitEntry, FitTable, FunctionKind, NeverOffered, Property, TableError,
     TargetClass,
+};
+pub use generate::{generate, Candidate, Generated, NotOffered, Proves, TierOf};
+pub use knowledge::{FaultRun, Knowledge, SloOn};
+pub use rules::{
+    Fired, DEPENDENCY_WITHOUT_FALLBACK, FINDING_WITHOUT_RETEST, NEVER_TESTED, RULES,
+    SLO_WITHOUT_EXPERIMENT, TESTED_LONG_AGO,
 };
 pub use target::{Known, Target};

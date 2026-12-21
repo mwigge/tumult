@@ -22,6 +22,8 @@ tumult-query = { path = "../tumult-query" }
 # Draft experiments: the starter and the builder of `tumult new`.
 tumult-authoring = { path = "../tumult-authoring" }
 indexmap = { workspace = true }
+# The tier a run of a generated draft gets.
+tumult-ingest = { path = "../tumult-ingest" }
 # The 30-day window after which an experiment is stale.
 tumult-risk = { path = "../tumult-risk" }
 serde = { workspace = true }

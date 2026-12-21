@@ -8401,6 +8401,7 @@ dependencies = [
  "tumult-core",
  "tumult-exec",
  "tumult-graph",
+ "tumult-ingest",
  "tumult-lake",
  "tumult-plugin",
  "tumult-query",
