@@ -1092,6 +1092,10 @@ fn a_named_policy_file_beside_the_system_file_refuses_the_start_and_names_both()
         said.contains(&format!("Only {} rules", system.display())),
         "{said}"
     );
+    assert!(
+        said.contains(&format!("and stop naming {}", named.display())),
+        "{said}"
+    );
 }
 
 #[test]
@@ -1130,7 +1134,86 @@ fn the_cli_refuses_a_policy_file_in_its_home_beside_the_system_file() {
     write_policy(&system, "", 0o600);
     let error = ToolPolicy::load(&Reader::Cli).unwrap_err();
 
-    assert_eq!(error, PolicyError::Shadowed { system, other: own });
+    assert_eq!(
+        error,
+        PolicyError::ShadowedHome {
+            system: system.clone(),
+            other: own.clone()
+        }
+    );
+    let said = error.to_string();
+    assert!(
+        said.contains(&format!("Only {} rules", system.display())),
+        "{said}"
+    );
+    assert!(
+        said.contains(&format!("then remove {} or move it away", own.display())),
+        "{said}"
+    );
+    assert!(!said.contains("stop naming"), "{said}");
+}
+
+#[test]
+fn a_system_path_that_is_a_folder_is_an_error_of_its_own() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut env = tumult_test_utils::EnvGuard::lock();
+    env.set("HOME", dir.path());
+    let system = dir.path().join("etc/tools.toon");
+    std::fs::create_dir_all(&system).unwrap();
+    env.set(TEST_SYSTEM_POLICY_VARIABLE, &system);
+    let own = dir.path().join(".tumult").join(POLICY_FILE_NAME);
+    write_policy(&own, TOUCH, 0o600);
+    let named = dir.path().join("srv/tools.toon");
+    write_policy(&named, TOUCH, 0o600);
+    let not_a_file = PolicyError::NotAFile {
+        path: system.clone(),
+    };
+
+    for reader in [
+        Reader::Cli,
+        Reader::Service {
+            operator: Some(named.clone()),
+        },
+        Reader::Service { operator: None },
+    ] {
+        assert_eq!(reader.candidates(), Err(not_a_file.clone()), "{reader:?}");
+        assert_eq!(ToolPolicy::load(&reader).unwrap_err(), not_a_file);
+    }
+    assert_eq!(
+        not_a_file.for_a_caller(),
+        "the system tool policy file is not a regular file"
+    );
+}
+
+#[test]
+fn the_log_learns_the_rule_and_the_line_and_no_word_of_the_file() {
+    let path = PathBuf::from("/srv/place/tools.toon");
+    let invalid = PolicyError::Invalid {
+        path: path.clone(),
+        reason: "line 7: the service_functions entry \"secret-value/x\" names no function".into(),
+    };
+    let field = PolicyError::Invalid {
+        path: path.clone(),
+        reason: "unknown field `secret-value`".into(),
+    };
+    let unreadable = PolicyError::Unreadable {
+        path,
+        reason: "Permission denied (os error 13)".into(),
+    };
+
+    assert_eq!(
+        invalid.for_the_log(),
+        "the tool policy file the operator names is not valid at line 7"
+    );
+    assert_eq!(
+        field.for_the_log(),
+        "the tool policy file the operator names is not valid"
+    );
+    assert_eq!(
+        unreadable.for_the_log(),
+        "the tool policy file the operator names can not be read: Permission denied (os error \
+         13)"
+    );
 }
 
 #[test]
@@ -2571,6 +2654,13 @@ fn a_caller_learns_the_rule_a_policy_file_breaks_and_its_line_but_no_path() {
         ),
         (
             PolicyError::Shadowed {
+                system: system.clone(),
+                other: path.clone(),
+            },
+            "two tool policy files are there, and only the system file rules".to_string(),
+        ),
+        (
+            PolicyError::ShadowedHome {
                 system: system.clone(),
                 other: path.clone(),
             },
