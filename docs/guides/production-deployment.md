@@ -140,7 +140,9 @@ sudo install -m 0644 metrics/*.yaml /var/lib/tumult/metrics/
 ```
 
 Put `KRONIKA_INGEST_TOKEN` in `/etc/tumult/tumultd.env`. The bundled
-plugins are in the binary. In the tool policy of the daemon, list each
+plugins are in the binary. See [The tool policy file](../security/tool-policy-file.md)
+and [Set up a daemon after the upgrade](../security/daemon-after-the-upgrade.md).
+In the tool policy of the daemon, list each
 plugin of your own and each folder of k6 scripts. Each SSH step of a run on
 the daemon or the MCP server needs an entry for its host, its user and its
 port, also for a bundled tool:
@@ -207,7 +209,7 @@ Backups: [Data portability](data-portability.md).
 
 | Runtime | What it includes |
 |---|---|
-| Release archives | `tumult`, or `tumultd`, each with the TCP helper `tumult-net-proxyd`; install plugin scripts and their tools yourself |
+| Release archives | `tumult`, or `tumultd`, each with the TCP helper `tumult-net-proxyd` and the bundled script plugins inside; install the programs the plugins start yourself |
 | CLI and MCP image | the CLI, `tumult-mcp`, the script plugins, examples and GameDays, the TCP helper, the Docker CLI and an SSH client |
 | Daemon image | `tumultd` with the web UI, the CLI, the script plugins, the metric definitions, the TCP helper, the Docker CLI, an SSH client and `stress-ng` |
 | MCP on Kubernetes | auth, a workspace and a temp directory; no target access and no Docker socket |
