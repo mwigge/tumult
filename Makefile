@@ -23,8 +23,13 @@
 #   make precommit       Run the checks of CI, then the mutation tests
 #   make build           Build release binary
 
+# The targets are the compose project tumult-targets (its name is in the
+# file), and the observability bundle joins it. Before 3.1.2 the targets
+# were the project `docker`, the name of the folder: OLD_TARGETS stops
+# those containers, and only those, so the new ones can take their names.
 COMPOSE_TARGETS = docker compose -f docker/docker-compose.yml
-COMPOSE_OBSERVE = docker compose -f docker/docker-compose.observability.yml
+COMPOSE_OBSERVE = docker compose -p tumult-targets -f docker/docker-compose.observability.yml
+OLD_TARGETS = docker compose -p docker -f docker/docker-compose.yml
 COMPOSE_FULL    = $(COMPOSE_TARGETS) -f docker/docker-compose.observability.yml
 COMPOSE_CLASSIC = $(COMPOSE_FULL) --profile classic
 # The demo, Krönika (the web UI) and the learn labs are one compose project
@@ -39,6 +44,7 @@ COMPOSE_DEMO    = docker compose --env-file .env -p tumult-demo -f docker/docker
 # ── Docker Infrastructure ──────────────────────────────────────
 
 up:
+	@$(OLD_TARGETS) down 2>/dev/null || true
 	$(COMPOSE_FULL) up -d
 	@echo "Waiting for services to be healthy..."
 	@sleep 10
@@ -51,6 +57,7 @@ up:
 	@echo "OTLP endpoint:  http://localhost:14317"
 
 up-targets:
+	@$(OLD_TARGETS) down 2>/dev/null || true
 	$(COMPOSE_TARGETS) up -d --wait --wait-timeout 120
 	$(COMPOSE_TARGETS) ps
 

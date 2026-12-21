@@ -11,10 +11,18 @@
 #     -f docker-compose.observability.yml up -d   # full platform
 #
 # Ports use 1xxxx range to avoid conflicts with local services.
+#
+# The targets are the compose project tumult-targets. With no name they
+# were the project `docker`, the name of this folder, which the other
+# files of the folder share. Each container keeps the name it had then,
+# such as docker-postgres-1, since the examples name the containers.
+
+name: tumult-targets
 
 services:
   # ── PostgreSQL 16 ────────────────────────────────────────────
   postgres:
+    container_name: docker-postgres-1
     image: postgres:16-alpine
     ports:
       - "15432:5432"
@@ -37,6 +45,7 @@ services:
 
   # ── Redis 7 ──────────────────────────────────────────────────
   redis:
+    container_name: docker-redis-1
     image: redis:7-alpine
     ports:
       - "16379:6379"
@@ -51,6 +60,7 @@ services:
 
   # ── MySQL 8 ──────────────────────────────────────────────────
   mysql:
+    container_name: docker-mysql-1
     image: mysql:8.0
     ports:
       - "13306:3306"
@@ -70,6 +80,7 @@ services:
 
   # ── Kafka 3.8 (KRaft — no ZooKeeper) ────────────────────────
   kafka:
+    container_name: docker-kafka-1
     image: apache/kafka:3.8.0
     ports:
       - "19092:19092"
@@ -98,6 +109,7 @@ services:
   # ── SSH Server (for remote execution testing) ────────────────
   sshd:
     # The Pumba stress steps of the examples start this image by name.
+    container_name: docker-sshd-1
     image: tumult-sshd:lab
     build:
       context: .

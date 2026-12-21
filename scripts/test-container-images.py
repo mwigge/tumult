@@ -26,6 +26,8 @@ KRONIKA = ROOT / "docker/docker-compose.kronika.yml"
 LABS = ROOT / "docker/docker-compose.labs.yml"
 TUMULT = ROOT / "docker/docker-compose.tumult.yml"
 LAUNCHER = ROOT / "scripts/demo-up.sh"
+TARGETS = ROOT / "docker/docker-compose.yml"
+MAKEFILE = ROOT / "Makefile"
 DASHBOARDS = ROOT / "docker/signoz/dashboards"
 # A password the stand-in SigNoz takes. No output may show it.
 PASSWORD = "pw-of-the-test-9f3c"
@@ -465,6 +467,65 @@ class SignozDashboardTests(unittest.TestCase):
         self.assertIn(
             'SIGNOZ_PASSWORD="${SIGNOZ_PASSWORD:-$(value SIGNOZ_PASSWORD)}"', line
         )
+
+
+def make_recipe(target):
+    """The lines of the recipe of one target of the Makefile."""
+    text = MAKEFILE.read_text().split(f"\n{target}:\n", 1)[1]
+    return re.split(r"^\S", text, maxsplit=1, flags=re.M)[0]
+
+
+class TargetsProjectTests(unittest.TestCase):
+    """The test targets of install.sh (make up-targets) are a compose
+    project of their own. With no name they were the project `docker`, the
+    name of the folder, which other files of that folder share."""
+
+    def test_the_targets_are_a_project_of_their_own(self):
+        self.assertRegex(TARGETS.read_text(), r"(?m)^name: tumult-targets$")
+
+    def test_each_target_keeps_the_container_name_the_examples_use(self):
+        for name in services(TARGETS):
+            with self.subTest(service=name):
+                self.assertRegex(
+                    service(TARGETS, name),
+                    rf"(?m)^    container_name: docker-{name}-1$",
+                )
+
+    def test_the_targets_have_a_network_and_an_sshd_image_by_name(self):
+        text = TARGETS.read_text()
+        self.assertIn("\nnetworks:\n  tumult-e2e:\n    name: tumult-e2e\n", text)
+        for name in services(TARGETS):
+            with self.subTest(service=name):
+                self.assertIn(
+                    "    networks:\n      - tumult-e2e\n", service(TARGETS, name)
+                )
+        self.assertIn("\n    image: tumult-sshd:lab\n", service(TARGETS, "sshd"))
+
+    def test_make_runs_the_observability_bundle_in_the_project_of_the_targets(self):
+        self.assertRegex(
+            MAKEFILE.read_text(),
+            r"(?m)^COMPOSE_OBSERVE = docker compose -p tumult-targets "
+            r"-f docker/docker-compose.observability.yml$",
+        )
+
+    def test_a_start_of_the_targets_first_stops_the_targets_of_the_old_project(self):
+        # Only the services of the targets file: the project `docker` may
+        # hold the containers of another file of the folder.
+        old = "$(OLD_TARGETS) down"
+        self.assertRegex(
+            MAKEFILE.read_text(),
+            r"(?m)^OLD_TARGETS = docker compose -p docker -f docker/docker-compose.yml$",
+        )
+        for target in ("up", "up-targets"):
+            recipe = make_recipe(target)
+            with self.subTest(target=target):
+                self.assertIn(old, recipe.splitlines()[0])
+                self.assertNotIn("-v", recipe.splitlines()[0].split(old, 1)[1])
+                self.assertNotIn("--remove-orphans", recipe)
+
+    def test_the_examples_proof_starts_the_targets_in_their_project(self):
+        workflow = (ROOT / ".github/workflows/examples-proof.yml").read_text()
+        self.assertNotIn("-p docker", workflow)
 
 
 if __name__ == "__main__":
