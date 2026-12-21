@@ -150,6 +150,9 @@ async fn a_token_is_for_the_api_unless_it_is_made_for_mcp_and_no_other_kind_is_m
     let (status, made) = make_token(&srv.base, &root, "u-olga", json!({})).await;
     assert_eq!(status, 201, "{made}");
     assert_eq!(made["kind"], "api", "{made}");
+    let (status, made) = make_token(&srv.base, &root, "u-olga", json!({"kind": "api"})).await;
+    assert_eq!(status, 201, "{made}");
+    assert_eq!(made["kind"], "api", "{made}");
     let (status, made) = make_token(&srv.base, &root, "u-olga", json!({"kind": "agent"})).await;
     assert_eq!(status, 400, "{made}");
     assert!(
