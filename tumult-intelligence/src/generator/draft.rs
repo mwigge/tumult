@@ -129,7 +129,9 @@ fn value_of(
         return Ok(Some(set(argument, value, "a rule of the fit table")));
     }
     if let Some(property) = argument.from {
-        let skip = in_container && property != Property::Container && !argument.required;
+        // A port goes with its host, which drop_unaimed_ports checks.
+        let own = matches!(property, Property::Container | Property::Port);
+        let skip = in_container && !own && !argument.required;
         if skip {
             return Ok(None);
         }
@@ -470,5 +472,196 @@ mod tests {
         assert_eq!(value_of(&secret(false), &target, false), Ok(None));
         let refused = value_of(&secret(true), &target, false).unwrap_err();
         assert!(refused.contains("a draft never holds one"), "{refused}");
+    }
+
+    /// An argument of `name` that takes `from`, declared by `declared`.
+    fn argument(
+        name: &str,
+        required: bool,
+        from: Option<Property>,
+        declared: &str,
+    ) -> ArgumentSource {
+        let declared: tumult_plugin::manifest::ScriptArgument =
+            serde_json::from_str(declared).expect("a declaration");
+        ArgumentSource {
+            name: name.into(),
+            required,
+            from,
+            value: None,
+            default: None,
+            secret: false,
+            declared: Some(declared),
+        }
+    }
+
+    /// A script function of the plugin `lab` with `arguments`.
+    fn entry(native: bool, fits: TargetClass, arguments: Vec<ArgumentSource>) -> FitEntry {
+        FitEntry {
+            plugin: "lab".into(),
+            function: "fault".into(),
+            kind: super::super::fit::FunctionKind::Action,
+            fits: BTreeSet::from([fits]),
+            arguments,
+            healthy: None,
+            native,
+        }
+    }
+
+    /// A node with a container, a host and a port.
+    fn node() -> Target {
+        Target::new("ext:db", "db", "ext")
+            .with(Property::Container, "db-1", "a test")
+            .with(Property::Host, "db.lab", "a test")
+            .with(Property::Port, "5432", "a test")
+    }
+
+    fn names(set: &[SetArgument]) -> Vec<&str> {
+        set.iter().map(|s| s.name.as_str()).collect()
+    }
+
+    #[test]
+    fn in_a_container_an_optional_host_and_its_port_are_left_out_and_a_required_host_is_set() {
+        let container = || {
+            argument(
+                "container_id",
+                false,
+                Some(Property::Container),
+                r#"{"name": "container_id", "type": "text", "target": "container"}"#,
+            )
+        };
+        let host = |required| {
+            argument(
+                "host",
+                required,
+                Some(Property::Host),
+                r#"{"name": "host", "type": "text", "target": "host"}"#,
+            )
+        };
+        let port = argument(
+            "port",
+            false,
+            Some(Property::Port),
+            r#"{"name": "port", "type": "integer", "port_of": "host"}"#,
+        );
+        let optional = entry(
+            false,
+            TargetClass::Container,
+            vec![container(), host(false), port.clone()],
+        );
+        let required = entry(
+            false,
+            TargetClass::Container,
+            vec![container(), host(true), port],
+        );
+
+        assert_eq!(names(&aim(&optional, &node()).unwrap()), ["container_id"]);
+        assert_eq!(
+            names(&aim(&required, &node()).unwrap()),
+            ["container_id", "host", "port"]
+        );
+    }
+
+    #[test]
+    fn a_value_the_declaration_refuses_leaves_the_draft_out() {
+        let host = argument(
+            "host",
+            true,
+            Some(Property::Host),
+            r#"{"name": "host", "type": "text", "required": true, "pattern": "^[a-z]+$"}"#,
+        );
+        let refused = aim(&entry(false, TargetClass::Host, vec![host]), &node()).unwrap_err();
+
+        assert!(refused.contains("refuses the value of host"), "{refused}");
+    }
+
+    #[test]
+    fn a_host_function_on_a_node_of_another_class_must_be_aimed() {
+        let mut cache = Target::new("host:cache", "cache", "host");
+        cache.technology = Some("redis".into());
+        let table = FitTable::bundled().unwrap();
+        let block = table.entry("tumult-db-redis", "block-clients").unwrap();
+
+        let refused = aim(block, &cache).unwrap_err();
+
+        assert!(refused.contains("the node records no"), "{refused}");
+        let stress = table.entry("tumult-stress", "cpu-stress").unwrap();
+        assert!(aim(stress, &cache).is_ok());
+    }
+
+    #[test]
+    fn a_number_goes_to_the_provider_as_a_number_only_where_the_function_takes_one() {
+        let count = argument(
+            "count",
+            true,
+            None,
+            r#"{"name": "count", "type": "integer"}"#,
+        );
+        let label = argument("label", true, None, r#"{"name": "label", "type": "text"}"#);
+        let script = entry(false, TargetClass::Host, vec![count.clone(), label.clone()]);
+        let native = entry(true, TargetClass::Host, vec![count, label]);
+        let step = [
+            set(&script.arguments[0], "5", "a test"),
+            set(&script.arguments[1], "7", "a test"),
+        ];
+        let words = [set(&script.arguments[1], "seven", "a test")];
+
+        let of_script = provider_arguments(&script, &step);
+        let of_native = provider_arguments(&native, &step);
+
+        assert_eq!(of_script["count"], serde_json::json!(5));
+        assert_eq!(of_script["label"], serde_json::json!("7"));
+        assert_eq!(of_native["label"], serde_json::json!(7));
+        assert_eq!(
+            provider_arguments(&native, &words)["label"],
+            serde_json::json!("seven")
+        );
+    }
+
+    #[test]
+    fn a_rollback_runs_the_undo_with_the_arguments_of_the_fault_it_declares() {
+        let table = FitTable::bundled().unwrap();
+        let pause = table.entry("tumult-containers", "pause-container").unwrap();
+        let fault = [
+            set(&pause.arguments[0], "db-1", "a test"),
+            SetArgument {
+                name: "signal".into(),
+                value: "KILL".into(),
+                source: "a test".into(),
+            },
+        ];
+
+        let (activity, step) =
+            rollback_for(pause, &fault, &tumult_plugin::discovery::bundled()).unwrap();
+
+        assert_eq!(step.function, "tumult-containers::unpause-container");
+        assert_eq!(names(&step.arguments), ["container_id"]);
+        let Provider::Script { function, .. } = activity.provider else {
+            panic!("a script step");
+        };
+        assert_eq!(function, "unpause-container");
+    }
+
+    #[test]
+    fn the_blast_radius_names_the_class_the_fault_acts_on_and_where_a_host_fault_runs() {
+        let mut db = node();
+        db.technology = Some("postgresql".into());
+        db.environment = Some("staging".into());
+        let table = FitTable::bundled().unwrap();
+        let pause = table.entry("tumult-containers", "pause-container").unwrap();
+        let mut box_ = Target::new("host:box", "box", "host");
+        box_.technology = Some("redis".into());
+        let stress = table.entry("tumult-stress", "cpu-stress").unwrap();
+        let check = table.entry("tumult-http", "check").unwrap();
+        let mut web = Target::new("svc:web", "web", "service");
+        web.technology = Some("linux".into());
+
+        assert_eq!(
+            blast_radius(pause, &db, "staging"),
+            "One container, db, in staging: tumult-containers::pause-container acts on it \
+             alone and ends by itself or by its rollback."
+        );
+        assert!(blast_radius(stress, &box_, "lab")
+            .ends_with("rollback. It runs on the machine that runs Tumult, so run it there."));
+        assert!(blast_radius(check, &web, "lab").ends_with("by its rollback."));
     }
 }

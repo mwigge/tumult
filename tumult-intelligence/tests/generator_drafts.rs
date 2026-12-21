@@ -318,3 +318,40 @@ fn a_draft_that_fails_the_check_before_a_run_is_not_offered_and_the_reason_says_
         .expect("pause-container is named");
     assert!(pause.reason.contains("url"), "{}", pause.reason);
 }
+
+/// The kept draft of the worked example of the docs page.
+const KEPT_DRAFT: &str = "tests/golden/generator-draft.toon";
+
+#[test]
+fn the_draft_of_the_worked_example_is_the_one_kept() {
+    let mut target = Target::new("ext:orders-db", "orders-db", "ext").with(
+        Property::Container,
+        "orders-db-1",
+        "the Star Map detail container",
+    );
+    target.technology = Some("postgresql".into());
+    target.environment = Some("staging".into());
+
+    let generated = generate(
+        &[target],
+        &FitTable::bundled().unwrap(),
+        &Knowledge::default(),
+        &tumult_plugin::discovery::bundled(),
+    );
+
+    let pause = generated
+        .candidates
+        .iter()
+        .find(|c| c.function == "tumult-containers::pause-container")
+        .expect("pause-container is offered");
+    let kept = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(KEPT_DRAFT);
+    if std::env::var_os("TUMULT_BLESS").is_some() {
+        std::fs::write(&kept, &pause.draft).expect("the kept draft is written");
+    }
+    let want = std::fs::read_to_string(&kept).expect("the kept draft reads");
+    assert!(
+        pause.draft == want,
+        "the draft differs from {KEPT_DRAFT}; TUMULT_BLESS=1 writes it again:\n{}",
+        pause.draft
+    );
+}

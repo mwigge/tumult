@@ -111,13 +111,14 @@ No run has paused it, so `never-tested` fires for
   "function": "tumult-containers::pause-container",
   "why": [{ "rule": "never-tested", "inputs": { "runs": "0" },
             "says": "No run injected tumult-containers::pause-container on orders-db." }],
-  "probe": { "function": "tumult-containers::container-status" },
+  "probe": { "function": "tumult-db-postgres::ready" },
   "rollback": { "function": "tumult-containers::unpause-container" },
   "tier": { "now": "T3", "bound": "T2" }
 }
 ```
 
-The draft it holds, in short:
+The probe checks that the server accepts connections, from inside its
+container. The draft it holds, in short (a test keeps the whole draft):
 
 ```yaml
 title: "pause-container on orders-db"

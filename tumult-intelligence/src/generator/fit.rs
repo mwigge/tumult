@@ -319,8 +319,17 @@ impl FitTable {
         scripts: &[DiscoveredPlugin],
         native: &NativeExecutorRegistry,
     ) -> Result<Self, TableError> {
-        let table: Table = toon_format::decode_default(TABLE)
-            .map_err(|e| TableError::Unreadable(e.to_string()))?;
+        Self::of_text(TABLE, scripts, native)
+    }
+
+    /// The fit table of `scripts` and `native`, with the table `text`.
+    fn of_text(
+        text: &str,
+        scripts: &[DiscoveredPlugin],
+        native: &NativeExecutorRegistry,
+    ) -> Result<Self, TableError> {
+        let table: Table =
+            toon_format::decode_default(text).map_err(|e| TableError::Unreadable(e.to_string()))?;
         let healthy: BTreeMap<(String, String), Tolerance> = table
             .healthy
             .into_iter()
@@ -618,6 +627,76 @@ fn native_entry(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The arguments of `plugin::function` in the bundled table, as
+    /// `(name, from, value)`.
+    fn sources(plugin: &str, function: &str) -> Vec<(String, Option<Property>, Option<String>)> {
+        FitTable::bundled()
+            .unwrap()
+            .entry(plugin, function)
+            .unwrap()
+            .arguments
+            .iter()
+            .map(|a| (a.name.clone(), a.from, a.value.clone()))
+            .collect()
+    }
+
+    #[test]
+    fn a_native_argument_takes_its_own_row_of_the_table() {
+        let got = sources("tumult-kubernetes", "scale_deployment");
+
+        let want = [
+            ("name", Some(Property::Name), None),
+            ("namespace", Some(Property::Namespace), None),
+            ("replicas", None, Some("0".to_string())),
+        ];
+        for (name, from, value) in want {
+            let row = got.iter().find(|(n, _, _)| n == name).expect(name);
+            assert_eq!((row.1, row.2.clone()), (from, value), "{name}");
+        }
+    }
+
+    #[test]
+    fn only_a_text_argument_named_for_a_database_takes_the_database() {
+        let got = sources("tumult-db-postgres", "inject-latency");
+
+        let database: Vec<&str> = got
+            .iter()
+            .filter(|(_, from, _)| *from == Some(Property::Database))
+            .map(|(name, _, _)| name.as_str())
+            .collect();
+        assert_eq!(database, ["pg_database"]);
+    }
+
+    #[test]
+    fn a_native_function_with_no_row_is_unplaced_and_a_reason_for_no_function_is_dropped() {
+        let text = "native[1]:
+  - plugin: tumult-kubernetes
+    function: scale_deployment
+    fits[1]: k8s-workload
+    arguments[0]:
+healthy[0]:
+never[1]:
+  - plugin: tumult-nope
+    function: gone
+    reason: it is not there
+";
+        let native = tumult_exec::native_registry();
+
+        let table = FitTable::of_text(text, &[], native).unwrap();
+
+        assert!(
+            table
+                .unplaced
+                .contains(&"tumult-kubernetes::deployment_is_ready".to_string()),
+            "{:?}",
+            table.unplaced
+        );
+        assert!(!table
+            .unplaced
+            .contains(&"tumult-kubernetes::scale_deployment".to_string()));
+        assert_eq!(table.never_offered("tumult-nope", "gone"), None);
+    }
 
     #[test]
     fn every_class_reads_back_from_its_name() {

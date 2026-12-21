@@ -325,3 +325,19 @@ fn a_fault_that_can_not_be_aimed_is_not_offered_and_says_why() {
         .expect("inject-latency is named");
     assert!(inject.reason.contains("pg_database"), "{}", inject.reason);
 }
+
+#[test]
+fn each_candidate_says_what_a_service_needs_to_run_it() {
+    let generated = generate(&[cache()], &table(), &Knowledge::default(), &plugins());
+
+    let block = generated
+        .candidates
+        .iter()
+        .find(|c| c.function == "tumult-db-redis::block-clients")
+        .expect("block-clients is offered");
+    let needs = block.on_a_service.as_deref().unwrap_or_default();
+    assert!(
+        needs.starts_with("needs an operator entry: ") && needs.contains("redis_host"),
+        "{needs}"
+    );
+}
