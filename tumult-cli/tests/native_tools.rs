@@ -390,6 +390,47 @@ fn allow_host_takes_this_machine_without_a_port_for_the_cli_and_warns_of_a_servi
 }
 
 #[test]
+fn allow_host_refuses_this_machine_without_a_port_in_a_file_a_service_reads() {
+    let lab = Lab::without_admin("ok");
+    let system = lab.path("etc/tools.toon");
+    let named = lab.path("service/tools.toon");
+    std::fs::create_dir_all(lab.path("service")).unwrap();
+    let says = "a daemon or an MCP server reads this file and refuses the entry localhost: \
+                name the one port a step calls, such as localhost:8080";
+
+    // The system file, and the file TUMULT_TOOL_POLICY names.
+    let to_system = lab
+        .command(&["tools", "allow-host", "localhost", "--policy"])
+        .arg(&system)
+        .env("TUMULT_TEST_SYSTEM_POLICY", &system)
+        .output()
+        .expect("run tumult");
+    let to_named = lab
+        .command(&["tools", "allow-host", "localhost", "--policy"])
+        .arg(&named)
+        .env("TUMULT_TOOL_POLICY", &named)
+        .output()
+        .expect("run tumult");
+    let with_port = lab
+        .command(&["tools", "allow-host", "localhost:8080", "--policy"])
+        .arg(&named)
+        .env("TUMULT_TOOL_POLICY", &named)
+        .output()
+        .expect("run tumult");
+
+    for refused in [&to_system, &to_named] {
+        let error = String::from_utf8_lossy(&refused.stderr);
+        assert!(!refused.status.success(), "{error}");
+        assert!(error.contains(says), "{error}");
+    }
+    assert!(!system.exists(), "the system file was written");
+    assert!(with_port.status.success());
+    let file =
+        tumult_core::tool_policy::PolicyFile::from_bytes(&std::fs::read(&named).unwrap()).unwrap();
+    assert_eq!(file.http_hosts, ["localhost:8080"]);
+}
+
+#[test]
 fn allow_target_warns_of_an_entry_that_clears_nothing_on_a_service() {
     let lab = Lab::without_admin("ok");
 

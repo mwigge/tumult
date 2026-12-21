@@ -130,16 +130,22 @@ pub fn cmd_tools_allow_step<S: BuildHasher>(
 /// the policy file can not be read or written as it was.
 pub fn cmd_tools_allow_host(host: &str, policy: Option<&Path>) -> Result<()> {
     let pattern = tumult_core::tool_policy::HostPattern::parse(host).map_err(anyhow::Error::msg)?;
+    let path = match policy {
+        Some(path) => path.to_path_buf(),
+        None => policy_to_write()?,
+    };
     if pattern.names_every_port_of_this_machine() {
+        if a_service_reads(&path) {
+            anyhow::bail!(
+                "a daemon or an MCP server reads this file and refuses the entry {host}: name \
+                 the one port a step calls, such as localhost:8080"
+            );
+        }
         crate::errln!(
             "warning: a daemon or an MCP server refuses the tool policy with the entry {host}: \
              name the one port a step calls, such as localhost:8080"
         );
     }
-    let path = match policy {
-        Some(path) => path.to_path_buf(),
-        None => policy_to_write()?,
-    };
     refuse_a_file_the_cli_does_not_read(&path)?;
     let written = update_policy_file(&path, |file| {
         if file.http_hosts.iter().any(|known| known == host) {
@@ -1053,6 +1059,25 @@ fn refuse_a_file_the_cli_does_not_read(path: &Path) -> Result<()> {
         path.display(),
         read.display()
     )
+}
+
+/// Whether a daemon or an MCP server reads the policy file at `path`: the
+/// file of the system, or the one `TUMULT_TOOL_POLICY` names.
+fn a_service_reads(path: &Path) -> bool {
+    let same = |other: &Path| {
+        other == path
+            || std::fs::canonicalize(other)
+                .ok()
+                .zip(std::fs::canonicalize(path).ok())
+                .is_some_and(|(other, path)| other == path)
+    };
+    let named = std::env::var_os(tumult_core::tool_policy::POLICY_VARIABLE)
+        .filter(|named| !named.is_empty())
+        .map(PathBuf::from);
+    tumult_core::tool_policy::system_policy()
+        .into_iter()
+        .chain(named)
+        .any(|other| same(&other))
 }
 
 /// The policy file the CLI reads, else the one in the home folder.
