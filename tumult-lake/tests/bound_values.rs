@@ -42,6 +42,7 @@ fn token(id: &str, user_id: &str, hash: &str) -> TokenRow {
         last_used_at_ns: None,
         revoked: false,
         expires_at_ns: None,
+        kind: tumult_lake::TOKEN_FOR_API.into(),
     }
 }
 

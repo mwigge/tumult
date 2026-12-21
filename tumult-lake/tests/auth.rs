@@ -136,6 +136,7 @@ fn token_lifecycle() {
             last_used_at_ns: None,
             revoked: false,
             expires_at_ns: None,
+            kind: tumult_lake::TOKEN_FOR_API.into(),
         })
         .unwrap();
 
@@ -180,6 +181,7 @@ fn list_tokens_returns_all_newest_first_including_revoked() {
         last_used_at_ns: None,
         revoked: false,
         expires_at_ns: None,
+        kind: tumult_lake::TOKEN_FOR_API.into(),
     };
     writer.create_token(&token("t-old", 1)).unwrap();
     writer.create_token(&token("t-new", 3)).unwrap();
@@ -207,6 +209,7 @@ fn token_expiry_is_enforced() {
         last_used_at_ns: None,
         revoked: false,
         expires_at_ns,
+        kind: tumult_lake::TOKEN_FOR_API.into(),
     };
     writer
         .create_token(&token("t-exp", "hexp", Some(10)))

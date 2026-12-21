@@ -108,6 +108,7 @@ fn add_user(lake: &Path, name: &str, role: &str) -> String {
             last_used_at_ns: None,
             revoked: false,
             expires_at_ns: None,
+            kind: tumult_lake::TOKEN_FOR_API.into(),
         })
         .expect("a token");
     token

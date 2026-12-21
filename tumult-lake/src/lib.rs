@@ -137,7 +137,7 @@ mod writer;
 #[cfg(feature = "duckdb")]
 pub use approvals::{approval_pin, ApprovalDecision, ApprovalRequest, CanonicalPin};
 #[cfg(feature = "duckdb")]
-pub use auth::{SessionRow, TokenRow, UserRow};
+pub use auth::{SessionRow, TokenRow, UserRow, TOKEN_FOR_API, TOKEN_FOR_MCP};
 pub use backend::{AnalyticsBackend, StoreStats};
 #[cfg(feature = "duckdb")]
 pub use changes::{ChangeFilter, ChangeSource, ServiceChange};

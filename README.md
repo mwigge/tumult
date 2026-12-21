@@ -469,10 +469,10 @@ More in the [MCP guide](https://tumult.rs/guides/mcp-guide.html).
 ## Upgrading
 
 Read the [3.1.1 notes](https://tumult.rs/releases/3.1.1.html) first.
-3.1.1 moves the lake from v33 to v34. Back up the lake, replace the
+3.1.2 moves the lake from v34 to v35. Back up the lake, replace the
 binaries and restart: the first open copies the lake to
-`lake.duckdb.v33-to-v34.bak`, then upgrades it. A 3.1.0 build refuses a
-v34 lake. `make demo` needs the Docker Buildx plugin and adds a random
+`lake.duckdb.v34-to-v35.bak`, then upgrades it. A 3.1.1 build refuses a
+v35 lake. `make demo` needs the Docker Buildx plugin and adds a random
 `TUMULT_MCP_TOKEN` to `.env`. Give Docker 11.4 GB of memory, or 7.4 GB
 with `SIGNOZ=0`.
 

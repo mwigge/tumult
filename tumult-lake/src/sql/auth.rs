@@ -19,7 +19,8 @@ pub(crate) const DELETE_SESSION: &str = "DELETE FROM sessions WHERE id_hash = ?"
 
 pub(crate) const DELETE_USER_SESSIONS: &str = "DELETE FROM sessions WHERE user_id = ?";
 
-pub(crate) const INSERT_TOKEN: &str = "INSERT INTO tokens VALUES (?,?,?,?,?,?,?,?)";
+pub(crate) const INSERT_TOKEN: &str = "INSERT INTO tokens (id, user_id, name, token_hash, \
+     created_at_ns, last_used_at_ns, revoked, expires_at_ns, kind) VALUES (?,?,?,?,?,?,?,?,?)";
 
 pub(crate) const REVOKE_TOKEN: &str = "UPDATE tokens SET revoked = true WHERE id = ?";
 
@@ -60,7 +61,7 @@ pub(crate) const SESSION_WITH_USER: &str =
 /// user.
 pub(crate) const TOKEN_WITH_USER: &str =
     "SELECT t.id, t.user_id, t.name, t.token_hash, t.created_at_ns, \
-            t.last_used_at_ns, t.revoked, t.expires_at_ns, \
+            t.last_used_at_ns, t.revoked, t.expires_at_ns, t.kind, \
             u.id AS u_id, u.username AS u_username, \
             u.password_hash AS u_password_hash, u.role AS u_role, \
             u.must_change AS u_must_change, u.disabled AS u_disabled, \

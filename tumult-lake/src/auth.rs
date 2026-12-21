@@ -41,9 +41,18 @@ pub struct SessionRow {
     pub expires_at_ns: i64,
 }
 
+/// The kind of a token for the HTTP API (schema v35), and of every token
+/// stored before v35.
+pub const TOKEN_FOR_API: &str = "api";
+
+/// The kind of a token for MCP (schema v35): it names its user to the MCP
+/// server and opens no route of the HTTP API.
+pub const TOKEN_FOR_MCP: &str = "mcp";
+
 /// An API token record (`tokens`): the kro_-prefixed token itself is never
 /// stored, only its sha256 hex. `expires_at_ns` is optional (schema v9):
-/// `None` means the token never expires (the pre-v9 behaviour).
+/// `None` means the token never expires (the pre-v9 behaviour). `kind` is
+/// [`TOKEN_FOR_API`] or [`TOKEN_FOR_MCP`] (schema v35).
 #[derive(Debug, Clone)]
 pub struct TokenRow {
     pub id: String,
@@ -54,6 +63,7 @@ pub struct TokenRow {
     pub last_used_at_ns: Option<i64>,
     pub revoked: bool,
     pub expires_at_ns: Option<i64>,
+    pub kind: String,
 }
 
 impl Writer {
@@ -178,7 +188,8 @@ impl Writer {
                 token.created_at_ns,
                 token.last_used_at_ns,
                 token.revoked,
-                token.expires_at_ns
+                token.expires_at_ns,
+                token.kind
             ],
         )?;
         Ok(())
@@ -406,5 +417,7 @@ fn row_to_token(v: &serde_json::Value) -> TokenRow {
         last_used_at_ns: v["last_used_at_ns"].as_i64(),
         revoked: v["revoked"].as_bool().unwrap_or(false),
         expires_at_ns: v["expires_at_ns"].as_i64(),
+        // A token stored without a kind is one for the API, as it was.
+        kind: v["kind"].as_str().unwrap_or(TOKEN_FOR_API).to_string(),
     }
 }
