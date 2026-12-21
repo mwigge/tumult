@@ -171,6 +171,8 @@ the MCP run tool answered:
   activity 'fill-the-disk': on a service, tumult-rehearsal/fill runs only when the operator lists it in service_functions of the tool policy. The operator adds it with: tumult tools allow-function tumult-rehearsal/fill
 ```
 
+<!-- Screenshot to come: docs/images/3.1.2/screenshots/run-refused-service-function.png, the run page of Krönika for a run the daemon refused because a marked function has no service_functions entry, with the allow-function command in the error. -->
+
 With the three entries, the same run met the next list:
 
 ```text
