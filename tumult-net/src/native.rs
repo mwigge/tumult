@@ -6,7 +6,10 @@
 
 use std::net::{SocketAddr, ToSocketAddrs};
 
-use tumult_plugin::native::{arg_float, arg_num, arg_str, NativeArgs, NativeError, NativeExecutor};
+use tumult_plugin::manifest::TargetKind;
+use tumult_plugin::native::{
+    arg_float, arg_num, arg_str, NativeArgs, NativeArgument, NativeError, NativeExecutor,
+};
 
 use crate::actions;
 use crate::config::FaultProfile;
@@ -29,6 +32,131 @@ const FUNCTIONS: &[&str] = &[
 /// `port`, not the proxy addresses.
 const PROBES: &[&str] = &["reachable", "measured_latency"];
 
+/// The target of a probe: the host it connects to, at the port of the
+/// argument `port`.
+const PROBE_TARGETS: &[(&str, TargetKind)] = &[("host", TargetKind::Host)];
+
+/// The host of a probe and the argument that holds its port.
+const PROBE_PORT: &[(&str, &str)] = &[("host", "port")];
+
+/// The targets of a proxy: where it listens and where it connects.
+const PROXY_TARGETS: &[(&str, TargetKind)] = &[
+    ("listen", TargetKind::HostPort),
+    ("upstream", TargetKind::HostPort),
+];
+
+/// The target of `stop_proxy`: where the proxy listens.
+const STOP_TARGETS: &[(&str, TargetKind)] = &[("listen", TargetKind::HostPort)];
+
+/// One declared argument.
+const fn argument(
+    name: &'static str,
+    kind: &'static str,
+    required: bool,
+    meaning: &'static str,
+) -> NativeArgument {
+    NativeArgument {
+        name,
+        kind,
+        required,
+        meaning,
+    }
+}
+
+const LISTEN: NativeArgument = argument(
+    "listen",
+    "host:port",
+    true,
+    "the address the proxy listens on",
+);
+const UPSTREAM: NativeArgument = argument(
+    "upstream",
+    "host:port",
+    true,
+    "the service the proxy forwards to",
+);
+const SEED: NativeArgument = argument(
+    "seed",
+    "whole number",
+    false,
+    "the seed of the random choices; default 0",
+);
+const DELAY_MS: NativeArgument = argument(
+    "delay_ms",
+    "whole number",
+    false,
+    "the delay of each write in milliseconds; default 0",
+);
+const JITTER_MS: NativeArgument = argument(
+    "jitter_ms",
+    "whole number",
+    false,
+    "the most extra delay in milliseconds; default 0",
+);
+const RATE_BPS: NativeArgument = argument(
+    "rate_bps",
+    "whole number",
+    false,
+    "the most bytes a second; default 0, no limit",
+);
+const SLICE_BYTES: NativeArgument = argument(
+    "slice_bytes",
+    "whole number",
+    false,
+    "the size of each piece of a write; default 0, no split",
+);
+const PROBABILITY: NativeArgument = argument(
+    "probability",
+    "number",
+    false,
+    "the chance from 0.0 to 1.0; default 0.0",
+);
+const HOST: NativeArgument = argument("host", "text", true, "the host to connect to");
+const PORT: NativeArgument = argument("port", "whole number", true, "the TCP port");
+
+/// The arguments of each function, as [`NativeExecutor::execute`] reads
+/// them.
+const ARGUMENTS: &[(&str, &[NativeArgument])] = &[
+    (
+        "start_proxy",
+        &[
+            LISTEN,
+            UPSTREAM,
+            DELAY_MS,
+            JITTER_MS,
+            RATE_BPS,
+            SLICE_BYTES,
+            argument(
+                "corrupt_prob",
+                "number",
+                false,
+                "the chance from 0.0 to 1.0 to change a byte; default 0.0",
+            ),
+            argument(
+                "terminate_prob",
+                "number",
+                false,
+                "the chance from 0.0 to 1.0 to close a connection on a write; default 0.0",
+            ),
+            SEED,
+        ],
+    ),
+    ("stop_proxy", &[LISTEN]),
+    (
+        "inject_latency",
+        &[LISTEN, UPSTREAM, DELAY_MS, JITTER_MS, SEED],
+    ),
+    ("throttle_bandwidth", &[LISTEN, UPSTREAM, RATE_BPS]),
+    ("fragment_stream", &[LISTEN, UPSTREAM, SLICE_BYTES]),
+    ("corrupt_bytes", &[LISTEN, UPSTREAM, PROBABILITY, SEED]),
+    (
+        "terminate_connections",
+        &[LISTEN, UPSTREAM, PROBABILITY, SEED],
+    ),
+    ("reachable", &[HOST, PORT]),
+    ("measured_latency", &[HOST, PORT]),
+];
+
 /// [`NativeExecutor`] for the `tumult-net` TCP chaos-proxy plugin.
 pub struct NetExecutor;
 
@@ -46,6 +174,29 @@ impl NativeExecutor for NetExecutor {
         PROBES
     }
 
+    fn arguments(&self, function: &str) -> &'static [NativeArgument] {
+        ARGUMENTS
+            .iter()
+            .find(|(name, _)| *name == function)
+            .map_or(&[], |(_, arguments)| arguments)
+    }
+
+    fn targets(&self, function: &str) -> &'static [(&'static str, TargetKind)] {
+        match function {
+            "stop_proxy" => STOP_TARGETS,
+            probe if PROBES.contains(&probe) => PROBE_TARGETS,
+            proxy if FUNCTIONS.contains(&proxy) => PROXY_TARGETS,
+            _ => &[],
+        }
+    }
+
+    fn target_ports(&self, function: &str) -> &'static [(&'static str, &'static str)] {
+        if PROBES.contains(&function) {
+            return PROBE_PORT;
+        }
+        &[]
+    }
+
     async fn execute(&self, function: &str, args: &NativeArgs) -> Result<String, NativeError> {
         // Validate the function name before touching arguments, so typos
         // fail with the available-function list instead of argument errors.
@@ -57,66 +208,56 @@ impl NativeExecutor for NetExecutor {
             ));
         }
 
-        if self.is_probe(function) {
-            return probe(function, args).await;
-        }
-
-        let listen = arg_addr(args, "listen")?;
-
-        // The rollback only needs the listen address.
-        if function == "stop_proxy" {
-            return actions::stop_proxy(listen)
-                .await
-                .map_err(NativeError::execution);
-        }
-
-        let upstream = arg_addr(args, "upstream")?;
-        let seed = u64::from(arg_num::<u32>(args, "seed")?.unwrap_or(0));
-        let as_ms =
-            |key: &str| Ok::<_, NativeError>(u64::from(arg_num::<u32>(args, key)?.unwrap_or(0)));
-        let as_usize = |key: &str| {
-            let value = arg_num::<u32>(args, key)?.unwrap_or(0);
-            Ok::<_, NativeError>(usize::try_from(value).unwrap_or(usize::MAX))
-        };
-        let as_prob = |key: &str| Ok::<_, NativeError>(arg_float(args, key)?.unwrap_or(0.0));
-
         match function {
+            "reachable" | "measured_latency" => probe(function, args).await,
+            // The rollback only needs the listen address.
+            "stop_proxy" => actions::stop_proxy(arg_addr(args, "listen")?)
+                .await
+                .map_err(NativeError::execution),
             "inject_latency" => {
-                let delay_ms = as_ms("delay_ms")?;
-                let jitter_ms = as_ms("jitter_ms")?;
-                actions::inject_latency(listen, upstream, delay_ms, jitter_ms, seed)
+                let (listen, upstream) = endpoints(args)?;
+                let delay_ms = as_ms(args, "delay_ms")?;
+                let jitter_ms = as_ms(args, "jitter_ms")?;
+                actions::inject_latency(listen, upstream, delay_ms, jitter_ms, seed(args)?)
                     .await
                     .map_err(NativeError::execution)
             }
             "throttle_bandwidth" => {
-                actions::throttle_bandwidth(listen, upstream, as_usize("rate_bps")?)
+                let (listen, upstream) = endpoints(args)?;
+                actions::throttle_bandwidth(listen, upstream, as_usize(args, "rate_bps")?)
                     .await
                     .map_err(NativeError::execution)
             }
             "fragment_stream" => {
-                actions::fragment_stream(listen, upstream, as_usize("slice_bytes")?)
+                let (listen, upstream) = endpoints(args)?;
+                actions::fragment_stream(listen, upstream, as_usize(args, "slice_bytes")?)
                     .await
                     .map_err(NativeError::execution)
             }
             "corrupt_bytes" => {
-                actions::corrupt_bytes(listen, upstream, as_prob("probability")?, seed)
+                let (listen, upstream) = endpoints(args)?;
+                let probability = as_prob(args, "probability")?;
+                actions::corrupt_bytes(listen, upstream, probability, seed(args)?)
                     .await
                     .map_err(NativeError::execution)
             }
             "terminate_connections" => {
-                actions::terminate_connections(listen, upstream, as_prob("probability")?, seed)
+                let (listen, upstream) = endpoints(args)?;
+                let probability = as_prob(args, "probability")?;
+                actions::terminate_connections(listen, upstream, probability, seed(args)?)
                     .await
                     .map_err(NativeError::execution)
             }
             "start_proxy" => {
+                let (listen, upstream) = endpoints(args)?;
                 let profile = FaultProfile {
-                    delay_ms: as_ms("delay_ms")?,
-                    jitter_ms: as_ms("jitter_ms")?,
-                    rate_bps: as_usize("rate_bps")?,
-                    slice_bytes: as_usize("slice_bytes")?,
-                    corrupt_prob: as_prob("corrupt_prob")?,
-                    terminate_prob: as_prob("terminate_prob")?,
-                    seed,
+                    delay_ms: as_ms(args, "delay_ms")?,
+                    jitter_ms: as_ms(args, "jitter_ms")?,
+                    rate_bps: as_usize(args, "rate_bps")?,
+                    slice_bytes: as_usize(args, "slice_bytes")?,
+                    corrupt_prob: as_prob(args, "corrupt_prob")?,
+                    terminate_prob: as_prob(args, "terminate_prob")?,
+                    seed: seed(args)?,
                 };
                 actions::start_proxy(listen, upstream, profile)
                     .await
@@ -129,6 +270,32 @@ impl NativeExecutor for NetExecutor {
             )),
         }
     }
+}
+
+/// The `listen` and `upstream` addresses of a proxy function.
+fn endpoints(args: &NativeArgs) -> Result<(SocketAddr, SocketAddr), NativeError> {
+    Ok((arg_addr(args, "listen")?, arg_addr(args, "upstream")?))
+}
+
+/// The `seed` of a function that draws at random: 0 when a step gives none.
+fn seed(args: &NativeArgs) -> Result<u64, NativeError> {
+    Ok(u64::from(arg_num::<u32>(args, "seed")?.unwrap_or(0)))
+}
+
+/// The milliseconds of the argument `key`: 0 when a step gives none.
+fn as_ms(args: &NativeArgs, key: &str) -> Result<u64, NativeError> {
+    Ok(u64::from(arg_num::<u32>(args, key)?.unwrap_or(0)))
+}
+
+/// The count of the argument `key`: 0 when a step gives none.
+fn as_usize(args: &NativeArgs, key: &str) -> Result<usize, NativeError> {
+    let value = arg_num::<u32>(args, key)?.unwrap_or(0);
+    Ok(usize::try_from(value).unwrap_or(usize::MAX))
+}
+
+/// The probability of the argument `key`: 0 when a step gives none.
+fn as_prob(args: &NativeArgs, key: &str) -> Result<f64, NativeError> {
+    Ok(arg_float(args, key)?.unwrap_or(0.0))
 }
 
 /// Run the probe `function` against the `host` and `port` arguments.
@@ -168,6 +335,34 @@ fn arg_addr(args: &NativeArgs, key: &str) -> Result<SocketAddr, NativeError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_probe_names_the_argument_of_its_port_and_a_proxy_none() {
+        let executor = NetExecutor;
+        for probe in PROBES {
+            assert_eq!(executor.target_ports(probe), [("host", "port")]);
+        }
+        assert!(executor.target_ports("start_proxy").is_empty());
+    }
+
+    #[test]
+    fn each_function_names_the_targets_it_reaches() {
+        let executor = NetExecutor;
+        let proxy = [
+            ("listen", TargetKind::HostPort),
+            ("upstream", TargetKind::HostPort),
+        ];
+        assert_eq!(executor.targets("start_proxy"), proxy);
+        assert_eq!(executor.targets("inject_latency"), proxy);
+        assert_eq!(
+            executor.targets("stop_proxy"),
+            [("listen", TargetKind::HostPort)]
+        );
+        for probe in ["reachable", "measured_latency"] {
+            assert_eq!(executor.targets(probe), [("host", TargetKind::Host)]);
+        }
+        assert!(executor.targets("no_such_function").is_empty());
+    }
 
     #[test]
     fn metadata_names_plugin_and_functions() {

@@ -14,9 +14,13 @@ steady_state_hypothesis:
     - name: pg-version
       activity_type: probe
       provider:
-        type: process
-        path: sh
-        arguments[2]: "-c", "docker exec docker-postgres-1 psql -U tumult -d tumult_test -t -c 'SELECT version()' | head -1"
+        type: script
+        plugin: tumult-db-postgres
+        function: server-version
+        arguments:
+          container_id: docker-postgres-1
+          pg_user: tumult
+          pg_database: tumult_test
         timeout_s: 10.0
       tolerance:
         type: regex
@@ -36,7 +40,12 @@ rollbacks[1]:
   - name: verify-pg-responsive
     activity_type: action
     provider:
-      type: process
-      path: sh
-      arguments[2]: "-c", "docker exec docker-postgres-1 psql -U tumult -d tumult_test -c 'SELECT 1'"
+      type: script
+      plugin: tumult-db-postgres
+      function: query-scalar
+      arguments:
+        container_id: docker-postgres-1
+        pg_user: tumult
+        pg_database: tumult_test
+        question: select-one
       timeout_s: 10.0

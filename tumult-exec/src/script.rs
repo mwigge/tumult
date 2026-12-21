@@ -296,7 +296,7 @@ fn settle_load_script(
     }
     let Some((name, given)) = arguments
         .iter()
-        .find(|(name, _)| name.eq_ignore_ascii_case(LOAD_SCRIPT))
+        .find(|(name, _)| name.as_str() == LOAD_SCRIPT)
         .map(|(name, value)| (name.clone(), value.clone()))
     else {
         return Ok(());

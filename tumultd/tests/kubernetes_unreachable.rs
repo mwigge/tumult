@@ -59,6 +59,10 @@ const STORED_STEPS: &str = "SELECT name, status, error FROM activity_results";
 /// What the error of a step says when the cluster refused the connection.
 const NOT_REACHED: &str = "client error (Connect)";
 
+/// The tool policy of the operator: a service reaches the namespace of the
+/// step only when the policy lists it.
+const POLICY: &str = "targets[1]: \"namespace:shop\"\n";
+
 /// How long the daemon has to serve, and a run to end.
 const WITHIN: Duration = Duration::from_secs(60);
 
@@ -100,6 +104,9 @@ impl Daemon {
     async fn start(dir: &Path, http: &reqwest::Client) -> Self {
         std::fs::create_dir_all(dir.join("metrics")).expect("a metrics folder");
         std::fs::write(dir.join("kubeconfig.yaml"), KUBECONFIG).expect("kubeconfig");
+        let policy = dir.join("admin").join("tools.toon");
+        std::fs::create_dir_all(dir.join("admin")).expect("a folder of the admin");
+        std::fs::write(&policy, POLICY).expect("tool policy");
         let log = File::create(dir.join("tumultd.log")).expect("a log file");
         let http_port = free_port();
         let process = Command::new(env!("CARGO_BIN_EXE_tumultd"))
@@ -115,6 +122,7 @@ impl Daemon {
             )
             .env("KRONIKA_OTLP_HTTP_ADDR", format!("127.0.0.1:{http_port}"))
             .env("KUBECONFIG", dir.join("kubeconfig.yaml"))
+            .env("TUMULT_TOOL_POLICY", &policy)
             .env_remove("KUBERNETES_SERVICE_HOST")
             .env_remove("KUBERNETES_SERVICE_PORT")
             .env_remove("KRONIKA_DB")

@@ -27,6 +27,11 @@ pub(super) fn executor_for(
     }
     let adapter = super::load_executor_for(&load.tool, &config.tool_policy)
         .map_err(RunnerError::LoadStart)?;
+    if let crate::tool_policy::Verdict::Refused { rule } =
+        config.tool_policy.judge_load_target(load)
+    {
+        return Err(RunnerError::LoadStart(rule.to_string()));
+    }
     if load.tool != crate::types::LoadTool::K6 {
         return Ok(adapter);
     }

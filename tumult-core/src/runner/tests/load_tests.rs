@@ -508,7 +508,10 @@ fn a_declared_load_runs_with_the_adapter_of_its_tool() {
         &exp,
         &executor,
         &Arc::new(ControlRegistry::new()),
-        &RunConfig::without_policy_file(),
+        // On the CLI: the URL is on this host, which a service may not reach.
+        &RunConfig::new(std::sync::Arc::new(
+            crate::tool_policy::ToolPolicy::without_file().on_seat(crate::tool_policy::Seat::Cli),
+        )),
     );
 
     let journal = run.expect("the run has a load executor");

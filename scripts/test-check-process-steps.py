@@ -15,7 +15,7 @@ _spec = importlib.util.spec_from_file_location("check_process_steps", SCRIPT)
 counter = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(counter)
 
-START = "container stop, start or restart (no start or stop function yet)"
+ANY_STATE = "container step that takes any state"
 
 EXPERIMENT = """title: one of each
 method[3]:
@@ -34,12 +34,12 @@ method[3]:
       function: check
       arguments:
         url: "http://demo-app:8080/health"
-  - name: start
+  - name: unpause
     activity_type: action
     provider:
       type: process
       path: sh
-      arguments[2]: "-c", "docker start demo-app"
+      arguments[2]: "-c", "docker unpause demo-app 2>/dev/null || true"
 """
 
 
@@ -78,13 +78,43 @@ class StepsOfTest(unittest.TestCase):
         found = steps(EXPERIMENT.format(command="sleep 1"))
 
         self.assertEqual(found[0]["group"], "sleep or hold")
-        self.assertEqual(found[1]["group"], START)
-        self.assertNotIn(START, counter.MOVED)
+        self.assertEqual(found[1]["group"], ANY_STATE)
+        self.assertNotIn(ANY_STATE, counter.MOVED)
 
-    def test_a_container_stop_is_kept_as_a_start_is(self):
-        found = steps(EXPERIMENT.format(command="docker stop my-dependency-container"))
+    def test_a_container_stop_or_start_is_container_control_and_moved(self):
+        for command in ("docker stop my-dependency-container", "docker start demo-app"):
+            found = steps(EXPERIMENT.format(command=command))
 
-        self.assertEqual(found[0]["group"], START)
+            self.assertEqual(found[0]["group"], "container control", command)
+            self.assertIn("container control", counter.MOVED)
+
+    def test_the_groups_with_a_tool_of_tumult_are_moved(self):
+        for group in (
+            "tumult's own command",
+            "remote shell (ssh)",
+            "load tool",
+            "container fault (pumba)",
+            "database question",
+            "redis",
+            "kafka question or start",
+            "host network",
+        ):
+            self.assertIn(group, counter.MOVED)
+
+    def test_a_step_with_no_exact_move_is_kept_with_its_reason(self):
+        kept = {
+            "sudo tc qdisc del dev lo root && echo reset": "tc through sudo",
+            "docker exec docker-mysql-1 mysql -uroot -N -e 'SELECT 1'": "MySQL",
+            "docker run --rm ghcr.io/alexei-led/pumba:1.6.0 stress"
+            " --stress-image tumult-sshd:lab --pull-image=false demo-app": "Pumba stress",
+            "docker run --rm --name tumult-ramp-netem ghcr.io/alexei-led/pumba:1.6.0"
+            " netem -d 115s demo-postgres": "Pumba run by name",
+        }
+        for command, reason in kept.items():
+            group = steps(EXPERIMENT.format(command=command))[0]["group"]
+
+            self.assertTrue(group.startswith(reason), f"{command}: {group}")
+            self.assertNotIn(group, counter.MOVED)
 
     def test_a_step_with_more_spaces_after_type_is_counted(self):
         text = EXPERIMENT.replace(
@@ -116,21 +146,27 @@ class StepsOfTest(unittest.TestCase):
 
 
 class ProblemsTest(unittest.TestCase):
-    HELD = {"redis": {"examples": 2}}
+    HELD = {"local worker process": {"examples": 2}}
 
     def test_a_count_at_or_under_the_held_count_passes(self):
-        self.assertEqual(counter.problems({"redis": {"examples": 2}}, self.HELD), [])
-        self.assertEqual(counter.problems({"redis": {"examples": 1}}, self.HELD), [])
+        self.assertEqual(
+            counter.problems({"local worker process": {"examples": 2}}, self.HELD), []
+        )
+        self.assertEqual(
+            counter.problems({"local worker process": {"examples": 1}}, self.HELD), []
+        )
 
     def test_a_count_over_the_held_count_fails(self):
-        found = counter.problems({"redis": {"examples": 3}}, self.HELD)
+        found = counter.problems({"local worker process": {"examples": 3}}, self.HELD)
 
-        self.assertEqual(found, ["redis in examples: 3 steps, at most 2"])
+        self.assertEqual(
+            found, ["local worker process in examples: 3 steps, at most 2"]
+        )
 
     def test_a_new_place_for_a_group_fails(self):
-        found = counter.problems({"redis": {"demo": 1}}, self.HELD)
+        found = counter.problems({"local worker process": {"demo": 1}}, self.HELD)
 
-        self.assertEqual(found, ["redis in demo: 1 steps, at most 0"])
+        self.assertEqual(found, ["local worker process in demo: 1 steps, at most 0"])
 
     def test_one_step_of_a_moved_group_fails_even_when_it_is_held(self):
         held = {"HTTP check": {"demo": 5}}
@@ -160,14 +196,19 @@ class CheckTest(unittest.TestCase):
                 counter.COUNTS = kept
 
     def test_a_tree_within_its_counts_passes(self):
-        held = {START: {"examples": 1}, "redis": {"examples": 1}}
+        held = {ANY_STATE: {"examples": 1}, "local worker process": {"examples": 1}}
 
-        self.assertEqual(self.run_check("redis-cli ping", held), 0)
+        self.assertEqual(self.run_check("pkill -f worker", held), 0)
 
     def test_a_tree_with_a_curl_step_fails(self):
-        held = {START: {"examples": 1}}
+        held = {ANY_STATE: {"examples": 1}}
 
         self.assertEqual(self.run_check("curl -sf http://x/health", held), 1)
+
+    def test_a_tree_with_a_redis_cli_step_fails(self):
+        held = {ANY_STATE: {"examples": 1}, "redis": {"examples": 1}}
+
+        self.assertEqual(self.run_check("redis-cli ping", held), 1)
 
     def test_the_tests_of_this_script_are_not_counted(self):
         with tempfile.TemporaryDirectory() as folder:

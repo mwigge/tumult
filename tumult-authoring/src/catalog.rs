@@ -135,6 +135,10 @@ pub struct CatalogAction {
     /// Its manifest declares no argument, so a step of it takes none.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub takes_no_arguments: bool,
+    /// What a service needs to run a step of it, as `needs an operator
+    /// entry: <why>`, when its tool policy must name something first.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub on_a_service: Option<String>,
 }
 
 /// A fault domain and the actions grouped under it.
@@ -224,6 +228,7 @@ pub fn catalog_from_plugins(plugins: &[DiscoveredPlugin]) -> FaultCatalog {
                 kind: ActionKind::Action,
                 args: args_of(&action.arguments),
                 takes_no_arguments: action.arguments.is_empty(),
+                on_a_service: None,
             });
         }
         for probe in &manifest.probes {
@@ -234,6 +239,7 @@ pub fn catalog_from_plugins(plugins: &[DiscoveredPlugin]) -> FaultCatalog {
                 kind: ActionKind::Probe,
                 args: args_of(&probe.arguments),
                 takes_no_arguments: probe.arguments.is_empty(),
+                on_a_service: None,
             });
         }
     }
@@ -299,6 +305,7 @@ pub fn add_native_functions(
                     })
                     .collect(),
                 takes_no_arguments: false,
+                on_a_service: None,
             };
             domain_bucket(catalog, domain).push(action);
         }
@@ -426,6 +433,7 @@ mod tests {
                     kind: ActionKind::Action,
                     args: Vec::new(),
                     takes_no_arguments: true,
+                    on_a_service: None,
                 })
                 .collect(),
         }
@@ -560,6 +568,10 @@ mod tests {
             max: None,
             values: Vec::new(),
             description: "Latency in milliseconds".into(),
+            target: None,
+            reached_from: None,
+            port_of: None,
+            absent: None,
         }];
 
         let catalog = catalog_from_plugins(&[plugin]);

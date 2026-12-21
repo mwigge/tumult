@@ -31,9 +31,11 @@ steady_state_hypothesis:
     - name: redis-ping
       activity_type: probe
       provider:
-        type: process
-        path: sh
-        arguments[2]: "-c", "docker exec docker-redis-1 redis-cli ping"
+        type: script
+        plugin: tumult-db-redis
+        function: redis-ping
+        arguments:
+          container_id: docker-redis-1
       tolerance:
         type: regex
         pattern: "PONG"

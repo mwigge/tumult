@@ -401,7 +401,7 @@ method[1]:
       plugin: tumult-kafka
       function: kill-broker
       arguments:
-        broker_host: kafka-broker-1
+        signal: KILL
     pause_after_s: 5.0
     background: false
 

@@ -9,13 +9,17 @@ steady_state_hypothesis:
     - name: ping-baseline
       activity_type: probe
       provider:
-        type: process
-        path: sh
-        arguments[2]: "-c", "ping -c 1 -W 2 ${target}"
+        type: script
+        plugin: tumult-network
+        function: ping-latency
+        arguments:
+          target_host: "${target}"
+          ping_count: 1
+          wait_s: 2
         timeout_s: 10.0
       tolerance:
         type: regex
-        pattern: "1 received"
+        pattern: "^[0-9]+([.][0-9]+)?$"
 
 method[3]:
   - name: add-latency
@@ -23,24 +27,28 @@ method[3]:
     provider:
       type: process
       path: sh
-      arguments[2]: "-c", "sudo tc qdisc add dev ${iface} root netem delay ${delay} && echo added"
+      arguments[5]: "-c", "sudo tc qdisc add dev \"$1\" root netem delay \"$2\" && echo added", "net-latency", "${iface}", "${delay}"
       timeout_s: 10.0
   - name: verify-under-latency
     activity_type: probe
     provider:
-      type: process
-      path: sh
-      arguments[2]: "-c", "ping -c 1 -W 2 ${target}"
+      type: script
+      plugin: tumult-network
+      function: ping-latency
+      arguments:
+        target_host: "${target}"
+        ping_count: 1
+        wait_s: 2
       timeout_s: 10.0
     tolerance:
       type: regex
-      pattern: "1 received"
+      pattern: "^[0-9]+([.][0-9]+)?$"
   - name: reset-tc
     activity_type: action
     provider:
       type: process
       path: sh
-      arguments[2]: "-c", "sudo tc qdisc del dev ${iface} root && echo reset"
+      arguments[4]: "-c", "sudo tc qdisc del dev \"$1\" root && echo reset", "net-latency", "${iface}"
       timeout_s: 10.0
 
 rollbacks[1]:
@@ -49,5 +57,5 @@ rollbacks[1]:
     provider:
       type: process
       path: sh
-      arguments[2]: "-c", "sudo tc qdisc del dev ${iface} root 2>/dev/null || true"
+      arguments[4]: "-c", "sudo tc qdisc del dev \"$1\" root 2>/dev/null || true", "net-latency", "${iface}"
       timeout_s: 10.0

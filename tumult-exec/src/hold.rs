@@ -5,6 +5,9 @@
 //! something else. `hold` is a step of its own: it shows in the journal
 //! with its time, it can be the only step between a fault and a check, and
 //! a stop of the run ends it at once.
+//!
+//! `noop` gives back a fixed text and starts nothing: a placeholder step,
+//! such as a probe that says a target is ready before a real check exists.
 
 use std::time::Duration;
 
@@ -16,13 +19,23 @@ pub const PLUGIN: &str = "tumult-hold";
 /// The longest a hold may wait: one hour.
 pub const MAX_HOLD: Duration = Duration::from_secs(3600);
 
-const FUNCTIONS: &[&str] = &["hold"];
+/// The longest text of `noop`, in characters.
+pub const NOOP_TEXT_MAX: usize = 200;
+
+const FUNCTIONS: &[&str] = &["hold", "noop"];
 
 const ARGUMENTS: &[NativeArgument] = &[NativeArgument {
     name: "seconds",
     kind: "number",
     required: true,
     meaning: "how long to wait; more than 0 and at most 3600; a var may fill it as text",
+}];
+
+const NOOP_ARGUMENTS: &[NativeArgument] = &[NativeArgument {
+    name: "text",
+    kind: "text",
+    required: true,
+    meaning: "the text the step gives back; 1 to 200 characters, one line",
 }];
 
 /// The registry entry of `tumult-hold`. Without a stop it waits the whole
@@ -40,13 +53,17 @@ impl NativeExecutor for HoldExecutor {
     }
 
     fn arguments(&self, function: &str) -> &'static [NativeArgument] {
-        if function == "hold" {
-            return ARGUMENTS;
+        match function {
+            "hold" => ARGUMENTS,
+            "noop" => NOOP_ARGUMENTS,
+            _ => &[],
         }
-        &[]
     }
 
     async fn execute(&self, function: &str, args: &NativeArgs) -> Result<String, NativeError> {
+        if function == "noop" {
+            return noop_text(args).map(str::to_string);
+        }
         let held = how_long(function, args)?;
         tokio::time::sleep(held).await;
         Ok(output(held))
@@ -63,22 +80,10 @@ fn how_long(function: &str, args: &NativeArgs) -> Result<Duration, NativeError> 
     // A name the step gives may be filled in: no error names it.
     if function != "hold" {
         return Err(NativeError::Failed(
-            "tumult-hold has no such function (it has hold)".into(),
+            "tumult-hold has no such function (it has hold and noop)".into(),
         ));
     }
-    let others = args
-        .keys()
-        .filter(|key| *key != "seconds" && !tumult_core::tool_policy::is_a_control_argument(key))
-        .count();
-    if others > 0 {
-        let count = match others {
-            1 => "1 argument".to_string(),
-            more => format!("{more} arguments"),
-        };
-        return Err(NativeError::Failed(format!(
-            "the step gives {count} that hold does not take; it takes only seconds"
-        )));
-    }
+    only_takes(args, "hold", "seconds")?;
     let bound = || {
         NativeError::invalid_argument(
             "seconds",
@@ -101,6 +106,57 @@ fn how_long(function: &str, args: &NativeArgs) -> Result<Duration, NativeError> 
     Ok(held)
 }
 
+/// Refuse an argument of `args` other than `taken`, the arguments of a
+/// control and the mark of a server value that the fill sets.
+fn only_takes(args: &NativeArgs, function: &str, taken: &str) -> Result<(), NativeError> {
+    let others = args
+        .keys()
+        .filter(|key| {
+            *key != taken
+                && !tumult_core::tool_policy::is_a_control_argument(key)
+                && key.as_str() != tumult_core::tool_policy::CARRIES_SERVER_VALUE
+        })
+        .count();
+    if others == 0 {
+        return Ok(());
+    }
+    let count = match others {
+        1 => "1 argument".to_string(),
+        more => format!("{more} arguments"),
+    };
+    Err(NativeError::Failed(format!(
+        "the step gives {count} that {function} does not take; it takes only {taken}"
+    )))
+}
+
+/// The text that `noop` with `args` gives back: one line of 1 to
+/// [`NOOP_TEXT_MAX`] characters, with no control character.
+///
+/// # Errors
+///
+/// Returns an error for an argument it does not take, and a text that is
+/// missing, empty, too long or holds a control character.
+fn noop_text(args: &NativeArgs) -> Result<&str, NativeError> {
+    only_takes(args, "noop", "text")?;
+    let text = args
+        .get("text")
+        .ok_or_else(|| NativeError::MissingArgument {
+            argument: "text".into(),
+        })?;
+    let bound = || {
+        NativeError::invalid_argument(
+            "text",
+            format!("expected one line of 1 to {NOOP_TEXT_MAX} characters"),
+        )
+    };
+    let text = text.as_str().ok_or_else(bound)?;
+    let length = text.chars().count();
+    if length == 0 || length > NOOP_TEXT_MAX || text.chars().any(char::is_control) {
+        return Err(bound());
+    }
+    Ok(text)
+}
+
 /// The number `value` holds: a JSON number, or a text of a plain decimal
 /// number such as `30` or `0.5`, as a var fills it in.
 fn number_of(value: &serde_json::Value) -> Option<f64> {
@@ -116,13 +172,16 @@ fn number_of(value: &serde_json::Value) -> Option<f64> {
     text.parse().ok()
 }
 
-/// Whether `args` are what `hold` takes, as a run reads them: the check
+/// Whether `args` are what `hold` or `noop` takes, as a run reads them: the check
 /// before a run judges a step with the same code.
 ///
 /// # Errors
 ///
 /// As the run would refuse them.
 pub fn check_arguments(function: &str, args: &NativeArgs) -> Result<(), NativeError> {
+    if function == "noop" {
+        return noop_text(args).map(drop);
+    }
     how_long(function, args).map(drop)
 }
 
@@ -145,7 +204,6 @@ mod tests {
     #[test]
     fn the_executor_names_its_plugin_function_and_argument() {
         assert_eq!(HoldExecutor.name(), "tumult-hold");
-        assert_eq!(HoldExecutor.functions(), ["hold"]);
         assert!(HoldExecutor.probes().is_empty());
         let declared: Vec<&str> = HoldExecutor
             .arguments("hold")
@@ -225,7 +283,75 @@ mod tests {
         );
         assert_eq!(
             function.to_string(),
-            "tumult-hold has no such function (it has hold)"
+            "tumult-hold has no such function (it has hold and noop)"
+        );
+    }
+
+    #[test]
+    fn noop_is_a_function_of_the_hold_tool_with_one_text_argument() {
+        assert_eq!(HoldExecutor.functions(), ["hold", "noop"]);
+        let declared: Vec<&str> = HoldExecutor
+            .arguments("noop")
+            .iter()
+            .map(|argument| argument.name)
+            .collect();
+        assert_eq!(declared, ["text"]);
+    }
+
+    #[tokio::test]
+    async fn noop_gives_back_its_text_and_starts_nothing() {
+        let output = HoldExecutor
+            .execute("noop", &args(serde_json::json!({"text": "ready"})))
+            .await
+            .unwrap();
+        let with_a_control = check_arguments(
+            "noop",
+            &args(serde_json::json!({"text": "ok", "control_event": "x"})),
+        );
+
+        assert_eq!(output, "ready");
+        assert!(with_a_control.is_ok(), "{with_a_control:?}");
+    }
+
+    #[test]
+    fn noop_refuses_an_empty_long_or_control_text_and_another_argument() {
+        // The bound the docs give: 200 characters.
+        let long = "a".repeat(201);
+        for text in [
+            serde_json::json!(""),
+            serde_json::json!(long),
+            serde_json::json!("two\nlines"),
+            serde_json::json!("bell\u{7}"),
+            serde_json::json!(5),
+        ] {
+            let refused =
+                check_arguments("noop", &args(serde_json::json!({ "text": text.clone() })))
+                    .unwrap_err()
+                    .to_string();
+            assert!(
+                refused.starts_with("invalid argument `text`"),
+                "{text}: {refused}"
+            );
+        }
+        let at_the_bound = "a".repeat(200);
+        let other = check_arguments(
+            "noop",
+            &args(serde_json::json!({"text": "ok", "seconds": 1})),
+        )
+        .unwrap_err()
+        .to_string();
+        let missing = check_arguments("noop", &args(serde_json::json!({}))).unwrap_err();
+
+        assert!(
+            check_arguments("noop", &args(serde_json::json!({ "text": at_the_bound }))).is_ok()
+        );
+        assert_eq!(
+            other,
+            "the step gives 1 argument that noop does not take; it takes only text"
+        );
+        assert!(
+            matches!(missing, NativeError::MissingArgument { .. }),
+            "{missing}"
         );
     }
 

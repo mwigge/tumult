@@ -172,6 +172,16 @@ pub struct PolicyFile {
     /// Folders whose files a run on a service may start as a load script.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub load_scripts: Vec<PathBuf>,
+    /// The targets that a step of a service may name: a host or an
+    /// address with an optional port, a range of addresses, or a
+    /// container. See [`super::TargetPattern`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub targets: Vec<String>,
+    /// The functions of `tumult-cloud` a service may call with the cloud
+    /// account of the service, each as `<provider>/<function>`, with a `!`
+    /// at the end for one that destroys. See [`super::CloudEntry`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cloud: Vec<String>,
 }
 
 /// One `process` step that the admin allows: the whole command.
@@ -305,6 +315,129 @@ pub(super) fn tool_call(
     call_with(arguments, super::judge::RUN_TOOL)
 }
 
+/// The header of the top-level list `list` on `line`, as TOON writes it:
+/// `list[N]:`, with `|` or a tab before the `]` for another delimiter and
+/// `{fields}` before the colon for a table. The delimiter, whether it is a
+/// table, and the text after the colon.
+fn list_header<'a>(line: &'a str, list: &str) -> Option<(char, bool, &'a str)> {
+    let rest = match line.strip_prefix('"') {
+        Some(quoted) => quoted.strip_prefix(list)?.strip_prefix('"')?,
+        None => line.strip_prefix(list)?,
+    };
+    let (inside, rest) = rest.strip_prefix('[')?.split_once(']')?;
+    let delimiter = match inside.chars().last() {
+        Some('|') => '|',
+        Some('\t') => '\t',
+        _ => ',',
+    };
+    let (table, rest) = match rest.strip_prefix('{') {
+        Some(fields) => (true, fields.split_once('}')?.1),
+        None => (false, rest),
+    };
+    Some((delimiter, table, rest.strip_prefix(':')?))
+}
+
+/// The line of each item of the top-level list `list` of `text`, in the
+/// order of the items, in each form the reader takes: the line of the
+/// header for an inline list (`,`, `|` or tab between the items), the line
+/// of each row of a table, and the line of each `-` of a list of its own
+/// lines. Read by position, so an item whose text is also in another line
+/// is still at its own line.
+fn item_lines(text: &str, list: &str) -> Vec<usize> {
+    let lines: Vec<&str> = text.lines().collect();
+    let Some((at, (delimiter, table, value))) = lines
+        .iter()
+        .enumerate()
+        .find_map(|(at, line)| list_header(line, list).map(|header| (at, header)))
+    else {
+        return Vec::new();
+    };
+    if !value.trim().is_empty() {
+        return vec![at + 1; inline_items(value, delimiter)];
+    }
+    let mut items = Vec::new();
+    let mut depth = None;
+    for (at, line) in lines.iter().enumerate().skip(at + 1) {
+        if line.trim().is_empty() {
+            continue;
+        }
+        let indent = line.len() - line.trim_start().len();
+        if indent == 0 {
+            break;
+        }
+        // The items are at the depth of the first one; the fields of an
+        // object and the items of a list in it are deeper.
+        if indent != *depth.get_or_insert(indent) {
+            continue;
+        }
+        if table || line.trim_start().starts_with('-') {
+            items.push(at + 1);
+        }
+    }
+    items
+}
+
+/// The number of items of the inline list `value` with `delimiter` between
+/// them: its delimiters outside quotes, and one, or none when it is empty.
+pub(super) fn inline_items(value: &str, delimiter: char) -> usize {
+    if value.trim().is_empty() {
+        return 0;
+    }
+    let mut quoted = false;
+    let mut escaped = false;
+    let mut items = 1;
+    for c in value.chars() {
+        match c {
+            _ if escaped => escaped = false,
+            '\\' if quoted => escaped = true,
+            '"' => quoted = !quoted,
+            c if c == delimiter && !quoted => items += 1,
+            _ => {}
+        }
+    }
+    items
+}
+
+/// `reason`, after the line of item `index` of the list `list` of `text`.
+/// Without the line when the list is not found, which a file the reader
+/// took always has.
+fn at_item(text: &str, list: &str, index: usize, reason: &str) -> String {
+    match item_lines(text, list).get(index) {
+        Some(line) => format!("line {line}: {reason}"),
+        None => reason.to_string(),
+    }
+}
+
+/// Refuse the switch `cloud: true` of a file from before the `cloud` list,
+/// with its line: a service would else stop every cloud step with no word
+/// on why.
+fn refuse_cloud_true(text: &str) -> Result<(), String> {
+    let Some(index) = text.lines().position(|line| {
+        line.split_once(':')
+            .is_some_and(|(key, value)| key.trim() == "cloud" && value.trim() == "true")
+    }) else {
+        return Ok(());
+    };
+    Err(format!(
+        "line {}: `cloud: true` is gone: the cloud list names each function of tumult-cloud \
+         a service may call, such as cloud[1]: \"aws/ec2_stop_instance\". An admin adds one \
+         with: tumult tools allow-cloud <provider>/<function>",
+        index + 1
+    ))
+}
+
+/// The whole number `value` holds, as the SSH tool reads a port: a JSON
+/// number, or a text of ASCII digits only, as a `${var}` fills it in.
+fn digits_of(value: &serde_json::Value) -> Option<u64> {
+    let Some(text) = value.as_str() else {
+        return value.as_u64();
+    };
+    if text.is_empty() || !text.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    text.parse().ok()
+}
+
 fn call_with<'a>(
     arguments: &'a std::collections::HashMap<String, serde_json::Value>,
     command: &'a str,
@@ -312,7 +445,7 @@ fn call_with<'a>(
     let text = |name: &str| arguments.get(name).and_then(serde_json::Value::as_str);
     let port = match arguments.get("port") {
         None => SSH_DEFAULT_PORT,
-        Some(port) => u16::try_from(port.as_u64()?).ok()?,
+        Some(port) => u16::try_from(digits_of(port)?).ok()?,
     };
     let key_file = match arguments.get("key_file") {
         None => None,
@@ -416,75 +549,163 @@ impl PolicyFile {
         if text.trim().is_empty() {
             return Ok(Self::default());
         }
+        refuse_cloud_true(text)?;
         let file: Self = toon_format::decode_default(text).map_err(|error| error.to_string())?;
-        file.check()?;
-        file.check_plugin_folders(text)?;
-        file.check_step_env(text)?;
-        file.check_load_folders()?;
+        file.check(text)?;
         Ok(file)
     }
 
-    /// Refuse an `allow_plugins` folder that is not absolute, with the line
-    /// of `text` that names it: a relative folder would depend on the
-    /// working folder of a run.
-    fn check_plugin_folders(&self, text: &str) -> Result<(), String> {
-        let Some(relative) = self
-            .allow_plugins
-            .iter()
-            .find(|plugin| !plugin.folder.is_absolute())
-        else {
-            return Ok(());
-        };
-        let folder = relative.folder.display().to_string();
-        let line = text
-            .lines()
-            .position(|line| {
-                line.trim_start()
-                    .trim_start_matches("- ")
-                    .strip_prefix("folder:")
-                    .is_some_and(|value| value.trim().trim_matches('"') == folder)
-            })
-            .map_or(0, |index| index + 1);
-        Err(format!(
-            "line {line}: the plugin folder {folder} is not an absolute path; allow_plugins \
-             names each folder from the root"
-        ))
-    }
-
-    /// Refuse a name under `step_env` that a step never gets from the
-    /// operator, with the line of `text` that names it, so no name of the
-    /// list is left out without a word: see
-    /// [`tumult_spawn::environment::may_pass`].
-    fn check_step_env(&self, text: &str) -> Result<(), String> {
-        let Some(name) = self
-            .step_env
-            .iter()
-            .find(|name| !tumult_spawn::environment::may_pass(name))
-        else {
-            return Ok(());
-        };
-        Err(format!(
-            "line {}: a step never gets `{name}` through step_env: it is a variable of the \
-             loader, of Tumult or of one of its services, or one Tumult sets or passes by itself",
-            line_naming(text, "step_env", name)
-        ))
-    }
-
-    /// Refuse a `load_scripts` folder that is not absolute: a relative
-    /// folder would depend on the working folder of a run.
-    fn check_load_folders(&self) -> Result<(), String> {
-        match self
-            .load_scripts
-            .iter()
-            .find(|folder| !folder.is_absolute())
-        {
-            Some(folder) => Err(format!(
-                "the load script folder {} is not an absolute path; load_scripts names each \
-                 folder from the root",
-                folder.display()
-            )),
-            None => Ok(()),
+    /// The checks of a file a service reads: an entry of `http_hosts` names
+    /// one port of this machine, with the line of the entry.
+    pub(super) fn check_on_a_service(&self, bytes: &[u8]) -> Result<(), String> {
+        let text = String::from_utf8_lossy(bytes);
+        for (index, host) in self.http_hosts.iter().enumerate() {
+            if let Some(reason) = super::HostPattern::service_refusal(host) {
+                return Err(at_item(&text, "http_hosts", index, &reason));
+            }
         }
+        Ok(())
+    }
+
+    /// The checks of the values that the format can not make. Each refusal
+    /// names the line of the item it refuses. Warns once of a `targets`
+    /// entry that can clear nothing on a service.
+    fn check(&self, text: &str) -> Result<(), String> {
+        let at = |list: &str, index: usize, reason: String| at_item(text, list, index, &reason);
+        for (index, step) in self.allow_steps.iter().enumerate() {
+            if step.program.is_empty() {
+                return Err(at(
+                    "allow_steps",
+                    index,
+                    "an allow_steps entry has an empty program".into(),
+                ));
+            }
+            if let Some(expires) = &step.expires {
+                expiry_date(expires).map_err(|reason| at("allow_steps", index, reason))?;
+            }
+        }
+        for (index, remote) in self.allow_remote.iter().enumerate() {
+            if remote.host.is_empty() || remote.command.is_empty() {
+                return Err(at(
+                    "allow_remote",
+                    index,
+                    "an allow_remote entry needs a host and a command".into(),
+                ));
+            }
+        }
+        for (index, plugin) in self.allow_plugins.iter().enumerate() {
+            if !plugin.folder.is_absolute() {
+                return Err(at(
+                    "allow_plugins",
+                    index,
+                    format!(
+                        "the plugin folder {} is not an absolute path; allow_plugins names each \
+                         folder from the root",
+                        plugin.folder.display()
+                    ),
+                ));
+            }
+            let digest = &plugin.tree_sha256;
+            if digest.len() != 64 || !digest.bytes().all(|b| b.is_ascii_hexdigit()) {
+                return Err(at(
+                    "allow_plugins",
+                    index,
+                    format!(
+                        "the tree_sha256 of the plugin folder {} is not 64 hex digits",
+                        plugin.folder.display()
+                    ),
+                ));
+            }
+        }
+        for (index, folder) in self.step_path.iter().enumerate() {
+            if !Path::new(folder).is_absolute() {
+                return Err(at(
+                    "step_path",
+                    index,
+                    format!(
+                        "the folder {folder} of step_path is not an absolute path; step_path \
+                         names each folder from the root"
+                    ),
+                ));
+            }
+        }
+        for (index, folder) in self.secret_sources.iter().enumerate() {
+            if !Path::new(folder).is_absolute() {
+                return Err(at(
+                    "secret_sources",
+                    index,
+                    format!(
+                        "the secret folder {folder} is not an absolute path; secret_sources \
+                         names each folder from the root"
+                    ),
+                ));
+            }
+            if is_a_kernel_place(Path::new(folder)) {
+                return Err(at(
+                    "secret_sources",
+                    index,
+                    format!(
+                        "{folder} may not be a secret folder: it is the root or a file system \
+                         of the kernel"
+                    ),
+                ));
+            }
+        }
+        for (list, names) in [("env_names", &self.env_names), ("step_env", &self.step_env)] {
+            for (index, name) in names.iter().enumerate() {
+                if !is_a_variable_name(name) {
+                    return Err(at(
+                        list,
+                        index,
+                        format!("`{name}` in {list} is not the exact name of a variable"),
+                    ));
+                }
+            }
+        }
+        for (index, name) in self.step_env.iter().enumerate() {
+            if !tumult_spawn::environment::may_pass(name) {
+                return Err(at(
+                    "step_env",
+                    index,
+                    format!(
+                        "a step never gets `{name}` through step_env: it is a variable of the \
+                         loader, of Tumult or of one of its services, or one Tumult sets or \
+                         passes by itself"
+                    ),
+                ));
+            }
+        }
+        for (index, folder) in self.load_scripts.iter().enumerate() {
+            if !folder.is_absolute() {
+                return Err(at(
+                    "load_scripts",
+                    index,
+                    format!(
+                        "the load script folder {} is not an absolute path; load_scripts names \
+                         each folder from the root",
+                        folder.display()
+                    ),
+                ));
+            }
+        }
+        for (index, host) in self.http_hosts.iter().enumerate() {
+            super::HostPattern::parse(host).map_err(|reason| at("http_hosts", index, reason))?;
+        }
+        for (index, target) in self.targets.iter().enumerate() {
+            let pattern = super::TargetPattern::parse(target)
+                .map_err(|reason| at("targets", index, reason))?;
+            if pattern.clears_nothing_on_a_service() {
+                tracing::warn!(
+                    name: "tool_policy.target_clears_nothing",
+                    { entry = %target },
+                    "a targets entry of the tool policy clears no target on a service"
+                );
+            }
+        }
+        for (index, entry) in self.cloud.iter().enumerate() {
+            super::CloudEntry::parse(entry).map_err(|reason| at("cloud", index, reason))?;
+        }
+        Ok(())
     }
 
     /// The file as TOON, as [`PolicyFile::from_bytes`] reads it.
@@ -494,73 +715,6 @@ impl PolicyFile {
     /// Returns the reason when the encoder fails.
     pub fn to_toon(&self) -> Result<String, String> {
         toon_format::encode_default(self).map_err(|error| error.to_string())
-    }
-
-    /// The checks of the values that the format can not make.
-    fn check(&self) -> Result<(), String> {
-        for step in &self.allow_steps {
-            if step.program.is_empty() {
-                return Err("an allow_steps entry has an empty program".into());
-            }
-            if let Some(expires) = &step.expires {
-                expiry_date(expires)?;
-            }
-        }
-        for remote in &self.allow_remote {
-            if remote.host.is_empty() || remote.command.is_empty() {
-                return Err("an allow_remote entry needs a host and a command".into());
-            }
-        }
-        if let Some(folder) = self
-            .step_path
-            .iter()
-            .find(|folder| !Path::new(folder).is_absolute())
-        {
-            return Err(format!(
-                "the folder {folder} of step_path is not an absolute path; step_path names each \
-                 folder from the root"
-            ));
-        }
-        if let Some(folder) = self
-            .secret_sources
-            .iter()
-            .find(|folder| !Path::new(folder).is_absolute())
-        {
-            return Err(format!(
-                "the secret folder {folder} is not an absolute path; secret_sources names each \
-                 folder from the root"
-            ));
-        }
-        if let Some(folder) = self
-            .secret_sources
-            .iter()
-            .find(|folder| is_a_kernel_place(Path::new(folder)))
-        {
-            return Err(format!(
-                "{folder} may not be a secret folder: it is the root or a file system of the \
-                 kernel"
-            ));
-        }
-        for name in self.env_names.iter().chain(&self.step_env) {
-            if !is_a_variable_name(name) {
-                return Err(format!(
-                    "`{name}` in env_names or step_env is not the exact name of a variable"
-                ));
-            }
-        }
-        for host in &self.http_hosts {
-            super::HostPattern::parse(host)?;
-        }
-        for plugin in &self.allow_plugins {
-            let digest = &plugin.tree_sha256;
-            if digest.len() != 64 || !digest.bytes().all(|b| b.is_ascii_hexdigit()) {
-                return Err(format!(
-                    "the tree_sha256 of the plugin folder {} is not 64 hex digits",
-                    plugin.folder.display()
-                ));
-            }
-        }
-        Ok(())
     }
 }
 
@@ -580,35 +734,6 @@ pub(super) fn is_a_kernel_place(folder: &Path) -> bool {
         || ["/proc", "/sys", "/dev"]
             .iter()
             .any(|place| folder.starts_with(place))
-}
-
-/// The number of the first line of `text` after the line that opens the
-/// field `field` that names `name`, as a value of an inline list or as an
-/// item; 0 when no line does.
-fn line_naming(text: &str, field: &str, name: &str) -> usize {
-    let mut in_field = false;
-    for (at, line) in text.lines().enumerate() {
-        let trimmed = line.trim_start();
-        let opens = trimmed.starts_with(field) && trimmed[field.len()..].starts_with(['[', ':']);
-        if opens {
-            in_field = true;
-        } else if !line.starts_with(' ') && !line.starts_with('\t') {
-            in_field = false;
-        }
-        if !in_field {
-            continue;
-        }
-        let value = trimmed.split_once(':').map_or(trimmed, |(_, value)| value);
-        let value = if opens { value } else { trimmed };
-        let named = value
-            .trim_start_matches("- ")
-            .split(',')
-            .any(|item| item.trim().trim_matches('"') == name);
-        if named {
-            return at + 1;
-        }
-    }
-    0
 }
 
 /// The date of an `expires` value.

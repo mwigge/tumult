@@ -296,9 +296,11 @@ rollbacks[1]:
   - name: wait-for-reconnect
     activity_type: action
     provider:
-      type: process
-      path: pg_isready
-      arguments[2]: "-h", "localhost"
+      type: script
+      plugin: tumult-db-postgres
+      function: ready
+      arguments:
+        pg_host: localhost
       timeout_s: 10.0
 ```
 

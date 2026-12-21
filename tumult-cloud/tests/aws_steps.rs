@@ -107,7 +107,7 @@ fn aws_env(env: &mut EnvGuard, service: &str, url: &str) {
     env.set("AWS_ACCESS_KEY_ID", "lab-key")
         .set("AWS_SECRET_ACCESS_KEY", "lab-secret")
         .remove("AWS_SESSION_TOKEN")
-        .set("AWS_REGION", "lab-1")
+        .set("AWS_REGION", "lab-test-1")
         .set(format!("AWS_ENDPOINT_URL_{service}"), url);
 }
 
@@ -518,11 +518,11 @@ async fn an_instance_step_goes_to_the_endpoint_set_for_ec2() {
     let mut env = EnvGuard::lock();
     aws_env(&mut env, "EC2", &ec2.url);
     ec2.answer(
-        "<StopInstancesResponse><instancesSet><item><instanceId>i-0lab</instanceId>\
+        "<StopInstancesResponse><instancesSet><item><instanceId>i-0123abcd</instanceId>\
          <currentState><code>64</code><name>stopping</name></currentState></item>\
          </instancesSet></StopInstancesResponse>",
     );
-    let instance = NativeArgs::from([("instance_id".into(), json!("i-0lab"))]);
+    let instance = NativeArgs::from([("instance_id".into(), json!("i-0123abcd"))]);
 
     let stopped = CloudExecutor
         .execute("aws_ec2_stop_instance", &instance)
@@ -533,5 +533,5 @@ async fn an_instance_step_goes_to_the_endpoint_set_for_ec2() {
     assert_eq!(ec2.asked(), ["POST /"]);
     let body = ec2.body(0);
     assert!(body.contains("Action=StopInstances"), "{body}");
-    assert!(body.contains("InstanceId.1=i-0lab"), "{body}");
+    assert!(body.contains("InstanceId.1=i-0123abcd"), "{body}");
 }

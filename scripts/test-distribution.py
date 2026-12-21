@@ -321,8 +321,8 @@ class DistributionTests(unittest.TestCase):
         self.assertRegex(
             image, r"COPY --from=builder .*/tumult-net-proxyd /usr/local/bin/"
         )
-        # The plugins run from the binary; the folder stays for the
-        # clock-skew template, whose plugins_dir names it.
+        # The plugins run from the binary; the folder stays for the steps
+        # that name a plugin script by its path.
         self.assertRegex(image, r"COPY plugins/ /opt/tumult/plugins/")
         self.assertNotIn("TUMULT_PLUGIN_PATH", image)
 

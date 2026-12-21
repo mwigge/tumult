@@ -25,6 +25,7 @@ pub fn registry() -> &'static NativeExecutorRegistry {
         registry.register(Box::new(tumult_windows::WindowsExecutor));
         registry.register(Box::new(tumult_http::HttpExecutor));
         registry.register(Box::new(super::hold::HoldExecutor));
+        registry.register(Box::new(tumult_agentic::native::AgenticExecutor));
         registry
     })
 }

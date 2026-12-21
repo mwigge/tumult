@@ -75,6 +75,21 @@ fn recording_factory(executed: &Arc<Mutex<Vec<String>>>, delay: Duration) -> Exe
     })
 }
 
+/// A [`RecordingExecutor`] under the tool policy `policy`.
+struct ListingExecutor {
+    inner: RecordingExecutor,
+    policy: Arc<tumult_core::tool_policy::ToolPolicy>,
+}
+impl ActivityExecutor for ListingExecutor {
+    fn execute(&self, activity: &Activity) -> ActivityOutcome {
+        self.inner.execute(activity)
+    }
+
+    fn tool_policy(&self) -> Arc<tumult_core::tool_policy::ToolPolicy> {
+        Arc::clone(&self.policy)
+    }
+}
+
 /// Holds the first matching activity until the test releases it. Dropping the
 /// sender on a test failure unblocks the receiver with an explicit error.
 struct GatedRecordingExecutor {
@@ -1959,9 +1974,23 @@ fn load_tools_asked(dir: &std::path::Path) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// Queue `toon` on a fresh daemon queue; the fixture and the id of the run.
-async fn queued_run_of(toon: &'static str) -> (Fixture, String) {
+/// Queue `toon` on a fresh daemon queue whose executor holds the tool
+/// policy `policy`; the fixture and the id of the run.
+async fn queued_run_of(
+    toon: &'static str,
+    policy: Arc<tumult_core::tool_policy::ToolPolicy>,
+) -> (Fixture, String) {
     let fx = fixture_for(toon).await;
+    let executed = Arc::clone(&fx.executed);
+    let factory: ExecutorFactory = Arc::new(move |_| {
+        Arc::new(ListingExecutor {
+            inner: RecordingExecutor {
+                executed: Arc::clone(&executed),
+                delay: Duration::ZERO,
+            },
+            policy: Arc::clone(&policy),
+        })
+    });
     let queue = RunQueue::spawn(
         fx.ingest.clone(),
         fx.db_path.clone(),
@@ -1970,7 +1999,7 @@ async fn queued_run_of(toon: &'static str) -> (Fixture, String) {
             queue_depth: 4,
             sweep_interval: Duration::from_secs(3600),
         },
-        recording_factory(&fx.executed, Duration::ZERO),
+        factory,
     );
     let run_id = queue
         .enqueue(
@@ -1992,8 +2021,24 @@ async fn a_daemon_run_drives_its_load_with_the_tool_the_definition_names() {
     let mut env = EnvGuard::lock();
     let tools = tempfile::TempDir::new().unwrap();
     load_tool_stand_ins(&mut env, tools.path());
-
-    let (fx, run_id) = queued_run_of(OHA_LOAD_TOON).await;
+    // The daemon is a service: the host of the URL of an oha load is listed.
+    let file = tumult_core::tool_policy::PolicyFile {
+        http_hosts: vec!["127.0.0.1:9".into()],
+        ..tumult_core::tool_policy::PolicyFile::default()
+    };
+    let path = tools.path().join("tools.toon");
+    std::fs::write(&path, file.to_toon().unwrap()).unwrap();
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+    }
+    let policy = Arc::new(
+        tumult_core::tool_policy::ToolPolicy::load(&tumult_core::tool_policy::Reader::Service {
+            operator: Some(path),
+        })
+        .unwrap(),
+    );
+    let (fx, run_id) = queued_run_of(OHA_LOAD_TOON, policy).await;
 
     let state = await_terminal(&fx, &run_id).await;
     let asked = load_tools_asked(tools.path());

@@ -53,6 +53,102 @@ pub trait StepFacts {
     fn plugin_source(&self, plugin: &str) -> Option<PluginSource>;
     /// The images that `plugin::function` starts.
     fn images(&self, plugin: &str, function: &str) -> Vec<Image>;
+    /// The arguments of `plugin::function` that name a target. None by
+    /// default.
+    fn targets(&self, _plugin: &str, _function: &str) -> Vec<super::TargetArgument> {
+        Vec::new()
+    }
+    /// The first argument of a native step of `plugin::function` with
+    /// `arguments` whose value is not of the form the function takes, or
+    /// `None`. None by default.
+    fn malformed_argument(
+        &self,
+        _plugin: &str,
+        _function: &str,
+        _arguments: &std::collections::HashMap<String, serde_json::Value>,
+    ) -> Option<String> {
+        None
+    }
+    /// The names of the arguments `plugin::function` declares. None by
+    /// default.
+    fn argument_names(&self, _plugin: &str, _function: &str) -> Vec<String> {
+        Vec::new()
+    }
+    /// Whether `plugin::function` is a native function that reads only the
+    /// arguments it declares, so a step that names another is refused.
+    /// False by default.
+    fn reads_only_declared(&self, _plugin: &str, _function: &str) -> bool {
+        false
+    }
+}
+
+/// The names `plugin::function` declares: its arguments and its targets.
+fn declared_names(facts: &dyn StepFacts, plugin: &str, function: &str) -> Vec<String> {
+    let mut names = facts.argument_names(plugin, function);
+    names.extend(
+        facts
+            .targets(plugin, function)
+            .into_iter()
+            .flat_map(|target| {
+                std::iter::once(target.name).chain(target.port.map(|port| port.name))
+            }),
+    );
+    names
+}
+
+/// The first name of `arguments`, in order, that the native function
+/// `plugin::function` does not declare, when it reads only those. The mark
+/// a template puts on a step that carries a value of the server is no
+/// argument of the step.
+fn undeclared_name(
+    facts: &dyn StepFacts,
+    plugin: &str,
+    function: &str,
+    arguments: &std::collections::HashMap<String, serde_json::Value>,
+) -> Option<String> {
+    if !facts.reads_only_declared(plugin, function) {
+        return None;
+    }
+    let declared = declared_names(facts, plugin, function);
+    let mut names: Vec<&String> = arguments.keys().collect();
+    names.sort();
+    names
+        .into_iter()
+        .find(|name| {
+            name.as_str() != super::CARRIES_SERVER_VALUE && !declared.iter().any(|d| d == *name)
+        })
+        .cloned()
+}
+
+/// The rule the names of `arguments` break, with the names `declared`: a
+/// name given twice in two cases, or a declared name in another case.
+fn exact_names(
+    arguments: &std::collections::HashMap<String, serde_json::Value>,
+    declared: &[String],
+) -> Option<Rule> {
+    let mut names: Vec<&String> = arguments.keys().collect();
+    names.sort();
+    for (at, name) in names.iter().enumerate() {
+        if names[at + 1..]
+            .iter()
+            .any(|other| other.eq_ignore_ascii_case(name))
+        {
+            return Some(Rule::ArgumentNameTwice {
+                argument: (*name).clone(),
+            });
+        }
+    }
+    names.iter().find_map(|name| {
+        if declared.iter().any(|known| known == *name) {
+            return None;
+        }
+        declared
+            .iter()
+            .find(|known| known.eq_ignore_ascii_case(name))
+            .map(|known| Rule::ArgumentNameCase {
+                argument: known.clone(),
+            })
+    })
 }
 
 /// The rule that refuses a step. Its words name no value of the step.
@@ -87,7 +183,91 @@ pub enum Rule {
     Http(super::HttpRule),
     /// A native step whose function or argument name holds a placeholder.
     NativeNameFilled,
+    /// On a service, an argument that names a target no `targets` entry
+    /// holds. It names the argument, never its value.
+    TargetNotListed { argument: String },
+    /// An argument that names a link-local or metadata address that no
+    /// `targets` entry names exactly.
+    TargetMetadata { argument: String },
+    /// An argument that names a host or an address that is not written in
+    /// its plain form. It names the argument, never its value.
+    TargetNotAHost { argument: String },
+    /// An argument that holds the port of a target and is not a port in
+    /// its plain form: decimal digits of 1 to 65535, with no sign and no
+    /// leading zero.
+    TargetNotAPort { argument: String },
+    /// On a service, a step that leaves out a target argument whose
+    /// absence makes the function reach every address, under no
+    /// `any-address` entry of `targets` for that function.
+    TargetEveryAddress { argument: String, function: String },
+    /// On a service, a step of `tumult-cloud` whose function no `cloud`
+    /// entry lists.
+    CloudNotListed { function: String },
+    /// On a service, a step of `tumult-cloud` whose function destroys and
+    /// whose `cloud` entry does not end in `!`.
+    CloudDestroys { function: String },
+    /// On a service, a step of `tumult-kubernetes` that names no namespace:
+    /// it reaches the whole cluster.
+    ClusterWide,
+    /// On a service, a `noop` step whose text carries a value of the
+    /// server.
+    NoopServerValue,
+    /// A Kubernetes network policy whose own namespace is not the one its
+    /// step names.
+    NetworkPolicyNamespace,
+    /// A step that names one argument twice, in two cases.
+    ArgumentNameTwice {
+        /// One of the two names.
+        argument: String,
+    },
+    /// A step that names a declared argument in another case.
+    ArgumentNameCase {
+        /// The declared name.
+        argument: String,
+    },
+    /// An argument whose value is not of the form its function takes for
+    /// it, such as a cloud id that would become a part of the path of a
+    /// call.
+    ArgumentForm {
+        /// The argument.
+        argument: String,
+        /// The function, as `<plugin>/<function>`.
+        function: String,
+    },
+    /// A native step that names an argument its function does not
+    /// declare: the function would never read it.
+    ArgumentNotDeclared {
+        /// The argument.
+        argument: String,
+        /// The function, as `<plugin>/<function>`.
+        function: String,
+    },
 }
+
+/// The native plugin that reaches the Kubernetes cluster of the service.
+const KUBERNETES_PLUGIN: &str = "tumult-kubernetes";
+
+/// The function of that plugin that applies a network policy, which may
+/// name a namespace of its own.
+const NETWORK_POLICY: &str = "apply_network_policy";
+
+/// Whether the network policy of a step names no namespace of its own, or
+/// the one the step names: the judge does not leave that to the cluster.
+fn names_its_own_namespace(
+    arguments: &std::collections::HashMap<String, serde_json::Value>,
+) -> bool {
+    let inside = arguments
+        .get("policy")
+        .and_then(|policy| policy.get("metadata"))
+        .and_then(|metadata| metadata.get("namespace"));
+    match inside {
+        None | Some(serde_json::Value::Null) => true,
+        Some(namespace) => Some(namespace) == arguments.get("namespace"),
+    }
+}
+
+/// The native plugin whose `noop` gives back a text.
+const HOLD_PLUGIN: &str = "tumult-hold";
 
 /// The bundled plugin whose `k6-start` step can export to an OTLP endpoint.
 const LOAD_PLUGIN: &str = "tumult-loadtest";
@@ -162,6 +342,77 @@ impl std::fmt::Display for Rule {
             Self::NativeNameFilled => f.write_str(
                 "a native step takes no placeholder in its function or in the name of an \
                  argument; only a value may be filled in",
+            ),
+            Self::TargetNotListed { argument } => write!(
+                f,
+                "on a service, the argument {argument} names a target only if the targets list \
+                 of the tool policy holds it. An admin adds one with: tumult tools allow-target \
+                 <target>"
+            ),
+            Self::TargetMetadata { argument } => write!(
+                f,
+                "the argument {argument} names a link-local or cloud metadata address, which a \
+                 step reaches only under an exact entry of the targets list of the tool policy"
+            ),
+            Self::TargetNotAHost { argument } => write!(
+                f,
+                "the argument {argument} is not a host name or address in its plain form: four \
+                 decimal parts, an IPv6 address, or a name whose last label is no number"
+            ),
+            Self::TargetNotAPort { argument } => write!(
+                f,
+                "the argument {argument} is not a port in its plain form: decimal digits of 1 \
+                 to 65535, with no sign and no leading zero"
+            ),
+            Self::TargetEveryAddress { argument, function } => write!(
+                f,
+                "on a service, a step of {function} without the argument {argument} reaches \
+                 every address: it runs only under the targets entry any-address:{function}. \
+                 An admin adds one with: tumult tools allow-target any-address:{function}"
+            ),
+            Self::CloudNotListed { function } => write!(
+                f,
+                "on a service, the tumult-cloud function {function} runs only under an entry \
+                 of the cloud list of the tool policy. An admin adds one with: tumult tools \
+                 allow-cloud <provider>/<function>"
+            ),
+            Self::CloudDestroys { function } => write!(
+                f,
+                "on a service, the tumult-cloud function {function} destroys what it reaches: \
+                 it runs only under a cloud entry that ends in !"
+            ),
+            Self::ClusterWide => f.write_str(
+                "on a service, a step of tumult-kubernetes names a namespace of the targets \
+                 list of the tool policy; a step of the whole cluster, such as one on a node, \
+                 does not run there",
+            ),
+            Self::NetworkPolicyNamespace => f.write_str(
+                "the network policy of the step names a namespace of its own that is not the \
+                 namespace of the step; leave it out or name the same one",
+            ),
+            Self::ArgumentNameTwice { argument } => write!(
+                f,
+                "the step names the argument `{argument}` twice, in two cases; the names of \
+                 arguments are exact"
+            ),
+            Self::ArgumentNameCase { argument } => write!(
+                f,
+                "the step names the argument `{argument}` in another case; the names of \
+                 arguments are exact"
+            ),
+            Self::ArgumentForm { argument, function } => write!(
+                f,
+                "the argument `{argument}` of {function} is not of the form its function takes; \
+                 a cloud id is in the form its provider gives it"
+            ),
+            Self::ArgumentNotDeclared { argument, function } => write!(
+                f,
+                "{function} takes no argument `{argument}`; `tumult discover` lists the \
+                 arguments it takes"
+            ),
+            Self::NoopServerValue => f.write_str(
+                "on a service, the text of a noop step may not carry a secret or a \
+                 configuration value of type env",
             ),
         }
     }
@@ -245,6 +496,24 @@ impl ToolPolicy {
         if self.seat == super::Seat::Service && sets_a_setting_of_the_service(provider) {
             return Verdict::refused(Rule::ServiceStepVariableRefused);
         }
+        // The judge and the tool read the same name: a name twice in two
+        // cases, or a declared name in another case, is refused.
+        if let Provider::Script {
+            plugin,
+            function,
+            arguments,
+            ..
+        }
+        | Provider::Native {
+            plugin,
+            function,
+            arguments,
+        } = provider
+        {
+            if let Some(rule) = exact_names(arguments, &declared_names(facts, plugin, function)) {
+                return Verdict::refused(rule);
+            }
+        }
         match provider {
             Provider::Process {
                 path,
@@ -269,7 +538,15 @@ impl ToolPolicy {
                 };
                 let folder = self.judge_source(source);
                 let images = self.judge_images(&facts.images(plugin, function));
-                first_refusal(first_refusal(folder, endpoint), images)
+                let targets = self.judge_targets(
+                    &format!("{plugin}/{function}"),
+                    &facts.targets(plugin, function),
+                    arguments,
+                );
+                first_refusal(
+                    first_refusal(first_refusal(folder, endpoint), images),
+                    targets,
+                )
             }
             Provider::Native {
                 plugin,
@@ -279,6 +556,45 @@ impl ToolPolicy {
                 if names_a_placeholder(function, arguments) {
                     return Verdict::refused(Rule::NativeNameFilled);
                 }
+                // On every seat: the function would never read the name.
+                if let Some(argument) = undeclared_name(facts, plugin, function, arguments) {
+                    return Verdict::refused(Rule::ArgumentNotDeclared {
+                        argument,
+                        function: format!("{plugin}/{function}"),
+                    });
+                }
+                // On every seat: a value out of its form could change the
+                // call the function makes.
+                if let Some(argument) = facts.malformed_argument(plugin, function, arguments) {
+                    return Verdict::refused(Rule::ArgumentForm {
+                        argument,
+                        function: format!("{plugin}/{function}"),
+                    });
+                }
+                if plugin == super::CLOUD_PLUGIN {
+                    let cloud = self.judge_cloud(function, arguments);
+                    if matches!(cloud, Verdict::Refused { .. }) {
+                        return cloud;
+                    }
+                }
+                let targets_of = facts.targets(plugin, function);
+                if plugin == KUBERNETES_PLUGIN
+                    && function == NETWORK_POLICY
+                    && !names_its_own_namespace(arguments)
+                {
+                    return Verdict::refused(Rule::NetworkPolicyNamespace);
+                }
+                if self.seat == Seat::Service {
+                    let names_a_namespace = targets_of
+                        .iter()
+                        .any(|target| target.kind == super::TargetKind::Namespace);
+                    if plugin == KUBERNETES_PLUGIN && !names_a_namespace {
+                        return Verdict::refused(Rule::ClusterWide);
+                    }
+                    if plugin == HOLD_PLUGIN && super::carries_server_value(arguments) {
+                        return Verdict::refused(Rule::NoopServerValue);
+                    }
+                }
                 let remote = match (plugin.as_str(), function.as_str()) {
                     (SSH_PLUGIN, SSH_FUNCTION) => self.judge_remote(arguments),
                     (SSH_PLUGIN, RUN_TOOL) => self.judge_remote_tool(arguments, facts),
@@ -286,7 +602,9 @@ impl ToolPolicy {
                     _ => Verdict::PROVIDED,
                 };
                 let images = self.judge_images(&facts.images(plugin, function));
-                first_refusal(remote, images)
+                let targets =
+                    self.judge_targets(&format!("{plugin}/{function}"), &targets_of, arguments);
+                first_refusal(first_refusal(remote, images), targets)
             }
         }
     }
@@ -363,7 +681,8 @@ impl ToolPolicy {
     }
 
     /// A `run_tool` step: the tool is a bundled script plugin, which needs
-    /// no entry for its command. The host rules still hold: on a service,
+    /// no entry for its command, and its target arguments are judged as
+    /// those of a script step. The host rules still hold: on a service,
     /// and on the CLI for a key file of the step or a check of the host
     /// key other than the known hosts, it needs an `allow_remote` entry
     /// that names the host, the user, the port, the key file and that
@@ -379,6 +698,29 @@ impl ToolPolicy {
             tool.and_then(|tool| facts.plugin_source(tool)) == Some(PluginSource::Bundled);
         if !bundled {
             return Verdict::refused(Rule::PluginNotProvided);
+        }
+        // The arguments of the tool name its targets as on this host; the
+        // types and bounds are checked with the declarations of the tool.
+        let function = arguments
+            .get("function")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or_default();
+        let inner: std::collections::HashMap<String, serde_json::Value> = arguments
+            .get("arguments")
+            .and_then(serde_json::Value::as_object)
+            .map(|map| map.iter().map(|(k, v)| (k.clone(), v.clone())).collect())
+            .unwrap_or_default();
+        let tool = tool.unwrap_or_default();
+        if let Some(rule) = exact_names(&inner, &declared_names(facts, tool, function)) {
+            return Verdict::refused(rule);
+        }
+        let targets = self.judge_targets(
+            &format!("{tool}/{function}"),
+            &facts.targets(tool, function),
+            &inner,
+        );
+        if matches!(targets, Verdict::Refused { .. }) {
+            return targets;
         }
         let Some(call) = tool_call(arguments) else {
             return Verdict::refused(Rule::RemoteNotListed);
@@ -406,11 +748,7 @@ impl ToolPolicy {
         &self,
         arguments: &std::collections::HashMap<String, serde_json::Value>,
     ) -> Verdict {
-        let Some(endpoint) = arguments
-            .iter()
-            .find(|(name, _)| name.eq_ignore_ascii_case(OTEL_ENDPOINT))
-            .map(|(_, value)| value)
-        else {
+        let Some(endpoint) = arguments.get(OTEL_ENDPOINT) else {
             return Verdict::PROVIDED;
         };
         let text = match endpoint {
@@ -432,10 +770,7 @@ impl ToolPolicy {
         &self,
         arguments: &std::collections::HashMap<String, serde_json::Value>,
     ) -> Verdict {
-        let output = arguments
-            .iter()
-            .find(|(name, _)| name.eq_ignore_ascii_case(K6_OUT))
-            .and_then(|(_, value)| value.as_str());
+        let output = arguments.get(K6_OUT).and_then(serde_json::Value::as_str);
         let Some(rest) = output.and_then(|output| output.strip_prefix(INFLUXDB)) else {
             return Verdict::PROVIDED;
         };

@@ -129,11 +129,23 @@ pub fn cmd_tools_allow_step<S: BuildHasher>(
 /// Returns an error when `host` is not a host with an optional port, or
 /// the policy file can not be read or written as it was.
 pub fn cmd_tools_allow_host(host: &str, policy: Option<&Path>) -> Result<()> {
-    tumult_core::tool_policy::HostPattern::parse(host).map_err(anyhow::Error::msg)?;
+    let pattern = tumult_core::tool_policy::HostPattern::parse(host).map_err(anyhow::Error::msg)?;
     let path = match policy {
         Some(path) => path.to_path_buf(),
         None => policy_to_write()?,
     };
+    if pattern.names_every_port_of_this_machine() {
+        if a_service_reads(&path) {
+            anyhow::bail!(
+                "a daemon or an MCP server reads this file and refuses the entry {host}: name \
+                 the one port a step calls, such as localhost:8080"
+            );
+        }
+        crate::errln!(
+            "warning: a daemon or an MCP server refuses the tool policy with the entry {host}: \
+             name the one port a step calls, such as localhost:8080"
+        );
+    }
     refuse_a_file_the_cli_does_not_read(&path)?;
     let written = update_policy_file(&path, |file| {
         if file.http_hosts.iter().any(|known| known == host) {
@@ -455,6 +467,100 @@ pub fn cmd_tools_allow_load_folder(
                 crate::outln!("{made}");
             }
         }
+    }
+    Ok(())
+}
+
+/// Write the `targets` entry `target` to the policy file `policy`, else
+/// the one the CLI reads, else `~/.tumult/tools.toon`. An entry that is
+/// there already is kept as it is. The file is written with the lock, the
+/// temp file, the owner and the mode rules of `allow-step`.
+///
+/// # Errors
+///
+/// Returns an error when `target` is not a host, an address, a range or a
+/// container prefix, or the policy file can not be read or written as it
+/// was.
+pub fn cmd_tools_allow_target(target: &str, policy: Option<&Path>) -> Result<()> {
+    let pattern =
+        tumult_core::tool_policy::TargetPattern::parse(target).map_err(anyhow::Error::msg)?;
+    if pattern.clears_nothing_on_a_service() {
+        crate::errln!(
+            "warning: the entry {target} clears no target on a service: a range never holds \
+             a loopback, unspecified, link-local or metadata address. Name the one address \
+             with its port in place of the range."
+        );
+    }
+    let path = match policy {
+        Some(path) => path.to_path_buf(),
+        None => policy_to_write()?,
+    };
+    refuse_a_file_the_cli_does_not_read(&path)?;
+    let written = update_policy_file(&path, |file| {
+        if file.targets.iter().any(|known| known == target) {
+            return Ok(false);
+        }
+        file.targets.push(target.to_string());
+        Ok(true)
+    })?;
+    let made = match written {
+        Written::Unchanged => {
+            crate::outln!(
+                "The tool policy {} lets a step of a service name the target {target} already.",
+                path.display()
+            );
+            return Ok(());
+        }
+        Written::Changed { new_system_file } => new_system_file,
+    };
+    crate::outln!(
+        "The tool policy {} now lets a step of a service name the target {target}.",
+        path.display()
+    );
+    if let Some(made) = made {
+        crate::outln!("{made}");
+    }
+    Ok(())
+}
+
+/// Write the `cloud` entry `function` to the policy file `policy`, else the
+/// one the CLI reads, else `~/.tumult/tools.toon`, with the rules of
+/// `allow-target`.
+///
+/// # Errors
+///
+/// Returns an error when `function` names no function of tumult-cloud, or
+/// the policy file can not be read or written as it was.
+pub fn cmd_tools_allow_cloud(function: &str, policy: Option<&Path>) -> Result<()> {
+    tumult_core::tool_policy::CloudEntry::parse(function).map_err(anyhow::Error::msg)?;
+    let path = match policy {
+        Some(path) => path.to_path_buf(),
+        None => policy_to_write()?,
+    };
+    refuse_a_file_the_cli_does_not_read(&path)?;
+    let written = update_policy_file(&path, |file| {
+        if file.cloud.iter().any(|known| known == function) {
+            return Ok(false);
+        }
+        file.cloud.push(function.to_string());
+        Ok(true)
+    })?;
+    let made = match written {
+        Written::Unchanged => {
+            crate::outln!(
+                "The tool policy {} lets a service call {function} already.",
+                path.display()
+            );
+            return Ok(());
+        }
+        Written::Changed { new_system_file } => new_system_file,
+    };
+    crate::outln!(
+        "The tool policy {} now lets a service call {function}.",
+        path.display()
+    );
+    if let Some(made) = made {
+        crate::outln!("{made}");
     }
     Ok(())
 }
@@ -953,6 +1059,25 @@ fn refuse_a_file_the_cli_does_not_read(path: &Path) -> Result<()> {
         path.display(),
         read.display()
     )
+}
+
+/// Whether a daemon or an MCP server reads the policy file at `path`: the
+/// file of the system, or the one `TUMULT_TOOL_POLICY` names.
+fn a_service_reads(path: &Path) -> bool {
+    let same = |other: &Path| {
+        other == path
+            || std::fs::canonicalize(other)
+                .ok()
+                .zip(std::fs::canonicalize(path).ok())
+                .is_some_and(|(other, path)| other == path)
+    };
+    let named = std::env::var_os(tumult_core::tool_policy::POLICY_VARIABLE)
+        .filter(|named| !named.is_empty())
+        .map(PathBuf::from);
+    tumult_core::tool_policy::system_policy()
+        .into_iter()
+        .chain(named)
+        .any(|other| same(&other))
 }
 
 /// The policy file the CLI reads, else the one in the home folder.

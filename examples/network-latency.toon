@@ -14,13 +14,17 @@ steady_state_hypothesis:
     - name: ping-baseline
       activity_type: probe
       provider:
-        type: process
-        path: sh
-        arguments[2]: "-c", "ping -c 1 -W 2 127.0.0.1"
+        type: script
+        plugin: tumult-network
+        function: ping-latency
+        arguments:
+          target_host: "127.0.0.1"
+          ping_count: 1
+          wait_s: 2
         timeout_s: 10.0
       tolerance:
         type: regex
-        pattern: "1 received"
+        pattern: "^[0-9]+([.][0-9]+)?$"
 
 method[3]:
   - name: add-latency
@@ -33,13 +37,17 @@ method[3]:
   - name: verify-under-latency
     activity_type: probe
     provider:
-      type: process
-      path: sh
-      arguments[2]: "-c", "ping -c 1 -W 2 127.0.0.1"
+      type: script
+      plugin: tumult-network
+      function: ping-latency
+      arguments:
+        target_host: "127.0.0.1"
+        ping_count: 1
+        wait_s: 2
       timeout_s: 10.0
     tolerance:
       type: regex
-      pattern: "1 received"
+      pattern: "^[0-9]+([.][0-9]+)?$"
   - name: reset-tc
     activity_type: action
     provider:

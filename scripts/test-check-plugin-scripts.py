@@ -396,6 +396,107 @@ class SplitOfACopyTests(unittest.TestCase):
         self.assertIn("unquoted-value", rules(source), source)
 
 
+def plugin_tree(folder, manifest, scripts):
+    """A tree with one plugin of `manifest` and `scripts` (path to text)."""
+    root = Path(folder)
+    plugin = root / "plugins" / "p"
+    plugin.mkdir(parents=True)
+    (plugin / "plugin.toon").write_text(manifest, encoding="utf-8")
+    for path, text in scripts.items():
+        (plugin / path).parent.mkdir(parents=True, exist_ok=True)
+        (plugin / path).write_text(text, encoding="utf-8")
+    return root
+
+
+def manifest_rules(manifest, scripts):
+    """The rules the manifest and the scripts of one plugin break."""
+    with tempfile.TemporaryDirectory() as folder:
+        root = plugin_tree(folder, manifest, scripts)
+        return [(f.rule, f.detail) for f in checker.check_manifests(root)]
+
+
+ONE_ARGUMENT = """name: p
+actions[1]:
+  - name: hang
+    script: actions/hang.sh
+    arguments[1]:
+      - name: redis_host
+        type: text
+"""
+
+
+class ArgumentTests(unittest.TestCase):
+    def test_a_declared_argument_is_read_by_its_script_or_a_file_it_sources(self):
+        read = {"actions/hang.sh": 'H="${TUMULT_REDIS_HOST:-x}"\n'}
+        self.assertEqual(manifest_rules(ONE_ARGUMENT, read), [])
+        sourced = {
+            "actions/hang.sh": 'SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"\n'
+            '. "${SCRIPT_DIR}/../lib/r.sh"\n',
+            "lib/r.sh": 'H="${TUMULT_REDIS_HOST:-x}"\n',
+        }
+        self.assertEqual(manifest_rules(ONE_ARGUMENT, sourced), [])
+
+    def test_an_argument_no_script_reads_is_found(self):
+        unread = {"actions/hang.sh": "echo hang\n# TUMULT_REDIS_HOST is the host\n"}
+        self.assertEqual(
+            manifest_rules(ONE_ARGUMENT, unread),
+            [("unread-argument", "hang declares redis_host; its scripts never read TUMULT_REDIS_HOST")],
+        )
+
+    def test_a_mention_that_expands_nothing_is_no_read(self):
+        for text in [
+            "echo hang # TUMULT_REDIS_HOST is the host\n",
+            'validate_host "TUMULT_REDIS_HOST" "x"\n',
+            'echo "host: ${TUMULT_REDIS_HOST:-}"\n',
+            "printf '%s\\n' \"$TUMULT_REDIS_HOST\"\n",
+            "log_info \"$TUMULT_REDIS_HOST\"\n",
+            "X='$TUMULT_REDIS_HOST'\n",
+        ]:
+            self.assertEqual(
+                [rule for rule, _ in manifest_rules(ONE_ARGUMENT, {"actions/hang.sh": text})],
+                ["unread-argument"],
+                text,
+            )
+        for text in [
+            'H="${TUMULT_REDIS_HOST:-x}"\n',
+            "redis-cli -h \"$TUMULT_REDIS_HOST\" ping\n",
+            "H=$(printf '%s' \"$TUMULT_REDIS_HOST\")\n",
+        ]:
+            self.assertEqual(manifest_rules(ONE_ARGUMENT, {"actions/hang.sh": text}), [], text)
+
+    def test_a_script_run_or_sourced_without_exec_is_followed_too(self):
+        manifest = ONE_ARGUMENT.replace("actions[1]:", "actions[2]:") + (
+            "  - name: old-hang\n    script: actions/old.sh\n"
+        )
+        for runs in [
+            'sh "$(dirname "$0")/hang.sh"\n',
+            '. "$(dirname "$0")/hang.sh"\n',
+            'bash "${SCRIPT_DIR}/hang.sh" "$@"\n',
+        ]:
+            scripts = {
+                "actions/hang.sh": 'H="${TUMULT_REDIS_HOST:-x}"\n',
+                "actions/old.sh": runs,
+            }
+            self.assertEqual(
+                manifest_rules(manifest, scripts),
+                [("exec-at-defaults", "old-hang runs actions/hang.sh and does not declare redis_host")],
+                runs,
+            )
+
+    def test_a_script_that_runs_another_declares_each_argument_of_the_other(self):
+        manifest = ONE_ARGUMENT.replace("actions[1]:", "actions[2]:") + (
+            "  - name: old-hang\n    script: actions/old.sh\n"
+        )
+        scripts = {
+            "actions/hang.sh": 'H="${TUMULT_REDIS_HOST:-x}"\n',
+            "actions/old.sh": 'exec sh "$(dirname "$0")/hang.sh" "$@"\n',
+        }
+        self.assertEqual(
+            manifest_rules(manifest, scripts),
+            [("exec-at-defaults", "old-hang runs actions/hang.sh and does not declare redis_host")],
+        )
+
+
 class FileTests(unittest.TestCase):
     def test_the_bundled_scripts_pass(self):
         result = subprocess.run(

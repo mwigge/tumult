@@ -128,13 +128,13 @@ the steady state, injects a real fault and checks recovery.
 | Domain | Experiment | How |
 |---|---|---|
 | net | `demo-net.toon` | `tumult-net` proxy in front of demo-app adds 300 ms |
-| postgres | `demo-postgres.toon` | `pg_terminate_backend` through `docker exec demo-postgres psql` |
+| postgres | `demo-postgres.toon` | `kill-connections` of `tumult-db-postgres`, inside the demo-postgres container |
 | container | `demo-container.toon` | `docker pause` and `unpause` of demo-postgres |
 | stress | `demo-stress.toon` | Pumba `stress` inside demo-app |
 | process | `demo-process.toon` | `SIGSTOP` and `SIGCONT` to the main process of demo-app |
 | ssh | `demo-ssh.toon` | `tumult-ssh` runs commands, also a stress-ng burst, on demo-sshd |
-| agentic | `demo-agentic.toon` | `tumult agentic smoke`: bad model output, with a fake adapter |
-| agentic-trajectory | `demo-agentic-trajectory.toon` | `tumult agentic trajectory`: a poisoned retrieval and a reflection loop |
+| agentic | `demo-agentic.toon` | `smoke` of `tumult-agentic`: bad model output, with a fake adapter |
+| agentic-trajectory | `demo-agentic-trajectory.toon` | `trajectory` of `tumult-agentic`: a poisoned retrieval and a reflection loop |
 | timewarp-clock | `demo-timewarp-clock.toon` | A skewed clock refuses a short-lived token |
 | timewarp-entropy | `demo-timewarp-entropy.toon` | Load on the random number generator; crypto still completes |
 

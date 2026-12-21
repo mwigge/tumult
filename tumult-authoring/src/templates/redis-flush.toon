@@ -9,9 +9,11 @@ steady_state_hypothesis:
     - name: redis-ping
       activity_type: probe
       provider:
-        type: process
-        path: sh
-        arguments[2]: "-c", "docker exec ${container} redis-cli ping"
+        type: script
+        plugin: tumult-db-redis
+        function: redis-ping
+        arguments:
+          container_id: "${container}"
         timeout_s: 5.0
       tolerance:
         type: regex
@@ -21,23 +23,34 @@ method[3]:
   - name: redis-seed-scratch
     activity_type: action
     provider:
-      type: process
-      path: sh
-      arguments[2]: "-c", "docker exec ${container} redis-cli -n ${scratch_db} SET tumult:canary chaos"
+      type: script
+      plugin: tumult-db-redis
+      function: set-key
+      arguments:
+        container_id: "${container}"
+        redis_db: "${scratch_db}"
+        key: "tumult:canary"
+        value: chaos
       timeout_s: 5.0
   - name: redis-flush-scratch
     activity_type: action
     provider:
-      type: process
-      path: sh
-      arguments[2]: "-c", "docker exec ${container} redis-cli -n ${scratch_db} FLUSHDB && echo flushed"
+      type: script
+      plugin: tumult-db-redis
+      function: flush-db
+      arguments:
+        container_id: "${container}"
+        redis_db: "${scratch_db}"
+        confirm: true
       timeout_s: 5.0
   - name: verify-recovered
     activity_type: probe
     provider:
-      type: process
-      path: sh
-      arguments[2]: "-c", "docker exec ${container} redis-cli ping"
+      type: script
+      plugin: tumult-db-redis
+      function: redis-ping
+      arguments:
+        container_id: "${container}"
       timeout_s: 5.0
     tolerance:
       type: regex

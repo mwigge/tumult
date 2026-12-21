@@ -54,6 +54,7 @@ On Linux 5.6 and later, reading `/dev/random` never blocks, so
 | `entropy-available` | `/proc/sys/kernel/random/entropy_avail`, in bits. About 256 on a modern kernel. | `target` |
 | `crypto-throughput` | Milliseconds to make a fixed amount of random bytes. It rises under `rng-pressure`. | `crypto_bytes` (33554432, 32 MiB) |
 | `clock-offset` | Seconds that the clock of `target` is ahead of the runner. 0 when the clocks agree or `target` is not set. It fails when `docker exec` fails or the target answers no number. | `target` |
+| `token-result` | The line `token-ttl` wrote in the folder of this run, such as `REJECTED_UNDER_SKEW ...`. It runs no check again, and fails when `token-ttl` did not run in this run. | none |
 
 ## Demo experiments
 

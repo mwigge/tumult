@@ -194,6 +194,7 @@ mod tests {
     fn test_catalog() -> FaultCatalog {
         let action = |name: &str, kind: ActionKind| CatalogAction {
             takes_no_arguments: false,
+            on_a_service: None,
             plugin: "tumult-network".into(),
             name: name.into(),
             description: String::new(),

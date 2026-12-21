@@ -358,20 +358,21 @@ rollbacks[1]:
 
 ## Label Selector Targeting
 
-Rather than targeting specific pod names (which change on every deployment), `tumult-kubernetes` supports label selector targeting for most actions:
+Rather than targeting specific pod names (which change on every deployment), the in-pod faults of `tumult-kubernetes` (`pod_network_latency`, `pod_stress`) and the pod probes take a label selector:
 
 ```toon
 # Target any pod matching the label selector
-- name: delete-api-pod-by-label
+- name: slow-api-pod-by-label
   activity_type: action
   provider:
     type: native
     plugin: tumult-kubernetes
-    function: delete_pod
+    function: pod_network_latency
     arguments:
       namespace: production
       label_selector: app=api-server,version=v2
-      # Deletes the first matching pod; use with care for multi-pod selections
+      delay_ms: 200
+      # Slows the first matching pod; the output says how many matched
 ```
 
 This makes experiments stable across deployments. The experiment targets `app=api-server`; whatever pod has that label today.

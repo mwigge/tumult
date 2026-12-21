@@ -45,6 +45,50 @@ impl ArgumentType {
     }
 }
 
+/// The kind of target an argument names. On a service the tool policy
+/// lets such an argument name only a target of its `targets` list, or for
+/// a URL of its `http_hosts`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TargetKind {
+    /// A host name or an address, without a port.
+    Host,
+    /// `host:port`, or several with commas between them.
+    HostPort,
+    /// An IPv4 or IPv6 address, without a port.
+    Address,
+    /// Addresses with commas between them.
+    AddressList,
+    /// The name of a container.
+    Container,
+    /// An `http` or `https` URL.
+    Url,
+    /// A Kubernetes namespace.
+    Namespace,
+}
+
+/// Where a function reaches the target an argument names, when that is
+/// not the host the step runs on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReachedFrom {
+    /// From inside the container that the step names: the target is not
+    /// judged then, the container is.
+    Container,
+}
+
+/// What a function reaches when a step leaves out an optional target
+/// argument that has no default.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Absent {
+    /// Every address, such as a network fault on the whole interface. On a
+    /// service it needs an entry of its own.
+    All,
+    /// No target beyond the others the step names.
+    Nothing,
+}
+
 /// One argument that an action or a probe of a script plugin takes. It
 /// reaches the script as `TUMULT_<NAME>`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -74,6 +118,20 @@ pub struct ScriptArgument {
     /// What it means, in one line.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub description: String,
+    /// The kind of target the argument names, when it names one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target: Option<TargetKind>,
+    /// Where the function reaches that target, when not from the host the
+    /// step runs on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reached_from: Option<ReachedFrom>,
+    /// The host argument whose port this argument holds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub port_of: Option<String>,
+    /// What the function reaches when a step leaves this target argument
+    /// out and it has no default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub absent: Option<Absent>,
 }
 
 /// A script-based action declared in a plugin manifest.

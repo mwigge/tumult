@@ -314,6 +314,12 @@ async fn dispatch(command: Commands) -> anyhow::Result<()> {
                 &name,
                 policy.as_deref(),
             )?,
+            ToolsAction::AllowTarget { target, policy } => {
+                commands::cmd_tools_allow_target(&target, policy.as_deref())?;
+            }
+            ToolsAction::AllowCloud { function, policy } => {
+                commands::cmd_tools_allow_cloud(&function, policy.as_deref())?;
+            }
             ToolsAction::AllowLoadFolder { folder, policy } => {
                 commands::cmd_tools_allow_load_folder(
                     &folder,

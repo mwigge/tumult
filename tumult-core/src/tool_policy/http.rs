@@ -191,6 +191,31 @@ impl HostPattern {
         })
     }
 
+    /// Whether the entry holds every port of a name of this machine.
+    #[must_use]
+    pub fn names_every_port_of_this_machine(&self) -> bool {
+        if self.port.is_some() {
+            return false;
+        }
+        match &self.host {
+            Host::Domain(suffix) if self.wildcard => super::targets::holds_this_machine(suffix),
+            host => super::targets::is_this_machine(host),
+        }
+    }
+
+    /// The refusal of a service for an entry that holds every port of a
+    /// name of this machine: an entry of this machine names one port, as
+    /// one of `targets` does.
+    pub(super) fn service_refusal(entry: &str) -> Option<String> {
+        let pattern = Self::parse(entry).ok()?;
+        pattern.names_every_port_of_this_machine().then(|| {
+            format!(
+                "the http_hosts entry `{entry}` names every port of this machine: a daemon or an \
+                 MCP server takes it with the one port a step calls, such as localhost:8080"
+            )
+        })
+    }
+
     /// How the entry holds `host` at `port`.
     fn holds(&self, host: &Host<String>, port: u16) -> Listing {
         if self.port.is_some_and(|own| own != port) {
@@ -231,27 +256,55 @@ enum Listing {
     Exact,
 }
 
-/// The host and the port of an entry. A port that is there must be a
-/// number; an IPv6 address needs its brackets.
-fn split_port(entry: &str) -> Option<(&str, Option<u16>)> {
+/// The host and the port of an entry. A port that is there is in its
+/// plain form, 1 to 65535 with no sign and no leading zero; an IPv6
+/// address needs its brackets.
+pub(super) fn split_port(entry: &str) -> Option<(&str, Option<u16>)> {
     if entry.starts_with('[') {
         let end = entry.find(']')?;
         let (host, rest) = entry.split_at(end + 1);
         return match rest.strip_prefix(':') {
-            Some(port) => Some((host, Some(port.parse().ok()?))),
+            Some(port) => Some((host, Some(super::targets::plain_port(port)?))),
             None if rest.is_empty() => Some((host, None)),
             None => None,
         };
     }
     match entry.rsplit_once(':') {
-        Some((host, port)) => Some((host, Some(port.parse().ok()?))),
+        Some((host, port)) => Some((host, Some(super::targets::plain_port(port)?))),
         None => Some((entry, None)),
     }
 }
 
+/// Whether the URL `text` has `://` after its scheme. A URL parser takes
+/// `http:host` and `http:/host` as `http://host`; the judge does not.
+fn has_its_slashes(text: &str) -> bool {
+    text.split_once(':')
+        .is_some_and(|(_, rest)| rest.starts_with("//"))
+}
+
+/// Whether the port written in the URL `text`, if any, is in its plain
+/// form. A URL parser takes `080` as port 80; the judge does not.
+fn has_a_plain_port(text: &str) -> bool {
+    let Some((_, rest)) = text.split_once("://") else {
+        return true;
+    };
+    let authority = rest.split(['/', '?', '#', '\\']).next().unwrap_or_default();
+    let host_port = authority
+        .rsplit_once('@')
+        .map_or(authority, |(_, after)| after);
+    let port = if host_port.starts_with('[') {
+        host_port
+            .split_once(']')
+            .and_then(|(_, after)| after.strip_prefix(':'))
+    } else {
+        host_port.rsplit_once(':').map(|(_, port)| port)
+    };
+    port.is_none_or(|port| super::targets::plain_port(port).is_some())
+}
+
 /// `host` with an IPv4-mapped IPv6 address as its IPv4 address, so both
 /// forms are one host.
-fn canonical_host(host: Host<String>) -> Host<String> {
+pub(super) fn canonical_host(host: Host<String>) -> Host<String> {
     match host {
         Host::Ipv6(v6) => match v6.to_ipv4_mapped() {
             Some(v4) => Host::Ipv4(v4),
@@ -273,11 +326,14 @@ impl HttpRules {
     /// The rules of `hosts`, for `seat`. An entry that does not parse holds
     /// no host: the loader refuses a policy file that has one.
     #[must_use]
+    /// On a service an entry that holds every port of this machine holds
+    /// nothing: the service reader refuses the file that has one.
     pub fn new(hosts: &[String], seat: Seat) -> Self {
         Self {
             hosts: hosts
                 .iter()
                 .filter_map(|entry| HostPattern::parse(entry).ok())
+                .filter(|pattern| seat == Seat::Cli || !pattern.names_every_port_of_this_machine())
                 .collect(),
             seat,
         }
@@ -298,6 +354,9 @@ impl HttpRules {
     ///
     /// Returns the rule that refuses the request.
     pub fn judge_url(&self, text: &str, carries: bool) -> Result<Url, HttpRule> {
+        if !has_a_plain_port(text) || !has_its_slashes(text) {
+            return Err(HttpRule::UrlNotValid);
+        }
         let url = Url::parse(text).map_err(|_| HttpRule::UrlNotValid)?;
         self.judge_parsed(&url, carries)?;
         Ok(url)
@@ -423,7 +482,7 @@ pub fn is_a_client_header(name: &str) -> bool {
 /// `address`, and each IPv4 address an IPv6 address holds: mapped
 /// (`::ffff:0:0/96`), compatible (`::/96`), NAT64 (`64:ff9b::/96`), 6to4
 /// (`2002::/16`), and the server and the client of Teredo (`2001::/32`).
-fn forms_of(address: IpAddr) -> Vec<IpAddr> {
+pub(super) fn forms_of(address: IpAddr) -> Vec<IpAddr> {
     let IpAddr::V6(v6) = address else {
         return vec![address];
     };
@@ -468,7 +527,7 @@ fn host_and_port(url: &Url) -> Option<(Host<String>, u16)> {
 }
 
 /// A link-local address, or a cloud metadata address.
-fn is_metadata(address: IpAddr) -> bool {
+pub(super) fn is_metadata(address: IpAddr) -> bool {
     match address {
         IpAddr::V4(v4) => v4.is_link_local() || METADATA_V4.contains(&v4),
         IpAddr::V6(v6) => (v6.segments()[0] & 0xffc0) == 0xfe80 || v6 == AWS_METADATA_V6,
@@ -479,7 +538,7 @@ fn is_metadata(address: IpAddr) -> bool {
 /// a site-local address (`fec0::/10`). [`forms_of`] reads `::1` and `::`
 /// as the compatible forms of `0.0.0.1` and `0.0.0.0`, so an IPv6
 /// address is local here only for its site-local prefix.
-fn is_local(address: IpAddr) -> bool {
+pub(super) fn is_local(address: IpAddr) -> bool {
     match address {
         IpAddr::V4(v4) => v4.is_loopback() || v4.octets()[0] == 0,
         IpAddr::V6(v6) => (v6.segments()[0] & 0xffc0) == 0xfec0,

@@ -15,6 +15,7 @@ use serde::Deserialize;
 use zeroize::Zeroizing;
 
 use crate::error::CloudError;
+use crate::parts::{path, IdKind, Part};
 
 /// The `Operation` resource returned by an asynchronous Compute API call.
 #[derive(Debug, Deserialize)]
@@ -68,10 +69,18 @@ impl ComputeClient {
         zone: &str,
         instance: &str,
     ) -> Result<String, CloudError> {
-        let url = format!(
-            "{}/compute/v1/projects/{project}/zones/{zone}/instances/{instance}/stop",
-            self.endpoint
-        );
+        let path = path(&[
+            Part::Fixed("compute"),
+            Part::Fixed("v1"),
+            Part::Fixed("projects"),
+            Part::Given("project", IdKind::GcpProject, project),
+            Part::Fixed("zones"),
+            Part::Given("zone", IdKind::GcpZone, zone),
+            Part::Fixed("instances"),
+            Part::Given("instance", IdKind::GcpInstance, instance),
+            Part::Fixed("stop"),
+        ])?;
+        let url = format!("{}{path}", self.endpoint);
         let response = self
             .http
             .post(url)

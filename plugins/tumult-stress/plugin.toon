@@ -112,7 +112,7 @@ actions[4]:
         max: 64
         description: "Memory workers"
 
-probes[3]:
+probes[4]:
   - name: cpu-utilization
     script: probes/cpu-utilization.sh
     description: Measure current CPU utilization percentage
@@ -125,3 +125,7 @@ probes[3]:
     script: probes/io-utilization.sh
     description: Measure current IO wait percentage
     programs[5]: awk,"iostat?",sleep,tail,uname
+  - name: spawn-latency
+    script: probes/spawn-latency.sh
+    description: "How long the system takes to start a shell that does nothing, in milliseconds. Linux only: it needs a date that prints nanoseconds"
+    programs[2]: date,sh

@@ -323,7 +323,14 @@ fn a_container_name_that_reads_as_an_option_starts_no_pumba() {
     for action in PUMBA_ACTIONS {
         let option = format!("--stress-image={IMAGE}");
 
-        let outcome = bench::script("tumult-pumba", action, &[("container", &option)]);
+        // On the CLI, where the policy names no target: the check of the
+        // argument refuses it, not the targets of a service.
+        let outcome = bench::script_with(
+            &bench::on_the_cli(),
+            "tumult-pumba",
+            action,
+            &[("container", &option)],
+        );
 
         let calls = bench.calls();
         let error = outcome.error.unwrap_or_default();
@@ -338,7 +345,13 @@ fn a_container_name_that_reads_as_an_option_starts_no_pumba() {
 fn a_pattern_of_container_names_still_reaches_pumba() {
     let bench = Bench::new();
     for action in PUMBA_ACTIONS {
-        let outcome = bench::script("tumult-pumba", action, &[("container", "re2:^web-[0-9]+$")]);
+        // A pattern is no target a service can judge: only the CLI takes it.
+        let outcome = bench::script_with(
+            &bench::on_the_cli(),
+            "tumult-pumba",
+            action,
+            &[("container", "re2:^web-[0-9]+$")],
+        );
 
         assert!(outcome.success, "{action}: {outcome:?}");
         let calls = bench.calls();

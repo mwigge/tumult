@@ -49,17 +49,14 @@ fn new_from_template_applies_set_overrides() {
 
     cmd_new(
         Some("cpu-stress"),
-        &[
-            "target=staging-host".to_string(),
-            "duration=30s".to_string(),
-        ],
+        &["target=staging-host".to_string(), "seconds=30".to_string()],
         Some(&out),
     )
     .unwrap();
 
     let content = std::fs::read_to_string(&out).unwrap();
     assert!(content.contains("staging-host"), "{content}");
-    assert!(content.contains("30s"), "{content}");
+    assert!(content.contains("timeout: \"30\""), "{content}");
 }
 
 #[test]

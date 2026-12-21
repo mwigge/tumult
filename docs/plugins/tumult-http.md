@@ -35,7 +35,7 @@ flowchart LR
 
 | Argument | Type | Meaning | Example |
 |---|---|---|---|
-| `url` | text, required | An `http` or `https` URL, without a user or password | `http://shop.test/health` |
+| `url` | text, required | An `http` or `https` URL with `://` after the scheme, without a user or password | `http://shop.test/health` |
 | `method` | text | `GET`, `HEAD`, `POST`, `PUT`, `PATCH`, `DELETE` or `OPTIONS`. `check` uses `GET`, `send` uses `POST` | `PUT` |
 | `headers` | object of text | Request headers, name to value. A name is an HTTP token: letters, digits and a few signs such as `-` and `_`. Not `Host`, `Content-Length`, `Transfer-Encoding`, `Connection`, `Upgrade`, `TE`, `Trailer`, `Keep-Alive` or a `Proxy-` header: the client sets those | `authorization: "Bearer ${secrets.api.key}"` |
 | `body` | text | The request body as text | `reset` |
@@ -101,15 +101,35 @@ URL, a header or the body.
 | Function | Kind | What it does |
 |---|---|---|
 | `hold` | action | Waits, and stops at once when the run is stopped |
+| `noop` | action or probe | Gives back its text and starts nothing |
 
 | Argument | Type | Meaning | Example |
 |---|---|---|---|
-| `seconds` | number, required | How long to wait. More than 0, at most 3600 | `30` |
+| `seconds` | number, required | How long `hold` waits. More than 0, at most 3600 | `30` |
+| `text` | text, required | What `noop` gives back. One line of 1 to 200 characters | `ready` |
 
 The output is `{"held_s":30.0}` for `seconds: 30`.
 
 A var fills a value as text. `seconds: "${hold_s}"` works when the var
 is a plain number such as `30` or `0.5`.
+
+`noop` holds a place: a probe that says a target is ready before a real
+check exists, or a step of a template that you fill in later. It runs no
+program, so the tool policy has nothing to allow.
+
+```toon
+- name: target-is-ready
+  activity_type: probe
+  provider:
+    type: native
+    plugin: tumult-hold
+    function: noop
+    arguments:
+      text: ready
+  tolerance:
+    type: exact
+    value: ready
+```
 
 `pause_before_s` and `pause_after_s` wait around a step that does
 something else. Use `hold` for a wait that is a step of its own: it shows

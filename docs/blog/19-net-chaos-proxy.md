@@ -85,10 +85,11 @@ steady_state_hypothesis:
     - name: system-alive
       activity_type: probe
       provider:
-        type: process
-        path: echo
-        arguments[1]: "ready"
-        timeout_s: 5.0
+        type: native
+        plugin: tumult-hold
+        function: noop
+        arguments:
+          text: ready
       tolerance:
         type: regex
         pattern: "ready"

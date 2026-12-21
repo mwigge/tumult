@@ -725,3 +725,49 @@ fn a_draft_address_its_declaration_takes_is_a_documentation_address() {
     };
     assert_eq!(arguments["broker_ip"], "192.0.2.10");
 }
+
+/// The draft step of `function` of the bundled plugin `plugin`, with
+/// `demo-target` in each of `names`, after [`fit_declarations`].
+fn fitted(
+    plugin: &str,
+    function: &str,
+    names: &[&str],
+) -> std::collections::HashMap<String, serde_json::Value> {
+    let found = tumult_plugin::discovery::bundled()
+        .find(plugin)
+        .cloned()
+        .expect("the bundled plugin");
+    let mut step = Activity {
+        provider: Provider::Script {
+            plugin: plugin.into(),
+            function: function.into(),
+            arguments: names
+                .iter()
+                .map(|name| ((*name).to_string(), serde_json::json!("demo-target")))
+                .collect(),
+            timeout_s: None,
+        },
+        ..Activity::default()
+    };
+    fit_declarations(&found, &mut step);
+    let Provider::Script { arguments, .. } = step.provider else {
+        panic!("a script step");
+    };
+    arguments
+}
+
+#[test]
+fn a_draft_value_fits_a_prefix_a_whole_number_a_choice_and_a_switch() {
+    let key = fitted("tumult-db-redis", "set-key", &["key"]);
+    let flush = fitted("tumult-db-redis", "flush-db", &["confirm", "redis_db"]);
+    let topic = fitted("tumult-kafka", "create-topic", &["topic"]);
+    let question = fitted("tumult-db-postgres", "query-scalar", &["question"]);
+
+    assert_eq!(key["key"], "tumult:demo-target");
+    // A switch is left off: the step does nothing until the operator
+    // turns it on.
+    assert_eq!(flush["confirm"], "false");
+    assert_eq!(flush["redis_db"], "1");
+    assert_eq!(topic["topic"], "tumult-demo-target");
+    assert_eq!(question["question"], "select-one");
+}

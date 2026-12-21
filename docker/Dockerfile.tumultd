@@ -49,7 +49,7 @@ COPY --from=builder /build/target/release/tumultd /usr/local/bin/tumultd
 COPY --from=builder /build/target/release/tumult /usr/local/bin/tumult
 COPY --from=builder /build/target/release/tumult-net-proxyd /usr/local/bin/tumult-net-proxyd
 # Tumult runs its script plugins from the binary. The folder stays for the
-# clock-skew template, whose plugins_dir names it.
+# steps that name a plugin script by its path.
 COPY plugins/ /opt/tumult/plugins/
 # Semantic metric definitions used by `tumultd report` and the /report endpoint.
 COPY metrics/ /etc/kronika/metrics/

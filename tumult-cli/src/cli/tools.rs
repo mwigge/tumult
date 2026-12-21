@@ -130,4 +130,34 @@ pub(crate) enum ToolsAction {
         #[arg(long)]
         policy: Option<PathBuf>,
     },
+    /// Let a step of a service name one target in the tool policy
+    ///
+    /// Writes a `targets` entry. On the daemon and MCP an argument of a
+    /// step that names a host, an address or a container must match an
+    /// entry. Run it as the admin who owns the policy file.
+    AllowTarget {
+        /// The target: a name or an address with `:port` or without (every
+        /// port), an IPv6 address in brackets with a port, a range such as
+        /// `10.0.0.0/8`, or the start of container names and `*`
+        target: String,
+        /// The policy file to write; by default the one the CLI reads, else
+        /// ~/.tumult/tools.toon
+        #[arg(long)]
+        policy: Option<PathBuf>,
+    },
+    /// Let a step of a service call one function of tumult-cloud
+    ///
+    /// Writes a `cloud` entry. On the daemon and MCP a step of tumult-cloud
+    /// runs with the cloud account of the service, and only a listed
+    /// function runs. Run it as the admin who owns the policy file.
+    AllowCloud {
+        /// The function as `<provider>/<function>`, such as
+        /// `aws/ec2_stop_instance`; a function that destroys needs a `!` at
+        /// the end
+        function: String,
+        /// The policy file to write; by default the one the CLI reads, else
+        /// ~/.tumult/tools.toon
+        #[arg(long)]
+        policy: Option<PathBuf>,
+    },
 }

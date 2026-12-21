@@ -397,6 +397,15 @@ pub fn clear_plan_on(
     )
 }
 
+/// The verdict on the load: a tool Tumult provides, and an `oha` URL the
+/// host rules let it reach.
+fn judge_load(policy: &ToolPolicy, load: &tumult_core::types::LoadConfig) -> Verdict {
+    match policy.judge_load(&load.tool) {
+        Verdict::Cleared { .. } => policy.judge_load_target(load),
+        refused @ Verdict::Refused { .. } => refused,
+    }
+}
+
 /// [`clear_plan_on`] with `plugins`, the script plugins the policy lets a
 /// step run, as the run read them.
 ///
@@ -420,7 +429,7 @@ pub fn clear_plan_with(
     let load = experiment
         .load
         .as_ref()
-        .map(|load| (Place::Load, policy.judge_load(&load.tool)));
+        .map(|load| (Place::Load, judge_load(policy, load)));
     let mut refused = Vec::new();
     let mut admin = Vec::new();
     for (place, verdict) in steps.chain(load) {
