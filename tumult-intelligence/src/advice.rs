@@ -186,8 +186,9 @@ fn read_arguments(found: &DiscoveredPlugin, path: &Path) -> Result<Vec<ScriptArg
 
 /// A draft that injects the first untested action of `gap`, built by the
 /// code of `tumult new`. Each step sets only the arguments its script
-/// reads: the ones it needs, at [`DRAFT_TARGET`]. A rollback the plugin
-/// does not list is left out.
+/// reads: the ones it needs, at [`DRAFT_TARGET`]. A rollback gets the
+/// same: what its script and its manifest say it needs. A rollback the
+/// plugin does not list is left out.
 fn gap_draft(gap: &Gap, reads: &Reads<'_>) -> Result<String, String> {
     let (found, arguments) = match reads {
         Reads::Script(found, arguments) => (*found, arguments),
@@ -220,12 +221,17 @@ fn gap_draft(gap: &Gap, reads: &Reads<'_>) -> Result<String, String> {
     }
     let mut rollbacks = Vec::new();
     for mut step in std::mem::take(&mut experiment.rollbacks) {
-        let Some(path) = script_function(&step).and_then(|undo| script_path(found, undo)) else {
+        let Some(undo) = script_function(&step).map(str::to_string) else {
             continue;
         };
-        let undo = read_arguments(found, &path)?;
-        set_arguments(&mut step, draft_values(&undo, &set));
+        let Some(path) = script_path(found, &undo) else {
+            continue;
+        };
+        let mut values = draft_values(&read_arguments(found, &path)?, &set);
+        values.extend(declared_required(found, &undo));
+        set_arguments(&mut step, values);
         fit_declarations(found, &mut step);
+        refuse_unfit(found, &step)?;
         rollbacks.push(step);
     }
     experiment.rollbacks = rollbacks;

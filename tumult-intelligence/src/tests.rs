@@ -404,6 +404,100 @@ fn a_draft_rollback_sets_what_its_script_needs_and_what_the_method_set() {
     );
 }
 
+/// `plugin` with `declared` as the arguments its manifest declares for
+/// `action`.
+fn declaring(
+    mut plugin: DiscoveredPlugin,
+    action: &str,
+    declared: Vec<tumult_plugin::manifest::ScriptArgument>,
+) -> DiscoveredPlugin {
+    for candidate in &mut plugin.manifest.actions {
+        if candidate.name == action {
+            candidate.arguments.clone_from(&declared);
+        }
+    }
+    plugin
+}
+
+fn declared(
+    name: &str,
+    kind: tumult_plugin::manifest::ArgumentType,
+    values: &[&str],
+) -> tumult_plugin::manifest::ScriptArgument {
+    tumult_plugin::manifest::ScriptArgument {
+        name: name.to_string(),
+        kind,
+        required: true,
+        default: None,
+        pattern: None,
+        min: None,
+        max: None,
+        values: values.iter().map(|value| (*value).to_string()).collect(),
+        description: String::new(),
+    }
+}
+
+#[test]
+fn a_draft_rollback_sets_what_its_manifest_says_it_needs() {
+    let root = tempfile::tempdir().unwrap();
+    let network = script_plugin(
+        root.path(),
+        "tumult-network",
+        &[
+            ("add-latency", "X=\"${TUMULT_IFACE:?}\"\n"),
+            (
+                "reset-tc",
+                "X=\"${TUMULT_IFACE:-eth0}\" Y=\"${TUMULT_TOKEN:-x}\"\n",
+            ),
+        ],
+    );
+    let text = tumult_plugin::manifest::ArgumentType::Text;
+    let network = declaring(network, "reset-tc", vec![declared("token", text, &[])]);
+
+    let advice = advice_of(vec![gap_of(&network)]);
+
+    let draft = advice.items[0].draft_toon.as_deref().expect("a draft");
+    let experiment = tumult_core::engine::parse_experiment(draft).expect("the draft parses");
+    assert_eq!(
+        arguments_of(&experiment.rollbacks[0]),
+        [
+            ("iface".to_string(), serde_json::json!("demo-target")),
+            ("token".to_string(), serde_json::json!("demo-target")),
+        ]
+    );
+}
+
+#[test]
+fn a_rollback_a_person_must_fill_leaves_the_draft_out_and_says_why() {
+    let root = tempfile::tempdir().unwrap();
+    let network = script_plugin(
+        root.path(),
+        "tumult-network",
+        &[
+            ("add-latency", "X=\"${TUMULT_IFACE:?}\"\n"),
+            ("reset-tc", "X=\"${TUMULT_CONFIRM:?}\"\n"),
+        ],
+    );
+    let choice = tumult_plugin::manifest::ArgumentType::Choice;
+    let network = declaring(
+        network,
+        "reset-tc",
+        vec![declared("confirm", choice, &["yes"])],
+    );
+
+    let advice = advice_of(vec![gap_of(&network)]);
+
+    assert!(advice.items[0].draft_toon.is_none(), "{advice:?}");
+    assert!(
+        advice
+            .notes
+            .iter()
+            .any(|note| note.contains("reset-tc needs confirm")),
+        "{:?}",
+        advice.notes
+    );
+}
+
 #[test]
 fn a_draft_leaves_out_a_rollback_its_plugin_does_not_list() {
     let root = tempfile::tempdir().unwrap();
