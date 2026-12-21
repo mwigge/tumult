@@ -142,6 +142,7 @@ pub(crate) fn declared(function: &str) -> &'static [NativeArgument] {
     match function {
         "check" | "send" => &REQUEST,
         "wait_until" => WAIT_ARGUMENTS,
+        "sample" => SAMPLE_ARGUMENTS,
         _ => &[],
     }
 }
@@ -174,6 +175,39 @@ const WAIT_ARGUMENTS: &[NativeArgument] = &[
     ),
 ];
 
+/// The arguments of `sample`: the URL, the status that counts as
+/// expected and the time of one request, and how many requests and how
+/// far apart. No method, header, body or body rule: a sample only reads.
+const SAMPLE_ARGUMENTS: &[NativeArgument] = &[
+    REQUEST[0],
+    REQUEST[5],
+    REQUEST[12],
+    argument(
+        "count",
+        "whole number",
+        false,
+        "requests to send, one after another; default 8, from 2 to 20",
+    ),
+    argument(
+        "gap_ms",
+        "whole number",
+        false,
+        "milliseconds between two requests; default 100, from 50 to 1000",
+    ),
+];
+
+/// The fewest and the most requests of one `sample`.
+pub const SAMPLE_COUNT: std::ops::RangeInclusive<u64> = 2..=20;
+
+/// The shortest and the longest gap of `sample`, in milliseconds.
+pub const SAMPLE_GAP_MS: std::ops::RangeInclusive<u64> = 50..=1000;
+
+/// The requests of a `sample` without `count`.
+const DEFAULT_SAMPLE_COUNT: u64 = 8;
+
+/// The gap of a `sample` without `gap_ms`, in milliseconds.
+const DEFAULT_SAMPLE_GAP_MS: u64 = 100;
+
 /// The body of a request.
 #[derive(Debug, Clone)]
 pub(crate) enum Body {
@@ -194,6 +228,10 @@ pub(crate) struct Call {
     pub(crate) timeout: Duration,
     pub(crate) interval: Duration,
     pub(crate) deadline: Duration,
+    /// The requests of `sample`.
+    pub(crate) count: usize,
+    /// The pause between two requests of `sample`.
+    pub(crate) gap: Duration,
     /// Whether the fill marked a value from a secret or from a
     /// configuration value of type env in the step.
     pub(crate) carries: bool,
@@ -257,6 +295,14 @@ impl Call {
                 MAX_INTERVAL,
             )?,
             deadline: seconds(args, "deadline_s", DEFAULT_DEADLINE, None, MAX_DEADLINE)?,
+            count: usize::try_from(whole(args, "count", DEFAULT_SAMPLE_COUNT, SAMPLE_COUNT)?)
+                .unwrap_or(usize::MAX),
+            gap: Duration::from_millis(whole(
+                args,
+                "gap_ms",
+                DEFAULT_SAMPLE_GAP_MS,
+                SAMPLE_GAP_MS,
+            )?),
             carries: tumult_core::tool_policy::carries_server_value(args),
         })
     }
@@ -274,6 +320,32 @@ pub(crate) fn text(args: &NativeArgs, key: &str) -> Result<Option<String>, Nativ
         Some(serde_json::Value::String(text)) => Ok(Some(text.clone())),
         Some(_) => Err(NativeError::invalid_argument(key, "expected text")),
     }
+}
+
+/// The whole number of `key` within `bounds`: `default` when not given.
+/// A value outside them is refused, not cut.
+fn whole(
+    args: &NativeArgs,
+    key: &str,
+    default: u64,
+    bounds: std::ops::RangeInclusive<u64>,
+) -> Result<u64, NativeError> {
+    let Some(value) = given(args, key) else {
+        return Ok(default);
+    };
+    value
+        .as_u64()
+        .filter(|number| bounds.contains(number))
+        .ok_or_else(|| {
+            NativeError::invalid_argument(
+                key,
+                format!(
+                    "expected a whole number from {} to {}",
+                    bounds.start(),
+                    bounds.end()
+                ),
+            )
+        })
 }
 
 fn flag(args: &NativeArgs, key: &str) -> Result<bool, NativeError> {

@@ -157,10 +157,15 @@ impl BodyRules {
 }
 
 impl Call {
+    /// Whether `status` is one that `expect_status` takes.
+    pub(crate) fn expects(&self, status: u16) -> bool {
+        self.expect.iter().any(|rule| rule.passes(status))
+    }
+
     /// The output of `answer` when it passes: its status is expected and
     /// its body passes each rule. Else why it does not, without the body.
     pub(crate) fn judge(&self, answer: &Answer, attempts: u32) -> Result<String, String> {
-        if !self.expect.iter().any(|rule| rule.passes(answer.status)) {
+        if !self.expects(answer.status) {
             let expected: Vec<String> = self.expect.iter().map(|rule| rule.named()).collect();
             return Err(format!(
                 "the response status {} is not the expected {}",

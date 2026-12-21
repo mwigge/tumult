@@ -182,6 +182,14 @@ pub struct PolicyFile {
     /// at the end for one that destroys. See [`super::CloudEntry`].
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub cloud: Vec<String>,
+    /// The functions that a run on a service may start although their
+    /// manifest marks them as ones the operator lists, each as
+    /// `plugin/function`, `plugin/function:every-address` or
+    /// `plugin/function:<value>`, such as
+    /// `tumult-db-postgres/drop-database:orders`. No pattern: each names one
+    /// function. See [`super::ServiceEntry`]. The CLI does not read it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub service_functions: Vec<String>,
 }
 
 /// One `process` step that the admin allows: the whole command.
@@ -691,6 +699,16 @@ impl PolicyFile {
         for (index, host) in self.http_hosts.iter().enumerate() {
             super::HostPattern::parse(host).map_err(|reason| at("http_hosts", index, reason))?;
         }
+        for (index, entry) in self.service_functions.iter().enumerate() {
+            super::split_entry(entry).map_err(|reason| at("service_functions", index, reason))?;
+            if self.service_functions[..index].contains(entry) {
+                return Err(at(
+                    "service_functions",
+                    index,
+                    format!("the service_functions entry {entry:?} is listed twice. Keep one"),
+                ));
+            }
+        }
         for (index, target) in self.targets.iter().enumerate() {
             let pattern = super::TargetPattern::parse(target)
                 .map_err(|reason| at("targets", index, reason))?;
@@ -977,4 +995,23 @@ pub(super) fn sha256_hex(bytes: &[u8]) -> String {
             let _ = write!(hex, "{byte:02x}");
             hex
         })
+}
+
+/// Whether `entry` is one exact `plugin/function`: two names of lower-case
+/// letters, digits, `-` and `_`, each starting with a letter or a digit.
+#[must_use]
+pub fn is_a_function_name(entry: &str) -> bool {
+    let name = |part: &str| {
+        part.len() <= 64
+            && part
+                .chars()
+                .next()
+                .is_some_and(|first| first.is_ascii_lowercase() || first.is_ascii_digit())
+            && part
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_')
+    };
+    entry
+        .split_once('/')
+        .is_some_and(|(plugin, function)| name(plugin) && name(function))
 }

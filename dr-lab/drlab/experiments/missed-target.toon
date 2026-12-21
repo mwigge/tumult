@@ -1,5 +1,5 @@
 title: lab dr missed-target of the orders database
-description: The third lesson of the DR lab. The restore of the second lesson, with the same targets, an RTO of 20 s and an RPO of 10 s, and an older backup. Write markers to the orders database, back it up, and write markers for 15 more seconds, so the backup is about 15 seconds old when the database is lost. The lesson waits 6 seconds and restores the backup. The orders app comes back in time, but the restore loses more than 10 seconds of orders, so the RPO is breached on purpose. The RPO objective is blocking, so Tumult marks the run deviated. If the run stops after the loss, its rollback restores the backup.
+description: The third lesson of the DR lab. The restore of the second lesson, with the same targets, an RTO of 20 s and an RPO of 10 s, and an older backup. Write markers to the orders database, back it up, and write markers for 15 more seconds, so the backup is about 15 seconds old when the database is lost. The lesson waits 6 seconds and restores the backup. The orders app comes back in time, but the restore loses more than 10 seconds of orders, so the RPO is breached on purpose. The RPO objective is blocking, so Tumult marks the run deviated. If the run stops after the loss, the lab restores the backup after the run. Run alone, outside the lab, the file restores nothing: run the restore of tumult-db-postgres yourself.
 tags[4]: lab, dr, rpo, missed
 kind: dr
 target:
@@ -35,13 +35,16 @@ steady_state_hypothesis:
     - name: orders-app
       activity_type: probe
       provider:
-        type: process
-        path: ${python}
-        arguments[3]: ${helper}, health, ${orders}
-        timeout_s: 5.0
+        type: native
+        plugin: tumult-http
+        function: check
+        arguments:
+          url: "${orders}/health"
+          expect_status: 200
+          timeout_s: 3
       tolerance:
         type: regex
-        pattern: "^200$"
+        pattern: "\"status\":200\\b"
     - name: orders-lost
       activity_type: probe
       provider:
@@ -101,20 +104,31 @@ method[7]:
   - name: lose-the-database
     activity_type: action
     provider:
-      type: process
-      path: psql
-      arguments[11]: "-h", lab-pg-primary, "-U", postgres, "-d", postgres, "-w", "-v", "ON_ERROR_STOP=1", "-c", "DROP DATABASE orders WITH (FORCE)"
+      type: script
+      plugin: tumult-db-postgres
+      function: drop-database
+      arguments:
+        pg_host: lab-pg-primary
+        pg_user: postgres
+        pg_database: orders
+        confirm: true
+        force: true
       timeout_s: 30.0
   - name: orders-app-lost-the-database
     activity_type: probe
     provider:
-      type: process
-      path: ${python}
-      arguments[4]: ${helper}, wait-down, ${orders}, "10"
-      timeout_s: 15.0
+      type: native
+      plugin: tumult-http
+      function: wait_until
+      arguments:
+        url: "${orders}/health"
+        expect_status: 503
+        interval_s: 0.5
+        deadline_s: 10
+        timeout_s: 3
     tolerance:
       type: regex
-      pattern: "^lost$"
+      pattern: "\"status\":503\\b"
   - name: notice-the-loss
     activity_type: action
     provider:
@@ -136,11 +150,4 @@ method[7]:
         backup_path: ${backup}
       timeout_s: 120.0
 
-rollbacks[1]:
-  - name: restore-the-database-if-it-is-lost
-    activity_type: action
-    provider:
-      type: process
-      path: ${python}
-      arguments[5]: ${helper}, restore-if-lost, lab-pg-primary, orders, ${backup}
-      timeout_s: 150.0
+rollbacks[0]:

@@ -124,6 +124,8 @@ fn with_plugin_catalog(dir: &std::path::Path) -> crate::tools::test_support::Plu
             description: "test action".into(),
             arguments: Vec::new(),
             programs: Vec::new(),
+            on_a_service: tumult_plugin::manifest::OnAService::default(),
+            entry_names: None,
         }],
         probes: vec![],
     };

@@ -13,9 +13,9 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 /// Text tools the scripts use, linked from the machine.
-const TEXT_TOOLS: [&str; 15] = [
-    "awk", "cat", "cut", "date", "dirname", "grep", "head", "mkdir", "rm", "rmdir", "sed", "sh",
-    "touch", "tr", "wc",
+const TEXT_TOOLS: [&str; 17] = [
+    "awk", "cat", "cut", "date", "dirname", "grep", "head", "mkdir", "rm", "rmdir", "sed",
+    "setsid", "sh", "sleep", "touch", "tr", "wc",
 ];
 
 /// A temp folder with a `bin` of stand-ins and a folder of the run.

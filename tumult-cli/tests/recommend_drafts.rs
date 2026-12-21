@@ -213,7 +213,17 @@ fn every_draft_over_the_shipped_plugins_passes_validate_and_sets_only_arguments_
         .iter()
         .flat_map(|m| m.actions.iter().map(|a| (m.name.clone(), a.name.clone())))
         .collect();
-    let missing: Vec<_> = every.difference(&drafted).collect();
+    // An action a person must confirm gets no draft: no draft value fits
+    // its `confirm`, and the advice says so in a note.
+    let confirmed_by_a_person = (
+        "tumult-db-postgres".to_string(),
+        "drop-database".to_string(),
+    );
+    assert!(!drafted.contains(&confirmed_by_a_person));
+    let missing: Vec<_> = every
+        .difference(&drafted)
+        .filter(|action| **action != confirmed_by_a_person)
+        .collect();
     assert!(missing.is_empty(), "no draft for {missing:?}");
 }
 

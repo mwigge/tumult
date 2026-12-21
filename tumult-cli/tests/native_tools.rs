@@ -353,12 +353,8 @@ fn allow_target_refuses_what_is_not_a_target_and_writes_nothing() {
             "is not a host, an address, a range, a container",
         ),
         (
-            "any-address:tumult-network/no-such-function",
-            "names no function whose target, left out, means every address",
-        ),
-        (
-            "any-address:tumult-db-redis/redis-ping",
-            "names no function whose target, left out, means every address",
+            "any-address:tumult-network/add-latency",
+            "tumult tools allow-function tumult-network/add-latency",
         ),
     ] {
         let output = lab.tumult(&["tools", "allow-target", bad]);

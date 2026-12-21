@@ -60,7 +60,7 @@ LESSONS = {
     "failover": (2, "completed", (1, 30), (3, 10)),
 }
 # The check of lessons 4 and 5 that reads where the orders app writes.
-WRITES_TO = "step.orders-app-writes-to-the-standby"
+WRITES_TO = "step.orders-app-writes-to-the-standby.body.server"
 # The one SLO of the orders app, and what tumult slo check may say of a run:
 # each lesson reads the orders app with its probe orders-app, and loses it
 # on purpose for a while.

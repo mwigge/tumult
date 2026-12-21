@@ -7,6 +7,7 @@ actions[3]:
   - name: kill-process
     script: actions/kill-process.sh
     description: Kill a process by PID, name, or pattern
+    on_a_service: listed
     programs[6]: awk,dirname,pgrep,ps,tr,wc
     arguments[5]:
       - name: count
@@ -36,6 +37,7 @@ actions[3]:
   - name: suspend-process
     script: actions/suspend-process.sh
     description: Suspend a process (SIGSTOP)
+    on_a_service: listed
     programs[6]: awk,dirname,pgrep,ps,tr,wc
     arguments[4]:
       - name: count
@@ -60,6 +62,7 @@ actions[3]:
   - name: resume-process
     script: actions/resume-process.sh
     description: Resume a suspended process (SIGCONT)
+    on_a_service: listed
     programs[6]: awk,dirname,pgrep,ps,tr,wc
     arguments[4]:
       - name: count

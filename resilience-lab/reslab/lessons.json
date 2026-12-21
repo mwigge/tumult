@@ -23,7 +23,7 @@
         { "fact": "objectives.rpo", "op": "equals", "value": "met" },
         { "fact": "objectives.back-to-normal", "op": "equals", "value": "met" },
         {
-          "fact": "step.orders-app-writes-to-the-standby",
+          "fact": "step.orders-app-writes-to-the-standby.body.server",
           "op": "equals",
           "value": "lab-pg-standby:5432"
         },
@@ -114,7 +114,12 @@
           "value": "breached"
         },
         { "fact": "objectives.no-errors", "op": "equals", "value": "met" },
-        { "fact": "step.how-the-shop-paid", "op": "equals", "value": "waited" },
+        {
+          "fact": "step.how-the-shop-paid.body.payment.fallbacks",
+          "op": "equals",
+          "value": 0,
+          "missing": 0
+        },
         { "fact": "hypothesis_after", "op": "equals", "value": true },
         { "fact": "rollback_failures", "op": "equals", "value": 0 }
       ],
@@ -171,9 +176,9 @@
         { "fact": "objectives.no-errors", "op": "equals", "value": "met" },
         { "fact": "load.latency_p95_ms", "op": "at_most", "value": 33 },
         {
-          "fact": "step.how-the-shop-paid",
-          "op": "equals",
-          "value": "fallback"
+          "fact": "step.how-the-shop-paid.body.payment.fallbacks",
+          "op": "at_least",
+          "value": 1
         },
         { "fact": "hypothesis_after", "op": "equals", "value": true },
         { "fact": "rollback_failures", "op": "equals", "value": 0 }
@@ -236,9 +241,9 @@
           "value": "met"
         },
         {
-          "fact": "run.1.step.how-the-shop-paid",
-          "op": "equals",
-          "value": "fallback"
+          "fact": "run.1.step.how-the-shop-paid.body.payment.fallbacks",
+          "op": "at_least",
+          "value": 1
         },
         { "fact": "run.1.load_result", "op": "equals", "value": false },
         { "fact": "run.2.status", "op": "equals", "value": "completed" },
@@ -246,7 +251,7 @@
         { "fact": "run.2.objectives.rpo", "op": "equals", "value": "met" },
         { "fact": "run.2.rto_measured_s", "op": "at_least", "value": 1 },
         {
-          "fact": "run.2.step.orders-app-writes-to-the-standby",
+          "fact": "run.2.step.orders-app-writes-to-the-standby.body.server",
           "op": "equals",
           "value": "lab-pg-standby:5432"
         },

@@ -184,6 +184,39 @@ pub struct AllowPluginOptions<'a> {
     pub policy: Option<&'a Path>,
 }
 
+/// Say whether the tool policy the CLI reads lets an HTTP step that
+/// carries a secret call `host`. It writes nothing.
+///
+/// # Errors
+///
+/// Returns an error when `host` is not one host, the policy can not be
+/// read, or it does not list the host; that error names the command that
+/// adds it.
+pub fn cmd_tools_check_host(host: &str) -> Result<()> {
+    tumult_core::tool_policy::HostPattern::parse(host).map_err(anyhow::Error::msg)?;
+    if host.starts_with("*.") {
+        bail!("{host} is a pattern: name one host");
+    }
+    let policy = tumult_core::tool_policy::ToolPolicy::load(&tumult_core::tool_policy::Reader::Cli)
+        .map_err(|error| anyhow::anyhow!("{error}"))?;
+    let place = policy.path().map_or_else(
+        || "No tool policy file".to_string(),
+        |path| format!("The tool policy {}", path.display()),
+    );
+    if policy
+        .http_rules()
+        .judge_url(&format!("http://{host}/"), true)
+        .is_err()
+    {
+        bail!(
+            "{place} does not list {host} for HTTP steps. An admin adds it with: tumult tools \
+             allow-host {host}"
+        );
+    }
+    crate::outln!("{place} lists {host} for HTTP steps.");
+    Ok(())
+}
+
 /// Write the `allow_plugins` entry of the script plugin in `folder`: the
 /// folder and the digest its tree has now. An entry of the same folder
 /// with another digest is replaced; one with the same digest is kept as it
@@ -563,6 +596,103 @@ pub fn cmd_tools_allow_cloud(function: &str, policy: Option<&Path>) -> Result<()
         crate::outln!("{made}");
     }
     Ok(())
+}
+
+/// Add `function`, one bundled `plugin/function` that its manifest marks,
+/// to the `service_functions` list: a run on a service may then start it.
+/// With `value` the entry is `plugin/function:<value>`: the database of a
+/// function whose entry names one, or `every-address` for a function that
+/// a step may give no target. The file is written with the rules of
+/// `allow-step`. The options are those of `allow-load-folder`: only the
+/// policy file to write.
+///
+/// # Errors
+///
+/// Returns an error when `function` is not one `plugin/function`, names no
+/// bundled function, names one that runs on a service with no entry, when
+/// `value` is not the form its entry takes, or the policy file can not be
+/// read or written as it was.
+pub fn cmd_tools_allow_function(
+    function: &str,
+    value: Option<&str>,
+    options: &AllowLoadFolderOptions<'_>,
+) -> Result<()> {
+    if !tumult_core::tool_policy::is_a_function_name(function) {
+        bail!("{function:?} is not one plugin/function, such as tumult-db-postgres/drop-database");
+    }
+    let (plugin, name) = function.split_once('/').unwrap_or((function, ""));
+    let plugins = tumult_plugin::discovery::bundled();
+    let script = plugins
+        .find(plugin)
+        .is_some_and(|found| found.manifest.function(name).is_some());
+    let native = tumult_exec::native_registry()
+        .get(plugin)
+        .is_some_and(|native| native.functions().contains(&name));
+    if !script && !native {
+        bail!("{function} is no bundled function");
+    }
+    if !tumult_exec::policy::listed_on_a_service(&plugins, plugin, name) {
+        bail!("{function} needs no entry: a run on a service starts it as it is");
+    }
+    let entry = entry_of(&plugins, function, value)?;
+    let path = match options.policy {
+        Some(path) => path.to_path_buf(),
+        None => policy_to_write()?,
+    };
+    refuse_a_file_the_cli_does_not_read(&path)?;
+    let written = update_policy_file(&path, |file| {
+        if file.service_functions.contains(&entry) {
+            return Ok(false);
+        }
+        file.service_functions.push(entry.clone());
+        Ok(true)
+    })?;
+    match written {
+        Written::Unchanged => crate::outln!(
+            "The entry {entry} is already listed in the tool policy {}.",
+            path.display()
+        ),
+        Written::Changed { new_system_file } => {
+            crate::outln!(
+                "The tool policy {} now lets a run on a service start {entry}.",
+                path.display()
+            );
+            if let Some(made) = new_system_file {
+                crate::outln!("{made}");
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The `service_functions` entry of the marked `function` with `value`:
+/// the form its manifest and its targets allow. A refusal names the
+/// command that adds the form that works.
+fn entry_of(
+    plugins: &tumult_plugin::discovery::DiscoveryReport,
+    function: &str,
+    value: Option<&str>,
+) -> Result<String> {
+    use tumult_core::tool_policy::ServiceEntry;
+    let (plugin, name) = function.split_once('/').unwrap_or((function, ""));
+    let works = match tumult_exec::policy::entry_names(plugins, plugin, name) {
+        Some(argument) => ServiceEntry::Value { argument }.command(function),
+        None if tumult_exec::policy::reaches_every_address(plugins, plugin, name) => {
+            let every = ServiceEntry::EveryAddress {
+                argument: String::new(),
+            };
+            format!("{function}, or {}", every.command(function))
+        }
+        None => function.to_string(),
+    };
+    let entry = value.map_or_else(
+        || function.to_string(),
+        |value| format!("{function}:{value}"),
+    );
+    tumult_core::tool_policy::split_entry(&entry).map_err(|reason| {
+        anyhow::anyhow!("{reason}. The command: tumult tools allow-function {works}")
+    })?;
+    Ok(entry)
 }
 
 /// Whether `allow-load-folder` goes on after it showed what the folder

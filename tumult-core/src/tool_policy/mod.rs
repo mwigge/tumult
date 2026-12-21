@@ -14,11 +14,16 @@
 mod cloud;
 mod file;
 mod folder;
+#[cfg(test)]
+mod function_tests;
 mod http;
 mod judge;
 mod load_script;
 mod refusal;
 mod roots;
+mod service_entry;
+#[cfg(test)]
+mod service_entry_tests;
 mod sources;
 mod targets;
 #[cfg(test)]
@@ -29,9 +34,9 @@ pub use cloud::{CloudEntry, CLOUD_DESTROYS, CLOUD_FUNCTIONS, CLOUD_PLUGIN, CLOUD
 #[cfg(any(test, all(feature = "test-system-policy", debug_assertions)))]
 pub use file::TEST_SYSTEM_POLICY_VARIABLE;
 pub use file::{
-    guard_place, is_a_variable_name, read_policy_bytes, system_policy, AllowedPlugin,
-    AllowedRemote, AllowedStep, PolicyError, PolicyFile, Reader, POLICY_FILE_NAME, POLICY_VARIABLE,
-    SYSTEM_POLICY,
+    guard_place, is_a_function_name, is_a_variable_name, read_policy_bytes, system_policy,
+    AllowedPlugin, AllowedRemote, AllowedStep, PolicyError, PolicyFile, Reader, POLICY_FILE_NAME,
+    POLICY_VARIABLE, SYSTEM_POLICY,
 };
 pub use folder::{load_folder_refusal, refuse_system_folder, SYSTEM_FOLDERS};
 pub use http::{
@@ -46,13 +51,16 @@ pub use judge::{
 pub use load_script::{files_folder, LoadPlaces, ALLOW_LOAD_FOLDER, LOAD_SCRIPT_RULE};
 pub use refusal::{Place, PlanRefusal, RefusedStep, HOW_TO_ALLOW, HOW_TO_ALLOW_HOST};
 pub use roots::{judge_root, refused_root, RefusedRoot, Roots, NEVER_LISTED};
+pub use service_entry::{
+    split_entry, ServiceEntry, EVERY_ADDRESS, EVERY_ADDRESS_ENTRIES, VALUE_ENTRIES,
+};
 pub use sources::{
     secret_folder_refusal, SourceRule, HOW_TO_ALLOW_ENV, HOW_TO_ALLOW_SECRET_FOLDER,
     SECRET_FILE_CAP,
 };
 pub use targets::{
     canonical_host, plain_target, PortArgument, TargetArgument, TargetKind, TargetPattern,
-    ANY_ADDRESS_FUNCTIONS, NUMERIC_HOST_FORMS,
+    NUMERIC_HOST_FORMS,
 };
 /// The target of a log event that holds a filled value: it stays in the
 /// log of the service and is never exported.

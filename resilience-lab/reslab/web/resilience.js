@@ -718,14 +718,15 @@ function renderScore(run) {
   $("score-words").textContent = day.words;
 }
 
-// What a step of a run of the day said, in plain words.
+// What a step of a run of the day said, in plain words: from the JSON body
+// its tumult-http request got.
 const printedWords = {
-  "how-the-shop-paid": (text) =>
-    text === "fallback"
+  "how-the-shop-paid": (body) =>
+    body?.payment?.fallbacks > 0
       ? "The shop answered with its fallback while the provider was slow."
       : "The shop waited for each payment.",
-  "orders-app-writes-to-the-standby": (text) =>
-    `After the failover the orders app writes to ${text}.`,
+  "orders-app-writes-to-the-standby": (body) =>
+    `After the failover the orders app writes to ${body?.server}.`,
 };
 
 // The forecast of the run sheet against what the failover run measured.

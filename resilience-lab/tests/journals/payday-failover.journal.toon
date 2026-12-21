@@ -21,7 +21,7 @@ method_results[6]{name,activity_type,status,started_at_ns,duration_ms,output,tra
   "crash-the-primary",action,succeeded,1797252539553554811,64,"{\"server\": \"lab-pg-primary\", \"state\": \"stopped\", \"replication\": null, \"changed\": true, \"escalated\": false}","",""
   "orders-app-lost-the-primary",probe,succeeded,1797252539618371253,64,lost,"",""
   "promote-the-standby",action,succeeded,1797252549683034221,52,"{\"writable_at\":1797252549.731822}","",""
-  "orders-app-writes-to-the-standby",probe,succeeded,1797252549735893916,63,"lab-pg-standby:5432","",""
+  "orders-app-writes-to-the-standby",probe,succeeded,1797252549735893916,63,"{\"attempts\":3,\"body\":\"{\\\"server\\\": \\\"lab-pg-standby:5432\\\", \\\"status\\\": \\\"ok\\\"}\",\"body_truncated\":false,\"host\":\"dr-orders\",\"port\":8080,\"status\":200,\"time_ms\":4}","",""
   "hold-for-the-load",probe,succeeded,1797252549799238586,40058,"{\"held_s\": 40.0}","",""
 rollback_results[0]:
 rollback_failures: 0

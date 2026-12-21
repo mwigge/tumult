@@ -3,7 +3,7 @@ version: 0.1.0
 description: PostgreSQL chaos actions and probes
 author: tumult
 
-actions[11]:
+actions[12]:
   - name: kill-connections
     script: actions/kill-connections.sh
     description: Terminate active database connections
@@ -119,6 +119,7 @@ actions[11]:
   - name: exhaust-connections
     script: actions/exhaust-connections.sh
     description: Exhaust connection pool by opening idle connections
+    on_a_service: listed
     programs[6]: date,dirname,mktemp,psql,rm,sed
     arguments[7]:
       - name: connection_count
@@ -155,6 +156,7 @@ actions[11]:
   - name: backup
     script: actions/backup.sh
     description: Back up one database to a file with pg_dump
+    on_a_service: listed
     programs[10]: awk,date,dirname,mktemp,mv,pg_dump,rm,sed,tr,wc
     arguments[6]:
       - name: backup_path
@@ -190,6 +192,8 @@ actions[11]:
   - name: restore
     script: actions/restore.sh
     description: Drop one database and restore it from a backup file
+    on_a_service: listed
+    entry_names: pg_database
     programs[8]: awk,date,dirname,mktemp,pg_restore,psql,rm,sed
     arguments[6]:
       - name: backup_path
@@ -397,6 +401,48 @@ actions[11]:
         default: "docker"
         values[2]: "docker","podman"
         description: "Container runtime: docker or podman"
+  - name: drop-database
+    script: actions/drop-database.sh
+    description: "Drop one database on purpose, the loss a DR test restores from (needs confirm: true)"
+    on_a_service: listed
+    entry_names: pg_database
+    programs[7]: awk,date,dirname,mktemp,psql,rm,sed
+    arguments[7]:
+      - name: confirm
+        type: choice
+        required: true
+        values[1]: "true"
+        description: "Must be true: the action drops the database"
+      - name: force
+        type: boolean
+        default: "false"
+        description: "true: end the sessions on the database first (WITH (FORCE))"
+      - name: pg_database
+        type: text
+        required: true
+        pattern: "[a-z_][a-z0-9_]{0,62}"
+        description: "The database to drop: a lower-case name; never postgres, template0 or template1"
+      - name: pg_host
+        type: text
+        target: host
+        default: "localhost"
+        pattern: "(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?[.])*[a-zA-Z](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?|(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(?:[.](?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3}|[0-9a-fA-F]*:[0-9a-fA-F:.]*"
+        description: "Host of the server"
+      - name: pg_password
+        type: text
+        description: "Password (optional)"
+      - name: pg_port
+        port_of: pg_host
+        type: integer
+        default: "5432"
+        min: 1
+        max: 65535
+        description: "Port of the server"
+      - name: pg_user
+        type: text
+        default: "postgres"
+        pattern: "[a-zA-Z0-9_][a-zA-Z0-9_.@-]*"
+        description: "PostgreSQL user"
 
 probes[7]:
   - name: connection-count

@@ -241,6 +241,11 @@ impl NativeExecutor for KubernetesExecutor {
         "tumult-kubernetes"
     }
 
+    /// Deleting a pod or a network policy destroys what it names.
+    fn listed_on_a_service(&self) -> &'static [&'static str] {
+        &["delete_pod", "delete_network_policy"]
+    }
+
     fn functions(&self) -> &'static [&'static str] {
         FUNCTIONS
     }
@@ -441,6 +446,14 @@ impl NativeExecutor for KubernetesExecutor {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_service_starts_these_functions_only_under_an_entry_of_its_operator() {
+        assert_eq!(
+            KubernetesExecutor.listed_on_a_service(),
+            ["delete_pod", "delete_network_policy"]
+        );
+    }
 
     #[test]
     fn each_function_but_those_of_a_node_names_its_namespace_as_its_target() {

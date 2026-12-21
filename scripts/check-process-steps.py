@@ -8,17 +8,27 @@ YAML and Markdown, and TOON text inside shell, Python and TypeScript. Rust
 files are left out. Each step gets the place it ships in (the demo, the
 examples, a lab, a template, the docs, ...) and the group of what it does.
 
+In the Python sources of the labs it also parses the code (ast) and reads
+each dict whose "type" is "process" as a lab step: a dict literal in any
+layout, a dict(type=...) call, and a value that is a str constant of the
+same module. A source that does not parse fails. It can not see a value
+made at run time (an f-string, a join, a call), a constant of another
+module, a key set after the dict is made (step["type"] = "process"), or
+a step in a file the lab reads, such as JSON.
+
 A step that stays a process step for a reason gets a group of its own that
 names the reason, such as a lab control call that sends the token of the
 run. A step that matches no group is UNSORTED.
 
 `--check` compares the counts with scripts/process-steps.json. It fails
 when a count of a group in a place goes up, when a group that moved to
-Tumult's own tools is not zero, and when a step is UNSORTED. A lower
+Tumult's own tools is not zero, when a place that runs only Tumult's own
+tools (CLEARED) has a step, and when a step is UNSORTED. A lower
 count passes: write the new counts with `--write`.
 """
 
 import argparse
+import ast
 import collections
 import json
 import pathlib
@@ -58,6 +68,11 @@ MOVED = (
     "sleep or hold",
     "bundled script by its path",
     "container control",
+    "lab control call with a secret (a secret goes only to a listed host,"
+    " and lab tests run the shop on loopback at random ports)",
+    "lab step whose output a lesson checks",
+    "lab step whose output a guard reads",
+    "lab step that puts a path after a lab value",
     "tumult's own command",
     "remote shell (ssh)",
     "load tool",
@@ -68,13 +83,22 @@ MOVED = (
     "host network",
 )
 
+# The Python sources of the labs. A step a lab builds there as a dict with
+# "type": "process" counts as a lab step, so it fails as any lab step does.
+LAB_PYTHON = re.compile(r"^(chaos-lab/agent|labs|[a-z0-9]+(-[a-z0-9]+)*-lab)/.*\.py$")
+
+# The places that run only the tools Tumult provides: any process step in
+# one fails, whatever its group.
+CLEARED = ("labs", "kronika demo")
+
 # Steps that stay process steps, each group with why: (group, file
 # pattern, pattern on "program arguments"). These come first.
 KEPT = [
     (
-        "lab step that writes lab evidence",
-        r"^chaos-lab/",
-        r"helper\}, \"?(steady|during|recovery|inject|reset)\b",
+        "tests of the process provider (recorded runs, and tests that start"
+        " a process step under their own allow_steps entry)",
+        r"^(tumult-test-utils/recorded/|web/live-tests/)",
+        r"",
     ),
     (
         "lab control call with a secret (a secret goes only to a listed host,"
@@ -88,6 +112,15 @@ KEPT = [
         "lab step that puts a path after a lab value",
         r"",
         r"helper\}, \"?(health|wait-down)\"?, \"?\$\{orders\}",
+    ),
+    (
+        # The forecast proof reads how long each probe call took, with a slow
+        # tail after the fault: no tool of Tumult answers with that shape.
+        # The proof runs its own daemon and allows these two steps in a
+        # policy file of its work folder, as the operator of that daemon.
+        "proof harness with its own operator entry",
+        r"^scripts/proof/rip-phase3-forecast/",
+        r"",
     ),
     ("hold of a length the proof sets", r"", r"PROOF_HOLD_S"),
     ("HTTP check with a URL the shell builds", r"", r"curl .*\$id\b"),
@@ -113,11 +146,6 @@ KEPT = [
         "MySQL inside its container (tumult-db-mysql has no container mode)",
         r"",
         r"docker exec docker-mysql-1 (sh -c \\?\"?)?mysql ",
-    ),
-    (
-        "database drop of the restore lesson (no function drops a database)",
-        r"",
-        r"DROP DATABASE",
     ),
     (
         "tc through sudo (the plugin runs tc as the user of Tumult)",
@@ -261,6 +289,77 @@ def steps_of(name, text):
         }
 
 
+def module_constants(tree):
+    """The str constants a module sets at its top level, by name."""
+    constants = {}
+    for node in tree.body:
+        if isinstance(node, ast.Assign):
+            targets, value = node.targets, node.value
+        elif isinstance(node, ast.AnnAssign) and node.value is not None:
+            targets, value = [node.target], node.value
+        else:
+            continue
+        if isinstance(value, ast.Constant) and isinstance(value.value, str):
+            for target in targets:
+                if isinstance(target, ast.Name):
+                    constants[target.id] = value.value
+    return constants
+
+
+def dict_fields(node, value_of):
+    """The str keys of a dict literal or a dict(...) call, with their values
+    as far as the module shows them, or None for any other node."""
+    if isinstance(node, ast.Dict):
+        pairs = [(value_of(key), value) for key, value in zip(node.keys, node.values)]
+    elif (
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id == "dict"
+    ):
+        pairs = [(word.arg, word.value) for word in node.keywords]
+    else:
+        return None
+    return {key: value_of(value) for key, value in pairs if isinstance(key, str)}
+
+
+def python_steps_of(name, text):
+    """Each process step a lab builds in Python: a dict whose "type" is
+    "process"."""
+    try:
+        tree = ast.parse(text, filename=name)
+    except SyntaxError as error:
+        yield {
+            "file": name,
+            "line": error.lineno or 1,
+            "path": "",
+            "args": "a Python source that does not parse",
+            "place": "labs",
+        }
+        return
+    constants = module_constants(tree)
+
+    def value_of(node):
+        if isinstance(node, ast.Constant):
+            return node.value
+        if isinstance(node, ast.Name):
+            return constants.get(node.id)
+        return None
+
+    for node in ast.walk(tree):
+        fields = dict_fields(node, value_of)
+        if not fields or fields.get("type") != "process":
+            continue
+        source = ast.get_source_segment(text, node) or ""
+        path = fields.get("path")
+        yield {
+            "file": name,
+            "line": node.lineno,
+            "path": path if isinstance(path, str) else "",
+            "args": " ".join(source.split()),
+            "place": "labs",
+        }
+
+
 def all_steps(tree):
     """Every process step of the files git tracks in `tree`."""
     steps = []
@@ -273,8 +372,10 @@ def all_steps(tree):
             print(f"not read: {name}: {error}", file=sys.stderr)
             continue
         steps.extend(steps_of(name, text))
+        if LAB_PYTHON.match(name):
+            steps.extend(python_steps_of(name, text))
     for step in steps:
-        step["place"] = place_of(step["file"])
+        step.setdefault("place", place_of(step["file"]))
         step["group"] = group_of(step)
     return steps
 
@@ -297,6 +398,12 @@ def problems(counts, held):
             found.append(f"{sum(places.values())} steps match no group")
             continue
         for place, count in places.items():
+            if place in CLEARED:
+                found.append(
+                    f"{group} in {place}: {count} steps; {place} runs only the tools"
+                    " Tumult provides"
+                )
+                continue
             if group in MOVED:
                 found.append(
                     f"{group} in {place}: {count} steps; use tumult-http, tumult-hold, "

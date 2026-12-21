@@ -215,6 +215,8 @@ await_past() { await "run $1 to have returned three seconds ago" 60 run_past "$1
 # rest goes to `tumult run`. Prints nothing; the exit code is the run's.
 run_toon() {
     local journal=$1 toon=$2; shift 2
+    # The soak holds its method for the length of the load.
+    [[ "$toon" != checkout-soak ]] || set -- "$@" --var "hold_s=${PROOF_HOLD_S:-25}"
     daemon_alive
     local rc=0
     "$BIN/tumult" run "$WORK/toons/$toon.toon" --journal-path "$WORK/$journal.toon" --force "$@" >"$WORK/$journal.out" 2>&1 || rc=$?
@@ -252,6 +254,38 @@ run_expecting() {
     grep -q "^status: $status\$" "$WORK/$journal.toon" || { cat "$WORK/$journal.out"; fail "$toon should end $status"; }
 }
 
+# When the rollback mark-the-rollback of journal $1 started, in ns since
+# the epoch; empty when it did not run or did not succeed.
+rollback_started() {
+    python3 - "$WORK/$1.toon" <<'PY'
+import csv, sys
+lines = open(sys.argv[1]).read().splitlines()
+for at, line in enumerate(lines):
+    if not line.startswith("rollback_results["):
+        continue
+    head = line.rstrip(":")
+    if "{" in head:
+        fields = head[head.index("{") + 1 : head.index("}")].split(",")
+        for row in lines[at + 1 :]:
+            if not row.startswith("  "):
+                break
+            step = dict(zip(fields, next(csv.reader([row.strip()]))))
+            if step.get("name") == "mark-the-rollback" and step.get("status") == "succeeded":
+                print(step["started_at_ns"])
+        break
+    step = {}
+    for row in lines[at + 1 :] + [""]:
+        if row.startswith("  - ") or not row.startswith("  "):
+            if step.get("name") == "mark-the-rollback" and step.get("status") == "succeeded":
+                print(step["started_at_ns"])
+            step = {}
+        if not row.startswith("  "):
+            break
+        key, _, value = row.strip().lstrip("- ").partition(": ")
+        step[key] = value.strip('"')
+    break
+PY
+}
 # Field $2 of journal $1's load_result, at any depth (the execution block
 # is nested in it).
 load_field() {
@@ -631,7 +665,6 @@ run_expecting run-unreachable checkout-unreachable failed
 pass "zero requests: thresholds unmet, run failed, exit non-zero"
 
 echo "[16] SIGINT during a ten-minute soak: the load ends at once, the rollback runs"
-export PROOF_ROLLBACK_MARK=$WORK/interrupt-rolled-back
 daemon_alive
 "$BIN/tumult" run "$WORK/toons/checkout-interrupt.toon" --journal-path "$WORK/run-interrupt.toon" --force >"$WORK/run-interrupt.out" 2>&1 &
 TPID=$!
@@ -649,7 +682,7 @@ took=$(( $(now_ms) - t0 ))
 [[ $took -lt 120000 ]] || fail "the interrupt took ${took} ms; the load was waited for"
 oha_running "$SVC_PORT" && fail "oha is still hitting the service after the interrupt"
 grep -q '^status: interrupted$' "$WORK/run-interrupt.toon" || { cat "$WORK/run-interrupt.out"; fail "the run should end interrupted"; }
-[[ -e "$PROOF_ROLLBACK_MARK" ]] || fail "the rollback did not run after the interrupt"
+[[ -n "$(rollback_started run-interrupt)" ]] || fail "the rollback did not run after the interrupt"
 kept=$(windows_in run-interrupt)
 [[ "${kept:-0}" -ge 1 ]] || fail "the windows completed before the interrupt were lost"
 [[ "$(load_field run-interrupt aborted)" == true ]] || fail "the interrupted load is not marked aborted"
@@ -659,18 +692,18 @@ pass "interrupted in ${took} ms of a 600 s plan: no oha left, rollback ran, $kep
 # A guard halt: $1 journal, $2 experiment. The load must end at once, keep
 # its evidence with the aborted marker, and end before the rollback starts.
 halted_run() {
-    export PROOF_ROLLBACK_MARK=$WORK/$1-rolled-back PROOF_BREACH_FLAG=$WORK/$1-breach-flag
-    local t0 ended
+    local t0 ended rolled
     t0=$(now_ms)
     run_expecting "$1" "$2" halted
     took=$(( $(now_ms) - t0 ))
     [[ $took -lt 300000 ]] || fail "the halted run took ${took} ms; the load was waited for"
     oha_running "$SVC_PORT" && fail "oha is still hitting the service after the halt"
-    [[ -e "$PROOF_ROLLBACK_MARK" ]] || fail "the rollback did not run after the halt"
+    rolled=$(rollback_started "$1")
+    [[ -n "$rolled" ]] || fail "the rollback did not run after the halt"
     [[ "$(load_field "$1" aborted)" == true ]] || fail "the halted load is not marked aborted"
     [[ "$(load_field "$1" total_requests)" -gt 0 ]] || fail "the halted load kept no evidence"
     ended=$(load_field "$1" ended_at_ns)
-    [[ "$ended" -le "$(cat "$PROOF_ROLLBACK_MARK")" ]] || fail "the rollback ran before the load had ended"
+    [[ "$ended" -le "$rolled" ]] || fail "the rollback ran before the load had ended"
 }
 
 echo "[17] a guard breach during a ten-minute soak halts it the same way"

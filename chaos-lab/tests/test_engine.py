@@ -1,5 +1,6 @@
 import asyncio
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -433,18 +434,6 @@ def test_unavailable_target_releases_active_run_and_preserves_failure(tmp_path):
     asyncio.run(check())
 
 
-def test_atomic_evidence_keeps_previous_file_when_serialization_fails(tmp_path):
-    from agent.lab_activity import atomic_json
-
-    path = tmp_path / "evidence.json"
-    atomic_json(path, {"healthy": True})
-    with pytest.raises(ValueError):
-        atomic_json(path, {"latency": float("nan")})
-    assert json.loads(path.read_text()) == {"healthy": True}
-    assert path.stat().st_mode & 0o777 == 0o600
-    assert not list(tmp_path.glob("*.tmp"))
-
-
 def test_load_skips_invalid_folders_and_corrupt_records(tmp_path):
     for name in ["not-an-id", "c" * 32]:
         folder = tmp_path / name
@@ -456,25 +445,6 @@ def test_load_skips_invalid_folders_and_corrupt_records(tmp_path):
     assert asyncio.run(engine.list_runs()) == []
     assert asyncio.run(engine.get("missing")) is None
     assert asyncio.run(engine.stop("missing")) is None
-
-
-@pytest.mark.parametrize("phase", [{"phase": "unknown"}, [], "{invalid"])
-def test_invalid_live_phase_does_not_invent_progress(tmp_path, phase):
-    run_id = "d" * 32
-    folder = tmp_path / run_id
-    folder.mkdir()
-    (folder / "run.json").write_text(
-        json.dumps(
-            {"id": run_id, "status": "running", "phase": "preparing", "events": []}
-        )
-    )
-    (folder / "phase.json").write_text(
-        phase if isinstance(phase, str) else json.dumps(phase)
-    )
-    engine = LabEngine(
-        tmp_path, "http://127.0.0.1:1", "private-token", "/missing/tumult"
-    )
-    assert asyncio.run(engine.get(run_id))["phase"] == "preparing"
 
 
 def test_invalid_metrics_shape_fails_closed(tmp_path):
@@ -593,7 +563,13 @@ def test_native_outcome_and_required_evidence_gate_verdict(
                 metrics, healthy=recovery_healthy if stage == "recovery" else True
             )
             (folder / (stage + ".json")).write_text(json.dumps(value))
-        (folder / "journal.toon").write_text(journal(native_status))
+        text = journal(native_status)
+        if missing:
+            # Tumult ran no during step: neither a file nor the journal has it.
+            text = re.sub(r"\n  during,probe,[^\n]*", "", text).replace(
+                "method_results[2]", "method_results[1]"
+            )
+        (folder / "journal.toon").write_text(text)
         return process
 
     monkeypatch.setattr(module.asyncio, "create_subprocess_exec", slo_aware(launch))
@@ -822,3 +798,128 @@ def test_terminal_status_waits_for_cleanup_and_final_evidence(
         assert engine.active_run_id is None
 
     asyncio.run(check())
+
+
+def sample_line(expected: int, p95: float) -> str:
+    """What tumult-http sample prints for 8 requests, as the journal quotes it."""
+    printed = json.dumps(
+        {
+            "count": 8,
+            "expected": expected,
+            "host": "chaos-target",
+            "last_status": 200 if expected else 503,
+            "max_ms": p95,
+            "min_ms": 0.5,
+            "p50_ms": 1.0,
+            "p95_ms": p95,
+            "port": 5000,
+        },
+        separators=(",", ":"),
+    )
+    return json.dumps(printed)
+
+
+def sampled_journal(**stages: tuple[int, float]) -> str:
+    """The real journal of the lab, with the output of each measure step
+    as tumult-http sample prints it: `stage=(expected, p95_ms)`."""
+    import re
+
+    steps = {"steady": "baseline", "during": "during", "recovery": "recovery"}
+
+    def output(found: re.Match[str]) -> str:
+        expected, p95 = stages[steps[found[2]]]
+        return f'{found[1]}{sample_line(expected, p95)},"",""'
+
+    return re.sub(
+        r'^(\s*(steady|during|recovery),probe,succeeded,\d+,\d+,)".*","",""$',
+        output,
+        JOURNAL,
+        flags=re.MULTILINE,
+    )
+
+
+@pytest.mark.parametrize(
+    "stages,verdict",
+    [
+        (
+            {"baseline": (8, 1.2), "during": (8, 402.5), "recovery": (8, 2.3)},
+            "deviated",
+        ),
+        ({"baseline": (8, 1.2), "during": (2, 3.0), "recovery": (8, 2.3)}, "deviated"),
+        ({"baseline": (8, 1.2), "during": (8, 200.0), "recovery": (8, 2.3)}, "held"),
+        (
+            {"baseline": (8, 1.2), "during": (8, 9.0), "recovery": (0, 2.3)},
+            "inconclusive",
+        ),
+    ],
+)
+def test_the_measurements_are_the_sample_steps_of_the_journal(
+    tmp_path, monkeypatch, stages, verdict
+):
+    """Tumult measures with tumult-http sample: no helper writes a file."""
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from agent import engine as module
+
+    async def launch(*args, **kwargs):
+        (kwargs["cwd"] / "journal.toon").write_text(sampled_journal(**stages))
+        return SimpleNamespace(returncode=0, wait=AsyncMock(return_value=0))
+
+    monkeypatch.setattr(module.asyncio, "create_subprocess_exec", slo_aware(launch))
+    monkeypatch.setattr(module, "request", lambda *args: (200, {}))
+    engine = LabEngine(
+        tmp_path, "http://127.0.0.1:1", "private-token", "/missing/tumult"
+    )
+
+    async def finished():
+        run = await engine.start("latency")
+        await engine._task
+        return await engine.get(run["id"])
+
+    result = asyncio.run(finished())
+    assert result["status"] == "completed", result["explanation"]
+    assert result["verdict"] == verdict
+    for stage, (expected, p95) in stages.items():
+        assert result[stage] == {
+            "requests": 8,
+            "errors": 8 - expected,
+            "error_rate": (8 - expected) / 8,
+            "p95_ms": p95,
+            "healthy": expected == 8 and p95 <= 200,
+        }
+    assert not [
+        path.name
+        for path in (tmp_path / result["id"]).iterdir()
+        if path.name in {"baseline.json", "during.json", "recovery.json", "phase.json"}
+    ]
+
+
+def test_a_measure_step_that_printed_no_sample_fails_closed(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from agent import engine as module
+
+    broken = sampled_journal(
+        baseline=(8, 1.0), during=(8, 1.0), recovery=(8, 1.0)
+    ).replace('\\"p95_ms\\":1.0', '\\"p95_ms\\":-1', 1)
+
+    async def launch(*args, **kwargs):
+        (kwargs["cwd"] / "journal.toon").write_text(broken)
+        return SimpleNamespace(returncode=0, wait=AsyncMock(return_value=0))
+
+    monkeypatch.setattr(module.asyncio, "create_subprocess_exec", slo_aware(launch))
+    monkeypatch.setattr(module, "request", lambda *args: (200, {}))
+    engine = LabEngine(
+        tmp_path, "http://127.0.0.1:1", "private-token", "/missing/tumult"
+    )
+
+    async def finished():
+        run = await engine.start("latency")
+        await engine._task
+        return await engine.get(run["id"])
+
+    result = asyncio.run(finished())
+    assert result["verdict"] == "inconclusive"
+    assert result["status"] == "failed"

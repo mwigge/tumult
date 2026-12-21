@@ -33,6 +33,7 @@ mod native;
 pub mod policy;
 mod process;
 mod script;
+mod sessions;
 
 use native::execute_native;
 use process::execute_process;

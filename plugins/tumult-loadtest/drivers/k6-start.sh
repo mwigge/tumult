@@ -9,8 +9,9 @@
 #                         folder of the run)
 #   TUMULT_OTEL_ENDPOINT - If set, k6 exports OTLP metrics for trace correlation
 # Tumult gives the files that an argument names as paths in its folder for
-# files (TUMULT_FILES_DIR). The k6 it starts is the k6 of its PATH, and the
-# PID file is k6.pid in the folder that Tumult gives each run.
+# files (TUMULT_FILES_DIR). The k6 it starts is the k6 of its PATH, in a
+# session of its own that ends with the run, and the PID file is k6.pid in
+# the folder that Tumult gives each run.
 set -eu
 
 . "$(dirname "$0")/../../lib/validate.sh"
@@ -67,8 +68,19 @@ cleanup() { [ -z "${K6_PID}" ] || kill "${K6_PID}" 2>/dev/null; }
 trap cleanup INT TERM
 
 echo "starting k6: ${VUS} VUs, ${DURATION}, script=${SCRIPT}"
-k6 "$@" "${SCRIPT}" &
-K6_PID=$!
-# k6-stop removes the file only when it finds this second line.
-printf '%s\nwritten by k6-start\n' "${K6_PID}" > "${PIDFILE}"
+mkdir -p "${RUN_DIR}/sessions"
+rm -f "${PIDFILE}"
+# The k6 in a session of its own that the run claims, so the end of the
+# run ends it. The session writes the PID file.
+setsid sh "$(dirname "$0")/../lib/k6-session.sh" "${RUN_DIR}" "$@" "${SCRIPT}" </dev/null &
+I=0
+until { read -r K6_PID && read -r MARK && [ "${MARK}" = "written by k6-start" ]; } \
+    < "${PIDFILE}" 2>/dev/null; do
+    I=$(( I + 1 ))
+    if [ "${I}" -gt 50 ]; then
+        echo "error: k6 did not start within 5 s" >&2
+        exit 1
+    fi
+    sleep 0.1
+done
 echo "k6 started (PID: ${K6_PID})"

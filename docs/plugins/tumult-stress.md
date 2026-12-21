@@ -23,6 +23,10 @@ flowchart LR
 Each action runs `stress-ng` for `timeout` seconds (30) and returns when it
 ends.
 
+Each action loads the machine that runs it. On the daemon or the MCP
+server that is the host of the service, so a run starts one only when the
+operator lists it, such as `tumult tools allow-function tumult-stress/cpu-stress`.
+
 | Action | What it loads | Arguments |
 |---|---|---|
 | `cpu-stress` | CPU | `workers` (0 means one per CPU), `load` in percent (100) |

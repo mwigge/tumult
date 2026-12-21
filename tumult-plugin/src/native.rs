@@ -331,6 +331,21 @@ pub trait NativeExecutor: Send + Sync {
         &[]
     }
 
+    /// The functions of [`Self::functions`] that a service (`tumultd` or
+    /// the MCP server) starts only when the operator lists them under
+    /// `service_functions` of the tool policy: those that act on the
+    /// machine of the service or destroy data. None by default.
+    fn listed_on_a_service(&self) -> &'static [&'static str] {
+        &[]
+    }
+
+    /// The argument of `function`, one of [`Self::listed_on_a_service`],
+    /// whose value a `service_functions` entry names, as
+    /// `plugin/function:<value>`. None by default.
+    fn entry_names(&self, _function: &str) -> Option<&'static str> {
+        None
+    }
+
     /// Whether `function` is one of [`Self::probes`].
     fn is_probe(&self, function: &str) -> bool {
         self.probes().contains(&function)
@@ -541,6 +556,12 @@ mod tests {
         async fn execute(&self, function: &str, _: &NativeArgs) -> Result<String, NativeError> {
             Ok(function.to_string())
         }
+    }
+
+    #[test]
+    fn a_plugin_that_marks_nothing_lists_no_function_for_an_entry() {
+        assert!(EchoExecutor.listed_on_a_service().is_empty());
+        assert_eq!(EchoExecutor.entry_names("echo"), None);
     }
 
     #[test]

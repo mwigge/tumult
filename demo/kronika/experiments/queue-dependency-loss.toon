@@ -1,5 +1,5 @@
 title: message-queue dependency loss — restart fails
-description: Simulate losing a queue dependency's data dir and a failing restart script — designed to FAIL so the rollback restores the dependency. The queue-data control makes the data dir before the run, so the steady-state probe only reads and sees the loss.
+description: Simulate losing a queue dependency's data dir and a failing restart script — designed to FAIL so the rollback restores the dependency. The queue-data control makes the data folder in the folder of the run before the run, so the steady-state probe only reads and sees the loss.
 
 tags[2]: dependency, resilience
 kind: dr
@@ -12,9 +12,13 @@ rto_target_s: 30
 controls[1]:
   - name: queue-data
     provider:
-      type: process
-      path: sh
-      arguments[2]: "-c", "case \"$TUMULT_CONTROL_EVENT\" in before_experiment) mkdir -p /tmp/kd-demo/queue/data; echo ready;; esac"
+      type: script
+      plugin: tumult-rehearsal
+      function: make-folder
+      arguments:
+        area: queue
+        at: before_experiment
+        name: data
       timeout_s: 5.0
 
 steady_state_hypothesis:
@@ -23,28 +27,39 @@ steady_state_hypothesis:
     - name: dependency-present
       activity_type: probe
       provider:
-        type: process
-        path: sh
-        arguments[2]: "-c", "[ -d /tmp/kd-demo/queue/data ] && echo healthy || echo missing"
+        type: script
+        plugin: tumult-rehearsal
+        function: file-state
+        arguments:
+          area: queue
+          name: data
+          kind: folder
         timeout_s: 5.0
       tolerance:
         type: regex
-        pattern: "^healthy$"
+        pattern: "^present$"
 
 method[1]:
   - name: lose-and-restart-dependency
     activity_type: action
     provider:
-      type: process
-      path: sh
-      arguments[2]: "-c", "rm -rf /tmp/kd-demo/queue/data; echo attempting-restart; exit 1"
+      type: script
+      plugin: tumult-rehearsal
+      function: remove
+      arguments:
+        area: queue
+        name: data
+        fail_after: true
       timeout_s: 5.0
 
 rollbacks[1]:
   - name: restore-dependency
     activity_type: action
     provider:
-      type: process
-      path: sh
-      arguments[2]: "-c", "mkdir -p /tmp/kd-demo/queue/data; echo restored"
+      type: script
+      plugin: tumult-rehearsal
+      function: make-folder
+      arguments:
+        area: queue
+        name: data
       timeout_s: 5.0

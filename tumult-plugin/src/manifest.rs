@@ -134,6 +134,27 @@ pub struct ScriptArgument {
     pub absent: Option<Absent>,
 }
 
+/// Who may start a function on a service (`tumultd` or the MCP server).
+/// The CLI runs every function as the user who starts it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum OnAService {
+    /// Any caller: the function works only on its own target or folder.
+    #[default]
+    Cleared,
+    /// Only when the operator lists it in `service_functions` of the tool
+    /// policy: it drops data on purpose or loads the host that runs it.
+    Listed,
+}
+
+impl OnAService {
+    // serde's skip_serializing_if passes the field by reference.
+    #[allow(clippy::trivially_copy_pass_by_ref)]
+    fn is_cleared(&self) -> bool {
+        *self == Self::Cleared
+    }
+}
+
 /// A script-based action declared in a plugin manifest.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ScriptAction {
@@ -146,6 +167,13 @@ pub struct ScriptAction {
     /// The programs its script starts, by name. See [`crate::programs`].
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub programs: Vec<String>,
+    /// Whether a service starts it only for an operator's entry.
+    #[serde(default, skip_serializing_if = "OnAService::is_cleared")]
+    pub on_a_service: OnAService,
+    /// The argument whose value an entry of a listed function names, as
+    /// `plugin/function:<value>`, such as the database a function drops.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub entry_names: Option<String>,
 }
 
 /// A script-based probe declared in a plugin manifest.
@@ -160,6 +188,13 @@ pub struct ScriptProbe {
     /// The programs its script starts, by name. See [`crate::programs`].
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub programs: Vec<String>,
+    /// Whether a service starts it only for an operator's entry.
+    #[serde(default, skip_serializing_if = "OnAService::is_cleared")]
+    pub on_a_service: OnAService,
+    /// The argument whose value an entry of a listed function names, as
+    /// `plugin/function:<value>`, such as the database a function drops.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub entry_names: Option<String>,
 }
 
 /// Manifest for a script-based community plugin.
@@ -187,6 +222,8 @@ impl ScriptPluginManifest {
                 script: &a.script,
                 arguments: &a.arguments,
                 programs: &a.programs,
+                on_a_service: a.on_a_service,
+                entry_names: a.entry_names.as_deref(),
             });
         action.or_else(|| {
             self.probes
@@ -196,6 +233,8 @@ impl ScriptPluginManifest {
                     script: &p.script,
                     arguments: &p.arguments,
                     programs: &p.programs,
+                    on_a_service: p.on_a_service,
+                    entry_names: p.entry_names.as_deref(),
                 })
         })
     }
@@ -207,4 +246,6 @@ pub struct Function<'a> {
     pub script: &'a PathBuf,
     pub arguments: &'a [ScriptArgument],
     pub programs: &'a [String],
+    pub on_a_service: OnAService,
+    pub entry_names: Option<&'a str>,
 }

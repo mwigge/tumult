@@ -15,6 +15,8 @@ fn write_plugin(folder: &Path, name: &str) {
             description: "Test action".into(),
             arguments: Vec::new(),
             programs: Vec::new(),
+            on_a_service: crate::manifest::OnAService::default(),
+            entry_names: None,
         }],
         probes: vec![],
     };
