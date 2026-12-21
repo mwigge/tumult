@@ -150,7 +150,8 @@ pub fn lake_text(input: &str) -> (String, bool) {
 /// Whether `c` is a character a reader can not see or that changes how
 /// text shows: Unicode categories Cc (control), Cf (format: bidi marks,
 /// zero width, the tag block), Cs (surrogate), Co (private use) and Cn
-/// (unassigned), and the variation selectors.
+/// (unassigned), Zl and Zp (the line and paragraph separators), and the
+/// variation selectors.
 fn is_hidden(c: char) -> bool {
     use unicode_general_category::{get_general_category, GeneralCategory};
     let variation = matches!(c, '\u{fe00}'..='\u{fe0f}' | '\u{e0100}'..='\u{e01ef}');
@@ -162,6 +163,8 @@ fn is_hidden(c: char) -> bool {
                 | GeneralCategory::Surrogate
                 | GeneralCategory::PrivateUse
                 | GeneralCategory::Unassigned
+                | GeneralCategory::LineSeparator
+                | GeneralCategory::ParagraphSeparator
         )
 }
 
@@ -272,6 +275,7 @@ mod tests {
             ("a\u{e000}b\u{f0000}c", "abc"),
             ("a\u{378}b", "ab"),
             ("a\u{ad}b\u{2060}c\u{fff9}d", "abcd"),
+            ("a\u{2028}b\u{2029}c", "abc"),
             ("pay\u{202e}load\u{200b}", "payload"),
             ("a\u{7f}b\u{85}c", "abc"),
         ];

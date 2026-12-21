@@ -150,7 +150,8 @@ most 50, each with its reason.
 A name in a definition or a run title, such as a system or a container,
 is data. Where Tumult reads it, it removes escape sequences and every
 hidden character: controls, format marks such as bidi and zero width,
-private and unassigned code points, and variation selectors. It cuts each
+line and paragraph separators, private and unassigned code points, and
+variation selectors. It cuts each
 name to 128 characters. A draft never carries a name that needed this.
 The agent prompt puts the suggestions in a block marked as data. Each
 value there is a quoted JSON string, one per line with its field name, so
