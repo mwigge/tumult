@@ -35,7 +35,7 @@ users:
 
 /// One Kubernetes step: scale a deployment. A server runs it with no
 /// entry of the operator, as it deletes nothing.
-const SCALE_A_DEPLOYMENT: &str = r#"title: Scale a deployment
+const SCALE_A_DEPLOYMENT: &str = r"title: Scale a deployment
 description: One Kubernetes step on a cluster that cannot be reached
 method[1]:
   - name: scale-api
@@ -49,7 +49,7 @@ method[1]:
         name: api
         replicas: 2
 rollbacks[0]:
-"#;
+";
 
 /// The tool policy of the operator: a service reaches the namespace of the
 /// step only when the policy lists it.
