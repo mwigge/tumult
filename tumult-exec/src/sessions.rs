@@ -122,6 +122,7 @@ mod tests {
             if child.try_wait().expect("ask").is_some() {
                 return true;
             }
+            // sleep: a signalled process ends a moment later; no event says when.
             std::thread::sleep(std::time::Duration::from_millis(100));
         }
         let _ = child.kill();
@@ -136,6 +137,7 @@ mod tests {
             if unsafe { libc::kill(pid, 0) } != 0 {
                 return true;
             }
+            // sleep: an orphan is reaped by init a moment later; no event says when.
             std::thread::sleep(std::time::Duration::from_millis(100));
         }
         false
