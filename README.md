@@ -50,6 +50,7 @@ flowchart LR
 | `signoz` | SigNoz: traces, metrics and dashboards | `127.0.0.1:3301` | 4 GB | 1.9 GB |
 | `tumult-collector` | Sends the traces to SigNoz and to Krönika | `127.0.0.1:18888` its own metrics | 1 GB | 100 MB |
 | `tumult-mcp` | The MCP server of Tumult, which runs the demo experiments of the tour | `127.0.0.1:3100` | 1 GB | 20 MB |
+| `tumult-mcp-volumes` | Gives the volumes of `tumult-mcp` to its user, then stops | none | 64 MB | stops when done |
 | `demo-app` | An order service to test | `127.0.0.1:8080` | 256 MB | 6 MB |
 | `demo-traffic` | Steady load on the order service | none | 128 MB | 2 MB |
 | `demo-postgres` | The database of the order service | `127.0.0.1:5433` | 384 MB | 17 MB |

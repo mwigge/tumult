@@ -227,12 +227,12 @@ code, and no lint asks for the safety comment.
 | A tag that moves | `debian:bookworm-slim`, `node:22-bookworm-slim`, `postgres:16-alpine`, `redis:7-alpine`, `mysql:8.0`, `python:3.13-slim` of the OTel example |
 | `latest` | SigNoz in `docker/docker-compose.demo.yml` and `docker/docker-compose.observability.yml`, the Collector in `docker/docker-compose.kronika-collector.yml`, `ghcr.io/mwigge/tumult-mcp` in `docker/docker-compose.tumult.yml`, `ghcr.io/mwigge/tumult` in `deploy/ci/` |
 
-- The images of `tumultd`, forecastd, the Chaos Lab, the demo app and the
-  demo traffic run as a user that is not root. The CLI image
-  (`docker/Dockerfile.tumult`), the MCP image built on it
-  (`docker/Dockerfile.tumult-mcp`), the SSH test server and the OTel
-  example app run as root. The CLI and MCP images carry
-  the Docker CLI.
+- The images of `tumult`, `tumult-mcp`, `tumultd`, forecastd, the Chaos
+  Lab, the demo app and the demo traffic run as a user that is not root.
+  The SSH test server and the OTel example app run as root. The CLI and
+  MCP images carry the Docker CLI. In the compose files, `tumult-mcp` and
+  `tumultd` have a read-only root, and write only their volumes and `/tmp`
+  ([the images](guides/production-deployment.md#the-images)).
 - Every service of the learn labs runs with a read-only root file system,
   every capability dropped and no new privileges
   (`docker/docker-compose.labs.yml`). The three setup jobs run as root to

@@ -1,0 +1,859 @@
+#!/usr/bin/env python3
+"""Checks of the container images and the stacks that run them.
+
+They read the files only: the Dockerfiles, the compose files, the table of
+programs (docker/image-programs.toml) and the manifests of the bundled
+plugins. Nothing here starts docker.
+"""
+
+import ast
+import csv
+import importlib.util
+import json
+import re
+import subprocess
+import tempfile
+import tomllib
+import unittest
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+from threading import Thread
+
+ROOT = Path(__file__).resolve().parents[1]
+TABLE = ROOT / "docker/image-programs.toml"
+CLI_IMAGE = ROOT / "docker/Dockerfile.tumult"
+MCP_IMAGE = ROOT / "docker/Dockerfile.tumult-mcp"
+DAEMON_IMAGE = ROOT / "docker/Dockerfile.tumultd"
+LABS_IMAGE = ROOT / "labs/engine/Dockerfile"
+SYSTEM_POLICY = "/etc/tumult/tools.toon"
+DEMO = ROOT / "docker/docker-compose.demo.yml"
+KRONIKA = ROOT / "docker/docker-compose.kronika.yml"
+LABS = ROOT / "docker/docker-compose.labs.yml"
+TUMULT = ROOT / "docker/docker-compose.tumult.yml"
+LAUNCHER = ROOT / "scripts/demo-up.sh"
+TARGETS = ROOT / "docker/docker-compose.yml"
+MAKEFILE = ROOT / "Makefile"
+DASHBOARDS = ROOT / "docker/signoz/dashboards"
+# A password the stand-in SigNoz takes. No output may show it.
+PASSWORD = "pw-of-the-test-9f3c"
+# The user of the tumult image, and of the tumult-mcp image built on it.
+USER = "10001"
+# The services of the images of Tumult in the compose files, and the paths
+# each may write. Steps run from a folder of the run in /tmp.
+WRITABLE = {
+    (DEMO, "tumult-mcp"): {"/home/tumult", "/journals", "/demo/journals", "/tmp"},
+    (TUMULT, "tumult-mcp"): {"/home/tumult/.tumult", "/workspace", "/tmp"},
+    (KRONIKA, "tumultd"): {"/data", "/tmp"},
+}
+SOCKET = "/var/run/docker.sock:/var/run/docker.sock"
+PLUGINS_PAGE = ROOT / "docs/plugins/index.md"
+
+# What a runtime stage must never install: a compiler or a build tool.
+BUILD_TOOLS = (
+    "build-essential",
+    "cargo",
+    "clang",
+    "g++",
+    "gcc",
+    "make",
+    "pkg-config",
+    "rustc",
+)
+
+
+def table():
+    return tomllib.loads(TABLE.read_text())
+
+
+def stages(path):
+    """The stages of a Dockerfile: for each FROM, its line and its
+    instructions, one line each, comments left out."""
+    text = re.sub(r"\\\n\s*", " ", path.read_text())
+    found = []
+    for line in text.splitlines():
+        line = " ".join(line.split())
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("FROM "):
+            found.append((line, []))
+        elif found:
+            found[-1][1].append(line)
+    return found
+
+
+def runtime(path):
+    """The FROM line and the instructions of the last stage."""
+    return stages(path)[-1]
+
+
+def installed(lines):
+    """The packages that `apt-get install` of these lines installs."""
+    names = []
+    for line in lines:
+        for part in re.findall(r"apt-get install ([^&;]+)", line):
+            names += [word for word in part.split() if not word.startswith("-")]
+    return set(names)
+
+
+def manifest_entries():
+    """Each entry of each `programs` list of the bundled manifests, with
+    the plugin that names it."""
+    found = []
+    for manifest in sorted((ROOT / "plugins").glob("*/plugin.toon")):
+        for listed in re.findall(
+            r"^\s+programs\[\d+\]: (.+)$", manifest.read_text(), re.M
+        ):
+            for entry in next(csv.reader([listed])):
+                found.append((manifest.parent.name, entry))
+    return found
+
+
+def alternatives(entry):
+    """The names of one entry, and whether it may be missing."""
+    return entry.rstrip("?").split("|"), entry.endswith("?")
+
+
+def native_programs():
+    """The programs that the Rust code of the native tools starts by name."""
+    patterns = (
+        r'Command::new\("([a-z][\w.-]*)"\)',
+        r'_BINARY"\)\s*\.unwrap_or_else\(\|_\| "([a-z][\w-]*)"',
+        r'const PROXYD_BIN: &str = "([a-z][\w-]*)"',
+        r'kill_command\("([a-z][\w-]*)"',
+        r'Command::new\("/bin/([a-z]+)"\)',
+    )
+    found = set()
+    for source in ROOT.glob("tumult-*/src/**/*.rs"):
+        if "test" in source.name or source.parts[-2] == "tests":
+            continue
+        text = source.read_text().split("#[cfg(test)]", 1)[0]
+        for pattern in patterns:
+            found.update(re.findall(pattern, text))
+    return found
+
+
+def service(path, name):
+    """The lines of one service of a compose file."""
+    text = path.read_text().split(f"\n  {name}:\n", 1)[1]
+    return re.split(r"^ {0,2}\S", text, maxsplit=1, flags=re.M)[0]
+
+
+def services(path):
+    """The names of the services of a compose file."""
+    text = path.read_text().split("\nservices:\n", 1)[1]
+    text = re.split(r"^\S", text, maxsplit=1, flags=re.M)[0]
+    return re.findall(r"^  ([\w-]+):$", text, re.M)
+
+
+def mounts(lines):
+    """The targets of the volumes of a service, and whether each is
+    read-only."""
+    found = {}
+    for source, target, mode in re.findall(
+        r"^      - ([^\s:]+):(/[^:\s]+)(:ro)?$", lines, re.M
+    ):
+        found[target] = (source, bool(mode))
+    return found
+
+
+def tmpfs(lines):
+    """The tmpfs mounts of a service, with their options."""
+    listed = re.search(r"^    tmpfs:\n((?:      - .+\n)+)", lines, re.M)
+    if not listed:
+        return {}
+    found = {}
+    for entry in re.findall(r"^      - \"?([^\"\n]+)\"?$", listed[1], re.M):
+        target, _, options = entry.partition(":")
+        found[target] = options
+    return found
+
+
+def users(path):
+    """The arguments of each USER of a Dockerfile."""
+    return re.findall(r"^USER (\S+)$", path.read_text(), re.M)
+
+
+def dockerfiles():
+    """Every Dockerfile of an image of Tumult: those of docker/ and the
+    labs image."""
+    return [*sorted((ROOT / "docker").glob("Dockerfile*")), LABS_IMAGE]
+
+
+def held(lines):
+    """The packages and programs that the lines of a runtime stage give:
+    each package that apt installs, by name or from a .deb file, each
+    program a COPY writes to /usr/local/bin, and each program the build
+    runs with --version."""
+    there = set()
+    for name in installed(lines):
+        there.add(Path(name).name.split("_", 1)[0])
+    for line in lines:
+        there.update(
+            re.findall(r"^COPY --from=\S+ \S*/([\w.-]+) /usr/local/bin/", line)
+        )
+        there.update(re.findall(r"\b([\w.-]+) --version\b", line))
+    return there
+
+
+def experiments(folders):
+    """The text of each experiment in these folders, tests left out."""
+    for folder in folders:
+        for path in sorted((ROOT / folder).rglob("*.toon")):
+            if "tests" not in path.parts:
+                yield path.read_text()
+
+
+def functions_of(folders):
+    """The plugin and function of each script step of the experiments in
+    these folders, for the bundled plugins only."""
+    bundled = {path.parent.name for path in (ROOT / "plugins").glob("*/plugin.toon")}
+    found = set()
+    for text in experiments(folders):
+        found.update(re.findall(r"^\s+plugin: (\S+)\n\s+function: (\S+)$", text, re.M))
+    return {(plugin, function) for plugin, function in found if plugin in bundled}
+
+
+def plugins_of(folders):
+    """The bundled script plugins that the experiments in these folders
+    name."""
+    return {plugin for plugin, _ in functions_of(folders)}
+
+
+def manifest_functions():
+    """The entries of the `programs` list of each function of each bundled
+    manifest, by plugin and function."""
+    found = {}
+    for manifest in sorted((ROOT / "plugins").glob("*/plugin.toon")):
+        for function, listed in re.findall(
+            r"^  - name: (\S+)\n(?:    .*\n)*?    programs\[\d+\]: (.+)$",
+            manifest.read_text(),
+            re.M,
+        ):
+            found[(manifest.parent.name, function)] = next(csv.reader([listed]))
+    return found
+
+
+class ProgramTableTests(unittest.TestCase):
+    """Every program that a bundled tool starts has a row in the table, and
+    the tumult image installs the package of each row."""
+
+    def test_every_program_a_bundled_tool_names_has_a_row(self):
+        rows = table()
+        known = set(rows["packages"]) | set(rows["outside"])
+        named = {
+            name for _, entry in manifest_entries() for name in alternatives(entry)[0]
+        }
+        named |= set(rows["native"])
+        self.assertEqual(sorted(named - known), [], "programs with no row")
+        self.assertEqual(sorted(known - named), [], "rows no tool names")
+
+    def test_the_native_list_names_each_program_the_native_tools_start(self):
+        self.assertEqual(sorted(native_programs()), sorted(table()["native"]))
+
+    def test_each_needed_program_has_a_package_or_says_why_not(self):
+        rows = table()
+        for plugin, entry in manifest_entries():
+            names, optional = alternatives(entry)
+            if optional or any(name in rows["packages"] for name in names):
+                continue
+            with self.subTest(plugin=plugin, entry=entry):
+                self.assertTrue(all(name in rows["outside"] for name in names))
+
+    def test_each_image_that_runs_tools_has_a_row(self):
+        # Each image that runs the tools holds the proxy daemon of
+        # tumult-net. tumult-mcp is built on the tumult image.
+        runs_tools = {
+            path.relative_to(ROOT).as_posix()
+            for path in dockerfiles()
+            if re.search(
+                r"(?m)^COPY --from=\S+ \S*/tumult-net-proxyd ", path.read_text()
+            )
+        }
+        listed = {setup["dockerfile"] for setup in table()["images"].values()}
+        self.assertEqual(sorted(listed), sorted(runs_tools))
+
+    def test_each_image_holds_the_programs_of_the_plugins_it_runs(self):
+        rows = table()
+        for image, setup in sorted(rows["images"].items()):
+            _, lines = runtime(ROOT / setup["dockerfile"])
+            there = held(lines) | set(rows["base"])
+            outside = {**rows["outside"], **setup.get("outside", {})}
+            runs = setup["plugins"]
+            needed = [
+                entry
+                for plugin, entry in manifest_entries()
+                if runs == "all" or plugin in runs
+            ]
+            for entry in [*needed, *rows["native"]]:
+                names, optional = alternatives(entry)
+                if optional or any(
+                    name in there or rows["packages"].get(name) in there
+                    for name in names
+                ):
+                    continue
+                with self.subTest(image=image, entry=entry):
+                    self.assertEqual([n for n in names if n not in outside], [])
+
+    def test_each_stack_runs_the_plugins_its_image_lists(self):
+        for image, setup in sorted(table()["images"].items()):
+            if setup["plugins"] == "all":
+                continue
+            with self.subTest(image=image):
+                found = plugins_of(setup["experiments"])
+                self.assertEqual(sorted(found), sorted(setup["plugins"]))
+
+    def test_each_function_a_stack_runs_finds_its_programs_in_its_image(self):
+        # A program that an image does not hold is no gap while no
+        # experiment of its stack runs a function that needs it.
+        rows = table()
+        programs = manifest_functions()
+        for image, setup in sorted(rows["images"].items()):
+            if setup["plugins"] == "all":
+                continue
+            _, lines = runtime(ROOT / setup["dockerfile"])
+            there = held(lines) | set(rows["base"])
+            for plugin, function in sorted(functions_of(setup["experiments"])):
+                for entry in programs.get((plugin, function), []):
+                    names, optional = alternatives(entry)
+                    with self.subTest(image=image, function=function, entry=entry):
+                        self.assertTrue(
+                            optional
+                            or any(
+                                name in there or rows["packages"].get(name) in there
+                                for name in names
+                            )
+                        )
+
+    def test_the_tumult_image_installs_the_package_of_each_row(self):
+        rows = table()
+        _, lines = runtime(CLI_IMAGE)
+        there = installed(lines) | set(rows["base"])
+        for program, package in rows["packages"].items():
+            with self.subTest(program=program, package=package):
+                if package == "tumult":
+                    copy = f"COPY --from=builder /build/target/release/{program} /usr/local/bin/"
+                    self.assertIn(copy, lines)
+                    continue
+                self.assertIn(package, there)
+
+    def test_the_tumult_image_runs_on_debian_slim_with_no_build_tools(self):
+        base, lines = runtime(CLI_IMAGE)
+        self.assertEqual(base, "FROM debian:bookworm-slim AS runtime")
+        self.assertEqual(sorted(installed(lines) & set(BUILD_TOOLS)), [])
+        copies = " ".join(line for line in lines if line.startswith("COPY --from="))
+        self.assertNotIn("cargo", copies.replace("/build/target", ""))
+        self.assertNotIn("rustup", copies)
+
+    def test_the_tumult_image_keeps_no_package_lists(self):
+        _, lines = runtime(CLI_IMAGE)
+        for line in lines:
+            if "apt-get install" not in line:
+                continue
+            with self.subTest(line=line[:60]):
+                self.assertIn("rm -rf /var/lib/apt/lists/*", line)
+
+    def test_the_plugins_page_shows_the_table(self):
+        rows = table()
+        page = PLUGINS_PAGE.read_text()
+        by_package = {}
+        for program, package in rows["packages"].items():
+            by_package.setdefault(package, []).append(f"`{program}`")
+        for package, programs in sorted(by_package.items()):
+            with self.subTest(package=package):
+                row = f"| `{package}` | {', '.join(sorted(programs))} |"
+                self.assertTrue(row in page, row)
+        for program, why in sorted(rows["outside"].items()):
+            with self.subTest(program=program):
+                row = f"| `{program}` | {why} |"
+                self.assertTrue(row in page, row)
+
+    def test_the_plugins_page_says_which_image_runs_which_plugins(self):
+        page = PLUGINS_PAGE.read_text()
+        part = page.split("\n### Which image runs which tools\n", 1)[1]
+        lines = [line for line in part.splitlines() if line.startswith("| ")]
+        for image, setup in sorted(table()["images"].items()):
+            plugins = setup["plugins"]
+            runs = "All" if plugins == "all" else ", ".join(f"`{p}`" for p in plugins)
+            row = [
+                line
+                for line in lines
+                if line.split("|")[1].split()[0].strip("`,").lower() == image
+            ]
+            with self.subTest(image=image):
+                self.assertEqual(len(row), 1, image)
+                self.assertEqual(row[0].split("|")[2].strip(), runs)
+                for program in setup.get("outside", {}):
+                    self.assertIn(f"`{program}`", row[0].split("|")[3])
+
+
+class ImageUserTests(unittest.TestCase):
+    """The images run as a fixed user that is not root, and the policy files
+    in them stay root-owned, as the policy reader wants."""
+
+    def test_the_tumult_image_runs_as_a_fixed_user_that_is_not_root(self):
+        _, lines = runtime(CLI_IMAGE)
+        made = " ".join(line for line in lines if "useradd" in line)
+        self.assertIn(f"--uid {USER}", made)
+        self.assertIn("--create-home", made)
+        self.assertEqual(users(CLI_IMAGE)[-1], f"{USER}:{USER}")
+
+    def test_the_mcp_image_keeps_the_user_of_its_base(self):
+        self.assertEqual(users(MCP_IMAGE), [])
+        image = MCP_IMAGE.read_text()
+        self.assertIn("ARG BASE=tumult\nFROM ${BASE}\n", image)
+
+    def test_the_daemon_image_runs_as_a_user_that_is_not_root(self):
+        self.assertNotIn(users(DAEMON_IMAGE)[-1].split(":")[0], ("root", "0"))
+
+    def test_the_workspace_of_the_tumult_image_belongs_to_its_user(self):
+        _, lines = runtime(CLI_IMAGE)
+        self.assertIn(f"install -d -o {USER} -g {USER} /workspace", " ".join(lines))
+
+    def test_each_policy_file_of_an_image_is_root_owned_and_only_root_writes_it(self):
+        # COPY makes root the owner. The mode of the file in the build
+        # context follows the umask of the checkout, and the policy reader
+        # refuses a file that the group may write, so the COPY sets it.
+        copied = 0
+        for image in dockerfiles():
+            for line in image.read_text().splitlines():
+                if not (line.startswith("COPY ") and "policies/" in line):
+                    continue
+                copied += 1
+                with self.subTest(image=image.relative_to(ROOT).as_posix(), line=line):
+                    self.assertIn(" --chmod=0644 ", line)
+                    self.assertNotIn("--chown", line)
+        self.assertGreaterEqual(copied, 3)
+
+    def test_no_image_has_the_system_policy_beside_a_named_one(self):
+        # Tumult does not start when the system policy file is there and
+        # TUMULT_TOOL_POLICY names another. Only the labs image has the
+        # system file, and its stack names none.
+        system = [
+            image.relative_to(ROOT).as_posix()
+            for image in dockerfiles()
+            for line in image.read_text().splitlines()
+            if line.startswith("COPY ") and line.endswith(f" {SYSTEM_POLICY}")
+        ]
+        self.assertEqual(system, ["labs/engine/Dockerfile"])
+        self.assertNotIn("TUMULT_TOOL_POLICY", service(LABS, "labs"))
+        for path in sorted((ROOT / "docker").glob("docker-compose*.yml")):
+            with self.subTest(file=path.name):
+                self.assertNotIn(SYSTEM_POLICY, path.read_text())
+
+
+class ImagePageTests(unittest.TestCase):
+    """The deployment page says what each image is: its user, what it may
+    write, and where it holds the Docker socket."""
+
+    def test_the_deployment_page_has_a_row_for_each_image(self):
+        page = (ROOT / "docs/guides/production-deployment.md").read_text()
+        images = page.split("\n### The images\n", 1)[1].split("\n## ", 1)[0]
+        for image, user in (
+            ("tumult", "tumult"),
+            ("tumult-mcp", "tumult"),
+            ("tumultd", "kronika"),
+        ):
+            with self.subTest(image=image):
+                self.assertRegex(images, rf"(?m)^\| `{image}`[^|]*\| `{user}`, {USER}")
+        self.assertIn("DOCKER_SOCKET_GID", images)
+        self.assertIn("`/tmp` is a tmpfs that may run programs", images)
+
+
+class ComposeHardeningTests(unittest.TestCase):
+    """In the compose files, the services of the images of Tumult run with a
+    read-only root and write only the paths they need."""
+
+    def test_each_service_has_a_read_only_root(self):
+        for path, name in WRITABLE:
+            with self.subTest(file=path.name, service=name):
+                self.assertIn("\n    read_only: true\n", service(path, name))
+
+    def test_each_service_writes_only_the_paths_it_needs(self):
+        for (path, name), allowed in WRITABLE.items():
+            lines = service(path, name)
+            writable = {
+                target
+                for target, (source, read_only) in mounts(lines).items()
+                if not read_only and f"{source}:{target}" != SOCKET
+            }
+            writable |= set(tmpfs(lines))
+            with self.subTest(file=path.name, service=name):
+                self.assertEqual(writable, allowed)
+
+    def test_the_steps_may_run_programs_from_tmp(self):
+        # The private copy of the plugins of a run, and the entries of the
+        # programs of a step, are in a folder of the run in /tmp.
+        for path, name in WRITABLE:
+            options = tmpfs(service(path, name)).get("/tmp")
+            with self.subTest(file=path.name, service=name):
+                self.assertIsNotNone(options)
+                self.assertNotIn("noexec", options)
+
+    def test_no_service_runs_as_root(self):
+        for path, name in WRITABLE:
+            user = re.search(r"^    user: (.+)$", service(path, name), re.M)
+            with self.subTest(file=path.name, service=name):
+                self.assertIsNone(user)
+
+    def test_a_service_with_the_docker_socket_joins_its_group(self):
+        for path, name in WRITABLE:
+            lines = service(path, name)
+            if SOCKET not in lines:
+                continue
+            with self.subTest(file=path.name, service=name):
+                self.assertIn('\n    group_add: ["${DOCKER_SOCKET_GID:-0}"]\n', lines)
+
+    def test_only_tumult_mcp_holds_the_docker_socket_in_the_demo(self):
+        holders = [
+            name
+            for path in (DEMO, KRONIKA, LABS)
+            for name in services(path)
+            if "docker.sock" in service(path, name)
+        ]
+        self.assertEqual(holders, ["tumult-mcp"])
+
+    def test_the_volumes_of_tumult_mcp_go_to_its_user_before_it_starts(self):
+        # A volume of a stack from before kept files that root owns.
+        for path in (DEMO, TUMULT):
+            server = service(path, "tumult-mcp")
+            written = {
+                source
+                for source, read_only in mounts(server).values()
+                if not read_only and not source.startswith(("/", "."))
+            }
+            lines = service(path, "tumult-mcp-volumes")
+            given = mounts(lines)
+            command = json.loads(re.search(r"^    command: (.+)$", lines, re.M)[1])
+            with self.subTest(file=path.name):
+                self.assertIn('\n    user: "0:0"\n', lines)
+                self.assertIn("\n    cap_drop: [ALL]\n", lines)
+                self.assertIn("\n    cap_add: [CHOWN]\n", lines)
+                self.assertIn("\n    network_mode: none\n", lines)
+                self.assertIn("\n    read_only: true\n", lines)
+                self.assertEqual({source for source, _ in given.values()}, written)
+                self.assertEqual(command, ["chown", "-R", f"{USER}:{USER}", *given])
+                after = server.split("    depends_on:\n", 1)[1]
+                self.assertIn(
+                    "      tumult-mcp-volumes:\n"
+                    "        condition: service_completed_successfully\n",
+                    after,
+                )
+
+    def test_the_ssh_key_of_the_demo_goes_to_the_user_of_tumult_mcp(self):
+        command = re.search(
+            r'^      - "(cp /test_key .+)"$', service(DEMO, "demo-sshd"), re.M
+        )
+        self.assertIn(f"chown {USER}:{USER} /demo/ssh-key/id_ed25519", command[1])
+
+    def test_the_start_gives_compose_the_group_of_the_docker_socket(self):
+        # The group of the socket as a container sees it: a Linux host and
+        # Docker Desktop give it different owners.
+        launcher = LAUNCHER.read_text()
+        self.assertRegex(
+            launcher,
+            r'set_value DOCKER_SOCKET_GID "\$\(socket_group\)"',
+        )
+        self.assertTrue("-c %g /var/run/docker.sock" in launcher)
+        build = launcher.index("\nbuild_images\n")
+        self.assertLess(build, launcher.index("\nset_value DOCKER_SOCKET_GID"))
+
+
+class StandInSignoz(BaseHTTPRequestHandler):
+    """A SigNoz with an account or none: it logs each request, takes the
+    sign-in with PASSWORD, and takes a dashboard only with the token."""
+
+    calls = []
+    account = False
+
+    def do_POST(self):  # noqa: N802 - the name http.server calls
+        body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        self.calls.append(self.path)
+        if self.path == "/api/v1/login":
+            ok = self.account and json.loads(body).get("password") == PASSWORD
+            refused = {"status": "error", "error": "invalid credentials"}
+            self.answer(
+                200 if ok else 401, {"data": {"accessJwt": "jwt"}} if ok else refused
+            )
+            return
+        signed = self.headers.get("Authorization") == "Bearer jwt"
+        self.answer(200 if signed else 401, {"status": "ok" if signed else "error"})
+
+    def answer(self, code, body):
+        data = json.dumps(body).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def log_message(self, *args):
+        pass
+
+
+class SignozDashboardTests(unittest.TestCase):
+    """The import of the SigNoz dashboards on a fresh SigNoz, which has no
+    account yet, stops at the first refusal with one line that says what
+    to do. With an account it imports each dashboard. No password shows."""
+
+    def run_import(self, account, env):
+        StandInSignoz.calls = []
+        StandInSignoz.account = account
+        server = HTTPServer(("127.0.0.1", 0), StandInSignoz)
+        Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        url = f"http://127.0.0.1:{server.server_port}"
+        clean = {"PATH": "/usr/local/bin:/usr/bin:/bin"}
+        done = subprocess.run(
+            ["bash", str(DASHBOARDS / "import-dashboards.sh"), url],
+            capture_output=True,
+            text=True,
+            env={**clean, **env},
+            timeout=120,
+            check=False,
+        )
+        return done, url
+
+    def test_a_signoz_with_no_account_stops_at_the_first_dashboard(self):
+        done, url = self.run_import(False, {})
+        output = done.stdout + done.stderr
+        self.assertNotEqual(done.returncode, 0)
+        self.assertEqual(StandInSignoz.calls, ["/api/v1/dashboards"])
+        self.assertEqual(output.count("FAILED"), 0, output)
+        fix = [line for line in output.splitlines() if "SIGNOZ_EMAIL" in line]
+        self.assertEqual(len(fix), 1, output)
+        self.assertIn(url, fix[0])
+        self.assertIn("make dashboards", fix[0])
+
+    def test_a_signoz_with_an_account_takes_every_dashboard(self):
+        env = {"SIGNOZ_EMAIL": "admin@example.test", "SIGNOZ_PASSWORD": PASSWORD}
+        done, _ = self.run_import(True, env)
+        output = done.stdout + done.stderr
+        files = len(list(DASHBOARDS.glob("*.json")))
+        self.assertEqual(done.returncode, 0, output)
+        self.assertEqual(StandInSignoz.calls.count("/api/v1/dashboards"), files)
+        self.assertIn(f"Done: {files} imported, 0 failed.", output)
+        self.assertNotIn(PASSWORD, output)
+
+    def test_a_wrong_password_is_not_shown(self):
+        env = {"SIGNOZ_EMAIL": "admin@example.test", "SIGNOZ_PASSWORD": PASSWORD}
+        done, _ = self.run_import(False, env)
+        self.assertNotEqual(done.returncode, 0)
+        self.assertNotIn(PASSWORD, done.stdout + done.stderr)
+        self.assertNotIn("/api/v1/dashboards", StandInSignoz.calls)
+
+    def test_the_start_passes_the_account_of_env_to_the_import(self):
+        launcher = LAUNCHER.read_text()
+        line = re.search(r"^.*import-dashboards\.sh.*$", launcher, re.M)[0]
+        self.assertIn('SIGNOZ_EMAIL="${SIGNOZ_EMAIL:-$(value SIGNOZ_EMAIL)}"', line)
+        self.assertIn(
+            'SIGNOZ_PASSWORD="${SIGNOZ_PASSWORD:-$(value SIGNOZ_PASSWORD)}"', line
+        )
+
+
+def make_recipe(target):
+    """The lines of the recipe of one target of the Makefile."""
+    text = MAKEFILE.read_text().split(f"\n{target}:\n", 1)[1]
+    return re.split(r"^\S", text, maxsplit=1, flags=re.M)[0]
+
+
+class TargetsProjectTests(unittest.TestCase):
+    """The test targets of install.sh (make up-targets) are a compose
+    project of their own. With no name they were the project `docker`, the
+    name of the folder, which other files of that folder share."""
+
+    def test_the_targets_are_a_project_of_their_own(self):
+        self.assertRegex(TARGETS.read_text(), r"(?m)^name: tumult-targets$")
+
+    def test_each_target_keeps_the_container_name_the_examples_use(self):
+        for name in services(TARGETS):
+            with self.subTest(service=name):
+                self.assertRegex(
+                    service(TARGETS, name),
+                    rf"(?m)^    container_name: docker-{name}-1$",
+                )
+
+    def test_the_targets_have_a_network_and_an_sshd_image_by_name(self):
+        text = TARGETS.read_text()
+        self.assertIn("\nnetworks:\n  tumult-e2e:\n    name: tumult-e2e\n", text)
+        for name in services(TARGETS):
+            with self.subTest(service=name):
+                self.assertIn(
+                    "    networks:\n      - tumult-e2e\n", service(TARGETS, name)
+                )
+        self.assertIn("\n    image: tumult-sshd:lab\n", service(TARGETS, "sshd"))
+
+    def test_make_runs_the_observability_bundle_in_the_project_of_the_targets(self):
+        self.assertRegex(
+            MAKEFILE.read_text(),
+            r"(?m)^COMPOSE_OBSERVE = docker compose -p tumult-targets "
+            r"-f docker/docker-compose.observability.yml$",
+        )
+
+    def test_a_start_of_the_targets_first_stops_the_targets_of_the_old_project(self):
+        # Only the services of the targets file: the project `docker` may
+        # hold the containers of another file of the folder.
+        old = "$(OLD_TARGETS) down"
+        self.assertRegex(
+            MAKEFILE.read_text(),
+            r"(?m)^OLD_TARGETS = docker compose -p docker -f docker/docker-compose.yml$",
+        )
+        for target in ("up", "up-targets"):
+            recipe = make_recipe(target)
+            with self.subTest(target=target):
+                self.assertIn(old, recipe.splitlines()[0])
+                self.assertNotIn("-v", recipe.splitlines()[0].split(old, 1)[1])
+                self.assertNotIn("--remove-orphans", recipe)
+
+    def test_the_examples_proof_starts_the_targets_in_their_project(self):
+        workflow = (ROOT / ".github/workflows/examples-proof.yml").read_text()
+        self.assertNotIn("-p docker", workflow)
+
+
+def load_ports():
+    spec = importlib.util.spec_from_file_location(
+        "ports", ROOT / "scripts/proof/ports.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def strings_of(path):
+    """The text a file runs with: the string values of a Python file but
+    its docstrings, or the lines of any other file that are no comment."""
+    text = path.read_text()
+    if path.suffix != ".py":
+        return [line for line in text.splitlines() if not line.lstrip().startswith("#")]
+    tree = ast.parse(text)
+    docs = {
+        id(node.body[0].value)
+        for node in ast.walk(tree)
+        if isinstance(node, (ast.Module, ast.FunctionDef, ast.ClassDef))
+        and node.body
+        and isinstance(node.body[0], ast.Expr)
+        and isinstance(node.body[0].value, ast.Constant)
+    }
+    return [
+        node.value
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Constant)
+        and isinstance(node.value, str)
+        and id(node) not in docs
+    ]
+
+
+class StackPortTests(unittest.TestCase):
+    """The proofs, demo/proof/validate.py and make dashboards follow the
+    port settings of .env: one helper reads them."""
+
+    def test_the_defaults_of_the_helper_are_those_of_env_example(self):
+        example = (ROOT / ".env.example").read_text()
+        listed = dict(re.findall(r"^# (\w+_PORT)=(\d+)$", example, re.M))
+        ports = load_ports()
+        self.assertEqual({k: int(v) for k, v in listed.items()}, ports.DEFAULTS)
+
+    def test_the_environment_comes_first_then_env_then_the_default(self):
+        ports = load_ports()
+        with tempfile.TemporaryDirectory() as folder:
+            env_file = Path(folder) / ".env"
+            self.assertEqual(ports.port("LABS_PORT", {}, env_file), 8088)
+            env_file.write_text("LABS_PORT=9088\nSIGNOZ_PORT=\n")
+            self.assertEqual(ports.port("LABS_PORT", {}, env_file), 9088)
+            self.assertEqual(ports.port("SIGNOZ_PORT", {}, env_file), 3301)
+            given = {"LABS_PORT": "7088"}
+            self.assertEqual(ports.port("LABS_PORT", given, env_file), 7088)
+            with self.assertRaises(ValueError):
+                ports.port("LABS_PORT", {"LABS_PORT": "80; true"}, env_file)
+
+    def test_no_proof_names_a_port_of_the_stack(self):
+        ports = load_ports()
+        numbers = "|".join(str(number) for number in ports.DEFAULTS.values())
+        named = re.compile(rf"(?:localhost|127\.0\.0\.1):(?:{numbers})\b")
+        files = [
+            path
+            for path in sorted((ROOT / "scripts/proof").rglob("*"))
+            if path.suffix in (".py", ".sh") and path.name != "ports.py"
+        ]
+        files.append(ROOT / "demo/proof/validate.py")
+        for path in files:
+            found = [text for text in strings_of(path) if named.search(text)]
+            with self.subTest(file=path.relative_to(ROOT).as_posix()):
+                self.assertEqual(found, [])
+
+    def test_the_how_to_pages_say_that_env_moves_the_ports(self):
+        page = (ROOT / "docs/get-started/index.md").read_text()
+        self.assertIn("A setting\nin `.env`, such as `LABS_PORT`, moves a port", page)
+
+    def test_make_dashboards_asks_the_helper_for_the_port_of_signoz(self):
+        recipe = make_recipe("dashboards")
+        self.assertNotRegex(recipe, r"localhost:3301|127\.0\.0\.1:3301")
+        self.assertIn("scripts/proof/ports.py SIGNOZ_PORT", recipe)
+
+
+def section(path, heading):
+    """The text of one `##` section of a markdown file."""
+    text = path.read_text().split(f"\n## {heading}\n", 1)[1]
+    return text.split("\n## ", 1)[0]
+
+
+class ReleaseOrderTests(unittest.TestCase):
+    """A release runs install.sh and the scans before its tag, so a tag is
+    not moved again after a finding."""
+
+    def test_the_release_order_puts_install_and_the_scans_before_the_tag(self):
+        steps = section(ROOT / "CONTRIBUTING.md", "Release order")
+        parts = re.split(r"(?m)^(\d+)\. ", steps)[1:]
+        numbered = list(zip(parts[::2], parts[1::2]))
+        self.assertEqual(
+            [int(n) for n, _ in numbered], list(range(1, len(numbered) + 1))
+        )
+        texts = [text for _, text in numbered]
+
+        def first(word):
+            return next(i for i, text in enumerate(texts) if word in text)
+
+        tag = first("git tag")
+        self.assertLess(first("install.sh"), tag)
+        self.assertLess(first("trivy image"), tag)
+        self.assertLess(first("whole history"), tag)
+
+    def test_the_scan_before_the_tag_uses_the_settings_of_the_release(self):
+        steps = section(ROOT / "CONTRIBUTING.md", "Release order")
+        release = (ROOT / ".github/workflows/release.yml").read_text()
+        settings = "--severity HIGH,CRITICAL --ignore-unfixed --exit-code 1"
+        self.assertIn(settings, release)
+        self.assertIn(settings, steps)
+        version = re.search(r'TRIVY_VERSION: "([\d.]+)"', release)[1]
+        self.assertIn(f"trivy {version}", steps)
+
+
+class ProofTagTests(unittest.TestCase):
+    """The pull proof of the images takes the newest release of
+    CHANGELOG.md by default, so its default can not go stale."""
+
+    PROOF = ROOT / "scripts/proof/images/proof.sh"
+
+    def test_the_default_tag_is_the_newest_release_of_the_changelog(self):
+        text = self.PROOF.read_text()
+        self.assertRegex(text, r'(?m)^tag="\$\{PROOF_TAG:-v\$\(newest_release\)\}"$')
+        function = re.search(r"(?ms)^newest_release\(\) \{\n.*?^\}\n", text)[0]
+        found = subprocess.run(
+            ["bash", "-c", f'repo="$1"\n{function}newest_release', "-", str(ROOT)],
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=30,
+        ).stdout.strip()
+        changelog = (ROOT / "CHANGELOG.md").read_text()
+        newest = re.search(
+            r"^## \[(\d+\.\d+\.\d+)\] - \d{4}-\d{2}-\d{2}$", changelog, re.M
+        )
+        self.assertEqual(found, newest[1])
+
+    def test_no_line_of_the_proof_names_a_release_as_the_default(self):
+        self.assertNotRegex(self.PROOF.read_text(), r"default v\d")
+
+
+if __name__ == "__main__":
+    unittest.main()

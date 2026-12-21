@@ -29,8 +29,10 @@ flowchart LR
 | `k6-stop` | action | Stops the k6 that `k6-start` of the same run started | none |
 | `k6-metrics` | probe | JSON with `avg`, `min`, `max` and `count` of each k6 metric | `k6_results` (the file `k6-start` wrote) |
 
-With `otel_endpoint` set, k6 also sends its metrics over OTLP, so they sit
-next to the traces of the run. The endpoint follows the host rules of an
+With `otel_endpoint` set, k6 also sends its metrics over OTLP gRPC, so they
+sit next to the traces of the run. Give the gRPC port of the collector, such
+as `http://collector:4317`. k6 gets the host and the port, with no TLS for
+`http`; a path is not used. The endpoint follows the host rules of an
 HTTP step: on the daemon and MCP its host is in `http_hosts` (`tumult tools
 allow-host`), and on the CLI it is no metadata or link-local address.
 Install k6 first:

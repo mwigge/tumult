@@ -54,7 +54,7 @@ COMPOSE="docker compose --env-file .env -p tumult-demo -f docker/docker-compose.
 # The memory limits of the stack in MiB, as the compose files set them:
 # every service that starts by default, SigNoz of them, and forecastd of
 # the profile forecast. A test keeps them equal to the compose files.
-LIMITS_MIB=11648
+LIMITS_MIB=11712
 SIGNOZ_MIB=4096
 FORECAST_MIB=2048
 # How long the start waits for tumultd to answer: tries, 2 seconds apart.
@@ -461,6 +461,14 @@ build_images() {
     $COMPOSE build
 }
 
+# The group of the Docker socket, as a container that mounts it sees it:
+# the group docker of a Linux host, root on Docker Desktop. tumult-mcp runs
+# as a user that is not root and joins this group to reach the socket.
+socket_group() {
+    docker run --rm --entrypoint stat -v /var/run/docker.sock:/var/run/docker.sock \
+        tumult-mcp:demo -c %g /var/run/docker.sock
+}
+
 if [ ! -f "$ENV_FILE" ]; then
     cp .env.example "$ENV_FILE"
 fi
@@ -502,6 +510,7 @@ if [ "$MODE" = "--reset" ] || [ "$MODE" = "--check" ]; then
 fi
 
 build_images
+set_value DOCKER_SOCKET_GID "$(socket_group)"
 echo "Starting the demo stack..."
 if [ "$SIGNOZ" = 0 ]; then
     $COMPOSE up -d --scale signoz=0
@@ -517,7 +526,7 @@ echo "Running one fault per domain once, so the dashboards and Krönika have dat
 COMPOSE_DEMO="$COMPOSE" bash scripts/demo-check.sh --mode populate
 if [ "$SIGNOZ" = 1 ]; then
     echo "Importing the SigNoz dashboards..."
-    bash docker/signoz/dashboards/import-dashboards.sh "http://localhost:$(host_port SIGNOZ_PORT 3301)" \
+    SIGNOZ_EMAIL="${SIGNOZ_EMAIL:-$(value SIGNOZ_EMAIL)}" SIGNOZ_PASSWORD="${SIGNOZ_PASSWORD:-$(value SIGNOZ_PASSWORD)}" bash docker/signoz/dashboards/import-dashboards.sh "http://localhost:$(host_port SIGNOZ_PORT 3301)" \
         || echo "  (dashboards not imported: see docker/signoz/README.md, then run 'make dashboards')"
 fi
 

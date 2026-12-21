@@ -1,0 +1,125 @@
+# The programs that the bundled tools start, the Debian package that holds
+# each, and the images that run the tools: which plugins each runs.
+# scripts/test-container-images.py checks this table against the manifests
+# of the bundled plugins, the native tools, the experiments of each stack
+# and the Dockerfiles, and docs/plugins/index.md shows it.
+
+# The packages that each base has already: debian:bookworm-slim, and the
+# Debian 13 slim base of python:3.13-slim.
+base = [
+    "coreutils",
+    "dash",
+    "findutils",
+    "grep",
+    "libc-bin",
+    "mawk",
+    "sed",
+    "util-linux",
+]
+
+# The programs that the native tools start. They have no manifest: the Rust
+# code names each one.
+native = ["df", "k6", "kill", "oha", "sh", "tumult-net-proxyd"]
+
+# Program = package. The package `tumult` is a binary that the build of the
+# image copies in.
+[packages]
+awk = "mawk"
+cat = "coreutils"
+cp = "coreutils"
+cut = "coreutils"
+date = "coreutils"
+dd = "coreutils"
+df = "coreutils"
+dig = "bind9-dnsutils"
+dirname = "coreutils"
+docker = "docker.io"
+du = "coreutils"
+find = "findutils"
+flock = "util-linux"
+getent = "libc-bin"
+grep = "grep"
+head = "coreutils"
+host = "bind9-host"
+ip = "iproute2"
+iptables = "iptables"
+kill = "procps"
+mkdir = "coreutils"
+mktemp = "coreutils"
+mv = "coreutils"
+mysql = "default-mysql-client"
+nslookup = "bind9-dnsutils"
+openssl = "openssl"
+pg_dump = "postgresql-client-16"
+pg_isready = "postgresql-client-16"
+pg_restore = "postgresql-client-16"
+pgrep = "procps"
+ping = "iputils-ping"
+ps = "procps"
+psql = "postgresql-client-16"
+redis-cli = "redis-tools"
+rm = "coreutils"
+rmdir = "coreutils"
+sed = "sed"
+setsid = "util-linux"
+sh = "dash"
+sha256sum = "coreutils"
+sleep = "coreutils"
+stress-ng = "stress-ng"
+sysctl = "procps"
+tail = "coreutils"
+tc = "iproute2"
+timeout = "coreutils"
+top = "procps"
+touch = "coreutils"
+tr = "coreutils"
+tumult-net-proxyd = "tumult"
+uname = "coreutils"
+wc = "coreutils"
+
+# Program = why the image does not hold it. A step that needs one of these
+# runs on a host that has it, or takes the other program its manifest names.
+[outside]
+faketime = "Optional. A clock step with a target container runs faketime in that container."
+iostat = "Optional. macOS only."
+k6 = "Not in Debian. Give the image a k6 binary, or run k6 steps on a host that has k6."
+kafka-broker-api-versions = "Not in Debian. The probe uses docker when the Kafka tools are not there."
+"kafka-broker-api-versions.sh" = "Not in Debian. The probe uses docker when the Kafka tools are not there."
+kafka-consumer-groups = "Not in Debian. Run the consumer lag probe on a host that has the Kafka tools."
+"kafka-consumer-groups.sh" = "Not in Debian. Run the consumer lag probe on a host that has the Kafka tools."
+kafka-topics = "Not in Debian. Some topic steps use docker when the Kafka tools are not there."
+"kafka-topics.sh" = "Not in Debian. Some topic steps use docker when the Kafka tools are not there."
+oha = "Not in Debian bookworm. Give the image an oha binary, or run oha steps on a host that has oha."
+podman = "The image has docker, the other program of each such step."
+pumba = "Not in Debian. The Pumba steps run Pumba in a container with docker."
+python3 = "Optional. Without it the k6 summary step counts the lines of the output."
+vm_stat = "Optional. macOS only."
+
+# The images that run the tools. `plugins` names the plugins the stack of
+# an image runs, or "all". `experiments` names the folders of the
+# experiments of that stack. Each image also runs the native tools. A row
+# under `outside` of an image names a program that only this image does not
+# hold, and why.
+
+# The CLI image, and the image of tumult-mcp built on it: a user may run
+# any tool there.
+[images.tumult]
+dockerfile = "docker/Dockerfile.tumult"
+plugins = "all"
+
+# The image of the Krönika daemon. Its seed runs the experiments of
+# demo/kronika.
+[images.tumultd]
+dockerfile = "docker/Dockerfile.tumultd"
+plugins = ["tumult-rehearsal"]
+experiments = ["demo/kronika"]
+
+# The labs image. Its lessons run the Postgres plugin and native tools.
+[images.labs]
+dockerfile = "labs/engine/Dockerfile"
+plugins = ["tumult-db-postgres"]
+experiments = ["chaos-lab", "perf-lab", "dr-lab", "resilience-lab"]
+
+[images.labs.outside]
+docker = "The labs hold no Docker socket. No lesson stops, starts or restarts a database container."
+kill = "No lesson runs k6 or a proxy step of tumult-net, the native tools that stop a process with it."

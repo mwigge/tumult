@@ -202,7 +202,7 @@ check() {
 # password with.
 browser() {
     local stage=$1
-    echo "a learner in the browser: http://127.0.0.1:8088/ and the performance lab ($stage)" | tee -a "$checklog"
+    echo "a learner in the browser: http://127.0.0.1:$(python3 "$repo/scripts/proof/ports.py" LABS_PORT)/ and the performance lab ($stage)" | tee -a "$checklog"
     if LAB_ENV_FILE="$clone/.env" "$browser_python" -B "$here/browser.py" "$work/browser-run$run" "$stage" \
         >"$work/browser-$stage-run$run.log" 2>&1; then
         echo "ok   the $stage part of the performance lab in the browser" | tee -a "$checklog"

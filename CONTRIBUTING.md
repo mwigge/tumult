@@ -233,6 +233,28 @@ python3 scripts/test-check-test-hygiene.py   # the guard's own tests
   Verification. The workflow `Pull request body` checks it with
   `scripts/check-pr-body.py`. Pull requests by Dependabot are skipped.
 
+## Release order
+
+A tag starts the release workflow, which publishes at once. So every check
+that can stop a release runs before the tag, and a tag is never moved.
+
+1. Merge to `main`, and wait for every required check of that commit.
+2. Run `install.sh` once from that commit on a clean clone, with the
+   newest stable Rust. It must end with no error and no warning.
+3. Build the images of that commit (`docker/Dockerfile.tumult`,
+   `docker/Dockerfile.tumult-mcp` and `docker/Dockerfile.tumultd`) and scan
+   each with trivy 0.76.2, as the release does:
+
+   ```bash
+   trivy image --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 <image>
+   ```
+
+4. Run the Security workflow by hand (`workflow_dispatch`). Its secret scan
+   reads the whole history, and its image scan reads the published images.
+5. Write the security pass of the release in `docs/security-assessment.md`.
+6. Only then tag the commit: `git tag v<version>` and push the tag. The
+   release workflow scans each image again before it tags the image.
+
 ## What the checks do not prove
 
 - A passing unit suite is not a coverage measurement, and not proof that a

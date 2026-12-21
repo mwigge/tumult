@@ -92,7 +92,9 @@ fn k6_starts_with_the_small_environment_and_the_names_the_operator_lists() {
             "HTTPS_PROXY",
             "K6_AUTO_EXTENSION_RESOLUTION",
             "K6_BINARY_PROVISIONING",
-            "K6_OTEL_EXPORTER_OTLP_ENDPOINT",
+            "K6_OTEL_EXPORTER_PROTOCOL",
+            "K6_OTEL_GRPC_EXPORTER_ENDPOINT",
+            "K6_OTEL_GRPC_EXPORTER_INSECURE",
         ])]
     );
 }

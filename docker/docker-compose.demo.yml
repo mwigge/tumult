@@ -149,7 +149,8 @@ services:
 
   # ── demo-sshd — ssh fault target (reuse the e2e sshd image) ───────
   # Copies its build-time private key onto a shared volume so tumult-mcp
-  # can authenticate for the demo-ssh experiment, then execs sshd.
+  # can authenticate for the demo-ssh experiment, then execs sshd. The key
+  # goes to user 10001, the user of tumult-mcp.
   demo-sshd:
     build:
       context: .
@@ -158,7 +159,7 @@ services:
     command:
       - sh
       - -c
-      - "cp /test_key /demo/ssh-key/id_ed25519 && chmod 600 /demo/ssh-key/id_ed25519 && exec /usr/sbin/sshd -D -e"
+      - "cp /test_key /demo/ssh-key/id_ed25519 && chown 10001:10001 /demo/ssh-key/id_ed25519 && chmod 600 /demo/ssh-key/id_ed25519 && exec /usr/sbin/sshd -D -e"
     ports:
       - "127.0.0.1:${DEMO_SSH_PORT:-2222}:22"
     volumes:
@@ -255,6 +256,13 @@ services:
   # the demo experiments, the examples and the Krönika demo (read-only: the
   # demo check runs the failover example and the demo GameDay from them),
   # and a writable journals volume.
+  #
+  # It runs as user 10001 of the image, with a read-only root. It writes
+  # its home (the lake and known_hosts), the journals and /tmp, where each
+  # run keeps its private folder. The socket gives it the Docker of the
+  # host, which is root there: the tool policy, not the user, keeps the
+  # steps in bounds. DOCKER_SOCKET_GID is the group of the socket, which
+  # make demo writes to .env.
   tumult-mcp:
     image: tumult-mcp:demo
     build:
@@ -281,6 +289,11 @@ services:
       - demo-journals:/journals
       - demo-journals:/demo/journals
       - demo-ssh-key:/demo/ssh-key:ro
+      - demo-mcp-home:/home/tumult
+    read_only: true
+    tmpfs:
+      - /tmp:size=256m
+    group_add: ["${DOCKER_SOCKET_GID:-0}"]
     environment:
       TUMULT_MCP_TOKEN: ${TUMULT_MCP_TOKEN:?required - run make demo, which writes .env}
       # The tools read and write files in this folder only.
@@ -330,12 +343,38 @@ services:
     depends_on:
       tumult-collector:
         condition: service_started
+      tumult-mcp-volumes:
+        condition: service_completed_successfully
     deploy:
       resources:
         limits:
           cpus: "4"
           memory: 1G
     restart: unless-stopped
+
+  # Gives the volumes of tumult-mcp to its user, once at each start. A
+  # stack from before 3.1.2 ran tumult-mcp as root, so its volumes hold
+  # files that root owns. It may change owners and nothing else.
+  tumult-mcp-volumes:
+    image: tumult-mcp:demo
+    user: "0:0"
+    entrypoint: []
+    command: ["chown", "-R", "10001:10001", "/journals", "/home/tumult"]
+    volumes:
+      - demo-journals:/journals
+      - demo-mcp-home:/home/tumult
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [CHOWN]
+    security_opt: ["no-new-privileges:true"]
+    deploy:
+      resources:
+        limits:
+          pids: 16
+          cpus: "0.25"
+          memory: 64M
+    restart: "no"
 
   # ── Traffic generator — baseline load on demo-app ────────────────
   demo-traffic:
@@ -360,6 +399,7 @@ volumes:
   signoz-data:
   demo-journals:
   demo-ssh-key:
+  demo-mcp-home:
 
 # The one network of the stack: the default network of the project. A
 # service that names no network joins it, the services of Krönika too.

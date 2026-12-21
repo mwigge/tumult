@@ -361,6 +361,76 @@ form for each action:
 | [tumult-stress](tumult-stress.md) | CPU, memory and disk load with `stress-ng` |
 | [tumult-timewarp](tumult-timewarp.md) | Clock skew, certificate and token expiry, load on the random number generator |
 
+## Programs in the tumult image
+
+Each tool names, in its manifest, the programs it starts. The `tumult`
+image, and the `tumult-mcp` image built on it, hold a Debian package for
+each of them. The table is kept in `docker/image-programs.toml`, and a
+test checks the image against it. The package `tumult` is a binary of
+Tumult itself.
+
+| Package | Programs |
+|---|---|
+| `bind9-dnsutils` | `dig`, `nslookup` |
+| `bind9-host` | `host` |
+| `coreutils` | `cat`, `cp`, `cut`, `date`, `dd`, `df`, `dirname`, `du`, `head`, `mkdir`, `mktemp`, `mv`, `rm`, `rmdir`, `sha256sum`, `sleep`, `tail`, `timeout`, `touch`, `tr`, `uname`, `wc` |
+| `dash` | `sh` |
+| `default-mysql-client` | `mysql` |
+| `docker.io` | `docker` |
+| `findutils` | `find` |
+| `grep` | `grep` |
+| `iproute2` | `ip`, `tc` |
+| `iptables` | `iptables` |
+| `iputils-ping` | `ping` |
+| `libc-bin` | `getent` |
+| `mawk` | `awk` |
+| `openssl` | `openssl` |
+| `postgresql-client-16` | `pg_dump`, `pg_isready`, `pg_restore`, `psql` |
+| `procps` | `kill`, `pgrep`, `ps`, `sysctl`, `top` |
+| `redis-tools` | `redis-cli` |
+| `sed` | `sed` |
+| `stress-ng` | `stress-ng` |
+| `tumult` | `tumult-net-proxyd` |
+| `util-linux` | `flock`, `setsid` |
+
+The image does not hold these programs:
+
+| Program | Why |
+|---|---|
+| `faketime` | Optional. A clock step with a target container runs faketime in that container. |
+| `iostat` | Optional. macOS only. |
+| `k6` | Not in Debian. Give the image a k6 binary, or run k6 steps on a host that has k6. |
+| `kafka-broker-api-versions` | Not in Debian. The probe uses docker when the Kafka tools are not there. |
+| `kafka-broker-api-versions.sh` | Not in Debian. The probe uses docker when the Kafka tools are not there. |
+| `kafka-consumer-groups` | Not in Debian. Run the consumer lag probe on a host that has the Kafka tools. |
+| `kafka-consumer-groups.sh` | Not in Debian. Run the consumer lag probe on a host that has the Kafka tools. |
+| `kafka-topics` | Not in Debian. Some topic steps use docker when the Kafka tools are not there. |
+| `kafka-topics.sh` | Not in Debian. Some topic steps use docker when the Kafka tools are not there. |
+| `oha` | Not in Debian bookworm. Give the image an oha binary, or run oha steps on a host that has oha. |
+| `podman` | The image has docker, the other program of each such step. |
+| `pumba` | Not in Debian. The Pumba steps run Pumba in a container with docker. |
+| `python3` | Optional. Without it the k6 summary step counts the lines of the output. |
+| `vm_stat` | Optional. macOS only. |
+
+The image has no compiler and no package lists. It runs as a user that
+is not root, so a step can not install a program there.
+
+### Which image runs which tools
+
+Each image that holds Tumult runs the native tools. The table says which
+plugins the stack of each image runs. The image holds the programs of
+those plugins, but for the rows of the tables above, and the rows below.
+
+| Image | Plugins it runs | Programs it does not hold |
+|---|---|---|
+| `tumult`, `tumult-mcp` | All | The table above |
+| `tumultd` (Krönika) | `tumult-rehearsal` | `k6`, `oha` |
+| Labs | `tumult-db-postgres` | `docker`, `k6`, `kill` |
+
+The labs hold no Docker socket, and no lesson stops, starts or restarts a
+database container. No lesson runs k6 or a proxy step of `tumult-net`,
+which stop a process with `kill`.
+
 ## Next
 
 - Write your own: [Write a plugin](authoring-guide.md)

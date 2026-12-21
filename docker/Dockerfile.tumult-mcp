@@ -23,8 +23,11 @@ WORKDIR /workspace
 # The tool policy of the demo stack: docker/docker-compose.demo.yml names it
 # with TUMULT_TOOL_POLICY. COPY leaves it owned by root, as Tumult wants of a
 # policy file; a bind mount would be owned by the user of the host and be
-# refused. No other stack names it, so it changes nothing there.
-COPY docker/policies/demo.toon /etc/tumult/policies/demo.toon
+# refused. The mode is set, since the mode in the checkout follows its umask
+# and Tumult refuses a policy file that the group may write. No other stack
+# names it, so it changes nothing there. The server runs as the user of the
+# base image, who may read the file and not change it.
+COPY --chmod=0644 docker/policies/demo.toon /etc/tumult/policies/demo.toon
 
 # tini comes from the base image and stays PID 1, as in the CLI image.
 ENTRYPOINT ["/usr/bin/tini", "--", "tumult-mcp"]

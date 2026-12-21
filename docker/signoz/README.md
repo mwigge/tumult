@@ -71,6 +71,12 @@ endpoint of newer SigNoz builds when that one is not there. Set
 `SIGNOZ_ORG_ID` too if SigNoz asks for it at sign-in. `make up` and `make demo` run the same
 script and say so when the import fails.
 
+A new SigNoz has no account, so it refuses each dashboard. The script then
+stops at the first one and says in one line what to do. `make demo` reads
+`SIGNOZ_EMAIL` and `SIGNOZ_PASSWORD` from `.env` too, so once they are
+there each start imports the dashboards. The script never prints the
+password.
+
 Dashboards are plain SigNoz dashboard JSON — no credentials or instance
 ids — and can also be imported via the UI (Dashboards → New Dashboard →
 Import JSON).

@@ -36,7 +36,11 @@ import urllib.request
 from pathlib import Path
 
 PROJECT = "tumult-demo"
-SHELL = "http://127.0.0.1:8088"
+# The host ports of the stack follow .env: scripts/proof/ports.py reads them.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import ports  # noqa: E402
+
+SHELL = ports.url("LABS_PORT", "")
 LAB = SHELL + "/perf"
 DEMO_LEI = "529900T8BM49AURSDO55"
 LAB_LEI = "TMLT00LEARNLAB000165"

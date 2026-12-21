@@ -66,7 +66,11 @@ from labkit.journal_reader import read_toon  # noqa: E402
 from reslab.words import duration_words  # noqa: E402
 
 PROJECT = "tumult-demo"
-SHELL = "http://127.0.0.1:8088"
+# The host ports of the stack follow .env: scripts/proof/ports.py reads them.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import ports  # noqa: E402
+
+SHELL = ports.url("LABS_PORT", "")
 DEMO_LEI = "529900T8BM49AURSDO55"
 LAB_LEI = "TMLT00LEARNLAB000165"
 FILES = ("demo", "kronika", "labs")

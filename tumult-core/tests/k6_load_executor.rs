@@ -376,6 +376,85 @@ fn k6_is_asked_for_the_percentiles_the_result_carries() {
     }
 }
 
+/// A fake k6 that writes its arguments to `<itself>.args` and the `K6_OTEL_`
+/// variables of its environment to `<itself>.otel`, one per line.
+const FAKE_K6_KEEPS_ITS_OTEL_SETTINGS: &str = r#"#!/bin/sh
+printf '%s\n' "$@" > "$0.args"
+env | grep '^K6_OTEL_' | sort > "$0.otel"
+exit 0
+"#;
+
+/// The arguments and the `K6_OTEL_` variables one start of the fake k6
+/// got, with the endpoint of the process set to `endpoint`.
+fn otel_settings_of_a_start(endpoint: Option<&str>) -> (Vec<String>, Vec<String>) {
+    let mut env = EnvGuard::lock();
+    let dir = tempfile::tempdir().expect("tempdir");
+    install_fake_k6(&mut env, &dir, FAKE_K6_KEEPS_ITS_OTEL_SETTINGS);
+    match endpoint {
+        Some(endpoint) => env.set("OTEL_EXPORTER_OTLP_ENDPOINT", endpoint),
+        None => env.remove("OTEL_EXPORTER_OTLP_ENDPOINT"),
+    };
+
+    let executor = K6LoadExecutor::default();
+    let handle = executor.start(&config()).expect("fake k6 starts");
+    executor.stop(handle).expect("fake k6 stops");
+
+    let read = |name: &str| -> Vec<String> {
+        std::fs::read_to_string(dir.path().join(name))
+            .expect("the fake k6 wrote it")
+            .lines()
+            .map(str::to_string)
+            .collect()
+    };
+    (read("fake-k6.args"), read("fake-k6.otel"))
+}
+
+/// k6 sends its metrics only with the output `opentelemetry`, and reads
+/// the address of a gRPC collector from `K6_OTEL_GRPC_EXPORTER_ENDPOINT`
+/// as a host and a port. Tumult sends its own telemetry over gRPC to the
+/// same endpoint.
+#[test]
+fn k6_sends_its_metrics_to_the_otlp_endpoint_of_the_process_over_grpc() {
+    let (arguments, otel) =
+        otel_settings_of_a_start(Some("http://user:pw@collector.invalid:4317/ignored"));
+
+    let outputs: Vec<&str> = arguments
+        .windows(2)
+        .filter(|pair| pair[0] == "--out")
+        .map(|pair| pair[1].as_str())
+        .collect();
+    assert_eq!(outputs, ["opentelemetry"]);
+    assert_eq!(
+        otel,
+        [
+            "K6_OTEL_EXPORTER_PROTOCOL=grpc",
+            "K6_OTEL_GRPC_EXPORTER_ENDPOINT=collector.invalid:4317",
+            "K6_OTEL_GRPC_EXPORTER_INSECURE=true",
+        ]
+    );
+}
+
+#[test]
+fn k6_checks_the_certificate_of_an_https_collector() {
+    let (_, otel) = otel_settings_of_a_start(Some("https://collector.invalid"));
+
+    assert_eq!(
+        otel,
+        [
+            "K6_OTEL_EXPORTER_PROTOCOL=grpc",
+            "K6_OTEL_GRPC_EXPORTER_ENDPOINT=collector.invalid:443",
+        ]
+    );
+}
+
+#[test]
+fn k6_sends_no_metrics_when_the_process_has_no_otlp_endpoint() {
+    let (arguments, otel) = otel_settings_of_a_start(None);
+
+    assert!(!arguments.iter().any(|argument| argument == "--out"));
+    assert!(otel.is_empty(), "{otel:?}");
+}
+
 #[test]
 fn stop_falls_back_to_text_parsing_without_a_summary_export() {
     let mut env = EnvGuard::lock();

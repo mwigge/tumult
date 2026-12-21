@@ -286,6 +286,35 @@ Kubernetes. When you upgrade:
 5. Set `TUMULT_MCP_ALLOWED_HOSTS` to the [host names](mcp-guide.md#host-names)
    your clients use. A request to any other name but localhost is refused.
 
+### The images
+
+Each image runs as a fixed user that is not root. The compose files of the
+repository give each service a read-only root and name the paths it may
+write. The files of the image belong to root, so a step can not change
+them, and no step can install a program.
+
+| Image | User | Writable in compose | Docker socket |
+|---|---|---|---|
+| `tumult` (the CLI) | `tumult`, 10001 | Its home (`/home/tumult`, the lake), `/workspace`, `/tmp` | Not mounted |
+| `tumult-mcp` | `tumult`, 10001, of the `tumult` image | Its home, the journals or `/workspace`, `/tmp` | Mounted in the demo and in `docker/docker-compose.tumult.yml` |
+| `tumultd` | `kronika`, 10001 | `/data` (the lake), `/tmp` | Not mounted |
+
+- `/tmp` is a tmpfs that may run programs: each run keeps the private copy
+  of its plugins there.
+- The policy files in an image, such as `/etc/tumult/policies/demo.toon`,
+  belong to root with mode 0644. The service reads them and can not change
+  them, as the tool policy asks.
+- A service that holds the Docker socket joins the group of the socket
+  (`DOCKER_SOCKET_GID`; `make demo` sets it). Access to the socket is root
+  on the host: there the tool policy, not the user of the image, keeps the
+  steps in bounds. Mount the socket only where a tool needs Docker.
+- A one-shot job, `tumult-mcp-volumes`, gives the volumes of `tumult-mcp` to
+  its user at each start. A stack from before 3.1.2 wrote them as root.
+- An image has a named policy file or the system file, never both: Tumult
+  does not start with both. Only the labs image has the system file.
+- [Which image runs which tools](../plugins/index.md#which-image-runs-which-tools)
+  lists the programs and plugins of each image.
+
 ## Run one writer
 
 One process writes the lake. The daemon holds its writer lock, so a CLI or
