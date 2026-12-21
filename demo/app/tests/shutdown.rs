@@ -50,6 +50,7 @@ fn sigterm_stops_the_app_with_success() {
             let _ = app.kill();
             panic!("the app did not stop within 5 seconds of SIGTERM");
         }
+        // sleep: a child process gives no event to wait on with a deadline.
         std::thread::sleep(Duration::from_millis(50));
     };
     assert!(status.success(), "{status}");
