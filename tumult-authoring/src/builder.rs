@@ -349,7 +349,8 @@ pub fn rollback_action(plugin: &str, action: &str) -> Option<&'static str> {
         ("tumult-network", "add-latency" | "add-packet-loss" | "add-corruption") => {
             Some("reset-tc")
         }
-        ("tumult-network", "block-dns" | "redirect-dns") => Some("block-dns-rollback"),
+        ("tumult-network", "block-dns") => Some("block-dns-rollback"),
+        ("tumult-network", "redirect-dns") => Some("redirect-dns-rollback"),
         ("tumult-containers", "pause-container") => Some("unpause-container"),
         ("tumult-containers", "stop-container") => Some("start-container"),
         ("tumult-timewarp", "skew-clock" | "advance-clock-past-cert-expiry") => {
@@ -685,12 +686,15 @@ mod tests {
         ] {
             assert_eq!(rollback_action(plugin, action), Some("reset-tc"));
         }
-        for action in ["block-dns", "redirect-dns"] {
-            assert_eq!(
-                rollback_action("tumult-network", action),
-                Some("block-dns-rollback")
-            );
-        }
+        assert_eq!(
+            rollback_action("tumult-network", "block-dns"),
+            Some("block-dns-rollback")
+        );
+        assert_eq!(
+            rollback_action("tumult-network", "redirect-dns"),
+            Some("redirect-dns-rollback"),
+            "a redirect is undone by its own rollback, as the shipped example does"
+        );
         assert_eq!(
             rollback_action("tumult-containers", "pause-container"),
             Some("unpause-container")
