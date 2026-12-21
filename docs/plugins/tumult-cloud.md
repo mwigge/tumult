@@ -40,18 +40,22 @@ gives a new experiment, so stop it by `experiment_template_id`.
 ## The forms of the ids
 
 Each id goes into the path, the query or the body of a call only in the
-form its provider gives it. Any other value is refused before the run and
-again before the call, so a step reaches only the call of its function.
+form its provider gives it, less the characters that change a URL (`/ \ ?
+# % ; @ &`, white space, control characters, a part of only dots). Any
+other value is refused before the run and again before the call, so a
+step reaches only the call of its function. The region is checked before
+the call, also when it comes from `AWS_REGION`.
 
 | Argument | Form |
 |---|---|
-| `region` (and `AWS_REGION`) | An AWS region, such as `eu-north-1` |
+| `region` (and `AWS_REGION`, checked before the call) | An AWS region, such as `eu-north-1` |
 | `experiment_template_id`, `experiment_id` (AWS) | 1 to 64 letters, digits, `-` and `_` |
 | `instance_id` | `i-` and 8 or 17 hexadecimal digits |
 | `subscription` | A UUID |
-| `resource_group`, `experiment_id` (Azure) | 1 to 90 letters, digits, `-`, `_`, `.`, `(` and `)`, not ending in `.` |
-| `project` | 6 to 30 lower case letters, digits and `-`, from a letter |
-| `zone` | A zone such as `us-central1-a` |
+| `resource_group` | 1 to 90 letters or digits of any script, `-`, `_`, `.`, `(` and `)`, not ending in `.` |
+| `experiment_id` (Azure) | 1 to 260 characters, none of `< > % & : ? # / \ ; @`, white space or a control character, not only dots |
+| `project` | 6 to 30 lower case letters, digits and `-`, from a letter; a domain-scoped project as `example.com:my-project` |
+| `zone` | 1 to 63 lower case letters, digits and `-`, from a letter, such as `us-central1-a` |
 | `instance` | 1 to 63 lower case letters, digits and `-`, from a letter |
 
 ## Probes

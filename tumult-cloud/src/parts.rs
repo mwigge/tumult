@@ -3,7 +3,9 @@
 //!
 //! A value of a step goes into the URL, the query or the body of a call
 //! only after it is checked against the form its provider gives that id.
-//! No form takes `/`, `?`, `#`, `%`, `&` or a part of only dots, so a value
+//! Each form is as wide as its provider allows, less every character that
+//! has a meaning in a URL: no form takes `/`, `\`, `?`, `#`, `%`, `;`, `@`,
+//! `&`, white space, a control character or a part of only dots, so a value
 //! can not change which call is sent: one entry of `cloud` stands for the
 //! calls of its own function only.
 
@@ -25,13 +27,26 @@ pub enum IdKind {
     Ec2Instance,
     /// An Azure subscription id: a UUID.
     AzureSubscription,
-    /// An Azure resource group or Chaos Studio experiment name: 1 to 90
-    /// letters, digits, `-`, `_`, `.`, `(` and `)`, not ending in `.`.
-    AzureName,
-    /// A GCP project id: 6 to 30 lower case letters, digits and `-`,
-    /// starting with a letter and not ending in `-`.
+    /// An Azure resource group name. Azure: 1 to 90 characters, each a
+    /// letter or a digit (`Char.IsLetterOrDigit`, so in any script), `_`,
+    /// `-`, `.`, `(` or `)`, not ending in `.` (Azure resource name rules,
+    /// `Microsoft.Resources/resourcegroups`).
+    AzureResourceGroup,
+    /// An Azure Chaos Studio experiment name. Azure: at least 1 character,
+    /// none of `< > % & : ? # / \` (the `name` pattern of
+    /// `Microsoft.Chaos/experiments`). Tumult also refuses `;`, `@`, white
+    /// space, control characters and a name of only dots, and keeps it to
+    /// 260 characters.
+    AzureExperiment,
+    /// A GCP project id. Google: 6 to 30 lower case letters, digits and
+    /// `-`, from a letter, not ending in `-` (Resource Manager, creating
+    /// projects). A domain-scoped project of an older account is that id
+    /// after its domain and one `:`, such as `example.com:my-project`; the
+    /// `:` is only there.
     GcpProject,
-    /// A GCP zone, such as `us-central1-a`.
+    /// A GCP zone. Google gives a zone, as every Compute Engine resource, a
+    /// name of 1 to 63 characters matching `[a-z]([-a-z0-9]*[a-z0-9])?`
+    /// (Compute Engine, naming resources), such as `us-central1-a`.
     GcpZone,
     /// A GCP instance name: 1 to 63 lower case letters, digits and `-`,
     /// starting with a letter and not ending in `-`.
@@ -52,16 +67,21 @@ impl IdKind {
                         .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
             }),
             Self::AzureSubscription => uuid(value),
-            Self::AzureName => {
-                (1..=90).contains(&value.len())
+            Self::AzureResourceGroup => {
+                (1..=90).contains(&value.chars().count())
                     && !value.ends_with('.')
-                    && value.bytes().all(|b| {
-                        b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'(' | b')')
+                    && value.chars().all(|c| {
+                        c.is_alphanumeric() && !c.is_control()
+                            || matches!(c, '-' | '_' | '.' | '(' | ')')
                     })
             }
-            Self::GcpProject => (6..=30).contains(&value.len()) && gcp_name(value),
-            Self::GcpZone => gcp_zone(value),
-            Self::GcpInstance => (1..=63).contains(&value.len()) && gcp_name(value),
+            Self::AzureExperiment => azure_experiment(value),
+            Self::GcpProject => match value.split_once(':') {
+                Some((domain, id)) => domain_name(domain) && gcp_project_id(id),
+                None => gcp_project_id(value),
+            },
+            // Both are Compute Engine names.
+            Self::GcpZone | Self::GcpInstance => (1..=63).contains(&value.len()) && gcp_name(value),
         }
     }
 
@@ -74,13 +94,22 @@ impl IdKind {
             Self::FisExperiment => "an FIS experiment id: 1 to 64 letters, digits, - and _",
             Self::Ec2Instance => "an EC2 instance id: i- and 8 or 17 hexadecimal digits",
             Self::AzureSubscription => "an Azure subscription id, a UUID",
-            Self::AzureName => {
-                "an Azure name: 1 to 90 letters, digits, -, _, ., ( and ), not ending in ."
+            Self::AzureResourceGroup => {
+                "an Azure resource group: 1 to 90 letters, digits, -, _, ., ( and ), not \
+                 ending in ."
+            }
+            Self::AzureExperiment => {
+                "an Azure Chaos Studio experiment name: 1 to 260 characters, none of < > % & : \
+                 ? # / \\ ; @, white space or a control character, not only dots"
             }
             Self::GcpProject => {
-                "a GCP project id: 6 to 30 lower case letters, digits and -, from a letter"
+                "a GCP project id: 6 to 30 lower case letters, digits and -, from a letter, \
+                 after a domain and : for a domain-scoped project"
             }
-            Self::GcpZone => "a GCP zone, such as us-central1-a",
+            Self::GcpZone => {
+                "a GCP zone: 1 to 63 lower case letters, digits and -, from a letter, such as \
+                 us-central1-a"
+            }
             Self::GcpInstance => {
                 "a GCP instance name: 1 to 63 lower case letters, digits and -, from a letter"
             }
@@ -131,20 +160,40 @@ fn gcp_name(value: &str) -> bool {
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
 }
 
-/// `<area>-<place><digits>-<letter>`, such as `europe-west4-b`.
-fn gcp_zone(value: &str) -> bool {
-    let parts: Vec<&str> = value.split('-').collect();
-    let [area, place, letter] = parts.as_slice() else {
-        return false;
-    };
-    let digits = place.trim_start_matches(|c: char| c.is_ascii_lowercase());
-    !area.is_empty()
-        && area.bytes().all(|b| b.is_ascii_lowercase())
-        && digits.len() < place.len()
-        && !digits.is_empty()
-        && digits.bytes().all(|b| b.is_ascii_digit())
-        && letter.len() == 1
-        && letter.bytes().all(|b| b.is_ascii_lowercase())
+/// A project id: 6 to 30 characters of [`gcp_name`].
+fn gcp_project_id(value: &str) -> bool {
+    (6..=30).contains(&value.len()) && gcp_name(value)
+}
+
+/// A domain name of two labels or more, in lower case: each label 1 to 63
+/// letters, digits and `-`, not starting or ending in `-`.
+fn domain_name(value: &str) -> bool {
+    let labels: Vec<&str> = value.split('.').collect();
+    value.len() <= 253
+        && labels.len() >= 2
+        && labels.iter().all(|label| {
+            (1..=63).contains(&label.len())
+                && !label.starts_with('-')
+                && !label.ends_with('-')
+                && label
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        })
+}
+
+/// The name of a Chaos Studio experiment, as [`IdKind::AzureExperiment`]
+/// says.
+fn azure_experiment(value: &str) -> bool {
+    (1..=260).contains(&value.chars().count())
+        && !value.chars().all(|c| c == '.')
+        && value.chars().all(|c| {
+            !c.is_whitespace()
+                && !c.is_control()
+                && !matches!(
+                    c,
+                    '<' | '>' | '%' | '&' | ':' | '?' | '#' | '/' | '\\' | ';' | '@'
+                )
+        })
 }
 
 /// The arguments of each function of `tumult-cloud` that become a part of
@@ -203,8 +252,8 @@ const ARGUMENTS: &[(&str, &[(&str, IdKind)])] = &[
 /// The arguments of the Azure Chaos Studio functions.
 const AZURE: &[(&str, IdKind)] = &[
     ("subscription", IdKind::AzureSubscription),
-    ("resource_group", IdKind::AzureName),
-    ("experiment_id", IdKind::AzureName),
+    ("resource_group", IdKind::AzureResourceGroup),
+    ("experiment_id", IdKind::AzureExperiment),
 ];
 
 /// One declared argument.
@@ -378,9 +427,32 @@ mod tests {
                 IdKind::AzureSubscription,
                 &["00000000-0000-0000-0000-000000000000"],
             ),
-            (IdKind::AzureName, &["rg-chaos", "exp_vm.shutdown(1)"]),
-            (IdKind::GcpProject, &["tumult-lab", "proj-123456"]),
-            (IdKind::GcpZone, &["us-central1-a", "europe-west4-b"]),
+            (
+                IdKind::AzureResourceGroup,
+                &["rg-chaos", "exp_vm.shutdown(1)", "rg-göteborg", "Résumé_1"],
+            ),
+            (
+                IdKind::AzureExperiment,
+                &["exp-1", "Shut-down-VMs(v2)", "exp=1,2+3!", "exp.ü"],
+            ),
+            (
+                IdKind::GcpProject,
+                &[
+                    "tumult-lab",
+                    "proj-123456",
+                    "example.com:tumult-lab",
+                    "a-b.example.org:proj-1",
+                ],
+            ),
+            (
+                IdKind::GcpZone,
+                &[
+                    "us-central1-a",
+                    "europe-west4-b",
+                    "us-central1-ai1a",
+                    "me-central2-c",
+                ],
+            ),
             (IdKind::GcpInstance, &["vm-1", "a"]),
         ];
         for (kind, values) in fits {
@@ -388,15 +460,33 @@ mod tests {
                 assert!(kind.takes(value), "{kind:?} {value}");
             }
             for value in [
-                "", ".", "..", "a/b", "a?b", "a#b", "a%2F", "a&b", "a b", "é",
+                "", ".", "..", "...", "a/b", "a?b", "a#b", "a%2F", "a&b", "a b", "a\\b", "a;b",
+                "a@b", "a\tb", "a\nb", "a\u{7f}b", "a\u{85}b", "a\u{a0}b",
             ] {
                 assert!(!kind.takes(value), "{kind:?} {value:?}");
             }
         }
-        assert!(!IdKind::AzureName.takes(&"a".repeat(91)));
-        assert!(!IdKind::AzureName.takes("rg."));
+        assert!(!IdKind::AzureResourceGroup.takes(&"a".repeat(91)));
+        assert!(IdKind::AzureResourceGroup.takes(&"ö".repeat(90)));
+        assert!(!IdKind::AzureResourceGroup.takes("rg."));
+        assert!(!IdKind::AzureResourceGroup.takes("rg,1"));
+        assert!(!IdKind::AzureExperiment.takes("exp:1"));
+        assert!(!IdKind::AzureExperiment.takes("exp<1>"));
         assert!(!IdKind::GcpProject.takes("Tumult-lab"));
         assert!(!IdKind::GcpProject.takes("lab"));
+        for value in [
+            "example.com:lab",
+            "example:tumult-lab",
+            ":tumult-lab",
+            "example.com:",
+            "example..com:tumult-lab",
+            "a:b.com:tumult-lab",
+            "example.com:tumult-lab:x",
+            "Example.com:tumult-lab",
+            "-a.com:tumult-lab",
+        ] {
+            assert!(!IdKind::GcpProject.takes(value), "{value}");
+        }
         assert!(!IdKind::GcpInstance.takes("vm-"));
         assert!(!IdKind::Ec2Instance.takes("i-0123ABCD"));
         assert!(!IdKind::FisExperiment.takes(&"E".repeat(65)));
@@ -417,26 +507,22 @@ mod tests {
         }
         for value in [
             "-central1-a",
-            "us--a",
-            "us-central-a",
-            "us-1-a",
-            "us-central1-ab",
-            "us-central1-1",
             "US-central1-a",
-            "us-central1a-a",
             "us-central1-",
-            "u1-central1-a",
-            "us-central1",
+            "1us-central1-a",
+            "us_central1-a",
         ] {
             assert!(!IdKind::GcpZone.takes(value), "{value}");
         }
+        assert!(!IdKind::GcpZone.takes(&format!("a{}", "b".repeat(63))));
     }
 
     #[test]
     fn each_kind_says_its_form_in_words() {
         assert_eq!(
             IdKind::GcpZone.describe(),
-            "a GCP zone, such as us-central1-a"
+            "a GCP zone: 1 to 63 lower case letters, digits and -, from a letter, such as \
+             us-central1-a"
         );
         let kinds = [
             IdKind::AwsRegion,
@@ -444,7 +530,8 @@ mod tests {
             IdKind::FisExperiment,
             IdKind::Ec2Instance,
             IdKind::AzureSubscription,
-            IdKind::AzureName,
+            IdKind::AzureResourceGroup,
+            IdKind::AzureExperiment,
             IdKind::GcpProject,
             IdKind::GcpZone,
             IdKind::GcpInstance,

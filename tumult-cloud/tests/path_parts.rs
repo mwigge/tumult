@@ -128,6 +128,34 @@ struct Shape {
     query: &'static str,
 }
 
+/// `path` with each `%` escape read as its byte, as a server reads it.
+fn percent_decoded(path: &str) -> String {
+    let bytes = path.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut at = 0;
+    while at < bytes.len() {
+        let escaped = (bytes[at] == b'%' && at + 2 < bytes.len())
+            .then(|| std::str::from_utf8(&bytes[at + 1..at + 3]).ok())
+            .flatten()
+            .and_then(|hex| u8::from_str_radix(hex, 16).ok());
+        if let Some(byte) = escaped {
+            out.push(byte);
+            at += 3;
+        } else {
+            out.push(bytes[at]);
+            at += 1;
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+#[test]
+fn a_percent_escape_is_read_as_its_byte() {
+    assert_eq!(percent_decoded("/a%2Fb/%C3%A9"), "/a/b/é");
+    assert_eq!(percent_decoded("/a%2"), "/a%2");
+    assert_eq!(percent_decoded("/a%zz"), "/a%zz");
+}
+
 /// Whether the requests `seen` of a call with `value` keep to `shape`: one
 /// request, to `host`, with the verb, the fixed parts, `value` as its one
 /// part and the query of the shape. A refused call sends nothing.
@@ -148,8 +176,13 @@ fn holds(
     let [request] = seen else {
         return Err(format!("sent {seen:?}"));
     };
-    let parts: Vec<&str> = request.path.trim_start_matches('/').split('/').collect();
+    // The path as the server reads it, after the `%` escapes: a `%2F` in a
+    // value would be one more part here.
+    let decoded = percent_decoded(&request.path);
+    let parts: Vec<&str> = decoded.trim_start_matches('/').split('/').collect();
+    let raw_parts = request.path.trim_start_matches('/').split('/').count();
     let fits = parts.len() == shape.path.len()
+        && raw_parts == shape.path.len()
         && parts
             .iter()
             .zip(&shape.path)

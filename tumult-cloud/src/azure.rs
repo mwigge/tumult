@@ -78,11 +78,11 @@ impl ChaosClient {
             Part::Fixed("subscriptions"),
             Part::Given("subscription", IdKind::AzureSubscription, subscription),
             Part::Fixed("resourceGroups"),
-            Part::Given("resource_group", IdKind::AzureName, resource_group),
+            Part::Given("resource_group", IdKind::AzureResourceGroup, resource_group),
             Part::Fixed("providers"),
             Part::Fixed("Microsoft.Chaos"),
             Part::Fixed("experiments"),
-            Part::Given("experiment_id", IdKind::AzureName, experiment),
+            Part::Given("experiment_id", IdKind::AzureExperiment, experiment),
         ])
     }
 
