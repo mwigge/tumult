@@ -18,6 +18,7 @@ const AUTH_CONFIG_ENV: &str = "TUMULT_MCP_AUTH_CONFIG";
 const TOKEN_ENV: &str = "TUMULT_MCP_TOKEN";
 
 /// Internal authentication state.
+#[derive(Clone)]
 enum AuthMode {
     /// No auth configured — every request is allowed (loopback dev only).
     Open,
@@ -35,7 +36,9 @@ enum AuthMode {
 /// Built via [`McpAuth::load`] (fallible, used at server startup) or
 /// [`McpAuth::from_env`] (infallible, fail-closed on error). The legacy
 /// single-token deployment (`TUMULT_MCP_TOKEN`) maps to a single `operator`
-/// token so existing setups keep full access.
+/// token. Over HTTP these old shared tokens only read in this release; a
+/// caller there brings a token for MCP of its own user.
+#[derive(Clone)]
 pub struct McpAuth {
     mode: AuthMode,
 }

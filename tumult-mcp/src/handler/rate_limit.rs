@@ -10,6 +10,8 @@
 //! - `TUMULT_MCP_RATE_LIMIT_RPS` — sustained requests per second per
 //!   client (default 20). `0` disables limiting entirely.
 //! - `TUMULT_MCP_RATE_LIMIT_BURST` — bucket capacity (default 60).
+//! - `TUMULT_MCP_CALLS_AT_ONCE` — requests one caller may have open at
+//!   once over HTTP (default 4). `0` takes no bound.
 
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -93,6 +95,20 @@ impl RateLimiter {
         }
     }
 
+    /// The seconds a refused caller waits for its next request: the time
+    /// one request takes to come back to the bucket, at least one second.
+    pub(crate) fn retry_after_secs(&self) -> u64 {
+        if !self.is_enabled() {
+            return 1;
+        }
+        // At most a day: a tiny setting does not make the hint absurd.
+        let seconds = (1.0 / self.rps).ceil().clamp(1.0, 86_400.0);
+        // The clamp keeps it in the range of u64.
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let seconds = seconds as u64;
+        seconds
+    }
+
     /// Whether limiting is active (`TUMULT_MCP_RATE_LIMIT_RPS=0` disables).
     pub(crate) fn is_enabled(&self) -> bool {
         self.rps > 0.0
@@ -128,9 +144,115 @@ impl RateLimiter {
     }
 }
 
+/// The requests one caller may have open at once over HTTP, when the
+/// setting `TUMULT_MCP_CALLS_AT_ONCE` names no other number.
+const DEFAULT_AT_ONCE: u32 = 4;
+/// Environment variable: the requests one caller may have open at once.
+const AT_ONCE_ENV: &str = "TUMULT_MCP_CALLS_AT_ONCE";
+
+/// A bound on the requests each caller has open at once, so one caller
+/// can not hold every slot of the server.
+pub(crate) struct AtOnce {
+    per_caller: usize,
+    open: std::sync::Arc<Mutex<HashMap<String, usize>>>,
+}
+
+/// One open request of a caller. Its slot comes back when it is dropped.
+pub(crate) struct Held {
+    caller: String,
+    open: std::sync::Arc<Mutex<HashMap<String, usize>>>,
+}
+
+impl AtOnce {
+    /// A bound of `per_caller` requests; `0` takes no bound.
+    pub(crate) fn new(per_caller: usize) -> Self {
+        Self {
+            per_caller,
+            open: std::sync::Arc::default(),
+        }
+    }
+
+    /// Build from the environment, as [`RateLimiter::from_env`].
+    pub(crate) fn from_env() -> Self {
+        let raw = std::env::var(AT_ONCE_ENV).ok();
+        let per_caller: u32 = setting(AT_ONCE_ENV, raw.as_deref(), DEFAULT_AT_ONCE);
+        Self::new(usize::try_from(per_caller).unwrap_or(usize::MAX))
+    }
+
+    /// A slot for one more request of `caller`, or `None` when it has its
+    /// bound open already.
+    pub(crate) fn take(&self, caller: &str) -> Option<Held> {
+        let mut open = self
+            .open
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let count = open.entry(caller.to_string()).or_insert(0);
+        if self.per_caller > 0 && *count >= self.per_caller {
+            return None;
+        }
+        *count += 1;
+        Some(Held {
+            caller: caller.to_string(),
+            open: std::sync::Arc::clone(&self.open),
+        })
+    }
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        let mut open = self
+            .open
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let Some(count) = open.get_mut(&self.caller) else {
+            return;
+        };
+        *count -= 1;
+        if *count == 0 {
+            open.remove(&self.caller);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_caller_has_its_bound_of_requests_open_and_gets_a_slot_back_when_one_ends() {
+        let at_once = AtOnce::new(2);
+        let first = at_once.take("user u-olga").expect("one");
+        let second = at_once.take("user u-olga").expect("two");
+
+        assert!(
+            at_once.take("user u-olga").is_none(),
+            "a third is over the bound"
+        );
+        assert!(
+            at_once.take("user u-vera").is_some(),
+            "another caller has its own"
+        );
+        drop(first);
+        assert!(at_once.take("user u-olga").is_some(), "a slot came back");
+        drop(second);
+        assert!(at_once.open.lock().unwrap().get("user u-vera").is_none());
+    }
+
+    #[test]
+    fn a_bound_of_zero_takes_no_bound() {
+        let at_once = AtOnce::new(0);
+        let held: Vec<Held> = (0..100).filter_map(|_| at_once.take("open")).collect();
+        assert_eq!(held.len(), 100);
+    }
+
+    #[test]
+    fn the_retry_hint_is_the_time_one_request_takes_to_come_back() {
+        assert_eq!(RateLimiter::new(0.01, 1).retry_after_secs(), 100);
+        assert_eq!(RateLimiter::new(20.0, 1).retry_after_secs(), 1);
+        assert_eq!(RateLimiter::new(0.25, 1).retry_after_secs(), 4);
+        assert_eq!(RateLimiter::new(0.0, 1).retry_after_secs(), 1);
+        assert_eq!(RateLimiter::new(1e-9, 1).retry_after_secs(), 86_400);
+    }
 
     #[test]
     fn disabled_limiter_allows_everything() {

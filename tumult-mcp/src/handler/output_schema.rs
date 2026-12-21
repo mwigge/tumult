@@ -273,6 +273,19 @@ pub(crate) fn output_schema_for(tool_name: &str) -> Option<Arc<JsonObject>> {
                     "type": "boolean",
                     "description": "True when a configured bearer token validated the request; false in loopback open mode (no auth configured).",
                 },
+                "user": {
+                    "type": "string",
+                    "description": "The user a token for MCP names. Absent for a shared token, over stdio and in open mode.",
+                },
+                "environments": {
+                    "type": "array",
+                    "items": { "type": "string" },
+                    "description": "The environments the user may act in; empty means every one. Present with user.",
+                },
+                "through_agent": {
+                    "type": "boolean",
+                    "description": "True: the user acts through an agent, as the audit and the run record say. Present with user.",
+                },
             }),
         )),
         "tumult_recommend" => Some(schema_object(

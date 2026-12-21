@@ -112,27 +112,30 @@ fn every_tool_refuses_an_unknown_argument_by_name_over_both_transports() {
     }
 }
 
-/// The least role each tool needs. A call that is let through stops at its
-/// unknown argument, so no tool does anything here.
+/// The least role each tool needs, over stdio with the token in `_meta`. A
+/// call that is let through stops at its unknown argument, so no tool does
+/// anything here. Over HTTP a shared token only reads; a token for MCP of a
+/// user is tried in the tests of the server.
 #[test]
 fn each_tool_takes_the_roles_it_took_before() {
     let setup = Setup::new();
     let config = setup.auth_config();
-    let http = setup.http_server(&[NO_RATE_LIMIT, ("TUMULT_MCP_AUTH_CONFIG", &config)]);
+    let mut stdio = setup.server_with(&[NO_RATE_LIMIT, ("TUMULT_MCP_AUTH_CONFIG", &config)]);
     let roles = ["viewer", "operator", "approver", "admin"];
-    let viewer = token("viewer");
-    let session = http.session(Some(&viewer));
+    let as_role = |role: &str| json!({ "authorization": format!("Bearer {}", token(role)) });
+    let listed = stdio.request("tools/list", json!({ "_meta": as_role("viewer") }));
     let mut needs: BTreeMap<&str, Vec<String>> = BTreeMap::new();
 
-    for tool in tools_of(&session.request("tools/list", &json!({}))) {
+    for tool in listed["result"]["tools"].as_array().expect("the tools") {
         let name = tool["name"].as_str().expect("a name").to_owned();
         let mut least = None;
         for role in roles {
-            let result = session.call_as(
-                Some(&token(role)),
-                &name,
-                &json!({ "no_such_argument": true }),
-            );
+            let params = json!({
+                "name": name,
+                "arguments": { "no_such_argument": true },
+                "_meta": as_role(role),
+            });
+            let result = stdio.request("tools/call", params)["result"].clone();
             let said = text(&result);
             assert!(is_error(&result), "{name} as {role}: {result}");
             if said.contains("unknown field") {
@@ -163,14 +166,13 @@ fn each_tool_takes_the_roles_it_took_before() {
             "tumult_gameday_run",
             "tumult_recommend",
             "tumult_autopilot_run",
-            "tumult_autopilot_respond",
             "tumult_autopilot_export",
             "tumult_autopilot_notify",
             "tumult_manual_create_draft",
         ]
     );
+    assert_eq!(needs["approver"], ["tumult_autopilot_respond"]);
     assert_eq!(needs["viewer"].len(), 32);
-    assert!(!needs.contains_key("approver"));
 }
 
 #[test]
@@ -326,7 +328,8 @@ fn with_tokens_set_a_list_and_a_read_need_one_too() {
     let auth = ("TUMULT_MCP_AUTH_CONFIG", config.as_str());
     let mut stdio = setup.server_with(&[auth]);
     let http = setup.http_server(&[auth]);
-    let session = http.session(Some("a-token-no-one-has"));
+    let known = token("viewer");
+    let session = http.session(Some(&known));
     let uri = "tumult://experiment/none.toon";
 
     for (method, params) in [
@@ -334,12 +337,10 @@ fn with_tokens_set_a_list_and_a_read_need_one_too() {
         ("resources/list", json!({})),
         ("resources/read", json!({ "uri": uri })),
     ] {
-        let unknown = session.request(method, &params);
-        assert_eq!(unknown["error"]["code"], -32600, "{method}: {unknown}");
-        assert_eq!(
-            unknown["error"]["message"], "Unauthorized: invalid input: invalid bearer token",
-            "{method}"
-        );
+        let body = json!({ "jsonrpc": "2.0", "id": 7, "method": method, "params": params });
+        let unknown = session.post_as(Some("a-token-no-one-has"), &body);
+        assert_eq!(unknown.status, 401, "{method}: {}", unknown.body);
+        assert!(unknown.header("www-authenticate").is_some(), "{method}");
         let none = stdio.request(method, params.clone());
         assert_eq!(none["error"]["code"], -32600, "{method}: {none}");
         assert!(
@@ -350,9 +351,8 @@ fn with_tokens_set_a_list_and_a_read_need_one_too() {
         );
     }
 
-    let known = token("viewer");
     assert_eq!(
-        tools_of(&session.request_as(Some(&known), "tools/list", &json!({}))).len(),
+        tools_of(&session.request("tools/list", &json!({}))).len(),
         44
     );
     let in_meta = json!({ "_meta": { "authorization": format!("Bearer {known}") } });
@@ -360,38 +360,46 @@ fn with_tokens_set_a_list_and_a_read_need_one_too() {
         tools_of(&stdio.request("tools/list", in_meta.clone())).len(),
         44
     );
-    // The token of the request itself wins over the one of the header.
-    assert_eq!(tools_of(&session.request("tools/list", &in_meta)).len(), 44);
+    // Over HTTP the header names the caller, and a token in `_meta` does not.
+    let other = json!({ "_meta": { "authorization": "Bearer a-token-no-one-has" } });
+    assert_eq!(tools_of(&session.request("tools/list", &other)).len(), 44);
 }
 
 #[test]
 fn a_caller_that_sends_too_much_is_told_to_slow_down() {
     let setup = Setup::new();
+    let config = setup.auth_config();
     let limits = [
         ("TUMULT_MCP_RATE_LIMIT_RPS", "0.001"),
         ("TUMULT_MCP_RATE_LIMIT_BURST", "2"),
+        ("TUMULT_MCP_AUTH_CONFIG", config.as_str()),
     ];
     let said = "rate limit exceeded: too many requests; slow down";
-    let mut stdio = setup.server_with(&limits);
+    let mut stdio = setup.server_with(&limits[..2]);
     let http = setup.http_server(&limits);
-    let (first, second) = (http.session(None), http.session(None));
     for _ in 0..2 {
         assert!(!is_error(&stdio.call("tumult_whoami", json!({}))));
-        assert!(!is_error(&first.call("tumult_whoami", &json!({}))));
     }
 
-    for refused in [
-        stdio.call("tumult_whoami", json!({})),
-        first.call("tumult_whoami", &json!({})),
-    ] {
-        assert!(is_error(&refused), "{refused}");
-        assert_eq!(text(&refused), said);
-    }
+    let refused = stdio.call("tumult_whoami", json!({}));
+    assert!(is_error(&refused), "{refused}");
+    assert_eq!(text(&refused), said);
     let refused = stdio.request("tools/list", json!({}));
     assert_eq!(refused["error"], json!({ "code": -32600, "message": said }));
 
-    // Each session has a limit of its own.
-    assert!(!is_error(&second.call("tumult_whoami", &json!({}))));
+    // Over HTTP each caller has a limit of its own, and the two requests
+    // that open a session count.
+    let viewer = token("viewer");
+    let first = http.session(Some(&viewer));
+    let call = json!({
+        "jsonrpc": "2.0", "id": 9, "method": "tools/call",
+        "params": { "name": "tumult_whoami", "arguments": {} },
+    });
+    let over = first.post_as(Some(&viewer), &call);
+    assert_eq!(over.status, 429, "{}", over.body);
+    assert!(over.header("retry-after").is_some(), "{}", over.body);
+    let second = http.session(Some(&token("operator")));
+    assert_eq!(second.post_as(Some(&token("operator")), &call).status, 429);
 }
 
 #[test]

@@ -1,0 +1,417 @@
+//! Who calls over HTTP. A token for MCP that the daemon made names its
+//! user, and the call has the role and the environments of that user. Any
+//! other token gets 401, and no token shows in a log or an answer. Each
+//! test serves the real API of the daemon over a lake in a temp dir.
+
+use std::path::Path;
+
+use tumult_test_utils::EnvGuard;
+
+use super::{
+    call_tool, exchange, post_mcp, start, start_limited, Tokens, INITIALIZE, OPERATOR_TOKEN,
+    RUN_EXPERIMENT, VIEWER_TOKEN, WHOAMI,
+};
+
+/// The tokens a test daemon made, each a secret.
+pub(super) struct People {
+    /// For MCP, of the operator olga, who may act in every environment.
+    pub(super) olga: String,
+    /// For MCP, of the viewer vera.
+    vera: String,
+    /// For MCP, of the operator sam, who may act in `staging` only.
+    sam: String,
+    /// For the API, of olga.
+    pub(super) olga_api: String,
+    /// For MCP, of olga, revoked.
+    revoked: String,
+    /// For MCP, of olga, expired.
+    expired: String,
+}
+
+impl People {
+    fn every_secret(&self) -> [&str; 6] {
+        [
+            &self.olga,
+            &self.vera,
+            &self.sam,
+            &self.olga_api,
+            &self.revoked,
+            &self.expired,
+        ]
+    }
+}
+
+/// A user of the lake of `writer` with `role` and `environments`.
+fn user(writer: &tumult_lake::Writer, name: &str, role: &str, environments: &[&str]) {
+    let row = tumult_lake::UserRow {
+        id: format!("u-{name}"),
+        username: name.into(),
+        password_hash: tumult_auth::hash_password("a long test password").unwrap(),
+        role: role.into(),
+        must_change: false,
+        disabled: false,
+        created_at_ns: 1,
+    };
+    writer.create_user(&row).unwrap();
+    let environments: Vec<String> = environments.iter().map(|e| (*e).to_string()).collect();
+    writer.set_user_env_scopes(&row.id, &environments).unwrap();
+}
+
+/// A token of `kind` for the user `name`; its secret.
+fn token(
+    writer: &tumult_lake::Writer,
+    name: &str,
+    kind: &str,
+    revoked: bool,
+    expires_at_ns: Option<i64>,
+) -> String {
+    let secret = tumult_auth::new_token();
+    let row = tumult_lake::TokenRow {
+        id: uuid::Uuid::new_v4().to_string(),
+        user_id: format!("u-{name}"),
+        name: format!("{name} {kind}"),
+        token_hash: tumult_auth::sha256_hex(&secret),
+        created_at_ns: 1,
+        last_used_at_ns: None,
+        revoked,
+        expires_at_ns,
+        kind: kind.into(),
+    };
+    writer.create_token(&row).unwrap();
+    secret
+}
+
+/// Serve the API of the daemon over a new lake at `lake`, with its people.
+/// Its base URL and their tokens.
+pub(super) async fn daemon(lake: &Path) -> (String, People) {
+    let store = tumult_lake::Store::open(lake).unwrap();
+    let writer = store.writer().unwrap();
+    user(&writer, "olga", "operator", &[]);
+    user(&writer, "vera", "viewer", &[]);
+    user(&writer, "sam", "operator", &["staging"]);
+    let mcp = tumult_lake::TOKEN_FOR_MCP;
+    let people = People {
+        olga: token(&writer, "olga", mcp, false, None),
+        vera: token(&writer, "vera", mcp, false, None),
+        sam: token(&writer, "sam", mcp, false, None),
+        olga_api: token(&writer, "olga", tumult_lake::TOKEN_FOR_API, false, None),
+        revoked: token(&writer, "olga", mcp, true, None),
+        expired: token(&writer, "olga", mcp, false, Some(2)),
+    };
+    let ingest = tumult_ingest::IngestWriter::spawn(writer, 16).0;
+    let reports = lake.with_file_name("reports");
+    std::fs::create_dir_all(&reports).unwrap();
+    let metrics = Path::new(env!("CARGO_MANIFEST_DIR")).join("../metrics");
+    // No model is asked anything here: a closed port stands in for one.
+    let llm = std::sync::Arc::new(tumult_intelligence::llm::OpenAiCompatClient::new(
+        "http://127.0.0.1:1".into(),
+        None,
+        "test-model".into(),
+    ));
+    let state = tumult_api::ApiState::new(
+        lake.to_path_buf(),
+        metrics,
+        reports,
+        llm,
+        tumult_compliance::OrgTree::empty(),
+        Some(ingest),
+        None,
+        None,
+        false,
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        axum::serve(listener, tumult_api::router(state))
+            .await
+            .expect("the API serves");
+    });
+    (format!("http://{addr}"), people)
+}
+
+/// A test MCP server beside a test daemon, and the tokens of the daemon.
+async fn beside_a_daemon(env: &mut EnvGuard) -> (super::TestServer, People, tempfile::TempDir) {
+    let lake = tempfile::tempdir().unwrap();
+    let (url, people) = daemon(&lake.path().join("daemon.duckdb")).await;
+    let server = start(env, "127.0.0.1", Tokens::Daemon(url), None).await;
+    (server, people, lake)
+}
+
+fn bearer(token: &str) -> String {
+    format!("Bearer {token}")
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_token_for_mcp_names_its_user_and_the_call_has_the_role_of_that_user() {
+    let mut env = EnvGuard::lock();
+    let (server, people, _lake) = beside_a_daemon(&mut env).await;
+
+    let olga = call_tool(
+        server.port,
+        &[("Authorization", &bearer(&people.olga))],
+        WHOAMI,
+    )
+    .await;
+    let vera = call_tool(
+        server.port,
+        &[("Authorization", &bearer(&people.vera))],
+        WHOAMI,
+    )
+    .await;
+    let refused = call_tool(
+        server.port,
+        &[("Authorization", &bearer(&people.vera))],
+        RUN_EXPERIMENT,
+    )
+    .await;
+
+    assert_eq!(olga.status, 200, "{}\n{}", olga.head, olga.body);
+    assert!(olga.body.contains(r#""role":"operator""#), "{}", olga.body);
+    assert!(olga.body.contains(r#""user":"olga""#), "{}", olga.body);
+    assert!(
+        olga.body.contains(r#""through_agent":true"#),
+        "{}",
+        olga.body
+    );
+    assert!(vera.body.contains(r#""role":"viewer""#), "{}", vera.body);
+    assert!(vera.body.contains(r#""user":"vera""#), "{}", vera.body);
+    assert!(
+        refused.body.contains("requires the 'operator' role"),
+        "{}",
+        refused.body
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_missing_unknown_revoked_expired_or_api_token_gets_the_same_401() {
+    let mut env = EnvGuard::lock();
+    let (server, people, _lake) = beside_a_daemon(&mut env).await;
+    let unknown = format!("kro_{}", "0".repeat(64));
+
+    let mut answers = Vec::new();
+    for token in [
+        None,
+        Some(unknown.as_str()),
+        Some(people.revoked.as_str()),
+        Some(people.expired.as_str()),
+        Some(people.olga_api.as_str()),
+    ] {
+        let bearer = token.map(bearer);
+        let headers: Vec<(&str, &str)> = bearer
+            .iter()
+            .map(|value| ("Authorization", value.as_str()))
+            .collect();
+        let reply = exchange(
+            server.port,
+            &post_mcp(server.port, &headers, INITIALIZE),
+            None,
+        )
+        .await;
+        assert_eq!(
+            reply.status, 401,
+            "{token:?}: {}\n{}",
+            reply.head, reply.body
+        );
+        assert!(reply.header("mcp-session-id").is_none(), "{}", reply.head);
+        let challenge = reply
+            .header("www-authenticate")
+            .expect("a 401 names the scheme");
+        assert!(challenge.starts_with("Bearer "), "{challenge}");
+        if token.is_some() {
+            answers.push((challenge, reply.body));
+        }
+    }
+    answers.dedup();
+    assert_eq!(answers.len(), 1, "a 401 says nothing of why: {answers:?}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_user_with_environments_is_refused_a_tool_that_reaches_every_environment() {
+    let mut env = EnvGuard::lock();
+    let (server, people, _lake) = beside_a_daemon(&mut env).await;
+    let stats = r#"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"tumult_store_stats","arguments":{}}}"#;
+
+    let sam = call_tool(
+        server.port,
+        &[("Authorization", &bearer(&people.sam))],
+        stats,
+    )
+    .await;
+    let olga = call_tool(
+        server.port,
+        &[("Authorization", &bearer(&people.olga))],
+        stats,
+    )
+    .await;
+    let whoami = call_tool(
+        server.port,
+        &[("Authorization", &bearer(&people.sam))],
+        WHOAMI,
+    )
+    .await;
+
+    assert!(sam.body.contains("staging"), "{}", sam.body);
+    assert!(sam.body.contains("every environment"), "{}", sam.body);
+    assert!(!olga.body.contains("every environment"), "{}", olga.body);
+    assert!(
+        whoami.body.contains(r#""environments":["staging"]"#),
+        "{}",
+        whoami.body
+    );
+}
+
+// One thread, so that the capture of the logs sees every task of the
+// server and of the daemon.
+#[tokio::test]
+async fn the_old_shared_token_reads_and_is_told_how_to_make_a_token_for_a_tool_that_writes() {
+    let mut env = EnvGuard::lock();
+    let capture = tumult_otel::logging::testing::LogCapture::start(tracing::Level::INFO);
+    let (server, _people, _lake) = beside_a_daemon(&mut env).await;
+    let shared = bearer(OPERATOR_TOKEN);
+
+    let read = call_tool(server.port, &[("Authorization", &shared)], WHOAMI).await;
+    let write = call_tool(server.port, &[("Authorization", &shared)], RUN_EXPERIMENT).await;
+    call_tool(server.port, &[("Authorization", &shared)], WHOAMI).await;
+    let logs = capture.snapshot();
+
+    assert!(
+        read.body.contains(r#""authenticated":true"#),
+        "{}",
+        read.body
+    );
+    assert!(write.body.contains("shared token"), "{}", write.body);
+    assert!(write.body.contains("for MCP"), "{}", write.body);
+    let warned = logs.named("mcp.auth.shared_token");
+    assert_eq!(warned.len(), 1, "one warning a start: {}", logs.raw);
+    assert_eq!(warned[0]["level"], "WARN");
+}
+
+// One thread, so that the capture of the logs sees every task of the
+// server and of the daemon.
+#[tokio::test]
+async fn no_token_shows_in_a_log_or_an_answer() {
+    let mut env = EnvGuard::lock();
+    let capture = tumult_otel::logging::testing::LogCapture::start(tracing::Level::DEBUG);
+    let (server, people, _lake) = beside_a_daemon(&mut env).await;
+
+    let mut answers = String::new();
+    for secret in people
+        .every_secret()
+        .into_iter()
+        .chain([VIEWER_TOKEN, OPERATOR_TOKEN])
+    {
+        for call in [WHOAMI, RUN_EXPERIMENT] {
+            let reply = call_tool_or_refusal(server.port, &bearer(secret), call).await;
+            answers.push_str(&reply);
+        }
+    }
+    let logs = capture.snapshot();
+
+    for secret in people
+        .every_secret()
+        .into_iter()
+        .chain([VIEWER_TOKEN, OPERATOR_TOKEN])
+    {
+        let hash = tumult_auth::sha256_hex(secret);
+        for text in [secret, &secret[secret.len() - 16..], hash.as_str()] {
+            assert!(!answers.contains(text), "an answer shows a token");
+            assert!(!logs.raw.contains(text), "a log shows a token");
+        }
+    }
+    assert!(
+        logs.named("mcp.tool.audit").len() >= 2,
+        "the calls were made: {}",
+        logs.raw
+    );
+}
+
+/// The answer to `call` with the `bearer`, or the refusal of its session.
+async fn call_tool_or_refusal(port: u16, bearer: &str, call: &str) -> String {
+    let headers = [("Authorization", bearer)];
+    let opened = exchange(
+        port,
+        &post_mcp(port, &headers, INITIALIZE),
+        Some("\"result\""),
+    )
+    .await;
+    if opened.status != 200 {
+        return format!("{}\n{}", opened.head, opened.body);
+    }
+    let reply = call_tool(port, &headers, call).await;
+    format!(
+        "{}\n{}\n{}\n{}",
+        opened.head, opened.body, reply.head, reply.body
+    )
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_caller_over_its_rate_gets_429_with_a_retry_hint_and_another_caller_does_not() {
+    let mut env = EnvGuard::lock();
+    let lake = tempfile::tempdir().unwrap();
+    let (url, people) = daemon(&lake.path().join("daemon.duckdb")).await;
+    let server = start_limited(&mut env, Tokens::Daemon(url), 3).await;
+    let open = |token: &str| {
+        let bearer = bearer(token);
+        let port = server.port;
+        async move {
+            let headers = [("Authorization", bearer.as_str())];
+            exchange(
+                port,
+                &post_mcp(port, &headers, INITIALIZE),
+                Some("\r\n\r\n"),
+            )
+            .await
+        }
+    };
+
+    let mut statuses = Vec::new();
+    for _ in 0..4 {
+        statuses.push(open(&people.olga).await.status);
+    }
+    let over = open(&people.olga).await;
+    let vera = open(&people.vera).await;
+
+    assert_eq!(statuses, [200, 200, 200, 429]);
+    assert_eq!(over.status, 429, "{}\n{}", over.head, over.body);
+    let retry = over
+        .header("retry-after")
+        .expect("a 429 says when to try again");
+    assert!(retry.parse::<u64>().is_ok_and(|s| s >= 1), "{retry}");
+    assert_eq!(vera.status, 200, "{}\n{}", vera.head, vera.body);
+}
+
+// One thread, so that the capture of the logs sees every task of the
+// server and of the daemon.
+#[tokio::test]
+async fn each_call_writes_one_audit_line_that_names_the_user_and_the_client() {
+    let mut env = EnvGuard::lock();
+    let capture = tumult_otel::logging::testing::LogCapture::start(tracing::Level::INFO);
+    let (server, people, _lake) = beside_a_daemon(&mut env).await;
+
+    call_tool(server.port, &[("Authorization", &bearer(&people.vera))], WHOAMI).await;
+    call_tool(server.port, &[("Authorization", &bearer(&people.vera))], RUN_EXPERIMENT).await;
+    let logs = capture.snapshot();
+
+    let lines = logs.named("mcp.tool.audit");
+    assert_eq!(lines.len(), 2, "{}", logs.raw);
+    let (read, refused) = (&lines[0], &lines[1]);
+    assert_eq!(read["enduser.id"], "u-vera", "{read}");
+    assert_eq!(read["enduser.name"], "vera", "{read}");
+    assert_eq!(read["mcp.through_agent"], true, "{read}");
+    assert_eq!(read["mcp.client.name"], "transport-test", "{read}");
+    assert_eq!(read["gen_ai.tool.name"], "tumult_whoami", "{read}");
+    assert_eq!(read["mcp.outcome"], "done", "{read}");
+    assert_eq!(
+        read["mcp.arguments.digest"],
+        tumult_auth::sha256_hex("{}"),
+        "{read}"
+    );
+    assert_eq!(refused["gen_ai.tool.name"], "tumult_run_experiment", "{refused}");
+    assert_eq!(refused["mcp.outcome"], "refused", "{refused}");
+    assert_eq!(
+        refused["mcp.arguments.digest"],
+        tumult_auth::sha256_hex(r#"{"experiment_path":"none.toon"}"#),
+        "{refused}"
+    );
+    assert!(!logs.raw.contains("none.toon"), "the arguments stay out of the log");
+}

@@ -9,6 +9,8 @@ use rmcp::model::{ProtocolVersion, RequestMetaObject};
 use rmcp::service::RequestContext;
 use rmcp::RoleServer;
 
+use super::caller::Caller;
+
 /// The header that names the session of a request over HTTP.
 const SESSION_ID: &str = "mcp-session-id";
 
@@ -30,6 +32,12 @@ pub(crate) struct Sender {
     /// The trace the sender is in, as W3C `traceparent` and `tracestate`.
     /// Empty when it names none.
     pub(super) trace: HashMap<String, String>,
+    /// Over HTTP, who the transport found the caller to be. `None` over
+    /// stdio, where the handler asks the auth config.
+    pub(super) caller: Option<Caller>,
+    /// The name the client gave itself when it opened the session: text
+    /// of the client, not checked.
+    pub(super) client: Option<String>,
 }
 
 impl Sender {
@@ -46,6 +54,11 @@ impl Sender {
                 .map(|token| format!("Bearer {token}")),
             session: session_id(context.protocol_version().as_ref(), headers),
             trace: trace(&context.meta, headers),
+            caller: parts.and_then(|parts| parts.extensions.get::<Caller>().cloned()),
+            client: context
+                .peer
+                .peer_info()
+                .map(|info| info.client_info.name.clone()),
         }
     }
 }

@@ -11,9 +11,14 @@
 //!    calling the server, through DNS rebinding or a cross-site request. A
 //!    request without the header does not come from such a page; the token
 //!    check decides.
-//! 3. The token check, when tokens are configured. A request without an
-//!    `Authorization: Bearer` header gets 401. Whose token it is, and its
-//!    role, the handler says for each request.
+//! 3. The token check, when tokens are configured. A request without a
+//!    valid `Authorization: Bearer` token gets 401, with the same answer
+//!    for a token that is unknown, expired, revoked or of another kind. A
+//!    token for MCP names its user: the daemon says who it is. An old
+//!    shared token of the auth config file has its role. The caller goes
+//!    on the request, for the handler.
+//! 4. The limits of the caller: a rate, and a bound on the requests it has
+//!    open at once. A caller over either gets 429 with `Retry-After`.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -21,7 +26,7 @@ use std::time::Duration;
 use axum::{
     extract::{Request, State},
     http::{
-        header::{ORIGIN, WWW_AUTHENTICATE},
+        header::{ORIGIN, RETRY_AFTER, WWW_AUTHENTICATE},
         HeaderMap, HeaderValue, StatusCode,
     },
     middleware::{self, Next},
@@ -33,9 +38,12 @@ use rmcp::transport::streamable_http_server::{
     session::local::LocalSessionManager, StreamableHttpServerConfig, StreamableHttpService,
 };
 
+use tokio_stream::StreamExt;
+
 use super::hosts::{AllowedHosts, ALLOWED_HOSTS_ENV};
+use super::identity::{DaemonUsers, Named};
 use super::sessions::Sessions;
-use crate::handler::{bearer_token, TumultHandler};
+use crate::handler::{bearer_token, AtOnce, Caller, McpAuth, RateLimiter, TumultHandler};
 
 /// The setting that names more origins a browser page may call from.
 const ALLOWED_ORIGINS_ENV: &str = "TUMULT_MCP_ALLOWED_ORIGINS";
@@ -104,30 +112,94 @@ fn mcp_service(handler: Arc<TumultHandler>) -> StreamableHttpService<Arc<TumultH
     StreamableHttpService::new(move || Ok(handler.clone()), sessions, config)
 }
 
+/// The one answer to a token that names no one: unknown, expired,
+/// revoked, or of another kind. It says nothing of which.
+const NAMES_NO_ONE: &str = "The access token is not valid";
+
+/// How long a caller waits when the daemon could not check its token.
+const DAEMON_RETRY_SECS: u64 = 5;
+
+/// Who may call: the old shared tokens and the daemon that checks the
+/// tokens for MCP. A server with neither is open.
+pub(super) struct Callers {
+    pub(super) shared: McpAuth,
+    pub(super) daemon: Option<DaemonUsers>,
+}
+
+impl Callers {
+    /// Whether a request must carry a token.
+    pub(super) fn required(&self) -> bool {
+        self.shared.is_configured() || self.daemon.is_some()
+    }
+}
+
 /// What a request must show before it reaches the endpoint.
 #[derive(Clone)]
 pub(super) struct Gate {
     allowed_hosts: AllowedHosts,
     allowed_origins: Arc<[String]>,
-    tokens: bool,
+    callers: Arc<Callers>,
+    rate: Arc<RateLimiter>,
+    at_once: Arc<AtOnce>,
 }
 
-async fn checked(State(gate): State<Gate>, request: Request, next: Next) -> Response {
+async fn checked(State(gate): State<Gate>, mut request: Request, next: Next) -> Response {
     if let Err(refusal) = gate.check(&request) {
         return refusal;
     }
-    next.run(request).await
+    let caller = match gate.caller(request.headers()).await {
+        Ok(caller) => caller,
+        Err(refusal) => return refusal,
+    };
+    let key = limit_key(&caller);
+    if !gate.rate.check(&key) {
+        return too_many(gate.rate.retry_after_secs());
+    }
+    // A GET holds a stream open while the client listens: only the
+    // requests that carry a message count.
+    let held = if request.method() == axum::http::Method::POST {
+        let Some(held) = gate.at_once.take(&key) else {
+            return too_many(1);
+        };
+        Some(held)
+    } else {
+        None
+    };
+    request.extensions_mut().insert(caller);
+    let response = next.run(request).await;
+    // The slot comes back when the answer ends: a stream ends after the
+    // headers do.
+    let (parts, body) = response.into_parts();
+    let body = body.into_data_stream().map(move |chunk| {
+        let _open = &held;
+        chunk
+    });
+    Response::from_parts(parts, axum::body::Body::from_stream(body))
+}
+
+/// The bucket and the slots of a caller. A user has their own, so do the
+/// callers that share one token.
+fn limit_key(caller: &Caller) -> String {
+    match caller {
+        Caller::User(user) => format!("user {}", user.id),
+        Caller::Shared(role) | Caller::Terminal(role) => format!("shared {}", role.as_str()),
+        Caller::Open => "open".to_string(),
+    }
 }
 
 impl Gate {
     /// The gate of a server that binds `host`. A browser page may call from
-    /// `origins` and from those the operator names in the setting. With
-    /// `tokens` set, every request must carry a bearer token.
+    /// `origins` and from those the operator names in the setting. A
+    /// request must carry a token when `callers` asks for one.
     ///
     /// # Errors
     ///
     /// Returns an error for a setting that is not valid.
-    pub(super) fn new(host: &str, mut origins: Vec<String>, tokens: bool) -> std::io::Result<Self> {
+    pub(super) fn new(
+        host: &str,
+        mut origins: Vec<String>,
+        callers: Callers,
+    ) -> std::io::Result<Self> {
         let setting = |name| std::env::var_os(name).unwrap_or_default();
         origins.extend(named_origins(
             &setting(ALLOWED_ORIGINS_ENV).to_string_lossy(),
@@ -136,8 +208,43 @@ impl Gate {
         Ok(Self {
             allowed_hosts: AllowedHosts::new(host, &origins, &named.to_string_lossy())?,
             allowed_origins: origins.into(),
-            tokens,
+            callers: Arc::new(callers),
+            rate: Arc::new(RateLimiter::from_env()),
+            at_once: Arc::new(AtOnce::from_env()),
         })
+    }
+
+    /// Who sends `headers`, or the refusal of a request that does not show
+    /// it. No token goes to the log or into the refusal.
+    // A refusal is the whole answer, and it is built at most once a request.
+    #[allow(clippy::result_large_err)]
+    async fn caller(&self, headers: &HeaderMap) -> Result<Caller, Response> {
+        if !self.callers.required() {
+            return Ok(Caller::Open);
+        }
+        let token = bearer_token(headers).map_err(unauthorized)?;
+        if let (Some(daemon), true) = (&self.callers.daemon, token.starts_with("kro_")) {
+            return match daemon.named(&token).await {
+                Ok(Named::User(user)) => Ok(Caller::User(user)),
+                Ok(Named::NoOne) => Err(unauthorized(NAMES_NO_ONE)),
+                Err(reason) => {
+                    tracing::warn!(
+                        name: "mcp.http.daemon_unreachable",
+                        { server.address = daemon.shown().as_str(), error.message = reason.as_str() },
+                        "the daemon could not say who a token names"
+                    );
+                    Err(daemon_unavailable())
+                }
+            };
+        }
+        match self
+            .callers
+            .shared
+            .authenticate(Some(&format!("Bearer {token}")))
+        {
+            Ok(Some(role)) => Ok(Caller::Shared(role)),
+            _ => Err(unauthorized(NAMES_NO_ONE)),
+        }
     }
 
     /// The refusal of a request, if it gets one.
@@ -163,9 +270,6 @@ impl Gate {
             );
             return Err(forbidden(&format!("Origin {origin:?} is not allowed")));
         }
-        if self.tokens {
-            bearer_token(headers).map_err(unauthorized)?;
-        }
         Ok(())
     }
 
@@ -188,6 +292,34 @@ impl Gate {
 fn forbidden(message: &str) -> Response {
     let body = serde_json::json!({ "code": REFUSED, "message": message, "data": null });
     (StatusCode::FORBIDDEN, Json(body)).into_response()
+}
+
+/// A 429 that says when to try again.
+fn too_many(retry_after_secs: u64) -> Response {
+    let body = serde_json::json!({
+        "code": REFUSED,
+        "message": "Too many requests from this caller; try again later",
+        "data": null,
+    });
+    let mut response = (StatusCode::TOO_MANY_REQUESTS, Json(body)).into_response();
+    response
+        .headers_mut()
+        .insert(RETRY_AFTER, HeaderValue::from(retry_after_secs));
+    response
+}
+
+/// A 503 for a token the daemon could not check: try again later.
+fn daemon_unavailable() -> Response {
+    let body = serde_json::json!({
+        "code": REFUSED,
+        "message": "The token could not be checked now; try again later",
+        "data": null,
+    });
+    let mut response = (StatusCode::SERVICE_UNAVAILABLE, Json(body)).into_response();
+    response
+        .headers_mut()
+        .insert(RETRY_AFTER, HeaderValue::from(DAEMON_RETRY_SECS));
+    response
 }
 
 /// A 401 with the challenge RFC 6750 asks for.
