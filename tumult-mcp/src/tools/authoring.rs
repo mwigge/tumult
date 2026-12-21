@@ -280,6 +280,11 @@ mod tests {
                 "the argument listen names a target",
             ),
             (
+                "tumult-net",
+                "stop_proxy",
+                "the argument listen names a target",
+            ),
+            (
                 "tumult-containers",
                 "kill-container",
                 "the argument container_id names a target",
