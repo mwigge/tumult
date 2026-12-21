@@ -1488,6 +1488,8 @@ export interface DryRunPlan {
     guards: unknown;
     method: DryRunStep[];
     rollbacks: DryRunStep[];
+    /** The rollbacks run only once the method started. */
+    rollbacks_only_after_method: boolean;
     controls: unknown;
     regulatory: unknown;
     blast_radius: string | null;

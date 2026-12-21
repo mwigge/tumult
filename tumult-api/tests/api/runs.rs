@@ -275,6 +275,7 @@ async fn dry_run_returns_resolved_plan() {
     assert_eq!(method.len(), 3);
     assert_eq!(method[0]["name"], "action-1");
     assert_eq!(body["plan"]["rollbacks"].as_array().unwrap().len(), 1);
+    assert_eq!(body["plan"]["rollbacks_only_after_method"], false);
 
     // Unknown registry id: 404.
     let resp = client

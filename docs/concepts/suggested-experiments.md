@@ -75,7 +75,9 @@ place when its step is killed, so it is never offered.
 
 A draft runs its rollbacks only once its method started. When the steady
 state fails before the fault, the target was down already, and the run
-leaves it as it was.
+leaves it as it was. This holds for `tumult run` and for the daemon, also
+for a stop after the run and for a run found after a crash. The dry run
+shows it under the rollbacks.
 
 <!-- ends-table:start -->
 | Fault | How it ends | If its step is killed |

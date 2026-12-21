@@ -103,6 +103,7 @@ pub async fn dry_run(
                     "guards": experiment.guards,
                     "method": experiment.method,
                     "rollbacks": experiment.rollbacks,
+                    "rollbacks_only_after_method": experiment.rollbacks_only_after_method,
                     "controls": experiment.controls,
                     "regulatory": experiment.regulatory,
                     "blast_radius": experiment.blast_radius,
