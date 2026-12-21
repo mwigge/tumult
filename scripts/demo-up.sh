@@ -526,7 +526,7 @@ echo "Running one fault per domain once, so the dashboards and Krönika have dat
 COMPOSE_DEMO="$COMPOSE" bash scripts/demo-check.sh --mode populate
 if [ "$SIGNOZ" = 1 ]; then
     echo "Importing the SigNoz dashboards..."
-    bash docker/signoz/dashboards/import-dashboards.sh "http://localhost:$(host_port SIGNOZ_PORT 3301)" \
+    SIGNOZ_EMAIL="${SIGNOZ_EMAIL:-$(value SIGNOZ_EMAIL)}" SIGNOZ_PASSWORD="${SIGNOZ_PASSWORD:-$(value SIGNOZ_PASSWORD)}" bash docker/signoz/dashboards/import-dashboards.sh "http://localhost:$(host_port SIGNOZ_PORT 3301)" \
         || echo "  (dashboards not imported: see docker/signoz/README.md, then run 'make dashboards')"
 fi
 

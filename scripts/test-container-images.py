@@ -9,9 +9,12 @@ plugins. Nothing here starts docker.
 import csv
 import json
 import re
+import subprocess
 import tomllib
 import unittest
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+from threading import Thread
 
 ROOT = Path(__file__).resolve().parents[1]
 TABLE = ROOT / "docker/image-programs.toml"
@@ -23,6 +26,9 @@ KRONIKA = ROOT / "docker/docker-compose.kronika.yml"
 LABS = ROOT / "docker/docker-compose.labs.yml"
 TUMULT = ROOT / "docker/docker-compose.tumult.yml"
 LAUNCHER = ROOT / "scripts/demo-up.sh"
+DASHBOARDS = ROOT / "docker/signoz/dashboards"
+# A password the stand-in SigNoz takes. No output may show it.
+PASSWORD = "pw-of-the-test-9f3c"
 # The user of the tumult image, and of the tumult-mcp image built on it.
 USER = "10001"
 # The services of the images of Tumult in the compose files, and the paths
@@ -366,6 +372,99 @@ class ComposeHardeningTests(unittest.TestCase):
         self.assertTrue("-c %g /var/run/docker.sock" in launcher)
         build = launcher.index("\nbuild_images\n")
         self.assertLess(build, launcher.index("\nset_value DOCKER_SOCKET_GID"))
+
+
+class StandInSignoz(BaseHTTPRequestHandler):
+    """A SigNoz with an account or none: it logs each request, takes the
+    sign-in with PASSWORD, and takes a dashboard only with the token."""
+
+    calls = []
+    account = False
+
+    def do_POST(self):  # noqa: N802 - the name http.server calls
+        body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        self.calls.append(self.path)
+        if self.path == "/api/v1/login":
+            ok = self.account and json.loads(body).get("password") == PASSWORD
+            refused = {"status": "error", "error": "invalid credentials"}
+            self.answer(
+                200 if ok else 401, {"data": {"accessJwt": "jwt"}} if ok else refused
+            )
+            return
+        signed = self.headers.get("Authorization") == "Bearer jwt"
+        self.answer(200 if signed else 401, {"status": "ok" if signed else "error"})
+
+    def answer(self, code, body):
+        data = json.dumps(body).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def log_message(self, *args):
+        pass
+
+
+class SignozDashboardTests(unittest.TestCase):
+    """The import of the SigNoz dashboards on a fresh SigNoz, which has no
+    account yet, stops at the first refusal with one line that says what
+    to do. With an account it imports each dashboard. No password shows."""
+
+    def run_import(self, account, env):
+        StandInSignoz.calls = []
+        StandInSignoz.account = account
+        server = HTTPServer(("127.0.0.1", 0), StandInSignoz)
+        Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        url = f"http://127.0.0.1:{server.server_port}"
+        clean = {"PATH": "/usr/local/bin:/usr/bin:/bin"}
+        done = subprocess.run(
+            ["bash", str(DASHBOARDS / "import-dashboards.sh"), url],
+            capture_output=True,
+            text=True,
+            env={**clean, **env},
+            timeout=120,
+            check=False,
+        )
+        return done, url
+
+    def test_a_signoz_with_no_account_stops_at_the_first_dashboard(self):
+        done, url = self.run_import(False, {})
+        output = done.stdout + done.stderr
+        self.assertNotEqual(done.returncode, 0)
+        self.assertEqual(StandInSignoz.calls, ["/api/v1/dashboards"])
+        self.assertEqual(output.count("FAILED"), 0, output)
+        fix = [line for line in output.splitlines() if "SIGNOZ_EMAIL" in line]
+        self.assertEqual(len(fix), 1, output)
+        self.assertIn(url, fix[0])
+        self.assertIn("make dashboards", fix[0])
+
+    def test_a_signoz_with_an_account_takes_every_dashboard(self):
+        env = {"SIGNOZ_EMAIL": "admin@example.test", "SIGNOZ_PASSWORD": PASSWORD}
+        done, _ = self.run_import(True, env)
+        output = done.stdout + done.stderr
+        files = len(list(DASHBOARDS.glob("*.json")))
+        self.assertEqual(done.returncode, 0, output)
+        self.assertEqual(StandInSignoz.calls.count("/api/v1/dashboards"), files)
+        self.assertIn(f"Done: {files} imported, 0 failed.", output)
+        self.assertNotIn(PASSWORD, output)
+
+    def test_a_wrong_password_is_not_shown(self):
+        env = {"SIGNOZ_EMAIL": "admin@example.test", "SIGNOZ_PASSWORD": PASSWORD}
+        done, _ = self.run_import(False, env)
+        self.assertNotEqual(done.returncode, 0)
+        self.assertNotIn(PASSWORD, done.stdout + done.stderr)
+        self.assertNotIn("/api/v1/dashboards", StandInSignoz.calls)
+
+    def test_the_start_passes_the_account_of_env_to_the_import(self):
+        launcher = LAUNCHER.read_text()
+        line = re.search(r"^.*import-dashboards\.sh.*$", launcher, re.M)[0]
+        self.assertIn('SIGNOZ_EMAIL="${SIGNOZ_EMAIL:-$(value SIGNOZ_EMAIL)}"', line)
+        self.assertIn(
+            'SIGNOZ_PASSWORD="${SIGNOZ_PASSWORD:-$(value SIGNOZ_PASSWORD)}"', line
+        )
 
 
 if __name__ == "__main__":
