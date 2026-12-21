@@ -5,9 +5,16 @@ Usage: python3 scripts/check-process-steps.py [--list GROUP|all] [--check]
 
 The script reads each `type: process` step in the files git tracks: TOON,
 YAML and Markdown, and TOON text inside shell, Python and TypeScript. Rust
-files are left out. In the Python sources of the labs it also reads each
-dict with "type": "process", as a lab step. Each step gets the place it ships in (the demo, the
+files are left out. Each step gets the place it ships in (the demo, the
 examples, a lab, a template, the docs, ...) and the group of what it does.
+
+In the Python sources of the labs it also parses the code (ast) and reads
+each dict whose "type" is "process" as a lab step: a dict literal in any
+layout, a dict(type=...) call, and a value that is a str constant of the
+same module. A source that does not parse fails. It can not see a value
+made at run time (an f-string, a join, a call), a constant of another
+module, a key set after the dict is made (step["type"] = "process"), or
+a step in a file the lab reads, such as JSON.
 
 A step that stays a process step for a reason gets a group of its own that
 names the reason, such as a lab control call that sends the token of the
@@ -21,6 +28,7 @@ count passes: write the new counts with `--write`.
 """
 
 import argparse
+import ast
 import collections
 import json
 import pathlib
@@ -70,7 +78,6 @@ MOVED = (
 # The Python sources of the labs. A step a lab builds there as a dict with
 # "type": "process" counts as a lab step, so it fails as any lab step does.
 LAB_PYTHON = re.compile(r"^(chaos-lab/agent|labs|[a-z0-9]+(-[a-z0-9]+)*-lab)/.*\.py$")
-PYTHON_PROCESS = re.compile(r"""(["'])type\1\s*:\s*(["'])process\2""")
 
 # The places that run only the tools Tumult provides: any process step in
 # one fails, whatever its group.
@@ -231,18 +238,75 @@ def steps_of(name, text):
         }
 
 
+def module_constants(tree):
+    """The str constants a module sets at its top level, by name."""
+    constants = {}
+    for node in tree.body:
+        if isinstance(node, ast.Assign):
+            targets, value = node.targets, node.value
+        elif isinstance(node, ast.AnnAssign) and node.value is not None:
+            targets, value = [node.target], node.value
+        else:
+            continue
+        if isinstance(value, ast.Constant) and isinstance(value.value, str):
+            for target in targets:
+                if isinstance(target, ast.Name):
+                    constants[target.id] = value.value
+    return constants
+
+
+def dict_fields(node, value_of):
+    """The str keys of a dict literal or a dict(...) call, with their values
+    as far as the module shows them, or None for any other node."""
+    if isinstance(node, ast.Dict):
+        pairs = [(value_of(key), value) for key, value in zip(node.keys, node.values)]
+    elif (
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id == "dict"
+    ):
+        pairs = [(word.arg, word.value) for word in node.keywords]
+    else:
+        return None
+    return {key: value_of(value) for key, value in pairs if isinstance(key, str)}
+
+
 def python_steps_of(name, text):
-    """Each process step a lab builds in Python: a dict with "type": "process"."""
-    for at, line in enumerate(text.split("\n")):
-        if PYTHON_PROCESS.search(line):
-            path = re.search(r"""(["'])path\1\s*:\s*(["'])(.*?)\2""", line)
-            yield {
-                "file": name,
-                "line": at + 1,
-                "path": path.group(3) if path else "",
-                "args": line.strip(),
-                "place": "labs",
-            }
+    """Each process step a lab builds in Python: a dict whose "type" is
+    "process"."""
+    try:
+        tree = ast.parse(text, filename=name)
+    except SyntaxError as error:
+        yield {
+            "file": name,
+            "line": error.lineno or 1,
+            "path": "",
+            "args": "a Python source that does not parse",
+            "place": "labs",
+        }
+        return
+    constants = module_constants(tree)
+
+    def value_of(node):
+        if isinstance(node, ast.Constant):
+            return node.value
+        if isinstance(node, ast.Name):
+            return constants.get(node.id)
+        return None
+
+    for node in ast.walk(tree):
+        fields = dict_fields(node, value_of)
+        if not fields or fields.get("type") != "process":
+            continue
+        source = ast.get_source_segment(text, node) or ""
+        path = fields.get("path")
+        yield {
+            "file": name,
+            "line": node.lineno,
+            "path": path if isinstance(path, str) else "",
+            "args": " ".join(source.split()),
+            "place": "labs",
+        }
 
 
 def all_steps(tree):

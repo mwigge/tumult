@@ -284,6 +284,25 @@ class CheckTest(unittest.TestCase):
                     self.check_tree({name: PYTHON_STEP.format(quote="'")}), 1
                 )
 
+    def test_a_process_step_a_lab_writes_in_python_in_any_layout_fails(self):
+        layouts = {
+            "keys on lines of their own": (
+                'STEP = {\n    "provider": {\n        "type":\n'
+                '            "process",\n        "path": "sh",\n    },\n}\n'
+            ),
+            "dict with keywords": 'STEP = dict(type="process", path="sh")\n',
+            "a constant of the module": (
+                'KIND = "process"\nSTEP = {"type": KIND, "path": "sh"}\n'
+            ),
+            "a constant in dict()": 'KIND = "process"\nSTEP = dict(type=KIND)\n',
+        }
+        for layout, text in layouts.items():
+            with self.subTest(layout=layout):
+                self.assertEqual(self.check_tree({"dr-lab/drlab/engine.py": text}), 1)
+
+    def test_a_python_source_that_does_not_parse_fails(self):
+        self.assertEqual(self.check_tree({"dr-lab/drlab/engine.py": "def (:\n"}), 1)
+
     def test_a_native_step_a_lab_writes_in_python_passes(self):
         native = PYTHON_STEP.format(quote='"').replace('"process"', '"native"')
 
