@@ -10,7 +10,8 @@
 # that the weights it loaded are exactly the tested revision and digest, and
 # that a wrong digest keeps the service from starting. No mocks. Every wait
 # is a poll with a deadline. Exit non-zero on any failed expectation, 2 when
-# the model environment is missing, 3 in offline stub mode (never a proof).
+# the model environment is missing, 3 in offline stub mode (never a proof),
+# 4 on a machine with a system tool policy file: the proof names its own.
 # Run it three times in a row before a release.
 #
 #   cargo build -p tumultd -p tumult-cli && (cd web && npm ci && npm run build)
@@ -35,6 +36,12 @@
 # checks that the processes it started are the ones listening before it
 # posts anything.
 set -euo pipefail
+# Beside the system tool policy file the file this proof names would not
+# rule, and the daemon would not start: stop at once.
+if [[ -e /etc/tumult/tools.toon || -L /etc/tumult/tools.toon ]]; then
+    echo "this machine has a system tool policy file (/etc/tumult/tools.toon): the proof names its own file, so it runs only on a machine without one" >&2
+    exit 4
+fi
 S="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd "$S/../../.." && pwd)"
 BIN=${TUMULT_BIN_DIR:-$REPO/target/debug}

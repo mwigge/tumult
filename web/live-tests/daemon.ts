@@ -1,7 +1,7 @@
 // A real daemon for the tests of Krönika: `tumultd` with a home and a lake
 // of its own, on ports of the loopback that are free.
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { lstatSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -36,6 +36,22 @@ function freePort(): Promise<number> {
     });
 }
 
+/** The system tool policy file. Beside it, the file this daemon names
+    would not rule, so the daemon would not start. */
+const SYSTEM_POLICY = '/etc/tumult/tools.toon';
+
+/** Stop at once, in one line, on a machine with a system tool policy file. */
+function refuseASystemPolicy(): void {
+    try {
+        lstatSync(SYSTEM_POLICY);
+    } catch {
+        return;
+    }
+    throw new Error(
+        `this machine has a system tool policy file (${SYSTEM_POLICY}): the live tests name their own file, so they run only on a machine without one`,
+    );
+}
+
 /** Start `tumultd` in a new home and wait until it answers. `org` is the
     org file of the house, next to the lake, when the test needs one.
     `settings` are more settings of the daemon. */
@@ -43,6 +59,7 @@ export async function startDaemon(
     org?: string,
     settings: Record<string, string> = {},
 ): Promise<Daemon> {
+    refuseASystemPolicy();
     const home = mkdtempSync(join(tmpdir(), 'tumult-live-'));
     if (org) writeFileSync(join(home, 'org.yaml'), org);
     // The tool policy file the operator names is there before the daemon
