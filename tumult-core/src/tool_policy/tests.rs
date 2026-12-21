@@ -1118,6 +1118,25 @@ fn naming_the_system_file_itself_is_the_system_file() {
 }
 
 #[test]
+fn a_path_is_the_system_file_only_when_it_leads_to_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let system = dir.path().join("etc/tools.toon");
+    write_policy(&system, TOUCH, 0o600);
+    let through = dir.path().join("etc/../etc/tools.toon");
+    let other = dir.path().join("srv/tools.toon");
+    write_policy(&other, TOUCH, 0o600);
+    let mut env = tumult_test_utils::EnvGuard::lock();
+    env.remove(TEST_SYSTEM_POLICY_VARIABLE);
+    assert!(!is_the_system_file(&system), "no system file");
+
+    env.set(TEST_SYSTEM_POLICY_VARIABLE, &system);
+
+    assert!(is_the_system_file(&system));
+    assert!(is_the_system_file(&through));
+    assert!(!is_the_system_file(&other));
+}
+
+#[test]
 fn the_cli_refuses_a_policy_file_in_its_home_beside_the_system_file() {
     let dir = tempfile::tempdir().unwrap();
     let mut env = tumult_test_utils::EnvGuard::lock();
