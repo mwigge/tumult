@@ -25,7 +25,7 @@ flowchart LR
 
 | Function | Kind | What it does | Arguments |
 |---|---|---|---|
-| `k6-start` | action | Starts k6 in the background and returns | `k6_script` (required), `k6_vus` (10), `k6_duration` (`30s`), `k6_out` (`json=` a file in the run folder), `otel_endpoint` |
+| `k6-start` | action | Starts k6 in the background, in a session of its own that ends with the run | `k6_script` (required), `k6_vus` (10), `k6_duration` (`30s`), `k6_out` (`json=` a file in the run folder), `otel_endpoint` |
 | `k6-stop` | action | Stops the k6 that `k6-start` of the same run started | none |
 | `k6-metrics` | probe | JSON with `avg`, `min`, `max` and `count` of each k6 metric | `k6_results` (the file `k6-start` wrote) |
 
