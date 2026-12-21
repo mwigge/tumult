@@ -123,11 +123,9 @@ fn inputs<const N: usize>(pairs: [(&str, String); N]) -> BTreeMap<String, String
 
 /// The last judged run of the fault failed, and no run passed after it.
 pub(crate) fn finding_without_retest(facts: &Facts<'_>) -> Option<Fired> {
-    let last = facts
-        .runs
-        .iter()
-        .rev()
-        .find(|run| tumult_lake::run_verdict(&run.status).is_some_and(|v| v != RunVerdict::NoEvidence))?;
+    let last = facts.runs.iter().rev().find(|run| {
+        tumult_lake::run_verdict(&run.status).is_some_and(|v| v != RunVerdict::NoEvidence)
+    })?;
     if tumult_lake::run_verdict(&last.status) != Some(RunVerdict::Fail) {
         return None;
     }
@@ -262,7 +260,15 @@ mod tests {
             assert_eq!(fired.is_some(), fires, "{history:?}");
             if let Some(fired) = fired {
                 assert_eq!(fired.rule, FINDING_WITHOUT_RETEST);
-                assert_eq!(fired.inputs["last_status"], history.iter().rev().find(|(s, _)| *s != "aborted").unwrap().0);
+                assert_eq!(
+                    fired.inputs["last_status"],
+                    history
+                        .iter()
+                        .rev()
+                        .find(|(s, _)| *s != "aborted")
+                        .unwrap()
+                        .0
+                );
             }
         }
     }
@@ -278,7 +284,10 @@ mod tests {
             (vec![], None),
             (vec![slo("a", true)], None),
             (vec![slo("a", false)], Some("a")),
-            (vec![slo("a", false), slo("b", true), slo("c", false)], Some("a, c")),
+            (
+                vec![slo("a", false), slo("b", true), slo("c", false)],
+                Some("a, c"),
+            ),
         ];
         for (slos, fires) in cases {
             let mut f = facts(&[], None);
@@ -301,7 +310,10 @@ mod tests {
             f.dependents = dependents.to_vec();
             f.passed_on_target = passed;
             let fired = dependency_without_fallback(&f);
-            assert_eq!(fired.map(|f| f.inputs["dependents"].clone()).as_deref(), fires);
+            assert_eq!(
+                fired.map(|f| f.inputs["dependents"].clone()).as_deref(),
+                fires
+            );
         }
     }
 
@@ -323,7 +335,11 @@ mod tests {
         for (last, as_of, days) in cases {
             let runs = [run("completed", last)];
             let fired = tested_long_ago(&facts(&runs, as_of));
-            assert_eq!(fired.map(|f| f.inputs["days"].clone()).as_deref(), days, "{as_of:?}");
+            assert_eq!(
+                fired.map(|f| f.inputs["days"].clone()).as_deref(),
+                days,
+                "{as_of:?}"
+            );
         }
         assert!(tested_long_ago(&facts(&[], Some(100))).is_none());
     }
@@ -336,7 +352,11 @@ mod tests {
         let fired: Vec<&str> = fire(&f).iter().map(|f| f.rule).collect();
         assert_eq!(
             fired,
-            [FINDING_WITHOUT_RETEST, DEPENDENCY_WITHOUT_FALLBACK, TESTED_LONG_AGO]
+            [
+                FINDING_WITHOUT_RETEST,
+                DEPENDENCY_WITHOUT_FALLBACK,
+                TESTED_LONG_AGO
+            ]
         );
         let ranks: Vec<usize> = fire(&f).iter().map(Fired::rank).collect();
         assert_eq!(ranks, [0, 2, 4]);

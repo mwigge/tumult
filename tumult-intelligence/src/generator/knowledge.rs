@@ -157,9 +157,9 @@ fn columns<const N: usize>(row: QueryRow) -> [String; N] {
 }
 
 fn number(value: &str) -> Result<i64, AnalyticsError> {
-    value.parse().map_err(|e| {
-        AnalyticsError::Internal(format!("a run time {value} is not a number: {e}"))
-    })
+    value
+        .parse()
+        .map_err(|e| AnalyticsError::Internal(format!("a run time {value} is not a number: {e}")))
 }
 
 fn fault_run(row: QueryRow) -> Result<FaultRun, AnalyticsError> {

@@ -130,7 +130,10 @@ fn candidates_of(
     if classes.is_empty() {
         generated.not_offered.push(not_offered(
             String::new(),
-            format!("{} is of no class of target that the fit table knows", target.label),
+            format!(
+                "{} is of no class of target that the fit table knows",
+                target.label
+            ),
         ));
         return;
     }

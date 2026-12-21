@@ -91,13 +91,11 @@ pub(crate) fn aim(entry: &FitEntry, target: &Target) -> Result<Vec<SetArgument>,
         .iter()
         .filter(|a| a.from.is_some_and(Property::names_the_target))
         .collect::<Vec<_>>();
-    let aimed = set
-        .iter()
-        .any(|s| aims.iter().any(|a| a.name == s.name));
+    let aimed = set.iter().any(|s| aims.iter().any(|a| a.name == s.name));
     // A host function on a host runs on the machine that runs Tumult: it
     // names no target.
-    let local = entry.fits.contains(&TargetClass::Host)
-        && target.classes().contains(&TargetClass::Host);
+    let local =
+        entry.fits.contains(&TargetClass::Host) && target.classes().contains(&TargetClass::Host);
     if !aims.is_empty() && !aimed && !local {
         let wanted: BTreeSet<&str> = aims
             .iter()
@@ -120,12 +118,7 @@ fn value_of(
     target: &Target,
     in_container: bool,
 ) -> Result<Option<SetArgument>, String> {
-    let missing = |what: &str| {
-        Err(format!(
-            "it needs {}, {what}",
-            argument.name
-        ))
-    };
+    let missing = |what: &str| Err(format!("it needs {}, {what}", argument.name));
     if argument.secret {
         if argument.required {
             return missing("a secret, and a draft never holds one");
@@ -144,7 +137,10 @@ fn value_of(
             return Ok(Some(set(argument, &known.value, &known.source)));
         }
         if argument.required {
-            return missing(&format!("a {} that the node does not record", property.as_str()));
+            return missing(&format!(
+                "a {} that the node does not record",
+                property.as_str()
+            ));
         }
         return Ok(None);
     }
@@ -173,10 +169,7 @@ fn drop_unaimed_ports(entry: &FitEntry, set: &mut Vec<SetArgument>) {
         let Some(argument) = entry.arguments.iter().find(|a| a.name == s.name) else {
             return true;
         };
-        let host = argument
-            .declared
-            .as_ref()
-            .and_then(|d| d.port_of.as_ref());
+        let host = argument.declared.as_ref().and_then(|d| d.port_of.as_ref());
         host.is_none_or(|host| names.contains(host))
     });
 }
@@ -287,7 +280,11 @@ fn probe_for<'t>(
     if why.is_empty() {
         return Err(format!("no probe fits {}", target.label));
     }
-    Err(format!("no probe that fits {} can be aimed at it ({})", target.label, why.join("; ")))
+    Err(format!(
+        "no probe that fits {} can be aimed at it ({})",
+        target.label,
+        why.join("; ")
+    ))
 }
 
 /// The undo of `entry` as a rollback step, when the authoring table names
@@ -384,7 +381,9 @@ pub(crate) fn draft(
         title: format!("{} on {}", entry.function, target.label),
         description: Some(proves.to_string()),
         tags: vec![
-            tumult_authoring::domain_for(&entry.plugin).tag().to_string(),
+            tumult_authoring::domain_for(&entry.plugin)
+                .tag()
+                .to_string(),
             "generated".to_string(),
         ],
         target: Some(ExperimentTarget {

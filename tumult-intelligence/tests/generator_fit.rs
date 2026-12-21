@@ -17,7 +17,9 @@ fn every_bundled_function_fits_a_class_or_has_a_reason_it_is_never_offered() {
     assert_eq!(table.unplaced, Vec::<String>::new());
     for entry in &table.entries {
         assert!(
-            table.never_offered(&entry.plugin, &entry.function).is_none(),
+            table
+                .never_offered(&entry.plugin, &entry.function)
+                .is_none(),
             "{} fits a class and is never offered",
             entry.id()
         );

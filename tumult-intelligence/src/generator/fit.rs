@@ -21,9 +21,7 @@ use tumult_plugin::native::NativeExecutorRegistry;
 const TABLE: &str = include_str!("table.toon");
 
 /// A kind of target that a tool function can act on.
-#[derive(
-    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
-)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum TargetClass {
     /// A PostgreSQL server.
@@ -87,9 +85,7 @@ impl TargetClass {
 
 /// A property of a target node that a step argument can take its value
 /// from.
-#[derive(
-    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
-)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Property {
     /// A host name or an address, without a port.
@@ -323,8 +319,8 @@ impl FitTable {
         scripts: &[DiscoveredPlugin],
         native: &NativeExecutorRegistry,
     ) -> Result<Self, TableError> {
-        let table: Table =
-            toon_format::decode_default(TABLE).map_err(|e| TableError::Unreadable(e.to_string()))?;
+        let table: Table = toon_format::decode_default(TABLE)
+            .map_err(|e| TableError::Unreadable(e.to_string()))?;
         let healthy: BTreeMap<(String, String), Tolerance> = table
             .healthy
             .into_iter()
@@ -439,9 +435,7 @@ impl FitTable {
                 kind,
                 fits,
                 arguments: script_sources(arguments),
-                healthy: healthy
-                    .get(&(manifest.name.clone(), name.clone()))
-                    .cloned(),
+                healthy: healthy.get(&(manifest.name.clone(), name.clone())).cloned(),
                 native: false,
             });
         }
@@ -547,8 +541,8 @@ fn script_sources(arguments: &[ScriptArgument]) -> Vec<ArgumentSource> {
                 .map(Property::of_target)
                 .or_else(|| argument.port_of.as_ref().map(|_| Property::Port))
                 .or_else(|| {
-                    let database = argument.kind == ArgumentType::Text
-                        && argument.name.ends_with("database");
+                    let database =
+                        argument.kind == ArgumentType::Text && argument.name.ends_with("database");
                     database.then_some(Property::Database)
                 });
             ArgumentSource {

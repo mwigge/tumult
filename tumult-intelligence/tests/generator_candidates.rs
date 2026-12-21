@@ -54,7 +54,14 @@ fn cache() -> Target {
 
 /// Store one run of `function` of `plugin` on `system`, started `days`
 /// before the newest run, that ended with `status`.
-fn store_run(lake: &Path, id: &str, system: &str, function: (&str, &str), status: ExperimentStatus, days: i64) {
+fn store_run(
+    lake: &Path,
+    id: &str,
+    system: &str,
+    function: (&str, &str),
+    status: ExperimentStatus,
+    days: i64,
+) {
     let mut journal = tumult_lake::duckdb_store::sample_journal(id, status);
     journal.experiment_title = format!("{} on {system}", function.1);
     journal.started_at_ns = NEWEST_NS - days * DAY_NS;
@@ -193,14 +200,21 @@ fn the_lake_gives_each_rule_its_fault_and_the_most_urgent_comes_first() {
     );
     assert_eq!(
         found.first().map(|(t, f, _)| (t.clone(), f.clone())),
-        Some((s("ext:orders-db"), s("tumult-db-postgres::kill-connections")))
+        Some((
+            s("ext:orders-db"),
+            s("tumult-db-postgres::kill-connections")
+        ))
     );
     let long_ago = generated
         .candidates
         .iter()
         .find(|c| c.function == "tumult-db-redis::simulate-hang")
         .unwrap();
-    let fired = long_ago.why.iter().find(|f| f.rule == TESTED_LONG_AGO).unwrap();
+    let fired = long_ago
+        .why
+        .iter()
+        .find(|f| f.rule == TESTED_LONG_AGO)
+        .unwrap();
     assert_eq!(fired.inputs["days"], "45");
     let ranks: Vec<usize> = generated
         .candidates
@@ -223,7 +237,10 @@ fn a_redis_node_gets_only_faults_that_fit_redis_and_its_values_say_where_they_ca
         .collect();
     assert_eq!(
         functions,
-        ["tumult-db-redis::block-clients", "tumult-db-redis::simulate-hang"]
+        [
+            "tumult-db-redis::block-clients",
+            "tumult-db-redis::simulate-hang"
+        ]
     );
     for candidate in &generated.candidates {
         let named: Vec<(&str, &str, &str)> = candidate
@@ -283,14 +300,19 @@ fn a_fault_that_can_not_be_aimed_is_not_offered_and_says_why() {
 
     let generated = generate(&[bare], &table(), &Knowledge::default(), &plugins());
 
-    assert!(generated.candidates.is_empty(), "{:#?}", generated.candidates);
+    assert!(
+        generated.candidates.is_empty(),
+        "{:#?}",
+        generated.candidates
+    );
     let kill = generated
         .not_offered
         .iter()
         .find(|n| n.function == "tumult-db-postgres::kill-connections")
         .expect("kill-connections is named");
     assert!(
-        kill.reason.contains("the node records no container or host"),
+        kill.reason
+            .contains("the node records no container or host"),
         "{}",
         kill.reason
     );

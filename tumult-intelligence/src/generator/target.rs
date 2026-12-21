@@ -184,7 +184,13 @@ mod tests {
     #[test]
     fn a_node_is_of_the_classes_of_its_technology_its_kind_and_its_container() {
         let cases: [(&str, Option<&str>, Option<&str>, bool, &[TargetClass]); 7] = [
-            ("ext", Some("PostgreSQL"), None, false, &[TargetClass::Postgres]),
+            (
+                "ext",
+                Some("PostgreSQL"),
+                None,
+                false,
+                &[TargetClass::Postgres],
+            ),
             (
                 "ext",
                 Some("postgresql"),
@@ -192,7 +198,13 @@ mod tests {
                 false,
                 &[TargetClass::Postgres, TargetClass::PostgresReplica],
             ),
-            ("ext", Some("redis"), None, true, &[TargetClass::Redis, TargetClass::Container]),
+            (
+                "ext",
+                Some("redis"),
+                None,
+                true,
+                &[TargetClass::Redis, TargetClass::Container],
+            ),
             ("service", None, None, false, &[TargetClass::HttpService]),
             ("workload", None, None, false, &[TargetClass::K8sWorkload]),
             ("host", Some("linux"), None, false, &[TargetClass::Host]),

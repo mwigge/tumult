@@ -101,7 +101,12 @@ fn declared(provider: &Provider) -> Vec<(String, bool)> {
         } => tumult_plugin::discovery::bundled()
             .find(plugin)
             .and_then(|found| found.manifest.function(function))
-            .map(|f| f.arguments.iter().map(|a| (a.name.clone(), a.required)).collect())
+            .map(|f| {
+                f.arguments
+                    .iter()
+                    .map(|a| (a.name.clone(), a.required))
+                    .collect()
+            })
             .unwrap_or_default(),
         Provider::Process { .. } => Vec::new(),
     }
@@ -150,7 +155,10 @@ fn faults_of(toon: &str) -> Vec<String> {
                 faults.push(format!("{named} names {name}, which it does not declare"));
             }
             let lower = name.to_ascii_lowercase();
-            if ["password", "auth", "secret", "token"].iter().any(|w| lower.contains(w)) {
+            if ["password", "auth", "secret", "token"]
+                .iter()
+                .any(|w| lower.contains(w))
+            {
                 faults.push(format!("{named} sets the secret {name}"));
             }
         }
@@ -163,7 +171,10 @@ fn faults_of(toon: &str) -> Vec<String> {
     if experiment.guards.is_empty() {
         faults.push("has no guard".into());
     }
-    let environment = experiment.target.as_ref().and_then(|t| t.environment.as_deref());
+    let environment = experiment
+        .target
+        .as_ref()
+        .and_then(|t| t.environment.as_deref());
     if environment.is_none() {
         faults.push("names no environment".into());
     }
@@ -186,7 +197,10 @@ fn faults_of(toon: &str) -> Vec<String> {
             faults.push(format!("its rollback is {rollback:?}, not {undo:?}"));
         }
     } else {
-        faults.push(format!("has {} method steps, not one fault", experiment.method.len()));
+        faults.push(format!(
+            "has {} method steps, not one fault",
+            experiment.method.len()
+        ));
     }
     faults
 }
@@ -206,10 +220,18 @@ fn every_draft_of_a_generated_graph_passes_every_check_and_holds_what_a_run_need
     let mut wrong = Vec::new();
     for candidate in &generated.candidates {
         for fault in faults_of(&candidate.draft) {
-            wrong.push(format!("{} on {}: {fault}", candidate.function, candidate.target));
+            wrong.push(format!(
+                "{} on {}: {fault}",
+                candidate.function, candidate.target
+            ));
         }
     }
-    assert!(wrong.is_empty(), "{} faults:\n{}", wrong.len(), wrong.join("\n"));
+    assert!(
+        wrong.is_empty(),
+        "{} faults:\n{}",
+        wrong.len(),
+        wrong.join("\n")
+    );
     let offered: std::collections::BTreeSet<&str> = generated
         .candidates
         .iter()
@@ -221,17 +243,17 @@ fn every_draft_of_a_generated_graph_passes_every_check_and_holds_what_a_run_need
         .filter(|e| e.kind == tumult_intelligence::generator::FunctionKind::Action)
         .map(|e| e.id())
         .collect();
-    let never_drafted: Vec<&String> = fits.iter().filter(|f| !offered.contains(f.as_str())).collect();
+    let never_drafted: Vec<&String> = fits
+        .iter()
+        .filter(|f| !offered.contains(f.as_str()))
+        .collect();
     assert!(never_drafted.is_empty(), "no draft of {never_drafted:?}");
 }
 
 #[test]
 fn a_node_with_no_environment_gets_no_draft_and_the_reason_says_so() {
-    let mut target = Target::new("ext:cache", "cache", "ext").with(
-        Property::Host,
-        "cache.shop",
-        "a test",
-    );
+    let mut target =
+        Target::new("ext:cache", "cache", "ext").with(Property::Host, "cache.shop", "a test");
     target.technology = Some("redis".into());
 
     let generated = generate(
@@ -269,7 +291,10 @@ fn a_draft_that_fails_the_check_before_a_run_is_not_offered_and_the_reason_says_
         .iter()
         .find(|c| c.function == "tumult-kubernetes::scale_deployment")
         .expect("the workload gets a draft with its own probe");
-    assert_eq!(scale.probe.function, "tumult-kubernetes::deployment_is_ready");
+    assert_eq!(
+        scale.probe.function,
+        "tumult-kubernetes::deployment_is_ready"
+    );
     let mut target = Target::new("svc:web", "web", "service")
         .with(Property::Url, "ftp://web.shop/", "a test")
         .with(Property::Container, "web-1", "a test");
