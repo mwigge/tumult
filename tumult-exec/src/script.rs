@@ -156,9 +156,7 @@ pub(super) fn execute_script_provider(
     let missing = tumult_plugin::programs::missing_on(declared.programs, lookup);
     if !missing.is_empty() {
         let listed = !policy.step_path().is_empty();
-        return refused(missing_programs(
-            plugin, function, &missing, lookup, listed,
-        ));
+        return refused(missing_programs(plugin, function, &missing, lookup, listed));
     }
     let programs = match copies.programs_of(discovered, function, declared.programs, lookup) {
         Ok(programs) => programs,

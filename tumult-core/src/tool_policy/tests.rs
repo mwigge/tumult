@@ -1130,13 +1130,7 @@ fn the_cli_refuses_a_policy_file_in_its_home_beside_the_system_file() {
     write_policy(&system, "", 0o600);
     let error = ToolPolicy::load(&Reader::Cli).unwrap_err();
 
-    assert_eq!(
-        error,
-        PolicyError::Shadowed {
-            system,
-            other: own
-        }
-    );
+    assert_eq!(error, PolicyError::Shadowed { system, other: own });
 }
 
 #[test]
@@ -2513,7 +2507,10 @@ fn a_caller_learns_the_rule_a_policy_file_breaks_and_its_line_but_no_path() {
     let system = PathBuf::from("/etc/tumult/tools.toon");
     let named = "the tool policy file the operator names";
     let cases = [
-        (PolicyError::Missing(path.clone()), format!("{named} is not there")),
+        (
+            PolicyError::Missing(path.clone()),
+            format!("{named} is not there"),
+        ),
         (
             PolicyError::Unreadable {
                 path: path.clone(),
@@ -2624,11 +2621,7 @@ fn an_entry_that_names_a_known_plugin_and_no_function_of_it_is_refused_with_its_
                 .into(),
         }
     );
-    write_policy(
-        &path,
-        "service_functions[2]: known/drop,other/any\n",
-        0o600,
-    );
+    write_policy(&path, "service_functions[2]: known/drop,other/any\n", 0o600);
     let taken = ToolPolicy::load_first(std::slice::from_ref(&path))
         .unwrap()
         .refuse_unknown_functions(known);

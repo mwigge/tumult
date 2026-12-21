@@ -299,22 +299,24 @@ fn bundled_only_form(manifest: &crate::manifest::ScriptPluginManifest) -> Option
         .probes
         .iter()
         .map(|probe| (&probe.name, &probe.entry_names, &probe.arguments));
-    actions.chain(probes).find_map(|(function, entry_names, arguments)| {
-        let every = arguments
-            .iter()
-            .any(|argument| argument.absent == Some(crate::manifest::Absent::All));
-        let form = match (entry_names, every) {
-            (Some(_), _) => "entry_names",
-            (None, true) => "absent: all",
-            (None, false) => return None,
-        };
-        Some(format!(
-            "the function {function} of the plugin '{}' uses {form}: it is for the bundled \
+    actions
+        .chain(probes)
+        .find_map(|(function, entry_names, arguments)| {
+            let every = arguments
+                .iter()
+                .any(|argument| argument.absent == Some(crate::manifest::Absent::All));
+            let form = match (entry_names, every) {
+                (Some(_), _) => "entry_names",
+                (None, true) => "absent: all",
+                (None, false) => return None,
+            };
+            Some(format!(
+                "the function {function} of the plugin '{}' uses {form}: it is for the bundled \
              functions only. Mark the function on_a_service: listed and take the value as a \
              checked argument",
-            manifest.name
-        ))
-    })
+                manifest.name
+            ))
+        })
 }
 
 /// The bundled plugins, then the plugin of each admin folder of `admin`

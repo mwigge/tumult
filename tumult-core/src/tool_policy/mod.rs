@@ -260,7 +260,9 @@ impl ToolPolicy {
         functions: impl Fn(&str) -> Option<Vec<String>>,
     ) -> Result<Self, PolicyError> {
         for (index, entry) in self.file.service_functions.iter().enumerate() {
-            let named = entry.split_once(':').map_or(entry.as_str(), |(named, _)| named);
+            let named = entry
+                .split_once(':')
+                .map_or(entry.as_str(), |(named, _)| named);
             let Some((plugin, function)) = named.split_once('/') else {
                 continue;
             };

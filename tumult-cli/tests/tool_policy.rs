@@ -968,7 +968,13 @@ fn a_policy_file_in_the_home_beside_the_system_file_stops_each_command_that_read
         &["run", "experiment.toon", "--no-ingest"],
         &["validate", "experiment.toon"],
         &["tools", "allow-host", "orders:8080"],
-        &["tools", "allow-host", "orders:8080", "--policy", system_text],
+        &[
+            "tools",
+            "allow-host",
+            "orders:8080",
+            "--policy",
+            system_text,
+        ],
         &["tools", "check-host", "orders:8080"],
         &["tools", "allow-step", "experiment.toon", "write-a-file"],
     ];
@@ -985,7 +991,10 @@ fn a_policy_file_in_the_home_beside_the_system_file_stops_each_command_that_read
             said.contains(&format!("Only {} rules", system.display())),
             "{args:?}: {said}"
         );
-        assert!(said.contains(&own.display().to_string()), "{args:?}: {said}");
+        assert!(
+            said.contains(&own.display().to_string()),
+            "{args:?}: {said}"
+        );
         assert!(!lab.path(MARK).exists(), "{args:?}: the step ran");
     }
     assert_eq!(std::fs::read_to_string(&system).unwrap(), "");

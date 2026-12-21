@@ -43,7 +43,14 @@ fn the_server_does_not_start_when_a_named_tool_policy_file_is_beside_the_system_
     std::fs::write(&system, "").expect("the system file");
     let named = setup.named_policy();
     let (port, health) = (free_port().to_string(), free_port().to_string());
-    let http = ["--transport", "http", "--port", &port, "--health-port", &health];
+    let http = [
+        "--transport",
+        "http",
+        "--port",
+        &port,
+        "--health-port",
+        &health,
+    ];
     let system_text = system.to_str().expect("a path");
 
     for args in [&[][..], &http[..]] {

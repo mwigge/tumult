@@ -264,14 +264,16 @@ fn code_files() -> Vec<PathBuf> {
     while let Some(folder) = todo.pop() {
         for entry in std::fs::read_dir(&folder).expect("read a folder") {
             let path = entry.expect("an entry").path();
-            let name = path.file_name().and_then(|name| name.to_str()).unwrap_or("");
+            let name = path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .unwrap_or("");
             if name == "tests" || name.ends_with("tests.rs") || name == "tests.rs" {
                 continue;
             }
             if path.is_dir() {
                 todo.push(path);
-            } else if (name.ends_with(".rs") || name.ends_with(".sh")) && !lists.contains(&path)
-            {
+            } else if (name.ends_with(".rs") || name.ends_with(".sh")) && !lists.contains(&path) {
                 files.push(path);
             }
         }

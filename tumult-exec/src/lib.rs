@@ -419,7 +419,9 @@ fn bundled_functions(plugin: &str) -> Option<Vec<String>> {
 pub fn warn_of_unknown_functions(policy: &ToolPolicy) {
     let plugins = policy::plugins_of(policy);
     for entry in &policy.file().service_functions {
-        let named = entry.split_once(':').map_or(entry.as_str(), |(named, _)| named);
+        let named = entry
+            .split_once(':')
+            .map_or(entry.as_str(), |(named, _)| named);
         let Some((plugin, function)) = named.split_once('/') else {
             continue;
         };
@@ -802,13 +804,22 @@ mod tests {
             operator: Some(path.clone()),
         };
         let write = |entries: &str| {
-            std::fs::write(&path, format!("images[1]: x\nservice_functions[2]: {entries}\n"))
-                .unwrap();
+            std::fs::write(
+                &path,
+                format!("images[1]: x\nservice_functions[2]: {entries}\n"),
+            )
+            .unwrap();
         };
 
         for (entries, at) in [
-            ("tumult-db-redis/flush-all,tumult-db-redis/flush", "tumult-db-redis"),
-            ("tumult-net/inject_latency,tumult-net/no-such-function", "tumult-net"),
+            (
+                "tumult-db-redis/flush-all,tumult-db-redis/flush",
+                "tumult-db-redis",
+            ),
+            (
+                "tumult-net/inject_latency,tumult-net/no-such-function",
+                "tumult-net",
+            ),
         ] {
             write(entries);
             let error = load_policy(&reader).unwrap_err();

@@ -159,8 +159,8 @@ async fn a_broken_policy_file_is_the_cause_the_caller_learns_with_its_line() {
     let _home = private_home(tmp.path());
     let mark = tmp.path().join("mark");
     crate::tools::test_support::write_marking_experiment(tmp.path(), &mark);
-    let operator = crate::handler::test_support::operator_policy_of(tmp.path())
-        .expect("a policy file");
+    let operator =
+        crate::handler::test_support::operator_policy_of(tmp.path()).expect("a policy file");
     std::fs::write(
         &operator,
         "images[1]: x\nstep_path[1]: relative-folder-of-the-admin\n",

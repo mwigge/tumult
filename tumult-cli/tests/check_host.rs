@@ -81,14 +81,32 @@ fn check_host_judges_the_file_of_a_service_with_the_rules_of_a_service() {
     let open_text = open.to_str().unwrap();
 
     let listed = lab.tumult(&[
-        "tools", "check-host", "shop:5000", "--policy", file_text, "--seat", "service",
+        "tools",
+        "check-host",
+        "shop:5000",
+        "--policy",
+        file_text,
+        "--seat",
+        "service",
     ]);
     let missing = lab.tumult(&[
-        "tools", "check-host", "orders:8080", "--policy", file_text, "--seat", "service",
+        "tools",
+        "check-host",
+        "orders:8080",
+        "--policy",
+        file_text,
+        "--seat",
+        "service",
     ]);
     let on_the_cli = lab.tumult(&["tools", "check-host", "shop:5000", "--policy", open_text]);
     let on_a_service = lab.tumult(&[
-        "tools", "check-host", "shop:5000", "--policy", open_text, "--seat", "service",
+        "tools",
+        "check-host",
+        "shop:5000",
+        "--policy",
+        open_text,
+        "--seat",
+        "service",
     ]);
     let no_file = lab.tumult(&[
         "tools",
@@ -114,7 +132,10 @@ fn check_host_judges_the_file_of_a_service_with_the_rules_of_a_service() {
     );
     let said = fatal_error(&on_a_service.stderr);
     assert!(!on_a_service.status.success(), "{said}");
-    assert!(said.contains("not valid") && said.contains("line 1"), "{said}");
+    assert!(
+        said.contains("not valid") && said.contains("line 1"),
+        "{said}"
+    );
     assert!(!no_file.status.success());
     assert!(
         fatal_error(&no_file.stderr).contains("does not exist"),
