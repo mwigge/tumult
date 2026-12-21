@@ -392,6 +392,35 @@ def check_daemon_metrics(errors: list[str], root: Path = ROOT) -> None:
             errors.append(f"{page}: does not name the metric {name}")
 
 
+POLICY_READER = "tumult-core/src/tool_policy/file.rs"
+POLICY_PAGE = "docs/security/tool-policy-file.md"
+POLICY_STRUCT = re.compile(r"^pub struct PolicyFile \{\n(.*?)^\}", re.M | re.S)
+POLICY_FIELD = re.compile(r"^    pub (\w+):", re.M)
+POLICY_SECTION = re.compile(r"^#{2,3} `(\w+)`\s*$", re.M)
+
+
+def check_tool_policy_reference(errors: list[str], root: Path = ROOT) -> None:
+    """The reference of the tool policy file has one section, a heading
+    that is the name in backticks, for each list the reader takes, and no
+    section for a list it does not take."""
+    struct = POLICY_STRUCT.search(read(root, POLICY_READER))
+    if struct is None:
+        errors.append(f"scripts/check-docs.py: no PolicyFile struct in {POLICY_READER}")
+        return
+    lists = set(POLICY_FIELD.findall(struct.group(1)))
+    sections = set(POLICY_SECTION.findall(read(root, POLICY_PAGE)))
+    for name in sorted(lists - sections):
+        errors.append(
+            f"{POLICY_PAGE}: has no section for {name},"
+            " a list the reader of the tool policy takes"
+        )
+    for name in sorted(sections - lists):
+        errors.append(
+            f"{POLICY_PAGE}: has a section for {name},"
+            " which the reader of the tool policy does not take"
+        )
+
+
 FRONT_MATTER_FIELD = re.compile(r"^(\w+):\s*[\"']?(.*?)[\"']?\s*$", re.M)
 
 
@@ -771,6 +800,7 @@ def main() -> int:
     check_api_reference(errors)
     check_daemon_settings(errors)
     check_daemon_metrics(errors)
+    check_tool_policy_reference(errors)
     check_nav_orders(errors)
     check_lake_version(errors)
     check_oscal_props(errors)
@@ -785,8 +815,8 @@ def main() -> int:
     print(
         "Documentation checks passed: local links and anchors, repository paths,"
         " 27-post index, MCP inventory, API routes, daemon settings and metrics,"
-        " nav orders, lake version, OSCAL props, CI prerequisites, wrong claims,"
-        " the table of the learn labs."
+        " the lists of the tool policy file, nav orders, lake version, OSCAL props,"
+        " CI prerequisites, wrong claims, the table of the learn labs."
     )
     return 0
 

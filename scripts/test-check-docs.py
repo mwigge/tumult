@@ -249,6 +249,65 @@ class DaemonSettings(RepoTest):
         )
 
 
+POLICY_FILE = (
+    "pub struct PolicyFile {\n"
+    "    /// Steps.\n"
+    "    #[serde(default)]\n"
+    "    pub allow_steps: Vec<AllowedStep>,\n"
+    "    pub http_hosts: Vec<String>,\n"
+    "}\n"
+    "pub struct AllowedStep {\n"
+    "    pub program: String,\n"
+    "}\n"
+)
+
+
+class ToolPolicyReference(RepoTest):
+    def errors(self):
+        errors = []
+        check_docs.check_tool_policy_reference(errors, self.root)
+        return errors
+
+    def setUp(self):
+        super().setUp()
+        self.write("tumult-core/src/tool_policy/file.rs", POLICY_FILE)
+
+    def test_a_section_for_each_list_the_reader_takes_passes(self):
+        self.write(
+            "docs/security/tool-policy-file.md",
+            "# The file\n\n## `allow_steps`\n\nText.\n\n## `http_hosts`\n",
+        )
+        self.assertEqual(self.errors(), [])
+
+    def test_a_list_with_no_section_and_a_section_of_no_list_fail(self):
+        self.write(
+            "docs/security/tool-policy-file.md",
+            "# The file\n\n## `allow_steps`\n\n## `program`\n\n## `allow_hosts`\n",
+        )
+        self.assertEqual(
+            self.errors(),
+            [
+                "docs/security/tool-policy-file.md: has no section for http_hosts,"
+                " a list the reader of the tool policy takes",
+                "docs/security/tool-policy-file.md: has a section for allow_hosts,"
+                " which the reader of the tool policy does not take",
+                "docs/security/tool-policy-file.md: has a section for program,"
+                " which the reader of the tool policy does not take",
+            ],
+        )
+
+    def test_a_reader_with_no_lists_fails(self):
+        self.write("tumult-core/src/tool_policy/file.rs", "pub struct Other {}\n")
+        self.write("docs/security/tool-policy-file.md", "# The file\n")
+        self.assertEqual(
+            self.errors(),
+            [
+                "scripts/check-docs.py: no PolicyFile struct in"
+                " tumult-core/src/tool_policy/file.rs"
+            ],
+        )
+
+
 def front_matter(parent, order, grand_parent=None):
     lines = ["---", "title: A page", f"parent: {parent}"]
     if grand_parent:
