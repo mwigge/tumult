@@ -1419,6 +1419,7 @@ fn list_in_form(list: &str, items: &[&str], form: char) -> String {
     let body = match form {
         ',' => format!("{list}[{}]: {}\n", items.len(), quoted.join(",")),
         '|' => format!("{list}[{}|]: {}\n", items.len(), quoted.join("|")),
+        '\t' => format!("{list}[{}\t]: {}\n", items.len(), quoted.join("\t")),
         _ => {
             let mut body = format!("{list}[{}]:\n", items.len());
             for item in &quoted {
@@ -1446,7 +1447,7 @@ fn a_bad_item_of_any_list_is_refused_with_its_line_in_every_form() {
         ("secret_sources", "/run/secrets", "/proc/self"),
     ];
     for (list, good, bad) in lists {
-        for (form, line) in [(',', 2), ('|', 2), ('-', 4)] {
+        for (form, line) in [(',', 2), ('|', 2), ('\t', 2), ('-', 4)] {
             let text = list_in_form(list, &[good, bad], form);
             let error = PolicyFile::from_bytes(text.as_bytes()).unwrap_err();
             assert!(
@@ -1470,8 +1471,8 @@ fn a_bad_entry_of_a_list_of_objects_is_refused_with_its_line_in_every_form() {
              - folder: /srv/b\n    tree_sha256: ab\n"
         ),
         "images[1]: demo\nallow_steps[2]:\n  - program: sh\n  - program: \"\"\n".to_string(),
-        "images[1]: demo\nallow_steps[2]:\n  - program: sh\n    arguments[2]:\n      - a\n      - \
-         b\n  - program: \"\"\n"
+        "images[1]: demo\nallow_steps[2]:\n  - program: sh\n    arguments[2]:\n      - first-argument\n      \
+         - second-argument\n  - program: \"\"\n"
             .to_string(),
         "images[1]: demo\nallow_remote[2]{host,command}:\n  db-1,uptime\n  \"\",uptime\n"
             .to_string(),

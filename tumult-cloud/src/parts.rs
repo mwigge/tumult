@@ -577,6 +577,27 @@ mod tests {
     }
 
     #[test]
+    fn each_function_declares_its_own_arguments_and_no_other_name_declares_any() {
+        let names = |function: &str| -> Vec<&str> {
+            declared(function)
+                .iter()
+                .map(|argument| argument.name)
+                .collect()
+        };
+        assert_eq!(
+            names("aws_fis_start_experiment"),
+            ["experiment_template_id", "region"]
+        );
+        for function in crate::native::FUNCTIONS {
+            let declared = names(function);
+            for (part, _) in arguments_of(function) {
+                assert!(declared.contains(part), "{function} {part}");
+            }
+        }
+        assert!(declared("aws_fis_start").is_empty());
+    }
+
+    #[test]
     fn a_refusal_names_the_field_and_the_form_but_not_the_value() {
         let error = checked("zone", IdKind::GcpZone, "secret-value/x").unwrap_err();
         let text = error.to_string();

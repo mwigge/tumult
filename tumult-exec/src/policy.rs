@@ -840,6 +840,29 @@ mod tests {
                     "{plugin}/{function}: {verdict:?}"
                 );
             }
+            // A function the plugin does not have declares nothing to judge
+            // by: the executor names the functions the plugin has.
+            for (plugin, function) in [("tumult-net", "no_such_function"), ("tumult-nope", "act")] {
+                let verdict = judge(
+                    &policy,
+                    &plugins,
+                    &step(
+                        "native",
+                        plugin,
+                        function,
+                        serde_json::json!({"imgae": "x"}),
+                    ),
+                );
+                assert!(
+                    !matches!(
+                        verdict,
+                        Verdict::Refused {
+                            rule: Rule::ArgumentNotDeclared { .. }
+                        }
+                    ),
+                    "{plugin}/{function}: {verdict:?}"
+                );
+            }
         }
     }
 }

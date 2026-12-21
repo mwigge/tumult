@@ -1198,6 +1198,15 @@ mod tests {
             max_ms: 90_000,
             millis: true,
         };
+        let minutes = ParamKind::Duration {
+            min_ms: 60_000,
+            max_ms: 120_000,
+            millis: false,
+        };
+        assert_eq!(
+            minutes.describe(),
+            "a duration from 1m to 2m, such as 30s or 5m"
+        );
         assert!(from_none.takes("0s"));
         assert!(!from_none.takes("00s"));
         assert_eq!(
