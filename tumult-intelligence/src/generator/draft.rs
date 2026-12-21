@@ -446,3 +446,29 @@ fn passes_every_check(experiment: &Experiment, plugins: &DiscoveryReport) -> Res
 pub(crate) fn fault_provider(entry: &FitEntry, arguments: &[SetArgument]) -> Provider {
     provider(entry, arguments, FAULT_TIMEOUT_S)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn secret(required: bool) -> ArgumentSource {
+        ArgumentSource {
+            name: "db_password".into(),
+            required,
+            from: Some(Property::Host),
+            value: Some("hunter".into()),
+            default: Some("hunter".into()),
+            secret: true,
+            declared: None,
+        }
+    }
+
+    #[test]
+    fn a_secret_is_never_set_and_a_required_one_leaves_the_draft_out() {
+        let target = Target::new("ext:db", "db", "ext").with(Property::Host, "db.lab", "a test");
+
+        assert_eq!(value_of(&secret(false), &target, false), Ok(None));
+        let refused = value_of(&secret(true), &target, false).unwrap_err();
+        assert!(refused.contains("a draft never holds one"), "{refused}");
+    }
+}
