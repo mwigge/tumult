@@ -355,6 +355,16 @@ pub(super) fn is_this_machine(host: &Host<String>) -> bool {
     }
 }
 
+/// Whether a wildcard entry `*.` and `suffix` holds a name of this
+/// machine: a name under `localhost`, or one of [`THIS_MACHINE_NAMES`].
+pub(super) fn holds_this_machine(suffix: &str) -> bool {
+    let suffix = suffix.strip_suffix('.').unwrap_or(suffix);
+    let under = format!(".{suffix}");
+    suffix == "localhost"
+        || suffix.ends_with(".localhost")
+        || THIS_MACHINE_NAMES.iter().any(|name| name.ends_with(&under))
+}
+
 /// The functions whose target, left out, means every address: the only
 /// ones an `any-address:` entry can name. A test of tumult-exec holds that
 /// these are the bundled and native functions with such a target.

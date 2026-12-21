@@ -178,7 +178,7 @@ declared name in another case, is refused before the run.
 | `0.0.0.0/0`, `fd00::/16` | No | Too wide; refused with the line of the entry |
 | `127.0.0.0/8`, `::1/128` | Warned | A range never holds a loopback, link-local, metadata or unspecified address |
 | `localhost:5432`, `[::1]:6379` | Yes | An entry of this machine names one port |
-| `localhost`, `127.0.0.1`, `host.docker.internal` | No | Without a port it would open every local service; this holds in `http_hosts` too |
+| `localhost`, `127.0.0.1`, `host.docker.internal` | No | Without a port it would open every local service. In `http_hosts` the same holds for a daemon or MCP server, also for a wildcard such as `*.dev.localhost`; the CLI takes such an entry |
 | `demo-*` | Containers | A `prefix*` entry holds container names only |
 
 These names mean this machine as `localhost` does, and need a port too:

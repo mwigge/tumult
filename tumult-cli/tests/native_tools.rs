@@ -370,6 +370,26 @@ fn allow_target_refuses_what_is_not_a_target_and_writes_nothing() {
 }
 
 #[test]
+fn allow_host_takes_this_machine_without_a_port_for_the_cli_and_warns_of_a_service() {
+    let lab = Lab::without_admin("ok");
+
+    let bare = lab.tumult(&["tools", "allow-host", "localhost"]);
+    let with_port = lab.tumult(&["tools", "allow-host", "localhost:8080"]);
+
+    let warned = String::from_utf8_lossy(&bare.stderr);
+    assert!(bare.status.success(), "{warned}");
+    assert!(
+        warned.contains(
+            "warning: a daemon or an MCP server refuses the tool policy with the entry \
+             localhost: name the one port a step calls, such as localhost:8080"
+        ),
+        "{warned}"
+    );
+    assert!(with_port.status.success());
+    assert!(!String::from_utf8_lossy(&with_port.stderr).contains("warning"));
+}
+
+#[test]
 fn allow_target_warns_of_an_entry_that_clears_nothing_on_a_service() {
     let lab = Lab::without_admin("ok");
 

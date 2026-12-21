@@ -179,12 +179,6 @@ impl HostPattern {
             None => (false, host),
         };
         let host = Host::parse(host).map_err(|_| invalid())?;
-        if port.is_none() && !wildcard && super::targets::is_this_machine(&host) {
-            return Err(format!(
-                "the http_hosts entry `{entry}` names every port of this machine: give the one \
-                 port a step calls, such as localhost:8080"
-            ));
-        }
         let two_labels =
             matches!(&host, Host::Domain(name) if name.contains('.') && !name.ends_with('.'));
         if wildcard && !two_labels {
@@ -194,6 +188,31 @@ impl HostPattern {
             host: canonical_host(host),
             wildcard,
             port,
+        })
+    }
+
+    /// Whether the entry holds every port of a name of this machine.
+    #[must_use]
+    pub fn names_every_port_of_this_machine(&self) -> bool {
+        if self.port.is_some() {
+            return false;
+        }
+        match &self.host {
+            Host::Domain(suffix) if self.wildcard => super::targets::holds_this_machine(suffix),
+            host => super::targets::is_this_machine(host),
+        }
+    }
+
+    /// The refusal of a service for an entry that holds every port of a
+    /// name of this machine: an entry of this machine names one port, as
+    /// one of `targets` does.
+    pub(super) fn service_refusal(entry: &str) -> Option<String> {
+        let pattern = Self::parse(entry).ok()?;
+        pattern.names_every_port_of_this_machine().then(|| {
+            format!(
+                "the http_hosts entry `{entry}` names every port of this machine: a daemon or an \
+                 MCP server takes it with the one port a step calls, such as localhost:8080"
+            )
         })
     }
 
@@ -256,6 +275,13 @@ pub(super) fn split_port(entry: &str) -> Option<(&str, Option<u16>)> {
     }
 }
 
+/// Whether the URL `text` has `://` after its scheme. A URL parser takes
+/// `http:host` and `http:/host` as `http://host`; the judge does not.
+fn has_its_slashes(text: &str) -> bool {
+    text.split_once(':')
+        .is_some_and(|(_, rest)| rest.starts_with("//"))
+}
+
 /// Whether the port written in the URL `text`, if any, is in its plain
 /// form. A URL parser takes `080` as port 80; the judge does not.
 fn has_a_plain_port(text: &str) -> bool {
@@ -300,11 +326,14 @@ impl HttpRules {
     /// The rules of `hosts`, for `seat`. An entry that does not parse holds
     /// no host: the loader refuses a policy file that has one.
     #[must_use]
+    /// On a service an entry that holds every port of this machine holds
+    /// nothing: the service reader refuses the file that has one.
     pub fn new(hosts: &[String], seat: Seat) -> Self {
         Self {
             hosts: hosts
                 .iter()
                 .filter_map(|entry| HostPattern::parse(entry).ok())
+                .filter(|pattern| seat == Seat::Cli || !pattern.names_every_port_of_this_machine())
                 .collect(),
             seat,
         }
@@ -325,7 +354,7 @@ impl HttpRules {
     ///
     /// Returns the rule that refuses the request.
     pub fn judge_url(&self, text: &str, carries: bool) -> Result<Url, HttpRule> {
-        if !has_a_plain_port(text) {
+        if !has_a_plain_port(text) || !has_its_slashes(text) {
             return Err(HttpRule::UrlNotValid);
         }
         let url = Url::parse(text).map_err(|_| HttpRule::UrlNotValid)?;

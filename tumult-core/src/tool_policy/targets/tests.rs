@@ -1383,13 +1383,13 @@ fn a_bad_entry_is_refused_with_its_own_line() {
 #[test]
 fn an_inline_list_has_one_item_per_comma_outside_quotes() {
     use super::super::file::inline_items;
-    assert_eq!(inline_items(""), 0);
-    assert_eq!(inline_items("  "), 0);
-    assert_eq!(inline_items(" a, b, c"), 3);
-    assert_eq!(inline_items(r#" "a,b", c"#), 2);
-    assert_eq!(inline_items(r#" "a\",b", c"#), 2);
-    assert_eq!(inline_items(r#" "a\",b,c", d"#), 2);
-    assert_eq!(inline_items(r" a\,b, c"), 3);
+    assert_eq!(inline_items("", ','), 0);
+    assert_eq!(inline_items("  ", ','), 0);
+    assert_eq!(inline_items(" a, b, c", ','), 3);
+    assert_eq!(inline_items(r#" "a,b", c"#, ','), 2);
+    assert_eq!(inline_items(r#" "a\",b", c"#, ','), 2);
+    assert_eq!(inline_items(r#" "a\",b,c", d"#, ','), 2);
+    assert_eq!(inline_items(r" a\,b, c", ','), 3);
 }
 
 #[test]
@@ -1404,4 +1404,90 @@ fn facts_that_know_no_function_declare_no_name() {
         }
     }
     assert!(crate::tool_policy::StepFacts::argument_names(&Nothing, "p", "f").is_empty());
+}
+
+/// `list` with the items `items`, in the form `form`: `,` or `|` for an
+/// inline list, `-` for a list of its own lines, after one line of another
+/// list.
+fn list_in_form(list: &str, items: &[&str], form: char) -> String {
+    let first = if list == "images" {
+        "step_path[1]: /usr/bin\n"
+    } else {
+        "images[1]: demo\n"
+    };
+    let quoted: Vec<String> = items.iter().map(|item| format!("\"{item}\"")).collect();
+    let body = match form {
+        ',' => format!("{list}[{}]: {}\n", items.len(), quoted.join(",")),
+        '|' => format!("{list}[{}|]: {}\n", items.len(), quoted.join("|")),
+        _ => {
+            let mut body = format!("{list}[{}]:\n", items.len());
+            for item in &quoted {
+                body.push_str("  - ");
+                body.push_str(item);
+                body.push('\n');
+            }
+            body
+        }
+    };
+    format!("{first}{body}")
+}
+
+#[test]
+fn a_bad_item_of_any_list_is_refused_with_its_line_in_every_form() {
+    let lists: [(&str, &str, &str); 9] = [
+        ("targets", "demo", "localhost"),
+        ("cloud", "aws/ec2_stop_instance", "aws/ec2_stop"),
+        ("http_hosts", "api.lab.test", "a b"),
+        ("step_env", "SHOP_ZONE", "LD_PRELOAD"),
+        ("env_names", "SHOP_ZONE", "1X"),
+        ("secret_sources", "/run/secrets", "secrets"),
+        ("step_path", "/usr/bin", "bin"),
+        ("load_scripts", "/srv/load", "load"),
+        ("secret_sources", "/run/secrets", "/proc/self"),
+    ];
+    for (list, good, bad) in lists {
+        for (form, line) in [(',', 2), ('|', 2), ('-', 4)] {
+            let text = list_in_form(list, &[good, bad], form);
+            let error = PolicyFile::from_bytes(text.as_bytes()).unwrap_err();
+            assert!(
+                error.starts_with(&format!("line {line}: ")),
+                "{list} in the form {form}: {error}\n{text}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_bad_entry_of_a_list_of_objects_is_refused_with_its_line_in_every_form() {
+    let digest = "ab".repeat(32);
+    let cases = [
+        format!(
+            "images[1]: demo\nallow_plugins[2]{{folder,tree_sha256}}:\n  /srv/a,{digest}\n  \
+             plugins/b,{digest}\n"
+        ),
+        format!(
+            "images[1]: demo\nallow_plugins[2]:\n  - folder: /srv/a\n    tree_sha256: {digest}\n  \
+             - folder: /srv/b\n    tree_sha256: ab\n"
+        ),
+        "images[1]: demo\nallow_steps[2]:\n  - program: sh\n  - program: \"\"\n".to_string(),
+        "images[1]: demo\nallow_remote[2]{host,command}:\n  db-1,uptime\n  \"\",uptime\n"
+            .to_string(),
+    ];
+    let lines = [4, 5, 4, 4];
+    for (text, line) in cases.iter().zip(lines) {
+        let error = PolicyFile::from_bytes(text.as_bytes()).unwrap_err();
+        assert!(
+            error.starts_with(&format!("line {line}: ")),
+            "{error}\n{text}"
+        );
+    }
+}
+
+#[test]
+fn an_inline_list_with_pipes_or_tabs_has_one_item_per_delimiter_outside_quotes() {
+    use super::super::file::inline_items;
+    assert_eq!(inline_items(" a|b|c", '|'), 3);
+    assert_eq!(inline_items(r#" "a|b"|c"#, '|'), 2);
+    assert_eq!(inline_items(" a,b|c", '|'), 2);
+    assert_eq!(inline_items(" a\tb\tc", '\t'), 3);
 }

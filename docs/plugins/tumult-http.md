@@ -35,7 +35,7 @@ flowchart LR
 
 | Argument | Type | Meaning | Example |
 |---|---|---|---|
-| `url` | text, required | An `http` or `https` URL, without a user or password | `http://shop.test/health` |
+| `url` | text, required | An `http` or `https` URL with `://` after the scheme, without a user or password | `http://shop.test/health` |
 | `method` | text | `GET`, `HEAD`, `POST`, `PUT`, `PATCH`, `DELETE` or `OPTIONS`. `check` uses `GET`, `send` uses `POST` | `PUT` |
 | `headers` | object of text | Request headers, name to value. A name is an HTTP token: letters, digits and a few signs such as `-` and `_`. Not `Host`, `Content-Length`, `Transfer-Encoding`, `Connection`, `Upgrade`, `TE`, `Trailer`, `Keep-Alive` or a `Proxy-` header: the client sets those | `authorization: "Bearer ${secrets.api.key}"` |
 | `body` | text | The request body as text | `reset` |

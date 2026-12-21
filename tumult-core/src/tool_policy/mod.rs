@@ -172,7 +172,7 @@ impl ToolPolicy {
             Reader::Cli => Seat::Cli,
             Reader::Service { .. } => Seat::Service,
         };
-        Ok(Self::load_first(&reader.candidates()?)?.on_seat(seat))
+        Self::load_first_on(&reader.candidates()?, seat)
     }
 
     /// The policy of the first file of `candidates` that exists, for a
@@ -182,23 +182,39 @@ impl ToolPolicy {
     ///
     /// As [`ToolPolicy::load`].
     pub fn load_first(candidates: &[PathBuf]) -> Result<Self, PolicyError> {
+        Self::load_first_on(candidates, Seat::Service)
+    }
+
+    /// The policy of the first file of `candidates` that exists, for
+    /// `seat`.
+    ///
+    /// # Errors
+    ///
+    /// As [`ToolPolicy::load`].
+    pub fn load_first_on(candidates: &[PathBuf], seat: Seat) -> Result<Self, PolicyError> {
         for path in candidates {
-            if let Some(policy) = Self::read(path)? {
-                return Ok(policy);
+            if let Some(policy) = Self::read(path, seat)? {
+                return Ok(policy.on_seat(seat));
             }
         }
-        Ok(Self::without_file())
+        Ok(Self::without_file().on_seat(seat))
     }
 
     /// The policy of the file at `path`, or `None` when there is no file.
-    fn read(path: &Path) -> Result<Option<Self>, PolicyError> {
+    /// On a service the file holds no entry of `http_hosts` that names
+    /// every port of this machine.
+    fn read(path: &Path, seat: Seat) -> Result<Option<Self>, PolicyError> {
         let Some(bytes) = file::read_guarded(path)? else {
             return Ok(None);
         };
-        let file = PolicyFile::from_bytes(&bytes).map_err(|reason| PolicyError::Invalid {
+        let invalid = |reason| PolicyError::Invalid {
             path: path.to_path_buf(),
             reason,
-        })?;
+        };
+        let file = PolicyFile::from_bytes(&bytes).map_err(invalid)?;
+        if seat == Seat::Service {
+            file.check_on_a_service(&bytes).map_err(invalid)?;
+        }
         let roots = roots::Roots::of_this_service(Some(path));
         if let Some(reason) = file.secret_sources.iter().find_map(|folder| {
             roots::refused_root(Path::new(folder), &roots)

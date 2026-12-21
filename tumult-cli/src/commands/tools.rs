@@ -129,7 +129,13 @@ pub fn cmd_tools_allow_step<S: BuildHasher>(
 /// Returns an error when `host` is not a host with an optional port, or
 /// the policy file can not be read or written as it was.
 pub fn cmd_tools_allow_host(host: &str, policy: Option<&Path>) -> Result<()> {
-    tumult_core::tool_policy::HostPattern::parse(host).map_err(anyhow::Error::msg)?;
+    let pattern = tumult_core::tool_policy::HostPattern::parse(host).map_err(anyhow::Error::msg)?;
+    if pattern.names_every_port_of_this_machine() {
+        crate::errln!(
+            "warning: a daemon or an MCP server refuses the tool policy with the entry {host}: \
+             name the one port a step calls, such as localhost:8080"
+        );
+    }
     let path = match policy {
         Some(path) => path.to_path_buf(),
         None => policy_to_write()?,
