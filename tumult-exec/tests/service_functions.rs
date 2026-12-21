@@ -16,6 +16,9 @@ use tumult_exec::ProviderExecutor;
 fn executor(bench: &Bench, seat: Seat, listed: &[&str]) -> ProviderExecutor {
     let file = PolicyFile {
         service_functions: listed.iter().map(|name| (*name).to_string()).collect(),
+        // The port of the proxy that the native step names: the step meets
+        // the rule of its target, so the entry of its function decides.
+        targets: vec!["127.0.0.1:1".to_string()],
         ..PolicyFile::default()
     };
     let path = bench.write("admin/tools.toon", &bench::with_calls(file));
@@ -121,7 +124,7 @@ fn a_marked_native_function_is_refused_on_a_service_with_no_entry() {
         provider: tumult_core::types::Provider::Native {
             plugin: "tumult-net".into(),
             function: "stop_proxy".into(),
-            arguments: [("name".to_string(), serde_json::json!("none-here"))]
+            arguments: [("listen".to_string(), serde_json::json!("127.0.0.1:1"))]
                 .into_iter()
                 .collect(),
         },

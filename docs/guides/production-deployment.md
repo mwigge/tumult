@@ -163,6 +163,7 @@ are the marked functions. A test checks this table against the plugins.
 | tumult-db-postgres/exhaust-connections | It takes every connection of a server |
 | tumult-db-postgres/restore | It writes a backup over a database |
 | tumult-db-redis/flush-all | It deletes every key of a Redis server |
+| tumult-db-redis/flush-db | It deletes every key of one test database of a Redis server |
 | tumult-db-redis/simulate-failover | It stops a Redis server |
 | tumult-kafka/add-broker-latency | It stops, cuts off or slows a broker |
 | tumult-kafka/kill-broker | It stops, cuts off or slows a broker |

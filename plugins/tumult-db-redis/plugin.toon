@@ -196,6 +196,7 @@ actions[7]:
   - name: flush-db
     script: actions/flush-db.sh
     description: "Delete every key of one numbered test database (FLUSHDB), never database 0"
+    on_a_service: listed
     programs[2]: dirname,"redis-cli|docker|podman"
     arguments[7]:
       - name: confirm

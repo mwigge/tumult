@@ -412,6 +412,7 @@ when the operator lists it. Each such template and its entry:
 | `clock-skew` | `tumult tools allow-function tumult-timewarp/skew-clock` |
 | `cpu-stress` | `tumult tools allow-function tumult-stress/cpu-stress` |
 | `memory-stress` | `tumult tools allow-function tumult-stress/memory-stress` |
+| `redis-flush` | `tumult tools allow-function tumult-db-redis/flush-db` |
 
 A template step that names a target, such as a host or a container, also
 needs its `targets` entry (`tumult tools allow-target`).

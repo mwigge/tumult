@@ -32,6 +32,7 @@ fn the_bundled_functions_an_operator_lists_are_these() {
         "tumult-db-postgres/exhaust-connections",
         "tumult-db-postgres/restore",
         "tumult-db-redis/flush-all",
+        "tumult-db-redis/flush-db",
         "tumult-db-redis/simulate-failover",
         "tumult-kafka/add-broker-latency",
         "tumult-kafka/kill-broker",
