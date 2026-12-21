@@ -33,7 +33,11 @@ import urllib.request
 from pathlib import Path
 
 PROJECT = "tumult-demo"
-KRONIKA = "http://127.0.0.1:14318"
+# The host ports of the stack follow .env: scripts/proof/ports.py reads them.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import ports  # noqa: E402
+
+KRONIKA = ports.url("KRONIKA_HOST_HTTP_PORT", "")
 # What each address that make demo prints must answer. The MCP server asks
 # for its token, so any answer of HTTP shows it is up.
 ADDRESSES = {

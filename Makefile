@@ -78,11 +78,13 @@ up-classic:
 	@echo "Grafana:    http://localhost:13000  (admin/tumult)"
 	@echo "Prometheus: http://localhost:19090"
 
+# The SigNoz of the demo, on the port of SIGNOZ_PORT of .env (3301 by
+# default, the port of the observability bundle too).
 dashboards:
 	@echo "Importing SigNoz dashboards..."
-	@bash docker/signoz/dashboards/import-dashboards.sh http://localhost:3301
+	@bash docker/signoz/dashboards/import-dashboards.sh "http://localhost:$$(python3 scripts/proof/ports.py SIGNOZ_PORT)"
 	@echo ""
-	@echo "Open SigNoz: http://localhost:3301 → Dashboards"
+	@echo "Open SigNoz: http://localhost:$$(python3 scripts/proof/ports.py SIGNOZ_PORT) → Dashboards"
 
 # ── One-command demo ────────────────────────────────
 # See demo/CONTRACT.md and demo/README.md. One compose project, tumult-demo,

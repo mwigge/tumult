@@ -27,7 +27,13 @@ import urllib.request
 from collections.abc import Mapping
 from pathlib import Path
 
-MCP_URL = os.environ.get("MCP_URL", "http://localhost:3100").rstrip("/") + "/mcp"
+# The host ports of the stack follow .env: scripts/proof/ports.py reads them.
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts/proof"))
+import ports  # noqa: E402
+
+MCP_URL = (
+    os.environ.get("MCP_URL", ports.url("TUMULT_MCP_PORT", "")).rstrip("/") + "/mcp"
+)
 # The .env that make demo writes, at the root of the clone.
 ENV_FILE = Path(__file__).resolve().parents[2] / ".env"
 # Set by main() from mcp_token().

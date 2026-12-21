@@ -220,7 +220,7 @@ check() {
 }
 
 browser() {
-    echo "a learner in the browser: http://127.0.0.1:8088/ and the DR lab" | tee -a "$checklog"
+    echo "a learner in the browser: http://127.0.0.1:$(python3 "$repo/scripts/proof/ports.py" LABS_PORT)/ and the DR lab" | tee -a "$checklog"
     if LAB_ENV_FILE="$clone/.env" "$browser_python" -B "$here/browser.py" \
         "$work/browser-run$run" >"$work/browser-run$run.log" 2>&1; then
         echo "ok   the DR lab runs its five lessons, the drill by hand and lesson 7 in the browser" \

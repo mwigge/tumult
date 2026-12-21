@@ -24,9 +24,13 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[3]
 PROJECT = "tumult-demo"
-KRONIKA = "http://127.0.0.1:14318"
-SIGNOZ_UI = "http://127.0.0.1:3301/"
-COLLECTOR_METRICS = "http://127.0.0.1:18888/metrics"
+# The host ports of the stack follow .env: scripts/proof/ports.py reads them.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import ports  # noqa: E402
+
+KRONIKA = ports.url("KRONIKA_HOST_HTTP_PORT", "")
+SIGNOZ_UI = ports.url("SIGNOZ_PORT")
+COLLECTOR_METRICS = ports.url("COLLECTOR_METRICS_PORT", "/metrics")
 # The services of the stack without a profile, by what each must show.
 HEALTHY = {
     "demo-postgres",

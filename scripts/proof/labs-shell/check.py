@@ -23,7 +23,11 @@ import urllib.request
 from pathlib import Path
 
 PROJECT = "tumult-demo"
-SHELL = "http://127.0.0.1:8088"
+# The host ports of the stack follow .env: scripts/proof/ports.py reads them.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import ports  # noqa: E402
+
+SHELL = ports.url("LABS_PORT", "")
 LESSON = "latency"
 # What each lab service must show once the stack is up.
 WANTED = {"labs": "healthy", "chaos-target": "healthy", "chaos-setup": "exited 0"}
@@ -137,8 +141,8 @@ def check_ports_and_socket(stack, rows):
         if name in rows
     }
     stack.line(
-        published.get("labs") == ["127.0.0.1:8088"],
-        f"labs publishes 127.0.0.1:8088 only ({published.get('labs')})",
+        published.get("labs") == [f"127.0.0.1:{ports.port('LABS_PORT')}"],
+        f"labs publishes 127.0.0.1:{ports.port('LABS_PORT')} only ({published.get('labs')})",
     )
     stack.line(
         not published.get("chaos-target"),

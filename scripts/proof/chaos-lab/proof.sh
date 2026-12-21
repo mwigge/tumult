@@ -82,7 +82,7 @@ if [[ "$mode" == standalone ]]; then
     ports=("$port")
 else
     project=tumult-demo
-    url="http://127.0.0.1:8088/chaos/"
+    url="http://127.0.0.1:$(python3 "$repo/scripts/proof/ports.py" LABS_PORT)/chaos/"
     ports=(5433 8080 2222 3100 3301 8087 8088 18888 14317 14318)
 fi
 

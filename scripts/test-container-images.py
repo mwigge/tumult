@@ -6,10 +6,13 @@ programs (docker/image-programs.toml) and the manifests of the bundled
 plugins. Nothing here starts docker.
 """
 
+import ast
 import csv
+import importlib.util
 import json
 import re
 import subprocess
+import tempfile
 import tomllib
 import unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -526,6 +529,87 @@ class TargetsProjectTests(unittest.TestCase):
     def test_the_examples_proof_starts_the_targets_in_their_project(self):
         workflow = (ROOT / ".github/workflows/examples-proof.yml").read_text()
         self.assertNotIn("-p docker", workflow)
+
+
+def load_ports():
+    spec = importlib.util.spec_from_file_location(
+        "ports", ROOT / "scripts/proof/ports.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def strings_of(path):
+    """The text a file runs with: the string values of a Python file but
+    its docstrings, or the lines of any other file that are no comment."""
+    text = path.read_text()
+    if path.suffix != ".py":
+        return [line for line in text.splitlines() if not line.lstrip().startswith("#")]
+    tree = ast.parse(text)
+    docs = {
+        id(node.body[0].value)
+        for node in ast.walk(tree)
+        if isinstance(node, (ast.Module, ast.FunctionDef, ast.ClassDef))
+        and node.body
+        and isinstance(node.body[0], ast.Expr)
+        and isinstance(node.body[0].value, ast.Constant)
+    }
+    return [
+        node.value
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Constant)
+        and isinstance(node.value, str)
+        and id(node) not in docs
+    ]
+
+
+class StackPortTests(unittest.TestCase):
+    """The proofs, demo/proof/validate.py and make dashboards follow the
+    port settings of .env: one helper reads them."""
+
+    def test_the_defaults_of_the_helper_are_those_of_env_example(self):
+        example = (ROOT / ".env.example").read_text()
+        listed = dict(re.findall(r"^# (\w+_PORT)=(\d+)$", example, re.M))
+        ports = load_ports()
+        self.assertEqual({k: int(v) for k, v in listed.items()}, ports.DEFAULTS)
+
+    def test_the_environment_comes_first_then_env_then_the_default(self):
+        ports = load_ports()
+        with tempfile.TemporaryDirectory() as folder:
+            env_file = Path(folder) / ".env"
+            self.assertEqual(ports.port("LABS_PORT", {}, env_file), 8088)
+            env_file.write_text("LABS_PORT=9088\nSIGNOZ_PORT=\n")
+            self.assertEqual(ports.port("LABS_PORT", {}, env_file), 9088)
+            self.assertEqual(ports.port("SIGNOZ_PORT", {}, env_file), 3301)
+            given = {"LABS_PORT": "7088"}
+            self.assertEqual(ports.port("LABS_PORT", given, env_file), 7088)
+            with self.assertRaises(ValueError):
+                ports.port("LABS_PORT", {"LABS_PORT": "80; true"}, env_file)
+
+    def test_no_proof_names_a_port_of_the_stack(self):
+        ports = load_ports()
+        numbers = "|".join(str(number) for number in ports.DEFAULTS.values())
+        named = re.compile(rf"(?:localhost|127\.0\.0\.1):(?:{numbers})\b")
+        files = [
+            path
+            for path in sorted((ROOT / "scripts/proof").rglob("*"))
+            if path.suffix in (".py", ".sh") and path.name != "ports.py"
+        ]
+        files.append(ROOT / "demo/proof/validate.py")
+        for path in files:
+            found = [text for text in strings_of(path) if named.search(text)]
+            with self.subTest(file=path.relative_to(ROOT).as_posix()):
+                self.assertEqual(found, [])
+
+    def test_the_how_to_pages_say_that_env_moves_the_ports(self):
+        page = (ROOT / "docs/get-started/index.md").read_text()
+        self.assertIn("A setting\nin `.env`, such as `LABS_PORT`, moves a port", page)
+
+    def test_make_dashboards_asks_the_helper_for_the_port_of_signoz(self):
+        recipe = make_recipe("dashboards")
+        self.assertNotRegex(recipe, r"localhost:3301|127\.0\.0\.1:3301")
+        self.assertIn("scripts/proof/ports.py SIGNOZ_PORT", recipe)
 
 
 if __name__ == "__main__":
