@@ -107,6 +107,7 @@ pub const ROUTE_TABLE: &[(&str, &str, Role)] = &[
     ("GET", "/api/reports/v2/{id}/html", Role::Viewer),
     ("GET", "/api/reports/{name}", Role::Viewer),
     ("GET", "/api/me", Role::Viewer),
+    ("GET", "/api/mcp/principal", Role::Viewer),
     ("GET", "/api/users", Role::Admin),
     // The daemon's live metric report is served outside `/api` but rides the
     // same auth middleware — as do the ops endpoints (deep health, readiness,

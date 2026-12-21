@@ -1,4 +1,5 @@
-//! Admin: `/api/tokens*` (create, revoke).
+//! Admin: `/api/tokens*` (create, revoke). And `GET /api/mcp/principal`,
+//! where the MCP server asks who a token for MCP names.
 
 use crate::error::ApiError;
 use axum::extract::{Path, State};
@@ -11,7 +12,7 @@ use tumult_lake::TokenRow;
 use crate::sql_util::{now_ns, with_reader};
 use crate::ApiState;
 
-use super::middleware::{bad_request, exec_auth_write};
+use super::middleware::{bad_request, exec_auth_write, unauthorized};
 use super::users::user_or_404;
 use super::Principal;
 
@@ -37,6 +38,7 @@ pub async fn list_tokens(State(state): State<ApiState>) -> Result<Json<Value>, A
                 "last_used_at_ns": t.last_used_at_ns,
                 "revoked": t.revoked,
                 "expires_at_ns": t.expires_at_ns,
+                "kind": t.kind,
             }));
         }
         Ok(out)
@@ -51,11 +53,25 @@ pub struct CreateTokenRequest {
     user_id: Option<String>,
     /// Optional absolute expiry (ns since epoch); omitted = never expires.
     expires_at_ns: Option<i64>,
+    /// `api` (the default) or `mcp`: a token for MCP names its user to the
+    /// MCP server and opens no route of the API.
+    kind: Option<String>,
 }
 
-/// `POST /api/tokens {name, user_id?, expires_at_ns?}` — mint a `kro_` API
-/// token (default owner: the caller, default expiry: never). The plaintext
-/// token appears only in this response; the store keeps its sha256.
+/// The kind a request asks for, or the refusal of a kind that is not one.
+fn token_kind(asked: Option<&str>) -> Result<&'static str, ApiError> {
+    match asked.map(str::trim) {
+        None => Ok(tumult_lake::TOKEN_FOR_API),
+        Some(kind) if kind == tumult_lake::TOKEN_FOR_API => Ok(tumult_lake::TOKEN_FOR_API),
+        Some(kind) if kind == tumult_lake::TOKEN_FOR_MCP => Ok(tumult_lake::TOKEN_FOR_MCP),
+        Some(_) => Err(bad_request("kind must be 'api' or 'mcp'")),
+    }
+}
+
+/// `POST /api/tokens {name, user_id?, expires_at_ns?, kind?}` — mint a
+/// `kro_` token (default owner: the caller, default expiry: never, default
+/// kind: `api`). The plaintext token appears only in this response; the
+/// store keeps its sha256.
 pub async fn create_token(
     State(state): State<ApiState>,
     Extension(principal): Extension<Principal>,
@@ -65,6 +81,7 @@ pub async fn create_token(
     if name.is_empty() {
         return Err(bad_request("name must not be empty"));
     }
+    let kind = token_kind(req.kind.as_deref())?;
     let now = now_ns();
     if req.expires_at_ns.is_some_and(|t| t <= now) {
         return Err(bad_request("expires_at_ns must be in the future"));
@@ -84,6 +101,7 @@ pub async fn create_token(
         last_used_at_ns: None,
         revoked: false,
         expires_at_ns: req.expires_at_ns,
+        kind: kind.to_string(),
     };
     let id = row.id.clone();
     let expires_at_ns = row.expires_at_ns;
@@ -93,8 +111,27 @@ pub async fn create_token(
     .await?;
     Ok((
         StatusCode::CREATED,
-        Json(json!({"id": id, "token": token, "expires_at_ns": expires_at_ns})),
+        Json(json!({"id": id, "token": token, "expires_at_ns": expires_at_ns, "kind": kind})),
     ))
+}
+
+/// `GET /api/mcp/principal` — who the token for MCP of the request names:
+/// the user, with the role and the environments of that user and no more.
+/// Only a token for MCP opens this route (see the auth middleware). A
+/// daemon with no users names no one, so an open daemon makes no caller of
+/// MCP an admin.
+pub async fn mcp_principal(
+    principal: Option<Extension<Principal>>,
+) -> Result<Json<Value>, ApiError> {
+    let Some(Extension(principal)) = principal.filter(|p| !p.synthetic) else {
+        return Err(unauthorized("authentication required"));
+    };
+    Ok(Json(json!({
+        "user_id": principal.user_id,
+        "username": principal.username,
+        "role": principal.role.as_str(),
+        "environments": principal.env_scopes,
+    })))
 }
 
 /// `POST /api/tokens/{id}/revoke` — revoke a token by its record id. 404

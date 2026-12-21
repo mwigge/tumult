@@ -107,15 +107,18 @@ pub async fn create(
             .request_gated_checked(request, tier, principal.actor(), Some(expected_hash))
             .await
         {
-            Ok(run_id) => Ok((
-                StatusCode::ACCEPTED,
-                Json(json!({
-                    "run_id": run_id,
-                    "state": run_state::PENDING_APPROVAL,
-                    "tier": tier.as_str(),
-                })),
-            )
-                .into_response()),
+            Ok(run_id) => {
+                record_the_agent(&state, &principal, &run_id).await?;
+                Ok((
+                    StatusCode::ACCEPTED,
+                    Json(json!({
+                        "run_id": run_id,
+                        "state": run_state::PENDING_APPROVAL,
+                        "tier": tier.as_str(),
+                    })),
+                )
+                    .into_response())
+            }
             Err(EnqueueError::Full) => Err((
                 StatusCode::TOO_MANY_REQUESTS,
                 Json(json!({"error": "run queue full; retry later"})),
@@ -130,11 +133,14 @@ pub async fn create(
         .enqueue_checked(request, principal.actor(), Some(expected_hash))
         .await
     {
-        Ok(run_id) => Ok((
-            StatusCode::ACCEPTED,
-            Json(json!({"run_id": run_id, "state": run_state::QUEUED})),
-        )
-            .into_response()),
+        Ok(run_id) => {
+            record_the_agent(&state, &principal, &run_id).await?;
+            Ok((
+                StatusCode::ACCEPTED,
+                Json(json!({"run_id": run_id, "state": run_state::QUEUED})),
+            )
+                .into_response())
+        }
         Err(EnqueueError::Full) => Err((
             StatusCode::TOO_MANY_REQUESTS,
             Json(json!({"error": "run queue full; retry later"})),
@@ -144,6 +150,27 @@ pub async fn create(
         Err(EnqueueError::Store(e)) => Err(internal(e)),
         Err(EnqueueError::Refused(reason)) => Err(refused_source(&reason)),
     }
+}
+
+/// When the user asked for the run through an agent, with a token for MCP,
+/// the audit trail of the run says so, with the name of the agent's client.
+/// The user is the requester, as for any request of theirs, so the user may
+/// not approve the run.
+async fn record_the_agent(
+    state: &ApiState,
+    principal: &Principal,
+    run_id: &str,
+) -> Result<(), ApiError> {
+    let Some(detail) = principal.through_agent_detail() else {
+        return Ok(());
+    };
+    let (run_id, actor) = (run_id.to_string(), principal.actor());
+    crate::auth::exec_auth_write(state, move |writer| {
+        writer
+            .insert_run_audit(&run_id, "through_agent", Some(&detail), actor.as_deref())
+            .map_err(|e| e.to_string())
+    })
+    .await
 }
 
 /// `POST /api/runs/{id}/stop` — e-stop a run: a running experiment's token

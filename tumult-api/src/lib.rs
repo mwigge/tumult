@@ -905,7 +905,8 @@ pub fn router(state: ApiState) -> Router {
             "/api/tokens",
             get(auth::list_tokens).post(auth::create_token),
         )
-        .route("/api/tokens/{id}/revoke", post(auth::revoke_token));
+        .route("/api/tokens/{id}/revoke", post(auth::revoke_token))
+        .route("/api/mcp/principal", get(auth::mcp_principal));
     // A path or a method that no route takes, and a request that an
     // extractor refuses, are answered in the JSON error shape too. All of
     // it sits behind the auth layer, so a caller without a token learns
