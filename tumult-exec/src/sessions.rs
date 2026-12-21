@@ -10,7 +10,11 @@
 //! A file name is only a claim. Before it signals, Tumult checks that the
 //! process leads its own session and that its command line names the
 //! private copy of the plugins of this very run, so a stale or forged file
-//! can not make it signal another process.
+//! can not make it signal another process. When the leader is gone and
+//! left processes in its session, such as a beat whose watchdog was
+//! killed, Tumult ends the groups of that session once one of its
+//! processes names the private copy in its command line. Linux gives no
+//! new process the id of a session that still has a process.
 
 use std::path::Path;
 
@@ -31,6 +35,9 @@ pub(crate) fn end_sessions(sessions: &Path, copy: &Path) {
             continue;
         };
         if !started_from(leader, copy) {
+            if !std::path::Path::new(&format!("/proc/{leader}")).exists() {
+                end_left_members(leader, copy);
+            }
             continue;
         }
         tracing::info!(
@@ -53,22 +60,67 @@ pub(crate) fn end_sessions(sessions: &Path, copy: &Path) {
 #[cfg(not(target_os = "linux"))]
 pub(crate) fn end_sessions(_sessions: &Path, _copy: &Path) {}
 
+/// End the process groups of the session `session`, whose leader is gone,
+/// when one of its processes names a file of `copy`.
+#[cfg(target_os = "linux")]
+fn end_left_members(session: i32, copy: &Path) {
+    let Ok(entries) = std::fs::read_dir("/proc") else {
+        return;
+    };
+    let members: Vec<(i32, i32)> = entries
+        .flatten()
+        .filter_map(|entry| entry.file_name().to_str()?.parse::<i32>().ok())
+        .filter_map(|pid| {
+            let (group, of) = group_and_session(pid)?;
+            (of == session).then_some((pid, group))
+        })
+        .collect();
+    if !members.iter().any(|(pid, _)| names_the_copy(*pid, copy)) {
+        return;
+    }
+    let groups: std::collections::BTreeSet<i32> = members
+        .iter()
+        .map(|(_, group)| *group)
+        .filter(|group| *group > 1)
+        .collect();
+    for group in groups {
+        tracing::info!(
+            name: "plugin.session.ended",
+            target: tumult_core::tool_policy::SERVICE_ONLY,
+            { process.pid = group },
+            "the run ended a group a bundled script left after its leader"
+        );
+        // Safety: `group` is a process group of the session of the gone
+        // leader, which one of its processes shows this run started.
+        unsafe {
+            libc::kill(-group, libc::SIGKILL);
+        }
+    }
+}
+
+/// The process group and the session of `pid`.
+#[cfg(target_os = "linux")]
+fn group_and_session(pid: i32) -> Option<(i32, i32)> {
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    // After the name in parentheses: state, ppid, pgrp, session.
+    let mut fields = stat.rsplit_once(')')?.1.split_whitespace().skip(2);
+    let group = fields.next()?.parse().ok()?;
+    let session = fields.next()?.parse().ok()?;
+    Some((group, session))
+}
+
 /// Whether `leader` leads its own session and its command line names a
 /// file of `copy`.
 #[cfg(target_os = "linux")]
 fn started_from(leader: i32, copy: &Path) -> bool {
-    let Ok(stat) = std::fs::read_to_string(format!("/proc/{leader}/stat")) else {
-        return false;
-    };
-    // After the name in parentheses: state, ppid, pgrp, session.
-    let session = stat
-        .rsplit_once(')')
-        .and_then(|(_, rest)| rest.split_whitespace().nth(3))
-        .and_then(|field| field.parse::<i32>().ok());
-    if session != Some(leader) {
-        return false;
-    }
-    let Ok(line) = std::fs::read(format!("/proc/{leader}/cmdline")) else {
+    group_and_session(leader).is_some_and(|(_, session)| session == leader)
+        && names_the_copy(leader, copy)
+}
+
+/// Whether the command line of `pid` names a file of `copy`.
+#[cfg(target_os = "linux")]
+fn names_the_copy(pid: i32, copy: &Path) -> bool {
+    let Ok(line) = std::fs::read(format!("/proc/{pid}/cmdline")) else {
         return false;
     };
     let copy = copy.as_os_str().as_encoded_bytes();
@@ -219,5 +271,69 @@ mod tests {
 
         let still = !ends(&mut child);
         assert!(still, "a session of another folder was ended");
+    }
+
+    /// A session whose leader left a script of `folder` behind: the
+    /// leader starts it in the background and ends. Returns the pid of
+    /// the script left and of the leader.
+    fn orphaned_session(folder: &Path, root: &Path) -> (i32, i32) {
+        std::fs::create_dir_all(folder).expect("the folder");
+        let lead = folder.join("lead.sh");
+        let stay = folder.join("stay.sh");
+        std::fs::write(&stay, "sleep 30\n").expect("the script left");
+        std::fs::write(
+            &lead,
+            "sh \"$(dirname \"$0\")/stay.sh\" &\necho $! > \"$1\"\necho $$ > \"$1.leader\"\n",
+        )
+        .expect("the leader");
+        let started = root.join("started");
+        let mut leader = std::process::Command::new("setsid")
+            .arg("sh")
+            .arg(&lead)
+            .arg(&started)
+            .spawn()
+            .expect("a leader in a session of its own");
+        leader.wait().expect("the leader ends");
+        let read = |path: &Path| -> i32 {
+            std::fs::read_to_string(path)
+                .expect("a pid")
+                .trim()
+                .parse()
+                .expect("a pid")
+        };
+        (read(&started), read(&root.join("started.leader")))
+    }
+
+    #[test]
+    fn the_members_a_gone_leader_left_of_a_script_of_the_copy_are_ended() {
+        let root = tempfile::tempdir().expect("root");
+        let copy = root.path().join("copy");
+        let (member, leader) = orphaned_session(&copy, root.path());
+        let sessions = tempfile::tempdir().expect("sessions");
+        std::fs::write(sessions.path().join(leader.to_string()), "").expect("a claim");
+
+        end_sessions(sessions.path(), &copy);
+
+        let member_gone = gone(member);
+        // SAFETY: the pid is of a process this test started. A failed run
+        // leaves nothing behind.
+        unsafe { libc::kill(-leader, libc::SIGKILL) };
+        assert!(member_gone, "a process the gone leader left still runs");
+    }
+
+    #[test]
+    fn the_members_a_gone_leader_left_of_another_folder_are_not_signalled() {
+        let root = tempfile::tempdir().expect("root");
+        let copy = root.path().join("copy");
+        let (member, leader) = orphaned_session(&root.path().join("copy-next"), root.path());
+        let sessions = tempfile::tempdir().expect("sessions");
+        std::fs::write(sessions.path().join(leader.to_string()), "").expect("a claim");
+
+        end_sessions(sessions.path(), &copy);
+
+        let member_gone = gone(member);
+        // SAFETY: the group is of the processes this test started.
+        unsafe { libc::kill(-leader, libc::SIGKILL) };
+        assert!(!member_gone, "a session of another folder was ended");
     }
 }
