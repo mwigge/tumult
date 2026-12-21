@@ -43,6 +43,8 @@ tumult-authoring = { path = "../tumult-authoring" }
 url = "2"
 # The patterns of the bundled manifests, read as the declarations read them.
 regex-lite = { workspace = true }
+# An in-process SSH server on a loopback port, for the remote steps.
+russh = { workspace = true }
 
 [lints]
 workspace = true
