@@ -1,9 +1,9 @@
 //! Lists tools and dispatches tool calls.
 
 use rmcp::model::{
-    CallToolRequestParams, CallToolResult, ContentBlock, ListResourcesResult, ListToolsResult,
-    PaginatedRequestParams, ReadResourceRequestParams, ReadResourceResult, RequestMetaObject,
-    Resource,
+    CallToolRequestParams, CallToolResult, ContentBlock, ListResourceTemplatesResult,
+    ListResourcesResult, ListToolsResult, PaginatedRequestParams, ReadResourceRequestParams,
+    ReadResourceResult, RequestMetaObject, Resource,
 };
 use rmcp::ErrorData;
 
@@ -555,6 +555,28 @@ impl TumultHandler {
             &arguments,
             &sender,
             || tokio::task::block_in_place(|| self.list_resources_page(params.cursor.as_deref())),
+        )
+    }
+
+    /// The server offers no resource template: the list is empty, under
+    /// the rule of the resources.
+    #[allow(clippy::unused_async)] // as `handle_list_tools_request`
+    pub(crate) async fn handle_list_resource_templates_request(
+        &self,
+        params: Option<PaginatedRequestParams>,
+        sender: Sender,
+    ) -> std::result::Result<ListResourceTemplatesResult, ErrorData> {
+        let params = params.unwrap_or_default();
+        let mut arguments = serde_json::Map::new();
+        if let Some(cursor) = &params.cursor {
+            arguments.insert("cursor".into(), cursor.clone().into());
+        }
+        self.resource_request(
+            "resources/templates/list",
+            params.meta.as_ref(),
+            &arguments,
+            &sender,
+            || Ok(ListResourceTemplatesResult::default()),
         )
     }
 

@@ -70,7 +70,9 @@ pub(crate) fn rule_for(name: &str) -> Option<ToolRule> {
 pub(crate) fn rule_for_request(method: &str) -> Option<ToolRule> {
     match method {
         "server/discover" | "tools/list" => Some(rule(Role::Viewer, Reach::NoEnvironment)),
-        "resources/list" | "resources/read" => rule_for_tool("tumult_read_journal"),
+        "resources/list" | "resources/read" | "resources/templates/list" => {
+            rule_for_tool("tumult_read_journal")
+        }
         _ => None,
     }
 }

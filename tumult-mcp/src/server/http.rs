@@ -221,21 +221,18 @@ impl NoOne {
     }
 }
 
-/// The log line of a refused request, written at most once a second; the
-/// next line counts the lines left out.
+/// One kind of log line, written at most once a second; the next line
+/// counts the lines left out, so a flood of requests writes no flood of
+/// lines.
 #[derive(Default)]
-struct Refusals {
+struct OnceASecond {
     state: Mutex<(Option<Instant>, u64)>,
 }
 
-impl Refusals {
-    fn note(&self, status: StatusCode) {
-        self.note_at(status, Instant::now());
-    }
-
-    /// Note a refusal at `now`. Gives the count of lines left out before
-    /// it when it writes the line, `None` when it leaves it out.
-    fn note_at(&self, status: StatusCode, now: Instant) -> Option<u64> {
+impl OnceASecond {
+    /// Whether a line at `now` is written: the count of lines left out
+    /// before it, or `None` when it is left out.
+    fn pass_at(&self, now: Instant) -> Option<u64> {
         let mut state = self
             .state
             .lock()
@@ -246,15 +243,43 @@ impl Refusals {
             return None;
         }
         let left_out = *suppressed;
+        *last = Some(now);
+        *suppressed = 0;
+        Some(left_out)
+    }
+}
+
+/// The log line of a refused request, at most once a second.
+#[derive(Default)]
+struct Refusals {
+    lines: OnceASecond,
+}
+
+impl Refusals {
+    fn note(&self, status: StatusCode) {
+        self.note_at(status, Instant::now());
+    }
+
+    /// Note a refusal at `now`. Gives the count of lines left out before
+    /// it when it writes the line, `None` when it leaves it out.
+    fn note_at(&self, status: StatusCode, now: Instant) -> Option<u64> {
+        let left_out = self.lines.pass_at(now)?;
         tracing::warn!(
             name: "mcp.http.refused",
             { http.response.status_code = status.as_u16(), suppressed = left_out },
             "request refused at the gate"
         );
-        *last = Some(now);
-        *suppressed = 0;
         Some(left_out)
     }
+}
+
+/// A Host header as a log line shows it: no control or blank character,
+/// and at most 64 characters.
+fn shown_host(host: &str) -> String {
+    host.chars()
+        .filter(|c| !c.is_control() && !c.is_whitespace())
+        .take(64)
+        .collect()
 }
 
 /// The questions to the daemon at once, from the setting.
@@ -297,6 +322,8 @@ pub(super) struct Gate {
     sources: Arc<Sources>,
     no_one: Arc<NoOne>,
     refusals: Arc<Refusals>,
+    unreachable_lines: Arc<OnceASecond>,
+    host_lines: Arc<OnceASecond>,
 }
 
 async fn checked(State(gate): State<Gate>, request: Request, next: Next) -> Response {
@@ -390,6 +417,8 @@ impl Gate {
             sources: Arc::new(Sources::from_env()),
             no_one: Arc::default(),
             refusals: Arc::default(),
+            unreachable_lines: Arc::default(),
+            host_lines: Arc::default(),
         })
     }
 
@@ -426,11 +455,17 @@ impl Gate {
                     Err(unauthorized(NAMES_NO_ONE))
                 }
                 Err(reason) => {
-                    tracing::warn!(
-                        name: "mcp.http.daemon_unreachable",
-                        { server.address = daemon.shown().as_str(), error.message = reason.as_str() },
-                        "the daemon could not say who a token names"
-                    );
+                    if let Some(left_out) = self.unreachable_lines.pass_at(Instant::now()) {
+                        tracing::warn!(
+                            name: "mcp.http.daemon_unreachable",
+                            {
+                                server.address = daemon.shown().as_str(),
+                                error.message = reason.as_str(),
+                                suppressed = left_out
+                            },
+                            "the daemon could not say who a token names"
+                        );
+                    }
                     Err(daemon_unavailable())
                 }
             };
@@ -451,11 +486,13 @@ impl Gate {
     fn check(&self, request: &Request) -> Result<(), Response> {
         let headers = request.headers();
         if let Some(host) = self.allowed_hosts.refused(request.uri(), headers) {
-            tracing::warn!(
-                name: "mcp.http.host_refused",
-                { http.request.header.host = host.as_str() },
-                "request refused: the server does not go by this host name"
-            );
+            if let Some(left_out) = self.host_lines.pass_at(Instant::now()) {
+                tracing::warn!(
+                    name: "mcp.http.host_refused",
+                    { http.request.header.host = shown_host(&host).as_str(), suppressed = left_out },
+                    "request refused: the server does not go by this host name"
+                );
+            }
             return Err(forbidden(&format!(
                 "Host {host:?} is not allowed: the operator names it in {ALLOWED_HOSTS_ENV}"
             )));

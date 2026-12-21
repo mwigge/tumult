@@ -386,32 +386,131 @@ fn a_client_name_keeps_no_control_or_format_character() {
     assert_eq!(crate::handler::client_name(Some(said)), "code agent");
 }
 
-/// The request methods the server answers: the `async fn` of its
-/// `ServerHandler`, by the method of MCP each one answers. `call_tool` has
-/// the rule of the tool it names, checked above.
-const ANSWERED: &[(&str, &str)] = &[
+/// The methods of the `ServerHandler` of the SDK this server overrides, by
+/// the method of MCP each one answers. `call_tool` has the rule of the tool
+/// it names, checked above. `get_info` answers no request of its own.
+const OVERRIDDEN: &[(&str, &str)] = &[
+    ("get_info", ""),
     ("discover", "server/discover"),
     ("list_tools", "tools/list"),
     ("call_tool", "tools/call"),
     ("list_resources", "resources/list"),
+    ("list_resource_templates", "resources/templates/list"),
     ("read_resource", "resources/read"),
 ];
 
-#[test]
-fn each_request_method_the_server_answers_has_a_row_in_the_table() {
-    let service = include_str!("../../service.rs");
-    let answered: Vec<&str> = service
-        .lines()
-        .filter_map(|line| line.trim().strip_prefix("async fn "))
-        .filter_map(|rest| rest.split('(').next())
-        .collect();
+/// The methods the SDK answers itself, and why they hold no data of the
+/// workspace: the protocol of a session, notifications, or "method not
+/// found" for what this server does not offer.
+const ANSWERED_BY_THE_SDK: &[(&str, &str)] = &[
+    ("ping", "an empty answer"),
+    ("initialize", "the details of the server"),
+    ("negotiate_initialize", "the details of the server"),
+    (
+        "supported_protocol_versions",
+        "the revisions of the protocol",
+    ),
+    ("complete", "method not found"),
+    ("set_level", "method not found"),
+    ("get_prompt", "method not found"),
+    ("list_prompts", "method not found"),
+    ("accepted_subscription_filter", "no subscription is taken"),
+    ("listen", "no subscription is taken"),
+    ("subscribe", "method not found"),
+    ("unsubscribe", "method not found"),
+    ("get_tool", "no task runs a tool"),
+    ("on_custom_request", "method not found"),
+    ("on_cancelled", "a notification"),
+    ("on_progress", "a notification"),
+    ("on_initialized", "a notification"),
+    ("on_roots_list_changed", "a notification"),
+    ("on_custom_notification", "a notification"),
+    ("get_task", "method not found: no tasks"),
+    ("update_task", "method not found: no tasks"),
+    ("cancel_task", "method not found: no tasks"),
+    ("list_skills", "method not found: no skills"),
+    ("get_skill", "method not found: no skills"),
+    ("read_resource_directory", "method not found: no skills"),
+];
 
-    let named: Vec<&str> = ANSWERED.iter().map(|(name, _)| *name).collect();
+/// The names of the `fn` in `text`, in order.
+fn fn_names(text: &str) -> Vec<String> {
+    text.lines()
+        .filter_map(|line| {
+            let line = line.trim();
+            line.strip_prefix("async fn ")
+                .or_else(|| line.strip_prefix("fn "))
+        })
+        .filter_map(|rest| rest.split(['(', '<']).next())
+        .map(str::to_string)
+        .collect()
+}
+
+/// The source of the `ServerHandler` of the SDK the lock file names, from
+/// the registry of cargo.
+fn sdk_handler_source() -> String {
+    let lock = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../Cargo.lock"))
+        .expect("the lock file of the workspace");
+    let version = lock
+        .split("[[package]]")
+        .find(|package| package.contains("name = \"rmcp\""))
+        .and_then(|package| package.lines().find_map(|l| l.strip_prefix("version = ")))
+        .expect("the lock file names the SDK")
+        .trim_matches('"')
+        .to_string();
+    let home = std::env::var_os("CARGO_HOME")
+        .map(std::path::PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|home| std::path::Path::new(&home).join(".cargo")))
+        .expect("the home of cargo");
+    let registry = home.join("registry").join("src");
+    let found = std::fs::read_dir(&registry)
+        .expect("the registry of cargo")
+        .filter_map(Result::ok)
+        .map(|index| {
+            index
+                .path()
+                .join(format!("rmcp-{version}/src/handler/server.rs"))
+        })
+        .find(|path| path.is_file())
+        .unwrap_or_else(|| panic!("the source of rmcp {version} under {}", registry.display()));
+    std::fs::read_to_string(found).unwrap()
+}
+
+#[test]
+fn each_method_of_the_handler_of_the_sdk_has_a_row_or_is_answered_by_the_sdk_with_no_data() {
+    let sdk = sdk_handler_source();
+    let start = sdk
+        .find("macro_rules! server_handler_methods")
+        .expect("the methods of the handler of the SDK");
+    let body = &sdk[start..];
+    let end = body.find("\n}\n").expect("the end of the methods");
+    let mut sdk_methods = fn_names(&body[..end]);
+    sdk_methods.sort();
+    sdk_methods.dedup();
+    let service = include_str!("../../service.rs");
+    let impl_start = service.find("impl ServerHandler for").unwrap();
+    let impl_text = &service[impl_start..];
+    let overridden = fn_names(&impl_text[..impl_text.find("\n}\n").unwrap()]);
+
+    let named: Vec<&str> = OVERRIDDEN.iter().map(|(name, _)| *name).collect();
     assert_eq!(
-        answered, named,
-        "a request method of the server has no row here"
+        overridden, named,
+        "a method this server overrides has no row here"
     );
-    for (_, method) in ANSWERED.iter().filter(|(name, _)| *name != "call_tool") {
+    let mut accounted: Vec<String> = OVERRIDDEN
+        .iter()
+        .chain(ANSWERED_BY_THE_SDK)
+        .map(|(name, _)| (*name).to_string())
+        .collect();
+    accounted.sort();
+    assert_eq!(
+        sdk_methods, accounted,
+        "a method of the SDK is neither overridden nor named"
+    );
+    for (_, method) in OVERRIDDEN
+        .iter()
+        .filter(|(name, method)| *name != "call_tool" && !method.is_empty())
+    {
         assert!(
             crate::handler::caller::rule_for_request(method).is_some(),
             "{method} has no rule"
@@ -422,4 +521,49 @@ fn each_request_method_the_server_answers_has_a_row_in_the_table() {
         None
     );
     assert!(Caller::Open.refusal("resources/subscribe").is_some());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_resource_templates_follow_the_rule_of_the_resources_and_write_the_audit_line() {
+    let tmp = tempfile::tempdir().unwrap();
+    let _env = private_home(tmp.path());
+    let handler = open_handler(tmp.path());
+    let capture = tumult_otel::logging::testing::LogCapture::start(tracing::Level::INFO);
+
+    let listed = handler
+        .handle_list_resource_templates_request(None, sent_by(user(Role::Viewer, &[])))
+        .await;
+    let bound = handler
+        .handle_list_resource_templates_request(None, sent_by(user(Role::Admin, &["staging"])))
+        .await
+        .expect_err("a user bound to staging is refused");
+    let logs = capture.snapshot();
+
+    assert!(listed
+        .expect("a viewer lists them")
+        .resource_templates
+        .is_empty());
+    assert!(
+        bound.message.contains("may act only in staging"),
+        "{bound:?}"
+    );
+    let outcomes: Vec<_> = logs
+        .named("mcp.tool.audit")
+        .iter()
+        .map(|line| {
+            (
+                line["gen_ai.tool.name"].clone(),
+                line["mcp.outcome"].clone(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        outcomes,
+        [
+            ("resources/templates/list".into(), "done".into()),
+            ("resources/templates/list".into(), "refused".into())
+        ],
+        "{}",
+        logs.raw
+    );
 }

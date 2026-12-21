@@ -275,8 +275,8 @@ pub fn host_is_loopback(host: &str) -> bool {
 pub const MAX_CLIENT_NAME_CHARS: usize = 64;
 
 /// The name an MCP client gives itself, made safe to log and to keep: no
-/// control character and no format character (Unicode category Cf, such as
-/// a bidi override or a zero-width space), at most
+/// control character, no parenthesis and no format character (Unicode
+/// category Cf, such as a bidi override or a zero-width space), at most
 /// [`MAX_CLIENT_NAME_CHARS`] characters, and `unknown` when nothing is
 /// left. The name is what the client says; nothing checks it.
 #[must_use]
@@ -284,7 +284,9 @@ pub fn client_name(said: Option<&str>) -> String {
     let kept: String = said
         .unwrap_or_default()
         .chars()
-        .filter(|c| !c.is_control() && !is_format_char(*c))
+        // No parenthesis: nothing in the name can look like the
+        // "(as stated)" mark that follows it.
+        .filter(|c| !c.is_control() && !is_format_char(*c) && !matches!(c, '(' | ')'))
         .take(MAX_CLIENT_NAME_CHARS)
         .collect();
     let kept = kept.trim();
@@ -345,6 +347,12 @@ mod tests {
         }
         assert_eq!(client_name(Some("\u{200B}\u{7}")), "unknown");
         assert_eq!(client_name(Some("é ü 名")), "é ü 名");
+    }
+
+    #[test]
+    fn a_client_name_keeps_no_parenthesis() {
+        assert_eq!(client_name(Some("code (as stated)")), "code as stated");
+        assert_eq!(client_name(Some("()")), "unknown");
     }
 
     // ── Role ordering & parsing ───────────────────────────────────

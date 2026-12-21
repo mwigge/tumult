@@ -484,12 +484,24 @@ async fn a_token_the_daemon_can_not_check_now_gets_503_with_a_retry_hint() {
         INITIALIZE,
     );
     let reply = exchange(server.port, &request, Some("\r\n\r\n")).await;
+    for n in 1..4 {
+        let other = format!("kro_{}", n.to_string().repeat(64));
+        let again = post_mcp(
+            server.port,
+            &[("Authorization", &bearer(&other))],
+            INITIALIZE,
+        );
+        assert_eq!(
+            exchange(server.port, &again, Some("\r\n\r\n")).await.status,
+            503
+        );
+    }
     let logs = capture.snapshot();
 
     assert_eq!(reply.status, 503, "{}\n{}", reply.head, reply.body);
     assert_eq!(reply.header("retry-after").as_deref(), Some("5"));
     let lines = logs.named("mcp.http.daemon_unreachable");
-    assert_eq!(lines.len(), 1, "{}", logs.raw);
+    assert_eq!(lines.len(), 1, "at most one line a second: {}", logs.raw);
     let shown = lines[0]["server.address"].as_str().unwrap_or_default();
     assert!(shown.contains("127.0.0.1:1"), "{shown}");
     assert!(!logs.raw.contains("a-password"), "{}", logs.raw);
@@ -809,4 +821,32 @@ async fn a_shared_token_of_the_form_of_the_daemon_stops_the_start_beside_a_daemo
         .expect("the start stops at once")
         .expect_err("the start is refused");
     assert!(error.to_string().contains("kro_"), "{error}");
+}
+
+// One thread, so that the capture of the logs sees every task of the
+// server.
+#[tokio::test]
+async fn a_refused_host_is_logged_cut_and_at_most_once_a_second() {
+    let mut env = EnvGuard::lock();
+    let capture = tumult_otel::logging::testing::LogCapture::start(tracing::Level::WARN);
+    let server = start(&mut env, "127.0.0.1", Tokens::ViewerAndOperator, None).await;
+    let host = format!("{}.example.test", "h".repeat(100));
+
+    for _ in 0..3 {
+        let request = post_mcp(server.port, &[], INITIALIZE).replacen(
+            &format!("Host: 127.0.0.1:{}", server.port),
+            &format!("Host: {host}"),
+            1,
+        );
+        assert_eq!(exchange(server.port, &request, None).await.status, 403);
+    }
+    let logs = capture.snapshot();
+
+    let lines = logs.named("mcp.http.host_refused");
+    assert_eq!(lines.len(), 1, "{}", logs.raw);
+    let shown = lines[0]["http.request.header.host"]
+        .as_str()
+        .unwrap_or_default();
+    assert_eq!(shown.chars().count(), 64, "{shown}");
+    assert!(host.starts_with(shown));
 }

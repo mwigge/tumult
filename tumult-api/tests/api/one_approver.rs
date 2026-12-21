@@ -574,8 +574,13 @@ async fn a_run_asked_for_through_mcp_names_its_user_who_cannot_approve_it() {
     let registry_id = register(base, &p.root, UNBOUND_TOON).await;
 
     let capture = tumult_otel::logging::testing::LogCapture::start(tracing::Level::INFO);
-    let (status, asked) =
-        ask_through_mcp(base, &agent, "code\t \u{202E}agent\u{200B}", &registry_id).await;
+    let (status, asked) = ask_through_mcp(
+        base,
+        &agent,
+        "code\t \u{202E}agent\u{200B} (admin)",
+        &registry_id,
+    )
+    .await;
     let logs = capture.snapshot();
     assert_eq!(status, 202, "{asked}");
     assert_eq!(asked["tier"], "T3", "{asked}");
@@ -602,11 +607,47 @@ async fn a_run_asked_for_through_mcp_names_its_user_who_cannot_approve_it() {
         .find(|event| event["event"] == "through_agent")
         .unwrap_or_else(|| panic!("the trail does not say an agent asked: {done}"));
     assert_eq!(through["actor"], "root", "{done}");
-    assert_eq!(through["detail"], "client code agent (as stated)", "{done}");
+    // No parenthesis of the stated name can look like the mark.
+    assert_eq!(
+        through["detail"], "client code agent admin (as stated)",
+        "{done}"
+    );
     let lines = logs.named("api.run.through_agent");
     assert_eq!(lines.len(), 1, "{}", logs.raw);
     assert_eq!(lines[0]["enduser.id"], "u-root", "{}", logs.raw);
     assert_eq!(lines[0]["tumult.token.id"], made["id"], "{}", logs.raw);
-    assert_eq!(lines[0]["mcp.client.name"], "code agent", "{}", logs.raw);
+    assert_eq!(
+        lines[0]["mcp.client.name"], "code agent admin",
+        "{}",
+        logs.raw
+    );
     assert!(!logs.raw.contains(&agent), "the log shows no token");
+}
+
+#[tokio::test]
+async fn a_queued_run_asked_for_through_mcp_writes_the_audit_line_of_the_daemon() {
+    let p = people(spawn_server().await).await;
+    let base = &p.srv.base;
+    let (status, made) = post_auth(
+        base,
+        "/api/tokens",
+        &p.olga,
+        json!({"name": "agent of olga", "kind": "mcp"}),
+    )
+    .await;
+    assert_eq!(status, 201, "{made}");
+    let agent = made["token"].as_str().unwrap().to_string();
+    let registry_id = register(base, &p.olga, crate::runs::PROBE_ONLY_TOON).await;
+
+    let capture = tumult_otel::logging::testing::LogCapture::start(tracing::Level::INFO);
+    let (status, asked) = ask_through_mcp(base, &agent, "code agent", &registry_id).await;
+    let logs = capture.snapshot();
+
+    assert_eq!(status, 202, "{asked}");
+    assert_eq!(asked["state"], "queued", "{asked}");
+    let lines = logs.named("api.run.through_agent");
+    assert_eq!(lines.len(), 1, "{}", logs.raw);
+    assert_eq!(lines[0]["enduser.id"], "u-olga", "{}", logs.raw);
+    assert_eq!(lines[0]["tumult.token.id"], made["id"], "{}", logs.raw);
+    assert_eq!(lines[0]["tumult.run.id"], asked["run_id"], "{}", logs.raw);
 }
