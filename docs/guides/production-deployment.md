@@ -310,13 +310,10 @@ them, and no step can install a program.
   steps in bounds. Mount the socket only where a tool needs Docker.
 - A one-shot job, `tumult-mcp-volumes`, gives the volumes of `tumult-mcp` to
   its user at each start. A stack from before 3.1.2 wrote them as root.
-- An image holds the policy file that its stack names with
-  `TUMULT_TOOL_POLICY`, or the system file `/etc/tumult/tools.toon`, never
-  both: Tumult does not start with both. Only the labs image has the
-  system file.
-- `docker/image-programs.toml` lists the programs of the tools, the
-  package that holds each, and the plugins the stack of each image runs.
-  See [the plugins page](../plugins/index.md#which-image-runs-which-tools).
+- An image has a named policy file or the system file, never both: Tumult
+  does not start with both. Only the labs image has the system file.
+- [Which image runs which tools](../plugins/index.md#which-image-runs-which-tools)
+  lists the programs and plugins of each image.
 
 ## Run one writer
 
