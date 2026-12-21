@@ -89,6 +89,7 @@ async fn dry_run_renders_all_optional_sections_without_executing() {
                 label_selector: None,
             },
         ],
+        rollbacks_only_after_method: false,
         rollbacks: vec![Activity {
             name: "undo".into(),
             activity_type: ActivityType::Action,
@@ -298,4 +299,28 @@ fn dry_run_says_that_a_run_does_not_use_the_baseline_block() {
         "{out}"
     );
     assert!(!out.contains("Phase 1"), "{out}");
+}
+
+#[test]
+fn dry_run_says_when_the_rollbacks_run_only_once_the_method_started() {
+    let mut experiment = Experiment {
+        title: "undo".into(),
+        method: vec![Activity {
+            name: "step".into(),
+            ..Default::default()
+        }],
+        rollbacks: vec![Activity {
+            name: "undo".into(),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let line = "  Run only once the method started";
+
+    let always = dry_run_text(&experiment);
+    experiment.rollbacks_only_after_method = true;
+    let after = dry_run_text(&experiment);
+
+    assert!(!has_line(&always, line), "{always}");
+    assert!(has_line(&after, line), "{after}");
 }

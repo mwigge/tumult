@@ -100,6 +100,9 @@ tracing-subscriber = { version = "0.3", features = ["env-filter", "registry", "f
 tracing-opentelemetry = "0.34"
 opentelemetry-appender-tracing = "0.33"
 
+# The Unicode category of a character: cloud id names and lake text.
+unicode-general-category = "1.1"
+
 # HTTP. rustls with the web roots built in and the system store of the
 # host, so a daemon with a certificate from a private CA can be trusted.
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "rustls-tls-native-roots"] }

@@ -18,6 +18,7 @@ actions[5]:
   - name: partition-broker
     script: actions/partition-broker.sh
     description: "On the machine of the broker, drop the Kafka traffic both ways between the broker and each peer, via iptables"
+    fits[1]: kafka-broker
     on_a_service: listed
     programs[5]: awk,dirname,ip,iptables,tr
     arguments[3]:
@@ -155,6 +156,7 @@ probes[5]:
   - name: under-replicated
     script: probes/under-replicated.sh
     description: Count under-replicated partitions
+    fits[1]: kafka-broker
     programs[3]: awk,dirname,"kafka-topics|kafka-topics.sh"
     arguments[1]:
       - name: kafka_bootstrap
@@ -166,6 +168,7 @@ probes[5]:
   - name: broker-count
     script: probes/broker-count.sh
     description: Count active brokers in the cluster
+    fits[1]: kafka-broker
     programs[3]: awk,dirname,"kafka-broker-api-versions|kafka-broker-api-versions.sh|docker|podman"
     arguments[3]:
       - name: container_id

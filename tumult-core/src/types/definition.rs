@@ -514,6 +514,13 @@ pub struct Experiment {
     /// Activities executed to undo injected faults, per the rollback strategy.
     #[serde(default)]
     pub rollbacks: Vec<Activity>,
+    /// Run the rollbacks only once the method has started. When the steady
+    /// state fails before the method, nothing was injected, so no rollback
+    /// runs, whatever the rollback strategy: an undo would change a target
+    /// that was already in that state. `false` (the default) keeps the
+    /// rollbacks of an aborted run.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub rollbacks_only_after_method: bool,
     /// Phase 0 prediction, recorded in the journal for analysis.
     #[serde(default)]
     pub estimate: Option<Estimate>,
@@ -549,12 +556,19 @@ impl Default for Experiment {
             max_concurrent_faults: None,
             method: vec![],
             rollbacks: vec![],
+            rollbacks_only_after_method: false,
             estimate: None,
             baseline: None,
             load: None,
             regulatory: None,
         }
     }
+}
+
+/// Whether `flag` is unset, so a field left at its default is not written.
+#[allow(clippy::trivially_copy_pass_by_ref)] // serde passes a reference
+fn is_false(flag: &bool) -> bool {
+    !*flag
 }
 
 fn default_version() -> String {
@@ -831,6 +845,7 @@ mod tests {
             rpo_target_s: None,
             recovery: None,
             method: vec![],
+            rollbacks_only_after_method: false,
             rollbacks: vec![],
             estimate: None,
             baseline: None,

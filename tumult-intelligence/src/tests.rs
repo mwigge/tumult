@@ -87,6 +87,7 @@ fn heuristic_output_carries_the_goal_the_model_the_items_and_the_first_draft() {
         model: Some("m1".to_string()),
         include_draft: true,
         format: OutputFormat::Json,
+        limit: None,
     };
     let context = build_context(&options.store_path);
     let mut first = sample_item(1, None);
@@ -172,6 +173,22 @@ fn an_experiment_is_stale_only_after_more_than_30_days_without_a_run() {
             days: 30,
         }]
     );
+}
+
+#[test]
+fn two_titles_that_clean_to_one_stay_two_items_and_the_raw_status_is_judged() {
+    let now = 10 * DAY_NS;
+    let runs = [
+        stored_run("orders", "failed", now - 3 * DAY_NS),
+        stored_run("orders\u{1b}[2J", "failed", now - 2 * DAY_NS),
+        stored_run("ledger", "fail\u{7}ed", now - DAY_NS),
+    ];
+
+    let (failing, stale) = experiment_findings(&runs, now);
+
+    assert_eq!(failing.len(), 2, "{failing:?}");
+    assert!(failing.iter().all(|f| f.title == "orders"), "{failing:?}");
+    assert!(stale.is_empty(), "{stale:?}");
 }
 
 #[test]
@@ -606,6 +623,9 @@ fn sample_output(draft_toon: Option<String>) -> RecommendationOutput {
         draft_validation_error: None,
         notes: vec!["Keep scope narrow".to_string()],
         heuristic_context: "coverage summary".to_string(),
+        candidates: Vec::new(),
+        not_offered: Vec::new(),
+        candidates_total: None,
     }
 }
 

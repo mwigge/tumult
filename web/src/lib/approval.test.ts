@@ -33,6 +33,7 @@ const dryRun = (cannotApprove: CannotApprove | null | undefined): ValidDryRun =>
         guards: [],
         method: [],
         rollbacks: [],
+        rollbacks_only_after_method: false,
         controls: [],
         regulatory: null,
         blast_radius: null,

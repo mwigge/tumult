@@ -7,6 +7,7 @@ actions[12]:
   - name: kill-connections
     script: actions/kill-connections.sh
     description: Terminate active database connections
+    fits[1]: postgres
     programs[7]: awk,date,dirname,mktemp,"psql|docker|podman",rm,sed
     arguments[9]:
       - name: all
@@ -88,6 +89,7 @@ actions[12]:
   - name: inject-latency
     script: actions/inject-latency.sh
     description: Inject query latency via pg_sleep
+    fits[1]: postgres
     programs[7]: awk,date,dirname,mktemp,psql,rm,sed
     arguments[6]:
       - name: latency_ms
@@ -119,6 +121,7 @@ actions[12]:
   - name: exhaust-connections
     script: actions/exhaust-connections.sh
     description: Exhaust connection pool by opening idle connections
+    fits[1]: postgres
     on_a_service: listed
     programs[6]: date,dirname,mktemp,psql,rm,sed
     arguments[7]:
@@ -229,6 +232,7 @@ actions[12]:
   - name: stop-primary
     script: actions/stop-primary.sh
     description: Stop the container of the primary (a fast shutdown or a kill)
+    fits[1]: postgres
     programs[8]: awk,date,dirname,"docker|podman",mktemp,psql,rm,sed
     arguments[8]:
       - name: container_id
@@ -448,6 +452,7 @@ probes[7]:
   - name: connection-count
     script: probes/connection-count.sh
     description: Count active database connections
+    fits[1]: postgres
     programs[6]: date,dirname,mktemp,psql,rm,sed
     arguments[5]:
       - name: pg_database
@@ -560,6 +565,7 @@ probes[7]:
   - name: ready
     script: probes/ready.sh
     description: Whether the server accepts connections, as pg_isready says
+    fits[1]: postgres
     programs[6]: date,dirname,"pg_isready|docker|podman",mktemp,rm,sed
     arguments[7]:
       - name: container_id

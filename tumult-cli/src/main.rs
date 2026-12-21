@@ -371,6 +371,7 @@ async fn dispatch(command: Commands) -> anyhow::Result<()> {
             agent_model,
             agent_timeout,
             generate_experiments,
+            limit,
         } => {
             let options = tumult_intelligence::RecommendOptions {
                 store_path: match store_path {
@@ -382,6 +383,7 @@ async fn dispatch(command: Commands) -> anyhow::Result<()> {
                 model,
                 include_draft: !no_draft,
                 format: format.into(),
+                limit: limit.map(usize::from),
             };
             let agent_args = agent.map(|agent| commands::AgentArgs {
                 agent,

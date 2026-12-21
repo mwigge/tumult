@@ -35,5 +35,8 @@ pub(crate) fn heuristic_output(
         draft_validation_error: None,
         notes,
         heuristic_context: context.heuristic_report.clone(),
+        candidates: Vec::new(),
+        not_offered: Vec::new(),
+        candidates_total: None,
     }
 }

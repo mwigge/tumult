@@ -42,7 +42,39 @@ pub fn recommend_output(
     let context = build_context(&options.store_path);
     let mut result = heuristic_output(options, &context, advice);
     validate_draft(&mut result);
+    with_candidates(&mut result, &options.store_path, options.limit);
     Ok(result)
+}
+
+/// Add the candidates of the generator for the registered definitions of
+/// the store: at most `limit`, 10 when none is asked. A definition that
+/// does not parse, or a lake the generator can not read, is named in the
+/// notes. With no candidate and no limit asked, the output keeps the shape
+/// it had before the generator: no list of faults not offered, no totals.
+fn with_candidates(
+    output: &mut RecommendationOutput,
+    store_path: &std::path::Path,
+    limit: Option<usize>,
+) {
+    let wanted = limit.unwrap_or(crate::generator::DEFAULT_LIMIT);
+    match crate::generator::suggest(store_path, wanted) {
+        Ok((generated, unreadable)) => {
+            for definition in unreadable {
+                output.notes.push(format!(
+                    "The generator could not read the definition {definition}"
+                ));
+            }
+            if generated.candidates.is_empty() && limit.is_none() {
+                return;
+            }
+            output.candidates = generated.candidates;
+            output.not_offered = generated.not_offered;
+            output.candidates_total = Some(generated.candidates_total);
+        }
+        Err(e) => output
+            .notes
+            .push(format!("The generator gave no candidates: {e}")),
+    }
 }
 
 /// Nanoseconds since the Unix epoch. A clock set before the epoch reads as
