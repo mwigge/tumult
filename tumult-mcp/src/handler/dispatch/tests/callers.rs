@@ -176,3 +176,47 @@ async fn a_refusal_says_how_far_the_user_may_act_and_the_rule_the_tool_has() {
     );
     assert!(shared.contains("\"kind\": \"mcp\""), "{shared}");
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_audit_line_says_how_each_call_ended() {
+    let tmp = tempfile::tempdir().unwrap();
+    let _env = private_home(tmp.path());
+    std::fs::write(tmp.path().join("broken.toon"), "{ not a journal").unwrap();
+    let handler = open_handler(tmp.path());
+    let capture = tumult_otel::logging::testing::LogCapture::start(tracing::Level::INFO);
+    let viewer = || user(Role::Viewer, &[]);
+
+    for (tool, arguments) in [
+        ("tumult_whoami", serde_json::json!({})),
+        (
+            "tumult_read_journal",
+            serde_json::json!({ "journal_path": "broken.toon" }),
+        ),
+        (
+            "tumult_run_experiment",
+            serde_json::json!({ "experiment_path": "none.toon" }),
+        ),
+        (
+            "tumult_whoami",
+            serde_json::json!({ "no_tool_takes_this": true }),
+        ),
+    ] {
+        let params = call_params(tool, arguments, None);
+        let _ = handler
+            .handle_call_tool_request(params, sent_by(viewer()))
+            .await;
+    }
+    let logs = capture.snapshot();
+
+    let outcomes: Vec<_> = logs
+        .named("mcp.tool.audit")
+        .iter()
+        .map(|line| line["mcp.outcome"].clone())
+        .collect();
+    assert_eq!(
+        outcomes,
+        ["done", "failed", "refused", "invalid"],
+        "{}",
+        logs.raw
+    );
+}
