@@ -36,14 +36,11 @@ fn executor(bench: &Bench) -> ProviderExecutor {
 /// The programs the workers start: `setsid` of the machine,
 /// and a `dd` that waits.
 fn tools(bench: &Bench) {
-    for tool in ["setsid"] {
-        let found = ["/usr/bin", "/bin"]
-            .iter()
-            .map(|folder| std::path::Path::new(folder).join(tool))
-            .find(|path| path.exists())
-            .expect("the tool on the machine");
-        std::os::unix::fs::symlink(found, bench.path("bin").join(tool)).expect("link");
-    }
+    let setsid = ["/usr/bin/setsid", "/bin/setsid"]
+        .into_iter()
+        .find(|path| std::path::Path::new(path).exists())
+        .expect("setsid on the machine");
+    std::os::unix::fs::symlink(setsid, bench.path("bin").join("setsid")).expect("link");
     // The step finds only the programs its function declares: the stand-in
     // names its own.
     let sleep = ["/usr/bin/sleep", "/bin/sleep"]

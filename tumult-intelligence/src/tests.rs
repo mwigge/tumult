@@ -409,11 +409,11 @@ fn a_draft_rollback_sets_what_its_script_needs_and_what_the_method_set() {
 fn declaring(
     mut plugin: DiscoveredPlugin,
     action: &str,
-    declared: Vec<tumult_plugin::manifest::ScriptArgument>,
+    declared: &[tumult_plugin::manifest::ScriptArgument],
 ) -> DiscoveredPlugin {
     for candidate in &mut plugin.manifest.actions {
         if candidate.name == action {
-            candidate.arguments.clone_from(&declared);
+            candidate.arguments = declared.to_vec();
         }
     }
     plugin
@@ -452,7 +452,7 @@ fn a_draft_rollback_sets_what_its_manifest_says_it_needs() {
         ],
     );
     let text = tumult_plugin::manifest::ArgumentType::Text;
-    let network = declaring(network, "reset-tc", vec![declared("token", text, &[])]);
+    let network = declaring(network, "reset-tc", &[declared("token", text, &[])]);
 
     let advice = advice_of(vec![gap_of(&network)]);
 
@@ -482,7 +482,7 @@ fn a_rollback_a_person_must_fill_leaves_the_draft_out_and_says_why() {
     let network = declaring(
         network,
         "reset-tc",
-        vec![declared("confirm", choice, &["yes"])],
+        &[declared("confirm", choice, &["yes"])],
     );
 
     let advice = advice_of(vec![gap_of(&network)]);
