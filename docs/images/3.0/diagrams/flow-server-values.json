@@ -1,0 +1,333 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "A value of the server: where it comes from and where it may land",
+    "output": "flow-server-values.html",
+    "quality_profile": "showcase",
+    "locale": "en",
+    "repository": {
+      "url": "https://github.com/mwigge/tumult",
+      "revision": "0bac1c29b836757a32e3ef2155bbd060c214a615"
+    },
+    "legend": {
+      "entries": {
+        "database": {
+          "label": "On the host of the service"
+        },
+        "security": {
+          "label": "Check or stop"
+        },
+        "frontend": {
+          "label": "In the experiment"
+        },
+        "backend": {
+          "label": "Where it lands"
+        }
+      }
+    }
+  },
+  "lanes": [
+    {
+      "id": "env",
+      "label": "Variable"
+    },
+    {
+      "id": "file",
+      "label": "Secret file"
+    },
+    {
+      "id": "stop",
+      "label": "Refused before the run",
+      "variant": "exception"
+    },
+    {
+      "id": "passed",
+      "label": "Passed to every step"
+    }
+  ],
+  "mainPath": [
+    "var",
+    "env-names",
+    "placeholder",
+    "landing",
+    "step"
+  ],
+  "nodes": [
+    {
+      "id": "var",
+      "lane": "env",
+      "col": 0,
+      "type": "database",
+      "label": "CHAOS_DB_HOST",
+      "sublabel": "variable of the service",
+      "sources": [
+        {
+          "path": "tumult-core/src/engine/sources/mod.rs",
+          "line": 287,
+          "end_line": 298
+        }
+      ]
+    },
+    {
+      "id": "env-names",
+      "lane": "env",
+      "col": 1,
+      "type": "security",
+      "label": "Listed in env_names?",
+      "sublabel": "exact name",
+      "sources": [
+        {
+          "path": "tumult-core/src/tool_policy/sources.rs",
+          "line": 66,
+          "end_line": 80
+        }
+      ]
+    },
+    {
+      "id": "secret",
+      "lane": "file",
+      "col": 0,
+      "type": "database",
+      "label": "/run/secrets/db/password",
+      "sublabel": "file of the service",
+      "sources": [
+        {
+          "path": "tumult-core/src/engine/sources/mod.rs",
+          "line": 299,
+          "end_line": 325
+        }
+      ]
+    },
+    {
+      "id": "folder",
+      "lane": "file",
+      "col": 1,
+      "type": "security",
+      "label": "In a secret_sources folder?",
+      "sublabel": "owner, mode, 64 KiB",
+      "sources": [
+        {
+          "path": "tumult-core/src/tool_policy/sources.rs",
+          "line": 93,
+          "end_line": 113
+        }
+      ]
+    },
+    {
+      "id": "placeholder",
+      "lane": "env",
+      "col": 2,
+      "type": "frontend",
+      "label": "${config.db_host}",
+      "sublabel": "or ${secrets.db.password}",
+      "sources": [
+        {
+          "path": "tumult-core/src/engine/sources/mod.rs",
+          "line": 335,
+          "end_line": 370
+        }
+      ]
+    },
+    {
+      "id": "landing",
+      "lane": "env",
+      "col": 3,
+      "type": "security",
+      "label": "Where does it land?",
+      "sublabel": "checked before the run",
+      "sources": [
+        {
+          "path": "tumult-core/src/engine/sources/mod.rs",
+          "line": 109,
+          "end_line": 128
+        }
+      ]
+    },
+    {
+      "id": "step",
+      "lane": "env",
+      "col": 4,
+      "type": "backend",
+      "label": "Step argument or env value",
+      "sublabel": "the only places",
+      "sources": [
+        {
+          "path": "tumult-core/src/engine/sources/mod.rs",
+          "line": 329,
+          "end_line": 334
+        }
+      ]
+    },
+    {
+      "id": "http",
+      "lane": "file",
+      "col": 4,
+      "type": "security",
+      "label": "HTTP step with it",
+      "sublabel": "host in http_hosts",
+      "sources": [
+        {
+          "path": "tumult-core/src/tool_policy/http.rs",
+          "line": 371,
+          "end_line": 385
+        }
+      ]
+    },
+    {
+      "id": "own-env",
+      "lane": "passed",
+      "col": 0,
+      "type": "database",
+      "label": "DOCKER_HOST",
+      "sublabel": "environment of Tumult",
+      "sources": [
+        {
+          "path": "tumult-spawn/src/environment.rs",
+          "line": 382,
+          "end_line": 389
+        }
+      ]
+    },
+    {
+      "id": "step-env",
+      "lane": "passed",
+      "col": 1,
+      "type": "security",
+      "label": "Listed in step_env?",
+      "sublabel": "never PATH or a loader name",
+      "sources": [
+        {
+          "path": "tumult-spawn/src/environment.rs",
+          "line": 382,
+          "end_line": 389
+        }
+      ]
+    },
+    {
+      "id": "every-step",
+      "lane": "passed",
+      "col": 4,
+      "type": "backend",
+      "label": "Every step of every run",
+      "sublabel": "with the value Tumult has",
+      "sources": [
+        {
+          "path": "tumult-spawn/src/environment.rs",
+          "line": 512,
+          "end_line": 521
+        }
+      ]
+    },
+    {
+      "id": "not-listed",
+      "lane": "stop",
+      "col": 1,
+      "type": "security",
+      "label": "Not listed",
+      "sublabel": "the refusal names the command",
+      "sources": [
+        {
+          "path": "tumult-core/src/engine/sources/mod.rs",
+          "line": 139,
+          "end_line": 168
+        }
+      ]
+    },
+    {
+      "id": "wrong-place",
+      "lane": "stop",
+      "col": 3,
+      "type": "security",
+      "label": "Title, name, tolerance",
+      "sublabel": "or the key of an argument",
+      "sources": [
+        {
+          "path": "tumult-core/src/engine/sources/mod.rs",
+          "line": 117,
+          "end_line": 121
+        }
+      ]
+    }
+  ],
+  "edges": [
+    {
+      "id": "v-e",
+      "from": "var",
+      "to": "env-names",
+      "variant": "emphasis"
+    },
+    {
+      "id": "e-p",
+      "from": "env-names",
+      "to": "placeholder",
+      "label": "listed",
+      "variant": "emphasis"
+    },
+    {
+      "id": "s-f",
+      "from": "secret",
+      "to": "folder"
+    },
+    {
+      "id": "f-p",
+      "from": "folder",
+      "to": "placeholder",
+      "label": "listed"
+    },
+    {
+      "id": "p-l",
+      "from": "placeholder",
+      "to": "landing",
+      "variant": "emphasis"
+    },
+    {
+      "id": "l-s",
+      "from": "landing",
+      "to": "step",
+      "label": "value",
+      "variant": "emphasis"
+    },
+    {
+      "id": "l-h",
+      "from": "landing",
+      "to": "http",
+      "label": "in a request"
+    },
+    {
+      "id": "o-s",
+      "from": "own-env",
+      "to": "step-env"
+    },
+    {
+      "id": "s-e",
+      "from": "step-env",
+      "to": "every-step",
+      "label": "listed"
+    },
+    {
+      "id": "e-n",
+      "from": "env-names",
+      "to": "not-listed",
+      "label": "no",
+      "variant": "dashed",
+      "role": "error"
+    },
+    {
+      "id": "f-n",
+      "from": "folder",
+      "to": "not-listed",
+      "label": "no",
+      "variant": "dashed",
+      "role": "error"
+    },
+    {
+      "id": "l-w",
+      "from": "landing",
+      "to": "wrong-place",
+      "label": "elsewhere",
+      "variant": "dashed",
+      "role": "error"
+    }
+  ]
+}
