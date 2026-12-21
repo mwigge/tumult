@@ -17,11 +17,24 @@ fn recording_k6(bench: &Bench) {
     std::fs::remove_file(&k6).expect("the k6 of the bench");
     let args = bench.path("k6.args");
     let otel = bench.path("k6.otel");
+    // The stand-in names the tools of the machine: the bench has no env
+    // and no sort, and k6 starts with the system path.
+    let [env, grep, sort, mv] = ["env", "grep", "sort", "mv"].map(|tool| {
+        ["/usr/bin", "/bin"]
+            .into_iter()
+            .map(|folder| std::path::Path::new(folder).join(tool))
+            .find(|path| path.exists())
+            .expect("the tool on the machine")
+    });
     std::fs::write(
         &k6,
         format!(
-            "#!/bin/sh\nenv | grep '^K6_OTEL_' | sort > {otel}.part\n\
-             printf '%s\\n' \"$@\" > {args}\nmv {otel}.part {otel}\n",
+            "#!/bin/sh\n{env} | {grep} '^K6_OTEL_' | {sort} > {otel}.part\n\
+             printf '%s\\n' \"$@\" > {args}\n{mv} {otel}.part {otel}\n",
+            env = env.display(),
+            grep = grep.display(),
+            sort = sort.display(),
+            mv = mv.display(),
             otel = otel.display(),
             args = args.display()
         ),
