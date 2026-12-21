@@ -648,5 +648,32 @@ class ReleaseOrderTests(unittest.TestCase):
         self.assertIn(f"trivy {version}", steps)
 
 
+class ProofTagTests(unittest.TestCase):
+    """The pull proof of the images takes the newest release of
+    CHANGELOG.md by default, so its default can not go stale."""
+
+    PROOF = ROOT / "scripts/proof/images/proof.sh"
+
+    def test_the_default_tag_is_the_newest_release_of_the_changelog(self):
+        text = self.PROOF.read_text()
+        self.assertRegex(text, r'(?m)^tag="\$\{PROOF_TAG:-v\$\(newest_release\)\}"$')
+        function = re.search(r"(?ms)^newest_release\(\) \{\n.*?^\}\n", text)[0]
+        found = subprocess.run(
+            ["bash", "-c", f'repo="$1"\n{function}newest_release', "-", str(ROOT)],
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=30,
+        ).stdout.strip()
+        changelog = (ROOT / "CHANGELOG.md").read_text()
+        newest = re.search(
+            r"^## \[(\d+\.\d+\.\d+)\] - \d{4}-\d{2}-\d{2}$", changelog, re.M
+        )
+        self.assertEqual(found, newest[1])
+
+    def test_no_line_of_the_proof_names_a_release_as_the_default(self):
+        self.assertNotRegex(self.PROOF.read_text(), r"default v\d")
+
+
 if __name__ == "__main__":
     unittest.main()
