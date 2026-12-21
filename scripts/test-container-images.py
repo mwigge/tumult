@@ -612,5 +612,41 @@ class StackPortTests(unittest.TestCase):
         self.assertIn("scripts/proof/ports.py SIGNOZ_PORT", recipe)
 
 
+def section(path, heading):
+    """The text of one `##` section of a markdown file."""
+    text = path.read_text().split(f"\n## {heading}\n", 1)[1]
+    return text.split("\n## ", 1)[0]
+
+
+class ReleaseOrderTests(unittest.TestCase):
+    """A release runs install.sh and the scans before its tag, so a tag is
+    not moved again after a finding."""
+
+    def test_the_release_order_puts_install_and_the_scans_before_the_tag(self):
+        steps = section(ROOT / "CONTRIBUTING.md", "Release order")
+        numbered = re.findall(r"^(\d+)\. (.+(?:\n   .+)*)", steps, re.M)
+        self.assertEqual(
+            [int(n) for n, _ in numbered], list(range(1, len(numbered) + 1))
+        )
+        texts = [text for _, text in numbered]
+
+        def first(word):
+            return next(i for i, text in enumerate(texts) if word in text)
+
+        tag = first("git tag")
+        self.assertLess(first("install.sh"), tag)
+        self.assertLess(first("trivy image"), tag)
+        self.assertLess(first("whole history"), tag)
+
+    def test_the_scan_before_the_tag_uses_the_settings_of_the_release(self):
+        steps = section(ROOT / "CONTRIBUTING.md", "Release order")
+        release = (ROOT / ".github/workflows/release.yml").read_text()
+        settings = "--severity HIGH,CRITICAL --ignore-unfixed --exit-code 1"
+        self.assertIn(settings, release)
+        self.assertIn(settings, steps)
+        version = re.search(r'TRIVY_VERSION: "([\d.]+)"', release)[1]
+        self.assertIn(f"trivy {version}", steps)
+
+
 if __name__ == "__main__":
     unittest.main()
