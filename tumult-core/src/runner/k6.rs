@@ -578,7 +578,10 @@ mod tests {
         let insecure = "K6_OTEL_GRPC_EXPORTER_INSECURE=true";
         assert_eq!(
             settings("https://user:pw@otel.example:4318/v1"),
-            Some(vec![grpc.into(), "K6_OTEL_GRPC_EXPORTER_ENDPOINT=otel.example:4318".into()])
+            Some(vec![
+                grpc.into(),
+                "K6_OTEL_GRPC_EXPORTER_ENDPOINT=otel.example:4318".into()
+            ])
         );
         assert_eq!(
             settings("http://collector:4317"),
@@ -598,7 +601,10 @@ mod tests {
         );
         assert_eq!(
             settings("https://[::1]/v1?api-key=k6-3c#part"),
-            Some(vec![grpc.into(), "K6_OTEL_GRPC_EXPORTER_ENDPOINT=[::1]:443".into()])
+            Some(vec![
+                grpc.into(),
+                "K6_OTEL_GRPC_EXPORTER_ENDPOINT=[::1]:443".into()
+            ])
         );
         assert_eq!(settings("user:pw@collector:4317"), None);
         assert_eq!(settings("grpc://collector:4317"), None);
