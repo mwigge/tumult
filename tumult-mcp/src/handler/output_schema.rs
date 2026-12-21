@@ -658,6 +658,7 @@ pub(crate) fn output_schema_for(tool_name: &str) -> Option<Arc<JsonObject>> {
                                             },
                                         },
                                         "takes_no_arguments": { "type": "boolean", "description": "True when the function declares no argument; left out otherwise." },
+                                        "on_a_service": { "type": "string", "description": "needs an operator entry: and why, when the tool policy of a service must name something before a step of it runs; left out otherwise." },
                                     },
                                 },
                             },

@@ -734,6 +734,7 @@ mod tests {
     fn lab_catalog() -> FaultCatalog {
         let entry = |name: &str, kind: ActionKind| CatalogAction {
             takes_no_arguments: false,
+            on_a_service: None,
             plugin: "lab-target".into(),
             name: name.into(),
             description: String::new(),

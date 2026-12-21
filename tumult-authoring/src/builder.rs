@@ -387,6 +387,7 @@ mod tests {
     fn entry(name: &str, args: &[&str]) -> CatalogAction {
         CatalogAction {
             takes_no_arguments: false,
+            on_a_service: None,
             plugin: "tumult-network".into(),
             name: name.into(),
             description: String::new(),
