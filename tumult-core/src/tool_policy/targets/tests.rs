@@ -1470,10 +1470,13 @@ fn a_bad_entry_of_a_list_of_objects_is_refused_with_its_line_in_every_form() {
              - folder: /srv/b\n    tree_sha256: ab\n"
         ),
         "images[1]: demo\nallow_steps[2]:\n  - program: sh\n  - program: \"\"\n".to_string(),
+        "images[1]: demo\nallow_steps[2]:\n  - program: sh\n    arguments[2]:\n      - a\n      - \
+         b\n  - program: \"\"\n"
+            .to_string(),
         "images[1]: demo\nallow_remote[2]{host,command}:\n  db-1,uptime\n  \"\",uptime\n"
             .to_string(),
     ];
-    let lines = [4, 5, 4, 4];
+    let lines = [4, 5, 4, 7, 4];
     for (text, line) in cases.iter().zip(lines) {
         let error = PolicyFile::from_bytes(text.as_bytes()).unwrap_err();
         assert!(
