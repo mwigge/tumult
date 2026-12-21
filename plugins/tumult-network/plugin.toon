@@ -7,6 +7,7 @@ actions[11]:
   - name: add-latency
     script: actions/add-latency.sh
     description: Add network latency using tc netem
+    fits[1]: host
     on_a_service: listed
     programs[3]: dirname,tc,uname
     arguments[4]:
@@ -36,6 +37,7 @@ actions[11]:
   - name: add-packet-loss
     script: actions/add-packet-loss.sh
     description: Add packet loss using tc netem
+    fits[1]: host
     on_a_service: listed
     programs[3]: dirname,tc,uname
     arguments[3]:
@@ -59,6 +61,7 @@ actions[11]:
   - name: add-corruption
     script: actions/add-corruption.sh
     description: Add packet corruption using tc netem
+    fits[1]: host
     on_a_service: listed
     programs[3]: dirname,tc,uname
     arguments[2]:
@@ -156,6 +159,7 @@ actions[11]:
   - name: partition-host
     script: actions/partition-host.sh
     description: Network partition a host via iptables DROP
+    fits[1]: host
     on_a_service: listed
     programs[2]: iptables,uname
     arguments[2]:
@@ -192,6 +196,7 @@ probes[4]:
   - name: ping-latency
     script: probes/ping-latency.sh
     description: Measure round-trip latency to a host
+    fits[1]: host
     programs[4]: awk,dirname,ping,uname
     arguments[3]:
       - name: ping_count

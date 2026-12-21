@@ -248,6 +248,9 @@ pub(crate) fn print_dry_run(experiment: &Experiment, tool_policy: &[String]) {
         for activity in &experiment.rollbacks {
             crate::outln!("  - {} ({:?})", activity.name, activity.activity_type);
         }
+        if experiment.rollbacks_only_after_method {
+            crate::outln!("  Run only once the method started");
+        }
         crate::outln!();
     }
 

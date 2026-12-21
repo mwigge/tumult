@@ -119,6 +119,7 @@ flowchart TD
 | `steady_state_hypothesis` | object | A `title` and at least one probe in `probes`: what healthy is | |
 | `method` | list of steps | Required. The steps that inject and observe the fault | |
 | `rollbacks` | list of steps | The steps that undo the fault | |
+| `rollbacks_only_after_method` | true or false | Run the rollbacks only once the method started. Default `false` | `true` |
 | `guards` | list | Probes read during the method. See [Guards and controls](#guards-and-controls) | |
 | `controls` | list | Hooks called at each event of the run. See [Guards and controls](#guards-and-controls) | |
 | `configuration`, `secrets` | map | Values for the steps. See [Variables and secrets](variables-and-secrets.md) | |
@@ -279,6 +280,15 @@ run goes on.
 
 An aborted run started no fault, yet its rollbacks run: make them safe on
 a healthy system.
+
+Set `rollbacks_only_after_method: true` when an undo would change a target
+that was already down. Then a run whose check before fails runs no
+rollback, whatever the strategy. A run that started its method runs them
+as the strategy says. On the daemon this holds for a stop that comes after
+the run ended, and for a run found after a crash: before the first method
+step, the daemon writes `method_started` to the audit of the run. A run
+found after a crash with no such event gets no rollback; with it, the run
+is rolled back.
 
 ## Objectives
 

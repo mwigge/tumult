@@ -1,6 +1,9 @@
 ---
 title: Security
 nav_order: 1.7
+has_children: true
+# The page links its pages, so no list of child pages at the end.
+has_toc: false
 summary: "Where to read how Tumult keeps runs, people, agents and secrets safe, and how each release is checked"
 ---
 
@@ -29,6 +32,16 @@ what Tumult does, and what an operator does.
   daemon may touch.
 - [What only the operator names](../plugins/index.md#what-only-the-operator-names):
   the parts of a step that an experiment file may not set.
+
+## What an experiment may run
+
+| Page | Read it to |
+|---|---|
+| [What an experiment may run](what-an-experiment-may-run.md) | See what decides each kind of step, on the terminal and on a service |
+| [The tool policy file](tool-policy-file.md) | Look up every list of the file and the command that writes it |
+| [Set up a daemon after the upgrade](daemon-after-the-upgrade.md) | List what the runs of a daemon need after 3.1.2 |
+| [How to add a tool](add-a-tool.md) | Add a script plugin of your own, from nothing to a run |
+| [Server values](server-values.md) | See what a run on a service may read, and where a value may land |
 
 ## Agents and MCP
 

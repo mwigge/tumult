@@ -109,6 +109,7 @@ pub(super) fn recommend(handler: &TumultHandler, params: &CallToolRequestParams)
             agent_model: args.agent_model.as_deref(),
             agent_timeout_secs: args.agent_timeout_secs,
             generate_dir: generate_dir.as_deref().map(std::path::Path::new),
+            limit: args.limit,
         })
     })
     .map(ToolOutput::from))

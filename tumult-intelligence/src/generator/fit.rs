@@ -1,0 +1,932 @@
+//! The fit table: which tool functions apply to which kind of target.
+//!
+//! A script plugin says it in its manifest: each action and probe that the
+//! generator may offer has a `fits` list of target classes. A native plugin
+//! has no manifest file, so the same is said for it in `table.toon` of this
+//! module, with the node property each argument takes. `table.toon` also
+//! holds the healthy value of each probe that fits, and the functions the
+//! generator never offers, each with its reason. A test checks that every
+//! bundled function is in exactly one of these places.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
+
+use serde::{Deserialize, Serialize};
+use tumult_core::types::Tolerance;
+use tumult_plugin::discovery::DiscoveredPlugin;
+use tumult_plugin::manifest::{ArgumentType, ScriptArgument, TargetKind};
+use tumult_plugin::native::NativeExecutorRegistry;
+
+/// The data of the fit table that no manifest holds.
+const TABLE: &str = include_str!("table.toon");
+
+/// A kind of target that a tool function can act on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum TargetClass {
+    /// A `PostgreSQL` server.
+    Postgres,
+    /// A `MySQL` or `MariaDB` server.
+    Mysql,
+    /// A Redis server.
+    Redis,
+    /// A Kafka broker.
+    KafkaBroker,
+    /// A container that the node names.
+    Container,
+    /// A Kubernetes workload.
+    K8sWorkload,
+    /// A service that answers HTTP.
+    HttpService,
+    /// A host. The generator offers no fault of its own for it: each
+    /// acts on the machine that runs Tumult.
+    Host,
+}
+
+impl TargetClass {
+    /// Every class, in the order the generator prefers a probe of it: the
+    /// most specific first.
+    pub const ALL: [Self; 8] = [
+        Self::Postgres,
+        Self::Mysql,
+        Self::Redis,
+        Self::KafkaBroker,
+        Self::K8sWorkload,
+        Self::HttpService,
+        Self::Container,
+        Self::Host,
+    ];
+
+    /// The name of the class, as a manifest writes it.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Postgres => "postgres",
+            Self::Mysql => "mysql",
+            Self::Redis => "redis",
+            Self::KafkaBroker => "kafka-broker",
+            Self::Container => "container",
+            Self::K8sWorkload => "k8s-workload",
+            Self::HttpService => "http-service",
+            Self::Host => "host",
+        }
+    }
+
+    /// The class of the name `name`.
+    #[must_use]
+    pub fn parse(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|class| class.as_str() == name)
+    }
+}
+
+/// A property of a target node that a step argument can take its value
+/// from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Property {
+    /// A host name or an address, without a port.
+    Host,
+    /// `host:port`.
+    HostPort,
+    /// One address.
+    Address,
+    /// Addresses with commas between them.
+    AddressList,
+    /// The name of a container.
+    Container,
+    /// An `http` or `https` URL.
+    Url,
+    /// A Kubernetes namespace.
+    Namespace,
+    /// The port of [`Property::Host`].
+    Port,
+    /// The name of a database.
+    Database,
+    /// The name of a Kubernetes object, such as a deployment.
+    Name,
+}
+
+impl Property {
+    /// The property a target argument of `kind` takes.
+    #[must_use]
+    pub fn of_target(kind: TargetKind) -> Self {
+        match kind {
+            TargetKind::Host => Self::Host,
+            TargetKind::HostPort => Self::HostPort,
+            TargetKind::Address => Self::Address,
+            TargetKind::AddressList => Self::AddressList,
+            TargetKind::Container => Self::Container,
+            TargetKind::Url => Self::Url,
+            TargetKind::Namespace => Self::Namespace,
+        }
+    }
+
+    /// The name of the property, as the table writes it.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Host => "host",
+            Self::HostPort => "host_port",
+            Self::Address => "address",
+            Self::AddressList => "address_list",
+            Self::Container => "container",
+            Self::Url => "url",
+            Self::Namespace => "namespace",
+            Self::Port => "port",
+            Self::Database => "database",
+            Self::Name => "name",
+        }
+    }
+
+    /// Whether the property names the target itself, and not a part of it
+    /// such as its port or its database.
+    #[must_use]
+    pub fn names_the_target(self) -> bool {
+        !matches!(self, Self::Port | Self::Database)
+    }
+}
+
+/// Whether a function is a fault or a probe.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FunctionKind {
+    Action,
+    Probe,
+}
+
+/// Where the value of one argument of a function comes from.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ArgumentSource {
+    /// The name, exactly as the function declares it.
+    pub name: String,
+    /// Whether a step must give it.
+    pub required: bool,
+    /// The property of the node it takes, when it names the target or a
+    /// part of it.
+    pub from: Option<Property>,
+    /// The value a rule of the table sets, for a required argument that
+    /// names no target.
+    pub value: Option<String>,
+    /// The value the manifest gives when a step sets none.
+    pub default: Option<String>,
+    /// It holds a password or a key: the generator never sets it.
+    pub secret: bool,
+    /// The declaration of a script argument, to check a value.
+    #[serde(skip)]
+    pub declared: Option<ScriptArgument>,
+}
+
+/// One function the generator may offer.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct FitEntry {
+    pub plugin: String,
+    pub function: String,
+    pub kind: FunctionKind,
+    /// The classes of target it applies to.
+    pub fits: BTreeSet<TargetClass>,
+    /// Each argument it declares, sorted by name.
+    pub arguments: Vec<ArgumentSource>,
+    /// For a probe: what it answers when the target is healthy.
+    pub healthy: Option<Tolerance>,
+    /// It is a function of a native plugin.
+    pub native: bool,
+    /// For a fault: how it ends. A fault with none is never offered.
+    pub ending: Option<Ending>,
+}
+
+/// How a fault ends, so the target is as it was before.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", tag = "by")]
+pub enum Ending {
+    /// It ends by itself; `after` says when, such as `after its duration,
+    /// 30 s by default`, and `killed` why it still ends when its step is
+    /// killed midway, such as `the server lifts it on its own timer`.
+    Itself { after: String, killed: String },
+    /// It lasts until the rollback of the draft runs `undo`, with the
+    /// arguments of the fault it declares and the values of `set`.
+    Rollback {
+        undo: String,
+        #[serde(default)]
+        set: Vec<UndoValue>,
+    },
+}
+
+/// A value the rollback sets, such as `if_not: ok`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UndoValue {
+    pub name: String,
+    pub value: String,
+}
+
+impl FitEntry {
+    /// `plugin::function`.
+    #[must_use]
+    pub fn id(&self) -> String {
+        format!("{}::{}", self.plugin, self.function)
+    }
+
+    /// Whether it applies to a target of any of `classes`.
+    #[must_use]
+    pub fn applies_to(&self, classes: &BTreeSet<TargetClass>) -> bool {
+        !self.fits.is_disjoint(classes)
+    }
+}
+
+/// A function the generator never offers, and why.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NeverOffered {
+    pub plugin: String,
+    pub function: String,
+    pub reason: String,
+}
+
+/// Why the fit table could not be read.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum TableError {
+    /// A manifest or the table names a class that does not exist.
+    #[error("{function} fits {class}, which is no target class")]
+    UnknownClass { function: String, class: String },
+    /// The table names a function that no plugin has.
+    #[error("the fit table names {function}, which no plugin has")]
+    UnknownFunction { function: String },
+    /// The table names an argument the function does not declare.
+    #[error("the fit table sets {argument} of {function}, which it does not declare")]
+    UnknownArgument { function: String, argument: String },
+    /// The data could not be read.
+    #[error("{0}")]
+    Unreadable(String),
+}
+
+/// The fit table of a catalog.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct FitTable {
+    /// The functions that fit some class, sorted by plugin and function.
+    pub entries: Vec<FitEntry>,
+    /// The functions never offered, sorted by plugin and function.
+    pub never: Vec<NeverOffered>,
+    /// The functions of the catalog with no `fits` and not on the list of
+    /// [`Self::never`]. Empty for the bundled plugins: a test checks it.
+    pub unplaced: Vec<String>,
+}
+
+/// The part of a manifest the fit table reads.
+#[derive(Debug, Default, Deserialize)]
+struct FitsOf {
+    #[serde(default)]
+    actions: Vec<Fits>,
+    #[serde(default)]
+    probes: Vec<Fits>,
+}
+
+#[derive(Debug, Deserialize)]
+struct Fits {
+    name: String,
+    #[serde(default)]
+    fits: Vec<String>,
+}
+
+/// The data of `table.toon`.
+#[derive(Debug, Deserialize)]
+struct Table {
+    native: Vec<NativeFit>,
+    healthy: Vec<Healthy>,
+    #[serde(default)]
+    ends: Vec<EndRow>,
+    never: Vec<NeverOffered>,
+}
+
+/// How one fault ends, as the table writes it.
+#[derive(Debug, Deserialize)]
+struct EndRow {
+    plugin: String,
+    function: String,
+    by: String,
+    #[serde(default)]
+    after: Option<String>,
+    #[serde(default)]
+    killed: Option<String>,
+    #[serde(default)]
+    undo: Option<String>,
+    #[serde(default)]
+    set: Vec<UndoValue>,
+}
+
+impl EndRow {
+    fn ending(self) -> Result<((String, String), Ending), TableError> {
+        let id = format!("{}::{}", self.plugin, self.function);
+        let ending = match (self.by.as_str(), self.after, self.undo, self.killed) {
+            ("itself", Some(after), None, Some(killed)) => Ending::Itself { after, killed },
+            ("rollback", None, Some(undo), None) => Ending::Rollback {
+                undo,
+                set: self.set,
+            },
+            _ => {
+                return Err(TableError::Unreadable(format!(
+                    "the ending of {id} is by itself with `after` and `killed`, or by rollback with `undo`"
+                )))
+            }
+        };
+        Ok(((self.plugin, self.function), ending))
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct NativeFit {
+    plugin: String,
+    function: String,
+    fits: Vec<String>,
+    arguments: Vec<NativeSource>,
+}
+
+#[derive(Debug, Deserialize)]
+struct NativeSource {
+    name: String,
+    #[serde(default)]
+    from: Option<Property>,
+    #[serde(default)]
+    value: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct Healthy {
+    plugin: String,
+    function: String,
+    answer: Tolerance,
+}
+
+impl FitTable {
+    /// The fit table of the bundled script plugins and the native plugins
+    /// of the runner.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::of`].
+    pub fn bundled() -> Result<Self, TableError> {
+        Self::of(
+            &tumult_plugin::discovery::bundled().plugins,
+            tumult_exec::native_registry(),
+        )
+    }
+
+    /// The fit table of `scripts` and `native`.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`TableError`] when a manifest or the table names a class,
+    /// a function or an argument that does not exist.
+    pub fn of(
+        scripts: &[DiscoveredPlugin],
+        native: &NativeExecutorRegistry,
+    ) -> Result<Self, TableError> {
+        Self::of_text(TABLE, scripts, native)
+    }
+
+    /// The fit table of `scripts` and `native`, with the table `text`.
+    fn of_text(
+        text: &str,
+        scripts: &[DiscoveredPlugin],
+        native: &NativeExecutorRegistry,
+    ) -> Result<Self, TableError> {
+        let table: Table =
+            toon_format::decode_default(text).map_err(|e| TableError::Unreadable(e.to_string()))?;
+        let healthy: BTreeMap<(String, String), Tolerance> = table
+            .healthy
+            .into_iter()
+            .map(|h| ((h.plugin, h.function), h.answer))
+            .collect();
+        let never: BTreeSet<(String, String)> = table
+            .never
+            .iter()
+            .map(|n| (n.plugin.clone(), n.function.clone()))
+            .collect();
+        let mut ends = table
+            .ends
+            .into_iter()
+            .map(EndRow::ending)
+            .collect::<Result<BTreeMap<_, _>, _>>()?;
+        let mut fit = Self::default();
+        for found in scripts {
+            fit.add_script(found, &healthy, &never)?;
+        }
+        for entry in &table.native {
+            fit.entries.push(native_entry(native, entry, &healthy)?);
+        }
+        for entry in &mut fit.entries {
+            if entry.kind != FunctionKind::Action {
+                continue;
+            }
+            entry.ending = ends.remove(&(entry.plugin.clone(), entry.function.clone()));
+            if entry.ending.is_none() {
+                fit.unplaced.push(format!("{} (how it ends)", entry.id()));
+            }
+        }
+        if let Some(((plugin, function), _)) = ends.into_iter().next() {
+            return Err(TableError::UnknownFunction {
+                function: format!("{plugin}::{function}"),
+            });
+        }
+        fit.add_unplaced_natives(native, &table.native, &never);
+        fit.never = table
+            .never
+            .into_iter()
+            .filter(|n| Self::has_function(scripts, native, n))
+            .collect();
+        fit.entries
+            .sort_by(|a, b| (&a.plugin, &a.function).cmp(&(&b.plugin, &b.function)));
+        fit.never
+            .sort_by(|a, b| (&a.plugin, &a.function).cmp(&(&b.plugin, &b.function)));
+        fit.unplaced.sort();
+        Ok(fit)
+    }
+
+    /// The entry of `plugin::function`.
+    #[must_use]
+    pub fn entry(&self, plugin: &str, function: &str) -> Option<&FitEntry> {
+        self.entries
+            .iter()
+            .find(|e| e.plugin == plugin && e.function == function)
+    }
+
+    /// Why `plugin::function` is never offered, when it is on that list.
+    #[must_use]
+    pub fn never_offered(&self, plugin: &str, function: &str) -> Option<&str> {
+        self.never
+            .iter()
+            .find(|n| n.plugin == plugin && n.function == function)
+            .map(|n| n.reason.as_str())
+    }
+
+    /// The faults that apply to a target of `classes`.
+    pub fn faults_for<'a, 'c>(
+        &'a self,
+        classes: &'c BTreeSet<TargetClass>,
+    ) -> impl Iterator<Item = &'a FitEntry> + use<'a, 'c> {
+        self.entries
+            .iter()
+            .filter(move |e| e.kind == FunctionKind::Action && e.applies_to(classes))
+    }
+
+    /// The probes that apply to a target of `classes`, the probe of the
+    /// most specific class first.
+    #[must_use]
+    pub fn probes_for(&self, classes: &BTreeSet<TargetClass>) -> Vec<&FitEntry> {
+        let mut probes = Vec::new();
+        for class in TargetClass::ALL {
+            if !classes.contains(&class) {
+                continue;
+            }
+            for entry in &self.entries {
+                let fits = entry.kind == FunctionKind::Probe && entry.fits.contains(&class);
+                if fits && !probes.contains(&entry) {
+                    probes.push(entry);
+                }
+            }
+        }
+        probes
+    }
+
+    /// Add the functions of the script plugin `found`.
+    fn add_script(
+        &mut self,
+        found: &DiscoveredPlugin,
+        healthy: &BTreeMap<(String, String), Tolerance>,
+        never: &BTreeSet<(String, String)>,
+    ) -> Result<(), TableError> {
+        let manifest = &found.manifest;
+        let fits = fits_of(found)?;
+        let functions = manifest
+            .actions
+            .iter()
+            .map(|a| (FunctionKind::Action, &a.name, &a.arguments))
+            .chain(
+                manifest
+                    .probes
+                    .iter()
+                    .map(|p| (FunctionKind::Probe, &p.name, &p.arguments)),
+            );
+        for (kind, name, arguments) in functions {
+            let id = format!("{}::{name}", manifest.name);
+            if never.contains(&(manifest.name.clone(), name.clone())) {
+                continue;
+            }
+            let classes = match fits.get(&(kind, name.clone())) {
+                Some(classes) if !classes.is_empty() => classes,
+                _ => {
+                    self.unplaced.push(id);
+                    continue;
+                }
+            };
+            let fits = parse_classes(&id, classes)?;
+            self.entries.push(FitEntry {
+                plugin: manifest.name.clone(),
+                function: name.clone(),
+                kind,
+                fits,
+                arguments: script_sources(arguments),
+                healthy: healthy.get(&(manifest.name.clone(), name.clone())).cloned(),
+                native: false,
+                ending: None,
+            });
+        }
+        Ok(())
+    }
+
+    /// Note each native function that neither the native part of the
+    /// table nor the list of [`Self::never`] holds.
+    fn add_unplaced_natives(
+        &mut self,
+        native: &NativeExecutorRegistry,
+        fitted: &[NativeFit],
+        never: &BTreeSet<(String, String)>,
+    ) {
+        for plugin in native.plugin_names() {
+            let Some(executor) = native.get(plugin) else {
+                continue;
+            };
+            for function in executor.functions() {
+                let key = (plugin.to_string(), (*function).to_string());
+                let placed = fitted
+                    .iter()
+                    .any(|f| f.plugin == key.0 && f.function == key.1)
+                    || never.contains(&key);
+                if !placed {
+                    self.unplaced.push(format!("{plugin}::{function}"));
+                }
+            }
+        }
+    }
+
+    /// Whether `scripts` or `native` has the function of `never`.
+    fn has_function(
+        scripts: &[DiscoveredPlugin],
+        native: &NativeExecutorRegistry,
+        never: &NeverOffered,
+    ) -> bool {
+        let script = scripts
+            .iter()
+            .find(|found| found.manifest.name == never.plugin)
+            .is_some_and(|found| found.manifest.function(&never.function).is_some());
+        let native = native
+            .get(&never.plugin)
+            .is_some_and(|executor| executor.functions().contains(&never.function.as_str()));
+        script || native
+    }
+}
+
+/// The `fits` of each action and probe of the manifest of `found`, by kind
+/// and name.
+fn fits_of(
+    found: &DiscoveredPlugin,
+) -> Result<BTreeMap<(FunctionKind, String), Vec<String>>, TableError> {
+    let Some(text) = found.text_of(Path::new("plugin.toon")) else {
+        return Ok(BTreeMap::new());
+    };
+    let read: FitsOf = toon_format::decode_default(text).map_err(|e| {
+        TableError::Unreadable(format!("the manifest of {}: {e}", found.manifest.name))
+    })?;
+    let actions = read
+        .actions
+        .into_iter()
+        .map(|f| ((FunctionKind::Action, f.name), f.fits));
+    let probes = read
+        .probes
+        .into_iter()
+        .map(|f| ((FunctionKind::Probe, f.name), f.fits));
+    Ok(actions.chain(probes).collect())
+}
+
+/// The classes of `names`, for the function `id`.
+fn parse_classes(id: &str, names: &[String]) -> Result<BTreeSet<TargetClass>, TableError> {
+    names
+        .iter()
+        .map(|name| {
+            TargetClass::parse(name).ok_or_else(|| TableError::UnknownClass {
+                function: id.to_string(),
+                class: name.clone(),
+            })
+        })
+        .collect()
+}
+
+/// The words in the name of an argument that make it hold a secret.
+const SECRET_WORDS: [&str; 4] = ["password", "auth", "secret", "token"];
+
+/// Whether the argument `name` holds a secret.
+fn is_secret(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    SECRET_WORDS.iter().any(|word| lower.contains(word))
+}
+
+/// Where each argument of a script function takes its value from, sorted
+/// by name. A target argument takes the property of its kind, a port the
+/// port, and a text argument whose name ends in `database` the database.
+fn script_sources(arguments: &[ScriptArgument]) -> Vec<ArgumentSource> {
+    let mut sources: Vec<ArgumentSource> = arguments
+        .iter()
+        .map(|argument| {
+            let from = argument
+                .target
+                .map(Property::of_target)
+                .or_else(|| argument.port_of.as_ref().map(|_| Property::Port))
+                .or_else(|| {
+                    let database =
+                        argument.kind == ArgumentType::Text && argument.name.ends_with("database");
+                    database.then_some(Property::Database)
+                });
+            ArgumentSource {
+                name: argument.name.clone(),
+                required: argument.required,
+                from,
+                value: None,
+                default: argument.default.clone(),
+                secret: is_secret(&argument.name),
+                declared: Some(argument.clone()),
+            }
+        })
+        .collect();
+    sources.sort_by(|a, b| a.name.cmp(&b.name));
+    sources
+}
+
+/// The entry of the native function that `fit` names.
+fn native_entry(
+    native: &NativeExecutorRegistry,
+    fit: &NativeFit,
+    healthy: &BTreeMap<(String, String), Tolerance>,
+) -> Result<FitEntry, TableError> {
+    let id = format!("{}::{}", fit.plugin, fit.function);
+    let executor = native
+        .get(&fit.plugin)
+        .filter(|executor| executor.functions().contains(&fit.function.as_str()))
+        .ok_or_else(|| TableError::UnknownFunction {
+            function: id.clone(),
+        })?;
+    let declared = executor.arguments(&fit.function);
+    for source in &fit.arguments {
+        if !declared.iter().any(|d| d.name == source.name) {
+            return Err(TableError::UnknownArgument {
+                function: id,
+                argument: source.name.clone(),
+            });
+        }
+    }
+    let mut arguments: Vec<ArgumentSource> = declared
+        .iter()
+        .map(|d| {
+            let set = fit.arguments.iter().find(|s| s.name == d.name);
+            ArgumentSource {
+                name: d.name.to_string(),
+                required: d.required,
+                from: set.and_then(|s| s.from),
+                value: set.and_then(|s| s.value.clone()),
+                default: None,
+                secret: is_secret(d.name),
+                declared: None,
+            }
+        })
+        .collect();
+    arguments.sort_by(|a, b| a.name.cmp(&b.name));
+    let kind = if executor.is_probe(&fit.function) {
+        FunctionKind::Probe
+    } else {
+        FunctionKind::Action
+    };
+    Ok(FitEntry {
+        plugin: fit.plugin.clone(),
+        function: fit.function.clone(),
+        kind,
+        fits: parse_classes(&id, &fit.fits)?,
+        arguments,
+        healthy: healthy
+            .get(&(fit.plugin.clone(), fit.function.clone()))
+            .cloned(),
+        native: true,
+        ending: None,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The arguments of `plugin::function` in the bundled table, as
+    /// `(name, from, value)`.
+    fn sources(plugin: &str, function: &str) -> Vec<(String, Option<Property>, Option<String>)> {
+        FitTable::bundled()
+            .unwrap()
+            .entry(plugin, function)
+            .unwrap()
+            .arguments
+            .iter()
+            .map(|a| (a.name.clone(), a.from, a.value.clone()))
+            .collect()
+    }
+
+    /// A table with one native fault, `scale_deployment`, and `ends`.
+    fn scale_table(ends: &str) -> Result<FitTable, TableError> {
+        let text = format!(
+            "native[1]:
+  - plugin: tumult-kubernetes
+    function: scale_deployment
+    fits[1]: k8s-workload
+    arguments[3]:
+      - name: name
+        from: name
+      - name: namespace
+        from: namespace
+      - name: replicas
+        value: \"1\"
+healthy[0]:
+{ends}never[0]:
+"
+        );
+        FitTable::of_text(&text, &[], tumult_exec::native_registry())
+    }
+
+    #[test]
+    fn a_native_argument_takes_its_own_row_of_the_table_and_a_fault_its_ending() {
+        let table = scale_table(
+            "ends[1]:
+  - plugin: tumult-kubernetes
+    function: scale_deployment
+    by: itself
+    after: \"at once\"
+    killed: \"one shot\"
+",
+        )
+        .unwrap();
+        let entry = table
+            .entry("tumult-kubernetes", "scale_deployment")
+            .unwrap();
+
+        let got: Vec<_> = entry
+            .arguments
+            .iter()
+            .map(|a| (a.name.as_str(), a.from, a.value.as_deref()))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                ("name", Some(Property::Name), None),
+                ("namespace", Some(Property::Namespace), None),
+                ("replicas", None, Some("1")),
+            ]
+        );
+        assert_eq!(
+            entry.ending,
+            Some(Ending::Itself {
+                after: "at once".into(),
+                killed: "one shot".into()
+            })
+        );
+        assert!(sources("tumult-kubernetes", "deployment_is_ready")
+            .iter()
+            .any(|(name, from, _)| name == "name" && *from == Some(Property::Name)));
+    }
+
+    #[test]
+    fn a_fault_with_no_ending_is_unplaced_and_an_ending_of_no_fault_is_refused() {
+        let unsaid = scale_table("").unwrap();
+        let stray = scale_table(
+            "ends[1]:
+  - plugin: tumult-kubernetes
+    function: gone
+    by: itself
+    after: \"at once\"
+    killed: \"one shot\"
+",
+        );
+        let muddled = scale_table(
+            "ends[1]:
+  - plugin: tumult-kubernetes
+    function: scale_deployment
+    by: rollback
+    after: \"at once\"
+",
+        );
+
+        assert!(unsaid
+            .unplaced
+            .contains(&"tumult-kubernetes::scale_deployment (how it ends)".to_string()));
+        assert_eq!(
+            stray.unwrap_err(),
+            TableError::UnknownFunction {
+                function: "tumult-kubernetes::gone".into()
+            }
+        );
+        assert!(matches!(muddled, Err(TableError::Unreadable(_))));
+        let unkilled = scale_table(
+            "ends[1]:
+  - plugin: tumult-kubernetes
+    function: scale_deployment
+    by: itself
+    after: \"at once\"
+",
+        );
+        assert!(matches!(unkilled, Err(TableError::Unreadable(_))));
+    }
+
+    #[test]
+    fn only_a_text_argument_named_for_a_database_takes_the_database() {
+        let got = sources("tumult-db-postgres", "inject-latency");
+
+        let database: Vec<&str> = got
+            .iter()
+            .filter(|(_, from, _)| *from == Some(Property::Database))
+            .map(|(name, _, _)| name.as_str())
+            .collect();
+        assert_eq!(database, ["pg_database"]);
+    }
+
+    #[test]
+    fn a_native_function_with_no_row_is_unplaced_and_a_reason_for_no_function_is_dropped() {
+        let text = "native[1]:
+  - plugin: tumult-kubernetes
+    function: scale_deployment
+    fits[1]: k8s-workload
+    arguments[0]:
+healthy[0]:
+never[1]:
+  - plugin: tumult-nope
+    function: gone
+    reason: it is not there
+";
+        let native = tumult_exec::native_registry();
+
+        let table = FitTable::of_text(text, &[], native).unwrap();
+
+        assert!(
+            table
+                .unplaced
+                .contains(&"tumult-kubernetes::deployment_is_ready".to_string()),
+            "{:?}",
+            table.unplaced
+        );
+        assert!(!table
+            .unplaced
+            .contains(&"tumult-kubernetes::scale_deployment".to_string()));
+        assert_eq!(table.never_offered("tumult-nope", "gone"), None);
+    }
+
+    #[test]
+    fn a_row_that_names_an_argument_the_native_function_lacks_is_refused() {
+        let text = "native[1]:
+  - plugin: tumult-kubernetes
+    function: scale_deployment
+    fits[1]: k8s-workload
+    arguments[2]:
+      - name: name
+        from: name
+      - name: bogus
+        from: name
+healthy[0]:
+never[0]:
+";
+
+        let refused = FitTable::of_text(text, &[], tumult_exec::native_registry()).unwrap_err();
+
+        assert_eq!(
+            refused,
+            TableError::UnknownArgument {
+                function: "tumult-kubernetes::scale_deployment".into(),
+                argument: "bogus".into(),
+            }
+        );
+    }
+
+    #[test]
+    fn every_class_reads_back_from_its_name() {
+        for class in TargetClass::ALL {
+            assert_eq!(TargetClass::parse(class.as_str()), Some(class));
+        }
+        assert_eq!(TargetClass::parse("postgresql"), None);
+    }
+
+    #[test]
+    fn an_argument_holds_a_secret_by_a_word_of_its_name() {
+        for name in ["pg_password", "redis_auth", "token_secret", "API_TOKEN"] {
+            assert!(is_secret(name), "{name}");
+        }
+        for name in ["pg_host", "container_id", "duration"] {
+            assert!(!is_secret(name), "{name}");
+        }
+    }
+
+    #[test]
+    fn only_the_port_and_the_database_do_not_name_the_target() {
+        assert!(!Property::Port.names_the_target());
+        assert!(!Property::Database.names_the_target());
+        for property in [
+            Property::Host,
+            Property::HostPort,
+            Property::Address,
+            Property::AddressList,
+            Property::Container,
+            Property::Url,
+            Property::Namespace,
+            Property::Name,
+        ] {
+            assert!(property.names_the_target(), "{property:?}");
+        }
+    }
+}

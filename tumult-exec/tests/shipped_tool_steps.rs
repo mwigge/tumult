@@ -381,7 +381,7 @@ fn the_judge_clears_every_step_of_tumults_own_tools_in_the_docs() {
         let text = std::fs::read_to_string(&page).expect("a page");
         for experiment in doc_experiments(&text) {
             for (name, provider) in steps(&experiment) {
-                if !is_own_tool(&provider) {
+                if !is_own_tool(&provider) || takes_a_value_of_the_server(&provider) {
                     continue;
                 }
                 judged += 1;
@@ -393,6 +393,15 @@ fn the_judge_clears_every_step_of_tumults_own_tools_in_the_docs() {
     }
     assert!(judged > 10, "only {judged} steps were judged");
     assert!(refused.is_empty(), "{}", refused.join("\n"));
+}
+
+/// Whether `provider` takes a value of the server: a `${config.x}` or a
+/// `${secrets.x.y}`. Such a step runs only under entries an operator lists
+/// (a host of `http_hosts`, a source), so no judge without a policy file
+/// clears it. The test `every_docs_example` of `shipped_sources` reads those.
+fn takes_a_value_of_the_server(provider: &Provider) -> bool {
+    let text = format!("{provider:?}");
+    text.contains("${config.") || text.contains("${secrets.")
 }
 
 /// The experiments the demo stack runs in tumult-mcp: those of

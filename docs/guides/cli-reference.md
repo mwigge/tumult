@@ -616,6 +616,7 @@ An agent command line can add its own ideas; see
 | `--agent-model <AGENT_MODEL>` | none | Model the agent uses. Needs `--agent` |
 | `--agent-timeout <AGENT_TIMEOUT>` | `120` | Seconds the agent may take |
 | `--generate-experiments <DIR>` | none | Write the agent's experiments that pass validation to this folder; never overwrites. Needs `--agent` |
+| `--limit <LIMIT>` | `10` | How many suggested experiments to build, 1 to 50, the most urgent first. See [Suggested experiments](../concepts/suggested-experiments.md) |
 
 ## tumult agents
 

@@ -7,6 +7,7 @@ actions[7]:
   - name: skew-clock
     script: actions/skew-clock.sh
     description: Shift a process's perceived wall-clock by N seconds via libfaketime (per-process, LD_PRELOAD)
+    fits[1]: host
     on_a_service: listed
     programs[4]: date,dirname,"docker?","faketime?"
     arguments[2]:
@@ -65,6 +66,7 @@ actions[7]:
   - name: entropy-drain
     script: actions/entropy-drain.sh
     description: Apply /dev/random read pressure with background reader workers (records a pidfile for rollback)
+    fits[1]: host
     on_a_service: listed
     programs[11]: cat,date,dd,dirname,mkdir,"openssl?",rm,setsid,sh,sleep,touch
     arguments[2]:
@@ -83,6 +85,7 @@ actions[7]:
   - name: rng-pressure
     script: actions/rng-pressure.sh
     description: Sustain crypto/RNG load (random-byte generation loop) to stress the CRNG path (records a pidfile)
+    fits[1]: host
     on_a_service: listed
     programs[10]: date,dd,dirname,mkdir,"openssl?",rm,setsid,sh,sleep,touch
     arguments[2]:
@@ -111,6 +114,7 @@ probes[4]:
   - name: entropy-available
     script: probes/entropy-available.sh
     description: Read /proc/sys/kernel/random/entropy_avail (available entropy in bits)
+    fits[1]: host
     programs[3]: cat,dirname,"docker?"
     arguments[1]:
       - name: target
@@ -133,6 +137,7 @@ probes[4]:
   - name: clock-offset
     script: probes/clock-offset.sh
     description: Measure wall-clock offset in seconds between a target and the runner (0 when clocks agree)
+    fits[1]: host
     programs[3]: date,dirname,docker
     arguments[1]:
       - name: target

@@ -195,7 +195,11 @@ pub(super) async fn process(item: WorkItem, shared: &Shared, factory: &ExecutorF
     }
     crate::daemon_metrics::run_started();
 
-    let controls = build_controls(&experiment, &executor);
+    let controls = if experiment.rollbacks_only_after_method {
+        marking_the_method(&experiment, &executor, ingest, &run_id, &token)
+    } else {
+        build_controls(&experiment, &executor)
+    };
     let config = RunConfig {
         cancellation_token: Some(token.clone()),
         // A target that declares no version is given the one its own
@@ -398,7 +402,11 @@ pub(super) async fn complete_or_cleanup(
         tracing::error!(%run_id, %error, "completion persistence failed; leaving run recoverable");
         return;
     }
-    if journal.rollback_results.is_empty() {
+    // A run that rolls back only once its method started, and whose method
+    // never started, injected nothing: a stop leaves its target as it was.
+    let nothing_injected =
+        experiment.rollbacks_only_after_method && journal.method_results.is_empty();
+    if journal.rollback_results.is_empty() && !nothing_injected {
         let rolled_back =
             roll_back_after_late_stop(experiment, executor, controls, &mut journal).await;
         if let Err(error) = rolled_back {
@@ -408,6 +416,70 @@ pub(super) async fn complete_or_cleanup(
     }
     if let Err(error) = record_completion(ingest, run_id, experiment, &journal, token, true).await {
         tracing::error!(%run_id, %error, "stopped-run completion failed; leaving run recoverable");
+    }
+}
+
+/// The audit event that says the method of a run started: written before
+/// the first method step of a run that rolls back only once its method
+/// started, so a recovery after a crash knows whether to roll back.
+pub(super) const METHOD_STARTED: &str = "method_started";
+
+/// The controls of `experiment`, and one more that writes
+/// [`METHOD_STARTED`] for `run_id` before the first method step. The step
+/// waits for the write. A write that fails stops the run: no method step
+/// runs that a recovery could not see.
+fn marking_the_method(
+    experiment: &Experiment,
+    executor: &std::sync::Arc<dyn tumult_core::runner::ActivityExecutor>,
+    ingest: &IngestWriter,
+    run_id: &str,
+    token: &CancellationToken,
+) -> std::sync::Arc<tumult_core::controls::ControlRegistry> {
+    let mut controls = super::queue::control_registry(experiment, executor);
+    controls.register(Box::new(MethodStartMark {
+        ingest: ingest.clone(),
+        run_id: run_id.to_string(),
+        token: token.clone(),
+        runtime: tokio::runtime::Handle::current(),
+    }));
+    std::sync::Arc::new(controls)
+}
+
+/// Writes [`METHOD_STARTED`] when the method of the run begins.
+struct MethodStartMark {
+    ingest: IngestWriter,
+    run_id: String,
+    token: CancellationToken,
+    runtime: tokio::runtime::Handle,
+}
+
+impl tumult_core::controls::ControlHandler for MethodStartMark {
+    fn name(&self) -> &str {
+        "method-start-mark"
+    }
+
+    fn on_event(&self, event: &tumult_core::controls::LifecycleEvent) {
+        if !matches!(event, tumult_core::controls::LifecycleEvent::BeforeMethod) {
+            return;
+        }
+        let id = self.run_id.clone();
+        // The runner calls this on its own blocking thread, outside the
+        // runtime, so it may wait for the write here.
+        let written = self
+            .runtime
+            .block_on(super::exec_write(&self.ingest, move |writer| {
+                writer
+                    .insert_run_audit(&id, METHOD_STARTED, None, None)
+                    .map_err(|e| e.to_string())
+            }));
+        if let Err(error) = written {
+            tracing::error!(
+                name: "runs.method_mark.failed",
+                { resilience.run.id = %self.run_id, error.message = %error },
+                "the start of the method could not be recorded; the run is stopped"
+            );
+            self.token.cancel();
+        }
     }
 }
 

@@ -209,14 +209,19 @@ fn run_cleared(
     if hypothesis_before_met == Some(false) {
         let ended = run.ended(ExperimentStatus::Aborted);
 
-        // Run rollbacks if strategy says so and there are rollbacks to run
-        let rollback_results = run_rollbacks(
-            experiment,
-            executor,
-            controls,
-            &config.rollback_strategy,
-            true,
-        );
+        // Run rollbacks if strategy says so and there are rollbacks to run,
+        // unless the experiment runs them only once its method started.
+        let rollback_results = if experiment.rollbacks_only_after_method {
+            Vec::new()
+        } else {
+            run_rollbacks(
+                experiment,
+                executor,
+                controls,
+                &config.rollback_strategy,
+                true,
+            )
+        };
 
         return Ok(run.finish(Journal {
             steady_state_before: hypothesis_before,

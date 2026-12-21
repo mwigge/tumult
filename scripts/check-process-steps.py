@@ -175,6 +175,12 @@ KEPT = [
         r"",
     ),
     (
+        "refused step a security page shows from start to fix (the page"
+        " then moves it to tumult-http)",
+        r"^docs/security/what-an-experiment-may-run\.md$",
+        r"curl -sf -m 5 http://shop\.internal",
+    ),
+    (
         "Windows service query (tumult-windows has no such function)",
         r"",
         r"\bsc query\b",

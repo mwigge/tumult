@@ -324,6 +324,14 @@ pub(super) fn build_controls(
     experiment: &Experiment,
     executor: &Arc<dyn ActivityExecutor>,
 ) -> Arc<tumult_core::controls::ControlRegistry> {
+    Arc::new(control_registry(experiment, executor))
+}
+
+/// The controls `experiment` declares, as a registry that can take more.
+pub(super) fn control_registry(
+    experiment: &Experiment,
+    executor: &Arc<dyn ActivityExecutor>,
+) -> tumult_core::controls::ControlRegistry {
     let mut controls = tumult_core::controls::ControlRegistry::new();
     for control in &experiment.controls {
         controls.register(Box::new(tumult_core::controls::ProviderControl::new(
@@ -331,7 +339,7 @@ pub(super) fn build_controls(
             Arc::clone(executor),
         )));
     }
-    Arc::new(controls)
+    controls
 }
 
 impl RunQueue {

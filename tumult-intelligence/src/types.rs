@@ -26,6 +26,9 @@ pub struct RecommendOptions {
     pub model: Option<String>,
     pub include_draft: bool,
     pub format: OutputFormat,
+    /// How many suggested experiments to build, 1 to 50. `None` builds
+    /// the default of 10.
+    pub limit: Option<usize>,
 }
 
 impl RecommendOptions {
@@ -37,6 +40,7 @@ impl RecommendOptions {
             model: None,
             include_draft: true,
             format: OutputFormat::Text,
+            limit: None,
         }
     }
 }
@@ -83,6 +87,20 @@ pub struct RecommendationOutput {
     #[serde(default)]
     pub notes: Vec<String>,
     pub heuristic_context: String,
+    /// The experiments the generator suggests for the registered
+    /// definitions of the store, each with why and a checked draft. Left
+    /// out when there are none.
+    #[serde(default, skip_deserializing, skip_serializing_if = "Vec::is_empty")]
+    pub candidates: Vec<crate::generator::Candidate>,
+    /// The faults that fit a target and that the generator does not offer,
+    /// each with the reason: those met before the limit filled, at most 50.
+    /// Left out when there are none.
+    #[serde(default, skip_deserializing, skip_serializing_if = "Vec::is_empty")]
+    pub not_offered: Vec<crate::generator::NotOffered>,
+    /// How many faults a rule fired for, before the limit cut the list of
+    /// candidates. Left out with the candidates.
+    #[serde(default, skip_deserializing, skip_serializing_if = "Option::is_none")]
+    pub candidates_total: Option<usize>,
 }
 
 #[cfg(test)]
