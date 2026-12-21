@@ -152,13 +152,6 @@ fn check_daemon_url(url: &str) -> std::io::Result<()> {
 
 /// The body of `answer`, refused when it is over [`MAX_ANSWER_BYTES`].
 async fn bounded_body(mut answer: reqwest::Response) -> Result<Vec<u8>, String> {
-    let too_long = || format!("the answer of the daemon is over {MAX_ANSWER_BYTES} bytes");
-    if answer
-        .content_length()
-        .is_some_and(|length| length > MAX_ANSWER_BYTES as u64)
-    {
-        return Err(too_long());
-    }
     let mut body = Vec::new();
     while let Some(chunk) = answer
         .chunk()
@@ -166,7 +159,9 @@ async fn bounded_body(mut answer: reqwest::Response) -> Result<Vec<u8>, String> 
         .map_err(|e| format!("no answer: {}", err_sources(&e.without_url())))?
     {
         if body.len() + chunk.len() > MAX_ANSWER_BYTES {
-            return Err(too_long());
+            return Err(format!(
+                "the answer of the daemon is over {MAX_ANSWER_BYTES} bytes"
+            ));
         }
         body.extend_from_slice(&chunk);
     }
