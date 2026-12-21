@@ -61,16 +61,15 @@ impl Reader {
     ///
     /// Returns [`PolicyError::Missing`] when the operator names a file that
     /// does not exist. A named file is never replaced by another one.
+    /// Returns [`PolicyError::Shadowed`] when the system file is there and
+    /// so is the other file: the rules of the other file would not apply.
     pub fn candidates(&self) -> Result<Vec<PathBuf>, PolicyError> {
         let system = system_policy();
-        match self {
-            Self::Cli => {
-                let home = std::env::var_os("HOME").filter(|home| !home.is_empty());
-                let own =
-                    home.map(|home| PathBuf::from(home).join(".tumult").join(POLICY_FILE_NAME));
-                Ok(system.into_iter().chain(own).collect())
-            }
-            Self::Service { operator: None } => Ok(system.into_iter().collect()),
+        let other = match self {
+            Self::Cli => std::env::var_os("HOME")
+                .filter(|home| !home.is_empty())
+                .map(|home| PathBuf::from(home).join(".tumult").join(POLICY_FILE_NAME)),
+            Self::Service { operator: None } => None,
             Self::Service {
                 operator: Some(operator),
             } => {
@@ -79,10 +78,34 @@ impl Reader {
                 if missing {
                     return Err(PolicyError::Missing(operator.clone()));
                 }
-                Ok(system.into_iter().chain([operator.clone()]).collect())
+                Some(operator.clone())
             }
+        };
+        let (Some(system), Some(other)) = (system.clone(), other.clone()) else {
+            return Ok(system.into_iter().chain(other).collect());
+        };
+        if is_there(&system) && same_path(&system, &other) {
+            return Ok(vec![system]);
         }
+        if is_there(&system) && is_there(&other) {
+            return Err(PolicyError::Shadowed { system, other });
+        }
+        Ok(vec![system, other])
     }
+}
+
+/// Whether something is at `path`.
+fn is_there(path: &Path) -> bool {
+    std::fs::symlink_metadata(path).is_ok()
+}
+
+/// Whether `one` and `other` lead to the same file.
+fn same_path(one: &Path, other: &Path) -> bool {
+    one == other
+        || std::fs::canonicalize(one)
+            .ok()
+            .zip(std::fs::canonicalize(other).ok())
+            .is_some_and(|(one, other)| one == other)
 }
 
 /// Why a policy file was not taken. A run is refused for each.
@@ -127,6 +150,16 @@ pub enum PolicyError {
     /// The file does not parse, or holds a field it does not know.
     #[error("the tool policy {} is not valid: {reason}", .path.display())]
     Invalid { path: PathBuf, reason: String },
+    /// The system file is there, and so is `other`: the file the operator
+    /// names, or the one in the home folder of the CLI. Only the system
+    /// file would rule, so the rules of `other` would not apply.
+    #[error(
+        "two tool policy files are there: {} and {}. Only {} rules, so the rules of {} would not \
+         apply. Move the entries you need into {} and remove {}, or stop naming it",
+        .system.display(), .other.display(), .system.display(), .other.display(),
+        .system.display(), .other.display()
+    )]
+    Shadowed { system: PathBuf, other: PathBuf },
 }
 
 /// What the admin allows, as the policy file holds it. A field it does not

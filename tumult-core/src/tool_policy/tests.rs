@@ -1057,8 +1057,82 @@ fn a_policy_file_the_operator_names_must_exist_also_beside_a_system_file() {
 
     assert!(matches!(error, PolicyError::Missing(_)), "{error}");
     assert!(matches!(load, PolicyError::Missing(_)), "{load}");
-    write_policy(&named, "", 0o600);
-    assert_eq!(reader.candidates().unwrap(), [system, named]);
+}
+
+#[test]
+fn a_named_policy_file_beside_the_system_file_refuses_the_start_and_names_both() {
+    let dir = tempfile::tempdir().unwrap();
+    let system = dir.path().join("etc/tools.toon");
+    write_policy(&system, "", 0o600);
+    let named = dir.path().join("srv/tools.toon");
+    write_policy(&named, TOUCH, 0o600);
+    let mut env = tumult_test_utils::EnvGuard::lock();
+    env.set(TEST_SYSTEM_POLICY_VARIABLE, &system);
+    let reader = Reader::Service {
+        operator: Some(named.clone()),
+    };
+
+    let error = reader.candidates().unwrap_err();
+    let load = ToolPolicy::load(&reader).unwrap_err();
+
+    let both = PolicyError::Shadowed {
+        system: system.clone(),
+        other: named.clone(),
+    };
+    assert_eq!(error, both);
+    assert_eq!(load, both);
+    let said = error.to_string();
+    assert!(said.contains(&system.display().to_string()), "{said}");
+    assert!(said.contains(&named.display().to_string()), "{said}");
+    assert!(
+        said.contains(&format!("Only {} rules", system.display())),
+        "{said}"
+    );
+}
+
+#[test]
+fn naming_the_system_file_itself_is_the_system_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let system = dir.path().join("etc/tools.toon");
+    write_policy(&system, TOUCH, 0o600);
+    let mut env = tumult_test_utils::EnvGuard::lock();
+    env.set(TEST_SYSTEM_POLICY_VARIABLE, &system);
+    let through = dir.path().join("etc/../etc/tools.toon");
+
+    for operator in [system.clone(), through] {
+        let reader = Reader::Service {
+            operator: Some(operator),
+        };
+        let policy = ToolPolicy::load(&reader).unwrap();
+        assert_eq!(policy.path(), Some(system.as_path()));
+        assert_eq!(reader.candidates().unwrap(), [system.clone()]);
+    }
+}
+
+#[test]
+fn the_cli_refuses_a_policy_file_in_its_home_beside_the_system_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut env = tumult_test_utils::EnvGuard::lock();
+    env.set("HOME", dir.path());
+    let system = dir.path().join("etc/tools.toon");
+    env.set(TEST_SYSTEM_POLICY_VARIABLE, &system);
+    let own = dir.path().join(".tumult").join(POLICY_FILE_NAME);
+    write_policy(&own, TOUCH, 0o600);
+    assert_eq!(
+        ToolPolicy::load(&Reader::Cli).unwrap().path(),
+        Some(own.as_path())
+    );
+
+    write_policy(&system, "", 0o600);
+    let error = ToolPolicy::load(&Reader::Cli).unwrap_err();
+
+    assert_eq!(
+        error,
+        PolicyError::Shadowed {
+            system,
+            other: own
+        }
+    );
 }
 
 #[test]
