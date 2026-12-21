@@ -356,6 +356,9 @@ pub fn rollback_action(plugin: &str, action: &str) -> Option<&'static str> {
             Some("restore-clock")
         }
         ("tumult-timewarp", "entropy-drain") => Some("stop-entropy-drain"),
+        ("tumult-network", "partition-host") => Some("partition-host-rollback"),
+        ("tumult-kafka", "partition-broker") => Some("partition-broker-rollback"),
+        ("tumult-db-postgres", "stop-primary") => Some("start-primary"),
         _ => None,
     }
 }
@@ -708,5 +711,16 @@ mod tests {
         );
         assert_eq!(rollback_action("tumult-network", "unknown"), None);
         assert_eq!(rollback_action("unknown-plugin", "add-latency"), None);
+    }
+
+    #[test]
+    fn rollback_action_names_the_undo_of_a_partition_and_of_a_stopped_primary() {
+        for (plugin, action, undo) in [
+            ("tumult-network", "partition-host", "partition-host-rollback"),
+            ("tumult-kafka", "partition-broker", "partition-broker-rollback"),
+            ("tumult-db-postgres", "stop-primary", "start-primary"),
+        ] {
+            assert_eq!(rollback_action(plugin, action), Some(undo), "{plugin}::{action}");
+        }
     }
 }
