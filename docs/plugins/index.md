@@ -171,7 +171,7 @@ for the wider one; see
 
 `absent: all` and `entry_names` are for the bundled functions only. The
 loader refuses a plugin of an admin folder that uses one, and so does
-`python3 scripts/check-plugin-scripts.py --operator`. In your own plugin,
+`python3 scripts/check-plugin-scripts.py --operator <plugin folder>`. In your own plugin,
 mark the function `on_a_service: listed` and take the value as a checked
 argument. `tumult tools allow-function <plugin>/<function>` then writes
 its plain entry, for a plugin in an `allow_plugins` folder of the file too.

@@ -118,9 +118,11 @@ The tool policy /etc/tumult/tools.toon now lets a run on a service start tumult-
 in `targets` and in `http_hosts`: `tumult tools allow-target localhost:5432`.
 Every list and its forms are in [The tool policy file](tool-policy-file.md).
 
-When `/etc/tumult/tools.toon` is the file, `tumult tools check-host`
-says whether it lists a host for HTTP steps, and changes nothing. It reads
-only the file the CLI reads, and judges a step that carries a secret:
+`tumult tools check-host` says whether the file lists a host for HTTP
+steps, and changes nothing. It takes the file as a run does, and judges a
+step that carries a secret. With `--seat service` it uses the rules of a
+service and reads the system file; for a file the operator names, give
+it with `--policy <file>`:
 
 ```console
 $ tumult tools check-host shop.internal:8080
@@ -135,17 +137,21 @@ The tool policy /etc/tumult/tools.toon lists shop.internal:8080 for HTTP steps.
 
 Restart the service. When `/etc/tumult/tools.toon` is there, it is the
 policy; else name the file with `--tool-policy <file>` or
-`TUMULT_TOOL_POLICY`.
+`TUMULT_TOOL_POLICY`. Never both: a named file beside the system file
+stops the start.
 
 | What is wrong | What happens |
 |---|---|
 | The file the operator names is not there | The service does not start: `the tool policy <file> that the operator names does not exist` |
-| The file breaks a rule of owner, mode or form | Every run is refused. The caller learns only that the tool policy could not be taken. The log of the service names the file and the line |
+| The operator names a file while the system file is there | The service does not start: `two tool policy files are there: ... Only /etc/tumult/tools.toon rules` |
+| The file breaks a rule of owner, mode or form | Every run is refused. The caller learns that the tool policy could not be taken, the rule and the line, and no path. The log line `tool_policy.not_taken` names the file in `file.path` |
 
-A log line of a file with `localhost` and no port in `http_hosts`:
+A file with `localhost` and no port in `http_hosts` gives this
+`error.message`; `tumult tools check-host localhost --policy <file> --seat
+service` prints the whole reason:
 
 ```text
-the tool policy /etc/tumult/tools.toon is not valid: line 1: the http_hosts entry `localhost` names every port of this machine: a daemon or an MCP server takes it with the one port a step calls, such as localhost:8080
+the system tool policy file is not valid at line 1
 ```
 
 ## 4. Run one experiment
@@ -212,9 +218,9 @@ A run that is not refused runs for real, so use a test environment.
 | `this server reads a variable only if its tool policy lists it under env_names` | `tumult tools allow-env <NAME>` |
 | `this server reads a secret file only from a folder its tool policy lists under secret_sources` | `tumult tools allow-secret-folder <folder>` |
 | `the load script is refused` | `tumult tools allow-load-folder <folder>` |
-| `the plugin '<name>' needs these programs, which are not on the system path of Tumult` | Install the program in a system folder, or list its folder under `step_path` |
+| `the function <plugin>/<function> needs the program <program>, and Tumult did not find it` | Install the program in a folder of the steps, or list its folder under `step_path`. The log line `plugin.programs.missing` names the folders |
 | `a step may not set PATH, a variable the loader or a shell reads first` | Remove it from the `env` of the step; `tumult tools allow-step-env <NAME>` passes it from the service |
-| `the tool policy of this server could not be taken` | Read the log of the service: it names the file and why |
+| `the tool policy of this server could not be taken` | The rest of the text names the rule and the line. The log line `tool_policy.not_taken` names the file |
 
 ## Next
 

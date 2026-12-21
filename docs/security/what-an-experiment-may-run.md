@@ -23,7 +23,7 @@ service, because the caller does not own the host.
 |---|---|---|
 | Programs | `tumult run`, `tumult validate`, `tumult gameday run`, `tumult autopilot` | `tumultd`, `tumult mcp serve`, `tumult-mcp` (stdio and HTTP) |
 | Who owns the host | You | The operator |
-| Policy file | `/etc/tumult/tools.toon`, else `~/.tumult/tools.toon` | `/etc/tumult/tools.toon`, else the file of the operator |
+| Policy file | `/etc/tumult/tools.toon`, else `~/.tumult/tools.toon`; both there is an error | `/etc/tumult/tools.toon`, else the file of the operator; both there stops the start |
 | Reads values of the host | Your environment and files | Only what `env_names` and `secret_sources` list |
 
 ## What decides each kind of step

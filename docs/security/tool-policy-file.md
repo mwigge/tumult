@@ -14,7 +14,7 @@ file, with the command that writes an entry and an example.
 ```mermaid
 flowchart LR
     accTitle: Where the tool policy file is found
-    accDescr: The CLI reads the system file, else the file in the home folder. The daemon and the MCP server read the system file, else the file the operator names with a flag or TUMULT_TOOL_POLICY. The first file that is there is the policy. An experiment, a call or a workspace never names it.
+    accDescr: The CLI reads the system file, else the file in the home folder. The daemon and the MCP server read the system file, else the file the operator names with a flag or TUMULT_TOOL_POLICY. Both there is an error: only the system file rules. An experiment, a call or a workspace never names it.
     cli[tumult run] --> sys1["/etc/tumult/tools.toon"]
     sys1 -->|not there| home["~/.tumult/tools.toon"]
     svc[tumultd or MCP] --> sys2["/etc/tumult/tools.toon"]
@@ -30,8 +30,17 @@ flowchart LR
 | `tumultd serve` | `/etc/tumult/tools.toon` | The file of the operator | `--tool-policy <file>`, else `TUMULT_TOOL_POLICY` |
 | `tumult mcp serve`, `tumult-mcp` | `/etc/tumult/tools.toon` | The file of the operator | `--tool-policy <file>`, else `TUMULT_TOOL_POLICY` |
 
-- The first file that is there is the policy. When
-  `/etc/tumult/tools.toon` is there, no other file is read.
+- `/etc/tumult/tools.toon` rules when it is there. If the operator names
+  another file while the system file is there, the service does not
+  start: move the entries you need into the system file and stop naming
+  the other one. If the CLI finds `~/.tumult/tools.toon` beside the system
+  file, each command that reads the policy stops: ask the admin to move
+  the entries you need into the system file, then remove the home file or
+  move it away. The error names both files.
+- `--policy /etc/tumult/tools.toon` still works while another file is
+  beside it, so an admin can read and change the file that rules.
+- Something other than a file at `/etc/tumult/tools.toon`, such as a
+  folder, is an error of its own: every run is refused.
 - With no file, a run may use the tools Tumult provides and nothing else.
 - Only the operator names the file, in the command line or the
   environment of the service. An experiment, an MCP call, a workspace and
@@ -49,8 +58,12 @@ flowchart LR
 | Content | UTF-8 TOON. A field the reader does not know refuses the file |
 
 A file that breaks a rule refuses every run. A caller of the daemon or of
-MCP learns only that the tool policy could not be taken. The log of the
-service says which file and why.
+MCP learns that the tool policy could not be taken, which file (the
+system file or the file the operator names), the rule it breaks and, for
+a file that is not valid, its line. It never learns the path or a word of
+the file. The log line `tool_policy.not_taken` names the file in
+`file.path`, with the rule and the line in `error.message`. It holds no
+word of the file either: open the file at that line.
 
 ```bash
 sudo install -d -o root -g root -m 0755 /etc/tumult
@@ -157,7 +170,11 @@ SSH step.
 ## `allow_plugins`
 
 A folder that holds a script plugin of your own, with the digest of its
-files. See [How to add a tool](add-a-tool.md).
+files. See [How to add a tool](add-a-tool.md). The plugin may not take
+the name of a plugin of Tumult, native or bundled: `allow-plugin` and the
+loader refuse it, and only that plugin. A function of it may not use
+`entry_names` or a target with `absent: all`: those forms are for the
+bundled functions only, and the loader refuses the plugin.
 
 | Field | Type | What it means | Example |
 |---|---|---|---|
@@ -231,8 +248,9 @@ the cloud account of the service. See
 
 ## `service_functions`
 
-On a service, each bundled function whose manifest marks it
-`on_a_service: listed`. Such a function drops data on purpose or acts on
+On a service, each function whose manifest marks it
+`on_a_service: listed`: a bundled one, or one of a plugin of an
+`allow_plugins` folder. Such a function drops data on purpose or acts on
 the host of the service, such as `tumult-db-redis` `flush-all` or
 `tumult-rehearsal` `fill`. The [production guide](../guides/production-deployment.md#daemon-under-systemd)
 lists every one, with why. The CLI needs no entry, but a bad entry refuses the file there too.
@@ -275,9 +293,13 @@ and refuses a function that needs no entry:
 error: tumult-db-redis/redis-ping needs no entry: a run on a service starts it as it is
 ```
 
-The reader does not know which functions a plugin has. A plain entry with
-a typing error, such as `tumult-db-redis/flush`, is taken and allows
-nothing.
+An entry of a bundled plugin, script or native, that names a function
+the plugin does not have, such as `tumult-db-redis/flush`, refuses the
+file with its line, on both seats. A system file that several hosts
+share must name only functions that the Tumult of every host has. An
+entry of a plugin of an `allow_plugins` folder is taken; the daemon and
+the MCP server log `tool_policy.function_unknown` at start when no plugin
+of the policy holds the function.
 
 On a service the judge meets this entry before any other list. A caller
 without it learns the entry it needs, never whether its target is listed.

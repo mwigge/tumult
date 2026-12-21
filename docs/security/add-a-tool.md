@@ -31,7 +31,7 @@ flowchart LR
 | Needs an entry | No | `allow_plugins` with its digest |
 | Read from | The binary, never from disk | Its folder, checked at each run and each step |
 | Its checks | `plugins/lib/validate.sh`, bundled too | Only what is in its own folder |
-| Same name as a bundled plugin | | The bundled plugin runs, with a warning |
+| Same name as a plugin of Tumult, native or bundled | | Refused by `allow-plugin` and the loader; the plugin of Tumult runs |
 | Linted in CI | Yes | Run the lint yourself |
 
 ## 1. Write the manifest
@@ -92,7 +92,7 @@ probes[1]:
 | `arguments` | Each argument it takes, as below | |
 | `programs` | Each program its script starts, by name | `programs[1]: date` |
 | `on_a_service` | `listed`: a daemon or MCP server starts it only under a `service_functions` entry. Leave it out for a function that works only on its own target or folder | `listed` |
-| `entry_names` | The argument whose value a `service_functions` entry names, as `plugin/function:<value>`. Bundled `drop-database` and `restore` use it | `pg_database` |
+| `entry_names` | For the bundled functions only: a plugin of your own with it is refused. The argument whose value a `service_functions` entry names, as `plugin/function:<value>` | `pg_database` |
 
 Mark a function `listed` when it drops data on purpose or loads the host
 that runs it. See [Marked functions of your own](#marked-functions-of-your-own).
@@ -111,7 +111,7 @@ that runs it. See [Marked functions of your own](#marked-functions-of-your-own).
 | `target` | The kind of target it names: `host`, `host_port`, `address`, `address_list`, `container`, `namespace` or `url` | `host` |
 | `reached_from` | `container` when the script reaches the target from inside the named container | `container` |
 | `port_of` | The host argument whose port this one holds | `pg_host` |
-| `absent` | What a step without this target reaches: `all` or `nothing` | `nothing` |
+| `absent` | What a step without this target reaches: `nothing`. `all` is for the bundled functions only: a plugin of your own with it is refused | `nothing` |
 | `description` | One line | |
 
 On a service, an argument with a `target` must match the
@@ -275,44 +275,39 @@ Run `tumult tools allow-plugin` again after each change of the plugin.
 
 A function of your plugin with `on_a_service: listed` runs on a daemon or
 MCP server only under a plain `service_functions` entry. On a service,
-`acme-spool` with `write-marker` marked, and a second function `purge`
-with `entry_names: spool`, is refused like this:
+`acme-spool` with `write-marker` marked is refused like this:
 
 ```text
-2 steps are refused by the tool policy:
+1 step is refused by the tool policy:
   activity 'mark-the-spool': on a service, acme-spool/write-marker runs only when the operator lists it in service_functions of the tool policy. The operator adds it with: tumult tools allow-function acme-spool/write-marker
-  activity 'purge-main': on a service, acme-spool/purge runs only when the operator lists it in service_functions of the tool policy. The operator adds it with: tumult tools allow-function acme-spool/purge --for <the spool of the step>
 ```
 
-The command the refusal names takes only bundled functions:
+The command the refusal names works for a plugin in an `allow_plugins`
+folder of the file:
 
-```text
-error: acme-spool/write-marker is no bundled function
+```console
+$ tumult tools allow-function acme-spool/write-marker --policy /etc/tumult/tools.toon
+The tool policy /etc/tumult/tools.toon now lets a run on a service start acme-spool/write-marker.
 ```
 
-So the admin writes the plain entry by hand, in the file of the service:
+With it, `mark-the-spool` runs. Two forms of the manifest are for the
+bundled functions only, and the loader refuses a plugin that uses one:
 
-```toon
-service_functions[1]: acme-spool/write-marker
-```
-
-With it, `mark-the-spool` runs. The reader takes a value or
-`every-address` only for the bundled functions it knows, so:
-
-| Your manifest has | On a service |
+| Your manifest has | What happens |
 |---|---|
-| `on_a_service: listed` | Runs under the plain entry, written by hand |
-| `entry_names` | Never runs: its entry would name a value, and the reader refuses one |
-| A target with `absent: all` that a step leaves out | Never runs: it needs `:every-address`, and the reader refuses that. A step that gives the target runs under the plain entry |
-
-The reader refuses `acme-spool/purge:main` and the whole file with it:
+| `on_a_service: listed` | Runs on a service under the plain entry `allow-function` writes |
+| `entry_names` | The plugin is refused: take the value as a checked argument instead |
+| A target with `absent: all` | The plugin is refused: leave `absent` out, or set it to `nothing` |
 
 ```text
-the tool policy /etc/tumult/tools.toon is not valid: line 4: the service_functions entry "acme-spool/purge:main" can never match: acme-spool/purge binds no argument to its entries, so an entry names no value. List it as acme-spool/purge
+the function purge of the plugin 'acme-spool' uses entry_names: it is for the bundled functions only. Mark the function on_a_service: listed and take the value as a checked argument
 ```
 
-Leave out `entry_names` and `absent: all` in a plugin that must run on a
-service.
+The lint finds both forms before the admin allows the folder:
+
+```console
+$ python3 scripts/check-plugin-scripts.py --operator <folder>/plugins/acme-spool
+```
 
 ## Limits
 
