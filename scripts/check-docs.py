@@ -397,12 +397,16 @@ POLICY_PAGE = "docs/security/tool-policy-file.md"
 POLICY_STRUCT = re.compile(r"^pub struct PolicyFile \{\n(.*?)^\}", re.M | re.S)
 POLICY_FIELD = re.compile(r"^    pub (\w+):", re.M)
 POLICY_SECTION = re.compile(r"^#{2,3} `(\w+)`\s*$", re.M)
+POLICY_GLANCE = re.compile(r"^\| \[`(\w+)`\]\(#\1\) \|", re.M)
+SHIPPED_POLICIES = "docker/policies"
+TOON_BLOCK = re.compile(r"^```toon\n(.*?)^```", re.M | re.S)
 
 
 def check_tool_policy_reference(errors: list[str], root: Path = ROOT) -> None:
     """The reference of the tool policy file has one section, a heading
-    that is the name in backticks, for each list the reader takes, and no
-    section for a list it does not take."""
+    that is the name in backticks, and one row of the table at a glance for
+    each list the reader takes, no section for a list it does not take, and
+    shows each shipped policy file as it is."""
     struct = POLICY_STRUCT.search(read(root, POLICY_READER))
     if struct is None:
         errors.append(f"scripts/check-docs.py: no PolicyFile struct in {POLICY_READER}")
@@ -419,6 +423,17 @@ def check_tool_policy_reference(errors: list[str], root: Path = ROOT) -> None:
             f"{POLICY_PAGE}: has a section for {name},"
             " which the reader of the tool policy does not take"
         )
+    page = read(root, POLICY_PAGE)
+    for name in sorted(lists - set(POLICY_GLANCE.findall(page))):
+        errors.append(
+            f"{POLICY_PAGE}: has no row at a glance for {name},"
+            " a list the reader of the tool policy takes"
+        )
+    blocks = set(TOON_BLOCK.findall(page))
+    for shipped in sorted((root / SHIPPED_POLICIES).glob("*.toon")):
+        if shipped.read_text(encoding="utf-8") not in blocks:
+            name = shipped.relative_to(root).as_posix()
+            errors.append(f"{POLICY_PAGE}: does not show {name} as the repository ships it")
 
 
 FRONT_MATTER_FIELD = re.compile(r"^(\w+):\s*[\"']?(.*?)[\"']?\s*$", re.M)

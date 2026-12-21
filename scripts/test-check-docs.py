@@ -262,6 +262,12 @@ POLICY_FILE = (
 )
 
 
+GLANCE = (
+    "# The file\n\n| [`allow_steps`](#allow_steps) | One step |\n"
+    "| [`http_hosts`](#http_hosts) | Hosts |\n\n"
+)
+
+
 class ToolPolicyReference(RepoTest):
     def errors(self):
         errors = []
@@ -275,14 +281,46 @@ class ToolPolicyReference(RepoTest):
     def test_a_section_for_each_list_the_reader_takes_passes(self):
         self.write(
             "docs/security/tool-policy-file.md",
-            "# The file\n\n## `allow_steps`\n\nText.\n\n## `http_hosts`\n",
+            GLANCE + "## `allow_steps`\n\nText.\n\n## `http_hosts`\n",
         )
         self.assertEqual(self.errors(), [])
+
+    def test_a_list_with_no_row_at_a_glance_fails(self):
+        self.write(
+            "docs/security/tool-policy-file.md",
+            "# The file\n\n| [`allow_steps`](#allow_steps) | One step |\n\n"
+            "## `allow_steps`\n\n## `http_hosts`\n",
+        )
+        self.assertEqual(
+            self.errors(),
+            [
+                "docs/security/tool-policy-file.md: has no row at a glance for"
+                " http_hosts, a list the reader of the tool policy takes"
+            ],
+        )
+
+    def test_each_shipped_policy_file_is_shown_as_it_is(self):
+        self.write("docker/policies/demo.toon", 'http_hosts[1]: "demo-app:8080"\n')
+        self.write("docker/policies/labs.toon", "targets[1]: lab-pg\n")
+        self.write(
+            "docs/security/tool-policy-file.md",
+            GLANCE + "## `allow_steps`\n\n## `http_hosts`\n\n"
+            "`docker/policies/demo.toon`:\n\n```toon\n"
+            'http_hosts[1]: "demo-app:8080"\n```\n\n'
+            "`docker/policies/labs.toon`:\n\n```toon\ntargets[1]: lab-pg-old\n```\n",
+        )
+        self.assertEqual(
+            self.errors(),
+            [
+                "docs/security/tool-policy-file.md: does not show"
+                " docker/policies/labs.toon as the repository ships it"
+            ],
+        )
 
     def test_a_list_with_no_section_and_a_section_of_no_list_fail(self):
         self.write(
             "docs/security/tool-policy-file.md",
-            "# The file\n\n## `allow_steps`\n\n## `program`\n\n## `allow_hosts`\n",
+            GLANCE + "## `allow_steps`\n\n## `program`\n\n## `allow_hosts`\n",
         )
         self.assertEqual(
             self.errors(),
