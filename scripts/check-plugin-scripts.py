@@ -38,6 +38,9 @@ could run such a value, or that changes the host beyond the fault:
 - heredoc-into-shell: a here-document with an expansion in it, read by a
   shell (`sh <<EOF`). A shell reads only a quoted here-document
   (`sh <<'EOF'`).
+- bundled-only-form: with `--operator`, a manifest of an operator plugin
+  that uses `entry_names` or a target with `absent: all`. Those forms are
+  for the bundled functions only; the plugin loader refuses them too.
 - program-by-path: a program named by its full path (`/usr/bin/x`). A
   program is found through the private folder of programs only.
 
@@ -782,12 +785,38 @@ def variables_read_by(path, seen):
     return found
 
 
-def check_manifests(root):
-    """The findings of each `plugin.toon` under `root` with its scripts."""
+BUNDLED_ONLY_FORM = re.compile(r"^\s+(entry_names):|^\s+(absent: all)\s*$")
+BUNDLED_ONLY_FIX = (
+    "it is for the bundled functions only. Mark the function "
+    "on_a_service: listed and take the value as a checked argument"
+)
+
+
+def bundled_only_forms(shown, text):
+    """The findings of an operator manifest that uses a form only a bundled
+    function may use: `entry_names`, or a target with `absent: all`."""
+    findings = []
+    function = None
+    for number, line in enumerate(text.splitlines(), start=1):
+        if match := MANIFEST_FUNCTION.match(line):
+            function = match.group(1)
+        if match := BUNDLED_ONLY_FORM.match(line):
+            form = match.group(1) or match.group(2)
+            detail = f"{function} uses {form}: {BUNDLED_ONLY_FIX}"
+            findings.append(Finding(shown, number, "bundled-only-form", detail))
+    return findings
+
+
+def check_manifests(root, operator=False):
+    """The findings of each `plugin.toon` under `root` with its scripts.
+    With `operator`, the plugins are an operator's, not bundled ones."""
     findings = []
     for manifest in sorted((root / "plugins").glob("*/plugin.toon")):
         plugin = manifest.parent
-        functions = functions_of(manifest.read_text(encoding="utf-8"))
+        text = manifest.read_text(encoding="utf-8")
+        if operator:
+            findings += bundled_only_forms(manifest.relative_to(root), text)
+        functions = functions_of(text)
         by_script = {
             (plugin / f["script"]).resolve(): f for f in functions if f["script"]
         }
@@ -838,6 +867,11 @@ def main(argv=None):
     parser.add_argument(
         "--root", type=Path, default=Path(__file__).resolve().parent.parent
     )
+    parser.add_argument(
+        "--operator",
+        action="store_true",
+        help="the plugins are an operator's: refuse the forms for bundled functions only",
+    )
     parser.add_argument("files", nargs="*", type=Path)
     args = parser.parse_args(argv)
     root = args.root.resolve()
@@ -847,7 +881,7 @@ def main(argv=None):
         return 1
     findings = check_files(paths, root)
     if not args.files:
-        findings += check_manifests(root)
+        findings += check_manifests(root, operator=args.operator)
     for finding in findings:
         print(finding.render())
     if findings:

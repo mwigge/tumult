@@ -535,5 +535,53 @@ class FileTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
 
 
+BUNDLED_FORMS = """name: p
+actions[1]:
+  - name: drop
+    script: actions/drop.sh
+    on_a_service: listed
+    entry_names: database
+    arguments[2]:
+      - name: database
+        type: text
+      - name: host
+        type: text
+        target: host
+        absent: all
+"""
+
+
+class OperatorPluginTests(unittest.TestCase):
+    def test_an_operator_plugin_may_not_use_a_form_for_bundled_functions_only(self):
+        scripts = {"actions/drop.sh": 'D="${TUMULT_DATABASE}"; H="${TUMULT_HOST}"\n'}
+        with tempfile.TemporaryDirectory() as folder:
+            root = plugin_tree(folder, BUNDLED_FORMS, scripts)
+            bundled = [f.rule for f in checker.check_manifests(root)]
+            operator = [
+                (f.line, f.rule, f.detail)
+                for f in checker.check_manifests(root, operator=True)
+            ]
+            result = subprocess.run(
+                [sys.executable, "-I", str(SCRIPT), "--root", folder, "--operator"],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+        self.assertEqual(bundled, [])
+        fix = (
+            "it is for the bundled functions only. Mark the function "
+            "on_a_service: listed and take the value as a checked argument"
+        )
+        self.assertEqual(
+            operator,
+            [
+                (6, "bundled-only-form", f"drop uses entry_names: {fix}"),
+                (13, "bundled-only-form", f"drop uses absent: all: {fix}"),
+            ],
+        )
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("plugins/p/plugin.toon:6: bundled-only-form", result.stdout)
+
+
 if __name__ == "__main__":
     unittest.main()

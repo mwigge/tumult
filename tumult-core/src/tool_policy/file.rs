@@ -446,7 +446,7 @@ fn list_header<'a>(line: &'a str, list: &str) -> Option<(char, bool, &'a str)> {
 /// of each row of a table, and the line of each `-` of a list of its own
 /// lines. Read by position, so an item whose text is also in another line
 /// is still at its own line.
-fn item_lines(text: &str, list: &str) -> Vec<usize> {
+pub(super) fn item_lines(text: &str, list: &str) -> Vec<usize> {
     let lines: Vec<&str> = text.lines().collect();
     let Some((at, (delimiter, table, value))) = lines
         .iter()

@@ -258,6 +258,9 @@ fn read_admin_plugin(folder: &Path, listed: &str) -> Result<DiscoveredPlugin, Re
     let tree = PluginTree::read(&real).map_err(|error| unknown(error.to_string()))?;
     let manifest = manifest_of(&tree)
         .map_err(|reason| unknown(format!("the plugin folder {}: {reason}", folder.display())))?;
+    if let Some(reason) = bundled_only_form(&manifest) {
+        return Err((Some(manifest.name.clone()), reason.clone(), reason));
+    }
     let digest = tree.digest();
     if !digest.eq_ignore_ascii_case(listed) {
         let changed = |at: &str, command: &str| {
@@ -280,6 +283,37 @@ fn read_admin_plugin(folder: &Path, listed: &str) -> Result<DiscoveredPlugin, Re
         },
         digest,
         tree: Arc::new(tree),
+    })
+}
+
+/// Why an admin plugin may not run: a function of `manifest` uses a form
+/// that is for the bundled functions only, `entry_names` or a target with
+/// `absent: all`. A service could never start it with an entry the reader
+/// takes. The reason names no folder.
+fn bundled_only_form(manifest: &crate::manifest::ScriptPluginManifest) -> Option<String> {
+    let actions = manifest
+        .actions
+        .iter()
+        .map(|action| (&action.name, &action.entry_names, &action.arguments));
+    let probes = manifest
+        .probes
+        .iter()
+        .map(|probe| (&probe.name, &probe.entry_names, &probe.arguments));
+    actions.chain(probes).find_map(|(function, entry_names, arguments)| {
+        let every = arguments
+            .iter()
+            .any(|argument| argument.absent == Some(crate::manifest::Absent::All));
+        let form = match (entry_names, every) {
+            (Some(_), _) => "entry_names",
+            (None, true) => "absent: all",
+            (None, false) => return None,
+        };
+        Some(format!(
+            "the function {function} of the plugin '{}' uses {form}: it is for the bundled \
+             functions only. Mark the function on_a_service: listed and take the value as a \
+             checked argument",
+            manifest.name
+        ))
     })
 }
 

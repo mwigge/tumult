@@ -267,6 +267,16 @@ pub async fn serve(opts: ServeOptions) -> std::io::Result<()> {
         };
         std::io::Error::new(kind, error.to_string())
     })?;
+    match tumult_exec::load_policy(&tumult_core::tool_policy::Reader::Service {
+        operator: tool_policy.clone(),
+    }) {
+        Ok(policy) => tumult_exec::warn_of_unknown_functions(&policy),
+        Err(error) => tracing::error!(
+            name: "tool_policy.not_taken",
+            { error.message = %error, file.path = %error.path().display() },
+            "the tool policy file was not taken; every run is refused until it is fixed"
+        ),
+    }
     if let Some(warning) = tumult_plugin::discovery::plugin_path_warning() {
         tracing::warn!(name: "tool_policy.plugin_path", { warning = %warning }, "a variable is no longer read");
     }

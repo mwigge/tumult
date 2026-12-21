@@ -182,3 +182,60 @@ fn allow_function_refuses_an_entry_that_can_never_match_and_says_what_is_listed_
     assert!(said.contains("already listed"), "{said}");
     assert_eq!(listed(&lab), ["tumult-db-postgres/restore:orders"]);
 }
+
+/// The refusal for a marked function of a plugin of the operator names an
+/// `allow-function` command; that command works, and a service then runs
+/// the step.
+#[test]
+fn the_command_a_refusal_names_for_a_marked_function_of_an_admin_plugin_works() {
+    use tumult_core::tool_policy::{Rule, ServiceEntry, ToolPolicy, Verdict};
+    let lab = Lab::with_state("ok");
+    let plugin = lab.path("admin-plugins/lab-ops");
+    std::fs::create_dir_all(plugin.join("actions")).expect("a plugin folder");
+    std::fs::write(
+        plugin.join("plugin.toon"),
+        "name: lab-ops\nversion: 0.1.0\ndescription: a plugin of the operator\nauthor: lab\n\
+         actions[1]:\n  - name: flush\n    script: actions/flush.sh\n    \
+         description: flush the cache of the lab\n    on_a_service: listed\nprobes[0]:\n",
+    )
+    .expect("a manifest");
+    std::fs::write(plugin.join("actions/flush.sh"), "true\n").expect("a script");
+    lab.allow_the_plugins_in("admin-plugins");
+    let refusal = Rule::FunctionNotListed {
+        function: "lab-ops/flush".into(),
+        entry: ServiceEntry::Plain,
+    }
+    .to_string();
+    let named = refusal
+        .split("tumult tools ")
+        .nth(1)
+        .expect("the refusal names a command");
+    let args: Vec<&str> = std::iter::once("tools")
+        .chain(named.split_whitespace())
+        .collect();
+
+    let output = lab
+        .command(&args)
+        .env("USER", "lab-admin")
+        .output()
+        .expect("run tumult");
+
+    assert!(output.status.success(), "{}", fatal_error(&output.stderr));
+    assert_eq!(listed(&lab), ["lab-ops/flush"]);
+    let policy = ToolPolicy::load_first(&[lab.path(".tumult/tools.toon")]).expect("the policy");
+    let plugins = tumult_exec::policy::plugins_of(&policy);
+    let step = tumult_core::types::Provider::Script {
+        plugin: "lab-ops".into(),
+        function: "flush".into(),
+        arguments: std::collections::HashMap::new(),
+        timeout_s: None,
+    };
+    assert!(
+        matches!(
+            tumult_exec::policy::judge(&policy, &plugins, &step),
+            Verdict::Cleared { .. }
+        ),
+        "{:?}",
+        tumult_exec::policy::judge(&policy, &plugins, &step)
+    );
+}

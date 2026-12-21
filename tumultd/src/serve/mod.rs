@@ -324,7 +324,7 @@ fn announce_tool_policy(reader: &tumult_core::tool_policy::Reader) {
         tracing::warn!(name: "tool_policy.plugin_path", { warning = %warning }, "a variable is no longer read");
     }
     tumult_exec::list_plugins_under(reader.clone());
-    let policy = match tumult_core::tool_policy::ToolPolicy::load(reader) {
+    let policy = match tumult_exec::load_policy(reader) {
         Ok(policy) => policy,
         Err(error) => {
             tracing::error!(
@@ -335,6 +335,7 @@ fn announce_tool_policy(reader: &tumult_core::tool_policy::Reader) {
             return;
         }
     };
+    tumult_exec::warn_of_unknown_functions(&policy);
     match (policy.path(), policy.digest()) {
         (Some(path), Some(digest)) => tracing::info!(
             name: "tool_policy.loaded",

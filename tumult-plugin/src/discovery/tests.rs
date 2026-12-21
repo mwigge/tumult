@@ -544,3 +544,58 @@ fn the_listings_keep_one_read_for_each_folder() {
 
     assert_eq!(super::listed_reads_of(&folder), 1);
 }
+
+/// `entry_names` and a target with `absent: all` are for the bundled
+/// functions only: an admin plugin that uses one is refused, and the
+/// reason says what to do instead.
+#[test]
+fn an_admin_plugin_with_a_form_for_bundled_functions_only_is_refused() {
+    let dir = TempDir::new().unwrap();
+    let forms = [
+        (
+            "    on_a_service: listed\n    entry_names: database\n    arguments[1]:\n      \
+             - name: database\n        type: text\n",
+            "entry_names",
+        ),
+        (
+            "    arguments[1]:\n      - name: host\n        type: text\n        target: host\n        \
+             absent: all\n",
+            "absent: all",
+        ),
+    ];
+    for (at, (form, named)) in forms.iter().enumerate() {
+        let folder = dir.path().join(format!("acme-{at}"));
+        fs::create_dir_all(folder.join("actions")).unwrap();
+        fs::write(
+            folder.join("plugin.toon"),
+            format!(
+                "name: acme-{at}\nversion: 0.1.0\ndescription: d\nprobes[0]:\nactions[1]:\n  \
+                 - name: act\n    script: actions/act.sh\n    description: d\n{form}"
+            ),
+        )
+        .unwrap();
+        fs::write(folder.join("actions/act.sh"), "echo acted\n").unwrap();
+        let digest = crate::tree::folder_digest(&folder).unwrap();
+
+        let refused = admin_plugin(&folder, &digest).unwrap_err();
+
+        assert_eq!(refused.name.as_deref(), Some(format!("acme-{at}").as_str()));
+        assert!(
+            refused.reason.contains(&format!(
+                "the function act of the plugin 'acme-{at}' uses {named}"
+            )),
+            "{}",
+            refused.reason
+        );
+        assert!(
+            refused.reason.contains("for the bundled functions only"),
+            "{}",
+            refused.reason
+        );
+        assert!(
+            refused.reason.contains("on_a_service: listed"),
+            "{}",
+            refused.reason
+        );
+    }
+}

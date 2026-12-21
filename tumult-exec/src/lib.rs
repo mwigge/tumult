@@ -374,7 +374,7 @@ pub type TakenPolicy = Result<Arc<ToolPolicy>, String>;
 ///
 /// [`POLICY_NOT_TAKEN`] and the cause, when the file can not be taken.
 pub fn take_policy(reader: &tumult_core::tool_policy::Reader) -> TakenPolicy {
-    ToolPolicy::load(reader).map(Arc::new).map_err(|error| {
+    load_policy(reader).map(Arc::new).map_err(|error| {
         tracing::error!(
             name: "tool_policy.not_taken",
             { error.message = %error, file.path = %error.path().display() },
@@ -387,6 +387,59 @@ pub fn take_policy(reader: &tumult_core::tool_policy::Reader) -> TakenPolicy {
     })
 }
 
+/// The tool policy that `reader` finds, as [`ToolPolicy::load`] reads it,
+/// unless an entry of `service_functions` names a bundled plugin, script or
+/// native, and a function it does not have.
+///
+/// # Errors
+///
+/// The [`tumult_core::tool_policy::PolicyError`] of the file.
+pub fn load_policy(
+    reader: &tumult_core::tool_policy::Reader,
+) -> Result<ToolPolicy, tumult_core::tool_policy::PolicyError> {
+    ToolPolicy::load(reader)?.refuse_unknown_functions(bundled_functions)
+}
+
+/// The functions of the bundled plugin `plugin`, script or native; `None`
+/// for a plugin that is not bundled.
+fn bundled_functions(plugin: &str) -> Option<Vec<String>> {
+    if let Some(native) = native_registry().get(plugin) {
+        return Some(native.functions().iter().map(ToString::to_string).collect());
+    }
+    let bundled = tumult_plugin::discovery::bundled();
+    let manifest = &bundled.find(plugin)?.manifest;
+    let actions = manifest.actions.iter().map(|action| action.name.clone());
+    let probes = manifest.probes.iter().map(|probe| probe.name.clone());
+    Some(actions.chain(probes).collect())
+}
+
+/// Warn, at the start of a service, of each entry of `service_functions`
+/// of `policy` that names a function no plugin of the policy holds: a
+/// plugin of an admin folder that is missing, refused, or lacks it.
+pub fn warn_of_unknown_functions(policy: &ToolPolicy) {
+    let plugins = policy::plugins_of(policy);
+    for entry in &policy.file().service_functions {
+        let named = entry.split_once(':').map_or(entry.as_str(), |(named, _)| named);
+        let Some((plugin, function)) = named.split_once('/') else {
+            continue;
+        };
+        let script = plugins
+            .find(plugin)
+            .is_some_and(|found| found.manifest.function(function).is_some());
+        let native = native_registry()
+            .get(plugin)
+            .is_some_and(|native| native.functions().contains(&function));
+        if script || native {
+            continue;
+        }
+        tracing::warn!(
+            name: "tool_policy.function_unknown",
+            { config.key = "service_functions", config.value = %entry },
+            "an entry of service_functions names a function no plugin of the policy holds"
+        );
+    }
+}
+
 /// Let the listings of this process (the catalog, the recommendations,
 /// `tumult discover` and the discover tool of MCP) show the plugins a run
 /// may use: the bundled ones and those of the admin folders of the tool
@@ -394,7 +447,7 @@ pub fn take_policy(reader: &tumult_core::tool_policy::Reader) -> TakenPolicy {
 /// file can not be taken, a listing holds the bundled plugins only, and
 /// the log says why.
 pub fn list_plugins_under(reader: tumult_core::tool_policy::Reader) {
-    tumult_plugin::discovery::set_listing_source(move || match ToolPolicy::load(&reader) {
+    tumult_plugin::discovery::set_listing_source(move || match load_policy(&reader) {
         Ok(policy) => policy.admin_plugin_folders(),
         Err(error) => {
             tracing::warn!(
@@ -735,6 +788,47 @@ mod tests {
             POLICY_NOT_TAKEN,
             "the tool policy of this server could not be taken"
         );
+    }
+
+    /// A `service_functions` entry that names a bundled plugin and a
+    /// function it does not have is refused, with its line. One of another
+    /// plugin is taken, with a warning when no plugin of the policy holds
+    /// it.
+    #[test]
+    fn an_entry_of_a_bundled_plugin_that_names_no_function_of_it_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("tools.toon");
+        let reader = tumult_core::tool_policy::Reader::Service {
+            operator: Some(path.clone()),
+        };
+        let write = |entries: &str| {
+            std::fs::write(&path, format!("images[1]: x\nservice_functions[2]: {entries}\n"))
+                .unwrap();
+        };
+
+        for (entries, at) in [
+            ("tumult-db-redis/flush-all,tumult-db-redis/flush", "tumult-db-redis"),
+            ("tumult-net/inject_latency,tumult-net/no-such-function", "tumult-net"),
+        ] {
+            write(entries);
+            let error = load_policy(&reader).unwrap_err();
+            let said = error.to_string();
+            assert!(said.contains("line 2: "), "{said}");
+            assert!(
+                said.contains(&format!("names no function of the bundled plugin {at}")),
+                "{said}"
+            );
+            assert!(take_policy(&reader).is_err());
+        }
+
+        write("tumult-db-redis/flush-all,acme-ops/flush");
+        let policy = load_policy(&reader).expect("an entry of another plugin is taken");
+        let logs = tumult_otel::logging::testing::capture_json(tracing::Level::WARN, || {
+            warn_of_unknown_functions(&policy);
+        });
+        let warned = logs.named("tool_policy.function_unknown");
+        assert_eq!(warned.len(), 1, "{warned:?}");
+        assert_eq!(warned[0]["config.value"], "acme-ops/flush");
     }
 
     /// A step that writes the mark in `dir`, with `env`.

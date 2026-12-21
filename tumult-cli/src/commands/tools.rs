@@ -184,33 +184,48 @@ pub struct AllowPluginOptions<'a> {
     pub policy: Option<&'a Path>,
 }
 
-/// Say whether the tool policy the CLI reads lets an HTTP step that
-/// carries a secret call `host`. It writes nothing.
+/// Say whether the tool policy the CLI reads, or the file at `policy`,
+/// lets an HTTP step that carries a secret call `host`, with the rules of
+/// `seat`. It writes nothing.
 ///
 /// # Errors
 ///
 /// Returns an error when `host` is not one host, the policy can not be
 /// read, or it does not list the host; that error names the command that
 /// adds it.
-pub fn cmd_tools_check_host(host: &str) -> Result<()> {
+pub fn cmd_tools_check_host(
+    host: &str,
+    policy: Option<&Path>,
+    seat: tumult_core::tool_policy::Seat,
+) -> Result<()> {
+    use tumult_core::tool_policy::{PolicyError, ToolPolicy};
     tumult_core::tool_policy::HostPattern::parse(host).map_err(anyhow::Error::msg)?;
     if host.starts_with("*.") {
         bail!("{host} is a pattern: name one host");
     }
-    let policy = tumult_core::tool_policy::ToolPolicy::load(&tumult_core::tool_policy::Reader::Cli)
-        .map_err(|error| anyhow::anyhow!("{error}"))?;
-    let place = policy.path().map_or_else(
+    let loaded = match policy {
+        Some(path) if std::fs::symlink_metadata(path).is_err() => {
+            Err(PolicyError::Missing(path.to_path_buf()))
+        }
+        Some(path) => ToolPolicy::load_first_on(&[path.to_path_buf()], seat),
+        None => Reader::Cli
+            .candidates()
+            .and_then(|candidates| ToolPolicy::load_first_on(&candidates, seat)),
+    };
+    let policy_file = loaded.map_err(|error| anyhow::anyhow!("{error}"))?;
+    let place = policy_file.path().map_or_else(
         || "No tool policy file".to_string(),
         |path| format!("The tool policy {}", path.display()),
     );
-    if policy
+    let named = policy.map_or_else(String::new, |path| format!(" --policy {}", path.display()));
+    if policy_file
         .http_rules()
         .judge_url(&format!("http://{host}/"), true)
         .is_err()
     {
         bail!(
             "{place} does not list {host} for HTTP steps. An admin adds it with: tumult tools \
-             allow-host {host}"
+             allow-host {host}{named}"
         );
     }
     crate::outln!("{place} lists {host} for HTTP steps.");
@@ -598,7 +613,8 @@ pub fn cmd_tools_allow_cloud(function: &str, policy: Option<&Path>) -> Result<()
     Ok(())
 }
 
-/// Add `function`, one bundled `plugin/function` that its manifest marks,
+/// Add `function`, one `plugin/function` that its manifest marks, of a
+/// bundled plugin or of a plugin in an `allow_plugins` folder of the file,
 /// to the `service_functions` list: a run on a service may then start it.
 /// With `value` the entry is `plugin/function:<value>`: the database of a
 /// function whose entry names one, or `every-address` for a function that
@@ -609,7 +625,8 @@ pub fn cmd_tools_allow_cloud(function: &str, policy: Option<&Path>) -> Result<()
 /// # Errors
 ///
 /// Returns an error when `function` is not one `plugin/function`, names no
-/// bundled function, names one that runs on a service with no entry, when
+/// bundled function nor one of a plugin in an `allow_plugins` folder of the
+/// policy file, names one that runs on a service with no entry, when
 /// `value` is not the form its entry takes, or the policy file can not be
 /// read or written as it was.
 pub fn cmd_tools_allow_function(
@@ -621,7 +638,11 @@ pub fn cmd_tools_allow_function(
         bail!("{function:?} is not one plugin/function, such as tumult-db-postgres/drop-database");
     }
     let (plugin, name) = function.split_once('/').unwrap_or((function, ""));
-    let plugins = tumult_plugin::discovery::bundled();
+    let path = match options.policy {
+        Some(path) => path.to_path_buf(),
+        None => policy_to_write()?,
+    };
+    let plugins = plugins_of_the_file(&path)?;
     let script = plugins
         .find(plugin)
         .is_some_and(|found| found.manifest.function(name).is_some());
@@ -629,16 +650,16 @@ pub fn cmd_tools_allow_function(
         .get(plugin)
         .is_some_and(|native| native.functions().contains(&name));
     if !script && !native {
-        bail!("{function} is no bundled function");
+        bail!(
+            "{function} is no bundled function, nor one of a plugin in an allow_plugins folder \
+             of {}",
+            path.display()
+        );
     }
     if !tumult_exec::policy::listed_on_a_service(&plugins, plugin, name) {
         bail!("{function} needs no entry: a run on a service starts it as it is");
     }
     let entry = entry_of(&plugins, function, value)?;
-    let path = match options.policy {
-        Some(path) => path.to_path_buf(),
-        None => policy_to_write()?,
-    };
     refuse_a_file_the_cli_does_not_read(&path)?;
     let written = update_policy_file(&path, |file| {
         if file.service_functions.contains(&entry) {
@@ -663,6 +684,28 @@ pub fn cmd_tools_allow_function(
         }
     }
     Ok(())
+}
+
+/// The plugins a run under the policy file at `path` may use: the bundled
+/// ones and those of its `allow_plugins` folders, found as the loader of a
+/// run finds them. The bundled ones only when there is no file yet.
+///
+/// # Errors
+///
+/// Returns an error when the file is there and can not be read or parsed.
+fn plugins_of_the_file(path: &Path) -> Result<tumult_plugin::discovery::DiscoveryReport> {
+    let Some(bytes) = read_policy_bytes(path).map_err(anyhow::Error::msg)? else {
+        return Ok(tumult_plugin::discovery::bundled());
+    };
+    let file = PolicyFile::from_bytes(&bytes)
+        .map_err(anyhow::Error::msg)
+        .with_context(|| format!("the tool policy {} is not valid", path.display()))?;
+    let folders: Vec<(PathBuf, String)> = file
+        .allow_plugins
+        .iter()
+        .map(|entry| (entry.folder.clone(), entry.tree_sha256.clone()))
+        .collect();
+    Ok(tumult_plugin::discovery::with_admin(&folders))
 }
 
 /// The `service_functions` entry of the marked `function` with `value`:

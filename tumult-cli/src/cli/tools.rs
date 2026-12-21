@@ -58,12 +58,21 @@ pub(crate) enum ToolsAction {
     },
     /// Say whether the tool policy lists a host for HTTP steps
     ///
-    /// Reads the policy the CLI reads, and writes nothing. It ends with an
-    /// error, which names the command that adds the host, when an HTTP step
-    /// that carries a secret may not call the host.
+    /// Reads the policy the CLI reads, or the file `--policy` names, and
+    /// writes nothing. It ends with an error, which names the command that
+    /// adds the host, when an HTTP step that carries a secret may not call
+    /// the host.
     CheckHost {
         /// The host, with `:port` or without, as `allow-host` takes it
         host: String,
+        /// The policy file to check, such as the file of a daemon (default:
+        /// the file the CLI reads)
+        #[arg(long)]
+        policy: Option<PathBuf>,
+        /// Judge with the rules of the CLI or of a service (the daemon or
+        /// MCP), which takes fewer forms of a host
+        #[arg(long, value_enum, default_value_t = SeatArg::Cli)]
+        seat: SeatArg,
     },
     /// Allow the script plugin in a folder in the tool policy
     ///
@@ -191,4 +200,22 @@ pub(crate) enum ToolsAction {
         #[arg(long)]
         policy: Option<PathBuf>,
     },
+}
+
+/// Who runs the steps a policy is judged for.
+#[derive(clap::ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SeatArg {
+    /// The CLI, as the user who starts it.
+    Cli,
+    /// A service: the daemon or the MCP server.
+    Service,
+}
+
+impl From<SeatArg> for tumult_core::tool_policy::Seat {
+    fn from(seat: SeatArg) -> Self {
+        match seat {
+            SeatArg::Cli => Self::Cli,
+            SeatArg::Service => Self::Service,
+        }
+    }
 }
