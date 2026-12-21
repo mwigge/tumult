@@ -257,6 +257,13 @@ fn text_from_the_lake_reaches_no_output_raw_and_no_draft_carries_it() {
         assert!(carried.contains(&name.as_str()), "{name}: {carried:?}");
     }
     assert!(json["not_offered"].as_array().unwrap().len() <= 50);
+    // A target whose name a draft can not carry is set aside once, before
+    // any of its faults is built: one row, with no function.
+    for row in json["not_offered"].as_array().unwrap() {
+        if row["target"].as_str().unwrap().starts_with("def:sys-") {
+            assert_eq!(row["function"], "", "{row}");
+        }
+    }
     let notes: Vec<&str> = json["notes"]
         .as_array()
         .unwrap()
@@ -512,4 +519,29 @@ fn the_data_block_holds_every_suggestion_and_no_name_can_end_it() {
         );
     }
     assert!(block.contains(&serde_json::to_string(&format!("def:{em}")).unwrap()));
+}
+
+#[test]
+fn at_most_fifty_faults_not_offered_are_listed() {
+    let dir = tempfile::tempdir().unwrap();
+    let toons: Vec<(String, String)> = (0..60)
+        .map(|i| {
+            (
+                format!("odd-{i}"),
+                redis_named(&format!("shop\u{7}{i}"), "redis-1"),
+            )
+        })
+        .collect();
+    let path = lake_of(dir.path(), &toons);
+    let mut options = RecommendOptions::new(&path);
+    options.format = OutputFormat::Json;
+    options.limit = Some(10);
+
+    let json: Value = serde_json::from_str(&recommend(&options).unwrap()).unwrap();
+
+    assert_eq!(
+        json["not_offered"].as_array().unwrap().len(),
+        50,
+        "{json:#}"
+    );
 }
