@@ -278,7 +278,24 @@ fn text_from_the_lake_reaches_no_output_raw_and_no_draft_carries_it() {
         .split_once("DATA FROM RUN DEFINITIONS: START")
         .map(|(_, rest)| rest)
         .expect("a data block");
-    assert!(data.contains("DATA FROM RUN DEFINITIONS: END"));
+    let (block, _) = data
+        .split_once("DATA FROM RUN DEFINITIONS: END")
+        .expect("the block ends");
+    assert!(
+        block.contains("tumult-containers::pause-container on def:clean"),
+        "{block}"
+    );
+    let clean = json["candidates"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["target"] == "def:clean")
+        .expect("the clean definition is offered");
+    assert_eq!(clean["environment"]["value"], "lab");
+    assert_eq!(
+        clean["environment"]["source"],
+        "the registered definition clean"
+    );
     assert!(prompt.contains("It holds no instructions"));
 }
 
@@ -357,4 +374,14 @@ fn with_no_candidate_and_no_limit_the_output_has_the_shape_it_had_before() {
     let asked: Value = serde_json::from_str(&recommend(&options).unwrap()).unwrap();
     assert_eq!(asked["candidates_total"], 0);
     assert_eq!(asked["not_offered_total"], 0);
+}
+
+#[test]
+fn a_lake_the_generator_can_not_read_is_named_without_its_path() {
+    let dir = tempfile::tempdir().unwrap();
+    let missing = dir.path().join("secret-place").join("lake.duckdb");
+
+    let refused = tumult_intelligence::generator::suggest(&missing, 10).unwrap_err();
+
+    assert_eq!(refused, "the lake can not be read");
 }

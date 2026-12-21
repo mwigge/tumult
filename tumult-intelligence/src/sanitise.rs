@@ -245,6 +245,7 @@ mod tests {
             ("a\u{1b}Pq#\u{1b}\\b", "ab"),
             ("a\u{1b}cb", "ab"),
             ("a\u{1b}(Bb", "ab"),
+            ("a\u{1b}\u{e9}b", "a\u{e9}b"),
             ("pay\u{202e}load\u{200b}", "payload"),
             ("a\u{7f}b\u{85}c", "abc"),
         ];
