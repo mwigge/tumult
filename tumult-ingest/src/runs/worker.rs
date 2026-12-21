@@ -465,11 +465,13 @@ impl tumult_core::controls::ControlHandler for MethodStartMark {
         let id = self.run_id.clone();
         // The runner calls this on its own blocking thread, outside the
         // runtime, so it may wait for the write here.
-        let written = self.runtime.block_on(super::exec_write(&self.ingest, move |writer| {
-            writer
-                .insert_run_audit(&id, METHOD_STARTED, None, None)
-                .map_err(|e| e.to_string())
-        }));
+        let written = self
+            .runtime
+            .block_on(super::exec_write(&self.ingest, move |writer| {
+                writer
+                    .insert_run_audit(&id, METHOD_STARTED, None, None)
+                    .map_err(|e| e.to_string())
+            }));
         if let Err(error) = written {
             tracing::error!(
                 name: "runs.method_mark.failed",

@@ -176,6 +176,22 @@ fn an_experiment_is_stale_only_after_more_than_30_days_without_a_run() {
 }
 
 #[test]
+fn two_titles_that_clean_to_one_stay_two_items_and_the_raw_status_is_judged() {
+    let now = 10 * DAY_NS;
+    let runs = [
+        stored_run("orders", "failed", now - 3 * DAY_NS),
+        stored_run("orders\u{1b}[2J", "failed", now - 2 * DAY_NS),
+        stored_run("ledger", "fail\u{7}ed", now - DAY_NS),
+    ];
+
+    let (failing, stale) = experiment_findings(&runs, now);
+
+    assert_eq!(failing.len(), 2, "{failing:?}");
+    assert!(failing.iter().all(|f| f.title == "orders"), "{failing:?}");
+    assert!(stale.is_empty(), "{stale:?}");
+}
+
+#[test]
 fn an_unknown_ending_neither_passes_nor_fails_an_experiment() {
     let now = 10 * DAY_NS;
     let runs = [

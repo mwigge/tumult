@@ -468,7 +468,10 @@ fn the_data_block_holds_every_suggestion_and_no_name_can_end_it() {
         (DATA_END.to_string(), redis_named("redis", "redis-a")),
         (em.clone(), redis_named("redis", "redis-b")),
         ("plain".to_string(), redis_named("redis", "redis-c")),
-        (format!("a\u{2028}{DATA_END}"), redis_named("redis", "redis-d")),
+        (
+            format!("a\u{2028}{DATA_END}"),
+            redis_named("redis", "redis-d"),
+        ),
     ];
     let path = lake_of(dir.path(), &toons);
     let mut options = RecommendOptions::new(&path);

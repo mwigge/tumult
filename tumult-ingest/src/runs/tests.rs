@@ -3707,7 +3707,10 @@ async fn a_run_that_rolls_back_only_after_its_method_marks_the_start_of_its_meth
     let events = audit_events(&fx, &run_id);
     assert!(events.contains(&"method_started".to_string()), "{events:?}");
     let executed = fx.executed.lock().unwrap();
-    let actions: Vec<&String> = executed.iter().filter(|s| s.starts_with("action")).collect();
+    let actions: Vec<&String> = executed
+        .iter()
+        .filter(|s| s.starts_with("action"))
+        .collect();
     assert_eq!(actions, ["action-1", "action-2", "action-3"]);
     assert_eq!(executed[0], "probe-1");
 }
@@ -3720,7 +3723,10 @@ async fn a_run_whose_check_before_fails_marks_no_method_and_runs_no_rollback() {
     let run_id = run_through_the_queue(&fx, toon).await;
 
     let events = audit_events(&fx, &run_id);
-    assert!(!events.contains(&"method_started".to_string()), "{events:?}");
+    assert!(
+        !events.contains(&"method_started".to_string()),
+        "{events:?}"
+    );
     assert_eq!(fx.executed.lock().unwrap().as_slice(), ["probe-1"]);
 }
 

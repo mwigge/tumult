@@ -90,8 +90,7 @@ pub async fn reconcile_orphans(
             if injected_nothing(&prepared, db_path, &run_id) {
                 OrphanOutcome::NothingExecuted
             } else {
-                attempt_orphan_rollback(ingest, &run_id, prepared, factory, "orphan recovery")
-                    .await
+                attempt_orphan_rollback(ingest, &run_id, prepared, factory, "orphan recovery").await
             }
         } else {
             OrphanOutcome::NothingExecuted

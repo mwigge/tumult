@@ -38,7 +38,7 @@ duckdb.workspace = true
 # The server log of a lake the generator can not read: the note names no path.
 tracing = { workspace = true }
 # The Unicode category of a character, for the cleaning of lake text.
-unicode-general-category = "1.1"
+unicode-general-category = { workspace = true }
 
 [dev-dependencies]
 # Integration tests build synthetic analytics stores and plugin manifests.
