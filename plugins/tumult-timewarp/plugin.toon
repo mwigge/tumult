@@ -101,7 +101,7 @@ actions[7]:
   - name: stop-entropy-drain
     script: actions/stop-entropy-drain.sh
     description: Rollback — stop entropy-drain / rng-pressure worker process groups via pidfile
-    programs[1]: rm
+    programs[3]: dirname,rm,tr
   - name: restore-clock
     script: actions/restore-clock.sh
     description: Rollback — remove temp cert/token state (a faketime helper exits with the command it wraps)
