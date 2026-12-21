@@ -425,6 +425,16 @@ fn allow_host_refuses_this_machine_without_a_port_in_a_file_a_service_reads() {
     }
     assert!(!system.exists(), "the system file was written");
     assert!(with_port.status.success());
+    // The same file by another path is the same file.
+    let by_another_path = lab
+        .command(&["tools", "allow-host", "localhost", "--policy"])
+        .arg(lab.path("service/../service/tools.toon"))
+        .env("TUMULT_TOOL_POLICY", &named)
+        .output()
+        .expect("run tumult");
+    let error = String::from_utf8_lossy(&by_another_path.stderr);
+    assert!(!by_another_path.status.success(), "{error}");
+    assert!(error.contains(says), "{error}");
     let file =
         tumult_core::tool_policy::PolicyFile::from_bytes(&std::fs::read(&named).unwrap()).unwrap();
     assert_eq!(file.http_hosts, ["localhost:8080"]);

@@ -271,13 +271,33 @@ mod tests {
         for node in ["cordon_node", "uncordon_node", "drain_node", "node_status"] {
             assert!(find("tumult-kubernetes", node).is_none(), "{node}");
         }
-        let execute = find("tumult-ssh", "execute").expect("ssh execute");
-        assert!(
-            execute["on_a_service"]
-                .as_str()
-                .is_some_and(|note| note.starts_with("needs an operator entry: ")),
-            "{execute}"
-        );
+        // The mark names the rule a step of the function meets: a target
+        // it must name, or, left out, the any-address entry.
+        for (plugin, name, rule) in [
+            (
+                "tumult-net",
+                "inject_latency",
+                "the argument listen names a target",
+            ),
+            (
+                "tumult-containers",
+                "kill-container",
+                "the argument container_id names a target",
+            ),
+            (
+                "tumult-windows",
+                "network_blackhole",
+                "a step of tumult-windows/network_blackhole without the argument remote_host \
+                 reaches every address",
+            ),
+        ] {
+            let action = find(plugin, name).expect("in the catalog");
+            let note = action["on_a_service"].as_str().unwrap_or_default();
+            assert!(
+                note.starts_with(&format!("needs an operator entry: on a service, {rule}")),
+                "{action}"
+            );
+        }
         // A step that names a target runs on a service only under an entry.
         for (plugin, name) in [
             ("tumult-containers", "kill-container"),
