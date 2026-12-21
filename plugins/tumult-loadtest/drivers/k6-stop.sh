@@ -55,7 +55,7 @@ esac
 
 # Signal $1 to each process group of the session.
 signal_session() {
-    for GROUP in $(session_groups "${SESSION_ID}" "${START}"); do
+    session_groups "${SESSION_ID}" "${START}" | while read -r GROUP; do
         kill "-$1" "-${GROUP}" 2>/dev/null || true
     done
 }
