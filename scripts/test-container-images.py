@@ -7,6 +7,7 @@ plugins. Nothing here starts docker.
 """
 
 import csv
+import json
 import re
 import tomllib
 import unittest
@@ -15,6 +16,23 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 TABLE = ROOT / "docker/image-programs.toml"
 CLI_IMAGE = ROOT / "docker/Dockerfile.tumult"
+MCP_IMAGE = ROOT / "docker/Dockerfile.tumult-mcp"
+DAEMON_IMAGE = ROOT / "docker/Dockerfile.tumultd"
+DEMO = ROOT / "docker/docker-compose.demo.yml"
+KRONIKA = ROOT / "docker/docker-compose.kronika.yml"
+LABS = ROOT / "docker/docker-compose.labs.yml"
+TUMULT = ROOT / "docker/docker-compose.tumult.yml"
+LAUNCHER = ROOT / "scripts/demo-up.sh"
+# The user of the tumult image, and of the tumult-mcp image built on it.
+USER = "10001"
+# The services of the images of Tumult in the compose files, and the paths
+# each may write. Steps run from a folder of the run in /tmp.
+WRITABLE = {
+    (DEMO, "tumult-mcp"): {"/home/tumult", "/journals", "/demo/journals", "/tmp"},
+    (TUMULT, "tumult-mcp"): {"/home/tumult/.tumult", "/workspace", "/tmp"},
+    (KRONIKA, "tumultd"): {"/data", "/tmp"},
+}
+SOCKET = "/var/run/docker.sock:/var/run/docker.sock"
 PLUGINS_PAGE = ROOT / "docs/plugins/index.md"
 
 # What a runtime stage must never install: a compiler or a build tool.
@@ -101,6 +119,47 @@ def native_programs():
     return found
 
 
+def service(path, name):
+    """The lines of one service of a compose file."""
+    text = path.read_text().split(f"\n  {name}:\n", 1)[1]
+    return re.split(r"^ {0,2}\S", text, maxsplit=1, flags=re.M)[0]
+
+
+def services(path):
+    """The names of the services of a compose file."""
+    text = path.read_text().split("\nservices:\n", 1)[1]
+    text = re.split(r"^\S", text, maxsplit=1, flags=re.M)[0]
+    return re.findall(r"^  ([\w-]+):$", text, re.M)
+
+
+def mounts(lines):
+    """The targets of the volumes of a service, and whether each is
+    read-only."""
+    found = {}
+    for source, target, mode in re.findall(
+        r"^      - ([^\s:]+):(/[^:\s]+)(:ro)?$", lines, re.M
+    ):
+        found[target] = (source, bool(mode))
+    return found
+
+
+def tmpfs(lines):
+    """The tmpfs mounts of a service, with their options."""
+    listed = re.search(r"^    tmpfs:\n((?:      - .+\n)+)", lines, re.M)
+    if not listed:
+        return {}
+    found = {}
+    for entry in re.findall(r"^      - \"?([^\"\n]+)\"?$", listed[1], re.M):
+        target, _, options = entry.partition(":")
+        found[target] = options
+    return found
+
+
+def users(path):
+    """The arguments of each USER of a Dockerfile."""
+    return re.findall(r"^USER (\S+)$", path.read_text(), re.M)
+
+
 class ProgramTableTests(unittest.TestCase):
     """Every program that a bundled tool starts has a row in the table, and
     the tumult image installs the package of each row."""
@@ -169,6 +228,144 @@ class ProgramTableTests(unittest.TestCase):
             with self.subTest(program=program):
                 row = f"| `{program}` | {why} |"
                 self.assertTrue(row in page, row)
+
+
+class ImageUserTests(unittest.TestCase):
+    """The images run as a fixed user that is not root, and the policy files
+    in them stay root-owned, as the policy reader wants."""
+
+    def test_the_tumult_image_runs_as_a_fixed_user_that_is_not_root(self):
+        _, lines = runtime(CLI_IMAGE)
+        made = " ".join(line for line in lines if "useradd" in line)
+        self.assertIn(f"--uid {USER}", made)
+        self.assertIn("--create-home", made)
+        self.assertEqual(users(CLI_IMAGE)[-1], f"{USER}:{USER}")
+
+    def test_the_mcp_image_keeps_the_user_of_its_base(self):
+        self.assertEqual(users(MCP_IMAGE), [])
+        image = MCP_IMAGE.read_text()
+        self.assertIn("ARG BASE=tumult\nFROM ${BASE}\n", image)
+
+    def test_the_daemon_image_runs_as_a_user_that_is_not_root(self):
+        self.assertNotIn(users(DAEMON_IMAGE)[-1].split(":")[0], ("root", "0"))
+
+    def test_the_workspace_of_the_tumult_image_belongs_to_its_user(self):
+        _, lines = runtime(CLI_IMAGE)
+        self.assertIn(f"install -d -o {USER} -g {USER} /workspace", " ".join(lines))
+
+    def test_each_policy_file_of_an_image_is_root_owned_and_only_root_writes_it(self):
+        # COPY makes root the owner. The mode of the file in the build
+        # context follows the umask of the checkout, and the policy reader
+        # refuses a file that the group may write, so the COPY sets it.
+        copied = 0
+        for image in sorted((ROOT / "docker").glob("Dockerfile*")):
+            for line in image.read_text().splitlines():
+                if not (line.startswith("COPY ") and "policies/" in line):
+                    continue
+                copied += 1
+                with self.subTest(image=image.name, line=line):
+                    self.assertIn(" --chmod=0644 ", line)
+                    self.assertNotIn("--chown", line)
+        self.assertGreaterEqual(copied, 1)
+
+
+class ComposeHardeningTests(unittest.TestCase):
+    """In the compose files, the services of the images of Tumult run with a
+    read-only root and write only the paths they need."""
+
+    def test_each_service_has_a_read_only_root(self):
+        for path, name in WRITABLE:
+            with self.subTest(file=path.name, service=name):
+                self.assertIn("\n    read_only: true\n", service(path, name))
+
+    def test_each_service_writes_only_the_paths_it_needs(self):
+        for (path, name), allowed in WRITABLE.items():
+            lines = service(path, name)
+            writable = {
+                target
+                for target, (source, read_only) in mounts(lines).items()
+                if not read_only and f"{source}:{target}" != SOCKET
+            }
+            writable |= set(tmpfs(lines))
+            with self.subTest(file=path.name, service=name):
+                self.assertEqual(writable, allowed)
+
+    def test_the_steps_may_run_programs_from_tmp(self):
+        # The private copy of the plugins of a run, and the entries of the
+        # programs of a step, are in a folder of the run in /tmp.
+        for path, name in WRITABLE:
+            options = tmpfs(service(path, name)).get("/tmp")
+            with self.subTest(file=path.name, service=name):
+                self.assertIsNotNone(options)
+                self.assertNotIn("noexec", options)
+
+    def test_no_service_runs_as_root(self):
+        for path, name in WRITABLE:
+            user = re.search(r"^    user: (.+)$", service(path, name), re.M)
+            with self.subTest(file=path.name, service=name):
+                self.assertIsNone(user)
+
+    def test_a_service_with_the_docker_socket_joins_its_group(self):
+        for path, name in WRITABLE:
+            lines = service(path, name)
+            if SOCKET not in lines:
+                continue
+            with self.subTest(file=path.name, service=name):
+                self.assertIn('\n    group_add: ["${DOCKER_SOCKET_GID:-0}"]\n', lines)
+
+    def test_only_tumult_mcp_holds_the_docker_socket_in_the_demo(self):
+        holders = [
+            name
+            for path in (DEMO, KRONIKA, LABS)
+            for name in services(path)
+            if "docker.sock" in service(path, name)
+        ]
+        self.assertEqual(holders, ["tumult-mcp"])
+
+    def test_the_volumes_of_tumult_mcp_go_to_its_user_before_it_starts(self):
+        # A volume of a stack from before kept files that root owns.
+        for path in (DEMO, TUMULT):
+            server = service(path, "tumult-mcp")
+            written = {
+                source
+                for source, read_only in mounts(server).values()
+                if not read_only and not source.startswith(("/", "."))
+            }
+            lines = service(path, "tumult-mcp-volumes")
+            given = mounts(lines)
+            command = json.loads(re.search(r"^    command: (.+)$", lines, re.M)[1])
+            with self.subTest(file=path.name):
+                self.assertIn('\n    user: "0:0"\n', lines)
+                self.assertIn("\n    cap_drop: [ALL]\n", lines)
+                self.assertIn("\n    cap_add: [CHOWN]\n", lines)
+                self.assertIn("\n    network_mode: none\n", lines)
+                self.assertIn("\n    read_only: true\n", lines)
+                self.assertEqual({source for source, _ in given.values()}, written)
+                self.assertEqual(command, ["chown", "-R", f"{USER}:{USER}", *given])
+                after = server.split("    depends_on:\n", 1)[1]
+                self.assertIn(
+                    "      tumult-mcp-volumes:\n"
+                    "        condition: service_completed_successfully\n",
+                    after,
+                )
+
+    def test_the_ssh_key_of_the_demo_goes_to_the_user_of_tumult_mcp(self):
+        command = re.search(
+            r'^      - "(cp /test_key .+)"$', service(DEMO, "demo-sshd"), re.M
+        )
+        self.assertIn(f"chown {USER}:{USER} /demo/ssh-key/id_ed25519", command[1])
+
+    def test_the_start_gives_compose_the_group_of_the_docker_socket(self):
+        # The group of the socket as a container sees it: a Linux host and
+        # Docker Desktop give it different owners.
+        launcher = LAUNCHER.read_text()
+        self.assertRegex(
+            launcher,
+            r'set_value DOCKER_SOCKET_GID "\$\(socket_group\)"',
+        )
+        self.assertTrue("-c %g /var/run/docker.sock" in launcher)
+        build = launcher.index("\nbuild_images\n")
+        self.assertLess(build, launcher.index("\nset_value DOCKER_SOCKET_GID"))
 
 
 if __name__ == "__main__":

@@ -65,7 +65,9 @@ RUN printf '%s\n' 'Acquire::Retries "5";' 'Acquire::http::Timeout "30";' \
     docker.io openssh-client curl wget psmisc procps tini postgresql-client-16 \
     bind9-dnsutils bind9-host default-mysql-client iproute2 iptables \
     iputils-ping openssl redis-tools stress-ng && \
-    rm -rf /var/lib/apt/lists/*
+    rm -rf /var/lib/apt/lists/* && \
+    useradd --create-home --user-group --uid 10001 tumult && \
+    install -d -o 10001 -g 10001 /workspace
 
 COPY --from=builder /build/target/release/tumult /usr/local/bin/
 COPY --from=builder /build/target/release/tumult-mcp /usr/local/bin/
@@ -75,6 +77,13 @@ COPY --from=builder /build/target/release/tumult-net-proxyd /usr/local/bin/
 COPY plugins/ /opt/tumult/plugins/
 COPY examples/ /opt/tumult/examples/
 COPY gamedays/ /opt/tumult/gamedays/
+
+# The image runs as the user tumult, not root: its home holds the lake
+# (~/.tumult). The files of the image belong to root, so a step can not
+# change them, and no step can install a program. A compose file or a pod
+# gives a read-only root and names what is writable: the home, the
+# workspace and /tmp, where each run keeps its private folder.
+USER 10001:10001
 
 HEALTHCHECK --interval=10s --timeout=5s --retries=3 \
     CMD tumult --version || exit 1

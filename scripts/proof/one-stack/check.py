@@ -41,7 +41,7 @@ HEALTHY = {
     "shop",
 }
 RUNNING = {"tumult-collector", "demo-traffic"}
-ONE_SHOT = {"seed", "report", "chaos-setup"}
+ONE_SHOT = {"seed", "report", "chaos-setup", "tumult-mcp-volumes"}
 # The host ports of the stack, each on 127.0.0.1 only.
 PORTS = {
     "demo-postgres": {5433},

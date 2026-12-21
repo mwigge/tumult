@@ -119,6 +119,11 @@ services:
       - tumult-kronika-data:/data
       - ../demo/kronika/org.yaml:/data/org.yaml:ro
       - ../demo/kronika/manifests:/data/manifests:ro
+    # The user kronika of the image, with a read-only root: it writes the
+    # lake volume and /tmp, where each run keeps its private folder.
+    read_only: true
+    tmpfs:
+      - /tmp:size=256m
     healthcheck:
       # Exercise the authenticated store probe, not merely an HTTP listener.
       test: ["CMD-SHELL", "curl -sf -H \"Authorization: Bearer $${KRONIKA_BOOTSTRAP_TOKEN}\" http://localhost:4318/healthz"]
