@@ -138,8 +138,8 @@ fn every_fault_offered_ends_by_itself_or_by_an_undo_its_plugin_has() {
                     .and_then(|found| found.manifest.function(&entry.function))
                     .unwrap();
                 assert_eq!(
-                    aims(&declared.arguments),
-                    aims(&fault.arguments),
+                    aims(declared.arguments),
+                    aims(fault.arguments),
                     "{undo} aims as {} does",
                     entry.id()
                 );

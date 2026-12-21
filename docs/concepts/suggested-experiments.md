@@ -119,13 +119,19 @@ No rule reads a clock. "Long ago" counts from the newest run in the lake.
 | Blast radius | One sentence on what the fault touches and how it ends |
 | Timeouts | 120 seconds for a script fault, 10 for a script probe; a native step uses the timeout of its tool |
 
-A draft is offered only when it passes `tumult validate`, the argument
-checks before a run, and the tool policy of the CLI with no policy file. A
-draft never holds a `process` step or a secret. A node whose recorded
-host is the machine that runs Tumult, such as `localhost` or a loopback
-address, gets no fault. A fault aimed at a named container still fits. A run of a draft is T3
-until an admin binds it to an environment. The environment and the tier
-come from the definition, and the suggestion says so.
+A draft is offered only when all of these hold:
+
+| Check | What it means |
+|---|---|
+| Valid | It passes `tumult validate` |
+| Arguments | It passes the argument checks before a run |
+| Tool policy | It passes the tool policy of the CLI with no policy file |
+| No shell, no secret | It holds no `process` step and no secret |
+| Not this machine | The node's recorded host is not the machine that runs Tumult, such as `localhost` or a loopback address. A fault aimed at a named container still fits |
+
+A run of a draft is T3 until an admin binds it to an environment. The
+environment and the tier come from the definition, and the suggestion
+says so.
 
 ## How many suggestions you get
 
