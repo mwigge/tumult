@@ -224,8 +224,9 @@ pub(super) fn execute_script_provider(
 /// Why a step of `function` of `plugin` can not start: `missing`, the
 /// programs its manifest declares, are not in a folder of `path`, the path
 /// Tumult looked on: the `step_path` of `policy`, else the system folders
-/// of the steps. Names the declared programs and the folders, and no value
-/// of the step.
+/// of the steps. Names the declared programs and no value of the step. On
+/// the CLI it names the folders too; on a service the caller learns no
+/// folder of the host, and the log of the service names them.
 pub(crate) fn missing_programs(
     plugin: &str,
     function: &str,
@@ -253,18 +254,32 @@ pub(crate) fn missing_programs(
             format!("list the folder that holds {it} under step_path"),
         )
     };
+    let needs = format!("the function {plugin}/{function} needs {programs}");
     if folders.is_empty() {
         return format!(
-            "the function {plugin}::{function} needs {programs}, and Tumult had no folder to \
-             look in: each of {place} is missing, or others than its owner may write it. Ask \
-             the admin to fix the folders"
+            "{needs}, and Tumult had no folder to look in: each of {place} is missing, or others \
+             than its owner may write it. Ask the admin to fix the folders"
         );
     }
     let folders = folders.join(", ");
+    if policy.seat() == tumult_core::tool_policy::Seat::Cli {
+        return format!(
+            "{needs}, and Tumult did not find {it} in {place}: {folders}. Install {it} in one of \
+             these folders, or ask the admin to {fix} in the tool policy"
+        );
+    }
+    tracing::warn!(
+        name: "plugin.programs.missing",
+        target: tumult_core::tool_policy::SERVICE_ONLY,
+        plugin = %plugin,
+        function = %function,
+        programs = %missing.join(", "),
+        folders = %folders,
+        "a step needs programs that are not in the folders of the steps"
+    );
     format!(
-        "the function {plugin}::{function} needs {programs}, and Tumult did not find {it} in \
-         {place}: {folders}. Install {it} in one of these folders, or ask the admin to {fix} in \
-         the tool policy"
+        "{needs}, and Tumult did not find {it} in {place}. Ask the admin to install {it} there, \
+         or to {fix} in the tool policy. The log of the server names the folders"
     )
 }
 

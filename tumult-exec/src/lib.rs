@@ -377,7 +377,7 @@ pub fn take_policy(reader: &tumult_core::tool_policy::Reader) -> TakenPolicy {
     load_policy(reader).map(Arc::new).map_err(|error| {
         tracing::error!(
             name: "tool_policy.not_taken",
-            { error.message = %error, file.path = %error.path().display() },
+            { error.message = %error.for_the_log(), file.path = %error.path().display() },
             "the tool policy file was not taken; the run is refused"
         );
         format!(
@@ -398,6 +398,19 @@ pub fn load_policy(
     reader: &tumult_core::tool_policy::Reader,
 ) -> Result<ToolPolicy, tumult_core::tool_policy::PolicyError> {
     ToolPolicy::load(reader)?.refuse_unknown_functions(bundled_functions)
+}
+
+/// The tool policy of the first file of `candidates` that is there, for
+/// `seat`, as [`load_policy`] takes it: for a command that names the file.
+///
+/// # Errors
+///
+/// The [`tumult_core::tool_policy::PolicyError`] of the file.
+pub fn load_policy_from(
+    candidates: &[std::path::PathBuf],
+    seat: tumult_core::tool_policy::Seat,
+) -> Result<ToolPolicy, tumult_core::tool_policy::PolicyError> {
+    ToolPolicy::load_first_on(candidates, seat)?.refuse_unknown_functions(bundled_functions)
 }
 
 /// The functions of the bundled plugin `plugin`, script or native; `None`
@@ -454,7 +467,7 @@ pub fn list_plugins_under(reader: tumult_core::tool_policy::Reader) {
         Err(error) => {
             tracing::warn!(
                 name: "tool_policy.not_taken",
-                { error.message = %error },
+                { error.message = %error.for_the_log(), file.path = %error.path().display() },
                 "the tool policy file was not taken; the listings show the bundled plugins only"
             );
             Vec::new()
@@ -789,6 +802,52 @@ mod tests {
             POLICY_NOT_TAKEN,
             "the tool policy of this server could not be taken"
         );
+    }
+
+    /// The log of a policy that was not taken names the file, the rule and
+    /// the line, and no word of the file: the operator opens the file.
+    #[test]
+    fn the_log_of_a_policy_that_was_not_taken_holds_no_word_of_the_file() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("tools.toon");
+        let files = [
+            ("secret_word_one: 1\n", "is not valid"),
+            (
+                "images[1]: x\nservice_functions[1]:\n  - tumult-network/secret-word-two\n",
+                "is not valid at line 3",
+            ),
+        ];
+        for (text, rule) in files {
+            std::fs::write(&path, text).unwrap();
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+            let reader = tumult_core::tool_policy::Reader::Service {
+                operator: Some(path.clone()),
+            };
+
+            let logs = tumult_otel::logging::testing::capture_json(tracing::Level::ERROR, || {
+                take_policy(&reader).unwrap_err();
+            });
+
+            let logged = logs.named("tool_policy.not_taken");
+            assert_eq!(logged.len(), 1, "{logged:?}");
+            assert_eq!(
+                logged[0]["error.message"],
+                format!("the tool policy file the operator names {rule}")
+            );
+            assert_eq!(logged[0]["file.path"], path.display().to_string());
+            assert!(!logged[0].to_string().contains("secret"), "{logged:?}");
+        }
+    }
+
+    /// The names of the native plugins the plugin crate knows, which no
+    /// plugin of an admin folder may take, are those of the registry.
+    #[test]
+    fn the_native_names_an_admin_plugin_may_not_take_are_those_of_the_registry() {
+        let mut known = tumult_plugin::native::NATIVE_PLUGIN_NAMES.to_vec();
+        known.sort_unstable();
+
+        assert_eq!(known, native_registry().plugin_names());
     }
 
     /// A `service_functions` entry that names a bundled plugin and a
