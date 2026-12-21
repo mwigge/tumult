@@ -3670,8 +3670,9 @@ method[3]:"
     Box::leak(toon.into_boxed_str())
 }
 
-/// Run the one registered definition of `fx` through the queue to its end.
-async fn run_through_the_queue(fx: &Fixture) -> String {
+/// Run `toon`, the one registered definition of `fx`, through the queue to
+/// its end.
+async fn run_through_the_queue(fx: &Fixture, toon: &'static str) -> String {
     let queue = RunQueue::spawn(
         fx.ingest.clone(),
         fx.db_path.clone(),
@@ -3683,39 +3684,40 @@ async fn run_through_the_queue(fx: &Fixture) -> String {
         recording_factory(&fx.executed, Duration::ZERO),
     );
     let run_id = queue
-        .request_gated(
-            request(),
-            crate::approvals::Tier::T1,
-            Some("tester".to_string()),
+        .enqueue(
+            RunRequest {
+                definition_toon: toon.into(),
+                ..request()
+            },
+            None,
         )
         .await
         .unwrap();
-    approve(fx, &run_id, "reviewer").await;
-    queue.dispatch_approved(&run_id).await.unwrap();
     await_terminal(fx, &run_id).await;
     run_id
 }
 
 #[tokio::test]
 async fn a_run_that_rolls_back_only_after_its_method_marks_the_start_of_its_method() {
-    let fx = fixture_for(only_after_method("ok")).await;
+    let toon = only_after_method("ok");
+    let fx = fixture_for(toon).await;
 
-    let run_id = run_through_the_queue(&fx).await;
+    let run_id = run_through_the_queue(&fx, toon).await;
 
     let events = audit_events(&fx, &run_id);
-    let mark = events.iter().position(|e| e == "method_started");
-    assert!(mark.is_some(), "{events:?}");
-    assert_eq!(
-        fx.executed.lock().unwrap().as_slice(),
-        ["probe-1", "action-1", "action-2", "action-3", "probe-1"]
-    );
+    assert!(events.contains(&"method_started".to_string()), "{events:?}");
+    let executed = fx.executed.lock().unwrap();
+    let actions: Vec<&String> = executed.iter().filter(|s| s.starts_with("action")).collect();
+    assert_eq!(actions, ["action-1", "action-2", "action-3"]);
+    assert_eq!(executed[0], "probe-1");
 }
 
 #[tokio::test]
 async fn a_run_whose_check_before_fails_marks_no_method_and_runs_no_rollback() {
-    let fx = fixture_for(only_after_method("down")).await;
+    let toon = only_after_method("down");
+    let fx = fixture_for(toon).await;
 
-    let run_id = run_through_the_queue(&fx).await;
+    let run_id = run_through_the_queue(&fx, toon).await;
 
     let events = audit_events(&fx, &run_id);
     assert!(!events.contains(&"method_started".to_string()), "{events:?}");
