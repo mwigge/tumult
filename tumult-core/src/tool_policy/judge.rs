@@ -348,7 +348,7 @@ impl std::fmt::Display for Rule {
             ),
             Self::ServiceStepVariableRefused => f.write_str(
                 "a step of this server may not set a setting of the operator (such as \
-                 TUMULT_K6_BINARY or TUMULT_KAFKA_DIR) in its env, nor TUMULT_RUN_DIR, \
+                 TUMULT_K6_BINARY or TUMULT_PUMBA_IMAGE) in its env, nor TUMULT_RUN_DIR, \
                  TUMULT_FILES_DIR or a TUMULT_CONFIG_ or TUMULT_SECRET_ name in its env or as an \
                  argument of a script, also under an allow_steps entry; the operator sets them \
                  in the environment of the service",

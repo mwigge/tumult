@@ -72,6 +72,15 @@ struct Bench {
     temp: tempfile::TempDir,
 }
 
+/// `policy`, as the CLI reads it.
+fn on_the_cli(
+    policy: std::sync::Arc<tumult_core::tool_policy::ToolPolicy>,
+) -> std::sync::Arc<tumult_core::tool_policy::ToolPolicy> {
+    std::sync::Arc::new(
+        std::sync::Arc::unwrap_or_clone(policy).on_seat(tumult_core::tool_policy::Seat::Cli),
+    )
+}
+
 fn bench(programs: &[&str]) -> Bench {
     let mut env = tumult_test_utils::EnvGuard::lock();
     let temp = tempfile::tempdir().unwrap();
@@ -129,9 +138,116 @@ fn a_declared_program_that_is_not_there_refuses_the_run_before_its_first_step() 
 
     assert_eq!(
         refused.to_string(),
-        "the plugin 'tool-user' needs these programs, which are not on the system path of \
-         Tumult: no-such-program-of-the-test. Install them, or ask an admin to"
+        "the function tool-user/look needs the program no-such-program-of-the-test, and Tumult \
+         did not find it in the system folders of the steps. Ask the admin to install it there, \
+         or to list the folder that holds it under step_path in the tool policy. The log of the \
+         server names the folders"
     );
+}
+
+/// On the CLI the refusal names the system folders where Tumult looked.
+#[test]
+fn on_the_cli_a_missing_program_names_the_system_folders_where_tumult_looked() {
+    let bench = bench(&["cat", "no-such-program-of-the-test"]);
+    let folder = bench.temp.path().join("tool-user");
+    let policy = on_the_cli(policy::allowing_with_plugins(&[&folder], []));
+    let executor = tumult_exec::ProviderExecutor::new(policy, HashMap::new());
+
+    let refused = executor
+        .clear_plan(&plan(look(&[])))
+        .expect_err("a missing program refuses the run");
+
+    let system = bench.temp.path().join("system");
+    assert_eq!(
+        refused.to_string(),
+        format!(
+            "the function tool-user/look needs the program no-such-program-of-the-test, and \
+             Tumult did not find it in the system folders of the steps: {}. Install it in one \
+             of these folders, or ask the admin to list the folder that holds it under \
+             step_path in the tool policy",
+            system.display()
+        )
+    );
+}
+
+/// On a service the caller learns the function and the program, and no
+/// folder of the host: the log of the service names the folders.
+#[test]
+fn on_a_service_a_missing_program_names_no_folder_of_the_host() {
+    let bench = bench(&["cat", "not-in-the-listed-folders"]);
+    let listed = bench.temp.path().join("listed");
+    std::fs::create_dir_all(&listed).unwrap();
+    std::fs::set_permissions(&listed, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    let folder = bench.temp.path().join("tool-user");
+    let policy = policy::of_file(&tumult_core::tool_policy::PolicyFile {
+        allow_plugins: vec![policy::plugin_entry(&folder)],
+        step_path: vec![listed.display().to_string()],
+        ..tumult_core::tool_policy::PolicyFile::default()
+    });
+    let executor = tumult_exec::ProviderExecutor::new(policy, HashMap::new());
+    let step = look(&[]);
+
+    let mut said = Vec::new();
+    let logs = tumult_otel::logging::testing::capture_json(tracing::Level::WARN, || {
+        said.push(
+            executor
+                .clear_plan(&plan(step.clone()))
+                .expect_err("a missing program refuses the run")
+                .to_string(),
+        );
+        said.push(executor.execute(&step).error.unwrap_or_default());
+    });
+
+    let text = "the function tool-user/look needs the programs cat, not-in-the-listed-folders, \
+                and Tumult did not find them in the step_path folders of the tool policy. Ask \
+                the admin to install them there, or to add the folder that holds them to \
+                step_path in the tool policy. The log of the server names the folders";
+    assert_eq!(said, [text, text]);
+    let temp = bench.temp.path().display().to_string();
+    assert!(said.iter().all(|said| !said.contains(&temp)), "{said:?}");
+    let logged = logs.named("plugin.programs.missing");
+    assert_eq!(logged.len(), 2, "{logged:?}");
+    assert_eq!(logged[0]["folders"], listed.display().to_string());
+    assert_eq!(logged[0]["programs"], "cat, not-in-the-listed-folders");
+}
+
+/// With a `step_path`, the refusal names the folders the operator lists,
+/// where Tumult looked, and not the system folders.
+#[test]
+fn a_missing_program_names_the_step_path_folders_where_tumult_looked() {
+    let bench = bench(&["cat", "not-in-the-listed-folders"]);
+    let listed = bench.temp.path().join("listed");
+    let more = bench.temp.path().join("more");
+    for folder in [&listed, &more] {
+        std::fs::create_dir_all(folder).unwrap();
+        std::fs::set_permissions(folder, std::os::unix::fs::PermissionsExt::from_mode(0o755))
+            .unwrap();
+    }
+    let folder = bench.temp.path().join("tool-user");
+    let policy = on_the_cli(policy::of_file(&tumult_core::tool_policy::PolicyFile {
+        allow_plugins: vec![policy::plugin_entry(&folder)],
+        step_path: vec![listed.display().to_string(), more.display().to_string()],
+        ..tumult_core::tool_policy::PolicyFile::default()
+    }));
+    let executor = tumult_exec::ProviderExecutor::new(policy, HashMap::new());
+    let step = look(&[]);
+
+    let refused = executor
+        .clear_plan(&plan(step.clone()))
+        .expect_err("a missing program refuses the run");
+    let outcome = executor.execute(&step);
+
+    let said = format!(
+        "the function tool-user/look needs the programs cat, not-in-the-listed-folders, and \
+         Tumult did not find them in the step_path folders of the tool policy: {}, {}. Install \
+         them in one of these folders, or ask the admin to add the folder that holds them to \
+         step_path in the tool policy",
+        listed.display(),
+        more.display()
+    );
+    assert_eq!(refused.to_string(), said);
+    assert!(!outcome.success);
+    assert_eq!(outcome.error.as_deref(), Some(said.as_str()));
 }
 
 #[test]
@@ -184,6 +300,34 @@ fn a_script_step_finds_its_programs_on_the_path_the_operator_lists() {
 
     assert!(outcome.success, "{:?}", outcome.error);
     assert_eq!(outcome.output.as_deref(), Some("listed-program"));
+}
+
+/// A `step_path` whose every folder others may write leaves Tumult no
+/// folder to look in, and the refusal says so.
+#[test]
+fn a_missing_program_with_no_folder_to_look_in_says_so() {
+    let bench = bench(&["cat"]);
+    let open = bench.temp.path().join("open");
+    std::fs::create_dir_all(&open).unwrap();
+    std::fs::set_permissions(&open, std::os::unix::fs::PermissionsExt::from_mode(0o777)).unwrap();
+    let folder = bench.temp.path().join("tool-user");
+    let policy = policy::of_file(&tumult_core::tool_policy::PolicyFile {
+        allow_plugins: vec![policy::plugin_entry(&folder)],
+        step_path: vec![open.display().to_string()],
+        ..tumult_core::tool_policy::PolicyFile::default()
+    });
+    let executor = tumult_exec::ProviderExecutor::new(policy, HashMap::new());
+
+    let refused = executor
+        .clear_plan(&plan(look(&[])))
+        .expect_err("a missing program refuses the run");
+
+    assert_eq!(
+        refused.to_string(),
+        "the function tool-user/look needs the program cat, and Tumult had no folder to look \
+         in: each of the step_path folders of the tool policy is missing, or others than its \
+         owner may write it. Ask the admin to fix the folders"
+    );
 }
 
 /// The entry of a program keeps its mark in a `TUMULT_ENTRY_*` variable,

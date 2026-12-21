@@ -45,10 +45,12 @@ pub const POLICY_VARIABLE: &str = "TUMULT_TOOL_POLICY";
 /// Who reads the policy, which decides where it is found.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Reader {
-    /// The CLI: [`SYSTEM_POLICY`], then `~/.tumult/tools.toon`.
+    /// The CLI: [`SYSTEM_POLICY`] when it is there, else
+    /// `~/.tumult/tools.toon`. Both there is an error.
     Cli,
-    /// The daemon or MCP: [`SYSTEM_POLICY`], then the file the operator
-    /// names with a flag or [`POLICY_VARIABLE`].
+    /// The daemon or MCP: [`SYSTEM_POLICY`] when it is there, else the file
+    /// the operator names with a flag or [`POLICY_VARIABLE`]. Both there is
+    /// an error.
     Service { operator: Option<PathBuf> },
 }
 
@@ -61,16 +63,22 @@ impl Reader {
     ///
     /// Returns [`PolicyError::Missing`] when the operator names a file that
     /// does not exist. A named file is never replaced by another one.
+    /// Returns [`PolicyError::NotAFile`] when something other than a file
+    /// is at the path of the system file. Returns [`PolicyError::Shadowed`]
+    /// or [`PolicyError::ShadowedHome`] when the system file is there and
+    /// so is the other file: the rules of the other file would not apply.
     pub fn candidates(&self) -> Result<Vec<PathBuf>, PolicyError> {
         let system = system_policy();
-        match self {
-            Self::Cli => {
-                let home = std::env::var_os("HOME").filter(|home| !home.is_empty());
-                let own =
-                    home.map(|home| PathBuf::from(home).join(".tumult").join(POLICY_FILE_NAME));
-                Ok(system.into_iter().chain(own).collect())
-            }
-            Self::Service { operator: None } => Ok(system.into_iter().collect()),
+        if let Some(system) = system.as_ref().filter(|system| is_no_file(system)) {
+            return Err(PolicyError::NotAFile {
+                path: system.clone(),
+            });
+        }
+        let other = match self {
+            Self::Cli => std::env::var_os("HOME")
+                .filter(|home| !home.is_empty())
+                .map(|home| PathBuf::from(home).join(".tumult").join(POLICY_FILE_NAME)),
+            Self::Service { operator: None } => None,
             Self::Service {
                 operator: Some(operator),
             } => {
@@ -79,14 +87,53 @@ impl Reader {
                 if missing {
                     return Err(PolicyError::Missing(operator.clone()));
                 }
-                Ok(system.into_iter().chain([operator.clone()]).collect())
+                Some(operator.clone())
             }
+        };
+        let (Some(system), Some(other)) = (system.clone(), other.clone()) else {
+            return Ok(system.into_iter().chain(other).collect());
+        };
+        if is_there(&system) && same_path(&system, &other) {
+            return Ok(vec![system]);
         }
+        if !is_there(&system) || !is_there(&other) {
+            return Ok(vec![system, other]);
+        }
+        Err(match self {
+            Self::Cli => PolicyError::ShadowedHome { system, other },
+            Self::Service { .. } => PolicyError::Shadowed { system, other },
+        })
     }
 }
 
+/// Whether `path` is the system policy file: naming it is reading it, also
+/// while another policy file is beside it.
+#[must_use]
+pub fn is_the_system_file(path: &Path) -> bool {
+    system_policy().is_some_and(|system| same_path(&system, path))
+}
+
+/// Whether something that is no file, such as a folder, is at `path`.
+fn is_no_file(path: &Path) -> bool {
+    std::fs::metadata(path).is_ok_and(|metadata| !metadata.is_file())
+}
+
+/// Whether something is at `path`.
+fn is_there(path: &Path) -> bool {
+    std::fs::symlink_metadata(path).is_ok()
+}
+
+/// Whether `one` and `other` lead to the same file.
+fn same_path(one: &Path, other: &Path) -> bool {
+    one == other
+        || std::fs::canonicalize(one)
+            .ok()
+            .zip(std::fs::canonicalize(other).ok())
+            .is_some_and(|(one, other)| one == other)
+}
+
 /// Why a policy file was not taken. A run is refused for each.
-#[derive(Debug, PartialEq, Eq, thiserror::Error)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum PolicyError {
     /// The file the operator names is not there.
     #[error("the tool policy {} that the operator names does not exist", .0.display())]
@@ -127,6 +174,99 @@ pub enum PolicyError {
     /// The file does not parse, or holds a field it does not know.
     #[error("the tool policy {} is not valid: {reason}", .path.display())]
     Invalid { path: PathBuf, reason: String },
+    /// The system file is there, and so is `other`, the file the operator
+    /// names. Only the system file would rule, so the rules of `other`
+    /// would not apply.
+    #[error(
+        "two tool policy files are there: {} and {}. Only {} rules, so the rules of {} would not \
+         apply. Move the entries you need into {} and stop naming {}",
+        .system.display(), .other.display(), .system.display(), .other.display(),
+        .system.display(), .other.display()
+    )]
+    Shadowed { system: PathBuf, other: PathBuf },
+    /// The system file is there, and so is `other`, the file in the home
+    /// folder of the CLI. Only the system file would rule.
+    #[error(
+        "two tool policy files are there: {} and {}. Only {} rules, so the rules of {} would not \
+         apply. Ask the admin to move the entries you need into {}, then remove {} or move it \
+         away",
+        .system.display(), .other.display(), .system.display(), .other.display(),
+        .system.display(), .other.display()
+    )]
+    ShadowedHome { system: PathBuf, other: PathBuf },
+}
+
+impl PolicyError {
+    /// The file the error is about: the one that was not taken, or for
+    /// [`PolicyError::Shadowed`] the one that would not rule.
+    #[must_use]
+    pub fn path(&self) -> &Path {
+        match self {
+            Self::Missing(path)
+            | Self::Unreadable { path, .. }
+            | Self::WritableByOthers { path }
+            | Self::NotOwned { path }
+            | Self::FolderWritableByOthers { path }
+            | Self::FolderNotOwned { path }
+            | Self::NotAFile { path }
+            | Self::Invalid { path, .. } => path,
+            Self::Shadowed { other, .. } | Self::ShadowedHome { other, .. } => other,
+        }
+    }
+
+    /// The cause, for a caller of a service: which file, the rule it
+    /// breaks and, for a file that is not valid, its line. Never its path
+    /// nor a word of its text: the log of the service has those.
+    #[must_use]
+    pub fn for_a_caller(&self) -> String {
+        let file = if system_policy().is_some_and(|system| system == self.path()) {
+            "the system tool policy file"
+        } else {
+            "the tool policy file the operator names"
+        };
+        let owner = "another user than root or the user of the server";
+        match self {
+            Self::Missing(_) => format!("{file} is not there"),
+            Self::Unreadable { .. } => format!("{file} can not be read"),
+            Self::WritableByOthers { .. } => format!("others than its owner may write {file}"),
+            Self::NotOwned { .. } => format!("{file} is owned by {owner}"),
+            Self::FolderWritableByOthers { .. } => {
+                format!("others than its owner may write a folder on the way to {file}")
+            }
+            Self::FolderNotOwned { .. } => {
+                format!("a folder on the way to {file} is owned by {owner}")
+            }
+            Self::NotAFile { .. } => format!("{file} is not a regular file"),
+            Self::Invalid { reason, .. } => match line_of(reason) {
+                Some(line) => format!("{file} is not valid at line {line}"),
+                None => format!("{file} is not valid"),
+            },
+            Self::Shadowed { .. } | Self::ShadowedHome { .. } => {
+                "two tool policy files are there, and only the system file rules".to_string()
+            }
+        }
+    }
+
+    /// The cause, for the log of a service: [`Self::for_a_caller`], and why
+    /// a file can not be read. The log names the file in a field of its
+    /// own; never a word of its text: the operator opens the file.
+    #[must_use]
+    pub fn for_the_log(&self) -> String {
+        match self {
+            Self::Unreadable { reason, .. } => format!("{}: {reason}", self.for_a_caller()),
+            _ => self.for_a_caller(),
+        }
+    }
+}
+
+/// The line a reason of an invalid file starts with: `line N:` of the
+/// checks of the reader, or `Parse error at line N,` of the TOON decoder.
+fn line_of(reason: &str) -> Option<usize> {
+    let rest = reason
+        .strip_prefix("line ")
+        .or_else(|| reason.strip_prefix("Parse error at line "))?;
+    let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
+    digits.parse().ok()
 }
 
 /// What the admin allows, as the policy file holds it. A field it does not
@@ -351,7 +491,7 @@ fn list_header<'a>(line: &'a str, list: &str) -> Option<(char, bool, &'a str)> {
 /// of each row of a table, and the line of each `-` of a list of its own
 /// lines. Read by position, so an item whose text is also in another line
 /// is still at its own line.
-fn item_lines(text: &str, list: &str) -> Vec<usize> {
+pub(super) fn item_lines(text: &str, list: &str) -> Vec<usize> {
     let lines: Vec<&str> = text.lines().collect();
     let Some((at, (delimiter, table, value))) = lines
         .iter()

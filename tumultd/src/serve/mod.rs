@@ -299,15 +299,16 @@ struct Bound {
     http: Option<tokio::net::TcpListener>,
 }
 
-/// Serve, under the tool policy file of the operator `tool_policy`, else
-/// the one `TUMULT_TOOL_POLICY` names. `/etc/tumult/tools.toon` comes first.
+/// Serve under the tool policy: `/etc/tumult/tools.toon` when it is there,
+/// else the file of the operator, `tool_policy` or the one
+/// `TUMULT_TOOL_POLICY` names. Both there stops the start.
 pub(crate) async fn serve(tool_policy: Option<std::path::PathBuf>) -> Result<()> {
     serve_with(Bound::default(), tool_policy_reader(tool_policy)).await
 }
 
-/// Who reads the tool policy of the daemon: the system file, then the file
-/// of the operator, given as `flag` or in `TUMULT_TOOL_POLICY`. Nothing a
-/// run sends names the file.
+/// Who reads the tool policy of the daemon: the system file when it is
+/// there, else the file of the operator, given as `flag` or in
+/// `TUMULT_TOOL_POLICY`. Nothing a run sends names the file.
 fn tool_policy_reader(flag: Option<std::path::PathBuf>) -> tumult_core::tool_policy::Reader {
     let operator = flag.or_else(|| {
         std::env::var_os(tumult_core::tool_policy::POLICY_VARIABLE)
@@ -324,17 +325,18 @@ fn announce_tool_policy(reader: &tumult_core::tool_policy::Reader) {
         tracing::warn!(name: "tool_policy.plugin_path", { warning = %warning }, "a variable is no longer read");
     }
     tumult_exec::list_plugins_under(reader.clone());
-    let policy = match tumult_core::tool_policy::ToolPolicy::load(reader) {
+    let policy = match tumult_exec::load_policy(reader) {
         Ok(policy) => policy,
         Err(error) => {
             tracing::error!(
                 name: "tool_policy.not_taken",
-                { error.message = %error },
+                { error.message = %error.for_the_log(), file.path = %error.path().display() },
                 "the tool policy file was not taken; every run is refused until it is fixed"
             );
             return;
         }
     };
+    tumult_exec::warn_of_unknown_functions(&policy);
     match (policy.path(), policy.digest()) {
         (Some(path), Some(digest)) => tracing::info!(
             name: "tool_policy.loaded",
@@ -776,8 +778,8 @@ fn entity_events(config: &Config) -> Option<tumult_ingest::EntityEvents> {
 /// fire.
 fn run_check(reader: tumult_core::tool_policy::Reader) -> tumult_ingest::runs::RunCheck {
     std::sync::Arc::new(move |experiment, vars| {
-        // The log says which file and why; the caller learns only that the
-        // policy was not taken.
+        // The log names the file; the caller learns the rule and the line,
+        // and no path.
         let policy = tumult_exec::take_policy(&reader)?;
         let discovery = tumult_exec::policy::plugins_of(&policy);
         for warning in &discovery.warnings {

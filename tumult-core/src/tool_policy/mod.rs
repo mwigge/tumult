@@ -34,9 +34,9 @@ pub use cloud::{CloudEntry, CLOUD_DESTROYS, CLOUD_FUNCTIONS, CLOUD_PLUGIN, CLOUD
 #[cfg(any(test, all(feature = "test-system-policy", debug_assertions)))]
 pub use file::TEST_SYSTEM_POLICY_VARIABLE;
 pub use file::{
-    guard_place, is_a_function_name, is_a_variable_name, read_policy_bytes, system_policy,
-    AllowedPlugin, AllowedRemote, AllowedStep, PolicyError, PolicyFile, Reader, POLICY_FILE_NAME,
-    POLICY_VARIABLE, SYSTEM_POLICY,
+    guard_place, is_a_function_name, is_a_variable_name, is_the_system_file, read_policy_bytes,
+    system_policy, AllowedPlugin, AllowedRemote, AllowedStep, PolicyError, PolicyFile, Reader,
+    POLICY_FILE_NAME, POLICY_VARIABLE, SYSTEM_POLICY,
 };
 pub use folder::{load_folder_refusal, refuse_system_folder, SYSTEM_FOLDERS};
 pub use http::{
@@ -151,6 +151,8 @@ pub struct ToolPolicy {
     /// More folders of Tumult itself, which the server that reads this
     /// policy knows: no secret folder holds, lies above or lies in one.
     own: Vec<PathBuf>,
+    /// The line of each entry of `service_functions` in the file.
+    function_lines: Vec<usize>,
 }
 
 impl ToolPolicy {
@@ -163,6 +165,7 @@ impl ToolPolicy {
             source: None,
             seat: Seat::Service,
             own: Vec::new(),
+            function_lines: Vec::new(),
         }
     }
 
@@ -233,12 +236,56 @@ impl ToolPolicy {
                 reason,
             });
         }
+        let function_lines =
+            file::item_lines(&String::from_utf8_lossy(&bytes), "service_functions");
         Ok(Some(Self {
             file,
             source: Some((path.to_path_buf(), file::sha256_hex(&bytes))),
             seat: Seat::Service,
             own: Vec::new(),
+            function_lines,
         }))
+    }
+
+    /// This policy, unless an entry of `service_functions` names a plugin
+    /// that `functions` knows and a function it does not have: `functions`
+    /// gives the functions of a plugin, or `None` for a plugin it does not
+    /// know, such as one of an admin folder.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`PolicyError::Invalid`], with the line of the entry.
+    pub fn refuse_unknown_functions(
+        self,
+        functions: impl Fn(&str) -> Option<Vec<String>>,
+    ) -> Result<Self, PolicyError> {
+        for (index, entry) in self.file.service_functions.iter().enumerate() {
+            let named = entry
+                .split_once(':')
+                .map_or(entry.as_str(), |(named, _)| named);
+            let Some((plugin, function)) = named.split_once('/') else {
+                continue;
+            };
+            let Some(known) = functions(plugin) else {
+                continue;
+            };
+            if known.iter().any(|name| name == function) {
+                continue;
+            }
+            let reason = format!(
+                "the service_functions entry {entry:?} names no function of the bundled plugin \
+                 {plugin}. `tumult discover` lists its functions"
+            );
+            let reason = match self.function_lines.get(index) {
+                Some(line) => format!("line {line}: {reason}"),
+                None => reason,
+            };
+            return Err(PolicyError::Invalid {
+                path: self.path().map(Path::to_path_buf).unwrap_or_default(),
+                reason,
+            });
+        }
+        Ok(self)
     }
 
     /// The same policy, for the steps that `seat` runs.

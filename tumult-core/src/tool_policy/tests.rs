@@ -65,6 +65,7 @@ fn policy(text: &str) -> ToolPolicy {
         source: None,
         seat: Seat::Service,
         own: Vec::new(),
+        function_lines: Vec::new(),
     }
 }
 
@@ -175,6 +176,7 @@ fn a_step_that_sets_a_control_variable_is_refused_also_with_its_entry() {
             source: None,
             seat: Seat::Service,
             own: Vec::new(),
+            function_lines: Vec::new(),
         };
 
         assert_eq!(
@@ -230,6 +232,7 @@ fn the_exact_remote_entry_of_an_ssh_step_clears_it() {
         source: None,
         seat: Seat::Service,
         own: Vec::new(),
+        function_lines: Vec::new(),
     };
 
     assert_eq!(judge(&policy, &step), by_admin("allow_remote", None));
@@ -485,6 +488,7 @@ fn an_ssh_entry_holds_the_user_and_the_port_and_a_step_must_match_both() {
         source: None,
         seat: Seat::Service,
         own: Vec::new(),
+        function_lines: Vec::new(),
     };
     let cases = [
         (
@@ -1057,8 +1061,178 @@ fn a_policy_file_the_operator_names_must_exist_also_beside_a_system_file() {
 
     assert!(matches!(error, PolicyError::Missing(_)), "{error}");
     assert!(matches!(load, PolicyError::Missing(_)), "{load}");
-    write_policy(&named, "", 0o600);
-    assert_eq!(reader.candidates().unwrap(), [system, named]);
+}
+
+#[test]
+fn a_named_policy_file_beside_the_system_file_refuses_the_start_and_names_both() {
+    let dir = tempfile::tempdir().unwrap();
+    let system = dir.path().join("etc/tools.toon");
+    write_policy(&system, "", 0o600);
+    let named = dir.path().join("srv/tools.toon");
+    write_policy(&named, TOUCH, 0o600);
+    let mut env = tumult_test_utils::EnvGuard::lock();
+    env.set(TEST_SYSTEM_POLICY_VARIABLE, &system);
+    let reader = Reader::Service {
+        operator: Some(named.clone()),
+    };
+
+    let error = reader.candidates().unwrap_err();
+    let load = ToolPolicy::load(&reader).unwrap_err();
+
+    let both = PolicyError::Shadowed {
+        system: system.clone(),
+        other: named.clone(),
+    };
+    assert_eq!(error, both);
+    assert_eq!(load, both);
+    let said = error.to_string();
+    assert!(said.contains(&system.display().to_string()), "{said}");
+    assert!(said.contains(&named.display().to_string()), "{said}");
+    assert!(
+        said.contains(&format!("Only {} rules", system.display())),
+        "{said}"
+    );
+    assert!(
+        said.contains(&format!("and stop naming {}", named.display())),
+        "{said}"
+    );
+}
+
+#[test]
+fn naming_the_system_file_itself_is_the_system_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let system = dir.path().join("etc/tools.toon");
+    write_policy(&system, TOUCH, 0o600);
+    let mut env = tumult_test_utils::EnvGuard::lock();
+    env.set(TEST_SYSTEM_POLICY_VARIABLE, &system);
+    let through = dir.path().join("etc/../etc/tools.toon");
+
+    for operator in [system.clone(), through] {
+        let reader = Reader::Service {
+            operator: Some(operator),
+        };
+        let policy = ToolPolicy::load(&reader).unwrap();
+        assert_eq!(policy.path(), Some(system.as_path()));
+        assert_eq!(reader.candidates().unwrap(), std::slice::from_ref(&system));
+    }
+}
+
+#[test]
+fn a_path_is_the_system_file_only_when_it_leads_to_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let system = dir.path().join("etc/tools.toon");
+    write_policy(&system, TOUCH, 0o600);
+    let through = dir.path().join("etc/../etc/tools.toon");
+    let other = dir.path().join("srv/tools.toon");
+    write_policy(&other, TOUCH, 0o600);
+    let mut env = tumult_test_utils::EnvGuard::lock();
+    env.remove(TEST_SYSTEM_POLICY_VARIABLE);
+    assert!(!is_the_system_file(&system), "no system file");
+
+    env.set(TEST_SYSTEM_POLICY_VARIABLE, &system);
+
+    assert!(is_the_system_file(&system));
+    assert!(is_the_system_file(&through));
+    assert!(!is_the_system_file(&other));
+}
+
+#[test]
+fn the_cli_refuses_a_policy_file_in_its_home_beside_the_system_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut env = tumult_test_utils::EnvGuard::lock();
+    env.set("HOME", dir.path());
+    let system = dir.path().join("etc/tools.toon");
+    env.set(TEST_SYSTEM_POLICY_VARIABLE, &system);
+    let own = dir.path().join(".tumult").join(POLICY_FILE_NAME);
+    write_policy(&own, TOUCH, 0o600);
+    assert_eq!(
+        ToolPolicy::load(&Reader::Cli).unwrap().path(),
+        Some(own.as_path())
+    );
+
+    write_policy(&system, "", 0o600);
+    let error = ToolPolicy::load(&Reader::Cli).unwrap_err();
+
+    assert_eq!(
+        error,
+        PolicyError::ShadowedHome {
+            system: system.clone(),
+            other: own.clone()
+        }
+    );
+    let said = error.to_string();
+    assert!(
+        said.contains(&format!("Only {} rules", system.display())),
+        "{said}"
+    );
+    assert!(
+        said.contains(&format!("then remove {} or move it away", own.display())),
+        "{said}"
+    );
+    assert!(!said.contains("stop naming"), "{said}");
+}
+
+#[test]
+fn a_system_path_that_is_a_folder_is_an_error_of_its_own() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut env = tumult_test_utils::EnvGuard::lock();
+    env.set("HOME", dir.path());
+    let system = dir.path().join("etc/tools.toon");
+    std::fs::create_dir_all(&system).unwrap();
+    env.set(TEST_SYSTEM_POLICY_VARIABLE, &system);
+    let own = dir.path().join(".tumult").join(POLICY_FILE_NAME);
+    write_policy(&own, TOUCH, 0o600);
+    let named = dir.path().join("srv/tools.toon");
+    write_policy(&named, TOUCH, 0o600);
+    let not_a_file = PolicyError::NotAFile {
+        path: system.clone(),
+    };
+
+    for reader in [
+        Reader::Cli,
+        Reader::Service {
+            operator: Some(named.clone()),
+        },
+        Reader::Service { operator: None },
+    ] {
+        assert_eq!(reader.candidates(), Err(not_a_file.clone()), "{reader:?}");
+        assert_eq!(ToolPolicy::load(&reader).unwrap_err(), not_a_file);
+    }
+    assert_eq!(
+        not_a_file.for_a_caller(),
+        "the system tool policy file is not a regular file"
+    );
+}
+
+#[test]
+fn the_log_learns_the_rule_and_the_line_and_no_word_of_the_file() {
+    let path = PathBuf::from("/srv/place/tools.toon");
+    let invalid = PolicyError::Invalid {
+        path: path.clone(),
+        reason: "line 7: the service_functions entry \"secret-value/x\" names no function".into(),
+    };
+    let field = PolicyError::Invalid {
+        path: path.clone(),
+        reason: "unknown field `secret-value`".into(),
+    };
+    let unreadable = PolicyError::Unreadable {
+        path,
+        reason: "Permission denied (os error 13)".into(),
+    };
+
+    assert_eq!(
+        invalid.for_the_log(),
+        "the tool policy file the operator names is not valid at line 7"
+    );
+    assert_eq!(
+        field.for_the_log(),
+        "the tool policy file the operator names is not valid"
+    );
+    assert_eq!(
+        unreadable.for_the_log(),
+        "the tool policy file the operator names can not be read: Permission denied (os error \
+         13)"
+    );
 }
 
 #[test]
@@ -1180,6 +1354,7 @@ fn a_step_that_passes_the_arguments_of_a_control_is_refused() {
         source: None,
         seat: Seat::Service,
         own: Vec::new(),
+        function_lines: Vec::new(),
     };
     // A script gets each argument in upper case: any case is the name.
     for name in [
@@ -1594,6 +1769,7 @@ fn on_a_service_each_ssh_step_needs_an_entry_for_its_host_user_and_port() {
         source: None,
         seat: Seat::Service,
         own: Vec::new(),
+        function_lines: Vec::new(),
     };
     assert_eq!(
         judge_bundled(&from_the_cli, &step),
@@ -1654,6 +1830,7 @@ fn listing_load_folders(seat: Seat, folders: &[&Path]) -> ToolPolicy {
         source: None,
         seat,
         own: Vec::new(),
+        function_lines: Vec::new(),
     }
 }
 
@@ -2107,6 +2284,7 @@ fn listing_in_the_workspace(root: &Path) -> Listing {
         source: Some((root.join("policy/tools.toon"), "0".repeat(64))),
         seat: Seat::Service,
         own: Vec::new(),
+        function_lines: Vec::new(),
     };
     Listing {
         policy,
@@ -2421,4 +2599,145 @@ fn on_a_service_a_load_refusal_names_no_folder_of_the_host() {
         );
         assert!(reason.contains("the load script load.js"), "{reason}");
     }
+}
+
+#[test]
+fn a_caller_learns_the_rule_a_policy_file_breaks_and_its_line_but_no_path() {
+    let mut env = tumult_test_utils::EnvGuard::lock();
+    env.set(TEST_SYSTEM_POLICY_VARIABLE, "/etc/tumult/tools.toon");
+    let path = PathBuf::from("/srv/secret-place/tools.toon");
+    let system = PathBuf::from("/etc/tumult/tools.toon");
+    let named = "the tool policy file the operator names";
+    let cases = [
+        (
+            PolicyError::Missing(path.clone()),
+            format!("{named} is not there"),
+        ),
+        (
+            PolicyError::Unreadable {
+                path: path.clone(),
+                reason: "denied".into(),
+            },
+            format!("{named} can not be read"),
+        ),
+        (
+            PolicyError::WritableByOthers { path: path.clone() },
+            format!("others than its owner may write {named}"),
+        ),
+        (
+            PolicyError::NotOwned { path: path.clone() },
+            format!("{named} is owned by another user than root or the user of the server"),
+        ),
+        (
+            PolicyError::FolderWritableByOthers { path: path.clone() },
+            format!("others than its owner may write a folder on the way to {named}"),
+        ),
+        (
+            PolicyError::FolderNotOwned { path: path.clone() },
+            format!(
+                "a folder on the way to {named} is owned by another user than root or the user \
+                 of the server"
+            ),
+        ),
+        (
+            PolicyError::NotAFile { path: path.clone() },
+            format!("{named} is not a regular file"),
+        ),
+        (
+            PolicyError::Invalid {
+                path: path.clone(),
+                reason: "line 7: the folder secret-value of step_path is not absolute".into(),
+            },
+            format!("{named} is not valid at line 7"),
+        ),
+        (
+            PolicyError::Invalid {
+                path: path.clone(),
+                reason: "Parse error at line 12, column 3: secret-value".into(),
+            },
+            format!("{named} is not valid at line 12"),
+        ),
+        (
+            PolicyError::Invalid {
+                path: path.clone(),
+                reason: "unknown field `secret-value`".into(),
+            },
+            format!("{named} is not valid"),
+        ),
+        (
+            PolicyError::Invalid {
+                path: system.clone(),
+                reason: "line x: secret-value".into(),
+            },
+            "the system tool policy file is not valid".to_string(),
+        ),
+        (
+            PolicyError::Shadowed {
+                system: system.clone(),
+                other: path.clone(),
+            },
+            "two tool policy files are there, and only the system file rules".to_string(),
+        ),
+        (
+            PolicyError::ShadowedHome {
+                system: system.clone(),
+                other: path.clone(),
+            },
+            "two tool policy files are there, and only the system file rules".to_string(),
+        ),
+    ];
+
+    for (error, said) in cases {
+        assert_eq!(error.for_a_caller(), said, "{error:?}");
+        assert!(!error.for_a_caller().contains("secret"), "{error:?}");
+    }
+    assert_eq!(
+        PolicyError::NotAFile { path: path.clone() }.path(),
+        path.as_path()
+    );
+    assert_eq!(
+        PolicyError::Shadowed {
+            system,
+            other: path.clone()
+        }
+        .path(),
+        path.as_path()
+    );
+}
+
+#[test]
+fn an_entry_that_names_a_known_plugin_and_no_function_of_it_is_refused_with_its_line() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("tools.toon");
+    let known = |plugin: &str| (plugin == "tumult-network").then(|| vec!["drop".to_string()]);
+    write_policy(
+        &path,
+        "images[1]: x\nservice_functions[3]:\n  - tumult-network/drop\n  - other/any\n  - \"tumult-network/add-latency:every-address\"\n",
+        0o600,
+    );
+
+    let error = ToolPolicy::load_first(std::slice::from_ref(&path))
+        .unwrap()
+        .refuse_unknown_functions(known)
+        .unwrap_err();
+
+    assert_eq!(
+        error,
+        PolicyError::Invalid {
+            path: path.clone(),
+            reason: "line 5: the service_functions entry \
+                     \"tumult-network/add-latency:every-address\" names no function of the \
+                     bundled plugin tumult-network. `tumult discover` lists its functions"
+                .into(),
+        }
+    );
+    write_policy(
+        &path,
+        "service_functions[2]: tumult-network/drop,other/any\n",
+        0o600,
+    );
+    let taken = ToolPolicy::load_first(std::slice::from_ref(&path))
+        .unwrap()
+        .refuse_unknown_functions(known);
+    assert!(taken.is_ok(), "{taken:?}");
 }

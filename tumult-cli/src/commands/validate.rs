@@ -223,7 +223,7 @@ pub fn list_the_plugins_a_run_may_use(host_paths: bool) {
 /// Returns an error when a policy file exists but can not be read, others
 /// may write it, or it does not parse: no run starts then.
 pub(crate) fn tool_policy() -> Result<Arc<ToolPolicy>> {
-    Ok(Arc::new(ToolPolicy::load(&Reader::Cli)?))
+    Ok(Arc::new(tumult_exec::load_policy(&Reader::Cli)?))
 }
 
 /// The verdict of `policy` on `experiment`, its values filled in, before
