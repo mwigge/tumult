@@ -21,6 +21,7 @@ if [ -f "${PIDFILE}" ]; then
         [ -n "${pgid}" ] || continue
         case "${pgid}" in *[!0-9]*) continue ;; esac
         # Negative PID targets the whole process group (leader + children).
+        rm -f "${TUMULT_RUN_DIR:?}/sessions/${pgid}"
         if kill -TERM "-${pgid}" 2>/dev/null; then
             killed=$(( killed + 1 ))
         else

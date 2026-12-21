@@ -164,17 +164,18 @@ impl Bench {
     }
 }
 
-/// An executor with no policy file, so the tools Tumult provides only:
-/// the native actions and the plugins bundled in the binary. It injects
-/// `injected_env`.
+/// An executor on a service with the tools Tumult provides only: the
+/// native actions and the plugins bundled in the binary, with every marked
+/// function listed, so a step meets the rules of its files and arguments.
+/// It injects `injected_env`.
 pub fn provided_only(injected_env: HashMap<String, String>) -> ProviderExecutor {
     let calls = PathBuf::from(std::env::var_os("CALLS").expect("a bench"));
     let path = calls.with_file_name("provided.toon");
-    std::fs::write(
-        &path,
-        with_calls(tumult_core::tool_policy::PolicyFile::default()),
-    )
-    .expect("write the policy");
+    let file = tumult_core::tool_policy::PolicyFile {
+        service_functions: marked_functions(),
+        ..tumult_core::tool_policy::PolicyFile::default()
+    };
+    std::fs::write(&path, with_calls(file)).expect("write the policy");
     let reader = tumult_core::tool_policy::Reader::Service {
         operator: Some(path),
     };
@@ -296,4 +297,39 @@ fn on_the_machine(tool: &str) -> PathBuf {
         .map(|folder| Path::new(folder).join(tool))
         .find(|path| path.is_file())
         .unwrap_or_else(|| panic!("{tool} is not on this machine"))
+}
+
+/// Every bundled function a manifest or a native plugin marks, as
+/// `plugin/function`.
+pub fn marked_functions() -> Vec<String> {
+    let plugins =
+        tumult_exec::policy::plugins_of(&tumult_core::tool_policy::ToolPolicy::without_file());
+    let mut functions: Vec<(String, String)> = Vec::new();
+    for found in &plugins.plugins {
+        let manifest = &found.manifest;
+        let actions = manifest.actions.iter().map(|action| action.name.clone());
+        let probes = manifest.probes.iter().map(|probe| probe.name.clone());
+        functions.extend(
+            actions
+                .chain(probes)
+                .map(|name| (manifest.name.clone(), name)),
+        );
+    }
+    let registry = tumult_exec::native_registry();
+    for plugin in registry.plugin_names() {
+        let native = registry.get(plugin).expect("registered");
+        functions.extend(
+            native
+                .functions()
+                .iter()
+                .map(|function| (plugin.to_string(), (*function).to_string())),
+        );
+    }
+    functions
+        .into_iter()
+        .filter(|(plugin, function)| {
+            tumult_exec::policy::listed_on_a_service(&plugins, plugin, function)
+        })
+        .map(|(plugin, function)| format!("{plugin}/{function}"))
+        .collect()
 }

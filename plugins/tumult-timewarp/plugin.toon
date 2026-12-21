@@ -64,7 +64,7 @@ actions[7]:
     script: actions/entropy-drain.sh
     description: Apply /dev/random read pressure with background reader workers (records a pidfile for rollback)
     on_a_service: listed
-    programs[8]: cat,dd,dirname,mkdir,setsid,sh,timeout,touch
+    programs[11]: cat,date,dd,dirname,mkdir,"openssl?",rm,setsid,sh,sleep,touch
     arguments[2]:
       - name: drain_duration
         type: integer
@@ -82,7 +82,7 @@ actions[7]:
     script: actions/rng-pressure.sh
     description: Sustain crypto/RNG load (random-byte generation loop) to stress the CRNG path (records a pidfile)
     on_a_service: listed
-    programs[8]: dd,dirname,mkdir,"openssl?",setsid,sh,timeout,touch
+    programs[10]: date,dd,dirname,mkdir,"openssl?",rm,setsid,sh,sleep,touch
     arguments[2]:
       - name: rng_duration
         type: integer

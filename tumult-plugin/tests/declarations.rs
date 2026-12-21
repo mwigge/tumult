@@ -69,10 +69,17 @@ fn script_with_its_files(folder: &str, script: &str) -> String {
     let text = std::fs::read_to_string(&path).expect("a script");
     let mut whole = String::new();
     for line in text.lines() {
-        let loaded = [". \"$(dirname \"$0\")/", ". \"${SCRIPT_DIR}/"]
+        let sourced = [". \"$(dirname \"$0\")/", ". \"${SCRIPT_DIR}/"]
             .iter()
             .find_map(|start| line.strip_prefix(start))
             .and_then(|rest| rest.strip_suffix('"'));
+        // A script of the plugin that this one starts in a session of its
+        // own, a worker that outlives the step: its programs count too.
+        let started = line
+            .split_once("setsid sh \"$(dirname \"$0\")/")
+            .and_then(|(_, rest)| rest.split_once('"'))
+            .map(|(file, _)| file);
+        let loaded = sourced.or(started);
         if let Some(loaded) = loaded {
             let file = path.parent().unwrap().join(loaded);
             whole.push_str(&std::fs::read_to_string(file).expect("a loaded file"));
