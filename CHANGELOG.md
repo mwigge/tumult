@@ -243,6 +243,15 @@ A file with `cloud: true`, a range shorter than /8 (/32 for IPv6), a host in a n
 - The step program of the resilience lab is gone, and the chaos helper only measures.
 - `entry_names` and a target with `absent: all` are for bundled functions only. The loader refuses a plugin of an admin folder that uses one, and `scripts/check-plugin-scripts.py --operator <plugin folder>` reports it, also when the value is quoted. Mark the function `on_a_service: listed` and take the value as a checked argument.
 - The live tests of Krönika and the forecast proof stop at once, in one line, on a machine with a system tool policy file.
+- The `tumult` image runs on `debian:bookworm-slim` in place of the full Rust image, with no compiler and no package lists. It holds a Debian package for each program the bundled tools start: `docker/image-programs.toml` names the package of each, and says why a program is not there (k6, oha, Pumba and the Kafka tools are not in Debian). The plugins page shows the table. The image now also has `dig`, `host`, `mysql`, `ip`, `tc`, `iptables`, `ping`, `openssl`, `redis-cli` and `stress-ng`.
+- The `tumult` and `tumult-mcp` images run as the user `tumult` (10001), not root. `tumultd` stays the user `kronika` (10001). In the compose files `tumult-mcp` and `tumultd` have a read-only root and write only their volumes and `/tmp`. The lake of `tumult-mcp` is in `/home/tumult/.tumult`: `docker/docker-compose.tumult.yml` mounts the volume `tumult-store` there, in place of `/root/.tumult`.
+- `tumult-mcp` joins the group of the Docker socket (`DOCKER_SOCKET_GID`, which `make demo` sets in `.env`). A one-shot job, `tumult-mcp-volumes`, gives the volumes of `tumult-mcp` to its user at each start, so the volumes of an older stack, which root wrote, keep working.
+- The policy files in the `tumult-mcp`, `tumultd` and labs images are owned by root with mode 0644, whatever the umask of the checkout.
+- `docker/image-programs.toml` also says which plugins the stack of each image runs: every plugin in `tumult` and `tumult-mcp`, `tumult-rehearsal` in `tumultd` (Krönika), `tumult-db-postgres` in the labs image. A test checks that each image holds the programs of those plugins, or says why not, and that the experiments of each stack name only those plugins. The plugins page shows it.
+- The test targets of `make up-targets` are the compose project `tumult-targets`, not `docker`, the name of the folder. Each container keeps its name, such as `docker-postgres-1`. `make up` and `make up-targets` stop the targets of the old project first, and keep their data volumes.
+- The proofs, `demo/proof/validate.py` and `make dashboards` follow the port settings of `.env`, read by one helper, `scripts/proof/ports.py`.
+- The image proof takes the newest release of `CHANGELOG.md` as its default `PROOF_TAG`.
+- CONTRIBUTING.md has the release order: `install.sh`, the image scans and the scan of the whole history run before the tag.
 
 ### Removed
 
@@ -297,6 +306,10 @@ A file with `cloud: true`, a range shorter than /8 (/32 for IPv6), a host in a n
 - `tumult tools allow-function` refused a marked function of a plugin in an `allow_plugins` folder ("is no bundled function"), though a refusal told the operator to run it. It now takes it.
 - A `service_functions` entry that names a bundled plugin and a function it does not have, such as `tumult-db-redis/flush`, is refused with its line. For a plugin of an admin folder, the daemon and the MCP server log `tool_policy.function_unknown` at start when no plugin of the policy holds the function.
 - A plugin of an admin folder with the name of a plugin of Tumult, native or bundled, is refused by the loader and by `allow-plugin`, so `allow-function` can no longer write an entry that the reader then refuses.
+- On a new SigNoz, which has no account, the import of the dashboards stopped with 22 errors. It now stops at the first refusal and says in one line what to do. `make demo` reads `SIGNOZ_EMAIL` and `SIGNOZ_PASSWORD` from `.env`, so once they are set each start imports the dashboards. The password is never printed.
+- k6 sent no metrics over OTLP: Tumult set `K6_OTEL_EXPORTER_OTLP_ENDPOINT`, which k6 does not read, and the load of an experiment gave k6 no output. Now the load of an experiment and the `k6-start` step give k6 the output `opentelemetry`, `K6_OTEL_EXPORTER_PROTOCOL=grpc` and the host and port of the endpoint in `K6_OTEL_GRPC_EXPORTER_ENDPOINT`, with no TLS for an `http` URL. The load of an experiment sends to `OTEL_EXPORTER_OTLP_ENDPOINT`, `k6-start` to its `otel_endpoint`. k6 gets no header and no path.
+- demo-app ignored SIGTERM, so `docker stop` and a shutdown of the host killed it after the grace period. It now stops at once with success.
+- The demo SSH key goes to the user of `tumult-mcp`, which reads it.
 
 ### Security
 
