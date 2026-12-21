@@ -169,6 +169,13 @@ Three functions have such a target: `add-latency` and `block-dns` of
 for the wider one; see
 [Production deployment](../guides/production-deployment.md).
 
+`absent: all` and `entry_names` are for the bundled functions only. The
+loader refuses a plugin of an admin folder that uses one, and so does
+`python3 scripts/check-plugin-scripts.py --operator`. In your own plugin,
+mark the function `on_a_service: listed` and take the value as a checked
+argument. `tumult tools allow-function <plugin>/<function>` then writes
+its plain entry, for a plugin in an `allow_plugins` folder of the file too.
+
 ### Names of arguments
 
 The names of the arguments of a step are exact, on every seat. A step
