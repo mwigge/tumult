@@ -15,6 +15,8 @@ use crate::ApiState;
 use super::middleware::{bad_request, exec_auth_write, unauthorized};
 use super::users::user_or_404;
 use super::Principal;
+use crate::error::forbidden;
+use tumult_auth::Role;
 
 /// `GET /api/tokens` — every token (newest first, including revoked) with
 /// the owner's username; never the token hash. Admin-only via the route
@@ -68,10 +70,20 @@ fn token_kind(asked: Option<&str>) -> Result<&'static str, ApiError> {
     }
 }
 
+/// The longest life of a token for MCP, in days.
+const MCP_TOKEN_MAX_DAYS: i64 = 90;
+
+/// The life of a token for MCP when the request gives no expiry, in days.
+const MCP_TOKEN_DEFAULT_DAYS: i64 = 30;
+
+const DAY_NS: i64 = 86_400 * 1_000_000_000;
+
 /// `POST /api/tokens {name, user_id?, expires_at_ns?, kind?}`: mint a
-/// `kro_` token (default owner: the caller, default expiry: never, default
-/// kind: `api`). The plaintext token appears only in this response; the
-/// store keeps its sha256.
+/// `kro_` token (default owner: the caller, default kind: `api`). An admin
+/// makes any token for any user. Any other user makes only a token for MCP
+/// of their own. A token for the API expires never unless asked; a token
+/// for MCP expires in 30 days, or at most 90 days ahead. The plaintext
+/// token appears only in this response; the store keeps its sha256.
 pub async fn create_token(
     State(state): State<ApiState>,
     Extension(principal): Extension<Principal>,
@@ -90,6 +102,19 @@ pub async fn create_token(
         .user_id
         .clone()
         .unwrap_or_else(|| principal.user_id.clone());
+    let for_mcp = kind == tumult_lake::TOKEN_FOR_MCP;
+    let is_admin = principal.role >= Role::Admin && principal.env_scopes.is_empty();
+    if !is_admin && (!for_mcp || user_id != principal.user_id || principal.synthetic) {
+        return Err(forbidden(
+            "only an admin makes a token for the API or for another user; \
+             make a token for MCP of your own with kind mcp",
+        ));
+    }
+    let expires_at_ns = if for_mcp {
+        Some(mcp_expiry(req.expires_at_ns, now)?)
+    } else {
+        req.expires_at_ns
+    };
     user_or_404(&state, &user_id).await?;
     let token = tumult_auth::new_token();
     let row = TokenRow {
@@ -100,7 +125,7 @@ pub async fn create_token(
         created_at_ns: now,
         last_used_at_ns: None,
         revoked: false,
-        expires_at_ns: req.expires_at_ns,
+        expires_at_ns,
         kind: kind.to_string(),
     };
     let id = row.id.clone();
@@ -113,6 +138,19 @@ pub async fn create_token(
         StatusCode::CREATED,
         Json(json!({"id": id, "token": token, "expires_at_ns": expires_at_ns, "kind": kind})),
     ))
+}
+
+/// The expiry of a token for MCP: `asked`, when it is at most 90 days
+/// ahead of `now`, else 30 days ahead when none is asked.
+fn mcp_expiry(asked: Option<i64>, now: i64) -> Result<i64, ApiError> {
+    let latest = now.saturating_add(MCP_TOKEN_MAX_DAYS * DAY_NS);
+    match asked {
+        None => Ok(now.saturating_add(MCP_TOKEN_DEFAULT_DAYS * DAY_NS)),
+        Some(at) if at <= latest => Ok(at),
+        Some(_) => Err(bad_request(format!(
+            "a token for MCP expires at most {MCP_TOKEN_MAX_DAYS} days ahead"
+        ))),
+    }
 }
 
 /// `GET /api/mcp/principal`: who the token for MCP of the request names:

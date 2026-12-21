@@ -193,7 +193,9 @@ pub const ROUTE_TABLE: &[(&str, &str, Role)] = &[
     ("POST", "/api/users/{id}/disable", Role::Admin),
     ("POST", "/api/users/{id}/scopes", Role::Admin),
     ("GET", "/api/tokens", Role::Admin),
-    ("POST", "/api/tokens", Role::Admin),
+    // Any signed-in user makes a token for MCP of their own; the handler
+    // keeps every other token to an admin.
+    ("POST", "/api/tokens", Role::Viewer),
     ("POST", "/api/tokens/{id}/revoke", Role::Admin),
     ("GET", "/api/webhooks", Role::Admin),
     ("POST", "/api/webhooks", Role::Admin),
@@ -368,6 +370,7 @@ mod tests {
         );
         assert_eq!(required_role("POST", "/api/users"), Role::Admin);
         assert_eq!(required_role("GET", "/api/tokens"), Role::Admin);
+        assert_eq!(required_role("POST", "/api/tokens"), Role::Viewer);
         assert_eq!(required_role("POST", "/api/tokens/x/revoke"), Role::Admin);
         // Removing stored evidence is not an operator's to do.
         assert_eq!(required_role("DELETE", "/api/entities"), Role::Admin);

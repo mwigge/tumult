@@ -545,7 +545,10 @@ async fn ask_through_mcp(base: &str, token: &str, client: &str, registry_id: &st
     let resp = reqwest::Client::new()
         .post(format!("{base}/api/runs"))
         .header("Authorization", format!("Bearer {token}"))
-        .header("Tumult-Agent-Client", client)
+        .header(
+            "Tumult-Agent-Client",
+            reqwest::header::HeaderValue::from_bytes(client.as_bytes()).unwrap(),
+        )
         .json(&json!({"registry_id": registry_id, "env": "dev"}))
         .send()
         .await
@@ -570,7 +573,10 @@ async fn a_run_asked_for_through_mcp_names_its_user_who_cannot_approve_it() {
     let agent = made["token"].as_str().unwrap().to_string();
     let registry_id = register(base, &p.root, UNBOUND_TOON).await;
 
-    let (status, asked) = ask_through_mcp(base, &agent, "code\t agent", &registry_id).await;
+    let capture = tumult_otel::logging::testing::LogCapture::start(tracing::Level::INFO);
+    let (status, asked) =
+        ask_through_mcp(base, &agent, "code\t \u{202E}agent\u{200B}", &registry_id).await;
+    let logs = capture.snapshot();
     assert_eq!(status, 202, "{asked}");
     assert_eq!(asked["tier"], "T3", "{asked}");
     let run_id = asked["run_id"].as_str().unwrap().to_string();
@@ -596,5 +602,11 @@ async fn a_run_asked_for_through_mcp_names_its_user_who_cannot_approve_it() {
         .find(|event| event["event"] == "through_agent")
         .unwrap_or_else(|| panic!("the trail does not say an agent asked: {done}"));
     assert_eq!(through["actor"], "root", "{done}");
-    assert_eq!(through["detail"], "client code agent", "{done}");
+    assert_eq!(through["detail"], "client code agent (as stated)", "{done}");
+    let lines = logs.named("api.run.through_agent");
+    assert_eq!(lines.len(), 1, "{}", logs.raw);
+    assert_eq!(lines[0]["enduser.id"], "u-root", "{}", logs.raw);
+    assert_eq!(lines[0]["tumult.token.id"], made["id"], "{}", logs.raw);
+    assert_eq!(lines[0]["mcp.client.name"], "code agent", "{}", logs.raw);
+    assert!(!logs.raw.contains(&agent), "the log shows no token");
 }

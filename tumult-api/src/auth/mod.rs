@@ -30,7 +30,6 @@ mod users;
 use tumult_auth::Role;
 
 pub use middleware::auth_middleware;
-pub(crate) use middleware::exec_auth_write;
 pub use route_table::ROUTE_TABLE;
 pub use session::{change_password, login, logout, me, ChangePasswordRequest, LoginRequest};
 pub use tokens::{create_token, list_tokens, mcp_principal, revoke_token, CreateTokenRequest};
@@ -63,9 +62,18 @@ pub struct Principal {
     /// fields.
     pub synthetic: bool,
     /// `Some` when the user acts through an agent: the request came with a
-    /// token for MCP, and this is the name the agent's client gave itself,
-    /// as the MCP server passes it on. Text of the client, made safe to keep.
-    pub through_agent: Option<String>,
+    /// token for MCP.
+    pub through_agent: Option<Agent>,
+}
+
+/// The agent a user acts through: the request came with a token for MCP.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Agent {
+    /// The name the client of the agent gave itself, as the MCP server
+    /// passes it on, made safe to keep. Nothing checks it.
+    pub client: String,
+    /// The id of the token for MCP, never its secret.
+    pub token_id: String,
 }
 
 impl Principal {
@@ -90,11 +98,12 @@ impl Principal {
     }
 
     /// What the audit trail of a run keeps when the user acted through an
-    /// agent: the name of its client. `None` otherwise.
+    /// agent: the name its client stated, marked as stated. `None`
+    /// otherwise.
     pub fn through_agent_detail(&self) -> Option<String> {
         self.through_agent
             .as_ref()
-            .map(|client| format!("client {client}"))
+            .map(|agent| format!("client {} (as stated)", agent.client))
     }
 
     /// Whether the principal may act on environment `env`: an empty scope

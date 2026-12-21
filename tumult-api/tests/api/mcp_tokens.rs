@@ -104,7 +104,7 @@ async fn a_revoked_or_expired_token_for_mcp_or_one_of_a_disabled_user_names_no_o
         .as_array()
         .unwrap()
         .iter()
-        .find(|token| token["kind"] == "mcp" && token["expires_at_ns"].is_null())
+        .find(|token| token["kind"] == "mcp" && token["expires_at_ns"].as_i64() > Some(soon))
         .unwrap_or_else(|| panic!("the token for MCP is listed with its kind: {tokens}"))["id"]
         .as_str()
         .unwrap()
@@ -159,4 +159,124 @@ async fn a_token_is_for_the_api_unless_it_is_made_for_mcp_and_no_other_kind_is_m
         made["error"].as_str().unwrap_or_default().contains("kind"),
         "{made}"
     );
+}
+
+const DAY_NS: i64 = 86_400 * 1_000_000_000;
+
+fn now_ns() -> i64 {
+    i64::try_from(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos(),
+    )
+    .unwrap()
+}
+
+/// Sign `username` in with `password`; the session cookie.
+async fn session_of(base: &str, username: &str, password: &str) -> String {
+    let resp = reqwest::Client::new()
+        .post(format!("{base}/api/auth/login"))
+        .json(&json!({"username": username, "password": password}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status().as_u16(), 200);
+    resp.headers()
+        .get("set-cookie")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("kro_session="))
+        .map(|v| v.split(';').next().unwrap().to_string())
+        .expect("a session cookie")
+}
+
+#[tokio::test]
+async fn a_user_makes_a_token_for_mcp_of_their_own_and_no_other() {
+    let srv = spawn_server().await;
+    let root = add_scoped_token(&srv, "root", "admin", &[]).await;
+    let olga = add_scoped_token(&srv, "olga", "operator", &["staging"]).await;
+    add_user(&srv, "vera", "vera-password-1", "viewer", false).await;
+    let vera = session_of(&srv.base, "vera", "vera-password-1").await;
+    let before = now_ns();
+
+    let (own, made) = post_auth(
+        &srv.base,
+        "/api/tokens",
+        &olga,
+        json!({"name": "agent", "kind": "mcp"}),
+    )
+    .await;
+    let by_session = reqwest::Client::new()
+        .post(format!("{}/api/tokens", srv.base))
+        .header("Cookie", format!("kro_session={vera}"))
+        .json(&json!({"name": "agent of vera", "kind": "mcp", "user_id": "u-vera"}))
+        .send()
+        .await
+        .unwrap()
+        .status()
+        .as_u16();
+    let (other, _) = post_auth(
+        &srv.base,
+        "/api/tokens",
+        &olga,
+        json!({"name": "agent", "kind": "mcp", "user_id": "u-root"}),
+    )
+    .await;
+    let (for_api, _) = post_auth(&srv.base, "/api/tokens", &olga, json!({"name": "script"})).await;
+    let (by_admin, _) = make_token(&srv.base, &root, "u-olga", json!({"kind": "mcp"})).await;
+
+    assert_eq!(own, 201, "{made}");
+    let expires = made["expires_at_ns"]
+        .as_i64()
+        .expect("a token for MCP expires");
+    assert!(
+        expires > before + 29 * DAY_NS && expires < before + 31 * DAY_NS,
+        "{made}"
+    );
+    assert_eq!(by_session, 201);
+    assert_eq!((other, for_api, by_admin), (403, 403, 201));
+    let mcp = made["token"].as_str().unwrap();
+    let (status, _) = post_auth(
+        &srv.base,
+        "/api/tokens",
+        mcp,
+        json!({"name": "more", "kind": "mcp"}),
+    )
+    .await;
+    assert_eq!(status, 401, "a token for MCP does not make tokens");
+}
+
+#[tokio::test]
+async fn a_token_for_mcp_expires_within_ninety_days() {
+    let srv = spawn_server().await;
+    let root = add_scoped_token(&srv, "root", "admin", &[]).await;
+    add_scoped_token(&srv, "olga", "operator", &[]).await;
+    let far = now_ns() + 91 * DAY_NS;
+    let near = now_ns() + 90 * DAY_NS - 60 * 1_000_000_000;
+
+    let (refused, said) = make_token(
+        &srv.base,
+        &root,
+        "u-olga",
+        json!({"kind": "mcp", "expires_at_ns": far}),
+    )
+    .await;
+    let (made, _) = make_token(
+        &srv.base,
+        &root,
+        "u-olga",
+        json!({"kind": "mcp", "expires_at_ns": near}),
+    )
+    .await;
+    let (for_api, _) = make_token(&srv.base, &root, "u-olga", json!({"expires_at_ns": far})).await;
+
+    assert_eq!(refused, 400, "{said}");
+    assert!(
+        said["error"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("90 days"),
+        "{said}"
+    );
+    assert_eq!((made, for_api), (201, 201));
 }

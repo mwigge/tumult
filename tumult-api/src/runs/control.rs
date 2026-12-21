@@ -104,11 +104,17 @@ pub async fn create(
     };
     if tier != tumult_ingest::approvals::Tier::T0 {
         return match queue
-            .request_gated_checked(request, tier, principal.actor(), Some(expected_hash))
+            .request_gated_through(
+                request,
+                tier,
+                principal.actor(),
+                principal.through_agent_detail(),
+                Some(expected_hash),
+            )
             .await
         {
             Ok(run_id) => {
-                record_the_agent(&state, &principal, &run_id).await?;
+                log_the_agent(&principal, &run_id);
                 Ok((
                     StatusCode::ACCEPTED,
                     Json(json!({
@@ -130,11 +136,16 @@ pub async fn create(
         };
     }
     match queue
-        .enqueue_checked(request, principal.actor(), Some(expected_hash))
+        .enqueue_through(
+            request,
+            principal.actor(),
+            principal.through_agent_detail(),
+            Some(expected_hash),
+        )
         .await
     {
         Ok(run_id) => {
-            record_the_agent(&state, &principal, &run_id).await?;
+            log_the_agent(&principal, &run_id);
             Ok((
                 StatusCode::ACCEPTED,
                 Json(json!({"run_id": run_id, "state": run_state::QUEUED})),
@@ -153,24 +164,26 @@ pub async fn create(
 }
 
 /// When the user asked for the run through an agent, with a token for MCP,
-/// the audit trail of the run says so, with the name of the agent's client.
-/// The user is the requester, as for any request of theirs, so the user may
-/// not approve the run.
-async fn record_the_agent(
-    state: &ApiState,
-    principal: &Principal,
-    run_id: &str,
-) -> Result<(), ApiError> {
-    let Some(detail) = principal.through_agent_detail() else {
-        return Ok(());
+/// the daemon writes its own audit line: the user, the id of the token and
+/// the client name the caller stated. The trail of the run keeps the same
+/// name, marked as stated, in the transaction of the run. The user is the
+/// requester, as for any request of theirs, so the user may not approve
+/// the run.
+fn log_the_agent(principal: &Principal, run_id: &str) {
+    let Some(agent) = &principal.through_agent else {
+        return;
     };
-    let (run_id, actor) = (run_id.to_string(), principal.actor());
-    crate::auth::exec_auth_write(state, move |writer| {
-        writer
-            .insert_run_audit(&run_id, "through_agent", Some(&detail), actor.as_deref())
-            .map_err(|e| e.to_string())
-    })
-    .await
+    tracing::info!(
+        name: "api.run.through_agent",
+        {
+            enduser.id = principal.user_id.as_str(),
+            enduser.name = principal.username.as_str(),
+            tumult.token.id = agent.token_id.as_str(),
+            mcp.client.name = agent.client.as_str(),
+            tumult.run.id = run_id,
+        },
+        "a run asked for with a token for MCP"
+    );
 }
 
 /// `POST /api/runs/{id}/stop` — e-stop a run: a running experiment's token

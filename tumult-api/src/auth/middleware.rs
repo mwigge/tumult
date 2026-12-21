@@ -78,9 +78,10 @@ pub(crate) fn session_set_cookie(value: &str, max_age_s: i64, secure: bool) -> S
 enum Resolve {
     /// Zero users: auth is open.
     Open,
-    /// Valid credential: whether it is a token for MCP, the principal, and
-    /// the token hash to touch, when a bearer token authenticated.
-    Authenticated(bool, Principal, Option<String>),
+    /// Valid credential: the id of the token when it is a token for MCP,
+    /// the principal, and the token hash to touch, when a bearer token
+    /// authenticated.
+    Authenticated(Option<String>, Principal, Option<String>),
     /// No/invalid credential, disabled user, or unparseable stored role.
     Rejected,
 }
@@ -109,27 +110,13 @@ fn token_kinds_for(method: &str, path: &str) -> &'static [&'static str] {
 /// The header in which the MCP server names the client of the agent.
 const AGENT_CLIENT_HEADER: &str = "tumult-agent-client";
 
-/// The longest client name kept, in characters.
-const MAX_CLIENT_NAME_CHARS: usize = 64;
-
 /// The name of the client of an agent, from `headers`, as text that is
-/// safe to keep: no control character, at most [`MAX_CLIENT_NAME_CHARS`]
-/// characters, and `unknown` when it gives none.
+/// safe to keep; see [`tumult_auth::client_name`].
 fn agent_client(headers: &HeaderMap) -> String {
     let said = headers
         .get(AGENT_CLIENT_HEADER)
-        .map(|value| String::from_utf8_lossy(value.as_bytes()).into_owned())
-        .unwrap_or_default();
-    let kept: String = said
-        .chars()
-        .filter(|c| !c.is_control())
-        .take(MAX_CLIENT_NAME_CHARS)
-        .collect();
-    let kept = kept.trim();
-    if kept.is_empty() {
-        return "unknown".to_string();
-    }
-    kept.to_string()
+        .map(|value| String::from_utf8_lossy(value.as_bytes()).into_owned());
+    tumult_auth::client_name(said.as_deref())
 }
 
 /// Resolve the request's credentials against the store. Runs inside
@@ -147,7 +134,7 @@ fn resolve(
         return Ok(Resolve::Open);
     }
     let cookie = cookie.filter(|_| kinds.contains(&tumult_lake::TOKEN_FOR_API));
-    let mut for_mcp = false;
+    let mut for_mcp = None;
     let resolved: Option<(UserRow, Option<String>)> =
         if let Some(token) = bearer.filter(|t| t.starts_with("kro_")) {
             let hash = tumult_auth::sha256_hex(token);
@@ -156,7 +143,7 @@ fn resolve(
                 .map_err(|e| e.to_string())?
                 .filter(|(token, _)| kinds.contains(&token.kind.as_str()))
                 .map(|(token, user)| {
-                    for_mcp = token.kind == tumult_lake::TOKEN_FOR_MCP;
+                    for_mcp = (token.kind == tumult_lake::TOKEN_FOR_MCP).then_some(token.id);
                     (user, Some(hash))
                 })
         } else if let Some(session_id) = cookie {
@@ -258,8 +245,11 @@ pub async fn auth_middleware(
             // login / me pass through without a principal.
         }
         Resolve::Authenticated(for_mcp, mut principal, token_hash) => {
-            if for_mcp {
-                principal.through_agent = Some(agent_client(req.headers()));
+            if let Some(token_id) = for_mcp {
+                principal.through_agent = Some(crate::auth::Agent {
+                    client: agent_client(req.headers()),
+                    token_id,
+                });
             }
             if is_login || is_me {
                 // Already-authenticated callers may re-login or inspect
@@ -314,7 +304,10 @@ pub async fn auth_middleware(
             ]
             .iter()
             .any(|prefix| path == *prefix || path.starts_with(&format!("{prefix}/")));
-            if global_resource && !principal.env_scopes.is_empty() {
+            // A user with environments makes a token for MCP of their own:
+            // it has the same environments, and the handler checks the rest.
+            let own_token = method == "POST" && path == "/api/tokens";
+            if global_resource && !own_token && !principal.env_scopes.is_empty() {
                 return forbidden("this global operation requires an unscoped principal")
                     .into_response();
             }
