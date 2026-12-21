@@ -24,6 +24,8 @@ steady_state_hypothesis:
           key_file: /tmp/tumult-test-key
           command: "echo alive"
           host_key_policy: accept-any
+          connect_timeout_s: 10
+          command_timeout_s: 10
       tolerance:
         type: regex
         pattern: "alive"
@@ -42,6 +44,8 @@ method[2]:
         key_file: /tmp/tumult-test-key
         command: "uname -a"
         host_key_policy: accept-any
+        connect_timeout_s: 10
+        command_timeout_s: 10
   - name: ssh-cpu-stress
     activity_type: action
     provider:
@@ -55,5 +59,7 @@ method[2]:
         key_file: /tmp/tumult-test-key
         command: "stress-ng --cpu 1 --timeout 3s --metrics-brief 2>&1 | tail -3"
         host_key_policy: accept-any
+        connect_timeout_s: 10
+        command_timeout_s: 10
 
 rollbacks[0]:
