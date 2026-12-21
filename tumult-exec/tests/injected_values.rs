@@ -129,3 +129,17 @@ fn shell_syntax_in_a_text_value_runs_nothing() {
     assert!(tried > 100, "only {tried} steps were tried");
     assert!(holes.is_empty(), "{}", holes.join("\n"));
 }
+
+#[test]
+fn a_kafka_broker_kill_names_no_host_and_a_step_that_gives_one_is_refused() {
+    let _bench = Bench::new();
+    let outcome = bench::script("tumult-kafka", "kill-broker", &[("broker_host", "kafka-1")]);
+    assert!(!outcome.success, "{outcome:?}");
+    assert_eq!(
+        outcome.error.as_deref(),
+        Some(
+            "invalid argument `broker_host`: tumult-kafka::kill-broker takes no such \
+             argument. It takes: signal"
+        )
+    );
+}
