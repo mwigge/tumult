@@ -583,5 +583,36 @@ class OperatorPluginTests(unittest.TestCase):
         self.assertIn("plugins/p/plugin.toon:6: bundled-only-form", result.stdout)
 
 
+    def test_an_operator_plugin_folder_is_checked_by_its_path(self):
+        manifest = BUNDLED_FORMS.replace("absent: all", 'absent: "all"').replace(
+            "    entry_names: database\n", ""
+        )
+        scripts = {
+            "actions/drop.sh": 'D="${TUMULT_DATABASE}"; H="${TUMULT_HOST}"\neval "$D"\n'
+        }
+        with tempfile.TemporaryDirectory() as folder:
+            plugin = plugin_tree(folder, manifest, scripts) / "plugins" / "p"
+            result = subprocess.run(
+                [sys.executable, "-I", str(SCRIPT), "--operator", str(plugin)],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            empty = Path(folder) / "empty"
+            empty.mkdir()
+            nothing = subprocess.run(
+                [sys.executable, "-I", str(SCRIPT), "--operator", str(empty)],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("plugin.toon:12: bundled-only-form", result.stdout)
+        self.assertIn('drop uses absent: "all"', result.stdout)
+        self.assertIn("drop.sh:2: eval", result.stdout)
+        self.assertEqual(nothing.returncode, 1)
+        self.assertIn("holds no plugin.toon", nothing.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()

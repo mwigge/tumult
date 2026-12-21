@@ -39,8 +39,10 @@ could run such a value, or that changes the host beyond the fault:
   shell (`sh <<EOF`). A shell reads only a quoted here-document
   (`sh <<'EOF'`).
 - bundled-only-form: with `--operator`, a manifest of an operator plugin
-  that uses `entry_names` or a target with `absent: all`. Those forms are
-  for the bundled functions only; the plugin loader refuses them too.
+  that uses `entry_names` or a target with `absent: all`, with or without
+  quotes. Those forms are for the bundled functions only; the plugin
+  loader refuses them too. `--operator FOLDER ...` checks the plugin in
+  each folder, its manifest and its scripts.
 - program-by-path: a program named by its full path (`/usr/bin/x`). A
   program is found through the private folder of programs only.
 
@@ -75,6 +77,7 @@ comments is not code. It does not follow a value into another program,
 and it does not read here-documents.
 
 usage: check-plugin-scripts.py [--root DIR] [FILE ...]
+       check-plugin-scripts.py --operator FOLDER ...
 """
 
 import argparse
@@ -785,7 +788,9 @@ def variables_read_by(path, seen):
     return found
 
 
-BUNDLED_ONLY_FORM = re.compile(r"^\s+(entry_names):|^\s+(absent: all)\s*$")
+BUNDLED_ONLY_FORM = re.compile(
+    r"""^\s+"?(entry_names)"?\s*:|^\s+"?(absent"?\s*:\s*(["']?)all\3)\s*$"""
+)
 BUNDLED_ONLY_FIX = (
     "it is for the bundled functions only. Mark the function "
     "on_a_service: listed and take the value as a checked argument"
@@ -807,20 +812,28 @@ def bundled_only_forms(shown, text):
     return findings
 
 
-def check_manifests(root, operator=False):
-    """The findings of each `plugin.toon` under `root` with its scripts.
-    With `operator`, the plugins are an operator's, not bundled ones."""
+def shown_path(path, root):
+    """`path` from `root` when it is under it, else as it is."""
+    return path.relative_to(root) if path.is_relative_to(root) else path
+
+
+def check_manifests(root, operator=False, plugins=None):
+    """The findings of each `plugin.toon` with its scripts: of `plugins`,
+    each a plugin folder, else of each folder in `root/plugins`. With
+    `operator`, the plugins are an operator's, not bundled ones."""
     findings = []
-    for manifest in sorted((root / "plugins").glob("*/plugin.toon")):
-        plugin = manifest.parent
+    if plugins is None:
+        plugins = [m.parent for m in sorted((root / "plugins").glob("*/plugin.toon"))]
+    for plugin in plugins:
+        manifest = plugin / "plugin.toon"
         text = manifest.read_text(encoding="utf-8")
+        shown = shown_path(manifest, root)
         if operator:
-            findings += bundled_only_forms(manifest.relative_to(root), text)
+            findings += bundled_only_forms(shown, text)
         functions = functions_of(text)
         by_script = {
             (plugin / f["script"]).resolve(): f for f in functions if f["script"]
         }
-        shown = manifest.relative_to(root)
         for function in functions:
             if not function["script"]:
                 continue
@@ -856,7 +869,7 @@ def check_files(paths, root):
     findings = []
     for path in paths:
         source = path.read_text(encoding="utf-8")
-        shown = path.relative_to(root) if path.is_relative_to(root) else path
+        shown = shown_path(path, root)
         for line, rule, detail in check_source(source):
             findings.append(Finding(shown, line, rule, detail))
     return findings
@@ -870,11 +883,14 @@ def main(argv=None):
     parser.add_argument(
         "--operator",
         action="store_true",
-        help="the plugins are an operator's: refuse the forms for bundled functions only",
+        help="the plugins are an operator's: refuse the forms for bundled functions "
+        "only. Each argument is then a plugin folder",
     )
     parser.add_argument("files", nargs="*", type=Path)
     args = parser.parse_args(argv)
     root = args.root.resolve()
+    if args.operator and args.files:
+        return report(*check_operator_folders([f.resolve() for f in args.files], root))
     paths = [path.resolve() for path in args.files] or scripts_under(root)
     if not paths:
         print("check-plugin-scripts: no script found", file=sys.stderr)
@@ -882,6 +898,27 @@ def main(argv=None):
     findings = check_files(paths, root)
     if not args.files:
         findings += check_manifests(root, operator=args.operator)
+    return report(findings, paths)
+
+
+def check_operator_folders(folders, root):
+    """The findings of the operator plugins in `folders`, each a plugin
+    folder, and the scripts read; `None` findings when a folder holds no
+    manifest."""
+    for folder in folders:
+        if not (folder / "plugin.toon").is_file():
+            print(f"check-plugin-scripts: {folder} holds no plugin.toon", file=sys.stderr)
+            return None, []
+    paths = sorted(p for folder in folders for p in folder.rglob("*.sh") if p.is_file())
+    findings = check_files(paths, root)
+    findings += check_manifests(root, operator=True, plugins=folders)
+    return findings, paths
+
+
+def report(findings, paths):
+    """Print `findings`; the exit status."""
+    if findings is None:
+        return 1
     for finding in findings:
         print(finding.render())
     if findings:
