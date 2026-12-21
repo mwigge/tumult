@@ -208,66 +208,56 @@ impl NativeExecutor for NetExecutor {
             ));
         }
 
-        if self.is_probe(function) {
-            return probe(function, args).await;
-        }
-
-        let listen = arg_addr(args, "listen")?;
-
-        // The rollback only needs the listen address.
-        if function == "stop_proxy" {
-            return actions::stop_proxy(listen)
-                .await
-                .map_err(NativeError::execution);
-        }
-
-        let upstream = arg_addr(args, "upstream")?;
-        let seed = || Ok::<_, NativeError>(u64::from(arg_num::<u32>(args, "seed")?.unwrap_or(0)));
-        let as_ms =
-            |key: &str| Ok::<_, NativeError>(u64::from(arg_num::<u32>(args, key)?.unwrap_or(0)));
-        let as_usize = |key: &str| {
-            let value = arg_num::<u32>(args, key)?.unwrap_or(0);
-            Ok::<_, NativeError>(usize::try_from(value).unwrap_or(usize::MAX))
-        };
-        let as_prob = |key: &str| Ok::<_, NativeError>(arg_float(args, key)?.unwrap_or(0.0));
-
         match function {
+            "reachable" | "measured_latency" => probe(function, args).await,
+            // The rollback only needs the listen address.
+            "stop_proxy" => actions::stop_proxy(arg_addr(args, "listen")?)
+                .await
+                .map_err(NativeError::execution),
             "inject_latency" => {
-                let delay_ms = as_ms("delay_ms")?;
-                let jitter_ms = as_ms("jitter_ms")?;
-                actions::inject_latency(listen, upstream, delay_ms, jitter_ms, seed()?)
+                let (listen, upstream) = endpoints(args)?;
+                let delay_ms = as_ms(args, "delay_ms")?;
+                let jitter_ms = as_ms(args, "jitter_ms")?;
+                actions::inject_latency(listen, upstream, delay_ms, jitter_ms, seed(args)?)
                     .await
                     .map_err(NativeError::execution)
             }
             "throttle_bandwidth" => {
-                actions::throttle_bandwidth(listen, upstream, as_usize("rate_bps")?)
+                let (listen, upstream) = endpoints(args)?;
+                actions::throttle_bandwidth(listen, upstream, as_usize(args, "rate_bps")?)
                     .await
                     .map_err(NativeError::execution)
             }
             "fragment_stream" => {
-                actions::fragment_stream(listen, upstream, as_usize("slice_bytes")?)
+                let (listen, upstream) = endpoints(args)?;
+                actions::fragment_stream(listen, upstream, as_usize(args, "slice_bytes")?)
                     .await
                     .map_err(NativeError::execution)
             }
             "corrupt_bytes" => {
-                actions::corrupt_bytes(listen, upstream, as_prob("probability")?, seed()?)
+                let (listen, upstream) = endpoints(args)?;
+                let probability = as_prob(args, "probability")?;
+                actions::corrupt_bytes(listen, upstream, probability, seed(args)?)
                     .await
                     .map_err(NativeError::execution)
             }
             "terminate_connections" => {
-                actions::terminate_connections(listen, upstream, as_prob("probability")?, seed()?)
+                let (listen, upstream) = endpoints(args)?;
+                let probability = as_prob(args, "probability")?;
+                actions::terminate_connections(listen, upstream, probability, seed(args)?)
                     .await
                     .map_err(NativeError::execution)
             }
             "start_proxy" => {
+                let (listen, upstream) = endpoints(args)?;
                 let profile = FaultProfile {
-                    delay_ms: as_ms("delay_ms")?,
-                    jitter_ms: as_ms("jitter_ms")?,
-                    rate_bps: as_usize("rate_bps")?,
-                    slice_bytes: as_usize("slice_bytes")?,
-                    corrupt_prob: as_prob("corrupt_prob")?,
-                    terminate_prob: as_prob("terminate_prob")?,
-                    seed: seed()?,
+                    delay_ms: as_ms(args, "delay_ms")?,
+                    jitter_ms: as_ms(args, "jitter_ms")?,
+                    rate_bps: as_usize(args, "rate_bps")?,
+                    slice_bytes: as_usize(args, "slice_bytes")?,
+                    corrupt_prob: as_prob(args, "corrupt_prob")?,
+                    terminate_prob: as_prob(args, "terminate_prob")?,
+                    seed: seed(args)?,
                 };
                 actions::start_proxy(listen, upstream, profile)
                     .await
@@ -280,6 +270,32 @@ impl NativeExecutor for NetExecutor {
             )),
         }
     }
+}
+
+/// The `listen` and `upstream` addresses of a proxy function.
+fn endpoints(args: &NativeArgs) -> Result<(SocketAddr, SocketAddr), NativeError> {
+    Ok((arg_addr(args, "listen")?, arg_addr(args, "upstream")?))
+}
+
+/// The `seed` of a function that draws at random: 0 when a step gives none.
+fn seed(args: &NativeArgs) -> Result<u64, NativeError> {
+    Ok(u64::from(arg_num::<u32>(args, "seed")?.unwrap_or(0)))
+}
+
+/// The milliseconds of the argument `key`: 0 when a step gives none.
+fn as_ms(args: &NativeArgs, key: &str) -> Result<u64, NativeError> {
+    Ok(u64::from(arg_num::<u32>(args, key)?.unwrap_or(0)))
+}
+
+/// The count of the argument `key`: 0 when a step gives none.
+fn as_usize(args: &NativeArgs, key: &str) -> Result<usize, NativeError> {
+    let value = arg_num::<u32>(args, key)?.unwrap_or(0);
+    Ok(usize::try_from(value).unwrap_or(usize::MAX))
+}
+
+/// The probability of the argument `key`: 0 when a step gives none.
+fn as_prob(args: &NativeArgs, key: &str) -> Result<f64, NativeError> {
+    Ok(arg_float(args, key)?.unwrap_or(0.0))
 }
 
 /// Run the probe `function` against the `host` and `port` arguments.
