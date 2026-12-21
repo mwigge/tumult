@@ -84,6 +84,19 @@ probes[1]:
         description: "The spool folder, in the folder for files"
 ```
 
+### The fields of an action or a probe
+
+| Field | What it means | Example |
+|---|---|---|
+| `name`, `script`, `description` | The function, its script in the folder, one line | `write-marker` |
+| `arguments` | Each argument it takes, as below | |
+| `programs` | Each program its script starts, by name | `programs[1]: date` |
+| `on_a_service` | `listed`: a daemon or MCP server starts it only under a `service_functions` entry. Leave it out for a function that works only on its own target or folder | `listed` |
+| `entry_names` | The argument whose value a `service_functions` entry names, as `plugin/function:<value>`. Bundled `drop-database` and `restore` use it | `pg_database` |
+
+Mark a function `listed` when it drops data on purpose or loads the host
+that runs it. See [Marked functions of your own](#marked-functions-of-your-own).
+
 ### The fields of an argument
 
 | Field | What it means | Example |
@@ -257,6 +270,49 @@ tool_policy:
 | Give an argument the manifest does not declare | ``invalid argument `program`: acme-spool::write-marker takes no such argument. It takes: label, marker`` |
 
 Run `tumult tools allow-plugin` again after each change of the plugin.
+
+## Marked functions of your own
+
+A function of your plugin with `on_a_service: listed` runs on a daemon or
+MCP server only under a plain `service_functions` entry. On a service,
+`acme-spool` with `write-marker` marked, and a second function `purge`
+with `entry_names: spool`, is refused like this:
+
+```text
+2 steps are refused by the tool policy:
+  activity 'mark-the-spool': on a service, acme-spool/write-marker runs only when the operator lists it in service_functions of the tool policy. The operator adds it with: tumult tools allow-function acme-spool/write-marker
+  activity 'purge-main': on a service, acme-spool/purge runs only when the operator lists it in service_functions of the tool policy. The operator adds it with: tumult tools allow-function acme-spool/purge --for <the spool of the step>
+```
+
+The command the refusal names takes only bundled functions:
+
+```text
+error: acme-spool/write-marker is no bundled function
+```
+
+So the admin writes the plain entry by hand, in the file of the service:
+
+```toon
+service_functions[1]: acme-spool/write-marker
+```
+
+With it, `mark-the-spool` runs. The reader takes a value or
+`every-address` only for the bundled functions it knows, so:
+
+| Your manifest has | On a service |
+|---|---|
+| `on_a_service: listed` | Runs under the plain entry, written by hand |
+| `entry_names` | Never runs: its entry would name a value, and the reader refuses one |
+| A target with `absent: all` that a step leaves out | Never runs: it needs `:every-address`, and the reader refuses that. A step that gives the target runs under the plain entry |
+
+The reader refuses `acme-spool/purge:main` and the whole file with it:
+
+```text
+the tool policy /etc/tumult/tools.toon is not valid: line 4: the service_functions entry "acme-spool/purge:main" can never match: acme-spool/purge binds no argument to its entries, so an entry names no value. List it as acme-spool/purge
+```
+
+Leave out `entry_names` and `absent: all` in a plugin that must run on a
+service.
 
 ## Limits
 
