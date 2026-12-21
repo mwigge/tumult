@@ -12,6 +12,14 @@ plugin needs `docker` or `podman` on the machine that runs Tumult.
 Every function takes `container_id` (a name or an ID, required) and
 `runtime` (`docker` or `podman`, default `docker`).
 
+```mermaid
+flowchart LR
+    accTitle: Where a container step acts
+    accDescr: Tumult runs the script on its own machine. The script calls docker or podman, which acts on the named container.
+    tumult[tumult] -->|script step| script[Plugin script]
+    script -->|docker or podman| container[(container_id)]
+```
+
 ## Faults
 
 | Action | What it does | More arguments |

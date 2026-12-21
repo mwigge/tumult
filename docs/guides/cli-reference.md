@@ -739,18 +739,18 @@ The recovery share judges each run against its own `rto_target_s`, and a
 run that declares none against `scoring.mttr_target_s` (default `30`). A
 run that measured no recovery (no outage seen, method failed, watch cut
 short) is left out. With `scoring.recovery_required: true` it counts as
-late. `tumult gameday create` writes `recovery_required: true`. When no
-run is left, the recovery is `not measured` and the other three parts share
-its weight: the score is their weighted mean over `0.75`. How each run
-counts is in [Objectives](objectives.md#recovery-over-many-runs).
+late. `tumult gameday create` writes `recovery_required: true`. How each
+run counts is in [Objectives](objectives.md#recovery-over-many-runs).
 
-A GameDay campaign of the daemon runs no shared load. Its score reads a
-declared load as `not measured`, and the parts that were measured share
-its weight, as they do for a recovery. So a campaign that passes every
-step in time can reach `1.00` and gold. With no load declared, the load
-part is `1` and the four weights stay. When neither the load nor the
-recovery was measured, the score is the weighted mean of the pass rate and
-the compliance over `0.50`.
+A part that was not measured gives its weight to the parts that were:
+
+| Case | Score |
+|---|---|
+| No run is left for the recovery | The other three parts over `0.75` |
+| A campaign of the daemon declares a load (it runs no shared load) | The load is `not measured`; the other parts share its weight, so a campaign that passes every step in time can reach `1.00` and gold |
+| No load is declared | The load part is `1`; the four weights stay |
+| Neither the load nor the recovery was measured | The pass rate and the compliance over `0.50` |
+| No run passed or failed | The pass rate is `none` and the score is `0`: the GameDay proves nothing |
 
 A campaign of the daemon that stopped gets the part of its score that it
 reached. It stopped when it was aborted, or when fewer of its steps ran
@@ -759,18 +759,16 @@ reached is the steps that ran over the steps of the plan, and the score of
 the campaign is the score of its steps times that share. The medal comes
 from that score with the usual bars. So two of three steps that each pass
 in time score `0.67`, bronze. The scoreboard shows the reason beside the
-score and the medal, such as `stopped after 2 of 3 steps`. The change, the
-best campaign, **Comeback**, **Personal best** and **Over the bar** use
-the same score. **First GameDay** and **Regular** count a campaign that
-ran at least half of its steps. On the team board a passed step of such a
-campaign keeps its point for a verdict and for a recovery in time. The
-pass points of each team in the campaign are times the share, rounded
-down to a whole number. `gameday run` is stricter: a GameDay that stopped
-fails, whatever its score.
+score and the medal, such as `stopped after 2 of 3 steps`.
 
-When no run passed or failed, the pass rate is `none`. The GameDay then
-proves nothing: its score is `0`. A GameDay
-journal written before 3.0.7 keeps the score it was stored with. In that
+| Where | A campaign that stopped |
+|---|---|
+| The change, the best campaign, **Comeback**, **Personal best**, **Over the bar** | Use the same score |
+| **First GameDay**, **Regular** | Count it when it ran at least half of its steps |
+| The team board | A passed step keeps its point for a verdict and for a recovery in time; the pass points of each team are times the share, rounded down |
+| `gameday run` | Fails, whatever its score |
+
+A GameDay journal written before 3.0.7 keeps the score it was stored with. In that
 score an aborted or interrupted run counted as a run that did not pass.
 
 A GameDay journal written before 3.0.9 also holds a `compliance_status`

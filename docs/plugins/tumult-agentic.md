@@ -12,6 +12,18 @@ is inside the `tumult` binary. It runs the same local fixtures as
 network, no MCP server and no secret. It writes no file: the journal of
 the run keeps the output of the step.
 
+```mermaid
+flowchart LR
+    accTitle: How an agentic step runs
+    accDescr: The step runs a bundled pack inside the tumult binary with local fixtures. The pack result goes to the journal of the run. No model, network or file is used.
+    step[Step: smoke or trajectory] --> pack[Bundled pack and fixtures]
+    pack --> contract{Contract fires?}
+    contract -->|yes| pass[Step passes]
+    contract -->|no| fail[Step fails]
+    pass --> journal[(Journal of the run)]
+    fail --> journal
+```
+
 | Function | Kind | What it does |
 |---|---|---|
 | `smoke` | action or probe | Runs the malformed-output smoke and passes when the fault is seen and the contract fires |
