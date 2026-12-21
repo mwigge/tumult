@@ -97,6 +97,11 @@ impl NativeExecutor for KubernetesExecutor {
         "tumult-kubernetes"
     }
 
+    /// Deleting a pod or a network policy destroys what it names.
+    fn listed_on_a_service(&self) -> &'static [&'static str] {
+        &["delete_pod", "delete_network_policy"]
+    }
+
     fn functions(&self) -> &'static [&'static str] {
         FUNCTIONS
     }

@@ -166,3 +166,33 @@ fn a_marked_function_run_on_a_remote_host_from_a_service_needs_its_entry_too() {
         judge(&listed)
     );
 }
+
+#[test]
+fn a_marked_native_function_on_a_service_needs_its_entry_too() {
+    let step = Provider::Native {
+        plugin: "tumult-net".into(),
+        function: "start_proxy".into(),
+        arguments: HashMap::new(),
+    };
+    let facts = Marked {
+        marked: "tumult-net/start_proxy",
+    };
+    let on = chrono::NaiveDate::from_ymd_opt(2026, 12, 20).unwrap();
+    let judged = |policy: &ToolPolicy| policy.judge_on(&step, &facts, on);
+
+    let refused = judged(&policy_of(Seat::Service, ""));
+    let listed = judged(&policy_of(
+        Seat::Service,
+        "service_functions[1]: tumult-net/start_proxy\n",
+    ));
+    let cli = judged(&policy_of(Seat::Cli, ""));
+
+    assert!(matches!(
+        refused,
+        Verdict::Refused {
+            rule: Rule::FunctionNotListed { .. }
+        }
+    ));
+    assert!(matches!(listed, Verdict::Cleared { .. }), "{listed:?}");
+    assert!(matches!(cli, Verdict::Cleared { .. }), "{cli:?}");
+}

@@ -292,6 +292,14 @@ pub trait NativeExecutor: Send + Sync {
         &[]
     }
 
+    /// The functions of [`Self::functions`] that a service (`tumultd` or
+    /// the MCP server) starts only when the operator lists them under
+    /// `service_functions` of the tool policy: those that act on the
+    /// machine of the service or destroy data. None by default.
+    fn listed_on_a_service(&self) -> &'static [&'static str] {
+        &[]
+    }
+
     /// Whether `function` is one of [`Self::probes`].
     fn is_probe(&self, function: &str) -> bool {
         self.probes().contains(&function)

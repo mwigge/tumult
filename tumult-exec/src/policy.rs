@@ -42,11 +42,23 @@ impl StepFacts for Facts<'_> {
     }
 
     fn listed_on_a_service(&self, plugin: &str, function: &str) -> bool {
-        self.plugins
-            .find(plugin)
-            .and_then(|found| found.manifest.function(function))
-            .is_some_and(|function| function.on_a_service == OnAService::Listed)
+        listed_on_a_service(self.plugins, plugin, function)
     }
+}
+
+/// Whether a service starts `plugin::function` only under a
+/// `service_functions` entry: the manifest of a script plugin of `plugins`
+/// marks it, or a native plugin lists it.
+#[must_use]
+pub fn listed_on_a_service(plugins: &DiscoveryReport, plugin: &str, function: &str) -> bool {
+    let script = plugins
+        .find(plugin)
+        .and_then(|found| found.manifest.function(function))
+        .is_some_and(|function| function.on_a_service == OnAService::Listed);
+    let native = crate::native::registry()
+        .get(plugin)
+        .is_some_and(|native| native.listed_on_a_service().contains(&function));
+    script || native
 }
 
 /// The images `plugin::function` starts, with the variables of the

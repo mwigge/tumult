@@ -508,13 +508,16 @@ pub fn cmd_tools_allow_function(
     }
     let (plugin, name) = function.split_once('/').unwrap_or((function, ""));
     let plugins = tumult_plugin::discovery::bundled();
-    let Some(found) = plugins
+    let script = plugins
         .find(plugin)
-        .and_then(|found| found.manifest.function(name))
-    else {
+        .is_some_and(|found| found.manifest.function(name).is_some());
+    let native = tumult_exec::native_registry()
+        .get(plugin)
+        .is_some_and(|native| native.functions().contains(&name));
+    if !script && !native {
         bail!("{function} is no bundled function");
-    };
-    if found.on_a_service != tumult_plugin::manifest::OnAService::Listed {
+    }
+    if !tumult_exec::policy::listed_on_a_service(&plugins, plugin, name) {
         bail!("{function} needs no entry: a run on a service starts it as it is");
     }
     let path = match options.policy {

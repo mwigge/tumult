@@ -14,10 +14,9 @@ use tumult_core::tool_policy::{
 };
 use tumult_core::types::{Experiment, Provider};
 use tumult_exec::check::tool_argument_fault;
-use tumult_exec::policy::{judge, plugins_of};
+use tumult_exec::policy::{judge, listed_on_a_service, plugins_of};
 use tumult_exec::HOLD_PLUGIN;
 use tumult_plugin::arguments::check_arguments;
-use tumult_plugin::manifest::OnAService;
 
 /// The folders of shipped experiment files, relative to the workspace.
 const EXPERIMENT_DIRS: &[&str] = &[
@@ -510,26 +509,47 @@ const KRONIKA_WIRING: &[&str] = &[
 ];
 
 /// The bundled functions, as `plugin/function`, that the steps of `files`
-/// start and that a manifest marks as ones the operator of a service lists.
+/// start and that a manifest or a native plugin marks as ones the operator
+/// of a service lists.
 fn marked_functions(files: &[String]) -> BTreeSet<String> {
+    files
+        .iter()
+        .flat_map(|file| marked_in(&load(file)))
+        .collect()
+}
+
+/// The marked functions the steps of `experiment` start.
+fn marked_in(experiment: &Experiment) -> BTreeSet<String> {
     let policy = ToolPolicy::without_file().on_seat(Seat::Service);
     let plugins = plugins_of(&policy);
     let mut marked = BTreeSet::new();
-    for file in files {
-        for (_, provider) in steps(&load(file)) {
-            let Provider::Script {
-                plugin, function, ..
-            } = provider
-            else {
-                continue;
-            };
-            let listed = plugins
-                .find(&plugin)
-                .and_then(|found| found.manifest.function(&function))
-                .is_some_and(|declared| declared.on_a_service == OnAService::Listed);
-            if listed {
-                marked.insert(format!("{plugin}/{function}"));
+    for (_, provider) in steps(experiment) {
+        let (plugin, function) = match provider {
+            // A tool of Tumult that a step runs on a remote host.
+            Provider::Native {
+                plugin,
+                function,
+                arguments,
+            } if plugin == "tumult-ssh" && function == "run_tool" => {
+                let named = |key: &str| {
+                    arguments
+                        .get(key)
+                        .and_then(serde_json::Value::as_str)
+                        .unwrap_or_default()
+                        .to_string()
+                };
+                (named("plugin"), named("function"))
             }
+            Provider::Script {
+                plugin, function, ..
+            }
+            | Provider::Native {
+                plugin, function, ..
+            } => (plugin, function),
+            Provider::Process { .. } => continue,
+        };
+        if listed_on_a_service(&plugins, &plugin, &function) {
+            marked.insert(format!("{plugin}/{function}"));
         }
     }
     marked
@@ -746,4 +766,39 @@ fn every_lab_step_that_carries_the_control_token_goes_only_to_a_host_of_the_labs
     }
     assert!(carrying > 0, "no lab step carries the control token");
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// The table of templates that start a marked function in the CLI
+/// reference: each row names the template and its `allow-function` entry.
+fn template_entries() -> BTreeSet<(String, String)> {
+    let text = read("docs/guides/cli-reference.md");
+    let section = text
+        .split_once("## tumult templates")
+        .and_then(|(_, rest)| rest.split_once("\n## "))
+        .map(|(section, _)| section)
+        .expect("the templates section");
+    section
+        .lines()
+        .filter_map(|line| line.strip_prefix("| `"))
+        .filter_map(|rest| {
+            let (template, rest) = rest.split_once("` | `tumult tools allow-function ")?;
+            let (function, _) = rest.split_once('`')?;
+            Some((template.to_string(), function.to_string()))
+        })
+        .collect()
+}
+
+#[test]
+fn the_cli_reference_names_the_entry_of_each_template_that_starts_a_marked_function() {
+    let mut used = BTreeSet::new();
+    for template in tumult_authoring::all_templates() {
+        let experiment = template
+            .instantiate(&HashMap::<String, String>::new())
+            .unwrap_or_else(|e| panic!("{}: {e}", template.name));
+        for function in marked_in(&experiment) {
+            used.insert((template.name.to_string(), function));
+        }
+    }
+
+    assert_eq!(template_entries(), used);
 }

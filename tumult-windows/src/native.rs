@@ -48,6 +48,16 @@ impl NativeExecutor for WindowsExecutor {
         "tumult-windows"
     }
 
+    /// Each one acts on the machine Tumult runs on.
+    fn listed_on_a_service(&self) -> &'static [&'static str] {
+        &[
+            "process_kill",
+            "cpu_stress",
+            "network_blackhole",
+            "network_blackhole_rollback",
+        ]
+    }
+
     fn functions(&self) -> &'static [&'static str] {
         FUNCTIONS
     }

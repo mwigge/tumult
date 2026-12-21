@@ -52,6 +52,8 @@ fn allow_function_refuses_a_pattern_an_unknown_function_and_one_that_needs_no_en
         ("tumult-rehearsal", "plugin/function"),
         ("tumult-rehearsal/no-such-function", "no bundled function"),
         ("tumult-rehearsal/write-file", "needs no entry"),
+        ("tumult-net/reachable", "needs no entry"),
+        ("tumult-net/no-such-function", "no bundled function"),
     ] {
         let output = allow_function(&lab, function);
 
@@ -60,4 +62,14 @@ fn allow_function_refuses_a_pattern_an_unknown_function_and_one_that_needs_no_en
         assert!(said.contains(why), "{function}: {said}");
     }
     assert!(listed(&lab).is_empty());
+}
+
+#[test]
+fn allow_function_lists_a_marked_native_function() {
+    let lab = Lab::with_state("ok");
+
+    let output = allow_function(&lab, "tumult-net/inject_latency");
+
+    assert!(output.status.success(), "{}", fatal_error(&output.stderr));
+    assert_eq!(listed(&lab), ["tumult-net/inject_latency"]);
 }

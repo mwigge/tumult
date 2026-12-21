@@ -31,7 +31,7 @@ pub fn plugin_entry(folder: &Path) -> AllowedPlugin {
 
 /// The policy whose file allows the plugin folders `folders`, with the
 /// digests their trees have now, exactly the `process` steps among
-/// `providers`, and each script function among them, as the operator of a
+/// `providers`, and each script and native function among them, as the operator of a
 /// service lists the functions a run may start.
 pub fn allowing_with_plugins<'a>(
     folders: &[&Path],
@@ -45,8 +45,11 @@ pub fn allowing_with_plugins<'a>(
         .filter_map(|provider| match provider {
             Provider::Script {
                 plugin, function, ..
+            }
+            | Provider::Native {
+                plugin, function, ..
             } => Some(format!("{plugin}/{function}")),
-            _ => None,
+            Provider::Process { .. } => None,
         })
         .collect();
     functions.sort();

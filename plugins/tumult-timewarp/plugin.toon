@@ -7,6 +7,7 @@ actions[7]:
   - name: skew-clock
     script: actions/skew-clock.sh
     description: Shift a process's perceived wall-clock by N seconds via libfaketime (per-process, LD_PRELOAD)
+    on_a_service: listed
     programs[4]: date,dirname,"docker?","faketime?"
     arguments[2]:
       - name: skew_seconds
@@ -22,6 +23,7 @@ actions[7]:
   - name: advance-clock-past-cert-expiry
     script: actions/advance-clock-past-cert-expiry.sh
     description: Prove clock skew breaks TLS auth by verifying a short-lived cert at a future time via openssl -attime
+    on_a_service: listed
     programs[5]: date,dirname,mkdir,openssl,rm
     arguments[2]:
       - name: cert_ttl_seconds
@@ -39,6 +41,7 @@ actions[7]:
   - name: token-ttl
     script: actions/token-ttl.sh
     description: Prove clock skew breaks token auth by validating a short-TTL HMAC token at a skewed now
+    on_a_service: listed
     programs[6]: cut,date,dirname,mkdir,rm,sha256sum
     arguments[3]:
       - name: skew_seconds
@@ -60,6 +63,7 @@ actions[7]:
   - name: entropy-drain
     script: actions/entropy-drain.sh
     description: Apply /dev/random read pressure with background reader workers (records a pidfile for rollback)
+    on_a_service: listed
     programs[8]: cat,dd,dirname,mkdir,setsid,sh,timeout,touch
     arguments[2]:
       - name: drain_duration
@@ -77,6 +81,7 @@ actions[7]:
   - name: rng-pressure
     script: actions/rng-pressure.sh
     description: Sustain crypto/RNG load (random-byte generation loop) to stress the CRNG path (records a pidfile)
+    on_a_service: listed
     programs[8]: dd,dirname,mkdir,"openssl?",setsid,sh,timeout,touch
     arguments[2]:
       - name: rng_duration

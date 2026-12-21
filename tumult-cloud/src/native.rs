@@ -127,6 +127,11 @@ impl NativeExecutor for CloudExecutor {
         "tumult-cloud"
     }
 
+    /// A terminated instance and its disks are gone.
+    fn listed_on_a_service(&self) -> &'static [&'static str] {
+        &["aws_ec2_terminate_instance"]
+    }
+
     fn functions(&self) -> &'static [&'static str] {
         FUNCTIONS
     }

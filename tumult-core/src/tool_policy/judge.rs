@@ -305,7 +305,8 @@ impl ToolPolicy {
                     _ => Verdict::PROVIDED,
                 };
                 let images = self.judge_images(&facts.images(plugin, function));
-                first_refusal(remote, images)
+                let listed = self.judge_service_function(plugin, function, facts);
+                first_refusal(first_refusal(remote, images), listed)
             }
         }
     }

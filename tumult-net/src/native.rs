@@ -38,6 +38,19 @@ impl NativeExecutor for NetExecutor {
         "tumult-net"
     }
 
+    /// A proxy listens on a port of the machine Tumult runs on.
+    fn listed_on_a_service(&self) -> &'static [&'static str] {
+        &[
+            "start_proxy",
+            "stop_proxy",
+            "inject_latency",
+            "throttle_bandwidth",
+            "fragment_stream",
+            "corrupt_bytes",
+            "terminate_connections",
+        ]
+    }
+
     fn functions(&self) -> &'static [&'static str] {
         FUNCTIONS
     }

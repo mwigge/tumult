@@ -93,6 +93,7 @@ actions[11]:
   - name: exhaust-connections
     script: actions/exhaust-connections.sh
     description: Exhaust connection pool by opening idle connections
+    on_a_service: listed
     programs[6]: date,dirname,mktemp,psql,rm,sed
     arguments[7]:
       - name: connection_count
@@ -160,6 +161,7 @@ actions[11]:
   - name: restore
     script: actions/restore.sh
     description: Drop one database and restore it from a backup file
+    on_a_service: listed
     programs[8]: awk,date,dirname,mktemp,pg_restore,psql,rm,sed
     arguments[6]:
       - name: backup_path

@@ -15,13 +15,16 @@ use tumult_test_utils::{write_executable, EnvGuard};
 
 /// The tools of the machine that the scripts may use: none of them reaches
 /// further than the files it is given.
-const SHELL_TOOLS: [&str; 22] = [
+const SHELL_TOOLS: [&str; 25] = [
     "sh",
     "awk",
     "cat",
     "cut",
     "date",
     "dirname",
+    "du",
+    "find",
+    "flock",
     "grep",
     "head",
     "mkdir",
