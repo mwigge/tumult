@@ -10,7 +10,12 @@ summary: "How the generator picks a fault for a target, says why, and writes a d
 `tumult recommend` suggests experiments. Each suggestion names a target, a
 fault, why it is worth a run, and a draft you can run. No model takes part.
 The same lake and the same plugins give the same suggestions, byte for
-byte.
+byte. The plugins are those in the binary and the plugin folders the tool
+policy allows. Nothing else installed on the host counts.
+
+The other items of `tumult recommend` read the clock. "No run for 40
+days" counts the days to today, so the same lake gives a higher count
+tomorrow.
 
 ```mermaid
 flowchart LR
