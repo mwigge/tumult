@@ -711,6 +711,50 @@ async fn an_answer_of_the_daemon_over_its_size_bound_is_not_read() {
     assert_eq!(reply.status, 503, "{}", reply.body);
 }
 
+/// The answer of the daemon for olga, padded to exactly `size` bytes.
+fn olga_in(size: usize) -> axum::response::Response {
+    let answer = |name: &str| {
+        serde_json::to_vec(&serde_json::json!({
+            "user_id": "u-olga", "username": name, "role": "operator", "environments": []
+        }))
+        .unwrap()
+    };
+    let name = "o".repeat(size - answer("").len());
+    let body = answer(&name);
+    assert_eq!(body.len(), size);
+    axum::response::Response::builder()
+        .header("content-type", "application/json")
+        .body(axum::body::Body::from(body))
+        .unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_answer_of_the_daemon_up_to_its_size_bound_is_read() {
+    let mut env = EnvGuard::lock();
+    let daemon = stand_in(|token| {
+        let size = if token.as_deref() == Some(kro('1').as_str()) {
+            64 * 1024
+        } else {
+            2 * 1024
+        };
+        olga_in(size)
+    })
+    .await;
+    let server = start(
+        &mut env,
+        "127.0.0.1",
+        Tokens::Daemon(daemon.url.clone()),
+        None,
+    )
+    .await;
+
+    let at_the_bound = status_of(server.port, &kro('1')).await;
+    let small = status_of(server.port, &kro('2')).await;
+
+    assert_eq!(at_the_bound.status, 200, "{}", at_the_bound.body);
+    assert_eq!(small.status, 200, "{}", small.body);
+}
+
 // One thread, so that the capture of the logs sees every task of the
 // server.
 #[tokio::test]

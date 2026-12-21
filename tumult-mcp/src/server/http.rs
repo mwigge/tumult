@@ -569,6 +569,25 @@ mod gate_tests {
     }
 
     #[test]
+    fn a_full_memory_lets_every_hash_of_its_full_time_go() {
+        let memory = NoOne::at_most(2);
+        let at = Instant::now();
+        memory.keep_at("a".into(), at);
+        memory.keep_at("b".into(), at);
+        memory.keep_at("c".into(), at + NO_ONE_KEPT);
+        assert_eq!(memory.len(), 1);
+    }
+
+    #[test]
+    fn the_bound_of_lookups_is_read_from_the_setting() {
+        let mut env = tumult_test_utils::EnvGuard::lock();
+        env.set("TUMULT_MCP_LOOKUPS_AT_ONCE", "3");
+        assert_eq!(super::lookups_at_once(), 3);
+        env.remove("TUMULT_MCP_LOOKUPS_AT_ONCE");
+        assert_eq!(super::lookups_at_once(), 8);
+    }
+
+    #[test]
     fn a_memory_under_its_bound_lets_no_hash_go() {
         let memory = NoOne::at_most(3);
         let at = Instant::now();
