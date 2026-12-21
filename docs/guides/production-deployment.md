@@ -225,7 +225,7 @@ An entry says exactly what it allows:
 | Entry | What it allows |
 |---|---|
 | `plugin/function` | Every step of the function. For a function that reaches every address without a target, only a step that names its target |
-| `plugin/function:every-address` | Also a step of such a function that leaves out its target. These are `tumult-network/add-latency`, `tumult-network/block-dns` and `tumult-windows/network_blackhole` |
+| `plugin/function:every-address` | Also a step of such a function that leaves out its target. These are `add-latency` and `block-dns` of `tumult-network`, and `network_blackhole` of `tumult-windows` |
 | `tumult-db-postgres/drop-database:<database>` | A drop of this one database. The plain entry is refused |
 | `tumult-db-postgres/restore:<database>` | A restore of this one database. The plain entry is refused |
 
