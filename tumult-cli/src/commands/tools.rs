@@ -685,7 +685,10 @@ fn entry_of(
         }
         None => function.to_string(),
     };
-    let entry = value.map_or_else(|| function.to_string(), |value| format!("{function}:{value}"));
+    let entry = value.map_or_else(
+        || function.to_string(),
+        |value| format!("{function}:{value}"),
+    );
     tumult_core::tool_policy::split_entry(&entry).map_err(|reason| {
         anyhow::anyhow!("{reason}. The command: tumult tools allow-function {works}")
     })?;

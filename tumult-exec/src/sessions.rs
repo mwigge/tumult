@@ -199,8 +199,7 @@ fn stat_of(pid: i32) -> Option<Stat> {
 /// file of `copy`.
 #[cfg(target_os = "linux")]
 fn started_from(leader: i32, copy: &Path) -> bool {
-    stat_of(leader).is_some_and(|stat| stat.session == leader)
-        && names_the_copy(leader, copy)
+    stat_of(leader).is_some_and(|stat| stat.session == leader) && names_the_copy(leader, copy)
 }
 
 /// Whether the command line of `pid` names a file of `copy`.
@@ -507,6 +506,9 @@ mod tests {
         end_sessions(sessions.path(), &copy);
 
         let still = !ends(&mut child);
-        assert!(still, "a process that started after the claim was signalled");
+        assert!(
+            still,
+            "a process that started after the claim was signalled"
+        );
     }
 }

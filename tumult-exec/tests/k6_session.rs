@@ -167,8 +167,11 @@ fn a_k6_of_a_load_folder_ends_with_the_run_when_its_leader_was_killed_alone() {
         .spawn()
         .expect("a process of another session");
     let other_pid = other.id();
-    std::fs::write(run_folder(&bench).join(format!("sessions/{other_pid}")), "1\n")
-        .expect("a claim of a pid given again");
+    std::fs::write(
+        run_folder(&bench).join(format!("sessions/{other_pid}")),
+        "1\n",
+    )
+    .expect("a claim of a pid given again");
     // Safety: the leader of the session of the k6 this test started.
     unsafe {
         libc::kill(leader, libc::SIGKILL);
@@ -198,7 +201,10 @@ fn a_k6_of_a_load_folder_ends_with_the_run_when_its_leader_was_killed_alone() {
 
     assert_ne!(leader, pid, "the k6 leads its session");
     assert!(!left, "the end of the run left the k6 of a load folder");
-    assert!(other_ran, "the end of the run ended a process of another session");
+    assert!(
+        other_ran,
+        "the end of the run ended a process of another session"
+    );
 }
 
 #[test]

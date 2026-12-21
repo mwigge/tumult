@@ -167,7 +167,7 @@ fn the_file_reader_refuses_a_plain_entry_of_a_function_that_names_a_value() {
         format!("service_functions[1]: \"{DROP}:orders\"\n"),
         format!("service_functions[1]: \"{LATENCY}:every-address\"\n"),
         format!("service_functions[1]: {LATENCY}\n"),
-        format!("service_functions[1]: \"tumult-db-postgres/restore:_Orders_2026.q4\"\n"),
+        "service_functions[1]: \"tumult-db-postgres/restore:_Orders_2026.q4\"\n".to_string(),
     ] {
         assert!(PolicyFile::from_bytes(good.as_bytes()).is_ok(), "{good}");
     }
@@ -208,7 +208,9 @@ fn the_file_reader_refuses_an_entry_that_can_never_match_and_names_the_form_that
     assert!(said.contains(&format!("{DROP}:<pg_database>")), "{said}");
     assert!(refused(&format!("[1]: \"{DROP}:orders.v2\"")).contains("pg_database"));
     // The same entry twice: refused with the line of the second.
-    let said = refused(&format!("[3]:\n  - {LATENCY}\n  - \"{DROP}:orders\"\n  - {LATENCY}"));
+    let said = refused(&format!(
+        "[3]:\n  - {LATENCY}\n  - \"{DROP}:orders\"\n  - {LATENCY}"
+    ));
     assert!(said.contains("line 4"), "{said}");
     assert!(said.contains("twice"), "{said}");
 }
@@ -340,7 +342,10 @@ fn a_native_step_meets_its_function_entry_before_its_targets_and_its_cluster() {
         refused_for(ServiceEntry::Plain, NATIVE)
     );
     assert_eq!(
-        judged(&unlisted, &native(DRAIN, serde_json::json!({ "node": "n1" }))),
+        judged(
+            &unlisted,
+            &native(DRAIN, serde_json::json!({ "node": "n1" }))
+        ),
         refused_for(ServiceEntry::Plain, DRAIN)
     );
     let listed = service(&format!(

@@ -103,7 +103,10 @@ pub fn split_entry(entry: &str) -> Result<(&str, Option<&str>), String> {
              tumult-db-postgres/exhaust-connections"
         ));
     }
-    if let Some((_, argument, pattern)) = VALUE_ENTRIES.iter().find(|(bound, _, _)| *bound == function) {
+    if let Some((_, argument, pattern)) = VALUE_ENTRIES
+        .iter()
+        .find(|(bound, _, _)| *bound == function)
+    {
         return bound_value(entry, function, argument, pattern, value);
     }
     let takes_every = EVERY_ADDRESS_ENTRIES.contains(&function);
