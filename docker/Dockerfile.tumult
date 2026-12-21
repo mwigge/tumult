@@ -33,35 +33,39 @@ RUN cargo build --release -p tumult-cli -p tumult-mcp -p tumult-net && \
     strip target/release/tumult target/release/tumult-mcp target/release/tumult-net-proxyd
 
 # ── Runtime ─────────────────────────────────────────────────
-# Uses the builder image as base to avoid a second apt-get step.
-# CI builds can use a multi-stage with debian:bookworm-slim for
-# smaller images; this approach prioritizes build reliability.
-
-FROM rust:1.92.0-bookworm AS runtime
-
-# Install Docker CLI + tools needed by script plugins (docker exec, curl, ssh).
+# Debian slim, with the programs that the bundled tools start and no
+# compiler: docker/image-programs.toml names the package of each program,
+# and scripts/test-container-images.py checks this stage against it.
+#
 # psql, pg_dump and pg_restore are for the PostgreSQL plugin: the demo fails
 # a database over and restores it from a backup with them. pg_dump refuses a
 # server of a newer major, and a newer pg_dump writes settings an older
 # server refuses on restore, so the client is the major of the demo server
 # (PostgreSQL 16). Debian bookworm has 15 only: the client comes from the
 # PostgreSQL apt repository, which postgresql-common adds with the key it
-# ships.
+# ships. curl and wget are for the health checks and the proofs of the
+# demo, openssh-client for a step that names ssh.
 # apt reads Debian over HTTPS, so a network that slows or blocks plain HTTP
-# on port 80 does not stop the build. The base has the CA certificates, and
-# the PostgreSQL source that the script adds is HTTPS too. A download that
-# fails, or stalls for 30 seconds, is tried again, up to 5 times.
+# on port 80 does not stop the build. This base has no CA certificates, so
+# the bundle of the Rust image (the same Debian) comes first; the package
+# ca-certificates then writes it again. A download that fails, or stalls
+# for 30 seconds, is tried again, up to 5 times.
 # apt-get upgrade takes the Debian security updates of the build day: the
 # release scans the image and stops on a flaw that has a fix.
+FROM debian:bookworm-slim AS runtime
+
+COPY --from=rust:1.92.0-bookworm /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 RUN printf '%s\n' 'Acquire::Retries "5";' 'Acquire::http::Timeout "30";' \
         'Acquire::https::Timeout "30";' > /etc/apt/apt.conf.d/80-network && \
     sed -i 's|http://|https://|g' /etc/apt/sources.list.d/debian.sources && \
     apt-get update -qq && apt-get upgrade -y && \
-    apt-get install -y --no-install-recommends postgresql-common && \
+    apt-get install -y --no-install-recommends ca-certificates postgresql-common && \
     /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y && \
     apt-get install -y --no-install-recommends \
-    docker.io openssh-client curl wget psmisc procps tini postgresql-client-16 && \
-    rm -rf /var/lib/apt/lists/* /usr/local/cargo /usr/local/rustup
+    docker.io openssh-client curl wget psmisc procps tini postgresql-client-16 \
+    bind9-dnsutils bind9-host default-mysql-client iproute2 iptables \
+    iputils-ping openssl redis-tools stress-ng && \
+    rm -rf /var/lib/apt/lists/*
 
 COPY --from=builder /build/target/release/tumult /usr/local/bin/
 COPY --from=builder /build/target/release/tumult-mcp /usr/local/bin/
