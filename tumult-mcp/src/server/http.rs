@@ -141,32 +141,56 @@ const NO_ONE_KEPT_AT_MOST: usize = 1024;
 
 /// The hashes of tokens that named no one a short time ago. A hash, never
 /// a token: the memory holds nothing a caller could use.
-#[derive(Default)]
 struct NoOne {
     seen: Mutex<HashMap<String, Instant>>,
+    at_most: usize,
+}
+
+impl Default for NoOne {
+    fn default() -> Self {
+        Self::at_most(NO_ONE_KEPT_AT_MOST)
+    }
 }
 
 impl NoOne {
+    /// A memory of at most `at_most` hashes.
+    fn at_most(at_most: usize) -> Self {
+        Self {
+            seen: Mutex::default(),
+            at_most,
+        }
+    }
+
     /// Whether the token with the hash `hash` named no one in the last
     /// [`NO_ONE_KEPT`].
     fn knows(&self, hash: &str) -> bool {
+        self.knows_at(hash, Instant::now())
+    }
+
+    fn knows_at(&self, hash: &str, now: Instant) -> bool {
         let seen = self
             .seen
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        seen.get(hash).is_some_and(|at| at.elapsed() < NO_ONE_KEPT)
+        seen.get(hash)
+            .is_some_and(|at| now.saturating_duration_since(*at) < NO_ONE_KEPT)
     }
 
-    /// Keep `hash`. When the memory is full, the old hashes go first.
+    /// Keep `hash`. When the memory is full, the expired hashes go first,
+    /// then the oldest.
     fn keep(&self, hash: String) {
+        self.keep_at(hash, Instant::now());
+    }
+
+    fn keep_at(&self, hash: String, now: Instant) {
         let mut seen = self
             .seen
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if seen.len() >= NO_ONE_KEPT_AT_MOST {
-            seen.retain(|_, at| at.elapsed() < NO_ONE_KEPT);
+        if seen.len() >= self.at_most {
+            seen.retain(|_, at| now.saturating_duration_since(*at) < NO_ONE_KEPT);
         }
-        if seen.len() >= NO_ONE_KEPT_AT_MOST {
+        if seen.len() >= self.at_most {
             let oldest = seen
                 .iter()
                 .min_by_key(|(_, at)| **at)
@@ -175,7 +199,15 @@ impl NoOne {
                 seen.remove(&oldest);
             }
         }
-        seen.insert(hash, Instant::now());
+        seen.insert(hash, now);
+    }
+
+    #[cfg(test)]
+    fn len(&self) -> usize {
+        self.seen
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .len()
     }
 }
 
@@ -188,29 +220,42 @@ struct Refusals {
 
 impl Refusals {
     fn note(&self, status: StatusCode) {
+        self.note_at(status, Instant::now());
+    }
+
+    /// Note a refusal at `now`. Gives the count of lines left out before
+    /// it when it writes the line, `None` when it leaves it out.
+    fn note_at(&self, status: StatusCode, now: Instant) -> Option<u64> {
         let mut state = self
             .state
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let (last, suppressed) = &mut *state;
-        if last.is_some_and(|at| at.elapsed() < Duration::from_secs(1)) {
+        if last.is_some_and(|at| now.saturating_duration_since(at) < Duration::from_secs(1)) {
             *suppressed += 1;
-            return;
+            return None;
         }
+        let left_out = *suppressed;
         tracing::warn!(
             name: "mcp.http.refused",
-            { http.response.status_code = status.as_u16(), suppressed = *suppressed },
+            { http.response.status_code = status.as_u16(), suppressed = left_out },
             "request refused at the gate"
         );
-        *last = Some(Instant::now());
+        *last = Some(now);
         *suppressed = 0;
+        Some(left_out)
     }
 }
 
 /// The questions to the daemon at once, from the setting.
 fn lookups_at_once() -> usize {
-    std::env::var(LOOKUPS_AT_ONCE_ENV)
-        .ok()
+    lookups_from(std::env::var(LOOKUPS_AT_ONCE_ENV).ok().as_deref())
+}
+
+/// The questions to the daemon at once for the setting `value`: a number
+/// over 0, or [`LOOKUPS_AT_ONCE`].
+fn lookups_from(value: Option<&str>) -> usize {
+    value
         .and_then(|value| value.trim().parse::<usize>().ok())
         .filter(|bound| *bound > 0)
         .unwrap_or(LOOKUPS_AT_ONCE)
@@ -484,4 +529,72 @@ fn unauthorized(description: &'static str) -> Response {
         ),
     }
     response
+}
+
+#[cfg(test)]
+mod gate_tests {
+    use super::{lookups_from, NoOne, Refusals, StatusCode, NO_ONE_KEPT};
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn a_hash_is_kept_for_its_time_and_no_longer() {
+        let memory = NoOne::at_most(4);
+        let at = Instant::now();
+        memory.keep_at("a".into(), at);
+
+        assert!(memory.knows_at("a", at + Duration::from_millis(29_999)));
+        assert!(!memory.knows_at("a", at + NO_ONE_KEPT));
+        assert!(!memory.knows_at("b", at));
+    }
+
+    #[test]
+    fn a_full_memory_lets_the_expired_hashes_go_and_then_the_oldest() {
+        let memory = NoOne::at_most(2);
+        let at = Instant::now();
+        memory.keep_at("old".into(), at);
+        memory.keep_at("mid".into(), at + Duration::from_secs(10));
+        // "old" has expired by now; it goes, and "mid" stays.
+        let later = at + NO_ONE_KEPT + Duration::from_secs(1);
+        memory.keep_at("new".into(), later);
+        assert!(!memory.knows_at("old", later));
+        assert!(memory.knows_at("mid", later));
+        assert!(memory.knows_at("new", later));
+        // Nothing has expired: the oldest goes.
+        memory.keep_at("newest".into(), later + Duration::from_secs(1));
+        let now = later + Duration::from_secs(1);
+        assert!(!memory.knows_at("mid", now));
+        assert!(memory.knows_at("new", now));
+        assert!(memory.knows_at("newest", now));
+        assert_eq!(memory.len(), 2);
+    }
+
+    #[test]
+    fn a_memory_under_its_bound_lets_no_hash_go() {
+        let memory = NoOne::at_most(3);
+        let at = Instant::now();
+        memory.keep_at("a".into(), at);
+        memory.keep_at("b".into(), at + NO_ONE_KEPT + Duration::from_secs(1));
+        assert_eq!(memory.len(), 2);
+    }
+
+    #[test]
+    fn the_refusal_line_comes_again_after_one_second() {
+        let refusals = Refusals::default();
+        let at = Instant::now();
+
+        let first = refusals.note_at(StatusCode::UNAUTHORIZED, at);
+        let within = refusals.note_at(StatusCode::UNAUTHORIZED, at + Duration::from_millis(999));
+        let after = refusals.note_at(StatusCode::UNAUTHORIZED, at + Duration::from_secs(1));
+
+        assert_eq!((first, within, after), (Some(0), None, Some(1)));
+    }
+
+    #[test]
+    fn the_bound_of_lookups_is_the_setting_or_eight() {
+        assert_eq!(lookups_from(None), 8);
+        assert_eq!(lookups_from(Some(" 3 ")), 3);
+        assert_eq!(lookups_from(Some("1")), 1);
+        assert_eq!(lookups_from(Some("0")), 8);
+        assert_eq!(lookups_from(Some("many")), 8);
+    }
 }
