@@ -157,7 +157,8 @@ impl Caller {
     /// `None` when it may. A name with no rule is refused to every caller.
     pub(crate) fn refusal(&self, tool: &str) -> Option<String> {
         let Some(rule) = rule_for(tool) else {
-            return Some(format!("Unauthorized: tool {tool} has no rule"));
+            // The words a client read for an unknown tool before the table.
+            return Some(format!("Unknown tool: {tool}"));
         };
         let short = |role: Role| {
             format!(

@@ -303,25 +303,38 @@ async fn each_resource_call_writes_the_audit_line() {
     );
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+// One thread, so that the capture of the logs sees the audit line.
+#[tokio::test]
 async fn a_tool_with_no_row_in_the_table_is_refused_to_every_caller() {
     let tmp = tempfile::tempdir().unwrap();
     let _env = private_home(tmp.path());
     let handler = open_handler(tmp.path());
+    let capture = tumult_otel::logging::testing::LogCapture::start(tracing::Level::INFO);
 
-    for caller in [user(Role::Admin, &[]), Caller::Terminal(Role::Admin)] {
+    for caller in [
+        user(Role::Admin, &[]),
+        Caller::Terminal(Role::Admin),
+        Caller::Open,
+    ] {
         let params = call_params("tumult_no_such_tool", serde_json::json!({}), None);
         let error = handler
             .handle_call_tool_request(params, sent_by(caller.clone()))
             .await
             .expect_err("refused");
-        assert!(
-            error
-                .to_string()
-                .contains("tool tumult_no_such_tool has no rule"),
-            "{caller:?}: {error}"
+        assert_eq!(
+            error.to_string(),
+            "Unknown tool: tumult_no_such_tool",
+            "{caller:?}"
         );
     }
+    let logs = capture.snapshot();
+
+    let outcomes: Vec<_> = logs
+        .named("mcp.tool.audit")
+        .iter()
+        .map(|line| line["mcp.outcome"].clone())
+        .collect();
+    assert_eq!(outcomes, ["refused", "refused", "refused"], "{}", logs.raw);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

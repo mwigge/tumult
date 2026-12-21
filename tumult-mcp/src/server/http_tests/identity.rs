@@ -608,7 +608,7 @@ async fn lookups_over_their_bound_get_429_with_a_retry_hint() {
     env.set("TUMULT_MCP_LOOKUPS_AT_ONCE", "2");
     let daemon = stand_in(|_| {
         use axum::response::IntoResponse;
-        // A daemon that is slow to answer.
+        // sleep: a daemon slow to answer holds each question it is asked
         std::thread::sleep(std::time::Duration::from_millis(800));
         axum::http::StatusCode::UNAUTHORIZED.into_response()
     })
