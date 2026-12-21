@@ -8195,6 +8195,8 @@ dependencies = [
  "tokio",
  "tumult-plugin",
  "tumult-test-utils",
+ "unicode-general-category",
+ "unicode-normalization",
  "zeroize",
 ]
 

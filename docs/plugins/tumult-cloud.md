@@ -53,7 +53,9 @@ the call, also when it comes from `AWS_REGION`.
 | `instance_id` | `i-` and 8 or 17 hexadecimal digits |
 | `subscription` | A UUID |
 | `resource_group` | 1 to 90 letters or digits of any script, `-`, `_`, `.`, `(` and `)`, not ending in `.` |
-| `experiment_id` (Azure) | 1 to 260 characters, none of `< > % & : ? # / \ ; @`, white space or a control character, not only dots |
+| `experiment_id` (Azure) | 1 to 260 letters or digits of any script, or ASCII punctuation but `< > % & : ? # / \ ; @`; not only dots |
+
+A letter or a digit must be its own NFKC form: a full-width or circled character, a ligature, a mark, a space or a format character, such as a zero-width space or a direction mark, is refused. A name reads as it shows.
 | `project` | 6 to 30 lower case letters, digits and `-`, from a letter; a domain-scoped project as `example.com:my-project` |
 | `zone` | 1 to 63 lower case letters, digits and `-`, from a letter, such as `us-central1-a` |
 | `instance` | 1 to 63 lower case letters, digits and `-`, from a letter |

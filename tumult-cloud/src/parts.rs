@@ -30,12 +30,14 @@ pub enum IdKind {
     /// An Azure resource group name. Azure: 1 to 90 characters, each a
     /// letter or a digit (`Char.IsLetterOrDigit`, so in any script), `_`,
     /// `-`, `.`, `(` or `)`, not ending in `.` (Azure resource name rules,
-    /// `Microsoft.Resources/resourcegroups`).
+    /// `Microsoft.Resources/resourcegroups`). Tumult takes only a letter or
+    /// a digit that is its own NFKC form.
     AzureResourceGroup,
     /// An Azure Chaos Studio experiment name. Azure: at least 1 character,
     /// none of `< > % & : ? # / \` (the `name` pattern of
-    /// `Microsoft.Chaos/experiments`). Tumult also refuses `;`, `@`, white
-    /// space, control characters and a name of only dots, and keeps it to
+    /// `Microsoft.Chaos/experiments`). Tumult takes of those only letters
+    /// and digits that are their own NFKC form and the other ASCII
+    /// punctuation but `;` and `@`, no name of only dots, and keeps it to
     /// 260 characters.
     AzureExperiment,
     /// A GCP project id. Google: 6 to 30 lower case letters, digits and
@@ -70,10 +72,10 @@ impl IdKind {
             Self::AzureResourceGroup => {
                 (1..=90).contains(&value.chars().count())
                     && !value.ends_with('.')
-                    && value.chars().all(|c| {
-                        c.is_alphanumeric() && !c.is_control()
-                            || matches!(c, '-' | '_' | '.' | '(' | ')')
-                    })
+                    && its_own_nfkc_form(value)
+                    && value
+                        .chars()
+                        .all(|c| letter_or_digit(c) || matches!(c, '-' | '_' | '.' | '(' | ')'))
             }
             Self::AzureExperiment => azure_experiment(value),
             Self::GcpProject => match value.split_once(':') {
@@ -186,14 +188,37 @@ fn domain_name(value: &str) -> bool {
 fn azure_experiment(value: &str) -> bool {
     (1..=260).contains(&value.chars().count())
         && !value.chars().all(|c| c == '.')
+        && its_own_nfkc_form(value)
         && value.chars().all(|c| {
-            !c.is_whitespace()
-                && !c.is_control()
-                && !matches!(
-                    c,
-                    '<' | '>' | '%' | '&' | ':' | '?' | '#' | '/' | '\\' | ';' | '@'
-                )
+            letter_or_digit(c)
+                || c.is_ascii_punctuation()
+                    && !matches!(
+                        c,
+                        '<' | '>' | '%' | '&' | ':' | '?' | '#' | '/' | '\\' | ';' | '@'
+                    )
         })
+}
+
+/// A letter (a Unicode category of L) or a decimal digit (Nd) that is its
+/// own NFKC form: no full-width or circled form, no ligature, and no
+/// format, mark or space character, so a name reads as it shows.
+fn letter_or_digit(c: char) -> bool {
+    use unicode_general_category::{get_general_category, GeneralCategory as Category};
+    matches!(
+        get_general_category(c),
+        Category::UppercaseLetter
+            | Category::LowercaseLetter
+            | Category::TitlecaseLetter
+            | Category::ModifierLetter
+            | Category::OtherLetter
+            | Category::DecimalNumber
+    ) && its_own_nfkc_form(c.encode_utf8(&mut [0; 4]))
+}
+
+/// Whether `value` is its own NFKC form.
+fn its_own_nfkc_form(value: &str) -> bool {
+    use unicode_normalization::UnicodeNormalization;
+    value.nfkc().eq(value.chars())
 }
 
 /// The arguments of each function of `tumult-cloud` that become a part of
@@ -595,6 +620,94 @@ mod tests {
             }
         }
         assert!(declared("aws_fis_start").is_empty());
+    }
+
+    /// The characters a URL reads as more than text, which no part takes,
+    /// after NFKC too.
+    const SEPARATORS: &str = "/\\?#%;@&";
+
+    /// Characters that look like letters, digits or separators and are not
+    /// their own NFKC form, or are format, mark or space characters.
+    const LOOK_ALIKES: [char; 16] = [
+        '\u{ff0f}', // full-width solidus
+        '\u{ff21}', // full-width A
+        '\u{ff11}', // full-width 1
+        '\u{2460}', // circled 1
+        '\u{2488}', // digit 1 full stop
+        '\u{200b}', // zero-width space
+        '\u{200f}', // right-to-left mark
+        '\u{202e}', // right-to-left override
+        '\u{feff}', // byte order mark
+        '\u{0301}', // combining acute accent
+        '\u{fe56}', // small question mark
+        '\u{ff03}', // full-width number sign
+        '\u{fb01}', // ligature fi
+        '\u{2024}', // one dot leader
+        '\u{00a0}', // no-break space
+        '\u{2215}', // division slash
+    ];
+
+    #[test]
+    fn no_name_takes_a_character_that_is_not_its_own_nfkc_form() {
+        for kind in [IdKind::AzureResourceGroup, IdKind::AzureExperiment] {
+            for c in LOOK_ALIKES {
+                for value in [format!("rg{c}1"), format!("{c}rg"), format!("rg{c}")] {
+                    assert!(!kind.takes(&value), "{kind:?} {value:?}");
+                }
+            }
+            for value in ["rg-göteborg", "Résumé_1", "東京", "проба"] {
+                assert!(kind.takes(value), "{kind:?} {value}");
+            }
+        }
+        // `e` and a combining accent: the NFC and NFKC form is one letter.
+        assert!(!IdKind::AzureResourceGroup.takes("re\u{301}sume"));
+    }
+
+    #[test]
+    fn every_name_a_kind_takes_is_its_own_nfkc_form_without_a_separator() {
+        use unicode_normalization::UnicodeNormalization;
+        let pool: Vec<char> = "aZ09-_.()!$'*+,=[]^`{|}~ é東ß"
+            .chars()
+            .chain(SEPARATORS.chars())
+            .chain(LOOK_ALIKES)
+            .collect();
+        let mut state: u64 = 0x2545_f491_4f6c_dd1d;
+        let mut next = |bound: usize| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            usize::try_from(state % bound as u64).expect("a small number")
+        };
+        let kinds = [
+            IdKind::AwsRegion,
+            IdKind::FisTemplate,
+            IdKind::FisExperiment,
+            IdKind::Ec2Instance,
+            IdKind::AzureSubscription,
+            IdKind::AzureResourceGroup,
+            IdKind::AzureExperiment,
+            IdKind::GcpProject,
+            IdKind::GcpZone,
+            IdKind::GcpInstance,
+        ];
+        let mut taken = 0;
+        for _ in 0..20_000 {
+            let length = 1 + next(8);
+            let value: String = (0..length).map(|_| pool[next(pool.len())]).collect();
+            for kind in kinds {
+                if !kind.takes(&value) {
+                    continue;
+                }
+                taken += 1;
+                let normal: String = value.nfkc().collect();
+                assert_eq!(normal, value, "{kind:?} took {value:?}");
+                assert!(
+                    !normal.chars().any(|c| SEPARATORS.contains(c)),
+                    "{kind:?} took {value:?}"
+                );
+            }
+        }
+        assert!(taken > 1_000, "only {taken} values were taken");
     }
 
     #[test]
