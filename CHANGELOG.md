@@ -83,6 +83,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - An experiment can set `rollbacks_only_after_method: true`: when the steady state fails before the method, no rollback runs. `tumult run` and the daemon honour it, also for a stop after the run ended and for a run found after a crash: the daemon writes `method_started` to the audit of the run before its first method step. The dry runs show it. Every draft sets it, so a draft never starts or unpauses a target that was already down. The default is unchanged.
 - The rollback of a built experiment of `tumult-network` `partition-host`, `tumult-kafka` `partition-broker` and `tumult-db-postgres` `stop-primary` is their undo function.
 - Docs: "How Tumult suggests an experiment", with the fit table and how each fault ends, which a test keeps the same as the manifests.
+- `tumult tools check-host` takes `--policy <file>` and `--seat cli|service`, so an operator can check the file of a daemon with the rules of a service. It takes the file as a run does, and with `--seat service` it reads the system file, never the file in the home.
 
 ### Changed
 
@@ -240,6 +241,8 @@ A file with `cloud: true`, a range shorter than /8 (/32 for IPv6), a host in a n
 - The DR lab no longer restores a lost database in a rollback step. The lab restores it after every run that did not complete, now also when putting the pair back failed.
 - The DR lessons and the example `postgres-restore-rpo` lose the database with the new `tumult-db-postgres` `drop-database` action.
 - The step program of the resilience lab is gone, and the chaos helper only measures.
+- `entry_names` and a target with `absent: all` are for bundled functions only. The loader refuses a plugin of an admin folder that uses one, and `scripts/check-plugin-scripts.py --operator <plugin folder>` reports it, also when the value is quoted. Mark the function `on_a_service: listed` and take the value as a checked argument.
+- The live tests of Krönika and the forecast proof stop at once, in one line, on a machine with a system tool policy file.
 
 ### Removed
 
@@ -287,6 +290,13 @@ A file with `cloud: true`, a range shorter than /8 (/32 for IPv6), a host in a n
 - A step on a service that leaves out a target whose absence reaches every address (`add-latency`, `block-dns`, `network_blackhole`) runs only under the entry `<plugin>/<function>:every-address`. The plain entry allows such a function only with a target that `targets` lists. A `targets` entry `any-address:<plugin>/<function>` is refused with the `allow-function --for every-address` command to use instead.
 - `tumult recommend` cleans run titles from the lake before it puts them in its text, its JSON and the agent prompt.
 - The rollback of `tumult-network` `redirect-dns` in a built experiment is `redirect-dns-rollback`, not `block-dns-rollback`.
+- A tool policy file the operator names (`--tool-policy` or `TUMULT_TOOL_POLICY`), or `~/.tumult/tools.toon` for the CLI, was ignored without a word while `/etc/tumult/tools.toon` was there. Now the daemon, the MCP server (stdio and HTTP), `tumult run`, `validate` and `tumult tools` stop with an error that names both files and says that only the system file rules. The operator stops naming the other file; a CLI user asks the admin to move the entries, then removes the home file. `--policy /etc/tumult/tools.toon` still works in that state. A folder at the path of the system file is an error of its own.
+- A script step whose program is missing said "not on the system path" and stopped mid-sentence. It now names the function and the programs. On the CLI it names the folders Tumult looked in; on a daemon or an MCP server the caller learns no folder of the host, and the log line `plugin.programs.missing` names them.
+- The refusal for a step of a service that sets a setting of the operator named `TUMULT_KAFKA_DIR`, which nothing reads. It now names `TUMULT_PUMBA_IMAGE`. A test checks that each `tumult tools` command a refusal names exists and that each variable it names is read.
+- Over MCP, a broken tool policy file was reported as a refused journal path. The caller now learns which file (the system file or the file the operator names), the rule it breaks and, for a file that is not valid, its line. Never its path or its text. The log line `tool_policy.not_taken` names the file in `file.path`, at each start too, and its `error.message` holds no word of the file.
+- `tumult tools allow-function` refused a marked function of a plugin in an `allow_plugins` folder ("is no bundled function"), though a refusal told the operator to run it. It now takes it.
+- A `service_functions` entry that names a bundled plugin and a function it does not have, such as `tumult-db-redis/flush`, is refused with its line. For a plugin of an admin folder, the daemon and the MCP server log `tool_policy.function_unknown` at start when no plugin of the policy holds the function.
+- A plugin of an admin folder with the name of a plugin of Tumult, native or bundled, is refused by the loader and by `allow-plugin`, so `allow-function` can no longer write an entry that the reader then refuses.
 
 ### Security
 
