@@ -37,7 +37,7 @@ method[3]:
       plugin: tumult-net
       function: inject_latency
       arguments:
-        listen: 0.0.0.0:18080
+        listen: 127.0.0.1:18080
         upstream: demo-app:8080
         delay_ms: 300
         jitter_ms: 40
@@ -60,7 +60,7 @@ method[3]:
       plugin: tumult-net
       function: stop_proxy
       arguments:
-        listen: 0.0.0.0:18080
+        listen: 127.0.0.1:18080
 
 rollbacks[1]:
   - name: stop-proxy
@@ -70,4 +70,4 @@ rollbacks[1]:
       plugin: tumult-net
       function: stop_proxy
       arguments:
-        listen: 0.0.0.0:18080
+        listen: 127.0.0.1:18080
