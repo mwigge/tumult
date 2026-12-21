@@ -108,6 +108,7 @@ fn create_experiment(action_script: &str, probe_script: &str) -> Experiment {
             background: false,
             label_selector: None,
         }],
+        rollbacks_only_after_method: false,
         rollbacks: vec![Activity {
             name: "cleanup".into(),
             activity_type: ActivityType::Action,

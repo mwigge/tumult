@@ -460,6 +460,7 @@ fn each_provider(experiment: &mut Experiment, visit: &mut dyn FnMut(&mut Provide
         max_concurrent_faults: _,
         method,
         rollbacks,
+        rollbacks_only_after_method: _,
         estimate: _,
         baseline: _,
         load: _,

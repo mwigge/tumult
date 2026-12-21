@@ -89,6 +89,7 @@ async fn dry_run_renders_all_optional_sections_without_executing() {
                 label_selector: None,
             },
         ],
+        rollbacks_only_after_method: false,
         rollbacks: vec![Activity {
             name: "undo".into(),
             activity_type: ActivityType::Action,
