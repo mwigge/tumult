@@ -431,3 +431,38 @@ async fn each_call_writes_one_audit_line_that_names_the_user_and_the_client() {
         "the arguments stay out of the log"
     );
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_caller_with_its_bound_of_requests_open_gets_429_and_another_caller_does_not() {
+    let mut env = EnvGuard::lock();
+    env.set("TUMULT_MCP_CALLS_AT_ONCE", "1");
+    let (server, people, _lake) = beside_a_daemon(&mut env).await;
+    let open = |token: &str| {
+        let bearer = bearer(token);
+        let port = server.port;
+        async move {
+            let headers = [("Authorization", bearer.as_str())];
+            let request = post_mcp(port, &headers, INITIALIZE);
+            exchange(port, &request, Some("\r\n\r\n")).await
+        }
+    };
+    assert_eq!(open(&people.vera).await.status, 200);
+    // A request whose body has not all come holds the one slot of vera.
+    let whole = post_mcp(
+        server.port,
+        &[("Authorization", &bearer(&people.vera))],
+        INITIALIZE,
+    );
+    let half = &whole[..whole.len() - 10];
+    let held = super::send(server.port, half).await;
+    // sleep: the server reads the head of the request before the next one
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+
+    let over = open(&people.vera).await;
+    let olga = open(&people.olga).await;
+
+    assert_eq!(over.status, 429, "{}\n{}", over.head, over.body);
+    assert_eq!(over.header("retry-after").as_deref(), Some("1"));
+    assert_eq!(olga.status, 200, "{}", olga.body);
+    drop(held);
+}

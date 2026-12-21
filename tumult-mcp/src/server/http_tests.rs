@@ -89,6 +89,9 @@ async fn launch(
     env.remove("TUMULT_DAEMON_URL");
     env.remove("TUMULT_DAEMON_TOKEN");
     env.remove("TUMULT_MCP_TOKEN");
+    if !matches!(&tokens, Tokens::Daemon(_)) {
+        env.remove("TUMULT_MCP_CALLS_AT_ONCE");
+    }
     env.remove(HOSTS_ENV);
     if let Tokens::Daemon(url) = &tokens {
         env.set("TUMULT_DAEMON_URL", url);
