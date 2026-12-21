@@ -1,11 +1,15 @@
 //! A tool policy file the operator names must be there: the server does
-//! not start without it, and never takes another file in its place.
+//! not start without it, and never takes another file in its place. Beside
+//! the system file it would not rule, so the server does not start then
+//! either.
 
 mod support;
 
+use std::io::Read as _;
+use std::process::Stdio;
 use std::time::Duration;
 
-use support::{Server, Setup};
+use support::{free_port, Server, Setup};
 
 #[test]
 fn the_server_does_not_start_when_the_named_tool_policy_file_is_missing() {
@@ -28,5 +32,50 @@ fn the_server_does_not_start_when_the_named_tool_policy_file_is_missing() {
             ended.is_some_and(|status| !status.success()),
             "the server started: {ended:?}"
         );
+    }
+}
+
+#[test]
+fn the_server_does_not_start_when_a_named_tool_policy_file_is_beside_the_system_file() {
+    let setup = Setup::new();
+    let system = setup.home.join("etc").join("tools.toon");
+    std::fs::create_dir_all(system.parent().expect("a folder")).expect("the folder");
+    std::fs::write(&system, "").expect("the system file");
+    let named = setup.named_policy();
+    let (port, health) = (free_port().to_string(), free_port().to_string());
+    let http = ["--transport", "http", "--port", &port, "--health-port", &health];
+    let system_text = system.to_str().expect("a path");
+
+    for args in [&[][..], &http[..]] {
+        let mut child = setup
+            .command(&[("TUMULT_TEST_SYSTEM_POLICY", system_text)])
+            .args(args)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("start tumult-mcp");
+        let ended = support::ended_within(&mut child, Duration::from_secs(30));
+        if ended.is_none() {
+            child.kill().expect("stop the server");
+        }
+        let mut said = String::new();
+        child
+            .stderr
+            .take()
+            .expect("stderr")
+            .read_to_string(&mut said)
+            .expect("read stderr");
+
+        assert!(
+            ended.is_some_and(|status| !status.success()),
+            "{args:?}: the server started: {ended:?} {said}"
+        );
+        assert!(said.contains(system_text), "{args:?}: {said}");
+        assert!(
+            said.contains(named.to_str().expect("a path")),
+            "{args:?}: {said}"
+        );
+        assert!(said.contains("Only"), "{args:?}: {said}");
     }
 }
