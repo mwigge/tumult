@@ -6,6 +6,8 @@
 //! - `send` makes one request with a method, headers and a body, such as
 //!   a control call of a lab.
 //! - `wait_until` repeats `check` until it passes or its deadline ends.
+//! - `sample` sends from 2 to 20 requests one after another and gives
+//!   their times. It is not a load tool: a load is a `load:` block.
 //!
 //! Each request is judged by the host rules of the tool policy
 //! ([`HttpRules`]): the URL before the run and when the step starts, then
@@ -23,10 +25,11 @@ use tumult_plugin::native::{NativeArgs, NativeArgument, NativeError, NativeExecu
 mod arguments;
 mod expect;
 mod request;
+mod sample;
 
 pub use arguments::{
     BODY_READ_CAP, BODY_SHOWN_CAP, MAX_DEADLINE, MAX_INTERVAL, MAX_REDIRECTS, MAX_TIMEOUT,
-    MIN_INTERVAL,
+    MIN_INTERVAL, SAMPLE_COUNT, SAMPLE_GAP_MS,
 };
 pub use request::{Resolve, SystemResolver};
 
@@ -36,10 +39,10 @@ use arguments::Call;
 pub const PLUGIN: &str = tumult_core::tool_policy::HTTP_PLUGIN;
 
 /// The functions of `tumult-http`.
-const FUNCTIONS: &[&str] = &["check", "send", "wait_until"];
+const FUNCTIONS: &[&str] = &["check", "send", "wait_until", "sample"];
 
 /// The functions that only read.
-const PROBES: &[&str] = &["check", "wait_until"];
+const PROBES: &[&str] = &["check", "wait_until", "sample"];
 
 /// `tumult-http` with the strictest host rules: a service with no
 /// `http_hosts`. The executor of a run calls [`run`] with the rules of its
@@ -88,7 +91,7 @@ pub async fn run(
     if !FUNCTIONS.contains(&function) {
         // The name may be filled in: it is not shown.
         return Err(NativeError::Failed(
-            "tumult-http has no such function (it has check, send and wait_until)".into(),
+            "tumult-http has no such function (it has check, send, wait_until and sample)".into(),
         ));
     }
     // The URL is judged before any other argument is read, so a step the
@@ -102,6 +105,7 @@ pub async fn run(
     let call = Arc::new(Call::parse(function, args)?);
     match function {
         "wait_until" => wait_until(&call, &url, rules, resolver).await,
+        "sample" => sample::sample(&call, &url, rules, resolver).await,
         _ => once(&call, &url, rules, resolver).await,
     }
     .map_err(NativeError::Failed)

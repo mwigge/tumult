@@ -166,6 +166,19 @@ impl NativeExecutor for NetExecutor {
         "tumult-net"
     }
 
+    /// A proxy listens on a port of the machine Tumult runs on.
+    fn listed_on_a_service(&self) -> &'static [&'static str] {
+        &[
+            "start_proxy",
+            "stop_proxy",
+            "inject_latency",
+            "throttle_bandwidth",
+            "fragment_stream",
+            "corrupt_bytes",
+            "terminate_connections",
+        ]
+    }
+
     fn functions(&self) -> &'static [&'static str] {
         FUNCTIONS
     }
@@ -335,6 +348,22 @@ fn arg_addr(args: &NativeArgs, key: &str) -> Result<SocketAddr, NativeError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_service_starts_these_functions_only_under_an_entry_of_its_operator() {
+        assert_eq!(
+            NetExecutor.listed_on_a_service(),
+            [
+                "start_proxy",
+                "stop_proxy",
+                "inject_latency",
+                "throttle_bandwidth",
+                "fragment_stream",
+                "corrupt_bytes",
+                "terminate_connections",
+            ]
+        );
+    }
 
     #[test]
     fn a_probe_names_the_argument_of_its_port_and_a_proxy_none() {

@@ -7,6 +7,7 @@ actions[5]:
   - name: kill-broker
     script: actions/kill-broker.sh
     description: Kill the Kafka broker process of the machine the step runs on
+    on_a_service: listed
     programs[3]: dirname,head,pgrep
     arguments[1]:
       - name: signal
@@ -17,6 +18,7 @@ actions[5]:
   - name: partition-broker
     script: actions/partition-broker.sh
     description: "On the machine of the broker, drop the Kafka traffic both ways between the broker and each peer, via iptables"
+    on_a_service: listed
     programs[5]: awk,dirname,ip,iptables,tr
     arguments[3]:
       - name: broker_ip
@@ -41,6 +43,7 @@ actions[5]:
   - name: partition-broker-rollback
     script: actions/partition-broker-rollback.sh
     description: Remove the iptables DROP rules added by partition-broker (idempotent)
+    on_a_service: listed
     programs[3]: dirname,iptables,tr
     arguments[3]:
       - name: broker_ip
@@ -65,6 +68,7 @@ actions[5]:
   - name: add-broker-latency
     script: actions/add-broker-latency.sh
     description: Add network latency to a Kafka broker
+    on_a_service: listed
     programs[3]: dirname,tc,uname
     arguments[4]:
       - name: delay_ms

@@ -7,7 +7,8 @@ actions[2]:
   - name: k6-start
     script: drivers/k6-start.sh
     description: Start a k6 load test
-    programs[2]: dirname,k6
+    on_a_service: listed
+    programs[7]: dirname,k6,mkdir,rm,setsid,sh,sleep
     arguments[5]:
       - name: k6_duration
         type: duration
@@ -37,7 +38,8 @@ actions[2]:
   - name: k6-stop
     script: drivers/k6-stop.sh
     description: Stop a running k6 load test
-    programs[6]: head,ps,rm,sed,sleep,tr
+    on_a_service: listed
+    programs[4]: dirname,rm,sed,sleep
 
 probes[1]:
   - name: k6-metrics

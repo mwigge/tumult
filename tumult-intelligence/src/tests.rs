@@ -222,6 +222,8 @@ fn script_plugin(root: &Path, name: &str, actions: &[(&str, &str)]) -> Discovere
                     description: "an action of the test".to_string(),
                     arguments: Vec::new(),
                     programs: Vec::new(),
+                    on_a_service: tumult_plugin::manifest::OnAService::default(),
+                    entry_names: None,
                 })
                 .collect(),
             probes: vec![],
@@ -770,4 +772,158 @@ fn a_draft_value_fits_a_prefix_a_whole_number_a_choice_and_a_switch() {
     assert_eq!(flush["redis_db"], "1");
     assert_eq!(topic["topic"], "tumult-demo-target");
     assert_eq!(question["question"], "select-one");
+}
+
+/// `plugin` with `declared` as the arguments its manifest declares for
+/// `action`.
+fn declaring(
+    mut plugin: DiscoveredPlugin,
+    action: &str,
+    declared: &[tumult_plugin::manifest::ScriptArgument],
+) -> DiscoveredPlugin {
+    for candidate in &mut plugin.manifest.actions {
+        if candidate.name == action {
+            candidate.arguments = declared.to_vec();
+        }
+    }
+    plugin
+}
+
+fn declared(
+    name: &str,
+    kind: tumult_plugin::manifest::ArgumentType,
+    values: &[&str],
+) -> tumult_plugin::manifest::ScriptArgument {
+    tumult_plugin::manifest::ScriptArgument {
+        name: name.to_string(),
+        kind,
+        required: true,
+        default: None,
+        pattern: None,
+        min: None,
+        max: None,
+        values: values.iter().map(|value| (*value).to_string()).collect(),
+        description: String::new(),
+        target: None,
+        reached_from: None,
+        port_of: None,
+        absent: None,
+    }
+}
+
+#[test]
+fn a_draft_rollback_sets_what_its_manifest_says_it_needs() {
+    let root = tempfile::tempdir().unwrap();
+    let network = script_plugin(
+        root.path(),
+        "tumult-network",
+        &[
+            ("add-latency", "X=\"${TUMULT_IFACE:?}\"\n"),
+            (
+                "reset-tc",
+                "X=\"${TUMULT_IFACE:-eth0}\" Y=\"${TUMULT_TOKEN:-x}\"\n",
+            ),
+        ],
+    );
+    let text = tumult_plugin::manifest::ArgumentType::Text;
+    let network = declaring(network, "reset-tc", &[declared("token", text, &[])]);
+
+    let advice = advice_of(vec![gap_of(&network)]);
+
+    let draft = advice.items[0].draft_toon.as_deref().expect("a draft");
+    let experiment = tumult_core::engine::parse_experiment(draft).expect("the draft parses");
+    assert_eq!(
+        arguments_of(&experiment.rollbacks[0]),
+        [
+            ("iface".to_string(), serde_json::json!("demo-target")),
+            ("token".to_string(), serde_json::json!("demo-target")),
+        ]
+    );
+}
+
+#[test]
+fn a_rollback_a_person_must_fill_leaves_the_draft_out_and_says_why() {
+    let root = tempfile::tempdir().unwrap();
+    let network = script_plugin(
+        root.path(),
+        "tumult-network",
+        &[
+            ("add-latency", "X=\"${TUMULT_IFACE:?}\"\n"),
+            ("reset-tc", "X=\"${TUMULT_CONFIRM:?}\"\n"),
+        ],
+    );
+    let choice = tumult_plugin::manifest::ArgumentType::Choice;
+    let network = declaring(
+        network,
+        "reset-tc",
+        &[declared("confirm", choice, &["yes"])],
+    );
+
+    let advice = advice_of(vec![gap_of(&network)]);
+
+    assert!(advice.items[0].draft_toon.is_none(), "{advice:?}");
+    assert!(
+        advice
+            .notes
+            .iter()
+            .any(|note| note.contains("reset-tc needs confirm")),
+        "{:?}",
+        advice.notes
+    );
+}
+
+#[test]
+fn a_draft_number_its_declaration_bounds_is_the_least_it_takes() {
+    let rehearsal = tumult_plugin::discovery::bundled()
+        .find("tumult-rehearsal")
+        .cloned()
+        .expect("the bundled plugin");
+    let mut step = Activity {
+        provider: Provider::Script {
+            plugin: "tumult-rehearsal".into(),
+            function: "fill".into(),
+            arguments: [
+                ("area".to_string(), serde_json::json!("demo-target")),
+                ("mebibytes".to_string(), serde_json::json!("demo-target")),
+                ("name".to_string(), serde_json::json!("demo-target")),
+            ]
+            .into_iter()
+            .collect(),
+            timeout_s: None,
+        },
+        ..Activity::default()
+    };
+
+    fit_declarations(&rehearsal, &mut step);
+
+    let Provider::Script { arguments, .. } = &step.provider else {
+        panic!("a script step");
+    };
+    assert_eq!(arguments["mebibytes"], "1");
+    assert_eq!(arguments["area"], "demo-target");
+}
+
+#[test]
+fn an_action_a_person_must_confirm_gets_no_draft_and_a_note_why() {
+    let postgres = tumult_plugin::discovery::bundled()
+        .find("tumult-db-postgres")
+        .cloned()
+        .expect("the bundled plugin");
+    let drop = Gap {
+        plugin: "tumult-db-postgres".to_string(),
+        actions: vec!["drop-database".to_string()],
+        script: Some(postgres),
+    };
+
+    let advice = advice_of(vec![drop]);
+
+    assert!(advice.items[0].draft_toon.is_none(), "{advice:?}");
+    assert!(
+        advice
+            .notes
+            .iter()
+            .any(|note| note.contains("drop-database needs confirm")),
+        "{:?}",
+        advice.notes
+    );
 }

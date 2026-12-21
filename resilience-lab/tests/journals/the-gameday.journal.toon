@@ -27,7 +27,7 @@ experiment_journals[2]:
       "hold-while-payments-are-slow",probe,succeeded,1797282425767430203,13154,"{\"held_s\": 13.0}","",""
       "keep-payments-slow",action,succeeded,1797282438921755116,173,slow for 15 s,"",""
       "hold-to-the-end-of-the-fault",probe,succeeded,1797282439094982911,13145,"{\"held_s\": 13.0}","",""
-      "how-the-shop-paid",probe,succeeded,1797282452240817670,158,fallback,"",""
+      "how-the-shop-paid",probe,succeeded,1797282452240817670,158,"{\"body\":\"{\\\"payment\\\": {\\\"fallbacks\\\": 1}}\",\"body_truncated\":false,\"host\":\"shop\",\"port\":5000,\"status\":200,\"time_ms\":4}","",""
       "end-the-slow-payments",action,succeeded,1797282452399140199,232,reset,"",""
     rollback_results[0]:
     rollback_failures: 0
@@ -122,7 +122,7 @@ experiment_journals[2]:
       "crash-the-primary",action,succeeded,1797282469085663912,126,"{\"server\": \"lab-pg-primary\", \"state\": \"stopped\"}","",""
       "orders-app-lost-the-primary",probe,succeeded,1797282469212165674,115,lost,"",""
       "promote-the-standby",action,succeeded,1797282479329336652,141,"{\"writable_at\":1797282479.4541538}","",""
-      "orders-app-writes-to-the-standby",probe,succeeded,1797282479470441951,198,"lab-pg-standby:5432","",""
+      "orders-app-writes-to-the-standby",probe,succeeded,1797282479470441951,198,"{\"attempts\":3,\"body\":\"{\\\"server\\\": \\\"lab-pg-standby:5432\\\", \\\"status\\\": \\\"ok\\\"}\",\"body_truncated\":false,\"host\":\"dr-orders\",\"port\":8080,\"status\":200,\"time_ms\":4}","",""
       "hold-after-the-failover",probe,succeeded,1797282479668901067,10192,"{\"held_s\": 10.0}","",""
     rollback_results[0]:
     rollback_failures: 0

@@ -122,7 +122,10 @@ process it started there. A process that leaves the group, with `setsid`,
 lives on. Write its pid to a file in `TUMULT_RUN_DIR`, the folder of the
 run of the plugin, and end it in the
 stop function of the plugin, as `entropy-drain` and `stop-entropy-drain`
-of tumult-timewarp do. Tumult keeps at most 8 MiB of each output stream.
+of tumult-timewarp do. A bundled plugin also writes an empty file named
+for the pid in `sessions/` of that folder, and the process stays the
+leader of its session with a script of the plugin as its command. Tumult
+then ends the session when the run ends. Tumult keeps at most 8 MiB of each output stream.
 
 An action, `actions/kill-worker.sh`:
 

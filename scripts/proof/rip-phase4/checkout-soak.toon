@@ -37,13 +37,23 @@ steady_state_hypothesis:
           url: "http://127.0.0.1:44380/ready"
           timeout_s: 5
 
-method[1]:
+method[2]:
   - name: hold-for-the-soak
     activity_type: probe
     provider:
-      type: process
-      path: sh
-      arguments[2]: "-c", "sleep \"${PROOF_HOLD_S:-25}\" && curl -fsS -o /dev/null http://127.0.0.1:44380/ready"
-      timeout_s: 90.0
+      type: native
+      plugin: tumult-hold
+      function: hold
+      arguments:
+        seconds: "${hold_s}"
+  - name: ready-after-the-soak
+    activity_type: probe
+    provider:
+      type: native
+      plugin: tumult-http
+      function: check
+      arguments:
+        url: "http://127.0.0.1:44380/ready"
+        timeout_s: 5
 
 rollbacks[0]:

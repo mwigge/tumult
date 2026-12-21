@@ -127,6 +127,11 @@ impl NativeExecutor for CloudExecutor {
         "tumult-cloud"
     }
 
+    /// A terminated instance and its disks are gone.
+    fn listed_on_a_service(&self) -> &'static [&'static str] {
+        &["aws_ec2_terminate_instance"]
+    }
+
     fn functions(&self) -> &'static [&'static str] {
         FUNCTIONS
     }
@@ -268,6 +273,14 @@ fn azure_args(args: &NativeArgs) -> Result<(&str, &str, &str), NativeError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_service_starts_these_functions_only_under_an_entry_of_its_operator() {
+        assert_eq!(
+            CloudExecutor.listed_on_a_service(),
+            ["aws_ec2_terminate_instance"]
+        );
+    }
 
     #[test]
     fn metadata_names_plugin_and_functions() {

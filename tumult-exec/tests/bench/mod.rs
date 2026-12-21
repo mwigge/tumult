@@ -15,13 +15,16 @@ use tumult_test_utils::{write_executable, EnvGuard};
 
 /// The tools of the machine that the scripts may use: none of them reaches
 /// further than the files it is given.
-const SHELL_TOOLS: [&str; 22] = [
+const SHELL_TOOLS: [&str; 26] = [
     "sh",
     "awk",
     "cat",
     "cut",
     "date",
     "dirname",
+    "du",
+    "find",
+    "flock",
     "grep",
     "head",
     "mkdir",
@@ -31,6 +34,7 @@ const SHELL_TOOLS: [&str; 22] = [
     "rm",
     "rmdir",
     "sed",
+    "setsid",
     "sha256sum",
     "sleep",
     "tail",
@@ -174,13 +178,18 @@ pub fn local_targets() -> tumult_core::tool_policy::PolicyFile {
         .expect("the local targets")
 }
 
-/// An executor whose policy file lists only [`LOCAL_TARGETS`], so the
-/// tools Tumult provides only: the native actions and the plugins bundled
-/// in the binary. It injects `injected_env`.
+/// An executor on a service with the tools Tumult provides only: the
+/// native actions and the plugins bundled in the binary. Its policy file
+/// lists [`LOCAL_TARGETS`] and every marked function, so a step meets the
+/// rules of its targets, files and arguments. It injects `injected_env`.
 pub fn provided_only(injected_env: HashMap<String, String>) -> ProviderExecutor {
     let calls = PathBuf::from(std::env::var_os("CALLS").expect("a bench"));
     let path = calls.with_file_name("provided.toon");
-    std::fs::write(&path, with_calls(local_targets())).expect("write the policy");
+    let file = tumult_core::tool_policy::PolicyFile {
+        service_functions: marked_functions(),
+        ..local_targets()
+    };
+    std::fs::write(&path, with_calls(file)).expect("write the policy");
     let reader = tumult_core::tool_policy::Reader::Service {
         operator: Some(path),
     };
@@ -321,4 +330,51 @@ fn on_the_machine(tool: &str) -> PathBuf {
         .map(|folder| Path::new(folder).join(tool))
         .find(|path| path.is_file())
         .unwrap_or_else(|| panic!("{tool} is not on this machine"))
+}
+
+/// An entry of every bundled function a manifest or a native plugin
+/// marks: `plugin/function`, with `plugin/function:every-address` for one
+/// a step may give no target that reaches every address, or
+/// `plugin/function:orders` for one whose entry names its database.
+pub fn marked_functions() -> Vec<String> {
+    let plugins =
+        tumult_exec::policy::plugins_of(&tumult_core::tool_policy::ToolPolicy::without_file());
+    let mut functions: Vec<(String, String)> = Vec::new();
+    for found in &plugins.plugins {
+        let manifest = &found.manifest;
+        let actions = manifest.actions.iter().map(|action| action.name.clone());
+        let probes = manifest.probes.iter().map(|probe| probe.name.clone());
+        functions.extend(
+            actions
+                .chain(probes)
+                .map(|name| (manifest.name.clone(), name)),
+        );
+    }
+    let registry = tumult_exec::native_registry();
+    for plugin in registry.plugin_names() {
+        let native = registry.get(plugin).expect("registered");
+        functions.extend(
+            native
+                .functions()
+                .iter()
+                .map(|function| (plugin.to_string(), (*function).to_string())),
+        );
+    }
+    functions
+        .into_iter()
+        .filter(|(plugin, function)| {
+            tumult_exec::policy::listed_on_a_service(&plugins, plugin, function)
+        })
+        .flat_map(|(plugin, function)| {
+            let named = format!("{plugin}/{function}");
+            // The steps of the bench drop and restore the database orders,
+            // and may leave out a target that means every address.
+            let every = tumult_exec::policy::reaches_every_address(&plugins, &plugin, &function);
+            match tumult_exec::policy::entry_names(&plugins, &plugin, &function) {
+                Some(_) => vec![format!("{named}:orders")],
+                None if every => vec![named.clone(), format!("{named}:every-address")],
+                None => vec![named],
+            }
+        })
+        .collect()
 }

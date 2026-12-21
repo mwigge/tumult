@@ -1,5 +1,5 @@
 title: worker-process kill — disruption detected and recovered
-description: Kill a running background worker, hold the outage for 2 s so the steady-state probe sees it, verify the absence is detected, restart it and confirm it runs again (tumult process-kill pattern, procps-free). The worker-lifecycle control starts the worker before the experiment and stops it afterwards, so the steady-state probe only reads.
+description: Kill a running background worker, hold the outage for 2 s so the steady-state probe sees it, verify the absence is detected, restart it and confirm it runs again (the stand-in worker of tumult-rehearsal). The worker-lifecycle control starts the worker before the experiment and worker-lifecycle-stop stops it afterwards, so the steady-state probe only reads.
 
 tags[2]: process, resilience
 kind: chaos
@@ -8,12 +8,24 @@ target:
   technology: process
   environment: demo
 
-controls[1]:
+controls[2]:
   - name: worker-lifecycle
     provider:
-      type: process
-      path: sh
-      arguments[2]: "-c", "d=/tmp/kd-demo/proc; stop() { [ -f $d/worker.pid ] && kill $(cat $d/worker.pid) 2>/dev/null; rm -f $d/worker.pid; }; case \"$TUMULT_CONTROL_EVENT\" in before_experiment) mkdir -p $d; stop; sleep 300 >/dev/null 2>&1 </dev/null & echo $! > $d/worker.pid.new; mv $d/worker.pid.new $d/worker.pid; echo started;; after_experiment) stop; echo stopped;; esac"
+      type: script
+      plugin: tumult-rehearsal
+      function: start-worker
+      arguments:
+        area: proc
+        at: before_experiment
+      timeout_s: 10.0
+  - name: worker-lifecycle-stop
+    provider:
+      type: script
+      plugin: tumult-rehearsal
+      function: stop-worker
+      arguments:
+        area: proc
+        at: after_experiment
       timeout_s: 10.0
 
 steady_state_hypothesis:
@@ -22,9 +34,11 @@ steady_state_hypothesis:
     - name: check-worker
       activity_type: probe
       provider:
-        type: process
-        path: sh
-        arguments[2]: "-c", "kill -0 $(cat /tmp/kd-demo/proc/worker.pid 2>/dev/null) 2>/dev/null && echo running || echo missing"
+        type: script
+        plugin: tumult-rehearsal
+        function: worker-state
+        arguments:
+          area: proc
         timeout_s: 5.0
       tolerance:
         type: regex
@@ -34,34 +48,42 @@ method[3]:
   - name: kill-worker
     activity_type: action
     provider:
-      type: process
-      path: sh
-      arguments[2]: "-c", "p=$(cat /tmp/kd-demo/proc/worker.pid); kill $p || exit 1; i=0; while kill -0 $p 2>/dev/null && [ $i -lt 50 ]; do sleep 0.1; i=$((i+1)); done; echo killed"
+      type: script
+      plugin: tumult-rehearsal
+      function: kill-worker
+      arguments:
+        area: proc
       timeout_s: 10.0
     pause_after_s: 2.0
   - name: verify-worker-gone
     activity_type: probe
     provider:
-      type: process
-      path: sh
-      arguments[2]: "-c", "kill -0 $(cat /tmp/kd-demo/proc/worker.pid) 2>/dev/null && echo present || echo gone"
+      type: script
+      plugin: tumult-rehearsal
+      function: worker-state
+      arguments:
+        area: proc
       timeout_s: 5.0
     tolerance:
       type: regex
-      pattern: "^gone$"
+      pattern: "^missing$"
   - name: restart-worker
     activity_type: action
     provider:
-      type: process
-      path: sh
-      arguments[2]: "-c", "d=/tmp/kd-demo/proc; sleep 300 >/dev/null 2>&1 </dev/null & echo $! > $d/worker.pid.new; mv $d/worker.pid.new $d/worker.pid; echo restarted"
+      type: script
+      plugin: tumult-rehearsal
+      function: start-worker
+      arguments:
+        area: proc
       timeout_s: 5.0
 
 rollbacks[1]:
   - name: cleanup-worker
     activity_type: action
     provider:
-      type: process
-      path: sh
-      arguments[2]: "-c", "kill $(cat /tmp/kd-demo/proc/worker.pid 2>/dev/null) 2>/dev/null; rm -f /tmp/kd-demo/proc/worker.pid; echo cleaned"
+      type: script
+      plugin: tumult-rehearsal
+      function: stop-worker
+      arguments:
+        area: proc
       timeout_s: 5.0

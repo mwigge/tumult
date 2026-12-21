@@ -6,11 +6,18 @@ use tumult_plugin::manifest::{ArgumentType, ScriptArgument, TargetKind};
 
 /// The arguments that look like a target but name none that the step
 /// reaches, each with the reason.
-const NOT_TARGETS: [(&str, &str, &str); 1] = [(
-    "tumult-process",
-    "name",
-    "the name of a process on the host the step runs on",
-)];
+const NOT_TARGETS: [(&str, &str, &str); 2] = [
+    (
+        "tumult-process",
+        "name",
+        "the name of a process on the host the step runs on",
+    ),
+    (
+        "tumult-rehearsal",
+        "name",
+        "a file or a folder in an area of the folder of the run",
+    ),
+];
 
 /// Whether the name or the pattern of `argument` looks like a target.
 fn looks_like_a_target(argument: &ScriptArgument) -> bool {
@@ -122,7 +129,35 @@ fn a_manifest_names_the_kind_of_a_target_in_words() {
 
 /// The arguments whose pattern takes a host name or an address but name
 /// no target, each with the reason.
-const NOT_HOSTS: [(&str, &str, &str); 14] = [
+const NOT_HOSTS: [(&str, &str, &str); 22] = [
+    (
+        "tumult-rehearsal",
+        "name",
+        "a file or a folder in an area of the folder of the run",
+    ),
+    (
+        "tumult-rehearsal",
+        "from",
+        "a file in an area of the folder of the run",
+    ),
+    (
+        "tumult-rehearsal",
+        "to",
+        "a file in an area of the folder of the run",
+    ),
+    (
+        "tumult-rehearsal",
+        "prefix",
+        "the start of the names of batch files in an area",
+    ),
+    (
+        "tumult-rehearsal",
+        "ledger",
+        "a file of markers in an area of the folder of the run",
+    ),
+    ("tumult-rehearsal", "key", "the key of a line of a file"),
+    ("tumult-rehearsal", "value", "the value of a line of a file"),
+    ("tumult-rehearsal", "text", "the text a file holds"),
     (
         "tumult-db-mysql",
         "mysql_database",

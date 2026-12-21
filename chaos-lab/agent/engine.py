@@ -5,10 +5,9 @@ import json
 import logging
 import math
 import os
-import sys
+import re
 from pathlib import Path
-from string import Template
-from typing import Literal
+from typing import Any, Literal
 from urllib.parse import urlsplit
 
 from pydantic import field_validator
@@ -20,7 +19,8 @@ from agent.lab_activity import (
     sample,
 )
 from labkit.estimate import Estimate, estimate_block
-from labkit.journal import check_results, journal_facts
+from labkit.hooks import Target
+from labkit.journal import JournalError, check_results, journal_facts, read_journal
 from labkit.kronika import Kronika, Sending
 from labkit.manifest import Lesson, Manifest, Phase, load_manifest
 from labkit.progress import LessonBook
@@ -33,13 +33,86 @@ LESSONS = Path(__file__).with_name("lessons.json")
 # tumult slo check, in the demo stack and alone.
 SLO_FILE = Path(__file__).with_name("slos") / "teaching-api.slo.yaml"
 STAGES = ("baseline", "during", "recovery")
+# Where the journal keeps the output of the step that measured each stage:
+# the part of the journal, and the name of the step.
+MEASURED_BY = {
+    "baseline": ("steady_state_before", "steady"),
+    "during": ("method_results", "during"),
+    "recovery": ("rollback_results", "recovery"),
+}
 # The teaching API of the standalone lab (`target`), of the demo stack
 # (`chaos-target`), and a loopback test server.
 TARGET_HOSTS = frozenset(
     {"target", "chaos-target", "api", "localhost", "127.0.0.1", "::1"}
 )
+# A value the lab fills in: `${name}`. `${secrets.lab.control_token}` is
+# Tumult's to fill.
+VALUE = re.compile(r"\$\{(\w+)\}")
 HYPOTHESIS = "All responses succeed and measured p95 stays at or below 200 ms."
 TARGET = "Isolated teaching API; dependencies are simulated"
+
+
+def _output_of(journal: dict[str, Any], part: str, name: str) -> str | None:
+    """The output of the first step called `name` in `part` of the journal."""
+    steps = journal.get(part)
+    if isinstance(steps, dict):
+        steps = steps.get("probe_results")
+    for step in steps if isinstance(steps, list) else []:
+        if isinstance(step, dict) and step.get("name") == name:
+            output = step.get("output")
+            return output if isinstance(output, str) else None
+    return None
+
+
+def _sampled(printed: str | None) -> dict:
+    """The measurement of a stage from what `tumult-http` `sample` printed:
+    the requests, the answers that were not expected, their share, the p95,
+    and whether the objective held. A run of an older lab printed the
+    measurement itself; it is read as it is."""
+    found = json.loads(printed or "")
+    if not isinstance(found, dict):
+        raise ValueError("Invalid metrics evidence")
+    if "count" not in found:
+        return found
+    count, expected, p95 = (
+        found.get("count"),
+        found.get("expected"),
+        found.get("p95_ms"),
+    )
+    if (
+        not isinstance(count, int)
+        or not isinstance(expected, int)
+        or isinstance(count, bool)
+        or isinstance(expected, bool)
+        or not 0 <= expected <= count
+        or count < 1
+    ):
+        raise ValueError("Invalid metrics evidence")
+    errors = count - expected
+    return {
+        "requests": count,
+        "errors": errors,
+        "error_rate": errors / count,
+        "p95_ms": p95,
+        "healthy": errors == 0
+        and isinstance(p95, (int, float))
+        and p95 <= THRESHOLD_MS,
+    }
+
+
+def _valid_metrics(metrics: object) -> bool:
+    """Whether `metrics` is a measurement the page can show."""
+    return (
+        isinstance(metrics, dict)
+        and isinstance(metrics.get("healthy"), bool)
+        and all(
+            isinstance(metrics.get(key), (int, float))
+            and not isinstance(metrics.get(key), bool)
+            and math.isfinite(metrics[key])
+            and metrics[key] >= 0
+            for key in ("requests", "errors", "error_rate", "p95_ms")
+        )
+    )
 
 
 class ChaosLesson(Lesson):
@@ -94,6 +167,8 @@ class LabEngine(RunLifecycle):
             slot=slot,
             name="chaos lab",
             kronika=kronika,
+            # The run sends the control token to the teaching API alone.
+            targets={"chaos-target": Target(target_url.rstrip("/"), control_token)},
             slo=SLO_FILE,
         )
         self.book = LessonBook(self.manifest, self.data_dir)
@@ -167,63 +242,81 @@ class LabEngine(RunLifecycle):
         )
 
     def _refresh(self, record: dict) -> None:
+        """Read the measurement of each stage.
+
+        Tumult measures each stage with a `tumult-http` `sample` step, and
+        the journal keeps what it printed. A file `<stage>.json` comes
+        first: the lab writes `recovery.json` when it sampled the recovery
+        itself after the run, and runs of older versions of the lab keep
+        all three. The journal exists only once Tumult ends, so a running
+        run shows no measurement.
+        """
         folder = self.data_dir / record["id"]
+        printed = self._printed_samples(folder)
         for stage in STAGES:
             path = folder / (stage + ".json")
-            if path.exists():
-                try:
-                    metrics = json.loads(path.read_text())
-                    if (
-                        not isinstance(metrics, dict)
-                        or not isinstance(metrics.get("healthy"), bool)
-                        or any(
-                            not isinstance(metrics.get(key), (int, float))
-                            or not math.isfinite(metrics[key])
-                            or metrics[key] < 0
-                            for key in (
-                                "requests",
-                                "errors",
-                                "error_rate",
-                                "p95_ms",
-                                "mean_ms",
-                            )
-                        )
-                    ):
-                        raise ValueError("Invalid metrics evidence")
-                    record[stage] = metrics
-                except (OSError, ValueError):
-                    record[stage] = None
-                    record.update(
-                        status="failed",
-                        phase="failed",
-                        verdict="inconclusive",
-                        explanation="Saved measurement evidence is unreadable or invalid; no result is inferred.",
-                    )
-                    LOGGER.warning(
-                        "Invalid %s evidence for run %s", stage, record["id"]
-                    )
-        if record["status"] == "running" and (folder / "phase.json").exists():
+            if not path.exists() and printed.get(stage) is None:
+                continue
             try:
-                phase = json.loads((folder / "phase.json").read_text()).get("phase")
-                if phase not in {"baseline", "during", "recovery", "inject", "reset"}:
-                    raise ValueError("Invalid phase evidence")
-                record["phase"] = phase
-            except (OSError, ValueError, AttributeError):
-                LOGGER.warning("Unreadable phase for run %s", record["id"])
+                metrics = (
+                    json.loads(path.read_text())
+                    if path.exists()
+                    else _sampled(printed[stage])
+                )
+                if not _valid_metrics(metrics):
+                    raise ValueError("Invalid metrics evidence")
+                record[stage] = metrics
+            except (OSError, ValueError):
+                record[stage] = None
+                record.update(
+                    status="failed",
+                    phase="failed",
+                    verdict="inconclusive",
+                    explanation="Saved measurement evidence is unreadable or invalid; no result is inferred.",
+                )
+                LOGGER.warning("Invalid %s evidence for run %s", stage, record["id"])
         super()._refresh(record)
 
+    @staticmethod
+    def _printed_samples(folder: Path) -> dict[str, str | None]:
+        """What the step that measured each stage printed, from the journal
+        in `folder`; empty while there is no journal."""
+        path = folder / "journal.toon"
+        if not path.is_file():
+            return {}
+        try:
+            journal = read_journal(path)
+        except JournalError:
+            LOGGER.warning("Unreadable journal in %s", folder.name)
+            return {}
+        return {
+            stage: _output_of(journal, part, name)
+            for stage, (part, name) in MEASURED_BY.items()
+        }
+
     def _experiment(self, lesson: ChaosLesson, estimate: Estimate | None = None) -> str:
-        """The lesson's experiment file, with the paths of Python and the helper.
+        """The lesson's experiment file, with the fault and the address of
+        the teaching API.
 
         Its title names the fault, so each lesson has runs of its own name in
-        Krönika. The prediction of the learner is its `estimate` block.
+        Krönika. The control token stays `${secrets.lab.control_token}`:
+        Tumult reads it from the environment of the run. The prediction of
+        the learner is its `estimate` block.
         """
-        helper = str(Path(__file__).with_name("lab_activity.py").resolve())
-        text = Template(lesson.experiment_file.read_text()).substitute(
-            python=json.dumps(sys.executable),
-            helper=json.dumps(helper),
-            fault=lesson.fault,
-        )
+        values = {
+            "fault": lesson.fault,
+            "target": self.target_url,
+        }
+
+        def value(found: re.Match[str]) -> str:
+            if found[1] not in values:
+                raise ValueError(
+                    f"The experiment names ${{{found[1]}}}, a value the chaos lab "
+                    "does not fill in."
+                )
+            return values[found[1]]
+
+        text = VALUE.sub(value, lesson.experiment_file.read_text())
         return text + estimate_block(estimate) if estimate else text
 
     async def _execute(
@@ -239,13 +332,11 @@ class LabEngine(RunLifecycle):
             experiment.write_text(self._experiment(lesson, estimate))
             experiment.chmod(0o600)
             sent = self._sending()
+            record["phase"] = "running"
             environment = {
                 "PATH": os.defpath,
                 "HOME": str(folder),
-                "LAB_TARGET_URL": self.target_url,
                 "LAB_CONTROL_TOKEN": self.control_token,
-                "LAB_RUN_DIR": str(folder.resolve()),
-                "LAB_FAULT": lesson.fault,
                 "NO_COLOR": "1",
                 **sent.environment,
             }
@@ -330,7 +421,10 @@ class LabEngine(RunLifecycle):
         finally:
             try:
                 await self._reset()
-                if not (folder / "recovery.json").exists():
+                if (
+                    not (folder / "recovery.json").exists()
+                    and self._printed_samples(folder).get("recovery") is None
+                ):
                     recovery = await asyncio.to_thread(sample, self.target_url)
                     atomic_json(folder / "recovery.json", recovery)
                     self._event(

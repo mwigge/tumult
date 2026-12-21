@@ -4,6 +4,7 @@ import asyncio
 import importlib.util
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -14,7 +15,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 import yaml
-from conftest import SLO_CHECKS, slo_aware
+from conftest import ALLOWED, SLO_CHECKS, slo_aware
 from fastapi.testclient import TestClient
 
 from agent import engine as module
@@ -24,7 +25,6 @@ from labkit.journal import journal_facts
 from labkit.manifest import Manifest, ManifestError, load_manifest
 
 ROOT = Path(__file__).parents[1]
-HELPER = ROOT / "agent" / "lab_activity.py"
 HYPOTHESIS = "All responses succeed and measured p95 stays at or below 200 ms."
 TARGET = "Isolated teaching API; dependencies are simulated"
 LESSONS = [
@@ -54,60 +54,92 @@ LESSONS = [
     ),
 ]
 EXPERIMENT = r"""title: lab chaos {fault} on the teaching API
-description: Fixed process activities against an isolated educational HTTP target
+description: Fixed activities against an isolated educational HTTP target
 tags[2]: lab, simulation
 target:
   system: chaos-target
   environment: lab
+secrets:
+  lab:
+    control_token:
+      type: env
+      key: LAB_CONTROL_TOKEN
+
 steady_state_hypothesis:
   title: All responses succeed and p95 is at most 200 ms
   probes[1]:
     - name: steady
       activity_type: probe
       provider:
-        type: process
-        path: {python}
-        arguments[2]: {helper}, "steady"
-        timeout_s: 20.0
+        type: native
+        plugin: tumult-http
+        function: sample
+        arguments:
+          url: "{target}/work"
+          count: 8
+          gap_ms: 80
+          timeout_s: 2
       tolerance:
         type: regex
-        pattern: "\"healthy\":\\s*true"
+        pattern: "\"expected\":8,.*\"p95_ms\":(1?[0-9]{{1,2}}(\\.[0-9]+)?|200(\\.0+)?),"
 method[2]:
   - name: inject
     activity_type: action
     provider:
-      type: process
-      path: {python}
-      arguments[2]: {helper}, "inject"
-      timeout_s: 20.0
+      type: native
+      plugin: tumult-http
+      function: send
+      arguments:
+        url: "{target}/fault"
+        headers:
+          authorization: "Bearer ${{secrets.lab.control_token}}"
+        json:
+          fault: {fault}
+          duration_s: 12
+        expect_status: 200
+        timeout_s: 2
   - name: during
     activity_type: probe
     provider:
-      type: process
-      path: {python}
-      arguments[2]: {helper}, "during"
-      timeout_s: 20.0
+      type: native
+      plugin: tumult-http
+      function: sample
+      arguments:
+        url: "{target}/work"
+        count: 8
+        gap_ms: 80
+        timeout_s: 2
     tolerance:
       type: regex
-      pattern: "\"healthy\":\\s*true"
+      pattern: "\"expected\":8,.*\"p95_ms\":(1?[0-9]{{1,2}}(\\.[0-9]+)?|200(\\.0+)?),"
 rollbacks[2]:
   - name: reset
     activity_type: action
     provider:
-      type: process
-      path: {python}
-      arguments[2]: {helper}, "reset"
-      timeout_s: 20.0
+      type: native
+      plugin: tumult-http
+      function: send
+      arguments:
+        url: "{target}/reset"
+        headers:
+          authorization: "Bearer ${{secrets.lab.control_token}}"
+        json:
+        expect_status: 200
+        timeout_s: 2
   - name: recovery
     activity_type: probe
     provider:
-      type: process
-      path: {python}
-      arguments[2]: {helper}, "recovery"
-      timeout_s: 20.0
+      type: native
+      plugin: tumult-http
+      function: sample
+      arguments:
+        url: "{target}/work"
+        count: 8
+        gap_ms: 80
+        timeout_s: 2
     tolerance:
       type: regex
-      pattern: "\"healthy\":\\s*true"
+      pattern: "\"expected\":8,.*\"p95_ms\":(1?[0-9]{{1,2}}(\\.[0-9]+)?|200(\\.0+)?),"
 """
 METRICS = {
     "healthy": True,
@@ -209,14 +241,24 @@ def test_each_lesson_runs_the_same_experiment_with_its_own_fault(
     run = asyncio.run(finished_run(engine, lesson_id))
     assert run["verdict"] == "held"
     assert run["title"] == dict((item[0], item[1]) for item in LESSONS)[lesson_id]
-    assert environments[0]["LAB_FAULT"] == lesson_id
+    assert environments[0]["LAB_CONTROL_TOKEN"] == "private-token"
     experiment = engine.experiment_path(run["id"])
     assert experiment is not None
     assert experiment.read_text() == EXPERIMENT.format(
-        python=json.dumps(sys.executable),
-        helper=json.dumps(str(HELPER.resolve())),
         fault=lesson_id,
+        target="http://127.0.0.1:1",
     )
+    # The run may send the control token to the teaching API alone.
+    [(args, options)] = ALLOWED
+    folder = tmp_path / run["id"]
+    assert args[1:] == (
+        "tools",
+        "allow-host",
+        "127.0.0.1:1",
+        "--policy",
+        str(folder / ".tumult" / "tools.toon"),
+    )
+    assert options["env"]["HOME"] == str(folder)
 
 
 def test_each_run_is_checked_against_the_slo_of_the_teaching_api(tmp_path, monkeypatch):
@@ -547,3 +589,44 @@ def test_the_lab_starts_and_reads_a_journal_in_the_layout_of_its_image(tmp_path)
     assert Path(result["kit"]).parent == app / "labkit"
     assert result["lessons"] == [lesson[0] for lesson in LESSONS]
     assert result["facts"]["status"] == "completed"
+
+
+def sampled(expected: int, p95: float) -> str:
+    """The line tumult-http sample prints for 8 requests."""
+    return json.dumps(
+        {
+            "count": 8,
+            "expected": expected,
+            "host": "chaos-target",
+            "last_status": 200,
+            "max_ms": p95,
+            "min_ms": 1.0,
+            "p50_ms": 1.0,
+            "p95_ms": p95,
+            "port": 5000,
+        },
+        separators=(",", ":"),
+    )
+
+
+def test_each_measure_step_holds_when_the_helper_said_healthy():
+    """All 8 answers expected and p95 at most the threshold, as before."""
+    text = (ROOT / "agent" / "experiments" / "bounded.toon").read_text()
+    quoted = re.findall(r"^\s*pattern: (\".*\")$", text, re.MULTILINE)
+    assert len(quoted) == 3 and len(set(quoted)) == 1
+    pattern = re.compile(json.loads(quoted[0]))
+    assert "type: process" not in text
+    for expected, p95, healthy in [
+        (8, 1.18, True),
+        (8, 0.5, True),
+        (8, 199.99, True),
+        (8, 200.0, True),
+        (8, 200, True),
+        (8, 200.01, False),
+        (8, 201.0, False),
+        (8, 402.48, False),
+        (8, 1200.0, False),
+        (7, 1.0, False),
+        (0, 1.0, False),
+    ]:
+        assert bool(pattern.search(sampled(expected, p95))) is healthy, (expected, p95)

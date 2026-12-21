@@ -5,16 +5,19 @@
 //! files of the demo stack and the labs stack clear each step under every
 //! rule: they list exactly the hosts and targets their steps reach, the
 //! sources and load scripts their runs read, and the variables and the
-//! program folders their steps need.
+//! program folders their steps need. A lab step that carries the control
+//! token goes only to a host of the labs policy.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
-use tumult_core::engine::parse_experiment;
-use tumult_core::tool_policy::{PolicyFile, Rule, Seat, ToolPolicy, Verdict, HTTP_PLUGIN};
+use tumult_core::engine::{fill_in, parse_experiment};
+use tumult_core::tool_policy::{
+    carries_server_value, PolicyFile, Rule, Seat, ToolPolicy, Verdict, HTTP_PLUGIN,
+};
 use tumult_core::types::{Experiment, Provider};
 use tumult_exec::check::tool_argument_fault;
-use tumult_exec::policy::{judge, plugins_of};
+use tumult_exec::policy::{judge, listed_on_a_service, plugins_of};
 use tumult_exec::HOLD_PLUGIN;
 use tumult_plugin::arguments::check_arguments;
 
@@ -65,6 +68,9 @@ const LAB_WIRING: &str = "labs/engine/Dockerfile";
 /// stack sets them, and the values the docs screenshots give.
 const VALUES: &[(&str, &str)] = &[
     ("shop", "http://shop:5000"),
+    ("pg_primary", "http://lab-pg-primary:8008"),
+    ("pg_standby", "http://lab-pg-standby:8008"),
+    ("target", "http://chaos-target:5000"),
     ("checkout", "http://shop:5000/checkout"),
     ("orders", "http://dr-orders:8080"),
     ("payment", "http://chaos-target:5000"),
@@ -193,7 +199,9 @@ fn refusal(provider: &Provider) -> Option<String> {
             arguments,
         } => {
             let known = match plugin.as_str() {
-                HTTP_PLUGIN => ["check", "send", "wait_until"].contains(&function.as_str()),
+                HTTP_PLUGIN => {
+                    ["check", "send", "wait_until", "sample"].contains(&function.as_str())
+                }
                 HOLD_PLUGIN => ["hold", "noop"].contains(&function.as_str()),
                 AGENTIC_PLUGIN => ["smoke", "trajectory"].contains(&function.as_str()),
                 _ => true,
@@ -504,8 +512,8 @@ fn the_labs_policy_lists_exactly_the_hosts_the_lab_experiments_call() {
 #[test]
 fn a_lab_value_is_filled_and_a_namespaced_placeholder_is_left() {
     assert_eq!(
-        filled("url: ${shop}/health ${config.x} ${helper} ${"),
-        "url: http://shop:5000/health ${config.x} /lab/helper ${"
+        filled("url: ${shop}/health ${config.x} ${backup_dir} ${"),
+        "url: http://shop:5000/health ${config.x} /lab/backup_dir ${"
     );
 }
 
@@ -526,7 +534,10 @@ fn refused_on_a_service(files: &[String], policy: &ToolPolicy) -> Vec<String> {
     let mut refused = Vec::new();
     for file in files {
         for (name, provider) in steps(&load(file)) {
-            if !is_moved_kind(&provider) {
+            // Every step of a tool: a native one, such as a proxy of
+            // tumult-net, too. An SSH command is the operator's own, under
+            // an allow_remote entry: see the test of the SSH steps below.
+            if matches!(provider, Provider::Process { .. }) || is_an_ssh_command(&provider) {
                 continue;
             }
             if let Verdict::Refused { rule } = judge(policy, &plugins, &provider) {
@@ -537,27 +548,45 @@ fn refused_on_a_service(files: &[String], policy: &ToolPolicy) -> Vec<String> {
     refused
 }
 
-/// Every tool step of `files` runs on a service under `policy`, and each
-/// entry of its `targets` is needed: without it a step is refused.
+/// Every tool step of `files` runs on a service under `policy`, under all
+/// its rules, and each entry of its `targets` and its `service_functions`
+/// is needed: without it a step is refused.
 fn assert_targets_match(files: &[String], policy: &str) {
     let text = read(policy);
     let refused = refused_on_a_service(files, &on_a_service(&text));
     assert!(refused.is_empty(), "{policy}:\n{}", refused.join("\n"));
     let file = PolicyFile::from_bytes(text.as_bytes()).expect("the policy file");
+    let without = |list: fn(&mut PolicyFile) -> &mut Vec<String>, entry: &String| {
+        let mut less = file.clone();
+        list(&mut less).retain(|kept| kept != entry);
+        on_a_service(&less.to_toon().expect("the policy as TOON"))
+    };
     for entry in &file.targets {
-        let without = PolicyFile {
-            targets: file
-                .targets
-                .iter()
-                .filter(|t| *t != entry)
-                .cloned()
-                .collect(),
-            ..file.clone()
-        };
-        let policy_without = on_a_service(&without.to_toon().expect("the policy as TOON"));
         assert!(
-            !refused_on_a_service(files, &policy_without).is_empty(),
+            !refused_on_a_service(files, &without(|f| &mut f.targets, entry)).is_empty(),
             "{policy} lists the target {entry}, which no step needs"
+        );
+    }
+    for entry in &file.service_functions {
+        assert!(
+            !refused_on_a_service(files, &without(|f| &mut f.service_functions, entry)).is_empty(),
+            "{policy} lists the function {entry}, which no step starts"
+        );
+        // A wider form is needed as it is: the plain entry in its place
+        // refuses a step.
+        let Some(plain) = entry.strip_suffix(":every-address") else {
+            continue;
+        };
+        let mut narrow = file.clone();
+        for listed in &mut narrow.service_functions {
+            if listed == entry {
+                *listed = plain.to_string();
+            }
+        }
+        assert!(
+            !refused_on_a_service(files, &on_a_service(&narrow.to_toon().expect("TOON")))
+                .is_empty(),
+            "{policy} lists {entry}, where {plain} is enough"
         );
     }
 }
@@ -570,6 +599,39 @@ fn the_demo_policy_clears_every_tool_step_of_the_demo_on_a_service_and_lists_no_
 #[test]
 fn the_labs_policy_clears_every_tool_step_of_the_labs_on_a_service_and_lists_no_more() {
     assert_targets_match(&experiment_files(LAB_DIRS), LAB_POLICY);
+}
+
+/// Whether `provider` runs a command of its own on a remote host.
+fn is_an_ssh_command(provider: &Provider) -> bool {
+    matches!(provider, Provider::Native { plugin, function, .. }
+        if plugin == "tumult-ssh" && function == "execute")
+}
+
+#[test]
+fn the_only_ssh_commands_of_the_stacks_are_those_of_the_ssh_demo() {
+    // demo-check runs them with the CLI of tumult-mcp. A server runs one
+    // only under an exact allow_remote entry, which no shipped policy holds.
+    let mut files = demo_files();
+    files.extend(experiment_files(LAB_DIRS));
+    files.extend(experiment_files(&[KRONIKA_DIR]));
+    let found: BTreeSet<String> = files
+        .iter()
+        .filter(|file| {
+            steps(&load(file))
+                .iter()
+                .any(|(_, provider)| is_an_ssh_command(provider))
+        })
+        .cloned()
+        .collect();
+    assert_eq!(
+        found,
+        BTreeSet::from(["demo/experiments/demo-ssh.toon".to_string()])
+    );
+}
+
+#[test]
+fn the_kronika_policy_clears_every_tool_step_of_kronika_on_a_service_and_lists_no_more() {
+    assert_targets_match(&experiment_files(&[KRONIKA_DIR]), KRONIKA_POLICY);
 }
 
 /// The folder that the demo stack mounts the repository folders under, and
@@ -645,9 +707,12 @@ fn refused_sources(experiment: &Experiment, file: &PolicyFile) -> Vec<String> {
 
 #[test]
 fn every_step_of_each_stack_reads_only_the_sources_its_policy_lists() {
+    // The servers of the demo and of Krönika are services. The labs engine
+    // runs the CLI, which reads the variables and the files of its own
+    // environment: no source entry applies there.
     for (files, policy) in [
         (demo_files(), DEMO_POLICY),
-        (experiment_files(LAB_DIRS), LAB_POLICY),
+        (experiment_files(&[KRONIKA_DIR]), KRONIKA_POLICY),
     ] {
         let file = PolicyFile::from_bytes(read(policy).as_bytes()).expect("the policy file");
         let refused: Vec<String> = files
@@ -710,36 +775,24 @@ fn the_demo_policy_lists_the_folder_of_each_k6_script_the_demo_server_may_start_
     }
 }
 
-/// The helpers of the lab steps, and the variables of the environment of
-/// the run that a program of a lab step reads itself.
-const LAB_HELPERS: &[&str] = &[
-    "chaos-lab/agent/lab_activity.py",
-    "dr-lab/drlab/dr_activity.py",
-    "perf-lab/perflab/shop_activity.py",
-    "resilience-lab/reslab/resilience_activity.py",
-];
-const LAB_PROGRAM_VARIABLES: &[(&str, &str)] = &[("psql", "PGPASSWORD")];
+/// The variables of the environment of the run that a program of a lab
+/// step reads itself, by the program of a process step or the plugin of a
+/// script step: the Postgres plugin gives psql the password of the lab
+/// server this way.
+const LAB_PROGRAM_VARIABLES: &[(&str, &str)] =
+    &[("psql", "PGPASSWORD"), ("tumult-db-postgres", "PGPASSWORD")];
 
 #[test]
 fn the_labs_policy_passes_each_variable_a_lab_step_reads_and_no_more() {
     let file = PolicyFile::from_bytes(read(LAB_POLICY).as_bytes()).expect("the labs policy");
-    let quoted = regex_lite::Regex::new(r#""(LAB_[A-Z_]+)""#).expect("the pattern");
-    let mut read_by_steps: BTreeSet<String> = LAB_HELPERS
-        .iter()
-        .flat_map(|helper| {
-            let text = read(helper);
-            quoted
-                .captures_iter(&text)
-                .map(|found| found[1].to_string())
-                .collect::<Vec<_>>()
-        })
-        .collect();
+    let mut read_by_steps = BTreeSet::new();
     let programs: BTreeSet<String> = experiment_files(LAB_DIRS)
         .iter()
         .flat_map(|file| steps(&load(file)))
         .filter_map(|(_, provider)| match provider {
             Provider::Process { path, .. } => Some(path),
-            _ => None,
+            Provider::Script { plugin, .. } => Some(plugin),
+            Provider::Native { .. } => None,
         })
         .collect();
     for (program, name) in LAB_PROGRAM_VARIABLES {
@@ -884,4 +937,341 @@ fn the_walk_of_native_steps_finds_a_name_a_function_does_not_declare() {
         let why = names_refused(&step, seat).expect("refused for its names");
         assert!(why.contains("label_selector"), "{why}");
     }
+}
+
+#[cfg(unix)]
+#[test]
+fn the_labs_policy_allows_no_process_step_and_the_lab_experiments_take_none() {
+    // The labs run only the tools Tumult provides: the policy the image
+    // installs allows no program, and no lesson asks for one.
+    let file = PolicyFile::from_bytes(read(LAB_POLICY).as_bytes()).expect("the labs policy");
+    assert!(
+        file.allow_steps.is_empty(),
+        "{LAB_POLICY} allows process steps: {:?}",
+        file.allow_steps
+            .iter()
+            .map(|entry| entry.program.as_str())
+            .collect::<Vec<_>>()
+    );
+    let mut process = Vec::new();
+    for file in experiment_files(LAB_DIRS) {
+        for (name, provider) in steps(&load(&file)) {
+            if matches!(provider, Provider::Process { .. }) {
+                process.push(format!("{file} {name}"));
+            }
+        }
+    }
+    assert!(process.is_empty(), "{}", process.join("\n"));
+}
+
+/// The experiments of the Krönika stack: its seed runs them with the CLI,
+/// its daemon runs four of them in the `GameDay` of the seed, and tumult-mcp
+/// of the demo stack runs one in the Tour.
+const KRONIKA_DIR: &str = "demo/kronika/experiments";
+
+/// The policy file of the daemon of the Krönika stack, and the files that
+/// put it in place: the image copies it, the compose file names it.
+const KRONIKA_POLICY: &str = "docker/policies/kronika.toon";
+const KRONIKA_WIRING: &[&str] = &[
+    "docker/Dockerfile.tumultd",
+    "docker/docker-compose.kronika.yml",
+];
+
+/// The bundled functions, as `plugin/function`, that the steps of `files`
+/// start and that a manifest or a native plugin marks as ones the operator
+/// of a service lists.
+fn marked_functions(files: &[String]) -> BTreeSet<String> {
+    files
+        .iter()
+        .flat_map(|file| marked_in(&load(file)))
+        .collect()
+}
+
+/// The marked functions the steps of `experiment` start.
+fn marked_in(experiment: &Experiment) -> BTreeSet<String> {
+    let policy = ToolPolicy::without_file().on_seat(Seat::Service);
+    let plugins = plugins_of(&policy);
+    let mut marked = BTreeSet::new();
+    for (_, provider) in steps(experiment) {
+        let (plugin, function) = match provider {
+            // A tool of Tumult that a step runs on a remote host.
+            Provider::Native {
+                plugin,
+                function,
+                arguments,
+            } if plugin == "tumult-ssh" && function == "run_tool" => {
+                let named = |key: &str| {
+                    arguments
+                        .get(key)
+                        .and_then(serde_json::Value::as_str)
+                        .unwrap_or_default()
+                        .to_string()
+                };
+                (named("plugin"), named("function"))
+            }
+            Provider::Script {
+                plugin, function, ..
+            }
+            | Provider::Native {
+                plugin, function, ..
+            } => (plugin, function),
+            Provider::Process { .. } => continue,
+        };
+        if listed_on_a_service(&plugins, &plugin, &function) {
+            marked.insert(format!("{plugin}/{function}"));
+        }
+    }
+    marked
+}
+
+/// The policy `text` as a service reads it from a file with the mode a
+/// policy file needs.
+#[cfg(unix)]
+fn service_policy_of(text: &str) -> ToolPolicy {
+    use std::os::unix::fs::PermissionsExt as _;
+    let scratch = tempfile::tempdir().expect("a temp dir");
+    let path = scratch.path().join("tools.toon");
+    std::fs::write(&path, text).expect("write the policy");
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).expect("mode");
+    ToolPolicy::load_first(&[path])
+        .expect("the policy loads")
+        .on_seat(Seat::Service)
+}
+
+/// The policy file `relative` as a service reads it.
+#[cfg(unix)]
+fn service_policy(relative: &str) -> ToolPolicy {
+    service_policy_of(&read(relative))
+}
+
+/// What a service with `policy` says of each step of `files` that is not
+/// cleared: the file, the step and the verdict.
+fn not_cleared(policy: &ToolPolicy, files: &[String]) -> Vec<(String, Verdict)> {
+    let plugins = plugins_of(policy);
+    let mut found = Vec::new();
+    for file in files {
+        for (name, provider) in steps(&load(file)) {
+            if matches!(provider, Provider::Process { .. }) {
+                continue;
+            }
+            match judge(policy, &plugins, &provider) {
+                Verdict::Cleared { .. } => {}
+                other @ Verdict::Refused { .. } => found.push((format!("{file} {name}"), other)),
+            }
+        }
+    }
+    found
+}
+
+#[test]
+fn the_kronika_experiments_take_no_process_step() {
+    let mut process = Vec::new();
+    for file in experiment_files(&[KRONIKA_DIR]) {
+        for (name, provider) in steps(&load(&file)) {
+            if matches!(provider, Provider::Process { .. }) {
+                process.push(format!("{file} {name}"));
+            }
+        }
+    }
+    assert!(process.is_empty(), "{}", process.join("\n"));
+}
+
+#[test]
+fn a_service_with_no_policy_file_refuses_only_the_marked_kronika_steps() {
+    let files = experiment_files(&[KRONIKA_DIR]);
+    let refused = not_cleared(&ToolPolicy::without_file().on_seat(Seat::Service), &files);
+
+    let other: Vec<_> = refused
+        .iter()
+        .filter(|(_, verdict)| {
+            !matches!(
+                verdict,
+                Verdict::Refused {
+                    rule: Rule::FunctionNotListed { .. }
+                }
+            )
+        })
+        .collect();
+    assert!(!refused.is_empty(), "no Krönika step is marked");
+    assert!(other.is_empty(), "{other:?}");
+}
+
+#[cfg(unix)]
+#[test]
+fn each_stack_policy_lists_exactly_the_marked_functions_its_experiments_start() {
+    let kronika = experiment_files(&[KRONIKA_DIR]);
+    let labs = experiment_files(LAB_DIRS);
+    for (policy, files) in [
+        (KRONIKA_POLICY, kronika),
+        (DEMO_POLICY, demo_files()),
+        (LAB_POLICY, labs),
+    ] {
+        let listed: BTreeSet<String> = PolicyFile::from_bytes(read(policy).as_bytes())
+            .unwrap_or_else(|e| panic!("{policy}: {e}"))
+            .service_functions
+            .iter()
+            .map(|entry| {
+                let (function, _) = tumult_core::tool_policy::split_entry(entry).expect("an entry");
+                function.to_string()
+            })
+            .collect();
+        assert_eq!(listed, marked_functions(&files), "{policy}");
+        let refused = not_cleared(&service_policy(policy), &files);
+        let marked: Vec<_> = refused
+            .iter()
+            .filter(|(_, verdict)| {
+                matches!(
+                    verdict,
+                    Verdict::Refused {
+                        rule: Rule::FunctionNotListed { .. }
+                    }
+                )
+            })
+            .collect();
+        assert!(marked.is_empty(), "{policy}: {marked:?}");
+    }
+}
+
+#[test]
+fn the_kronika_policy_is_put_in_place_for_its_daemon() {
+    for wiring in KRONIKA_WIRING {
+        assert!(
+            read(wiring).contains("policies/kronika.toon"),
+            "{wiring} does not put the policy of the Krönika daemon in place"
+        );
+    }
+    assert!(read("docker/docker-compose.kronika.yml")
+        .contains("TUMULT_TOOL_POLICY: /etc/tumult/policies/kronika.toon"));
+}
+
+/// A run on a service drops a database only when the operator lists both
+/// the function and the host it reaches.
+#[cfg(unix)]
+#[test]
+fn on_a_service_drop_database_needs_its_function_entry_and_its_host_in_targets() {
+    let step = Provider::Script {
+        plugin: "tumult-db-postgres".into(),
+        function: "drop-database".into(),
+        arguments: HashMap::from([
+            ("pg_host".to_string(), serde_json::json!("db.example")),
+            ("pg_database".to_string(), serde_json::json!("orders")),
+            ("confirm".to_string(), serde_json::json!("true")),
+        ]),
+        timeout_s: None,
+    };
+    let judged = |text: &str| {
+        let policy = service_policy_of(text);
+        let plugins = plugins_of(&policy);
+        matches!(judge(&policy, &plugins, &step), Verdict::Cleared { .. })
+    };
+    let function = "service_functions[1]: \"tumult-db-postgres/drop-database:orders\"\n";
+    let other = "service_functions[1]: \"tumult-db-postgres/drop-database:billing\"\n";
+    let host = "targets[1]: db.example:5432\n";
+
+    assert!(!judged(""));
+    assert!(!judged(function));
+    assert!(!judged(host));
+    assert!(!judged(&format!("{other}{host}")));
+    assert!(judged(&format!("{function}{host}")));
+}
+
+/// The labs policy as the CLI of the labs image reads it: the file of the
+/// repository, copied with the mode a policy file needs.
+fn labs_policy(scratch: &Path) -> ToolPolicy {
+    use std::os::unix::fs::PermissionsExt as _;
+    let path = scratch.join("tools.toon");
+    std::fs::write(&path, read(LAB_POLICY)).expect("write the policy");
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).expect("mode");
+    ToolPolicy::load_first(&[path])
+        .expect("the labs policy loads")
+        .on_seat(Seat::Cli)
+}
+
+/// `experiment` filled as a run fills it, with a value for each secret it
+/// names: each HTTP step that takes one then carries a server value.
+fn filled_with_secrets(experiment: Experiment) -> Experiment {
+    let secrets: HashMap<String, String> = experiment
+        .secrets
+        .iter()
+        .flat_map(|(group, values)| {
+            values
+                .keys()
+                .map(move |key| (format!("{group}.{key}"), "token-of-the-lab".to_string()))
+        })
+        .collect();
+    fill_in(experiment, &HashMap::new(), &HashMap::new(), &secrets).expect("the fill")
+}
+
+#[cfg(unix)]
+#[test]
+fn every_lab_step_that_carries_the_control_token_goes_only_to_a_host_of_the_labs_policy() {
+    let scratch = tempfile::tempdir().expect("a temp dir");
+    let labs = labs_policy(scratch.path());
+    let none = ToolPolicy::without_file().on_seat(Seat::Cli);
+    let mut carrying = 0;
+    let mut wrong = Vec::new();
+    for file in experiment_files(LAB_DIRS) {
+        for (name, provider) in steps(&filled_with_secrets(load(&file))) {
+            let Provider::Native {
+                plugin, arguments, ..
+            } = &provider
+            else {
+                continue;
+            };
+            if plugin != HTTP_PLUGIN || !carries_server_value(arguments) {
+                continue;
+            }
+            carrying += 1;
+            // The control APIs of the lab take a JSON object, even an empty
+            // one, as the step programs sent it.
+            if arguments.get("json").is_some_and(|json| !json.is_object()) {
+                wrong.push(format!("{file} {name}: the json body is no object"));
+            }
+            let with_file = judge(&labs, &plugins_of(&labs), &provider);
+            if !matches!(with_file, Verdict::Cleared { admin: None }) {
+                wrong.push(format!("{file} {name}: the labs policy does not clear it"));
+            }
+            let without = judge(&none, &plugins_of(&none), &provider);
+            if matches!(without, Verdict::Cleared { .. }) {
+                wrong.push(format!("{file} {name}: cleared with no policy file"));
+            }
+        }
+    }
+    assert!(carrying > 0, "no lab step carries the control token");
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// The table of templates that start a marked function in the CLI
+/// reference: each row names the template and its `allow-function` entry.
+fn template_entries() -> BTreeSet<(String, String)> {
+    let text = read("docs/guides/cli-reference.md");
+    let section = text
+        .split_once("## tumult templates")
+        .and_then(|(_, rest)| rest.split_once("\n## "))
+        .map(|(section, _)| section)
+        .expect("the templates section");
+    section
+        .lines()
+        .filter_map(|line| line.strip_prefix("| `"))
+        .filter_map(|rest| {
+            let (template, rest) = rest.split_once("` | `tumult tools allow-function ")?;
+            let (function, _) = rest.split_once('`')?;
+            Some((template.to_string(), function.to_string()))
+        })
+        .collect()
+}
+
+#[test]
+fn the_cli_reference_names_the_entry_of_each_template_that_starts_a_marked_function() {
+    let mut used = BTreeSet::new();
+    for template in tumult_authoring::all_templates() {
+        let experiment = template
+            .instantiate(&HashMap::<String, String>::new())
+            .unwrap_or_else(|e| panic!("{}: {e}", template.name));
+        for function in marked_in(&experiment) {
+            used.insert((template.name.to_string(), function));
+        }
+    }
+
+    assert_eq!(template_entries(), used);
 }

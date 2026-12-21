@@ -1,0 +1,184 @@
+//! `tumult tools allow-function` lists one bundled function its manifest
+//! marks, as `plugin/function`, in `service_functions`: a run on a service
+//! may then start it.
+#![cfg(unix)]
+
+mod lab;
+
+use std::os::unix::fs::PermissionsExt as _;
+use std::process::Output;
+
+use lab::{fatal_error, Lab};
+
+fn allow_function(lab: &Lab, function: &str) -> Output {
+    lab.command(&["tools", "allow-function", function])
+        .env("USER", "lab-admin")
+        .output()
+        .expect("run tumult")
+}
+
+fn listed(lab: &Lab) -> Vec<String> {
+    let Ok(bytes) = std::fs::read(lab.path(".tumult/tools.toon")) else {
+        return Vec::new();
+    };
+    tumult_core::tool_policy::PolicyFile::from_bytes(&bytes)
+        .expect("the policy file parses")
+        .service_functions
+}
+
+#[test]
+fn allow_function_lists_a_marked_function_once() {
+    let lab = Lab::with_state("ok");
+
+    let first = allow_function(&lab, "tumult-db-redis/flush-all");
+    let again = allow_function(&lab, "tumult-db-redis/flush-all");
+
+    assert!(first.status.success(), "{}", fatal_error(&first.stderr));
+    assert!(again.status.success(), "{}", fatal_error(&again.stderr));
+    assert_eq!(listed(&lab), ["tumult-db-redis/flush-all"]);
+    let mode = std::fs::metadata(lab.path(".tumult/tools.toon"))
+        .expect("the policy file")
+        .permissions()
+        .mode();
+    assert_eq!(mode & 0o777, 0o600);
+}
+
+#[test]
+fn allow_function_refuses_a_pattern_an_unknown_function_and_one_that_needs_no_entry() {
+    let lab = Lab::with_state("ok");
+
+    for (function, why) in [
+        ("tumult-rehearsal/*", "plugin/function"),
+        ("tumult-rehearsal", "plugin/function"),
+        ("tumult-rehearsal/no-such-function", "no bundled function"),
+        ("tumult-rehearsal/write-file", "needs no entry"),
+        ("tumult-net/reachable", "needs no entry"),
+        ("tumult-net/no-such-function", "no bundled function"),
+    ] {
+        let output = allow_function(&lab, function);
+
+        assert!(!output.status.success(), "{function}");
+        let said = fatal_error(&output.stderr);
+        assert!(said.contains(why), "{function}: {said}");
+    }
+    assert!(listed(&lab).is_empty());
+}
+
+#[test]
+fn allow_function_lists_a_marked_native_function() {
+    let lab = Lab::with_state("ok");
+
+    let output = allow_function(&lab, "tumult-net/inject_latency");
+
+    assert!(output.status.success(), "{}", fatal_error(&output.stderr));
+    assert_eq!(listed(&lab), ["tumult-net/inject_latency"]);
+}
+
+fn allow_function_for(lab: &Lab, function: &str, value: &str) -> Output {
+    lab.command(&["tools", "allow-function", function, "--for", value])
+        .env("USER", "lab-admin")
+        .output()
+        .expect("run tumult")
+}
+
+#[test]
+fn allow_function_names_the_database_a_function_drops() {
+    let lab = Lab::with_state("ok");
+
+    let plain = allow_function(&lab, "tumult-db-postgres/drop-database");
+    let orders = allow_function_for(&lab, "tumult-db-postgres/drop-database", "orders");
+    let restore = allow_function_for(&lab, "tumult-db-postgres/restore", "orders");
+
+    assert!(!plain.status.success());
+    let said = fatal_error(&plain.stderr);
+    assert!(
+        said.contains("tumult tools allow-function tumult-db-postgres/drop-database --for"),
+        "{said}"
+    );
+    assert!(orders.status.success(), "{}", fatal_error(&orders.stderr));
+    assert!(restore.status.success(), "{}", fatal_error(&restore.stderr));
+    assert_eq!(
+        listed(&lab),
+        [
+            "tumult-db-postgres/drop-database:orders",
+            "tumult-db-postgres/restore:orders"
+        ]
+    );
+}
+
+#[test]
+fn allow_function_writes_every_address_only_for_a_function_that_reaches_it() {
+    let lab = Lab::with_state("ok");
+
+    let every = allow_function_for(&lab, "tumult-network/add-latency", "every-address");
+    let native = allow_function_for(&lab, "tumult-windows/network_blackhole", "every-address");
+    for (function, value) in [
+        ("tumult-network/add-latency", "eth0"),
+        ("tumult-db-postgres/drop-database", "every-address"),
+        ("tumult-db-postgres/drop-database", "a b"),
+        ("tumult-db-redis/flush-all", "every-address"),
+        ("tumult-db-redis/flush-all", "orders"),
+    ] {
+        let output = allow_function_for(&lab, function, value);
+        assert!(!output.status.success(), "{function} --for {value}");
+    }
+
+    assert!(every.status.success(), "{}", fatal_error(&every.stderr));
+    assert!(native.status.success(), "{}", fatal_error(&native.stderr));
+    assert_eq!(
+        listed(&lab),
+        [
+            "tumult-network/add-latency:every-address",
+            "tumult-windows/network_blackhole:every-address"
+        ]
+    );
+}
+
+#[test]
+fn allow_function_refuses_an_entry_that_can_never_match_and_says_what_is_listed_already() {
+    let lab = Lab::with_state("ok");
+
+    for (function, value, works) in [
+        (
+            "tumult-db-postgres/drop-database",
+            "Orders",
+            "tumult tools allow-function tumult-db-postgres/drop-database --for <the pg_database",
+        ),
+        (
+            "tumult-db-redis/flush-all",
+            "orders",
+            "tumult tools allow-function tumult-db-redis/flush-all",
+        ),
+        (
+            "tumult-db-redis/flush-all",
+            "every-address",
+            "tumult tools allow-function tumult-db-redis/flush-all",
+        ),
+        (
+            "tumult-network/add-latency",
+            "eth0",
+            "tumult-network/add-latency --for every-address",
+        ),
+    ] {
+        let output = allow_function_for(&lab, function, value);
+        assert!(!output.status.success(), "{function} --for {value}");
+        let said = fatal_error(&output.stderr);
+        assert!(said.contains("can never match"), "{said}");
+        assert!(said.contains(works), "{function} --for {value}: {said}");
+        let wider = format!("{function} --for every-address");
+        assert_eq!(
+            said.contains(&wider),
+            function == "tumult-network/add-latency",
+            "{function} --for {value}: {said}"
+        );
+    }
+    assert!(listed(&lab).is_empty());
+
+    let first = allow_function_for(&lab, "tumult-db-postgres/restore", "orders");
+    let again = allow_function_for(&lab, "tumult-db-postgres/restore", "orders");
+    assert!(first.status.success(), "{}", fatal_error(&first.stderr));
+    let said = String::from_utf8_lossy(&again.stdout);
+    assert!(again.status.success(), "{}", fatal_error(&again.stderr));
+    assert!(said.contains("already listed"), "{said}");
+    assert_eq!(listed(&lab), ["tumult-db-postgres/restore:orders"]);
+}
