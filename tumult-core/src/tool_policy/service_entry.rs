@@ -14,11 +14,29 @@
 pub const EVERY_ADDRESS: &str = "every-address";
 
 /// The functions whose entry names the value of one argument, with that
-/// argument, as their manifests bind them. The file reader refuses a plain
-/// entry of these; the judge reads the manifest.
-pub const VALUE_ENTRIES: [(&str, &str); 2] = [
-    ("tumult-db-postgres/drop-database", "pg_database"),
-    ("tumult-db-postgres/restore", "pg_database"),
+/// argument and the pattern its manifest declares for it. The file reader
+/// refuses a plain entry of these and a value outside the pattern; the
+/// judge reads the manifest.
+pub const VALUE_ENTRIES: [(&str, &str, &str); 2] = [
+    (
+        "tumult-db-postgres/drop-database",
+        "pg_database",
+        "[a-z_][a-z0-9_]{0,62}",
+    ),
+    (
+        "tumult-db-postgres/restore",
+        "pg_database",
+        "[a-zA-Z_][a-zA-Z0-9_.]*",
+    ),
+];
+
+/// The functions a step may give no target whose absence reaches every
+/// address, as their manifests and native plugins declare: only their
+/// entry may say every-address.
+pub const EVERY_ADDRESS_ENTRIES: [&str; 3] = [
+    "tumult-network/add-latency",
+    "tumult-network/block-dns",
+    "tumult-windows/network_blackhole",
 ];
 
 /// The longest value an entry may name.
@@ -59,8 +77,8 @@ impl ServiceEntry {
 pub fn value_argument(function: &str) -> Option<&'static str> {
     VALUE_ENTRIES
         .iter()
-        .find(|(bound, _)| *bound == function)
-        .map(|(_, argument)| *argument)
+        .find(|(bound, _, _)| *bound == function)
+        .map(|(_, argument, _)| *argument)
 }
 
 /// An entry of `service_functions` split into its function and the value
@@ -68,9 +86,12 @@ pub fn value_argument(function: &str) -> Option<&'static str> {
 ///
 /// # Errors
 ///
-/// Returns the reason when the entry is not `plugin/function`,
-/// `plugin/function:every-address` or `plugin/function:<value>`, or when a
-/// function of [`VALUE_ENTRIES`] has no value.
+/// Returns the reason, with the form that works, when the entry is not
+/// `plugin/function`, `plugin/function:every-address` or
+/// `plugin/function:<value>`, or when it can never match a step: a
+/// function of [`VALUE_ENTRIES`] with no value or a value outside the
+/// pattern of its argument, a value on another function, or
+/// `every-address` on a function not in [`EVERY_ADDRESS_ENTRIES`].
 pub fn split_entry(entry: &str) -> Result<(&str, Option<&str>), String> {
     let (function, value) = match entry.split_once(':') {
         Some((function, value)) => (function, Some(value)),
@@ -82,18 +103,59 @@ pub fn split_entry(entry: &str) -> Result<(&str, Option<&str>), String> {
              tumult-db-postgres/exhaust-connections"
         ));
     }
-    match (value_argument(function), value) {
-        (Some(argument), None | Some(EVERY_ADDRESS)) => Err(format!(
-            "the service_functions entry {entry:?} names no {argument}: an entry of {function} \
-             allows one, as {function}:<{argument}>"
-        )),
-        (_, Some(value)) if value != EVERY_ADDRESS && !is_a_value(value) => Err(format!(
-            "the service_functions entry {entry:?} ends in no value: after the colon comes \
-             {EVERY_ADDRESS} or a name of a letter or _ and then letters, digits, _ and ., at \
-             most {LONGEST_VALUE}"
-        )),
-        _ => Ok((function, value)),
+    if let Some((_, argument, pattern)) = VALUE_ENTRIES.iter().find(|(bound, _, _)| *bound == function) {
+        return bound_value(entry, function, argument, pattern, value);
     }
+    let takes_every = EVERY_ADDRESS_ENTRIES.contains(&function);
+    let works = if takes_every {
+        format!("{function} or {function}:{EVERY_ADDRESS}")
+    } else {
+        function.to_string()
+    };
+    match value {
+        None => Ok((function, None)),
+        Some(EVERY_ADDRESS) if takes_every => Ok((function, value)),
+        Some(EVERY_ADDRESS) => Err(format!(
+            "the service_functions entry {entry:?} can never match: no step of {function} \
+             leaves out a target whose absence reaches every address. List it as {works}"
+        )),
+        Some(_) => Err(format!(
+            "the service_functions entry {entry:?} can never match: {function} binds no \
+             argument to its entries, so an entry names no value. List it as {works}"
+        )),
+    }
+}
+
+/// The entry `entry` of the function `function`, whose entries name the
+/// value of `argument`, which matches `pattern`.
+fn bound_value<'a>(
+    entry: &str,
+    function: &'a str,
+    argument: &str,
+    pattern: &str,
+    value: Option<&'a str>,
+) -> Result<(&'a str, Option<&'a str>), String> {
+    let works = format!("{function}:<{argument}>");
+    let Some(value) = value.filter(|value| *value != EVERY_ADDRESS) else {
+        return Err(format!(
+            "the service_functions entry {entry:?} names no {argument}: an entry of {function} \
+             allows one, as {works}"
+        ));
+    };
+    if !is_a_value(value) || !matches_whole(pattern, value) {
+        return Err(format!(
+            "the service_functions entry {entry:?} can never match: a step of {function} gives \
+             a {argument} that matches {pattern}, at most {LONGEST_VALUE} long. List it as \
+             {works}, with the {argument} as the step gives it"
+        ));
+    }
+    Ok((function, Some(value)))
+}
+
+/// Whether the whole of `value` matches `pattern`, as the manifest checks
+/// the argument of a step.
+fn matches_whole(pattern: &str, value: &str) -> bool {
+    regex_lite::Regex::new(&format!("^(?:{pattern})$")).is_ok_and(|whole| whole.is_match(value))
 }
 
 /// Whether `value` is one value an entry may name: a letter or `_`, then

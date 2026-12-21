@@ -645,9 +645,53 @@ mod tests {
         let known: std::collections::BTreeSet<(String, String)> =
             tumult_core::tool_policy::VALUE_ENTRIES
                 .iter()
-                .map(|(function, argument)| ((*function).to_string(), (*argument).to_string()))
+                .map(|(function, argument, _)| ((*function).to_string(), (*argument).to_string()))
                 .collect();
         assert_eq!(bound, known);
+        for (function, argument, pattern) in tumult_core::tool_policy::VALUE_ENTRIES {
+            let (plugin, name) = function.split_once('/').expect("plugin/function");
+            let declared = plugins
+                .find(plugin)
+                .and_then(|found| found.manifest.function(name))
+                .and_then(|function| {
+                    function
+                        .arguments
+                        .iter()
+                        .find(|declared| declared.name == argument)
+                        .and_then(|declared| declared.pattern.clone())
+                });
+            assert_eq!(declared.as_deref(), Some(pattern), "{function}");
+        }
+    }
+
+    #[test]
+    fn the_functions_whose_entry_may_say_every_address_are_those_the_file_reader_knows() {
+        let plugins = tumult_plugin::discovery::bundled();
+        let mut every = std::collections::BTreeSet::new();
+        for plugin in &plugins.plugins {
+            let manifest = &plugin.manifest;
+            let actions = manifest.actions.iter().map(|action| &action.name);
+            for function in actions.chain(manifest.probes.iter().map(|probe| &probe.name)) {
+                if reaches_every_address(&plugins, &manifest.name, function) {
+                    every.insert(format!("{}/{function}", manifest.name));
+                }
+            }
+        }
+        let registry = crate::native::registry();
+        for name in registry.plugin_names() {
+            let native = registry.get(name).expect("a registered plugin");
+            for function in native.functions() {
+                if reaches_every_address(&plugins, name, function) {
+                    every.insert(format!("{name}/{function}"));
+                }
+            }
+        }
+        let known: std::collections::BTreeSet<String> =
+            tumult_core::tool_policy::EVERY_ADDRESS_ENTRIES
+                .iter()
+                .map(|function| (*function).to_string())
+                .collect();
+        assert_eq!(every, known);
     }
 
     #[test]

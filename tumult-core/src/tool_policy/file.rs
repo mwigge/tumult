@@ -701,6 +701,13 @@ impl PolicyFile {
         }
         for (index, entry) in self.service_functions.iter().enumerate() {
             super::split_entry(entry).map_err(|reason| at("service_functions", index, reason))?;
+            if self.service_functions[..index].contains(entry) {
+                return Err(at(
+                    "service_functions",
+                    index,
+                    format!("the service_functions entry {entry:?} is listed twice. Keep one"),
+                ));
+            }
         }
         for (index, target) in self.targets.iter().enumerate() {
             let pattern = super::TargetPattern::parse(target)

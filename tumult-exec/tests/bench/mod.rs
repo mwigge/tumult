@@ -333,7 +333,8 @@ fn on_the_machine(tool: &str) -> PathBuf {
 }
 
 /// An entry of every bundled function a manifest or a native plugin
-/// marks: `plugin/function` and `plugin/function:every-address`, or
+/// marks: `plugin/function`, with `plugin/function:every-address` for one
+/// a step may give no target that reaches every address, or
 /// `plugin/function:orders` for one whose entry names its database.
 pub fn marked_functions() -> Vec<String> {
     let plugins =
@@ -368,9 +369,11 @@ pub fn marked_functions() -> Vec<String> {
             let named = format!("{plugin}/{function}");
             // The steps of the bench drop and restore the database orders,
             // and may leave out a target that means every address.
+            let every = tumult_exec::policy::reaches_every_address(&plugins, &plugin, &function);
             match tumult_exec::policy::entry_names(&plugins, &plugin, &function) {
                 Some(_) => vec![format!("{named}:orders")],
-                None => vec![named.clone(), format!("{named}:every-address")],
+                None if every => vec![named.clone(), format!("{named}:every-address")],
+                None => vec![named],
             }
         })
         .collect()

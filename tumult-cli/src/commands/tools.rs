@@ -649,7 +649,7 @@ pub fn cmd_tools_allow_function(
     })?;
     match written {
         Written::Unchanged => crate::outln!(
-            "The tool policy {} lists the entry {entry} already.",
+            "The entry {entry} is already listed in the tool policy {}.",
             path.display()
         ),
         Written::Changed { new_system_file } => {
@@ -666,30 +666,29 @@ pub fn cmd_tools_allow_function(
 }
 
 /// The `service_functions` entry of the marked `function` with `value`:
-/// the form its manifest and its targets allow.
+/// the form its manifest and its targets allow. A refusal names the
+/// command that adds the form that works.
 fn entry_of(
     plugins: &tumult_plugin::discovery::DiscoveryReport,
     function: &str,
     value: Option<&str>,
 ) -> Result<String> {
-    use tumult_core::tool_policy::EVERY_ADDRESS;
+    use tumult_core::tool_policy::ServiceEntry;
     let (plugin, name) = function.split_once('/').unwrap_or((function, ""));
-    let bound = tumult_exec::policy::entry_names(plugins, plugin, name);
-    let every = tumult_exec::policy::reaches_every_address(plugins, plugin, name);
-    let entry = match (value, bound) {
-        (None, Some(argument)) => bail!(
-            "an entry of {function} names the {argument} it allows: tumult tools \
-             allow-function {function} --for <the {argument} of the step>"
-        ),
-        (None, None) => return Ok(function.to_string()),
-        (Some(EVERY_ADDRESS), None) if every => format!("{function}:{EVERY_ADDRESS}"),
-        (Some(_), None) => bail!(
-            "an entry of {function} takes no --for but {EVERY_ADDRESS}, and that only for a \
-             function a step may give no target that reaches every address"
-        ),
-        (Some(value), Some(_)) => format!("{function}:{value}"),
+    let works = match tumult_exec::policy::entry_names(plugins, plugin, name) {
+        Some(argument) => ServiceEntry::Value { argument }.command(function),
+        None if tumult_exec::policy::reaches_every_address(plugins, plugin, name) => {
+            let every = ServiceEntry::EveryAddress {
+                argument: String::new(),
+            };
+            format!("{function}, or {}", every.command(function))
+        }
+        None => function.to_string(),
     };
-    tumult_core::tool_policy::split_entry(&entry).map_err(anyhow::Error::msg)?;
+    let entry = value.map_or_else(|| function.to_string(), |value| format!("{function}:{value}"));
+    tumult_core::tool_policy::split_entry(&entry).map_err(|reason| {
+        anyhow::anyhow!("{reason}. The command: tumult tools allow-function {works}")
+    })?;
     Ok(entry)
 }
 

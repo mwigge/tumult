@@ -133,3 +133,46 @@ fn allow_function_writes_every_address_only_for_a_function_that_reaches_it() {
         ]
     );
 }
+
+#[test]
+fn allow_function_refuses_an_entry_that_can_never_match_and_says_what_is_listed_already() {
+    let lab = Lab::with_state("ok");
+
+    for (function, value, works) in [
+        (
+            "tumult-db-postgres/drop-database",
+            "Orders",
+            "tumult tools allow-function tumult-db-postgres/drop-database --for <the pg_database",
+        ),
+        (
+            "tumult-db-redis/flush-all",
+            "orders",
+            "tumult tools allow-function tumult-db-redis/flush-all",
+        ),
+        (
+            "tumult-db-redis/flush-all",
+            "every-address",
+            "tumult tools allow-function tumult-db-redis/flush-all",
+        ),
+        (
+            "tumult-network/add-latency",
+            "eth0",
+            "tumult-network/add-latency --for every-address",
+        ),
+    ] {
+        let output = allow_function_for(&lab, function, value);
+        assert!(!output.status.success(), "{function} --for {value}");
+        let said = fatal_error(&output.stderr);
+        assert!(said.contains("can never match"), "{said}");
+        assert!(said.contains(works), "{function} --for {value}: {said}");
+    }
+    assert!(listed(&lab).is_empty());
+
+    let first = allow_function_for(&lab, "tumult-db-postgres/restore", "orders");
+    let again = allow_function_for(&lab, "tumult-db-postgres/restore", "orders");
+    assert!(first.status.success(), "{}", fatal_error(&first.stderr));
+    let said = String::from_utf8_lossy(&again.stdout);
+    assert!(again.status.success(), "{}", fatal_error(&again.stderr));
+    assert!(said.contains("already listed"), "{said}");
+    assert_eq!(listed(&lab), ["tumult-db-postgres/restore:orders"]);
+}

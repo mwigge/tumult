@@ -162,7 +162,7 @@ fn the_file_reader_refuses_a_plain_entry_of_a_function_that_names_a_value() {
         format!("service_functions[1]: \"{DROP}:orders\"\n"),
         format!("service_functions[1]: \"{LATENCY}:every-address\"\n"),
         format!("service_functions[1]: {LATENCY}\n"),
-        format!("service_functions[1]: \"{DROP}:_orders_2026.q4\"\n"),
+        format!("service_functions[1]: \"tumult-db-postgres/restore:_Orders_2026.q4\"\n"),
     ] {
         assert!(PolicyFile::from_bytes(good.as_bytes()).is_ok(), "{good}");
     }
@@ -176,6 +176,36 @@ fn the_file_reader_refuses_a_plain_entry_of_a_function_that_names_a_value() {
     ] {
         assert!(PolicyFile::from_bytes(bad.as_bytes()).is_err(), "{bad}");
     }
+}
+
+#[test]
+fn the_file_reader_refuses_an_entry_that_can_never_match_and_names_the_form_that_works() {
+    let refused = |entries: &str| {
+        PolicyFile::from_bytes(format!("service_functions{entries}\n").as_bytes()).unwrap_err()
+    };
+
+    // A value on a function that binds none.
+    let said = refused(&format!("[1]: \"{LATENCY}:orders\""));
+    assert!(said.contains("binds no argument"), "{said}");
+    assert!(
+        said.contains(&format!("{LATENCY} or {LATENCY}:every-address")),
+        "{said}"
+    );
+    let said = refused("[1]: \"tumult-db-redis/flush-all:orders\"");
+    assert!(said.ends_with("as tumult-db-redis/flush-all"), "{said}");
+    // every-address on a function no step of which reaches every address.
+    let said = refused("[1]: \"tumult-db-redis/flush-all:every-address\"");
+    assert!(said.contains("reaches every address"), "{said}");
+    assert!(said.ends_with("as tumult-db-redis/flush-all"), "{said}");
+    // A value outside the pattern of the bound argument.
+    let said = refused(&format!("[1]: \"{DROP}:Orders\""));
+    assert!(said.contains("[a-z_][a-z0-9_]{0,62}"), "{said}");
+    assert!(said.contains(&format!("{DROP}:<pg_database>")), "{said}");
+    assert!(refused(&format!("[1]: \"{DROP}:orders.v2\"")).contains("pg_database"));
+    // The same entry twice: refused with the line of the second.
+    let said = refused(&format!("[3]:\n  - {LATENCY}\n  - \"{DROP}:orders\"\n  - {LATENCY}"));
+    assert!(said.contains("line 4"), "{said}");
+    assert!(said.contains("twice"), "{said}");
 }
 
 #[test]
