@@ -716,11 +716,23 @@ mod tests {
     #[test]
     fn rollback_action_names_the_undo_of_a_partition_and_of_a_stopped_primary() {
         for (plugin, action, undo) in [
-            ("tumult-network", "partition-host", "partition-host-rollback"),
-            ("tumult-kafka", "partition-broker", "partition-broker-rollback"),
+            (
+                "tumult-network",
+                "partition-host",
+                "partition-host-rollback",
+            ),
+            (
+                "tumult-kafka",
+                "partition-broker",
+                "partition-broker-rollback",
+            ),
             ("tumult-db-postgres", "stop-primary", "start-primary"),
         ] {
-            assert_eq!(rollback_action(plugin, action), Some(undo), "{plugin}::{action}");
+            assert_eq!(
+                rollback_action(plugin, action),
+                Some(undo),
+                "{plugin}::{action}"
+            );
         }
     }
 }
