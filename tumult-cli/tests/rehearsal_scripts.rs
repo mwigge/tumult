@@ -1125,3 +1125,102 @@ fn two_fills_at_once_can_not_both_pass_the_totals() {
     // 400 MiB held: room for two fills of 300 MiB, not three.
     assert_eq!(passed, 2);
 }
+
+/// The arguments that name a file a rehearsal action writes, moves or
+/// removes. Each one refuses a file the worker keeps. `from` of `copy-file`
+/// only reads.
+const WRITTEN_NAMES: [&str; 5] = ["name", "to", "from", "ledger", "prefix"];
+
+/// Valid values for every argument of `action`, apart from the one tested.
+fn valid_values(action: &str) -> Vec<(&'static str, &'static str)> {
+    let mut values = vec![("TUMULT_AREA", "jobs")];
+    values.extend(match action {
+        "write-file" => vec![("TUMULT_NAME", "plain2"), ("TUMULT_TEXT", "1")],
+        "copy-file" | "move-file" => vec![("TUMULT_FROM", "plain"), ("TUMULT_TO", "other")],
+        "set-line" => vec![
+            ("TUMULT_NAME", "plain"),
+            ("TUMULT_KEY", "k"),
+            ("TUMULT_VALUE", "1"),
+        ],
+        "fill" => vec![("TUMULT_NAME", "zeros"), ("TUMULT_MEBIBYTES", "1")],
+        "make-files" | "clear-files" => vec![("TUMULT_PREFIX", "job"), ("TUMULT_COUNT", "1")],
+        "write-markers" => vec![("TUMULT_NAME", "store"), ("TUMULT_LEDGER", "ledger")],
+        _ => vec![("TUMULT_NAME", "plain3")],
+    });
+    values
+}
+
+#[test]
+fn every_rehearsal_action_refuses_each_file_the_worker_keeps() {
+    let manifests = tumult_plugin::discovery::bundled().into_manifests();
+    let rehearsal = manifests
+        .iter()
+        .find(|manifest| manifest.name == "tumult-rehearsal")
+        .expect("the rehearsal manifest");
+    let run = Run::new();
+    run.ok(
+        "actions/write-file.sh",
+        &[
+            ("TUMULT_AREA", "jobs"),
+            ("TUMULT_NAME", "plain"),
+            ("TUMULT_TEXT", "k=0"),
+        ],
+    );
+
+    let mut taken = Vec::new();
+    let mut walked = Vec::new();
+    for action in &rehearsal.actions {
+        for argument in action
+            .arguments
+            .iter()
+            .filter(|argument| WRITTEN_NAMES.contains(&argument.name.as_str()))
+        {
+            // A batch name is a prefix and a number: never a file the
+            // worker keeps. A copy only reads its source.
+            if (action.name == "make-files" && argument.name == "prefix")
+                || (action.name == "copy-file" && argument.name == "from")
+            {
+                continue;
+            }
+            walked.push(format!("{}.{}", action.name, argument.name));
+            let variable = format!("TUMULT_{}", argument.name.to_uppercase());
+            let reserved: &[&str] = if argument.name == "prefix" {
+                &["w", "worker.pid", "b", "beat"]
+            } else {
+                &["worker.pid", "worker.pid.new", "beat", "beat.new"]
+            };
+            for name in reserved {
+                let mut env = valid_values(&action.name);
+                env.retain(|(key, _)| *key != variable);
+                env.push((&variable, name));
+                let relative = format!("actions/{}.sh", action.name);
+                let (code, _, stderr) = run.run(&relative, &env);
+                if code == 0 || !stderr.contains("the worker keeps") {
+                    taken.push(format!(
+                        "{} {}={name}: {stderr}",
+                        action.name, argument.name
+                    ));
+                }
+            }
+        }
+    }
+
+    assert!(taken.is_empty(), "{taken:#?}");
+    walked.sort();
+    assert_eq!(
+        walked,
+        [
+            "clear-files.prefix",
+            "copy-file.to",
+            "fill.name",
+            "make-folder.name",
+            "move-file.from",
+            "move-file.to",
+            "remove.name",
+            "set-line.name",
+            "write-file.name",
+            "write-markers.ledger",
+            "write-markers.name",
+        ]
+    );
+}
