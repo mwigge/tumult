@@ -793,6 +793,7 @@ healthy[0]:
     function: gone
     by: itself
     after: \"at once\"
+    killed: \"one shot\"
 ",
         );
         let muddled = scale_table(
@@ -814,6 +815,15 @@ healthy[0]:
             }
         );
         assert!(matches!(muddled, Err(TableError::Unreadable(_))));
+        let unkilled = scale_table(
+            "ends[1]:
+  - plugin: tumult-kubernetes
+    function: scale_deployment
+    by: itself
+    after: \"at once\"
+",
+        );
+        assert!(matches!(unkilled, Err(TableError::Unreadable(_))));
     }
 
     #[test]
