@@ -52,7 +52,9 @@ fn the_fit_table_of_the_docs_page_is_the_one_the_manifests_give() {
     let page = std::fs::read_to_string(root.join(PAGE)).expect("the page reads");
     let expected = rendered(&FitTable::bundled().unwrap());
 
-    let start = page.find(START).expect("the page marks the start of the table");
+    let start = page
+        .find(START)
+        .expect("the page marks the start of the table");
     let end = page.find(END).expect("the page marks the end of the table") + END.len();
 
     assert!(

@@ -11,7 +11,7 @@ use tumult_core::engine::{parse_experiment, validate_experiment};
 use tumult_core::tool_policy::{Place, Seat, ToolPolicy};
 use tumult_core::types::{Experiment, Provider};
 use tumult_intelligence::generator::{
-    generate, FitTable, Knowledge, Property, Target, FAULT_TIMEOUT_S,
+    generate, FitEntry, FitTable, Knowledge, Property, Target, FAULT_TIMEOUT_S,
 };
 
 /// The technologies of the generated nodes.
@@ -131,7 +131,7 @@ fn faults_of(toon: &str) -> Vec<String> {
         faults.push(format!("the judge refuses it: {e}"));
     }
     for (place, provider) in Place::providers_of(&experiment) {
-        let named = format!("{}", place.owner_in(&experiment));
+        let named = place.owner_in(&experiment).clone();
         let arguments = match provider {
             Provider::Process { .. } => {
                 faults.push(format!("{named} is a process step"));
@@ -241,7 +241,7 @@ fn every_draft_of_a_generated_graph_passes_every_check_and_holds_what_a_run_need
         .entries
         .iter()
         .filter(|e| e.kind == tumult_intelligence::generator::FunctionKind::Action)
-        .map(|e| e.id())
+        .map(FitEntry::id)
         .collect();
     let never_drafted: Vec<&String> = fits
         .iter()

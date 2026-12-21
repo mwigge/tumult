@@ -181,9 +181,19 @@ fn detail_name(key: DetailKey) -> String {
 mod tests {
     use super::*;
 
+    /// A kind, a technology, a role, whether it names a container, and
+    /// the classes the node is.
+    type Case<'a> = (
+        &'a str,
+        Option<&'a str>,
+        Option<&'a str>,
+        bool,
+        &'a [TargetClass],
+    );
+
     #[test]
     fn a_node_is_of_the_classes_of_its_technology_its_kind_and_its_container() {
-        let cases: [(&str, Option<&str>, Option<&str>, bool, &[TargetClass]); 7] = [
+        let cases: [Case<'_>; 7] = [
             (
                 "ext",
                 Some("PostgreSQL"),

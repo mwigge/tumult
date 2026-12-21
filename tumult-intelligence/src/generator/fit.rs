@@ -24,11 +24,11 @@ const TABLE: &str = include_str!("table.toon");
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum TargetClass {
-    /// A PostgreSQL server.
+    /// A `PostgreSQL` server.
     Postgres,
-    /// A PostgreSQL server that the node says is a replica.
+    /// A `PostgreSQL` server that the node says is a replica.
     PostgresReplica,
-    /// A MySQL or MariaDB server.
+    /// A `MySQL` or `MariaDB` server.
     Mysql,
     /// A Redis server.
     Redis,
@@ -342,7 +342,7 @@ impl FitTable {
         fit.never = table
             .never
             .into_iter()
-            .filter(|n| fit.has_function(scripts, native, n))
+            .filter(|n| Self::has_function(scripts, native, n))
             .collect();
         fit.entries
             .sort_by(|a, b| (&a.plugin, &a.function).cmp(&(&b.plugin, &b.function)));
@@ -469,7 +469,6 @@ impl FitTable {
 
     /// Whether `scripts` or `native` has the function of `never`.
     fn has_function(
-        &self,
         scripts: &[DiscoveredPlugin],
         native: &NativeExecutorRegistry,
         never: &NeverOffered,

@@ -107,8 +107,10 @@ fn shipped() -> Vec<String> {
                 .file_name()
                 .to_string_lossy()
                 .to_string();
+            // Shipped files are named in lower case.
             let other = name.ends_with(".gameday.toon") || name.ends_with(".journal.toon");
-            if name.ends_with(".toon") && !other {
+            let toon = Path::new(&name).extension().is_some_and(|e| e == "toon");
+            if toon && !other {
                 files.push(format!("{dir}/{name}"));
             }
         }
@@ -334,12 +336,12 @@ fn the_generator_matches_the_shipped_examples_it_is_kept_to_and_the_score_holds_
             continue;
         };
         let got = outcome(&table, &file);
-        let fits = match (expected, &got) {
+        let fits = matches!(
+            (expected, &got),
             (Kept::Match, Ok(Kept::Match))
-            | (Kept::Miss(_), Err(_))
-            | (Kept::Out(_), Ok(Kept::Out(_))) => true,
-            _ => false,
-        };
+                | (Kept::Miss(_), Err(_))
+                | (Kept::Out(_), Ok(Kept::Out(_)))
+        );
         if !matches!(expected, Kept::Out(_)) {
             in_set += 1;
         }

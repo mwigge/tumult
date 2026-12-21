@@ -4,7 +4,7 @@
 
 use std::collections::BTreeSet;
 
-use tumult_intelligence::generator::{FitTable, FunctionKind, TargetClass};
+use tumult_intelligence::generator::{FitEntry, FitTable, FunctionKind, TargetClass};
 
 fn table() -> FitTable {
     FitTable::bundled().expect("the fit table of the bundled plugins reads")
@@ -44,7 +44,7 @@ fn a_redis_node_is_offered_redis_faults_and_no_fault_of_another_database() {
     let table = table();
     let redis = BTreeSet::from([TargetClass::Redis]);
 
-    let offered: Vec<String> = table.faults_for(&redis).map(|e| e.id()).collect();
+    let offered: Vec<String> = table.faults_for(&redis).map(FitEntry::id).collect();
 
     assert_eq!(
         offered,
@@ -58,7 +58,7 @@ fn a_redis_node_is_offered_redis_faults_and_no_fault_of_another_database() {
 }
 
 /// The classes with no fault of their own: a replica takes the faults of a
-/// PostgreSQL server, and an HTTP service those of its container or its
+/// `PostgreSQL` server, and an HTTP service those of its container or its
 /// workload.
 const NO_FAULT_OF_THEIR_OWN: [TargetClass; 2] =
     [TargetClass::PostgresReplica, TargetClass::HttpService];

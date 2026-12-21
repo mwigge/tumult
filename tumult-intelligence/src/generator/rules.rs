@@ -232,7 +232,7 @@ mod tests {
         }
     }
 
-    fn facts<'a>(runs: &'a [FaultRun], as_of_day: Option<i64>) -> Facts<'a> {
+    fn facts(runs: &[FaultRun], as_of_day: Option<i64>) -> Facts<'_> {
         Facts {
             target: "cache",
             function: F,

@@ -30,7 +30,7 @@ fn table() -> FitTable {
     FitTable::bundled().expect("the fit table reads")
 }
 
-/// A PostgreSQL server in a container.
+/// A `PostgreSQL` server in a container.
 fn orders_db() -> Target {
     let mut target = Target::new("ext:orders-db", "orders-db", "ext").with(
         Property::Container,
@@ -179,8 +179,10 @@ fn the_lake_gives_each_rule_its_fault_and_the_most_urgent_comes_first() {
         found
             .iter()
             .find(|(t, f, _)| t == target && f == function)
-            .map(|(_, _, rules)| rules.clone())
-            .unwrap_or_else(|| panic!("no candidate {function} on {target}: {found:#?}"))
+            .map_or_else(
+                || panic!("no candidate {function} on {target}: {found:#?}"),
+                |(_, _, rules)| rules.clone(),
+            )
     };
     assert_eq!(
         rules_of("ext:orders-db", "tumult-db-postgres::kill-connections"),
