@@ -9,10 +9,14 @@ use crate::types::Provider;
 
 const DROP: &str = "tumult-db-postgres/drop-database";
 const LATENCY: &str = "tumult-network/add-latency";
+const NATIVE: &str = "tumult-net/inject_latency";
+const DRAIN: &str = "tumult-kubernetes/drain_node";
 
-/// The executor knows every plugin as bundled. It marks the two functions:
+/// The executor knows every plugin as bundled. It marks four functions:
 /// `drop-database` binds its entries to `pg_database` and names its host,
-/// `add-latency` reaches every address when a step leaves out `target_ip`.
+/// `add-latency` reaches every address when a step leaves out `target_ip`,
+/// the native `inject_latency` names its host, and the native
+/// `drain_node` names no namespace.
 struct Facts;
 
 impl StepFacts for Facts {
@@ -25,7 +29,7 @@ impl StepFacts for Facts {
     }
 
     fn listed_on_a_service(&self, plugin: &str, function: &str) -> bool {
-        [DROP, LATENCY].contains(&format!("{plugin}/{function}").as_str())
+        [DROP, LATENCY, NATIVE, DRAIN].contains(&format!("{plugin}/{function}").as_str())
     }
 
     fn entry_names(&self, plugin: &str, function: &str) -> Option<String> {
@@ -44,6 +48,7 @@ impl StepFacts for Facts {
         match format!("{plugin}/{function}").as_str() {
             DROP => vec![target("pg_host", TargetKind::Host, false)],
             LATENCY => vec![target("target_ip", TargetKind::Address, true)],
+            NATIVE => vec![target("host", TargetKind::Host, false)],
             _ => Vec::new(),
         }
     }
@@ -308,4 +313,52 @@ fn through_run_tool_the_entry_is_judged_first_and_names_the_same_form() {
         )
     );
     assert!(cleared(&judged(&every, &remote(serde_json::json!({})))));
+}
+
+#[test]
+fn a_native_step_meets_its_function_entry_before_its_targets_and_its_cluster() {
+    let native = |call: &str, arguments: serde_json::Value| {
+        let (plugin, function) = call.split_once('/').unwrap();
+        Provider::Native {
+            plugin: plugin.into(),
+            function: function.into(),
+            arguments: arguments
+                .as_object()
+                .unwrap()
+                .iter()
+                .map(|(name, value)| (name.clone(), value.clone()))
+                .collect(),
+        }
+    };
+    let unlisted = service("targets[1]: other.example\n");
+
+    assert_eq!(
+        judged(
+            &unlisted,
+            &native(NATIVE, serde_json::json!({ "host": "db.example" }))
+        ),
+        refused_for(ServiceEntry::Plain, NATIVE)
+    );
+    assert_eq!(
+        judged(&unlisted, &native(DRAIN, serde_json::json!({ "node": "n1" }))),
+        refused_for(ServiceEntry::Plain, DRAIN)
+    );
+    let listed = service(&format!(
+        "targets[1]: other.example\nservice_functions[2]: {NATIVE}, {DRAIN}\n"
+    ));
+    assert!(matches!(
+        judged(
+            &listed,
+            &native(NATIVE, serde_json::json!({ "host": "db.example" }))
+        ),
+        Verdict::Refused {
+            rule: Rule::TargetNotListed { .. }
+        }
+    ));
+    assert!(matches!(
+        judged(&listed, &native(DRAIN, serde_json::json!({ "node": "n1" }))),
+        Verdict::Refused {
+            rule: Rule::ClusterWide
+        }
+    ));
 }
