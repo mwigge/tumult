@@ -522,9 +522,13 @@ impl ActivityExecutor for ProviderExecutor {
                 return Err(PlanRefusal::NotTaken(PRIVATE_COPY_FAILED.into()));
             }
         }
-        if let Some(reason) =
-            missing_programs_of(experiment, plugins, &self.environment.path_of_programs())
-        {
+        let listed = !self.policy.step_path().is_empty();
+        if let Some(reason) = missing_programs_of(
+            experiment,
+            plugins,
+            &self.environment.path_of_programs(),
+            listed,
+        ) {
             return Err(PlanRefusal::NotTaken(reason));
         }
         for step in &admin_steps {
@@ -569,13 +573,15 @@ pub const PRIVATE_COPY_FAILED: &str =
 /// in the order of the plan.
 /// Why the run of `experiment` can not start: a program that one of its
 /// script steps declares is not on `path`, the path of the programs of the
-/// run. Names each plugin and the programs it lacks, before the first step.
+/// run, which is the `step_path` of the tool policy when `listed`. Names
+/// each function and the programs it lacks, before the first step.
 fn missing_programs_of(
     experiment: &Experiment,
     plugins: &DiscoveryReport,
     path: &std::ffi::OsStr,
+    listed: bool,
 ) -> Option<String> {
-    let mut lacking: Vec<(String, Vec<String>)> = Vec::new();
+    let mut lacking: Vec<((String, String), Vec<String>)> = Vec::new();
     for (_, provider) in Place::providers_of(experiment) {
         let Provider::Script {
             plugin, function, ..
@@ -593,10 +599,11 @@ fn missing_programs_of(
         if missing.is_empty() {
             continue;
         }
-        let at = if let Some(at) = lacking.iter().position(|(name, _)| name == plugin) {
+        let key = (plugin.clone(), function.clone());
+        let at = if let Some(at) = lacking.iter().position(|(name, _)| *name == key) {
             at
         } else {
-            lacking.push((plugin.clone(), Vec::new()));
+            lacking.push((key, Vec::new()));
             lacking.len() - 1
         };
         for program in missing {
@@ -607,7 +614,9 @@ fn missing_programs_of(
     }
     let reasons: Vec<String> = lacking
         .iter()
-        .map(|(plugin, missing)| script::missing_programs(plugin, missing))
+        .map(|((plugin, function), missing)| {
+            script::missing_programs(plugin, function, missing, path, listed)
+        })
         .collect();
     (!reasons.is_empty()).then(|| reasons.join("; "))
 }

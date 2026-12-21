@@ -155,7 +155,10 @@ pub(super) fn execute_script_provider(
     }
     let missing = tumult_plugin::programs::missing_on(declared.programs, lookup);
     if !missing.is_empty() {
-        return refused(missing_programs(plugin, &missing));
+        let listed = !policy.step_path().is_empty();
+        return refused(missing_programs(
+            plugin, function, &missing, lookup, listed,
+        ));
     }
     let programs = match copies.programs_of(discovered, function, declared.programs, lookup) {
         Ok(programs) => programs,
@@ -221,13 +224,49 @@ pub(super) fn execute_script_provider(
     }
 }
 
-/// Why a step of `plugin` can not start: `missing`, the programs it needs,
-/// are not on the system path.
-pub(crate) fn missing_programs(plugin: &str, missing: &[String]) -> String {
+/// Why a step of `function` of `plugin` can not start: `missing`, the
+/// programs its manifest declares, are not in a folder of `path`, the path
+/// Tumult looked on. `listed` says whether that path is the `step_path` of
+/// the tool policy, else it is the system folders of the steps. Names the
+/// declared programs and the folders, and no value of the step.
+pub(crate) fn missing_programs(
+    plugin: &str,
+    function: &str,
+    missing: &[String],
+    path: &std::ffi::OsStr,
+    listed: bool,
+) -> String {
+    let (programs, it) = match missing {
+        [one] => (format!("the program {one}"), "it"),
+        _ => (format!("the programs {}", missing.join(", ")), "them"),
+    };
+    let folders: Vec<String> = std::env::split_paths(path)
+        .filter(|folder| !folder.as_os_str().is_empty())
+        .map(|folder| folder.display().to_string())
+        .collect();
+    let (place, fix) = if listed {
+        (
+            "the step_path folders of the tool policy",
+            format!("add the folder that holds {it} to step_path"),
+        )
+    } else {
+        (
+            "the system folders of the steps",
+            format!("list the folder that holds {it} under step_path"),
+        )
+    };
+    if folders.is_empty() {
+        return format!(
+            "the function {plugin}::{function} needs {programs}, and Tumult had no folder to \
+             look in: each of {place} is missing, or others than its owner may write it. Ask \
+             the admin to fix the folders"
+        );
+    }
+    let folders = folders.join(", ");
     format!(
-        "the plugin '{plugin}' needs these programs, which are not on the system path of \
-         Tumult: {}. Install them, or ask an admin to",
-        missing.join(", ")
+        "the function {plugin}::{function} needs {programs}, and Tumult did not find {it} in \
+         {place}: {folders}. Install {it} in one of these folders, or ask the admin to {fix} in \
+         the tool policy"
     )
 }
 

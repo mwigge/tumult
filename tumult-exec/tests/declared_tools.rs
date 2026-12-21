@@ -127,11 +127,56 @@ fn a_declared_program_that_is_not_there_refuses_the_run_before_its_first_step() 
         .clear_plan(&two_steps)
         .expect_err("a missing program refuses the run");
 
+    let system = bench.temp.path().join("system");
     assert_eq!(
         refused.to_string(),
-        "the plugin 'tool-user' needs these programs, which are not on the system path of \
-         Tumult: no-such-program-of-the-test. Install them, or ask an admin to"
+        format!(
+            "the function tool-user::look needs the program no-such-program-of-the-test, and \
+             Tumult did not find it in the system folders of the steps: {}. Install it in one \
+             of these folders, or ask the admin to list the folder that holds it under \
+             step_path in the tool policy",
+            system.display()
+        )
     );
+}
+
+/// With a `step_path`, the refusal names the folders the operator lists,
+/// where Tumult looked, and not the system folders.
+#[test]
+fn a_missing_program_names_the_step_path_folders_where_tumult_looked() {
+    let bench = bench(&["cat", "not-in-the-listed-folders"]);
+    let listed = bench.temp.path().join("listed");
+    let more = bench.temp.path().join("more");
+    for folder in [&listed, &more] {
+        std::fs::create_dir_all(folder).unwrap();
+        std::fs::set_permissions(folder, std::os::unix::fs::PermissionsExt::from_mode(0o755))
+            .unwrap();
+    }
+    let folder = bench.temp.path().join("tool-user");
+    let policy = policy::of_file(&tumult_core::tool_policy::PolicyFile {
+        allow_plugins: vec![policy::plugin_entry(&folder)],
+        step_path: vec![listed.display().to_string(), more.display().to_string()],
+        ..tumult_core::tool_policy::PolicyFile::default()
+    });
+    let executor = tumult_exec::ProviderExecutor::new(policy, HashMap::new());
+    let step = look(&[]);
+
+    let refused = executor
+        .clear_plan(&plan(step.clone()))
+        .expect_err("a missing program refuses the run");
+    let outcome = executor.execute(&step);
+
+    let said = format!(
+        "the function tool-user::look needs the programs cat, not-in-the-listed-folders, and \
+         Tumult did not find them in the step_path folders of the tool policy: {}, {}. Install \
+         them in one of these folders, or ask the admin to add the folder that holds them to \
+         step_path in the tool policy",
+        listed.display(),
+        more.display()
+    );
+    assert_eq!(refused.to_string(), said);
+    assert!(!outcome.success);
+    assert_eq!(outcome.error.as_deref(), Some(said.as_str()));
 }
 
 #[test]
@@ -184,6 +229,34 @@ fn a_script_step_finds_its_programs_on_the_path_the_operator_lists() {
 
     assert!(outcome.success, "{:?}", outcome.error);
     assert_eq!(outcome.output.as_deref(), Some("listed-program"));
+}
+
+/// A `step_path` whose every folder others may write leaves Tumult no
+/// folder to look in, and the refusal says so.
+#[test]
+fn a_missing_program_with_no_folder_to_look_in_says_so() {
+    let bench = bench(&["cat"]);
+    let open = bench.temp.path().join("open");
+    std::fs::create_dir_all(&open).unwrap();
+    std::fs::set_permissions(&open, std::os::unix::fs::PermissionsExt::from_mode(0o777)).unwrap();
+    let folder = bench.temp.path().join("tool-user");
+    let policy = policy::of_file(&tumult_core::tool_policy::PolicyFile {
+        allow_plugins: vec![policy::plugin_entry(&folder)],
+        step_path: vec![open.display().to_string()],
+        ..tumult_core::tool_policy::PolicyFile::default()
+    });
+    let executor = tumult_exec::ProviderExecutor::new(policy, HashMap::new());
+
+    let refused = executor
+        .clear_plan(&plan(look(&[])))
+        .expect_err("a missing program refuses the run");
+
+    assert_eq!(
+        refused.to_string(),
+        "the function tool-user::look needs the program cat, and Tumult had no folder to look \
+         in: each of the step_path folders of the tool policy is missing, or others than its \
+         owner may write it. Ask the admin to fix the folders"
+    );
 }
 
 /// The entry of a program keeps its mark in a `TUMULT_ENTRY_*` variable,
