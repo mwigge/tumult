@@ -78,7 +78,7 @@ healthy[13]:
     function: entropy-available
     answer:
       type: number
-ends[10]:
+ends[8]:
   - plugin: tumult-containers
     function: kill-container
     by: rollback
@@ -93,20 +93,6 @@ ends[10]:
     set[1]:
       - name: if_not
         value: not-paused
-  - plugin: tumult-containers
-    function: restart-container
-    by: rollback
-    undo: start-container
-    set[1]:
-      - name: if_not
-        value: ok
-  - plugin: tumult-containers
-    function: stop-container
-    by: rollback
-    undo: start-container
-    set[1]:
-      - name: if_not
-        value: ok
   - plugin: tumult-db-mysql
     function: kill-connections
     by: itself
@@ -137,7 +123,7 @@ ends[10]:
     by: itself
     after: "after its duration, 5 s by default"
     killed: "the server ends DEBUG SLEEP on its own timer"
-never[132]:
+never[134]:
   - plugin: tumult-agentic
     function: smoke
     reason: "it tests an agent with a pack a person picks"
@@ -184,8 +170,14 @@ never[132]:
     function: limit-memory
     reason: "it changes the limits for good, and no function restores them; a person decides"
   - plugin: tumult-containers
+    function: restart-container
+    reason: "the restart may finish after its step was killed, and the undo can not tell"
+  - plugin: tumult-containers
     function: start-container
-    reason: "it undoes stop-container; a draft puts it in the rollback"
+    reason: "it undoes kill-container; a draft puts it in the rollback"
+  - plugin: tumult-containers
+    function: stop-container
+    reason: "the stop may finish after its step was killed, and the undo can not tell"
   - plugin: tumult-containers
     function: unpause-container
     reason: "it undoes pause-container; a draft puts it in the rollback"

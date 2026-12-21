@@ -261,7 +261,7 @@ fn every_draft_of_a_generated_graph_passes_every_check_and_holds_what_a_run_need
     );
 
     assert!(
-        generated.candidates.len() > 300,
+        generated.candidates.len() > 200,
         "only {} drafts",
         generated.candidates.len()
     );

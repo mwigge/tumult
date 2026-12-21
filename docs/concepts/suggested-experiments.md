@@ -61,7 +61,7 @@ This table is made from the manifests. A test fails when they differ.
 | kafka-broker | none | `tumult-kafka::broker-count`, `tumult-kafka::under-replicated` |
 | k8s-workload | none | `tumult-kubernetes::deployment_is_ready` |
 | http-service | none | `tumult-http::check` |
-| container | `tumult-containers::kill-container`, `tumult-containers::pause-container`, `tumult-containers::restart-container`, `tumult-containers::stop-container` | `tumult-containers::container-status`, `tumult-pumba::container-running` |
+| container | `tumult-containers::kill-container`, `tumult-containers::pause-container` | `tumult-containers::container-status`, `tumult-pumba::container-running` |
 | host | none | `tumult-network::ping-latency`, `tumult-timewarp::clock-offset`, `tumult-timewarp::entropy-available` |
 <!-- fit-table:end -->
 
@@ -71,7 +71,9 @@ A fault is offered only when it ends by itself, or when the draft holds a
 rollback that puts the target back. The blast radius of a draft says
 which. A fault that ends by itself must also end when its step is
 killed midway, and the table says why it does. A Pumba fault stays in
-place when its step is killed, so it is never offered.
+place when its step is killed, so it is never offered. A container stop
+or restart is never offered either: it may finish after its step was
+killed, and the undo can not tell.
 
 A draft runs its rollbacks only once its method started. When the steady
 state fails before the fault, the target was down already, and the run
@@ -84,8 +86,6 @@ shows it under the rollbacks.
 |---|---|---|
 | `tumult-containers::kill-container` | by its rollback `start-container` | its rollback runs after a halt or a stop, by the default strategy |
 | `tumult-containers::pause-container` | by its rollback `unpause-container` | its rollback runs after a halt or a stop, by the default strategy |
-| `tumult-containers::restart-container` | by its rollback `start-container` | its rollback runs after a halt or a stop, by the default strategy |
-| `tumult-containers::stop-container` | by its rollback `start-container` | its rollback runs after a halt or a stop, by the default strategy |
 | `tumult-db-mysql::kill-connections` | by itself, at once: the server ends the connections, and clients connect again | one shot: each KILL ends a connection at once, so nothing is left to undo |
 | `tumult-db-postgres::exhaust-connections` | by itself, after its duration, 30 s by default | the server ends each pg_sleep after the duration |
 | `tumult-db-postgres::inject-latency` | by itself, when its one slow query ends, after latency_ms, 100 ms by default | the server ends the one pg_sleep after latency_ms |
