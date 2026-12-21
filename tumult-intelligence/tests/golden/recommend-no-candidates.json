@@ -1,0 +1,504 @@
+{
+  "source": "heuristic-fallback",
+  "model": null,
+  "goal": null,
+  "recommendations": [
+    {
+      "rank": 1,
+      "title": "Untested actions: tumult-db-postgres",
+      "rationale": "No stored run injected these actions of tumult-db-postgres: kill-connections, lock-table, inject-latency, exhaust-connections, backup, restore, stop-primary, start-primary, promote-replica, write-markers, restart-if-down.",
+      "plugins": [
+        "tumult-db-postgres"
+      ],
+      "actions": [
+        "kill-connections",
+        "lock-table",
+        "inject-latency",
+        "exhaust-connections",
+        "backup",
+        "restore",
+        "stop-primary",
+        "start-primary",
+        "promote-replica",
+        "write-markers",
+        "restart-if-down"
+      ],
+      "preconditions": [
+        "Confirm target service ownership and rollback path.",
+        "Run during an approved resilience testing window."
+      ],
+      "expected_learning": "How the system copes with the faults of tumult-db-postgres that no run has tried.",
+      "kind": "coverage_gap",
+      "subject": "tumult-db-postgres",
+      "next_step": "Write an experiment that injects tumult-db-postgres kill-connections. Its script runs on the host that runs tumult and reads pg_database, all, only_idle, pg_host, pg_port, pg_user, pg_password, container_id, runtime. Set pg_database: the draft gives each the value demo-target. Check it with `tumult validate`, then run it with `tumult run`.",
+      "draft_toon": "version: v1\ntitle: \"Test kill-connections of tumult-db-postgres\"\ndescription: \"Scaffolded from tumult-db-postgres::kill-connections against demo-target\"\ntags[2]: database,resilience\nkind: chaos\nnfr[0]:\nconfiguration:\nsecrets:\ncontrols[0]:\nsteady_state_hypothesis:\n  title: \"demo-target is healthy\"\n  probes[1]:\n    - name: \"steady-state-check\"\n      activity_type: probe\n      provider:\n        type: native\n        plugin: \"tumult-http\"\n        function: check\n        arguments:\n          timeout_s: 10\n          url: \"http://demo-target/health\"\n      tolerance: null\n      pause_before_s: null\n      pause_after_s: null\n      background: false\nguards[0]:\nblast_radius: null\nmax_concurrent_faults: null\nmethod[1]:\n  - name: \"kill-connections\"\n    activity_type: action\n    provider:\n      type: script\n      plugin: \"tumult-db-postgres\"\n      function: \"kill-connections\"\n      arguments:\n        pg_database: demo_target\n      timeout_s: null\n    tolerance: null\n    pause_before_s: null\n    pause_after_s: 3\n    background: false\nrollbacks[0]:\nestimate: null\nbaseline: null\nload: null\nregulatory: null"
+    },
+    {
+      "rank": 2,
+      "title": "Untested actions: tumult-network",
+      "rationale": "No stored run injected these actions of tumult-network: add-latency, add-packet-loss, add-corruption, reset-tc, block-dns, delay-dns, redirect-dns, block-dns-rollback, redirect-dns-rollback, partition-host, partition-host-rollback.",
+      "plugins": [
+        "tumult-network"
+      ],
+      "actions": [
+        "add-latency",
+        "add-packet-loss",
+        "add-corruption",
+        "reset-tc",
+        "block-dns",
+        "delay-dns",
+        "redirect-dns",
+        "block-dns-rollback",
+        "redirect-dns-rollback",
+        "partition-host",
+        "partition-host-rollback"
+      ],
+      "preconditions": [
+        "Confirm target service ownership and rollback path.",
+        "Run during an approved resilience testing window."
+      ],
+      "expected_learning": "How the system copes with the faults of tumult-network that no run has tried.",
+      "kind": "coverage_gap",
+      "subject": "tumult-network",
+      "next_step": "Write an experiment that injects tumult-network add-latency. Its script runs on the host that runs tumult and reads interface, delay_ms, jitter_ms, target_ip. With none set, it uses the defaults of the script. Check it with `tumult validate`, then run it with `tumult run`.",
+      "draft_toon": "version: v1\ntitle: \"Test add-latency of tumult-network\"\ndescription: \"Scaffolded from tumult-network::add-latency against demo-target\"\ntags[2]: network,resilience\nkind: chaos\nnfr[0]:\nconfiguration:\nsecrets:\ncontrols[0]:\nsteady_state_hypothesis:\n  title: \"demo-target is healthy\"\n  probes[1]:\n    - name: \"steady-state-check\"\n      activity_type: probe\n      provider:\n        type: native\n        plugin: \"tumult-http\"\n        function: check\n        arguments:\n          timeout_s: 10\n          url: \"http://demo-target/health\"\n      tolerance: null\n      pause_before_s: null\n      pause_after_s: null\n      background: false\nguards[0]:\nblast_radius: null\nmax_concurrent_faults: null\nmethod[1]:\n  - name: \"add-latency\"\n    activity_type: action\n    provider:\n      type: script\n      plugin: \"tumult-network\"\n      function: \"add-latency\"\n      arguments:\n      timeout_s: null\n    tolerance: null\n    pause_before_s: null\n    pause_after_s: 3\n    background: false\nrollbacks[1]:\n  - name: \"reset-tc\"\n    activity_type: action\n    provider:\n      type: script\n      plugin: \"tumult-network\"\n      function: \"reset-tc\"\n      arguments:\n      timeout_s: null\n    tolerance: null\n    pause_before_s: null\n    pause_after_s: null\n    background: false\nestimate: null\nbaseline: null\nload: null\nregulatory: null"
+    },
+    {
+      "rank": 3,
+      "title": "Untested actions: tumult-pumba",
+      "rationale": "No stored run injected these actions of tumult-pumba: netem-delay, netem-loss, netem-duplicate, netem-corrupt, netem-rate, iptables-loss, kill-container, pause-container, stop-container, stress-container.",
+      "plugins": [
+        "tumult-pumba"
+      ],
+      "actions": [
+        "netem-delay",
+        "netem-loss",
+        "netem-duplicate",
+        "netem-corrupt",
+        "netem-rate",
+        "iptables-loss",
+        "kill-container",
+        "pause-container",
+        "stop-container",
+        "stress-container"
+      ],
+      "preconditions": [
+        "Confirm target service ownership and rollback path.",
+        "Run during an approved resilience testing window."
+      ],
+      "expected_learning": "How the system copes with the faults of tumult-pumba that no run has tried.",
+      "kind": "coverage_gap",
+      "subject": "tumult-pumba",
+      "next_step": "Write an experiment that injects tumult-pumba netem-delay. Its script runs on the host that runs tumult and reads container, delay_ms, jitter_ms, correlation, duration, interface, target_ip, pumba_image. Set container: the draft gives each the value demo-target. Check it with `tumult validate`, then run it with `tumult run`.",
+      "draft_toon": "version: v1\ntitle: \"Test netem-delay of tumult-pumba\"\ndescription: \"Scaffolded from tumult-pumba::netem-delay against demo-target\"\ntags[2]: container,resilience\nkind: chaos\nnfr[0]:\nconfiguration:\nsecrets:\ncontrols[0]:\nsteady_state_hypothesis:\n  title: \"demo-target is healthy\"\n  probes[1]:\n    - name: \"steady-state-check\"\n      activity_type: probe\n      provider:\n        type: native\n        plugin: \"tumult-http\"\n        function: check\n        arguments:\n          timeout_s: 10\n          url: \"http://demo-target/health\"\n      tolerance: null\n      pause_before_s: null\n      pause_after_s: null\n      background: false\nguards[0]:\nblast_radius: null\nmax_concurrent_faults: null\nmethod[1]:\n  - name: \"netem-delay\"\n    activity_type: action\n    provider:\n      type: script\n      plugin: \"tumult-pumba\"\n      function: \"netem-delay\"\n      arguments:\n        container: \"demo-target\"\n      timeout_s: null\n    tolerance: null\n    pause_before_s: null\n    pause_after_s: 3\n    background: false\nrollbacks[0]:\nestimate: null\nbaseline: null\nload: null\nregulatory: null"
+    },
+    {
+      "rank": 4,
+      "title": "Untested actions: tumult-kubernetes",
+      "rationale": "No stored run injected these actions of tumult-kubernetes: delete_pod, scale_deployment, cordon_node, uncordon_node, drain_node, apply_network_policy, delete_network_policy, pod_network_latency, pod_stress.",
+      "plugins": [
+        "tumult-kubernetes"
+      ],
+      "actions": [
+        "delete_pod",
+        "scale_deployment",
+        "cordon_node",
+        "uncordon_node",
+        "drain_node",
+        "apply_network_policy",
+        "delete_network_policy",
+        "pod_network_latency",
+        "pod_stress"
+      ],
+      "preconditions": [
+        "Confirm target service ownership and rollback path.",
+        "Run during an approved resilience testing window."
+      ],
+      "expected_learning": "How the system copes with the faults of tumult-kubernetes that no run has tried.",
+      "kind": "coverage_gap",
+      "subject": "tumult-kubernetes",
+      "next_step": "Write an experiment that injects tumult-kubernetes delete_pod with a native step. A native plugin lists no arguments: its page in the plugin docs names them. Check it with `tumult validate`, then run it with `tumult run`.",
+      "draft_toon": null
+    },
+    {
+      "rank": 5,
+      "title": "Untested actions: tumult-containers",
+      "rationale": "No stored run injected these actions of tumult-containers: kill-container, stop-container, pause-container, unpause-container, limit-cpu, limit-memory, start-container, restart-container.",
+      "plugins": [
+        "tumult-containers"
+      ],
+      "actions": [
+        "kill-container",
+        "stop-container",
+        "pause-container",
+        "unpause-container",
+        "limit-cpu",
+        "limit-memory",
+        "start-container",
+        "restart-container"
+      ],
+      "preconditions": [
+        "Confirm target service ownership and rollback path.",
+        "Run during an approved resilience testing window."
+      ],
+      "expected_learning": "How the system copes with the faults of tumult-containers that no run has tried.",
+      "kind": "coverage_gap",
+      "subject": "tumult-containers",
+      "next_step": "Write an experiment that injects tumult-containers kill-container. Its script runs on the host that runs tumult and reads container_id, runtime, if_not, signal. Set container_id: the draft gives each the value demo-target. Check it with `tumult validate`, then run it with `tumult run`.",
+      "draft_toon": "version: v1\ntitle: \"Test kill-container of tumult-containers\"\ndescription: \"Scaffolded from tumult-containers::kill-container against demo-target\"\ntags[2]: container,resilience\nkind: chaos\nnfr[0]:\nconfiguration:\nsecrets:\ncontrols[0]:\nsteady_state_hypothesis:\n  title: \"demo-target is healthy\"\n  probes[1]:\n    - name: \"steady-state-check\"\n      activity_type: probe\n      provider:\n        type: native\n        plugin: \"tumult-http\"\n        function: check\n        arguments:\n          timeout_s: 10\n          url: \"http://demo-target/health\"\n      tolerance: null\n      pause_before_s: null\n      pause_after_s: null\n      background: false\nguards[0]:\nblast_radius: null\nmax_concurrent_faults: null\nmethod[1]:\n  - name: \"kill-container\"\n    activity_type: action\n    provider:\n      type: script\n      plugin: \"tumult-containers\"\n      function: \"kill-container\"\n      arguments:\n        container_id: \"demo-target\"\n      timeout_s: null\n    tolerance: null\n    pause_before_s: null\n    pause_after_s: 3\n    background: false\nrollbacks[0]:\nestimate: null\nbaseline: null\nload: null\nregulatory: null"
+    },
+    {
+      "rank": 6,
+      "title": "Untested actions: tumult-cloud",
+      "rationale": "No stored run injected these actions of tumult-cloud: aws_fis_start_experiment, aws_fis_stop_experiment, aws_ec2_stop_instance, aws_ec2_terminate_instance, azure_chaos_start, azure_chaos_cancel, gcp_compute_stop_instance.",
+      "plugins": [
+        "tumult-cloud"
+      ],
+      "actions": [
+        "aws_fis_start_experiment",
+        "aws_fis_stop_experiment",
+        "aws_ec2_stop_instance",
+        "aws_ec2_terminate_instance",
+        "azure_chaos_start",
+        "azure_chaos_cancel",
+        "gcp_compute_stop_instance"
+      ],
+      "preconditions": [
+        "Confirm target service ownership and rollback path.",
+        "Run during an approved resilience testing window."
+      ],
+      "expected_learning": "How the system copes with the faults of tumult-cloud that no run has tried.",
+      "kind": "coverage_gap",
+      "subject": "tumult-cloud",
+      "next_step": "Write an experiment that injects tumult-cloud aws_fis_start_experiment with a native step. A native plugin lists no arguments: its page in the plugin docs names them. Check it with `tumult validate`, then run it with `tumult run`.",
+      "draft_toon": null
+    },
+    {
+      "rank": 7,
+      "title": "Untested actions: tumult-db-redis",
+      "rationale": "No stored run injected these actions of tumult-db-redis: flush-all, block-clients, simulate-hang, simulate-failover, set-key, delete-key, flush-db.",
+      "plugins": [
+        "tumult-db-redis"
+      ],
+      "actions": [
+        "flush-all",
+        "block-clients",
+        "simulate-hang",
+        "simulate-failover",
+        "set-key",
+        "delete-key",
+        "flush-db"
+      ],
+      "preconditions": [
+        "Confirm target service ownership and rollback path.",
+        "Run during an approved resilience testing window."
+      ],
+      "expected_learning": "How the system copes with the faults of tumult-db-redis that no run has tried.",
+      "kind": "coverage_gap",
+      "subject": "tumult-db-redis",
+      "next_step": "Write an experiment that injects tumult-db-redis flush-all. Its script runs on the host that runs tumult and reads redis_host, redis_port, redis_auth. With none set, it uses the defaults of the script. Check it with `tumult validate`, then run it with `tumult run`.",
+      "draft_toon": "version: v1\ntitle: \"Test flush-all of tumult-db-redis\"\ndescription: \"Scaffolded from tumult-db-redis::flush-all against demo-target\"\ntags[2]: state,resilience\nkind: chaos\nnfr[0]:\nconfiguration:\nsecrets:\ncontrols[0]:\nsteady_state_hypothesis:\n  title: \"demo-target is healthy\"\n  probes[1]:\n    - name: \"steady-state-check\"\n      activity_type: probe\n      provider:\n        type: native\n        plugin: \"tumult-http\"\n        function: check\n        arguments:\n          timeout_s: 10\n          url: \"http://demo-target/health\"\n      tolerance: null\n      pause_before_s: null\n      pause_after_s: null\n      background: false\nguards[0]:\nblast_radius: null\nmax_concurrent_faults: null\nmethod[1]:\n  - name: \"flush-all\"\n    activity_type: action\n    provider:\n      type: script\n      plugin: \"tumult-db-redis\"\n      function: \"flush-all\"\n      arguments:\n      timeout_s: null\n    tolerance: null\n    pause_before_s: null\n    pause_after_s: 3\n    background: false\nrollbacks[0]:\nestimate: null\nbaseline: null\nload: null\nregulatory: null"
+    },
+    {
+      "rank": 8,
+      "title": "Untested actions: tumult-net",
+      "rationale": "No stored run injected these actions of tumult-net: start_proxy, stop_proxy, inject_latency, throttle_bandwidth, fragment_stream, corrupt_bytes, terminate_connections.",
+      "plugins": [
+        "tumult-net"
+      ],
+      "actions": [
+        "start_proxy",
+        "stop_proxy",
+        "inject_latency",
+        "throttle_bandwidth",
+        "fragment_stream",
+        "corrupt_bytes",
+        "terminate_connections"
+      ],
+      "preconditions": [
+        "Confirm target service ownership and rollback path.",
+        "Run during an approved resilience testing window."
+      ],
+      "expected_learning": "How the system copes with the faults of tumult-net that no run has tried.",
+      "kind": "coverage_gap",
+      "subject": "tumult-net",
+      "next_step": "Write an experiment that injects tumult-net start_proxy with a native step. A native plugin lists no arguments: its page in the plugin docs names them. Check it with `tumult validate`, then run it with `tumult run`.",
+      "draft_toon": null
+    },
+    {
+      "rank": 9,
+      "title": "Untested actions: tumult-timewarp",
+      "rationale": "No stored run injected these actions of tumult-timewarp: skew-clock, advance-clock-past-cert-expiry, token-ttl, entropy-drain, rng-pressure, stop-entropy-drain, restore-clock.",
+      "plugins": [
+        "tumult-timewarp"
+      ],
+      "actions": [
+        "skew-clock",
+        "advance-clock-past-cert-expiry",
+        "token-ttl",
+        "entropy-drain",
+        "rng-pressure",
+        "stop-entropy-drain",
+        "restore-clock"
+      ],
+      "preconditions": [
+        "Confirm target service ownership and rollback path.",
+        "Run during an approved resilience testing window."
+      ],
+      "expected_learning": "How the system copes with the faults of tumult-timewarp that no run has tried.",
+      "kind": "coverage_gap",
+      "subject": "tumult-timewarp",
+      "next_step": "Write an experiment that injects tumult-timewarp skew-clock. Its script runs on the host that runs tumult and reads skew_seconds, target. With none set, it uses the defaults of the script. Check it with `tumult validate`, then run it with `tumult run`.",
+      "draft_toon": "version: v1\ntitle: \"Test skew-clock of tumult-timewarp\"\ndescription: \"Scaffolded from tumult-timewarp::skew-clock against demo-target\"\ntags[2]: time,resilience\nkind: chaos\nnfr[0]:\nconfiguration:\nsecrets:\ncontrols[0]:\nsteady_state_hypothesis:\n  title: \"demo-target is healthy\"\n  probes[1]:\n    - name: \"steady-state-check\"\n      activity_type: probe\n      provider:\n        type: native\n        plugin: \"tumult-http\"\n        function: check\n        arguments:\n          timeout_s: 10\n          url: \"http://demo-target/health\"\n      tolerance: null\n      pause_before_s: null\n      pause_after_s: null\n      background: false\nguards[0]:\nblast_radius: null\nmax_concurrent_faults: null\nmethod[1]:\n  - name: \"skew-clock\"\n    activity_type: action\n    provider:\n      type: script\n      plugin: \"tumult-timewarp\"\n      function: \"skew-clock\"\n      arguments:\n      timeout_s: null\n    tolerance: null\n    pause_before_s: null\n    pause_after_s: 3\n    background: false\nrollbacks[1]:\n  - name: \"restore-clock\"\n    activity_type: action\n    provider:\n      type: script\n      plugin: \"tumult-timewarp\"\n      function: \"restore-clock\"\n      arguments:\n      timeout_s: null\n    tolerance: null\n    pause_before_s: null\n    pause_after_s: null\n    background: false\nestimate: null\nbaseline: null\nload: null\nregulatory: null"
+    },
+    {
+      "rank": 10,
+      "title": "Untested actions: tumult-kafka",
+      "rationale": "No stored run injected these actions of tumult-kafka: kill-broker, partition-broker, partition-broker-rollback, add-broker-latency, create-topic.",
+      "plugins": [
+        "tumult-kafka"
+      ],
+      "actions": [
+        "kill-broker",
+        "partition-broker",
+        "partition-broker-rollback",
+        "add-broker-latency",
+        "create-topic"
+      ],
+      "preconditions": [
+        "Confirm target service ownership and rollback path.",
+        "Run during an approved resilience testing window."
+      ],
+      "expected_learning": "How the system copes with the faults of tumult-kafka that no run has tried.",
+      "kind": "coverage_gap",
+      "subject": "tumult-kafka",
+      "next_step": "Write an experiment that injects tumult-kafka kill-broker. Its script runs on the host that runs tumult and reads signal. With none set, it uses the defaults of the script. Check it with `tumult validate`, then run it with `tumult run`.",
+      "draft_toon": "version: v1\ntitle: \"Test kill-broker of tumult-kafka\"\ndescription: \"Scaffolded from tumult-kafka::kill-broker against demo-target\"\ntags[2]: messaging,resilience\nkind: chaos\nnfr[0]:\nconfiguration:\nsecrets:\ncontrols[0]:\nsteady_state_hypothesis:\n  title: \"demo-target is healthy\"\n  probes[1]:\n    - name: \"steady-state-check\"\n      activity_type: probe\n      provider:\n        type: native\n        plugin: \"tumult-http\"\n        function: check\n        arguments:\n          timeout_s: 10\n          url: \"http://demo-target/health\"\n      tolerance: null\n      pause_before_s: null\n      pause_after_s: null\n      background: false\nguards[0]:\nblast_radius: null\nmax_concurrent_faults: null\nmethod[1]:\n  - name: \"kill-broker\"\n    activity_type: action\n    provider:\n      type: script\n      plugin: \"tumult-kafka\"\n      function: \"kill-broker\"\n      arguments:\n      timeout_s: null\n    tolerance: null\n    pause_before_s: null\n    pause_after_s: 3\n    background: false\nrollbacks[0]:\nestimate: null\nbaseline: null\nload: null\nregulatory: null"
+    },
+    {
+      "rank": 11,
+      "title": "Untested actions: tumult-stress",
+      "rationale": "No stored run injected these actions of tumult-stress: cpu-stress, memory-stress, io-stress, combined-stress.",
+      "plugins": [
+        "tumult-stress"
+      ],
+      "actions": [
+        "cpu-stress",
+        "memory-stress",
+        "io-stress",
+        "combined-stress"
+      ],
+      "preconditions": [
+        "Confirm target service ownership and rollback path.",
+        "Run during an approved resilience testing window."
+      ],
+      "expected_learning": "How the system copes with the faults of tumult-stress that no run has tried.",
+      "kind": "coverage_gap",
+      "subject": "tumult-stress",
+      "next_step": "Write an experiment that injects tumult-stress cpu-stress. Its script runs on the host that runs tumult and reads workers, timeout, load. With none set, it uses the defaults of the script. Check it with `tumult validate`, then run it with `tumult run`.",
+      "draft_toon": "version: v1\ntitle: \"Test cpu-stress of tumult-stress\"\ndescription: \"Scaffolded from tumult-stress::cpu-stress against demo-target\"\ntags[2]: resource,resilience\nkind: chaos\nnfr[0]:\nconfiguration:\nsecrets:\ncontrols[0]:\nsteady_state_hypothesis:\n  title: \"demo-target is healthy\"\n  probes[1]:\n    - name: \"steady-state-check\"\n      activity_type: probe\n      provider:\n        type: native\n        plugin: \"tumult-http\"\n        function: check\n        arguments:\n          timeout_s: 10\n          url: \"http://demo-target/health\"\n      tolerance: null\n      pause_before_s: null\n      pause_after_s: null\n      background: false\nguards[0]:\nblast_radius: null\nmax_concurrent_faults: null\nmethod[1]:\n  - name: \"cpu-stress\"\n    activity_type: action\n    provider:\n      type: script\n      plugin: \"tumult-stress\"\n      function: \"cpu-stress\"\n      arguments:\n      timeout_s: null\n    tolerance: null\n    pause_before_s: null\n    pause_after_s: 3\n    background: false\nrollbacks[0]:\nestimate: null\nbaseline: null\nload: null\nregulatory: null"
+    },
+    {
+      "rank": 12,
+      "title": "Untested actions: tumult-windows",
+      "rationale": "No stored run injected these actions of tumult-windows: process_kill, cpu_stress, network_blackhole, network_blackhole_rollback.",
+      "plugins": [
+        "tumult-windows"
+      ],
+      "actions": [
+        "process_kill",
+        "cpu_stress",
+        "network_blackhole",
+        "network_blackhole_rollback"
+      ],
+      "preconditions": [
+        "Confirm target service ownership and rollback path.",
+        "Run during an approved resilience testing window."
+      ],
+      "expected_learning": "How the system copes with the faults of tumult-windows that no run has tried.",
+      "kind": "coverage_gap",
+      "subject": "tumult-windows",
+      "next_step": "Write an experiment that injects tumult-windows process_kill with a native step. A native plugin lists no arguments: its page in the plugin docs names them. Check it with `tumult validate`, then run it with `tumult run`.",
+      "draft_toon": null
+    },
+    {
+      "rank": 13,
+      "title": "Untested actions: tumult-process",
+      "rationale": "No stored run injected these actions of tumult-process: kill-process, suspend-process, resume-process.",
+      "plugins": [
+        "tumult-process"
+      ],
+      "actions": [
+        "kill-process",
+        "suspend-process",
+        "resume-process"
+      ],
+      "preconditions": [
+        "Confirm target service ownership and rollback path.",
+        "Run during an approved resilience testing window."
+      ],
+      "expected_learning": "How the system copes with the faults of tumult-process that no run has tried.",
+      "kind": "coverage_gap",
+      "subject": "tumult-process",
+      "next_step": "Write an experiment that injects tumult-process kill-process. Its script runs on the host that runs tumult and reads pid, name, pattern, count, signal. With none set, it uses the defaults of the script. Check it with `tumult validate`, then run it with `tumult run`.",
+      "draft_toon": "version: v1\ntitle: \"Test kill-process of tumult-process\"\ndescription: \"Scaffolded from tumult-process::kill-process against demo-target\"\ntags[2]: process,resilience\nkind: chaos\nnfr[0]:\nconfiguration:\nsecrets:\ncontrols[0]:\nsteady_state_hypothesis:\n  title: \"demo-target is healthy\"\n  probes[1]:\n    - name: \"steady-state-check\"\n      activity_type: probe\n      provider:\n        type: native\n        plugin: \"tumult-http\"\n        function: check\n        arguments:\n          timeout_s: 10\n          url: \"http://demo-target/health\"\n      tolerance: null\n      pause_before_s: null\n      pause_after_s: null\n      background: false\nguards[0]:\nblast_radius: null\nmax_concurrent_faults: null\nmethod[1]:\n  - name: \"kill-process\"\n    activity_type: action\n    provider:\n      type: script\n      plugin: \"tumult-process\"\n      function: \"kill-process\"\n      arguments:\n      timeout_s: null\n    tolerance: null\n    pause_before_s: null\n    pause_after_s: 3\n    background: false\nrollbacks[0]:\nestimate: null\nbaseline: null\nload: null\nregulatory: null"
+    },
+    {
+      "rank": 14,
+      "title": "Untested actions: tumult-agentic",
+      "rationale": "No stored run injected these actions of tumult-agentic: smoke, trajectory.",
+      "plugins": [
+        "tumult-agentic"
+      ],
+      "actions": [
+        "smoke",
+        "trajectory"
+      ],
+      "preconditions": [
+        "Confirm target service ownership and rollback path.",
+        "Run during an approved resilience testing window."
+      ],
+      "expected_learning": "How the system copes with the faults of tumult-agentic that no run has tried.",
+      "kind": "coverage_gap",
+      "subject": "tumult-agentic",
+      "next_step": "Write an experiment that injects tumult-agentic smoke with a native step. A native plugin lists no arguments: its page in the plugin docs names them. Check it with `tumult validate`, then run it with `tumult run`.",
+      "draft_toon": null
+    },
+    {
+      "rank": 15,
+      "title": "Untested actions: tumult-db-mysql",
+      "rationale": "No stored run injected these actions of tumult-db-mysql: kill-connections, lock-table.",
+      "plugins": [
+        "tumult-db-mysql"
+      ],
+      "actions": [
+        "kill-connections",
+        "lock-table"
+      ],
+      "preconditions": [
+        "Confirm target service ownership and rollback path.",
+        "Run during an approved resilience testing window."
+      ],
+      "expected_learning": "How the system copes with the faults of tumult-db-mysql that no run has tried.",
+      "kind": "coverage_gap",
+      "subject": "tumult-db-mysql",
+      "next_step": "Write an experiment that injects tumult-db-mysql kill-connections. Its script runs on the host that runs tumult and reads mysql_host, mysql_port, mysql_user, mysql_database, mysql_password. Set mysql_database: the draft gives each the value demo-target. Check it with `tumult validate`, then run it with `tumult run`.",
+      "draft_toon": "version: v1\ntitle: \"Test kill-connections of tumult-db-mysql\"\ndescription: \"Scaffolded from tumult-db-mysql::kill-connections against demo-target\"\ntags[2]: database,resilience\nkind: chaos\nnfr[0]:\nconfiguration:\nsecrets:\ncontrols[0]:\nsteady_state_hypothesis:\n  title: \"demo-target is healthy\"\n  probes[1]:\n    - name: \"steady-state-check\"\n      activity_type: probe\n      provider:\n        type: native\n        plugin: \"tumult-http\"\n        function: check\n        arguments:\n          timeout_s: 10\n          url: \"http://demo-target/health\"\n      tolerance: null\n      pause_before_s: null\n      pause_after_s: null\n      background: false\nguards[0]:\nblast_radius: null\nmax_concurrent_faults: null\nmethod[1]:\n  - name: \"kill-connections\"\n    activity_type: action\n    provider:\n      type: script\n      plugin: \"tumult-db-mysql\"\n      function: \"kill-connections\"\n      arguments:\n        mysql_database: demo_target\n      timeout_s: null\n    tolerance: null\n    pause_before_s: null\n    pause_after_s: 3\n    background: false\nrollbacks[0]:\nestimate: null\nbaseline: null\nload: null\nregulatory: null"
+    },
+    {
+      "rank": 16,
+      "title": "Untested actions: tumult-hold",
+      "rationale": "No stored run injected these actions of tumult-hold: hold, noop.",
+      "plugins": [
+        "tumult-hold"
+      ],
+      "actions": [
+        "hold",
+        "noop"
+      ],
+      "preconditions": [
+        "Confirm target service ownership and rollback path.",
+        "Run during an approved resilience testing window."
+      ],
+      "expected_learning": "How the system copes with the faults of tumult-hold that no run has tried.",
+      "kind": "coverage_gap",
+      "subject": "tumult-hold",
+      "next_step": "Write an experiment that injects tumult-hold hold with a native step. A native plugin lists no arguments: its page in the plugin docs names them. Check it with `tumult validate`, then run it with `tumult run`.",
+      "draft_toon": null
+    },
+    {
+      "rank": 17,
+      "title": "Untested actions: tumult-loadtest",
+      "rationale": "No stored run injected these actions of tumult-loadtest: k6-start, k6-stop.",
+      "plugins": [
+        "tumult-loadtest"
+      ],
+      "actions": [
+        "k6-start",
+        "k6-stop"
+      ],
+      "preconditions": [
+        "Confirm target service ownership and rollback path.",
+        "Run during an approved resilience testing window."
+      ],
+      "expected_learning": "How the system copes with the faults of tumult-loadtest that no run has tried.",
+      "kind": "coverage_gap",
+      "subject": "tumult-loadtest",
+      "next_step": "Write an experiment that injects tumult-loadtest k6-start. Its script runs on the host that runs tumult and reads k6_script, k6_vus, k6_duration, k6_out, otel_endpoint. Set k6_script: the draft gives each the value demo-target. Check it with `tumult validate`, then run it with `tumult run`.",
+      "draft_toon": "version: v1\ntitle: \"Test k6-start of tumult-loadtest\"\ndescription: \"Scaffolded from tumult-loadtest::k6-start against demo-target\"\ntags[2]: load,resilience\nkind: chaos\nnfr[0]:\nconfiguration:\nsecrets:\ncontrols[0]:\nsteady_state_hypothesis:\n  title: \"demo-target is healthy\"\n  probes[1]:\n    - name: \"steady-state-check\"\n      activity_type: probe\n      provider:\n        type: native\n        plugin: \"tumult-http\"\n        function: check\n        arguments:\n          timeout_s: 10\n          url: \"http://demo-target/health\"\n      tolerance: null\n      pause_before_s: null\n      pause_after_s: null\n      background: false\nguards[0]:\nblast_radius: null\nmax_concurrent_faults: null\nmethod[1]:\n  - name: \"k6-start\"\n    activity_type: action\n    provider:\n      type: script\n      plugin: \"tumult-loadtest\"\n      function: \"k6-start\"\n      arguments:\n        k6_script: \"demo-target\"\n      timeout_s: null\n    tolerance: null\n    pause_before_s: null\n    pause_after_s: 3\n    background: false\nrollbacks[0]:\nestimate: null\nbaseline: null\nload: null\nregulatory: null"
+    },
+    {
+      "rank": 18,
+      "title": "Untested actions: tumult-ssh",
+      "rationale": "No stored run injected these actions of tumult-ssh: execute, run_tool.",
+      "plugins": [
+        "tumult-ssh"
+      ],
+      "actions": [
+        "execute",
+        "run_tool"
+      ],
+      "preconditions": [
+        "Confirm target service ownership and rollback path.",
+        "Run during an approved resilience testing window."
+      ],
+      "expected_learning": "How the system copes with the faults of tumult-ssh that no run has tried.",
+      "kind": "coverage_gap",
+      "subject": "tumult-ssh",
+      "next_step": "Write an experiment that injects tumult-ssh execute with a native step. A native plugin lists no arguments: its page in the plugin docs names them. Check it with `tumult validate`, then run it with `tumult run`.",
+      "draft_toon": null
+    },
+    {
+      "rank": 19,
+      "title": "Untested actions: tumult-http",
+      "rationale": "No stored run injected these actions of tumult-http: send.",
+      "plugins": [
+        "tumult-http"
+      ],
+      "actions": [
+        "send"
+      ],
+      "preconditions": [
+        "Confirm target service ownership and rollback path.",
+        "Run during an approved resilience testing window."
+      ],
+      "expected_learning": "How the system copes with the faults of tumult-http that no run has tried.",
+      "kind": "coverage_gap",
+      "subject": "tumult-http",
+      "next_step": "Write an experiment that injects tumult-http send with a native step. A native plugin lists no arguments: its page in the plugin docs names them. Check it with `tumult validate`, then run it with `tumult run`.",
+      "draft_toon": null
+    },
+    {
+      "rank": 20,
+      "title": "No run for 264 days: Test run-1",
+      "rationale": "Its last run started 264 days ago. An experiment is stale after more than 30 days without a run, the window of the risk scan and the compliance score.",
+      "plugins": [],
+      "actions": [],
+      "preconditions": [
+        "Confirm target service ownership and rollback path.",
+        "Run during an approved resilience testing window."
+      ],
+      "expected_learning": "Whether the system still behaves as its last run showed.",
+      "kind": "stale",
+      "subject": "Test run-1",
+      "next_step": "Run it again with `tumult run` to renew its evidence.",
+      "draft_toon": null
+    }
+  ],
+  "draft_toon": "version: v1\ntitle: \"Test kill-connections of tumult-db-postgres\"\ndescription: \"Scaffolded from tumult-db-postgres::kill-connections against demo-target\"\ntags[2]: database,resilience\nkind: chaos\nnfr[0]:\nconfiguration:\nsecrets:\ncontrols[0]:\nsteady_state_hypothesis:\n  title: \"demo-target is healthy\"\n  probes[1]:\n    - name: \"steady-state-check\"\n      activity_type: probe\n      provider:\n        type: native\n        plugin: \"tumult-http\"\n        function: check\n        arguments:\n          timeout_s: 10\n          url: \"http://demo-target/health\"\n      tolerance: null\n      pause_before_s: null\n      pause_after_s: null\n      background: false\nguards[0]:\nblast_radius: null\nmax_concurrent_faults: null\nmethod[1]:\n  - name: \"kill-connections\"\n    activity_type: action\n    provider:\n      type: script\n      plugin: \"tumult-db-postgres\"\n      function: \"kill-connections\"\n      arguments:\n        pg_database: demo_target\n      timeout_s: null\n    tolerance: null\n    pause_before_s: null\n    pause_after_s: 3\n    background: false\nrollbacks[0]:\nestimate: null\nbaseline: null\nload: null\nregulatory: null",
+  "draft_valid": true,
+  "draft_validation_error": null,
+  "notes": [
+    "These items come from rules over the store, not from a model.",
+    "No draft for tumult-kubernetes: a native plugin lists no arguments, so a draft could not name its target",
+    "No draft for tumult-cloud: a native plugin lists no arguments, so a draft could not name its target",
+    "No draft for tumult-net: a native plugin lists no arguments, so a draft could not name its target",
+    "No draft for tumult-windows: a native plugin lists no arguments, so a draft could not name its target",
+    "No draft for tumult-agentic: a native plugin lists no arguments, so a draft could not name its target",
+    "No draft for tumult-hold: a native plugin lists no arguments, so a draft could not name its target",
+    "No draft for tumult-ssh: a native plugin lists no arguments, so a draft could not name its target",
+    "No draft for tumult-http: a native plugin lists no arguments, so a draft could not name its target"
+  ],
+  "heuristic_context": "=== Recommendations ===\n\nCoverage: 0/70 actions tested (0%)\n\nUntested actions (70):\n  - tumult-containers::kill-container\n  - tumult-containers::stop-container\n  - tumult-containers::pause-container\n  - tumult-containers::unpause-container\n  - tumult-containers::limit-cpu\n  - tumult-containers::limit-memory\n  - tumult-containers::start-container\n  - tumult-containers::restart-container\n  - tumult-db-mysql::kill-connections\n  - tumult-db-mysql::lock-table\n  - tumult-db-postgres::kill-connections\n  - tumult-db-postgres::lock-table\n  - tumult-db-postgres::inject-latency\n  - tumult-db-postgres::exhaust-connections\n  - tumult-db-postgres::backup\n  ... and 55 more\n\nPass rate: 100% (1 passed, 0 failed, 0 with no evidence)\n\nOldest experiments:\n  - Test run-1\n",
+  "generated_at_ns": 0
+}

@@ -48,7 +48,7 @@ guards[1]:
       pause_after_s: null
       background: false
     min_breaches: 2
-blast_radius: "One container, orders-db, in staging: tumult-containers::pause-container acts on it alone and ends by itself or by its rollback."
+blast_radius: "One container, orders-db, in staging: tumult-containers::pause-container acts on it alone, and it lasts until the rollback unpause-container restores it."
 max_concurrent_faults: 1
 method[1]:
   - name: "pause-container"
@@ -73,6 +73,7 @@ rollbacks[1]:
       function: "unpause-container"
       arguments:
         container_id: "orders-db-1"
+        if_not: "not-paused"
       timeout_s: 120
     tolerance: null
     pause_before_s: null

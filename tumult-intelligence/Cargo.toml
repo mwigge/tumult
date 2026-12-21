@@ -35,6 +35,8 @@ reqwest = { workspace = true }
 thiserror = { workspace = true }
 # Locked-down read-only DuckDB connection behind /api/ask (locked_reader).
 duckdb.workspace = true
+# The server log of a lake the generator can not read: the note names no path.
+tracing = { workspace = true }
 
 [dev-dependencies]
 # Integration tests build synthetic analytics stores and plugin manifests.

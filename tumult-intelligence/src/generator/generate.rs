@@ -11,7 +11,7 @@ use super::draft::{draft, Draft, SetArgument, Step};
 use super::fit::{FitEntry, FitTable};
 use super::knowledge::Knowledge;
 use super::rules::{fire, Facts, Fired};
-use super::target::Target;
+use super::target::{Known, Target};
 
 /// What a candidate would prove.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -50,6 +50,8 @@ pub struct Candidate {
     pub why: Vec<Fired>,
     pub proves: Proves,
     pub blast_radius: String,
+    /// The environment of the draft, and where it came from.
+    pub environment: Known,
     pub tier: TierOf,
     /// What a service needs to run it, when it needs an operator entry.
     pub on_a_service: Option<String>,
@@ -74,79 +76,133 @@ pub struct NotOffered {
     pub reason: String,
 }
 
+/// How many candidates the generator builds when no limit is asked.
+pub const DEFAULT_LIMIT: usize = 10;
+
+/// The most candidates a caller may ask for.
+pub const MAX_LIMIT: usize = 50;
+
+/// The most faults not offered the generator lists.
+pub const NOT_OFFERED_MAX: usize = 50;
+
 /// The candidates, the most urgent first, and the faults not offered.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct Generated {
     pub candidates: Vec<Candidate>,
     pub not_offered: Vec<NotOffered>,
+    /// How many faults a rule fired for: each a candidate or not offered,
+    /// before the limit cut the list.
+    pub candidates_total: usize,
+    /// How many faults are not offered, before the list was cut to
+    /// [`NOT_OFFERED_MAX`].
+    pub not_offered_total: usize,
+}
+
+/// One fault on one target that a rule fired for, before its draft.
+struct Ranked<'a> {
+    target: &'a Target,
+    entry: &'a FitEntry,
+    why: Vec<Fired>,
+}
+
+impl Ranked<'_> {
+    fn rank(&self) -> usize {
+        self.why.first().map_or(usize::MAX, Fired::rank)
+    }
 }
 
 /// The candidates for `targets` from the faults of `table`, by what
-/// `knowledge` says, with drafts checked against `plugins`.
+/// `knowledge` says, with drafts checked against `plugins`: at most
+/// `limit`, the most urgent first.
 ///
-/// The same input gives the same output, byte for byte: the targets and
-/// the knowledge are sorted first, and nothing reads a clock or a random
-/// number.
+/// Every fault a rule fires for is ranked first; drafts are built in that
+/// order until `limit` candidates are found, so the cost grows with the
+/// limit, not with the lake. The same input gives the same output, byte
+/// for byte: the targets and the knowledge are sorted first, and nothing
+/// reads a clock or a random number.
 #[must_use]
 pub fn generate(
     targets: &[Target],
     table: &FitTable,
     knowledge: &Knowledge,
     plugins: &DiscoveryReport,
+    limit: usize,
 ) -> Generated {
-    let mut targets = targets.to_vec();
+    let mut targets: Vec<Target> = targets.iter().cloned().map(Target::cleaned).collect();
     targets.sort();
     targets.dedup();
     let knowledge = knowledge.clone().sorted();
     let mut generated = Generated::default();
+    let mut ranked = Vec::new();
     for target in &targets {
-        candidates_of(target, table, &knowledge, plugins, &mut generated);
+        ranked_of(target, table, &knowledge, &mut ranked, &mut generated);
     }
-    generated.candidates.sort_by(|a, b| {
-        let rank = |c: &Candidate| c.why.first().map_or(usize::MAX, Fired::rank);
-        rank(a)
-            .cmp(&rank(b))
-            .then_with(|| a.target.cmp(&b.target))
-            .then_with(|| a.function.cmp(&b.function))
+    ranked.sort_by(|a, b| {
+        a.rank()
+            .cmp(&b.rank())
+            .then_with(|| a.target.id.cmp(&b.target.id))
+            .then_with(|| a.entry.id().cmp(&b.entry.id()))
     });
+    generated.candidates_total = ranked.len();
+    for fault in ranked {
+        if generated.candidates.len() >= limit {
+            break;
+        }
+        let id = fault.entry.id();
+        match candidate(fault.target, fault.entry, table, plugins, fault.why) {
+            Ok(candidate) => generated.candidates.push(candidate),
+            Err(reason) => generated
+                .not_offered
+                .push(not_offered(fault.target, id, &reason)),
+        }
+    }
     generated.not_offered.sort();
+    generated.not_offered_total = generated.not_offered.len();
+    generated.not_offered.truncate(NOT_OFFERED_MAX);
     generated
 }
 
-/// Add the candidates of `target` to `generated`.
-fn candidates_of(
-    target: &Target,
-    table: &FitTable,
-    knowledge: &Knowledge,
-    plugins: &DiscoveryReport,
-    generated: &mut Generated,
-) {
-    let classes = target.classes();
-    let not_offered = |function: String, reason: String| NotOffered {
+/// A fault of `target` that is not offered, for `reason`.
+fn not_offered(target: &Target, function: String, reason: &str) -> NotOffered {
+    NotOffered {
         target: target.id.clone(),
         function,
-        reason,
-    };
+        reason: reason.to_string(),
+    }
+}
+
+/// Add each fault of `target` that a rule fires for to `ranked`, and a
+/// target of no known class to the faults not offered.
+fn ranked_of<'a>(
+    target: &'a Target,
+    table: &'a FitTable,
+    knowledge: &Knowledge,
+    ranked: &mut Vec<Ranked<'a>>,
+    generated: &mut Generated,
+) {
+    if let Some(reason) = target.uncarried() {
+        generated
+            .not_offered
+            .push(not_offered(target, String::new(), &reason));
+        return;
+    }
+    let classes = target.classes();
     if classes.is_empty() {
-        generated.not_offered.push(not_offered(
-            String::new(),
-            format!(
-                "{} is of no class of target that the fit table knows",
-                target.label
-            ),
-        ));
+        let reason = format!(
+            "{} is of no class of target that the fit table knows",
+            target.label
+        );
+        generated
+            .not_offered
+            .push(not_offered(target, String::new(), &reason));
         return;
     }
     for entry in table.faults_for(&classes) {
-        let id = entry.id();
-        let why = fire(&Facts::of(knowledge, &target.label, &id));
+        let why = fire(&Facts::of(knowledge, &target.label, &entry.id()));
         if why.is_empty() {
             continue;
         }
-        match candidate(target, entry, table, plugins, why) {
-            Ok(candidate) => generated.candidates.push(candidate),
-            Err(reason) => generated.not_offered.push(not_offered(id, reason)),
-        }
+        ranked.push(Ranked { target, entry, why });
     }
 }
 
@@ -158,7 +214,6 @@ fn candidate(
     plugins: &DiscoveryReport,
     why: Vec<Fired>,
 ) -> Result<Candidate, String> {
-    let on_a_service = on_a_service(entry, target, plugins)?;
     let hypothesis = format!(
         "{} stays healthy while {} acts on it, and is healthy again after.",
         target.label,
@@ -170,6 +225,7 @@ fn candidate(
         probe,
         rollback,
     } = draft(entry, target, table, plugins, &hypothesis)?;
+    let on_a_service = on_a_service(&experiment, plugins)?;
     let toon = tumult_authoring::encode_experiment(&experiment).map_err(|e| e.to_string())?;
     let environment = target.environment.clone().unwrap_or_default();
     Ok(Candidate {
@@ -180,7 +236,11 @@ fn candidate(
             probe: probe.function.clone(),
         },
         blast_radius: experiment.blast_radius.clone().unwrap_or_default(),
-        tier: tier_of(&experiment, &environment),
+        tier: tier_of(&experiment, &environment, &target.source),
+        environment: Known {
+            value: environment,
+            source: target.source.clone(),
+        },
         fault,
         probe,
         rollback,
@@ -190,9 +250,13 @@ fn candidate(
     })
 }
 
-/// The tier a run of `experiment` in `environment` gets: `T3` while no
-/// admin has bound it, and the tier of its shape once bound.
-fn tier_of(experiment: &tumult_core::types::Experiment, environment: &str) -> TierOf {
+/// The tier a run of `experiment` in `environment`, from `source`, gets:
+/// `T3` while no admin has bound it, and the tier of its shape once bound.
+fn tier_of(
+    experiment: &tumult_core::types::Experiment,
+    environment: &str,
+    source: &str,
+) -> TierOf {
     let bound = classify(&TierInput {
         env: environment.to_string(),
         catalog_matched: false,
@@ -203,28 +267,53 @@ fn tier_of(experiment: &tumult_core::types::Experiment, environment: &str) -> Ti
         bound: bound.as_str().to_string(),
         says: format!(
             "A draft is bound to no environment, so its run is T3 until an admin binds it; \
-             bound in {environment}, its run is {}.",
+             bound in {environment}, the environment of {source}, its run is {}.",
             bound.as_str()
         ),
     }
 }
 
-/// What the judge of a service with no policy file says of the fault step:
-/// nothing when it runs it, the rule when it needs an operator entry, and
-/// an error when a service never runs it.
+/// What the judge of a service with no policy file says of every step of
+/// `experiment`, probe, fault and rollback: nothing when it runs them all,
+/// each step and the operator entry it needs, and an error when a service
+/// never runs one of them.
 fn on_a_service(
-    entry: &FitEntry,
-    target: &Target,
+    experiment: &tumult_core::types::Experiment,
     plugins: &DiscoveryReport,
 ) -> Result<Option<String>, String> {
-    let arguments = super::draft::aim(entry, target)?;
-    let step = super::draft::fault_provider(entry, &arguments);
     let policy = ToolPolicy::without_file().on_seat(Seat::Service);
-    match tumult_exec::policy::judge(&policy, plugins, &step) {
-        Verdict::Cleared { .. } => Ok(None),
-        Verdict::Refused {
-            rule: Rule::ClusterWide,
-        } => Err(format!("a service never runs it: {}", Rule::ClusterWide)),
-        Verdict::Refused { rule } => Ok(Some(format!("needs an operator entry: {rule}"))),
+    let probes = experiment
+        .steady_state_hypothesis
+        .iter()
+        .flat_map(|h| h.probes.iter());
+    let guards = experiment.guards.iter().map(|g| &g.probe);
+    let steps = probes
+        .chain(guards)
+        .chain(experiment.method.iter())
+        .chain(experiment.rollbacks.iter());
+    let mut needs = std::collections::BTreeSet::new();
+    for activity in steps {
+        match tumult_exec::policy::judge(&policy, plugins, &activity.provider) {
+            Verdict::Cleared { .. } => {}
+            Verdict::Refused {
+                rule: Rule::ClusterWide,
+            } => {
+                return Err(format!(
+                    "a service never runs its step {}: {}",
+                    activity.name,
+                    Rule::ClusterWide
+                ))
+            }
+            Verdict::Refused { rule } => {
+                needs.insert(format!("{}: {rule}", activity.name));
+            }
+        }
     }
+    if needs.is_empty() {
+        return Ok(None);
+    }
+    Ok(Some(format!(
+        "needs an operator entry for each step: {}",
+        needs.into_iter().collect::<Vec<_>>().join("; ")
+    )))
 }

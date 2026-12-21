@@ -98,10 +98,25 @@ pub struct Knowledge {
 }
 
 impl Knowledge {
-    /// The same knowledge with each list sorted, so the order the rows
-    /// came in does not change what the generator says.
+    /// The same knowledge with each text cleaned as lake text is and each
+    /// list sorted, so neither a control character nor the order the rows
+    /// came in changes what the generator says.
     #[must_use]
     pub fn sorted(mut self) -> Self {
+        let clean = |text: &mut String| *text = crate::sanitise::lake_value(text);
+        for run in &mut self.runs {
+            clean(&mut run.target);
+            clean(&mut run.function);
+            clean(&mut run.status);
+        }
+        for slo in &mut self.slos {
+            clean(&mut slo.slo_id);
+            clean(&mut slo.service);
+        }
+        for (dependent, dependency) in &mut self.depends_on {
+            clean(dependent);
+            clean(dependency);
+        }
         self.runs.sort();
         self.runs.dedup();
         self.slos.sort();

@@ -18,8 +18,10 @@ use tumult_intelligence::generator::{generate, FitTable, Knowledge, Property, Ta
 const DIRS: [&str; 3] = ["examples", "demo/experiments", "demo/kronika/experiments"];
 
 /// The fewest matches the generator may give. Raise it when a change adds
-/// a match; it never goes down.
-const FLOOR: usize = 15;
+/// a match. It went down once, from 15 to 10, when faults that act on the
+/// machine that runs Tumult left the offer and a probe had to aim at what
+/// its fault aims at.
+const FLOOR: usize = 10;
 
 /// What the eval expects of a file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -39,14 +41,14 @@ const KEPT: &[(&str, Kept)] = &[
     ("demo/experiments/demo-agentic-trajectory.toon", Kept::Miss("an agentic pack is picked by a person, never offered")),
     ("demo/experiments/demo-agentic.toon", Kept::Miss("an agentic pack is picked by a person, never offered")),
     ("demo/experiments/demo-container.toon", Kept::Match),
-    ("demo/experiments/demo-guard-halt.toon", Kept::Match),
+    ("demo/experiments/demo-guard-halt.toon", Kept::Miss("the shipped probe reads the service URL; the draft probe reads the container the fault acts on")),
     ("demo/experiments/demo-net.toon", Kept::Miss("a fault of the tumult-net proxy needs a client set to use the proxy, never offered")),
     ("demo/experiments/demo-postgres.toon", Kept::Match),
-    ("demo/experiments/demo-process.toon", Kept::Match),
+    ("demo/experiments/demo-process.toon", Kept::Miss("the shipped probe reads the service URL; the draft probe reads the container the fault acts on")),
     ("demo/experiments/demo-ssh.toon", Kept::Miss("an SSH command is written by a person, never offered")),
-    ("demo/experiments/demo-stress.toon", Kept::Match),
+    ("demo/experiments/demo-stress.toon", Kept::Miss("the shipped probe reads the service URL; the draft probe reads the container the fault acts on")),
     ("demo/experiments/demo-timewarp-clock.toon", Kept::Miss("token-ttl tests a token of the demo app with a secret of its own, never offered")),
-    ("demo/experiments/demo-timewarp-entropy.toon", Kept::Match),
+    ("demo/experiments/demo-timewarp-entropy.toon", Kept::Miss("an entropy fault acts on the machine that runs Tumult, never offered")),
     ("demo/experiments/demo-topo-blind.toon", Kept::Match),
     ("demo/experiments/demo-topo-recommended.toon", Kept::Match),
     ("demo/kronika/experiments/api-worker-freeze.toon", Kept::Out("process steps only")),
@@ -66,7 +68,7 @@ const KEPT: &[(&str, Kept)] = &[
     ("examples/checkout-soak-oha.toon", Kept::Out("load only, no fault step")),
     ("examples/checkout-spike-oha.toon", Kept::Out("load only, no fault step")),
     ("examples/container-pause-recovery.toon", Kept::Match),
-    ("examples/cpu-stress.toon", Kept::Match),
+    ("examples/cpu-stress.toon", Kept::Miss("a stress fault acts on the machine that runs Tumult, never offered")),
     ("examples/dns-redirect-chaos.toon", Kept::Miss("a person picks the name and the address of a redirect, never offered")),
     ("examples/k8s-pod-chaos.toon", Kept::Miss("the shipped steady state is a noop of tumult-hold; the draft reads the deployment")),
     ("examples/k8s-pod-latency.toon", Kept::Miss("a pod fault needs a pod or a label selector the Star Map does not record")),
@@ -78,7 +80,7 @@ const KEPT: &[(&str, Kept)] = &[
     ("examples/network-latency.toon", Kept::Out("process steps only")),
     ("examples/pg-load-chaos.toon", Kept::Match),
     ("examples/pg-under-load.toon", Kept::Match),
-    ("examples/postgres-failover.toon", Kept::Miss("the shipped step names the container and the host; the draft aims by the container alone")),
+    ("examples/postgres-failover.toon", Kept::Miss("stopping the primary needs a person to say which server leads, never offered")),
     ("examples/postgres-restore-rpo.toon", Kept::Out("a recovery drill: backup, markers and restore, no fault the generator offers")),
     ("examples/process-kill.toon", Kept::Out("process steps only")),
     ("examples/pumba-latency.toon", Kept::Match),
@@ -278,6 +280,7 @@ fn outcome(table: &FitTable, file: &str) -> Result<Kept, String> {
         table,
         &Knowledge::default(),
         &tumult_plugin::discovery::bundled(),
+        usize::MAX,
     );
     let function = format!("{}::{}", fault.0, fault.1);
     let Some(candidate) = generated.candidates.iter().find(|c| c.function == function) else {

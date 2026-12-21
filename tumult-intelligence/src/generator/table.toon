@@ -1,4 +1,4 @@
-native[3]:
+native[2]:
   - plugin: tumult-http
     function: check
     fits[1]: http-service
@@ -13,17 +13,7 @@ native[3]:
         from: name
       - name: namespace
         from: namespace
-  - plugin: tumult-kubernetes
-    function: scale_deployment
-    fits[1]: k8s-workload
-    arguments[3]:
-      - name: name
-        from: name
-      - name: namespace
-        from: namespace
-      - name: replicas
-        value: "0"
-healthy[16]:
+healthy[13]:
   - plugin: tumult-containers
     function: container-status
     answer:
@@ -42,10 +32,6 @@ healthy[16]:
     answer:
       type: regex
       pattern: accepting connections
-  - plugin: tumult-db-postgres
-    function: replication-lag
-    answer:
-      type: number
   - plugin: tumult-db-redis
     function: redis-ping
     answer:
@@ -82,18 +68,6 @@ healthy[16]:
     answer:
       type: regex
       pattern: "true"
-  - plugin: tumult-stress
-    function: cpu-utilization
-    answer:
-      type: range
-      from: 0
-      to: 100
-  - plugin: tumult-stress
-    function: memory-utilization
-    answer:
-      type: range
-      from: 0
-      to: 100
   - plugin: tumult-timewarp
     function: clock-offset
     answer:
@@ -104,7 +78,89 @@ healthy[16]:
     function: entropy-available
     answer:
       type: number
-never[103]:
+ends[18]:
+  - plugin: tumult-containers
+    function: kill-container
+    by: rollback
+    undo: start-container
+    set[1]:
+      - name: if_not
+        value: ok
+  - plugin: tumult-containers
+    function: pause-container
+    by: rollback
+    undo: unpause-container
+    set[1]:
+      - name: if_not
+        value: not-paused
+  - plugin: tumult-containers
+    function: restart-container
+    by: itself
+    after: "when the container is up again, after a stop that waits its timeout, 10 s by default"
+  - plugin: tumult-containers
+    function: stop-container
+    by: rollback
+    undo: start-container
+    set[1]:
+      - name: if_not
+        value: ok
+  - plugin: tumult-db-mysql
+    function: kill-connections
+    by: itself
+    after: "at once: the server ends the connections, and clients connect again"
+  - plugin: tumult-db-postgres
+    function: exhaust-connections
+    by: itself
+    after: "after its duration, 30 s by default"
+  - plugin: tumult-db-postgres
+    function: inject-latency
+    by: itself
+    after: "when its one slow query ends, after latency_ms, 100 ms by default"
+  - plugin: tumult-db-postgres
+    function: kill-connections
+    by: itself
+    after: "at once: the server ends the connections, and clients connect again"
+  - plugin: tumult-db-redis
+    function: block-clients
+    by: itself
+    after: "after its duration, 5000 ms by default"
+  - plugin: tumult-db-redis
+    function: simulate-hang
+    by: itself
+    after: "after its duration, 5 s by default"
+  - plugin: tumult-pumba
+    function: iptables-loss
+    by: itself
+    after: "after its duration, 30 s by default"
+  - plugin: tumult-pumba
+    function: netem-corrupt
+    by: itself
+    after: "after its duration, 30 s by default"
+  - plugin: tumult-pumba
+    function: netem-delay
+    by: itself
+    after: "after its duration, 30 s by default"
+  - plugin: tumult-pumba
+    function: netem-duplicate
+    by: itself
+    after: "after its duration, 30 s by default"
+  - plugin: tumult-pumba
+    function: netem-loss
+    by: itself
+    after: "after its duration, 30 s by default"
+  - plugin: tumult-pumba
+    function: netem-rate
+    by: itself
+    after: "after its duration, 30 s by default"
+  - plugin: tumult-pumba
+    function: pause-container
+    by: itself
+    after: "after its duration, 10 s by default"
+  - plugin: tumult-pumba
+    function: stress-container
+    by: itself
+    after: "after its duration, 30 s by default"
+never[124]:
   - plugin: tumult-agentic
     function: smoke
     reason: "it tests an agent with a pack a person picks"
@@ -116,7 +172,7 @@ never[103]:
     reason: "it needs a cloud id, which the Star Map does not record"
   - plugin: tumult-cloud
     function: aws_ec2_terminate_instance
-    reason: "it needs a cloud id, which the Star Map does not record"
+    reason: "it destroys an instance; a person decides"
   - plugin: tumult-cloud
     function: aws_fis_experiment_status
     reason: "it reads a cloud experiment a person starts"
@@ -145,6 +201,12 @@ never[103]:
     function: container-state
     reason: "it prints the whole state; container-status gives the one word a check reads"
   - plugin: tumult-containers
+    function: limit-cpu
+    reason: "it changes the limits for good, and no function restores them; a person decides"
+  - plugin: tumult-containers
+    function: limit-memory
+    reason: "it changes the limits for good, and no function restores them; a person decides"
+  - plugin: tumult-containers
     function: start-container
     reason: "it undoes stop-container; a draft puts it in the rollback"
   - plugin: tumult-containers
@@ -172,17 +234,23 @@ never[103]:
     function: query-scalar
     reason: "it needs a question that a person picks for the test"
   - plugin: tumult-db-postgres
+    function: replication-lag
+    reason: "it reads a standby, and the node records no role"
+  - plugin: tumult-db-postgres
     function: restart-if-down
     reason: "it repairs a stopped server after a drill"
   - plugin: tumult-db-postgres
     function: restore
-    reason: "it reads a backup file: a recovery drill plans it, it is no fault"
+    reason: "it overwrites a database from a backup; a person decides, in a recovery drill"
   - plugin: tumult-db-postgres
     function: server-version
     reason: "it reads the version, not the health"
   - plugin: tumult-db-postgres
     function: start-primary
     reason: "it undoes stop-primary; a draft puts it in the rollback"
+  - plugin: tumult-db-postgres
+    function: stop-primary
+    reason: "it stops the primary; a person decides which server leads, and whether a standby took over before the undo"
   - plugin: tumult-db-postgres
     function: write-markers
     reason: "it writes the ledger of a recovery drill"
@@ -194,10 +262,10 @@ never[103]:
     reason: "it removes the key of a test"
   - plugin: tumult-db-redis
     function: flush-all
-    reason: "it deletes all data, and the generator never suggests a loss of data"
+    reason: "it destroys all data; a person decides"
   - plugin: tumult-db-redis
     function: flush-db
-    reason: "it deletes all data, and the generator never suggests a loss of data"
+    reason: "it destroys all data; a person decides"
   - plugin: tumult-db-redis
     function: get-key
     reason: "it reads the key of a test"
@@ -238,6 +306,9 @@ never[103]:
     function: kill-broker
     reason: "it names no broker: it kills the broker of the machine that runs Tumult"
   - plugin: tumult-kafka
+    function: partition-broker
+    reason: "it acts on the machine that runs Tumult, which must be the broker; a person runs it there"
+  - plugin: tumult-kafka
     function: partition-broker-rollback
     reason: "it undoes partition-broker; a draft puts it in the rollback"
   - plugin: tumult-kafka
@@ -263,7 +334,7 @@ never[103]:
     reason: "it undoes apply_network_policy; a draft puts it in the rollback"
   - plugin: tumult-kubernetes
     function: delete_pod
-    reason: "it needs a pod name; the Star Map records the workload"
+    reason: "it deletes a pod; a person decides, and it needs a pod name the Star Map does not record"
   - plugin: tumult-kubernetes
     function: drain_node
     reason: "it acts on a node of the whole cluster"
@@ -279,6 +350,9 @@ never[103]:
   - plugin: tumult-kubernetes
     function: pod_stress
     reason: "it needs a pod or a label selector, which the Star Map does not record"
+  - plugin: tumult-kubernetes
+    function: scale_deployment
+    reason: "it changes the replica count, and the Star Map records no count to restore; a person decides"
   - plugin: tumult-kubernetes
     function: service_has_endpoints
     reason: "it needs the name of a Kubernetes service, which the Star Map does not tie to the workload"
@@ -322,6 +396,15 @@ never[103]:
     function: throttle_bandwidth
     reason: "it changes only the traffic sent through its own proxy, so a client must first use the proxy"
   - plugin: tumult-network
+    function: add-corruption
+    reason: "it acts on the machine that runs Tumult, not on the node; a person runs it there"
+  - plugin: tumult-network
+    function: add-latency
+    reason: "it acts on the machine that runs Tumult, not on the node; a person runs it there"
+  - plugin: tumult-network
+    function: add-packet-loss
+    reason: "it acts on the machine that runs Tumult, not on the node; a person runs it there"
+  - plugin: tumult-network
     function: block-dns
     reason: "it blocks name lookups of the machine that runs Tumult, for every name when none is given"
   - plugin: tumult-network
@@ -340,6 +423,9 @@ never[103]:
     function: host-lookup
     reason: "it checks name lookup, not the health of the target"
   - plugin: tumult-network
+    function: partition-host
+    reason: "it acts on the machine that runs Tumult, not on the node; a person runs it there"
+  - plugin: tumult-network
     function: partition-host-rollback
     reason: "it undoes partition-host; a draft puts it in the rollback"
   - plugin: tumult-network
@@ -353,7 +439,7 @@ never[103]:
     reason: "it undoes the faults of tc; a draft puts it in the rollback"
   - plugin: tumult-process
     function: kill-process
-    reason: "it needs a process name or id, which the Star Map does not record"
+    reason: "it kills a process for good; a person decides, and it needs a process the Star Map does not record"
   - plugin: tumult-process
     function: process-exists
     reason: "it needs a process name or id, which the Star Map does not record"
@@ -372,6 +458,12 @@ never[103]:
   - plugin: tumult-pumba
     function: container-packet-stats
     reason: "it prints counters with no one healthy value"
+  - plugin: tumult-pumba
+    function: kill-container
+    reason: "it kills the container, and Pumba does not start it again; a person decides"
+  - plugin: tumult-pumba
+    function: stop-container
+    reason: "it leaves the container stopped unless restart is set; a person decides"
   - plugin: tumult-ssh
     function: execute
     reason: "it runs a command that a person writes"
@@ -379,11 +471,29 @@ never[103]:
     function: run_tool
     reason: "it runs a tool on another machine that a person names"
   - plugin: tumult-stress
+    function: combined-stress
+    reason: "it acts on the machine that runs Tumult, not on the node; a person runs it there"
+  - plugin: tumult-stress
+    function: cpu-stress
+    reason: "it acts on the machine that runs Tumult, not on the node; a person runs it there"
+  - plugin: tumult-stress
+    function: cpu-utilization
+    reason: "it reads the machine that runs Tumult, not the node"
+  - plugin: tumult-stress
+    function: io-stress
+    reason: "it acts on the machine that runs Tumult, not on the node; a person runs it there"
+  - plugin: tumult-stress
     function: io-utilization
     reason: "its healthy range depends on the disk"
   - plugin: tumult-stress
+    function: memory-stress
+    reason: "it acts on the machine that runs Tumult, not on the node; a person runs it there"
+  - plugin: tumult-stress
+    function: memory-utilization
+    reason: "it reads the machine that runs Tumult, not the node"
+  - plugin: tumult-stress
     function: spawn-latency
-    reason: "its healthy range depends on the machine; cpu-utilization reads the same load"
+    reason: "it times the machine that runs Tumult, not the node"
   - plugin: tumult-timewarp
     function: advance-clock-past-cert-expiry
     reason: "it tests one certificate that a person names"
@@ -391,8 +501,17 @@ never[103]:
     function: crypto-throughput
     reason: "it measures speed with no healthy value"
   - plugin: tumult-timewarp
+    function: entropy-drain
+    reason: "it acts on the machine that runs Tumult, not on the node; a person runs it there"
+  - plugin: tumult-timewarp
     function: restore-clock
     reason: "it undoes skew-clock; a draft puts it in the rollback"
+  - plugin: tumult-timewarp
+    function: rng-pressure
+    reason: "it acts on the machine that runs Tumult, not on the node; a person runs it there"
+  - plugin: tumult-timewarp
+    function: skew-clock
+    reason: "it acts on the machine that runs Tumult, not on the node; a person runs it there"
   - plugin: tumult-timewarp
     function: stop-entropy-drain
     reason: "it undoes entropy-drain; a draft puts it in the rollback"

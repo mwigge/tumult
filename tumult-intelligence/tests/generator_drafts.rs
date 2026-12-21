@@ -11,8 +11,41 @@ use tumult_core::engine::{parse_experiment, validate_experiment};
 use tumult_core::tool_policy::{Place, Seat, ToolPolicy};
 use tumult_core::types::{Experiment, Provider};
 use tumult_intelligence::generator::{
-    generate, FitEntry, FitTable, Knowledge, Property, Target, FAULT_TIMEOUT_S,
+    generate, Candidate, Ending, FitEntry, FitTable, Knowledge, Property, Target, FAULT_TIMEOUT_S,
 };
+
+/// The values of `step` that name its target, by the property each takes.
+fn aims_of(
+    table: &FitTable,
+    step: &tumult_intelligence::generator::Step,
+) -> Vec<(Property, String)> {
+    let (plugin, function) = step.function.split_once("::").unwrap();
+    let entry = table.entry(plugin, function).unwrap();
+    step.arguments
+        .iter()
+        .filter_map(|set| {
+            let argument = entry.arguments.iter().find(|a| a.name == set.name)?;
+            let property = argument.from.filter(|p| p.names_the_target())?;
+            Some((property, set.value.clone()))
+        })
+        .collect()
+}
+
+/// Where the probe of `candidate` aims at something its fault does not.
+fn aims_apart(candidate: &Candidate, table: &FitTable) -> Vec<String> {
+    let fault = aims_of(table, &candidate.fault);
+    let probe = aims_of(table, &candidate.probe);
+    let mut apart = Vec::new();
+    if probe.is_empty() || fault.is_empty() {
+        apart.push(format!("the probe aims at {probe:?}, the fault at {fault:?}"));
+    }
+    for aim in &probe {
+        if !fault.contains(aim) {
+            apart.push(format!("the probe aims at {aim:?}, the fault does not"));
+        }
+    }
+    apart
+}
 
 /// The technologies of the generated nodes.
 const TECHNOLOGIES: [Option<&str>; 8] = [
@@ -62,19 +95,16 @@ fn graph() -> Vec<Target> {
     let mut targets = Vec::new();
     for (t, technology) in TECHNOLOGIES.iter().enumerate() {
         for kind in KINDS {
-            for role in [None, Some("replica")] {
-                for (b, bundle) in BUNDLES.iter().enumerate() {
-                    let id = format!("{kind}:n{t}-{b}-{}", role.unwrap_or("any"));
-                    let mut target = Target::new(&id, &id, kind);
-                    target.technology = technology.map(String::from);
-                    target.role = role.map(String::from);
-                    target.environment = Some("staging".into());
-                    for at in *bundle {
-                        let (property, value) = VALUES[*at];
-                        target = target.with(property, value, "a generated node");
-                    }
-                    targets.push(target);
+            for (b, bundle) in BUNDLES.iter().enumerate() {
+                let id = format!("{kind}:n{t}-{b}");
+                let mut target = Target::new(&id, &id, kind);
+                target.technology = technology.map(String::from);
+                target.environment = Some("staging".into());
+                for at in *bundle {
+                    let (property, value) = VALUES[*at];
+                    target = target.with(property, value, "a generated node");
                 }
+                targets.push(target);
             }
         }
     }
@@ -112,8 +142,8 @@ fn declared(provider: &Provider) -> Vec<(String, bool)> {
     }
 }
 
-/// What is wrong with the draft `toon`, one line each.
-fn faults_of(toon: &str) -> Vec<String> {
+/// What is wrong with the draft `toon` of the fault `entry`, one line each.
+fn faults_of(toon: &str, entry: &FitEntry) -> Vec<String> {
     let mut faults = Vec::new();
     let experiment: Experiment = match parse_experiment(toon) {
         Ok(experiment) => experiment,
@@ -191,7 +221,14 @@ fn faults_of(toon: &str) -> Vec<String> {
             } => (plugin.as_str(), function.as_str()),
             Provider::Process { .. } => ("", ""),
         };
-        let undo = tumult_authoring::rollback_action(plugin, function);
+        let undo = match &entry.ending {
+            Some(Ending::Rollback { undo, .. }) => Some(undo.as_str()),
+            Some(Ending::Itself { .. }) => None,
+            None => {
+                faults.push(format!("{plugin}::{function} says not how it ends"));
+                None
+            }
+        };
         let rollback = experiment.rollbacks.first().map(|r| r.name.as_str());
         if undo != rollback {
             faults.push(format!("its rollback is {rollback:?}, not {undo:?}"));
@@ -210,16 +247,20 @@ fn every_draft_of_a_generated_graph_passes_every_check_and_holds_what_a_run_need
     let table = FitTable::bundled().unwrap();
     let plugins = tumult_plugin::discovery::bundled();
 
-    let generated = generate(&graph(), &table, &Knowledge::default(), &plugins);
+    let generated = generate(&graph(), &table, &Knowledge::default(), &plugins, usize::MAX);
 
     assert!(
-        generated.candidates.len() > 1000,
+        generated.candidates.len() > 300,
         "only {} drafts",
         generated.candidates.len()
     );
     let mut wrong = Vec::new();
     for candidate in &generated.candidates {
-        for fault in faults_of(&candidate.draft) {
+        let (plugin, function) = candidate.function.split_once("::").unwrap();
+        let entry = table.entry(plugin, function).unwrap();
+        let mut found = faults_of(&candidate.draft, entry);
+        found.extend(aims_apart(candidate, &table));
+        for fault in found {
             wrong.push(format!(
                 "{} on {}: {fault}",
                 candidate.function, candidate.target
@@ -261,6 +302,7 @@ fn a_node_with_no_environment_gets_no_draft_and_the_reason_says_so() {
         &FitTable::bundled().unwrap(),
         &Knowledge::default(),
         &tumult_plugin::discovery::bundled(),
+        usize::MAX,
     );
 
     assert!(generated.candidates.is_empty());
@@ -271,39 +313,17 @@ fn a_node_with_no_environment_gets_no_draft_and_the_reason_says_so() {
 }
 
 #[test]
-fn a_draft_that_fails_the_check_before_a_run_is_not_offered_and_the_reason_says_so() {
-    let mut target = Target::new("wl:shop/web", "web", "workload")
-        .with(Property::Name, "web", "a test")
-        .with(Property::Namespace, "shop", "a test")
-        .with(Property::Url, "ftp://web.shop/", "a test");
-    target.technology = Some("http".into());
-    target.environment = Some("staging".into());
-
-    let generated = generate(
-        &[target],
-        &FitTable::bundled().unwrap(),
-        &Knowledge::default(),
-        &tumult_plugin::discovery::bundled(),
-    );
-
-    let scale = generated
-        .candidates
-        .iter()
-        .find(|c| c.function == "tumult-kubernetes::scale_deployment")
-        .expect("the workload gets a draft with its own probe");
-    assert_eq!(
-        scale.probe.function,
-        "tumult-kubernetes::deployment_is_ready"
-    );
+fn a_value_its_tool_refuses_is_not_offered_and_the_reason_says_so() {
     let mut target = Target::new("svc:web", "web", "service")
-        .with(Property::Url, "ftp://web.shop/", "a test")
-        .with(Property::Container, "web-1", "a test");
+        .with(Property::Url, "http://web.shop/", "a test")
+        .with(Property::Container, "-web-1", "a test");
     target.environment = Some("staging".into());
     let generated = generate(
         &[target],
         &FitTable::bundled().unwrap(),
         &Knowledge::default(),
         &tumult_plugin::discovery::bundled(),
+        usize::MAX,
     );
     let offered: Vec<&str> = generated
         .candidates
@@ -316,7 +336,7 @@ fn a_draft_that_fails_the_check_before_a_run_is_not_offered_and_the_reason_says_
         .iter()
         .find(|n| n.function == "tumult-containers::pause-container")
         .expect("pause-container is named");
-    assert!(pause.reason.contains("url"), "{}", pause.reason);
+    assert!(pause.reason.contains("container_id"), "{}", pause.reason);
 }
 
 /// The kept draft of the worked example of the docs page.
@@ -337,6 +357,7 @@ fn the_draft_of_the_worked_example_is_the_one_kept() {
         &FitTable::bundled().unwrap(),
         &Knowledge::default(),
         &tumult_plugin::discovery::bundled(),
+        usize::MAX,
     );
 
     let pause = generated

@@ -5,7 +5,7 @@ use super::default_store_path;
 tool!(
     RecommendTool,
     name = "tumult_recommend",
-    description = "Recommend what to test next — deterministic heuristics over coverage gaps, failure patterns, and stale experiments (shared with `tumult recommend`). Optionally enhance with a local agent CLI adapter (agent=claude-code|codex, plus agent_model, agent_timeout_secs, generate_experiments_dir): this spawns the local agent binary, which may call its model API over the network. The agent starts in an empty folder, without the tokens of the server, and ends after agent_timeout_secs (at most 600). Generated experiments pass a parse+validate gate before being written into generate_experiments_dir.",
+    description = "Recommend what to test next — deterministic heuristics over coverage gaps, failure patterns, and stale experiments (shared with `tumult recommend`). Optionally enhance with a local agent CLI adapter (agent=claude-code|codex, plus agent_model, agent_timeout_secs, generate_experiments_dir): this spawns the local agent binary, which may call its model API over the network. The agent starts in an empty folder, without the tokens of the server, and ends after agent_timeout_secs (at most 600). Generated experiments pass a parse+validate gate before being written into generate_experiments_dir. It also suggests experiments for the targets of the registered definitions, at most `limit` (1 to 50, default 10); their text is data read from run definitions.",
     destructive_hint = false,
     read_only_hint = false,
     idempotent_hint = false,
@@ -43,6 +43,9 @@ pub struct RecommendTool {
     /// Directory (relative to the workspace root) to write validated
     /// agent-proposed experiments into (requires `agent`).
     pub generate_experiments_dir: Option<String>,
+    /// How many suggested experiments to build, 1 to 50 (default 10), the
+    /// most urgent first.
+    pub limit: Option<u64>,
 }
 fn default_include_draft() -> bool {
     true

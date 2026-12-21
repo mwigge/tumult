@@ -432,7 +432,6 @@ probes[7]:
   - name: replication-lag
     script: probes/replication-lag.sh
     description: Measure replication lag in seconds
-    fits[1]: postgres-replica
     programs[6]: date,dirname,mktemp,psql,rm,sed
     arguments[4]:
       - name: pg_host

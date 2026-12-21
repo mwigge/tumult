@@ -171,7 +171,7 @@ fn the_lake_gives_each_rule_its_fault_and_the_most_urgent_comes_first() {
     let knowledge = knowledge(&path);
 
     assert_eq!(knowledge.as_of_ns, Some(NEWEST_NS));
-    let generated = generate(&[cache(), orders_db()], &table(), &knowledge, &plugins());
+    let generated = generate(&[cache(), orders_db()], &table(), &knowledge, &plugins(), 10);
 
     let s = |v: &str| v.to_string();
     let found = summary(&generated);
@@ -230,7 +230,7 @@ fn the_lake_gives_each_rule_its_fault_and_the_most_urgent_comes_first() {
 
 #[test]
 fn a_redis_node_gets_only_faults_that_fit_redis_and_its_values_say_where_they_came_from() {
-    let generated = generate(&[cache()], &table(), &Knowledge::default(), &plugins());
+    let generated = generate(&[cache()], &table(), &Knowledge::default(), &plugins(), 10);
 
     let functions: Vec<&str> = generated
         .candidates
@@ -279,13 +279,14 @@ fn the_same_input_gives_the_same_output_byte_for_byte_in_any_order() {
         ..knowledge.slos[0].clone()
     });
 
-    let once = generate(&[cache(), orders_db()], &table(), &knowledge, &plugins());
-    let again = generate(&[cache(), orders_db()], &table(), &knowledge, &plugins());
+    let once = generate(&[cache(), orders_db()], &table(), &knowledge, &plugins(), 10);
+    let again = generate(&[cache(), orders_db()], &table(), &knowledge, &plugins(), 10);
     let other_order = generate(
         &[orders_db(), cache(), orders_db()],
         &table(),
         &shuffled,
         &plugins(),
+        10,
     );
 
     let bytes = |g: &Generated| serde_json::to_string(g).unwrap();
@@ -300,7 +301,7 @@ fn a_fault_that_can_not_be_aimed_is_not_offered_and_says_why() {
     bare.technology = Some("postgresql".into());
     bare.environment = Some("staging".into());
 
-    let generated = generate(&[bare], &table(), &Knowledge::default(), &plugins());
+    let generated = generate(&[bare], &table(), &Knowledge::default(), &plugins(), 10);
 
     assert!(
         generated.candidates.is_empty(),
@@ -328,7 +329,7 @@ fn a_fault_that_can_not_be_aimed_is_not_offered_and_says_why() {
 
 #[test]
 fn each_candidate_says_what_a_service_needs_to_run_it() {
-    let generated = generate(&[cache()], &table(), &Knowledge::default(), &plugins());
+    let generated = generate(&[cache()], &table(), &Knowledge::default(), &plugins(), 10);
 
     let block = generated
         .candidates
@@ -337,7 +338,68 @@ fn each_candidate_says_what_a_service_needs_to_run_it() {
         .expect("block-clients is offered");
     let needs = block.on_a_service.as_deref().unwrap_or_default();
     assert!(
-        needs.starts_with("needs an operator entry: ") && needs.contains("redis_host"),
+        needs.starts_with("needs an operator entry for each step: "),
         "{needs}"
     );
+    for step in ["block-clients: ", "redis-ping-is-healthy: "] {
+        assert!(needs.contains(step), "{step} in {needs}");
+    }
+    assert!(needs.contains("redis_host"), "{needs}");
+}
+
+/// The value of the argument `name` of `step`, when it sets it.
+fn value_of<'a>(step: &'a tumult_intelligence::generator::Step, name: &str) -> Option<&'a str> {
+    step.arguments
+        .iter()
+        .find(|a| a.name == name)
+        .map(|a| a.value.as_str())
+}
+
+#[test]
+fn every_database_fault_and_its_check_aim_at_the_server_the_node_records() {
+    let mut db = orders_db()
+        .with(Property::Host, "orders-db.shop", "the Star Map detail endpoint")
+        .with(Property::Database, "orders", "the Star Map detail database");
+    db.label = "orders".into();
+    let mut bare = Target::new("ext:ledger", "ledger", "ext")
+        .with(Property::Host, "ledger.shop", "the Star Map detail endpoint")
+        .with(Property::Database, "ledger", "the Star Map detail database");
+    bare.technology = Some("postgresql".into());
+    bare.environment = Some("staging".into());
+
+    let generated = generate(&[db, bare], &table(), &Knowledge::default(), &plugins(), 50);
+
+    let postgres: Vec<_> = generated
+        .candidates
+        .iter()
+        .filter(|c| c.function.starts_with("tumult-db-postgres::"))
+        .collect();
+    assert_eq!(postgres.len(), 6, "{:#?}", generated.not_offered);
+    for candidate in postgres {
+        let server = |step| {
+            let host = value_of(step, "pg_host");
+            let container = value_of(step, "container_id");
+            (host, container)
+        };
+        let (fault_host, fault_container) = server(&candidate.fault);
+        let (probe_host, probe_container) = server(&candidate.probe);
+        let id = format!("{} on {}", candidate.function, candidate.target);
+        if candidate.target == "ext:ledger" {
+            assert_eq!(fault_host, Some("ledger.shop"), "{id}");
+            assert_eq!(probe_host, Some("ledger.shop"), "{id}");
+            continue;
+        }
+        match fault_container {
+            Some(container) => {
+                assert_eq!(fault_host, None, "{id}: localhost in the container");
+                assert_eq!(probe_container, Some(container), "{id}");
+                assert_eq!(probe_host, None, "{id}");
+            }
+            None => {
+                assert_eq!(fault_host, Some("orders-db.shop"), "{id}");
+                assert_eq!(probe_host, Some("orders-db.shop"), "{id}");
+                assert_eq!(probe_container, None, "{id}");
+            }
+        }
+    }
 }

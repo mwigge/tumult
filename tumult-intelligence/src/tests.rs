@@ -87,6 +87,7 @@ fn heuristic_output_carries_the_goal_the_model_the_items_and_the_first_draft() {
         model: Some("m1".to_string()),
         include_draft: true,
         format: OutputFormat::Json,
+        limit: None,
     };
     let context = build_context(&options.store_path);
     let mut first = sample_item(1, None);
@@ -606,6 +607,8 @@ fn sample_output(draft_toon: Option<String>) -> RecommendationOutput {
         heuristic_context: "coverage summary".to_string(),
         candidates: Vec::new(),
         not_offered: Vec::new(),
+        candidates_total: None,
+        not_offered_total: None,
     }
 }
 

@@ -26,8 +26,6 @@ const TABLE: &str = include_str!("table.toon");
 pub enum TargetClass {
     /// A `PostgreSQL` server.
     Postgres,
-    /// A `PostgreSQL` server that the node says is a replica.
-    PostgresReplica,
     /// A `MySQL` or `MariaDB` server.
     Mysql,
     /// A Redis server.
@@ -40,16 +38,15 @@ pub enum TargetClass {
     K8sWorkload,
     /// A service that answers HTTP.
     HttpService,
-    /// A host. A function of this class runs on the machine that runs
-    /// Tumult.
+    /// A host. The generator offers no fault of its own for it: each
+    /// acts on the machine that runs Tumult.
     Host,
 }
 
 impl TargetClass {
     /// Every class, in the order the generator prefers a probe of it: the
     /// most specific first.
-    pub const ALL: [Self; 9] = [
-        Self::PostgresReplica,
+    pub const ALL: [Self; 8] = [
         Self::Postgres,
         Self::Mysql,
         Self::Redis,
@@ -65,7 +62,6 @@ impl TargetClass {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Postgres => "postgres",
-            Self::PostgresReplica => "postgres-replica",
             Self::Mysql => "mysql",
             Self::Redis => "redis",
             Self::KafkaBroker => "kafka-broker",
@@ -194,6 +190,31 @@ pub struct FitEntry {
     pub healthy: Option<Tolerance>,
     /// It is a function of a native plugin.
     pub native: bool,
+    /// For a fault: how it ends. A fault with none is never offered.
+    pub ending: Option<Ending>,
+}
+
+/// How a fault ends, so the target is as it was before.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", tag = "by")]
+pub enum Ending {
+    /// It ends by itself; `after` says when, such as `after its duration,
+    /// 30 s by default`.
+    Itself { after: String },
+    /// It lasts until the rollback of the draft runs `undo`, with the
+    /// arguments of the fault it declares and the values of `set`.
+    Rollback {
+        undo: String,
+        #[serde(default)]
+        set: Vec<UndoValue>,
+    },
+}
+
+/// A value the rollback sets, such as `if_not: ok`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UndoValue {
+    pub name: String,
+    pub value: String,
 }
 
 impl FitEntry {
@@ -268,7 +289,42 @@ struct Fits {
 struct Table {
     native: Vec<NativeFit>,
     healthy: Vec<Healthy>,
+    #[serde(default)]
+    ends: Vec<EndRow>,
     never: Vec<NeverOffered>,
+}
+
+/// How one fault ends, as the table writes it.
+#[derive(Debug, Deserialize)]
+struct EndRow {
+    plugin: String,
+    function: String,
+    by: String,
+    #[serde(default)]
+    after: Option<String>,
+    #[serde(default)]
+    undo: Option<String>,
+    #[serde(default)]
+    set: Vec<UndoValue>,
+}
+
+impl EndRow {
+    fn ending(self) -> Result<((String, String), Ending), TableError> {
+        let id = format!("{}::{}", self.plugin, self.function);
+        let ending = match (self.by.as_str(), self.after, self.undo) {
+            ("itself", Some(after), None) => Ending::Itself { after },
+            ("rollback", None, Some(undo)) => Ending::Rollback {
+                undo,
+                set: self.set,
+            },
+            _ => {
+                return Err(TableError::Unreadable(format!(
+                    "the ending of {id} is by itself with `after`, or by rollback with `undo`"
+                )))
+            }
+        };
+        Ok(((self.plugin, self.function), ending))
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -340,12 +396,31 @@ impl FitTable {
             .iter()
             .map(|n| (n.plugin.clone(), n.function.clone()))
             .collect();
+        let mut ends = table
+            .ends
+            .into_iter()
+            .map(EndRow::ending)
+            .collect::<Result<BTreeMap<_, _>, _>>()?;
         let mut fit = Self::default();
         for found in scripts {
             fit.add_script(found, &healthy, &never)?;
         }
         for entry in &table.native {
             fit.entries.push(native_entry(native, entry, &healthy)?);
+        }
+        for entry in &mut fit.entries {
+            if entry.kind != FunctionKind::Action {
+                continue;
+            }
+            entry.ending = ends.remove(&(entry.plugin.clone(), entry.function.clone()));
+            if entry.ending.is_none() {
+                fit.unplaced.push(format!("{} (how it ends)", entry.id()));
+            }
+        }
+        if let Some(((plugin, function), _)) = ends.into_iter().next() {
+            return Err(TableError::UnknownFunction {
+                function: format!("{plugin}::{function}"),
+            });
         }
         fit.add_unplaced_natives(native, &table.native, &never);
         fit.never = table
@@ -379,10 +454,10 @@ impl FitTable {
     }
 
     /// The faults that apply to a target of `classes`.
-    pub fn faults_for<'a>(
+    pub fn faults_for<'a, 'c>(
         &'a self,
-        classes: &'a BTreeSet<TargetClass>,
-    ) -> impl Iterator<Item = &'a FitEntry> + 'a {
+        classes: &'c BTreeSet<TargetClass>,
+    ) -> impl Iterator<Item = &'a FitEntry> + use<'a, 'c> {
         self.entries
             .iter()
             .filter(move |e| e.kind == FunctionKind::Action && e.applies_to(classes))
@@ -428,12 +503,13 @@ impl FitTable {
             );
         for (kind, name, arguments) in functions {
             let id = format!("{}::{name}", manifest.name);
+            if never.contains(&(manifest.name.clone(), name.clone())) {
+                continue;
+            }
             let classes = match fits.get(&(kind, name.clone())) {
                 Some(classes) if !classes.is_empty() => classes,
                 _ => {
-                    if !never.contains(&(manifest.name.clone(), name.clone())) {
-                        self.unplaced.push(id);
-                    }
+                    self.unplaced.push(id);
                     continue;
                 }
             };
@@ -446,6 +522,7 @@ impl FitTable {
                 arguments: script_sources(arguments),
                 healthy: healthy.get(&(manifest.name.clone(), name.clone())).cloned(),
                 native: false,
+                ending: None,
             });
         }
         Ok(())
@@ -621,6 +698,7 @@ fn native_entry(
             .get(&(fit.plugin.clone(), fit.function.clone()))
             .cloned(),
         native: true,
+        ending: None,
     })
 }
 
@@ -641,19 +719,94 @@ mod tests {
             .collect()
     }
 
-    #[test]
-    fn a_native_argument_takes_its_own_row_of_the_table() {
-        let got = sources("tumult-kubernetes", "scale_deployment");
+    /// A table with one native fault, `scale_deployment`, and `ends`.
+    fn scale_table(ends: &str) -> Result<FitTable, TableError> {
+        let text = format!(
+            "native[1]:
+  - plugin: tumult-kubernetes
+    function: scale_deployment
+    fits[1]: k8s-workload
+    arguments[3]:
+      - name: name
+        from: name
+      - name: namespace
+        from: namespace
+      - name: replicas
+        value: \"1\"
+healthy[0]:
+{ends}never[0]:
+"
+        );
+        FitTable::of_text(&text, &[], tumult_exec::native_registry())
+    }
 
-        let want = [
-            ("name", Some(Property::Name), None),
-            ("namespace", Some(Property::Namespace), None),
-            ("replicas", None, Some("0".to_string())),
-        ];
-        for (name, from, value) in want {
-            let row = got.iter().find(|(n, _, _)| n == name).expect(name);
-            assert_eq!((row.1, row.2.clone()), (from, value), "{name}");
-        }
+    #[test]
+    fn a_native_argument_takes_its_own_row_of_the_table_and_a_fault_its_ending() {
+        let table = scale_table(
+            "ends[1]:
+  - plugin: tumult-kubernetes
+    function: scale_deployment
+    by: itself
+    after: \"at once\"
+",
+        )
+        .unwrap();
+        let entry = table.entry("tumult-kubernetes", "scale_deployment").unwrap();
+
+        let got: Vec<_> = entry
+            .arguments
+            .iter()
+            .map(|a| (a.name.as_str(), a.from, a.value.as_deref()))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                ("name", Some(Property::Name), None),
+                ("namespace", Some(Property::Namespace), None),
+                ("replicas", None, Some("1")),
+            ]
+        );
+        assert_eq!(
+            entry.ending,
+            Some(Ending::Itself {
+                after: "at once".into()
+            })
+        );
+        assert!(sources("tumult-kubernetes", "deployment_is_ready")
+            .iter()
+            .any(|(name, from, _)| name == "name" && *from == Some(Property::Name)));
+    }
+
+    #[test]
+    fn a_fault_with_no_ending_is_unplaced_and_an_ending_of_no_fault_is_refused() {
+        let unsaid = scale_table("").unwrap();
+        let stray = scale_table(
+            "ends[1]:
+  - plugin: tumult-kubernetes
+    function: gone
+    by: itself
+    after: \"at once\"
+",
+        );
+        let muddled = scale_table(
+            "ends[1]:
+  - plugin: tumult-kubernetes
+    function: scale_deployment
+    by: rollback
+    after: \"at once\"
+",
+        );
+
+        assert!(unsaid
+            .unplaced
+            .contains(&"tumult-kubernetes::scale_deployment (how it ends)".to_string()));
+        assert_eq!(
+            stray.unwrap_err(),
+            TableError::UnknownFunction {
+                function: "tumult-kubernetes::gone".into()
+            }
+        );
+        assert!(matches!(muddled, Err(TableError::Unreadable(_))));
     }
 
     #[test]

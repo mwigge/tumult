@@ -78,7 +78,7 @@ pub(crate) fn render_text(output: &RecommendationOutput) -> String {
 
 /// The candidates of the generator: each fault and target, why, what it
 /// proves and its tier. The drafts are in the JSON output.
-fn render_candidates(text: &mut String, output: &RecommendationOutput) {
+pub(crate) fn render_candidates(text: &mut String, output: &RecommendationOutput) {
     if output.candidates.is_empty() {
         return;
     }
@@ -97,6 +97,14 @@ fn render_candidates(text: &mut String, output: &RecommendationOutput) {
         writeln!(text, "   Proves: {}", candidate.proves.hypothesis).ok();
         writeln!(text, "   Blast radius: {}", candidate.blast_radius).ok();
         writeln!(text, "   Tier: {}", candidate.tier.says).ok();
+    }
+    if let Some(total) = output.candidates_total {
+        writeln!(
+            text,
+            "{} shown of {total} faults a rule fired for.",
+            output.candidates.len()
+        )
+        .ok();
     }
     writeln!(text, "The draft of each is in the JSON output.").ok();
 }

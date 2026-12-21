@@ -8396,6 +8396,7 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "toon-format",
+ "tracing",
  "tumult-agent-cli",
  "tumult-authoring",
  "tumult-core",

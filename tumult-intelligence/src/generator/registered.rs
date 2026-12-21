@@ -111,6 +111,7 @@ pub fn target_of_definition(
     let mut target = Target::new(id, &declared.system, "ext");
     target.technology.clone_from(&declared.technology);
     target.environment.clone_from(&declared.environment);
+    target.source = source.to_string();
     let probes = experiment
         .steady_state_hypothesis
         .iter()
@@ -148,7 +149,9 @@ pub fn registered_targets(
         let experiment = match tumult_core::engine::parse_experiment(&toon) {
             Ok(experiment) => experiment,
             Err(e) => {
-                registered.unreadable.push(format!("{name}: {e}"));
+                let name = crate::sanitise::lake_value(&name);
+                let error = crate::sanitise::lake_value(&e.to_string());
+                registered.unreadable.push(format!("{name}: {error}"));
                 continue;
             }
         };
@@ -167,19 +170,23 @@ fn columns(row: QueryRow) -> [String; 2] {
 }
 
 /// The candidates of the generator for the registered definitions of the
-/// lake at `path`, with the bundled plugins, and the names of the
-/// definitions it could not read.
+/// lake at `path`, with the bundled plugins: at most `limit`, the most
+/// urgent first. Also the names of the definitions it could not read.
 ///
 /// # Errors
 ///
-/// Returns a message when the lake or the fit table can not be read.
-pub fn suggest(path: &Path) -> Result<(Generated, Vec<String>), String> {
-    let read = |e: AnalyticsError| format!("the lake at {} can not be read: {e}", path.display());
+/// Returns a message when the lake or the fit table can not be read. It
+/// names no path, so a remote caller learns nothing of the server.
+pub fn suggest(path: &Path, limit: usize) -> Result<(Generated, Vec<String>), String> {
+    let read = |e: AnalyticsError| {
+        tracing::warn!(error = %e, "the generator can not read the lake");
+        "the lake can not be read".to_string()
+    };
     let store = AnalyticsStore::open_read_only(path).map_err(read)?;
     let table = FitTable::bundled().map_err(|e| format!("the fit table can not be read: {e}"))?;
     let plugins = tumult_plugin::discovery::bundled();
     let registered = registered_targets(&store, &table, &plugins).map_err(read)?;
     let knowledge = Knowledge::read(&store).map_err(read)?;
-    let generated = generate(&registered.targets, &table, &knowledge, &plugins);
+    let generated = generate(&registered.targets, &table, &knowledge, &plugins, limit);
     Ok((generated, registered.unreadable))
 }

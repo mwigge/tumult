@@ -14,10 +14,13 @@ mod target;
 
 pub use draft::{SetArgument, Step, FAULT_TIMEOUT_S, PROBE_TIMEOUT_S};
 pub use fit::{
-    ArgumentSource, FitEntry, FitTable, FunctionKind, NeverOffered, Property, TableError,
-    TargetClass,
+    ArgumentSource, Ending, FitEntry, FitTable, FunctionKind, NeverOffered, Property, TableError,
+    TargetClass, UndoValue,
 };
-pub use generate::{generate, Candidate, Generated, NotOffered, Proves, TierOf};
+pub use generate::{
+    generate, Candidate, Generated, NotOffered, Proves, TierOf, DEFAULT_LIMIT, MAX_LIMIT,
+    NOT_OFFERED_MAX,
+};
 pub use knowledge::{FaultRun, Knowledge, SloOn};
 pub use registered::{registered_targets, suggest, target_of_definition, Registered};
 pub use rules::{

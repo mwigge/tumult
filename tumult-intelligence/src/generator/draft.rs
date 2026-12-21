@@ -11,9 +11,11 @@ use tumult_core::types::{
     Activity, ActivityType, Experiment, ExperimentTarget, Guard, Hypothesis, Provider,
 };
 use tumult_plugin::discovery::DiscoveryReport;
-use tumult_plugin::manifest::ArgumentType;
+use tumult_plugin::manifest::{ArgumentType, ReachedFrom};
 
-use super::fit::{ArgumentSource, FitEntry, FitTable, FunctionKind, Property, TargetClass};
+use super::fit::{
+    ArgumentSource, Ending, FitEntry, FitTable, FunctionKind, Property, TargetClass,
+};
 use super::target::Target;
 
 /// The seconds a fault step may take before the run stops it. Each fault
@@ -60,12 +62,14 @@ pub(crate) struct Draft {
 /// The arguments of a step of `entry` aimed at `target`, or why it can not
 /// be aimed there.
 ///
-/// A target argument takes the property of the node of its kind. When the
-/// function takes a container and the node names one, the step runs in the
-/// container, so an optional host or address is left to its default. A
-/// port is set with its host. A secret is never set. A required argument
-/// that names no target takes a rule of the fit table, else the default of
-/// its manifest.
+/// A target argument takes the property of the node of its kind: every one
+/// the node records. When the step runs in the container the node names,
+/// an optional host that the function reads from inside the container is
+/// left to its default there, which is that container. A port is set with
+/// its host. A secret is never set. A required argument that names no
+/// target takes a rule of the fit table, else the default of its manifest.
+/// A function that names no target acts on the machine that runs Tumult,
+/// and is never aimed at a node.
 ///
 /// # Errors
 ///
@@ -91,12 +95,14 @@ pub(crate) fn aim(entry: &FitEntry, target: &Target) -> Result<Vec<SetArgument>,
         .iter()
         .filter(|a| a.from.is_some_and(Property::names_the_target))
         .collect::<Vec<_>>();
+    if aims.is_empty() {
+        return Err(format!(
+            "{} names no target, so it acts on the machine that runs Tumult",
+            entry.id()
+        ));
+    }
     let aimed = set.iter().any(|s| aims.iter().any(|a| a.name == s.name));
-    // A host function on a host runs on the machine that runs Tumult: it
-    // names no target.
-    let local =
-        entry.fits.contains(&TargetClass::Host) && target.classes().contains(&TargetClass::Host);
-    if !aims.is_empty() && !aimed && !local {
+    if !aimed {
         let wanted: BTreeSet<&str> = aims
             .iter()
             .filter_map(|a| a.from.map(Property::as_str))
@@ -129,11 +135,19 @@ fn value_of(
         return Ok(Some(set(argument, value, "a rule of the fit table")));
     }
     if let Some(property) = argument.from {
-        // A port goes with its host, which drop_unaimed_ports checks.
-        let own = matches!(property, Property::Container | Property::Port);
-        let skip = in_container && !own && !argument.required;
-        if skip {
+        let inside = argument
+            .declared
+            .as_ref()
+            .is_some_and(|d| d.reached_from == Some(ReachedFrom::Container));
+        if in_container && inside && !argument.required {
             return Ok(None);
+        }
+        if target.unclean.contains(property.as_str()) && target.properties.contains_key(&property)
+        {
+            return Err(format!(
+                "{}: the name holds characters a draft does not carry",
+                argument.name
+            ));
         }
         if let Some(known) = target.properties.get(&property) {
             return Ok(Some(set(argument, &known.value, &known.source)));
@@ -264,17 +278,31 @@ fn ordered_probes<'t>(
     ordered
 }
 
-/// The first probe of [`ordered_probes`] that can be aimed at `target`,
-/// with its arguments.
+/// The properties of the node that the fault step `set` aims with.
+fn aimed_with(entry: &FitEntry, set: &[SetArgument]) -> BTreeSet<Property> {
+    set.iter()
+        .filter_map(|s| entry.arguments.iter().find(|a| a.name == s.name))
+        .filter_map(|a| a.from)
+        .collect()
+}
+
+/// The first probe of [`ordered_probes`] that can be aimed at the same
+/// thing as the fault: the node with only the properties the fault step
+/// aims with, so the probe reads what the fault changes.
 fn probe_for<'t>(
     table: &'t FitTable,
     fault: &FitEntry,
+    fault_set: &[SetArgument],
     target: &Target,
 ) -> Result<(&'t FitEntry, Vec<SetArgument>), String> {
     let classes = target.classes();
+    let mut same = target.clone();
+    let used = aimed_with(fault, fault_set);
+    same.properties
+        .retain(|property, _| used.contains(property) || *property == Property::Database);
     let mut why = Vec::new();
     for probe in ordered_probes(table, fault, &classes) {
-        match aim(probe, target) {
+        match aim(probe, &same) {
             Ok(arguments) => return Ok((probe, arguments)),
             Err(reason) => why.push(reason),
         }
@@ -283,67 +311,85 @@ fn probe_for<'t>(
         return Err(format!("no probe fits {}", target.label));
     }
     Err(format!(
-        "no probe that fits {} can be aimed at it ({})",
+        "no probe that fits {} aims at what the fault aims at ({})",
         target.label,
         why.join("; ")
     ))
 }
 
-/// The undo of `entry` as a rollback step, when the authoring table names
-/// one and the fit table holds the plugin: it sets those arguments of the
-/// fault that it declares.
+/// The undo of `entry` as a rollback step, when the fault ends by its
+/// rollback: it sets those arguments of the fault that the undo declares,
+/// and the values the fit table gives.
+///
+/// # Errors
+///
+/// Returns the reason when the plugin has no such undo.
 fn rollback_for(
     entry: &FitEntry,
     fault: &[SetArgument],
     plugins: &DiscoveryReport,
-) -> Option<(Activity, Step)> {
-    let undo = tumult_authoring::rollback_action(&entry.plugin, &entry.function)?;
+) -> Result<Option<(Activity, Step)>, String> {
+    let Some(Ending::Rollback { undo, set }) = &entry.ending else {
+        return Ok(None);
+    };
     let declared = plugins
-        .find(&entry.plugin)?
-        .manifest
-        .function(undo)?
-        .arguments
-        .to_vec();
-    let arguments: Vec<SetArgument> = fault
+        .find(&entry.plugin)
+        .and_then(|found| found.manifest.function(undo))
+        .map(|function| function.arguments.to_vec())
+        .ok_or_else(|| format!("{} has no undo {undo}", entry.plugin))?;
+    let mut arguments: Vec<SetArgument> = fault
         .iter()
         .filter(|s| declared.iter().any(|d| d.name == s.name))
         .cloned()
         .collect();
+    for value in set {
+        arguments.push(SetArgument {
+            name: value.name.clone(),
+            value: value.value.clone(),
+            source: "a rule of the fit table".to_string(),
+        });
+    }
+    arguments.sort();
     // The undo is no entry of the table: its values go to the provider as
     // text, as a script reads them.
     let undo_entry = FitEntry {
         plugin: entry.plugin.clone(),
-        function: undo.to_string(),
+        function: undo.clone(),
         kind: FunctionKind::Action,
         fits: entry.fits.clone(),
         arguments: Vec::new(),
         healthy: None,
         native: entry.native,
+        ending: None,
     };
     let step = Step {
         function: undo_entry.id(),
         arguments: arguments.clone(),
     };
     let provider = provider(&undo_entry, &arguments, FAULT_TIMEOUT_S);
-    Some((activity(undo, ActivityType::Action, provider), step))
+    Ok(Some((activity(undo, ActivityType::Action, provider), step)))
 }
 
-/// The words of the blast radius of `entry` on `target` in `environment`.
+/// The words of the blast radius of `entry` on `target` in `environment`:
+/// what it acts on, and how it ends, by itself or by its rollback.
 pub(crate) fn blast_radius(entry: &FitEntry, target: &Target, environment: &str) -> String {
     let classes = target.classes();
     let class = TargetClass::ALL
         .into_iter()
         .find(|c| classes.contains(c) && entry.fits.contains(c))
         .map_or("target", TargetClass::as_str);
-    let mut words = format!(
-        "One {class}, {}, in {environment}: {} acts on it alone and ends by itself or by its rollback.",
+    let ends = match &entry.ending {
+        Some(Ending::Itself { after }) => format!("it ends by itself, {after}"),
+        Some(Ending::Rollback { undo, .. }) => {
+            format!("it lasts until the rollback {undo} restores it")
+        }
+        None => "it says not how it ends".to_string(),
+    };
+    format!(
+        "One {class}, {}, in {environment}: {} acts on it alone, and {ends}.",
         target.label,
         entry.id()
-    );
-    if entry.fits.contains(&TargetClass::Host) && !entry.native {
-        words.push_str(" It runs on the machine that runs Tumult, so run it there.");
-    }
-    words
+    )
 }
 
 /// The draft of `entry` on `target`, or why there is none.
@@ -361,12 +407,18 @@ pub(crate) fn draft(
     plugins: &DiscoveryReport,
     proves: &str,
 ) -> Result<Draft, String> {
+    if let Some(reason) = target.uncarried() {
+        return Err(reason);
+    }
     let environment = target
         .environment
         .clone()
         .ok_or_else(|| format!("{} names no environment", target.label))?;
+    if entry.ending.is_none() {
+        return Err(format!("{} says not how it ends", entry.id()));
+    }
     let fault_arguments = aim(entry, target)?;
-    let (probe, probe_arguments) = probe_for(table, entry, target)?;
+    let (probe, probe_arguments) = probe_for(table, entry, &fault_arguments, target)?;
     let healthy = probe
         .healthy
         .clone()
@@ -383,7 +435,7 @@ pub(crate) fn draft(
         self::provider(entry, &fault_arguments, FAULT_TIMEOUT_S),
     );
     fault.pause_after_s = Some(SETTLE_S);
-    let rollback = rollback_for(entry, &fault_arguments, plugins);
+    let rollback = rollback_for(entry, &fault_arguments, plugins)?;
     let experiment = Experiment {
         title: format!("{} on {}", entry.function, target.label),
         description: Some(proves.to_string()),
@@ -449,11 +501,6 @@ fn passes_every_check(experiment: &Experiment, plugins: &DiscoveryReport) -> Res
     Ok(())
 }
 
-/// The provider of a fault step of `entry` with `arguments`.
-pub(crate) fn fault_provider(entry: &FitEntry, arguments: &[SetArgument]) -> Provider {
-    provider(entry, arguments, FAULT_TIMEOUT_S)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -509,6 +556,7 @@ mod tests {
             arguments,
             healthy: None,
             native,
+            ending: None,
         }
     }
 
@@ -525,7 +573,7 @@ mod tests {
     }
 
     #[test]
-    fn in_a_container_an_optional_host_and_its_port_are_left_out_and_a_required_host_is_set() {
+    fn in_a_container_a_host_read_from_inside_it_is_left_out_and_any_other_host_is_set() {
         let container = || {
             argument(
                 "container_id",
@@ -539,9 +587,15 @@ mod tests {
                 "host",
                 required,
                 Some(Property::Host),
-                r#"{"name": "host", "type": "text", "target": "host"}"#,
+                r#"{"name": "host", "type": "text", "target": "host", "reached_from": "container"}"#,
             )
         };
+        let elsewhere = argument(
+            "host",
+            false,
+            Some(Property::Host),
+            r#"{"name": "host", "type": "text", "target": "host"}"#,
+        );
         let port = argument(
             "port",
             false,
@@ -559,10 +613,37 @@ mod tests {
             vec![container(), host(true), port],
         );
 
+        let other = entry(false, TargetClass::Container, vec![container(), elsewhere]);
+
         assert_eq!(names(&aim(&optional, &node()).unwrap()), ["container_id"]);
         assert_eq!(
             names(&aim(&required, &node()).unwrap()),
             ["container_id", "host", "port"]
+        );
+        assert_eq!(
+            names(&aim(&other, &node()).unwrap()),
+            ["container_id", "host"]
+        );
+    }
+
+    #[test]
+    fn a_value_that_needed_cleaning_is_never_an_argument() {
+        let container = argument(
+            "container_id",
+            true,
+            Some(Property::Container),
+            r#"{"name": "container_id", "type": "text", "target": "container"}"#,
+        );
+        let fault = entry(false, TargetClass::Container, vec![container]);
+        let dirty = Target::new("ext:db", "db", "ext")
+            .with(Property::Container, "db-1\u{1b}[2J", "a test")
+            .cleaned();
+
+        let refused = aim(&fault, &dirty).unwrap_err();
+
+        assert!(
+            refused.contains("the name holds characters a draft does not carry"),
+            "{refused}"
         );
     }
 
@@ -580,17 +661,22 @@ mod tests {
     }
 
     #[test]
-    fn a_host_function_on_a_node_of_another_class_must_be_aimed() {
+    fn a_function_that_names_no_target_is_never_aimed_at_a_node() {
         let mut cache = Target::new("host:cache", "cache", "host");
         cache.technology = Some("redis".into());
         let table = FitTable::bundled().unwrap();
         let block = table.entry("tumult-db-redis", "block-clients").unwrap();
+        let workers = argument("workers", false, None, r#"{"name": "workers", "type": "integer"}"#);
+        let local = entry(false, TargetClass::Host, vec![workers]);
 
         let refused = aim(block, &cache).unwrap_err();
+        let local_refused = aim(&local, &cache).unwrap_err();
 
         assert!(refused.contains("the node records no"), "{refused}");
-        let stress = table.entry("tumult-stress", "cpu-stress").unwrap();
-        assert!(aim(stress, &cache).is_ok());
+        assert!(
+            local_refused.contains("acts on the machine that runs Tumult"),
+            "{local_refused}"
+        );
     }
 
     #[test]
@@ -635,11 +721,18 @@ mod tests {
             },
         ];
 
-        let (activity, step) =
-            rollback_for(pause, &fault, &tumult_plugin::discovery::bundled()).unwrap();
+        let (activity, step) = rollback_for(pause, &fault, &tumult_plugin::discovery::bundled())
+            .unwrap()
+            .expect("pause ends by its rollback");
 
         assert_eq!(step.function, "tumult-containers::unpause-container");
-        assert_eq!(names(&step.arguments), ["container_id"]);
+        assert_eq!(names(&step.arguments), ["container_id", "if_not"]);
+        assert_eq!(step.arguments[1].value, "not-paused");
+        let block = table.entry("tumult-db-redis", "block-clients").unwrap();
+        assert_eq!(
+            rollback_for(block, &[], &tumult_plugin::discovery::bundled()),
+            Ok(None)
+        );
         let Provider::Script { function, .. } = activity.provider else {
             panic!("a script step");
         };
@@ -647,26 +740,25 @@ mod tests {
     }
 
     #[test]
-    fn the_blast_radius_names_the_class_the_fault_acts_on_and_where_a_host_fault_runs() {
+    fn the_blast_radius_says_how_the_fault_ends_and_nothing_else() {
         let mut db = node();
-        db.technology = Some("postgresql".into());
-        db.environment = Some("staging".into());
+        db.technology = Some("redis".into());
         let table = FitTable::bundled().unwrap();
         let pause = table.entry("tumult-containers", "pause-container").unwrap();
-        let mut box_ = Target::new("host:box", "box", "host");
-        box_.technology = Some("redis".into());
-        let stress = table.entry("tumult-stress", "cpu-stress").unwrap();
-        let check = table.entry("tumult-http", "check").unwrap();
-        let mut web = Target::new("svc:web", "web", "service");
-        web.technology = Some("linux".into());
+        let block = table.entry("tumult-db-redis", "block-clients").unwrap();
+        let mut unsaid = pause.clone();
+        unsaid.ending = None;
 
         assert_eq!(
             blast_radius(pause, &db, "staging"),
             "One container, db, in staging: tumult-containers::pause-container acts on it \
-             alone and ends by itself or by its rollback."
+             alone, and it lasts until the rollback unpause-container restores it."
         );
-        assert!(blast_radius(stress, &box_, "lab")
-            .ends_with("rollback. It runs on the machine that runs Tumult, so run it there."));
-        assert!(blast_radius(check, &web, "lab").ends_with("by its rollback."));
+        assert_eq!(
+            blast_radius(block, &db, "lab"),
+            "One redis, db, in lab: tumult-db-redis::block-clients acts on it alone, and \
+             it ends by itself, after its duration, 5000 ms by default."
+        );
+        assert!(!blast_radius(&unsaid, &db, "lab").contains("by itself"));
     }
 }

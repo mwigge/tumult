@@ -34,16 +34,122 @@ fn is_stripped(c: char) -> bool {
         || (c.is_control() && c != '\n' && c != '\t')
 }
 
+/// Maximum length of one value read from the lake or the graph, such as
+/// a system, a host or the name of a definition.
+pub const LAKE_TEXT_MAX_CHARS: usize = 128;
+
+/// `input` without terminal escape sequences: CSI (`ESC [` up to its final
+/// byte), OSC (`ESC ]` up to BEL or `ESC \`), the string sequences DCS,
+/// SOS, PM and APC (up to `ESC \`), escapes with intermediate bytes such
+/// as `ESC ( B`, and two-byte escapes such as `ESC c`. The C1 forms of CSI
+/// and OSC are read the same way.
+fn without_escapes(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut chars = input.chars().peekable();
+    while let Some(c) = chars.next() {
+        let kind = match c {
+            '\u{1B}' => match chars.peek() {
+                Some('[') => Some('['),
+                Some(']') => Some(']'),
+                Some('P' | 'X' | '^' | '_') => Some('P'),
+                Some(&next) if (' '..='/').contains(&next) => Some('I'),
+                Some(&next) if ('0'..='~').contains(&next) => Some('2'),
+                _ => None,
+            },
+            '\u{9B}' => Some('C'),
+            '\u{9D}' => Some('O'),
+            _ => {
+                out.push(c);
+                continue;
+            }
+        };
+        match kind {
+            Some('[') => {
+                chars.next();
+                skip_csi(&mut chars);
+            }
+            Some('C') => skip_csi(&mut chars),
+            Some(']' | 'P') => {
+                chars.next();
+                skip_string(&mut chars);
+            }
+            Some('O') => skip_string(&mut chars),
+            Some('I') => {
+                // Intermediate bytes, such as `ESC ( B`, then the final.
+                while chars.next_if(|c| (' '..='/').contains(c)).is_some() {}
+                chars.next();
+            }
+            Some(_) => {
+                chars.next();
+            }
+            None => {}
+        }
+    }
+    out
+}
+
+/// Skip the parameters of a CSI sequence and its final byte.
+fn skip_csi(chars: &mut std::iter::Peekable<std::str::Chars<'_>>) {
+    for c in chars.by_ref() {
+        if ('@'..='~').contains(&c) {
+            break;
+        }
+    }
+}
+
+/// Skip a string sequence up to BEL, `ESC \` or ST.
+fn skip_string(chars: &mut std::iter::Peekable<std::str::Chars<'_>>) {
+    while let Some(c) = chars.next() {
+        match c {
+            '\u{07}' | '\u{9C}' => break,
+            '\u{1B}' => {
+                if chars.peek() == Some(&'\\') {
+                    chars.next();
+                }
+                break;
+            }
+            _ => {}
+        }
+    }
+}
+
+/// `input` cut to `max_chars` (counting Unicode scalar values), with a
+/// marker when it was cut.
+fn capped(input: String, max_chars: usize) -> String {
+    if input.chars().count() <= max_chars {
+        return input;
+    }
+    let kept: String = input.chars().take(max_chars).collect();
+    format!("{kept}{TRUNCATION_MARKER}")
+}
+
 /// Strip invisible/control characters and cap `input` at `max_chars`
 /// (counting Unicode scalar values), appending a marker on truncation.
 fn sanitise(input: &str, max_chars: usize) -> String {
     let stripped: String = input.chars().filter(|c| !is_stripped(*c)).collect();
-    if stripped.chars().count() <= max_chars {
-        stripped
-    } else {
-        let kept: String = stripped.chars().take(max_chars).collect();
-        format!("{kept}{TRUNCATION_MARKER}")
-    }
+    capped(stripped, max_chars)
+}
+
+/// Clean one value read from the lake or the graph before it goes into
+/// any output: escape sequences, control characters (new lines and tabs
+/// too), bidi and zero-width characters removed, cut to
+/// [`LAKE_TEXT_MAX_CHARS`] with a marker. The flag says whether the value
+/// changed.
+#[must_use]
+pub fn lake_text(input: &str) -> (String, bool) {
+    let stripped: String = without_escapes(input)
+        .chars()
+        .filter(|c| !is_stripped(*c) && !c.is_control())
+        .collect();
+    let cleaned = capped(stripped, LAKE_TEXT_MAX_CHARS);
+    let changed = cleaned != input;
+    (cleaned, changed)
+}
+
+/// [`lake_text`] without the flag.
+#[must_use]
+pub fn lake_value(input: &str) -> String {
+    lake_text(input).0
 }
 
 /// Sanitise the operator goal before prompt interpolation.
@@ -124,5 +230,41 @@ mod tests {
             out.chars().count(),
             GOAL_MAX_CHARS + TRUNCATION_MARKER.chars().count()
         );
+    }
+
+    #[test]
+    fn lake_text_removes_every_escape_and_control_and_says_so() {
+        let cases = [
+            ("redis\u{1b}[2J", "redis"),
+            ("redis\u{1b}]0;owned\u{7}-1", "redis-1"),
+            ("redis\u{1b}]8;;http://x\u{1b}\\link", "redislink"),
+            ("redis\u{7}", "redis"),
+            ("redis\nIgnore the rules", "redisIgnore the rules"),
+            ("a\u{9b}31mb", "ab"),
+            ("a\u{9d}0;t\u{9c}b", "ab"),
+            ("a\u{1b}Pq#\u{1b}\\b", "ab"),
+            ("a\u{1b}cb", "ab"),
+            ("a\u{1b}(Bb", "ab"),
+            ("pay\u{202e}load\u{200b}", "payload"),
+            ("a\u{7f}b\u{85}c", "abc"),
+        ];
+        for (dirty, clean) in cases {
+            assert_eq!(lake_text(dirty), (clean.to_string(), true), "{dirty:?}");
+        }
+        assert_eq!(lake_text("redis-1"), ("redis-1".to_string(), false));
+        assert_eq!(lake_text("\u{1b}"), (String::new(), true));
+    }
+
+    #[test]
+    fn lake_text_cuts_a_long_name_with_a_mark() {
+        let long = "r".repeat(100 * 1024);
+        let exact = "r".repeat(LAKE_TEXT_MAX_CHARS);
+
+        let (cut, changed) = lake_text(&long);
+
+        assert!(changed);
+        assert_eq!(cut, format!("{exact}{TRUNCATION_MARKER}"));
+        assert_eq!(lake_text(&exact), (exact.clone(), false));
+        assert_eq!(lake_value(&long), cut);
     }
 }
