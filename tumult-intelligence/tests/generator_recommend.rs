@@ -18,11 +18,24 @@ fn redis_chaos() -> String {
 /// A lake with one run, so `recommend` reads it, and `definitions`
 /// registered as `(name, toon, gameday)`.
 fn lake(dir: &Path, definitions: &[(&str, &str, bool)]) -> PathBuf {
+    lake_with_run_at(dir, definitions, None)
+}
+
+/// [`lake`], its run started at `started_at_ns` when one is given.
+fn lake_with_run_at(
+    dir: &Path,
+    definitions: &[(&str, &str, bool)],
+    started_at_ns: Option<i64>,
+) -> PathBuf {
     let path = dir.join("lake.duckdb");
-    let journal = tumult_lake::duckdb_store::sample_journal(
+    let mut journal = tumult_lake::duckdb_store::sample_journal(
         "run-1",
         tumult_core::types::ExperimentStatus::Completed,
     );
+    if let Some(started) = started_at_ns {
+        journal.started_at_ns = started;
+        journal.ended_at_ns = started + 300_000_000_000;
+    }
     AnalyticsStore::open(&path)
         .unwrap()
         .ingest_journal(&journal)
@@ -349,10 +362,23 @@ fn ten_candidates_by_default_the_most_urgent_first_and_a_limit_asks_for_more() {
 /// bytes as they came, kept untouched.
 const KEPT_SHAPE: &str = "tests/golden/recommend-no-candidates.json";
 
+const DAY_NS: i64 = 86_400_000_000_000;
+
+/// When the run of the kept shape started: 264 days and a half before
+/// now. `recommend` counts the days of a stale experiment from the clock,
+/// so a fixed date would make the kept shape older each day.
+fn kept_run_start() -> i64 {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap();
+    i64::try_from(now.as_nanos()).unwrap() - 264 * DAY_NS - DAY_NS / 2
+}
+
 #[test]
 fn with_no_candidate_and_no_limit_the_output_has_the_shape_it_had_before() {
+    let started = kept_run_start();
     let dir = tempfile::tempdir().unwrap();
-    let empty = lake(dir.path(), &[]);
+    let empty = lake_with_run_at(dir.path(), &[], Some(started));
     let dir = tempfile::tempdir().unwrap();
     let mut oracle = tumult_core::engine::parse_experiment(&redis_chaos()).unwrap();
     let declared = oracle.target.as_mut().unwrap();
@@ -360,7 +386,7 @@ fn with_no_candidate_and_no_limit_the_output_has_the_shape_it_had_before() {
     let oracle = tumult_authoring::encode_experiment(&oracle)
         .unwrap()
         .replace("docker-redis-1", "");
-    let unoffered = lake(dir.path(), &[("ledger", &oracle, false)]);
+    let unoffered = lake_with_run_at(dir.path(), &[("ledger", &oracle, false)], Some(started));
 
     let kept = std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join(KEPT_SHAPE))
         .expect("the kept shape reads");
