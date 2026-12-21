@@ -71,16 +71,6 @@ impl ServiceEntry {
     }
 }
 
-/// The argument whose value an entry of `function` names, by
-/// [`VALUE_ENTRIES`].
-#[must_use]
-pub fn value_argument(function: &str) -> Option<&'static str> {
-    VALUE_ENTRIES
-        .iter()
-        .find(|(bound, _, _)| *bound == function)
-        .map(|(_, argument, _)| *argument)
-}
-
 /// An entry of `service_functions` split into its function and the value
 /// after the colon, or the reason it is no entry.
 ///
