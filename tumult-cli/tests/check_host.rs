@@ -143,3 +143,73 @@ fn check_host_judges_the_file_of_a_service_with_the_rules_of_a_service() {
         fatal_error(&no_file.stderr)
     );
 }
+
+/// On the seat of a service, without `--policy`, check-host reads what a
+/// service reads: the system file. It never reads the file in the home.
+#[test]
+fn check_host_on_the_seat_of_a_service_never_reads_the_file_in_the_home() {
+    let lab = Lab::without_admin("ok");
+    let own = lab.path(".tumult/tools.toon");
+    std::fs::create_dir_all(own.parent().unwrap()).expect("a folder");
+    std::fs::write(&own, "http_hosts[1]: \"shop:5000\"\n").expect("a policy file");
+    let system = lab.path("etc/tools.toon");
+    let check = |system_there: bool| {
+        let mut command = lab.command(&["tools", "check-host", "shop:5000", "--seat", "service"]);
+        if system_there {
+            command.env("TUMULT_TEST_SYSTEM_POLICY", &system);
+        }
+        command.output().expect("run tumult")
+    };
+
+    let no_system_file = check(false);
+    std::fs::create_dir_all(system.parent().unwrap()).expect("a folder");
+    std::fs::write(&system, "images[1]: x\n").expect("a policy file");
+    let not_listed = check(true);
+    std::fs::write(&system, "http_hosts[1]: \"shop:5000\"\n").expect("a policy file");
+    let listed = check(true);
+
+    let said = fatal_error(&no_system_file.stderr);
+    assert!(!no_system_file.status.success(), "{said}");
+    assert!(
+        said.contains("a service reads only the system tool policy file")
+            && said.contains("name the file of the service with --policy"),
+        "{said}"
+    );
+    let said = fatal_error(&not_listed.stderr);
+    assert!(!not_listed.status.success(), "{said}");
+    assert!(said.contains(&system.display().to_string()), "{said}");
+    assert!(listed.status.success(), "{}", fatal_error(&listed.stderr));
+}
+
+/// check-host takes a file as a run does: an entry of a bundled plugin
+/// that names no function of it refuses the file, on both seats.
+#[test]
+fn check_host_refuses_a_file_a_run_refuses() {
+    let lab = Lab::without_admin("ok");
+    let file = lab.path("service.toon");
+    std::fs::write(
+        &file,
+        "http_hosts[1]: \"shop:5000\"\nservice_functions[1]:\n  - tumult-network/no-such-function\n",
+    )
+    .expect("a policy file");
+    let file_text = file.to_str().unwrap();
+
+    for seat in ["cli", "service"] {
+        let output = lab.tumult(&[
+            "tools",
+            "check-host",
+            "shop:5000",
+            "--policy",
+            file_text,
+            "--seat",
+            seat,
+        ]);
+
+        let said = fatal_error(&output.stderr);
+        assert!(!output.status.success(), "{seat}: {said}");
+        assert!(
+            said.contains("line 3") && said.contains("names no function"),
+            "{seat}: {said}"
+        );
+    }
+}

@@ -239,3 +239,53 @@ fn the_command_a_refusal_names_for_a_marked_function_of_an_admin_plugin_works() 
         tumult_exec::policy::judge(&policy, &plugins, &step)
     );
 }
+
+/// No plugin of an admin folder may take the name of a plugin of Tumult,
+/// native or bundled: allow-function never lists a function of one, so it
+/// never writes an entry the reader refuses.
+#[test]
+fn allow_function_writes_no_entry_for_a_plugin_that_takes_a_name_of_tumult() {
+    let lab = Lab::with_state("ok");
+    let bundled = tumult_plugin::discovery::bundled();
+    let names: Vec<String> = tumult_exec::native_registry()
+        .plugin_names()
+        .into_iter()
+        .map(ToString::to_string)
+        .chain(bundled.plugins.iter().map(|found| found.manifest.name.clone()))
+        .collect();
+    for name in &names {
+        let plugin = lab.path(&format!("admin-plugins/own-{name}"));
+        std::fs::create_dir_all(plugin.join("actions")).expect("a plugin folder");
+        std::fs::write(
+            plugin.join("plugin.toon"),
+            format!(
+                "name: {name}\nversion: 0.1.0\ndescription: a plugin of the operator\n\
+                 author: lab\nactions[1]:\n  - name: own-flush\n    script: \
+                 actions/flush.sh\n    description: flush\n    on_a_service: listed\n\
+                 probes[0]:\n"
+            ),
+        )
+        .expect("a manifest");
+        std::fs::write(plugin.join("actions/flush.sh"), "true\n").expect("a script");
+    }
+    lab.allow_the_plugins_in("admin-plugins");
+
+    for name in &names {
+        let output = allow_function(&lab, &format!("{name}/own-flush"));
+
+        let said = fatal_error(&output.stderr);
+        assert!(!output.status.success(), "{name}: {said}");
+        assert!(
+            said.contains(&format!(
+                "the plugin '{name}' of an admin folder takes the name of a plugin of Tumult"
+            )),
+            "{name}: {said}"
+        );
+    }
+    assert!(listed(&lab).is_empty());
+    let file = lab.path(".tumult/tools.toon");
+    tumult_exec::load_policy(&tumult_core::tool_policy::Reader::Service {
+        operator: Some(file),
+    })
+    .expect("a run takes the file");
+}

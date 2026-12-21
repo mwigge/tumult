@@ -198,21 +198,19 @@ pub fn cmd_tools_check_host(
     policy: Option<&Path>,
     seat: tumult_core::tool_policy::Seat,
 ) -> Result<()> {
-    use tumult_core::tool_policy::{PolicyError, ToolPolicy};
+    use tumult_core::tool_policy::PolicyError;
     tumult_core::tool_policy::HostPattern::parse(host).map_err(anyhow::Error::msg)?;
     if host.starts_with("*.") {
         bail!("{host} is a pattern: name one host");
     }
-    let loaded = match policy {
+    let candidates = match policy {
         Some(path) if std::fs::symlink_metadata(path).is_err() => {
-            Err(PolicyError::Missing(path.to_path_buf()))
+            return Err(PolicyError::Missing(path.to_path_buf()).into());
         }
-        Some(path) => ToolPolicy::load_first_on(&[path.to_path_buf()], seat),
-        None => Reader::Cli
-            .candidates()
-            .and_then(|candidates| ToolPolicy::load_first_on(&candidates, seat)),
+        Some(path) => vec![path.to_path_buf()],
+        None => files_a_seat_reads(seat)?,
     };
-    let policy_file = loaded.map_err(|error| anyhow::anyhow!("{error}"))?;
+    let policy_file = tumult_exec::load_policy_from(&candidates, seat)?;
     let place = policy_file.path().map_or_else(
         || "No tool policy file".to_string(),
         |path| format!("The tool policy {}", path.display()),
@@ -230,6 +228,36 @@ pub fn cmd_tools_check_host(
     }
     crate::outln!("{place} lists {host} for HTTP steps.");
     Ok(())
+}
+
+/// The policy files a run on `seat` reads when no file is named: those of
+/// the CLI, or for a service the system file only. A service reads the
+/// file its operator names too, which this command can not know, so with
+/// no system file it asks for that file.
+///
+/// # Errors
+///
+/// Returns an error when the files of the CLI can not be found, or on the
+/// seat of a service when there is no system file.
+fn files_a_seat_reads(seat: tumult_core::tool_policy::Seat) -> Result<Vec<PathBuf>> {
+    if seat == tumult_core::tool_policy::Seat::Cli {
+        return Ok(Reader::Cli.candidates()?);
+    }
+    let system = tumult_core::tool_policy::system_policy();
+    if let Some(system) = system
+        .as_ref()
+        .filter(|system| std::fs::symlink_metadata(system).is_ok())
+    {
+        return Ok(vec![system.clone()]);
+    }
+    let shown = system.map_or_else(
+        || tumult_core::tool_policy::SYSTEM_POLICY.to_string(),
+        |system| system.display().to_string(),
+    );
+    bail!(
+        "a service reads only the system tool policy file {shown} or the file its operator \
+         names, and {shown} is not there: name the file of the service with --policy <file>"
+    )
 }
 
 /// Write the `allow_plugins` entry of the script plugin in `folder`: the
@@ -299,13 +327,6 @@ pub fn cmd_tools_allow_plugin(folder: &Path, options: &AllowPluginOptions<'_>) -
     };
     if let Some(made) = made {
         crate::outln!("{made}");
-    }
-    if tumult_plugin::discovery::bundled().find(&name).is_some() {
-        crate::outln!(
-            "warning: plugin '{name}' of the admin folder {} is not used: the bundled plugin of \
-             that name runs",
-            folder.display()
-        );
     }
     Ok(())
 }
@@ -650,9 +671,14 @@ pub fn cmd_tools_allow_function(
         .get(plugin)
         .is_some_and(|native| native.functions().contains(&name));
     if !script && !native {
+        let refused = plugins
+            .refused
+            .iter()
+            .find(|refused| refused.name.as_deref() == Some(plugin))
+            .map_or_else(String::new, |refused| format!(": {}", refused.reason));
         bail!(
             "{function} is no bundled function, nor one of a plugin in an allow_plugins folder \
-             of {}",
+             of {}{refused}",
             path.display()
         );
     }
@@ -1210,6 +1236,9 @@ fn same_remote(old: &AllowedRemote, new: &AllowedRemote) -> bool {
 /// does not read: the CLI reads the first one that is there, so the file
 /// in the home folder does nothing while the system file is there.
 fn refuse_a_file_the_cli_does_not_read(path: &Path) -> Result<()> {
+    if tumult_core::tool_policy::is_the_system_file(path) {
+        return Ok(());
+    }
     let absolute =
         std::path::absolute(path).with_context(|| format!("can not look at {}", path.display()))?;
     let candidates = Reader::Cli.candidates()?;

@@ -223,7 +223,7 @@ fn an_admin_plugin_with_the_name_of_a_bundled_plugin_gives_one_warning_and_is_no
     assert!(output.status.success(), "{}", stderr(&output));
     let warnings: Vec<String> = stderr(&output)
         .lines()
-        .filter(|line| line.contains("the bundled plugin of that name runs"))
+        .filter(|line| line.contains("takes the name of a plugin of Tumult, so it is refused"))
         .map(str::to_string)
         .collect();
     assert_eq!(warnings.len(), 1, "{}", stderr(&output));
@@ -291,7 +291,7 @@ fn a_set_plugin_path_gives_one_warning_that_it_is_no_longer_read() {
 }
 
 #[test]
-fn a_script_plugin_named_like_a_native_plugin_gives_one_warning() {
+fn a_script_plugin_named_like_a_native_plugin_is_refused_with_one_warning() {
     let dir = tempfile::tempdir().unwrap();
     let catalog = dir.path().join("catalog");
     plugin(&catalog, "tumult-ssh");
@@ -301,9 +301,14 @@ fn a_script_plugin_named_like_a_native_plugin_gives_one_warning() {
     assert!(output.status.success(), "{}", stderr(&output));
     let warnings = stderr(&output)
         .lines()
-        .filter(|line| line.contains("has the name of a native plugin"))
+        .filter(|line| line.contains("takes the name of a plugin of Tumult, so it is refused"))
         .count();
     assert_eq!(warnings, 1, "{}", stderr(&output));
+    assert!(
+        !stdout(&output).contains("tumult-ssh::break-thing"),
+        "{}",
+        stdout(&output)
+    );
 }
 
 #[test]
