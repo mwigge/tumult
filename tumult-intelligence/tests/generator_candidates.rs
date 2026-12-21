@@ -478,3 +478,32 @@ fn a_node_whose_host_is_this_machine_gets_no_fault_and_a_named_container_still_d
         "{offered:?}"
     );
 }
+
+#[test]
+fn a_fault_a_service_runs_only_when_listed_names_its_entry_in_the_service_note() {
+    let mut ledger = Target::new("ext:ledger", "ledger", "ext")
+        .with(Property::Host, "ledger.shop", "a test")
+        .with(Property::Database, "ledger", "a test");
+    ledger.technology = Some("postgresql".into());
+    ledger.environment = Some("staging".into());
+
+    let generated = generate(&[ledger], &table(), &Knowledge::default(), &plugins(), 50);
+
+    let note = |function: &str| {
+        generated
+            .candidates
+            .iter()
+            .find(|c| c.function == function)
+            .unwrap_or_else(|| panic!("{function} is offered"))
+            .on_a_service
+            .clone()
+            .unwrap_or_default()
+    };
+    let exhaust = note("tumult-db-postgres::exhaust-connections");
+    assert!(
+        exhaust.contains("tools allow-function tumult-db-postgres/exhaust-connections"),
+        "{exhaust}"
+    );
+    let kill = note("tumult-db-postgres::kill-connections");
+    assert!(!kill.contains("allow-function"), "{kill}");
+}
