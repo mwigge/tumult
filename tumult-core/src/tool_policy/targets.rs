@@ -70,8 +70,9 @@ pub struct PortArgument {
 const NAMESPACE_ENTRY: &str = "namespace:";
 
 /// The text before `<plugin>/<function>` of an old form of entry that let
-/// that function reach every address when a step leaves out its target. A
-/// `service_functions` entry of the function says that now.
+/// that function reach every address when a step leaves out its target. The
+/// `service_functions` entry `<plugin>/<function>:every-address` says that
+/// now.
 const ANY_ADDRESS_ENTRY: &str = "any-address:";
 
 /// The shortest range of IPv4 addresses an entry may name.
@@ -125,8 +126,8 @@ impl TargetPattern {
         if let Some(call) = entry.strip_prefix(ANY_ADDRESS_ENTRY) {
             return Err(format!(
                 "the targets entry `{entry}` is no target: a step of a function listed in \
-                 service_functions may leave out its target. An admin lists one with: tumult \
-                 tools allow-function {call}"
+                 service_functions with every-address may leave out its target. An admin lists \
+                 one with: tumult tools allow-function {call} --for every-address"
             ));
         }
         let form = Self::form_of(entry).ok_or_else(|| {
@@ -596,6 +597,19 @@ fn value_of<'a>(
         .collect()
 }
 
+/// The target of `targets` whose absence reaches every address and that a
+/// step with `arguments` leaves out, with no default.
+pub(super) fn left_out_every_address<'a>(
+    targets: &'a [TargetArgument],
+    arguments: &std::collections::HashMap<String, serde_json::Value>,
+) -> Option<&'a TargetArgument> {
+    targets.iter().find(|target| {
+        target.absent_all
+            && target.default.is_none()
+            && value_of(arguments, &target.name).is_empty()
+    })
+}
+
 impl super::ToolPolicy {
     /// The verdict on the target arguments `targets` of a step with
     /// `arguments`. Each one is judged, by its default when the step gives
@@ -657,16 +671,17 @@ impl super::ToolPolicy {
     }
 
     /// The verdict on a step of `call` that leaves out `target`, whose
-    /// absence reaches every address: on a service it needs the
-    /// `service_functions` entry of `call`, by which the operator accepts
-    /// that the function acts on the host of the service.
+    /// absence reaches every address: on a service it needs the entry
+    /// `<call>:every-address` of `service_functions`, by which the operator
+    /// accepts that the function acts on every address of the host.
     fn judge_every_address(&self, call: &str, target: &TargetArgument) -> Result<(), super::Rule> {
+        let entry = format!("{call}:{}", super::EVERY_ADDRESS);
         if self.seat != super::Seat::Service
             || self
                 .file
                 .service_functions
                 .iter()
-                .any(|listed| listed == call)
+                .any(|listed| *listed == entry)
         {
             return Ok(());
         }

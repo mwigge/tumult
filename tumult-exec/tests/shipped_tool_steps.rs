@@ -572,6 +572,22 @@ fn assert_targets_match(files: &[String], policy: &str) {
             !refused_on_a_service(files, &without(|f| &mut f.service_functions, entry)).is_empty(),
             "{policy} lists the function {entry}, which no step starts"
         );
+        // A wider form is needed as it is: the plain entry in its place
+        // refuses a step.
+        let Some(plain) = entry.strip_suffix(":every-address") else {
+            continue;
+        };
+        let mut narrow = file.clone();
+        for listed in &mut narrow.service_functions {
+            if listed == entry {
+                *listed = plain.to_string();
+            }
+        }
+        assert!(
+            !refused_on_a_service(files, &on_a_service(&narrow.to_toon().expect("TOON")))
+                .is_empty(),
+            "{policy} lists {entry}, where {plain} is enough"
+        );
     }
 }
 
@@ -1093,7 +1109,11 @@ fn each_stack_policy_lists_exactly_the_marked_functions_its_experiments_start() 
         let listed: BTreeSet<String> = PolicyFile::from_bytes(read(policy).as_bytes())
             .unwrap_or_else(|e| panic!("{policy}: {e}"))
             .service_functions
-            .into_iter()
+            .iter()
+            .map(|entry| {
+                let (function, _) = tumult_core::tool_policy::split_entry(entry).expect("an entry");
+                function.to_string()
+            })
             .collect();
         assert_eq!(listed, marked_functions(&files), "{policy}");
         let refused = not_cleared(&service_policy(policy), &files);
@@ -1144,12 +1164,14 @@ fn on_a_service_drop_database_needs_its_function_entry_and_its_host_in_targets()
         let plugins = plugins_of(&policy);
         matches!(judge(&policy, &plugins, &step), Verdict::Cleared { .. })
     };
-    let function = "service_functions[1]: tumult-db-postgres/drop-database\n";
+    let function = "service_functions[1]: \"tumult-db-postgres/drop-database:orders\"\n";
+    let other = "service_functions[1]: \"tumult-db-postgres/drop-database:billing\"\n";
     let host = "targets[1]: db.example:5432\n";
 
     assert!(!judged(""));
     assert!(!judged(function));
     assert!(!judged(host));
+    assert!(!judged(&format!("{other}{host}")));
     assert!(judged(&format!("{function}{host}")));
 }
 

@@ -159,6 +159,7 @@ are the marked functions. A test checks this table against the plugins.
 | Function | Why it needs an entry |
 |---|---|
 | tumult-cloud/aws_ec2_terminate_instance | It ends an instance and its disks |
+| tumult-db-postgres/backup | It writes a dump of any size on the service host |
 | tumult-db-postgres/drop-database | It drops a database |
 | tumult-db-postgres/exhaust-connections | It takes every connection of a server |
 | tumult-db-postgres/restore | It writes a backup over a database |
@@ -216,12 +217,29 @@ are the marked functions. A test checks this table against the plugins.
 List only the ones your experiments use:
 
 ```bash
-tumult tools allow-function tumult-db-postgres/drop-database --policy /etc/tumult/tools.toon
+tumult tools allow-function tumult-db-redis/flush-all --policy /etc/tumult/tools.toon
+```
+
+An entry says exactly what it allows:
+
+| Entry | What it allows |
+|---|---|
+| `plugin/function` | Every step of the function. For a function that reaches every address without a target, only a step that names its target |
+| `plugin/function:every-address` | Also a step of such a function that leaves out its target. These are `tumult-network/add-latency`, `tumult-network/block-dns` and `tumult-windows/network_blackhole` |
+| `tumult-db-postgres/drop-database:<database>` | A drop of this one database. The plain entry is refused |
+| `tumult-db-postgres/restore:<database>` | A restore of this one database. The plain entry is refused |
+
+`--for` writes the wider forms:
+
+```bash
+tumult tools allow-function tumult-db-postgres/drop-database --for orders --policy /etc/tumult/tools.toon
+tumult tools allow-function tumult-network/add-latency --for every-address --policy /etc/tumult/tools.toon
 ```
 
 Up to 3.1.1 a service started these functions with no entry. When you
 upgrade, a run that uses one is refused, and the error names the command
-that adds it. Add the ones your experiments and templates use before the
+that adds it, in the form the step needs. It names the database of a
+step in words, never its value. Add the ones your experiments and templates use before the
 first run.
 
 Create the first admin with `tumultd create-admin` while the service is stopped.

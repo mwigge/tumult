@@ -306,8 +306,9 @@ services:
       # service_functions lists the marked functions the demo steps start,
       # which a service starts only for an entry of its operator: the
       # rehearsal functions of demo/kronika, the proxy steps of demo-net,
-      # rng-pressure and token-ttl of the timewarp demos, and the drop and
-      # the restore of the example postgres-restore-rpo.
+      # rng-pressure and token-ttl of the timewarp demos, and the backup,
+      # the drop and the restore of the example postgres-restore-rpo. The
+      # drop and the restore name the one database they allow: orders.
       TUMULT_TOOL_POLICY: /etc/tumult/policies/demo.toon
       OTEL_EXPORTER_OTLP_ENDPOINT: http://tumult-collector:4317
       OTEL_SERVICE_NAME: tumult-mcp

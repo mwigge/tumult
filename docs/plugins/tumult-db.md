@@ -109,8 +109,8 @@ flowchart LR
 
 | Function | Kind | What it does | More arguments |
 |---|---|---|---|
-| `backup` | action | Writes the database to a file with `pg_dump -Fc`. Prints `path`, `size_bytes` and `finished_at`. A failed dump keeps an older file at the path | `pg_database`, `backup_path` (both required) |
-| `restore` | action | Drops the database, makes it again and restores the file in one transaction. Prints `finished_at`. A file that is no archive drops nothing | `pg_database`, `backup_path` (both required) |
+| `backup` | action | Writes the database to a file with `pg_dump -Fc`. Prints `path`, `size_bytes` and `finished_at`. A failed dump keeps an older file at the path. On the daemon or the MCP server it needs `tumult tools allow-function tumult-db-postgres/backup` | `pg_database`, `backup_path` (both required) |
+| `restore` | action | Drops the database, makes it again and restores the file in one transaction. Prints `finished_at`. A file that is no archive drops nothing. On the daemon or the MCP server it needs `tumult tools allow-function tumult-db-postgres/restore --for <database>` | `pg_database`, `backup_path` (both required) |
 | `drop-database` | action | Drops one database on purpose: the loss a test then restores from. Prints `dropped_at` | `pg_database`, `confirm: true` (both required), `force` (`false`) |
 | `stop-primary` | action | Checks that the server is a primary, then stops its container. Prints `stopped_at` | `container_id` (required), `stop_mode` (`fast`, or `kill` for a crash), `runtime` (`docker`), `timeout` in seconds (10) |
 | `start-primary` | action | Starts the container of the primary again: the rollback of `stop-primary` | `container_id` (required), `runtime` (`docker`) |
@@ -270,9 +270,9 @@ statement, `DROP DATABASE <name>`, and takes no SQL of the step.
 > database you can restore, and restore it in the same run.
 
 On the daemon or the MCP server, a run drops a database only when the
-operator lists the function:
-`tumult tools allow-function tumult-db-postgres/drop-database`. The CLI
-needs no entry.
+operator lists the function with that database:
+`tumult tools allow-function tumult-db-postgres/drop-database --for orders`.
+`restore` takes the same form. The CLI needs no entry.
 
 | Argument | Type | Meaning | Example |
 |---|---|---|---|

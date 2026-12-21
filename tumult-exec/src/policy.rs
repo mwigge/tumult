@@ -47,6 +47,10 @@ impl StepFacts for Facts<'_> {
         listed_on_a_service(self.plugins, plugin, function)
     }
 
+    fn entry_names(&self, plugin: &str, function: &str) -> Option<String> {
+        entry_names(self.plugins, plugin, function)
+    }
+
     fn malformed_argument(
         &self,
         plugin: &str,
@@ -166,6 +170,33 @@ pub fn listed_on_a_service(plugins: &DiscoveryReport, plugin: &str, function: &s
         .get(plugin)
         .is_some_and(|native| native.listed_on_a_service().contains(&function));
     script || native
+}
+
+/// Whether a step of `plugin::function` that leaves out one of its targets
+/// reaches every address, so its `service_functions` entry may say
+/// `every-address`.
+#[must_use]
+pub fn reaches_every_address(plugins: &DiscoveryReport, plugin: &str, function: &str) -> bool {
+    Facts { plugins }
+        .targets(plugin, function)
+        .iter()
+        .any(|target| target.absent_all)
+}
+
+/// The argument of `plugin::function` whose value its `service_functions`
+/// entry names, by its manifest or its native plugin.
+#[must_use]
+pub fn entry_names(plugins: &DiscoveryReport, plugin: &str, function: &str) -> Option<String> {
+    let script = plugins
+        .find(plugin)
+        .and_then(|found| found.manifest.function(function))
+        .and_then(|function| function.entry_names.map(str::to_string));
+    script.or_else(|| {
+        crate::native::registry()
+            .get(plugin)?
+            .entry_names(function)
+            .map(str::to_string)
+    })
 }
 
 /// `arguments` with each host or address of `targets` in its plain form,
@@ -561,6 +592,73 @@ mod tests {
             })
             .collect();
         assert!(unmarked.is_empty(), "{unmarked:?}");
+    }
+
+    #[test]
+    fn the_functions_whose_entry_names_a_value_are_those_the_file_reader_knows() {
+        let plugins = tumult_plugin::discovery::bundled();
+        let mut bound = std::collections::BTreeSet::new();
+        for plugin in &plugins.plugins {
+            let manifest = &plugin.manifest;
+            let actions = manifest.actions.iter().map(|action| &action.name);
+            for function in actions.chain(manifest.probes.iter().map(|probe| &probe.name)) {
+                if let Some(argument) = facts().entry_names(&manifest.name, function) {
+                    bound.insert((format!("{}/{function}", manifest.name), argument));
+                }
+            }
+        }
+        let registry = crate::native::registry();
+        for name in registry.plugin_names() {
+            let native = registry.get(name).expect("a registered plugin");
+            for function in native.functions() {
+                if let Some(argument) = facts().entry_names(name, function) {
+                    bound.insert((format!("{name}/{function}"), argument));
+                }
+            }
+        }
+        let known: std::collections::BTreeSet<(String, String)> =
+            tumult_core::tool_policy::VALUE_ENTRIES
+                .iter()
+                .map(|(function, argument)| ((*function).to_string(), (*argument).to_string()))
+                .collect();
+        assert_eq!(bound, known);
+    }
+
+    #[test]
+    fn a_service_drops_only_the_database_its_entry_names() {
+        let plugins = tumult_plugin::discovery::bundled();
+        let step = |database: &str| Provider::Script {
+            plugin: "tumult-db-postgres".into(),
+            function: "drop-database".into(),
+            arguments: [
+                ("pg_host".to_string(), serde_json::json!("db.example")),
+                ("pg_database".to_string(), serde_json::json!(database)),
+                ("confirm".to_string(), serde_json::json!("true")),
+            ]
+            .into(),
+            timeout_s: None,
+        };
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let path = dir.path().join("tools.toon");
+        std::fs::write(
+            &path,
+            "targets[1]: db.example\nservice_functions[1]: \"tumult-db-postgres/drop-database:orders\"\n",
+        )
+        .expect("the policy");
+        let policy = ToolPolicy::load_first(&[path])
+            .expect("the policy")
+            .on_seat(Seat::Service);
+
+        assert!(matches!(
+            judge(&policy, &plugins, &step("orders")),
+            Verdict::Cleared { .. }
+        ));
+        assert!(matches!(
+            judge(&policy, &plugins, &step("billing")),
+            Verdict::Refused {
+                rule: tumult_core::tool_policy::Rule::FunctionNotListed { .. }
+            }
+        ));
     }
 
     #[test]

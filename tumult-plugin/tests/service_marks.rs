@@ -28,6 +28,7 @@ fn the_bundled_functions_an_operator_lists_are_these() {
         .collect();
 
     let expected: BTreeSet<String> = [
+        "tumult-db-postgres/backup",
         "tumult-db-postgres/drop-database",
         "tumult-db-postgres/exhaust-connections",
         "tumult-db-postgres/restore",
@@ -112,4 +113,56 @@ fn a_manifest_written_back_names_only_the_mark_of_a_listed_function() {
 
     assert_eq!(cleared.get("on_a_service"), None);
     assert_eq!(listed["on_a_service"], "listed");
+}
+
+#[test]
+fn the_bundled_functions_whose_entry_names_a_value_are_these() {
+    let bound: BTreeSet<(String, String)> = tumult_plugin::discovery::bundled()
+        .into_manifests()
+        .iter()
+        .flat_map(|manifest| {
+            let actions = manifest
+                .actions
+                .iter()
+                .map(|action| (&action.name, &action.entry_names, action.on_a_service));
+            let probes = manifest
+                .probes
+                .iter()
+                .map(|probe| (&probe.name, &probe.entry_names, probe.on_a_service));
+            actions
+                .chain(probes)
+                .filter_map(|(name, bound, mark)| {
+                    let argument = bound.as_ref()?;
+                    assert_eq!(mark, OnAService::Listed, "{}/{name}", manifest.name);
+                    Some((format!("{}/{name}", manifest.name), argument.clone()))
+                })
+                .collect::<Vec<_>>()
+        })
+        .collect();
+
+    let expected: BTreeSet<(String, String)> = [
+        ("tumult-db-postgres/drop-database", "pg_database"),
+        ("tumult-db-postgres/restore", "pg_database"),
+    ]
+    .into_iter()
+    .map(|(function, argument)| (function.to_string(), argument.to_string()))
+    .collect();
+    assert_eq!(bound, expected);
+}
+
+#[test]
+fn a_bound_argument_is_a_required_text_of_its_function() {
+    for manifest in tumult_plugin::discovery::bundled().into_manifests() {
+        for action in &manifest.actions {
+            let Some(bound) = &action.entry_names else {
+                continue;
+            };
+            let argument = action
+                .arguments
+                .iter()
+                .find(|argument| argument.name == *bound)
+                .unwrap_or_else(|| panic!("{}/{} declares no {bound}", manifest.name, action.name));
+            assert!(argument.required, "{}/{}", manifest.name, action.name);
+        }
+    }
 }

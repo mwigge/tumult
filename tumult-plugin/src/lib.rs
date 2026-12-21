@@ -100,6 +100,7 @@ mod tests {
                 arguments: Vec::new(),
                 programs: Vec::new(),
                 on_a_service: crate::manifest::OnAService::default(),
+                entry_names: None,
             }],
             probes: vec![manifest::ScriptProbe {
                 name: "cpu-utilization".into(),
@@ -108,6 +109,7 @@ mod tests {
                 arguments: Vec::new(),
                 programs: Vec::new(),
                 on_a_service: crate::manifest::OnAService::default(),
+                entry_names: None,
             }],
         };
         let encoded = toon_format::encode_default(&manifest).unwrap();

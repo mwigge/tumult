@@ -223,6 +223,7 @@ fn script_plugin(root: &Path, name: &str, actions: &[(&str, &str)]) -> Discovere
                     arguments: Vec::new(),
                     programs: Vec::new(),
                     on_a_service: tumult_plugin::manifest::OnAService::default(),
+                    entry_names: None,
                 })
                 .collect(),
             probes: vec![],

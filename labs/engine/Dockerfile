@@ -91,7 +91,9 @@ COPY labs/labs.json /app/labs.json
 # lab-pg-standby:8008: failover of the DR lab
 # A step starts with a small environment: step_env passes PGPASSWORD to
 # the Postgres plugin, and step_path puts the PostgreSQL 16 client first,
-# as PATH does above.
+# as PATH does above. service_functions names the backup, and the drop
+# and the restore of the one database orders, of the DR lab: a service
+# needs them, the CLI of the engine does not.
 COPY docker/policies/labs.toon /etc/tumult/tools.toon
 
 USER 10001:10001

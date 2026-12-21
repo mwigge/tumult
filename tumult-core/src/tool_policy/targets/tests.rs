@@ -1037,15 +1037,21 @@ fn a_target_left_out_that_means_every_address_needs_an_entry_of_its_function() {
         latency(),
         &left_out
     )));
-    // The operator who lists the function accepts that it acts on the
-    // host of the service: a step that leaves out its target runs then.
+    // The operator who lists the function with every-address accepts that
+    // it acts on every address of the host: a step that leaves out its
+    // target runs then. The plain entry of the function does not say that.
     let entry = policy(
-        "service_functions[1]: tumult-network/add-latency\n",
+        "service_functions[1]: \"tumult-network/add-latency:every-address\"\n",
         Seat::Service,
     );
     assert!(cleared(&judged(&entry, latency(), &left_out)));
+    let plain = policy(
+        "service_functions[1]: tumult-network/add-latency\n",
+        Seat::Service,
+    );
+    assert_eq!(judged(&plain, latency(), &left_out), every);
     let other = policy(
-        "service_functions[1]: tumult-network/block-dns\n",
+        "service_functions[1]: \"tumult-network/block-dns:every-address\"\n",
         Seat::Service,
     );
     assert_eq!(judged(&other, latency(), &left_out), every);

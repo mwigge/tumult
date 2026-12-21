@@ -339,6 +339,13 @@ pub trait NativeExecutor: Send + Sync {
         &[]
     }
 
+    /// The argument of `function`, one of [`Self::listed_on_a_service`],
+    /// whose value a `service_functions` entry names, as
+    /// `plugin/function:<value>`. None by default.
+    fn entry_names(&self, _function: &str) -> Option<&'static str> {
+        None
+    }
+
     /// Whether `function` is one of [`Self::probes`].
     fn is_probe(&self, function: &str) -> bool {
         self.probes().contains(&function)

@@ -15,7 +15,7 @@ use tumult_test_utils::{write_executable, EnvGuard};
 
 /// The tools of the machine that the scripts may use: none of them reaches
 /// further than the files it is given.
-const SHELL_TOOLS: [&str; 25] = [
+const SHELL_TOOLS: [&str; 26] = [
     "sh",
     "awk",
     "cat",
@@ -34,6 +34,7 @@ const SHELL_TOOLS: [&str; 25] = [
     "rm",
     "rmdir",
     "sed",
+    "setsid",
     "sha256sum",
     "sleep",
     "tail",
@@ -331,8 +332,9 @@ fn on_the_machine(tool: &str) -> PathBuf {
         .unwrap_or_else(|| panic!("{tool} is not on this machine"))
 }
 
-/// Every bundled function a manifest or a native plugin marks, as
-/// `plugin/function`.
+/// An entry of every bundled function a manifest or a native plugin
+/// marks: `plugin/function` and `plugin/function:every-address`, or
+/// `plugin/function:orders` for one whose entry names its database.
 pub fn marked_functions() -> Vec<String> {
     let plugins =
         tumult_exec::policy::plugins_of(&tumult_core::tool_policy::ToolPolicy::without_file());
@@ -362,6 +364,14 @@ pub fn marked_functions() -> Vec<String> {
         .filter(|(plugin, function)| {
             tumult_exec::policy::listed_on_a_service(&plugins, plugin, function)
         })
-        .map(|(plugin, function)| format!("{plugin}/{function}"))
+        .flat_map(|(plugin, function)| {
+            let named = format!("{plugin}/{function}");
+            // The steps of the bench drop and restore the database orders,
+            // and may leave out a target that means every address.
+            match tumult_exec::policy::entry_names(&plugins, &plugin, &function) {
+                Some(_) => vec![format!("{named}:orders")],
+                None => vec![named.clone(), format!("{named}:every-address")],
+            }
+        })
         .collect()
 }

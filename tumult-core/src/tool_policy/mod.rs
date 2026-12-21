@@ -21,6 +21,9 @@ mod judge;
 mod load_script;
 mod refusal;
 mod roots;
+mod service_entry;
+#[cfg(test)]
+mod service_entry_tests;
 mod sources;
 mod targets;
 #[cfg(test)]
@@ -48,6 +51,7 @@ pub use judge::{
 pub use load_script::{files_folder, LoadPlaces, ALLOW_LOAD_FOLDER, LOAD_SCRIPT_RULE};
 pub use refusal::{Place, PlanRefusal, RefusedStep, HOW_TO_ALLOW, HOW_TO_ALLOW_HOST};
 pub use roots::{judge_root, refused_root, RefusedRoot, Roots, NEVER_LISTED};
+pub use service_entry::{split_entry, value_argument, ServiceEntry, EVERY_ADDRESS, VALUE_ENTRIES};
 pub use sources::{
     secret_folder_refusal, SourceRule, HOW_TO_ALLOW_ENV, HOW_TO_ALLOW_SECRET_FOLDER,
     SECRET_FILE_CAP,

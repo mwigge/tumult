@@ -182,10 +182,12 @@ pub struct PolicyFile {
     /// at the end for one that destroys. See [`super::CloudEntry`].
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub cloud: Vec<String>,
-    /// The functions, each as `plugin/function`, that a run on a service may
-    /// start although their manifest marks them as ones the operator lists,
-    /// such as `tumult-db-postgres/drop-database`. No pattern: each names one
-    /// function. The CLI does not read it.
+    /// The functions that a run on a service may start although their
+    /// manifest marks them as ones the operator lists, each as
+    /// `plugin/function`, `plugin/function:every-address` or
+    /// `plugin/function:<value>`, such as
+    /// `tumult-db-postgres/drop-database:orders`. No pattern: each names one
+    /// function. See [`super::ServiceEntry`]. The CLI does not read it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub service_functions: Vec<String>,
 }
@@ -698,16 +700,7 @@ impl PolicyFile {
             super::HostPattern::parse(host).map_err(|reason| at("http_hosts", index, reason))?;
         }
         for (index, entry) in self.service_functions.iter().enumerate() {
-            if !is_a_function_name(entry) {
-                return Err(at(
-                    "service_functions",
-                    index,
-                    format!(
-                        "the service_functions entry {entry:?} is not one plugin/function, such \
-                         as tumult-db-postgres/drop-database"
-                    ),
-                ));
-            }
+            super::split_entry(entry).map_err(|reason| at("service_functions", index, reason))?;
         }
         for (index, target) in self.targets.iter().enumerate() {
             let pattern = super::TargetPattern::parse(target)

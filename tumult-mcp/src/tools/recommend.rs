@@ -512,6 +512,7 @@ mod tests {
                     arguments: Vec::new(),
                     programs: Vec::new(),
                     on_a_service: tumult_plugin::manifest::OnAService::default(),
+                    entry_names: None,
                 },
                 tumult_plugin::manifest::ScriptAction {
                     name: "cov-action-untested".into(),
@@ -520,6 +521,7 @@ mod tests {
                     arguments: Vec::new(),
                     programs: Vec::new(),
                     on_a_service: tumult_plugin::manifest::OnAService::default(),
+                    entry_names: None,
                 },
             ],
             probes: vec![],

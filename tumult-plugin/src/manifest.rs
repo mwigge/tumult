@@ -170,6 +170,10 @@ pub struct ScriptAction {
     /// Whether a service starts it only for an operator's entry.
     #[serde(default, skip_serializing_if = "OnAService::is_cleared")]
     pub on_a_service: OnAService,
+    /// The argument whose value an entry of a listed function names, as
+    /// `plugin/function:<value>`, such as the database a function drops.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub entry_names: Option<String>,
 }
 
 /// A script-based probe declared in a plugin manifest.
@@ -187,6 +191,10 @@ pub struct ScriptProbe {
     /// Whether a service starts it only for an operator's entry.
     #[serde(default, skip_serializing_if = "OnAService::is_cleared")]
     pub on_a_service: OnAService,
+    /// The argument whose value an entry of a listed function names, as
+    /// `plugin/function:<value>`, such as the database a function drops.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub entry_names: Option<String>,
 }
 
 /// Manifest for a script-based community plugin.
@@ -215,6 +223,7 @@ impl ScriptPluginManifest {
                 arguments: &a.arguments,
                 programs: &a.programs,
                 on_a_service: a.on_a_service,
+                entry_names: a.entry_names.as_deref(),
             });
         action.or_else(|| {
             self.probes
@@ -225,6 +234,7 @@ impl ScriptPluginManifest {
                     arguments: &p.arguments,
                     programs: &p.programs,
                     on_a_service: p.on_a_service,
+                    entry_names: p.entry_names.as_deref(),
                 })
         })
     }
@@ -237,4 +247,5 @@ pub struct Function<'a> {
     pub arguments: &'a [ScriptArgument],
     pub programs: &'a [String],
     pub on_a_service: OnAService,
+    pub entry_names: Option<&'a str>,
 }

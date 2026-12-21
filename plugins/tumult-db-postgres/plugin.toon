@@ -156,6 +156,7 @@ actions[12]:
   - name: backup
     script: actions/backup.sh
     description: Back up one database to a file with pg_dump
+    on_a_service: listed
     programs[10]: awk,date,dirname,mktemp,mv,pg_dump,rm,sed,tr,wc
     arguments[6]:
       - name: backup_path
@@ -192,6 +193,7 @@ actions[12]:
     script: actions/restore.sh
     description: Drop one database and restore it from a backup file
     on_a_service: listed
+    entry_names: pg_database
     programs[8]: awk,date,dirname,mktemp,pg_restore,psql,rm,sed
     arguments[6]:
       - name: backup_path
@@ -403,6 +405,7 @@ actions[12]:
     script: actions/drop-database.sh
     description: "Drop one database on purpose, the loss a DR test restores from (needs confirm: true)"
     on_a_service: listed
+    entry_names: pg_database
     programs[7]: awk,date,dirname,mktemp,psql,rm,sed
     arguments[7]:
       - name: confirm

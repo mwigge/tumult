@@ -315,9 +315,14 @@ async fn dispatch(command: Commands) -> anyhow::Result<()> {
                 policy.as_deref(),
             )?,
             ToolsAction::CheckHost { host } => commands::cmd_tools_check_host(&host)?,
-            ToolsAction::AllowFunction { function, policy } => {
+            ToolsAction::AllowFunction {
+                function,
+                value,
+                policy,
+            } => {
                 commands::cmd_tools_allow_function(
                     &function,
+                    value.as_deref(),
                     &commands::AllowLoadFolderOptions {
                         policy: policy.as_deref(),
                     },

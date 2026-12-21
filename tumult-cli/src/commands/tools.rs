@@ -600,16 +600,21 @@ pub fn cmd_tools_allow_cloud(function: &str, policy: Option<&Path>) -> Result<()
 
 /// Add `function`, one bundled `plugin/function` that its manifest marks,
 /// to the `service_functions` list: a run on a service may then start it.
-/// The file is written with the rules of `allow-step`. The options are
-/// those of `allow-load-folder`: only the policy file to write.
+/// With `value` the entry is `plugin/function:<value>`: the database of a
+/// function whose entry names one, or `every-address` for a function that
+/// a step may give no target. The file is written with the rules of
+/// `allow-step`. The options are those of `allow-load-folder`: only the
+/// policy file to write.
 ///
 /// # Errors
 ///
 /// Returns an error when `function` is not one `plugin/function`, names no
-/// bundled function, names one that runs on a service with no entry, or
-/// the policy file can not be read or written as it was.
+/// bundled function, names one that runs on a service with no entry, when
+/// `value` is not the form its entry takes, or the policy file can not be
+/// read or written as it was.
 pub fn cmd_tools_allow_function(
     function: &str,
+    value: Option<&str>,
     options: &AllowLoadFolderOptions<'_>,
 ) -> Result<()> {
     if !tumult_core::tool_policy::is_a_function_name(function) {
@@ -629,30 +634,27 @@ pub fn cmd_tools_allow_function(
     if !tumult_exec::policy::listed_on_a_service(&plugins, plugin, name) {
         bail!("{function} needs no entry: a run on a service starts it as it is");
     }
+    let entry = entry_of(&plugins, function, value)?;
     let path = match options.policy {
         Some(path) => path.to_path_buf(),
         None => policy_to_write()?,
     };
     refuse_a_file_the_cli_does_not_read(&path)?;
     let written = update_policy_file(&path, |file| {
-        if file
-            .service_functions
-            .iter()
-            .any(|listed| listed == function)
-        {
+        if file.service_functions.iter().any(|listed| *listed == entry) {
             return Ok(false);
         }
-        file.service_functions.push(function.to_string());
+        file.service_functions.push(entry.clone());
         Ok(true)
     })?;
     match written {
         Written::Unchanged => crate::outln!(
-            "The tool policy {} lists the function {function} already.",
+            "The tool policy {} lists the entry {entry} already.",
             path.display()
         ),
         Written::Changed { new_system_file } => {
             crate::outln!(
-                "The tool policy {} now lets a run on a service start {function}.",
+                "The tool policy {} now lets a run on a service start {entry}.",
                 path.display()
             );
             if let Some(made) = new_system_file {
@@ -661,6 +663,35 @@ pub fn cmd_tools_allow_function(
         }
     }
     Ok(())
+}
+
+/// The `service_functions` entry of the marked `function` with `value`:
+/// the form its manifest and its targets allow.
+fn entry_of(
+    plugins: &tumult_plugin::discovery::DiscoveryReport,
+    function: &str,
+    value: Option<&str>,
+) -> Result<String> {
+    use tumult_core::tool_policy::EVERY_ADDRESS;
+    let (plugin, name) = function.split_once('/').unwrap_or((function, ""));
+    let bound = tumult_exec::policy::entry_names(plugins, plugin, name);
+    let every = tumult_exec::policy::reaches_every_address(plugins, plugin, name);
+    let entry = match (value, bound) {
+        (None, Some(argument)) => bail!(
+            "an entry of {function} names the {argument} it allows: tumult tools \
+             allow-function {function} --for <the {argument} of the step>"
+        ),
+        (None, None) => return Ok(function.to_string()),
+        (Some(EVERY_ADDRESS), None) if every => format!("{function}:{EVERY_ADDRESS}"),
+        (Some(_), None) if every => bail!(
+            "an entry of {function} takes only --for {EVERY_ADDRESS}: it lets a step leave \
+             out the target that reaches every address"
+        ),
+        (Some(_), None) => bail!("an entry of {function} takes no --for"),
+        (Some(value), Some(_)) => format!("{function}:{value}"),
+    };
+    tumult_core::tool_policy::split_entry(&entry).map_err(anyhow::Error::msg)?;
+    Ok(entry)
 }
 
 /// Whether `allow-load-folder` goes on after it showed what the folder

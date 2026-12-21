@@ -150,17 +150,23 @@ with `absent`. `absent: nothing` reaches no other target. `absent: all`
 reaches every address, such as `add-latency` without `target_ip` on the
 whole interface. Such a function acts on the host of the service, so its
 manifest marks it: on a service it runs only under its `service_functions`
-entry, with or without the target. With the target, the target needs its
-`targets` entry too:
+entry. The plain entry allows a step with the target, which needs its
+`targets` entry too. A step without the target needs the entry
+`<plugin>/<function>:every-address`:
 
 ```toon
 service_functions[1]: tumult-network/add-latency
 targets[1]: "10.20.0.0/16"
 ```
 
+```toon
+service_functions[1]: "tumult-network/add-latency:every-address"
+```
+
 Three functions have such a target: `add-latency` and `block-dns` of
 `tumult-network`, and `network_blackhole` of `tumult-windows`.
-`tumult tools allow-function` writes the entry; see
+`tumult tools allow-function` writes the entry, with `--for every-address`
+for the wider one; see
 [Production deployment](../guides/production-deployment.md).
 
 ### Names of arguments

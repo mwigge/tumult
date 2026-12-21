@@ -2,4 +2,4 @@ http_hosts[5]: "chaos-target:5000", "dr-orders:8080", "lab-pg-primary:8008", "la
 targets[2]: lab-pg-primary, lab-pg-standby
 step_env[1]: PGPASSWORD
 step_path[7]: /usr/lib/postgresql/16/bin, /usr/local/sbin, /usr/local/bin, /usr/sbin, /usr/bin, /sbin, /bin
-service_functions[2]: tumult-db-postgres/drop-database, tumult-db-postgres/restore
+service_functions[3]: tumult-db-postgres/backup, "tumult-db-postgres/drop-database:orders", "tumult-db-postgres/restore:orders"

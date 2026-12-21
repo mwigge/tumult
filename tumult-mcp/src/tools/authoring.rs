@@ -106,7 +106,7 @@ fn as_a_service_offers(catalog: &mut tumult_authoring::FaultCatalog) {
                     rule: Rule::ClusterWide,
                 } => false,
                 Verdict::Refused { rule } => {
-                    action.on_a_service = Some(operator_note(&plugins, action, &rule));
+                    action.on_a_service = Some(operator_note(&rule));
                     true
                 }
             }
@@ -116,28 +116,11 @@ fn as_a_service_offers(catalog: &mut tumult_authoring::FaultCatalog) {
 }
 
 /// What a service needs before a step of `action` runs: the `rule` its
-/// sample step meets first, and the `service_functions` entry of a function
-/// its manifest marks, when that rule does not name it already.
-fn operator_note(
-    plugins: &tumult_plugin::discovery::DiscoveryReport,
-    action: &tumult_authoring::CatalogAction,
-    rule: &tumult_core::tool_policy::Rule,
-) -> String {
-    use tumult_core::tool_policy::Rule;
-    let note = format!("needs an operator entry: {rule}");
-    let names_the_entry = matches!(
-        rule,
-        Rule::FunctionNotListed { .. } | Rule::TargetEveryAddress { .. }
-    );
-    if names_the_entry
-        || !tumult_exec::policy::listed_on_a_service(plugins, &action.plugin, &action.name)
-    {
-        return note;
-    }
-    let function = Rule::FunctionNotListed {
-        function: format!("{}/{}", action.plugin, action.name),
-    };
-    format!("{note}; and {function}")
+/// sample step meets first. The judge meets the `service_functions` entry
+/// of a function its manifest marks before any other list, so the note of
+/// such a function names the exact form of its entry.
+fn operator_note(rule: &tumult_core::tool_policy::Rule) -> String {
+    format!("needs an operator entry: {rule}")
 }
 
 /// Inputs for [`scaffold_experiment`], mirroring the tool's argument schema.
@@ -296,18 +279,24 @@ mod tests {
         for node in ["cordon_node", "uncordon_node", "drain_node", "node_status"] {
             assert!(find("tumult-kubernetes", node).is_none(), "{node}");
         }
-        // The mark names the rule a step of the function meets: a target
-        // it must name, or, left out, the entry of the function.
+        // The mark names the rule a step of the function meets first: the
+        // entry of a marked function, in the form its step needs, else a
+        // target it must name.
         for (plugin, name, rule) in [
             (
                 "tumult-net",
                 "inject_latency",
-                "the argument listen names a target",
+                "tumult-net/inject_latency runs only when the operator lists it in \
+                 service_functions of the tool policy. The operator adds it with: tumult tools \
+                 allow-function tumult-net/inject_latency",
             ),
             (
-                "tumult-net",
-                "stop_proxy",
-                "the argument listen names a target",
+                "tumult-db-postgres",
+                "drop-database",
+                "tumult-db-postgres/drop-database runs only when the operator lists it in \
+                 service_functions of the tool policy. The operator adds it with: tumult tools \
+                 allow-function tumult-db-postgres/drop-database --for <the pg_database of the \
+                 step>",
             ),
             (
                 "tumult-containers",
@@ -317,8 +306,9 @@ mod tests {
             (
                 "tumult-windows",
                 "network_blackhole",
-                "a step of tumult-windows/network_blackhole without the argument remote_host \
-                 reaches every address",
+                "tumult-windows/network_blackhole runs only when the operator lists it in \
+                 service_functions of the tool policy. The operator adds it with: tumult tools \
+                 allow-function tumult-windows/network_blackhole --for every-address",
             ),
             (
                 "tumult-process",
@@ -353,23 +343,17 @@ mod tests {
                 }
                 Verdict::Refused { rule } => {
                     assert_ne!(rule, Rule::ClusterWide, "{action}");
-                    let mut note = format!("needs an operator entry: {rule}");
-                    // A function its manifest marks names its own entry
-                    // too, whatever rule a step meets first.
+                    let note = format!("needs an operator entry: {rule}");
+                    // A function its manifest marks meets its own entry
+                    // first, in the exact form its sample step needs.
                     let plugin = action["plugin"].as_str().unwrap();
                     let name = action["name"].as_str().unwrap();
-                    let function = Rule::FunctionNotListed {
-                        function: format!("{plugin}/{name}"),
-                    };
                     let plugins = tumult_exec::policy::plugins_of(&ToolPolicy::without_file());
-                    let names_the_entry = matches!(
-                        rule,
-                        Rule::FunctionNotListed { .. } | Rule::TargetEveryAddress { .. }
-                    );
-                    if tumult_exec::policy::listed_on_a_service(&plugins, plugin, name)
-                        && !names_the_entry
-                    {
-                        note = format!("{note}; and {function}");
+                    if tumult_exec::policy::listed_on_a_service(&plugins, plugin, name) {
+                        assert!(
+                            matches!(&rule, Rule::FunctionNotListed { function, .. } if *function == format!("{plugin}/{name}")),
+                            "{action}: {rule:?}"
+                        );
                     }
                     assert_eq!(action["on_a_service"], note, "{action}");
                 }
