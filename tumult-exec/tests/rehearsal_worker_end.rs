@@ -30,10 +30,11 @@ method[1]:
       timeout_s: 10.0
 "#;
 
-/// The pids of the stand-in workers of the area `AREA`: its watchdog and
-/// its beat.
-fn workers() -> Vec<String> {
+/// The pids of the stand-in workers of the area `AREA` of a run whose
+/// private copy is in `temp`: its watchdog and its beat.
+fn workers(temp: &std::path::Path) -> Vec<String> {
     let needle = format!("/rehearsal/{AREA}");
+    let own = format!("{}/", temp.display());
     std::fs::read_dir("/proc")
         .expect("proc")
         .filter_map(|entry| {
@@ -41,7 +42,10 @@ fn workers() -> Vec<String> {
             name.parse::<u32>().ok()?;
             let line = std::fs::read(format!("/proc/{name}/cmdline")).ok()?;
             let line = String::from_utf8_lossy(&line).replace('\0', " ");
-            (line.contains("rehearsal-worker.sh") && line.contains(&needle)).then_some(name)
+            let ours = line
+                .split(' ')
+                .any(|word| word.starts_with(&own) && word.ends_with(&needle));
+            (line.contains("rehearsal-worker.sh") && ours).then_some(name)
         })
         .collect()
 }
@@ -65,11 +69,15 @@ fn signal(pid: &str, name: &str) {
 
 #[test]
 fn the_end_of_a_run_ends_a_worker_that_is_stopped_whole() {
+    // The private copy of the run goes to the temp folder: one of this test
+    // alone, so it finds the processes of its own run by their full path.
+    let temp = tempfile::tempdir().expect("a temp folder");
+    std::env::set_var("TMPDIR", temp.path());
     let experiment = parse_experiment(EXPERIMENT).expect("parse");
     let executor = policy::experiment_executor(&experiment);
     let outcome = executor.execute(&experiment.method[0]);
     assert!(outcome.success, "{outcome:?}");
-    let found = workers();
+    let found = workers(temp.path());
     assert_eq!(found.len(), 2, "a watchdog and a beat: {found:?}");
     // Both stopped: neither can see its area go.
     for pid in &found {

@@ -59,7 +59,21 @@ fn workspace_root() -> PathBuf {
 /// A shipped experiment, with each `(from, to)` of `renames` applied to its
 /// text. Every mention of `from` must be renamed, or the test would touch
 /// what the shipped file touches.
+/// The temp folder of the runs of this test binary, so a test finds the
+/// processes of its own runs by their full path. Set once, before the
+/// first run, as the private copies of the plugins go to the temp folder.
+fn own_temp() -> &'static Path {
+    static OWN: std::sync::OnceLock<tempfile::TempDir> = std::sync::OnceLock::new();
+    OWN.get_or_init(|| {
+        let folder = tempfile::tempdir().expect("a temp folder");
+        std::env::set_var("TMPDIR", folder.path());
+        folder
+    })
+    .path()
+}
+
 fn shipped(file: &str, renames: &[(&str, &str)]) -> Experiment {
+    own_temp();
     let mut text = std::fs::read_to_string(workspace_root().join(file)).expect("read the file");
     for (from, to) in renames {
         let mentions = text.matches(from).count();
@@ -141,8 +155,9 @@ fn one_target() -> MutexGuard<'static, ()> {
     ONE_TARGET.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// The beat of the stand-in worker of the target area: the process that
-/// the kill ends. None when no such process runs.
+/// The beat of the stand-in worker of the target area of a run of this
+/// test binary: the process that the kill ends. None when no such process
+/// runs.
 fn target_beat() -> Option<libc::pid_t> {
     let mut found = Vec::new();
     for entry in std::fs::read_dir("/proc").ok()?.flatten() {
@@ -156,9 +171,12 @@ fn target_beat() -> Option<libc::pid_t> {
         let is_worker = words
             .get(1)
             .is_some_and(|w| w.ends_with(b"/rehearsal-worker.sh"));
-        let in_target = words
-            .get(2)
-            .is_some_and(|w| w.ends_with(TARGET_AREA.as_bytes()));
+        let own = own_temp().as_os_str().as_encoded_bytes();
+        let in_target = words.get(2).is_some_and(|w| {
+            w.starts_with(own)
+                && w.get(own.len()) == Some(&b'/')
+                && w.ends_with(TARGET_AREA.as_bytes())
+        });
         if is_worker && in_target && words.get(5) == Some(&&b"beat"[..]) {
             found.push(pid);
         }
