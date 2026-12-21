@@ -31,6 +31,7 @@ flowchart LR
 | Plugins came from `./plugins`, `~/.tumult/plugins` and `TUMULT_PLUGIN_PATH` | Bundled plugins are in the binary; your own need `allow_plugins` | `tumult tools allow-plugin <folder>` |
 | A step could name any host | On a service, each host, address, container and namespace is listed | `tumult tools allow-target`, `allow-host` |
 | A step of `tumult-cloud` ran | On a service, each function is listed | `tumult tools allow-cloud` |
+| A function that drops data or acts on the host of the service ran | Only under a `service_functions` entry | `tumult tools allow-function` |
 | A run read any variable and file of the host | Only listed ones | `tumult tools allow-env`, `allow-secret-folder` |
 | A step got the environment of the service | A small one, and `HOME` in a folder of its run | `tumult tools allow-step-env` for `DOCKER_HOST`, `KUBECONFIG`, `PGPASSFILE` |
 | Any k6 script ran | A bundled one, or one in a listed folder | `tumult tools allow-load-folder <folder>` |
@@ -63,6 +64,9 @@ steps:
 | A host, an address or a container | `pg_host: orders-db`, `container_id: orders-api` | `targets`: `orders-db`, `orders-api` |
 | A Kubernetes namespace | `namespace: shop` | `targets`: `namespace:shop` |
 | A cloud function | `tumult-cloud` `aws_ec2_stop_instance` | `cloud`: `aws/ec2_stop_instance` |
+| A marked function ([the list](../guides/production-deployment.md#daemon-under-systemd)) | `tumult-db-redis` `flush-all` | `service_functions`: `tumult-db-redis/flush-all` |
+| A drop or a restore of a database | `drop-database` with `pg_database: orders` | `service_functions`: `tumult-db-postgres/drop-database:orders` |
+| A step that leaves out the target of `add-latency`, `block-dns` or `network_blackhole` | `tumult-network` `add-latency` with no `target_ip` | `service_functions`: `tumult-network/add-latency:every-address` |
 | A `type: env` value | `key: CHAOS_DB_PASSWORD` | `env_names`: `CHAOS_DB_PASSWORD` |
 | A `type: file` secret | `path: /run/secrets/db/password` | `secret_sources`: `/run/secrets/db` |
 | A k6 script | `script: /srv/tumult/k6/checkout.js` | `load_scripts`: `/srv/tumult/k6` |
@@ -73,7 +77,10 @@ entry on a service, in its field `on_a_service`:
 
 ```text
 tumult-db-postgres connection-count -> needs an operator entry: on a service, the argument pg_host names a target only if the targets list of the tool policy holds it. An admin adds one with: tumult tools allow-target <target>
+tumult-db-postgres drop-database -> needs an operator entry: on a service, tumult-db-postgres/drop-database runs only when the operator lists it in service_functions of the tool policy. The operator adds it with: tumult tools allow-function tumult-db-postgres/drop-database --for <the pg_database of the step>
 ```
+
+For a marked function the note names the exact form of its entry.
 
 ## 2. Write the entries
 
@@ -91,6 +98,8 @@ tumult tools allow-secret-folder /run/secrets/db --policy "$P"
 tumult tools allow-step-env DOCKER_HOST --policy "$P"
 tumult tools allow-load-folder /srv/tumult/k6 --policy "$P"
 tumult tools allow-plugin /srv/tumult/plugins/acme-spool --policy "$P"
+tumult tools allow-function tumult-db-redis/flush-all --policy "$P"
+tumult tools allow-function tumult-db-postgres/drop-database --for orders --policy "$P"
 tumult tools allow-step experiments/selftest.toon selftest --policy "$P"
 ```
 
@@ -101,11 +110,26 @@ The tool policy /etc/tumult/tools.toon now allows HTTP steps to shop.internal:80
 The tool policy /etc/tumult/tools.toon now lets a step of a service name the target orders-db.
 The tool policy /etc/tumult/tools.toon now lists CHAOS_DB_PASSWORD under env_names.
 The tool policy /etc/tumult/tools.toon now lists DOCKER_HOST under step_env.
+The tool policy /etc/tumult/tools.toon now lets a run on a service start tumult-db-redis/flush-all.
+The tool policy /etc/tumult/tools.toon now lets a run on a service start tumult-db-postgres/drop-database:orders.
 ```
 
 `localhost`, `127.0.0.1` and the other names of this machine need a port,
 in `targets` and in `http_hosts`: `tumult tools allow-target localhost:5432`.
 Every list and its forms are in [The tool policy file](tool-policy-file.md).
+
+When `/etc/tumult/tools.toon` is the file, `tumult tools check-host`
+says whether it lists a host for HTTP steps, and changes nothing. It reads
+only the file the CLI reads, and judges a step that carries a secret:
+
+```console
+$ tumult tools check-host shop.internal:8080
+error: The tool policy /etc/tumult/tools.toon does not list shop.internal:8080 for HTTP steps. An admin adds it with: tumult tools allow-host shop.internal:8080
+$ tumult tools allow-host shop.internal:8080
+The tool policy /etc/tumult/tools.toon now allows HTTP steps to shop.internal:8080.
+$ tumult tools check-host shop.internal:8080
+The tool policy /etc/tumult/tools.toon lists shop.internal:8080 for HTTP steps.
+```
 
 ## 3. Check the service takes the file
 
@@ -137,6 +161,24 @@ this for a step whose host and target were not listed yet:
 An admin allows HTTP steps to one host with: tumult tools allow-host <host>
 ```
 
+A run with marked functions meets their entries first. With no entry,
+the MCP run tool answered:
+
+```text
+3 steps are refused by the tool policy:
+  activity 'flush-the-cache': on a service, tumult-db-redis/flush-all runs only when the operator lists it in service_functions of the tool policy. The operator adds it with: tumult tools allow-function tumult-db-redis/flush-all
+  activity 'drop-orders': on a service, tumult-db-postgres/drop-database runs only when the operator lists it in service_functions of the tool policy. The operator adds it with: tumult tools allow-function tumult-db-postgres/drop-database --for <the pg_database of the step>
+  activity 'fill-the-disk': on a service, tumult-rehearsal/fill runs only when the operator lists it in service_functions of the tool policy. The operator adds it with: tumult tools allow-function tumult-rehearsal/fill
+```
+
+With the three entries, the same run met the next list:
+
+```text
+2 steps are refused by the tool policy:
+  activity 'flush-the-cache': on a service, the argument redis_host names a target only if the targets list of the tool policy holds it. An admin adds one with: tumult tools allow-target <target>
+  activity 'drop-orders': on a service, the argument pg_host names a target only if the targets list of the tool policy holds it. An admin adds one with: tumult tools allow-target <target>
+```
+
 A run that is not refused runs for real, so use a test environment.
 
 <!-- Screenshot to come: docs/images/3.1.2/screenshots/run-refused-tool-policy.png, the run page of Krönika for a run the daemon refused before its first step, with the error that names the refused step and its rule. -->
@@ -156,8 +198,13 @@ A run that is not refused runs for real, so use a test environment.
 | `an HTTP step that carries a secret or a configuration value of type env goes only to a host in http_hosts` | `tumult tools allow-host <host>:<port>` |
 | `an HTTP step on a server, or to a host under a wildcard entry, may not reach a loopback, unspecified or site-local address` | An exact entry for the host, not a wildcard |
 | `on a service, the argument <name> names a target only if the targets list` | `tumult tools allow-target <target>` |
-| `on a service, a step of <plugin>/<function> without the argument <name> reaches every address` | `tumult tools allow-target any-address:<plugin>/<function>`, or give the target |
+| `on a service, <plugin>/<function> runs only when the operator lists it in service_functions` | The command the refusal names, such as `tumult tools allow-function tumult-db-redis/flush-all` |
+| `on a service, a step of <plugin>/<function> without the argument <name> reaches every address` | `tumult tools allow-function <plugin>/<function> --for every-address`, or give the target |
 | `on a service, a step of tumult-kubernetes names a namespace of the targets list` | `tumult tools allow-target namespace:<name>` |
+| `the service_functions entry "<entry>" names no pg_database` | `tumult tools allow-function <plugin>/<function> --for <database>` |
+| `the service_functions entry "<entry>" can never match` | The form the refusal names after `List it as` |
+| `the service_functions entry "<entry>" is listed twice` | Remove one line |
+| ``the targets entry `any-address:<plugin>/<function>` is no target`` | Remove it; `tumult tools allow-function <plugin>/<function> --for every-address` |
 | `on a service, the tumult-cloud function <function> runs only under an entry of the cloud list` | `tumult tools allow-cloud <provider>/<function>` |
 | `on a service, the tumult-cloud function <function> destroys what it reaches` | `tumult tools allow-cloud '<provider>/<function>!'` |
 | `this server reads a variable only if its tool policy lists it under env_names` | `tumult tools allow-env <NAME>` |
