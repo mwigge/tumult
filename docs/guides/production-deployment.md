@@ -229,6 +229,11 @@ An entry says exactly what it allows:
 | `tumult-db-postgres/drop-database:<database>` | A drop of this one database. The plain entry is refused |
 | `tumult-db-postgres/restore:<database>` | A restore of this one database. The plain entry is refused |
 
+The reader refuses an entry that can never match, and names the form that
+works: a value on another function, `every-address` on another function, a
+database that no step can give, such as `drop-database:Orders`, and the
+same entry twice.
+
 `--for` writes the wider forms:
 
 ```bash

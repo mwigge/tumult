@@ -25,7 +25,7 @@ flowchart LR
 
 | Function | Kind | What it does | Arguments |
 |---|---|---|---|
-| `k6-start` | action | Starts k6 in the background, in a session of its own that ends with the run | `k6_script` (required), `k6_vus` (10), `k6_duration` (`30s`), `k6_out` (`json=` a file in the run folder), `otel_endpoint` |
+| `k6-start` | action | Starts k6 in the background, in a session that ends with the run | `k6_script` (required), `k6_vus` (10), `k6_duration` (`30s`), `k6_out` (`json=` a file in the run folder), `otel_endpoint` |
 | `k6-stop` | action | Stops the k6 that `k6-start` of the same run started | none |
 | `k6-metrics` | probe | JSON with `avg`, `min`, `max` and `count` of each k6 metric | `k6_results` (the file `k6-start` wrote) |
 
@@ -54,6 +54,12 @@ An `influxdb` address follows the host rules of an HTTP step, as
 `otel_endpoint` does. The operator can name any other output in
 `TUMULT_K6_OUT`. `k6-start` keeps its PID file in the folder of the run, and
 `k6-stop` of the same run reads it there.
+
+`k6-start` starts a small wrapper that leads a session of its own, and k6
+runs in that session. The wrapper claims the session in the folder of the
+run, with the time it started. When the run ends, Tumult ends every process
+of the session, also when the wrapper was killed alone, and also for a
+script from a load folder. `k6-stop` signals only that session.
 
 ## Example
 
