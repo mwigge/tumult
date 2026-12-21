@@ -37,12 +37,17 @@ if [ "${NAME}" = "${LEDGER}" ]; then
 fi
 umask 077
 rehearsal_make_area
+rehearsal_unlock
 PAUSE="$(( INTERVAL_MS / 1000 )).$(printf '%03d' $(( INTERVAL_MS % 1000 )))"
 I=1
 while :; do
     MARKER=$(epoch_ms)
+    # Each marker under the lock: a line in the store and one in the ledger.
+    rehearsal_lock
+    rehearsal_room $(( 2 * ${#MARKER} + 2 )) 2
     echo "${MARKER}" >> "${AREA_DIR:?}/${NAME:?}"
     echo "${MARKER}" >> "${AREA_DIR:?}/${LEDGER:?}"
+    rehearsal_unlock
     [ "${I}" -lt "${MARKER_COUNT}" ] || break
     I=$(( I + 1 ))
     sleep "${PAUSE}"

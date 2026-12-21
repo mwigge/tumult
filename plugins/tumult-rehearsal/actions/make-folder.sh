@@ -17,5 +17,8 @@ rehearsal_name "TUMULT_NAME" "${NAME}"
 rehearsal_own_name "TUMULT_NAME" "${NAME}"
 umask 077
 rehearsal_make_area
+if [ ! -d "${AREA_DIR:?}/${NAME:?}" ]; then
+    rehearsal_room 4096 1
+fi
 mkdir -p "${AREA_DIR:?}/${NAME:?}"
 echo made

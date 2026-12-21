@@ -21,6 +21,8 @@ if [ "${#TEXT}" -gt 4096 ]; then
 fi
 umask 077
 rehearsal_make_area
+[ ! -d "${AREA_DIR:?}/${NAME:?}" ] || rehearsal_fail "${NAME} is a folder"
+rehearsal_room $(( ${#TEXT} + 1 )) 2
 printf '%s\n' "${TEXT}" > "${AREA_DIR:?}/${NAME:?}.new"
 mv "${AREA_DIR:?}/${NAME:?}.new" "${AREA_DIR:?}/${NAME:?}"
 echo written

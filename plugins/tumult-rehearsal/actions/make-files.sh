@@ -24,15 +24,15 @@ if [ "${DELAY_MS}" -gt 10000 ]; then
 fi
 umask 077
 rehearsal_make_area
-rehearsal_files_held
-if [ $(( FILES_HELD + COUNT )) -gt 1000 ]; then
-    rehearsal_fail "the areas of a run hold at most 1000 files"
-fi
+rehearsal_unlock
 PAUSE="$(( DELAY_MS / 1000 )).$(printf '%03d' $(( DELAY_MS % 1000 )))"
+sleep "${PAUSE}"
+# The batch lands at once, after the delay, under the lock.
+rehearsal_lock
+rehearsal_room 0 "${COUNT}"
 I=1
 while [ "${I}" -le "${COUNT}" ]; do
-    (sleep "${PAUSE}"; : > "${AREA_DIR:?}/${PREFIX:?}${I}") &
+    : > "${AREA_DIR:?}/${PREFIX:?}${I}"
     I=$(( I + 1 ))
 done
-wait
 echo made

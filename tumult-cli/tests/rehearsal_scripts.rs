@@ -940,3 +940,188 @@ fn the_areas_of_a_run_hold_at_most_1000_files_from_make_files() {
     assert!(over.2.contains("1000 files"), "{}", over.2);
     assert_eq!(at_the_bound.0, 0, "{}", at_the_bound.2);
 }
+
+/// Hold `mebibytes` in a sparse file at `relative` under the area `area`,
+/// at any depth: its size counts, and it takes no disk.
+fn hold(run: &Run, area: &str, relative: &str, mebibytes: u64) {
+    let path = run.area(area).join(relative);
+    std::fs::create_dir_all(path.parent().expect("a folder")).expect("the folders");
+    let held = std::fs::File::create(&path).expect("a file");
+    held.set_len(mebibytes * 1_048_576).expect("its size");
+}
+
+#[test]
+fn a_file_one_folder_down_counts_in_the_totals() {
+    let run = Run::new();
+    hold(&run, "old", "deep/held", 1023);
+
+    let (code, _, stderr) = run.run(
+        "actions/fill.sh",
+        &[
+            ("TUMULT_AREA", "disk"),
+            ("TUMULT_NAME", "zeros"),
+            ("TUMULT_MEBIBYTES", "2"),
+        ],
+    );
+
+    assert_ne!(code, 0, "a fill past 1024 MiB was taken");
+    assert!(stderr.contains("1024 MiB"), "{stderr}");
+}
+
+#[test]
+fn a_file_is_not_moved_into_a_folder() {
+    let run = Run::new();
+    let area = ("TUMULT_AREA", "disk");
+    run.ok("actions/make-folder.sh", &[area, ("TUMULT_NAME", "sub")]);
+    run.ok(
+        "actions/write-file.sh",
+        &[area, ("TUMULT_NAME", "a"), ("TUMULT_TEXT", "x")],
+    );
+
+    let (code, _, stderr) = run.run(
+        "actions/move-file.sh",
+        &[area, ("TUMULT_FROM", "a"), ("TUMULT_TO", "sub")],
+    );
+
+    assert_ne!(code, 0, "a file was moved into a folder");
+    assert!(stderr.contains("folder"), "{stderr}");
+    assert!(run.area("disk").join("a").is_file());
+    assert!(!run.area("disk").join("sub").join("a").exists());
+}
+
+#[test]
+fn every_step_that_adds_bytes_checks_the_totals() {
+    let run = Run::new();
+    let area = ("TUMULT_AREA", "full");
+    run.ok(
+        "actions/write-file.sh",
+        &[area, ("TUMULT_NAME", "app.conf"), ("TUMULT_TEXT", "a=1")],
+    );
+    // The run holds 1024 MiB less 2 KiB: no step may add a KiB more.
+    let held = run.area("full").join("held");
+    let file = std::fs::File::create(&held).expect("a file");
+    file.set_len(1024 * 1_048_576 - 2048).expect("its size");
+    let big = "x".repeat(4000);
+    let steps: Vec<(&str, Vec<(&str, &str)>)> = vec![
+        (
+            "actions/fill.sh",
+            vec![area, ("TUMULT_NAME", "zeros"), ("TUMULT_MEBIBYTES", "1")],
+        ),
+        (
+            "actions/copy-file.sh",
+            vec![area, ("TUMULT_FROM", "held"), ("TUMULT_TO", "copy")],
+        ),
+        (
+            "actions/write-file.sh",
+            vec![area, ("TUMULT_NAME", "big"), ("TUMULT_TEXT", &big)],
+        ),
+        (
+            "actions/write-markers.sh",
+            vec![
+                area,
+                ("TUMULT_NAME", "store"),
+                ("TUMULT_LEDGER", "ledger"),
+                ("TUMULT_MARKER_COUNT", "120"),
+                ("TUMULT_INTERVAL_MS", "100"),
+            ],
+        ),
+    ];
+
+    let mut taken = Vec::new();
+    for (relative, env) in &steps {
+        let (code, _, stderr) = run.run(relative, env);
+        if code == 0 || !stderr.contains("1024 MiB") {
+            taken.push(format!("{relative}: {stderr}"));
+        }
+    }
+
+    assert!(taken.is_empty(), "{taken:?}");
+    assert!(!run.area("full").join("copy").exists());
+    assert!(!run.area("full").join("big").exists());
+}
+
+#[test]
+fn every_step_that_adds_a_file_or_a_folder_checks_the_totals() {
+    let run = Run::new();
+    let area = ("TUMULT_AREA", "many");
+    run.ok(
+        "actions/write-file.sh",
+        &[area, ("TUMULT_NAME", "app.conf"), ("TUMULT_TEXT", "a=1")],
+    );
+    for number in 0..999 {
+        std::fs::write(run.area("many").join(format!("old{number}")), "").expect("a file");
+    }
+    let steps: Vec<(&str, Vec<(&str, &str)>)> = vec![
+        ("actions/make-folder.sh", vec![area, ("TUMULT_NAME", "sub")]),
+        (
+            "actions/set-line.sh",
+            vec![
+                area,
+                ("TUMULT_NAME", "app.conf"),
+                ("TUMULT_KEY", "a"),
+                ("TUMULT_VALUE", "2"),
+            ],
+        ),
+        (
+            "actions/make-files.sh",
+            vec![area, ("TUMULT_PREFIX", "job"), ("TUMULT_COUNT", "1")],
+        ),
+        (
+            "actions/copy-file.sh",
+            vec![area, ("TUMULT_FROM", "app.conf"), ("TUMULT_TO", "copy")],
+        ),
+        (
+            "actions/write-file.sh",
+            vec![area, ("TUMULT_NAME", "new"), ("TUMULT_TEXT", "x")],
+        ),
+        (
+            "actions/fill.sh",
+            vec![area, ("TUMULT_NAME", "zeros"), ("TUMULT_MEBIBYTES", "1")],
+        ),
+        (
+            "actions/write-markers.sh",
+            vec![area, ("TUMULT_NAME", "store"), ("TUMULT_LEDGER", "ledger")],
+        ),
+    ];
+
+    let mut taken = Vec::new();
+    for (relative, env) in &steps {
+        let (code, _, stderr) = run.run(relative, env);
+        if code == 0 || !stderr.contains("1000 files") {
+            taken.push(format!("{relative}: {stderr}"));
+        }
+    }
+
+    assert!(taken.is_empty(), "{taken:?}");
+}
+
+#[test]
+fn two_fills_at_once_can_not_both_pass_the_totals() {
+    let run = Run::new();
+    hold(&run, "old", "held", 400);
+    let fills: Vec<_> = ["one", "two", "three"]
+        .iter()
+        .map(|area| {
+            let mut command = Command::new("sh");
+            command
+                .arg(script("actions/fill.sh"))
+                .current_dir(run.dir.path())
+                .env_clear()
+                .env("PATH", "/usr/bin:/bin")
+                .env("TUMULT_RUN_DIR", run.folder())
+                .env("TUMULT_AREA", area)
+                .env("TUMULT_NAME", "zeros")
+                .env("TUMULT_MEBIBYTES", "300");
+            command.spawn().expect("start a fill")
+        })
+        .collect();
+
+    let passed = fills
+        .into_iter()
+        .map(|mut fill| fill.wait().expect("a fill ends").success())
+        .filter(|passed| *passed)
+        .count();
+
+    // 400 MiB held: room for two fills of 300 MiB, not three.
+    assert_eq!(passed, 2);
+}

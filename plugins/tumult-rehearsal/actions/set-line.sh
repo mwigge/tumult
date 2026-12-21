@@ -7,6 +7,7 @@ set -eu
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 . "${SCRIPT_DIR}/../../lib/validate.sh"
 . "${SCRIPT_DIR}/../lib/rehearsal.sh"
+. "${SCRIPT_DIR}/../lib/totals.sh"
 
 AREA="${TUMULT_AREA:?TUMULT_AREA is required}"
 rehearsal_area
@@ -22,6 +23,11 @@ case "${NEW_VALUE}" in
         ;;
 esac
 [ -f "${AREA_DIR:?}/${NAME:?}" ] || rehearsal_fail "the area has no file ${NAME}"
+rehearsal_lock
+# The new file beside the old one, before the move: the old file, and at
+# most the new value on a line of its own.
+rehearsal_bytes_of "${AREA_DIR:?}/${NAME:?}"
+rehearsal_room $(( BYTES_OF + ${#KEY} + ${#NEW_VALUE} + 2 )) 1
 awk -v key="${KEY}" -v value="${NEW_VALUE}" '
     index($0, key "=") == 1 { print key "=" value; next }
     { print }' "${AREA_DIR:?}/${NAME:?}" > "${AREA_DIR:?}/${NAME:?}.new"

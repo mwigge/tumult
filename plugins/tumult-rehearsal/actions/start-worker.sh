@@ -47,9 +47,12 @@ if rehearsal_worker; then
     kill -TERM "${WORKER_PID}" 2>/dev/null || true
 fi
 rm -f "${AREA_DIR:?}/worker.pid" "${AREA_DIR:?}/beat"
-# Its own session, so the end of this step does not end it.
+# Its two files: worker.pid and beat.
+rehearsal_room 64 2
+# Its own session, so the end of this step does not end it. It does not
+# hold the lock of the totals.
 setsid sh "${SCRIPT_DIR}/../lib/rehearsal-worker.sh" "${AREA_DIR}" "${BEAT_MS}" "${LIFE_S}" \
-    >/dev/null 2>&1 </dev/null &
+    >/dev/null 2>&1 </dev/null 9>&- &
 I=0
 while [ ! -f "${AREA_DIR:?}/beat" ]; do
     I=$(( I + 1 ))

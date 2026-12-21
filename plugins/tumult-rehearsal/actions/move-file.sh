@@ -25,5 +25,7 @@ if [ ! -f "${AREA_DIR:?}/${FROM:?}" ]; then
     fi
     rehearsal_fail "the area has no file ${FROM}"
 fi
-mv "${AREA_DIR:?}/${FROM:?}" "${AREA_DIR:?}/${TO:?}"
+# Never into a folder: a file there would be one level down.
+[ ! -d "${AREA_DIR:?}/${TO:?}" ] || rehearsal_fail "${TO} is a folder"
+mv -T "${AREA_DIR:?}/${FROM:?}" "${AREA_DIR:?}/${TO:?}"
 echo moved

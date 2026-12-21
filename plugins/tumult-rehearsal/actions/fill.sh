@@ -20,17 +20,9 @@ if [ "${MEBIBYTES}" -lt 1 ] || [ "${MEBIBYTES}" -gt 512 ]; then
 fi
 umask 077
 rehearsal_make_area
-# The size of the files in the areas of the run, in bytes, before this
-# fill: a run fills at most 1024 MiB in all.
-HELD=0
-for HELD_FILE in "${RUN_DIR:?}/rehearsal"/*/*; do
-    if [ -f "${HELD_FILE}" ]; then
-        SIZE=$(wc -c < "${HELD_FILE}")
-        HELD=$(( HELD + SIZE ))
-    fi
-done
-if [ $(( HELD + MEBIBYTES * 1048576 )) -gt $(( 1024 * 1048576 )) ]; then
-    rehearsal_fail "the files of a run hold at most 1024 MiB in all"
-fi
+[ ! -d "${AREA_DIR:?}/${NAME:?}" ] || rehearsal_fail "${NAME} is a folder"
+# A fill in place of a file frees the bytes of that file.
+rehearsal_bytes_of "${AREA_DIR:?}/${NAME:?}"
+rehearsal_room $(( MEBIBYTES * 1048576 - BYTES_OF )) 1
 dd if=/dev/zero of="${AREA_DIR:?}/${NAME:?}" bs=1048576 count="${MEBIBYTES}" 2>/dev/null
 echo filled
