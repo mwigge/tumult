@@ -219,6 +219,11 @@ List only the ones your experiments use:
 tumult tools allow-function tumult-db-postgres/drop-database --policy /etc/tumult/tools.toon
 ```
 
+Up to 3.1.1 a service started these functions with no entry. When you
+upgrade, a run that uses one is refused, and the error names the command
+that adds it. Add the ones your experiments and templates use before the
+first run.
+
 Create the first admin with `tumultd create-admin` while the service is stopped.
 
 ### MCP server
