@@ -4201,3 +4201,239 @@ fn spawn_latency_prints_the_milliseconds_a_shell_took_to_start() {
     assert_eq!(stdout, "3\n");
     assert_eq!(stubs.calls(), ["date +%s%N", "date +%s%N"]);
 }
+
+// ── Each target argument reaches a program ───────────────────────────────
+
+/// The tools of the machine a script needs to run at all, linked into the
+/// path of the run. Every other program a function declares is a stand-in
+/// that records what it got.
+const BASIC_TOOLS: [&str; 22] = [
+    "sh", "cat", "dirname", "basename", "grep", "sed", "awk", "tr", "head", "tail", "cut", "date",
+    "mktemp", "rm", "rmdir", "mkdir", "touch", "sleep", "wc", "sort", "env", "uname",
+];
+
+/// The target arguments this test does not try, each with why. A function
+/// whose target arguments are all here never runs.
+const NOT_TRIED: [(&str, &str, &str, &str); 3] = [
+    (
+        "tumult-network",
+        "block-dns",
+        "dns_domain",
+        "written into the hosts file of the machine, which a test never changes",
+    ),
+    (
+        "tumult-network",
+        "redirect-dns",
+        "dns_domain",
+        "written into the hosts file of the machine, which a test never changes",
+    ),
+    (
+        "tumult-network",
+        "redirect-dns",
+        "dns_redirect",
+        "written into the hosts file of the machine, which a test never changes",
+    ),
+];
+
+/// What a stand-in answers for one function, where the script needs an
+/// answer to go on to the program that gets the target.
+const ANSWERS: [(&str, &str, &str, &str); 1] = [(
+    "tumult-db-postgres",
+    "stop-primary",
+    "psql",
+    // The server is a primary, so the action stops it.
+    "echo f",
+)];
+
+/// A value that a required argument takes, for an argument that is not a
+/// target; the script takes its own default for the others. A path names
+/// `out.file`, which the run has in its working dir.
+fn fitting_value(argument: &tumult_plugin::manifest::ScriptArgument) -> Option<String> {
+    use tumult_plugin::manifest::ArgumentType;
+    // `pg_database` is needed unless `all`, which the manifest cannot say.
+    let needed = argument.required || argument.name == "pg_database";
+    if !needed || argument.default.is_some() {
+        return None;
+    }
+    Some(match argument.kind {
+        ArgumentType::Integer | ArgumentType::Number => {
+            argument.min.unwrap_or(1).max(1).to_string()
+        }
+        ArgumentType::Duration => "1".into(),
+        // A function that asks for a yes, such as flush-db, gets it.
+        ArgumentType::Boolean => "true".into(),
+        ArgumentType::Choice => argument.values[0].clone(),
+        ArgumentType::Path => "out.file".into(),
+        ArgumentType::Text => match argument.name.as_str() {
+            "key" => "tumult:sentinel".into(),
+            "topic" => "tumult-sentinel".into(),
+            "k6_script" => "out.file".into(),
+            _ => "app".into(),
+        },
+    })
+}
+
+/// The sentinel of the target argument number `n` of kind `kind`, and the
+/// text of it that a program gets.
+fn sentinel(kind: tumult_plugin::manifest::TargetKind, n: usize) -> (String, String) {
+    use tumult_plugin::manifest::TargetKind;
+    match kind {
+        TargetKind::Host => (format!("sentinel{n}.test"), format!("sentinel{n}.test")),
+        TargetKind::HostPort => (
+            format!("sentinel{n}.test:9092"),
+            format!("sentinel{n}.test"),
+        ),
+        TargetKind::Address => (format!("10.77.{n}.9"), format!("10.77.{n}.9")),
+        TargetKind::AddressList => (format!("10.77.{n}.9,10.77.{n}.10"), format!("10.77.{n}.9")),
+        TargetKind::Container => (format!("sentinel{n}-box"), format!("sentinel{n}-box")),
+        TargetKind::Url => (
+            format!("http://sentinel{n}.test:8080/"),
+            format!("sentinel{n}.test"),
+        ),
+        TargetKind::Namespace => (format!("sentinel{n}"), format!("sentinel{n}")),
+    }
+}
+
+/// Run the script of `function` of `plugin` with `env`, with stand-ins for
+/// the programs it declares; what the stand-ins got: their arguments, their
+/// input and their environment but the `TUMULT_*` values.
+fn what_programs_got(
+    plugin: &str,
+    function: &str,
+    script: &std::path::Path,
+    programs: &[String],
+    env: &[(String, String)],
+) -> String {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let bin = dir.path().join("bin");
+    std::fs::create_dir(&bin).expect("bin");
+    let got = dir.path().join("got");
+    std::fs::write(dir.path().join("out.file"), "").expect("out.file");
+    for name in BASIC_TOOLS {
+        let _ = std::os::unix::fs::symlink(tool_of_the_machine(name), bin.join(name));
+    }
+    let record = format!(
+        "{{ printf 'ARGV %s\\n' \"$0 $*\"; env | grep -v '^TUMULT_'; printf 'STDIN\\n'; cat; \
+         printf '\\n'; }} >> '{}'\nexit 0",
+        got.display()
+    );
+    for program in programs {
+        for name in program.trim_end_matches('?').split('|') {
+            if !BASIC_TOOLS.contains(&name) {
+                let answer = ANSWERS
+                    .iter()
+                    .find(|(p, f, n, _)| *p == plugin && *f == function && *n == name)
+                    .map_or("", |answer| answer.3);
+                let _ = std::fs::remove_file(bin.join(name));
+                tumult_test_utils::fake_bin(&bin, name, &format!("{answer}\n{record}"));
+            }
+        }
+    }
+    let mut child = Command::new("sh")
+        .arg(plugin_path(&format!("{plugin}/{}", script.display())))
+        .current_dir(dir.path())
+        .env_clear()
+        .env("PATH", &bin)
+        .env("HOME", dir.path())
+        .env("TMPDIR", dir.path())
+        .env("TUMULT_RUN_DIR", dir.path())
+        .envs(env.iter().map(|(k, v)| (k.as_str(), v.as_str())))
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::fs::File::create(dir.path().join("err")).expect("err"))
+        .spawn()
+        .expect("run sh");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while child.try_wait().expect("wait").is_none() {
+        if std::time::Instant::now() > deadline {
+            let _ = child.kill();
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let _ = child.wait();
+    let err = std::fs::read_to_string(dir.path().join("err")).unwrap_or_default();
+    format!(
+        "{}STDERR {err}",
+        std::fs::read_to_string(&got).unwrap_or_default()
+    )
+}
+
+/// Every target argument of every bundled function reaches a program: its
+/// value is in the arguments, the input or the environment of a program
+/// the script starts. An argument that names a target but reaches nothing
+/// would look like a target the policy judges while the function acts on
+/// something else.
+#[test]
+fn every_target_argument_of_a_bundled_function_reaches_a_program() {
+    let mut missed = Vec::new();
+    let mut tried = 0;
+    let mut used = [false; NOT_TRIED.len()];
+    let folders = std::fs::read_dir(ws().join("plugins")).expect("plugins");
+    for folder in folders {
+        let folder = folder.expect("an entry").path();
+        let manifest = folder.join("plugin.toon");
+        if !manifest.is_file() {
+            continue;
+        }
+        let manifest: tumult_plugin::manifest::ScriptPluginManifest =
+            toon_format::decode_default(&std::fs::read_to_string(&manifest).expect("read"))
+                .expect("a manifest");
+        let functions = manifest
+            .actions
+            .iter()
+            .map(|a| (&a.name, &a.script, &a.arguments, &a.programs))
+            .chain(
+                manifest
+                    .probes
+                    .iter()
+                    .map(|p| (&p.name, &p.script, &p.arguments, &p.programs)),
+            );
+        for (function, script, arguments, programs) in functions {
+            for (n, tried_argument) in arguments.iter().enumerate() {
+                let Some(kind) = tried_argument.target else {
+                    continue;
+                };
+                let skipped = NOT_TRIED.iter().position(|(p, f, a, _)| {
+                    *p == manifest.name && *f == function.as_str() && *a == tried_argument.name
+                });
+                if let Some(entry) = skipped {
+                    used[entry] = true;
+                    continue;
+                }
+                let (_, seen) = sentinel(kind, n);
+                // The tried argument and each other required target get
+                // their sentinels; an optional target is left out, as one
+                // may exclude another, such as a container and a host.
+                let env: Vec<(String, String)> = arguments
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(m, a)| match a.target {
+                        Some(kind) if m == n || a.required => {
+                            Some((a.name.clone(), sentinel(kind, m).0))
+                        }
+                        Some(_) => None,
+                        None => fitting_value(a).map(|v| (a.name.clone(), v)),
+                    })
+                    .map(|(name, v)| (format!("TUMULT_{}", name.to_uppercase()), v))
+                    .collect();
+                tried += 1;
+                let got = what_programs_got(&manifest.name, function, script, programs, &env);
+                if !got.contains(&seen) {
+                    missed.push(format!(
+                        "{}::{function} {}: no program got {seen}\n{got}",
+                        manifest.name, tried_argument.name
+                    ));
+                }
+            }
+        }
+    }
+    assert!(tried > 40, "only {tried} target arguments were tried");
+    for (entry, (plugin, function, argument, _)) in NOT_TRIED.iter().enumerate() {
+        assert!(
+            used[entry],
+            "{plugin}::{function} has no target argument {argument}"
+        );
+    }
+    assert!(missed.is_empty(), "{}", missed.join("\n"));
+}

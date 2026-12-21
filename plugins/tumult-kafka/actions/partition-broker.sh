@@ -1,5 +1,7 @@
 #!/bin/sh
-# Network partition a Kafka broker from other brokers via iptables
+# Network partition a Kafka broker from other brokers via iptables, on the
+# machine of the broker: the rules drop only the Kafka traffic between
+# TUMULT_BROKER_IP and each address of TUMULT_CLUSTER_IPS.
 # Requires root/sudo. Linux only.
 #
 # Environment variables:
@@ -57,8 +59,8 @@ OLD_IFS="$IFS"
 IFS=','
 for IP in ${CLUSTER_IPS}; do
     IP=$(echo "${IP}" | tr -d ' ')
-    iptables -A INPUT -s "${IP}" -p tcp --dport "${KAFKA_PORT}" -j DROP -m comment --comment "tumult-kafka-partition"
-    iptables -A OUTPUT -d "${IP}" -p tcp --sport "${KAFKA_PORT}" -j DROP -m comment --comment "tumult-kafka-partition"
+    iptables -A INPUT -s "${IP}" -d "${BROKER_IP}" -p tcp --dport "${KAFKA_PORT}" -j DROP -m comment --comment "tumult-kafka-partition"
+    iptables -A OUTPUT -s "${BROKER_IP}" -d "${IP}" -p tcp --sport "${KAFKA_PORT}" -j DROP -m comment --comment "tumult-kafka-partition"
     echo "  blocked ${IP} <-> ${BROKER_IP}:${KAFKA_PORT}"
 done
 IFS="$OLD_IFS"

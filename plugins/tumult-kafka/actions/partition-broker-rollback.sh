@@ -56,10 +56,13 @@ OLD_IFS="$IFS"
 IFS=','
 for IP in ${CLUSTER_IPS}; do
     IP=$(echo "${IP}" | tr -d ' ')
-    iptables -D INPUT -s "${IP}" -p tcp --dport "${KAFKA_PORT}" -j DROP -m comment --comment "tumult-kafka-partition" 2>/dev/null && \
+    iptables -D INPUT -s "${IP}" -d "${BROKER_IP}" -p tcp --dport "${KAFKA_PORT}" -j DROP -m comment --comment "tumult-kafka-partition" 2>/dev/null && \
         echo "  removed INPUT drop rule for ${IP}" || true
-    iptables -D OUTPUT -d "${IP}" -p tcp --sport "${KAFKA_PORT}" -j DROP -m comment --comment "tumult-kafka-partition" 2>/dev/null && \
+    iptables -D OUTPUT -s "${BROKER_IP}" -d "${IP}" -p tcp --sport "${KAFKA_PORT}" -j DROP -m comment --comment "tumult-kafka-partition" 2>/dev/null && \
         echo "  removed OUTPUT drop rule for ${IP}" || true
+    # The rules of an older partition-broker name no broker address.
+    iptables -D INPUT -s "${IP}" -p tcp --dport "${KAFKA_PORT}" -j DROP -m comment --comment "tumult-kafka-partition" 2>/dev/null || true
+    iptables -D OUTPUT -d "${IP}" -p tcp --sport "${KAFKA_PORT}" -j DROP -m comment --comment "tumult-kafka-partition" 2>/dev/null || true
 done
 IFS="$OLD_IFS"
 

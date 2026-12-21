@@ -24,7 +24,7 @@ flowchart LR
 | Action | What it does | Arguments |
 |---|---|---|
 | `kill-broker` | Sends a signal to the Kafka broker process on this machine | `signal` (`KILL`) |
-| `partition-broker` | Drops Kafka traffic from the other brokers with `iptables` | `broker_ip`, `cluster_ips` (comma-separated), both required; `kafka_port` (9092) |
+| `partition-broker` | Drops the Kafka traffic between `broker_ip` and the other brokers with `iptables`, on the machine of the broker | `broker_ip`, `cluster_ips` (comma-separated), both required; `kafka_port` (9092) |
 | `partition-broker-rollback` | Removes those rules. Safe to run twice. | Same as `partition-broker` |
 | `add-broker-latency` | Adds latency to the Kafka port with `tc netem` | `interface` (`eth0`), `delay_ms` (100), `jitter_ms` (10), `kafka_port` (9092) |
 

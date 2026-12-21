@@ -443,6 +443,46 @@ class ArgumentTests(unittest.TestCase):
             [("unread-argument", "hang declares redis_host; its scripts never read TUMULT_REDIS_HOST")],
         )
 
+    def test_a_mention_that_expands_nothing_is_no_read(self):
+        for text in [
+            "echo hang # TUMULT_REDIS_HOST is the host\n",
+            'validate_host "TUMULT_REDIS_HOST" "x"\n',
+            'echo "host: ${TUMULT_REDIS_HOST:-}"\n',
+            "printf '%s\\n' \"$TUMULT_REDIS_HOST\"\n",
+            "log_info \"$TUMULT_REDIS_HOST\"\n",
+            "X='$TUMULT_REDIS_HOST'\n",
+        ]:
+            self.assertEqual(
+                [rule for rule, _ in manifest_rules(ONE_ARGUMENT, {"actions/hang.sh": text})],
+                ["unread-argument"],
+                text,
+            )
+        for text in [
+            'H="${TUMULT_REDIS_HOST:-x}"\n',
+            "redis-cli -h \"$TUMULT_REDIS_HOST\" ping\n",
+            "H=$(printf '%s' \"$TUMULT_REDIS_HOST\")\n",
+        ]:
+            self.assertEqual(manifest_rules(ONE_ARGUMENT, {"actions/hang.sh": text}), [], text)
+
+    def test_a_script_run_or_sourced_without_exec_is_followed_too(self):
+        manifest = ONE_ARGUMENT.replace("actions[1]:", "actions[2]:") + (
+            "  - name: old-hang\n    script: actions/old.sh\n"
+        )
+        for runs in [
+            'sh "$(dirname "$0")/hang.sh"\n',
+            '. "$(dirname "$0")/hang.sh"\n',
+            'bash "${SCRIPT_DIR}/hang.sh" "$@"\n',
+        ]:
+            scripts = {
+                "actions/hang.sh": 'H="${TUMULT_REDIS_HOST:-x}"\n',
+                "actions/old.sh": runs,
+            }
+            self.assertEqual(
+                manifest_rules(manifest, scripts),
+                [("exec-at-defaults", "old-hang runs actions/hang.sh and does not declare redis_host")],
+                runs,
+            )
+
     def test_a_script_that_runs_another_declares_each_argument_of_the_other(self):
         manifest = ONE_ARGUMENT.replace("actions[1]:", "actions[2]:") + (
             "  - name: old-hang\n    script: actions/old.sh\n"
