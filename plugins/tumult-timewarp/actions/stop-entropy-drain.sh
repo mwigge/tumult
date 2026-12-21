@@ -16,8 +16,9 @@ set -eu
 # each run, under a fixed name.
 STATE_DIR="${TUMULT_RUN_DIR:?Tumult gives each run a folder in TUMULT_RUN_DIR}/timewarp"
 PIDFILE="${STATE_DIR}/entropy-drain.pids"
-# The worker by its whole path, as entropy-drain and rng-pressure start it.
-WORKER="$(cd "$(dirname "$0")/../lib" && pwd)/entropy-worker.sh"
+# The worker of the private copy of the run, by the path entropy-drain
+# and rng-pressure start it with.
+WORKER="$(dirname "$0")/../lib/entropy-worker.sh"
 SEP=$(printf '\001')
 # The arguments after the shell of a worker of this run: the worker and
 # the folder of the run.

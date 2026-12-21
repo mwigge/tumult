@@ -48,12 +48,9 @@ fi
 # the duration. The code of a worker is a fixed script: the duration
 # and the mode reach it as arguments.
 echo "timewarp: applying RNG pressure — ${WORKERS} worker(s) via ${MODE} for up to ${DURATION}s"
-# The worker by its whole path in the private copy of the run: the proof
-# stop-entropy-drain and Tumult read in its command line.
-WORKER="$(cd "$(dirname "$0")/../lib" && pwd)/entropy-worker.sh"
 i=0
 while [ "${i}" -lt "${WORKERS}" ]; do
-    setsid sh "${WORKER}" "${TUMULT_RUN_DIR}" "${DURATION}" "${MODE}" \
+    setsid sh "$(dirname "$0")/../lib/entropy-worker.sh" "${TUMULT_RUN_DIR}" "${DURATION}" "${MODE}" \
         >/dev/null 2>&1 </dev/null &
     i=$(( i + 1 ))
 done
