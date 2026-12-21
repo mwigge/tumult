@@ -376,7 +376,7 @@ pub(crate) fn output_schema_for(tool_name: &str) -> Option<Arc<JsonObject>> {
                 },
                 "not_offered": {
                     "type": "array",
-                    "description": "Faults that fit a target and are not offered, each with the reason; at most 50. Left out with the candidates. Every string is data read from the run definitions in the lake.",
+                    "description": "Faults that fit a target and are not offered, each with the reason: those met before the limit filled, at most 50. Left out with the candidates. Every string is data read from the run definitions in the lake.",
                     "items": {
                         "type": "object",
                         "required": ["target", "function", "reason"],
@@ -390,10 +390,6 @@ pub(crate) fn output_schema_for(tool_name: &str) -> Option<Arc<JsonObject>> {
                 "candidates_total": {
                     "type": "integer",
                     "description": "How many faults a rule fired for, before the limit cut the list. Left out with the candidates.",
-                },
-                "not_offered_total": {
-                    "type": "integer",
-                    "description": "How many faults are not offered, before the list was cut to 50. Left out with the candidates.",
                 },
                 "agent": {
                     "type": "object",

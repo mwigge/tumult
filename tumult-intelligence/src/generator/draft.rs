@@ -283,6 +283,50 @@ fn aimed_with(entry: &FitEntry, set: &[SetArgument]) -> BTreeSet<Property> {
         .collect()
 }
 
+/// The first value of `set` that names this machine, by the rule of the
+/// tool policy: `localhost`, a name runtimes give this machine, or a
+/// loopback or unspecified address in any of its forms. A container is
+/// never one: the fault acts inside it.
+fn this_machine_in<'s>(entry: &FitEntry, set: &'s [SetArgument]) -> Option<&'s str> {
+    set.iter()
+        .filter(|s| {
+            entry.arguments.iter().any(|a| {
+                a.name == s.name
+                    && matches!(
+                        a.from,
+                        Some(
+                            Property::Host
+                                | Property::HostPort
+                                | Property::Address
+                                | Property::AddressList
+                                | Property::Url
+                        )
+                    )
+            })
+        })
+        .find(|s| s.value.split(',').any(|one| names_this_machine(one.trim())))
+        .map(|s| s.value.as_str())
+}
+
+/// Whether `value`, a host, `host:port`, an address or a URL, names this
+/// machine.
+fn names_this_machine(value: &str) -> bool {
+    let rest = value.split_once("://").map_or(value, |(_, rest)| rest);
+    let authority = rest.split('/').next().unwrap_or(rest);
+    let host = authority
+        .rsplit_once('@')
+        .map_or(authority, |(_, host)| host);
+    // The host without its port; a bare IPv6 address goes in brackets, as
+    // an entry of the policy has it.
+    let entry = match host.strip_prefix('[') {
+        Some(inner) => format!("[{}]", inner.split(']').next().unwrap_or(inner)),
+        None if host.matches(':').count() > 1 => format!("[{host}]"),
+        None => host.split(':').next().unwrap_or(host).to_string(),
+    };
+    tumult_core::tool_policy::HostPattern::parse(&entry)
+        .is_ok_and(|pattern| pattern.names_every_port_of_this_machine())
+}
+
 /// The first probe of [`ordered_probes`] that can be aimed at the same
 /// thing as the fault: the node with only the properties the fault step
 /// aims with, so the probe reads what the fault changes.
@@ -376,7 +420,7 @@ pub(crate) fn blast_radius(entry: &FitEntry, target: &Target, environment: &str)
         .find(|c| classes.contains(c) && entry.fits.contains(c))
         .map_or("target", TargetClass::as_str);
     let ends = match &entry.ending {
-        Some(Ending::Itself { after }) => format!("it ends by itself, {after}"),
+        Some(Ending::Itself { after, .. }) => format!("it ends by itself, {after}"),
         Some(Ending::Rollback { undo, .. }) => {
             format!("it lasts until the rollback {undo} restores it")
         }
@@ -415,6 +459,12 @@ pub(crate) fn draft(
         return Err(format!("{} says not how it ends", entry.id()));
     }
     let fault_arguments = aim(entry, target)?;
+    if let Some(value) = this_machine_in(entry, &fault_arguments) {
+        return Err(format!(
+            "{} records {value}, the machine that runs Tumult: a fault there acts on that machine",
+            target.label
+        ));
+    }
     let (probe, probe_arguments) = probe_for(table, entry, &fault_arguments, target)?;
     let healthy = probe
         .healthy
@@ -463,6 +513,8 @@ pub(crate) fn draft(
         max_concurrent_faults: Some(1),
         method: vec![fault],
         rollbacks: rollback.iter().map(|(a, _)| a.clone()).collect(),
+        // A target already down before the method must stay as it was.
+        rollbacks_only_after_method: true,
         ..Default::default()
     };
     passes_every_check(&experiment, plugins)?;
@@ -655,6 +707,32 @@ mod tests {
         let refused = aim(&entry(false, TargetClass::Host, vec![host]), &node()).unwrap_err();
 
         assert!(refused.contains("refuses the value of host"), "{refused}");
+    }
+
+    #[test]
+    fn this_machine_is_named_by_a_host_an_address_a_port_or_a_url() {
+        for value in [
+            "localhost",
+            "LOCALHOST:6379",
+            "127.0.0.1:5432",
+            "[::1]:80",
+            "::",
+            "0.0.0.0",
+            "http://localhost:8080/health",
+            "https://user@127.0.0.1/",
+            "http://[::1]/",
+        ] {
+            assert!(names_this_machine(value), "{value}");
+        }
+        for value in [
+            "db.shop",
+            "10.0.0.5:5432",
+            "http://web.shop/",
+            "fd00::1",
+            "redis-1",
+        ] {
+            assert!(!names_this_machine(value), "{value}");
+        }
     }
 
     #[test]

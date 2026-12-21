@@ -38,6 +38,5 @@ pub(crate) fn heuristic_output(
         candidates: Vec::new(),
         not_offered: Vec::new(),
         candidates_total: None,
-        not_offered_total: None,
     }
 }

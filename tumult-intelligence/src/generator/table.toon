@@ -78,7 +78,7 @@ healthy[13]:
     function: entropy-available
     answer:
       type: number
-ends[18]:
+ends[10]:
   - plugin: tumult-containers
     function: kill-container
     by: rollback
@@ -95,8 +95,11 @@ ends[18]:
         value: not-paused
   - plugin: tumult-containers
     function: restart-container
-    by: itself
-    after: "when the container is up again, after a stop that waits its timeout, 10 s by default"
+    by: rollback
+    undo: start-container
+    set[1]:
+      - name: if_not
+        value: ok
   - plugin: tumult-containers
     function: stop-container
     by: rollback
@@ -108,59 +111,33 @@ ends[18]:
     function: kill-connections
     by: itself
     after: "at once: the server ends the connections, and clients connect again"
+    killed: "one shot: each KILL ends a connection at once, so nothing is left to undo"
   - plugin: tumult-db-postgres
     function: exhaust-connections
     by: itself
     after: "after its duration, 30 s by default"
+    killed: "the server ends each pg_sleep after the duration"
   - plugin: tumult-db-postgres
     function: inject-latency
     by: itself
     after: "when its one slow query ends, after latency_ms, 100 ms by default"
+    killed: "the server ends the one pg_sleep after latency_ms"
   - plugin: tumult-db-postgres
     function: kill-connections
     by: itself
     after: "at once: the server ends the connections, and clients connect again"
+    killed: "one shot: pg_terminate_backend ends a connection at once, so nothing is left to undo"
   - plugin: tumult-db-redis
     function: block-clients
     by: itself
     after: "after its duration, 5000 ms by default"
+    killed: "the server lifts CLIENT PAUSE on its own timer"
   - plugin: tumult-db-redis
     function: simulate-hang
     by: itself
     after: "after its duration, 5 s by default"
-  - plugin: tumult-pumba
-    function: iptables-loss
-    by: itself
-    after: "after its duration, 30 s by default"
-  - plugin: tumult-pumba
-    function: netem-corrupt
-    by: itself
-    after: "after its duration, 30 s by default"
-  - plugin: tumult-pumba
-    function: netem-delay
-    by: itself
-    after: "after its duration, 30 s by default"
-  - plugin: tumult-pumba
-    function: netem-duplicate
-    by: itself
-    after: "after its duration, 30 s by default"
-  - plugin: tumult-pumba
-    function: netem-loss
-    by: itself
-    after: "after its duration, 30 s by default"
-  - plugin: tumult-pumba
-    function: netem-rate
-    by: itself
-    after: "after its duration, 30 s by default"
-  - plugin: tumult-pumba
-    function: pause-container
-    by: itself
-    after: "after its duration, 10 s by default"
-  - plugin: tumult-pumba
-    function: stress-container
-    by: itself
-    after: "after its duration, 30 s by default"
-never[124]:
+    killed: "the server ends DEBUG SLEEP on its own timer"
+never[132]:
   - plugin: tumult-agentic
     function: smoke
     reason: "it tests an agent with a pack a person picks"
@@ -459,11 +436,35 @@ never[124]:
     function: container-packet-stats
     reason: "it prints counters with no one healthy value"
   - plugin: tumult-pumba
+    function: iptables-loss
+    reason: "Pumba leaves the pause or the network rule in place when its step is killed, and the plugin has no undo; a person decides"
+  - plugin: tumult-pumba
     function: kill-container
     reason: "it kills the container, and Pumba does not start it again; a person decides"
   - plugin: tumult-pumba
+    function: netem-corrupt
+    reason: "Pumba leaves the pause or the network rule in place when its step is killed, and the plugin has no undo; a person decides"
+  - plugin: tumult-pumba
+    function: netem-delay
+    reason: "Pumba leaves the pause or the network rule in place when its step is killed, and the plugin has no undo; a person decides"
+  - plugin: tumult-pumba
+    function: netem-duplicate
+    reason: "Pumba leaves the pause or the network rule in place when its step is killed, and the plugin has no undo; a person decides"
+  - plugin: tumult-pumba
+    function: netem-loss
+    reason: "Pumba leaves the pause or the network rule in place when its step is killed, and the plugin has no undo; a person decides"
+  - plugin: tumult-pumba
+    function: netem-rate
+    reason: "Pumba leaves the pause or the network rule in place when its step is killed, and the plugin has no undo; a person decides"
+  - plugin: tumult-pumba
+    function: pause-container
+    reason: "Pumba leaves the pause or the network rule in place when its step is killed, and the plugin has no undo; a person decides"
+  - plugin: tumult-pumba
     function: stop-container
     reason: "it leaves the container stopped unless restart is set; a person decides"
+  - plugin: tumult-pumba
+    function: stress-container
+    reason: "Pumba leaves the stress container running when its step is killed, and the plugin has no undo; a person decides"
   - plugin: tumult-ssh
     function: execute
     reason: "it runs a command that a person writes"
@@ -511,7 +512,7 @@ never[124]:
     reason: "it acts on the machine that runs Tumult, not on the node; a person runs it there"
   - plugin: tumult-timewarp
     function: skew-clock
-    reason: "it acts on the machine that runs Tumult, not on the node; a person runs it there"
+    reason: "it runs one date command under faketime and changes no clock of the target, so a run sees no fault"
   - plugin: tumult-timewarp
     function: stop-entropy-drain
     reason: "it undoes entropy-drain; a draft puts it in the rollback"

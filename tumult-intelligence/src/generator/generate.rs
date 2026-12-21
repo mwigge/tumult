@@ -93,9 +93,6 @@ pub struct Generated {
     /// How many faults a rule fired for: each a candidate or not offered,
     /// before the limit cut the list.
     pub candidates_total: usize,
-    /// How many faults are not offered, before the list was cut to
-    /// [`NOT_OFFERED_MAX`].
-    pub not_offered_total: usize,
 }
 
 /// One fault on one target that a rule fired for, before its draft.
@@ -157,7 +154,6 @@ pub fn generate(
         }
     }
     generated.not_offered.sort();
-    generated.not_offered_total = generated.not_offered.len();
     generated.not_offered.truncate(NOT_OFFERED_MAX);
     generated
 }

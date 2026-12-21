@@ -8404,10 +8404,12 @@ dependencies = [
  "tumult-graph",
  "tumult-ingest",
  "tumult-lake",
+ "tumult-otel",
  "tumult-plugin",
  "tumult-query",
  "tumult-risk",
  "tumult-test-utils",
+ "unicode-general-category",
 ]
 
 [[package]]

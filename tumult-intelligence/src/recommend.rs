@@ -70,7 +70,6 @@ fn with_candidates(
             output.candidates = generated.candidates;
             output.not_offered = generated.not_offered;
             output.candidates_total = Some(generated.candidates_total);
-            output.not_offered_total = Some(generated.not_offered_total);
         }
         Err(e) => output
             .notes

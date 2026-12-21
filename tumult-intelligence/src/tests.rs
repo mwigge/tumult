@@ -608,7 +608,6 @@ fn sample_output(draft_toon: Option<String>) -> RecommendationOutput {
         candidates: Vec::new(),
         not_offered: Vec::new(),
         candidates_total: None,
-        not_offered_total: None,
     }
 }
 

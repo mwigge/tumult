@@ -61,7 +61,7 @@ This table is made from the manifests. A test fails when they differ.
 | kafka-broker | none | `tumult-kafka::broker-count`, `tumult-kafka::under-replicated` |
 | k8s-workload | none | `tumult-kubernetes::deployment_is_ready` |
 | http-service | none | `tumult-http::check` |
-| container | `tumult-containers::kill-container`, `tumult-containers::pause-container`, `tumult-containers::restart-container`, `tumult-containers::stop-container`, `tumult-pumba::iptables-loss`, `tumult-pumba::netem-corrupt`, `tumult-pumba::netem-delay`, `tumult-pumba::netem-duplicate`, `tumult-pumba::netem-loss`, `tumult-pumba::netem-rate`, `tumult-pumba::pause-container`, `tumult-pumba::stress-container` | `tumult-containers::container-status`, `tumult-pumba::container-running` |
+| container | `tumult-containers::kill-container`, `tumult-containers::pause-container`, `tumult-containers::restart-container`, `tumult-containers::stop-container` | `tumult-containers::container-status`, `tumult-pumba::container-running` |
 | host | none | `tumult-network::ping-latency`, `tumult-timewarp::clock-offset`, `tumult-timewarp::entropy-available` |
 <!-- fit-table:end -->
 
@@ -69,29 +69,27 @@ This table is made from the manifests. A test fails when they differ.
 
 A fault is offered only when it ends by itself, or when the draft holds a
 rollback that puts the target back. The blast radius of a draft says
-which.
+which. A fault that ends by itself must also end when its step is
+killed midway, and the table says why it does. A Pumba fault stays in
+place when its step is killed, so it is never offered.
+
+A draft runs its rollbacks only once its method started. When the steady
+state fails before the fault, the target was down already, and the run
+leaves it as it was.
 
 <!-- ends-table:start -->
-| Fault | How it ends |
-|---|---|
-| `tumult-containers::kill-container` | by its rollback `start-container` |
-| `tumult-containers::pause-container` | by its rollback `unpause-container` |
-| `tumult-containers::restart-container` | by itself, when the container is up again, after a stop that waits its timeout, 10 s by default |
-| `tumult-containers::stop-container` | by its rollback `start-container` |
-| `tumult-db-mysql::kill-connections` | by itself, at once: the server ends the connections, and clients connect again |
-| `tumult-db-postgres::exhaust-connections` | by itself, after its duration, 30 s by default |
-| `tumult-db-postgres::inject-latency` | by itself, when its one slow query ends, after latency_ms, 100 ms by default |
-| `tumult-db-postgres::kill-connections` | by itself, at once: the server ends the connections, and clients connect again |
-| `tumult-db-redis::block-clients` | by itself, after its duration, 5000 ms by default |
-| `tumult-db-redis::simulate-hang` | by itself, after its duration, 5 s by default |
-| `tumult-pumba::iptables-loss` | by itself, after its duration, 30 s by default |
-| `tumult-pumba::netem-corrupt` | by itself, after its duration, 30 s by default |
-| `tumult-pumba::netem-delay` | by itself, after its duration, 30 s by default |
-| `tumult-pumba::netem-duplicate` | by itself, after its duration, 30 s by default |
-| `tumult-pumba::netem-loss` | by itself, after its duration, 30 s by default |
-| `tumult-pumba::netem-rate` | by itself, after its duration, 30 s by default |
-| `tumult-pumba::pause-container` | by itself, after its duration, 10 s by default |
-| `tumult-pumba::stress-container` | by itself, after its duration, 30 s by default |
+| Fault | How it ends | If its step is killed |
+|---|---|---|
+| `tumult-containers::kill-container` | by its rollback `start-container` | its rollback runs after a halt or a stop, by the default strategy |
+| `tumult-containers::pause-container` | by its rollback `unpause-container` | its rollback runs after a halt or a stop, by the default strategy |
+| `tumult-containers::restart-container` | by its rollback `start-container` | its rollback runs after a halt or a stop, by the default strategy |
+| `tumult-containers::stop-container` | by its rollback `start-container` | its rollback runs after a halt or a stop, by the default strategy |
+| `tumult-db-mysql::kill-connections` | by itself, at once: the server ends the connections, and clients connect again | one shot: each KILL ends a connection at once, so nothing is left to undo |
+| `tumult-db-postgres::exhaust-connections` | by itself, after its duration, 30 s by default | the server ends each pg_sleep after the duration |
+| `tumult-db-postgres::inject-latency` | by itself, when its one slow query ends, after latency_ms, 100 ms by default | the server ends the one pg_sleep after latency_ms |
+| `tumult-db-postgres::kill-connections` | by itself, at once: the server ends the connections, and clients connect again | one shot: pg_terminate_backend ends a connection at once, so nothing is left to undo |
+| `tumult-db-redis::block-clients` | by itself, after its duration, 5000 ms by default | the server lifts CLIENT PAUSE on its own timer |
+| `tumult-db-redis::simulate-hang` | by itself, after its duration, 5 s by default | the server ends DEBUG SLEEP on its own timer |
 <!-- ends-table:end -->
 
 ## Why a fault is worth a run
@@ -116,14 +114,16 @@ No rule reads a clock. "Long ago" counts from the newest run in the lake.
 | Fault | One step of the function, with only the arguments it declares |
 | Steady state | A probe that fits the target, with the answer of a healthy target |
 | Guard | The same probe; two misses in a row stop the run |
-| Rollback | The undo of a fault that lasts until it runs |
+| Rollback | The undo of a fault that lasts until it runs, run only once the method started |
 | Target | The system, technology and environment of the node |
 | Blast radius | One sentence on what the fault touches and how it ends |
 | Timeouts | 120 seconds for a script fault, 10 for a script probe; a native step uses the timeout of its tool |
 
 A draft is offered only when it passes `tumult validate`, the argument
 checks before a run, and the tool policy of the CLI with no policy file. A
-draft never holds a `process` step or a secret. A run of a draft is T3
+draft never holds a `process` step or a secret. A node whose recorded
+host is the machine that runs Tumult, such as `localhost` or a loopback
+address, gets no fault. A fault aimed at a named container still fits. A run of a draft is T3
 until an admin binds it to an environment. The environment and the tier
 come from the definition, and the suggestion says so.
 
@@ -133,21 +133,27 @@ come from the definition, and the suggestion says so.
 with `--limit`. The MCP tool takes the same `limit`. The generator ranks
 every fault first, then writes drafts until the limit is full.
 
-The JSON output also holds `candidates_total` and `not_offered_total`. It
-lists at most 50 faults that are not offered.
+The JSON output also holds `candidates_total`, the count of faults a rule
+fired for. `not_offered` lists the faults met before the limit filled, at
+most 50, each with its reason.
 
 ## Text from the lake is data
 
-A name in a definition, such as a system or a container, is data. Before
-any output, Tumult removes control characters and cuts each name to 128
-characters. A draft never carries a name that needed this. The agent
-prompt puts the suggestions in a block marked as data.
+A name in a definition or a run title, such as a system or a container,
+is data. Where Tumult reads it, it removes escape sequences and every
+hidden character: controls, format marks such as bidi and zero width,
+private and unassigned code points, and variation selectors. It cuts each
+name to 128 characters. A draft never carries a name that needed this.
+The agent prompt puts the suggestions in a block marked as data. Each
+value there is a quoted JSON string, one per line with its field name, so
+no name can end the block.
 
 ## Who sees the suggestions
 
 Suggestions read every registered definition in the lake. On the command
-line, the person at the lake sees them all. Over MCP, the tool is refused
-to a user bound to environments.
+line, the person at the lake sees them all. Over MCP, `tumult_recommend`
+needs the operator role, and an operator sees the suggestions for every
+environment in the lake.
 
 ## A worked example
 
@@ -201,6 +207,7 @@ rollbacks[1]:
       arguments:
         container_id: "orders-db-1"
         if_not: "not-paused"
+rollbacks_only_after_method: true
 ```
 
 The same node gets no `inject-latency`. It needs a database name, and the
@@ -210,5 +217,5 @@ node records none, so the reason says so.
 
 A test builds a node for each shipped example with one fault, asks the
 generator, and checks that one suggestion has the same function, aims at
-the same target and probes with the same plugin. Today 10 of 29 match.
+the same target and probes with the same plugin. Today 6 of 29 match.
 Each miss has a kept reason, and the score can not drop below its floor.

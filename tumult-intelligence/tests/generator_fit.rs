@@ -113,12 +113,36 @@ fn every_fault_offered_ends_by_itself_or_by_an_undo_its_plugin_has() {
         .filter(|e| e.kind == FunctionKind::Action)
     {
         match &entry.ending {
-            Some(Ending::Itself { after }) => assert!(!after.is_empty(), "{}", entry.id()),
+            Some(Ending::Itself { after, killed }) => {
+                assert!(!after.is_empty(), "{}", entry.id());
+                assert!(
+                    !killed.is_empty(),
+                    "{} says not why it ends when killed",
+                    entry.id()
+                );
+            }
             Some(Ending::Rollback { undo, set }) => {
                 let declared = plugins
                     .find(&entry.plugin)
                     .and_then(|found| found.manifest.function(undo))
                     .unwrap_or_else(|| panic!("{} has no undo {undo}", entry.id()));
+                let aims = |arguments: &[tumult_plugin::manifest::ScriptArgument]| {
+                    arguments
+                        .iter()
+                        .filter(|a| a.target.is_some())
+                        .map(|a| a.name.clone())
+                        .collect::<BTreeSet<_>>()
+                };
+                let fault = plugins
+                    .find(&entry.plugin)
+                    .and_then(|found| found.manifest.function(&entry.function))
+                    .unwrap();
+                assert_eq!(
+                    aims(&declared.arguments),
+                    aims(&fault.arguments),
+                    "{undo} aims as {} does",
+                    entry.id()
+                );
                 for value in set {
                     assert!(
                         declared.arguments.iter().any(|a| a.name == value.name),
@@ -157,6 +181,15 @@ fn a_failover_and_a_change_with_no_way_back_are_never_offered() {
             "add-packet-loss",
             "the machine that runs Tumult",
         ),
+        ("tumult-pumba", "pause-container", "when its step is killed"),
+        ("tumult-pumba", "netem-delay", "when its step is killed"),
+        ("tumult-pumba", "iptables-loss", "when its step is killed"),
+        (
+            "tumult-pumba",
+            "stress-container",
+            "when its step is killed",
+        ),
+        ("tumult-timewarp", "skew-clock", "changes no clock"),
     ];
 
     for (plugin, function, says) in cases {

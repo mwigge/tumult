@@ -199,8 +199,9 @@ pub struct FitEntry {
 #[serde(rename_all = "snake_case", tag = "by")]
 pub enum Ending {
     /// It ends by itself; `after` says when, such as `after its duration,
-    /// 30 s by default`.
-    Itself { after: String },
+    /// 30 s by default`, and `killed` why it still ends when its step is
+    /// killed midway, such as `the server lifts it on its own timer`.
+    Itself { after: String, killed: String },
     /// It lasts until the rollback of the draft runs `undo`, with the
     /// arguments of the fault it declares and the values of `set`.
     Rollback {
@@ -303,6 +304,8 @@ struct EndRow {
     #[serde(default)]
     after: Option<String>,
     #[serde(default)]
+    killed: Option<String>,
+    #[serde(default)]
     undo: Option<String>,
     #[serde(default)]
     set: Vec<UndoValue>,
@@ -311,15 +314,15 @@ struct EndRow {
 impl EndRow {
     fn ending(self) -> Result<((String, String), Ending), TableError> {
         let id = format!("{}::{}", self.plugin, self.function);
-        let ending = match (self.by.as_str(), self.after, self.undo) {
-            ("itself", Some(after), None) => Ending::Itself { after },
-            ("rollback", None, Some(undo)) => Ending::Rollback {
+        let ending = match (self.by.as_str(), self.after, self.undo, self.killed) {
+            ("itself", Some(after), None, Some(killed)) => Ending::Itself { after, killed },
+            ("rollback", None, Some(undo), None) => Ending::Rollback {
                 undo,
                 set: self.set,
             },
             _ => {
                 return Err(TableError::Unreadable(format!(
-                    "the ending of {id} is by itself with `after`, or by rollback with `undo`"
+                    "the ending of {id} is by itself with `after` and `killed`, or by rollback with `undo`"
                 )))
             }
         };
@@ -748,6 +751,7 @@ healthy[0]:
     function: scale_deployment
     by: itself
     after: \"at once\"
+    killed: \"one shot\"
 ",
         )
         .unwrap();
@@ -771,7 +775,8 @@ healthy[0]:
         assert_eq!(
             entry.ending,
             Some(Ending::Itself {
-                after: "at once".into()
+                after: "at once".into(),
+                killed: "one shot".into()
             })
         );
         assert!(sources("tumult-kubernetes", "deployment_is_ready")

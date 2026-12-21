@@ -131,12 +131,16 @@ fn stored_run(row: QueryRow) -> Result<StoredRun, AnalyticsError> {
     })?;
     let started_at_ns = started.parse().map_err(|e| {
         AnalyticsError::Internal(format!(
-            "a run of {title} started at {started}, which is not a number: {e}"
+            "a run of {} started at {}, which is not a number: {e}",
+            crate::sanitise::lake_value(&title),
+            crate::sanitise::lake_value(&started)
         ))
     })?;
+    // The title and the status are text from the lake: cleaned here, where
+    // they are read, so no item, note or prompt carries them raw.
     Ok(StoredRun {
-        title,
-        status,
+        title: crate::sanitise::lake_value(&title),
+        status: crate::sanitise::lake_value(&status),
         started_at_ns,
     })
 }

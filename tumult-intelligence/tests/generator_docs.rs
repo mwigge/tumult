@@ -55,19 +55,24 @@ fn endings(table: &FitTable) -> String {
         .iter()
         .filter(|e| e.kind == FunctionKind::Action)
         .map(|e| {
-            let ends = match &e.ending {
-                Some(Ending::Itself { after }) => format!("by itself, {after}"),
-                Some(Ending::Rollback { undo, .. }) => format!("by its rollback `{undo}`"),
-                None => "not said".to_string(),
+            let (ends, killed) = match &e.ending {
+                Some(Ending::Itself { after, killed }) => {
+                    (format!("by itself, {after}"), killed.clone())
+                }
+                Some(Ending::Rollback { undo, .. }) => (
+                    format!("by its rollback `{undo}`"),
+                    "its rollback runs after a halt or a stop, by the default strategy".to_string(),
+                ),
+                None => ("not said".to_string(), "not said".to_string()),
             };
-            format!("| `{}` | {ends} |", e.id())
+            format!("| `{}` | {ends} | {killed} |", e.id())
         })
         .collect();
     rows.sort();
     let mut lines = vec![
         ENDS_START.to_string(),
-        "| Fault | How it ends |".to_string(),
-        "|---|---|".to_string(),
+        "| Fault | How it ends | If its step is killed |".to_string(),
+        "|---|---|---|".to_string(),
     ];
     lines.extend(rows);
     lines.push(ENDS_END.to_string());

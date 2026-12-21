@@ -131,19 +131,38 @@ fn sanitise(input: &str, max_chars: usize) -> String {
 }
 
 /// Clean one value read from the lake or the graph before it goes into
-/// any output: escape sequences, control characters (new lines and tabs
-/// too), bidi and zero-width characters removed, cut to
+/// any output: escape sequences and every hidden character (see
+/// `is_hidden`: new lines and tabs too, bidi marks, zero width, tags)
+/// removed, cut to
 /// [`LAKE_TEXT_MAX_CHARS`] with a marker. The flag says whether the value
 /// changed.
 #[must_use]
 pub fn lake_text(input: &str) -> (String, bool) {
     let stripped: String = without_escapes(input)
         .chars()
-        .filter(|c| !is_stripped(*c) && !c.is_control())
+        .filter(|c| !is_hidden(*c))
         .collect();
     let cleaned = capped(stripped, LAKE_TEXT_MAX_CHARS);
     let changed = cleaned != input;
     (cleaned, changed)
+}
+
+/// Whether `c` is a character a reader can not see or that changes how
+/// text shows: Unicode categories Cc (control), Cf (format: bidi marks,
+/// zero width, the tag block), Cs (surrogate), Co (private use) and Cn
+/// (unassigned), and the variation selectors.
+fn is_hidden(c: char) -> bool {
+    use unicode_general_category::{get_general_category, GeneralCategory};
+    let variation = matches!(c, '\u{fe00}'..='\u{fe0f}' | '\u{e0100}'..='\u{e01ef}');
+    variation
+        || matches!(
+            get_general_category(c),
+            GeneralCategory::Control
+                | GeneralCategory::Format
+                | GeneralCategory::Surrogate
+                | GeneralCategory::PrivateUse
+                | GeneralCategory::Unassigned
+        )
 }
 
 /// [`lake_text`] without the flag.
@@ -246,6 +265,13 @@ mod tests {
             ("a\u{1b}cb", "ab"),
             ("a\u{1b}(Bb", "ab"),
             ("a\u{1b}\u{e9}b", "a\u{e9}b"),
+            ("redis\u{e0049}\u{e0067}\u{e006e}", "redis"),
+            ("a\u{200e}b\u{200f}c", "abc"),
+            ("a\u{61c}b", "ab"),
+            ("a\u{fe0f}b\u{e0100}c", "abc"),
+            ("a\u{e000}b\u{f0000}c", "abc"),
+            ("a\u{378}b", "ab"),
+            ("a\u{ad}b\u{2060}c\u{fff9}d", "abcd"),
             ("pay\u{202e}load\u{200b}", "payload"),
             ("a\u{7f}b\u{85}c", "abc"),
         ];

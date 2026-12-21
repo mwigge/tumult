@@ -79,6 +79,7 @@ rollbacks[1]:
     pause_before_s: null
     pause_after_s: null
     background: false
+rollbacks_only_after_method: true
 estimate: null
 baseline: null
 load: null

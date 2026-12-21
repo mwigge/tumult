@@ -18,10 +18,11 @@ use tumult_intelligence::generator::{generate, FitTable, Knowledge, Property, Ta
 const DIRS: [&str; 3] = ["examples", "demo/experiments", "demo/kronika/experiments"];
 
 /// The fewest matches the generator may give. Raise it when a change adds
-/// a match. It went down once, from 15 to 10, when faults that act on the
-/// machine that runs Tumult left the offer and a probe had to aim at what
-/// its fault aims at.
-const FLOOR: usize = 10;
+/// a match. It went down from 15 to 10 when faults that act on the machine
+/// that runs Tumult left the offer and a probe had to aim at what its fault
+/// aims at, and to 6 when the Pumba faults left it: a killed step leaves
+/// them in place.
+const FLOOR: usize = 6;
 
 /// What the eval expects of a file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -74,16 +75,16 @@ const KEPT: &[(&str, Kept)] = &[
     ("examples/k8s-pod-latency.toon", Kept::Miss("a pod fault needs a pod or a label selector the Star Map does not record")),
     ("examples/k8s-pod-stress.toon", Kept::Miss("a pod fault needs a pod or a label selector the Star Map does not record")),
     ("examples/k8s-zone-failover.toon", Kept::Out("two faults: a cordon and a drain")),
-    ("examples/kafka-broker-chaos.toon", Kept::Match),
+    ("examples/kafka-broker-chaos.toon", Kept::Miss("a Pumba fault stays in place when its step is killed, and the plugin has no undo, never offered")),
     ("examples/mysql-chaos.toon", Kept::Out("process steps only")),
     ("examples/net-chaos.toon", Kept::Miss("a fault of the tumult-net proxy needs a client set to use the proxy, never offered")),
     ("examples/network-latency.toon", Kept::Out("process steps only")),
-    ("examples/pg-load-chaos.toon", Kept::Match),
-    ("examples/pg-under-load.toon", Kept::Match),
+    ("examples/pg-load-chaos.toon", Kept::Miss("a Pumba fault stays in place when its step is killed, and the plugin has no undo, never offered")),
+    ("examples/pg-under-load.toon", Kept::Miss("a Pumba fault stays in place when its step is killed, and the plugin has no undo, never offered")),
     ("examples/postgres-failover.toon", Kept::Miss("stopping the primary needs a person to say which server leads, never offered")),
     ("examples/postgres-restore-rpo.toon", Kept::Out("a recovery drill: backup, markers and restore, no fault the generator offers")),
     ("examples/process-kill.toon", Kept::Out("process steps only")),
-    ("examples/pumba-latency.toon", Kept::Match),
+    ("examples/pumba-latency.toon", Kept::Miss("a Pumba fault stays in place when its step is killed, and the plugin has no undo, never offered")),
     ("examples/redis-chaos.toon", Kept::Match),
     ("examples/ssh-remote.toon", Kept::Miss("an SSH command is written by a person, never offered")),
 ];

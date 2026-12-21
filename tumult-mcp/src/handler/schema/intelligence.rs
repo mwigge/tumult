@@ -45,6 +45,7 @@ pub struct RecommendTool {
     pub generate_experiments_dir: Option<String>,
     /// How many suggested experiments to build, 1 to 50 (default 10), the
     /// most urgent first.
+    #[schemars(range(min = 1, max = 50))]
     pub limit: Option<u64>,
 }
 fn default_include_draft() -> bool {

@@ -179,7 +179,11 @@ fn columns(row: QueryRow) -> [String; 2] {
 /// names no path, so a remote caller learns nothing of the server.
 pub fn suggest(path: &Path, limit: usize) -> Result<(Generated, Vec<String>), String> {
     let read = |e: AnalyticsError| {
-        tracing::warn!(error = %e, "the generator can not read the lake");
+        tracing::warn!(
+            name: "intelligence.generator.lake_unreadable",
+            { error.message = %e },
+            "the generator can not read the lake"
+        );
         "the lake can not be read".to_string()
     };
     let store = AnalyticsStore::open_read_only(path).map_err(read)?;

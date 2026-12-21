@@ -426,3 +426,55 @@ fn every_database_fault_and_its_check_aim_at_the_server_the_node_records() {
         assert_eq!(probe_container, None, "{id}");
     }
 }
+
+#[test]
+fn a_node_whose_host_is_this_machine_gets_no_fault_and_a_named_container_still_does() {
+    for host in [
+        "localhost",
+        "127.0.0.1",
+        "127.1.2.3",
+        "::1",
+        "0.0.0.0",
+        "::",
+        "host.docker.internal",
+        "db.localhost",
+    ] {
+        let mut node = Target::new("ext:cache", "cache", "ext")
+            .with(Property::Host, host, "a test")
+            .with(Property::Port, "6379", "a test");
+        node.technology = Some("redis".into());
+        node.environment = Some("staging".into());
+
+        let generated = generate(&[node], &table(), &Knowledge::default(), &plugins(), 50);
+
+        assert!(generated.candidates.is_empty(), "{host}");
+        let block = generated
+            .not_offered
+            .iter()
+            .find(|n| n.function == "tumult-db-redis::block-clients")
+            .unwrap_or_else(|| panic!("{host}: block-clients is named"));
+        assert!(
+            block.reason.contains("the machine that runs Tumult"),
+            "{host}: {}",
+            block.reason
+        );
+    }
+    let mut boxed = orders_db().with(Property::Host, "localhost", "a test");
+    boxed.label = "boxed".into();
+
+    let generated = generate(&[boxed], &table(), &Knowledge::default(), &plugins(), 50);
+
+    let offered: Vec<&str> = generated
+        .candidates
+        .iter()
+        .map(|c| c.function.as_str())
+        .collect();
+    assert!(
+        offered.contains(&"tumult-containers::pause-container"),
+        "{offered:?}"
+    );
+    assert!(
+        !offered.contains(&"tumult-db-postgres::inject-latency"),
+        "{offered:?}"
+    );
+}

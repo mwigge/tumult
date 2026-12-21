@@ -66,7 +66,13 @@ pub fn heuristic_report(store_path: &Path) -> String {
         writeln!(output, "Most failing experiments:").ok();
         for row in &failures {
             if row.len() >= 2 {
-                writeln!(output, "  {} ({} failures)", row[0], row[1]).ok();
+                writeln!(
+                    output,
+                    "  {} ({} failures)",
+                    crate::sanitise::lake_value(&row[0]),
+                    crate::sanitise::lake_value(&row[1])
+                )
+                .ok();
             }
         }
     }
@@ -83,7 +89,7 @@ pub fn heuristic_report(store_path: &Path) -> String {
         writeln!(output, "Oldest experiments:").ok();
         for row in &stale {
             if let Some(title) = row.first() {
-                writeln!(output, "  - {title}").ok();
+                writeln!(output, "  - {}", crate::sanitise::lake_value(title)).ok();
             }
         }
     }

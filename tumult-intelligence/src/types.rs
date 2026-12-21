@@ -93,17 +93,14 @@ pub struct RecommendationOutput {
     #[serde(default, skip_deserializing, skip_serializing_if = "Vec::is_empty")]
     pub candidates: Vec<crate::generator::Candidate>,
     /// The faults that fit a target and that the generator does not offer,
-    /// each with the reason. Left out when there are none.
+    /// each with the reason: those met before the limit filled, at most 50.
+    /// Left out when there are none.
     #[serde(default, skip_deserializing, skip_serializing_if = "Vec::is_empty")]
     pub not_offered: Vec<crate::generator::NotOffered>,
     /// How many faults a rule fired for, before the limit cut the list of
     /// candidates. Left out with the candidates.
     #[serde(default, skip_deserializing, skip_serializing_if = "Option::is_none")]
     pub candidates_total: Option<usize>,
-    /// How many faults are not offered, before the list was cut to 50.
-    /// Left out with the candidates.
-    #[serde(default, skip_deserializing, skip_serializing_if = "Option::is_none")]
-    pub not_offered_total: Option<usize>,
 }
 
 #[cfg(test)]

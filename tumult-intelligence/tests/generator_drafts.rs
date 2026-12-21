@@ -203,6 +203,9 @@ fn faults_of(toon: &str, entry: &FitEntry) -> Vec<String> {
     if experiment.guards.is_empty() {
         faults.push("has no guard".into());
     }
+    if !experiment.rollbacks_only_after_method {
+        faults.push("runs its rollbacks though its method never started".into());
+    }
     let environment = experiment
         .target
         .as_ref()
@@ -383,4 +386,79 @@ fn the_draft_of_the_worked_example_is_the_one_kept() {
         "the draft differs from {KEPT_DRAFT}; TUMULT_BLESS=1 writes it again:\n{}",
         pause.draft
     );
+}
+
+/// A stand-in for a container that was already down: every probe answers
+/// `exited`, and each step it runs is kept.
+#[derive(Default)]
+struct AlreadyDown {
+    ran: std::sync::Mutex<Vec<String>>,
+}
+
+impl tumult_core::runner::ActivityExecutor for AlreadyDown {
+    fn execute(
+        &self,
+        activity: &tumult_core::types::Activity,
+    ) -> tumult_core::runner::ActivityOutcome {
+        self.ran.lock().unwrap().push(activity.name.clone());
+        tumult_core::runner::ActivityOutcome {
+            success: true,
+            output: Some("exited".into()),
+            error: None,
+            duration_ms: 1,
+        }
+    }
+}
+
+#[test]
+fn a_draft_run_on_a_target_already_down_runs_no_rollback() {
+    let mut target = Target::new("ext:orders-db", "orders-db", "ext").with(
+        Property::Container,
+        "orders-db-1",
+        "a test",
+    );
+    target.technology = Some("postgresql".into());
+    target.environment = Some("staging".into());
+    let generated = generate(
+        &[target],
+        &FitTable::bundled().unwrap(),
+        &Knowledge::default(),
+        &tumult_plugin::discovery::bundled(),
+        usize::MAX,
+    );
+    let with_undo: Vec<_> = generated
+        .candidates
+        .iter()
+        .filter(|c| c.rollback.is_some())
+        .collect();
+    assert!(!with_undo.is_empty());
+
+    for candidate in with_undo {
+        let experiment = parse_experiment(&candidate.draft).unwrap();
+        let down = std::sync::Arc::new(AlreadyDown::default());
+        let executor: std::sync::Arc<dyn tumult_core::runner::ActivityExecutor> = down.clone();
+        let controls = std::sync::Arc::new(tumult_core::controls::ControlRegistry::new());
+        let config = tumult_core::runner::RunConfig {
+            rollback_strategy: tumult_core::execution::RollbackStrategy::Always,
+            ..tumult_core::runner::RunConfig::without_policy_file()
+        };
+
+        let journal =
+            tumult_core::runner::run_experiment(&experiment, &executor, &controls, &config)
+                .unwrap();
+
+        let id = &candidate.function;
+        assert_eq!(
+            journal.status,
+            tumult_core::types::ExperimentStatus::Aborted,
+            "{id}"
+        );
+        assert!(journal.rollback_results.is_empty(), "{id}");
+        let undo = &candidate.rollback.as_ref().unwrap().function;
+        let undo = undo.split("::").nth(1).unwrap();
+        assert!(
+            !down.ran.lock().unwrap().iter().any(|name| name == undo),
+            "{id}: {undo} ran"
+        );
+    }
 }
