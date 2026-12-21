@@ -15,7 +15,7 @@ const FAULT_RUNS: &str = "\
 SELECT DISTINCT
     coalesce(run.attrs ->> 'target_system', svc.label) AS target,
     fault.attrs ->> 'plugin' AS plugin,
-    fault.attrs ->> 'function' AS function,
+    fault.attrs ->> 'function' AS fault_function,
     run.attrs ->> 'status' AS status,
     cast(run.attrs ->> 'started_at_ns' AS BIGINT) AS started_at_ns
 FROM graph_edges AS yielded
@@ -30,7 +30,7 @@ WHERE
     yielded.rel = 'yielded'
     AND fault.attrs ->> 'plugin' IS NOT NULL
     AND coalesce(run.attrs ->> 'target_system', svc.label) IS NOT NULL
-ORDER BY target, plugin, function, started_at_ns, status";
+ORDER BY target, plugin, fault_function, started_at_ns, status";
 
 /// The start of the newest run.
 const NEWEST_RUN: &str = "SELECT max(started_at_ns) AS newest FROM experiments";
