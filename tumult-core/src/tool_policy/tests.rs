@@ -2600,10 +2600,10 @@ fn a_caller_learns_the_rule_a_policy_file_breaks_and_its_line_but_no_path() {
 fn an_entry_that_names_a_known_plugin_and_no_function_of_it_is_refused_with_its_line() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("tools.toon");
-    let known = |plugin: &str| (plugin == "known").then(|| vec!["drop".to_string()]);
+    let known = |plugin: &str| (plugin == "tumult-network").then(|| vec!["drop".to_string()]);
     write_policy(
         &path,
-        "images[1]: x\nservice_functions[3]:\n  - known/drop\n  - other/any\n  - known/nope:x\n",
+        "images[1]: x\nservice_functions[3]:\n  - tumult-network/drop\n  - other/any\n  - \"tumult-network/add-latency:every-address\"\n",
         0o600,
     );
 
@@ -2616,12 +2616,17 @@ fn an_entry_that_names_a_known_plugin_and_no_function_of_it_is_refused_with_its_
         error,
         PolicyError::Invalid {
             path: path.clone(),
-            reason: "line 5: the service_functions entry \"known/nope:x\" names no function of \
-                     the bundled plugin known. `tumult discover` lists its functions"
+            reason: "line 5: the service_functions entry \
+                     \"tumult-network/add-latency:every-address\" names no function of the \
+                     bundled plugin tumult-network. `tumult discover` lists its functions"
                 .into(),
         }
     );
-    write_policy(&path, "service_functions[2]: known/drop,other/any\n", 0o600);
+    write_policy(
+        &path,
+        "service_functions[2]: tumult-network/drop,other/any\n",
+        0o600,
+    );
     let taken = ToolPolicy::load_first(std::slice::from_ref(&path))
         .unwrap()
         .refuse_unknown_functions(known);
