@@ -74,6 +74,12 @@ pub trait StepFacts {
     fn argument_names(&self, _plugin: &str, _function: &str) -> Vec<String> {
         Vec::new()
     }
+    /// Whether `plugin::function` is a native function that reads only the
+    /// arguments it declares, so a step that names another is refused.
+    /// False by default.
+    fn reads_only_declared(&self, _plugin: &str, _function: &str) -> bool {
+        false
+    }
 }
 
 /// The names `plugin::function` declares: its arguments and its targets.
@@ -88,6 +94,30 @@ fn declared_names(facts: &dyn StepFacts, plugin: &str, function: &str) -> Vec<St
             }),
     );
     names
+}
+
+/// The first name of `arguments`, in order, that the native function
+/// `plugin::function` does not declare, when it reads only those. The mark
+/// a template puts on a step that carries a value of the server is no
+/// argument of the step.
+fn undeclared_name(
+    facts: &dyn StepFacts,
+    plugin: &str,
+    function: &str,
+    arguments: &std::collections::HashMap<String, serde_json::Value>,
+) -> Option<String> {
+    if !facts.reads_only_declared(plugin, function) {
+        return None;
+    }
+    let declared = declared_names(facts, plugin, function);
+    let mut names: Vec<&String> = arguments.keys().collect();
+    names.sort();
+    names
+        .into_iter()
+        .find(|name| {
+            name.as_str() != super::CARRIES_SERVER_VALUE && !declared.iter().any(|d| d == *name)
+        })
+        .cloned()
 }
 
 /// The rule the names of `arguments` break, with the names `declared`: a
@@ -199,6 +229,14 @@ pub enum Rule {
     /// it, such as a cloud id that would become a part of the path of a
     /// call.
     ArgumentForm {
+        /// The argument.
+        argument: String,
+        /// The function, as `<plugin>/<function>`.
+        function: String,
+    },
+    /// A native step that names an argument its function does not
+    /// declare: the function would never read it.
+    ArgumentNotDeclared {
         /// The argument.
         argument: String,
         /// The function, as `<plugin>/<function>`.
@@ -367,6 +405,11 @@ impl std::fmt::Display for Rule {
                 "the argument `{argument}` of {function} is not of the form its function takes; \
                  a cloud id is in the form its provider gives it"
             ),
+            Self::ArgumentNotDeclared { argument, function } => write!(
+                f,
+                "{function} takes no argument `{argument}`; `tumult discover` lists the \
+                 arguments it takes"
+            ),
             Self::NoopServerValue => f.write_str(
                 "on a service, the text of a noop step may not carry a secret or a \
                  configuration value of type env",
@@ -512,6 +555,13 @@ impl ToolPolicy {
             } => {
                 if names_a_placeholder(function, arguments) {
                     return Verdict::refused(Rule::NativeNameFilled);
+                }
+                // On every seat: the function would never read the name.
+                if let Some(argument) = undeclared_name(facts, plugin, function, arguments) {
+                    return Verdict::refused(Rule::ArgumentNotDeclared {
+                        argument,
+                        function: format!("{plugin}/{function}"),
+                    });
                 }
                 // On every seat: a value out of its form could change the
                 // call the function makes.

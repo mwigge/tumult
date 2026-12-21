@@ -54,6 +54,12 @@ impl StepFacts for Facts<'_> {
             .map(str::to_string)
     }
 
+    fn reads_only_declared(&self, plugin: &str, function: &str) -> bool {
+        crate::native::registry()
+            .get(plugin)
+            .is_some_and(|native| native.functions().contains(&function))
+    }
+
     fn argument_names(&self, plugin: &str, function: &str) -> Vec<String> {
         if let Some(native) = crate::native::registry().get(plugin) {
             let declared = native
@@ -62,9 +68,13 @@ impl StepFacts for Facts<'_> {
                 .map(|argument| argument.name);
             let targets = native.targets(function).iter().map(|(name, _)| *name);
             let ports = native.target_ports(function).iter().map(|(_, port)| *port);
+            // A name only the operator sets is refused before the run with
+            // the settings to use instead.
+            let operator = tumult_plugin::arguments::operator_setting_names(plugin);
             return declared
                 .chain(targets)
                 .chain(ports)
+                .chain(operator)
                 .map(str::to_string)
                 .collect();
         }
@@ -749,6 +759,85 @@ mod tests {
                         }
                     },
                     "{plugin}/{function} in another case"
+                );
+            }
+        }
+    }
+
+    /// One step of each native plugin, with the arguments its function
+    /// reads.
+    fn one_step_of_each_native_plugin() -> Vec<(&'static str, &'static str, serde_json::Value)> {
+        use serde_json::json;
+        vec![
+            (
+                "tumult-cloud",
+                "gcp_compute_stop_instance",
+                json!({"project": "lab-project-1", "zone": "europe-north1-a", "instance": "web-1"}),
+            ),
+            (
+                "tumult-ssh",
+                "execute",
+                json!({"host": "10.0.0.5", "user": "lab", "command": "uptime"}),
+            ),
+            (
+                "tumult-kubernetes",
+                "delete_pod",
+                json!({"namespace": "shop", "name": "web-1", "grace_period_seconds": 5}),
+            ),
+            (
+                "tumult-net",
+                "reachable",
+                json!({"host": "10.0.0.1", "port": 80}),
+            ),
+            (
+                "tumult-windows",
+                "cpu_stress",
+                json!({"workers": 2, "duration_secs": 5}),
+            ),
+        ]
+    }
+
+    #[test]
+    fn a_name_a_native_function_does_not_declare_is_refused_on_every_seat() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("tools.toon");
+        std::fs::write(
+            &path,
+            "targets[2]: \"10.0.0.0/8\", \"namespace:shop\"\ncloud[1]: gcp/compute_stop_instance\n",
+        )
+        .unwrap();
+        let service = ToolPolicy::load_first(&[path])
+            .unwrap()
+            .on_seat(Seat::Service);
+        let plugins = tumult_plugin::discovery::bundled();
+        for policy in [service.clone(), service.clone().on_seat(Seat::Cli)] {
+            for (plugin, function, arguments) in one_step_of_each_native_plugin() {
+                let mut more = arguments.clone();
+                more["imgae"] = serde_json::json!("x");
+                let verdict = judge(&policy, &plugins, &step("native", plugin, function, more));
+                assert_eq!(
+                    verdict,
+                    Verdict::Refused {
+                        rule: Rule::ArgumentNotDeclared {
+                            argument: "imgae".into(),
+                            function: format!("{plugin}/{function}"),
+                        }
+                    },
+                    "{plugin}/{function}"
+                );
+                let verdict = judge(
+                    &policy,
+                    &plugins,
+                    &step("native", plugin, function, arguments),
+                );
+                assert!(
+                    !matches!(
+                        verdict,
+                        Verdict::Refused {
+                            rule: Rule::ArgumentNotDeclared { .. }
+                        }
+                    ),
+                    "{plugin}/{function}: {verdict:?}"
                 );
             }
         }

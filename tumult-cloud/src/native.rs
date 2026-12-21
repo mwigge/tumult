@@ -135,6 +135,10 @@ impl NativeExecutor for CloudExecutor {
         PROBES
     }
 
+    fn arguments(&self, function: &str) -> &'static [tumult_plugin::native::NativeArgument] {
+        crate::parts::declared(function)
+    }
+
     fn malformed_argument(&self, function: &str, args: &NativeArgs) -> Option<&'static str> {
         crate::parts::refused_argument(function, args)
     }

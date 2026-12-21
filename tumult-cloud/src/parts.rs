@@ -7,7 +7,7 @@
 //! can not change which call is sent: one entry of `cloud` stands for the
 //! calls of its own function only.
 
-use tumult_plugin::native::NativeArgs;
+use tumult_plugin::native::{NativeArgs, NativeArgument};
 
 use crate::error::CloudError;
 
@@ -206,6 +206,88 @@ const AZURE: &[(&str, IdKind)] = &[
     ("resource_group", IdKind::AzureName),
     ("experiment_id", IdKind::AzureName),
 ];
+
+/// One declared argument.
+const fn argument(name: &'static str, required: bool, meaning: &'static str) -> NativeArgument {
+    NativeArgument {
+        name,
+        kind: "text",
+        required,
+        meaning,
+    }
+}
+
+const AWS_REGION: NativeArgument = argument(
+    "region",
+    false,
+    "the AWS region, such as eu-north-1; else AWS_REGION or AWS_DEFAULT_REGION",
+);
+const FIS_SUBJECT: [NativeArgument; 3] = [
+    argument(
+        "experiment_id",
+        false,
+        "the FIS experiment; or give experiment_template_id",
+    ),
+    argument(
+        "experiment_template_id",
+        false,
+        "the FIS template, for its experiments",
+    ),
+    AWS_REGION,
+];
+const EC2: [NativeArgument; 2] = [
+    argument("instance_id", true, "the EC2 instance, such as i-0123abcd"),
+    AWS_REGION,
+];
+const AZURE_DECLARED: [NativeArgument; 3] = [
+    argument("subscription", true, "the Azure subscription id"),
+    argument(
+        "resource_group",
+        true,
+        "the resource group of the experiment",
+    ),
+    argument(
+        "experiment_id",
+        true,
+        "the name of the Chaos Studio experiment",
+    ),
+];
+
+/// The arguments each function declares, as the executor reads them. The
+/// names are those of [`ARGUMENTS`].
+const DECLARED: &[(&str, &[NativeArgument])] = &[
+    (
+        "aws_fis_start_experiment",
+        &[
+            argument("experiment_template_id", true, "the FIS template to start"),
+            AWS_REGION,
+        ],
+    ),
+    ("aws_fis_stop_experiment", &FIS_SUBJECT),
+    ("aws_fis_experiment_status", &FIS_SUBJECT),
+    ("aws_ec2_stop_instance", &EC2),
+    ("aws_ec2_terminate_instance", &EC2),
+    ("azure_chaos_start", &AZURE_DECLARED),
+    ("azure_chaos_cancel", &AZURE_DECLARED),
+    ("azure_chaos_status", &AZURE_DECLARED),
+    (
+        "gcp_compute_stop_instance",
+        &[
+            argument("project", true, "the GCP project id"),
+            argument("zone", true, "the zone, such as europe-north1-a"),
+            argument("instance", true, "the name of the instance"),
+        ],
+    ),
+];
+
+/// The arguments `function` declares.
+#[must_use]
+pub fn declared(function: &str) -> &'static [NativeArgument] {
+    DECLARED
+        .iter()
+        .find(|(name, _)| *name == function)
+        .map_or(&[], |(_, arguments)| arguments)
+}
 
 /// The arguments of `function` that become a part of its call, with their
 /// kind.

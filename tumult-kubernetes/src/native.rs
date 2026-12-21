@@ -7,7 +7,7 @@
 use tumult_plugin::arguments::{K8S_NETEM_IMAGE, K8S_STRESS_IMAGE};
 use tumult_plugin::manifest::TargetKind;
 use tumult_plugin::native::{
-    arg_num, arg_opt_str, arg_str, NativeArgs, NativeError, NativeExecutor,
+    arg_num, arg_opt_str, arg_str, NativeArgs, NativeArgument, NativeError, NativeExecutor,
 };
 
 use crate::inject::{self, StressKind};
@@ -97,6 +97,141 @@ fn stress_kind(args: &NativeArgs) -> Result<StressKind, NativeError> {
     }
 }
 
+/// One declared argument.
+const fn argument(
+    name: &'static str,
+    kind: &'static str,
+    required: bool,
+    meaning: &'static str,
+) -> NativeArgument {
+    NativeArgument {
+        name,
+        kind,
+        required,
+        meaning,
+    }
+}
+
+const NAMESPACE: NativeArgument = argument("namespace", "text", true, "the namespace");
+const NAME: NativeArgument = argument("name", "text", true, "the name of the object");
+const GRACE: NativeArgument = argument(
+    "grace_period_seconds",
+    "whole number",
+    false,
+    "the seconds a pod has to stop; 0 stops it at once",
+);
+const POD: NativeArgument = argument("pod", "text", false, "the pod; or give label_selector");
+const SELECTOR: NativeArgument = argument(
+    "label_selector",
+    "text",
+    false,
+    "the labels of the pods, such as app=web",
+);
+const DURATION_S: NativeArgument = argument(
+    "duration_s",
+    "whole number",
+    false,
+    "how long the fault lasts in seconds; default 30",
+);
+
+/// The arguments of each function, as [`NativeExecutor::execute`] reads
+/// them.
+const ARGUMENTS: &[(&str, &[NativeArgument])] = &[
+    ("delete_pod", &[NAMESPACE, NAME, GRACE]),
+    (
+        "scale_deployment",
+        &[
+            NAMESPACE,
+            NAME,
+            argument("replicas", "whole number", true, "the number of replicas"),
+        ],
+    ),
+    ("cordon_node", &[NAME]),
+    ("uncordon_node", &[NAME]),
+    ("drain_node", &[NAME, GRACE]),
+    (
+        "apply_network_policy",
+        &[
+            NAMESPACE,
+            argument("policy", "object", true, "a NetworkPolicy object"),
+        ],
+    ),
+    ("delete_network_policy", &[NAMESPACE, NAME]),
+    (
+        "pod_network_latency",
+        &[
+            NAMESPACE,
+            POD,
+            SELECTOR,
+            argument(
+                "delay_ms",
+                "whole number",
+                true,
+                "the delay in milliseconds",
+            ),
+            argument(
+                "jitter_ms",
+                "whole number",
+                false,
+                "the jitter in milliseconds; default 0",
+            ),
+            DURATION_S,
+            argument(
+                "iface",
+                "text",
+                false,
+                "the network interface of the pod; default eth0",
+            ),
+        ],
+    ),
+    (
+        "pod_stress",
+        &[
+            NAMESPACE,
+            POD,
+            SELECTOR,
+            DURATION_S,
+            argument(
+                "cpu_workers",
+                "whole number",
+                false,
+                "the CPU workers; or give mem_bytes",
+            ),
+            argument(
+                "mem_bytes",
+                "whole number",
+                false,
+                "the bytes of memory to hold",
+            ),
+            argument(
+                "target_container",
+                "text",
+                false,
+                "the container of the pod to stress",
+            ),
+        ],
+    ),
+    ("pod_is_ready", &[NAMESPACE, NAME]),
+    ("deployment_is_ready", &[NAMESPACE, NAME]),
+    (
+        "all_pods_ready",
+        &[
+            NAMESPACE,
+            argument("label_selector", "text", true, "the labels of the pods"),
+        ],
+    ),
+    ("node_status", &[NAME]),
+    ("service_has_endpoints", &[NAMESPACE, NAME]),
+    (
+        "count_pods_in_phase",
+        &[
+            NAMESPACE,
+            argument("label_selector", "text", true, "the labels of the pods"),
+            argument("phase", "text", true, "the phase, such as Running"),
+        ],
+    ),
+];
+
 /// [`NativeExecutor`] for the `tumult-kubernetes` plugin.
 pub struct KubernetesExecutor;
 
@@ -112,6 +247,13 @@ impl NativeExecutor for KubernetesExecutor {
 
     fn probes(&self) -> &'static [&'static str] {
         PROBES
+    }
+
+    fn arguments(&self, function: &str) -> &'static [NativeArgument] {
+        ARGUMENTS
+            .iter()
+            .find(|(name, _)| *name == function)
+            .map_or(&[], |(_, arguments)| arguments)
     }
 
     fn targets(&self, function: &str) -> &'static [(&'static str, TargetKind)] {

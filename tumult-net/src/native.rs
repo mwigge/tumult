@@ -7,7 +7,9 @@
 use std::net::{SocketAddr, ToSocketAddrs};
 
 use tumult_plugin::manifest::TargetKind;
-use tumult_plugin::native::{arg_float, arg_num, arg_str, NativeArgs, NativeError, NativeExecutor};
+use tumult_plugin::native::{
+    arg_float, arg_num, arg_str, NativeArgs, NativeArgument, NativeError, NativeExecutor,
+};
 
 use crate::actions;
 use crate::config::FaultProfile;
@@ -46,6 +48,115 @@ const PROXY_TARGETS: &[(&str, TargetKind)] = &[
 /// The target of `stop_proxy`: where the proxy listens.
 const STOP_TARGETS: &[(&str, TargetKind)] = &[("listen", TargetKind::HostPort)];
 
+/// One declared argument.
+const fn argument(
+    name: &'static str,
+    kind: &'static str,
+    required: bool,
+    meaning: &'static str,
+) -> NativeArgument {
+    NativeArgument {
+        name,
+        kind,
+        required,
+        meaning,
+    }
+}
+
+const LISTEN: NativeArgument = argument(
+    "listen",
+    "host:port",
+    true,
+    "the address the proxy listens on",
+);
+const UPSTREAM: NativeArgument = argument(
+    "upstream",
+    "host:port",
+    true,
+    "the service the proxy forwards to",
+);
+const SEED: NativeArgument = argument(
+    "seed",
+    "whole number",
+    false,
+    "the seed of the random choices; default 0",
+);
+const DELAY_MS: NativeArgument = argument(
+    "delay_ms",
+    "whole number",
+    false,
+    "the delay of each write in milliseconds; default 0",
+);
+const JITTER_MS: NativeArgument = argument(
+    "jitter_ms",
+    "whole number",
+    false,
+    "the most extra delay in milliseconds; default 0",
+);
+const RATE_BPS: NativeArgument = argument(
+    "rate_bps",
+    "whole number",
+    false,
+    "the most bytes a second; default 0, no limit",
+);
+const SLICE_BYTES: NativeArgument = argument(
+    "slice_bytes",
+    "whole number",
+    false,
+    "the size of each piece of a write; default 0, no split",
+);
+const PROBABILITY: NativeArgument = argument(
+    "probability",
+    "number",
+    false,
+    "the chance from 0.0 to 1.0; default 0.0",
+);
+const HOST: NativeArgument = argument("host", "text", true, "the host to connect to");
+const PORT: NativeArgument = argument("port", "whole number", true, "the TCP port");
+
+/// The arguments of each function, as [`NativeExecutor::execute`] reads
+/// them.
+const ARGUMENTS: &[(&str, &[NativeArgument])] = &[
+    (
+        "start_proxy",
+        &[
+            LISTEN,
+            UPSTREAM,
+            DELAY_MS,
+            JITTER_MS,
+            RATE_BPS,
+            SLICE_BYTES,
+            argument(
+                "corrupt_prob",
+                "number",
+                false,
+                "the chance from 0.0 to 1.0 to change a byte; default 0.0",
+            ),
+            argument(
+                "terminate_prob",
+                "number",
+                false,
+                "the chance from 0.0 to 1.0 to close a connection on a write; default 0.0",
+            ),
+            SEED,
+        ],
+    ),
+    ("stop_proxy", &[LISTEN]),
+    (
+        "inject_latency",
+        &[LISTEN, UPSTREAM, DELAY_MS, JITTER_MS, SEED],
+    ),
+    ("throttle_bandwidth", &[LISTEN, UPSTREAM, RATE_BPS]),
+    ("fragment_stream", &[LISTEN, UPSTREAM, SLICE_BYTES]),
+    ("corrupt_bytes", &[LISTEN, UPSTREAM, PROBABILITY, SEED]),
+    (
+        "terminate_connections",
+        &[LISTEN, UPSTREAM, PROBABILITY, SEED],
+    ),
+    ("reachable", &[HOST, PORT]),
+    ("measured_latency", &[HOST, PORT]),
+];
+
 /// [`NativeExecutor`] for the `tumult-net` TCP chaos-proxy plugin.
 pub struct NetExecutor;
 
@@ -61,6 +172,13 @@ impl NativeExecutor for NetExecutor {
 
     fn probes(&self) -> &'static [&'static str] {
         PROBES
+    }
+
+    fn arguments(&self, function: &str) -> &'static [NativeArgument] {
+        ARGUMENTS
+            .iter()
+            .find(|(name, _)| *name == function)
+            .map_or(&[], |(_, arguments)| arguments)
     }
 
     fn targets(&self, function: &str) -> &'static [(&'static str, TargetKind)] {
@@ -104,7 +222,7 @@ impl NativeExecutor for NetExecutor {
         }
 
         let upstream = arg_addr(args, "upstream")?;
-        let seed = u64::from(arg_num::<u32>(args, "seed")?.unwrap_or(0));
+        let seed = || Ok::<_, NativeError>(u64::from(arg_num::<u32>(args, "seed")?.unwrap_or(0)));
         let as_ms =
             |key: &str| Ok::<_, NativeError>(u64::from(arg_num::<u32>(args, key)?.unwrap_or(0)));
         let as_usize = |key: &str| {
@@ -117,7 +235,7 @@ impl NativeExecutor for NetExecutor {
             "inject_latency" => {
                 let delay_ms = as_ms("delay_ms")?;
                 let jitter_ms = as_ms("jitter_ms")?;
-                actions::inject_latency(listen, upstream, delay_ms, jitter_ms, seed)
+                actions::inject_latency(listen, upstream, delay_ms, jitter_ms, seed()?)
                     .await
                     .map_err(NativeError::execution)
             }
@@ -132,12 +250,12 @@ impl NativeExecutor for NetExecutor {
                     .map_err(NativeError::execution)
             }
             "corrupt_bytes" => {
-                actions::corrupt_bytes(listen, upstream, as_prob("probability")?, seed)
+                actions::corrupt_bytes(listen, upstream, as_prob("probability")?, seed()?)
                     .await
                     .map_err(NativeError::execution)
             }
             "terminate_connections" => {
-                actions::terminate_connections(listen, upstream, as_prob("probability")?, seed)
+                actions::terminate_connections(listen, upstream, as_prob("probability")?, seed()?)
                     .await
                     .map_err(NativeError::execution)
             }
@@ -149,7 +267,7 @@ impl NativeExecutor for NetExecutor {
                     slice_bytes: as_usize("slice_bytes")?,
                     corrupt_prob: as_prob("corrupt_prob")?,
                     terminate_prob: as_prob("terminate_prob")?,
-                    seed,
+                    seed: seed()?,
                 };
                 actions::start_proxy(listen, upstream, profile)
                     .await

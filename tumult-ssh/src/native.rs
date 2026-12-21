@@ -15,7 +15,8 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use tumult_plugin::native::{
-    arg_num_or_digits, arg_opt_str, arg_str, NativeArgs, NativeError, NativeExecutor,
+    arg_num_or_digits, arg_opt_str, arg_str, NativeArgs, NativeArgument, NativeError,
+    NativeExecutor,
 };
 
 use crate::config::{AuthMethod, HostKeyPolicy, SshConfig};
@@ -26,6 +27,84 @@ const FUNCTIONS: &[&str] = &["execute", RUN_TOOL];
 
 /// The function that runs a bundled script plugin on the remote host.
 pub const RUN_TOOL: &str = "run_tool";
+
+/// One declared argument.
+const fn argument(
+    name: &'static str,
+    kind: &'static str,
+    required: bool,
+    meaning: &'static str,
+) -> NativeArgument {
+    NativeArgument {
+        name,
+        kind,
+        required,
+        meaning,
+    }
+}
+
+/// The arguments of `execute`, as [`build_config`] and
+/// [`execute_command`] read them.
+const EXECUTE: &[NativeArgument] = &[
+    argument("host", "text", true, "the SSH server"),
+    argument(
+        "port",
+        "whole number",
+        false,
+        "the port of the server; default 22",
+    ),
+    argument("user", "text", true, "the user to log in as"),
+    argument(
+        "key_file",
+        "path",
+        false,
+        "the private key; the SSH agent when left out",
+    ),
+    argument(
+        "host_key_policy",
+        "text",
+        false,
+        "verify, trust-on-first-use or accept-any; default verify",
+    ),
+    argument(
+        "connect_timeout_s",
+        "whole number",
+        false,
+        "seconds to wait for the connection, 1 to 3600; default 30",
+    ),
+    argument(
+        "command_timeout_s",
+        "whole number",
+        false,
+        "seconds to wait for the command, 1 to 3600; default 60",
+    ),
+    argument("command", "text", true, "the command to run"),
+];
+
+/// The arguments of `run_tool`: those of `execute` but the command, and
+/// the tool with its arguments.
+const RUN_TOOL_ARGUMENTS: &[NativeArgument] = &[
+    EXECUTE[0],
+    EXECUTE[1],
+    EXECUTE[2],
+    EXECUTE[3],
+    EXECUTE[4],
+    EXECUTE[5],
+    EXECUTE[6],
+    argument("plugin", "text", true, "a bundled script plugin"),
+    argument(
+        "function",
+        "text",
+        true,
+        "an action or a probe of the plugin",
+    ),
+    argument(
+        "arguments",
+        "object",
+        false,
+        "the arguments of the function, by name",
+    ),
+];
 
 /// [`NativeExecutor`] for the `tumult-ssh` plugin.
 pub struct SshExecutor;
@@ -38,6 +117,14 @@ impl NativeExecutor for SshExecutor {
 
     fn functions(&self) -> &'static [&'static str] {
         FUNCTIONS
+    }
+
+    fn arguments(&self, function: &str) -> &'static [NativeArgument] {
+        match function {
+            "execute" => EXECUTE,
+            RUN_TOOL => RUN_TOOL_ARGUMENTS,
+            _ => &[],
+        }
     }
 
     async fn execute(&self, function: &str, args: &NativeArgs) -> Result<String, NativeError> {
