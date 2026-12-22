@@ -64,7 +64,7 @@
       "lane": "plan",
       "col": 0,
       "type": "frontend",
-      "label": "Write experiment",
+      "label": "Experiment",
       "sublabel": "TOON definition",
       "sources": [
         {
@@ -84,8 +84,8 @@
       "lane": "plan",
       "col": 1,
       "type": "backend",
-      "label": "Validate and register",
-      "sublabel": "saved definition",
+      "label": "Check and save",
+      "sublabel": "the definition",
       "sources": [
         {
           "path": "tumult-api/src/runs/registry.rs",
@@ -100,7 +100,7 @@
       "col": 1,
       "type": "security",
       "label": "Queue the run",
-      "sublabel": "risky runs: approval",
+      "sublabel": "risky runs wait",
       "sources": [
         {
           "path": "tumult-api/src/runs/control.rs",
@@ -119,8 +119,8 @@
       "lane": "run",
       "col": 2,
       "type": "backend",
-      "label": "Run experiment",
-      "sublabel": "fault, load, probes",
+      "label": "Run it",
+      "sublabel": "fault and probes",
       "sources": [
         {
           "path": "tumult-core/src/runner/experiment.rs",
@@ -139,15 +139,15 @@
       "lane": "run",
       "col": 3,
       "type": "external",
-      "label": "System under test",
-      "sublabel": "your services"
+      "label": "Your system",
+      "sublabel": "under test"
     },
     {
       "id": "telemetry",
       "lane": "store",
       "col": 3,
       "type": "backend",
-      "label": "Telemetry ingest",
+      "label": "Telemetry",
       "sublabel": "OTLP, OTel-Arrow",
       "sources": [
         {
@@ -168,7 +168,7 @@
       "col": 2,
       "type": "backend",
       "label": "Run journal",
-      "sublabel": "results, samples",
+      "sublabel": "what happened",
       "sources": [
         {
           "path": "tumult-ingest/src/runs/worker.rs",
@@ -188,7 +188,7 @@
       "col": 4,
       "type": "database",
       "label": "DuckDB lake",
-      "sublabel": "one store for all",
+      "sublabel": "one store",
       "sources": [
         {
           "path": "tumult-ingest/src/writer.rs",
@@ -202,8 +202,8 @@
       "lane": "evidence",
       "col": 4,
       "type": "frontend",
-      "label": "Scores and risks",
-      "sublabel": "resilience, DORA, gaps",
+      "label": "Scores, risks",
+      "sublabel": "DORA and gaps",
       "sources": [
         {
           "path": "tumult-compliance/src/scoring.rs",
@@ -227,8 +227,8 @@
       "lane": "evidence",
       "col": 5,
       "type": "frontend",
-      "label": "Suggested next test",
-      "sublabel": "shown with a risk",
+      "label": "Next test",
+      "sublabel": "with its risk",
       "sources": [
         {
           "path": "tumult-risk/src/model.rs",

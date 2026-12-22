@@ -71,7 +71,7 @@
       "col": 1,
       "type": "frontend",
       "label": "A lesson",
-      "sublabel": "predict, then run",
+      "sublabel": "predict, run",
       "sources": [
         {
           "path": "chaos-lab/agent/lessons.json",
@@ -85,8 +85,8 @@
       "lane": "run",
       "col": 2,
       "type": "backend",
-      "label": "Tumult engine",
-      "sublabel": "the real tumult run",
+      "label": "The engine",
+      "sublabel": "tumult run",
       "sources": [
         {
           "path": "tumult-core/src/runner/mod.rs",
@@ -131,7 +131,7 @@
       "col": 4,
       "type": "frontend",
       "label": "SLO page",
-      "sublabel": "what the run cost",
+      "sublabel": "budget burned",
       "sources": [
         {
           "path": "web/src/routes/slos/+page.svelte",
@@ -146,7 +146,7 @@
       "col": 5,
       "type": "frontend",
       "label": "DORA view",
-      "sublabel": "Tumult Learning Lab",
+      "sublabel": "the evidence",
       "sources": [
         {
           "path": "web/src/routes/scores/+page.svelte",
