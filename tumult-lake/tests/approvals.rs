@@ -429,6 +429,10 @@ fn a_run_bound_again_loses_its_approval_and_waits_and_the_same_person_may_approv
     approve().unwrap();
     writer.set_run_state("run-1", "queued").unwrap();
     writer.claim_run("run-1").unwrap();
+    // As on a request that was stored before runs had a fingerprint.
+    writer
+        .execute("DELETE FROM run_execution_pins", [])
+        .unwrap();
     assert_eq!(writer.require_pin("run-1", "pin-1").map_err(|_| ()), Ok(()));
 
     writer.bind_again(&rebinding("run-1", "pin-1")).unwrap();

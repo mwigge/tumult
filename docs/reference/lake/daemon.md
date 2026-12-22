@@ -71,7 +71,7 @@ One row per run that waits for, or got, an approval. A run of tier T0 never asks
 |---|---|---|---|---|
 | `run_id` | `VARCHAR` | no | The run that needs the approval, runs.id. | `run-seed-1` |
 | `tier` | `VARCHAR` | no | The risk tier of the run: T1, T2 or T3. | `T2` |
-| `pin_hash` | `VARCHAR` | no | The SHA-256 of what is approved: the experiment text, its variables, the environment and the target. A change after the approval makes the run refused. | `abc123` |
+| `pin_hash` | `VARCHAR` | no | The SHA-256 of what is approved: the experiment text, its variables, the environment, the target and the tools. A change after the approval voids it, and the run waits for a new one. | `abc123` |
 | `env` | `VARCHAR` | no | The environment the run is for. | `staging` |
 | `target` | `VARCHAR` | yes | The target the run is for, when it names one. | `NULL` |
 | `quorum_required` | `INTEGER` | no | How many approvals release the run. New requests store 1. Requests of T3 from before 3.1.2 may store 2. | `1` |
@@ -82,6 +82,7 @@ One row per run that waits for, or got, an approval. A run of tier T0 never asks
 | `break_glass` | `BOOLEAN` | no | True when an admin started the run without the approval. Default `false`. | `false` |
 | `break_glass_by` | `VARCHAR` | yes | The admin who did so. | `NULL` |
 | `break_glass_justification` | `VARCHAR` | yes | The reason the admin gave. | `NULL` |
+| `tools` | `JSON` | yes | The tools of the plan, as a JSON object: the digest of the files of a script plugin, or the version a native plugin is built in. NULL on requests stored before schema v36, until their approval. | `{"tumult-process":"9c1f..."}` |
 
 ## `approval_decisions`
 
@@ -91,7 +92,7 @@ One row per decision of an approver on a request.
 |---|---|---|---|---|
 | `run_id` | `VARCHAR` | no | The run the decision is on, runs.id. | `run-seed-1` |
 | `approver` | `VARCHAR` | no | The user who decided. Never the one who asked for the run. | `bob` |
-| `decision` | `VARCHAR` | no | approved or rejected. | `approved` |
+| `decision` | `VARCHAR` | no | approved, rejected, or voided: an approval that no longer counts, since the plan or a tool changed after it. | `approved` |
 | `note` | `VARCHAR` | yes | What the approver wrote with the decision. | `NULL` |
 | `decided_at_ns` | `BIGINT` | no | When the decision was made, in ns since 1970 UTC. | `1767225650000000000` |
 

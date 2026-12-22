@@ -94,6 +94,10 @@ fn the_checksum_of_each_step_is_pinned() {
                 35,
                 "9f92c365fccdf346ed63eca0456c5b69d0ffc8c933b38abba6c6c25e245c6a12".to_string()
             ),
+            (
+                36,
+                "b03af13c410c9f2c28448ab87645edca16fd4b360f8fb5605b06b4d2c0f81380".to_string()
+            ),
         ]
     );
 }

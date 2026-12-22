@@ -26,19 +26,15 @@ flowchart TD
 
 ## What a binding changes
 
-- **Unbound:** tier T3, also for a `dev` label or a run that says it only has
-  probes. One admin who did not ask for the run approves it. See
-  [an approval is a binding for one run](#an-approval-is-a-binding-for-one-run).
-- **Bound:** the normal tier rules apply. A probe-only plan can be T0; faults
-  in production stay T3, and the other risk rules still count. A request for
-  another environment or target than its binding is refused.
-- **Users with environment scopes** cannot start an unbound run at all, and an
-  admin with environment scopes cannot approve one. The environment of an
-  unbound run is only what the request says, so it proves no limit. Both can
-  use a bound plan in their environments.
-- **Schedules and GameDays** follow the same rules. A scheduled run keeps the
-  identity of its author, and each fire checks again that the author is
-  enabled, is still an operator and may use the environment.
+| The run | What holds |
+|---|---|
+| Unbound | Tier T3, also for a `dev` label or a run that says it only has probes. One admin who did not ask for the run approves it. See [an approval is a binding for one run](#an-approval-is-a-binding-for-one-run). |
+| Bound | The normal tier rules. A probe-only plan can be T0; faults in production stay T3, and the other risk rules still count. A request for another environment or target than its binding is refused. |
+| Asked for or approved by a user with environment scopes | They cannot start an unbound run at all, and an admin with scopes cannot approve one. The environment of an unbound run is only what the request says, so it proves no limit. Both can use a bound plan in their environments. |
+
+Schedules and GameDays follow the same rules. A scheduled run keeps the
+identity of its author, and each fire checks again that the author is
+enabled, is still an operator and may use the environment.
 
 ## An approval is a binding for one run
 

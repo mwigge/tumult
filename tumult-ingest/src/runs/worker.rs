@@ -407,20 +407,11 @@ async fn void_the_approval(ingest: &IngestWriter, run_id: &str, rebind: NewBindi
         { resilience.run.id = %run_id, reason = %rebind.detail },
         "a plan or a tool changed after the approval; the run waits for a new one"
     );
-    let written = store_write(ingest, move |writer| writer.bind_again(&rebind)).await;
-    match written {
-        Ok(()) => {}
-        Err(IngestError::Store(StoreError::TransitionRefused { .. })) => {
-            tracing::warn!(
-                name: "run.approval.void_refused",
-                { resilience.run.id = %run_id },
-                "the run moved on before its approval was voided; no step ran"
-            );
-        }
-        Err(error) => {
-            let error = format!("the void approval could not be stored: {error}");
-            record_failure(ingest, run_id, &error).await;
-        }
+    let stored = store_write(ingest, move |writer| writer.bind_again(&rebind)).await;
+    if let Err(error) = stored {
+        // It changes nothing of a run that a stop ended.
+        let error = format!("the void approval could not be stored: {error}");
+        record_failure(ingest, run_id, &error).await;
     }
 }
 

@@ -317,7 +317,7 @@ mod tests {
     fn experiment_batch_schema() {
         let batch = journal_to_experiment_batch(&sample_journal()).unwrap();
         assert_eq!(batch.num_rows(), 1);
-        assert_eq!(batch.num_columns(), 25);
+        assert_eq!(batch.num_columns(), 28);
     }
     #[test]
     fn experiment_batch_values() {

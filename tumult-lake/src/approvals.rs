@@ -350,9 +350,12 @@ impl Writer {
             crate::runs::require_transition(bound, &new.run_id)?;
             self.conn
                 .execute(sql::approvals::VOID_APPROVALS, params![new.run_id])?;
+            // A request from before the fingerprints has none to replace.
+            self.conn
+                .execute(sql::runs::DROP_EXECUTION_PIN, params![new.run_id])?;
             self.conn.execute(
-                sql::runs::SET_EXECUTION_PIN,
-                params![new.execution_hash, new.run_id],
+                sql::runs::INSERT_EXECUTION_PIN,
+                params![new.run_id, new.execution_hash],
             )?;
             self.insert_run_audit(
                 &new.run_id,

@@ -22,10 +22,10 @@
 //!
 //! Dispatch funnels through [`RunQueue::dispatch_approved`], which re-reads
 //! every check from the store; break-glass (Admin, mandatory justification)
-//! bypasses the approval and the TTL there, never the binding, and opens a retrospective
-//! manual-evidence draft as compliance debt. All reads run on a fresh
-//! read-only connection, all mutations ride the daemon's single-writer
-//! channel: this module never opens a write connection.
+//! bypasses the approval and the TTL there, never the binding, and opens a
+//! retrospective manual-evidence draft as compliance debt. All reads run on
+//! a fresh read-only connection, all mutations ride the daemon's
+//! single-writer channel: this module never opens a write connection.
 
 use crate::error::{forbidden, store_error, ApiError};
 use std::sync::{Arc, Mutex};
@@ -683,9 +683,9 @@ pub struct BreakGlassRequest {
 /// its TTL (ADR-013): stamps the request `break_glass`, audits the
 /// override, opens a retrospective manual-evidence draft (unscored,
 /// status stays `draft`) as compliance debt, then dispatches. A plan or a
-/// tool that changed since the request is a 409, as for an approval. 400 on a justification
-/// under 10 characters, 404 unknown run, 409 when the run is not awaiting
-/// approval (an expired request must be re-requested).
+/// tool that changed since the request is a 409, as for an approval. 400 on
+/// a justification under 10 characters, 404 unknown run, 409 when the run
+/// is not awaiting approval (an expired request must be re-requested).
 pub async fn break_glass(
     State(state): State<ApiState>,
     Extension(principal): Extension<Principal>,
