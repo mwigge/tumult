@@ -81,6 +81,9 @@ exclude_re = [
     # The defaults of `end_left_behind` and `end_own` are for an executor that starts no
     # program: they are Ok(()) already, so the change is the same code.
     "tumult-core/src/runner/mod\\.rs.*replace ActivityExecutor::end_(left_behind|own) -> Result<\\(\\), NotEnded> with Ok\\(\\(\\)\\)",
+    # A claim that is a file of another user needs root to make, and the kernel
+    # gives descriptor 0 to nobody while a test has its input.
+    "tumult-exec/src/reach\\.rs.*replace (\\|\\| with && in start_in|< with <= in open)",
     # `setsid` fails only for a process that leads a group already, and a
     # process that was just forked leads none: no test can make it fail.
     "tumult-core/src/runner/claim\\.rs.*delete - in lead_a_session",

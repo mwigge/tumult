@@ -195,31 +195,30 @@ fn wait_a_poll(deadline: Instant) -> bool {
 }
 
 /// Whether `child` exited, without reaping it: it stays a zombie, which
-/// keeps its pid.
-#[cfg(unix)]
+/// keeps its pid. Without Unix there is no group to end, and it is reaped.
 fn has_exited(child: &mut Child) -> std::io::Result<bool> {
+    #[cfg(not(unix))]
+    return child.try_wait().map(|status| status.is_some());
+    #[cfg(unix)]
+    waits_to_be_reaped(child)
+}
+
+/// How [`waits_to_be_reaped`] asks: without a wait, and the child stays.
+#[cfg(unix)]
+const EXITED: libc::c_int = libc::WEXITED | libc::WNOHANG | libc::WNOWAIT;
+
+#[cfg(unix)]
+fn waits_to_be_reaped(child: &Child) -> std::io::Result<bool> {
     // Safety: `siginfo_t` is plain data for which all-zero is valid.
     let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
     // Safety: `info` is a valid place for the answer, and the pid is of our
     // own child. WNOWAIT leaves the child to be reaped.
-    let asked = unsafe {
-        libc::waitid(
-            libc::P_PID,
-            child.id(),
-            &raw mut info,
-            libc::WEXITED | libc::WNOHANG | libc::WNOWAIT,
-        )
-    };
+    let asked = unsafe { libc::waitid(libc::P_PID, child.id(), &raw mut info, EXITED) };
     if asked != 0 {
         return Err(std::io::Error::last_os_error());
     }
     // Safety: waitid succeeded. The pid stays zero while the child runs.
     Ok(unsafe { info.si_pid() } != 0)
-}
-
-#[cfg(not(unix))]
-fn has_exited(child: &mut Child) -> std::io::Result<bool> {
-    child.try_wait().map(|status| status.is_some())
 }
 
 /// Kill and reap the child, so that it does not keep running (or become a

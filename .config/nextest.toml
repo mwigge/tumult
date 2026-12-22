@@ -1,5 +1,5 @@
 # A process that hides its environment keeps every run of its control group
-# waiting, so the test that makes one runs with no other beside it.
+# waiting, so each test that makes one runs with no other beside it.
 [[profile.default.overrides]]
-filter = "binary(hidden_processes)"
+filter = "binary(hidden_processes) | binary(hidden_process)"
 threads-required = "num-test-threads"

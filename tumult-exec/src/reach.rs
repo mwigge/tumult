@@ -398,9 +398,9 @@ fn start_in(sessions: &File, name: &[u8]) -> Option<u64> {
 /// Whether the open folder is one that only this user may use.
 fn is_private(folder: &File) -> bool {
     use std::os::unix::fs::MetadataExt as _;
-    folder.metadata().is_ok_and(|found| {
-        found.is_dir() && found.uid() == own_user() && found.mode() & 0o777 == 0o700
-    })
+    folder
+        .metadata()
+        .is_ok_and(|found| found.uid() == own_user() && found.mode() & 0o777 == 0o700)
 }
 
 fn own_user() -> u32 {
@@ -408,13 +408,18 @@ fn own_user() -> u32 {
     unsafe { libc::geteuid() }
 }
 
+/// How a file is opened: no link followed, no wait.
+const FILE: libc::c_int = libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC;
+
+/// How a folder is opened.
+const FOLDER: libc::c_int = FILE | libc::O_DIRECTORY;
+
 /// Open `name` in the open folder `at` to read, with no link followed and no
 /// wait for a writer of a fifo.
 fn open(at: libc::c_int, name: &[u8], folder: bool) -> std::io::Result<File> {
     let name = std::ffi::CString::new(name)
         .map_err(|_| std::io::Error::from(std::io::ErrorKind::InvalidInput))?;
-    let kind = if folder { libc::O_DIRECTORY } else { 0 };
-    let flags = libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC | kind;
+    let flags = if folder { FOLDER } else { FILE };
     // SAFETY: `name` is a C string that lives through the call.
     let fd = unsafe { libc::openat(at, name.as_ptr(), flags) };
     if fd < 0 {
