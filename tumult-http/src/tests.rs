@@ -1082,17 +1082,21 @@ async fn a_body_rule_past_the_timeout_ends_the_step_at_its_timeout() {
     let rule = serde_json::json!({
         "url": server.url("/"),
         "body_regex": "(?:a|aa|aaa|b){12}c",
+        "timeout_s": 60,
     });
     let call = std::sync::Arc::new(parsed("check", rule).unwrap());
     let url = server.url("/").parse().unwrap();
     let (rules, names) = (cli(), Names::default());
     let answered = || request::perform(&call, &url, &rules, &names);
-    let now = tokio::time::Instant::now;
+    let now = tokio::time::Instant::now();
+    let a_minute_ago = now.checked_sub(Duration::from_secs(60)).unwrap();
 
     let answer = answered().await.unwrap();
-    let past = judged_by(&call, answer, now()).await.unwrap_err();
+    let past = judged_in_time(&call, answer, a_minute_ago)
+        .await
+        .unwrap_err();
     let answer = answered().await.unwrap();
-    let in_time = judged_by(&call, answer, now() + Duration::from_secs(60)).await;
+    let in_time = judged_in_time(&call, answer, now).await;
 
     assert_eq!(past, PAST_THE_TIMEOUT);
     let missed = in_time.unwrap_err();

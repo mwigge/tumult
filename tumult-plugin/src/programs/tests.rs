@@ -224,6 +224,34 @@ fn stand_in(folder: &Path, name: &str, body: &str) -> PathBuf {
     tumult_test_utils::fake_bin(folder, name, body)
 }
 
+/// The lock that keeps the race below away: no entry is written while a
+/// step starts its program.
+#[test]
+fn an_entry_is_written_only_when_no_program_starts() {
+    let system = tempfile::tempdir().expect("dir");
+    stand_in(system.path(), "tool", "exit 0");
+    let run = tempfile::tempdir().expect("dir");
+    let folder = run.path().join("bin");
+    let path = system.path().as_os_str().to_owned();
+
+    let writer = tumult_spawn::alone(|| {
+        let to = folder.clone();
+        let writer =
+            std::thread::spawn(move || link_programs_on(&["tool".to_string()], &to, &path));
+        // sleep: there is no event for a file that must stay absent; wait
+        // past the time the entry would need to be written.
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        assert!(
+            !folder.join("tool").exists(),
+            "an entry was written while a program started"
+        );
+        writer
+    });
+
+    writer.join().expect("the writer").expect("the entry");
+    assert!(folder.join("tool").exists());
+}
+
 /// The steps of two runs start at the same moment. A program that starts
 /// while an entry of the other run is written would get a copy of the open
 /// file, and the system starts no file that is open for writing: the step
