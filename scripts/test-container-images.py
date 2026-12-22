@@ -853,6 +853,7 @@ class PublishedPortTests(unittest.TestCase):
     def test_each_published_port_is_on_loopback_by_default(self):
         files = sorted((ROOT / "docker").glob("docker-compose*.y*ml"))
         self.assertLessEqual(self.FIXED, set(files))
+        files.append(ROOT / "collector/docker-compose.yaml")
         for path in files:
             address = "127.0.0.1" if path in self.FIXED else self.SETTING
             for port in published_ports(path):
