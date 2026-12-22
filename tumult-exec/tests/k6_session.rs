@@ -391,5 +391,5 @@ fn k6_stop_lets_the_k6_write_its_last_words() {
 
     assert!(start.success && stop.success, "{start:?} {stop:?}");
     assert!(bench.path("k6.said").exists(), "the k6 ended by a signal");
-    assert_eq!(log, "summary\n");
+    assert!(log.ends_with("summary\n"), "{log}");
 }

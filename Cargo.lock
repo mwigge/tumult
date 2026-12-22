@@ -8725,6 +8725,7 @@ dependencies = [
  "axum",
  "axum-server",
  "clap",
+ "libc",
  "mime_guess",
  "reqwest 0.12.28",
  "rust-embed",

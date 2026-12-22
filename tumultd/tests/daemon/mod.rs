@@ -135,7 +135,11 @@ impl Daemon {
         while !daemon.answers().await {
             let exited = daemon.process.try_wait().expect("the daemon process");
             assert!(exited.is_none(), "the daemon exited: {exited:?}");
-            assert!(Instant::now() < deadline, "the daemon did not serve");
+            assert!(
+                Instant::now() < deadline,
+                "the daemon did not serve: {}",
+                std::fs::read_to_string(dir.join("tumultd.log")).unwrap_or_default()
+            );
             // sleep: poll interval of a bounded wait for the daemon to serve.
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
@@ -143,7 +147,7 @@ impl Daemon {
     }
 
     async fn answers(&self) -> bool {
-        let answer = self.http.get(format!("{}/healthz", self.base)).send().await;
+        let answer = self.http.get(format!("{}/api/me", self.base)).send().await;
         answer.is_ok_and(|answer| answer.status().is_success())
     }
 

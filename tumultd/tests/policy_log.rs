@@ -13,7 +13,7 @@ use tumult_core::tool_policy::PolicyFile;
 
 /// A target that clears nothing on a service, and a function no plugin
 /// holds: the daemon warns of both, by the entry.
-const TARGET: &str = "0.0.0.0/0";
+const TARGET: &str = "::1/128";
 const FUNCTION: &str = "no-such-plugin/no-such-function";
 
 const ONE_STEP: &str = "title: one step
