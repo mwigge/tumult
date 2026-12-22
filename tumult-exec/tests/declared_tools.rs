@@ -273,16 +273,7 @@ fn a_script_step_finds_its_programs_on_the_path_the_operator_lists() {
     let listed = bench.temp.path().join("listed");
     std::fs::create_dir_all(&listed).unwrap();
     std::fs::set_permissions(&listed, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
-    std::fs::write(
-        listed.join("listed-only"),
-        "#!/bin/sh\necho listed-program\n",
-    )
-    .unwrap();
-    std::fs::set_permissions(
-        listed.join("listed-only"),
-        std::os::unix::fs::PermissionsExt::from_mode(0o755),
-    )
-    .unwrap();
+    tumult_test_utils::fake_bin(&listed, "listed-only", "echo listed-program");
     let folder = bench.temp.path().join("tool-user");
     std::fs::write(folder.join("actions/look.sh"), "listed-only\n").unwrap();
     let policy = policy::of_file(&tumult_core::tool_policy::PolicyFile {

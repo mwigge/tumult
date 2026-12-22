@@ -9,6 +9,7 @@
 mod support;
 
 use std::collections::BTreeMap;
+use std::io::{BufRead as _, Write as _};
 use std::path::Path;
 use std::time::Duration;
 
@@ -635,14 +636,8 @@ fn the_http_transport_refuses_with_the_status_and_the_body_it_gave_before() {
 #[test]
 fn the_health_port_answers_beside_both_transports() {
     let setup = Setup::new();
-    let port = support::free_port();
-    let _stdio = support::Server::start_given(
-        &setup.workspace,
-        &setup.home,
-        &setup.lake,
-        &[],
-        &["--health-port", &port.to_string()],
-    );
+    let (_stdio, port) =
+        support::Server::start_with_health(&setup.workspace, &setup.home, &setup.lake);
     let http = setup.http_server(&[]);
     for reply in [support::health(port), http.health()] {
         assert!(reply.starts_with("HTTP/1.1 200 OK\r\n"), "{reply}");
@@ -703,9 +698,16 @@ fn a_signal_ends_the_server_with_success_while_a_client_is_connected() {
 fn a_signal_ends_a_server_whose_input_is_not_a_pipe() {
     let setup = Setup::new();
     for name in ["TERM", "INT"] {
-        let (mut server, _input) = setup.server_on_a_socket();
-        // sleep: the server sets its signal handlers as it starts
-        std::thread::sleep(Duration::from_secs(1));
+        let (mut server, mut input) = setup.server_on_a_socket();
+        // The server watches for signals by the time it answers.
+        let open = json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize",
+            "params": support::initialize_params("2025-06-18") });
+        writeln!(input, "{open}").expect("open a session");
+        let mut answer = String::new();
+        std::io::BufReader::new(server.stdout.take().expect("stdout"))
+            .read_line(&mut answer)
+            .expect("the answer");
+        assert!(answer.contains("\"result\""), "{answer}");
         support::signal(server.id(), name);
         let ended = support::ended_within(&mut server, END);
         if ended.is_none() {

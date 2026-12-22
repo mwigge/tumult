@@ -6,7 +6,7 @@
 //! lake in a temporary folder and on loopback ports.
 
 use std::io::{Read, Write};
-use std::net::{TcpListener, TcpStream};
+use std::net::TcpStream;
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -14,16 +14,10 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use serde_json::{json, Value};
 use tumult_lake::{EntityEventKind, EntityEventRow, EntityLimits, Store, WireForm};
 
+mod ports;
+
 /// The workload of the deployment `shop/checkout`.
 const WORKLOAD: &str = "wl:shop/deployment/checkout";
-
-/// A loopback port nobody listens on right now.
-fn free_port() -> u16 {
-    TcpListener::bind("127.0.0.1:0")
-        .and_then(|listener| listener.local_addr())
-        .expect("a free loopback port")
-        .port()
-}
 
 /// Store one live deployment, `shop/checkout`, in the lake at `lake`.
 fn seed(lake: &Path) {
@@ -80,7 +74,7 @@ impl Drop for Daemon {
 /// `tumultd serve` on the lake in `dir` with entity events on or off,
 /// and the port of its HTTP listener.
 fn serve(dir: &Path, entity_events: bool) -> (Daemon, u16) {
-    let http_port = free_port();
+    let log = dir.join("tumultd.log");
     let mut command = Command::new(env!("CARGO_BIN_EXE_tumultd"));
     command
         .arg("serve")
@@ -88,11 +82,8 @@ fn serve(dir: &Path, entity_events: bool) -> (Daemon, u16) {
         .env("TUMULT_LAKE_PATH", dir.join("lake.duckdb"))
         .env("KRONIKA_METRICS_DIR", dir.join("metrics"))
         .env("KRONIKA_LAKE_INTERVAL", "off")
-        .env(
-            "KRONIKA_OTLP_GRPC_ADDR",
-            format!("127.0.0.1:{}", free_port()),
-        )
-        .env("KRONIKA_OTLP_HTTP_ADDR", format!("127.0.0.1:{http_port}"))
+        .env("KRONIKA_OTLP_GRPC_ADDR", ports::ANY)
+        .env("KRONIKA_OTLP_HTTP_ADDR", ports::ANY)
         .env_remove("KRONIKA_DB")
         .env_remove("KRONIKA_INGEST_TOKEN")
         .env_remove("KRONIKA_REPORT_INTERVAL")
@@ -102,11 +93,13 @@ fn serve(dir: &Path, entity_events: bool) -> (Daemon, u16) {
         .env_remove("OTEL_EXPORTER_OTLP_ENDPOINT")
         .env_remove("RUST_LOG")
         .stdout(Stdio::null())
-        .stderr(Stdio::null());
+        .stderr(std::fs::File::create(&log).expect("a log file"));
     if entity_events {
         command.env("KRONIKA_ENTITY_EVENTS", "1");
     }
-    (Daemon(command.spawn().expect("start tumultd")), http_port)
+    let mut daemon = Daemon(command.spawn().expect("start tumultd"));
+    let port = ports::http_port(&log, &mut daemon.0);
+    (daemon, port)
 }
 
 /// The workload node of `shop/checkout` on the Star Map a daemon with

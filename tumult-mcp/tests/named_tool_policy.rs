@@ -9,7 +9,7 @@ use std::io::Read as _;
 use std::process::Stdio;
 use std::time::Duration;
 
-use support::{free_port, Server, Setup};
+use support::{Server, Setup};
 
 #[test]
 fn the_server_does_not_start_when_the_named_tool_policy_file_is_missing() {
@@ -42,15 +42,7 @@ fn the_server_does_not_start_when_a_named_tool_policy_file_is_beside_the_system_
     std::fs::create_dir_all(system.parent().expect("a folder")).expect("the folder");
     std::fs::write(&system, "").expect("the system file");
     let named = setup.named_policy();
-    let (port, health) = (free_port().to_string(), free_port().to_string());
-    let http = [
-        "--transport",
-        "http",
-        "--port",
-        &port,
-        "--health-port",
-        &health,
-    ];
+    let http = ["--transport", "http", "--port", "0", "--health-port", "0"];
     let system_text = system.to_str().expect("a path");
 
     for args in [&[][..], &http[..]] {

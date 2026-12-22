@@ -8037,6 +8037,7 @@ dependencies = [
  "tracing",
  "tumult-otel",
  "tumult-plugin",
+ "tumult-spawn",
  "tumult-test-utils",
 ]
 
@@ -8676,6 +8677,7 @@ version = "3.1.1"
 dependencies = [
  "duckdb",
  "indexmap",
+ "libc",
  "opentelemetry",
  "opentelemetry-proto",
  "opentelemetry_sdk",
@@ -8690,6 +8692,7 @@ dependencies = [
  "tumult-lake",
  "tumult-otlp",
  "tumult-plugin",
+ "tumult-spawn",
 ]
 
 [[package]]

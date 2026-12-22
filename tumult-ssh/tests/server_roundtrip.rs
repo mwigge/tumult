@@ -525,10 +525,10 @@ async fn connect_times_out_against_silent_listener() {
 
 #[tokio::test]
 async fn connect_to_closed_port_maps_to_connection_failed() {
-    // Bind then immediately drop to find a port that refuses connections.
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let port = listener.local_addr().unwrap().port();
-    drop(listener);
+    // Bound and never told to listen: the port refuses each connection.
+    let closed = tokio::net::TcpSocket::new_v4().unwrap();
+    closed.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+    let port = closed.local_addr().unwrap().port();
 
     let dir = tempfile::TempDir::new().unwrap();
     let err = connect_err(config_for(port, write_client_key(&dir))).await;
@@ -786,20 +786,11 @@ async fn spawn_shell_server(bin: PathBuf, got: PathBuf) -> u16 {
 /// A folder with the stand-in `pgrep`, which records its arguments in
 /// `calls` and says it found the process 4242.
 fn stand_ins(dir: &tempfile::TempDir) -> (PathBuf, PathBuf) {
-    use std::os::unix::fs::PermissionsExt as _;
     let bin = dir.path().join("bin");
     std::fs::create_dir(&bin).expect("bin");
     let calls = dir.path().join("calls");
-    let pgrep = bin.join("pgrep");
-    std::fs::write(
-        &pgrep,
-        format!(
-            "#!/bin/sh\nprintf '%s\\n' \"$@\" >> '{}'\necho 4242\n",
-            calls.display()
-        ),
-    )
-    .expect("pgrep");
-    std::fs::set_permissions(&pgrep, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    let body = format!("printf '%s\\n' \"$@\" >> '{}'\necho 4242", calls.display());
+    tumult_test_utils::fake_bin(&bin, "pgrep", &body);
     (bin, calls)
 }
 

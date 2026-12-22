@@ -59,7 +59,7 @@ users.
 
 | Setting | Default | What it does |
 |---|---|---|
-| `KRONIKA_OTLP_HTTP_ADDR` | `0.0.0.0:4318` | The HTTP listener: the API, the web UI, the health endpoints and OTLP/HTTP. A value that is not `host:port` stops the start. |
+| `KRONIKA_OTLP_HTTP_ADDR` | `0.0.0.0:4318` | The HTTP listener: the API, the web UI, the health endpoints and OTLP/HTTP. A value that is not `host:port` stops the start. For port 0, here or for gRPC, the system picks a free port, and the log line `daemon.listening` names it. |
 | `KRONIKA_OTLP_GRPC_ADDR` | `0.0.0.0:4317` | The OTLP/gRPC and OTel-Arrow listener. |
 | `KRONIKA_INGEST_TOKEN` | unset | The bearer token that OTLP senders must send. Without it, a listener on an address that is not loopback stops the start. |
 | `KRONIKA_TLS_CERT`, `KRONIKA_TLS_KEY` | unset | PEM files. Set both, and both listeners serve TLS. |

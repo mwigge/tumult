@@ -6,10 +6,9 @@
 
 mod policy;
 
-use std::time::{Duration, Instant};
-
 use tumult_core::engine::parse_experiment;
 use tumult_core::runner::ActivityExecutor;
+use tumult_test_utils::until;
 
 const AREA: &str = "reaped-at-run-end";
 
@@ -86,11 +85,8 @@ fn the_end_of_a_run_ends_a_worker_that_is_stopped_whole() {
     }
 
     drop(executor);
-    let dropped = Instant::now();
-    while found.iter().any(|pid| lives(pid)) && dropped.elapsed() < Duration::from_secs(2) {
-        // sleep: the ended processes are reaped by their parent.
-        std::thread::sleep(Duration::from_millis(20));
-    }
+    // They are reaped by their parent a moment after they end.
+    let _ = until(|| !found.iter().any(|pid| lives(pid)));
     let left: Vec<&String> = found.iter().filter(|pid| lives(pid)).collect();
     for pid in &left {
         signal(pid, "-CONT");
