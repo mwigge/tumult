@@ -4296,6 +4296,16 @@ async fn a_retry_of_a_person_ends_a_run_that_nobody_could_check() {
             .unwrap()
             .run_audit_trail("traced")
             .unwrap();
+        let asked: Vec<_> = trail
+            .iter()
+            .filter(|row| row["event"] == "rollback_started")
+            .map(|row| row["detail"].as_str().unwrap())
+            .collect();
+        if ran {
+            assert_eq!(asked, ["orphan recovery", "retry by an admin"]);
+        } else {
+            assert!(asked.is_empty(), "{asked:?}");
+        }
         let last = trail.last().unwrap();
         assert_eq!(last["event"], run_state::ABORTED, "{last}");
         assert_eq!(last["actor"], "admin-7", "{last}");

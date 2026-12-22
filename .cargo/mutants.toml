@@ -85,9 +85,12 @@ exclude_re = [
     # The twins of pid_place and end_from for other systems than Linux are
     # not compiled on Linux. The lines pin them, so the Linux ones are still
     # mutated; if a line moves, the twin shows as missed again.
-    "tumult-exec/src/left_behind\\.rs:64:5: replace pid_place -> Option<PidPlace>",
-    "tumult-exec/src/left_behind\\.rs:147:\\d+: ",
+    "tumult-exec/src/left_behind\\.rs:68:5: replace pid_place -> Option<PidPlace>",
+    "tumult-exec/src/left_behind\\.rs:151:\\d+: ",
     # The default of `end_left_behind` is for an executor that starts no
     # program: it is Ok(()) already, so the change is the same code.
-    "tumult-core/src/runner/mod\\.rs.*replace ActivityExecutor::end_left_behind -> Result<\\(\\), String> with Ok\\(\\(\\)\\)",
+    "tumult-core/src/runner/mod\\.rs.*replace ActivityExecutor::end_left_behind -> Result<\\(\\), NotEnded> with Ok\\(\\(\\)\\)",
+    # `setsid` fails only for a process that leads a group already, and a
+    # process that was just forked leads none: no test can make it fail.
+    "tumult-core/src/runner/claim\\.rs.*delete - in lead_a_session",
 ]

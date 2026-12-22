@@ -323,3 +323,18 @@ impl ActivityExecutor for Unclaimable {
         }
     }
 }
+
+/// An executor that no service traces: the load starts as before, and
+/// nothing is claimed.
+#[test]
+fn an_executor_that_says_nothing_of_a_claim_has_none() {
+    struct Plain;
+    impl ActivityExecutor for Plain {
+        fn execute(&self, activity: &Activity) -> ActivityOutcome {
+            panic!("{} ran", activity.name);
+        }
+    }
+
+    assert_eq!(Plain.load_claims(), Ok(None));
+    assert_eq!(Plain.traces(), Ok(None));
+}

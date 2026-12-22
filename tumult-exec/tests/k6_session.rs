@@ -504,3 +504,28 @@ fn a_k6_that_ends_at_once_without_an_error_is_a_good_start() {
 
     assert!(start.success, "{start:?}");
 }
+
+/// The load of a run is claimed in the folder a service stored, and only
+/// once it stored it. A run whose folder can not be made is not traced, and
+/// the reason names no folder.
+#[test]
+fn the_load_of_a_traced_run_is_claimed_in_its_private_folder() {
+    use tumult_core::runner::ActivityExecutor as _;
+    let mut bench = Bench::new();
+    let executor = bench::provided_only(std::collections::HashMap::new());
+
+    let before = executor.load_claims();
+    let traces = executor.traces().expect("the folders").expect("the traces");
+    let claims = executor.load_claims();
+    drop(executor);
+    bench.env.set("TMPDIR", "/no-such-folder-of-this-test");
+    let untraced = bench::provided_only(std::collections::HashMap::new()).traces();
+
+    assert_eq!(before, Ok(None));
+    assert_eq!(claims, Ok(Some(traces.folder.join("load/run/sessions"))));
+    assert_ne!(traces.home.as_ref(), Some(&traces.folder));
+    assert_eq!(
+        untraced,
+        Err("the folder of the run could not be made; the log of the service says why".into())
+    );
+}
