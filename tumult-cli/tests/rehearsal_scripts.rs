@@ -635,11 +635,21 @@ fn markers_kept_in_a_store_and_a_ledger_measure_the_seconds_a_restore_lost() {
     assert_eq!((none.0, none.1.as_str()), (0, "0.00\n"));
     assert_ne!(gone.0, 0, "a lost store can not be read: {}", gone.1);
     assert_eq!(after.0, 0, "{}", after.2);
-    let seconds: f64 = after.1.trim().parse().expect("seconds");
-    // Six markers 200 ms apart: the newest is 1 s to 1.5 s after the backup.
-    assert!((0.9..=1.6).contains(&seconds), "{seconds}");
     let ledger = std::fs::read_to_string(run.area("config").join("ledger")).expect("the ledger");
-    assert_eq!(ledger.lines().count(), 7);
+    let markers: Vec<u64> = ledger
+        .lines()
+        .map(|line| line.parse().expect("a time in milliseconds"))
+        .collect();
+    assert_eq!(markers.len(), 7);
+    // The backup holds the first marker, so the restore lost the time from it
+    // to the newest one. The ledger says how long that took: a busy machine
+    // writes slower.
+    let millis = markers[6] - markers[0];
+    assert!(millis >= 1000, "five pauses of 200 ms: {millis}");
+    assert_eq!(
+        after.1,
+        format!("{}.{:02}\n", millis / 1000, millis % 1000 / 10)
+    );
 }
 
 #[test]
