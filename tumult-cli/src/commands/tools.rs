@@ -265,7 +265,7 @@ fn files_a_seat_reads(seat: tumult_core::tool_policy::Seat) -> Result<Vec<PathBu
 /// with another digest is replaced; one with the same digest is kept as it
 /// is. The file is written with the lock, the temp file, the owner and the
 /// mode rules of `allow-step`. A warning names each function whose manifest
-/// leaves out what its steps need: see [`super::plugin_gaps`].
+/// declares no program, or not each argument its script reads.
 ///
 /// # Errors
 ///

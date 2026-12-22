@@ -21,7 +21,7 @@ const DIRS: [&str; 3] = ["examples", "demo/experiments", "demo/kronika/experimen
 /// a match. It went down from 15 to 10 when faults that act on the machine
 /// that runs Tumult left the offer and a probe had to aim at what its fault
 /// aims at, and to 6 when the Pumba faults left it: a killed step leaves
-/// them in place. It went up to 7 when `mysql-chaos` moved to the MySQL tool.
+/// them in place. It went up to 7 when `mysql-chaos` moved to a tool.
 const FLOOR: usize = 7;
 
 /// What the eval expects of a file.

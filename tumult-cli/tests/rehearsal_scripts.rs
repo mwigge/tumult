@@ -1286,7 +1286,7 @@ fn programs_of_macos(folder: &Path) {
         ("mv", mv.as_str()),
         ("uname", "#!/bin/sh\necho Darwin\n"),
     ] {
-        tumult_test_utils::write_executable(&folder.join(name), text);
+        tumult_test_utils::write_executable(folder.join(name), text);
     }
 }
 
