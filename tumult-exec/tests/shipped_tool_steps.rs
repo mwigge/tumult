@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 
 use tumult_core::engine::{fill_in, parse_experiment};
 use tumult_core::tool_policy::{
-    carries_server_value, PolicyFile, Rule, Seat, ToolPolicy, Verdict, HTTP_PLUGIN,
+    carries_server_value, AllowedRemote, PolicyFile, Rule, Seat, ToolPolicy, Verdict, HTTP_PLUGIN,
 };
 use tumult_core::types::{Experiment, Provider};
 use tumult_exec::check::tool_argument_fault;
@@ -544,9 +544,8 @@ fn refused_on_a_service(files: &[String], policy: &ToolPolicy) -> Vec<String> {
     for file in files {
         for (name, provider) in steps(&load(file)) {
             // Every step of a tool: a native one, such as a proxy of
-            // tumult-net, too. An SSH command is the operator's own, under
-            // an allow_remote entry: see the test of the SSH steps below.
-            if matches!(provider, Provider::Process { .. }) || is_an_ssh_command(&provider) {
+            // tumult-net or an SSH command, too.
+            if matches!(provider, Provider::Process { .. }) {
                 continue;
             }
             if let Verdict::Refused { rule } = judge(policy, &plugins, &provider) {
@@ -616,26 +615,54 @@ fn is_an_ssh_command(provider: &Provider) -> bool {
         if plugin == "tumult-ssh" && function == "execute")
 }
 
-#[test]
-fn the_only_ssh_commands_of_the_stacks_are_those_of_the_ssh_demo() {
-    // demo-check runs them with the CLI of tumult-mcp. A server runs one
-    // only under an exact allow_remote entry, which no shipped policy holds.
-    let mut files = demo_files();
-    files.extend(experiment_files(LAB_DIRS));
-    files.extend(experiment_files(&[KRONIKA_DIR]));
-    let found: BTreeSet<String> = files
+/// The entry of each SSH command of `files`, exactly as its step sends it.
+fn ssh_entries(files: &[String]) -> BTreeSet<String> {
+    files
         .iter()
-        .filter(|file| {
-            steps(&load(file))
-                .iter()
-                .any(|(_, provider)| is_an_ssh_command(provider))
+        .flat_map(|file| steps(&load(file)))
+        .filter(|(_, provider)| is_an_ssh_command(provider))
+        .map(|(name, provider)| {
+            let entry = AllowedRemote::exactly(&provider);
+            format!("{:?}", entry.unwrap_or_else(|| panic!("{name}")))
         })
-        .cloned()
-        .collect();
-    assert_eq!(
-        found,
-        BTreeSet::from(["demo/experiments/demo-ssh.toon".to_string()])
-    );
+        .collect()
+}
+
+#[test]
+fn each_stack_policy_lists_exactly_the_ssh_commands_its_experiments_run() {
+    // An SSH command needs its exact entry on both seats: demo-check runs
+    // demo-ssh with the CLI, and the Tour runs it on the server.
+    for (policy, files, commands) in [
+        (DEMO_POLICY, demo_files(), 3),
+        (LAB_POLICY, experiment_files(LAB_DIRS), 0),
+        (KRONIKA_POLICY, experiment_files(&[KRONIKA_DIR]), 0),
+    ] {
+        let file = PolicyFile::from_bytes(read(policy).as_bytes()).expect("the policy file");
+        let listed: Vec<String> = file
+            .allow_remote
+            .iter()
+            .map(|entry| format!("{entry:?}"))
+            .collect();
+        assert_eq!(listed.len(), commands, "{policy}");
+        assert_eq!(
+            listed.into_iter().collect::<BTreeSet<_>>(),
+            ssh_entries(&files),
+            "{policy}"
+        );
+    }
+}
+
+#[test]
+fn the_demo_policy_clears_the_ssh_demo_on_the_cli_too() {
+    let text = read(DEMO_POLICY);
+    let folder = tempfile::tempdir().expect("a folder");
+    let path = folder.path().join("tools.toon");
+    std::fs::write(&path, text).expect("the policy file");
+    let policy = ToolPolicy::load_first(&[path])
+        .expect("the policy")
+        .on_seat(Seat::Cli);
+    let refused = not_cleared(&policy, &["demo/experiments/demo-ssh.toon".to_string()]);
+    assert!(refused.is_empty(), "{refused:?}");
 }
 
 #[test]
