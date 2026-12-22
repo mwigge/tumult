@@ -85,6 +85,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Docs: "How Tumult suggests an experiment", with the fit table and how each fault ends, which a test keeps the same as the manifests.
 - `tumult tools check-host` takes `--policy <file>` and `--seat cli|service`, so an operator can check the file of a daemon with the rules of a service. It takes the file as a run does, and with `--seat service` it reads the system file, never the file in the home.
 - Docs: [Upgrade from 3.1.1 to 3.1.2](docs/security/upgrade-to-3-1-2.md): one row for each change an operator must act on, with who it touches and what to do.
+- `tumult tools allow-plugin` warns, by name, about each function of a plugin that declares no program, and about each `TUMULT_` argument its script reads that the manifest does not declare. A manifest of 3.1.1 declares neither: the upgrade page shows what to add, before and after.
+- `kill-connections` and `connection-count` of `tumult-db-mysql` take `container_id` and `runtime`, and run the `mysql` client inside that container. `kill-connections` takes `only_idle`. `connection-count` now shows the message of `mysql` when the query fails.
+- `tumult-net` has the probe `answers`: whether a port answers a greeting in time, such as `redis-ping`. A paused container keeps its port open and answers nothing, which `reachable` does not see. A step picks a greeting by name and never gives the bytes.
+- `check` and `send` of `tumult-http` take `pad_path`: up to 60000 digits at the end of the path, to ask with a far too long URL.
 
 ### Changed
 
@@ -255,6 +259,11 @@ A file with `cloud: true`, a range shorter than /8 (/32 for IPv6), a host in a n
 - CONTRIBUTING.md has the release order: `install.sh`, the image scans and the scan of the whole history run before the tag.
 - Docs: the README and the landing page tell three stories: the learn labs, the way from an SLI to DORA evidence, and how Tumult stays safe. They have less text, a picture for each story and one link to go deeper. The service tables of the README fold.
 - Docs: the diagrams of the evidence loop, the labs and the path from SLI to DORA have shorter labels that stay inside their boxes. On a phone a diagram of the landing page scrolls sideways at a size you can read.
+- `tumult init`, `tumult new --from starter` and the MCP tool `tumult_create_experiment` write a starter that works with nothing but Tumult: a steady state, a fault, a probe during it, the repair and a rollback, on a file in the folder of the run. The old one held three process steps, which the tool policy refuses.
+- Every shipped example, GameDay, demo experiment and template runs with no tool policy file, except the three that run commands over SSH. `redis-chaos`, `api-malformed-input`, `api-saturation`, `checkout-ramp-k6`, `mysql-chaos`, `network-latency`, `pg-cpu-stress` and `pg-mem-stress` use tools of Tumult in place of a shell. `network-latency` and the template `net-latency` need root: start `tumult` with `sudo`.
+- The template `net-latency` takes `delay_ms` in place of `delay`.
+- The stress steps of the examples use the default stress image. `stress-container` does not pull an image of the operator that is on the machine already.
+- The demo policy lists the three SSH commands of `demo-ssh`, so the Tour and `make demo-check` run it.
 
 ### Removed
 
@@ -313,6 +322,7 @@ A file with `cloud: true`, a range shorter than /8 (/32 for IPv6), a host in a n
 - k6 sent no metrics over OTLP: Tumult set `K6_OTEL_EXPORTER_OTLP_ENDPOINT`, which k6 does not read, and the load of an experiment gave k6 no output. Now the load of an experiment and the `k6-start` step give k6 the output `opentelemetry`, `K6_OTEL_EXPORTER_PROTOCOL=grpc` and the host and port of the endpoint in `K6_OTEL_GRPC_EXPORTER_ENDPOINT`, with no TLS for an `http` URL. The load of an experiment sends to `OTEL_EXPORTER_OTLP_ENDPOINT`, `k6-start` to its `otel_endpoint`. k6 gets no header and no path.
 - demo-app ignored SIGTERM, so `docker stop` and a shutdown of the host killed it after the grace period. It now stops at once with success.
 - The demo SSH key goes to the user of `tumult-mcp`, which reads it.
+- `tumult-rehearsal`: the steps that write files work on macOS, which has no `flock`, no `du -b` and no `mv -T`.
 
 ### Security
 
