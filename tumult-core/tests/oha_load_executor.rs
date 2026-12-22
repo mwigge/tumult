@@ -80,8 +80,9 @@ fn wait_for_calls(dir: &tempfile::TempDir, n: usize) {
 
 /// A fake oha with the command line of oha 1.x (`--output-format json`;
 /// the old `-j` is rejected, as the real binary does) that insists on the
-/// flags the adapter must pass: `-w` so in-flight requests are measured
-/// and `-t` so a hung request becomes a timeout. It prints a JSON summary
+/// flags the adapter must pass: `-w` so in-flight requests are measured,
+/// `-t` so a hung request becomes a timeout, and `--redirect 0` so no
+/// answer sends the load to another host. It prints a JSON summary
 /// whose 200 count is the concurrency it was asked for, so windows are
 /// distinguishable, plus one 503.
 const FAKE_OHA_JSON: &str = r#"#!/bin/sh
@@ -90,11 +91,13 @@ format=text
 wait=no
 timeout=
 length=
+redirect=
 while [ $# -gt 0 ]; do
   if [ "$1" = "-c" ]; then shift; conc="$1"; fi
   if [ "$1" = "-z" ]; then shift; length="$1"; fi
   if [ "$1" = "-t" ]; then shift; timeout="$1"; fi
   if [ "$1" = "-w" ]; then wait=yes; fi
+  if [ "$1" = "--redirect" ]; then shift; redirect="$1"; fi
   if [ "$1" = "--output-format" ]; then shift; format="$1"; fi
   if [ "$1" = "-j" ]; then echo "error: unexpected argument '-j' found" >&2; exit 2; fi
   if [ "$1" = "--version" ]; then exit 0; fi
@@ -102,6 +105,7 @@ while [ $# -gt 0 ]; do
 done
 if [ "$format" != "json" ]; then echo "text output" ; exit 0; fi
 if [ "$wait" != "yes" ] || [ -z "$timeout" ]; then echo "missing -w or -t" >&2; exit 2; fi
+if [ "$redirect" != "0" ]; then echo "missing --redirect 0" >&2; exit 2; fi
 echo x >> "$(dirname "$0")/calls"
 echo "$length" >> "$(dirname "$0")/lengths"
 echo "$timeout" >> "$(dirname "$0")/timeouts"

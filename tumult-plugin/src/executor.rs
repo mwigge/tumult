@@ -689,7 +689,7 @@ mod tests {
     /// The folder of the programs the test scripts start, in `root`.
     fn programs_in(root: &Path) -> std::path::PathBuf {
         let folder = root.join(".programs");
-        let names = ["sleep", "head", "touch", "tr", "cat"].map(String::from);
+        let names = ["sleep", "head", "touch", "tr", "cat", "setsid"].map(String::from);
         crate::programs::link_programs(&names, &folder).unwrap();
         folder
     }
@@ -891,6 +891,89 @@ mod tests {
             !marker.exists(),
             "grandchild survived the timeout — process group was not killed"
         );
+    }
+
+    /// A script that exits at once and leaves `left`, which holds its
+    /// output and writes its pid in a file, and that file.
+    #[cfg(target_os = "linux")]
+    fn leaving(dir: &Path, left: &str) -> (std::path::PathBuf, std::path::PathBuf) {
+        let pid = dir.join("left.pid");
+        let content = format!(
+            "#!/bin/sh\n{left} &\necho $! > '{}'\necho done\n",
+            pid.display()
+        );
+        (create_test_script(dir, "leaves.sh", &content), pid)
+    }
+
+    /// End the process that a script left, whose pid is in `file`, and say
+    /// whether it still ran.
+    #[cfg(target_os = "linux")]
+    fn end_the_left(file: &Path) -> bool {
+        let pid: i32 = std::fs::read_to_string(file)
+            .unwrap()
+            .trim()
+            .parse()
+            .unwrap();
+        let ran = std::fs::read_to_string(format!("/proc/{pid}/stat"))
+            .is_ok_and(|stat| !stat.contains(") Z "));
+        if ran {
+            // Safety: the process the script of this test left.
+            unsafe { libc::kill(pid, libc::SIGKILL) };
+        }
+        ran
+    }
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn a_child_that_holds_the_output_holds_the_step_no_longer_than_its_timeout() {
+        // In the group of the script the child ends with it; in a session
+        // of its own it is not the script any more, and it lives on.
+        for (left, ends) in [("sleep 20", true), ("setsid sleep 20", false)] {
+            let dir = TempDir::new().unwrap();
+            let (script, pid) = leaving(dir.path(), left);
+            let started = std::time::Instant::now();
+
+            let result = run_to_end(
+                &script,
+                dir.path(),
+                &HashMap::new(),
+                Some(Duration::from_millis(500)),
+            )
+            .await;
+
+            let took = started.elapsed();
+            let ran = end_the_left(&pid);
+            assert!(
+                matches!(result, Err(ExecutorError::Timeout(_))),
+                "{left}: {result:?}"
+            );
+            assert!(took < Duration::from_secs(10), "{left}: {took:?}");
+            assert_eq!(ran, !ends, "{left}");
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn a_stop_does_not_wait_for_a_child_that_holds_the_output() {
+        let dir = TempDir::new().unwrap();
+        let (script, pid) = leaving(dir.path(), "setsid sleep 20");
+        let started = std::time::Instant::now();
+
+        let result = execute_script_on(
+            &script,
+            dir.path(),
+            &HashMap::new(),
+            &test_environment(),
+            &programs_in(dir.path()),
+            None,
+            stop_after(Duration::from_millis(500)),
+        )
+        .await;
+
+        let took = started.elapsed();
+        end_the_left(&pid);
+        assert!(matches!(result, Err(ExecutorError::Stopped)), "{result:?}");
+        assert!(took < Duration::from_secs(10), "{took:?}");
     }
 
     /// A shell in a process group of its own that sleeps, and a second

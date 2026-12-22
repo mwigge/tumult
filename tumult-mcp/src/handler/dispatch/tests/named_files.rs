@@ -200,6 +200,44 @@ async fn a_load_script_of_a_gameday_runs_only_from_a_folder_the_operator_listed(
     );
 }
 
+/// A day follows the rule an experiment follows: the policy judges its k6
+/// script, and takes a bundled one, and one of a listed folder outside the
+/// workspace.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_gameday_starts_a_bundled_load_script_and_one_of_a_listed_folder_elsewhere() {
+    let mode = |mode: u32| std::os::unix::fs::PermissionsExt::from_mode(mode);
+    let fenced = Fenced::new();
+    std::fs::create_dir(fenced.outside.join("k6")).unwrap();
+    let folder = fenced.outside.join("k6").canonicalize().unwrap();
+    let listed = folder.join("load.js");
+    std::fs::write(&listed, "// a load").unwrap();
+    let admin = fenced.workspace.join(".admin").join(".tumult");
+    std::fs::create_dir_all(&admin).unwrap();
+    let policy = tumult_core::tool_policy::PolicyFile {
+        load_scripts: vec![folder.clone()],
+        ..Default::default()
+    };
+    let file = admin.join("tools.toon");
+    std::fs::write(&file, policy.to_toon().unwrap()).unwrap();
+    std::fs::set_permissions(&file, mode(0o600)).unwrap();
+    std::fs::set_permissions(&listed, mode(0o444)).unwrap();
+    std::fs::set_permissions(&folder, mode(0o555)).unwrap();
+
+    let mut started = Vec::new();
+    for script in ["examples/http-api.js", listed.to_str().unwrap()] {
+        let result = fenced
+            .run_day(&day(&load("k6", script), &["test.toon"]))
+            .await;
+        let log = std::fs::read_to_string(fenced.log_of("k6")).unwrap_or_default();
+        started.push((script, log.trim_end().ends_with(script), result_text(&result)));
+    }
+    std::fs::set_permissions(&folder, mode(0o755)).unwrap();
+
+    for (script, ran, said) in started {
+        assert!(ran, "k6 did not start {script}: {said}");
+    }
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_gameday_whose_oha_load_names_no_web_address_runs_nothing() {
     let fenced = Fenced::new();

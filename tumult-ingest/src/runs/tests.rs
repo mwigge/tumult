@@ -10,7 +10,9 @@ use tumult_core::types::{Activity, Experiment};
 use tumult_lake::{rollback_status, run_state, NewRun, RegisteredDefinition, Store};
 use tumult_test_utils::EnvGuard;
 
-use super::worker::{claim, complete_or_cleanup, process, sweep_expired_approvals};
+use super::worker::{
+    claim, complete_or_cleanup, marking_the_method, process, sweep_expired_approvals,
+};
 use super::*;
 use crate::IngestWriter;
 
@@ -3908,4 +3910,165 @@ async fn a_late_stop_still_rolls_back_a_run_whose_method_ran() {
     assert_eq!(stored_journal(&fx)["rollback_count"], serde_json::json!(1));
     let executed = fx.executed.lock().unwrap();
     assert!(executed.contains(&"rollback-1".to_string()), "{executed:?}");
+}
+
+/// Run `toon` with the mark of its method written to a store that keeps no
+/// audit, so the mark fails: the names of the steps that ran, and the
+/// status of the run.
+async fn run_whose_mark_fails(toon: &'static str) -> (Vec<String>, String) {
+    let fx = fixture_for(toon).await;
+    exec_write(&fx.ingest, |writer| {
+        writer
+            .execute("DROP TABLE run_audit", [])
+            .map(drop)
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .unwrap();
+    let (experiment, _) = prepare_run(toon, &HashMap::new(), &no_server_sources()).unwrap();
+    let executor: Arc<dyn ActivityExecutor> = Arc::new(RecordingExecutor {
+        executed: Arc::clone(&fx.executed),
+        delay: Duration::ZERO,
+    });
+    let token = CancellationToken::new();
+    let controls = marking_the_method(&experiment, &executor, &fx.ingest, "marked", &token);
+    let config = tumult_core::runner::RunConfig {
+        cancellation_token: Some(token),
+        ..tumult_core::runner::RunConfig::without_policy_file()
+    };
+    let journal = tokio::task::spawn_blocking(move || {
+        tumult_core::runner::run_experiment(&experiment, &executor, &controls, &config)
+    })
+    .await
+    .unwrap()
+    .unwrap();
+    let executed = fx.executed.lock().unwrap().clone();
+    (executed, journal.status.to_string())
+}
+
+/// The mark can not be written, so the run stops before its first step.
+/// No step started, so there is nothing to undo.
+#[tokio::test]
+async fn a_run_whose_method_mark_can_not_be_written_starts_no_step_and_no_rollback() {
+    let (executed, status) = run_whose_mark_fails(only_after_method("ok")).await;
+
+    assert_eq!(executed, ["probe-1"]);
+    assert_eq!(status, "interrupted");
+}
+
+/// A run after a crash whose stored rollback holds a `process` step that
+/// the policy no longer lists, beside one it lists.
+const TWO_UNDOS: &str = "title: two undos
+method[1]:
+  - name: fault
+    activity_type: action
+    provider:
+      type: process
+      path: \"true\"
+rollbacks[2]:
+  - name: undo
+    activity_type: action
+    provider:
+      type: process
+      path: \"true\"
+      arguments[1]: never-listed
+  - name: other-undo
+    activity_type: action
+    provider:
+      type: process
+      path: \"true\"
+      arguments[1]: listed
+";
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_stored_rollback_the_policy_refuses_says_which_step_and_runs_the_others() {
+    let fx = fixture_for(TWO_UNDOS).await;
+    exec_write(&fx.ingest, |writer| {
+        writer
+            .insert_run(&NewRun {
+                id: "refused".into(),
+                registry_id: "reg-1".into(),
+                params_json: None,
+                queued_at_ns: 1,
+                actor: None,
+            })
+            .and_then(|()| writer.mark_run_started("refused", None))
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .unwrap();
+    let experiment = tumult_core::engine::parse_experiment(TWO_UNDOS).unwrap();
+    let policy = tumult_test_utils::tool_policy_allowing(
+        fx._tmp.path(),
+        [&experiment.rollbacks[1].provider],
+    );
+    let ran = Arc::new(Mutex::new(Vec::new()));
+    let factory: ExecutorFactory = {
+        let ran = ran.clone();
+        Arc::new(move |env| {
+            Arc::new(Noting {
+                inner: tumult_exec::ProviderExecutor::new(policy.clone(), env),
+                ran: ran.clone(),
+            })
+        })
+    };
+    let capture = tumult_otel::logging::testing::ExportCapture::start(
+        &tumult_otel::logging::LogOptions::new("tumultd"),
+    );
+
+    reconcile_orphans(&fx.ingest, &fx.db_path, &factory, &no_server_sources())
+        .await
+        .unwrap();
+
+    assert_eq!(*ran.lock().unwrap(), ["other-undo"]);
+    let run = run_row(&fx, "refused");
+    assert_eq!(run["state"], serde_json::json!(run_state::ROLLBACK_PENDING));
+    let error = run["error"].as_str().unwrap();
+    assert!(error.starts_with("a fault may still be active"), "{error}");
+    assert!(error.contains("activity 'undo'"), "{error}");
+    let trail = Store::at(&fx.db_path)
+        .read_only()
+        .unwrap()
+        .run_audit_trail("refused")
+        .unwrap();
+    let failed: Vec<_> = trail
+        .iter()
+        .filter(|row| row["event"] == "rollback_failed")
+        .collect();
+    assert_eq!(failed.len(), 1, "{trail:?}");
+    assert_eq!(failed[0]["detail"], error, "{trail:?}");
+    let logged = capture.local().events;
+    assert!(
+        logged.iter().any(|event| {
+            let event = event.to_string();
+            event.contains("tumult rollback retry") && event.contains("tumult tools allow-step")
+        }),
+        "{logged:?}"
+    );
+}
+
+/// The real providers, and the names of the steps that succeeded.
+struct Noting {
+    inner: tumult_exec::ProviderExecutor,
+    ran: Arc<Mutex<Vec<String>>>,
+}
+
+impl ActivityExecutor for Noting {
+    fn execute(&self, activity: &Activity) -> ActivityOutcome {
+        let outcome = self.inner.execute(activity);
+        if outcome.success {
+            self.ran.lock().unwrap().push(activity.name.clone());
+        }
+        outcome
+    }
+
+    fn clear_plan(
+        &self,
+        experiment: &Experiment,
+    ) -> Result<
+        Option<tumult_core::tool_policy::ToolPolicyRecord>,
+        tumult_core::tool_policy::PlanRefusal,
+    > {
+        self.inner.clear_plan(experiment)
+    }
 }

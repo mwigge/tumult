@@ -428,7 +428,7 @@ pub(super) const METHOD_STARTED: &str = "method_started";
 /// [`METHOD_STARTED`] for `run_id` before the first method step. The step
 /// waits for the write. A write that fails stops the run: no method step
 /// runs that a recovery could not see.
-fn marking_the_method(
+pub(super) fn marking_the_method(
     experiment: &Experiment,
     executor: &std::sync::Arc<dyn tumult_core::runner::ActivityExecutor>,
     ingest: &IngestWriter,

@@ -477,3 +477,155 @@ fn a_halted_run_keeps_what_its_probes_saw_under_the_fault() {
         journal.probe_samples
     );
 }
+
+/// A run whose first step waits 20 s, with a rollback, and the names of
+/// the actions that ran. `only_after` sets `rollbacks_only_after_method`.
+fn waiting_experiment(only_after: bool) -> Experiment {
+    let mut exp = minimal_experiment();
+    let mut first = test_action("action-1");
+    first.pause_before_s = Some(20.0);
+    exp.method = vec![first];
+    exp.rollbacks = vec![test_action("rollback-1")];
+    exp.rollbacks_only_after_method = only_after;
+    exp
+}
+
+/// An executor whose probes read an unsafe value, and that keeps the names
+/// of the actions it ran.
+struct Unsafe(Arc<Mutex<Vec<String>>>);
+
+impl ActivityExecutor for Unsafe {
+    fn execute(&self, activity: &Activity) -> ActivityOutcome {
+        if activity.activity_type == ActivityType::Action {
+            self.0.lock().unwrap().push(activity.name.clone());
+        }
+        ActivityOutcome {
+            success: true,
+            output: Some("UNSAFE".into()),
+            error: None,
+            duration_ms: 1,
+        }
+    }
+}
+
+#[test]
+fn a_halt_before_the_first_step_rolls_back_unless_the_run_does_so_only_after_its_method() {
+    for (only_after, want) in [(true, vec![]), (false, vec!["rollback-1"])] {
+        let mut exp = waiting_experiment(only_after);
+        exp.guards = vec![health_guard()];
+        let ran = Arc::new(Mutex::new(Vec::new()));
+        let executor: Arc<dyn ActivityExecutor> = Arc::new(Unsafe(ran.clone()));
+
+        let journal = run_experiment_with_sampling(
+            &exp,
+            &executor,
+            &Arc::new(ControlRegistry::new()),
+            &default_config(),
+            &fast_sampling(),
+        )
+        .unwrap();
+
+        assert_eq!(journal.status, ExperimentStatus::Halted);
+        assert!(journal.method_results.is_empty());
+        assert_eq!(*ran.lock().unwrap(), want, "only_after: {only_after}");
+    }
+}
+
+/// A control that stops the run at the event before a step or before the
+/// method.
+struct StopsBefore {
+    token: tokio_util::sync::CancellationToken,
+    step: bool,
+}
+
+impl crate::controls::ControlHandler for StopsBefore {
+    fn name(&self) -> &str {
+        "stops-before"
+    }
+
+    fn on_event(&self, event: &crate::controls::LifecycleEvent) {
+        use crate::controls::LifecycleEvent;
+        let now = match event {
+            LifecycleEvent::BeforeMethod => !self.step,
+            LifecycleEvent::BeforeActivity { .. } => self.step,
+            _ => false,
+        };
+        if now {
+            self.token.cancel();
+        }
+    }
+}
+
+#[test]
+fn a_stop_before_a_step_started_rolls_back_unless_the_run_does_so_only_after_its_method() {
+    // A stop at the event before a step leaves a skipped result: that step
+    // did not start either.
+    for step in [false, true] {
+        for (only_after, want) in [(true, vec![]), (false, vec!["rollback-1"])] {
+            let mut exp = waiting_experiment(only_after);
+            exp.method[0].pause_before_s = None;
+            let ran = Arc::new(Mutex::new(Vec::new()));
+            let executor: Arc<dyn ActivityExecutor> = Arc::new(Unsafe(ran.clone()));
+            let token = tokio_util::sync::CancellationToken::new();
+            let mut controls = ControlRegistry::new();
+            controls.register(Box::new(StopsBefore {
+                token: token.clone(),
+                step,
+            }));
+            let config = RunConfig {
+                cancellation_token: Some(token),
+                ..default_config()
+            };
+
+            let journal = run_experiment_with_sampling(
+                &exp,
+                &executor,
+                &Arc::new(controls),
+                &config,
+                &fast_sampling(),
+            )
+            .unwrap();
+
+            assert_eq!(journal.status, ExperimentStatus::Interrupted);
+            assert_eq!(*ran.lock().unwrap(), want, "{step} {only_after}");
+        }
+    }
+}
+
+/// An executor whose first action stops the run, as a stop that comes
+/// while a step runs.
+struct StopsWithin(Unsafe, tokio_util::sync::CancellationToken);
+
+impl ActivityExecutor for StopsWithin {
+    fn execute(&self, activity: &Activity) -> ActivityOutcome {
+        self.1.cancel();
+        ActivityOutcome {
+            success: false,
+            ..self.0.execute(activity)
+        }
+    }
+}
+
+#[test]
+fn a_stop_while_the_first_step_runs_rolls_back_also_with_rollbacks_only_after_the_method() {
+    let mut exp = waiting_experiment(true);
+    exp.method[0].pause_before_s = None;
+    let ran = Arc::new(Mutex::new(Vec::new()));
+    let token = tokio_util::sync::CancellationToken::new();
+    let executor: Arc<dyn ActivityExecutor> =
+        Arc::new(StopsWithin(Unsafe(ran.clone()), token.clone()));
+
+    run_experiment_with_sampling(
+        &exp,
+        &executor,
+        &Arc::new(ControlRegistry::new()),
+        &RunConfig {
+            cancellation_token: Some(token),
+            ..default_config()
+        },
+        &fast_sampling(),
+    )
+    .unwrap();
+
+    assert_eq!(*ran.lock().unwrap(), ["action-1", "rollback-1"]);
+}

@@ -267,3 +267,129 @@ fn k6_stop_signals_only_the_claimed_session_of_the_k6_of_its_run() {
     assert!(stop.success, "{stop:?}");
     assert!(stopped, "k6-stop left the k6 of its run");
 }
+
+/// A k6 that writes its pid in `seen`, keeps the output of the step, writes
+/// `lines` lines to it and waits 10 minutes.
+fn k6_that_keeps_the_output(bench: &Bench, lines: u32) -> std::path::PathBuf {
+    let seen = waiting_k6(bench);
+    std::fs::write(
+        bench.path("bin/k6"),
+        format!(
+            "#!/bin/sh\necho $$ > {}\nI=0\nwhile [ $I -lt {lines} ]; do\n  \
+             echo \"line $I of the output of the stand-in for k6, on both of its streams\"\n  \
+             echo \"line $I\" >&2\n  I=$(( I + 1 ))\ndone\n\
+             echo written > {}\nexec sleep 600\n",
+            seen.display(),
+            bench.path("k6.written").display()
+        ),
+    )
+    .expect("the stand-in");
+    seen
+}
+
+/// Wait for the file `path`, at most 20 s, and read it.
+fn once_written(path: &std::path::Path) -> String {
+    let begun = Instant::now();
+    loop {
+        let text = std::fs::read_to_string(path).unwrap_or_default();
+        if text.ends_with('\n') {
+            return text;
+        }
+        assert!(
+            begun.elapsed() < Duration::from_secs(20),
+            "no {}",
+            path.display()
+        );
+        // sleep: the k6 writes in the background.
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+#[test]
+fn k6_start_ends_at_once_and_the_output_of_k6_goes_to_a_file_with_a_limit() {
+    let bench = Bench::new();
+    // More than the limit of the file, and than a pipe holds.
+    let seen = k6_that_keeps_the_output(&bench, 20_000);
+    let executor = bench::provided_only(std::collections::HashMap::new());
+
+    let begun = Instant::now();
+    let start = bench::script_with(
+        &executor,
+        "tumult-loadtest",
+        "k6-start",
+        &[("k6_script", "examples/http-api.js")],
+    );
+    let took = begun.elapsed();
+    let pid: i32 = once_written(&seen).trim().parse().expect("a pid");
+    let ran = lives(pid);
+    // The k6 is not held back by the limit: it writes all its lines.
+    once_written(&bench.path("k6.written"));
+    let log = std::fs::read_to_string(run_folder(&bench).join("k6.log")).unwrap_or_default();
+    let stop = bench::script_with(&executor, "tumult-loadtest", "k6-stop", &[]);
+    let stopped = !lives(pid);
+    drop(executor);
+
+    assert!(start.success, "{start:?}");
+    assert!(took < Duration::from_secs(10), "the step took {took:?}");
+    assert!(ran, "the k6 did not run after its step");
+    assert!(log.starts_with("line 0 of the output"), "{log:.200}");
+    assert_eq!(log.len(), 1_048_576, "the limit of the file");
+    assert!(stop.success, "{stop:?}");
+    assert!(stopped, "k6-stop left the k6");
+}
+
+#[test]
+fn k6_start_names_no_folder_of_the_host_and_a_good_start_has_no_error() {
+    let bench = Bench::new();
+    let seen = waiting_k6(&bench);
+    let executor = bench::provided_only(std::collections::HashMap::new());
+
+    let start = bench::script_with(
+        &executor,
+        "tumult-loadtest",
+        "k6-start",
+        &[("k6_script", "examples/http-api.js")],
+    );
+    once_written(&seen);
+    drop(executor);
+
+    assert!(start.success, "{start:?}");
+    assert_eq!(start.error, None);
+    let output = start.output.expect("the output of the step");
+    assert!(output.contains("script=http-api.js"), "{output}");
+    assert!(!output.contains(&bench.text("")), "{output}");
+}
+
+/// A k6 that ends on SIGTERM writes its summary first. The end of its
+/// output is still read then.
+#[test]
+fn k6_stop_lets_the_k6_write_its_last_words() {
+    let bench = Bench::new();
+    let seen = waiting_k6(&bench);
+    std::fs::write(
+        bench.path("bin/k6"),
+        format!(
+            "#!/bin/sh\ntrap 'sleep 0.3; echo summary && echo said > {}; exit 0' TERM\n\
+             echo $$ > {}\nwhile :; do sleep 0.1; done\n",
+            bench.path("k6.said").display(),
+            seen.display()
+        ),
+    )
+    .expect("the stand-in");
+    let executor = bench::provided_only(std::collections::HashMap::new());
+    let start = bench::script_with(
+        &executor,
+        "tumult-loadtest",
+        "k6-start",
+        &[("k6_script", "examples/http-api.js")],
+    );
+    once_written(&seen);
+
+    let stop = bench::script_with(&executor, "tumult-loadtest", "k6-stop", &[]);
+    let log = std::fs::read_to_string(run_folder(&bench).join("k6.log")).unwrap_or_default();
+    drop(executor);
+
+    assert!(start.success && stop.success, "{start:?} {stop:?}");
+    assert!(bench.path("k6.said").exists(), "the k6 ended by a signal");
+    assert_eq!(log, "summary\n");
+}

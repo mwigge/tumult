@@ -49,6 +49,8 @@ tumult-test-utils = { path = "../tumult-test-utils", default-features = false, f
 # The paused clock, for tests that only wait on tasks.
 tokio = { workspace = true, features = ["test-util"] }
 async-trait.workspace = true
+# A test ends the process it started, by its pid.
+libc.workspace = true
 # A client of the HTTPS server, held to one TLS version.
 reqwest.workspace = true
 
