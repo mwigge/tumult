@@ -77,27 +77,21 @@ action with a verb and a noun (`kill-worker`), and a probe with a noun
 (`connection-count`). The fields of an argument, with a worked plugin, are
 in [How to add a tool](../security/add-a-tool.md#the-fields-of-an-argument).
 
-A step finds only the programs its function lists. Each
-one comes from the path of the steps: the folders the operator lists under
-`step_path` in the tool policy, or else the system path,
-`/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin`. A process
-step gets the same path. A folder that the group or others may write is
-left out. On macOS the system path starts with `/opt/homebrew/bin`. The
-user who installed Homebrew owns that folder, not root.
+### Which programs a step finds
 
-A program in another folder, such as `/snap/bin`, `/opt/<tool>/bin`, a
-Homebrew folder on Linux or a Nix profile, is not found, and the step says
-that it is missing. On such a host, link the program into a folder of the
-system path, or let the operator list the folder under `step_path`.
+A step finds only the programs its function lists.
 
-A program that is itself a wrapper and starts its own name again through
-`PATH` in the same process is stopped with a message that names it and its
-path. A program that starts its own name in a new process runs as usual.
-The entry of each program keeps a `TUMULT_ENTRY_*` variable for this; the
-program it starts keeps it, and no step may set one.
+| The program | What happens |
+|---|---|
+| In a folder of the system path: `/usr/local/sbin`, `/usr/local/bin`, `/usr/sbin`, `/usr/bin`, `/sbin`, `/bin` | Found. On macOS the path starts with the two Homebrew folders, `/opt/homebrew/bin` and `/opt/homebrew/sbin`, which the user who installed Homebrew owns, not root |
+| In a folder the operator lists under `step_path` in the tool policy | Found. The list takes the place of the system path, so it holds the system folders too |
+| In another folder, such as `/snap/bin`, `/opt/<tool>/bin` or a Nix profile | Not found, and the step names it. Link it into a folder of the system path, or let the operator list its folder |
+| In a folder that the group or others may write, or that another user owns (not root, not the user of Tumult) | Not found: the folder is left out |
+| A wrapper that starts its own name again through `PATH`, in the same process | Stopped, with a message that names it and its path. In a new process it runs as usual |
+| An interpreter, such as `sh` or `python3` | Found when listed. It can run any code, so an admin who allows the plugin trusts it in full |
 
-A plugin that lists an interpreter, such as `sh` or `python3`, can run any
-code with it. An admin who allows such a plugin trusts it in full.
+A process step gets the same path. The entry of each program keeps a
+`TUMULT_ENTRY_*` variable, and no step may set one.
 
 ## 3. Write the scripts
 
@@ -111,21 +105,21 @@ What a script gets, and what it gives back:
 | Out | stdout is the result of the step. stderr is kept as the error text. |
 | Out | Exit code `0` means success. Any other code fails the step. |
 
-Tumult runs each script with `/bin/sh`, whatever its first line names, so
-write plain POSIX shell. An argument name must be a valid variable name,
-and two names that differ only in case are refused. `tumult validate`
-checks the argument names, and that each script is in the plugin folder,
-before any run. A step runs at most its `timeout_s`, 300 seconds when it
-gives none, and never more than 3600 seconds. On a timeout or a stop,
-Tumult kills the process group of the script: the script and every
-process it started there. A process that leaves the group, with `setsid`,
-lives on. Write its pid to a file in `TUMULT_RUN_DIR`, the folder of the
-run of the plugin, and end it in the
-stop function of the plugin, as `entropy-drain` and `stop-entropy-drain`
-of tumult-timewarp do. A bundled plugin also writes an empty file named
-for the pid in `sessions/` of that folder, and the process stays the
-leader of its session with a script of the plugin as its command. Tumult
-then ends the session when the run ends. Tumult keeps at most 8 MiB of each output stream.
+| Rule | Detail |
+|---|---|
+| The shell | Tumult runs each script with `/bin/sh`, whatever its first line names. Write plain POSIX shell |
+| Argument names | A valid variable name. Two names that differ only in case are refused |
+| Checked before a run | `tumult validate` checks the argument names, and that each script is in the plugin folder |
+| Time | The `timeout_s` of the step, 300 seconds when it gives none, and never more than 3600 |
+| Output | At most 8 MiB of each stream is kept |
+| The end | On a timeout or a stop, Tumult kills the process group of the script: the script and every process it started there |
+
+A process that leaves the group, with `setsid`, lives on. To end it:
+
+| Plugin | What to do |
+|---|---|
+| Your own | Write its pid to a file in `TUMULT_RUN_DIR`, the folder of the run of the plugin. End it in the stop function of the plugin, as `entropy-drain` and `stop-entropy-drain` of tumult-timewarp do |
+| Bundled | Also write an empty file named for the pid in `sessions/` of that folder. The process stays the leader of its session, with a script of the plugin as its command. Tumult then ends the session when the run ends |
 
 An action, `actions/kill-worker.sh`:
 
@@ -207,8 +201,9 @@ and on the run page of Krönika:
 
 There is no central registry. Pack the folder as a `.tar.gz`, keep it in a
 git repository that people clone, or copy it into a container image next
-to `tumult`. Each admin allows the folder with `tumult tools allow-plugin`. Add a `README.md` that names the
-arguments of each script.
+to `tumult`. Each admin allows the folder with
+`tumult tools allow-plugin`. Add a `README.md` that names the arguments of
+each script.
 
 Tips:
 

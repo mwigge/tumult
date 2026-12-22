@@ -26,31 +26,53 @@ flowchart TD
 
 ## What a binding changes
 
-| The run | What holds |
-|---|---|
-| Unbound | Tier T3, also for a `dev` label or a run that says it only has probes. One admin who did not ask for the run approves it. See [an approval is a binding for one run](#an-approval-is-a-binding-for-one-run). |
-| Bound | The normal tier rules. A probe-only plan can be T0; faults in production stay T3, and the other risk rules still count. A request for another environment or target than its binding is refused. |
-| Asked for or approved by a user with environment scopes | They cannot start an unbound run at all, and an admin with scopes cannot approve one. The environment of an unbound run is only what the request says, so it proves no limit. Both can use a bound plan in their environments. |
+| | Without a binding | With a binding |
+|---|---|---|
+| Tier | T3, also for a `dev` label or a run that says it only has probes | The normal rules. A probe-only plan is T0, faults in production stay T3, and the other risk rules still count |
+| Who approves | One admin who did not ask for the run | Whoever [the tier](../architecture/runs-and-approvals.md) asks for |
+| A user with environment scopes | Cannot start it | Can start it in their environments |
+| An admin with environment scopes | Cannot approve it | Can approve it in their environments |
+
+The environment of an unbound run is only what the request says, so it
+proves no limit of a scoped user.
 
 Schedules and GameDays follow the same rules. A scheduled run keeps the
-identity of its author, and each fire checks again that the author is
-enabled, is still an operator and may use the environment.
+identity of its author. Each fire checks again that the author is enabled,
+is still an operator and may use the environment.
+
+### One binding, five requests
+
+The bindings file binds one plan to `staging` and `database-a`:
+
+```json
+[
+  {
+    "sha256": "9f2c4e7a1b8d3056c4aa97e21f60d8b35e7c1294fa0b6d83e5172c9048ab6f1d",
+    "env": "staging",
+    "target": "database-a"
+  }
+]
+```
+
+| The request | Answer |
+|---|---|
+| The plan, in `staging`, on `database-a` | Bound. One fault with a rollback in staging is T2 |
+| The plan, in `production`, on `database-a` | Refused: it is bound to another environment |
+| The plan, in `staging`, with no target | Refused: the target must match too |
+| The plan with another parameter, in `staging`, on `database-a` | Another fingerprint, so unbound: T3 |
+| The same, by a user with environment scopes | Refused |
 
 ## An approval is a binding for one run
 
 When an admin approves an unbound run, the approval binds that plan to the
 environment and the target of the request. No one edits a file.
 
-- It holds for **that run only**. The next run of the same plan waits again.
-- It holds for **that plan only**. The plan is the definition with every value,
-  configuration and secret filled in, and the tools and files it uses. When any of
-  it changes after the request, no step starts and the run
-  [waits for a new approval](../architecture/runs-and-approvals.md#what-an-approval-binds).
-- It is written to the audit trail of the run, with the name of the admin.
-
-Add a binding to the file when the same plan runs again and again, when a
-schedule or a GameDay starts it, or when a user with environment scopes
-needs it.
+| | An approval | A binding in the file |
+|---|---|---|
+| Holds for | That run. The next run of the same plan waits again | Every run of the plan, until you remove it |
+| When a value, a configuration, a secret, a tool or a file of the plan changes | No step starts and the run [waits for a new approval](../architecture/runs-and-approvals.md#what-an-approval-binds) | The new plan is unbound. Review it and add its fingerprint |
+| Where it is kept | The audit trail of the run, with the name of the admin | The bindings file |
+| Use it for | A plan you run now and then | A plan that runs again and again, a schedule, a GameDay, or a user with environment scopes |
 
 ## Add a binding to the file
 
@@ -85,22 +107,18 @@ The Krönika demo binds its GameDay experiments the same way:
 
 ## Where the file is
 
-`TUMULTD_EXECUTION_BINDINGS` names the file. Without it the daemon reads the
-file next to the database: `/var/lib/tumult/lake.duckdb` uses
-`/var/lib/tumult/lake.execution-bindings.json`. A missing default file means
-no bindings. A file that cannot be read or parsed, or a named file that is
-missing, makes the daemon refuse runs until you fix it.
+| `TUMULTD_EXECUTION_BINDINGS` | The file | When it is missing |
+|---|---|---|
+| Not set | Next to the database: `/var/lib/tumult/lake.duckdb` uses `/var/lib/tumult/lake.execution-bindings.json` | No bindings |
+| Set | The file it names | The daemon refuses runs until you fix it |
+
+A file that cannot be read or parsed also makes the daemon refuse runs.
 
 ## Keep it safe
 
-- The fingerprint covers the resolved experiment and every injected
-  configuration and secret value. A change to a parameter, a destination or a
-  secret needs a new review and a new binding.
-- Treat the fingerprint as a secret: with the rest of the run known, it can
-  help guess a weak secret value. Do not publish binding files.
-- Other clients get only an `execution_hash` preview token. Send it back
-  unchanged with the run request. It stops working when the daemon restarts;
-  run the dry run again.
-- A binding does not sandbox a script, freeze a remote service or prove who
-  a target is. Control the scripts, credentials and network yourself, and
-  run with as few privileges as you can.
+| Risk | What to know |
+|---|---|
+| A changed plan | The fingerprint covers the resolved experiment and every injected configuration and secret value. A change needs a new review and a new binding |
+| A leaked fingerprint | Treat it as a secret: with the rest of the run known, it can help guess a weak secret value. Do not publish binding files |
+| Other clients | They get only an `execution_hash` preview token. Send it back unchanged with the run request. It stops working when the daemon restarts; run the dry run again |
+| What a binding is not | It does not sandbox a script, freeze a remote service or prove who a target is. Control the scripts, credentials and network yourself, and run with as few privileges as you can |

@@ -51,15 +51,58 @@ credential reaches a span, a journal or the lake. No setting changes that.
 
 ## Query the lake
 
-`tumult agentic smoke`, `run` and `replay` add rows to the lake. Ask them with
-`tumult analyze --query "..."`:
+`tumult agentic smoke`, `run` and `replay` add rows to the lake. The four
+tables link on `run_id`.
 
-```sql
-SELECT run_id, scenario, resilience_score FROM agentic_runs;
-SELECT run_id, contract_type, passed, reason FROM agentic_contract_outcomes;
-SELECT run_id, fault_type, applied FROM agentic_fault_applications;
-SELECT run_id, replay_id, passed FROM agentic_replay_outcomes;
+```mermaid
+erDiagram
+    accTitle: The agentic tables of the lake
+    accDescr: One row of agentic_runs is one run, with its scenario and its score. It has one row in agentic_fault_applications for each fault and one row in agentic_contract_outcomes for each contract. A replay also has one row in agentic_replay_outcomes. The rows link on run_id.
+    agentic_runs ||--o{ agentic_fault_applications : "one row per fault"
+    agentic_runs ||--o{ agentic_contract_outcomes : "one row per contract"
+    agentic_runs ||--o| agentic_replay_outcomes : "a replay only"
+    agentic_runs {
+        varchar run_id PK
+        varchar scenario
+        varchar target_type
+        double resilience_score
+        varchar trace_id
+        varchar replay_id
+    }
+    agentic_fault_applications {
+        varchar run_id
+        varchar fault_type
+        boolean applied
+    }
+    agentic_contract_outcomes {
+        varchar run_id
+        varchar contract_type
+        boolean passed
+        varchar reason
+        double severity
+    }
+    agentic_replay_outcomes {
+        varchar run_id
+        varchar replay_id
+        boolean passed
+    }
 ```
+
+Run one scenario, then ask which contracts failed:
+
+```bash
+tumult agentic run --scenario cost-explosion-detector
+tumult analyze --query "SELECT contract_type, passed, reason FROM agentic_contract_outcomes WHERE scenario = 'cost-explosion-detector'"
+```
+
+| contract_type | passed | reason |
+|---|---|---|
+| `max_token_usage` | `false` | `token_budget_exceeded` |
+| `retry_budget` | `false` | `retry_budget_exceeded` |
+
+The same run has two rows in `agentic_fault_applications`,
+`token_budget_exhaustion` and `retry_loop_pressure`, both `applied`. Every
+column is in the [lake reference](../reference/lake/runs.md).
 
 ## Compare clients
 

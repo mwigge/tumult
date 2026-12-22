@@ -24,35 +24,43 @@ flowchart TD
 
 ## Safe by design
 
-- Every step names an `area`. The area is a folder inside the folder of
-  the run. A file name is a plain name, never a path.
-- The plugin starts one program in the background: its own stand-in
-  worker. No step can name another program.
-- The worker is a watchdog and a beat. A freeze stops only the beat. The
-  watchdog ends the beat after `life_s`, or when its area is gone, even
-  when the freeze step was killed.
-- At the end of every run, Tumult ends any worker the run started.
-- No step writes, moves or removes `worker.pid` or `beat`, the files of
-  the worker.
-- A step that runs outside a run fails: there is no folder for it.
-- One run holds at most 32 areas, 4 workers, 1024 MiB of files and 1000
-  files and folders, counted at any depth. A step that would pass a bound
-  fails and names it. Each step that adds a byte, a file or a folder checks
-  the bounds and writes under one lock of the run, so two steps at once
-  can not both pass. A file is never moved into a folder.
-- On the daemon or the MCP server, `fill`, `make-files`, `burn-cpu`,
-  `start-worker`, `freeze-worker` and `kill-worker` run only when the
-  operator lists each one, such as
-  `tumult tools allow-function tumult-rehearsal/fill`. They use the disk,
-  a CPU or a process of the service. The CLI needs no entry.
+| Rule | Detail |
+|---|---|
+| Only its own folder | Every step but `burn-cpu` names an `area`, a folder inside the folder of the run. A file name is a plain name, never a path |
+| Only its own worker | The plugin starts one program in the background: its stand-in worker. No step can name another program |
+| The worker ends | Its watchdog ends the beat after `life_s`, or when its area is gone, even when the freeze step was killed. At the end of every run, Tumult ends any worker the run started |
+| A freeze stops only the beat | The watchdog goes on |
+| The files of the worker are safe | No step writes, moves or removes `worker.pid` or `beat` |
+| Only in a run | A step that names an `area` fails outside a run: there is no folder for it |
+| Two steps at once | Each step that adds a byte, a file or a folder checks the bounds and writes under one lock of the run. A file is never moved into a folder |
+
+One run holds at most this. A step that would pass a bound fails and names
+it:
+
+| Areas | Workers | Size of the files | Files and folders, at any depth |
+|---|---|---|---|
+| 32 | 4 | 1024 MiB | 1000 |
+
+On the daemon or the MCP server, six steps run only when the operator lists
+each one, because they use the disk, a CPU or a process of the service:
+`fill`, `make-files`, `burn-cpu`, `start-worker`, `freeze-worker` and
+`kill-worker`. The CLI needs no entry.
+
+```bash
+tumult tools allow-function tumult-rehearsal/fill
+```
 
 ## Linux and macOS
 
-The steps that work on files run on both. `start-worker` needs `setsid` and
-`burn-cpu` needs `timeout`, which macOS does not have: Tumult names the
-missing program before the first step. On macOS a step that is killed while
-it writes can leave the lock of the run behind. The next step that writes
-then fails after 60 seconds, and says so.
+| Step | Linux | macOS |
+|---|---|---|
+| The steps on files | Run | Run |
+| `start-worker` | Runs | Needs `setsid`, which macOS does not have |
+| `burn-cpu` | Runs | Needs `timeout`, which macOS does not have |
+
+Tumult names the missing program before the first step. On macOS a step that
+is killed while it writes can leave the lock of the run behind. The next
+step that writes then fails after 60 seconds, and says so.
 
 ## Faults
 
@@ -148,5 +156,17 @@ method[1]:
         seconds: "4"
 ```
 
-A run of this example prints `froze` for the method step. The probe
-before and after reads an age of 0 or 1 seconds.
+Save it as `worker.toon` and run it with `tumult run worker.toon`. It ends
+with `Status: Completed`. What each step printed is in the lake:
+
+```bash
+tumult analyze --query "SELECT name, phase, status, output FROM activity_results ORDER BY started_at_ns"
+```
+
+| name | phase | status | output |
+|---|---|---|---|
+| `heartbeat-age` | `hypothesis_before` | `succeeded` | `0` |
+| `freeze-the-worker` | `method` | `succeeded` | `froze` |
+| `heartbeat-age` | `hypothesis_after` | `succeeded` | `0` |
+
+The age is in seconds, so `1` is good too.
