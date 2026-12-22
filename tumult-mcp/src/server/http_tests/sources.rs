@@ -67,6 +67,8 @@ struct Daemon {
     url: String,
     asked: Arc<AtomicUsize>,
     revoked: Arc<Mutex<HashSet<String>>>,
+    /// The tokens that name the user of another token now.
+    moved: Arc<Mutex<HashMap<String, String>>>,
     open: Arc<Mutex<HashMap<String, Questions>>>,
 }
 
@@ -77,6 +79,12 @@ impl Daemon {
 
     fn revoke(&self, token: &str) {
         self.revoked.lock().unwrap().insert(token.to_string());
+    }
+
+    /// From now on `token` names the user of `other`.
+    fn move_to(&self, token: &str, other: &str) {
+        let (token, other) = (token.to_string(), other.to_string());
+        self.moved.lock().unwrap().insert(token, other);
     }
 
     /// The most questions of the group of `token` open at once.
@@ -107,9 +115,12 @@ async fn daemon(delay: Duration) -> Daemon {
     let asked = Arc::new(AtomicUsize::new(0));
     let revoked = Arc::new(Mutex::new(HashSet::new()));
     let open = Arc::new(Mutex::new(HashMap::<String, Questions>::new()));
+    let moved = Arc::new(Mutex::new(HashMap::<String, String>::new()));
+    let names = Arc::clone(&moved);
     let (counted, gone, held) = (Arc::clone(&asked), Arc::clone(&revoked), Arc::clone(&open));
     let principal = move |headers: axum::http::HeaderMap| {
         let (counted, gone, held) = (Arc::clone(&counted), Arc::clone(&gone), Arc::clone(&held));
+        let names = Arc::clone(&names);
         async move {
             counted.fetch_add(1, Ordering::SeqCst);
             let token = headers
@@ -130,7 +141,8 @@ async fn daemon(delay: Duration) -> Daemon {
             if gone.lock().unwrap().contains(&token) {
                 return axum::http::StatusCode::UNAUTHORIZED.into_response();
             }
-            good_or_no_one(Some(token))
+            let named = names.lock().unwrap().get(&token).cloned();
+            good_or_no_one(Some(named.unwrap_or(token)))
         }
     };
     let router = axum::Router::new().route("/api/mcp/principal", axum::routing::get(principal));
@@ -145,6 +157,7 @@ async fn daemon(delay: Duration) -> Daemon {
         url: format!("http://{addr}"),
         asked,
         revoked,
+        moved,
         open,
     }
 }
@@ -855,4 +868,56 @@ async fn a_user_who_rotates_tokens_pushes_no_token_of_another_user_out_of_the_kn
     assert_eq!(bad, [401; 20]);
     assert_eq!(over, 429, "the address is over its bound");
     assert_eq!(after.status, 200, "{}", after.body);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn sixteen_questions_at_once_of_one_known_user_wait_for_their_places() {
+    let mut env = EnvGuard::lock();
+    let daemon = daemon(Duration::from_millis(500)).await;
+    let url = daemon.url.clone();
+    let server = start(&mut env, "127.0.0.1", Tokens::Daemon(url), None).await;
+    let (user, port) = (user_token("anna", 0), server.port);
+    assert_eq!(ask_from(USER, port, &user).await.status, 200);
+
+    let calls: Vec<_> = (0..16)
+        .map(|_| {
+            let user = user.clone();
+            tokio::spawn(async move { get_from(USER, port, &user).await.status })
+        })
+        .collect();
+    let mut statuses = Vec::new();
+    for call in calls {
+        statuses.push(call.await.unwrap());
+    }
+
+    // 400 is the answer of the endpoint behind the gate: a GET names a
+    // session.
+    assert_eq!(statuses, [400; 16]);
+    assert_eq!(daemon.most_open(&user), 8, "a quarter of the pool");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_known_token_that_names_another_user_now_takes_the_limits_of_that_user() {
+    let mut env = EnvGuard::lock();
+    env.set("TUMULT_MCP_CALLS_AT_ONCE", "1");
+    let daemon = daemon(Duration::ZERO).await;
+    let url = daemon.url.clone();
+    let server = start(&mut env, "127.0.0.1", Tokens::Daemon(url), None).await;
+    let port = server.port;
+    let (moving, ben) = (user_token("anna", 0), user_token("ben", 0));
+    assert_eq!(ask_from(USER, port, &moving).await.status, 200);
+    daemon.move_to(&moving, &ben);
+    // A request whose body has not all come holds the one place of ben.
+    let bearer = format!("Bearer {ben}");
+    let whole = post_mcp(port, &[("Authorization", &bearer)], INITIALIZE);
+    let held = super::send(port, &whole[..whole.len() - 10]).await;
+    // sleep: the server reads the head of the request before the next one
+    tokio::time::sleep(Duration::from_millis(300)).await;
+
+    let moved = ask_from(USER, port, &moving).await;
+    let anna = ask_from(USER, port, &user_token("anna", 1)).await;
+
+    assert_eq!(moved.status, 429, "the place of ben is taken");
+    assert_eq!(anna.status, 200, "the place of anna came back");
+    drop(held);
 }
