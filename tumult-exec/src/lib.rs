@@ -18,7 +18,7 @@ use std::sync::{Arc, OnceLock};
 
 use tokio_util::sync::CancellationToken;
 use tumult_core::controls::ControlIdentity;
-use tumult_core::runner::{ActivityExecutor, ActivityOutcome};
+use tumult_core::runner::{ActivityExecutor, ActivityOutcome, RunTraces};
 use tumult_core::tool_policy::{
     Place, PlanRefusal, PluginRecord, ToolPolicy, ToolPolicyRecord, Verdict,
 };
@@ -29,6 +29,7 @@ pub mod check;
 mod copies;
 mod environment;
 mod hold;
+mod left_behind;
 mod native;
 pub mod policy;
 mod process;
@@ -377,6 +378,7 @@ pub fn take_policy(reader: &tumult_core::tool_policy::Reader) -> TakenPolicy {
     load_policy(reader).map(Arc::new).map_err(|error| {
         tracing::error!(
             name: "tool_policy.not_taken",
+            target: tumult_core::tool_policy::SERVICE_ONLY,
             { error.message = %error.for_the_log(), file.path = %error.path().display() },
             "the tool policy file was not taken; the run is refused"
         );
@@ -449,6 +451,7 @@ pub fn warn_of_unknown_functions(policy: &ToolPolicy) {
         }
         tracing::warn!(
             name: "tool_policy.function_unknown",
+            target: tumult_core::tool_policy::SERVICE_ONLY,
             { config.key = "service_functions", config.value = %entry },
             "an entry of service_functions names a function no plugin of the policy holds"
         );
@@ -467,6 +470,7 @@ pub fn list_plugins_under(reader: tumult_core::tool_policy::Reader) {
         Err(error) => {
             tracing::warn!(
                 name: "tool_policy.not_taken",
+                target: tumult_core::tool_policy::SERVICE_ONLY,
                 { error.message = %error.for_the_log(), file.path = %error.path().display() },
                 "the tool policy file was not taken; the listings show the bundled plugins only"
             );
@@ -531,6 +535,11 @@ impl ActivityExecutor for PolicyNotTaken {
     ) -> Result<Option<ToolPolicyRecord>, PlanRefusal> {
         Err(PlanRefusal::NotTaken(self.reason.clone()))
     }
+
+    /// By the traces alone, whatever the policy says now.
+    fn end_left_behind(&self, traces: &RunTraces) -> Result<(), String> {
+        left_behind::end(traces)
+    }
 }
 
 /// The outcome of a step that the tool policy refuses. It names the step
@@ -561,6 +570,18 @@ impl ActivityExecutor for ProviderExecutor {
 
     fn tool_policy(&self) -> Arc<ToolPolicy> {
         self.policy.clone()
+    }
+
+    /// The private folder of the run, which holds the claims of its
+    /// sessions. A run without a script step has none.
+    fn traces(&self) -> Option<RunTraces> {
+        let folder = self.copies.folder()?;
+        Some(left_behind::traces_of(&folder))
+    }
+
+    /// By the traces alone, whatever the policy says now.
+    fn end_left_behind(&self, traces: &RunTraces) -> Result<(), String> {
+        left_behind::end(traces)
     }
 
     /// The places of this process, and the bundled k6 scripts in the

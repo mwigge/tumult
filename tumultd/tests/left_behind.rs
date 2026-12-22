@@ -220,15 +220,45 @@ async fn a_recovery_that_finds_no_claim_and_a_k6_that_runs_does_not_say_it_is_do
     );
     assert!(!audit(&detail).contains(&"rollback_completed"), "{detail}");
     let error = detail["run"]["error"].as_str().unwrap_or_default();
-    assert!(
-        error.starts_with("a fault may still be active"),
-        "{detail}"
-    );
+    assert!(error.starts_with("a fault may still be active"), "{detail}");
     let folder = crashed.dir.path().display().to_string();
     assert!(!detail.to_string().contains(&folder), "{detail}");
 
     // Once the admin ended the process, a retry completes the rollback.
     crashed.k6.end();
+    let (status, answer) = daemon
+        .post(
+            &format!("/api/runs/{}/retry-rollback", crashed.run),
+            &crashed.admin,
+            &json!({}),
+        )
+        .await;
+    assert_eq!(status, 200, "{answer}");
+    let detail = daemon.settled(&crashed.operator, &crashed.run).await;
+    assert_eq!(detail["run"]["state"], run_state::ABORTED, "{detail}");
+}
+
+/// The daemon that starts again can not take its policy file. No step of
+/// the rollback may run then, and the load ends all the same.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_k6_of_a_crashed_run_ends_also_when_the_policy_file_can_not_be_taken() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let crashed = crashed_under_load().await;
+    let policy = crashed.dir.path().join("tools.toon");
+    let mode = |mode| std::fs::set_permissions(&policy, std::fs::Permissions::from_mode(mode));
+    mode(0o666).expect("a mode");
+
+    let daemon = Daemon::start(crashed.dir.path()).await;
+    let detail = daemon.settled(&crashed.operator, &crashed.run).await;
+
+    assert!(!crashed.k6.lives(), "the k6 still sends load: {detail}");
+    assert_eq!(
+        detail["run"]["state"],
+        run_state::ROLLBACK_PENDING,
+        "{detail}"
+    );
+
+    mode(0o600).expect("a mode");
     let (status, answer) = daemon
         .post(
             &format!("/api/runs/{}/retry-rollback", crashed.run),

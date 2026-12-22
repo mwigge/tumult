@@ -111,7 +111,8 @@ stateDiagram-v2
 | `aborted`, `interrupted`, `halted` | `aborted` |
 
 After a daemon restart a left-behind run is `orphaned`, then `aborted`
-once rolled back, or `rollback_pending` when the rollback failed.
+once rolled back, or `rollback_pending` when the rollback failed or a
+process of the run may still run on the host of the daemon.
 
 1. Register the definition (the TOON text):
 

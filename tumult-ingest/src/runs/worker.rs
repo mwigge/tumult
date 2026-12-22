@@ -170,6 +170,8 @@ pub(super) async fn process(item: WorkItem, shared: &Shared, factory: &ExecutorF
     // evidence says why the test ran then. A run is never held for it here.
     let advice = advice_at_start(&shared.db_path, &experiment, &run_id);
 
+    let plan = plan.with_traces(executor.traces());
+    let written = plan.written();
     let plan_json = match serde_json::to_string(&plan) {
         Ok(json) => json,
         Err(error) => {
@@ -405,7 +407,7 @@ pub(super) async fn complete_or_cleanup(
     // A run that rolls back only once its method started, and whose method
     // never started, injected nothing: a stop leaves its target as it was.
     let nothing_injected =
-        experiment.rollbacks_only_after_method && journal.method_results.is_empty();
+        tumult_core::runner::injected_nothing(experiment, &journal.method_results);
     if journal.rollback_results.is_empty() && !nothing_injected {
         let rolled_back =
             roll_back_after_late_stop(experiment, executor, controls, &mut journal).await;
@@ -427,7 +429,9 @@ pub(super) const METHOD_STARTED: &str = "method_started";
 /// The controls of `experiment`, and one more that writes
 /// [`METHOD_STARTED`] for `run_id` before the first method step. The step
 /// waits for the write. A write that fails stops the run: no method step
-/// runs that a recovery could not see.
+/// runs that a recovery could not see. The runner then rolls back by the
+/// steps that started, not by the mark: none started, so nothing is
+/// undone, and one that did would be undone with no mark too.
 pub(super) fn marking_the_method(
     experiment: &Experiment,
     executor: &std::sync::Arc<dyn tumult_core::runner::ActivityExecutor>,

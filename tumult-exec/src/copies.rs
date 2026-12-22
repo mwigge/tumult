@@ -99,6 +99,15 @@ impl RunCopies {
         Ok(folder)
     }
 
+    /// The private folder of the run, once a plugin was copied into it.
+    pub(crate) fn folder(&self) -> Option<PathBuf> {
+        let copies = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
+        copies
+            .folder
+            .as_ref()
+            .map(|folder| folder.path().to_path_buf())
+    }
+
     /// The folder of the copy of `plugin`, made by [`Self::root_of`].
     fn tree_of(&self, plugin: &DiscoveredPlugin) -> Result<PathBuf, String> {
         let copies = self.inner.lock().unwrap_or_else(PoisonError::into_inner);

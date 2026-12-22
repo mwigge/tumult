@@ -3953,7 +3953,10 @@ async fn a_run_whose_method_mark_can_not_be_written_starts_no_step_and_no_rollba
     let (executed, status) = run_whose_mark_fails(only_after_method("ok")).await;
 
     // The check before, and its samples while the method would run.
-    assert!(executed.iter().all(|name| name == "probe-1"), "{executed:?}");
+    assert!(
+        executed.iter().all(|name| name == "probe-1"),
+        "{executed:?}"
+    );
     assert_eq!(status, "interrupted");
 }
 

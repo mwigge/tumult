@@ -201,6 +201,13 @@ session only while its leader is that process or is gone, so a pid that
 the system gave again is never signalled. `k6-stop` and
 `stop-entropy-drain` signal only the session of their own run.
 
+After a crash of the daemon, its next start ends the sessions of the run by
+the same rules, and only on the same boot of the host and in the same
+container. Then it looks for a process that still names the folder of the
+run in its environment. It sends that one no signal. The run then stays in
+`rollback_pending`, and the log of the service names the process. A
+container that ended took its processes with it.
+
 ## What the journal records
 
 | Field of `tool_policy` | What it holds | Example |

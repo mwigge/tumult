@@ -35,7 +35,9 @@ pub(crate) mod robustness;
 mod sampler;
 mod telemetry;
 
-pub use experiment::{run_experiment, run_experiment_with_sampling, run_orphan_rollback};
+pub use experiment::{
+    injected_nothing, run_experiment, run_experiment_with_sampling, run_orphan_rollback,
+};
 pub use gameday::{run_gameday, run_gameday_with_wiring, ExperimentWiring};
 pub use telemetry::epoch_nanos_now;
 
@@ -251,6 +253,28 @@ pub trait ActivityExecutor: Send + Sync {
         std::sync::Arc::new(crate::tool_policy::ToolPolicy::without_file())
     }
 
+    /// What a service stores of the run of this executor, once
+    /// [`clear_plan`](Self::clear_plan) cleared it, to find what the run
+    /// left when the service crashes. The default is for an executor that
+    /// starts no program.
+    fn traces(&self) -> Option<RunTraces> {
+        None
+    }
+
+    /// End what a run of an earlier process of the service left on this
+    /// host, from the `traces` that process stored.
+    ///
+    /// The default is for an executor that starts no program.
+    ///
+    /// # Errors
+    ///
+    /// Why something of the run may still run, in words that name no folder
+    /// of the host: what it left still runs, or nothing tells.
+    fn end_left_behind(&self, traces: &RunTraces) -> Result<(), String> {
+        let _ = traces;
+        Ok(())
+    }
+
     /// Where the k6 script of a load of a run of this executor is looked
     /// for, besides the folders of the tool policy. The runner asks only
     /// for a k6 load. The default is the places of this process, with no
@@ -258,6 +282,31 @@ pub trait ActivityExecutor: Send + Sync {
     fn load_places(&self) -> crate::tool_policy::LoadPlaces {
         crate::tool_policy::LoadPlaces::of_this_process()
     }
+}
+
+/// What a service stores of a run to find, after a crash, the processes its
+/// steps left on the host.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct RunTraces {
+    /// The private folder of the run: every script step has it in its
+    /// environment, and a session that outlives its step is claimed in it.
+    pub folder: std::path::PathBuf,
+    /// Where the processes of the run have their pids. `None` when the
+    /// system does not tell.
+    pub pids: Option<PidPlace>,
+}
+
+/// The boot of a host and the space of its pids. A pid means the same
+/// process only in the same place.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct PidPlace {
+    /// The id of the boot of the host.
+    pub boot: String,
+    /// The start time of the process 1, in clock ticks since boot: another
+    /// one for each container. `None` when it can not be read.
+    pub init_start: Option<u64>,
+    /// Whether the pids are those of a container, not of the host.
+    pub container: bool,
 }
 
 /// Handle to a running load test process.

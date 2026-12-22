@@ -72,14 +72,23 @@ Every way to start a run is in
 The queue runs 2 runs at a time and holds 32 more (`TUMULTD_RUN_CONCURRENCY`,
 `TUMULTD_RUN_QUEUE_DEPTH`). When it is full, a new run gets HTTP 429.
 
-When the daemon starts, a run that was still active is marked `orphaned`,
-and its rollbacks run again. If one fails, the run shows `rollback_pending`
-for an operator to check. So does a run whose stored rollback can not be
-filled again: the tool policy can not be taken or no longer lists what it
+When the daemon starts, a run that was still active is marked `orphaned`.
+The daemon first ends what the run left on its host, such as a k6 that
+still sends load: each run keeps the folder where its steps claimed their
+[sessions](../security/what-an-experiment-may-run.md#processes-a-run-started-end-with-the-run)
+in its recovery plan. Then its rollbacks run again. If one fails, the run
+shows `rollback_pending` for an operator to check. So does a run of which a
+process still runs that no claim lets the daemon end, or where the daemon
+can not tell. End the process that the log of the service names, then retry.
+
+A run also waits in `rollback_pending` when the tool policy refuses a step
+of its stored rollback, with the step and the rule as the reason. The other
+steps still run. So does a run whose stored rollback can not be filled
+again: the tool policy can not be taken or no longer lists what it
 reads, a listed variable is now unset, or the stored plan can not be read.
 Its error starts with "a fault may still be active", its audit trail has
-`rollback_failed`, and the log of the service names the `tumult tools`
-command that lists what it reads.
+`rollback_failed` with the reason, and the log of the service names the
+`tumult tools` command that lists what it needs.
 
 To run a pending rollback, fix the cause (list the variable or the folder
 again, set the variable in the environment of the daemon), then retry it:
@@ -113,7 +122,7 @@ The state is in `runs.state`, and each change is in the audit trail.
 ```mermaid
 stateDiagram-v2
     accTitle: The states of a daemon run
-    accDescr: A T0 run starts queued. A T1 to T3 run starts in pending_approval. It goes to queued when one person approves it or an admin uses break-glass. A reject makes it rejected, the end of its approval time makes it expired, and a stop makes it aborted. A worker takes a queued run to validating, then to running. A queued run whose pin no longer matches, or that the worker cannot claim, fails. A check that fails makes it failed. A run ends passed, deviated, failed or aborted, as its journal says. A stop moves a running run to stopping, then to aborted. A run that ended before it saw the stop keeps the end its journal says. A rollback or a runner that fails leaves rollback_pending. When the daemon starts, a run that was queued, validating, running or stopping becomes orphaned. The rollbacks of a run that started run again, and it ends aborted, or rollback_pending when a rollback fails. A run that had not started ends aborted.
+    accDescr: A T0 run starts queued. A T1 to T3 run starts in pending_approval. It goes to queued when one person approves it or an admin uses break-glass. A reject makes it rejected, the end of its approval time makes it expired, and a stop makes it aborted. A worker takes a queued run to validating, then to running. A queued run whose pin no longer matches, or that the worker cannot claim, fails. A check that fails makes it failed. A run ends passed, deviated, failed or aborted, as its journal says. A stop moves a running run to stopping, then to aborted. A run that ended before it saw the stop keeps the end its journal says. A rollback or a runner that fails leaves rollback_pending. When the daemon starts, a run that was queued, validating, running or stopping becomes orphaned. The rollbacks of a run that started run again, and it ends aborted, or rollback_pending when a rollback fails or a process of the run may be left. A run that had not started ends aborted.
     [*] --> queued: T0
     [*] --> pending_approval: T1 to T3
     pending_approval --> queued: approved, or break-glass
@@ -143,7 +152,7 @@ stateDiagram-v2
     stopping --> orphaned: daemon start
     rollback_pending --> orphaned: daemon start
     orphaned --> aborted: nothing ran, or the rollbacks are done
-    orphaned --> rollback_pending: a rollback fails
+    orphaned --> rollback_pending: a rollback fails, or a process may be left
 ```
 
 - `passed`, `deviated`, `failed`, `aborted`, `rejected` and `expired` are

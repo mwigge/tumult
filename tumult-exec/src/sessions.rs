@@ -89,7 +89,7 @@ fn claimed_start(path: &Path) -> Option<u64> {
 /// another time.
 #[cfg(target_os = "linux")]
 fn end_claimed(session: i32, start: u64) {
-    if stat_of(session).is_some_and(|leader| leader.start != start || leader.session != session) {
+    if !is_of_the_claim(session, start) {
         return;
     }
     for _ in 0..ROUNDS {
@@ -167,6 +167,37 @@ fn end_left_members(session: i32, copy: &Path) {
             libc::kill(-group, libc::SIGKILL);
         }
     }
+}
+
+/// The process groups that the sessions claimed in the folder `sessions`
+/// still have. A claim without a start time shows none.
+#[cfg(target_os = "linux")]
+pub(crate) fn groups_left(sessions: &Path) -> std::collections::BTreeSet<i32> {
+    let Ok(entries) = std::fs::read_dir(sessions) else {
+        return std::collections::BTreeSet::new();
+    };
+    entries
+        .flatten()
+        .filter_map(|entry| {
+            let session = entry.file_name().to_str()?.parse::<i32>().ok()?;
+            Some((session, claimed_start(&entry.path())?))
+        })
+        .filter(|(session, start)| is_of_the_claim(*session, *start))
+        .flat_map(|(session, start)| groups_of(session, start))
+        .collect()
+}
+
+/// The start time of the process `pid`, in clock ticks since boot.
+#[cfg(target_os = "linux")]
+pub(crate) fn start_of(pid: i32) -> Option<u64> {
+    stat_of(pid).map(|stat| stat.start)
+}
+
+/// Whether the pid `session` is the leader of the session that started at
+/// `start`, or no process: not one that got the pid later.
+#[cfg(target_os = "linux")]
+fn is_of_the_claim(session: i32, start: u64) -> bool {
+    stat_of(session).is_none_or(|leader| leader.start == start && leader.session == session)
 }
 
 /// What /proc shows of a process.
