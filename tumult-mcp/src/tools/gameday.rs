@@ -151,14 +151,18 @@ fn check_gameday(gameday: &GameDay) -> Result<(), String> {
     gameday.plan.as_ref().map_or(Ok(()), DayPlan::check)
 }
 
-/// `load` with its script as the load tool may open it. A k6 script is read
-/// from `workspace` and stays in it. For oha the script is the address to
-/// hit, and it must be one: oha takes options and files in that place too.
+/// `load` with its script as the load tool may open it. A k6 script of
+/// `workspace` gets its full path. Another one stays as given: the tool
+/// policy judges every k6 script, and takes a bundled one or one of a
+/// folder the operator lists. For oha the script is the address to hit, and
+/// it must be one: oha takes options and files in that place too.
 fn checked_load(load: LoadConfig, workspace: &Path) -> Result<LoadConfig, ToolError> {
     let named = load.script.display().to_string();
     if load.tool != LoadTool::Oha {
         let script = safe_resolve_path(workspace, &load.script)
-            .map_err(|e| ToolError::InvalidInput(format!("load script {named}: {e}")))?;
+            .ok()
+            .filter(|path| path.is_file())
+            .unwrap_or_else(|| load.script.clone());
         return Ok(LoadConfig { script, ..load });
     }
     if !named.starts_with("http://") && !named.starts_with("https://") {
@@ -170,8 +174,8 @@ fn checked_load(load: LoadConfig, workspace: &Path) -> Result<LoadConfig, ToolEr
 }
 
 /// Runs a `GameDay` — all experiments under shared load. Each experiment
-/// and the load script that the file names must be in `workspace`, links
-/// included. The journal of an earlier run is replaced only when `force` is
+/// that the file names must be in `workspace`, links included, and the tool
+/// policy judges its load script. The journal of an earlier run is replaced only when `force` is
 /// set. `slo_paths` are the
 /// SLO files the objectives of its experiments may name. With
 /// `TUMULT_DAEMON_URL` set, each run of the day goes to that daemon, as

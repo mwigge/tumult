@@ -229,7 +229,11 @@ async fn a_gameday_starts_a_bundled_load_script_and_one_of_a_listed_folder_elsew
             .run_day(&day(&load("k6", script), &["test.toon"]))
             .await;
         let log = std::fs::read_to_string(fenced.log_of("k6")).unwrap_or_default();
-        started.push((script, log.trim_end().ends_with(script), result_text(&result)));
+        started.push((
+            script,
+            log.trim_end().ends_with(script),
+            result_text(&result),
+        ));
     }
     std::fs::set_permissions(&folder, mode(0o755)).unwrap();
 
