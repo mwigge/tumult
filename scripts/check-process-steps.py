@@ -89,7 +89,7 @@ LAB_PYTHON = re.compile(r"^(chaos-lab/agent|labs|[a-z0-9]+(-[a-z0-9]+)*-lab)/.*\
 
 # The places that run only the tools Tumult provides: any process step in
 # one fails, whatever its group.
-CLEARED = ("labs", "kronika demo")
+CLEARED = ("labs", "demo", "kronika demo", "examples", "gamedays", "templates")
 
 # Steps that stay process steps, each group with why: (group, file
 # pattern, pattern on "program arguments"). These come first.
@@ -123,40 +123,6 @@ KEPT = [
         r"",
     ),
     ("hold of a length the proof sets", r"", r"PROOF_HOLD_S"),
-    ("HTTP check with a URL the shell builds", r"", r"curl .*\$id\b"),
-    (
-        "container step that takes any state",
-        r"",
-        r"\bdocker (unpause|stop|kill -s SIGCONT) [\w.${}-]+ (2>/dev/null )?\|\| true"
-        r"|docker inspect -f",
-    ),
-    (
-        "Pumba stress with the stress-ng image of the lab (stress-container"
-        " takes no image)",
-        r"",
-        r"alexei-led/pumba\S* stress --stress-image ",
-    ),
-    (
-        "Pumba run by name, which a rollback stops (the plugin names no Pumba"
-        " container)",
-        r"",
-        r"--name tumult-[\w-]+ .*alexei-led/pumba",
-    ),
-    (
-        "MySQL inside its container (tumult-db-mysql has no container mode)",
-        r"",
-        r"docker exec docker-mysql-1 (sh -c \\?\"?)?mysql ",
-    ),
-    (
-        "tc through sudo (the plugin runs tc as the user of Tumult)",
-        r"",
-        r"\bsudo tc qdisc\b",
-    ),
-    (
-        "raw socket check of a paused Redis (redis-cli waits for an answer)",
-        r"",
-        r"/dev/tcp/127\.0\.0\.1/16379",
-    ),
     (
         "query time the shell measures (no function times a query)",
         r"",
@@ -168,11 +134,6 @@ KEPT = [
         " and a key outside tumult:)",
         r"^docs/blog/05-",
         r"redis-cli",
-    ),
-    (
-        "host facts of the starter template (no tool of Tumult reads them)",
-        r"/templates/starter\.toon$",
-        r"",
     ),
     (
         "refused step a security page shows from start to fix (the page"

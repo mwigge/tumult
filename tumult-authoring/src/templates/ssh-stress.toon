@@ -1,5 +1,5 @@
 title: SSH remote stress — ${ssh_host}
-description: "Reach a remote host over SSH, run stress-ng remotely, confirm it stays reachable. Like the SSH examples, each step takes any host key and keeps none: no known_hosts file is read or written, as ssh did with StrictHostKeyChecking=no and UserKnownHostsFile=/dev/null. Use it on a lab host only."
+description: "Reach a remote host over SSH, run stress-ng remotely, confirm it stays reachable. Like the SSH examples, each step takes any host key and keeps none: no known_hosts file is read or written, as ssh did with StrictHostKeyChecking=no and UserKnownHostsFile=/dev/null. Use it on a lab host only. Each command needs an entry of the tool policy first: tumult tools allow-step <this file> ssh-check, then the same for ssh-cpu-stress and for ssh-verify-reachable."
 
 tags[2]: process, resilience
 

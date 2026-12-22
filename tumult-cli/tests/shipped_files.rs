@@ -239,7 +239,16 @@ fn files_to_run(folder: &Path, found: &mut Vec<String>) {
     }
 }
 
-/// The whole answer of `tumult validate` when it refuses the file at
+/// The experiments that the `GameDay` file at `path` runs, by file name.
+fn experiments_of(path: &Path) -> Vec<String> {
+    let text = std::fs::read_to_string(path).expect("a GameDay file");
+    text.lines()
+        .filter_map(|line| line.trim_start().strip_prefix("- path: "))
+        .map(|named| named.rsplit('/').next().unwrap_or(named).to_string())
+        .collect()
+}
+
+/// The error of `tumult validate` when it refuses the file at
 /// `path`, in a home with no tool policy file, or `None` when it passes.
 fn refused_in_a_new_home(file: &str, path: &Path) -> Option<String> {
     let lab = Lab::without_admin("ok");
@@ -248,7 +257,7 @@ fn refused_in_a_new_home(file: &str, path: &Path) -> Option<String> {
         command.env(name, value);
     }
     let output = command.output().expect("run tumult");
-    (!output.status.success()).then(|| String::from_utf8_lossy(&output.stderr).into_owned())
+    (!output.status.success()).then(|| fatal_error(&output.stderr))
 }
 
 #[test]
@@ -274,6 +283,16 @@ fn every_shipped_file_and_template_runs_with_no_policy_file_and_only_ssh_needs_a
 
     let mut wrong = Vec::new();
     for (file, path) in &to_run {
+        // `validate` reads no GameDay. Its experiments are judged here, each
+        // as a file of its own, so each must be one of the files.
+        if file.ends_with(".gameday.toon") {
+            for named in experiments_of(path) {
+                if !to_run.iter().any(|(judged, _)| judged.ends_with(&format!("/{named}"))) {
+                    wrong.push(format!("{file} runs {named}, which is not judged"));
+                }
+            }
+            continue;
+        }
         let needs_an_entry = NEEDS_AN_ENTRY.iter().any(|(listed, _)| listed == file);
         match refused_in_a_new_home(file, path) {
             None if needs_an_entry => {

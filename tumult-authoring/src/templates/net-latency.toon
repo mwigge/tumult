@@ -1,5 +1,5 @@
 title: Network latency — ${target}
-description: Confirm connectivity, add netem latency on ${iface}, confirm it survives, reset
+description: Confirm connectivity, add netem latency on ${iface}, confirm it survives, reset. tc works on Linux and needs root: run it with sudo
 
 tags[2]: network, resilience
 
@@ -25,9 +25,13 @@ method[3]:
   - name: add-latency
     activity_type: action
     provider:
-      type: process
-      path: sh
-      arguments[5]: "-c", "sudo tc qdisc add dev \"$1\" root netem delay \"$2\" && echo added", "net-latency", "${iface}", "${delay}"
+      type: script
+      plugin: tumult-network
+      function: add-latency
+      arguments:
+        interface: "${iface}"
+        delay_ms: "${delay_ms}"
+        jitter_ms: 0
       timeout_s: 10.0
   - name: verify-under-latency
     activity_type: probe
@@ -46,16 +50,20 @@ method[3]:
   - name: reset-tc
     activity_type: action
     provider:
-      type: process
-      path: sh
-      arguments[4]: "-c", "sudo tc qdisc del dev \"$1\" root && echo reset", "net-latency", "${iface}"
+      type: script
+      plugin: tumult-network
+      function: reset-tc
+      arguments:
+        interface: "${iface}"
       timeout_s: 10.0
 
 rollbacks[1]:
   - name: ensure-tc-reset
     activity_type: action
     provider:
-      type: process
-      path: sh
-      arguments[4]: "-c", "sudo tc qdisc del dev \"$1\" root 2>/dev/null || true", "net-latency", "${iface}"
+      type: script
+      plugin: tumult-network
+      function: reset-tc
+      arguments:
+        interface: "${iface}"
       timeout_s: 10.0

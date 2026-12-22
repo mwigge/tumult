@@ -15,7 +15,7 @@ _spec = importlib.util.spec_from_file_location("check_process_steps", SCRIPT)
 counter = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(counter)
 
-ANY_STATE = "container step that takes any state"
+KEPT = "Windows service query (tumult-windows has no such function)"
 
 EXPERIMENT = """title: one of each
 method[3]:
@@ -34,12 +34,12 @@ method[3]:
       function: check
       arguments:
         url: "http://demo-app:8080/health"
-  - name: unpause
+  - name: service
     activity_type: action
     provider:
       type: process
       path: sh
-      arguments[2]: "-c", "docker unpause demo-app 2>/dev/null || true"
+      arguments[2]: "-c", "sc query MyService"
 """
 
 # A step a lab builds in Python, as a dict.
@@ -85,8 +85,8 @@ class StepsOfTest(unittest.TestCase):
         found = steps(EXPERIMENT.format(command="sleep 1"))
 
         self.assertEqual(found[0]["group"], "sleep or hold")
-        self.assertEqual(found[1]["group"], ANY_STATE)
-        self.assertNotIn(ANY_STATE, counter.MOVED)
+        self.assertEqual(found[1]["group"], KEPT)
+        self.assertNotIn(KEPT, counter.MOVED)
 
     def test_a_container_stop_or_start_is_container_control_and_moved(self):
         for command in ("docker stop my-dependency-container", "docker start demo-app"):
@@ -108,25 +108,34 @@ class StepsOfTest(unittest.TestCase):
         ):
             self.assertIn(group, counter.MOVED)
 
-    def test_a_step_with_no_exact_move_is_kept_with_its_reason(self):
-        kept = {
-            "sudo tc qdisc del dev lo root && echo reset": "tc through sudo",
-            "docker exec docker-mysql-1 mysql -uroot -N -e 'SELECT 1'": "MySQL",
+    def test_a_step_that_was_kept_and_has_a_tool_now_is_in_a_moved_group(self):
+        for command in (
+            "sudo tc qdisc del dev lo root && echo reset",
+            "docker exec docker-mysql-1 mysql -uroot -N -e 'SELECT 1'",
             "docker run --rm ghcr.io/alexei-led/pumba:1.6.0 stress"
-            " --stress-image tumult-sshd:lab --pull-image=false demo-app": "Pumba stress",
+            " --stress-image tumult-sshd:lab --pull-image=false demo-app",
             "docker run --rm --name tumult-ramp-netem ghcr.io/alexei-led/pumba:1.6.0"
-            " netem -d 115s demo-postgres": "Pumba run by name",
-        }
-        for command, reason in kept.items():
+            " netem -d 115s demo-postgres",
+            "docker stop tumult-ramp-netem 2>/dev/null || true",
+            "exec 3<>/dev/tcp/127.0.0.1/16379",
+            "id=9; curl -s http://127.0.0.1:8080/checkout/$id",
+        ):
             group = steps(EXPERIMENT.format(command=command))[0]["group"]
 
-            self.assertTrue(group.startswith(reason), f"{command}: {group}")
-            self.assertNotIn(group, counter.MOVED)
+            self.assertIn(group, counter.MOVED, command)
+
+    def test_the_files_a_user_runs_first_take_no_process_step(self):
+        for place in ("examples", "gamedays", "templates", "demo"):
+            with self.subTest(place=place):
+                found = counter.problems({KEPT: {place: 1}}, {KEPT: {place: 1}})
+
+                self.assertEqual(len(found), 1)
+                self.assertIn("runs only the tools Tumult provides", found[0])
 
     def test_a_step_with_more_spaces_after_type_is_counted(self):
         text = EXPERIMENT.replace(
-            '      type: process\n      path: sh\n      arguments[2]: "-c", "docker',
-            '      type:  process\n      path: sh\n      arguments[2]: "-c", "docker',
+            '      type: process\n      path: sh\n      arguments[2]: "-c", "sc query',
+            '      type:  process\n      path: sh\n      arguments[2]: "-c", "sc query',
         )
         text = text.replace("type: process", "type:\tprocess", 1)
 
@@ -182,32 +191,32 @@ class StepsOfTest(unittest.TestCase):
 
 
 class ProblemsTest(unittest.TestCase):
-    HELD = {"local worker process": {"examples": 2}}
+    HELD = {"local worker process": {"docs": 2}}
 
     def test_a_count_at_or_under_the_held_count_passes(self):
         self.assertEqual(
-            counter.problems({"local worker process": {"examples": 2}}, self.HELD), []
+            counter.problems({"local worker process": {"docs": 2}}, self.HELD), []
         )
         self.assertEqual(
-            counter.problems({"local worker process": {"examples": 1}}, self.HELD), []
+            counter.problems({"local worker process": {"docs": 1}}, self.HELD), []
         )
 
     def test_a_count_over_the_held_count_fails(self):
-        found = counter.problems({"local worker process": {"examples": 3}}, self.HELD)
+        found = counter.problems({"local worker process": {"docs": 3}}, self.HELD)
 
         self.assertEqual(
-            found, ["local worker process in examples: 3 steps, at most 2"]
+            found, ["local worker process in docs: 3 steps, at most 2"]
         )
 
     def test_a_new_place_for_a_group_fails(self):
-        found = counter.problems({"local worker process": {"demo": 1}}, self.HELD)
+        found = counter.problems({"local worker process": {"test data": 1}}, self.HELD)
 
-        self.assertEqual(found, ["local worker process in demo: 1 steps, at most 0"])
+        self.assertEqual(found, ["local worker process in test data: 1 steps, at most 0"])
 
     def test_one_step_of_a_moved_group_fails_even_when_it_is_held(self):
-        held = {"HTTP check": {"demo": 5}}
+        held = {"HTTP check": {"docs": 5}}
 
-        found = counter.problems({"HTTP check": {"demo": 1}}, held)
+        found = counter.problems({"HTTP check": {"docs": 1}}, held)
 
         self.assertEqual(len(found), 1)
         self.assertIn("use tumult-http", found[0])
@@ -262,7 +271,7 @@ class CheckTest(unittest.TestCase):
     def run_check(self, command, held):
         with tempfile.TemporaryDirectory() as folder:
             tree = Path(folder) / "tree"
-            git_tree(tree, {"examples/one.toon": EXPERIMENT.format(command=command)})
+            git_tree(tree, {"docs/one.toon": EXPERIMENT.format(command=command)})
             counts = Path(folder) / "counts.json"
             counts.write_text(json.dumps(held), encoding="utf-8")
             kept, counter.COUNTS = counter.COUNTS, counts
@@ -272,17 +281,17 @@ class CheckTest(unittest.TestCase):
                 counter.COUNTS = kept
 
     def test_a_tree_within_its_counts_passes(self):
-        held = {ANY_STATE: {"examples": 1}, "local worker process": {"examples": 1}}
+        held = {KEPT: {"docs": 1}, "local worker process": {"docs": 1}}
 
         self.assertEqual(self.run_check("pkill -f worker", held), 0)
 
     def test_a_tree_with_a_curl_step_fails(self):
-        held = {ANY_STATE: {"examples": 1}}
+        held = {KEPT: {"docs": 1}}
 
         self.assertEqual(self.run_check("curl -sf http://x/health", held), 1)
 
     def test_a_tree_with_a_redis_cli_step_fails(self):
-        held = {ANY_STATE: {"examples": 1}, "redis": {"examples": 1}}
+        held = {KEPT: {"docs": 1}, "redis": {"docs": 1}}
 
         self.assertEqual(self.run_check("redis-cli ping", held), 1)
 
