@@ -29,6 +29,8 @@ pub mod check;
 mod copies;
 mod environment;
 mod hold;
+#[cfg(target_os = "linux")]
+mod init;
 mod left_behind;
 mod native;
 pub mod policy;

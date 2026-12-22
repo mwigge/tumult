@@ -60,8 +60,7 @@ jobs:
       # tarpaulin build below fails on the tumultd crate.
       - name: Build web UI (tumultd embeds web/build)
         run: npm --prefix web ci && npm --prefix web run build
-      # Some tests start a process that a wrong signal would reach, each in a
-      # pid space of its own. This lets a user without rights make one.
+      # Why: the runner forbids user namespaces, and the tests of whom Tumult may signal need one.
       - name: Let a test make its own pid space
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 

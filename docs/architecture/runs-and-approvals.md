@@ -170,9 +170,18 @@ This tries once more. When the rollback still can not complete, the run ends
 `aborted` with the rollback status `failed`. Its error and the audit event
 `rollback_closed` say who closed it and what may still be active.
 
-In a container, a run is known to be over with its container only when the
-daemon was process 1 of it. With an init such as `tini` as process 1, a run
-that was active when the container ended waits for a person.
+A container takes the processes of a run with it, but only when its process 1
+ended with the daemon. The daemon looks at process 1 when the run starts:
+
+| Process 1 when the run started | After a restart of the container |
+|---|---|
+| The daemon | The run is recovered |
+| `tini`, `docker-init`, `dumb-init` or `catatonit`, and the daemon is the child it started. Our image is this case | The run is recovered |
+| One of these, with a shell or another program between it and the daemon | The run waits for a person |
+| A shell, systemd, the pause of a pod or any other program | The run waits for a person |
+
+A daemon that comes into a container with `docker exec`, or shares the pids of
+the host, is never such a child.
 
 A temp folder that is gone, as with `PrivateTmp` under systemd, is no reason
 to wait by itself. The daemon then looks for a process with that folder in its

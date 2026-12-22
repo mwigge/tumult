@@ -246,17 +246,22 @@ impl Held {
 }
 
 /// What `/proc` shows of a process.
-struct Stat {
-    parent: i32,
+pub(crate) struct Stat {
+    pub(crate) parent: i32,
     session: i32,
     /// Clock ticks since boot.
-    start: u64,
+    pub(crate) start: u64,
     /// A zombie: it ended and waits for its parent.
     ended: bool,
 }
 
 fn stat_of(pid: i32) -> Option<Stat> {
-    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    stat_in(Path::new("/proc"), pid)
+}
+
+/// What `proc`, a `/proc`, shows of the process `pid`.
+pub(crate) fn stat_in(proc: &Path, pid: i32) -> Option<Stat> {
+    let stat = std::fs::read_to_string(proc.join(format!("{pid}/stat"))).ok()?;
     // After the name in parentheses: state, ppid, pgrp, session, and the
     // start time as the 20th field.
     let fields: Vec<&str> = stat.rsplit_once(')')?.1.split_whitespace().collect();

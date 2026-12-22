@@ -89,8 +89,9 @@ fn pid_place() -> Option<PidPlace> {
     Some(PidPlace {
         boot: boot.trim().to_string(),
         init_start: crate::reach::start_of(1),
+        space: Some(space.ino()),
         container: space.ino() != HOST_PIDS,
-        is_init: std::process::id() == 1,
+        ends_with_it: crate::init::ends_with_this_process(),
         control_group: crate::reach::control_group_of("self"),
     })
 }
@@ -135,12 +136,16 @@ fn ran(then: Option<&PidPlace>, now: Option<&PidPlace>) -> Ran {
     if then.boot != now.boot {
         return Ran::Gone;
     }
-    if then.init_start == now.init_start && then.container == now.container {
+    let same_one = then.init_start == now.init_start;
+    if same_one && then.space == now.space && then.container == now.container {
         return Ran::Here;
     }
     // Another pid space on the same boot. A pid space ends with its process
-    // 1, and every process in it. When that was the service, it ended.
-    if then.container && then.is_init {
+    // 1, and every process in it. When that one ended with the service, it
+    // ended: a service starts only once the one before it is gone. A process
+    // 1 that can not be read may still be the same.
+    let read = then.init_start.is_some() && now.init_start.is_some();
+    if then.container && then.ends_with_it && read {
         return Ran::Gone;
     }
     Ran::Unknown
@@ -271,33 +276,47 @@ fn not_known(why: &str) -> NotEnded {
 mod tests {
     use super::*;
 
-    fn place(boot: &str, init_start: u64, container: bool, is_init: bool) -> PidPlace {
+    fn place(boot: &str, init_start: u64, container: bool, ends_with_it: bool) -> PidPlace {
         PidPlace {
             boot: boot.into(),
             init_start: Some(init_start),
+            space: Some(5),
             container,
-            is_init,
+            ends_with_it,
             control_group: None,
         }
     }
 
     #[test]
-    fn a_run_is_gone_only_with_its_boot_or_with_the_service_that_was_process_one() {
+    fn a_run_is_gone_only_with_its_boot_or_with_a_place_that_ended_with_the_service() {
         let host = place("one", 1, false, false);
         let container = place("one", 700, true, false);
-        let as_init = place("one", 700, true, true);
+        let ended_with_it = place("one", 700, true, true);
+        let in_another_space = PidPlace {
+            space: Some(6),
+            ..ended_with_it.clone()
+        };
+        let unread = PidPlace {
+            init_start: None,
+            ..in_another_space.clone()
+        };
         for (then, now, want) in [
             (Some(&host), Some(&host), Ran::Here),
             (Some(&container), Some(&container), Ran::Here),
-            (Some(&as_init), Some(&container), Ran::Here),
+            (Some(&ended_with_it), Some(&container), Ran::Here),
             (Some(&host), Some(&place("two", 1, false, false)), Ran::Gone),
             (
-                Some(&as_init),
+                Some(&ended_with_it),
                 Some(&place("one", 900, true, true)),
                 Ran::Gone,
             ),
-            (Some(&as_init), Some(&host), Ran::Gone),
-            // Another process was process 1: the container may live on.
+            (Some(&ended_with_it), Some(&host), Ran::Gone),
+            // Two containers that started in the same moment.
+            (Some(&ended_with_it), Some(&in_another_space), Ran::Gone),
+            // Nothing shows whether process 1 is another one.
+            (Some(&ended_with_it), Some(&unread), Ran::Unknown),
+            (Some(&unread), Some(&ended_with_it), Ran::Unknown),
+            // Its process 1 does not end with the service.
             (
                 Some(&container),
                 Some(&place("one", 900, true, false)),
@@ -501,7 +520,7 @@ mod tests {
             space != Path::new("pid:[4026531836]"),
             "{space:?}"
         );
-        assert!(!place.is_init, "a test is not process 1");
+        assert!(!place.ends_with_it, "nothing ends with a test");
         let group = std::fs::read_to_string("/proc/self/cgroup").expect("a control group");
         assert_eq!(place.control_group, Some(group));
     }

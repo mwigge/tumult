@@ -4173,7 +4173,8 @@ fn traces_of_a_run() -> tumult_core::runner::RunTraces {
             boot: "a-boot".into(),
             init_start: Some(7),
             container: true,
-            is_init: true,
+            space: Some(5),
+            ends_with_it: true,
             control_group: Some("a-group".into()),
         }),
     }

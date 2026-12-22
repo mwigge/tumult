@@ -354,12 +354,17 @@ pub struct PidPlace {
     /// The start time of the process 1, in clock ticks since boot: another
     /// one for each container. `None` when it can not be read.
     pub init_start: Option<u64>,
+    /// The number of the space of the pids. The system may give it again once
+    /// the space ended.
+    #[serde(default)]
+    pub space: Option<u64>,
     /// Whether the pids are those of a container, not of the host.
     pub container: bool,
-    /// Whether the process that ran the run was process 1 of that place:
-    /// then the place, and every process in it, ended with it.
+    /// Whether that place ends with the process that ran the run, and every
+    /// process in it: it was process 1, or the child that a known init as
+    /// process 1 waited for. Read when the run began.
     #[serde(default)]
-    pub is_init: bool,
+    pub ends_with_it: bool,
     /// The control group of the process that ran the run, which its steps
     /// inherit. `None` when it can not be read.
     #[serde(default)]

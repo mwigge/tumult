@@ -99,8 +99,7 @@ jobs:
             echo "full=false" >> "$GITHUB_OUTPUT"
           fi
 
-      # Some tests start a process that a wrong signal would reach, each in a
-      # pid space of its own. This lets a user without rights make one.
+      # Why: the runner forbids user namespaces, and the tests of whom Tumult may signal need one.
       - name: Let a test make its own pid space
         if: ${{ runner.os == 'Linux' && !matrix.cross && steps.gate.outputs.full == 'true' }}
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
