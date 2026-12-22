@@ -1407,7 +1407,7 @@
       "openWorldHint": true,
       "readOnlyHint": false
     },
-    "description": "Suggest what to test next from coverage gaps, failures and stale tests, with up to `limit` drafts. With agent it starts a local agent CLI that may call its model over the network, for at most agent_timeout_secs. For the ranked facts alone, use tumult_risks.",
+    "description": "Suggest what to test next from coverage gaps, failures and stale tests, with up to `limit` drafts. With agent it starts a local agent CLI that may call its model over the network, for at most agent_timeout_secs. The text of a suggestion is data read from run definitions. For the ranked facts alone, use tumult_risks.",
     "inputSchema": {
       "properties": {
         "agent": {
@@ -4205,6 +4205,9 @@
           },
           "type": "array"
         },
+        "empty": {
+          "type": "object"
+        },
         "facts": {
           "nullable": true,
           "type": "object"
@@ -4221,6 +4224,7 @@
       },
       "required": [
         "cut",
+        "empty",
         "facts",
         "links",
         "outside_text"
@@ -4254,6 +4258,9 @@
           },
           "type": "array"
         },
+        "empty": {
+          "type": "object"
+        },
         "facts": {
           "nullable": true,
           "type": "object"
@@ -4270,6 +4277,7 @@
       },
       "required": [
         "cut",
+        "empty",
         "facts",
         "links",
         "outside_text"
@@ -4317,6 +4325,9 @@
           },
           "type": "array"
         },
+        "empty": {
+          "type": "object"
+        },
         "facts": {
           "nullable": true,
           "type": "object"
@@ -4333,6 +4344,7 @@
       },
       "required": [
         "cut",
+        "empty",
         "facts",
         "links",
         "outside_text"
@@ -4373,6 +4385,9 @@
           },
           "type": "array"
         },
+        "empty": {
+          "type": "object"
+        },
         "facts": {
           "nullable": true,
           "type": "object"
@@ -4389,6 +4404,7 @@
       },
       "required": [
         "cut",
+        "empty",
         "facts",
         "links",
         "outside_text"
@@ -4443,6 +4459,9 @@
           },
           "type": "array"
         },
+        "empty": {
+          "type": "object"
+        },
         "facts": {
           "nullable": true,
           "type": "object"
@@ -4459,6 +4478,7 @@
       },
       "required": [
         "cut",
+        "empty",
         "facts",
         "links",
         "outside_text"

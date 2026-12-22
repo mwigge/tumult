@@ -434,9 +434,21 @@ mod tests {
         assert!(Refused::Late.told().contains("within 30 s"));
     }
 
+    /// A source that takes the question and never answers.
     #[tokio::test]
-    async fn a_read_after_the_deadline_is_late() {
-        let facts = Facts::of_the_lake(Instant::now());
+    async fn a_read_that_has_no_answer_by_the_deadline_is_late() {
+        let silent = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let daemon = Daemon {
+            url: format!("http://{}", silent.local_addr().unwrap()),
+            client: client_of_the_daemon(CALL_TIME).unwrap(),
+            terminal_token: None,
+        };
+        let deadline = Instant::now() + Duration::from_millis(100);
+        let facts = Facts::of_the_daemon(&daemon, None, deadline);
+
+        assert_eq!(facts.deadline(), deadline);
         assert_eq!(facts.get(&["risks"], &[]).await, Err(Refused::Late));
+        // The next read of the call has no time of its own.
+        assert_eq!(facts.get(&["dr"], &[]).await, Err(Refused::Late));
     }
 }
