@@ -149,14 +149,34 @@ async fn daemon(delay: Duration) -> Daemon {
 
 /// The `initialize` of `token`, sent from the loopback address `source`.
 async fn ask_from(source: Ipv4Addr, port: u16, token: &str) -> Reply {
+    let bearer = format!("Bearer {token}");
+    send_from(
+        source,
+        port,
+        &post_mcp(port, &[("Authorization", &bearer)], INITIALIZE),
+    )
+    .await
+}
+
+/// A GET of the endpoint with `token`, as a client that listens, sent from
+/// the loopback address `source`.
+async fn get_from(source: Ipv4Addr, port: u16, token: &str) -> Reply {
+    let request = format!(
+        "GET /mcp HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nAccept: text/event-stream\r\n\
+         Authorization: Bearer {token}\r\nConnection: close\r\n\r\n"
+    );
+    send_from(source, port, &request).await
+}
+
+/// Send `request` from the loopback address `source`, and read the head of
+/// the answer.
+async fn send_from(source: Ipv4Addr, port: u16, request: &str) -> Reply {
     let socket = tokio::net::TcpSocket::new_v4().unwrap();
     socket.bind(SocketAddr::from((source, 0))).unwrap();
     let mut stream = socket
         .connect(SocketAddr::from((Ipv4Addr::LOCALHOST, port)))
         .await
         .unwrap();
-    let bearer = format!("Bearer {token}");
-    let request = post_mcp(port, &[("Authorization", &bearer)], INITIALIZE);
     stream.write_all(request.as_bytes()).await.unwrap();
     read_reply(&mut stream, Some("\r\n\r\n")).await
 }
@@ -672,8 +692,8 @@ async fn a_known_token_the_daemon_refused_is_a_new_token_once_its_refusal_is_for
 }
 
 /// `connections` connections from `source`, each sending the tokens of
-/// `tokens` in turn until `stop`, at a pace of ten a second. Gives the
-/// statuses of the answers.
+/// `tokens` in turn until `stop`, at a pace of ten a second: half of them
+/// an `initialize`, half a GET. Gives the statuses of the answers.
 fn flood_with(
     source: Ipv4Addr,
     port: u16,
@@ -691,7 +711,12 @@ fn flood_with(
                     let mut n = c;
                     while !stop.load(Ordering::SeqCst) {
                         let sent = &tokens[n % tokens.len()];
-                        statuses.push(ask_from(source, port, sent).await.status);
+                        let reply = if c % 2 == 0 {
+                            ask_from(source, port, sent).await
+                        } else {
+                            get_from(source, port, sent).await
+                        };
+                        statuses.push(reply.status);
                         n += 1;
                         // sleep: a pace of ten requests a second for each connection
                         tokio::time::sleep(Duration::from_millis(100)).await;
@@ -762,12 +787,12 @@ async fn one_account_with_twenty_tokens_on_eight_connections_each_holds_back_no_
     let flooded = flooding.await.unwrap();
 
     let slowest = timed.iter().map(|(_, took)| *took).max().unwrap();
-    let through = flooded.iter().filter(|s| **s == 200).count();
+    let through = flooded.iter().filter(|s| ![429, 503].contains(*s)).count();
     let asked = daemon.asked_for(&tokens[0]) - asked_before;
     eprintln!(
         "measured: one account, 20 tokens on 160 connections, a daemon of 500ms: the others got \
-         {} of 60 through, the slowest in {slowest:?}; the account sent {} ({through} got 200, {} \
-         got 429, {} got 503), had {} questions open at most, and was asked {asked} times",
+         {} of 60 through, the slowest in {slowest:?}; the account sent {} ({through} passed the \
+         gate, {} got 429, {} got 503), had {} questions open at most, and was asked {asked} times",
         timed.iter().filter(|(s, _)| *s == 200).count(),
         flooded.len(),
         flooded.iter().filter(|s| **s == 429).count(),
