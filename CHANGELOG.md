@@ -89,6 +89,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - `kill-connections` and `connection-count` of `tumult-db-mysql` take `container_id` and `runtime`, and run the `mysql` client inside that container. `kill-connections` takes `only_idle`. `connection-count` now shows the message of `mysql` when the query fails.
 - `tumult-net` has the probe `answers`: whether a port answers a greeting in time, such as `redis-ping`. A paused container keeps its port open and answers nothing, which `reachable` does not see. A step picks a greeting by name and never gives the bytes.
 - `check` and `send` of `tumult-http` take `pad_path`: up to 60000 digits at the end of the path, to ask with a far too long URL.
+- Tokens for MCP. Each user makes their own `kro_` token with `"kind": "mcp"`; an admin may make one for any user. It expires in 30 days by default, and at most 90 days ahead. A name has 1 to 128 characters with no control or format character, and a user holds at most 20 live tokens for MCP (the 21st gets 409). At most 10 tokens for MCP are made for one user in a minute; the next gets 429 with `Retry-After`. `GET /api/tokens/mine` lists your own tokens, and `POST /api/tokens/{id}/revoke` ends one of your own tokens for MCP; any other id gets the 404 of an unknown one. It names its user to the MCP server and opens no other route of the API than `GET /api/mcp/principal` and `POST /api/runs`. A token for the API does not open MCP. Lake schema v35 adds the column `tokens.kind`; stored tokens stay tokens for the API.
+- The MCP server over HTTP, with `TUMULT_DAEMON_URL`, asks the daemon who each token names. The call has the role and the environments of that user. A missing token gets 401 with a plain challenge; an unknown, expired, revoked or wrong kind of token gets the same 401 with `error="invalid_token"`.
+- One table gives each MCP tool and each resource request its least role, and whether it reaches every environment. A user with environments is refused what reaches every environment, as the API refuses its global routes. A tool or request with no row is refused. The SDK answers `ping`, `initialize` and the notifications itself, with no data of the workspace; `resources/templates/list` has the rule of the resources.
+- An audit line `mcp.tool.audit` for each tool call and resource request: the user, the kind of caller, the client name as stated, the tool, a digest of the arguments, the outcome and the time. A request the gate refuses writes `mcp.http.refused`, at most once a second; `mcp.http.daemon_unreachable` and `mcp.http.host_refused` too.
+- The daemon side of runs through an agent: a token for MCP may start a run with `POST /api/runs`, within the role and environments of its user. That user is the requester and can not approve it. The run keeps the event `through_agent` with the client name marked `(as stated)`, in the same transaction as the run, and the daemon logs `api.run.through_agent`. The client name keeps no parenthesis. Runs of `tumult_run_experiment` move through the daemon in the next part of this release.
+- Limits of the MCP server over HTTP, with three promises: callers without a good token can not hold back a caller who is already in, from however many addresses; one account that misbehaves, with any number of tokens and connections, can not hold back other accounts; several accounts acting together can slow the server, and an admin disables them, with every call in the audit trail under its user. Each user has their own rate and at most 8 calls open at once (`TUMULT_MCP_CALLS_AT_ONCE`); one more waits up to 2 seconds, then gets 429. A call counts until its tool ends, also when the caller has gone, so one user can not fill the 10 calls the server runs at once for all users. A setting of `0`, or of 10 or more, lets one user fill them. Every request with a token for MCP asks the daemon; no answer is kept. The server remembers, by hash and in memory, the tokens the daemon accepted in the last 10 minutes with the user each named (4096 in all, 20 per user), and a token that named no one for 30 seconds. A known token takes the limits of its user before the question, so a request over them asks nothing, and the questions of one user hold at most a quarter of the pool of `TUMULT_MCP_LOOKUPS_AT_ONCE` (default 32). Any other token has the limits of its peer address (an IPv6 address by its /64): `TUMULT_MCP_LOOKUPS_PER_SOURCE` (default 2) open, and after `TUMULT_MCP_BAD_TOKENS_PER_SOURCE` (default 20, `0` turns it off) tokens that name no one in 30 seconds, 429 with `Retry-After` and no question; such tokens hold at most half of the pool. A question waits up to 2 seconds for a place in the pool, then gets 503; the bound of an address gives 429. Behind a reverse proxy every caller has the address of the proxy: a new caller's first request can get 429 while someone sends bad tokens through the same proxy, and for up to 30 seconds after. Set a rate limit and a bound on connections per client in the proxy; the server sets no bound on open connections.
+- `make mcp-token` gives your own AI agent a token for tumult-mcp of the demo stack, as the user `demo-agent`, an operator, for 30 days. It prints the settings of an MCP client.
 
 ### Changed
 
@@ -264,10 +271,22 @@ A file with `cloud: true`, a range shorter than /8 (/32 for IPv6), a host in a n
 - The template `net-latency` takes `delay_ms` in place of `delay`.
 - The stress steps of the examples use the default stress image. `stress-container` does not pull an image of the operator that is on the machine already.
 - The demo policy lists the three SSH commands of `demo-ssh`, so the Tour and `make demo-check` run it.
+- `tumult_autopilot_respond` needs the approver role, as `POST /api/runs/{id}/approve` does.
+- With `TUMULT_DAEMON_URL`, the MCP server over HTTP needs a token for every request, on loopback too. It asks the daemon with no proxy and no redirect, and refuses a daemon that is not over HTTPS unless it is on loopback or `TUMULT_DAEMON_INSECURE=1` is set. A shared token of the form `kro_` stops the start beside a daemon.
+- Over HTTP the `Authorization` header names the caller of the MCP server; a token in `_meta` does not change it. A request with a token that names no one gets 401 before a session opens.
+- Over HTTP the rate limit of the MCP server is per caller, not per session, and the requests that open a session count.
+- The tour and `make demo-check` call tumult-mcp as the user `demo-tour`, an operator. `lab-setup` makes its token for MCP on the first start, keeps it on the next ones, and makes a new one when fewer than 30 days are left.
+- `deploy/k8s/tumult-mcp.yaml` and `deploy/systemd/tumult-mcp.service` point the MCP server at the daemon, and name no shared token. Kubernetes needs the secret `tumult-mcp-daemon-token`, for the journals the server sends.
+- `docker/docker-compose.tumult.yml` starts no daemon, so its server only reads. Name a daemon with `TUMULT_MCP_DAEMON_URL`, and turn the shared token off with an empty `TUMULT_MCP_TOKEN`. Agentic QE takes a token of a user from `AQE_MCP_TOKEN`.
+
+### Deprecated
+
+- The shared MCP token (`TUMULT_MCP_TOKEN`, `TUMULT_MCP_AUTH_CONFIG`) over HTTP: in this release it reads only, and the server warns once at the start. Every other tool refuses it and says how to make a token for MCP. It goes in the next release.
 
 ### Removed
 
 - Tumult no longer reads script plugins from `./plugins`, `~/.tumult/plugins` or `TUMULT_PLUGIN_PATH`. A set `TUMULT_PLUGIN_PATH` gives one warning that it is no longer read. To move a plugin of your own: run `tumult tools allow-plugin <folder>` for its folder, as the admin who owns the tool policy file (for the daemon or MCP, add `--policy <file>` with the file of the operator). Run it again after each change of the plugin. A plugin of your own is its folder alone: keep the checks it loads, such as its own `lib` folder, inside its folder.
+- The demo stack no longer reads `TUMULT_MCP_TOKEN`, and `make demo` no longer writes it. Your own client of the demo server needs a token of `make mcp-token`. You may delete the old line from `.env`.
 
 ### Fixed
 
@@ -323,6 +342,8 @@ A file with `cloud: true`, a range shorter than /8 (/32 for IPv6), a host in a n
 - demo-app ignored SIGTERM, so `docker stop` and a shutdown of the host killed it after the grace period. It now stops at once with success.
 - The demo SSH key goes to the user of `tumult-mcp`, which reads it.
 - `tumult-rehearsal`: the steps that write files work on macOS, which has no `flock`, no `du -b` and no `mv -T`.
+- The steps of script plugins run on a host or in a container whose `/tmp` is mounted with `noexec`. Before, each program of a step ended with `Permission denied`.
+- The user of each image can open the folder of its tool policy.
 
 ### Security
 
