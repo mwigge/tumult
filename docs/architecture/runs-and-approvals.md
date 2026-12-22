@@ -59,14 +59,17 @@ Every way to start a run is in
 ## A run, step by step
 
 1. **Register.** `POST /api/runs/validate` checks a definition as the CLI
-   does, and stores it once in the registry.
+   does, judges its steps and looks for their programs. It stores a
+   definition that could start, once, in the registry.
 2. **Dry run.** `POST /api/runs/dry-run` shows the steps, the tier, who
    approves the run and each rule that would refuse it. See
    [what a dry run tells you](#what-a-dry-run-tells-you).
 3. **Ask.** `POST /api/runs` gives the run a risk tier. A T0 run goes to the
-   queue; any other run waits for approval. A GameDay is not one run: a run,
+   queue; any other run waits for approval. A run that could not start gets
+   HTTP 422 with each refusal, so nobody is asked to approve it. A GameDay is not one run: a run,
    a dry run or a schedule of it gets HTTP 422, and it starts on its own
-   page (`POST /api/gamedays/{id}/runs`).
+   page (`POST /api/gamedays/{id}/runs`), once each of its experiments
+   could start.
 4. **Run.** A worker runs the experiment with the same code as the CLI. The
    telemetry of the run goes to the daemon's own ingest, so it shows like a
    run from the CLI.
@@ -277,12 +280,18 @@ and the answer.
 | `rule` | What refuses |
 |---|---|
 | `definition` | A check of `tumult validate` |
-| `tool.<name>` | A rule of the [tool policy](../security/what-an-experiment-may-run.md) |
+| `tool.not_ready` | A step or the load needs a program that is not on the machine of the daemon, or the tool policy could not be taken |
+| Any other `tool.<name>` | A rule of the [tool policy](../security/what-an-experiment-may-run.md) |
 | `slo.not_in_use` | An objective names an SLO that is retired or not in the lake |
 | `execution.not_bound` | The [execution binding](../guides/execution-bindings.md) names another environment or target |
 | `autopilot_policy` and the names of its rules | [What can still hold a T3 approval](#what-can-still-hold-a-t3-approval) |
 
 No answer holds a secret value or a folder of the host.
+
+The same refusals, with the same rules, end a validate, a request, an
+approval and a break-glass with the list `refusals`. The approval looks
+again because the policy or a program may have changed while the run
+waited. The run then keeps waiting.
 
 ### What can still hold a T3 approval
 

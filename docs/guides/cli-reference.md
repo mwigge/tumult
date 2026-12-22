@@ -203,6 +203,16 @@ the experiment. So do the MCP tools and the daemon, see
 `configuration` or `secrets` value that is not set is only a warning here,
 as it may be set when the run starts. A run stops on it.
 
+A program that a step or the load needs and that is not on this machine is
+a warning too, as another machine may run the file:
+
+```text
+Programs: WARNING, a run on this machine is refused: the function tumult-loadtest/k6-start needs the program k6, ...
+```
+
+`tumult run`, its `--dry-run` and `tumult gameday run` refuse it, before the
+first step of the run or of the first experiment of the day.
+
 ## tumult discover
 
 `tumult discover [--plugin <PLUGIN>]` lists the script plugins a run may

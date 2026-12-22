@@ -106,7 +106,7 @@ pub fn cmd_validate<S: BuildHasher>(
 
     // This machine may not be the one that runs the file.
     if let Some(missing) = tumult_exec::check::missing_programs(&experiment, &policy) {
-        crate::outln!("Programs: WARNING — a run on this machine is refused: {missing}");
+        crate::outln!("Programs: WARNING, a run on this machine is refused: {missing}");
     }
 
     crate::outln!("\nValidation passed.");
