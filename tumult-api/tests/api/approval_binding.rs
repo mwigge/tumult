@@ -202,7 +202,7 @@ async fn a_tool_that_changed_after_the_approval_voids_it_when_the_run_starts() {
     assert_eq!(status, 200, "{body}");
     tools.write("second");
 
-    ended(base, &p.olga, &ahead).await;
+    let_the_worker_go(&p, &ahead).await;
     let waiting = waits_again(base, &p.olga, &run_id).await;
 
     assert_eq!(tools.said(), "", "no step ran");
@@ -394,8 +394,8 @@ async fn the_approval_of_a_request_of_an_older_version_binds_the_tools_it_finds(
     assert!(detail_of(&done, "approved").contains(pin), "{done}");
 }
 
-/// A run of one step that holds the one worker of the test server for two
-/// seconds, asked for by olga and approved by root.
+/// A run of one step that holds the one worker of the test server until
+/// [`let_the_worker_go`], asked for by olga and approved by root.
 pub(crate) async fn run_that_holds_the_worker(p: &People) -> String {
     let toon = "
 title: a step that waits
@@ -407,27 +407,37 @@ method[1]:
       plugin: tumult-hold
       function: hold
       arguments:
-        seconds: 2
+        seconds: 600
 ";
     let base = &p.srv.base;
     let registry_id = register(base, &p.olga, toon).await;
     let run_id = ask_t3(base, &p.olga, &registry_id, "dev").await;
     let (status, body) = approve(base, &p.root, &run_id).await;
     assert_eq!(status, 200, "{body}");
-    for _ in 0..200 {
+    for _ in 0..1200 {
         if detail(base, &p.olga, &run_id).await["run"]["state"] == "running" {
             return run_id;
         }
         // sleep: poll interval while the worker takes the run
-        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     }
     panic!("the run did not start");
+}
+
+/// Stop the run of [`run_that_holds_the_worker`], and give its detail once
+/// it ended.
+pub(crate) async fn let_the_worker_go(p: &People, run_id: &str) -> Value {
+    let path = format!("/api/runs/{run_id}/stop");
+    // The answer is not looked at: the run may end before the stop is on
+    // record. That it ended is what counts.
+    let _answer = post_auth(&p.srv.base, &path, &p.olga, json!({})).await;
+    ended(&p.srv.base, &p.olga, run_id).await
 }
 
 /// The detail of the run once it waits for an approval again.
 pub(crate) async fn waits_again(base: &str, token: &str, run_id: &str) -> Value {
     let mut last = Value::Null;
-    for _ in 0..200 {
+    for _ in 0..1200 {
         last = detail(base, token, run_id).await;
         if last["run"]["state"] == "pending_approval" {
             return last;

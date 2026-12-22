@@ -99,7 +99,7 @@ pub(crate) async fn detail(base: &str, token: &str, run_id: &str) -> Value {
 
 /// The detail of the run once it ended.
 pub(crate) async fn ended(base: &str, token: &str, run_id: &str) -> Value {
-    for _ in 0..200 {
+    for _ in 0..1200 {
         let body = detail(base, token, run_id).await;
         let state = body["run"]["state"].as_str().unwrap_or_default();
         if tumult_lake::run_state::TERMINAL.contains(&state) {

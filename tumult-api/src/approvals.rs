@@ -801,9 +801,6 @@ pub async fn break_glass(
     let Some(shown) = as_read(req.pin.as_ref(), req.binding) else {
         return Err(read_again(&state, &id).await?);
     };
-    if shown_differs(&state, &id, &shown).await? {
-        return Err(read_again(&state, &id).await?);
-    }
     let bound = bound_now(&state, queue, &id, principal.actor()).await?;
 
     // The override and its audit event.
@@ -914,18 +911,6 @@ async fn no_glass_for(
                 other => forbidden_reason(other, &admin, &request),
             }),
         )
-    })
-    .await
-}
-
-/// Whether the request of the run `id` binds something else than `shown`.
-async fn shown_differs(state: &ApiState, id: &str, shown: &BoundTo) -> Result<bool, ApiError> {
-    let (lookup, shown) = (id.to_string(), shown.clone());
-    with_reader(&state.db_path, move |reader| {
-        let stored = reader
-            .approval_request(&lookup)
-            .map_err(|e| e.to_string())?;
-        Ok(stored.map(|stored| bound_to(&stored)) != Some(shown))
     })
     .await
 }

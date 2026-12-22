@@ -9,8 +9,8 @@ use tumult_core::tool_policy::{AllowedStep, PolicyFile};
 use tumult_lake::Store;
 
 use crate::approval_binding::{
-    detail_of, events, run_that_holds_the_worker, waiting_run, waits_again, write, Tools,
-    PLUGIN_TOON,
+    detail_of, events, let_the_worker_go, run_that_holds_the_worker, waiting_run, waits_again,
+    write, Tools, PLUGIN_TOON,
 };
 use crate::common::*;
 use crate::one_approver::{approve, ask_t3, detail, ended, people, register, shown_with, People};
@@ -230,7 +230,7 @@ async fn no_import_takes_the_place_of_the_journal_of_a_run_of_the_daemon() {
 
     let path = "/api/import/journal";
     let (while_it_ran, body) = post_auth(base, path, &p.olga, import.clone()).await;
-    let done = ended(base, &p.olga, &run_id).await;
+    let done = let_the_worker_go(&p, &run_id).await;
     let (after, _) = post_auth(base, path, &p.olga, import).await;
 
     assert_eq!((while_it_ran, after), (409, 409), "{body}");
@@ -238,7 +238,7 @@ async fn no_import_takes_the_place_of_the_journal_of_a_run_of_the_daemon() {
         body["error"].as_str().unwrap().contains("the daemon"),
         "{body}"
     );
-    assert_eq!(done["run"]["state"], "passed", "{done}");
+    assert_eq!(done["run"]["state"], "aborted", "{done}");
     assert_eq!(done["run"]["experiment_id"], id, "{done}");
     let rows = Store::at(&p.srv.db_path)
         .read_only()
@@ -400,7 +400,7 @@ async fn a_plugin_changed_after_the_approval_and_not_listed_yet_makes_the_run_wa
     assert_eq!(status, 200, "{body}");
     write(&tools.plugin().join("actions/say.sh"), "echo other\n");
 
-    ended(base, &p.olga, &ahead).await;
+    let_the_worker_go(&p, &ahead).await;
     let waiting = waits_again(base, &p.olga, &run_id).await;
 
     assert!(events(&waiting).contains(&"approval_voided"), "{waiting}");
