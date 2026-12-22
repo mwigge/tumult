@@ -108,9 +108,9 @@ fn claims(sessions: &Path) -> usize {
     std::fs::read_dir(sessions).map_or(0, Iterator::count)
 }
 
-/// Run `toon` on a daemon, and kill the daemon once the stand-in for the
+/// Run `definition` on a daemon, and kill the daemon once the stand-in for the
 /// load tool `tool` runs and `ready` holds for the folder of the test.
-async fn crashed_in(toon: &str, tool: &str, ready: impl Fn(&Path) -> bool) -> Crashed {
+async fn crashed_in(definition: &str, tool: &str, ready: impl Fn(&Path) -> bool) -> Crashed {
     let dir = tempfile::tempdir().expect("a temp dir");
     let bin = dir.path().join("bin");
     std::fs::create_dir(&bin).expect("a folder of programs");
@@ -140,7 +140,7 @@ async fn crashed_in(toon: &str, tool: &str, ready: impl Fn(&Path) -> bool) -> Cr
         },
     );
     let daemon = Daemon::start(dir.path()).await;
-    let run = daemon.launch(&operator, &admin, toon).await;
+    let run = daemon.launch(&operator, &admin, definition).await;
     let deadline = Instant::now() + WITHIN;
     let k6 = loop {
         let pid = std::fs::read_to_string(&seen).unwrap_or_default();
