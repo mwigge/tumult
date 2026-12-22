@@ -12,8 +12,9 @@
 #                          http://collector:4317; a path is not used)
 # Tumult gives the files that an argument names as paths in its folder for
 # files (TUMULT_FILES_DIR). The k6 it starts is the k6 of its PATH, in a
-# session of its own that ends with the run, and the PID file is k6.pid in
-# the folder that Tumult gives each run.
+# session of its own that ends with the run, and the PID file k6.pid and
+# the start of its output, k6.log, are in the folder that Tumult gives each
+# run.
 set -eu
 
 . "$(dirname "$0")/../../lib/validate.sh"
@@ -45,7 +46,7 @@ if ! command -v k6 >/dev/null 2>&1; then
 fi
 
 if [ ! -f "${SCRIPT}" ]; then
-    echo "error: k6 script not found: ${SCRIPT}" >&2
+    echo "error: k6 script not found: ${SCRIPT##*/}" >&2
     exit 1
 fi
 
@@ -92,15 +93,19 @@ K6_PID=""
 cleanup() { [ -z "${K6_PID}" ] || kill "${K6_PID}" 2>/dev/null; }
 trap cleanup INT TERM
 
-echo "starting k6: ${VUS} VUs, ${DURATION}, script=${SCRIPT}"
+# The name of the script only: a caller of a service learns no folder of
+# its host.
+echo "starting k6: ${VUS} VUs, ${DURATION}, script=${SCRIPT##*/}"
 mkdir -p "${RUN_DIR}/sessions"
 rm -f "${PIDFILE}"
 # The k6 in a session of its own that the run claims, so the end of the
-# run ends it. The session writes the PID file.
-setsid sh "$(dirname "$0")/../lib/k6-session.sh" "${RUN_DIR}" "$@" "${SCRIPT}" </dev/null &
+# run ends it. The session writes the PID file, and the output of the k6 to
+# k6.log. It does not hold the output of this step, so the step ends here.
+setsid sh "$(dirname "$0")/../lib/k6-session.sh" "${RUN_DIR}" "$@" "${SCRIPT}" \
+    </dev/null >/dev/null 2>&1 &
 I=0
 until { read -r K6_PID && read -r MARK && [ "${MARK}" = "written by k6-start" ]; } \
-    < "${PIDFILE}" 2>/dev/null; do
+    2>/dev/null < "${PIDFILE}"; do
     I=$(( I + 1 ))
     if [ "${I}" -gt 50 ]; then
         echo "error: k6 did not start within 5 s" >&2

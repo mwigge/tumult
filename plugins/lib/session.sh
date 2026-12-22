@@ -8,7 +8,7 @@
 session_start_of() {
     START_OF=""
     [ -r "/proc/$1/stat" ] || return 0
-    read -r START_OF < "/proc/$1/stat" 2>/dev/null || return 0
+    read -r START_OF 2>/dev/null < "/proc/$1/stat" || return 0
     # After the name in parentheses, the start time is the 20th field.
     START_OF="${START_OF##*) }"
     START_I=0
@@ -38,7 +38,7 @@ session_groups() {
         return 0
     fi
     for GROUPS_STAT in /proc/[0-9]*/stat; do
-        read -r GROUPS_LINE < "${GROUPS_STAT}" 2>/dev/null || continue
+        read -r GROUPS_LINE 2>/dev/null < "${GROUPS_STAT}" || continue
         GROUPS_LINE="${GROUPS_LINE##*) }"
         # state ppid pgrp session ...
         GROUPS_STATE="${GROUPS_LINE%% *}"
