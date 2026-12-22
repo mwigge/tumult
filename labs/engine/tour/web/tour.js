@@ -266,7 +266,7 @@ function renderKronika(kronika) {
     ? "Saved in Krönika"
     : "Not saved in Krönika";
   $("kronika-status").textContent = saved
-    ? "Krönika keeps this run in the environment demo, under Demo Firm. Sign in there as admin, with the password that make demo printed, to read its steps, its journal and its traces."
+    ? "Krönika keeps this run in the environment demo, under Demo Firm. Sign in there as admin, with the password that make demo wrote to .env, to read its steps, its journal and its traces."
     : kronika.reason || "The tour could not ask Krönika for this run.";
   $("kronika-link").hidden = !saved;
   if (saved) $("kronika-link").href = withLabLink(link);

@@ -195,7 +195,7 @@ cannot reach it.
 
 | Open | What it is |
 |---|---|
-| <http://localhost:14318/> | Krönika. Sign in as `admin` with the password `make demo` prints |
+| <http://localhost:14318/> | Krönika. Sign in as `admin` with the password that `make demo` shows on a terminal. It is `KRONIKA_BOOTSTRAP_ADMIN_PASSWORD` in `.env` |
 | <http://localhost:8088/> | The learn labs |
 | <http://localhost:3301/> | SigNoz |
 
