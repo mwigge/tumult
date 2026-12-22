@@ -249,9 +249,17 @@ These are true, and the policy does not change them:
   from the home folder, such as `docker`, `psql` or `kubectl`, needs its
   variable under `step_env`, such as `DOCKER_CONFIG`, `PGPASSFILE` or
   `KUBECONFIG`.
-- The end of a run ends the sessions above only on Linux 5.3 or later. On another system,
-  such as macOS, Tumult signals none of them, and a run whose session may
-  still run says that it can not tell. A k6 or a reader of the random source
+
+What Tumult can see of the processes of a run has limits too:
+
+| Where | What Tumult can do |
+|---|---|
+| Linux 5.3 or later | It ends the claimed sessions of the run, and finds what is left |
+| An older Linux | It finds what is left, and signals nobody |
+| macOS | It asks whether a claimed session may still run, and signals nobody |
+
+- Where Tumult signals nobody, a run whose session may still run says that it
+  can not tell. A k6 or a reader of the random source
   runs until its own stop step or its own time. The rehearsal worker still
   ends when its area is gone.
 - Tumult can not see that a process comes from a run when the process emptied

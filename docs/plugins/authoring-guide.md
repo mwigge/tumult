@@ -126,7 +126,15 @@ of tumult-timewarp do. Tumult keeps at most 8 MiB of each output stream.
 Let the end of the run end such a process too: name its session in
 `sessions/` of that folder. The file has the pid of the session leader as its
 name and holds the start time of the leader, the 22nd field of
-`/proc/<pid>/stat`. Keep `TUMULT_RUN_DIR` in the environment of the process:
+`/proc/<pid>/stat`:
+
+```bash
+# In the script that leads the session; its program name holds no blank.
+mkdir -p "${TUMULT_RUN_DIR}/sessions"
+cut -d ' ' -f 22 "/proc/$$/stat" > "${TUMULT_RUN_DIR}/sessions/$$"
+```
+
+Keep `TUMULT_RUN_DIR` in the environment of the process:
 Tumult signals only a process that shows it. A run with a process that Tumult
 can not end waits in `rollback_pending`: see
 [When a run says that it is done](../architecture/runs-and-approvals.md#when-a-run-says-that-it-is-done).

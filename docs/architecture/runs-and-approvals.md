@@ -85,11 +85,29 @@ for.
    now may have made its fault after it. So the rollback runs once more, and
    then comes a last look.
 
+```mermaid
+flowchart TD
+    accTitle: When a run says that it is done
+    accDescr: Tumult ends the processes the run claimed and looks for what is left, then runs the rollback and looks again. When a process was there before the rollback and is gone after it, the rollback runs once more with a last look. A last look that finds nothing ends the run. Any other last look leaves it in rollback_pending.
+    first[End what the run claimed, and look] --> undo[Run the rollback]
+    undo --> second[Look again]
+    second -->|something ended in the meantime| again[Run the rollback once more, and look]
+    second -->|nothing is left, before and after| done[The run ends]
+    second -->|something is left, or nothing tells| waits[rollback_pending]
+    again -->|nothing is left| done
+    again -->|something is left| waits
+```
+
 The run ends only when the last look finds nothing. Else it waits in
 `rollback_pending`, with an error that starts with "a fault may still be
 active". The verdict of the experiment stays in its journal, also when the run
-waits. The rollbacks of the journal then have an entry `processes left
-behind`.
+waits. The rollbacks of the journal then have an entry for it:
+
+```text
+name: processes left behind
+status: failed
+error: a process that a step of the run started still runs on the host of the service; the log of the service names it
+```
 
 On the CLI, `tumult run` and `tumult gameday run` say it on stderr with the pid
 and the program, and exit `1`. An answer of MCP or of the API names no process
