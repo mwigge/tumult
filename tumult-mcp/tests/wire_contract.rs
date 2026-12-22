@@ -585,14 +585,8 @@ fn the_http_transport_refuses_with_the_status_and_the_body_it_gave_before() {
 #[test]
 fn the_health_port_answers_beside_both_transports() {
     let setup = Setup::new();
-    let port = support::free_port();
-    let _stdio = support::Server::start_given(
-        &setup.workspace,
-        &setup.home,
-        &setup.lake,
-        &[],
-        &["--health-port", &port.to_string()],
-    );
+    let (_stdio, port) =
+        support::Server::start_with_health(&setup.workspace, &setup.home, &setup.lake);
     let http = setup.http_server(&[]);
     for reply in [support::health(port), http.health()] {
         assert!(reply.starts_with("HTTP/1.1 200 OK\r\n"), "{reply}");

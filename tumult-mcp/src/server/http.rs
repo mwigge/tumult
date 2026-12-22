@@ -98,15 +98,13 @@ fn named_origins(value: &str) -> Vec<String> {
         .collect()
 }
 
-/// Serve MCP over Streamable HTTP on `host:port` until the listener fails.
+/// Serve MCP over Streamable HTTP on `listener` until it fails.
 /// Every request passes the `gate` first.
 pub(super) async fn serve_http(
-    host: &str,
-    port: u16,
+    listener: tokio::net::TcpListener,
     handler: Arc<TumultHandler>,
     gate: Gate,
 ) -> std::io::Result<()> {
-    let listener = tokio::net::TcpListener::bind((host, port)).await?;
     let app = router(handler, gate).into_make_service_with_connect_info::<SocketAddr>();
     axum::serve(listener, app).await
 }
