@@ -711,10 +711,10 @@ jobs:
             docker run ghcr.io/mwigge/tumult:${{ steps.version.outputs.version }} --help
 
             # Start MCP server. The daemon says who the token of each caller names
-            docker run -e TUMULT_DAEMON_URL=https://tumultd.example.org:4318 -p 3100:3100 ghcr.io/mwigge/tumult-mcp:${{ steps.version.outputs.version }}
+            docker run -e TUMULT_DAEMON_URL=https://tumultd.example.org:4318 -p 127.0.0.1:3100:3100 ghcr.io/mwigge/tumult-mcp:${{ steps.version.outputs.version }}
 
             # Or start the MCP server from the CLI image
-            docker run -w /workspace -e TUMULT_DAEMON_URL=https://tumultd.example.org:4318 -p 3100:3100 ghcr.io/mwigge/tumult:${{ steps.version.outputs.version }} mcp serve --transport http --host 0.0.0.0
+            docker run -w /workspace -e TUMULT_DAEMON_URL=https://tumultd.example.org:4318 -p 127.0.0.1:3100:3100 ghcr.io/mwigge/tumult:${{ steps.version.outputs.version }} mcp serve --transport http --host 0.0.0.0
             ```
 
             ## Binary Downloads

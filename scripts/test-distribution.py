@@ -334,7 +334,7 @@ class DistributionTests(unittest.TestCase):
         # A container of the CLI image starts in `/`.
         release = (ROOT / ".github/workflows/release.yml").read_text()
         for line in release.splitlines():
-            if " -p 3100:3100 " in line and " mcp serve " in line:
+            if " -p " in line and " mcp serve " in line:
                 self.assertIn(" -w /workspace ", line)
 
     def test_each_deployment_asks_a_daemon_who_a_token_names(self):

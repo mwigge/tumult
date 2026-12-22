@@ -8,7 +8,7 @@
 # egress; not for air-gapped hosts).
 #
 #   docker build -f forecastd/Dockerfile -t tumult-forecastd forecastd/
-#   docker run -p 8700:8700 -v ./weights/Timestral-5M:/weights:ro \
+#   docker run -p 127.0.0.1:8700:8700 -v ./weights/Timestral-5M:/weights:ro \
 #     -e FORECASTD_WEIGHTS_PATH=/weights tumult-forecastd
 #
 # The image loads only the weights it was tested with: the default 5M model

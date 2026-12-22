@@ -827,8 +827,13 @@ def published_ports(path):
     for line in lines:
         if not re.match(r"^ +ports:", line):
             continue
-        # The block form only, so that no other form is missed here.
-        assert line.strip() == "ports:", f"{path.name}: {line.strip()}"
+        listed = line.split("ports:", 1)[1].split(" #", 1)[0].strip()
+        if listed:
+            # The inline form: a list of quoted entries, and nothing else.
+            entries = re.findall(r'"([^"]*)"', listed)
+            assert listed == json.dumps(entries), f"{path}: {line.strip()}"
+            found += entries
+            continue
         indent = len(line) - len(line.lstrip())
         for entry in lines:
             text = entry.strip()
@@ -836,9 +841,21 @@ def published_ports(path):
                 continue
             if not text or len(entry) - len(entry.lstrip()) <= indent:
                 break
-            assert text.startswith("- "), f"{path.name}: {text}"
+            assert text.startswith("- "), f"{path}: {text}"
             found.append(text[2:].split(" #", 1)[0].strip().strip("\"'"))
     return found
+
+
+def compose_files():
+    """Every compose file that git tracks."""
+    listed = subprocess.run(
+        ["git", "-C", str(ROOT), "ls-files"], capture_output=True, text=True, check=True
+    )
+    return [
+        ROOT / name
+        for name in listed.stdout.splitlines()
+        if re.search(r"compose[^/]*\.ya?ml$", name)
+    ]
 
 
 class PublishedPortTests(unittest.TestCase):
@@ -848,23 +865,62 @@ class PublishedPortTests(unittest.TestCase):
     # The demo is one stack for one machine: no setting opens it.
     FIXED = {DEMO, KRONIKA, LABS}
     SETTING = "${TUMULT_BIND_ADDRESS:-127.0.0.1}"
-    PORT = r"(\d+|\$\{[A-Z_]+:-\d+\}):\d+"
+    PORT = r"(\d+|\$\{[A-Z_]+:(-\d+|\?[^}]+)\}):\d+"
 
     def test_each_published_port_is_on_loopback_by_default(self):
-        files = sorted((ROOT / "docker").glob("docker-compose*.y*ml"))
-        self.assertLessEqual(self.FIXED, set(files))
-        files.append(ROOT / "collector/docker-compose.yaml")
-        for path in files:
-            address = "127.0.0.1" if path in self.FIXED else self.SETTING
+        for path in compose_files():
+            opens = path.parent.name in {"docker", "collector"}
+            address = self.SETTING if opens else "127.0.0.1"
+            if path in self.FIXED:
+                address = "127.0.0.1"
             for port in published_ports(path):
-                with self.subTest(file=path.name, port=port):
+                with self.subTest(file=str(path.relative_to(ROOT)), port=port):
                     self.assertRegex(port, rf"^{re.escape(address)}:{self.PORT}$")
 
     def test_the_test_reads_every_port_of_the_stacks(self):
         # A reader that finds nothing would pass every file.
-        for path, count in ((TARGETS, 5), (TUMULT, 1), (DEMO, 6)):
+        chaos = ROOT / "chaos-lab/docker-compose.yml"
+        for path, count in ((TARGETS, 5), (TUMULT, 1), (DEMO, 6), (chaos, 1)):
             with self.subTest(file=path.name):
+                self.assertIn(path, compose_files())
                 self.assertEqual(len(published_ports(path)), count)
+
+    def test_each_docker_run_that_is_shown_publishes_on_loopback(self):
+        # In the docs, the release text and the scripts. The release notes
+        # and the changelog record the past.
+        shown = subprocess.run(
+            ["git", "-C", str(ROOT), "grep", "-nE", r"docker run.* (-p|--publish)[ =]"]
+            + ["--", ".", ":!CHANGELOG.md", ":!docs/releases"]
+            + [":!scripts/test-container-images.py"],
+            capture_output=True,
+            text=True,
+        ).stdout.splitlines()
+        self.assertTrue(any("release.yml" in line for line in shown), shown)
+        for line in shown:
+            with self.subTest(line=line):
+                for port in re.findall(r" (?:-p|--publish)[ =](\S+)", line):
+                    self.assertRegex(port.strip("\"'"), r"^127\.0\.0\.1:")
+
+    def test_the_otel_example_reaches_the_daemon_on_the_network_of_the_demo(self):
+        # The demo publishes its ports on loopback, which a container does
+        # not reach through the address of the host.
+        example = ROOT / "examples/otel/docker-compose.yml"
+        collector = service(example, "otel-collector")
+        self.assertIn("\n    networks: [default, demo]\n", collector)
+        self.assertIn(
+            "TUMULTD_OTLP_ENDPOINT: ${TUMULTD_OTLP_ENDPOINT:-tumultd:4317}\n", collector
+        )
+        self.assertIn(
+            "\nnetworks:\n  demo:\n    name: tumult-demo\n    external: true\n",
+            example.read_text(),
+        )
+        self.assertIn("\n    name: tumult-demo\n", DEMO.read_text())
+        self.assertIn(':4317"\n', service(KRONIKA, "tumultd"))
+        pipeline = (ROOT / "examples/otel/otel-collector.yaml").read_text()
+        guide = (ROOT / "docs/guides/entity-events.md").read_text()
+        for text in (pipeline, guide):
+            defaults = set(re.findall(r"TUMULTD_OTLP_ENDPOINT:-([^}]+)\}", text))
+            self.assertEqual(defaults, {"tumultd:4317"})
 
 
 def load_ports():
