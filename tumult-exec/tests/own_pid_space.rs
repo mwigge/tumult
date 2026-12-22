@@ -6,6 +6,7 @@
 mod bench;
 
 use std::collections::HashMap;
+use std::io::Write as _;
 use std::process::Command;
 use std::time::Duration;
 
@@ -42,7 +43,10 @@ fn in_its_own_pid_space(name: &str) -> bool {
             std::env::var_os("CI").is_none(),
             "this runner gives no user namespace, so {name} can not run: {said}"
         );
-        eprintln!("NOT RUN: {name} needs a user namespace: {said}");
+        let _ = writeln!(
+            std::io::stderr(),
+            "NOT RUN: {name} needs a user namespace: {said}"
+        );
         return false;
     }
     // The shell is pid 1. The test leads a session of its own beside it.

@@ -211,8 +211,8 @@ fn a_k6_of_a_load_folder_ends_with_the_run_when_its_leader_was_killed_alone() {
 fn start_of(pid: u32) -> String {
     let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).expect("a process");
     let fields = stat.rsplit_once(')').expect("a name").1;
-    let start = fields.split_whitespace().nth(19).expect("a start time");
-    start.to_string()
+    let ticks = fields.split_whitespace().nth(19).expect("a start time");
+    ticks.to_string()
 }
 
 #[test]

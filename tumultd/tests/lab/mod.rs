@@ -36,10 +36,11 @@ impl Lab {
         for (name, script) in functions {
             let script = script.replace("@OUT@", &at.join("out").display().to_string());
             std::fs::write(plugin.join(format!("actions/{name}.sh")), script).expect("a script");
-            manifest += &format!(
+            let entry = format!(
                 "  - name: {name}\n    script: actions/{name}.sh\n    description: \"{name}\"\n    \
                  programs[9]: cat,mkdir,mkfifo,python3,rm,setsid,sh,sleep,touch\n"
             );
+            manifest.push_str(&entry);
         }
         manifest += "\nprobes[0]:\n";
         std::fs::write(plugin.join("plugin.toon"), manifest).expect("the manifest");
