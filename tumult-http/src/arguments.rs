@@ -238,7 +238,7 @@ pub(crate) struct Call {
     pub(crate) follow_redirects: bool,
     pub(crate) timeout: Duration,
     /// The digits to add to the end of the path of the URL.
-    pub(crate) pad_path: usize,
+    pub(crate) pad_path: Option<usize>,
     pub(crate) interval: Duration,
     pub(crate) deadline: Duration,
     /// The requests of `sample`.
@@ -300,8 +300,10 @@ impl Call {
             response_headers: response_headers(args)?,
             follow_redirects: flag(args, "follow_redirects")?,
             timeout: seconds(args, "timeout_s", DEFAULT_TIMEOUT, None, MAX_TIMEOUT)?,
-            pad_path: usize::try_from(whole(args, "pad_path", 0, 0..=MAX_PAD_PATH)?)
-                .unwrap_or(usize::MAX),
+            pad_path: given(args, "pad_path")
+                .map(|_| whole(args, "pad_path", 0, 0..=MAX_PAD_PATH))
+                .transpose()?
+                .and_then(|digits| usize::try_from(digits).ok()),
             interval: seconds(
                 args,
                 "interval_s",

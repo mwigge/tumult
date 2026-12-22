@@ -103,9 +103,9 @@ pub async fn run(
         .judge_url(&url, tumult_core::tool_policy::carries_server_value(args))
         .map_err(|rule| NativeError::Failed(rule.to_string()))?;
     let call = Arc::new(Call::parse(function, args)?);
-    if call.pad_path > 0 {
+    if let Some(digits) = call.pad_path {
         // Only the path grows: the host the rules judged stays.
-        let padded = format!("{}{}", url.path(), "9".repeat(call.pad_path));
+        let padded = format!("{}{}", url.path(), "9".repeat(digits));
         url.set_path(&padded);
     }
     match function {
