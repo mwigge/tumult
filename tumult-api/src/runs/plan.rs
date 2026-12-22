@@ -160,6 +160,15 @@ async fn answer_of(
         .map(crate::release::approver_role);
     let stopped = !refusals.is_empty();
     refusals.extend(holds_of(state, req, tier.as_deref(), &resolved).await?);
+    // A digest tells of a file of the host: it goes to one who could see a
+    // run of the plan, so not to a user with environment scopes who names no
+    // environment, and no answer with a refusal has any.
+    let could_see = principal.env_scopes.is_empty() || req.env.is_some();
+    let tools = if refusals.is_empty() && could_see {
+        tools
+    } else {
+        Tools::new()
+    };
 
     let mut answer = json!({
         "valid": true,

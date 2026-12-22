@@ -13,7 +13,7 @@ use crate::common::*;
 
 /// One fault with a rollback and an objective that names the SLO
 /// `orders-availability`. In `prod` it is tier T3.
-const NAMING: &str = "
+pub(crate) const NAMING: &str = "
 title: slo freeze approval experiment
 nfr[1]:
   - id: errors
@@ -50,6 +50,14 @@ const FREEZE_HOLDS: &str = "policy:\n  freeze_holds: true\n";
 const SPENT: u64 = 900;
 /// 7 bad of 1,000 events: 30 % of the budget left, so the SLO is in care.
 const CARE: u64 = 993;
+
+/// A server whose policy lets every rule pass, with the SLO of [`NAMING`]
+/// in freeze.
+pub(crate) async fn server_in_freeze() -> TestServer {
+    let srv = spawn_server_with_autopilot_policy(POLICY, &[]).await;
+    keep_orders_slo(&srv, FREEZE_HOLDS, SloStatus::Active, SPENT).await;
+    srv
+}
 
 /// Keep the orders SLO with `policy` lines and `status`, with `good` of
 /// 1,000 events on its last complete day.

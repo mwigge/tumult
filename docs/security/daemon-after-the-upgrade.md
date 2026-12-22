@@ -39,6 +39,7 @@ flowchart LR
 | A k6 script imported any file of the host | Only files of its own listed folder, at most 2000 files and 64 MiB | Keep the scripts and their modules in [one small folder](tool-policy-file.md#load_scripts) |
 | `approve` and `break-glass` took no pin | They need the `pin` and the `binding` of the request you read | Change your own scripts: [the body](../reference/http-api.md#runs-and-approvals) |
 | An approval held after a tool changed | The run [waits for a new approval](../architecture/runs-and-approvals.md#what-an-approval-binds) | Approve it again |
+| A `process` step could name a growing log as an argument | Its run [can not be approved](../architecture/runs-and-approvals.md#a-file-that-keeps-changing) | Let the program open the log itself |
 
 ## 1. Find what your experiments use
 

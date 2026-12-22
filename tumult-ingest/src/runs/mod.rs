@@ -36,7 +36,7 @@ use tumult_lake::{Store, StoreError, Writer};
 
 use crate::{Batch, IngestError, IngestWriter};
 
-pub use binding::{Reread, Tools};
+pub use binding::{Changes, Reread, Tools};
 pub use judge::{Refusal, RULE_DEFINITION};
 pub use queue::{
     definition_check, no_server_sources, prepare_run, DispatchError, EnqueueError, ExecutorFactory,

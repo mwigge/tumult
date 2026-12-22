@@ -177,6 +177,23 @@ pub fn run_gameday(
     )
 }
 
+/// Let `executor` judge the shared load `load` as the load of a plan. On a
+/// service it makes the private copy of the folder of a k6 script, which
+/// the load starts from.
+fn clear_the_load(
+    load: &crate::types::LoadConfig,
+    executor: &dyn ActivityExecutor,
+) -> Result<(), RunnerError> {
+    let plan = Experiment {
+        load: Some(load.clone()),
+        ..Experiment::default()
+    };
+    executor
+        .clear_plan(&plan)
+        .map(|_| ())
+        .map_err(RunnerError::ToolPolicy)
+}
+
 /// Like [`run_gameday`], but resolves the executor and controls per
 /// experiment through `wiring` (called with the experiment's index and
 /// definition, in campaign order).
@@ -217,6 +234,9 @@ pub fn run_gameday_with_wiring(
     let first = experiments
         .first()
         .map(|experiment| wiring(0, experiment).executor);
+    if let (Some(load), Some(first)) = (&gameday.load, &first) {
+        clear_the_load(load, first.as_ref())?;
+    }
     let load_executor = gameday
         .load
         .as_ref()

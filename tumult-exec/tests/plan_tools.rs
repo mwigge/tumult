@@ -362,6 +362,23 @@ fn process(program: &str, arguments: &[&str]) -> Activity {
     })
 }
 
+/// `policy` with an entry for each `process` step of `experiment`.
+fn allowing_the_steps_of(experiment: &Experiment, policy: &ToolPolicy) -> Arc<ToolPolicy> {
+    let providers = experiment.method.iter().map(|step| &step.provider);
+    let file = PolicyFile {
+        allow_steps: providers
+            .filter_map(tumult_core::tool_policy::AllowedStep::exactly)
+            .collect(),
+        ..policy.file().clone()
+    };
+    let path = policy.path().expect("a policy file").to_path_buf();
+    std::fs::write(&path, file.to_toon().unwrap()).unwrap();
+    let reader = Reader::Service {
+        operator: Some(path),
+    };
+    Arc::new(ToolPolicy::load(&reader).unwrap())
+}
+
 #[test]
 fn a_process_step_names_its_program_and_the_files_of_its_arguments_by_their_place() {
     let dir = a_folder();
@@ -380,6 +397,7 @@ fn a_process_step_names_its_program_and_the_files_of_its_arguments_by_their_plac
         ),
         process(text, &["--file=/no/such/file"]),
     ]);
+    let policy = allowing_the_steps_of(&experiment, &policy);
     let tools = || executor(policy.clone()).tools_of(&experiment).unwrap();
 
     let first = tools();
@@ -669,4 +687,148 @@ fn on_a_service_a_missing_load_tool_names_no_folder_and_no_setting() {
         missing_load(&LoadTool::Oha, &policy),
         "the load needs the program oha, and Tumult did not find it"
     );
+}
+
+/// Only the step the policy allows binds its files. No file of another step
+/// is opened, so its digest and whether it is there stay unknown.
+#[test]
+fn a_process_step_the_policy_refuses_binds_no_file() {
+    let dir = a_folder();
+    let script = dir.path().join("fault.sh");
+    std::fs::write(&script, "one").unwrap();
+    let step = process("sh", &[script.to_str().unwrap()]);
+    let experiment = plan(vec![
+        step.clone(),
+        process("sh", &["-e", script.to_str().unwrap()]),
+    ]);
+    let names = |expires: &str| {
+        let file = PolicyFile {
+            allow_steps: vec![tumult_core::tool_policy::AllowedStep {
+                expires: Some(expires.into()),
+                ..tumult_core::tool_policy::AllowedStep::exactly(&step.provider).unwrap()
+            }],
+            ..PolicyFile::default()
+        };
+        let path = dir.path().join("tools.toon");
+        std::fs::write(&path, file.to_toon().unwrap()).unwrap();
+        let reader = Reader::Service {
+            operator: Some(path),
+        };
+        let policy = Arc::new(ToolPolicy::load(&reader).unwrap());
+        let tools = executor(policy).tools_of(&experiment).unwrap();
+        tools.into_keys().collect::<Vec<_>>()
+    };
+
+    assert_eq!(
+        names("2999-01-01"),
+        ["file 1 of method step 1", "the program of method step 1"]
+    );
+    assert_eq!(names("2020-01-01"), Vec::<String>::new());
+}
+
+/// k6 runs the script it starts with whatever its name ends in.
+#[test]
+fn the_script_k6_starts_with_is_checked_whatever_its_name() {
+    let dir = a_folder();
+    let folder = dir.path().join("load");
+    std::fs::create_dir(&folder).unwrap();
+    std::fs::write(folder.join("notes.txt"), "open('/etc/passwd')").unwrap();
+    std::fs::write(folder.join("load.es6"), "open('./notes.txt')").unwrap();
+    for file in ["notes.txt", "load.es6"] {
+        mode(&folder.join(file), 0o444);
+    }
+    mode(&folder, 0o555);
+    let policy = listing_scripts(dir.path(), &folder);
+    let tools = |file: &str| {
+        let experiment = Experiment {
+            load: Some(load(&LoadTool::K6, &folder.join(file))),
+            ..plan(vec![])
+        };
+        executor(policy.clone()).tools_of(&experiment)
+    };
+
+    let (fine, refused) = (tools("load.es6"), tools("notes.txt"));
+    mode(&folder, 0o755);
+
+    assert!(fine.is_ok(), "{fine:?}");
+    let refused = refused.unwrap_err().to_string();
+    assert!(
+        refused.contains("names a file outside the folder"),
+        "{refused}"
+    );
+}
+
+/// The shared load of a `GameDay` starts before the first experiment is
+/// cleared. On a service it starts from a private copy too.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_shared_load_of_a_gameday_starts_from_a_private_copy() {
+    let mut env = tumult_test_utils::EnvGuard::lock();
+    let dir = a_folder();
+    let seen = dir.path().join("seen");
+    let k6 = dir.path().join("k6");
+    tumult_test_utils::write_executable(
+        &k6,
+        &format!(
+            "#!/bin/sh\nfor last in \"$@\"; do :; done\necho \"$last\" > '{}'\n",
+            seen.display()
+        ),
+    );
+    env.set("TUMULT_K6_BINARY", &k6);
+    let folder = dir.path().join("listed");
+    std::fs::create_dir(&folder).unwrap();
+    let scripts = [
+        ("day.js", "export default function () {}"),
+        ("bad.js", "import '/etc/x.js'"),
+    ];
+    let listing = |name: &str, text: &str| {
+        let of_one = folder.join(name);
+        std::fs::create_dir(&of_one).unwrap();
+        let script = of_one.join("load.js");
+        std::fs::write(&script, text).unwrap();
+        mode(&script, 0o444);
+        mode(&of_one, 0o555);
+        (listing_scripts(dir.path(), &of_one), script)
+    };
+    let mut ends = Vec::new();
+    for (name, text) in scripts {
+        let (policy, script) = listing(name, text);
+        let day = json!({
+            "title": "a day",
+            "experiments": [{"path": "one.toon"}],
+            "load": {"tool": "k6", "script": script, "vus": 1, "duration_s": 1.0},
+        });
+        let day: tumult_core::types::GameDay = serde_json::from_value(day).unwrap();
+        let experiments = [plan(vec![native(
+            "tumult-hold",
+            "noop",
+            json!({"text": "x"}),
+        )])];
+        let executor: Arc<dyn ActivityExecutor> = Arc::new(executor(policy.clone()));
+        let run = tokio::task::spawn_blocking(move || {
+            tumult_core::runner::run_gameday(
+                &day,
+                &experiments,
+                &executor,
+                &Arc::new(tumult_core::controls::ControlRegistry::new()),
+                &tumult_core::runner::RunConfig::new(policy),
+            )
+        });
+        let refused = run.await.unwrap().err().map(|error| error.to_string());
+        ends.push((refused, std::fs::read_to_string(&seen).ok()));
+        let _gone = std::fs::remove_file(&seen);
+        mode(&folder.join(name), 0o755);
+    }
+
+    let (none, started) = &ends[0];
+    assert_eq!(*none, None);
+    let started = started.as_deref().expect("k6 started");
+    assert!(started.trim_end().ends_with("/load/load.js"), "{started}");
+    assert!(!started.contains(folder.to_str().unwrap()), "{started}");
+    let (refused, started) = &ends[1];
+    let refused = refused.as_deref().unwrap_or_default();
+    assert!(
+        refused.contains("names a file outside the folder"),
+        "{refused}"
+    );
+    assert_eq!(*started, None);
 }

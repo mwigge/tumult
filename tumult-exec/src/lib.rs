@@ -640,6 +640,7 @@ impl ActivityExecutor for ProviderExecutor {
             self.plugins(),
             &self.load_folders,
             &path,
+            (self.today)(),
         )
         .map_err(PlanRefusal::NotTaken)
     }

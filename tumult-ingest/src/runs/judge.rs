@@ -53,8 +53,9 @@ pub const RULE_DEFINITION: &str = "definition";
 
 impl RunQueue {
     /// Every refusal a run of `definition_toon` with the values `vars` would
-    /// get when it starts, and the tools it uses. `filled` is the plan with
-    /// its values, and `written` the one the texts name steps as.
+    /// get when it starts, and the tools it uses: none for a plan that is
+    /// refused. `filled` is the plan with its values, and `written` the one
+    /// the texts name steps as.
     #[must_use]
     pub fn judge_plan(
         &self,
@@ -76,6 +77,9 @@ impl RunQueue {
                     refusals.push(Refusal::new(rule, reason));
                 }
             }
+        }
+        if !refusals.is_empty() {
+            return (refusals, Tools::new());
         }
         // Tools that can not be known are refused above.
         let tools = executor.tools_of(filled).unwrap_or_default();

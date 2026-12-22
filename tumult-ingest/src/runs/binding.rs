@@ -49,6 +49,16 @@ fn pin_of(request: &RunRequest, tools: Option<&Tools>) -> String {
     })
 }
 
+/// What changed since a request was bound.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Changes {
+    /// One entry in plain words for each, and none when the approval binds
+    /// what is there now.
+    pub words: Vec<String>,
+    /// Nothing but files that `process` arguments name.
+    pub files_only: bool,
+}
+
 impl Binding {
     /// The binding of `request`, whose resolved plan is `experiment` with
     /// the values `injected`, and whose steps `executor` runs.
@@ -70,34 +80,43 @@ impl Binding {
     }
 
     /// What changed since the stored approval request `stored`, whose run
-    /// has the private fingerprint `stored_hash`: one entry in plain words
-    /// for each, and none when the approval binds what is there now. The
-    /// words name a tool and never a value. A request stored before schema
-    /// v36 knows no tools, so no tool of it changed.
+    /// has the private fingerprint `stored_hash`. The words name a tool and
+    /// never a value; the file of a `process` argument is named by the
+    /// argument as the experiment `written` has it. A request stored before
+    /// schema v36 knows no tools, so no tool of it changed.
     pub(super) fn changes(
         &self,
         request: &RunRequest,
         stored: &Value,
         stored_hash: Option<&str>,
-    ) -> Vec<String> {
+        written: &Experiment,
+    ) -> Changes {
         let bound = stored_tools(stored);
+        let files = tumult_core::tool_policy::file_arguments(written);
         let mut changed = Vec::new();
+        let mut files_only = true;
         if stored["pin_hash"].as_str() != Some(&pin_of(request, bound.as_ref())) {
             changed.push("the plan".to_string());
         } else if stored_hash != Some(&self.execution_hash) {
             changed.push("a configuration or secret value of the plan".to_string());
         }
+        files_only &= changed.is_empty();
         if let Some(bound) = bound {
             let named: std::collections::BTreeSet<&String> =
                 bound.keys().chain(self.tools.keys()).collect();
-            changed.extend(
-                named
-                    .into_iter()
-                    .filter(|name| bound.get(*name) != self.tools.get(*name))
-                    .map(|name| format!("the tool {name}")),
-            );
+            for name in named {
+                if bound.get(name) == self.tools.get(name) {
+                    continue;
+                }
+                files_only &= files.contains_key(name);
+                let words = files.get(name).cloned();
+                changed.push(words.unwrap_or_else(|| format!("the tool {name}")));
+            }
         }
-        changed
+        Changes {
+            words: changed,
+            files_only,
+        }
     }
 }
 
@@ -125,17 +144,25 @@ fn in_words(changed: &[String]) -> String {
     }
 }
 
-/// The new binding of the run of the stored request `stored`, with the
-/// audit event `event` and `actor`, who saw the change. The tier never gets
-/// lower than the one the run was asked for with.
+/// Who saw that a request no longer binds what is there.
+pub(super) enum SeenBy {
+    /// The worker, before the first step of the run.
+    Worker,
+    /// The person who releases the run.
+    Person(Option<String>),
+}
+
+/// The new binding of the run of the stored request `stored`, for the
+/// change that `by` saw. The tier never gets lower than the one the run was
+/// asked for with.
 pub(super) fn rebinding(
     shared: &Shared,
     request: &RunRequest,
     plan: (&Experiment, &HashMap<String, String>),
     stored: &Value,
     now: Binding,
-    changed: &[String],
-    (event, actor): (&'static str, Option<String>),
+    changed: &Changes,
+    by: SeenBy,
 ) -> Result<NewBinding, String> {
     let (experiment, injected) = plan;
     let tier = classify_execution(
@@ -147,15 +174,21 @@ pub(super) fn rebinding(
         false,
     )?;
     let text = |key: &str| stored[key].as_str().unwrap_or_default().to_string();
-    let old_pin = text("pin_hash");
+    let old = bound_to(stored);
+    let (event, actor, by_the_worker) = match by {
+        SeenBy::Worker => ("approval_voided", None, true),
+        SeenBy::Person(actor) => ("request_changed", actor, false),
+    };
     Ok(NewBinding {
         run_id: text("run_id"),
         detail: format!(
-            "{} since the request: pin {old_pin} is void, the request binds pin {}",
-            in_words(changed),
+            "{} since the request: pin {} is void, the request binds pin {}",
+            in_words(&changed.words),
+            old.pin,
             now.pin
         ),
-        old_pin,
+        old,
+        by_the_worker,
         tier: tier.as_str().max(text("tier").as_str()).to_string(),
         pin_hash: now.pin,
         tools: now.tools,
@@ -177,10 +210,10 @@ pub enum Reread {
     /// gets the tools of now with the approval.
     WithoutTools { pin: String, tools: Tools },
     /// Something changed: the request has to be bound again
-    /// ([`tumult_lake::Writer::bind_again`]) and released anew. `changed`
-    /// names each thing, and never a value.
+    /// ([`tumult_lake::Writer::bind_again`]) and released anew. Break-glass
+    /// binds files that changed ([`Changes::files_only`]) and goes on.
     Changed {
-        changed: Vec<String>,
+        changed: Changes,
         rebind: Box<NewBinding>,
     },
 }
@@ -188,11 +221,17 @@ pub enum Reread {
 impl Reread {
     /// The refusal of a release for what `changed`, in plain words.
     #[must_use]
-    pub fn refusal(changed: &[String]) -> String {
+    pub fn refusal(changed: &Changes) -> String {
+        let why = if changed.files_only {
+            ". A file that keeps changing can not be approved: let the program open it itself, \
+             or name a file that stands still"
+        } else {
+            ""
+        };
         format!(
             "{} since this run was asked for, so nothing was approved and no step ran. The run \
-             waits for a new approval: read it as it is now, then approve it",
-            in_words(changed)
+             waits for a new approval: read it as it is now, then approve it{why}",
+            in_words(&changed.words)
         )
     }
 }
@@ -235,8 +274,8 @@ impl super::RunQueue {
         let stored_hash = reader
             .run_execution_hash(run_id)
             .map_err(|e| e.to_string())?;
-        let changed = now.changes(&request, &stored, stored_hash.as_deref());
-        if !changed.is_empty() {
+        let changed = now.changes(&request, &stored, stored_hash.as_deref(), &written);
+        if !changed.words.is_empty() {
             let rebind = rebinding(
                 shared,
                 &request,
@@ -244,7 +283,7 @@ impl super::RunQueue {
                 &stored,
                 now,
                 &changed,
-                ("request_changed", actor.map(str::to_string)),
+                SeenBy::Person(actor.map(str::to_string)),
             )?;
             return Ok(Reread::Changed {
                 changed,
@@ -345,7 +384,9 @@ mod tests {
         let was = stored(&[("a", "1"), ("b", "1"), ("c", "1")]);
         let is = now(&[("a", "1"), ("b", "2"), ("d", "1")]);
 
-        let changed = is.changes(&request(), &was, Some("hash"));
+        let changed = is
+            .changes(&request(), &was, Some("hash"), &Experiment::default())
+            .words;
 
         assert_eq!(changed, ["the tool b", "the tool c", "the tool d"]);
         assert_eq!(
@@ -357,7 +398,10 @@ mod tests {
     #[test]
     fn a_request_binds_its_plan_its_environment_and_its_target() {
         let was = stored(&[]);
-        assert!(now(&[]).changes(&request(), &was, Some("hash")).is_empty());
+        assert!(now(&[])
+            .changes(&request(), &was, Some("hash"), &Experiment::default())
+            .words
+            .is_empty());
         for other in [
             RunRequest {
                 definition_toon: "title: y".into(),
@@ -376,7 +420,9 @@ mod tests {
                 ..request()
             },
         ] {
-            let changed = now(&[]).changes(&other, &was, Some("hash"));
+            let changed = now(&[])
+                .changes(&other, &was, Some("hash"), &Experiment::default())
+                .words;
             assert_eq!(changed, ["the plan"]);
         }
     }
@@ -386,7 +432,9 @@ mod tests {
         let was = stored(&[]);
         for hash in [Some("other"), None] {
             assert_eq!(
-                now(&[]).changes(&request(), &was, hash),
+                now(&[])
+                    .changes(&request(), &was, hash, &Experiment::default())
+                    .words,
                 ["a configuration or secret value of the plan"]
             );
         }
@@ -396,8 +444,15 @@ mod tests {
     fn a_request_of_an_older_version_binds_its_plan_and_no_tool() {
         let was = json!({"pin_hash": pin_of(&request(), None), "tools": null});
         let is = now(&[("a", "1")]);
-        assert!(is.changes(&request(), &was, Some("hash")).is_empty());
+        assert!(is
+            .changes(&request(), &was, Some("hash"), &Experiment::default())
+            .words
+            .is_empty());
         let other = json!({"pin_hash": "0".repeat(64), "tools": null});
-        assert_eq!(is.changes(&request(), &other, Some("hash")), ["the plan"]);
+        assert_eq!(
+            is.changes(&request(), &other, Some("hash"), &Experiment::default())
+                .words,
+            ["the plan"]
+        );
     }
 }

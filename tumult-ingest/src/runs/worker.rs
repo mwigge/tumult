@@ -7,7 +7,7 @@ use tumult_core::slo::{named_slos, note_advice_at_start, SloDefinition, TestAdvi
 use tumult_core::types::{Experiment, ExperimentStatus, Journal, RunPeople};
 use tumult_lake::{rollback_status, run_state, AdviceAtStart, NewBinding, Store, StoreError};
 
-use super::binding::{rebinding, Binding};
+use super::binding::{rebinding, Binding, SeenBy};
 use super::queue::build_controls;
 use super::recovery_plan::{preparation_error, RecoveryPlan};
 use super::slos::slos_for_run;
@@ -51,7 +51,7 @@ pub(super) async fn process(item: WorkItem, shared: &Shared, factory: &ExecutorF
     let WorkItem {
         run_id,
         request,
-        approval,
+        mut approval,
         _permit: permit,
     } = item;
     // Dequeued: the waiting-queue slot frees now, not when the run ends.
@@ -142,13 +142,21 @@ pub(super) async fn process(item: WorkItem, shared: &Shared, factory: &ExecutorF
         shared,
         &run_id,
         &request,
-        (&experiment, &injected_env),
+        (&experiment, &injected_env, written),
         &executor,
     ) {
-        Ok(None) => {}
-        Ok(Some(rebind)) => {
+        Ok(Bound::Same) => {}
+        Ok(Bound::Changed(rebind)) => {
             void_the_approval(ingest, &run_id, *rebind).await;
             return;
+        }
+        Ok(Bound::FilesUnderGlass(rebind)) => {
+            approval = Some(rebind.bound());
+            let written = store_write(ingest, move |writer| writer.bind_files_again(&rebind));
+            if let Err(error) = written.await {
+                record_failure(ingest, &run_id, &error.to_string()).await;
+                return;
+            }
         }
         Err(error) => {
             record_failure(ingest, &run_id, &refused.unwrap_or(error)).await;
@@ -368,42 +376,63 @@ pub(super) fn check_stored_slos(shared: &Shared, definition_toon: &str) -> Resul
         .map_err(|e| e.to_string())
 }
 
+/// What the approval of a run binds, against what is about to run.
+enum Bound {
+    /// The same, or the run needed no approval.
+    Same,
+    /// Something changed: the run waits for a new approval of this binding.
+    Changed(Box<NewBinding>),
+    /// An admin broke the glass, and only files that `process` arguments
+    /// name changed: the run binds them as they are now and goes on.
+    FilesUnderGlass(Box<NewBinding>),
+}
+
 /// Whether the plan or a tool of a run that waited for an approval changed
-/// since it was asked for: the new binding of its request then, and `None`
-/// when the approval binds what `executor` is about to run, or when the run
-/// needed no approval.
+/// since it was asked for, against what `executor` is about to run.
 fn changed_since_the_request(
     shared: &Shared,
     run_id: &str,
     request: &super::RunRequest,
-    (experiment, injected): (&Experiment, &std::collections::HashMap<String, String>),
+    (experiment, injected, written): (
+        &Experiment,
+        &std::collections::HashMap<String, String>,
+        &Experiment,
+    ),
     executor: &std::sync::Arc<dyn tumult_core::runner::ActivityExecutor>,
-) -> Result<Option<Box<NewBinding>>, String> {
+) -> Result<Bound, String> {
     let reader = Store::at(&shared.db_path)
         .read_only()
         .map_err(|e| e.to_string())?;
     let stored = reader.approval_request(run_id).map_err(|e| e.to_string())?;
     let Some(stored) = stored else {
-        return Ok(None);
+        return Ok(Bound::Same);
     };
     let stored_hash = reader
         .run_execution_hash(run_id)
         .map_err(|e| e.to_string())?;
     let now = Binding::of(request, experiment, injected, executor.as_ref())
         .map_err(|refusal| refusal.to_string())?;
-    let changed = now.changes(request, &stored, stored_hash.as_deref());
-    if changed.is_empty() {
-        return Ok(None);
+    let changed = now.changes(request, &stored, stored_hash.as_deref(), written);
+    if changed.words.is_empty() {
+        return Ok(Bound::Same);
     }
     let plan = (experiment, injected);
-    let event = (APPROVAL_VOIDED, None);
-    rebinding(shared, request, plan, &stored, now, &changed, event)
-        .map(|rebind| Some(Box::new(rebind)))
+    let rebind = rebinding(
+        shared,
+        request,
+        plan,
+        &stored,
+        now,
+        &changed,
+        SeenBy::Worker,
+    )?;
+    let glass = stored["break_glass"].as_bool().unwrap_or(false);
+    Ok(if glass && changed.files_only {
+        Bound::FilesUnderGlass(Box::new(rebind))
+    } else {
+        Bound::Changed(Box::new(rebind))
+    })
 }
-
-/// The audit event of an approval that was given for a plan or a tool that
-/// changed before the run started.
-const APPROVAL_VOIDED: &str = "approval_voided";
 
 /// Let the run `run_id` wait for a new approval, bound to `rebind`. A stop
 /// that came first keeps the run as it is.

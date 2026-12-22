@@ -185,8 +185,9 @@ The highest rule that matches sets the tier.
   request too. It needs a reason, still starts only the plan and the tools
   of the request, and opens a manual evidence record to fill in afterwards.
   The audit trail and the evidence name the admin.
-- A run with an approval that still counts takes no break-glass: it can
-  start already, so approve it again.
+- A run with an approval that still counts takes no break-glass when that
+  approval can start it: approve it again. When a rule holds the run,
+  break-glass is open.
 - A run that a version before 3.1.2 asked two approvers for is released by
   one. Its page keeps the approvals it got.
 
@@ -247,15 +248,29 @@ page showed, and says when the request changed and what changed.
 }
 ```
 
-An approval does not see:
+#### A file that keeps changing
 
+An approval holds what runs to what was approved, so a `process` step that
+names a growing log or a state file can not be approved: the 409 names the
+step and the argument each time. Do one of these:
+
+- let the program open the file itself, and leave it out of the arguments
+- name a file that stands still
+
+Break-glass does start such a run. It binds each such file as it is at that
+moment, and once more when the run starts. The audit trail gets
+`files_bound_again` with the argument. Any other change still stops it.
+
+#### What an approval does not see
+
+- a change of a file between the start of the run and the step that names it
 - a file that a program or a script of a `process` step opens itself
 - the bytes of a file over 256 MiB that a `process` step names: its size and
   the time it changed are bound
 - a module that a k6 script loads from an `https` address
 - a file of the host that a k6 script opens through another name for `open`:
-  the check reads the calls as they are written, so list a folder only when
-  you trust its scripts
+  the check finds mistakes and is no wall. Only an admin of the host can
+  write such a script, so list a folder only when you trust its scripts
 - a program that a plugin starts, such as `psql`: a new version of it starts
   under the old approval
 
@@ -293,7 +308,7 @@ and the answer.
 | `allowed` | Whether the daemon would run the plan |
 | `refusals` | Each rule that says no: its `rule`, the `reason`, and what it `stops`: `run`, or `approval` for a rule that holds the approval as things are now |
 | `tier`, `needs_approval`, `approver_role` | The risk tier, and who has to approve the run. `null` without an `env` |
-| `tools` | Each tool of the plan with its digest |
+| `tools` | Each tool of the plan with its digest. Empty when a rule refuses or holds the plan, and for a user with environment scopes who sends no `env` |
 | `plan` | The steps in order, with secret and configuration values masked |
 
 **Example.** A plan with a step that the tool policy does not allow:

@@ -65,10 +65,12 @@ impl LoadFolders {
         policy: &ToolPolicy,
         given: &Path,
     ) -> Result<Option<String>, String> {
-        let Some(listed) = policy.load_folder_of(given) else {
+        let Some((listed, script)) = policy.load_folder_of(given) else {
             return Ok(None);
         };
-        Ok(Some(self.folder(&listed)?.digest.clone()))
+        let folder = self.folder(&listed)?;
+        folder.check_entry(&listed, &script)?;
+        Ok(Some(folder.digest.clone()))
     }
 
     /// The private copy of the folder that holds the load script `given`,
@@ -82,10 +84,11 @@ impl LoadFolders {
         policy: &ToolPolicy,
         given: &Path,
     ) -> Result<Option<LoadCopy>, String> {
-        let Some(listed) = policy.load_folder_of(given) else {
+        let Some((listed, script)) = policy.load_folder_of(given) else {
             return Ok(None);
         };
         let folder = self.folder(&listed)?;
+        folder.check_entry(&listed, &script)?;
         let copy = folder.top()?;
         Ok(Some(LoadCopy { listed, copy }))
     }
@@ -166,6 +169,17 @@ impl LoadFolder {
             tree,
             copy: std::sync::OnceLock::new(),
         })
+    }
+
+    /// Refuse the script `script` that k6 starts with, as every script of
+    /// the folder `listed` is: k6 runs it whatever its name ends in.
+    fn check_entry(&self, listed: &Path, script: &Path) -> Result<(), String> {
+        let path = script.strip_prefix(listed).unwrap_or(script);
+        let Some(file) = self.tree.file(path) else {
+            return Err("the load script came into its folder after the folder was read".into());
+        };
+        crate::k6_imports::check_script(&file.path, &file.bytes)
+            .map_err(|words| Refused::new(words, path).for_a_caller(listed))
     }
 
     /// The top of the private copy, made the first time and checked against

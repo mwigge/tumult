@@ -150,6 +150,12 @@ pub struct Release {
     pub shown: BoundTo,
     /// The pin and the tools of a request stored before schema v36.
     pub missing_tools: Option<(String, BTreeMap<String, String>)>,
+    /// Of a break-glass: the files of `process` arguments that changed
+    /// since the request, which the run binds as they are now.
+    pub files: Option<NewBinding>,
+    /// Of a break-glass: a rule holds the run, so an approval on record can
+    /// not start it.
+    pub held: bool,
     /// The detail of the audit event.
     pub detail: Option<String>,
     pub actor: Option<String>,
@@ -160,8 +166,8 @@ pub struct Release {
 #[derive(Debug, Clone)]
 pub struct NewBinding {
     pub run_id: String,
-    /// The pin the request has now.
-    pub old_pin: String,
+    /// What the request bound when it was read.
+    pub old: BoundTo,
     pub pin_hash: String,
     pub tools: BTreeMap<String, String>,
     pub tier: String,
@@ -172,6 +178,20 @@ pub struct NewBinding {
     pub detail: String,
     /// Who saw the change: the approver, or `None` for the worker.
     pub actor: Option<String>,
+    /// The worker saw it, with the run in its hands. A person binds only a
+    /// run that waits: another release may have queued it since they read.
+    pub by_the_worker: bool,
+}
+
+impl NewBinding {
+    /// What the request binds once this is stored.
+    #[must_use]
+    pub fn bound(&self) -> BoundTo {
+        BoundTo {
+            pin: self.pin_hash.clone(),
+            binding: self.old.binding + 1,
+        }
+    }
 }
 
 /// One approver's decision (`approval_decisions`).
@@ -183,6 +203,16 @@ pub struct ApprovalDecision {
     pub decision: String,
     pub note: Option<String>,
     pub decided_at_ns: i64,
+}
+
+/// Refuse a write that found no request with the binding that was read.
+fn require_bound(found: usize) -> Result<(), StoreError> {
+    if found == 1 {
+        return Ok(());
+    }
+    Err(StoreError::Refused {
+        reason: Refusal::BoundAgain,
+    })
 }
 
 impl Writer {
@@ -356,20 +386,27 @@ impl Writer {
     /// transaction. The time the request ends stays.
     ///
     /// # Errors
-    /// Returns [`StoreError::TransitionRefused`] when the run started, ended
-    /// or was bound anew in the meantime, and an error if a write fails.
+    /// Returns [`StoreError::TransitionRefused`] when the run started or
+    /// ended in the meantime, [`StoreError::Refused`] when it was bound anew,
+    /// or does not wait any more for a person who binds it, and an error if
+    /// a write fails.
     pub fn bind_again(&self, new: &NewBinding) -> Result<(), StoreError> {
         let tools = serde_json::to_string(&new.tools)?;
         crate::with_tx(&self.conn, || {
-            let waits = self
-                .conn
-                .execute(sql::runs::WAIT_AGAIN, params![new.run_id])?;
-            crate::runs::require_transition(waits, &new.run_id)?;
+            if new.by_the_worker {
+                let waits = self
+                    .conn
+                    .execute(sql::runs::WAIT_AGAIN, params![new.run_id])?;
+                crate::runs::require_transition(waits, &new.run_id)?;
+            } else {
+                self.require_pending_approval(&new.run_id)?;
+            }
+            let BoundTo { pin, binding } = &new.old;
             let bound = self.conn.execute(
                 sql::approvals::BIND_AGAIN,
-                params![new.pin_hash, tools, new.tier, new.run_id, new.old_pin],
+                params![new.pin_hash, tools, new.tier, new.run_id, pin, binding],
             )?;
-            crate::runs::require_transition(bound, &new.run_id)?;
+            require_bound(bound)?;
             self.conn
                 .execute(sql::approvals::VOID_APPROVALS, params![new.run_id])?;
             // A request from before the fingerprints has none to replace.
@@ -433,11 +470,11 @@ impl Writer {
         crate::with_tx(&self.conn, || {
             self.release_as_read(release)?;
             let run_id = &release.run_id;
-            if self.count(
+            let standing = self.count(
                 sql::approvals::COUNT_STANDING,
                 params![run_id, crate::runs::now_ns()],
-            )? > 0
-            {
+            )?;
+            if standing > 0 && !release.held {
                 return Err(StoreError::Refused {
                     reason: Refusal::ApprovalStands {
                         run_id: run_id.clone(),
@@ -450,8 +487,41 @@ impl Writer {
                 "overridden",
                 release.detail.as_deref(),
                 release.actor.as_deref(),
-            )
+            )?;
+            match &release.files {
+                Some(files) => self.bind_files(files),
+                None => Ok(()),
+            }
         })
+    }
+
+    /// Bind the files of `process` arguments that changed to a run whose
+    /// glass is broken, and keep the glass broken: see
+    /// [`Self::bind_files_again`]. Caller owns the enclosing transaction.
+    fn bind_files(&self, new: &NewBinding) -> Result<(), StoreError> {
+        let BoundTo { pin, binding } = &new.old;
+        let tools = serde_json::to_string(&new.tools)?;
+        let bound = self.conn.execute(
+            sql::approvals::BIND_FILES,
+            params![new.pin_hash, tools, new.run_id, pin, binding],
+        )?;
+        require_bound(bound)?;
+        self.conn
+            .execute(sql::approvals::VOID_APPROVALS, params![new.run_id])?;
+        let (detail, actor) = (Some(new.detail.as_str()), new.actor.as_deref());
+        self.insert_run_audit(&new.run_id, "files_bound_again", detail, actor)
+    }
+
+    /// The files of `process` arguments changed after the glass of a run was
+    /// broken. Bind them as they are now, write that to the audit trail and
+    /// let the run go on: the request binds [`NewBinding::bound`] now.
+    ///
+    /// # Errors
+    /// Returns [`StoreError::Refused`] when the request was used or bound
+    /// anew in the meantime or its glass is not broken, and an error if a
+    /// write fails.
+    pub fn bind_files_again(&self, new: &NewBinding) -> Result<(), StoreError> {
+        crate::with_tx(&self.conn, || self.bind_files(new))
     }
 
     /// Refuse a release of a run that does not wait, or whose request binds
@@ -464,11 +534,7 @@ impl Writer {
             sql::approvals::COUNT_BOUND,
             params![run_id, shown.pin, shown.binding],
         )?;
-        if bound != 1 {
-            return Err(StoreError::Refused {
-                reason: Refusal::BoundAgain,
-            });
-        }
+        require_bound(usize::try_from(bound).unwrap_or_default())?;
         let Some((pin, tools)) = &release.missing_tools else {
             return Ok(());
         };
@@ -570,6 +636,20 @@ impl Reader {
     pub fn approval_request(&self, run_id: &str) -> Result<Option<serde_json::Value>, StoreError> {
         let rows = self.query_json_rows_bound(sql::approvals::REQUEST, &[run_id])?;
         Ok(rows.into_iter().next())
+    }
+
+    /// Whether an approval of the run stands at `now_ns`: given, not void
+    /// and in time.
+    ///
+    /// # Errors
+    /// Returns an error if the query fails.
+    pub fn approval_stands(&self, run_id: &str, now_ns: i64) -> Result<bool, StoreError> {
+        let count: i64 = self.conn.query_row(
+            sql::approvals::COUNT_STANDING,
+            params![run_id, now_ns],
+            |row| row.get(0),
+        )?;
+        Ok(count > 0)
     }
 
     /// All decisions on a run, oldest first.

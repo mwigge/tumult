@@ -258,13 +258,13 @@ new events are sent.
 | `GET /api/runs/{id}` | viewer | One run with its audit trail, its approval and `cannot_approve`. |
 | `GET /api/runs/{id}/audit/verify` | viewer | Check the hash chain of the audit trail of a run. |
 | `GET /api/runs/{id}/impact` | viewer | What each probe of a run did, against a forecast without the fault. |
-| `POST /api/runs/{id}/stop` | operator | Stop a run. Its rollbacks run. |
+| `POST /api/runs/{id}/stop` | operator | Stop a run. Its rollbacks run. A run that ended, or waits for its rollback, is a 409 with its `state`. |
 | `POST /api/runs/stop-all` | operator | Stop every active run. |
 | `POST /api/runs/{id}/retry-rollback` | admin | Run the stored rollback of a run in `rollback_pending` once more, after you fixed what kept it from running. See [Retry a rollback](#retry-a-rollback). |
 | `GET /api/approvals` | viewer | The runs that wait for approval. |
 | `POST /api/runs/{id}/approve` | approver | Approve a run, and start it: one approval is enough. Tier T3 needs the admin role. You cannot approve your own run. A plan or a tool that changed since the request, or since you read it, is a 409. |
 | `POST /api/runs/{id}/reject` | approver | Reject a run. |
-| `POST /api/runs/{id}/break-glass` | admin | Start a waiting run without an approval. A run with an approval that still counts is a 409. |
+| `POST /api/runs/{id}/break-glass` | admin | Start a waiting run without an approval. A run that an approval on record can start already is a 409. |
 | `GET /api/events` | viewer | The audit events of every run, newest first. Query: `run_id`, `event`, `limit`, `before`. |
 | `GET /api/schedules` | viewer | The schedules. |
 | `POST /api/schedules` | operator | Make a schedule. |

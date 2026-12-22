@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use tumult_core::tool_policy::{LoadPlaces, Place, ToolPolicy};
+use tumult_core::tool_policy::{LoadPlaces, Place, ToolPolicy, Verdict};
 use tumult_core::types::{Experiment, LoadTool, Provider};
 use tumult_plugin::discovery::DiscoveryReport;
 
@@ -20,7 +20,9 @@ use crate::script::{LOAD_PLUGIN, LOAD_SCRIPT};
 /// - the k6 scripts of a load or a `k6-start` step, with the digest of
 ///   every file of the listed folder;
 /// - the program of a `process` step on `path`, the path of the programs of
-///   the steps, and each argument that names a file that is there;
+///   the steps, and each argument that names a file that is there. Only of
+///   a step that `policy` lets run on the day `today`: no file of another
+///   step is opened, so no one learns of a file by a step that never runs;
 /// - the parts of the tool policy that choose what a step starts.
 ///
 /// A plugin that `plugins` does not hold has no entry: the plan is refused
@@ -37,8 +39,11 @@ pub(crate) fn tools_of(
     plugins: &DiscoveryReport,
     load_folders: &LoadFolders,
     path: &std::ffi::OsStr,
+    today: chrono::NaiveDate,
 ) -> Result<BTreeMap<String, String>, String> {
     let mut tools = Tools {
+        policy,
+        today,
         plugins,
         path,
         named: settings_of(policy).into_iter().collect(),
@@ -94,6 +99,8 @@ fn settings_of(policy: &ToolPolicy) -> Option<(String, String)> {
 }
 
 struct Tools<'a> {
+    policy: &'a ToolPolicy,
+    today: chrono::NaiveDate,
     plugins: &'a DiscoveryReport,
     path: &'a std::ffi::OsStr,
     named: BTreeMap<String, String>,
@@ -118,8 +125,14 @@ impl Tools<'_> {
             }
             Provider::Process {
                 path, arguments, ..
-            } => self.add_process(place, path, arguments),
+            } if self.lets_run(provider) => self.add_process(place, path, arguments),
+            Provider::Process { .. } => {}
         }
+    }
+
+    fn lets_run(&self, provider: &Provider) -> bool {
+        let verdict = crate::policy::judge_on(self.policy, self.plugins, provider, self.today);
+        matches!(verdict, Verdict::Cleared { .. })
     }
 
     fn add_script_plugin(&mut self, plugin: &str) {
@@ -143,8 +156,7 @@ impl Tools<'_> {
                 .chain(argument.split_once('=').map(|(_, value)| value))
                 .find_map(|name| crate::digests::of_file(Path::new(name)));
             if let Some(digest) = named {
-                self.named
-                    .insert(format!("file {} of {place}", at + 1), digest);
+                self.named.insert(place.file_argument(at), digest);
             }
         }
     }
@@ -165,6 +177,6 @@ pub(crate) fn load_script_is_there(
         .is_some_and(|plugin| plugin.tree.file(&load.script).is_some());
     bundled
         || policy
-            .load_script(&load.script, &LoadPlaces::of_this_process())
+            .find_load_script(&load.script, &LoadPlaces::of_this_process())
             .is_ok()
 }

@@ -376,6 +376,8 @@ impl T3Gate<'_> {
 struct BoundNow {
     pin: String,
     missing_tools: Option<tumult_ingest::runs::Tools>,
+    /// The files a break-glass binds as they are now.
+    files: Option<tumult_lake::NewBinding>,
 }
 
 impl BoundNow {
@@ -391,6 +393,8 @@ impl BoundNow {
             run_id: run_id.to_string(),
             shown,
             missing_tools: self.missing_tools.map(|tools| (self.pin, tools)),
+            files: self.files,
+            held: false,
             detail,
             actor,
         }
@@ -451,12 +455,15 @@ async fn not_released(state: &ApiState, id: &str, error: StoreError) -> Result<A
 /// person `actor` who releases it. When one of them changed since the
 /// request, bind the request to what they are now and refuse with a 409:
 /// the person has not seen them. A run that could not start, or whose plan
-/// can not be read any more, is a 422.
+/// can not be read any more, is a 422. For a break-glass, `glass`, a file
+/// that a `process` argument names may have changed: the run binds it as it
+/// is now.
 async fn bound_now(
     state: &ApiState,
     queue: &RunQueue,
     id: &str,
     actor: Option<String>,
+    glass: bool,
 ) -> Result<BoundNow, ApiError> {
     let (lookup, reads) = (id.to_string(), queue.clone());
     let found = with_reader(&state.db_path, move |reader| {
@@ -468,12 +475,21 @@ async fn bound_now(
             return Ok(BoundNow {
                 pin,
                 missing_tools: None,
+                files: None,
             })
         }
         Ok(Reread::WithoutTools { pin, tools }) => {
             return Ok(BoundNow {
                 pin,
                 missing_tools: Some(tools),
+                files: None,
+            })
+        }
+        Ok(Reread::Changed { changed, rebind }) if glass && changed.files_only => {
+            return Ok(BoundNow {
+                pin: rebind.pin_hash.clone(),
+                missing_tools: None,
+                files: Some(*rebind),
             })
         }
         Ok(Reread::Changed { changed, rebind }) => (changed, rebind),
@@ -487,15 +503,16 @@ async fn bound_now(
             return Err(unprocessable(json!({"error": reason})));
         }
     };
-    exec_write(state, move |writer| writer.bind_again(&rebind))
-        .await?
-        .map_err(store_error)?;
+    let bound = exec_write(state, move |writer| writer.bind_again(&rebind)).await?;
+    if let Err(error) = bound {
+        return Err(not_released(state, id, error).await?);
+    }
     let error = Reread::refusal(&changed);
     log_refusal(id, "plan_or_tool_changed", &error);
     let body = json!({
         "error": error,
         "reason": "changed",
-        "changed": changed,
+        "changed": changed.words,
         "state": run_state::PENDING_APPROVAL,
     });
     Err(conflict(with_what_it_binds(state, id, body).await?))
@@ -673,7 +690,7 @@ pub async fn approve(
     let Some(shown) = shown else {
         return Err(read_again(&state, &id).await?);
     };
-    let bound = bound_now(&state, queue, &id, principal.actor()).await?;
+    let bound = bound_now(&state, queue, &id, principal.actor(), false).await?;
     let mut detail: Vec<String> = policy_hash
         .map(|hash| format!("policy_hash {hash}"))
         .into_iter()
@@ -773,9 +790,10 @@ pub struct BreakGlassRequest {
 /// its TTL (ADR-013): stamps the request `break_glass`, audits the
 /// override, opens a retrospective manual-evidence draft (unscored,
 /// status stays `draft`) as compliance debt, then dispatches. A plan or a
-/// tool that changed since the request is a 409, as for an approval, and so
-/// is another state of the request than the admin read, and an approval
-/// that stands: the run can start already. 403 for an admin with
+/// tool that changed since the request is a 409, as for an approval, but the
+/// file of a `process` argument is bound as it is now. Another state of the
+/// request than the admin read is a 409, and so is an approval that stands
+/// and can start the run already. 403 for an admin with
 /// environment scopes on a run without a binding. 400 on a justification
 /// under 10 characters, 404 unknown run, 409 when the run is not awaiting
 /// approval (an expired request must be re-requested).
@@ -801,11 +819,15 @@ pub async fn break_glass(
     let Some(shown) = as_read(req.pin.as_ref(), req.binding) else {
         return Err(read_again(&state, &id).await?);
     };
-    let bound = bound_now(&state, queue, &id, principal.actor()).await?;
+    let held = held_under_an_approval(&state, &id, &principal, &shown).await?;
+    let bound = bound_now(&state, queue, &id, principal.actor(), true).await?;
 
     // The override and its audit event.
     let why = req.justification.clone();
-    let release = bound.release(&id, shown, Some(why.clone()), principal.actor());
+    let release = Release {
+        held,
+        ..bound.release(&id, shown, Some(why.clone()), principal.actor())
+    };
     let username = principal.username.clone();
     let stored = exec_write(&state, move |writer| {
         writer.break_glass_as_read(&username, &why, &release)
@@ -878,6 +900,31 @@ pub async fn break_glass(
     }
 
     dispatch_response(queue, &id, true).await
+}
+
+/// Whether an approval of the waiting run `id` stands and `principal` could
+/// still not start the run by approving it once more: a rule holds it, or
+/// they asked for the run. Break-glass is the way out then.
+async fn held_under_an_approval(
+    state: &ApiState,
+    id: &str,
+    principal: &Principal,
+    shown: &BoundTo,
+) -> Result<bool, ApiError> {
+    let lookup = id.to_string();
+    let stands = with_reader(&state.db_path, move |reader| {
+        reader
+            .approval_stands(&lookup, now_ns())
+            .map_err(|e| e.to_string())
+    })
+    .await?;
+    if !stands {
+        return Ok(false);
+    }
+    let run = pending_run(state, id).await?;
+    let approver = Approver::from(principal);
+    let checked = check_approval(state, id, &run, approver, Some(shown.clone())).await?;
+    Ok(!matches!(checked, ApprovalCheck::Clear { .. }))
 }
 
 /// Why `admin` may not start the waiting run `id` without an approval. The

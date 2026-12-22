@@ -16,7 +16,7 @@ use crate::common::*;
 use crate::one_approver::{approve, ask_t3, detail, ended, people, register, shown_with, People};
 
 /// Change the policy file of `tools`.
-fn change_policy(tools: &Tools, change: impl FnOnce(&mut PolicyFile)) {
+pub(crate) fn change_policy(tools: &Tools, change: impl FnOnce(&mut PolicyFile)) {
     let bytes = std::fs::read(tools.policy_file()).expect("the policy file");
     let mut file = PolicyFile::from_bytes(&bytes).expect("a policy");
     change(&mut file);
@@ -24,7 +24,7 @@ fn change_policy(tools: &Tools, change: impl FnOnce(&mut PolicyFile)) {
 }
 
 /// Let the policy of `tools` start the process steps of `toon`.
-fn allow_steps_of(tools: &Tools, toon: &str) {
+pub(crate) fn allow_steps_of(tools: &Tools, toon: &str) {
     let experiment = tumult_core::engine::parse_experiment(toon).expect("a definition");
     let providers = tumult_test_utils::providers_of(&experiment);
     change_policy(tools, |file| {
@@ -34,7 +34,7 @@ fn allow_steps_of(tools: &Tools, toon: &str) {
 
 /// A server under the policy of `tools`, and a run of `toon` in `dev` that
 /// olga asked for.
-async fn asked(tools: &Tools, toon: &str) -> (People, String) {
+pub(crate) async fn asked(tools: &Tools, toon: &str) -> (People, String) {
     let p = people(spawn_server_under_the_policy_file(tools.policy_file()).await).await;
     let registry_id = register(&p.srv.base, &p.olga, toon).await;
     let run_id = ask_t3(&p.srv.base, &p.olga, &registry_id, "dev").await;
@@ -53,7 +53,7 @@ async fn release(p: &People, token: &str, run_id: &str, how: &str, body: Value) 
 
 const WHY: &str = "orders are down, restore now";
 
-async fn break_glass(p: &People, token: &str, run_id: &str) -> (u16, Value) {
+pub(crate) async fn break_glass(p: &People, token: &str, run_id: &str) -> (u16, Value) {
     let body = json!({"justification": WHY});
     let body = shown_with(&p.srv.base, token, run_id, body).await;
     release(p, token, run_id, "break-glass", body).await
@@ -147,7 +147,7 @@ async fn a_changed_secret_keeps_the_pin_and_raises_the_number_of_the_binding() {
 }
 
 /// [`PLUGIN_TOON`] that names the secret file `token` of `folder`.
-fn with_secret(folder: &Path) -> String {
+pub(crate) fn with_secret(folder: &Path) -> String {
     format!(
         "secrets:\n  account:\n    token:\n      type: file\n      path: {}\n{PLUGIN_TOON}",
         folder.join("token").display()
@@ -292,8 +292,7 @@ method[1]:
 
     let (status, body) = approve(&p.srv.base, &p.root, &run_id).await;
 
-    assert_changed(status, &body, "file 1 of method step 1");
-    assert!(!body.to_string().contains(tools.folder()), "{body}");
+    assert_changed(status, &body, "fault.sh' of activity 'fault'");
 }
 
 // ── 6. An admin with environment scopes ──

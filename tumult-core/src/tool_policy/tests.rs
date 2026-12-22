@@ -1898,11 +1898,11 @@ fn on_a_service_a_load_script_is_a_file_in_a_listed_folder_or_a_bundled_one() {
     let real = |path: &Path| std::fs::canonicalize(path).unwrap();
 
     assert_eq!(
-        policy.load_script(Path::new("load.js"), &places),
+        policy.find_load_script(Path::new("load.js"), &places),
         Ok(real(&listed.join("load.js")))
     );
     assert_eq!(
-        policy.load_script(&listed.join("load.js"), &places),
+        policy.find_load_script(&listed.join("load.js"), &places),
         Ok(real(&listed.join("load.js")))
     );
     assert_eq!(
@@ -1951,8 +1951,13 @@ fn a_script_of_a_folder_the_run_copied_is_the_file_of_the_copy() {
     let script = |folder: &Path| policy.load_script(&folder.join("load.js"), &places);
 
     assert_eq!(script(&second), Ok(copy.join("load.js")));
-    assert_eq!(script(&first), Ok(first.join("load.js")), "it has no copy");
-    let folder_of = |given: PathBuf| policy.load_folder_of(&given);
+    let refused = script(&first).unwrap_err();
+    assert!(refused.contains("no private copy"), "{refused}");
+    assert_eq!(
+        policy.find_load_script(&first.join("load.js"), &places),
+        Ok(first.join("load.js"))
+    );
+    let folder_of = |given: PathBuf| policy.load_folder_of(&given).map(|(folder, _)| folder);
     assert_eq!(folder_of(second.join("load.js")), Some(second.clone()));
     assert_eq!(folder_of("load.js".into()), Some(first.clone()));
     assert_eq!(folder_of(real.join("other/load.js")), None);

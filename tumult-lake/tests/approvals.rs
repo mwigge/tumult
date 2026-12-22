@@ -383,7 +383,11 @@ fn waiting(writer: &tumult_lake::Writer, run_id: &str) {
 fn rebinding(run_id: &str, old_pin: &str) -> NewBinding {
     NewBinding {
         run_id: run_id.into(),
-        old_pin: old_pin.into(),
+        old: BoundTo {
+            pin: old_pin.into(),
+            binding: 1,
+        },
+        by_the_worker: true,
         pin_hash: "pin-2".into(),
         tools: params_map(&[("a", "2")]),
         tier: "T3".into(),
@@ -505,7 +509,18 @@ fn a_run_that_moved_on_is_not_bound_again() {
         );
     };
 
-    refused(&rebinding("run-1", "pin-0"));
+    for (pin, binding) in [("pin-0", 1), ("pin-1", 2)] {
+        let error = writer
+            .bind_again(&NewBinding {
+                old: BoundTo {
+                    pin: pin.into(),
+                    binding,
+                },
+                ..rebinding("run-1", "pin-1")
+            })
+            .unwrap_err();
+        assert!(is_bound_again(&error), "{error:?}");
+    }
     writer.set_run_state("run-1", "queued").unwrap();
     writer.claim_run("run-1").unwrap();
     writer.mark_run_started("run-1", None).unwrap();
@@ -532,6 +547,8 @@ fn release(run_id: &str, pin: &str, binding: i64) -> Release {
             binding,
         },
         missing_tools: None,
+        files: None,
+        held: false,
         detail: Some("read it".into()),
         actor: Some("bob".into()),
     }
@@ -652,6 +669,15 @@ fn the_glass_is_not_broken_where_an_approval_stands() {
         matches!(&refused, StoreError::Refused { reason: Refusal::ApprovalStands { run_id } } if run_id == "run-1"),
         "{refused:?}"
     );
+    // A rule holds the run, so the approval does not start it.
+    let held = Release {
+        held: true,
+        ..release("run-1", "pin-1", 1)
+    };
+    writer
+        .break_glass_as_read("root", "it is down", &held)
+        .unwrap();
+    glass().unwrap_err();
     // An approval that ran out starts nothing any more.
     ends(20);
     glass().unwrap();
@@ -826,4 +852,94 @@ fn a_request_that_waits_from_an_older_lake_is_bound_for_the_first_time() {
 
     assert_eq!(request["binding"], 1);
     assert!(request["tools"].is_null());
+}
+
+fn is_bound_again(error: &StoreError) -> bool {
+    matches!(
+        error,
+        StoreError::Refused {
+            reason: Refusal::BoundAgain
+        }
+    )
+}
+
+/// Another admin released the run after this one read it: it is queued, and
+/// only the worker that takes it may bind it again.
+#[test]
+fn a_person_binds_only_a_run_that_still_waits() {
+    let (_d, store) = fixture();
+    let writer = store.writer().unwrap();
+    waiting(&writer, "run-1");
+    let late = NewBinding {
+        by_the_worker: false,
+        ..rebinding("run-1", "pin-1")
+    };
+    writer.set_run_state("run-1", "queued").unwrap();
+
+    let error = writer.bind_again(&late).unwrap_err();
+
+    assert!(
+        matches!(
+            error,
+            StoreError::Refused {
+                reason: Refusal::NotAwaitingApproval
+            }
+        ),
+        "{error:?}"
+    );
+    let request = store.read_only().unwrap().approval_request("run-1");
+    assert_eq!(request.unwrap().unwrap()["binding"], 1);
+    writer.bind_again(&rebinding("run-1", "pin-1")).unwrap();
+}
+
+#[test]
+fn files_are_bound_again_only_while_the_glass_is_broken() {
+    let (_d, store) = fixture();
+    let writer = store.writer().unwrap();
+    waiting(&writer, "run-1");
+    let files = NewBinding {
+        event: "request_changed",
+        detail: "the file of the argument 'x' changed".into(),
+        ..rebinding("run-1", "pin-1")
+    };
+    assert!(is_bound_again(
+        &writer.bind_files_again(&files).unwrap_err()
+    ));
+    let glass = Release {
+        files: Some(files.clone()),
+        ..release("run-1", "pin-1", 1)
+    };
+
+    writer
+        .break_glass_as_read("root", "it is down", &glass)
+        .unwrap();
+    let later = NewBinding {
+        old: BoundTo {
+            pin: "pin-2".into(),
+            binding: 2,
+        },
+        pin_hash: "pin-3".into(),
+        ..files
+    };
+    writer.bind_files_again(&later).unwrap();
+
+    assert_eq!(
+        later.bound(),
+        BoundTo {
+            pin: "pin-3".into(),
+            binding: 3
+        }
+    );
+    let reader = store.read_only().unwrap();
+    let request = reader.approval_request("run-1").unwrap().unwrap();
+    assert_eq!(request["pin_hash"], "pin-3");
+    assert_eq!(request["binding"], 3);
+    assert_eq!(request["break_glass"], true);
+    let trail = reader.run_audit_trail("run-1").unwrap();
+    let events: Vec<&str> = trail
+        .iter()
+        .filter_map(|row| row["event"].as_str())
+        .collect();
+    let end = ["overridden", "files_bound_again", "files_bound_again"];
+    assert_eq!(events[events.len() - 3..], end);
 }

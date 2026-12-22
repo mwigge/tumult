@@ -49,7 +49,9 @@ pub use judge::{
     sets_a_setting_of_the_service, AdminEntry, Image, PluginSource, Rule, StepFacts, Verdict,
 };
 pub use load_script::{files_folder, LoadCopy, LoadPlaces, ALLOW_LOAD_FOLDER, LOAD_SCRIPT_RULE};
-pub use refusal::{Place, PlanRefusal, RefusedStep, HOW_TO_ALLOW, HOW_TO_ALLOW_HOST, NOT_TAKEN};
+pub use refusal::{
+    file_arguments, Place, PlanRefusal, RefusedStep, HOW_TO_ALLOW, HOW_TO_ALLOW_HOST, NOT_TAKEN,
+};
 pub use roots::{judge_root, refused_root, RefusedRoot, Roots, NEVER_LISTED};
 pub use service_entry::{
     split_entry, ServiceEntry, EVERY_ADDRESS, EVERY_ADDRESS_ENTRIES, VALUE_ENTRIES,

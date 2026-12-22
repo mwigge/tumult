@@ -57,7 +57,14 @@ pub(crate) const COUNT_STANDING: &str = "SELECT COUNT(*) FROM approval_decisions
 pub(crate) const BIND_AGAIN: &str = "UPDATE approval_requests SET pin_hash = ?, \
     tools = CAST(? AS JSON), tier = ?, binding = binding + 1, break_glass = FALSE, break_glass_by = NULL, \
     break_glass_justification = NULL \
-    WHERE run_id = ? AND pin_hash = ? AND consumed_at_ns IS NULL";
+    WHERE run_id = ? AND pin_hash = ? AND binding = ? AND consumed_at_ns IS NULL";
+
+/// Bind the files that changed to a request whose glass is broken: it stays
+/// broken. The number of the binding goes up.
+pub(crate) const BIND_FILES: &str = "UPDATE approval_requests SET pin_hash = ?, \
+    tools = CAST(? AS JSON), binding = binding + 1 \
+    WHERE run_id = ? AND pin_hash = ? AND binding = ? AND break_glass = TRUE \
+    AND consumed_at_ns IS NULL";
 
 /// Bind the tools of a request that was stored before schema v36.
 pub(crate) const BIND_TOOLS: &str = "UPDATE approval_requests SET pin_hash = ?, \
@@ -120,6 +127,7 @@ pub(super) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
         COUNT_STANDING,
         VOID_APPROVALS,
         BIND_AGAIN,
+        BIND_FILES,
         BIND_TOOLS,
         ASKED_BY,
         REQUEST,

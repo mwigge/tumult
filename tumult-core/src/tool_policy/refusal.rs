@@ -35,7 +35,33 @@ pub enum Place {
     Load,
 }
 
+/// Each argument of a `process` step of `written` by the name an approval
+/// binds its file under ([`Place::file_argument`]), in the words of the
+/// experiment as written: a value that is filled in is not named.
+#[must_use]
+pub fn file_arguments(written: &Experiment) -> std::collections::BTreeMap<String, String> {
+    let mut named = std::collections::BTreeMap::new();
+    for (place, provider) in Place::providers_of(written) {
+        let crate::types::Provider::Process { arguments, .. } = provider else {
+            continue;
+        };
+        for (at, argument) in arguments.iter().enumerate() {
+            let owner = place.owner_in(written);
+            let words = format!("the file of the argument '{argument}' of {owner}");
+            named.insert(place.file_argument(at), words);
+        }
+    }
+    named
+}
+
 impl Place {
+    /// The name under which an approval binds the file that the argument at
+    /// the index `at` of the `process` step here names.
+    #[must_use]
+    pub fn file_argument(self, at: usize) -> String {
+        format!("file {} of {self}", at + 1)
+    }
+
     /// Every provider of `experiment` in the order a check reports them:
     /// the method, the rollbacks and the probes of the steady state, then
     /// the guards and the controls. The load is not one of them.
@@ -292,5 +318,23 @@ mod tests {
             )
         );
         assert!(refusal.to_string().contains("the step at method step 2"));
+    }
+
+    #[test]
+    fn the_file_of_an_argument_is_named_by_the_argument_as_written() {
+        let written = crate::engine::parse_experiment(
+            "title: x\nmethod[1]:\n  - name: look\n    activity_type: action\n    provider:\n      \
+             type: process\n      path: sh\n      arguments[2]: \"-c\",\"${log}\"\n",
+        )
+        .unwrap();
+
+        let named = file_arguments(&written);
+
+        assert_eq!(named.len(), 2);
+        assert_eq!(
+            named[&Place::Method(0).file_argument(1)],
+            "the file of the argument '${log}' of activity 'look'"
+        );
+        assert!(named.contains_key("file 1 of method step 1"), "{named:?}");
     }
 }

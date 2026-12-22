@@ -196,7 +196,7 @@ fn log_the_agent(principal: &Principal, run_id: &str) {
 /// is cancelled (the runner ends a running process or script step, starts
 /// no further step and runs rollbacks); a still-queued run is cancelled
 /// before it starts. 404 when the run is unknown, 409 when it already
-/// reached a terminal state.
+/// reached a terminal state or waits for its rollback.
 pub async fn stop(
     State(state): State<ApiState>,
     Extension(principal): Extension<Principal>,
@@ -212,6 +212,24 @@ pub async fn stop(
         Err(StopError::Terminal(state)) => Err((
             StatusCode::CONFLICT,
             Json(json!({"error": "run already terminal", "state": state})),
+        )
+            .into_response()
+            .into()),
+        Err(StopError::RollbackPending) => Err((
+            StatusCode::CONFLICT,
+            Json(json!({
+                "error": "the run ended and waits for its rollback; retry it",
+                "state": "rollback_pending",
+            })),
+        )
+            .into_response()
+            .into()),
+        Err(StopError::Orphaned) => Err((
+            StatusCode::CONFLICT,
+            Json(json!({
+                "error": "an earlier process of the daemon left the run; its rollback comes first",
+                "state": "orphaned",
+            })),
         )
             .into_response()
             .into()),
@@ -340,7 +358,12 @@ where
         let id = row["id"].as_str().unwrap_or_default().to_string();
         match stop(id.clone()).await {
             Ok(()) => summary.stopped += 1,
-            Err(StopError::Terminal(_) | StopError::NotFound) => summary.skipped_terminal += 1,
+            Err(
+                StopError::Terminal(_)
+                | StopError::RollbackPending
+                | StopError::Orphaned
+                | StopError::NotFound,
+            ) => summary.skipped_terminal += 1,
             Err(StopError::Store(e)) => {
                 tracing::warn!(run = %id, error = %e, "global halt: stop failed; continuing with the remaining runs");
                 summary.failed.push(json!({"run_id": id, "error": e}));

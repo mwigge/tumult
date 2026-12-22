@@ -341,8 +341,13 @@ async fn note_changed_tools(
     experiment: &tumult_core::types::Experiment,
     executor: &std::sync::Arc<dyn tumult_core::runner::ActivityExecutor>,
 ) {
+    // A method step that the tool policy refuses by now does not run.
+    let rollback = tumult_core::types::Experiment {
+        rollbacks: experiment.rollbacks.clone(),
+        ..tumult_core::types::Experiment::default()
+    };
     // Without its tools the rollback is refused, and says why itself.
-    let Ok(now) = executor.tools_of(experiment) else {
+    let Ok(now) = executor.tools_of(&rollback) else {
         return;
     };
     let id = run_id.to_string();

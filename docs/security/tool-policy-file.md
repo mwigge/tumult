@@ -378,7 +378,9 @@ changes in the folder later.
 | A link in the folder leads to a place in it | The same |
 | A module from an `https` address is allowed | k6 loads it itself, and no approval binds it |
 
-A folder that breaks a rule refuses the run before its first step.
+A folder that breaks a rule refuses the run before its first step. The check
+helps to find mistakes and is no wall: an admin who writes to the folder can
+still hide what a script opens.
 
 On the CLI a k6 script is a file in the working folder of the run or in
 the folder for files.

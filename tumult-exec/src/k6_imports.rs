@@ -5,12 +5,14 @@
 //!
 //! This reads the calls as they are written: `import`, `export … from`,
 //! `require()` and `open()` with a text. A path that a value makes can not
-//! be read here, so it is refused too. A script that hides a call behind
-//! another name is not found out: the admin who lists the folder trusts
-//! its scripts.
+//! be read here, so it is refused too. The check finds mistakes and is no
+//! wall: a script that hides a call behind another name is not found out.
+//! Only an admin of the host can write one, and the admin who lists the
+//! folder trusts its scripts.
 
 /// Refuse the file `path` of a folder of load scripts, whose text is
-/// `bytes`, when it is a script that names a file outside the folder.
+/// `bytes`, when its name is one of a script and it names a file outside
+/// the folder.
 ///
 /// # Errors
 ///
@@ -21,33 +23,100 @@ pub(crate) fn check(path: &str, bytes: &[u8]) -> Result<(), String> {
     if !matches!(extension, Some("js" | "mjs" | "cjs" | "ts")) {
         return Ok(());
     }
+    check_script(path, bytes)
+}
+
+/// [`check`] of a file that is a script, whatever its name.
+///
+/// # Errors
+///
+/// As [`check`].
+pub(crate) fn check_script(path: &str, bytes: &[u8]) -> Result<(), String> {
     let folders = path.matches('/').count();
     let text = String::from_utf8_lossy(bytes);
-    let tokens = tokens(&text);
+    tokens(&text)
+        .iter()
+        .try_for_each(|part| check_tokens(part, folders))
+}
+
+fn check_tokens(tokens: &[Token], folders: usize) -> Result<(), String> {
     for (at, token) in tokens.iter().enumerate() {
         let Token::Word(word) = token else { continue };
-        let before = at.checked_sub(1).and_then(|at| tokens.get(at));
-        // `file.open(…)` is a method, and `function open(…)` its own code.
-        let own = matches!(before, Some(Token::Mark('.')))
-            || matches!(before, Some(Token::Word(word)) if word == "function");
-        let after = tokens.get(at + 1);
-        match (word.as_str(), after) {
-            ("from" | "import", Some(Token::Text(named))) => {
-                inside(named.as_deref(), folders)?;
-            }
-            ("import" | "require" | "open", Some(Token::Mark('('))) if !own => {
-                match (tokens.get(at + 2), tokens.get(at + 3)) {
-                    (Some(Token::Mark(')')), _) => {}
-                    (Some(Token::Text(named)), Some(Token::Mark(')' | ','))) => {
-                        inside(named.as_deref(), folders)?;
-                    }
-                    _ => inside(None, folders)?,
-                }
-            }
-            _ => {}
+        let rest = &tokens[at + 1..];
+        if let ("from" | "import", [Token::Text(named), ..]) = (word.as_str(), rest) {
+            inside(named.as_deref(), folders)?;
+            continue;
+        }
+        if !matches!(word.as_str(), "import" | "require" | "open") || is_own(&tokens[..at]) {
+            continue;
+        }
+        if let Some(arguments) = arguments_of_a_call(rest) {
+            check_call(arguments, folders)?;
         }
     }
     Ok(())
+}
+
+/// Whether a name after `before` is not the one of k6: a method, as in
+/// `file.open(…)`, or code of the script, as in `function open(…)`. The
+/// global `globalThis.open(…)` is the one of k6.
+fn is_own(before: &[Token]) -> bool {
+    let word = |token: &Token, name: &str| matches!(token, Token::Word(word) if word == name);
+    match before {
+        [.., global, Token::Mark('.')] if word(global, "globalThis") => false,
+        [.., global, Token::Mark('?'), Token::Mark('.')] if word(global, "globalThis") => false,
+        [.., Token::Mark('.')] => true,
+        [.., last] => word(last, "function"),
+        [] => false,
+    }
+}
+
+/// What follows the `(` of a call, also of `open?.(…)`; `None` when `after`
+/// a name is no call.
+fn arguments_of_a_call(after: &[Token]) -> Option<&[Token]> {
+    match after {
+        [Token::Mark('('), rest @ ..]
+        | [Token::Mark('?'), Token::Mark('.'), Token::Mark('('), rest @ ..] => Some(rest),
+        _ => None,
+    }
+}
+
+/// Refuse a call with the arguments `arguments` whose first one names a
+/// file outside the folder, or is made from a value.
+fn check_call(arguments: &[Token], folders: usize) -> Result<(), String> {
+    let (named, rest) = match arguments {
+        [Token::Mark(')'), ..] => return Ok(()),
+        [Token::Text(named), rest @ ..] => (named, rest),
+        // `import.meta.resolve('./users.csv')` is a path of the module.
+        [Token::Word(import), Token::Mark('.'), Token::Word(meta), Token::Mark('.'), Token::Word(resolve), Token::Mark('('), Token::Text(named), Token::Mark(')'), rest @ ..]
+            if import == "import" && meta == "meta" && resolve == "resolve" =>
+        {
+            (named, rest)
+        }
+        _ if defines_a_method(arguments) => return Ok(()),
+        _ => return inside(None, folders),
+    };
+    match rest {
+        [Token::Mark(')' | ','), ..] => inside(named.as_deref(), folders),
+        _ => inside(None, folders),
+    }
+}
+
+/// Whether `arguments` are the parameters of a method of a class or an
+/// object, `open(url) { … }`: a body follows their closing bracket.
+fn defines_a_method(arguments: &[Token]) -> bool {
+    let mut open = 1_usize;
+    for (at, token) in arguments.iter().enumerate() {
+        match token {
+            Token::Mark('(') => open += 1,
+            Token::Mark(')') => open -= 1,
+            _ => {}
+        }
+        if open == 0 {
+            return arguments.get(at + 1) == Some(&Token::Mark('{'));
+        }
+    }
+    false
 }
 
 /// Refuse the path `named` of a file `folders` folders deep in the tree,
@@ -94,11 +163,26 @@ enum Token {
     Mark(char),
 }
 
+type Rest<'a> = std::iter::Peekable<std::str::Chars<'a>>;
+
 /// The parts of the script `text`, without its comments and its regular
-/// expressions.
-fn tokens(text: &str) -> Vec<Token> {
+/// expressions: first the script, then the code in each of its templates.
+fn tokens(text: &str) -> Vec<Vec<Token>> {
+    let mut in_templates = Vec::new();
+    let script = tokens_until(&mut text.chars().peekable(), None, &mut in_templates);
+    in_templates.insert(0, script);
+    in_templates
+}
+
+/// The parts up to the mark `end` that no bracket of the code opened, or up
+/// to the end of the text. The code of a template goes to `in_templates`.
+fn tokens_until(
+    rest: &mut Rest<'_>,
+    end: Option<char>,
+    in_templates: &mut Vec<Vec<Token>>,
+) -> Vec<Token> {
     let mut tokens = Vec::new();
-    let mut rest = text.chars().peekable();
+    let mut open = 0_usize;
     while let Some(c) = rest.next() {
         match c {
             c if c.is_whitespace() => {}
@@ -113,8 +197,11 @@ fn tokens(text: &str) -> Vec<Token> {
                     last = c;
                 }
             }
-            '/' if starts_an_expression(tokens.last()) => skip_expression(&mut rest),
-            '"' | '\'' | '`' => tokens.push(Token::Text(text_until(&mut rest, c))),
+            '/' if starts_an_expression(tokens.last()) => skip_expression(rest),
+            '"' | '\'' | '`' => {
+                let text = text_until(rest, c, in_templates);
+                tokens.push(Token::Text(text));
+            }
             c if is_of_a_word(c) => {
                 let mut word = c.to_string();
                 while let Some(c) = rest.next_if(|c| is_of_a_word(*c)) {
@@ -122,7 +209,15 @@ fn tokens(text: &str) -> Vec<Token> {
                 }
                 tokens.push(Token::Word(word));
             }
-            c => tokens.push(Token::Mark(c)),
+            c if open == 0 && end == Some(c) => break,
+            c => {
+                match c {
+                    '{' => open += 1,
+                    '}' => open = open.saturating_sub(1),
+                    _ => {}
+                }
+                tokens.push(Token::Mark(c));
+            }
         }
     }
     tokens
@@ -145,7 +240,7 @@ fn starts_an_expression(before: Option<&Token>) -> bool {
 
 /// Skip a regular expression after its first `/`: it ends at the next `/`
 /// that is not escaped and not in a class, or with the line.
-fn skip_expression(rest: &mut std::iter::Peekable<std::str::Chars<'_>>) {
+fn skip_expression(rest: &mut Rest<'_>) {
     let mut class = false;
     while let Some(c) = rest.next_if(|c| *c != '\n') {
         match c {
@@ -160,8 +255,13 @@ fn skip_expression(rest: &mut std::iter::Peekable<std::str::Chars<'_>>) {
     }
 }
 
-/// The text up to the closing `quote`.
-fn text_until(rest: &mut std::iter::Peekable<std::str::Chars<'_>>, quote: char) -> Option<String> {
+/// The text up to the closing `quote`. The code in a template is read as
+/// code of its own.
+fn text_until(
+    rest: &mut Rest<'_>,
+    quote: char,
+    in_templates: &mut Vec<Vec<Token>>,
+) -> Option<String> {
     let mut text = Some(String::new());
     while let Some(c) = rest.next() {
         if c == quote {
@@ -172,8 +272,11 @@ fn text_until(rest: &mut std::iter::Peekable<std::str::Chars<'_>>, quote: char) 
             text = None;
             continue;
         }
-        if quote == '`' && c == '$' && rest.peek() == Some(&'{') {
+        if quote == '`' && c == '$' && rest.next_if_eq(&'{').is_some() {
             text = None;
+            let code = tokens_until(rest, Some('}'), in_templates);
+            in_templates.push(code);
+            continue;
         }
         if let Some(text) = &mut text {
             text.push(c);
@@ -197,6 +300,11 @@ mod tests {
             "import { check } from \"k6\";\nimport './lib/x.js';",
             "import x from 'https://jslib.k6.io/k6-utils/1.4.0/index.js';",
             "import 'http://a/../../../x.js'; import 'https://a/../../../x.js';",
+            "class Login { async open(url) { await this.page.goto(url); } }",
+            "const page = { open(url, wait = f(1)) { return url; } };",
+            "const data = open(import.meta.resolve('./users.csv'));",
+            "const data = open?.('./users.csv'); globalThis.open('./users.csv');",
+            "const x = `${open('./a.csv')} ${`${open('./b.csv')}`}`;",
             "const data = open('./data/../data/users.csv', 'b');",
             "const x = require(`./x.js`); const m = await import('./m.js');",
             "export { a } from './a.js';",
@@ -222,6 +330,12 @@ mod tests {
             "const x = require('..\\\\b');",
             "const r = a / b; open('/etc/passwd'); const s = c / d;",
             "/* a */ open('FILE:///etc/passwd');",
+            "const x = open(import.meta.resolve('/etc/passwd'), 'b');",
+            "const x = open?.('/etc/passwd');",
+            "const x = globalThis.open('/etc/passwd');",
+            "const x = globalThis?.open('/etc/passwd');",
+            "const x = `${open('/etc/passwd')}`;",
+            "const x = `a ${ { b: `${open('/etc/passwd')}` } } c`;",
         ] {
             let refused = at_the_top(outside).unwrap_err();
             assert!(!refused.contains("etc"), "{refused}");
@@ -234,6 +348,10 @@ mod tests {
     fn a_path_a_value_makes_is_refused() {
         for made in [
             "open(name)",
+            "open(name) + { a: 1 }",
+            "open(import.meta.resolve(name))",
+            "open(import.meta.resolve('./a') + name)",
+            "`${open(name)}`",
             "open(`./${name}.csv`)",
             "open('./a' + name)",
             "require(__ENV.LIB)",
@@ -253,7 +371,8 @@ mod tests {
         for kind in ["x.ts", "x.mjs", "x.cjs"] {
             assert!(check(kind, climbs).is_err(), "{kind}");
         }
-        assert_eq!(check("notes.md", climbs), Ok(()), "k6 runs no such file");
+        assert_eq!(check("notes.md", climbs), Ok(()), "no script by its name");
+        assert!(check_script("notes.md", climbs).is_err());
         assert_eq!(check("js", climbs), Ok(()));
     }
 
@@ -265,7 +384,7 @@ mod tests {
                 Token::Text(text) => format!("<{}>", text.as_deref().unwrap_or("?")),
                 Token::Mark(mark) => mark.to_string(),
             };
-            let parts: Vec<String> = tokens(script).iter().map(shown).collect();
+            let parts: Vec<String> = tokens(script).iter().flatten().map(shown).collect();
             parts.join(" ")
         };
         for (script, parts) in [
@@ -283,7 +402,8 @@ mod tests {
             ("(a) / b", "( a ) / b"),
             ("'a' / b", "<a> / b"),
             ("'a$b' `c$d` `e{f`", "<a$b> <c$d> <e{f>"),
-            ("'${a}' `${a}` 'b\\'c'", "<${a}> <?> <?>"),
+            ("'${a}' `${a}` 'b\\'c'", "<${a}> <?> <?> a"),
+            ("`a${ {b: `c${d}`} }e` f", "<?> f d { b : <?> }"),
         ] {
             assert_eq!(of(script), parts, "{script}");
         }
