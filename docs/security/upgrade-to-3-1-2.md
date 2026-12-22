@@ -98,7 +98,7 @@ These rows touch everyone who writes or runs an experiment, on every seat.
 
 ## Go back
 
-The lake keeps its schema, so a 3.1.1 build reads the version it knows. Put back the old
+The schema of the lake did not change, so there is no copy to put back. Restore the old
 binaries or images, and the old settings. If you moved the volume of the
 lake, 3.1.1 looks for it in `/root/.tumult`.
 
