@@ -41,8 +41,15 @@ struct LoadFolder {
 
 struct Copied {
     /// Removed when the run ends.
-    _folder: tempfile::TempDir,
-    top: PathBuf,
+    folder: tempfile::TempDir,
+    /// The top of the copy in it.
+    inner: PathBuf,
+}
+
+impl Copied {
+    fn top(&self) -> PathBuf {
+        self.folder.path().join(&self.inner)
+    }
 }
 
 impl LoadFolders {
@@ -91,7 +98,7 @@ impl LoadFolders {
                 let copied = folder.as_ref().ok()?.copy.get()?.as_ref().ok()?;
                 Some(LoadCopy {
                     listed: listed.clone(),
-                    copy: copied.top.clone(),
+                    copy: copied.top(),
                 })
             })
             .collect()
@@ -177,7 +184,7 @@ impl LoadFolder {
                     .to_string()
             })
         });
-        let top = copied.as_ref().map_err(Clone::clone)?.top.clone();
+        let top = copied.as_ref().map_err(Clone::clone)?.top();
         let now = tumult_plugin::tree::folder_digest(&top);
         if now.as_ref() != Ok(&self.digest) {
             return Err("the private copy of the load scripts changed during the run".into());
@@ -197,14 +204,11 @@ impl LoadFolder {
         // so many empty folders keep it in the private folder.
         let depth = |file: &TreeFile| file.path.matches('/').count();
         let padding = self.tree.files().iter().map(depth).max().unwrap_or(0);
-        let mut top = folder.path().to_path_buf();
-        top.extend(std::iter::repeat_n("in", padding));
-        top.push("load");
-        self.tree.write_into(&top)?;
-        Ok(Copied {
-            _folder: folder,
-            top,
-        })
+        let mut inner: PathBuf = std::iter::repeat_n("in", padding).collect();
+        inner.push("load");
+        let copied = Copied { folder, inner };
+        self.tree.write_into(&copied.top())?;
+        Ok(copied)
     }
 }
 
@@ -264,8 +268,8 @@ impl Reading<'_> {
     fn file(&mut self, real: &Path, path: String) -> Result<(), Refused> {
         let left = MAX_BYTES - self.bytes;
         let mut bytes = Vec::new();
-        let read = open_plain(real).and_then(|file| file.take(left + 1).read_to_end(&mut bytes));
-        let size = read.map_err(|_| Refused::new("a file in it can not be read", real))? as u64;
+        let taken = open_plain(real).and_then(|file| file.take(left + 1).read_to_end(&mut bytes));
+        let size = taken.map_err(|_| Refused::new("a file in it can not be read", real))? as u64;
         if size > left || self.files.len() >= MAX_FILES {
             return Err(Refused::new(
                 format!(
@@ -336,8 +340,8 @@ mod tests {
         assert_ne!(read(&dir).unwrap().digest, loaded.digest);
         // One folder above the copy is still in the private folder.
         let private = loaded.copy.get().unwrap().as_ref().unwrap();
-        assert!(top.parent().unwrap() != private._folder.path());
-        assert!(top.starts_with(private._folder.path()));
+        assert!(top.parent().unwrap() != private.folder.path());
+        assert!(top.starts_with(private.folder.path()));
     }
 
     #[test]

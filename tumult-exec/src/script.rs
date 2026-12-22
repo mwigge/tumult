@@ -73,16 +73,15 @@ pub(super) fn execute_script_provider(
         programs: lookup,
     } = *run;
     let start = std::time::Instant::now();
+    let refused = |reason: String| ActivityOutcome {
+        success: false,
+        output: None,
+        error: Some(reason),
+        duration_ms: u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX),
+    };
     let timeout = match script_timeout(timeout_s) {
         Ok(timeout) => Some(timeout),
-        Err(reason) => {
-            return ActivityOutcome {
-                success: false,
-                output: None,
-                error: Some(reason),
-                duration_ms: u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX),
-            };
-        }
+        Err(reason) => return refused(reason),
     };
 
     let warnings = if report.warnings.is_empty() {
@@ -91,11 +90,11 @@ pub(super) fn execute_script_provider(
         format!("; discovery warnings: {}", report.warnings.join("; "))
     };
 
-    if let Some(refused) = report.refusal_of(plugin) {
+    if let Some(refusal) = report.refusal_of(plugin) {
         return ActivityOutcome {
             success: false,
             output: None,
-            error: Some(refused.reason.clone()),
+            error: Some(refusal.reason.clone()),
             duration_ms: u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX),
         };
     }
@@ -139,12 +138,6 @@ pub(super) fn execute_script_provider(
     };
     let script_rel = declared.script;
 
-    let refused = |reason: String| ActivityOutcome {
-        success: false,
-        output: None,
-        error: Some(reason),
-        duration_ms: u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX),
-    };
     let mut arguments = match arguments_of_a_step(plugin, function, declared.arguments, arguments) {
         Ok(arguments) => arguments,
         Err(refused_argument) => return refused(refused_argument.to_string()),

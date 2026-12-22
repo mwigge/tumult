@@ -255,6 +255,7 @@ pub async fn cmd_run_with_baseline_mode<S: ::std::hash::BuildHasher>(
         crate::errln!("{notice}");
     }
     let run_config = RunConfig {
+        experiment_id: None,
         version_resolver,
         baseline_mode,
         rollback_strategy,

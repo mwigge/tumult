@@ -472,7 +472,7 @@ fn a_folder_of_k6_scripts_that_may_not_be_used_refuses_the_plan_and_names_no_fol
     let cleared = executor.clear_plan(&experiment).unwrap_err();
     mode(&folder, 0o755);
 
-    assert_eq!(refusals, [tools.clone()]);
+    assert_eq!(refusals, std::slice::from_ref(&tools));
     assert_eq!(cleared, tools);
     let text = tools.to_string();
     assert!(text.contains("names a file outside the folder"), "{text}");
@@ -563,13 +563,17 @@ async fn k6_starts_from_the_bytes_that_were_read_when_the_plan_was_cleared() {
     let changing = ChangingOnTheProbe {
         inner: executor(policy.clone()),
         change: Box::new(move || {
-            folders.iter().for_each(|folder| mode(folder, 0o755));
+            for folder in &folders {
+                mode(folder, 0o755);
+            }
             for file in &files {
                 mode(file, 0o644);
                 std::fs::write(file, "// changed\n").unwrap();
                 mode(file, 0o444);
             }
-            folders.iter().for_each(|folder| mode(folder, 0o555));
+            for folder in &folders {
+                mode(folder, 0o555);
+            }
         }),
     };
     let executor: Arc<dyn ActivityExecutor> = Arc::new(changing);
@@ -602,15 +606,15 @@ fn on_the_cli(policy: ToolPolicy) -> Arc<ToolPolicy> {
 
 /// Why the load of `tool` can not start under `policy`, on a machine whose
 /// only k6 and oha are in no system folder.
-fn missing_load(tool: LoadTool, policy: Arc<ToolPolicy>) -> String {
+fn missing_load(tool: &LoadTool, policy: &ToolPolicy) -> String {
     let mut env = tumult_test_utils::EnvGuard::lock();
     env.set("TUMULT_OHA_BINARY", "no-such-oha")
         .set("TUMULT_K6_BINARY", "no-such-k6");
     let experiment = Experiment {
-        load: Some(load(&tool, Path::new("http://127.0.0.1:1/"))),
+        load: Some(load(tool, Path::new("http://127.0.0.1:1/"))),
         ..plan(vec![])
     };
-    tumult_exec::check::missing_programs(&experiment, &policy).expect("it is not there")
+    tumult_exec::check::missing_programs(&experiment, policy).expect("it is not there")
 }
 
 #[test]
@@ -621,7 +625,7 @@ fn on_the_cli_a_missing_load_tool_names_its_setting_and_where_tumult_looks() {
     ] {
         let system = tumult_plugin::programs::system_path();
         assert_eq!(
-            missing_load(tool, on_the_cli(ToolPolicy::without_file())),
+            missing_load(&tool, &on_the_cli(ToolPolicy::without_file())),
             format!(
                 "the load needs the program {name}, and Tumult did not find it. Tumult looks in \
                  the system folders only: {}. Install it in one of them, or set {setting} to its \
@@ -635,7 +639,7 @@ fn on_the_cli_a_missing_load_tool_names_its_setting_and_where_tumult_looks() {
     let programs = dir.path().join("programs");
     std::fs::create_dir(&programs).unwrap();
     let listed = needing(dir.path(), "sh", &[&programs]);
-    let reason = missing_load(LoadTool::Oha, on_the_cli((*listed).clone()));
+    let reason = missing_load(&LoadTool::Oha, &on_the_cli((*listed).clone()));
     assert!(
         reason.contains("the step_path folders of the tool policy only"),
         "{reason}"
@@ -648,7 +652,7 @@ fn on_a_service_a_missing_load_tool_names_no_folder_and_no_setting() {
     let dir = tempfile::tempdir().unwrap();
     let policy = listing_scripts(dir.path(), dir.path());
     assert_eq!(
-        missing_load(LoadTool::Oha, policy),
+        missing_load(&LoadTool::Oha, &policy),
         "the load needs the program oha, and Tumult did not find it"
     );
 }

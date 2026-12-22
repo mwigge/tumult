@@ -49,11 +49,12 @@ pub(crate) fn of_text(text: &str) -> String {
 }
 
 fn hex_of(digest: impl AsRef<[u8]>) -> String {
-    digest
-        .as_ref()
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
+    use std::fmt::Write as _;
+    digest.as_ref().iter().fold(String::new(), |mut hex, byte| {
+        // A write to a String does not fail.
+        let _ = write!(hex, "{byte:02x}");
+        hex
+    })
 }
 
 fn sha256_of(mut file: std::fs::File) -> std::io::Result<String> {

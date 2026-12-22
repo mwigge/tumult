@@ -240,6 +240,7 @@ pub async fn cmd_gameday_run(
     });
 
     let config = RunConfig {
+        experiment_id: None,
         version_resolver: None,
         baseline_mode: tumult_core::runner::BaselineMode::default(),
         rollback_strategy: tumult_core::execution::RollbackStrategy::OnDeviation,
