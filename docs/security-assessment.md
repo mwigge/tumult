@@ -25,7 +25,7 @@ flowchart TD
     client[MCP client] -->|a token beyond loopback| mcp[tumult-mcp]
     browser[Browser or API client] -->|a login or a token beyond loopback| daemon[tumultd and the web UI]
     learner[A learner at a browser on the host] -->|loopback only, no login| labs[Labs shell and the Tour]
-    labs -->|the operator token of tumult-mcp| mcp
+    labs -->|the token for MCP of demo-tour| mcp
     labs -->|the token of lab-runner| daemon
     cli --> steps[Steps run with the rights of the process]
     mcp --> steps
@@ -240,14 +240,20 @@ code, and no lint asks for the safety comment.
   write the folders of the tokens; the other services run as user 10001.
   The labs shell listens on 127.0.0.1 only.
 - `docker/docker-compose.demo.yml` and `docker/docker-compose.tumult.yml`
-  mount the Docker socket, writable, into the MCP container. The demo takes
-  `TUMULT_MCP_TOKEN` of `.env`, which `make demo` writes at random, and does
-  not start without it. Without `TUMULT_MCP_TOKEN`,
-  `docker/docker-compose.tumult.yml` uses the fixed token `tumult-dev`.
-  The demo publishes port 3100 on 127.0.0.1 only, and
-  `docker/docker-compose.tumult.yml` publishes it on every address of the
-  host. Whoever reaches that port with the token controls Docker on the
-  host. Run them on a trusted machine, or set a strong token.
+  mount the Docker socket, writable, into the MCP container. The MCP server
+  of the demo has no shared token: it asks tumultd which user each token
+  names. The tour and `make demo-check` have the token for MCP of
+  `demo-tour`, an operator, and `make mcp-token` makes one of `demo-agent`.
+  The token of the tour lives 89 days at most, on a volume that only the
+  labs read. It opens no other route of the API than the few MCP needs.
+  Whoever holds one can start the runs the tool policy of the demo allows.
+- `docker/docker-compose.tumult.yml` has no daemon beside it. Without
+  `TUMULT_MCP_TOKEN` it uses the fixed shared token `tumult-dev`, which only
+  reads: the experiments, the journals and the lake of the server. It
+  publishes port 3100 on every address of the host. Run it on a trusted
+  machine, set a strong token, or name a daemon and turn the shared token
+  off.
+- The demo publishes port 3100 on 127.0.0.1 only.
 - The demo and test compose files use fixed passwords (`demo`, `tumult`,
   `tumult_test`). `docker/docker-compose.kronika.yml` needs its passwords
   and tokens set, and publishes its ports on 127.0.0.1 only.

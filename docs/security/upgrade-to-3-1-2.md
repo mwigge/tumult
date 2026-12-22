@@ -147,6 +147,8 @@ Every field is in [How to add a tool](add-a-tool.md).
 | `tumult` and `tumult-mcp` run as user 10001, not root | Your own compose files and `docker run` lines | Mount the lake at `/home/tumult/.tumult`, not `/root/.tumult`, and give the volume to 10001. The compose files of the repository do both |
 | `tumult-mcp` reaches Docker through the group of the socket | Your own compose files that mount the socket | Set `group_add` to the group of the socket. `make demo` does it for you |
 | The `tumult` image is slim: no compiler, and only the programs its tools start | Images built on top of it, and runs that use k6, oha or the Kafka tools | Add what you need in your own image. See [which image runs which tools](../plugins/index.md#which-image-runs-which-tools) |
+| The demo stack no longer reads `TUMULT_MCP_TOKEN` | Your own client of the MCP server of the demo | `make mcp-token` prints a token for your agent. You may delete the old line from `.env` |
+| `deploy/k8s/tumult-mcp.yaml` and `deploy/systemd/tumult-mcp.service` name the daemon, and no shared token | Deployments made from these files | Make the token of the server itself, and give each user a token for MCP. See [the MCP server in production](../guides/production-deployment.md#mcp-server) |
 | The test targets are the compose project `tumult-targets`, not `docker` | Scripts that call `docker compose -p docker` | Use the new name. `make up-targets` stops the old project and keeps its data |
 
 ## Go back
