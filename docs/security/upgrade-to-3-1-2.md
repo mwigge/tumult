@@ -125,6 +125,8 @@ Every field is in [How to add a tool](add-a-tool.md).
 | There is one tool policy file. The system file beside a named file is an error, and nothing starts | A host with a system file and a file named by `--policy` or `TUMULT_TOOL_POLICY`. For the CLI, a file in the home folder counts too | Keep one, and move the other away. The error names both. See [The tool policy file](tool-policy-file.md) |
 | One person approves a run. For tier T3 that person is an admin, and never the one who asked | Teams that had two approvers for T3 | Have two people who can take part: one asks, an admin approves. A run that waits from 3.1.1 needs one approval now |
 | One person verifies a manual record. `manual_required_signoffs` has no effect | Org files with that setting | Remove it. `tumult org check` warns while it is there |
+| Krönika tells the browser to run its own scripts only, and to show it in no frame | A proxy that adds a script to a page, or a page of yours with Krönika in a frame | See [Behind a proxy](what-a-browser-is-told.md#behind-a-proxy) |
+| The import of a topology refuses an empty name, a hidden character, a text of more than 255 characters and a file over 2 MiB, 5000 services or 20000 dependencies | Topology files that hold one | Change what the error names. The stored topology stays as it is |
 
 ## The MCP server
 
@@ -150,6 +152,7 @@ Every field is in [How to add a tool](add-a-tool.md).
 | The demo stack no longer reads `TUMULT_MCP_TOKEN` | Your own client of the MCP server of the demo | `make mcp-token` prints a token for your agent. You may delete the old line from `.env` |
 | `deploy/k8s/tumult-mcp.yaml` and `deploy/systemd/tumult-mcp.service` name the daemon, and no shared token | Deployments made from these files | Make the token of the server itself, and give each user a token for MCP. See [the MCP server in production](../guides/production-deployment.md#mcp-server) |
 | The test targets are the compose project `tumult-targets`, not `docker` | Scripts that call `docker compose -p docker` | Use the new name. `make up-targets` stops the old project and keeps its data |
+| `make demo` and `install.sh` show the passwords on a terminal only | Scripts that read a password from their output | Read `KRONIKA_BOOTSTRAP_ADMIN_PASSWORD` from `.env` |
 
 ## Go back
 
