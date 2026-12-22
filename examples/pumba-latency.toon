@@ -47,7 +47,7 @@ method[3]:
         delay_ms: 200
         jitter_ms: 50
         correlation: 20
-      timeout_s: 15.0
+      timeout_s: 120.0
   - name: packet-stats-after
     activity_type: probe
     provider:
