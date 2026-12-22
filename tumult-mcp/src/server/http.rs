@@ -436,17 +436,14 @@ impl Gate {
             }
             // A known token takes the limits of its user first: a request
             // over them asks the daemon nothing.
-            let (taken, places) = match self.known.user_of(&hash) {
-                Some(user_id) => {
-                    let taken = self.limits(&format!("user {user_id}"), message).await?;
-                    let deadline = tokio::time::Instant::now() + LOOKUP_WAIT;
-                    let places = self.known_lane(&user_id, deadline).await?;
-                    (Some((user_id, taken)), places)
-                }
-                None => {
-                    let deadline = tokio::time::Instant::now() + LOOKUP_WAIT;
-                    (None, self.new_lane(source, deadline).await?)
-                }
+            let (early, places) = if let Some(user_id) = self.known.user_of(&hash) {
+                let limits = self.limits(&format!("user {user_id}"), message).await?;
+                let deadline = tokio::time::Instant::now() + LOOKUP_WAIT;
+                let places = self.known_lane(&user_id, deadline).await?;
+                (Some((user_id, limits)), places)
+            } else {
+                let deadline = tokio::time::Instant::now() + LOOKUP_WAIT;
+                (None, self.new_lane(source, deadline).await?)
             };
             let named = daemon.named(&token).await;
             drop(places);
@@ -456,16 +453,16 @@ impl Gate {
                     // The daemon named another user than it did before: the
                     // places of the one before go back, and the request takes
                     // the limits of this one, as a token not known yet does.
-                    let taken = taken
+                    let limits = early
                         .filter(|(before, _)| *before == user.id)
-                        .map(|(_, taken)| taken);
-                    Ok((Caller::User(user), taken))
+                        .map(|(_, limits)| limits);
+                    Ok((Caller::User(user), limits))
                 }
                 Ok(Named::NoOne) => {
                     self.known.forget(&hash);
                     // A token that was known counts against no address: a
                     // revoke does not hold back others behind the same one.
-                    if taken.is_none() {
+                    if early.is_none() {
                         self.sources.failed_at(source, Instant::now());
                     }
                     self.no_one.keep(hash, "");

@@ -67,9 +67,7 @@ struct Daemon {
     url: String,
     asked: Arc<AtomicUsize>,
     revoked: Arc<Mutex<HashSet<String>>>,
-    /// For each group of [`group`]: the questions asked, open now and the
-    /// most at once.
-    open: Arc<Mutex<HashMap<String, (usize, usize, usize)>>>,
+    open: Arc<Mutex<HashMap<String, Questions>>>,
 }
 
 impl Daemon {
@@ -100,11 +98,15 @@ impl Daemon {
     }
 }
 
+/// For one group of [`group`]: the questions asked, open now and the most
+/// at once.
+type Questions = (usize, usize, usize);
+
 /// A stand-in that takes `delay` to answer each question.
 async fn daemon(delay: Duration) -> Daemon {
     let asked = Arc::new(AtomicUsize::new(0));
     let revoked = Arc::new(Mutex::new(HashSet::new()));
-    let open = Arc::new(Mutex::new(HashMap::<String, (usize, usize, usize)>::new()));
+    let open = Arc::new(Mutex::new(HashMap::<String, Questions>::new()));
     let (counted, gone, held) = (Arc::clone(&asked), Arc::clone(&revoked), Arc::clone(&open));
     let principal = move |headers: axum::http::HeaderMap| {
         let (counted, gone, held) = (Arc::clone(&counted), Arc::clone(&gone), Arc::clone(&held));
