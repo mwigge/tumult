@@ -7,9 +7,9 @@ summary: "Every change of 3.1.2 that asks something of you: what changes, who it
 
 # Upgrade from 3.1.1 to 3.1.2
 
-3.1.2 is stricter about what may run and who may ask for it. The lake keeps
-schema v34, so no data moves. Some files and settings need a change from
-you. This page has one row for each.
+3.1.2 is stricter about what may run and who may ask for it. The lake
+moves from schema v34 to v35 when the new build opens it. Some files and
+settings need a change from you. This page has one row for each.
 
 ```mermaid
 flowchart LR
@@ -42,9 +42,11 @@ flowchart LR
 
 2. Do what your rows below say.
 3. Wait until no run is active. Stop `tumultd` and the MCP server.
-4. Back up the lake: `tumult store backup --output <dir>`.
+4. Back up the lake: `tumult store backup --output <dir>`. The first open
+   also copies the lake to `lake.duckdb.v34-to-v35.bak` beside it, so keep
+   as much disk free as the lake takes.
 5. Replace the services or their images, and start them.
-6. Check `GET /readyz` of the daemon: `"schema": 34`.
+6. Check `GET /readyz` of the daemon: `"schema": 35`.
 7. Run one experiment in a test environment. A refused run starts no step,
    and its error names what to list.
 
@@ -130,7 +132,9 @@ Every field is in [How to add a tool](add-a-tool.md).
 |---|---|---|
 | Over HTTP the server answers only to host names it knows | Clients that call it by any name but `localhost` | Name each host in `TUMULT_MCP_ALLOWED_HOSTS`. See [Host names](../guides/mcp-guide.md#host-names) |
 | The tools read and write files in one folder, the workspace | Everyone who keeps experiments beside the server | Copy them to the workspace, and change the paths your clients send. See [the MCP server in production](../guides/production-deployment.md#mcp-server) |
-| `tumult_topology_import` needs the role `admin` | Callers with `TUMULT_MCP_TOKEN`, which is an operator | Name an admin token in an [auth file](../guides/mcp-guide.md#tokens-and-roles) |
+| Over HTTP a shared token only reads, and goes in the next release | Callers with `TUMULT_MCP_TOKEN` or a token of `TUMULT_MCP_AUTH_CONFIG` | Set `TUMULT_DAEMON_URL` on the server. Each user makes a [token for MCP](../guides/mcp-guide.md#tokens-for-agents) and puts it in their client |
+| With `TUMULT_DAEMON_URL` set, every HTTP request needs a token, on loopback too | A server beside a daemon that had no token | The same: a token for MCP for each user |
+| `tumult_topology_import` needs the role `admin`, and `tumult_autopilot_respond` needs `approver` | Agents that call them as an operator | Use the token for MCP of a user with that role |
 | Over HTTP, `never` and `no_ingest` are off | Callers that leave a fault in place, or keep a run out of the lake | Stop using them, or allow them by name in `TUMULT_MCP_HTTP_ALLOW` |
 | A tool refuses an argument it does not know | Clients that send extra arguments | Remove the argument the error names |
 | `tumult_report` writes a new file only | Callers that wrote over an old report | Give each report a new name |
@@ -143,13 +147,17 @@ Every field is in [How to add a tool](add-a-tool.md).
 | `tumult` and `tumult-mcp` run as user 10001, not root | Your own compose files and `docker run` lines | Mount the lake at `/home/tumult/.tumult`, not `/root/.tumult`, and give the volume to 10001. The compose files of the repository do both |
 | `tumult-mcp` reaches Docker through the group of the socket | Your own compose files that mount the socket | Set `group_add` to the group of the socket. `make demo` does it for you |
 | The `tumult` image is slim: no compiler, and only the programs its tools start | Images built on top of it, and runs that use k6, oha or the Kafka tools | Add what you need in your own image. See [which image runs which tools](../plugins/index.md#which-image-runs-which-tools) |
+| The demo stack no longer reads `TUMULT_MCP_TOKEN` | Your own client of the MCP server of the demo | `make mcp-token` prints a token for your agent. You may delete the old line from `.env` |
+| `deploy/k8s/tumult-mcp.yaml` and `deploy/systemd/tumult-mcp.service` name the daemon, and no shared token | Deployments made from these files | Make the token of the server itself, and give each user a token for MCP. See [the MCP server in production](../guides/production-deployment.md#mcp-server) |
 | The test targets are the compose project `tumult-targets`, not `docker` | Scripts that call `docker compose -p docker` | Use the new name. `make up-targets` stops the old project and keeps its data |
 
 ## Go back
 
-The schema of the lake did not change, so there is no copy to put back. Restore the old
-binaries or images, and the old settings. If you moved the volume of the
-lake, 3.1.1 looks for it in `/root/.tumult`.
+A 3.1.1 build refuses a lake of schema v35. Stop Tumult, copy
+`lake.duckdb.v34-to-v35.bak` to a new name and point `TUMULT_LAKE_PATH` at
+it. Then put the old binaries or images and the old settings back. Runs
+made after the upgrade are not in that copy. If you moved the volume of
+the lake, 3.1.1 looks for it in `/root/.tumult`.
 
 ## Next
 

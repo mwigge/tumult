@@ -609,6 +609,7 @@ condition: { column: span_name, equals: "resilience.experiment" }
                 last_used_at_ns: None,
                 revoked: false,
                 expires_at_ns: None,
+                kind: tumult_lake::TOKEN_FOR_API.into(),
             })
             .unwrap();
 

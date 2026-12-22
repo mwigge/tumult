@@ -10,8 +10,8 @@ page of the SLO and to the DORA evidence of Demo Firm.
     scripts/slo-dora-check.py KRONIKA_URL --mcp http://127.0.0.1:3100 \\
         --journal DIR/api-worker-jobs-slo.journal.toon [--wait 60]
 
-The token of Krönika is read from TUMULT_DAEMON_TOKEN, and the token of
-tumult-mcp from TUMULT_MCP_TOKEN. The check holds when:
+The token of Krönika is read from TUMULT_DAEMON_TOKEN, and the token for
+MCP that tumult-mcp gets from MCP_TOKEN. The check holds when:
 
 - `GET /api/slos/<id>` gives the availability SLO a band the Tour tests
   (room or care), and the latency SLO one it leaves alone (protect or
@@ -184,11 +184,7 @@ def run_through_mcp(mcp, token):
         "jsonrpc": "2.0",
         "id": 2,
         "method": "tools/call",
-        "params": {
-            "name": "tumult_run_experiment",
-            "arguments": arguments,
-            "_meta": {"authorization": f"Bearer {token}"},
-        },
+        "params": {"name": "tumult_run_experiment", "arguments": arguments},
     }
     body, _ = post(mcp, token, session, call)
     answer = message(body)
@@ -318,7 +314,7 @@ def checked(base, token, args):
         band, lines = advice_lines(base, token)
     except UNEXPECTED as error:
         return [(False, f"slo: {base} did not give the test advice: {error!r}")]
-    mcp_token = os.environ.get("TUMULT_MCP_TOKEN", "")
+    mcp_token = os.environ.get("MCP_TOKEN", "")
     try:
         run_id, ran = journal_lines(
             run_through_mcp(args.mcp, mcp_token), band, args.journal

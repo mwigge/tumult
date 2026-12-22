@@ -223,6 +223,22 @@ impl Writer {
         run: &NewRun,
         context: Option<&str>,
     ) -> Result<(), StoreError> {
+        self.insert_run_by_agent(run, context, None)
+    }
+
+    /// Enqueue a run, its context and, for a run asked for through an
+    /// agent, the `through_agent` audit event, all in one transaction.
+    /// `agent` is the detail of that event. When any row fails, no row is
+    /// kept.
+    ///
+    /// # Errors
+    /// Returns an error if any row or audit event cannot be persisted.
+    pub fn insert_run_by_agent(
+        &self,
+        run: &NewRun,
+        context: Option<&str>,
+        agent: Option<&str>,
+    ) -> Result<(), StoreError> {
         crate::with_tx(&self.conn, || {
             self.conn.execute(
                 sql::runs::INSERT_RUN,
@@ -235,11 +251,26 @@ impl Writer {
                 ],
             )?;
             self.insert_run_audit(&run.id, "enqueued", None, run.actor.as_deref())?;
-            if let Some(context) = context {
-                self.insert_run_context(&run.id, context, run.actor.as_deref())?;
-            }
-            Ok(())
+            self.insert_run_extras(&run.id, context, agent, run.actor.as_deref())
         })
+    }
+
+    /// The context and the agent of a new run. Caller owns the enclosing
+    /// transaction.
+    pub(crate) fn insert_run_extras(
+        &self,
+        run_id: &str,
+        context: Option<&str>,
+        agent: Option<&str>,
+        actor: Option<&str>,
+    ) -> Result<(), StoreError> {
+        if let Some(context) = context {
+            self.insert_run_context(run_id, context, actor)?;
+        }
+        if let Some(agent) = agent {
+            self.insert_run_audit(run_id, "through_agent", Some(agent), actor)?;
+        }
+        Ok(())
     }
 
     /// Persist the private credential verifier separately from the public,

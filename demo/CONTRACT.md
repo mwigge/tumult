@@ -11,7 +11,7 @@ value here without updating every component that references it.
   when one is not, before anything is deleted or built, stop an old `tumult-kronika`
   project from before 3.1.0 (its data stays), warn when Docker has less memory than
   the limits, bring the whole stack up on a single docker network, the demo
-  system, SigNoz and Krönika, make the operator token of `tumult-mcp`, run a
+  system, SigNoz and Krönika, make the operator token `tumult-mcp` sends its journals with, run a
   per-domain fault-injection sweep once so the dashboards and Krönika have
   data, import the SigNoz dashboards, and print the addresses and the
   password of `admin`. `SIGNOZ=0 make demo` leaves SigNoz out, for a small
@@ -69,7 +69,7 @@ value here without updating every component that references it.
 - `dr-orders`: the orders app of the DR lab (`dr-lab/targets/orders`), an order every 200 ms to the server of the pair that takes writes, with no host port
 - `chaos-setup`: one-shot, writes the control token that `labs` and every lab target share, no network
 - `dr-setup`: one-shot, writes the passwords of the DR pair to the volume `dr-secrets`, which the pair, `dr-orders` and `labs` read, no network
-- `lab-setup`: one-shot once tumultd is healthy, makes the lab users of Krönika and writes the token of `lab-runner` to the volume `lab-daemon`, which only `labs` reads, no host port
+- `lab-setup`: one-shot once tumultd is healthy, makes the lab users of Krönika and `demo-tour`, and writes the tokens of `lab-runner`, `learner` and `demo-tour` to the volume `lab-daemon`, which only `labs` reads, no host port
 - `demo-traffic` — lightweight traffic generator hitting demo-app (so there is baseline load to disrupt) — no host port
 - `tumultd`: the daemon and web UI of Krönika → 14317:4317 (OTLP gRPC), 14318:4318 (OTLP HTTP, web UI and API)
 - `seed`, `report`: one-shot services of Krönika: the demo suite and the reports, no host port
@@ -101,10 +101,15 @@ of them; `SIGNOZ=0` leaves about 7.4 GB. They are limits, not what the stack
 uses; round 3.1.1 measures that.
 
 ## Auth / env
-- `TUMULT_MCP_TOKEN` of `.env`: the operator token of `tumult-mcp`.
-  `make demo` writes a random one when `.env` has none, and the stack does
-  not start without it. `labs` gets it as `LAB_MCP_TOKEN`, with
-  `LAB_MCP_URL=http://tumult-mcp:3100`, for the Tour
+- labs → tumult-mcp: `LAB_MCP_URL=http://tumult-mcp:3100`, with the token
+  for MCP of the user `demo-tour` (operator, no scope) from
+  `/lab-daemon/demo-tour.token` (`LAB_MCP_TOKEN_FILE`), for the Tour.
+  `lab-setup` makes it for 89 days. Each start keeps it while it has more
+  than 30 days left; else it revokes it and makes a new one. `make
+  demo-check` and `make demo-proof` read it from `labs`
+- A user's own agent → tumult-mcp: the token that `make mcp-token` prints,
+  of the user `demo-agent` (operator, no scope)
+- `tumult-mcp` has no shared token. It asks tumultd who each token names
 - `.env` (mode 0600) holds `KRONIKA_BOOTSTRAP_ADMIN_PASSWORD`,
   `KRONIKA_BOOTSTRAP_TOKEN`, `KRONIKA_INGEST_TOKEN`,
   `TUMULT_MCP_DAEMON_TOKEN`, `LAB_LEARNER_PASSWORD` and
@@ -182,7 +187,8 @@ Each experiment must `validate` clean and run against the live demo stack.
 
 ## Tour (labs, at /tour/)
 - A lab of the labs shell at `http://localhost:8088/tour/`. It is an MCP
-  client of `tumult-mcp` (`LAB_MCP_URL`, bearer `LAB_MCP_TOKEN`).
+  client of `tumult-mcp` (`LAB_MCP_URL`, bearer token of
+  `LAB_MCP_TOKEN_FILE`).
 - Its lessons run the experiments of `demo/experiments` only, named by
   their domain; the browser never sends a path. A lesson is armed before
   it runs, and holds the one run of the labs shell while it runs.

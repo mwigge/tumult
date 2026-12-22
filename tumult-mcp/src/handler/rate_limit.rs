@@ -10,10 +10,15 @@
 //! - `TUMULT_MCP_RATE_LIMIT_RPS` — sustained requests per second per
 //!   client (default 20). `0` disables limiting entirely.
 //! - `TUMULT_MCP_RATE_LIMIT_BURST` — bucket capacity (default 60).
+//! - `TUMULT_MCP_CALLS_AT_ONCE`: requests one caller may have open at
+//!   once over HTTP (default 8). One more waits up to 2 seconds for a
+//!   place. `0` takes no bound.
 
 use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::Instant;
+
+use crate::server::lanes::{PerKey, Slot};
 
 /// Environment variable: sustained requests per second per client.
 const RPS_ENV: &str = "TUMULT_MCP_RATE_LIMIT_RPS";
@@ -93,6 +98,20 @@ impl RateLimiter {
         }
     }
 
+    /// The seconds a refused caller waits for its next request: the time
+    /// one request takes to come back to the bucket, at least one second.
+    pub(crate) fn retry_after_secs(&self) -> u64 {
+        if !self.is_enabled() {
+            return 1;
+        }
+        // At most a day: a tiny setting does not make the hint absurd.
+        let seconds = (1.0 / self.rps).ceil().clamp(1.0, 86_400.0);
+        // The clamp keeps it in the range of u64.
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let seconds = seconds as u64;
+        seconds
+    }
+
     /// Whether limiting is active (`TUMULT_MCP_RATE_LIMIT_RPS=0` disables).
     pub(crate) fn is_enabled(&self) -> bool {
         self.rps > 0.0
@@ -128,9 +147,96 @@ impl RateLimiter {
     }
 }
 
+/// The requests one caller may have open at once over HTTP, when the
+/// setting `TUMULT_MCP_CALLS_AT_ONCE` names no other number.
+const DEFAULT_AT_ONCE: u32 = 8;
+/// Environment variable: the requests one caller may have open at once.
+const AT_ONCE_ENV: &str = "TUMULT_MCP_CALLS_AT_ONCE";
+
+/// A bound on the requests each caller has open at once, so one caller
+/// can not hold every slot of the server. One more request waits for a
+/// place.
+pub(crate) struct AtOnce {
+    places: Option<std::sync::Arc<PerKey>>,
+}
+
+/// One open request of a caller. Its place comes back when it is dropped.
+pub(crate) struct Held {
+    _slot: Option<Slot>,
+}
+
+impl AtOnce {
+    /// A bound of `per_caller` requests; `0` takes no bound.
+    pub(crate) fn new(per_caller: usize) -> Self {
+        let places = (per_caller > 0).then(|| std::sync::Arc::new(PerKey::new(per_caller)));
+        Self { places }
+    }
+
+    /// Build from the environment, as [`RateLimiter::from_env`].
+    pub(crate) fn from_env() -> Self {
+        let raw = std::env::var(AT_ONCE_ENV).ok();
+        let per_caller: u32 = setting(AT_ONCE_ENV, raw.as_deref(), DEFAULT_AT_ONCE);
+        Self::new(usize::try_from(per_caller).unwrap_or(usize::MAX))
+    }
+
+    /// A place for one more request of `caller`, waited for until
+    /// `deadline`; `None` when no place came in time.
+    pub(crate) async fn take(&self, caller: &str, deadline: tokio::time::Instant) -> Option<Held> {
+        let Some(places) = &self.places else {
+            return Some(Held { _slot: None });
+        };
+        let slot = places.take(caller, deadline).await?;
+        Some(Held { _slot: Some(slot) })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a_caller_has_its_bound_of_requests_open_and_one_more_waits_for_a_place() {
+        let at_once = AtOnce::new(2);
+        let soon = tokio::time::Instant::now() + std::time::Duration::from_millis(50);
+        let first = at_once.take("user u-olga", soon).await.expect("one");
+        let _second = at_once.take("user u-olga", soon).await.expect("two");
+
+        assert!(
+            at_once.take("user u-olga", soon).await.is_none(),
+            "a third gets no place in time"
+        );
+        assert!(
+            at_once.take("user u-vera", soon).await.is_some(),
+            "another caller has its own"
+        );
+        let later = tokio::time::Instant::now() + std::time::Duration::from_secs(2);
+        let (third, ()) = tokio::join!(at_once.take("user u-olga", later), async {
+            // sleep: the third is waiting before a place comes back
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            drop(first);
+        });
+        assert!(third.is_some(), "the third gets the place that came back");
+    }
+
+    #[tokio::test]
+    async fn a_bound_of_zero_takes_no_bound() {
+        let at_once = AtOnce::new(0);
+        let soon = tokio::time::Instant::now();
+        let mut held = Vec::new();
+        for _ in 0..100 {
+            held.push(at_once.take("open", soon).await);
+        }
+        assert!(held.iter().all(Option::is_some));
+    }
+
+    #[test]
+    fn the_retry_hint_is_the_time_one_request_takes_to_come_back() {
+        assert_eq!(RateLimiter::new(0.01, 1).retry_after_secs(), 100);
+        assert_eq!(RateLimiter::new(20.0, 1).retry_after_secs(), 1);
+        assert_eq!(RateLimiter::new(0.25, 1).retry_after_secs(), 4);
+        assert_eq!(RateLimiter::new(0.0, 1).retry_after_secs(), 1);
+        assert_eq!(RateLimiter::new(1e-9, 1).retry_after_secs(), 86_400);
+    }
 
     #[test]
     fn disabled_limiter_allows_everything() {

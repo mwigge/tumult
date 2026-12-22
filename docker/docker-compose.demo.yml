@@ -274,8 +274,8 @@ services:
     # The image ENTRYPOINT is tini, then `tumult-mcp`. This command replaces its CMD, so
     # the transport is named here: without it the server speaks stdio and exits.
     # It binds loopback by default; 0.0.0.0 lets the port mapping reach it —
-    # safe here because TUMULT_MCP_TOKEN is set (the server refuses a non-loopback
-    # bind without a token). /health stays on 3101.
+    # safe here because the server asks the daemon of TUMULT_DAEMON_URL who
+    # each token names, and refuses a request with none. /health stays on 3101.
     command: ["--transport", "http", "--host", "0.0.0.0"]
     ports:
       - "127.0.0.1:${TUMULT_MCP_PORT:-3100}:3100"
@@ -295,7 +295,6 @@ services:
       - /tmp:size=256m
     group_add: ["${DOCKER_SOCKET_GID:-0}"]
     environment:
-      TUMULT_MCP_TOKEN: ${TUMULT_MCP_TOKEN:?required - run make demo, which writes .env}
       # The tools read and write files in this folder only.
       TUMULT_MCP_WORKSPACE: /demo
       # The labs call the server by this name; localhost always works. Name
@@ -334,6 +333,13 @@ services:
       # the lake of this container.
       TUMULT_DAEMON_URL: http://tumultd:4318
       TUMULT_DAEMON_TOKEN: ${TUMULT_MCP_DAEMON_TOKEN:-${KRONIKA_BOOTSTRAP_TOKEN:-}}
+      # The daemon is on the network of this stack, over plain HTTP. The MCP
+      # server asks it who each token for MCP names, and refuses a daemon
+      # that is not over HTTPS unless it is on loopback or this is set. It
+      # asks at each request, so it may start before the daemon: until the
+      # daemon answers, a client gets a 503. There is no shared token here:
+      # lab-setup makes the one of the Tour, and make mcp-token one for you.
+      TUMULT_DAEMON_INSECURE: "1"
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3101/health >/dev/null 2>&1 || exit 1"]
       interval: 10s

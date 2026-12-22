@@ -19,6 +19,14 @@ no token of reviewer: reviewer verifies the record in Krönika, so the
 sign-off stays with another user. A token the daemon still knows is kept,
 so a second start changes nothing. The labs never get the bootstrap token.
 
+The Tour and make demo-check call tumult-mcp as the user demo-tour, an
+operator of every environment: the least role tumult-mcp starts a run for.
+Setup makes a token for MCP of that user and writes it to the token volume.
+Such a token opens tumult-mcp and no route of the API but the few MCP needs.
+It lives MCP_TOKEN_DAYS days. A start keeps it while it is good for
+MCP_TOKEN_RENEW_DAYS days more. Else the start revokes what setup made
+before and makes a new one, so the user has one live token of setup.
+
 A user that is there keeps its password, and gets its role and environments
 again. learner and reviewer sign in with the passwords of
 LAB_LEARNER_PASSWORD and LAB_REVIEWER_PASSWORD, which make demo writes to
@@ -84,6 +92,14 @@ TOKEN_PREFIX = "kro_"
 REVIEWER = "reviewer"
 ACTIVATION_TOKEN_NAME = "lab-setup activates the lab SLOs"
 ACTIVATION_TOKEN_S = 300
+# The token for MCP of the Tour and make demo-check, and its name in Krönika.
+TOUR_TOKEN_NAME = "demo-tour.token"
+TOUR_TOKEN_TITLE = "lab-setup: the tour and make demo-check"
+TOKEN_FOR_MCP = "mcp"
+# tumultd gives a token for MCP 90 days at most, by its own clock.
+MCP_TOKEN_DAYS = 89
+MCP_TOKEN_RENEW_DAYS = 30
+DAY_NS = 86_400 * 1_000_000_000
 LAB_ENVIRONMENT = "lab"
 # The labs run as 10001; the token is theirs, the folder stays root's.
 # The labs read a token as its owner, and lab-setup, which runs as root
@@ -107,6 +123,7 @@ USERS = (
     LabUser(LEARNER, "operator", ["lab"], "LAB_LEARNER_PASSWORD"),
     LabUser(REVIEWER, "approver", ["lab"], "LAB_REVIEWER_PASSWORD"),
 )
+TOUR_USER = LabUser("demo-tour", "operator", [], None)
 
 
 class _NoRedirect(HTTPRedirectHandler):
@@ -138,15 +155,17 @@ def main(args: Sequence[str] = ()) -> None:
     admin_token = os.environ["KRONIKA_ADMIN_TOKEN"]
     ingest_token = os.environ.get("KRONIKA_INGEST_TOKEN", "")
     slo_dir = os.environ.get("LAB_SLO_DIR", "")
+    token_dir = Path(os.environ["LAB_TOKEN_DIR"])
     try:
         said = provide(
             url,
             admin_token,
-            Path(os.environ["LAB_TOKEN_DIR"]),
+            token_dir,
             passwords,
             owner=LAB_OWNER,
             dir_owner=DIRECTORY_OWNER,
         )
+        said += tour_token(url, admin_token, token_dir, owner=LAB_OWNER)
         folder = Path(slo_dir)
         said += (
             send_traffic(url, admin_token, ingest_token, folder, int(time.time()))
@@ -198,6 +217,32 @@ def provide(
             )
         )
     return said
+
+
+def tour_token(
+    url: str, admin_token: str, directory: Path, *, owner: tuple[int, int]
+) -> list[str]:
+    """Make the user of the Tour and its token for MCP, or keep the token
+    while it is good for a while; what was done, line by line."""
+    client = _Client(url, admin_token)
+    said: list[str] = []
+    user_id = _user(client, TOUR_USER, "", client.users(), said)
+    path = directory / TOUR_TOKEN_NAME
+    now_ns = time.time_ns()
+    live = client.live_mcp_tokens(user_id, now_ns)
+    renew_at = now_ns + MCP_TOKEN_RENEW_DAYS * DAY_NS
+    lasts = len(live) == 1 and live[0]["expires_at_ns"] > renew_at
+    if lasts and path.is_file() and client.names(_read_token(path), TOUR_USER):
+        return [*said, f"kept the token for MCP of {TOUR_USER.name}"]
+    # First the old ones: a user holds 20 live tokens for MCP at most, and a
+    # start that stops before it writes the file would leave one more.
+    for row in live:
+        client.revoke(row["id"], TOUR_USER.name)
+    _publish(path, client.mcp_token(user_id, now_ns + MCP_TOKEN_DAYS * DAY_NS), owner)
+    return [
+        *said,
+        f"made the token for MCP of {TOUR_USER.name}, for the tour and make demo-check",
+    ]
 
 
 def _where(user: LabUser) -> str:
@@ -630,7 +675,7 @@ def activate_slos(url: str, admin_token: str, folder: Path) -> list[str]:
         for slo_id in drafts:
             client.activate(slo_id, token)
     finally:
-        client.revoke(token_id)
+        client.revoke(token_id, REVIEWER)
     return [
         (
             f"{REVIEWER} activated the SLO {slo_id} in environment {LAB_ENVIRONMENT}"
@@ -745,12 +790,63 @@ class _Client:
             said = {"error": f"it says {answer.get('status')}, not active"}
             raise RuntimeError(_refusal(step, status, said))
 
-    def revoke(self, token_id: str) -> None:
-        """Revoke the token with the id `token_id`."""
+    def revoke(self, token_id: str, name: str) -> None:
+        """Revoke the token with the id `token_id`, of the user `name`."""
         self.call(
             f"/api/tokens/{quote(token_id)}/revoke",
             {},
-            f"revoke the token of {REVIEWER}",
+            f"revoke the token of {name}",
+        )
+
+    def live_mcp_tokens(self, user_id: str, now_ns: int) -> list[dict]:
+        """The tokens for MCP setup made for the user `user_id` that still
+        open tumult-mcp at `now_ns`."""
+        status, answer = self.request("/api/tokens")
+        rows = answer.get("tokens")
+        if status != 200 or not isinstance(rows, list):
+            raise RuntimeError(_refusal("list the tokens", status, answer))
+        return [
+            row
+            for row in rows
+            if row["user_id"] == user_id
+            and row["name"] == TOUR_TOKEN_TITLE
+            and row["kind"] == TOKEN_FOR_MCP
+            and not row["revoked"]
+            and row["expires_at_ns"] > now_ns
+        ]
+
+    def mcp_token(self, user_id: str, expires_at_ns: int) -> str:
+        """A new token for MCP of the user of the Tour."""
+        status, answer = self.request(
+            "/api/tokens",
+            {
+                "name": TOUR_TOKEN_TITLE,
+                "user_id": user_id,
+                "kind": TOKEN_FOR_MCP,
+                "expires_at_ns": expires_at_ns,
+            },
+        )
+        token = answer.get("token")
+        if (
+            status != 201
+            or not isinstance(token, str)
+            or not token.startswith(TOKEN_PREFIX)
+        ):
+            step = f"mint the token for MCP of {TOUR_USER.name}"
+            raise RuntimeError(_refusal(step, status, answer))
+        return token
+
+    def names(self, token: str, user: LabUser) -> bool:
+        """Whether `token` is a token for MCP the daemon takes as `user`,
+        with its role and environments."""
+        if not token.startswith(TOKEN_PREFIX):
+            return False
+        status, who = self.request("/api/mcp/principal", token=token)
+        return (
+            status == 200
+            and who.get("username") == user.name
+            and who.get("role") == user.role
+            and who.get("environments") == user.environments
         )
 
     def call(self, path: str, payload: dict, step: str) -> None:

@@ -80,7 +80,6 @@ export TUMULT_PG_HOST=localhost TUMULT_PG_PORT=15432
 export TUMULT_PG_USER=tumult TUMULT_PG_PASSWORD=tumult_test TUMULT_PG_DATABASE=tumult_test
 export TUMULT_REDIS_HOST=localhost TUMULT_REDIS_PORT=16379
 export TUMULT_KAFKA_BOOTSTRAP=localhost:19092
-export TUMULT_MCP_TOKEN=replace-with-a-secret   # the compose default is a dev token
 ```
 
 `make ssh-key` copies the test key of the SSH server (user `tumult`, key
@@ -91,6 +90,22 @@ login only) to `/tmp/tumult-test-key`.
 ```bash
 ./start.sh tumult                              # then http://localhost:3100/mcp
 ```
+
+This bundle starts no daemon, so its server only reads. It takes the shared
+token `TUMULT_MCP_TOKEN`, `tumult-dev` when you set none. To run experiments
+through it, name a `tumultd` it reaches and turn the shared token off:
+
+```bash
+export TUMULT_MCP_DAEMON_URL=https://tumultd.example.org:4318
+export TUMULT_MCP_DAEMON_TOKEN=kro_...         # an operator, for the journals
+TUMULT_MCP_TOKEN= ./start.sh tumult
+```
+
+Each user then gives their agent a
+[token for MCP](../docs/guides/mcp-guide.md#tokens-for-agents) of that
+daemon. Agentic QE takes it from `AQE_MCP_TOKEN`. A daemon with no TLS on a
+network you trust needs `TUMULT_MCP_DAEMON_INSECURE=1`. The demo stack has a
+daemon: use [`make mcp-token`](../demo/README.md#your-own-ai-agent) there.
 
 To call it from another machine, name the host or the address in the URL in
 `TUMULT_MCP_ALLOWED_HOSTS`, as the

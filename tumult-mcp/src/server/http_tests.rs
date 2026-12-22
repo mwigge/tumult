@@ -9,6 +9,9 @@ use tumult_test_utils::{capture_spans_async, EnvGuard};
 
 use super::{serve, ServeOptions, Transport};
 
+mod identity;
+mod sources;
+
 const VIEWER_TOKEN: &str = "viewer-token-of-the-transport-tests-0123456789";
 const OPERATOR_TOKEN: &str = "operator-token-of-the-transport-tests-0123456789";
 const ORIGINS_ENV: &str = "TUMULT_MCP_ALLOWED_ORIGINS";
@@ -21,12 +24,15 @@ const WHOAMI: &str = r#"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{
 const RUN_EXPERIMENT: &str = r#"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"tumult_run_experiment","arguments":{"experiment_path":"none.toon"}}}"#;
 
 /// How a test server checks tokens.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 enum Tokens {
     /// No token is set: the server is open (loopback only).
     None,
     /// A viewer token and an operator token from an auth config file.
     ViewerAndOperator,
+    /// The daemon at the URL checks each token for MCP, and the old shared
+    /// tokens of [`Tokens::ViewerAndOperator`] are set too.
+    Daemon(String),
 }
 
 /// A running test server. The temp dir holds its home, its lake, its auth
@@ -58,19 +64,44 @@ async fn start(
     tokens: Tokens,
     named_origins: Option<&str>,
 ) -> TestServer {
+    env.remove("TUMULT_MCP_RATE_LIMIT_RPS");
+    env.remove("TUMULT_MCP_RATE_LIMIT_BURST");
+    launch(env, host, tokens, named_origins).await
+}
+
+/// Start the real server on loopback as [`start`] does, where each caller
+/// may send `burst` requests and then almost none.
+async fn start_limited(env: &mut EnvGuard, tokens: Tokens, burst: u32) -> TestServer {
+    env.set("TUMULT_MCP_RATE_LIMIT_RPS", "0.01");
+    env.set("TUMULT_MCP_RATE_LIMIT_BURST", burst.to_string());
+    launch(env, "127.0.0.1", tokens, None).await
+}
+
+/// Start the real server with the rate limits of the environment.
+async fn launch(
+    env: &mut EnvGuard,
+    host: &str,
+    tokens: Tokens,
+    named_origins: Option<&str>,
+) -> TestServer {
     let home = tempfile::tempdir().unwrap();
     env.set("HOME", home.path());
     env.set("TUMULT_LAKE_PATH", home.path().join("lake.duckdb"));
     env.remove("TUMULT_DAEMON_URL");
+    env.remove("TUMULT_DAEMON_TOKEN");
     env.remove("TUMULT_MCP_TOKEN");
+    if !matches!(&tokens, Tokens::Daemon(_)) {
+        env.remove("TUMULT_MCP_CALLS_AT_ONCE");
+    }
     env.remove(HOSTS_ENV);
-    env.remove("TUMULT_MCP_RATE_LIMIT_RPS");
-    env.remove("TUMULT_MCP_RATE_LIMIT_BURST");
+    if let Tokens::Daemon(url) = &tokens {
+        env.set("TUMULT_DAEMON_URL", url);
+    }
     match tokens {
         Tokens::None => {
             env.remove("TUMULT_MCP_AUTH_CONFIG");
         }
-        Tokens::ViewerAndOperator => {
+        Tokens::ViewerAndOperator | Tokens::Daemon(_) => {
             let path = home.path().join("mcp-auth.toml");
             std::fs::write(
                 &path,
@@ -259,7 +290,6 @@ async fn a_client_without_origin_and_without_a_token_gets_401() {
     let reply = exchange(server.port, &post_mcp(server.port, &[], INITIALIZE), None).await;
 
     assert_eq!(reply.status, 401, "{}\n{}", reply.head, reply.body);
-    assert!(reply.body.contains("invalid_token"), "{}", reply.body);
     let challenge = reply
         .header("www-authenticate")
         .expect("a 401 names the scheme");
@@ -313,38 +343,33 @@ async fn the_paths_of_the_removed_sse_transport_get_the_404_of_any_unknown_path(
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_client_without_origin_and_with_an_unknown_token_is_refused_by_the_tool() {
+async fn a_client_without_origin_and_with_an_unknown_token_gets_401() {
     let mut env = EnvGuard::lock();
     let server = start(&mut env, "127.0.0.1", Tokens::ViewerAndOperator, None).await;
+    let headers = [("Authorization", "Bearer not-a-configured-token")];
 
-    let reply = call_tool(
+    let reply = exchange(
         server.port,
-        &[("Authorization", "Bearer not-a-configured-token")],
-        WHOAMI,
+        &post_mcp(server.port, &headers, INITIALIZE),
+        None,
     )
     .await;
 
-    assert!(reply.body.contains("Unauthorized"), "{}", reply.body);
-    assert!(
-        !reply.body.contains(r#""authenticated":true"#),
-        "{}",
-        reply.body
-    );
+    assert_eq!(reply.status, 401, "{}\n{}", reply.head, reply.body);
+    assert!(reply.header("mcp-session-id").is_none(), "{}", reply.head);
+    assert!(!reply.body.contains("not-a-configured"), "{}", reply.body);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_client_without_origin_keeps_the_role_check_of_its_token() {
+async fn a_client_without_origin_keeps_the_rule_of_its_shared_token() {
     let mut env = EnvGuard::lock();
     let server = start(&mut env, "127.0.0.1", Tokens::ViewerAndOperator, None).await;
-    let bearer = format!("Bearer {VIEWER_TOKEN}");
 
-    let reply = call_tool(server.port, &[("Authorization", &bearer)], RUN_EXPERIMENT).await;
-
-    assert!(
-        reply.body.contains("requires the 'operator' role"),
-        "{}",
-        reply.body
-    );
+    for token in [VIEWER_TOKEN, OPERATOR_TOKEN] {
+        let bearer = format!("Bearer {token}");
+        let reply = call_tool(server.port, &[("Authorization", &bearer)], RUN_EXPERIMENT).await;
+        assert!(reply.body.contains("shared token"), "{}", reply.body);
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -469,9 +494,32 @@ async fn a_wide_bind_without_the_setting_refuses_a_host_name_origin() {
     assert_eq!(reply.status, 403, "{}\n{}", reply.head, reply.body);
 }
 
-/// Write an experiment into the workspace of `server`, run it over HTTP with
-/// `option` next to its path, and give the reply and whether it ran.
-async fn run_over_http(server: &TestServer, option: &str) -> (Reply, bool) {
+/// A server beside a test daemon, where `operator` runs experiments over
+/// HTTP with the token for MCP of an operator. The journal of a run goes
+/// to the daemon with a token of the same operator for the API.
+struct Running {
+    server: TestServer,
+    operator: String,
+    _lake: tempfile::TempDir,
+}
+
+/// Start a [`Running`] server.
+async fn start_running(env: &mut EnvGuard) -> Running {
+    let lake = tempfile::tempdir().unwrap();
+    let (url, people) = identity::daemon(&lake.path().join("daemon.duckdb")).await;
+    let server = start(env, "127.0.0.1", Tokens::Daemon(url), None).await;
+    env.set("TUMULT_DAEMON_TOKEN", &people.olga_api);
+    Running {
+        server,
+        operator: people.olga,
+        _lake: lake,
+    }
+}
+
+/// Write an experiment into the workspace of the server, run it over HTTP
+/// with `option` next to its path, and give the reply and whether it ran.
+async fn run_over_http(running: &Running, option: &str) -> (Reply, bool) {
+    let server = &running.server;
     let mark = server.home.path().join("ran");
     let _ = std::fs::remove_file(&mark);
     crate::tools::test_support::write_marking_experiment(&server.workspace(), &mark);
@@ -480,7 +528,7 @@ async fn run_over_http(server: &TestServer, option: &str) -> (Reply, bool) {
         &server.home.path().join(".admin"),
         &server.workspace(),
     );
-    let bearer = format!("Bearer {OPERATOR_TOKEN}");
+    let bearer = format!("Bearer {}", running.operator);
     let call = format!(
         r#"{{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{{"name":"tumult_run_experiment","arguments":{{"experiment_path":"test.toon","force":true,{option}}}}}}}"#
     );
@@ -495,13 +543,13 @@ const NO_INGEST: &str = r#""no_ingest":true"#;
 async fn a_run_over_http_is_refused_without_a_rollback_and_without_a_stored_journal() {
     let mut env = EnvGuard::lock();
     env.remove(ALLOW_ENV);
-    let server = start(&mut env, "127.0.0.1", Tokens::ViewerAndOperator, None).await;
+    let running = start_running(&mut env).await;
 
     for (option, argument, name) in [
         (NEVER, "rollback_strategy", "never"),
         (NO_INGEST, "no_ingest", "no_ingest"),
     ] {
-        let (reply, ran) = run_over_http(&server, option).await;
+        let (reply, ran) = run_over_http(&running, option).await;
 
         assert!(!ran, "{option}: {}", reply.body);
         assert!(reply.body.contains(argument), "{option}: {}", reply.body);
@@ -511,13 +559,13 @@ async fn a_run_over_http_is_refused_without_a_rollback_and_without_a_stored_jour
             reply.body
         );
     }
-    assert!(!server.workspace().join("journal.toon").exists());
+    assert!(!running.server.workspace().join("journal.toon").exists());
 
     for option in [
         r#""rollback_strategy":"always""#,
         r#""rollback_strategy":"on-deviation","no_ingest":false"#,
     ] {
-        let (reply, ran) = run_over_http(&server, option).await;
+        let (reply, ran) = run_over_http(&running, option).await;
         assert!(ran, "{option}: {}", reply.body);
     }
 }
@@ -532,13 +580,13 @@ async fn the_setting_allows_over_http_the_options_it_names_and_no_other() {
     ] {
         let mut env = EnvGuard::lock();
         env.set(ALLOW_ENV, setting);
-        let server = start(&mut env, "127.0.0.1", Tokens::ViewerAndOperator, None).await;
+        let running = start_running(&mut env).await;
         for option in allowed {
-            let (reply, ran) = run_over_http(&server, option).await;
+            let (reply, ran) = run_over_http(&running, option).await;
             assert!(ran, "{setting:?} {option}: {}", reply.body);
         }
         for option in refused {
-            let (reply, ran) = run_over_http(&server, option).await;
+            let (reply, ran) = run_over_http(&running, option).await;
             assert!(!ran, "{setting:?} {option}: {}", reply.body);
         }
     }

@@ -10,7 +10,7 @@ import threading
 from pathlib import Path
 
 import pytest
-from conftest import LAB_TOKEN, MCP_TOKEN, run_result, slo_page, tool_result
+from conftest import LAB_TOKEN, run_result, slo_page, tool_result
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -32,13 +32,13 @@ PROTECT = "6 % of the error budget is left, under 20 %: run only safe tests."
 
 
 @pytest.fixture
-def settings(tmp_path, monkeypatch, mcp, daemon):
+def settings(tmp_path, monkeypatch, mcp, mcp_token_file, daemon):
     """The settings the compose file gives the labs: tumult-mcp, and the
     Krönika the runs of the labs go to."""
     token = tmp_path / "lab-runner.token"
     token.write_text(LAB_TOKEN + "\n")
     monkeypatch.setenv("LAB_MCP_URL", mcp.url)
-    monkeypatch.setenv("LAB_MCP_TOKEN", MCP_TOKEN)
+    monkeypatch.setenv("LAB_MCP_TOKEN_FILE", str(mcp_token_file))
     monkeypatch.setenv("LAB_DAEMON_URL", daemon.url)
     monkeypatch.setenv("LAB_DAEMON_TOKEN_FILE", str(token))
     monkeypatch.setenv("LAB_KRONIKA_URL", KRONIKA)
@@ -156,7 +156,7 @@ def test_the_status_says_the_tour_is_ready_with_an_operator_token(shell, mcp):
     assert viewer["ready"] is False
     assert viewer["reason"] == (
         "The labs have a viewer token of tumult-mcp, and a run needs an operator "
-        "token. Run make demo again: it gives the labs the operator token."
+        "token. Run make demo again: it makes the user demo-tour an operator again."
     )
     mcp.status = 401
     refused = client.get("/tour/api/status").json()["mcp"]
@@ -164,7 +164,7 @@ def test_the_status_says_the_tour_is_ready_with_an_operator_token(shell, mcp):
         "ready": False,
         "role": None,
         "reason": "tumult-mcp refused the token of the labs (HTTP 401). Run make "
-        "demo again: it gives the labs and tumult-mcp the same token.",
+        "demo again: it gives the tour a new token.",
     }
 
 
@@ -410,7 +410,7 @@ def test_a_run_whose_result_has_no_journal_is_a_failed_step(shell, mcp):
 
 
 def test_without_tumult_mcp_the_tour_says_how_to_start_it(monkeypatch, tmp_path):
-    for name in ("LAB_MCP_URL", "LAB_MCP_TOKEN", "LAB_DAEMON_URL", "LAB_KRONIKA_URL"):
+    for name in ("LAB_MCP_URL", "LAB_DAEMON_URL", "LAB_KRONIKA_URL"):
         monkeypatch.delenv(name, raising=False)
     with TestClient(create_app(), base_url="http://localhost:8088") as client:
         status = client.get("/api/status").json()
@@ -620,7 +620,7 @@ def test_a_lesson_with_no_advice_reads_none(shell, daemon):
 
 
 def test_without_krönika_the_slo_lesson_says_how_to_start_it(monkeypatch):
-    for name in ("LAB_MCP_URL", "LAB_MCP_TOKEN", "LAB_DAEMON_URL", "LAB_KRONIKA_URL"):
+    for name in ("LAB_MCP_URL", "LAB_DAEMON_URL", "LAB_KRONIKA_URL"):
         monkeypatch.delenv(name, raising=False)
     with TestClient(create_app(), base_url="http://localhost:8088") as client:
         answer = client.get("/api/lessons/slo-to-dora/advice").json()

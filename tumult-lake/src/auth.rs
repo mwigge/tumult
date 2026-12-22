@@ -41,9 +41,18 @@ pub struct SessionRow {
     pub expires_at_ns: i64,
 }
 
+/// The kind of a token for the HTTP API (schema v35), and of every token
+/// stored before v35.
+pub const TOKEN_FOR_API: &str = "api";
+
+/// The kind of a token for MCP (schema v35): it names its user to the MCP
+/// server and opens no route of the HTTP API.
+pub const TOKEN_FOR_MCP: &str = "mcp";
+
 /// An API token record (`tokens`): the kro_-prefixed token itself is never
 /// stored, only its sha256 hex. `expires_at_ns` is optional (schema v9):
-/// `None` means the token never expires (the pre-v9 behaviour).
+/// `None` means the token never expires (the pre-v9 behaviour). `kind` is
+/// [`TOKEN_FOR_API`] or [`TOKEN_FOR_MCP`] (schema v35).
 #[derive(Debug, Clone)]
 pub struct TokenRow {
     pub id: String,
@@ -54,6 +63,7 @@ pub struct TokenRow {
     pub last_used_at_ns: Option<i64>,
     pub revoked: bool,
     pub expires_at_ns: Option<i64>,
+    pub kind: String,
 }
 
 impl Writer {
@@ -178,7 +188,8 @@ impl Writer {
                 token.created_at_ns,
                 token.last_used_at_ns,
                 token.revoked,
-                token.expires_at_ns
+                token.expires_at_ns,
+                token.kind
             ],
         )?;
         Ok(())
@@ -191,6 +202,51 @@ impl Writer {
     /// Returns an error if the update fails.
     pub fn revoke_token(&self, id: &str) -> Result<bool, StoreError> {
         let changed = self.conn.execute(sql::auth::REVOKE_TOKEN, params![id])?;
+        Ok(changed > 0)
+    }
+
+    /// Insert `token` when its user holds fewer than `live_at_most` live
+    /// tokens of its kind at `now_ns`: not revoked and not expired. The
+    /// count and the insert are one transaction. `false` when the user
+    /// holds that many already, and nothing is inserted.
+    ///
+    /// # Errors
+    /// Returns an error if the count or the insert fails.
+    pub fn create_token_within(
+        &self,
+        token: &TokenRow,
+        live_at_most: i64,
+        now_ns: i64,
+    ) -> Result<bool, StoreError> {
+        crate::with_tx(&self.conn, || {
+            let live: i64 = self.conn.query_row(
+                sql::auth::COUNT_LIVE_TOKENS,
+                params![token.kind, token.user_id, now_ns],
+                |row| row.get(0),
+            )?;
+            if live >= live_at_most {
+                return Ok(false);
+            }
+            self.create_token(token)?;
+            Ok(true)
+        })
+    }
+
+    /// Revoke the token `id` of `user_id` when it is of `kind`. `false`
+    /// when the user holds no such token: unknown, another's, or of
+    /// another kind look the same.
+    ///
+    /// # Errors
+    /// Returns an error if the update fails.
+    pub fn revoke_own_token(
+        &self,
+        id: &str,
+        user_id: &str,
+        kind: &str,
+    ) -> Result<bool, StoreError> {
+        let changed = self
+            .conn
+            .execute(sql::auth::REVOKE_OWN_TOKEN, params![id, user_id, kind])?;
         Ok(changed > 0)
     }
 
@@ -302,6 +358,16 @@ impl Reader {
         Ok(rows.iter().map(row_to_token).collect())
     }
 
+    /// The tokens of `user_id`, newest first, revoked ones too. Includes
+    /// `token_hash`: the API must never send it out.
+    ///
+    /// # Errors
+    /// Returns an error if the query fails.
+    pub fn tokens_of_user(&self, user_id: &str) -> Result<Vec<TokenRow>, StoreError> {
+        let rows = self.query_json_rows_bound(sql::auth::TOKENS_OF_USER, &[user_id])?;
+        Ok(rows.iter().map(row_to_token).collect())
+    }
+
     /// Fetch an unexpired session (`expires_at_ns > now_ns`) joined with its
     /// user, or `None`. The caller checks `disabled`.
     ///
@@ -406,5 +472,7 @@ fn row_to_token(v: &serde_json::Value) -> TokenRow {
         last_used_at_ns: v["last_used_at_ns"].as_i64(),
         revoked: v["revoked"].as_bool().unwrap_or(false),
         expires_at_ns: v["expires_at_ns"].as_i64(),
+        // A token stored without a kind is one for the API, as it was.
+        kind: v["kind"].as_str().unwrap_or(TOKEN_FOR_API).to_string(),
     }
 }

@@ -27,7 +27,8 @@
 #   dr-setup      writes the passwords of the DR pair
 #   lab-setup     makes the lab users of Krönika (lab-runner, learner,
 #                 reviewer) and writes the tokens of lab-runner and of
-#                 learner for labs
+#                 learner for labs, and the token for MCP of demo-tour, the
+#                 user the Tour and make demo-check call tumult-mcp as
 #
 # Each lab run goes to Krönika: `tumult run` sends its journal to tumultd
 # with the token of lab-runner, and its traces to the collector. The run
@@ -35,9 +36,10 @@
 # (demo/kronika/org.yaml) puts it under the legal entity Tumult Learning
 # Lab. labs never holds the bootstrap token of admin; only lab-setup does.
 #
-# The Tour calls the tools of tumult-mcp with the operator token of
-# tumult-mcp (TUMULT_MCP_TOKEN of .env). tumult-mcp sends the journal of
-# each tour run to Krönika, in the environment demo.
+# The Tour calls the tools of tumult-mcp with the token for MCP of
+# demo-tour, from the volume lab-daemon. tumult-mcp asks tumultd who the
+# token names. It sends the journal of each tour run to Krönika, in the
+# environment demo.
 #
 # Each service has a name no other file of the stack has, since compose
 # merges services of the same name. No service mounts the Docker socket.
@@ -75,6 +77,9 @@ services:
   # passwords of learner and reviewer come from .env, where make demo
   # writes them. lab-runner is an operator of every environment, since
   # tumultd takes a journal only from a token with no environment scope.
+  # demo-tour is an operator of every environment, the least role that may
+  # start a run over MCP. Its token lives 89 days. A start with fewer than
+  # 30 days left revokes it and makes a new one.
   # The lab targets send no telemetry, so for each lab SLO tumultd does not
   # hold yet it sends 14 days of made-up traffic to the OTLP route, with
   # the ingest token. Then it saves the one SLO file of each lab target as
@@ -161,9 +166,9 @@ services:
       LAB_LEARNER_TOKEN_FILE: /lab-daemon/learner.token
       LAB_KRONIKA_URL: http://localhost:${KRONIKA_HOST_HTTP_PORT:-14318}
       LAB_OTLP_ENDPOINT: http://tumult-collector:4317
-      # The Tour calls tumult-mcp, with the token tumult-mcp takes.
+      # The Tour calls tumult-mcp as the user demo-tour.
       LAB_MCP_URL: http://tumult-mcp:3100
-      LAB_MCP_TOKEN: ${TUMULT_MCP_TOKEN:?required - run make demo, which writes .env}
+      LAB_MCP_TOKEN_FILE: /lab-daemon/demo-tour.token
     extra_hosts: ["host.docker.internal:host-gateway"]
     volumes:
       - lab-control:/control:ro

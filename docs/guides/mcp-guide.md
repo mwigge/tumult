@@ -30,7 +30,7 @@ flowchart TD
 ```bash
 tumult mcp serve                                   # stdio, for a local client
 tumult mcp serve --transport http --port 3100      # Streamable HTTP on 127.0.0.1
-TUMULT_MCP_TOKEN='replace-with-a-secret' \
+TUMULT_DAEMON_URL='https://tumultd.example.org:4318' \
   tumult mcp serve --transport http --host 0.0.0.0 --port 3100
 ```
 
@@ -258,41 +258,231 @@ pack from a shell, use `tumult agentic run --scenario <pack>`.
 
 ## Tokens and roles
 
-Without a token the server is open, and only on loopback. Once a token is set:
+An agent acts as the user who starts it. It has the role and the
+environments of that user, and no more.
 
-- Over HTTP, every request needs `Authorization: Bearer <token>`. A request
-  without it gets a 401.
-- Over stdio, pass `_meta.authorization: "Bearer <token>"` in the params of
-  each request on tools and resources, `tools/list` included. `initialize`
-  needs no token, so a client can connect first.
+| How the server runs | Who calls |
+|---|---|
+| HTTP with `TUMULT_DAEMON_URL` | The user that a token for MCP names. The daemon checks the token. |
+| HTTP with a shared token | Anyone who holds it. It only reads in this release. |
+| HTTP with no token and no daemon | Anyone on this machine. Loopback only. |
+| stdio | You, at your terminal. |
 
-`TUMULT_MCP_TOKEN` (or `--token`) sets one operator token. For more tokens and
-roles, point `TUMULT_MCP_AUTH_CONFIG` (or `--auth-config`) at a file like
-this:
+### Tokens for agents
 
-```toml
-[[tokens]]
-token = "a-long-random-viewer-token"
-role = "viewer"
+A token for MCP is a `kro_` token of the daemon, made for MCP. The daemon
+keeps only its hash, with its user, its expiry and whether it is revoked.
+It opens no route of the API but the two MCP needs, and a token for the API
+does not open MCP.
 
-[[tokens]]
-token = "a-long-random-operator-token"
-role = "operator"
+Each user makes their own, signed in with a session or a token for the API.
+It expires in 30 days, or at `expires_at_ns`, at most 90 days ahead. Its
+name has 1 to 128 characters, with no control or format character. A user
+holds at most 20 live tokens for MCP; the 21st gets a 409. An admin may make
+one for any user, within the same 20. The form on the Users page makes
+tokens for the API only, for now.
+
+```bash
+curl -X POST "$TUMULT_DAEMON_URL/api/tokens" \
+  -H "Authorization: Bearer $MY_API_TOKEN" -H 'Content-Type: application/json' \
+  -d '{"name": "claude code", "kind": "mcp"}'
 ```
 
-A role is `viewer`, `operator`, `approver` or `admin`. A viewer calls the
-read-only tools. An operator or approver calls every tool but
-`tumult_topology_import`. That one replaces the declared topology, so it
-needs an admin, as `POST /api/topology` of the daemon does. A file that
-cannot be read, or that names an unknown role, stops the start of the server
-with an error. The role belongs to the request, not to the session: two
-clients in one session each have the role of their own token.
+In the demo stack,
+[`make mcp-token`](https://github.com/mwigge/tumult/blob/main/demo/README.md#your-own-ai-agent)
+does it in one step.
 
-The HTTP transport limits each client to 20 requests a second, in bursts of up
-to 60: `TUMULT_MCP_RATE_LIMIT_RPS` (`0` turns it off) and
-`TUMULT_MCP_RATE_LIMIT_BURST` change that. A client is a session, or a token
-when the revision has no sessions. Without sessions and tokens, all clients
-share one limit.
+The answer holds the token once. Set it in the client as a header:
+
+```json
+{ "headers": { "Authorization": "Bearer kro_..." } }
+```
+
+You can end your own token. `GET /api/tokens/mine` lists your tokens, without
+their secret, and `POST /api/tokens/{id}/revoke` ends one of your tokens for
+MCP. Both need a session or a token for the API. An admin revokes any token.
+A disabled user, an expired or revoked token, or a token for the API gets a
+401.
+
+A token for MCP may also start a run on the daemon itself, with
+`POST /api/runs`, within the role and environments of its user. Its user is
+the requester and can not approve the run. The trail of the run has the event
+`through_agent` with the client name the caller stated, marked
+`(as stated)`, and the daemon writes the log line `api.run.through_agent`.
+
+A run of `tumult_run_experiment` still runs on the host of the MCP server, and
+the server sends the journal with its own `TUMULT_DAEMON_TOKEN`. The next part
+of this release moves those runs through the daemon, with the token of the
+caller.
+
+```mermaid
+flowchart LR
+    accTitle: How an agent acts as its user
+    accDescr: A user makes a token for MCP in the daemon and gives it to the agent. The agent calls the MCP server with it. The server asks the daemon who the token names, then checks the role and environments of that user for the tool or resource. It writes an audit line for each call. The daemon is ready to take a run with the same token; the runs of the MCP server move there in the next part of this release.
+    user["User"] -->|"POST /api/tokens,<br/>kind mcp"| daemon[("tumultd")]
+    user -->|"gives the token"| agent["Agent"]
+    agent -->|"Bearer kro_..."| mcp["tumult-mcp"]
+    mcp -->|"GET /api/mcp/principal"| daemon
+    mcp --> rule{"Role and<br/>environments"}
+    rule -->|"allowed"| tool["Tool"]
+    rule -->|"refused"| refusal["Refusal"]
+    mcp --> audit["Audit line:<br/>user, client, tool"]
+    tool -.->|"a run, next part<br/>of this release"| daemon
+```
+
+Old shared tokens, from `TUMULT_MCP_TOKEN` or the file of
+`TUMULT_MCP_AUTH_CONFIG`, still work over HTTP in this release, for the
+tools a viewer may call. Every other tool refuses them and says how to get a
+token for MCP. The server warns once at the start. They go in the next
+release.
+
+Over stdio the server is you, at your terminal. A token there is optional:
+pass `_meta.authorization: "Bearer <token>"` in the params of each request,
+and the role of that token counts.
+
+### What an agent may do
+
+One table gives each tool and each resource request its least role. A tool
+that reaches every environment is refused to a user with environments, as the
+API refuses its global routes to them. A tool or request with no row is
+refused to everyone. The SDK answers a few requests itself, with no data of
+the workspace: `ping`, `initialize`, the `notifications/*`, and a "method not
+found" for what the server does not offer.
+
+| Least role | Tools |
+|---|---|
+| viewer, any user | `discover`, `fault_catalog`, `scaffold_experiment`, `agents`, the three `agentic_` tools, `validate`, `list_experiments`, `whoami` |
+| viewer, every environment | the journal, store, compliance, trend, coverage, `chaosgraph_`, topology map, autopilot status and manual tools |
+| operator, any user | `create_experiment` |
+| operator, every environment | `run_experiment`, `report`, `gameday_create`, `gameday_run`, `recommend`, `autopilot_run`, `autopilot_export`, `autopilot_notify`, `manual_create_draft` |
+| approver | `autopilot_respond`, as `POST /api/runs/{id}/approve` |
+| admin | `topology_import`, as `POST /api/topology` |
+| viewer, every environment | `resources/list`, `resources/read` and `resources/templates/list` (an empty list): the journals and experiments of the workspace, as `read_journal` |
+
+Each name starts with `tumult_`. `tumult_whoami` says who you are: your user,
+role and environments.
+
+### Refusals and limits
+
+| Answer | When |
+|---|---|
+| 401 with `WWW-Authenticate: Bearer realm="tumult-mcp"` | No token. |
+| 401 with `error="invalid_token"` | A token that names no one. The answer is the same for an unknown, expired, revoked or wrong kind of token. |
+| 429 with `Retry-After` | The user is over their rate, or waited 2 seconds for a place among their open calls. Or a token that is not known yet comes from an address that sent too many tokens that name no one, or that has too many questions open. |
+| 503 with `Retry-After` | The daemon could not check the token, or the request waited 2 seconds for a place in the questions to the daemon. |
+
+The limits make three promises, and no more:
+
+1. Callers without a good token can not hold back a caller who is already
+   in, whatever they send and from however many addresses.
+2. One account that misbehaves, with any number of tokens and connections,
+   can not hold back other accounts.
+3. Several accounts acting together can slow the server or fill it. These
+   limits do not stop that. Every call is in the audit trail under its user,
+   and an admin disables the accounts.
+
+Each request with a token for MCP asks the daemon who the token names. The
+server keeps no answer, so a revoked token or a lower role holds at once.
+The server does remember which tokens the daemon accepted in the last 10
+minutes, with the user each named: a known token. Only the hash is kept, in
+memory. A known token takes the limits of its user before the question, so
+a request over them asks the daemon nothing. Any other token takes the
+limits of its address.
+
+| Limit | Default | Setting |
+|---|---|---|
+| Rate of one user, or of all who share one token | 20 a second, bursts of 60 | `TUMULT_MCP_RATE_LIMIT_RPS` (`0` turns it off), `TUMULT_MCP_RATE_LIMIT_BURST` |
+| Calls one user has open at once | 8, then the next waits up to 2 seconds, then 429 | `TUMULT_MCP_CALLS_AT_ONCE` (`0` for no bound) |
+| Tool calls that run at once for all users | 10, then the next waits until one ends | |
+| Questions to the daemon open in all | 32 | `TUMULT_MCP_LOOKUPS_AT_ONCE` |
+| Of those, questions of one known user | a quarter (8 of 32), then the next waits up to 2 seconds, then 503 | |
+| Of those, questions for tokens not known | half, then the next waits up to 2 seconds, then 503 | |
+| Questions open from one address for tokens not known | 2, then the next waits up to 2 seconds, then 429 | `TUMULT_MCP_LOOKUPS_PER_SOURCE` |
+| Tokens that name no one from one address in 30 seconds | 20, then 429 for tokens not known | `TUMULT_MCP_BAD_TOKENS_PER_SOURCE` (`0` turns it off) |
+| Known tokens | 4096 in all, 20 of one user (their oldest goes), each for 10 minutes after its last use | |
+| Addresses kept | 4096. When all have a question open or bad tokens, a new address gets 503 for as long as that lasts. Callers already in are not touched. | |
+| Tokens for MCP made for one user | 10 a minute, then 429 with `Retry-After`, from the daemon | |
+
+The calls a user has open and the questions to the daemon are two bounds.
+The first counts tool calls in flight. A call counts until its tool ends,
+also when the caller has gone. The second counts only the short question
+about the token, before the call starts.
+
+All users share the 10 calls that run at once. With the default of 8, one
+user can not fill them. `TUMULT_MCP_CALLS_AT_ONCE` at `0`, or at 10 or more,
+lets one user fill them, and then the tools of every other user wait.
+
+The address is the peer address of the connection, never a header. An IPv6
+address counts by its /64. The server keeps addresses in memory only, and
+never drops one with a question open.
+
+While many addresses send tokens that name no one, a new caller can wait
+about 2 seconds for its first request, and sometimes gets 503. When an
+address sent 20 tokens that name no one in the last 30 seconds, a token that
+is not known yet gets 429 from it with no question to the daemon.
+`Retry-After` says when to try again, at most 30 seconds after the bad tokens
+stop.
+
+The server keeps the hash of a token that names no one for 30 seconds, so the
+same wrong token costs no new question. A token the daemon did not accept
+stays refused for up to 30 seconds, also when it becomes good in that time.
+A known token that the daemon refuses is no longer known.
+
+### What these limits do not do
+
+They do not hold back several accounts that act together: an admin disables
+them, and the audit trail shows what each did. They set no bound on open
+connections: set one in the proxy or the firewall in front of the server.
+
+### Behind a reverse proxy
+
+Behind a proxy every caller has the address of the proxy:
+
+- A caller who is already in (who used the token in the last 10 minutes)
+  keeps going while others send tokens that name no one through the proxy.
+- A new caller's first request can get 429 while someone sends tokens that
+  name no one through the same proxy, and for up to 30 seconds after they
+  stop.
+
+What to set:
+
+- A rate limit and a bound on connections in the proxy for each client
+  address. This keeps one client from using up the bound of the address of
+  the proxy.
+- When the proxy does that job, `TUMULT_MCP_BAD_TOKENS_PER_SOURCE=0` turns
+  the bound of tokens that name no one off. The server says so in one line
+  at the start.
+
+The server asks the daemon without a proxy and follows no redirect. A daemon
+that is not over HTTPS is refused at the start, unless it is on loopback or
+`TUMULT_DAEMON_INSECURE=1` is set, as on the network of a container stack.
+
+### The audit line
+
+Each tool call and each resource request that passes the gate writes one
+line, a refused call too. It names the user, the client and the tool, with a
+digest of the arguments, never the arguments or the token:
+
+```json
+{"name": "mcp.tool.audit", "enduser.id": "u-1f3c", "enduser.name": "olga",
+ "mcp.through_agent": true, "mcp.client.name": "claude-code",
+ "gen_ai.tool.name": "tumult_run_experiment",
+ "mcp.arguments.digest": "9b1c...e04a", "mcp.outcome": "done", "duration_ms": 8312}
+```
+
+The outcome is `done`, `failed`, `refused`, `limited` or `invalid`. The
+client name is what the client says of itself, cut to 64 characters, with no
+control or format character and no parenthesis. `mcp.through_agent` is true
+for the user of a token for MCP only; `mcp.caller` says `user`,
+`shared token`, `terminal` or `open`.
+
+A request the gate refuses (401, 429 or 503) writes the line
+`mcp.http.refused` instead, with no token, at most once a second. The next
+line counts the refusals it left out in `suppressed`. The lines
+`mcp.http.daemon_unreachable`, `mcp.http.host_refused` and
+`mcp.http.sources_full` (every kept address has a question open, so a new
+address gets 503) are bounded the same way. The Host line shows at most 64
+characters of the Host.
 
 ### Options that are off over HTTP
 
@@ -323,7 +513,7 @@ count, and there is no wildcard. An entry that is not a host name stops the
 start.
 
 ```bash
-TUMULT_MCP_TOKEN='replace-with-a-secret' \
+TUMULT_DAEMON_URL='https://tumultd.example.org:4318' \
 TUMULT_MCP_ALLOWED_HOSTS='mcp.example.org,192.0.2.7' \
   tumult mcp serve --transport http --host 0.0.0.0 --port 3100
 ```
@@ -350,7 +540,7 @@ the server uses it to keep web pages out:
   each one in full, with scheme and port when it has one:
 
 ```bash
-TUMULT_MCP_TOKEN='replace-with-a-secret' \
+TUMULT_DAEMON_URL='https://tumultd.example.org:4318' \
 TUMULT_MCP_ALLOWED_ORIGINS='https://mcp.example.org' \
   tumult mcp serve --transport http --host 0.0.0.0 --port 3100
 ```

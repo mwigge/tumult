@@ -7,7 +7,10 @@
 #   git clone https://github.com/proffesor-for-testing/agentic-qe.git ../agentic-qe
 #   ./start.sh all
 #
-# The chaos-engineer agent connects to tumult-mcp on :3100 via MCP.
+# The chaos-engineer agent connects to tumult-mcp on :3100 via MCP. With the
+# shared token it only reads. To let it run experiments, give tumult-mcp a
+# daemon (see docker-compose.tumult.yml) and the agent a token for MCP of a
+# user of that daemon: AQE_MCP_TOKEN=kro_... ./start.sh aqe
 
 services:
   agentic-qe:
@@ -17,7 +20,7 @@ services:
     environment:
       # Tumult MCP connection
       TUMULT_MCP_URL: http://tumult-mcp:3100/mcp
-      TUMULT_MCP_TOKEN: ${TUMULT_MCP_TOKEN:-tumult-dev}
+      TUMULT_MCP_TOKEN: ${AQE_MCP_TOKEN:-${TUMULT_MCP_TOKEN-tumult-dev}}
 
       # Observability endpoints (for trace correlation)
       OTEL_EXPORTER_OTLP_ENDPOINT: http://tumult-collector:4317

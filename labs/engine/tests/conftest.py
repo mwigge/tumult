@@ -15,7 +15,7 @@ from typing import Any
 
 import pytest
 
-MCP_TOKEN = "operator-token-of-tumult-mcp-for-the-tests"
+MCP_TOKEN = "kro_token_for_mcp_of_demo_tour_for_the_tests"
 LAB_TOKEN = "kro_lab_runner_token_for_the_tour_tests"
 
 
@@ -243,6 +243,14 @@ def mcp():
     stub = StubMcp()
     yield stub
     stub.close()
+
+
+@pytest.fixture
+def mcp_token_file(tmp_path):
+    """The token of the Tour where lab-setup writes it, for the labs."""
+    path = tmp_path / "demo-tour.token"
+    path.write_text(MCP_TOKEN + "\n")
+    return path
 
 
 @pytest.fixture

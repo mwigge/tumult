@@ -493,6 +493,23 @@ impl RunQueue {
         actor: Option<String>,
         expected_hash: Option<String>,
     ) -> Result<String, EnqueueError> {
+        self.enqueue_through(request, actor, None, expected_hash)
+            .await
+    }
+
+    /// As [`Self::enqueue_checked`], for a run asked for through an agent:
+    /// `agent` is the detail of the `through_agent` audit event, written in
+    /// the same transaction as the run.
+    ///
+    /// # Errors
+    /// See [`EnqueueError`].
+    pub async fn enqueue_through(
+        &self,
+        request: RunRequest,
+        actor: Option<String>,
+        agent: Option<String>,
+        expected_hash: Option<String>,
+    ) -> Result<String, EnqueueError> {
         let permit = self
             .waiting
             .clone()
@@ -530,7 +547,7 @@ impl RunQueue {
         let context = serde_json::json!({"env": request.env, "target": request.target, "execution_hash": execution_hash}).to_string();
         exec_write(&self.shared.ingest, move |writer| {
             writer
-                .insert_run_with_context(&new_run, Some(&context))
+                .insert_run_by_agent(&new_run, Some(&context), agent.as_deref())
                 .map_err(|e| e.to_string())
         })
         .await
@@ -571,6 +588,24 @@ impl RunQueue {
         request: RunRequest,
         tier: Tier,
         actor: Option<String>,
+        expected_hash: Option<String>,
+    ) -> Result<String, EnqueueError> {
+        self.request_gated_through(request, tier, actor, None, expected_hash)
+            .await
+    }
+
+    /// As [`Self::request_gated_checked`], for a run asked for through an
+    /// agent: `agent` is the detail of the `through_agent` audit event,
+    /// written in the same transaction as the run.
+    ///
+    /// # Errors
+    /// See [`EnqueueError`].
+    pub async fn request_gated_through(
+        &self,
+        request: RunRequest,
+        tier: Tier,
+        actor: Option<String>,
+        agent: Option<String>,
         expected_hash: Option<String>,
     ) -> Result<String, EnqueueError> {
         let run_id = uuid::Uuid::new_v4().to_string();
@@ -644,7 +679,13 @@ impl RunQueue {
         let context = serde_json::json!({"env": request.env, "target": request.target, "execution_hash": execution_hash}).to_string();
         exec_write(&self.shared.ingest, move |writer| {
             writer
-                .insert_gated_run_with_context(&new_run, &approval, Some(&detail), Some(&context))
+                .insert_gated_run_by_agent(
+                    &new_run,
+                    &approval,
+                    Some(&detail),
+                    Some(&context),
+                    agent.as_deref(),
+                )
                 .map_err(|e| e.to_string())
         })
         .await

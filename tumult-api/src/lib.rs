@@ -366,6 +366,8 @@ pub struct ApiState {
     /// the deployments and hosts they reported. Stored entities outlive the
     /// flag, so the map asks the flag, not the store.
     entity_events: bool,
+    /// The tokens for MCP made in the last minute, by user.
+    mcp_creations: Arc<auth::McpCreations>,
 }
 
 impl ApiState {
@@ -403,6 +405,7 @@ impl ApiState {
             forecast_slots: Arc::new(tokio::sync::Semaphore::new(forecast::SIDECAR_SLOTS)),
             starmap_cache: Arc::default(),
             entity_events: false,
+            mcp_creations: Arc::default(),
         }
     }
 
@@ -905,7 +908,9 @@ pub fn router(state: ApiState) -> Router {
             "/api/tokens",
             get(auth::list_tokens).post(auth::create_token),
         )
-        .route("/api/tokens/{id}/revoke", post(auth::revoke_token));
+        .route("/api/tokens/mine", get(auth::my_tokens))
+        .route("/api/tokens/{id}/revoke", post(auth::revoke_token))
+        .route("/api/mcp/principal", get(auth::mcp_principal));
     // A path or a method that no route takes, and a request that an
     // extractor refuses, are answered in the JSON error shape too. All of
     // it sits behind the auth layer, so a caller without a token learns

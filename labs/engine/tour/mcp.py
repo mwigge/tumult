@@ -8,18 +8,21 @@ calls does no harm.
 The settings come from the environment of the labs, set by the compose
 file of the stack. They are the lab's own:
 
-    LAB_MCP_URL    tumult-mcp, as the labs reach it, such as http://tumult-mcp:3100
-    LAB_MCP_TOKEN  the operator token of tumult-mcp (TUMULT_MCP_TOKEN of .env),
-                   never the bootstrap token of Krönika
+    LAB_MCP_URL         tumult-mcp, as the labs reach it, such as
+                        http://tumult-mcp:3100
+    LAB_MCP_TOKEN_FILE  the file with the token for MCP of the user demo-tour,
+                        which lab-setup writes; never the bootstrap token of
+                        Krönika
 
-The token goes in the Authorization header and in `_meta.authorization` of a
-tool call, where tumult-mcp reads it.
+The token goes in the Authorization header. Each call reads the file again:
+make demo may renew the token while the labs keep running.
 """
 
 import json
 import os
 from collections.abc import Mapping
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -30,7 +33,9 @@ CLIENT = {"name": "tumult-tour-lab", "version": "1.0.0"}
 # A run of a demo experiment takes seconds; a slow one gets room to spare.
 CALL_TIMEOUT_S = 300.0
 CONNECT_TIMEOUT_S = 5.0
-RESTART = "Run make demo again: it gives the labs and tumult-mcp the same token."
+# The form of a token of Krönika. A shared token of tumult-mcp only reads.
+TOKEN_PREFIX = "kro_"
+RESTART = "Run make demo again: it gives the tour a new token."
 NOT_JSON_RPC = "tumult-mcp gave an answer that is not JSON-RPC."
 
 
@@ -93,10 +98,10 @@ def _text(result: dict) -> str:
 
 @dataclass(frozen=True)
 class TumultMcp:
-    """tumult-mcp at `url`, called with the operator token `token`."""
+    """tumult-mcp at `url`, called with the token for MCP in `token_file`."""
 
     url: str
-    token: str
+    token_file: Path
 
     @classmethod
     def from_env(cls, environ: Mapping[str, str] | None = None) -> "TumultMcp | None":
@@ -114,12 +119,27 @@ class TumultMcp:
                 f"LAB_MCP_URL must be an http address, such as "
                 f"http://tumult-mcp:3100, not {url!r}"
             )
-        token = values.get("LAB_MCP_TOKEN", "").strip()
-        if not token:
+        token_file = values.get("LAB_MCP_TOKEN_FILE", "").strip()
+        if not token_file:
             raise ValueError(
-                "LAB_MCP_URL is set, so LAB_MCP_TOKEN must hold the token of tumult-mcp"
+                "LAB_MCP_URL is set, so LAB_MCP_TOKEN_FILE must name the file "
+                "with the token for MCP of demo-tour"
             )
-        return cls(url, token)
+        return cls(url, Path(token_file))
+
+    def _token(self) -> str:
+        """The token for MCP; McpError when the file holds none."""
+        try:
+            token = self.token_file.read_text(encoding="utf-8").strip()
+        except (OSError, UnicodeError) as error:
+            raise McpError(
+                f"The labs cannot read their token for tumult-mcp: {error}. {RESTART}"
+            ) from error
+        if not token.startswith(TOKEN_PREFIX):
+            raise McpError(
+                f"The labs have no token for tumult-mcp in {self.token_file}. {RESTART}"
+            )
+        return token
 
     async def call(self, tool: str, arguments: Mapping[str, Any]) -> dict:
         """The result of the tool `tool`; McpError with the reason when the
@@ -128,16 +148,13 @@ class TumultMcp:
         try:
             # The address is tumult-mcp of the stack, set by the compose file.
             async with httpx.AsyncClient(trust_env=False, timeout=timeout) as client:
+                client.headers["Authorization"] = f"Bearer {self._token()}"
                 session = await self._open(client)
                 result = await self._request(
                     client,
                     session,
                     "tools/call",
-                    {
-                        "name": tool,
-                        "arguments": dict(arguments),
-                        "_meta": {"authorization": f"Bearer {self.token}"},
-                    },
+                    {"name": tool, "arguments": dict(arguments)},
                 )
         except httpx.HTTPError as error:
             raise McpError(
@@ -181,10 +198,7 @@ class TumultMcp:
         message: dict[str, Any] = {"jsonrpc": "2.0", "method": method, "params": params}
         if request_id is not None:
             message["id"] = request_id
-        headers = {
-            "Accept": "application/json, text/event-stream",
-            "Authorization": f"Bearer {self.token}",
-        }
+        headers = {"Accept": "application/json, text/event-stream"}
         if session:
             headers["mcp-session-id"] = session
         response = await client.post(f"{self.url}/mcp", json=message, headers=headers)

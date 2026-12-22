@@ -27,8 +27,8 @@ start as `install.sh`. It ends with the addresses: Krönika at
 <http://localhost:14318/>, the learn labs at **http://localhost:8088**, with
 the tour at <http://localhost:8088/tour/>, and SigNoz at
 <http://localhost:3301/>, with the password of `admin`. It
-writes the secrets to `.env` when they are missing, the operator token of
-tumult-mcp too, and keeps `SIGNOZ` and `COMPOSE_PROFILES` there. `make ui`,
+writes the secrets to `.env` when they are missing, the token tumult-mcp
+sends its journals with too, and keeps `SIGNOZ` and `COMPOSE_PROFILES` there. `make ui`,
 `make ui-down` and `make ui-reset` are other names of `make demo`,
 `make demo-stop` and `make demo-reset`.
 
@@ -115,10 +115,25 @@ tool call:
    [From SLO to DORA in the tour](../docs/get-started/tour-slo-to-dora.md).
 
 The tour runs the files of this folder, and the SLO example of the Krönika
-demo, one run at a time with the other labs. The labs get the token of tumult-mcp, `TUMULT_MCP_TOKEN` of
-`.env`, as `LAB_MCP_TOKEN`. `make demo` writes a random token there when
-`.env` has none. See
-[Take the tour](../docs/get-started/take-the-tour.md).
+demo, one run at a time with the other labs. It calls tumult-mcp as the
+user `demo-tour`, an operator. `lab-setup` makes the token of that user at
+the first start, keeps it at the next ones, and makes a new one before it
+ends. See [Take the tour](../docs/get-started/take-the-tour.md).
+
+## Your own AI agent
+
+With the stack up, one command gives your agent a token:
+
+```bash
+make mcp-token
+```
+
+It prints the settings of an MCP client, with the address and the token.
+The agent acts as the user `demo-agent`, an operator, and its runs land in
+Krönika. The token is shown once and ends after 30 days. To end it sooner,
+sign in as `admin` and revoke it on the **Users** page. The
+[MCP guide](../docs/guides/mcp-guide.md#tokens-for-agents) says what such a
+token can do.
 
 ## Fault domains
 

@@ -2009,6 +2009,14 @@ ALTER TABLE incident_versions ADD COLUMN IF NOT EXISTS submitted_at_given BOOLEA
 -- the statement is IF NOT EXISTS.
 ALTER TABLE run_slo_impacts ADD COLUMN IF NOT EXISTS band_at_start VARCHAR;
 
+-- tumult-lake/migrations/V35__token_kind.sql
+-- Step 35: a token is for the HTTP API or for MCP. A token for MCP names
+-- its user to the MCP server and opens no route of the API, and a token for
+-- the API does not name anyone to MCP. Each token stored before this step
+-- is a token for the API, as it was. Like the DDL of step 26, the statement
+-- is IF NOT EXISTS.
+ALTER TABLE tokens ADD COLUMN IF NOT EXISTS kind VARCHAR DEFAULT 'api';
+
 -- tumult-lake/src/sql/analytics.rs:EXPERIMENT_EXISTS
 SELECT count(*) FROM experiments WHERE experiment_id = ?;
 
@@ -2157,10 +2165,16 @@ DELETE FROM sessions WHERE id_hash = ?;
 DELETE FROM sessions WHERE user_id = ?;
 
 -- tumult-lake/src/sql/auth.rs:INSERT_TOKEN
-INSERT INTO tokens VALUES (?,?,?,?,?,?,?,?);
+INSERT INTO tokens (id, user_id, name, token_hash, created_at_ns, last_used_at_ns, revoked, expires_at_ns, kind) VALUES (?,?,?,?,?,?,?,?,?);
 
 -- tumult-lake/src/sql/auth.rs:REVOKE_TOKEN
 UPDATE tokens SET revoked = true WHERE id = ?;
+
+-- tumult-lake/src/sql/auth.rs:REVOKE_OWN_TOKEN
+UPDATE tokens SET revoked = true WHERE id = ? AND user_id = ? AND kind = ?;
+
+-- tumult-lake/src/sql/auth.rs:COUNT_LIVE_TOKENS
+SELECT count(*) AS c FROM tokens WHERE kind = ? AND user_id = ? AND revoked = false AND (expires_at_ns IS NULL OR expires_at_ns > ?);
 
 -- tumult-lake/src/sql/auth.rs:REVOKE_USER_TOKENS
 UPDATE tokens SET revoked = true WHERE user_id = ?;
@@ -2186,6 +2200,9 @@ SELECT * FROM users ORDER BY username;
 -- tumult-lake/src/sql/auth.rs:TOKENS
 SELECT * FROM tokens ORDER BY created_at_ns DESC, id DESC;
 
+-- tumult-lake/src/sql/auth.rs:TOKENS_OF_USER
+SELECT * FROM tokens WHERE user_id = ? ORDER BY created_at_ns DESC, id DESC;
+
 -- tumult-lake/src/sql/auth.rs:USER_BY_USERNAME
 SELECT * FROM users WHERE username = ?;
 
@@ -2196,7 +2213,7 @@ SELECT * FROM users WHERE id = ?;
 SELECT s.id_hash, s.user_id, s.created_at_ns, s.expires_at_ns, u.id AS u_id, u.username AS u_username, u.password_hash AS u_password_hash, u.role AS u_role, u.must_change AS u_must_change, u.disabled AS u_disabled, u.created_at_ns AS u_created_at_ns FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.id_hash = ? AND s.expires_at_ns > ?;
 
 -- tumult-lake/src/sql/auth.rs:TOKEN_WITH_USER
-SELECT t.id, t.user_id, t.name, t.token_hash, t.created_at_ns, t.last_used_at_ns, t.revoked, t.expires_at_ns, u.id AS u_id, u.username AS u_username, u.password_hash AS u_password_hash, u.role AS u_role, u.must_change AS u_must_change, u.disabled AS u_disabled, u.created_at_ns AS u_created_at_ns FROM tokens t JOIN users u ON u.id = t.user_id WHERE t.token_hash = ? AND t.revoked = false AND (t.expires_at_ns IS NULL OR t.expires_at_ns > ?);
+SELECT t.id, t.user_id, t.name, t.token_hash, t.created_at_ns, t.last_used_at_ns, t.revoked, t.expires_at_ns, t.kind, u.id AS u_id, u.username AS u_username, u.password_hash AS u_password_hash, u.role AS u_role, u.must_change AS u_must_change, u.disabled AS u_disabled, u.created_at_ns AS u_created_at_ns FROM tokens t JOIN users u ON u.id = t.user_id WHERE t.token_hash = ? AND t.revoked = false AND (t.expires_at_ns IS NULL OR t.expires_at_ns > ?);
 
 -- tumult-lake/src/sql/auth.rs:ENV_SCOPES
 SELECT environment FROM user_env_scopes WHERE user_id = ? ORDER BY environment;

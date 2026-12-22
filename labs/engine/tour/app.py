@@ -47,7 +47,7 @@ STORED_ELSEWHERE = (
 )
 NOT_OPERATOR = (
     "The labs have a {role} token of tumult-mcp, and a run needs an operator "
-    "token. Run make demo again: it gives the labs the operator token."
+    "token. Run make demo again: it makes the user demo-tour an operator again."
 )
 
 

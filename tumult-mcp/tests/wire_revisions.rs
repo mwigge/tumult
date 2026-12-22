@@ -229,10 +229,10 @@ fn a_caller_gets_no_answer_of_another_by_resuming_its_stream() {
     let started = setup.workspace.join("started");
     let script = format!("touch {} && sleep 2", started.display());
     write_process_experiment(&setup.workspace, "slow.toon", "sh", &["-c", &script]);
-    let config = setup.auth_config();
-    let http = setup.http_server(&[NO_RATE_LIMIT, ("TUMULT_MCP_AUTH_CONFIG", &config)]);
-    let session = http.session(Some(&token("viewer")));
-    let (operator, viewer) = (token("operator"), token("viewer"));
+    let daemon = support::daemon::Daemon::start(&setup.home.join("daemon"));
+    let http = setup.http_server(&[NO_RATE_LIMIT, ("TUMULT_DAEMON_URL", &daemon.url)]);
+    let (operator, viewer) = (daemon.operator.clone(), daemon.viewer.clone());
+    let session = http.session(Some(&viewer));
 
     let (ran, read) = std::thread::scope(|scope| {
         let run = scope.spawn(|| {

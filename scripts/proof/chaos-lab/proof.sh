@@ -67,7 +67,7 @@ done
 # Nothing of the caller's environment may change the lab or the stack.
 unset KRONIKA_BOOTSTRAP_ADMIN_PASSWORD KRONIKA_BOOTSTRAP_TOKEN KRONIKA_INGEST_TOKEN \
     KRONIKA_HOST_GRPC_PORT KRONIKA_HOST_HTTP_PORT KRONIKA_NAME_PREFIX KRONIKA_IMAGE \
-    KRONIKA_ENTITY_EVENTS TUMULT_MCP_DAEMON_TOKEN TUMULT_MCP_TOKEN TUMULTD_FORECAST_URL \
+    KRONIKA_ENTITY_EVENTS TUMULT_MCP_DAEMON_TOKEN TUMULTD_FORECAST_URL \
     LAB_LEARNER_PASSWORD LAB_REVIEWER_PASSWORD LAB_PORT \
     SIGNOZ COMPOSE_PROFILES COMPOSE_PROJECT_NAME COMPOSE_FILE COMPOSE_ENV_FILES MAKEFLAGS \
     LAB_URL OLLAMA_BASE_URL
@@ -137,7 +137,7 @@ remove() {
         [[ -d "$clone/chaos-lab" ]] && lab_compose down -v --remove-orphans >/dev/null 2>&1 || true
     else
         # The demo file needs the token of tumult-mcp to load; down uses none.
-        TUMULT_MCP_TOKEN=down docker compose -p "$project" -f "$repo/docker/docker-compose.demo.yml" \
+        docker compose -p "$project" -f "$repo/docker/docker-compose.demo.yml" \
             --profile forecast down -v --remove-orphans >/dev/null 2>&1 || true
     fi
     volumes="$(docker volume ls -q --filter "label=com.docker.compose.project=$project")"
