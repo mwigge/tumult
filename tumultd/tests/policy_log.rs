@@ -116,7 +116,9 @@ fn each_event_of_the_tool_policy_is_for_the_log_of_the_service_only() {
         let text = std::fs::read_to_string(&file).expect("a source file");
         for (at, _) in text.match_indices("name: \"tool_policy.") {
             events += 1;
-            let start = text[..at].rfind("tracing::").expect("the macro of the event");
+            let start = text[..at]
+                .rfind("tracing::")
+                .expect("the macro of the event");
             // Up to its fields, or to its end when it has none.
             let end = ["{", ");"]
                 .iter()

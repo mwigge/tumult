@@ -322,7 +322,7 @@ fn tool_policy_reader(flag: Option<std::path::PathBuf>) -> tumult_core::tool_pol
 /// that can not be taken refuses each run; the daemon still serves.
 fn announce_tool_policy(reader: &tumult_core::tool_policy::Reader) {
     if let Some(warning) = tumult_plugin::discovery::plugin_path_warning() {
-        tracing::warn!(name: "tool_policy.plugin_path", { warning = %warning }, "a variable is no longer read");
+        tracing::warn!(name: "tool_policy.plugin_path", target: tumult_core::tool_policy::SERVICE_ONLY, { warning = %warning }, "a variable is no longer read");
     }
     tumult_exec::list_plugins_under(reader.clone());
     let policy = match tumult_exec::load_policy(reader) {
@@ -330,6 +330,7 @@ fn announce_tool_policy(reader: &tumult_core::tool_policy::Reader) {
         Err(error) => {
             tracing::error!(
                 name: "tool_policy.not_taken",
+                target: tumult_core::tool_policy::SERVICE_ONLY,
                 { error.message = %error.for_the_log(), file.path = %error.path().display() },
                 "the tool policy file was not taken; every run is refused until it is fixed"
             );
@@ -340,11 +341,13 @@ fn announce_tool_policy(reader: &tumult_core::tool_policy::Reader) {
     match (policy.path(), policy.digest()) {
         (Some(path), Some(digest)) => tracing::info!(
             name: "tool_policy.loaded",
+            target: tumult_core::tool_policy::SERVICE_ONLY,
             { tool_policy.path = %path.display(), tool_policy.digest = %digest },
             "runs use the tools Tumult provides and the entries of this policy file"
         ),
         _ => tracing::info!(
             name: "tool_policy.none",
+            target: tumult_core::tool_policy::SERVICE_ONLY,
             "no tool policy file; runs use only the tools Tumult provides"
         ),
     }
