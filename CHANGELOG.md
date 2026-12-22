@@ -264,6 +264,8 @@ A file with `cloud: true`, a range shorter than /8 (/32 for IPv6), a host in a n
 - The proofs, `demo/proof/validate.py` and `make dashboards` follow the port settings of `.env`, read by one helper, `scripts/proof/ports.py`.
 - The image proof takes the newest release of `CHANGELOG.md` as its default `PROOF_TAG`.
 - CONTRIBUTING.md has the release order: `install.sh`, the image scans and the scan of the whole history run before the tag.
+- Docs: the pages on architecture, the labs, autopilot, execution bindings, load testing, script plugins, rehearsals, security and agents say it with tables, worked examples and diagrams, not long prose.
+- Docs: the autopilot guide lists the 15 rules of the safety gate.
 - Docs: the README and the landing page tell three stories: the learn labs, the way from an SLI to DORA evidence, and how Tumult stays safe. They have less text, a picture for each story and one link to go deeper. The service tables of the README fold.
 - Docs: the diagrams of the evidence loop, the labs and the path from SLI to DORA have shorter labels that stay inside their boxes. On a phone a diagram of the landing page scrolls sideways at a size you can read.
 - `tumult init`, `tumult new --from starter` and the MCP tool `tumult_create_experiment` write a starter that works with nothing but Tumult: a steady state, a fault, a probe during it, the repair and a rollback, on a file in the folder of the run. The old one held three process steps, which the tool policy refuses.
