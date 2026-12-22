@@ -246,19 +246,34 @@ fn check_texts(doc: &TopologyDoc) -> Result<(), TopologyError> {
                     .map(|d| ("a depends_on entry", d)),
             );
         for (what, text) in texts {
-            if text.chars().count() > MAX_TEXT_CHARS {
-                return Err(TopologyError::TooLong { what, service });
-            }
-            if let Some(character) = text.chars().find(|c| is_hidden(*c)) {
-                return Err(TopologyError::Hidden {
-                    what,
-                    service,
-                    character,
-                });
+            match refused_text(text) {
+                None => {}
+                Some(Refused::TooLong) => return Err(TopologyError::TooLong { what, service }),
+                Some(Refused::Hidden(character)) => {
+                    return Err(TopologyError::Hidden {
+                        what,
+                        service,
+                        character,
+                    })
+                }
             }
         }
     }
     Ok(())
+}
+
+/// Why an import refuses a text of a service.
+enum Refused {
+    TooLong,
+    Hidden(char),
+}
+
+/// Why an import refuses `text`, or `None` for a text it takes.
+fn refused_text(text: &str) -> Option<Refused> {
+    if text.chars().count() > MAX_TEXT_CHARS {
+        return Some(Refused::TooLong);
+    }
+    text.chars().find(|c| is_hidden(*c)).map(Refused::Hidden)
 }
 
 /// Whether `c` is a character that no reader can see or that changes how

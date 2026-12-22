@@ -14,7 +14,7 @@ use std::fmt::Write as _;
 
 use serde_json::Value;
 
-use super::{TopologyDoc, TopologyService};
+use super::{refused_text, TopologyDoc, TopologyService};
 use crate::service::normalize_service;
 use crate::starmap::CallRow;
 
@@ -68,7 +68,7 @@ pub fn declared_topology(
 /// call of a service to itself suggests nothing.
 #[must_use]
 pub fn suggest_topology(declared: &TopologyDoc, calls: &[CallRow], window: &str) -> String {
-    let observed = observed(calls);
+    let (observed, left_out) = observed(calls);
     let mut entries: BTreeMap<&str, Entry> = declared
         .services
         .iter()
@@ -89,6 +89,14 @@ pub fn suggest_topology(declared: &TopologyDoc, calls: &[CallRow], window: &str)
             .insert(server.as_str(), *traffic);
     }
     let mut out = header(window);
+    if left_out > 0 {
+        let _ = writeln!(
+            out,
+            "#\n# Left out: {} of services with a name that an import refuses, which is\n\
+             # too long or holds a hidden character.",
+            counted(left_out, "pair")
+        );
+    }
     if entries.is_empty() {
         let _ = writeln!(
             out,
@@ -160,20 +168,27 @@ fn counted(count: u64, noun: &str) -> String {
 
 /// The calls of `calls` per client and server, both named as an import
 /// names them. A blank name and a call of a service to itself are left
-/// out; the calls of names that become one are added up.
-fn observed(calls: &[CallRow]) -> BTreeMap<(String, String), Traffic> {
+/// out; the calls of names that become one are added up. A pair with a
+/// name that an import refuses is left out too, and counted: telemetry may
+/// hold any name, and one of them would make the whole file unusable.
+fn observed(calls: &[CallRow]) -> (BTreeMap<(String, String), Traffic>, u64) {
     let mut found: BTreeMap<(String, String), Traffic> = BTreeMap::new();
+    let mut left_out = 0;
     for call in calls {
         let client = normalize_service(&call.client);
         let server = normalize_service(&call.server);
         if client.is_empty() || server.is_empty() || client == server {
             continue;
         }
+        if refused_text(&client).is_some() || refused_text(&server).is_some() {
+            left_out += 1;
+            continue;
+        }
         let traffic = found.entry((client, server)).or_default();
         traffic.calls += call.calls;
         traffic.errors += call.errors;
     }
-    found
+    (found, left_out)
 }
 
 /// One `[[service]]` of the file.
@@ -408,12 +423,39 @@ mod tests {
 
     #[test]
     fn a_name_is_written_as_a_toml_string() {
-        let odd = "we\"ird\\name\nline";
+        let odd = "we\"ird\\name line";
         let text = suggest_topology(&doc(vec![]), &[call(odd, "b", 1, 0)], "7d");
 
         let suggested = parse_topology(&text).expect("parses");
         assert_eq!(parsed(&suggested, odd).depends_on, ["b"], "{text}");
         assert_eq!(suggested.services.len(), 2, "{text}");
+    }
+
+    /// Else one service with such a name would make the whole file one that
+    /// no import takes.
+    #[test]
+    fn a_call_with_a_name_that_an_import_refuses_is_left_out_and_counted() {
+        let long = "x".repeat(256);
+        let calls = [
+            call("a", "b", 1, 0),
+            call("line\nbreak", "b", 1, 0),
+            call("a", "turned\u{202e}", 1, 0),
+            call("a", &long, 1, 0),
+        ];
+
+        let text = suggest_topology(&doc(vec![]), &calls, "7d");
+
+        let suggested = parse_topology(&text).expect("parses");
+        assert_eq!(suggested.services.len(), 2, "{text}");
+        assert!(
+            text.contains(
+                "# Left out: 3 pairs of services with a name that an import refuses, which is\n\
+                 # too long or holds a hidden character.\n"
+            ),
+            "{text}"
+        );
+        let clean = suggest_topology(&doc(vec![]), &calls[..1], "7d");
+        assert!(!clean.contains("Left out"), "{clean}");
     }
 
     #[test]
