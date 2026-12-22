@@ -16,6 +16,8 @@
 #                         That stress-ng picks code by CPU model, so it can stop
 #                         with SIGILL on a VM where AVX-512 cannot run. A
 #                         stress-ng built on Alpine does not do that.
+#                         Pumba does not pull an image of the operator that
+#                         is on this machine already, such as one built here.
 
 set -eu
 
@@ -51,6 +53,10 @@ esac
 
 # The pumba argv as discrete quoted words: the stressors are one argument.
 set -- stress --duration "${DURATION}" --stress-image "${STRESS_IMAGE}" "--stressors=${STRESSORS}"
+if [ -n "${TUMULT_STRESS_IMAGE:-}" ] && command -v docker >/dev/null 2>&1 \
+    && docker image inspect "${STRESS_IMAGE}" >/dev/null 2>&1; then
+    set -- "$@" --pull-image=false
+fi
 
 # The error output of Pumba is kept for the journal; its output is not.
 PUMBA_STATUS=0
