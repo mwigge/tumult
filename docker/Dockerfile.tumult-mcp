@@ -10,8 +10,10 @@
 # In CI the base is the GHCR image from the previous job:
 #   --build-arg BASE=ghcr.io/mwigge/tumult:1.0.0
 #
-# Run, with the experiments of this folder in the workspace of the server:
-#   docker run -e TUMULT_MCP_TOKEN=... -p 3100:3100 -v "$PWD:/workspace" tumult-mcp
+# Run, with the experiments of this folder in the workspace of the server. The
+# daemon says who the token of each caller names; without one, set a shared
+# token with TUMULT_MCP_TOKEN, and the server only reads:
+#   docker run -e TUMULT_DAEMON_URL=https://... -p 3100:3100 -v "$PWD:/workspace" tumult-mcp
 
 ARG BASE=tumult
 FROM ${BASE}

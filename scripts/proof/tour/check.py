@@ -12,7 +12,6 @@ demo wrote there.
 """
 
 import argparse
-import hashlib
 import http.cookiejar
 import json
 import subprocess
@@ -163,18 +162,23 @@ def check_panel_gone(stack, rows):
     stack.line(found == "", f"no container is named {GONE} ({found or 'none'})")
 
 
-def digest(text):
-    return hashlib.sha256(text.encode()).hexdigest()[:12]
-
-
 def check_tokens(stack):
-    """labs holds the token tumult-mcp takes, and no bootstrap token."""
-    labs = stack.in_service("labs", 'printf %s "$LAB_MCP_TOKEN"')
-    mcp = stack.in_service("tumult-mcp", 'printf %s "$TUMULT_MCP_TOKEN"')
+    """labs holds a token for MCP of demo-tour, and no bootstrap token."""
+    token = stack.in_service("labs", "cat /lab-daemon/demo-tour.token")
+    status, who = stack.request(stack.kronika + "/api/mcp/principal", token=token)
+    named = {key: who.get(key) for key in ("username", "role", "environments")}
     stack.line(
-        bool(labs) and labs == mcp,
-        f"labs has the token of tumult-mcp ({digest(labs)} = {digest(mcp)})",
+        named == {"username": "demo-tour", "role": "operator", "environments": []},
+        f"the token of the tour names demo-tour, an operator (HTTP {status}, {named})",
     )
+    status, _ = stack.request(stack.kronika + "/api/users", token=token)
+    stack.line(status == 401, f"the token of the tour opens no API (HTTP {status})")
+    mode = stack.in_service("labs", "stat -c '%a %u' /lab-daemon/demo-tour.token")
+    stack.line(mode == "640 10001", f"the token is for labs alone ({mode})")
+    shared = stack.in_service(
+        "tumult-mcp", "env | grep -c '^TUMULT_MCP_TOKEN=' || true"
+    )
+    stack.line(shared == "0", f"tumult-mcp has no shared token ({shared})")
     shown = stack.in_service(
         "labs", "env | grep -c '^KRONIKA_BOOTSTRAP_TOKEN=' || true"
     )
@@ -200,7 +204,7 @@ def check_status(stack):
     mcp = answer.get("mcp") or {}
     stack.line(
         status == 200 and mcp.get("ready") is True and mcp.get("role") == "operator",
-        f"the tour reaches tumult-mcp with an operator token ({mcp})",
+        f"the tour reaches tumult-mcp as an operator ({mcp})",
     )
 
 

@@ -29,8 +29,7 @@
 # compose project tumult-demo. .env
 # holds its secrets. The three KRONIKA_* values, the passwords of the
 # lab users learner and reviewer (LAB_LEARNER_PASSWORD and
-# LAB_REVIEWER_PASSWORD, which lab-setup gives them), and TUMULT_MCP_TOKEN,
-# the token a client of tumult-mcp and the labs send it, are generated here
+# LAB_REVIEWER_PASSWORD, which lab-setup gives them) are generated here
 # when they are missing or empty, and kept when they are set. TUMULT_MCP_DAEMON_TOKEN
 # is the token tumult-mcp sends the journals of its runs to Krönika with:
 # once tumultd is up, this script asks it for an operator token, and asks
@@ -478,7 +477,6 @@ set_if_empty KRONIKA_BOOTSTRAP_TOKEN "kro_demo_seed_$(secret)"
 set_if_empty KRONIKA_INGEST_TOKEN "kro_demo_ingest_$(secret)"
 set_if_empty LAB_LEARNER_PASSWORD "$(secret)"
 set_if_empty LAB_REVIEWER_PASSWORD "$(secret)"
-set_if_empty TUMULT_MCP_TOKEN "$(secret)"
 read_settings
 set_value SIGNOZ "$SIGNOZ"
 set_value COMPOSE_PROFILES "$COMPOSE_PROFILES"
@@ -549,6 +547,7 @@ The Tumult demo is up: the demo, Krönika, SigNoz and the learn labs, as one sta
   SigNoz, traces and metrics ...... $SIGNOZ_AT
   Demo app, an order service ...... http://localhost:$(host_port DEMO_APP_PORT 8080)/orders
   Tumult MCP (HTTP) ............... http://localhost:$(host_port TUMULT_MCP_PORT 3100)/mcp
+                                    a token for your own AI agent: make mcp-token
 
 Sign in to Krönika:
   User:      admin

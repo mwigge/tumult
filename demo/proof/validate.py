@@ -9,10 +9,11 @@ specific figure.
 
 Usage:
     python3 demo/proof/validate.py            # against localhost defaults
-    MCP_URL=http://host:3100 TUMULT_MCP_TOKEN=... python3 demo/proof/validate.py
+    MCP_URL=http://host:3100 MCP_TOKEN=kro_... python3 demo/proof/validate.py
 
-The token of tumult-mcp is TUMULT_MCP_TOKEN, else the one make demo wrote
-to .env.
+MCP_TOKEN is a token for MCP of an operator of every environment. Without
+it, the suite reads the one of the user demo-tour, which lab-setup wrote to
+the volume of the labs.
 
 Requires only the Python standard library. Exits non-zero if any test fails.
 """
@@ -23,6 +24,7 @@ import json
 import os
 import subprocess
 import sys
+import urllib.error
 import urllib.request
 from collections.abc import Mapping
 from pathlib import Path
@@ -34,8 +36,18 @@ import ports  # noqa: E402
 MCP_URL = (
     os.environ.get("MCP_URL", ports.url("TUMULT_MCP_PORT", "")).rstrip("/") + "/mcp"
 )
-# The .env that make demo writes, at the root of the clone.
-ENV_FILE = Path(__file__).resolve().parents[2] / ".env"
+ROOT = Path(__file__).resolve().parents[2]
+# How to read a file of the labs container of the stack.
+LABS_CAT = (
+    ["docker", "compose", "--env-file", str(ROOT / ".env"), "-p", "tumult-demo"]
+    + [
+        part
+        for name in ("demo", "kronika", "labs")
+        for part in ("-f", str(ROOT / f"docker/docker-compose.{name}.yml"))
+    ]
+    + ["exec", "-T", "labs", "cat"]
+)
+TOUR_TOKEN_FILE = "/lab-daemon/demo-tour.token"
 # Set by main() from mcp_token().
 TOKEN = ""
 MCP_CONTAINER = os.environ.get("MCP_CONTAINER", "demo-mcp")
@@ -44,26 +56,22 @@ JOURNAL_DIR = os.environ.get("JOURNAL_DIR", "/journals")
 _SID: str | None = None
 
 
-def mcp_token(environ: Mapping[str, str], env_file: Path) -> str:
-    """The token of tumult-mcp: TUMULT_MCP_TOKEN, else the last value of it
-    in `env_file`. Exits with what to do when neither has one."""
-    token = environ.get("TUMULT_MCP_TOKEN", "").strip()
-    if not token and env_file.is_file():
-        values = [
-            line.split("=", 1)[1].strip()
-            for line in env_file.read_text().splitlines()
-            if line.startswith("TUMULT_MCP_TOKEN=")
-        ]
-        token = values[-1] if values else ""
-    if not token:
+def mcp_token(environ: Mapping[str, str], labs_cat: list[str]) -> str:
+    """The token for tumult-mcp: MCP_TOKEN, else the one of demo-tour that
+    `labs_cat` prints. Exits with what to do when neither has one."""
+    given = environ.get("MCP_TOKEN", "").strip()
+    if given:
+        return given
+    read = subprocess.run([*labs_cat, TOUR_TOKEN_FILE], capture_output=True, text=True)
+    if read.returncode != 0 or not read.stdout.strip():
         raise SystemExit(
-            "TUMULT_MCP_TOKEN is not set, and .env has none. Run make demo: "
-            "it writes the token of tumult-mcp to .env."
+            "MCP_TOKEN is not set, and the labs of the stack have no token for "
+            f"tumult-mcp. Run make demo: it makes one. {read.stderr.strip()}".rstrip()
         )
-    return token
+    return read.stdout.strip()
 
 
-def _rpc(method: str, params: dict) -> dict:
+def _rpc(method: str, params: dict, token: str | None = None) -> dict:
     global _SID
     body = json.dumps(
         {"jsonrpc": "2.0", "id": 1, "method": method, "params": params}
@@ -71,7 +79,7 @@ def _rpc(method: str, params: dict) -> dict:
     headers = {
         "Content-Type": "application/json",
         "Accept": "application/json, text/event-stream",
-        "Authorization": f"Bearer {TOKEN}",
+        "Authorization": f"Bearer {TOKEN if token is None else token}",
     }
     if _SID:
         headers["mcp-session-id"] = _SID
@@ -94,11 +102,18 @@ def _init() -> None:
     )
 
 
-def call(name: str, args: dict, token: str | None = None) -> dict:
+def call(name: str, args: dict) -> dict:
     """Full tools/call result (so tests can inspect isError)."""
-    meta = {"authorization": f"Bearer {token if token is not None else TOKEN}"}
-    r = _rpc("tools/call", {"name": name, "arguments": args, "_meta": meta})
-    return r.get("result", {})
+    return _rpc("tools/call", {"name": name, "arguments": args}).get("result", {})
+
+
+def refused_status(token: str) -> int:
+    """The HTTP status tumult-mcp refuses a call with `token` with, or 200."""
+    try:
+        _rpc("tools/list", {}, token=token)
+    except urllib.error.HTTPError as error:
+        return error.code
+    return 200
 
 
 def structured(name: str, args: dict) -> dict:
@@ -280,10 +295,9 @@ def test_mcp_first_class() -> None:
         f"chaosgraph_query keys: {sorted(q)[:4]}",
     )
 
-    # auth: a wrong token is rejected in-band
-    bad = call("tumult_chaosgraph_query", {"kind": "fault"}, token="wrong-token")
-    is_unauth = bad.get("isError") is True and "nauthor" in json.dumps(bad).lower()
-    check("bad bearer token is rejected", is_unauth, "isError + Unauthorized")
+    # auth: a token that names no user is refused before any tool
+    refused = refused_status("kro_a_token_that_names_no_user")
+    check("bad bearer token is rejected", refused == 401, f"HTTP {refused}")
 
     # isError on a real failure (unknown node)
     err = call("tumult_chaosgraph_neighbors", {"node_id": "exp:does-not-exist"})
@@ -337,7 +351,7 @@ def test_agentic_trajectories() -> None:
 
 def main() -> int:
     global TOKEN
-    TOKEN = mcp_token(os.environ, ENV_FILE)
+    TOKEN = mcp_token(os.environ, LABS_CAT)
     print("=" * 66)
     print(" Tumult demo proof suite — validating claims against the live demo")
     print("=" * 66)

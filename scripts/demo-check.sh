@@ -124,10 +124,11 @@ INCIDENT_WAIT="${INCIDENT_WAIT:-30}"
 # What the journal of each experiment of the Krönika seed must hold.
 SEED_EXPECTATIONS="${REPO_ROOT}/demo/kronika/experiments/expectations.json"
 # The Tour step From SLO to DORA: its example runs through tumult-mcp, with
-# the operator token of tumult-mcp, as the Tour runs it. Its journal is
+# the token for MCP of demo-tour, as the Tour runs it. Its journal is
 # judged by the same expectations file, under the proof demo-check.
 SLO_DORA_CHECK="${REPO_ROOT}/scripts/slo-dora-check.py"
 SLO_DORA_WAIT="${SLO_DORA_WAIT:-60}"
+TOUR_TOKEN_FILE=/lab-daemon/demo-tour.token
 
 # Journals and run logs of this check. See the header.
 WORK=""
@@ -574,12 +575,13 @@ assert_slo_to_dora() {
     fail "slo: cannot make a directory for the journal"
     return 1
   fi
-  token="${TUMULT_MCP_TOKEN:-$(env_value TUMULT_MCP_TOKEN)}"
+  # lab-setup wrote it to a volume that only labs reads.
+  token="$($COMPOSE exec -T labs cat "$TOUR_TOKEN_FILE" </dev/null 2>/dev/null)" || token=""
   if [[ -z "$token" ]]; then
-    fail "slo: .env has no TUMULT_MCP_TOKEN, the token of tumult-mcp. Run make demo: it writes one."
+    fail "slo: labs has no ${TOUR_TOKEN_FILE}, the token for tumult-mcp. See: $COMPOSE logs lab-setup"
     return 1
   fi
-  out="$(TUMULT_DAEMON_TOKEN="$KRONIKA_TOKEN" TUMULT_MCP_TOKEN="$token" \
+  out="$(TUMULT_DAEMON_TOKEN="$KRONIKA_TOKEN" MCP_TOKEN="$token" \
     python3 "$SLO_DORA_CHECK" "$KRONIKA_URL" --mcp "$MCP_URL" \
     --journal "${WORK}/slo/api-worker-jobs-slo.journal.toon" --wait "$SLO_DORA_WAIT" 2>&1)" || rc=1
   if [[ -z "$out" ]]; then
