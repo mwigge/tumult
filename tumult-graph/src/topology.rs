@@ -526,6 +526,7 @@ mod tests {
             ("\\n", "U+000A"),
             ("\\u202e", "U+202E"),
             ("\\u200b", "U+200B"),
+            ("\\ufff9", "U+FFF9"),
             ("\\u2028", "U+2028"),
             ("\\u2029", "U+2029"),
             // Characters that show nothing, or a space that is not a space.
