@@ -8,7 +8,6 @@
 //! their arguments to a file, and links to a few text tools.
 #![cfg(unix)]
 
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -52,7 +51,7 @@ impl Bench {
             "#!/bin/sh\nprintf '%s\\n' '{name}' \"$@\" '--end--' >> '{}'\n{then}\n",
             calls.display()
         );
-        write_executable(&self.path("bin").join(name), &body);
+        tumult_test_utils::write_executable(&self.path("bin").join(name), &body);
     }
 
     /// A program of the test at `name`, outside `bin`: it leaves the file
@@ -61,7 +60,7 @@ impl Bench {
         let path = self.path(name);
         std::fs::create_dir_all(path.parent().unwrap()).expect("a folder");
         let body = format!("#!/bin/sh\n: > '{}'\n", self.path("planted-ran").display());
-        write_executable(&path, &body);
+        tumult_test_utils::write_executable(&path, &body);
         path
     }
 
@@ -106,11 +105,6 @@ impl Bench {
             String::from_utf8_lossy(&output.stderr).to_string(),
         )
     }
-}
-
-fn write_executable(path: &Path, body: &str) {
-    std::fs::write(path, body).expect("write a program");
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).expect("chmod");
 }
 
 fn strings(words: &[&str]) -> Vec<String> {

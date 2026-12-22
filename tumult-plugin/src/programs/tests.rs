@@ -153,9 +153,11 @@ fn an_entry_is_missing_when_none_of_its_names_is_there_and_it_may_not_be() {
 fn a_program_of_the_folder_runs_from_its_own_folder() {
     use std::os::unix::fs::PermissionsExt;
     let system = tempfile::tempdir().expect("dir");
-    let tool = system.path().join("where-am-i");
-    std::fs::write(&tool, "#!/bin/sh\ndirname \"$0\"\nprintf '%s\\n' \"$@\"\n").expect("write");
-    std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).expect("mode");
+    stand_in(
+        system.path(),
+        "where-am-i",
+        "dirname \"$0\"\nprintf '%s\\n' \"$@\"",
+    );
     let run = tempfile::tempdir().expect("dir");
     let folder = run.path().join("bin");
     let programs = ["where-am-i".to_string(), "dirname".to_string()];
@@ -163,11 +165,15 @@ fn a_program_of_the_folder_runs_from_its_own_folder() {
         .expect("a path");
 
     link_programs_on(&programs, &folder, &path).expect("the folder");
-    let output = std::process::Command::new(folder.join("where-am-i"))
-        .args(["one word", "two"])
-        .env("PATH", &folder)
-        .output()
-        .expect("run");
+    let output = start(
+        std::process::Command::new(folder.join("where-am-i"))
+            .args(["one word", "two"])
+            .env("PATH", &folder)
+            .stdout(std::process::Stdio::piped()),
+    )
+    .expect("run")
+    .wait_with_output()
+    .expect("output");
 
     assert_eq!(
         String::from_utf8_lossy(&output.stdout),
@@ -180,31 +186,23 @@ fn a_program_of_the_folder_runs_from_its_own_folder() {
     assert_eq!(mode & 0o777, 0o500);
 }
 
+/// Start `command` as the steps of a run start their programs: while no
+/// other program starts, and no entry is written.
+fn start(command: &mut std::process::Command) -> std::io::Result<std::process::Child> {
+    tumult_spawn::alone(|| command.spawn())
+}
+
 /// Run `entry` with `PATH` set to `folder`. A run that has not ended after
-/// a few seconds is stopped, and gives no exit code.
+/// a minute is stopped, and gives no exit code.
 fn run_for_a_while(entry: &Path, folder: &Path) -> (Option<i32>, String, String) {
-    let spawn = || {
+    let mut child = start(
         std::process::Command::new(entry)
             .env("PATH", folder)
             .stdout(std::process::Stdio::piped())
-            .stderr(std::process::Stdio::piped())
-            .spawn()
-    };
-    // Another test thread that starts a program at the moment the entry is
-    // written keeps it open for writing a moment: the start waits for that.
-    let mut child = spawn();
-    for _ in 0..50 {
-        match &child {
-            Err(error) if error.kind() == std::io::ErrorKind::ExecutableFileBusy => {
-                // sleep: the other thread closes the file as its program starts
-                std::thread::sleep(std::time::Duration::from_millis(20));
-                child = spawn();
-            }
-            _ => break,
-        }
-    }
-    let mut child = child.expect("run");
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            .stderr(std::process::Stdio::piped()),
+    )
+    .expect("run");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
     while child.try_wait().expect("wait").is_none() {
         if std::time::Instant::now() > deadline {
             child.kill().expect("stop");
@@ -223,11 +221,45 @@ fn run_for_a_while(entry: &Path, folder: &Path) -> (Option<i32>, String, String)
 
 /// A stand-in at `folder/name` with the script `body`.
 fn stand_in(folder: &Path, name: &str, body: &str) -> PathBuf {
-    use std::os::unix::fs::PermissionsExt;
-    let path = folder.join(name);
-    std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).expect("write");
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).expect("mode");
-    path
+    tumult_test_utils::fake_bin(folder, name, body)
+}
+
+/// The steps of two runs start at the same moment. A program that starts
+/// while an entry of the other run is written would get a copy of the open
+/// file, and the system starts no file that is open for writing: the step
+/// would fail with "Text file busy".
+#[test]
+fn an_entry_starts_while_the_steps_of_other_runs_start_programs() {
+    const RUNS: usize = 8;
+    const STEPS: usize = 40;
+    let system = tempfile::tempdir().expect("dir");
+    stand_in(system.path(), "tool", "exit 0");
+    let runs = tempfile::tempdir().expect("dir");
+    let step = |name: String| -> std::io::Result<()> {
+        let folder = runs.path().join(name);
+        link_programs_on(&["tool".to_string()], &folder, system.path().as_os_str())?;
+        start(&mut std::process::Command::new(folder.join("tool")))?.wait()?;
+        Ok(())
+    };
+
+    let failed: Vec<String> = std::thread::scope(|scope| {
+        let runs: Vec<_> = (0..RUNS)
+            .map(|run| {
+                let steps = move || (0..STEPS).map(move |n| format!("{run}-{n}"));
+                scope.spawn(move || {
+                    steps()
+                        .filter_map(|name| step(name).err())
+                        .map(|error| error.to_string())
+                        .collect::<Vec<_>>()
+                })
+            })
+            .collect();
+        runs.into_iter()
+            .flat_map(|run| run.join().expect("a run"))
+            .collect()
+    });
+
+    assert_eq!(failed, Vec::<String>::new());
 }
 
 #[test]
@@ -274,7 +306,9 @@ fn a_folder_on_a_mount_without_exec_is_told_from_one_where_a_file_may_run() {
     assert!(!files_may_run_in(Path::new("/proc/self")));
     assert_eq!(
         files_may_run_in(run.path()),
-        std::process::Command::new(probe).status().is_ok()
+        start(&mut std::process::Command::new(probe))
+            .and_then(|mut child| child.wait())
+            .is_ok()
     );
 }
 

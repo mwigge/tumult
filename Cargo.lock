@@ -8686,6 +8686,7 @@ dependencies = [
  "tumult-lake",
  "tumult-otlp",
  "tumult-plugin",
+ "tumult-spawn",
 ]
 
 [[package]]

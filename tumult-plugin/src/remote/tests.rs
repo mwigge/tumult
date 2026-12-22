@@ -146,18 +146,15 @@ fn a_loaded_file_stays_in_the_plugin_or_its_shared_folder() {
 #[test]
 fn the_program_runs_in_a_shell_that_reads_it_and_a_value_stays_text() {
     use std::io::Write as _;
-    use std::os::unix::fs::PermissionsExt as _;
     let dir = tempfile::tempdir().unwrap();
     let bin = dir.path().join("bin");
     std::fs::create_dir(&bin).unwrap();
     let calls = dir.path().join("calls");
-    let pgrep = bin.join("pgrep");
-    std::fs::write(
-        &pgrep,
-        format!("#!/bin/sh\necho \"pgrep $*\" >> '{}'\n", calls.display()),
-    )
-    .unwrap();
-    std::fs::set_permissions(&pgrep, std::fs::Permissions::from_mode(0o755)).unwrap();
+    tumult_test_utils::fake_bin(
+        &bin,
+        "pgrep",
+        &format!("echo \"pgrep $*\" >> '{}'", calls.display()),
+    );
     let planted = dir.path().join("planted");
     let value = format!(
         "nginx $(: > {}) `: > {}`",
@@ -177,15 +174,15 @@ fn the_program_runs_in_a_shell_that_reads_it_and_a_value_stays_text() {
         (program, "pgrep -f -- nginx -g"),
         (text_program, "pgrep -x -- nginx"),
     ] {
-        let mut child = std::process::Command::new("/bin/sh")
+        let mut command = std::process::Command::new("/bin/sh");
+        command
             .arg("-s")
             .env_clear()
             .env("PATH", &bin)
             .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .spawn()
-            .unwrap();
+            .stderr(std::process::Stdio::null());
+        let mut child = tumult_spawn::alone(|| command.spawn()).unwrap();
         child
             .stdin
             .take()
