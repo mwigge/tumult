@@ -11,6 +11,7 @@
 //! | [`HttpStub`], [`Reply`] | always | an HTTP server on `127.0.0.1` and a port of the system, that keeps each request it got |
 //! | [`fake_bin`], [`write_executable`] | always, Unix | an executable file that can be spawned at once, without the "Text file busy" race |
 //! | [`take_interrupts`] | always, Unix | a stand-in script can trap `SIGINT`, also when the tests run as a background job |
+//! | [`cpu_time_of_this_thread`] | always, Unix | bound what some code costs, whatever else the machine does |
 //! | [`until`] | always | wait for a file or the end of a process, with one generous limit |
 //! | [`unused_addr`] | always | a loopback address for a program that must be told its port |
 //! | [`capture_spans`], [`capture_spans_async`] | `otel` | the spans a piece of code finished, isolated per test |
@@ -26,6 +27,8 @@
 
 #[cfg(feature = "builders")]
 mod builders;
+#[cfg(unix)]
+mod cpu;
 mod door;
 mod env;
 #[cfg(unix)]
@@ -50,6 +53,8 @@ mod until;
 
 #[cfg(feature = "builders")]
 pub use builders::{action, background_action, minimal_experiment};
+#[cfg(unix)]
+pub use cpu::cpu_time_of_this_thread;
 pub use door::Door;
 pub use env::EnvGuard;
 #[cfg(unix)]

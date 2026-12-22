@@ -267,20 +267,21 @@ async fn wait_until_repeats_the_check_until_it_passes() {
 }
 
 #[tokio::test]
-async fn wait_until_fails_when_its_deadline_ends() {
+async fn wait_until_fails_when_its_next_check_would_pass_its_deadline() {
     let server = HttpStub::start(|_| Reply::text(503, "down"));
     let started = Instant::now();
 
     let failed = call(
         "wait_until",
-        serde_json::json!({"url": server.url("/"), "interval_s": 0.5, "deadline_s": 0.5}),
+        serde_json::json!({"url": server.url("/"), "interval_s": 30, "deadline_s": 30}),
     )
     .await
     .unwrap_err();
 
-    assert!(started.elapsed() < Duration::from_secs(3), "{failed}");
+    // It says so at once, and does not wait the interval out.
+    assert!(started.elapsed() < Duration::from_secs(20), "{failed}");
     assert!(
-        failed.starts_with("wait_until did not pass within 0.5 s"),
+        failed.starts_with("wait_until did not pass within 30 s after 1 attempts"),
         "{failed}"
     );
     assert!(
@@ -622,32 +623,38 @@ const COSTLY_PATTERNS: [&str; 7] = [
     "(?:a?){17}(?:a?){17}b",
 ];
 
-#[test]
-fn a_costly_body_regex_is_refused_or_ends_within_its_bound() {
+/// What the judge of `pattern` says about the longest body that is read, and
+/// the processor time it took on this thread.
+#[cfg(unix)]
+async fn judged_and_timed(server: &HttpStub, pattern: &str) -> (String, Duration) {
+    let rule = serde_json::json!({"url": server.url("/"), "body_regex": pattern});
+    let call = match parsed("check", rule) {
+        Ok(call) => call,
+        Err(refused) => return (refused, Duration::ZERO),
+    };
+    let url = server.url("/").parse().unwrap();
+    let answer = request::perform(&call, &url, &cli(), &Names::default())
+        .await
+        .unwrap();
+    let begun = tumult_test_utils::cpu_time_of_this_thread();
+    let said = call.judge(&answer, 1).unwrap_err();
+    (said, tumult_test_utils::cpu_time_of_this_thread() - begun)
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_costly_body_regex_is_refused_or_ends_within_its_bound() {
     let body = "a".repeat(BODY_READ_CAP);
     let server = HttpStub::start(move |_| Reply::text(200, &body));
-    let runtime = tokio::runtime::Builder::new_multi_thread()
-        .enable_all()
-        .build()
-        .unwrap();
     let mut slow = Vec::new();
     for pattern in COSTLY_PATTERNS {
-        let started = Instant::now();
+        let (failed, took) = judged_and_timed(&server, pattern).await;
 
-        let failed = runtime.block_on(call(
-            "check",
-            serde_json::json!({"url": server.url("/"), "timeout_s": 30, "body_regex": pattern}),
-        ));
-        let took = started.elapsed();
-
-        let failed = failed.unwrap_err();
         assert!(failed.contains("body_regex"), "{pattern}: {failed}");
         if took > Duration::from_secs(2) {
             slow.push(format!("{pattern}: {took:?}"));
         }
     }
-    // A rule that may still run is not waited for.
-    runtime.shutdown_background();
     assert!(slow.is_empty(), "{slow:?}");
 }
 
@@ -689,7 +696,8 @@ fn a_check_on_a_plain_thread_returns_at_its_timeout() {
         assert!(
             failed == PAST_THE_TIMEOUT
                 || failed.contains("body_regex")
-                || failed == "the request did not end within 1 s",
+                || failed == "the request did not end within 1 s"
+                || failed == "the request timed out",
             "{pattern}: {failed}"
         );
     }

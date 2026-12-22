@@ -368,7 +368,7 @@ impl Setup {
         let (ours, theirs) = std::os::unix::net::UnixStream::pair().expect("a socket pair");
         let child = program(&self.workspace, &self.home, &self.lake, &[])
             .stdin(Stdio::from(std::os::fd::OwnedFd::from(theirs)))
-            .stdout(Stdio::null())
+            .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .spawn()
             .expect("start tumult-mcp");
