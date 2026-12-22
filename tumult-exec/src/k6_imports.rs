@@ -61,12 +61,10 @@ fn check_tokens(tokens: &[Token], folders: usize) -> Result<(), String> {
 /// `file.open(…)`, or code of the script, as in `function open(…)`. The
 /// global `globalThis.open(…)` is the one of k6.
 fn is_own(before: &[Token]) -> bool {
-    let word = |token: &Token, name: &str| matches!(token, Token::Word(word) if word == name);
     match before {
-        [.., global, Token::Mark('.')] if word(global, "globalThis") => false,
-        [.., global, Token::Mark('?'), Token::Mark('.')] if word(global, "globalThis") => false,
-        [.., Token::Mark('.')] => true,
-        [.., last] => word(last, "function"),
+        [.., global, Token::Mark('.')] if global.is("globalThis") => false,
+        [.., global, Token::Mark('?'), Token::Mark('.')] if global.is("globalThis") => false,
+        [.., last] => last.is(".") || last.is("function"),
         [] => false,
     }
 }
@@ -87,19 +85,35 @@ fn check_call(arguments: &[Token], folders: usize) -> Result<(), String> {
     let (named, rest) = match arguments {
         [Token::Mark(')'), ..] => return Ok(()),
         [Token::Text(named), rest @ ..] => (named, rest),
-        // `import.meta.resolve('./users.csv')` is a path of the module.
-        [Token::Word(import), Token::Mark('.'), Token::Word(meta), Token::Mark('.'), Token::Word(resolve), Token::Mark('('), Token::Text(named), Token::Mark(')'), rest @ ..]
-            if import == "import" && meta == "meta" && resolve == "resolve" =>
-        {
-            (named, rest)
-        }
         _ if defines_a_method(arguments) => return Ok(()),
-        _ => return inside(None, folders),
+        _ => match path_of_the_module(arguments) {
+            Some(path) => path,
+            None => return inside(None, folders),
+        },
     };
     match rest {
         [Token::Mark(')' | ','), ..] => inside(named.as_deref(), folders),
         _ => inside(None, folders),
     }
+}
+
+/// The path in `import.meta.resolve('./users.csv')`, which k6 reads from the
+/// module, and what follows it.
+fn path_of_the_module(arguments: &[Token]) -> Option<(&Option<String>, &[Token])> {
+    let mut rest = arguments;
+    for part in ["import", ".", "meta", ".", "resolve", "("] {
+        let [first, after @ ..] = rest else {
+            return None;
+        };
+        if !first.is(part) {
+            return None;
+        }
+        rest = after;
+    }
+    let [Token::Text(named), Token::Mark(')'), after @ ..] = rest else {
+        return None;
+    };
+    Some((named, after))
 }
 
 /// Whether `arguments` are the parameters of a method of a class or an
@@ -161,6 +175,17 @@ enum Token {
     /// with an escape, which may hide a path.
     Text(Option<String>),
     Mark(char),
+}
+
+impl Token {
+    /// Whether this is the word or the mark `part`.
+    fn is(&self, part: &str) -> bool {
+        match self {
+            Self::Word(word) => word == part,
+            Self::Mark(mark) => part.chars().eq([*mark]),
+            Self::Text(_) => false,
+        }
+    }
 }
 
 type Rest<'a> = std::iter::Peekable<std::str::Chars<'a>>;
