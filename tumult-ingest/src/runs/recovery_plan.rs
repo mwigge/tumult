@@ -19,8 +19,10 @@ pub(super) struct RecoveryPlan {
     vars: HashMap<String, String>,
     config_hash: String,
     /// What finds the processes of the run after a crash. A plan of an
-    /// earlier version has none, nor has a run without a script step.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// earlier version has none, nor has a run without a script step. Only
+    /// written here: [`traces_in`] reads them, so traces that can not be
+    /// read do not keep the rollback from its run.
+    #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
     traces: Option<RunTraces>,
 }
 
