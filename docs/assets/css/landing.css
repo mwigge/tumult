@@ -258,6 +258,48 @@
 }
 .shot-card .caption b { color: var(--text); display: block; font-size: 1rem; margin-bottom: 0.2rem; }
 
+/* ── Stories ──────────────────────────────────────── */
+.hero .release { margin-top: 1rem; font-size: 0.95rem; color: var(--text-dim); }
+.hero .release a, .more a, .shot-card .caption b a { color: var(--copper); }
+.hero-shot {
+  display: block; width: 100%; max-width: 1000px; margin: 2.5rem auto 0;
+  border: 1px solid var(--border); border-radius: 10px;
+  box-shadow: var(--shadow);
+}
+.arch-section .lead {
+  color: var(--text-dim); max-width: 720px;
+  margin: 0 auto 1.5rem; line-height: 1.6;
+}
+.more { text-align: center; margin: 1.25rem 0 0; font-weight: 600; }
+.demo-section .after-terminal {
+  text-align: center; color: var(--text-dim); margin-top: 0.8rem;
+}
+.glance a { text-decoration: none; }
+.features.four { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 1.25rem; }
+.features + .after-cards { padding-top: 0; }
+.shots + .after-shots { padding-top: 0; }
+/* A diagram keeps a size you can read: on a narrow screen it scrolls
+   sideways in its frame. */
+.wide-diagram {
+  overflow-x: auto; border: 1px solid var(--border); border-radius: 10px;
+  box-shadow: var(--shadow);
+}
+.arch-section .wide-diagram img {
+  display: block; width: 100%; min-width: 720px; max-width: none;
+  border: 0; border-radius: 0; box-shadow: none;
+}
+.main-content dl.words {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 1rem; margin: 0 0 1.5rem; text-align: left;
+}
+.words > div {
+  background: var(--bg-panel); border: 1px solid var(--border);
+  border-radius: 10px; padding: 1rem;
+}
+.words dt { color: var(--copper); font-weight: 700; text-align: left; }
+.words dt::after { content: none; }
+.words dd { color: var(--text-dim); margin: 0.25rem 0 0; font-size: 0.95rem; }
+
 /* ── CTA ──────────────────────────────────────────── */
 .cta {
   text-align: center; padding: 4rem 2rem;
