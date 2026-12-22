@@ -291,8 +291,11 @@ services:
       - demo-ssh-key:/demo/ssh-key:ro
       - demo-mcp-home:/home/tumult
     read_only: true
+    # /demo is the top of the workspace, for what a tool writes with no path
+    # of its own, such as the journal of a run. The mounts above lie in it.
     tmpfs:
       - /tmp:size=256m
+      - /demo:size=64m,uid=10001,gid=10001,mode=0755
     group_add: ["${DOCKER_SOCKET_GID:-0}"]
     environment:
       # The tools read and write files in this folder only.

@@ -41,7 +41,13 @@ USER = "10001"
 # The services of the images of Tumult in the compose files, and the paths
 # each may write. Steps run from a folder of the run in /tmp.
 WRITABLE = {
-    (DEMO, "tumult-mcp"): {"/home/tumult", "/journals", "/demo/journals", "/tmp"},
+    (DEMO, "tumult-mcp"): {
+        "/home/tumult",
+        "/journals",
+        "/demo",
+        "/demo/journals",
+        "/tmp",
+    },
     (TUMULT, "tumult-mcp"): {"/home/tumult/.tumult", "/workspace", "/tmp"},
     (KRONIKA, "tumultd"): {"/data", "/tmp"},
 }
@@ -124,7 +130,7 @@ def native_programs():
     )
     found = set()
     for source in ROOT.glob("tumult-*/src/**/*.rs"):
-        if "test" in source.name or source.parts[-2] == "tests":
+        if "test" in source.name or source.parts[-2].endswith("tests"):
             continue
         text = source.read_text().split("#[cfg(test)]", 1)[0]
         for pattern in patterns:
@@ -479,7 +485,7 @@ class ImagePageTests(unittest.TestCase):
             with self.subTest(image=image):
                 self.assertRegex(images, rf"(?m)^\| `{image}`[^|]*\| `{user}`, {USER}")
         self.assertIn("DOCKER_SOCKET_GID", images)
-        self.assertIn("`/tmp` is a tmpfs that may run programs", images)
+        self.assertIn("It may be mounted with `noexec`", images)
 
 
 class ComposeHardeningTests(unittest.TestCase):
@@ -503,14 +509,19 @@ class ComposeHardeningTests(unittest.TestCase):
             with self.subTest(file=path.name, service=name):
                 self.assertEqual(writable, allowed)
 
-    def test_the_steps_may_run_programs_from_tmp(self):
-        # The private copy of the plugins of a run, and the entries of the
-        # programs of a step, are in a folder of the run in /tmp.
+    def test_each_service_has_a_tmp_for_the_folders_of_its_runs(self):
+        # Docker mounts it with noexec; a step then starts its programs
+        # through links (tumult-plugin, programs.rs).
         for path, name in WRITABLE:
-            options = tmpfs(service(path, name)).get("/tmp")
             with self.subTest(file=path.name, service=name):
-                self.assertIsNotNone(options)
-                self.assertNotIn("noexec", options)
+                self.assertIn("/tmp", tmpfs(service(path, name)))
+
+    def test_the_demo_server_writes_at_the_top_of_its_workspace(self):
+        # A run with no journal_path writes its journal there, as the Tour
+        # and an agent of make mcp-token do.
+        lines = service(DEMO, "tumult-mcp")
+        workspace = re.search(r"TUMULT_MCP_WORKSPACE: (\S+)", lines)[1]
+        self.assertIn(f"uid={USER}", tmpfs(lines).get(workspace, ""))
 
     def test_no_service_runs_as_root(self):
         for path, name in WRITABLE:

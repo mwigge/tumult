@@ -585,4 +585,7 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    if len(sys.argv) > 1:
+        # It deletes data, so a word it does not know never starts it.
+        sys.exit(f"{__doc__}\nlab-check takes no arguments; nothing was started.")
     sys.exit(main())
