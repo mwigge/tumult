@@ -130,7 +130,7 @@ impl Lab {
         });
         let names = declared.flat_map(|entry| entry.trim_end_matches('?').split('|'));
         for name in names.chain(["k6", "oha"]) {
-            tumult_test_utils::write_executable(&folder.join(name), "exit 1\n");
+            tumult_test_utils::write_executable(folder.join(name), "exit 1\n");
         }
         let path = self.path(".tumult/tools.toon");
         std::fs::create_dir_all(path.parent().expect("a folder")).expect("the policy folder");

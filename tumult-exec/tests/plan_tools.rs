@@ -51,9 +51,9 @@ fn plan(method: Vec<Activity>) -> Experiment {
     }
 }
 
-fn load(tool: LoadTool, script: &Path) -> Option<LoadConfig> {
+fn load(tool: &LoadTool, script: &Path) -> LoadConfig {
     let load = json!({"tool": tool, "script": script, "vus": 1, "duration_s": 1.0});
-    Some(serde_json::from_value(load).expect("a load"))
+    serde_json::from_value(load).expect("a load")
 }
 
 fn executor(policy: Arc<ToolPolicy>) -> ProviderExecutor {
@@ -150,7 +150,7 @@ fn a_changed_k6_script_of_the_admin_changes_the_tools_and_a_bundled_one_names_it
     mode(&folder, 0o555);
     let policy = listing_scripts(dir.path(), &folder);
     let with_load = |script: &Path| Experiment {
-        load: load(LoadTool::K6, script),
+        load: Some(load(&LoadTool::K6, script)),
         ..plan(vec![])
     };
     let tools = |script: &Path| {
@@ -187,7 +187,7 @@ fn a_changed_k6_script_of_the_admin_changes_the_tools_and_a_bundled_one_names_it
         bundled("tumult-loadtest")
     );
     let oha = Experiment {
-        load: load(LoadTool::Oha, Path::new("http://127.0.0.1:1/")),
+        load: Some(load(&LoadTool::Oha, Path::new("http://127.0.0.1:1/"))),
         ..plan(vec![])
     };
     assert!(no_file().tools_of(&oha).unwrap().is_empty());
@@ -209,7 +209,7 @@ fn the_refusals_of_a_plan_are_found_with_no_private_copy_and_none_is_left_out() 
     let ok = plan(vec![experiment.method[0].clone()]);
 
     assert_eq!(no_file().refusals_of(&ok), []);
-    experiment.load = load(LoadTool::K6, Path::new("not/there.js"));
+    experiment.load = Some(load(&LoadTool::K6, Path::new("not/there.js")));
     let refusals = no_file().refusals_of(&experiment);
 
     assert_eq!(refusals.len(), 2, "{refusals:?}");
@@ -221,7 +221,7 @@ fn the_refusals_of_a_plan_are_found_with_no_private_copy_and_none_is_left_out() 
         refusals[1],
         PlanRefusal::NotTaken(tumult_core::tool_policy::LOAD_SCRIPT_RULE.into())
     );
-    experiment.load = load(LoadTool::K6, Path::new("examples/http-api.js"));
+    experiment.load = Some(load(&LoadTool::K6, Path::new("examples/http-api.js")));
     assert_eq!(no_file().refusals_of(&experiment).len(), 1);
     // The program of the load is gone: a name on no path, or no file.
     let ok = Experiment {
@@ -244,6 +244,7 @@ fn an_executor_whose_policy_was_not_taken_knows_no_tool_and_refuses_the_plan() {
     let executor = tumult_exec::executor_under(&Err("no policy".into()), HashMap::new());
     let refusal = PlanRefusal::NotTaken("no policy".into());
 
-    assert_eq!(executor.refusals_of(&plan(vec![])), [refusal.clone()]);
+    let refusals = executor.refusals_of(&plan(vec![]));
+    assert_eq!(refusals, std::slice::from_ref(&refusal));
     assert_eq!(executor.tools_of(&plan(vec![])), Err(refusal));
 }
