@@ -161,6 +161,36 @@ fn a_writer_waits_for_a_reader_of_another_process_to_let_go() {
     assert_eq!(outcomes, ["WRITE_OK", "WRITE_OK"]);
 }
 
+/// A writer that waits for a reader waits for the next writer too, such as
+/// one more run that ends: the lock is let go when that one has written.
+#[test]
+fn a_writer_that_waits_for_a_reader_waits_for_a_writer_that_comes_between() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let db_path = dir.path().join("analytics.duckdb");
+    drop(AnalyticsStore::open(&db_path).unwrap());
+    let reader = AnalyticsStore::open_read_only(&db_path).unwrap();
+    let second = std::time::Duration::from_secs(1);
+
+    let outcome = std::thread::scope(|scope| {
+        let writer = scope.spawn(|| run_child("write", &db_path));
+        // sleep: the child has met the reader
+        std::thread::sleep(3 * second);
+        // The child holds the lock for the moment of each of its tries.
+        let between = loop {
+            if let Ok(lock) = tumult_lake::LakeLock::acquire(&db_path) {
+                break lock;
+            }
+        };
+        drop(reader);
+        // sleep: the child meets the writer lock
+        std::thread::sleep(second);
+        drop(between);
+        writer.join().expect("the child ends")
+    });
+
+    assert_eq!(outcome, "WRITE_OK");
+}
+
 /// A process that holds the writer lock, as tumultd does, is named at once:
 /// a command beside it does not wait.
 #[test]
@@ -186,4 +216,21 @@ fn a_missing_store_is_not_a_locked_store() {
         Ok(_) => panic!("a missing store must not open"),
         Err(error) => assert!(matches!(error, AnalyticsError::DuckDb(_)), "{error}"),
     }
+}
+
+/// Only a lock is worth a wait: a file that is no lake is told at once.
+#[test]
+fn a_writer_does_not_wait_for_a_file_that_is_no_lake() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let path = dir.path().join("no-lake.duckdb");
+    std::fs::write(&path, "this is a plain text and no database at all").unwrap();
+
+    let started = std::time::Instant::now();
+    let refused = AnalyticsStore::open(&path).map(drop);
+
+    assert!(
+        matches!(refused, Err(AnalyticsError::DuckDb(_))),
+        "{refused:?}"
+    );
+    assert!(started.elapsed() < std::time::Duration::from_secs(5));
 }

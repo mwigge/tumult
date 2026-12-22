@@ -139,7 +139,7 @@ pub async fn read(lake: PathBuf, path_and_query: &str) -> Result<(StatusCode, Va
     let status = answer.status();
     let body = answer.into_body();
     // A handler of this process has its whole answer ready.
-    if usize::try_from(body.size_hint().lower()).unwrap_or(usize::MAX) > MAX_ANSWER_BYTES {
+    if too_large(body.size_hint().lower()) {
         return Err(Unread::TooLarge);
     }
     let body = axum::body::to_bytes(body, MAX_ANSWER_BYTES)
@@ -148,6 +148,11 @@ pub async fn read(lake: PathBuf, path_and_query: &str) -> Result<(StatusCode, Va
     let body = serde_json::from_slice(&body)
         .map_err(|e| Unread::Failed(format!("the answer is no JSON: {e}")))?;
     Ok((status, body))
+}
+
+/// Whether an answer of `bytes` is over [`MAX_ANSWER_BYTES`].
+fn too_large(bytes: u64) -> bool {
+    bytes > MAX_ANSWER_BYTES as u64
 }
 
 #[cfg(test)]
@@ -174,6 +179,29 @@ mod tests {
         assert!(!opens("GET", "/api/experiments/windows"));
         assert!(!opens("GET", "/api/experiments/some-id/more"));
         assert!(!opens("DELETE", "/api/experiments"));
+    }
+
+    #[test]
+    fn an_answer_may_be_as_large_as_the_most_and_no_larger() {
+        assert!(!too_large(16_777_216));
+        assert!(too_large(16_777_217));
+    }
+
+    #[tokio::test]
+    async fn a_lake_says_how_it_stands_to_this_build() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("lake.duckdb");
+        assert_eq!(state_of(path.clone()).await, LakeState::Broken, "no lake");
+        drop(tumult_lake::Store::open(&path).unwrap());
+        assert_eq!(state_of(path.clone()).await, LakeState::Ready);
+        let store = AnalyticsStore::open(&path).unwrap();
+        store
+            .__connection()
+            .execute_batch("UPDATE schema_meta SET value = 999")
+            .unwrap();
+        drop(store);
+        let newer = state_of(path).await;
+        assert!(matches!(newer, LakeState::Newer(999)), "{newer:?}");
     }
 
     #[tokio::test]

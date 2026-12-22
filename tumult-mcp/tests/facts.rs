@@ -395,6 +395,7 @@ fn the_resources_open_what_the_links_name() {
             .is_some_and(|links| links.contains(&json!("tumult://starmap/svc%3Ashop-prod"))),
         "{node}"
     );
+    assert_eq!(node["cut"], json!([]), "nothing was folded away");
     let near = node["facts"]["near"].as_array().expect("the nodes near it");
     assert!(near.contains(
         &json!({ "id": "svc:shop-prod", "kind": "service", "label": "shop-prod", "env": "prod" })

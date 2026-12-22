@@ -124,3 +124,39 @@ pub(super) fn output(answer: Result<Answer, Refused>) -> Result<ToolOutput, Tool
     let (report, links) = answer?.into_report();
     Ok(ToolOutput::from(report).with_links(links))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A tool that is taken for one of the facts would run without a place
+    /// of the other tools, and nothing would bound how many run at once.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn only_the_tools_with_an_answer_of_the_facts_take_a_place_of_the_facts() {
+        let handler = crate::handler::TumultHandler::with_auth(
+            std::env::temp_dir(),
+            crate::handler::McpAuth::none(),
+        );
+        let listed = handler
+            .handle_list_tools_request(None, crate::handler::test_support::stub_runtime())
+            .await
+            .expect("the tools are listed")
+            .tools;
+        let mut of_the_facts: Vec<&str> = listed
+            .iter()
+            .map(|tool| tool.name.as_ref())
+            .filter(|name| is_one(name))
+            .collect();
+        of_the_facts.sort_unstable();
+        assert_eq!(
+            of_the_facts,
+            [
+                "tumult_compare_runs",
+                "tumult_due",
+                "tumult_evidence",
+                "tumult_risks",
+                "tumult_run_findings"
+            ]
+        );
+    }
+}
