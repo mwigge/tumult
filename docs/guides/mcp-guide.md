@@ -111,8 +111,9 @@ already exist in the workspace.
 The rule also holds for the files that such a file names:
 
 - The experiments of a GameDay file start at the folder of that file.
-- The k6 script of a GameDay file starts at the workspace, and runs only
-  from a folder the operator lists in `load_scripts`. With oha the script
+- The k6 script of a GameDay file starts at the workspace. As for an
+  experiment, it runs only when it is a bundled script or in a folder the
+  operator lists in `load_scripts`, which may be outside the workspace. With oha the script
   is the `http` or `https` address to load.
 - A playbook of an autopilot policy starts at the workspace. One that is
   outside is not read: its decision is a `veto`.

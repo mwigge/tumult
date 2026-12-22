@@ -57,11 +57,18 @@ An `influxdb` address follows the host rules of an HTTP step, as
 `TUMULT_K6_OUT`. `k6-start` keeps its PID file in the folder of the run, and
 `k6-stop` of the same run reads it there.
 
+The `k6-start` step ends as soon as k6 started, so the next step runs under
+the load. What k6 prints goes to `k6.log` in the folder of the run, its
+first 1 MiB. The folder goes with the run. A k6 that ends early, such as
+for an error in the script, does not fail the step: check the numbers with
+`k6-metrics`.
+
 `k6-start` starts a small wrapper that leads a session of its own, and k6
 runs in that session. The wrapper claims the session in the folder of the
 run, with the time it started. When the run ends, Tumult ends every process
 of the session, also when the wrapper was killed alone, and also for a
-script from a load folder. `k6-stop` signals only that session.
+script from a load folder. `k6-stop` signals only that session. After a
+crash of the daemon, its next start ends the session.
 
 ## Example
 

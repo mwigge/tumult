@@ -120,12 +120,17 @@ gives none, and never more than 3600 seconds. On a timeout or a stop,
 Tumult kills the process group of the script: the script and every
 process it started there. A process that leaves the group, with `setsid`,
 lives on. Write its pid to a file in `TUMULT_RUN_DIR`, the folder of the
-run of the plugin, and end it in the
-stop function of the plugin, as `entropy-drain` and `stop-entropy-drain`
+run of the plugin, and end it in the stop function of the plugin, as `entropy-drain` and `stop-entropy-drain`
 of tumult-timewarp do. A bundled plugin also writes an empty file named
 for the pid in `sessions/` of that folder, and the process stays the
 leader of its session with a script of the plugin as its command. Tumult
 then ends the session when the run ends. Tumult keeps at most 8 MiB of each output stream.
+
+A step ends when its script exited and its output is closed. A process
+that the script leaves must not hold that output: start it with
+`>/dev/null 2>&1`, or send its output to a file in `TUMULT_RUN_DIR`. If it
+does hold it, the step runs until its `timeout_s` and then fails, and a
+stop ends it at once.
 
 An action, `actions/kill-worker.sh`:
 

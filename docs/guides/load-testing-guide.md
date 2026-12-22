@@ -131,7 +131,8 @@ oha runs one process per window and waits for the requests still in flight,
 so a slow answer is measured, not dropped. A request gives up after the length
 of its window (at most 30 seconds); `TUMULT_OHA_REQUEST_TIMEOUT_S` sets
 another limit. The error rate counts transport errors and answers outside
-2xx and 3xx.
+2xx and 3xx. oha follows no redirect, so the load stays on the host you
+named.
 
 ## A k6 script with an extension
 
