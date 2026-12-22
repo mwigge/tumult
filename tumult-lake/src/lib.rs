@@ -132,6 +132,8 @@ mod version_order;
 #[cfg(feature = "duckdb")]
 mod webhooks;
 #[cfg(feature = "duckdb")]
+mod write_open;
+#[cfg(feature = "duckdb")]
 mod writer;
 
 #[cfg(feature = "duckdb")]

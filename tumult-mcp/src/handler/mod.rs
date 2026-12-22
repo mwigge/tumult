@@ -78,6 +78,9 @@ pub struct TumultHandler {
     pub(crate) tool_policy: tumult_core::tool_policy::Reader,
     /// Where the facts of the analyst tools and of the resources come from.
     pub(crate) facts: crate::facts::Source,
+    /// The places of the calls that wait for the facts, apart from those
+    /// of the other tools.
+    pub(crate) facts_places: facts::FactsPlaces,
 }
 
 impl Default for TumultHandler {
@@ -91,6 +94,7 @@ impl Default for TumultHandler {
             rate_limiter: rate_limit::RateLimiter::from_env(),
             tool_policy: tumult_core::tool_policy::Reader::Service { operator: None },
             facts: crate::facts::Source::Lake,
+            facts_places: facts::FactsPlaces::default(),
         }
     }
 }
@@ -108,6 +112,7 @@ impl TumultHandler {
             rate_limiter: rate_limit::RateLimiter::from_env(),
             tool_policy: tumult_core::tool_policy::Reader::Service { operator: None },
             facts: crate::facts::Source::Lake,
+            facts_places: facts::FactsPlaces::default(),
         }
     }
 
@@ -123,6 +128,7 @@ impl TumultHandler {
             rate_limiter: rate_limit::RateLimiter::from_env(),
             tool_policy: tumult_core::tool_policy::Reader::Service { operator: None },
             facts: crate::facts::Source::Lake,
+            facts_places: facts::FactsPlaces::default(),
         }
     }
 

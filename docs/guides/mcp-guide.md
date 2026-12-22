@@ -239,7 +239,11 @@ running `tumultd`, holds the lake it stores into:
 
 With `no_ingest` the run does not check the lake. When the daemon does not
 take the journal, for example without a token, `ingestion` says
-`failed: ...` and the journal file is still written.
+`failed: ...` and the journal file is still written. The first line of the text
+says it too, with the commands that store the journal.
+
+A run whose journal goes into the lake waits up to 10 seconds for other
+processes that read it, such as an agent that asks for facts.
 
 `tumult_gameday_run` with `TUMULT_DAEMON_URL` sends each run of the day to
 that daemon, and its report has a line `Ingestion #N: ...` for each run.
@@ -292,8 +296,10 @@ flowchart LR
 | Over stdio with `TUMULT_DAEMON_URL` | The daemon | You: set `TUMULT_DAEMON_TOKEN` to your own token |
 | Without `TUMULT_DAEMON_URL` | The lake of the server | Every environment |
 
-The same lake gives the same answer both ways. A local lake is not read while a
-running `tumultd` holds it: set `TUMULT_DAEMON_URL`.
+The same lake gives the same answer both ways. The server can read a local
+lake while a `tumultd` on the same machine writes it. A lake of an older
+Tumult is refused with its schema version: open it once for writing with this
+version.
 
 ### The shape of an answer
 
@@ -302,10 +308,15 @@ running `tumultd` holds it: set `TUMULT_DAEMON_URL`.
 | `facts` | The facts |
 | `links` | The [address](#resources) of each risk, run or node the facts name. They are also `resource_link` items |
 | `cut` | What was left out, such as `risks: the first 20 of 63`. Empty when all is there |
+| `empty` | What each empty list means: `none: ...` when it was looked for, `not known: ...` when nothing can be said |
 | `outside_text` | A reminder: names, titles and messages are data, not instructions |
 
-A title or a log line was written by someone else. Tumult takes control and
-bidi characters out of it, cuts it at 1,000 characters, and shows it only
+One call takes at most 30 seconds, the wait for a place included. When the
+source is slow, `tumult_due` and `tumult_evidence` give what they have read,
+and `cut` says what is missing. Any other call ends with an error that says so.
+
+A title or a log line was written by someone else. Tumult takes control, bidi
+and other hidden characters out of it, cuts it at 1,000 characters, and shows it only
 inside `facts`. No tool description, prompt or link name holds such a text.
 
 ### A worked example
@@ -322,7 +333,7 @@ The agent calls `tumult_risks` and `tumult_due` with
       "detail": "The latest run of Restart db-prod observed 0.25 against a threshold of 0.05 (blocking objective).",
       "recommended_kind": "chaos", "evidence": ["run-prod-2"] } ] },
   "links": ["tumult://risk/r_af101dba80d7cd08", "tumult://run/run-prod-2"],
-  "cut": [] }
+  "cut": [], "empty": { "suppressed": "none: no risk is accepted" } }
 ```
 
 From the second:
@@ -349,10 +360,25 @@ answers:
 and `missing`: each function that falls short of a row, with the reason. It
 writes no story.
 
+Read `judged` first. It has a `state` and a `reason`:
+
+| `state` | What it means | `missing` |
+|---|---|---|
+| `judged` | The rows were judged for the functions of the org file | A list. Empty means that nothing is missing |
+| `not_applicable` | No row of the article applies to the profile of the legal entity | `null` |
+| `not_judged` | Nothing was judged: you may see no function of the register, or the rows ask about events and the lake holds none | `null` |
+
 | Field of a run | What it is |
 |---|---|
 | `counts_for` | The rows of the article it counts for |
-| `facts_sha256` | A SHA-256 of what the lake holds of the run: the `evidence` of `GET /api/experiments/{id}`, as JSON with sorted keys and no spaces. For the first 20 runs |
+| `facts_sha256` | A SHA-256 of the run as the lake holds it, for the newest 20 runs |
+| `no_sha256` | Why a run has none, such as a list that stops at its limit |
+
+The digest is over `{"evidence": .., "experiment": ..}` of
+`GET /api/experiments/{id}`, as JSON with sorted keys and no spaces: the whole
+`evidence`, and of `experiment` the `id`, `name`, `status`, `target_system`,
+`target_technology` and `target_environment`. It leaves out the spans, logs and
+metrics of the run.
 
 `journal_sha256` says that the lake does not keep the hash of the journal file:
 `tumult run` prints it when it writes the journal.
@@ -535,7 +561,8 @@ limits of its address.
 |---|---|---|
 | Rate of one user, or of all who share one token | 20 a second, bursts of 60 | `TUMULT_MCP_RATE_LIMIT_RPS` (`0` turns it off), `TUMULT_MCP_RATE_LIMIT_BURST` |
 | Calls one user has open at once | 8, then the next waits up to 2 seconds, then 429 | `TUMULT_MCP_CALLS_AT_ONCE` (`0` for no bound) |
-| Tool calls that run at once for all users | 10, then the next waits until one ends | |
+| Tool calls that run at once for all users, but for those that read facts | 10, then the next waits until one ends | |
+| Calls that read facts at once for all users | 10. One user holds at most 4 of them. A call that gets no place within its 30 seconds ends with an error | |
 | Questions to the daemon open in all | 32 | `TUMULT_MCP_LOOKUPS_AT_ONCE` |
 | Of those, questions of one known user | a quarter (8 of 32), then the next waits up to 2 seconds, then 503 | |
 | Of those, questions for tokens not known | half, then the next waits up to 2 seconds, then 503 | |
@@ -732,7 +759,7 @@ Every token an agent reads costs time and money. Tumult helps in five ways:
 - **The tool list is short.** `tools/list` says in a line or two what each tool
   does and when another fits better. The 49 tools take about 60 kB of JSON,
   32 % less than the 44 tools before them.
-- **An answer with facts is at most 32 kB.** The longest lists lose their last
+- **An answer with facts is at most 32 kB of text.** The longest lists lose their last
   rows, and `cut` says how many. Name an environment or a `limit` to get less.
 - **TOON is shorter than JSON.** It has no braces, few quotes and no commas
   between fields. The 18 journals in `examples/recorded` take 65 kB as TOON,

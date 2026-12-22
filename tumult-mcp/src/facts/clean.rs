@@ -16,17 +16,23 @@ pub(super) const MAX_TEXT_CHARS: usize = 1000;
 const CUT_MARK: &str = " [cut]";
 
 /// `text` on one line, with no format character (such as a bidi override or
-/// a zero-width space), and at most [`MAX_TEXT_CHARS`] characters.
+/// a zero-width space) and no variation selector, and at most [`MAX_TEXT_CHARS`] characters.
 pub(crate) fn clean_text(text: &str) -> String {
     let mut kept = text
         .chars()
-        .filter(|c| !tumult_auth::is_format_char(*c))
+        .filter(|c| !tumult_auth::is_format_char(*c) && !is_variation_selector(*c))
         .map(|c| if is_break(c) { ' ' } else { c });
     let mut clean: String = kept.by_ref().take(MAX_TEXT_CHARS).collect();
     if kept.next().is_some() {
         clean.push_str(CUT_MARK);
     }
     clean
+}
+
+/// Whether `c` only picks a form of the character before it. It shows
+/// nothing, and a row of them can spell a text that no person sees.
+fn is_variation_selector(c: char) -> bool {
+    matches!(c, '\u{FE00}'..='\u{FE0F}' | '\u{E0100}'..='\u{E01EF}')
 }
 
 /// Whether `c` controls a terminal or ends a line.
@@ -58,6 +64,22 @@ mod tests {
         assert_eq!(
             clean_text("a\u{202E}b\u{200B}c\u{1b}[31m\r\nd\u{2028}e\tå"),
             "abc [31m  d e å"
+        );
+    }
+
+    /// A variation selector shows nothing, and a row of them can spell a
+    /// hidden text.
+    #[test]
+    fn a_text_loses_the_variation_selectors_that_can_hide_words() {
+        assert_eq!(
+            clean_text("a\u{FE00}b\u{FE0F}c\u{E0100}d\u{E01EF}e\u{E0001}\u{E0061}f"),
+            "abcdef"
+        );
+        assert_eq!(
+            clean_text("\u{FDFF}\u{FE10}\u{E00FF}\u{E01F0}")
+                .chars()
+                .count(),
+            4
         );
     }
 

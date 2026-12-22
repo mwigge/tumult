@@ -1,8 +1,12 @@
 //! What a run found and what it cost, and what changed between two runs.
 
+use std::collections::BTreeMap;
+
 use serde_json::{json, Value};
 
-use super::answer::{first_of, Answer};
+use tumult_api::mcp_reads::{MAX_ANSWER_BYTES, MAX_LISTED_RUNS, MAX_RUN_ROWS};
+
+use super::answer::{capped, Answer, Empty};
 use super::places::Place;
 use super::{field, fields, rows, text, Facts, Refused};
 
@@ -44,19 +48,14 @@ pub(crate) async fn latest_runs(
         ("origin", Some("automated")),
         ("outcome", asked.outcome),
         ("target", asked.target),
+        ("env", asked.environment),
     ];
     let body = facts.get(&["experiments"], &query).await?;
-    let found: Vec<&Value> = rows(&body, "experiments")
-        .iter()
-        .filter(|run| {
-            asked
-                .environment
-                .is_none_or(|env| text(run, "target_environment") == Some(env))
-        })
-        .collect();
-    let cut = first_of("runs", MAX_LATEST, found.len());
+    let found = rows(&body, "experiments");
+    let most = usize::try_from(MAX_LISTED_RUNS).unwrap_or(usize::MAX);
+    let cut = capped("runs", MAX_LATEST, found.len(), most);
     let latest: Vec<Value> = found
-        .into_iter()
+        .iter()
         .take(MAX_LATEST)
         .map(|run| {
             let mut row = fields(run, &OF_A_RUN);
@@ -67,7 +66,10 @@ pub(crate) async fn latest_runs(
     let links: Vec<Place> = latest.iter().filter_map(link_to).collect();
     Ok(Answer::new(json!({ "runs": latest }))
         .with_links(links)
-        .with_cut(cut))
+        .with_cut(cut)
+        .with_empty("runs", || {
+            Empty::None("the lake holds no run that matches and that you may see".to_string())
+        }))
 }
 
 /// A link to `run`.
@@ -81,6 +83,11 @@ async fn stored_run(facts: &Facts<'_>, id: &str) -> Result<Value, Refused> {
         .get(&["experiments", id], &[])
         .await
         .map_err(|refused| match refused {
+            Refused::TooLarge => Refused::Request(format!(
+                "the run is too large to read here: the lake holds over {} MB of it. Read its \
+                 journal file with tumult_read_journal and summary=true, or its page in Krönika",
+                MAX_ANSWER_BYTES / 1_048_576
+            )),
             Refused::Request(said) if said == "experiment not found" => Refused::Request(
                 "no run with this id that you may see; tumult_manual_get reads a manual record"
                     .to_string(),
@@ -116,18 +123,33 @@ fn findings(stored: &Value) -> Value {
     if let Some(load) = load.as_object_mut() {
         load.remove("windows");
     }
+    // Without a journal the lake does not know the lists: they are null, and
+    // not empty.
+    let known = |value: Value| (!evidence.is_null()).then_some(value);
     json!({
         "run": fields(&stored["experiment"], &OF_A_RUN),
         "kind": field(evidence, "kind"),
         "has_a_journal": !evidence.is_null(),
         "hypothesis": field(evidence, "hypothesis"),
         "recovery": field(evidence, "recovery"),
-        "objectives": rows(evidence, "objectives"),
-        "slo_costs": rows(evidence, "slos"),
+        "objectives": known(rows(evidence, "objectives").into()),
+        "slo_costs": known(rows(evidence, "slos").into()),
         "load": load,
-        "steps": steps.len(),
-        "steps_not_succeeded": failed,
+        "steps": known(steps.len().into()),
+        "steps_not_succeeded": known(failed.into()),
     })
+}
+
+/// Whether the source stopped at its limit for the steps of `stored`.
+fn has_more_steps(stored: &Value) -> bool {
+    rows(&stored["evidence"], "steps").len() >= MAX_RUN_ROWS
+}
+
+/// What is said of the steps of `stored`, the run `id`, when the source
+/// stopped at its limit.
+fn steps_cut(stored: &Value, id: &str) -> Option<String> {
+    let list = format!("steps read of {id}");
+    has_more_steps(stored).then(|| capped(&list, MAX_RUN_ROWS, MAX_RUN_ROWS, MAX_RUN_ROWS))?
 }
 
 /// What the run `id` found and what it cost.
@@ -138,7 +160,21 @@ fn findings(stored: &Value) -> Value {
 /// gives no answer.
 pub(crate) async fn run_findings(facts: &Facts<'_>, id: &str) -> Result<Answer, Refused> {
     let stored = stored_run(facts, id).await?;
-    Ok(Answer::new(findings(&stored)).with_links([Place::Run(id.to_string())]))
+    Ok(Answer::new(findings(&stored))
+        .with_links([Place::Run(id.to_string())])
+        .with_cut(steps_cut(&stored, id))
+        .with_empty("objectives", || {
+            Empty::None("the run declares no objective".to_string())
+        })
+        .with_empty("slo_costs", || {
+            Empty::None("no objective of the run names an SLO".to_string())
+        })
+        .with_empty("steps_not_succeeded", || {
+            if has_more_steps(&stored) {
+                return Empty::NotKnown(format!("only the first {MAX_RUN_ROWS} steps were read"));
+            }
+            Empty::None("every step succeeded".to_string())
+        }))
 }
 
 /// What changed from the run `before` to the run `after`.
@@ -154,8 +190,27 @@ pub(crate) async fn compare(
 ) -> Result<Answer, Refused> {
     let first = stored_run(facts, before).await?;
     let second = stored_run(facts, after).await?;
-    Ok(Answer::new(comparison(&first, &second))
-        .with_links([before, after].map(|id| Place::Run(id.to_string()))))
+    let bare = |stored: &Value, id: &str| {
+        stored["evidence"].is_null().then(|| {
+            format!("changes: the lake has no journal of {id}, so only the runs are compared")
+        })
+    };
+    let left_out = [
+        bare(&first, before),
+        bare(&second, after),
+        steps_cut(&first, before),
+        steps_cut(&second, after),
+    ];
+    let whole = left_out.iter().all(Option::is_none);
+    let answer = Answer::new(comparison(&first, &second))
+        .with_links([before, after].map(|id| Place::Run(id.to_string())))
+        .with_empty("changes", || {
+            if whole {
+                return Empty::None("nothing that is compared differs".to_string());
+            }
+            Empty::NotKnown("not all of the two runs was compared, see cut".to_string())
+        });
+    Ok(left_out.into_iter().fold(answer, Answer::with_cut))
 }
 
 /// The two runs, whether they are of one experiment on one target, and each
@@ -185,6 +240,9 @@ fn changes(before: &Value, after: &Value) -> Vec<Value> {
         &mut out,
     );
     let (first, second) = (&before["evidence"], &after["evidence"]);
+    if first.is_null() || second.is_null() {
+        return out;
+    }
     differ(
         "hypothesis",
         &first["hypothesis"],
@@ -264,7 +322,9 @@ fn differ(what: &str, before: &Value, after: &Value, keys: &[&str], out: &mut Ve
 }
 
 /// [`differ`] for the rows of two lists that have the same names. A row
-/// that only one list has differs from `null`.
+/// that only one list has differs from `null`. Of rows with one name, such
+/// as two steps, the first is compared with the first and the second with
+/// the second: its name then ends in ` (2)`.
 fn differ_by_name(
     what: &str,
     [before, after]: [&[Value]; 2],
@@ -279,20 +339,32 @@ fn differ_by_name(
             .collect();
         names.join("/")
     };
-    let find = |list: &[Value], name: &str| -> Value {
+    let named = |list: &[Value]| -> Vec<(String, Value)> {
+        let mut seen: BTreeMap<String, usize> = BTreeMap::new();
         list.iter()
-            .find(|row| name_of(row) == name)
-            .cloned()
-            .unwrap_or(Value::Null)
+            .map(|row| {
+                let name = name_of(row);
+                let place = seen.entry(name.clone()).or_default();
+                *place += 1;
+                let name = if *place == 1 {
+                    name
+                } else {
+                    format!("{name} ({place})")
+                };
+                (name, row.clone())
+            })
+            .collect()
     };
-    let mut seen = std::collections::BTreeSet::new();
-    for row in before.iter().chain(after) {
-        let name = name_of(row);
-        if !seen.insert(name.clone()) {
-            continue;
-        }
-        let what = format!("{what} {name}");
-        differ(&what, &find(before, &name), &find(after, &name), keys, out);
+    let (before, mut after) = (named(before), named(after));
+    for (name, row) in &before {
+        let other = after
+            .iter()
+            .position(|(other, _)| other == name)
+            .map_or(Value::Null, |at| after.remove(at).1);
+        differ(&format!("{what} {name}"), row, &other, keys, out);
+    }
+    for (name, row) in &after {
+        differ(&format!("{what} {name}"), &Value::Null, row, keys, out);
     }
 }
 
@@ -346,6 +418,49 @@ mod tests {
     }
 
     #[test]
+    fn steps_of_one_name_are_compared_in_their_order() {
+        let run = |steps: &[&str]| {
+            let steps: Vec<Value> = steps
+                .iter()
+                .map(|status| json!({ "phase": "method", "name": "kill", "status": status }))
+                .collect();
+            json!({ "experiment": {}, "evidence": { "steps": steps } })
+        };
+        let changed = changes(&run(&["ok", "ok", "ok"]), &run(&["ok", "bad"]));
+        assert_eq!(
+            changed,
+            [
+                json!({ "what": "step method/kill (2).status", "before": "ok", "after": "bad" }),
+                json!({ "what": "step method/kill (3).status", "before": "ok", "after": null }),
+            ]
+        );
+        let added = changes(&run(&[]), &run(&["ok"]));
+        assert_eq!(
+            added,
+            [json!({ "what": "step method/kill.status", "before": null, "after": "ok" })]
+        );
+    }
+
+    #[test]
+    fn a_run_without_a_journal_has_no_step_that_went_away() {
+        let whole = a_run("completed", 4.0, None, "succeeded");
+        let mut bare = whole.clone();
+        bare["evidence"] = Value::Null;
+        assert_eq!(changes(&whole, &bare), Vec::<Value>::new());
+        assert_eq!(changes(&bare, &whole), Vec::<Value>::new());
+    }
+
+    #[test]
+    fn the_steps_are_said_to_be_cut_only_at_the_limit_of_the_source() {
+        let run = |count: usize| json!({ "evidence": { "steps": vec![json!({}); count] } });
+        assert_eq!(steps_cut(&run(MAX_RUN_ROWS - 1), "r"), None);
+        assert_eq!(
+            steps_cut(&run(MAX_RUN_ROWS), "r").as_deref(),
+            Some("steps read of r: the first 2000 of 2000 or more")
+        );
+    }
+
+    #[test]
     fn two_runs_on_other_targets_say_so() {
         let before = a_run("completed", 4.0, None, "succeeded");
         for (key, other) in [("target_system", "cache"), ("target_environment", "qa")] {
@@ -366,6 +481,8 @@ mod tests {
         assert_eq!(found["has_a_journal"], true);
         let bare = findings(&json!({ "experiment": { "id": "x" }, "evidence": null }));
         assert_eq!(bare["has_a_journal"], false);
-        assert_eq!(bare["steps"], 0);
+        for unknown in ["steps", "steps_not_succeeded", "objectives", "slo_costs"] {
+            assert_eq!(bare[unknown], Value::Null, "{unknown}");
+        }
     }
 }

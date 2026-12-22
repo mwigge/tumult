@@ -97,7 +97,9 @@ impl DaemonUsers {
         if !status.is_success() {
             return Err(format!("the daemon answered {status}"));
         }
-        let body = bounded_body(answer, MAX_ANSWER_BYTES).await?;
+        let body = bounded_body(answer, MAX_ANSWER_BYTES)
+            .await
+            .map_err(|unread| unread.to_string())?;
         let principal: Principal = serde_json::from_slice(&body)
             .map_err(|e| format!("the answer of the daemon is not read: {e}"))?;
         let Some(role) = Role::parse(&principal.role) else {
@@ -154,19 +156,30 @@ pub(crate) fn check_daemon_url(url: &str) -> std::io::Result<()> {
     ))
 }
 
+/// Why the body of an answer of the daemon was not read.
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum BodyUnread {
+    /// It is over this many bytes.
+    #[error("the answer of the daemon is over {0} bytes")]
+    TooLarge(usize),
+    /// The daemon stopped in the middle.
+    #[error("no answer: {0}")]
+    Broken(String),
+}
+
 /// The body of `answer`, refused when it is over `most` bytes.
 pub(crate) async fn bounded_body(
     mut answer: reqwest::Response,
     most: usize,
-) -> Result<Vec<u8>, String> {
+) -> Result<Vec<u8>, BodyUnread> {
     let mut body = Vec::new();
     while let Some(chunk) = answer
         .chunk()
         .await
-        .map_err(|e| format!("no answer: {}", err_sources(&e.without_url())))?
+        .map_err(|e| BodyUnread::Broken(err_sources(&e.without_url()).to_string()))?
     {
         if body.len() + chunk.len() > most {
-            return Err(format!("the answer of the daemon is over {most} bytes"));
+            return Err(BodyUnread::TooLarge(most));
         }
         body.extend_from_slice(&chunk);
     }

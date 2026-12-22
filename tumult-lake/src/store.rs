@@ -12,9 +12,11 @@ use crate::instance::{self, Access};
 use crate::reader::Reader;
 use crate::schema;
 use crate::sql;
+use crate::write_open::{self, NotOpened};
 use crate::writer::Writer;
 
-/// Total attempts an open makes before reporting the store as locked.
+/// Total attempts an open for reading makes before reporting the store as
+/// locked. An open for writing waits longer (`crate::write_open`).
 const OPEN_ATTEMPTS: u32 = 3;
 /// Backoff between open attempts while another process finishes a write.
 const OPEN_BACKOFF: Duration = Duration::from_millis(50);
@@ -112,7 +114,9 @@ impl Store {
         }
     }
 
-    /// Open the single-writer read-write connection. It takes a share of
+    /// Open the single-writer read-write connection. While another process
+    /// reads the lake, it waits up to 10 seconds for it to let go. It takes
+    /// a share of
     /// the writer lock of the lake ([`crate::LakeLock`]) first, and holds
     /// it as long as the writer lives. The writers of one process share
     /// the lock; the daemon keeps one `Writer` by construction (one
@@ -127,10 +131,14 @@ impl Store {
     /// the file in a way `DuckDB` refuses, and
     /// [`StoreError::SchemaTooNew`] for a lake that a later build wrote.
     pub fn writer(&self) -> Result<Writer, StoreError> {
-        let lock = crate::LakeLock::acquire(&self.path)?;
-        let (conn, share) = open_with_retry(&self.path, || {
-            instance::connect(&self.path, Access::ReadWrite)
-        })?;
+        let (lock, conn, share) =
+            write_open::open_to_write(&self.path).map_err(|refused| match refused {
+                NotOpened::Lock(error) => StoreError::WriterLock(error),
+                NotOpened::Held => StoreError::StoreLocked {
+                    path: self.path.clone(),
+                },
+                NotOpened::DuckDb(error) => StoreError::from(error),
+            })?;
         let writer = Writer {
             conn,
             clock: crate::lake::now_ns,

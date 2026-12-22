@@ -72,10 +72,13 @@ pub(crate) fn audit_tool_call(audit: &Audit<'_>) {
 }
 
 /// The SHA-256 of the arguments of a call, in hex: of their JSON with the
-/// keys in order, so the same arguments give the same digest.
+/// keys of every object in order, so the same arguments give the same digest.
 fn arguments_digest(arguments: Option<&serde_json::Map<String, serde_json::Value>>) -> String {
     let text = arguments.map_or_else(String::new, |arguments| {
-        serde_json::Value::Object(arguments.clone()).to_string()
+        let mut arguments = serde_json::Value::Object(arguments.clone());
+        // A map keeps the order the client sent.
+        arguments.sort_all_objects();
+        arguments.to_string()
     });
     tumult_auth::sha256_hex(&text)
 }
@@ -257,5 +260,20 @@ mod tests {
         let logged = logs.events[0]["gen_ai.tool.name"].as_str().unwrap();
         assert_eq!(logged.chars().count(), MAX_LOGGED_TOOL_NAME_CHARS);
         assert!(hostile.starts_with(logged));
+    }
+
+    #[test]
+    fn the_same_arguments_in_another_order_have_the_same_digest() {
+        let digest = |text: &str| {
+            let arguments: serde_json::Value = serde_json::from_str(text).unwrap();
+            arguments_digest(arguments.as_object())
+        };
+        let one = digest(r#"{"a":[{"x":1,"y":{"p":1,"q":2}}],"b":2}"#);
+        assert_eq!(one, digest(r#"{"b":2,"a":[{"y":{"q":2,"p":1},"x":1}]}"#));
+        assert_ne!(one, digest(r#"{"a":[{"x":2,"y":{"p":1,"q":1}}],"b":2}"#));
+        assert_eq!(
+            digest(r#"{"b":1,"a":2}"#),
+            tumult_auth::sha256_hex(r#"{"a":2,"b":1}"#)
+        );
     }
 }

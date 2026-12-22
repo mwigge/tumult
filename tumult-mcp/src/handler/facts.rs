@@ -1,15 +1,82 @@
 //! Which facts a caller may read, and the resources that hold them.
 
+use std::sync::Arc;
+
 use rmcp::model::{ReadResourceResult, RequestMetaObject, ResourceContents};
 use rmcp::ErrorData;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
+use tokio::time::Instant;
 
 use super::{authorization, Caller, Sender, TumultHandler};
 use crate::facts::places::{Place, FACT_MIME};
-use crate::facts::{self, Answer, Facts, Refused, Source};
+use crate::facts::{self, Answer, Facts, Refused, Source, CALL_TIME};
+use crate::server::lanes::{PerKey, Slot};
 
 /// Why a caller with a token the daemon does not know gets no facts.
 const NOT_OF_THE_DAEMON: &str = "the facts come from the daemon, which does not know this token. \
      Use a token for MCP of your own user (POST /api/tokens with \"kind\": \"mcp\")";
+
+/// The calls that read facts at once, for all callers.
+const FACTS_AT_ONCE: usize = 10;
+
+/// Of those, the calls of one caller.
+const FACTS_OF_ONE_CALLER: usize = 4;
+
+/// The places of the calls that read facts. A call holds one while it waits
+/// for the source, which may be slow. They are apart from the places of the
+/// other tools, so a slow source holds up no run and no other tool, and one
+/// caller can not take them all.
+pub(crate) struct FactsPlaces {
+    all: Arc<Semaphore>,
+    of_one: Arc<PerKey>,
+}
+
+/// A place, for as long as the call reads.
+pub(super) struct FactsPlace {
+    _all: OwnedSemaphorePermit,
+    _of_one: Slot,
+}
+
+impl Default for FactsPlaces {
+    fn default() -> Self {
+        Self {
+            all: Arc::new(Semaphore::new(FACTS_AT_ONCE)),
+            of_one: Arc::new(PerKey::new(FACTS_OF_ONE_CALLER)),
+        }
+    }
+}
+
+impl FactsPlaces {
+    /// A place for `caller`, waited for until `deadline`: the time a call
+    /// waits is part of the time it has.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Refused::Late`] when no place came in time.
+    pub(super) async fn take(
+        &self,
+        caller: &Caller,
+        deadline: Instant,
+    ) -> Result<FactsPlace, Refused> {
+        let key = match caller.user() {
+            Some(user) => format!("user {}", user.id),
+            None => "no user".to_string(),
+        };
+        let of_one = self
+            .of_one
+            .take(&key, deadline)
+            .await
+            .ok_or(Refused::Late)?;
+        let all = tokio::time::timeout_at(deadline, Arc::clone(&self.all).acquire_owned())
+            .await
+            .map_err(|_| Refused::Late)?
+            .map_err(|_| Refused::Source("the server is ending".to_string()))?;
+        Ok(FactsPlace {
+            _all: all,
+            _of_one: of_one,
+        })
+    }
+}
 
 impl TumultHandler {
     /// The facts `caller` may read. With a daemon they are asked with the
@@ -28,13 +95,14 @@ impl TumultHandler {
         meta: Option<&RequestMetaObject>,
         sender: &Sender,
     ) -> Result<Facts<'_>, Refused> {
+        let deadline = Instant::now() + CALL_TIME;
         let daemon = match &self.facts {
             // The lake has every environment. Only a daemon names a user
             // with environments, and then it answers; never here.
             Source::Lake if caller.user().is_some_and(|u| !u.environments.is_empty()) => {
                 return Err(Refused::Request(NOT_OF_THE_DAEMON.to_string()))
             }
-            Source::Lake => return Ok(Facts::Lake),
+            Source::Lake => return Ok(Facts::of_the_lake(deadline)),
             Source::NotADaemon(reason) => return Err(Refused::Source(reason.clone())),
             Source::Daemon(daemon) => daemon,
         };
@@ -49,7 +117,7 @@ impl TumultHandler {
                 return Err(Refused::Request(NOT_OF_THE_DAEMON.to_string()))
             }
         };
-        Ok(Facts::Daemon(daemon, token))
+        Ok(Facts::of_the_daemon(daemon, token, deadline))
     }
 
     /// The fact at `place`, as a resource for `caller`.
@@ -64,20 +132,47 @@ impl TumultHandler {
         meta: Option<&RequestMetaObject>,
         sender: &Sender,
     ) -> Result<ReadResourceResult, ErrorData> {
-        let _permit = self
-            .semaphore
-            .acquire()
-            .await
-            .map_err(|_| ErrorData::internal_error("semaphore closed", None))?;
-        let answer = answer_at(place, self.facts_for(caller, meta, sender))
+        let answer = self
+            .answer_at(place, caller, meta, sender)
             .await
             .map_err(|refused| match refused {
                 Refused::Request(reason) => ErrorData::invalid_params(reason, None),
-                Refused::Source(reason) => ErrorData::internal_error(reason, None),
+                other => ErrorData::internal_error(other.told(), None),
             })?;
         let contents =
             ResourceContents::text(answer.into_text(), place.uri()).with_mime_type(FACT_MIME);
         Ok(ReadResourceResult::new(vec![contents]))
+    }
+
+    /// The fact at `place`. The catalog and the policy are those of this
+    /// server: a caller who gets no other facts may still read them, and
+    /// they wait for no source.
+    async fn answer_at(
+        &self,
+        place: &Place,
+        caller: &Caller,
+        meta: Option<&RequestMetaObject>,
+        sender: &Sender,
+    ) -> Result<Answer, Refused> {
+        match place {
+            Place::FaultCatalog => return facts::fault_catalog(),
+            Place::Faults(plugin) => return facts::faults_of(plugin),
+            Place::ToolPolicy => return facts::tool_policy(),
+            _ => {}
+        }
+        let facts = self.facts_for(caller, meta, sender)?;
+        let _place = self.facts_places.take(caller, facts.deadline()).await?;
+        match place {
+            Place::DrDue => facts::dr_due(&facts).await,
+            Place::GameDayBoard => facts::gameday_board(&facts).await,
+            Place::GameDayScoreboard(id) => facts::gameday_scoreboard(&facts, id).await,
+            Place::Risk(id) => facts::risk(&facts, id).await,
+            Place::Run(id) => facts::run_findings(&facts, id).await,
+            Place::StarNode(id) => facts::star_node(&facts, id).await,
+            Place::FaultCatalog | Place::Faults(_) | Place::ToolPolicy => {
+                Err(Refused::Request("this fact is of the server".to_string()))
+            }
+        }
     }
 }
 
@@ -87,22 +182,6 @@ fn token_in(authorization: Option<&str>) -> Option<String> {
         .strip_prefix("Bearer ")
         .filter(|token| token.starts_with("kro_"))
         .map(str::to_owned)
-}
-
-/// The fact at `place`. The catalog and the policy are those of this server:
-/// a caller who gets no other facts may still read them.
-async fn answer_at(place: &Place, allowed: Result<Facts<'_>, Refused>) -> Result<Answer, Refused> {
-    match place {
-        Place::FaultCatalog => facts::fault_catalog(),
-        Place::Faults(plugin) => facts::faults_of(plugin),
-        Place::ToolPolicy => facts::tool_policy(),
-        Place::DrDue => facts::dr_due(&allowed?).await,
-        Place::GameDayBoard => facts::gameday_board(&allowed?).await,
-        Place::GameDayScoreboard(id) => facts::gameday_scoreboard(&allowed?, id).await,
-        Place::Risk(id) => facts::risk(&allowed?, id).await,
-        Place::Run(id) => facts::run_findings(&allowed?, id).await,
-        Place::StarNode(id) => facts::star_node(&allowed?, id).await,
-    }
 }
 
 #[cfg(test)]
@@ -131,9 +210,10 @@ mod tests {
             caller: over_http.then(|| caller.clone()),
             ..Sender::default()
         };
-        match beside_a_daemon().facts_for(caller, None, &sender) {
-            Ok(Facts::Daemon(_, token)) => Some(token.unwrap_or_default()),
-            Ok(Facts::Lake) => panic!("a daemon is set"),
+        let handler = beside_a_daemon();
+        let asked = handler.facts_for(caller, None, &sender);
+        match asked {
+            Ok(facts) => Some(facts.token().expect("a daemon is set").to_string()),
             Err(refused) => {
                 assert_eq!(refused, Refused::Request(NOT_OF_THE_DAEMON.to_string()));
                 None
@@ -164,5 +244,38 @@ mod tests {
         );
         // A token of another form is none of the daemon.
         assert_eq!(asked_with(&user, true, Some("shared")).as_deref(), Some(""));
+    }
+
+    #[tokio::test]
+    async fn one_caller_takes_four_places_of_ten_and_waits_no_longer_than_its_call() {
+        let places = FactsPlaces::default();
+        let user = |id: &str| {
+            Caller::User(User {
+                id: id.into(),
+                name: id.into(),
+                role: Role::Viewer,
+                environments: Vec::new(),
+            })
+        };
+        let soon = || Instant::now() + std::time::Duration::from_millis(50);
+        let mut held = Vec::new();
+        for id in ["a", "b"] {
+            for _ in 0..FACTS_OF_ONE_CALLER {
+                held.push(places.take(&user(id), soon()).await.expect("a place"));
+            }
+            assert!(matches!(
+                places.take(&user(id), soon()).await,
+                Err(Refused::Late)
+            ));
+        }
+        held.push(places.take(&user("c"), soon()).await.expect("another user"));
+        held.push(places.take(&Caller::Open, soon()).await.expect("no user"));
+        assert_eq!(held.len(), FACTS_AT_ONCE);
+        assert!(matches!(
+            places.take(&user("d"), soon()).await,
+            Err(Refused::Late)
+        ));
+        held.pop();
+        assert!(places.take(&user("d"), soon()).await.is_ok());
     }
 }

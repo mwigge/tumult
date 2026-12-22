@@ -75,6 +75,8 @@ tumult-core = { path = "../tumult-core", features = ["test-system-policy"] }
 # the tests beside the daemon.
 tumult-ingest = { workspace = true }
 tumult-compliance = { workspace = true }
+# Makes a lake of an older release, for the test that reads one.
+duckdb = { workspace = true }
 # EnvGuard: tests change environment variables only through it.
 # capture_spans: tests assert on the spans a tool call emits.
 tumult-test-utils = { path = "../tumult-test-utils", default-features = false, features = ["otel", "builders"] }

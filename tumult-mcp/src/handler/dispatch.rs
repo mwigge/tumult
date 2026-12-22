@@ -466,13 +466,19 @@ impl TumultHandler {
         let params = params.clone();
         let principal_role = caller.role();
         // Acquire the concurrency permit only after the caller is
-        // authenticated and authorized — unauthenticated work must not hold
-        // execution slots.
-        let _permit = self
-            .semaphore
-            .acquire()
-            .await
-            .map_err(|_| CallToolError::from_message("semaphore closed".to_string()))?;
+        // authenticated and authorized: unauthenticated work must not hold
+        // execution slots. A tool of the facts waits for a source that may
+        // be slow, so it takes a place of its own kind, in `dispatch_facts`.
+        let _permit = if facts::is_one(&params.name) {
+            None
+        } else {
+            let permit = self
+                .semaphore
+                .acquire()
+                .await
+                .map_err(|_| CallToolError::from_message("semaphore closed".to_string()))?;
+            Some(permit)
+        };
 
         crate::telemetry::log_tool_call(&params.name);
         // SpanGuard contains a non-Send OTel context guard. Capture the active
@@ -560,17 +566,14 @@ impl TumultHandler {
         params: &CallToolRequestParams,
         sender: &Sender,
     ) -> Dispatched {
-        // Taken up by the tool after its arguments: a wrong argument is
-        // told first.
-        let facts = self.facts_for(caller, params.meta.as_ref(), sender);
-        match params.name.as_ref() {
-            "tumult_risks" => facts::risks(params, facts).await,
-            "tumult_due" => facts::due(params, facts).await,
-            "tumult_run_findings" => facts::run_findings(params, facts).await,
-            "tumult_compare_runs" => facts::compare_runs(params, facts).await,
-            "tumult_evidence" => facts::evidence(params, facts).await,
-            _ => Err(CallToolError::unknown_tool(&params.name)),
-        }
+        // A wrong argument is told before anything is waited for.
+        let question = facts::Question::of(params)?;
+        let answer = async {
+            let facts = self.facts_for(caller, params.meta.as_ref(), sender)?;
+            let _place = self.facts_places.take(caller, facts.deadline()).await?;
+            question.answer(&facts).await
+        };
+        Ok(facts::output(answer.await))
     }
 
     /// The files of the workspace the caller may read, and the facts there

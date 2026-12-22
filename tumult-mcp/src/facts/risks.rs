@@ -2,7 +2,7 @@
 
 use serde_json::Value;
 
-use super::answer::{first_of, Answer};
+use super::answer::{first_of, Answer, Empty};
 use super::places::{checked_name, Place};
 use super::{field, rows, text, Facts, Refused};
 
@@ -23,7 +23,26 @@ pub(crate) async fn risks(
         risks.truncate(limit);
     }
     let links = links_of(rows(&body, "risks"));
-    Ok(Answer::new(body).with_links(links).with_cut(cut))
+    let means = no_risk(&body);
+    Ok(Answer::new(body)
+        .with_links(links)
+        .with_cut(cut)
+        .with_empty("risks", || means)
+        .with_empty("suppressed", || {
+            Empty::None("no risk is accepted".to_string())
+        }))
+}
+
+/// What it means that the scan `body` found no risk, or none of a kind:
+/// with nothing to judge, it says nothing.
+pub(super) fn no_risk(body: &Value) -> Empty {
+    let targets = rows(&body["coverage"], "targets").len();
+    if targets == 0 {
+        return Empty::NotKnown(
+            "the lake holds no test of a target, so the scan had nothing to judge".to_string(),
+        );
+    }
+    Empty::None(format!("the risk scan looked at {targets} targets"))
 }
 
 /// A link to each of `risks`, and then to each run they rest on.

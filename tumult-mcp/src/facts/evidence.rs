@@ -2,11 +2,12 @@
 //! for it, a digest of each run, and what is missing. Facts only: no text
 //! of this module says what they mean.
 
-use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 
 use serde_json::{json, Value};
+use tumult_api::mcp_reads::{MAX_PROBE_SAMPLES, MAX_RUN_ROWS, MAX_WINDOW_VALUES};
 
-use super::answer::{first_of, Answer};
+use super::answer::{first_of, Answer, Empty};
 use super::places::Place;
 use super::{field, fields, rows, text, Facts, Refused};
 
@@ -14,11 +15,25 @@ use super::{field, fields, rows, text, Facts, Refused};
 /// the source.
 const MAX_DIGESTS: usize = 20;
 
-/// What the digest of a run is, and why it is not the hash of its journal.
-const ABOUT_THE_DIGEST: &str = "facts_sha256 is the SHA-256 of what the lake holds of the run: \
-     its evidence block in GET /api/experiments/{id}, as JSON with sorted keys and no spaces. \
-     The same facts give the same digest.";
+/// What the digest of a run is over, what it leaves out, and why it is not
+/// the hash of the journal.
+const ABOUT_THE_DIGEST: &str = "facts_sha256 is the SHA-256 of a run as the lake holds it: \
+     {\"evidence\": .., \"experiment\": ..} of GET /api/experiments/{id}, as JSON with the keys of \
+     every object in order and no spaces. evidence is the whole block. experiment is id, name, \
+     status, target_system, target_technology and target_environment. It leaves out the spans, \
+     logs and metrics of the run, and what a journal holds that the lake does not keep. The same \
+     facts give the same digest.";
 const JOURNAL_HASH: &str = "not kept in the lake: tumult run prints it when it writes the journal";
+
+/// The fields of `experiment` that a digest is over.
+const DIGESTED: [&str; 6] = [
+    "id",
+    "name",
+    "status",
+    "target_system",
+    "target_technology",
+    "target_environment",
+];
 
 /// What the evidence is asked for.
 #[derive(Default)]
@@ -45,12 +60,8 @@ pub(crate) async fn evidence(facts: &Facts<'_>, asked: &Asked<'_>) -> Result<Ans
     ];
     let article = facts.get(&["dora", asked.article], &query).await?;
     let (mut runs, records) = held(&article);
-    let cut = first_of("runs with facts_sha256", MAX_DIGESTS, runs.len());
-    for run in runs.iter_mut().take(MAX_DIGESTS) {
-        if let Some(id) = text(run, "run_id").map(str::to_string) {
-            run["facts_sha256"] = digest_of(facts, &id).await?.into();
-        }
-    }
+    let digested = add_digests(facts, &mut runs).await?;
+    let cut = first_of("runs with facts_sha256", digested, runs.len());
     let links: Vec<Place> = runs
         .iter()
         .filter_map(|run| text(run, "run_id"))
@@ -72,39 +83,176 @@ pub(crate) async fn evidence(facts: &Facts<'_>, asked: &Asked<'_>) -> Result<Ans
             "disclaimer",
         ],
     );
+    let judged = judged(&article);
+    let known = judged.state == "judged";
+    answer["judged"] = json!({ "state": judged.state, "reason": judged.reason });
     answer["runs"] = runs.into();
     answer["records"] = records.into();
-    answer["missing"] = missing(&article).into();
+    // Nothing is missing only where something was judged.
+    answer["missing"] = json!(known.then(|| missing(&article)));
     answer["about_facts_sha256"] = ABOUT_THE_DIGEST.into();
     answer["journal_sha256"] = JOURNAL_HASH.into();
-    Ok(Answer::new(answer).with_links(links).with_cut(cut))
-}
-
-/// The SHA-256 of what the source holds of the run `id`, or `None` when it
-/// has no journal of it, or does not show the run.
-async fn digest_of(facts: &Facts<'_>, id: &str) -> Result<Option<String>, Refused> {
-    let stored = match facts.get_as_stored(&["experiments", id], &[]).await {
-        Ok(stored) => stored,
-        Err(Refused::Request(_)) => return Ok(None),
-        Err(refused) => return Err(refused),
+    let none = |what: &str| {
+        if known {
+            return Empty::None(what.to_string());
+        }
+        Empty::NotKnown("nothing was judged for the article, see judged".to_string())
     };
-    let evidence = &stored["evidence"];
-    Ok((!evidence.is_null()).then(|| tumult_auth::sha256_hex(&sorted(evidence).to_string())))
+    Ok(Answer::new(answer)
+        .with_links(links)
+        .with_cut(cut)
+        .with_empty("runs", || none("no run counts for the article"))
+        .with_empty("records", || none("no other record counts for the article"))
+        .with_empty("missing", || {
+            none("every row that was judged meets what it expects")
+        }))
 }
 
-/// `value` with the keys of each object in order.
-fn sorted(value: &Value) -> Value {
-    match value {
-        Value::Array(items) => items.iter().map(sorted).collect(),
-        Value::Object(fields) => fields
-            .iter()
-            .map(|(name, value)| (name.clone(), sorted(value)))
-            .collect::<BTreeMap<_, _>>()
-            .into_iter()
-            .collect::<serde_json::Map<_, _>>()
-            .into(),
-        other => other.clone(),
+/// Whether an article was judged at all, and why not.
+struct Judged {
+    state: &'static str,
+    reason: String,
+}
+
+/// How sure the answer for `article` is. An article is judged row by row,
+/// for each function of the register: without a row that applies, or
+/// without a function, nothing was judged, and nothing can be missing.
+fn judged(article: &Value) -> Judged {
+    let requirements = rows(article, "requirements");
+    let cells: Vec<&Value> = requirements
+        .iter()
+        .flat_map(|requirement| rows(requirement, "entities"))
+        .collect();
+    let other = article["na_rows"].as_u64().unwrap_or_default();
+    let profile = text(article, "profile").unwrap_or("unknown");
+    let not_judged = |reason: String| Judged {
+        state: "not_judged",
+        reason,
+    };
+    if requirements.is_empty() && other > 0 {
+        return Judged {
+            state: "not_applicable",
+            reason: format!(
+                "none of the {other} rows of the article applies to the profile {profile} of the \
+                 legal entity"
+            ),
+        };
     }
+    if requirements.is_empty() {
+        return not_judged("the registry of Tumult has no row for the article".to_string());
+    }
+    if cells.is_empty() {
+        let register = text(article, "register_state").unwrap_or("none");
+        return not_judged(format!(
+            "there is no function to judge the article for that you may see: an article is \
+             judged for the functions of the org file (register: {register}). Runs may be there \
+             all the same: tumult_run_findings lists them"
+        ));
+    }
+    if cells
+        .iter()
+        .all(|cell| text(cell, "status") == Some("no_events"))
+    {
+        return not_judged(
+            "each row of the article asks about an event, such as an incident, and the lake \
+             holds none"
+                .to_string(),
+        );
+    }
+    let rest = if other > 0 {
+        format!("; {other} more rows do not apply to the profile {profile}")
+    } else {
+        String::new()
+    };
+    Judged {
+        state: "judged",
+        reason: format!(
+            "{} rows, for {} functions in all{rest}",
+            requirements.len(),
+            functions(&cells)
+        ),
+    }
+}
+
+/// How many functions `cells` are of.
+fn functions(cells: &[&Value]) -> usize {
+    cells
+        .iter()
+        .filter_map(|cell| text(cell, "entity_id"))
+        .collect::<BTreeSet<_>>()
+        .len()
+}
+
+/// Why a run gets no digest, for the runs after the first [`MAX_DIGESTS`].
+fn past_the_most() -> String {
+    format!("only the newest {MAX_DIGESTS} runs get one")
+}
+
+/// Add `facts_sha256` to each of the first [`MAX_DIGESTS`] of `runs`, or
+/// why it has none in `no_sha256`. How many runs were read.
+async fn add_digests(facts: &Facts<'_>, runs: &mut [Value]) -> Result<usize, Refused> {
+    let mut read = 0;
+    let mut late = false;
+    for (at, run) in runs.iter_mut().enumerate() {
+        let id = text(run, "run_id").unwrap_or_default().to_string();
+        let digest = if late {
+            Err(Refused::Late.told())
+        } else if at >= MAX_DIGESTS {
+            Err(past_the_most())
+        } else {
+            match facts.get_as_stored(&["experiments", &id], &[]).await {
+                Ok(stored) => digest_of(&stored),
+                Err(Refused::Late) => {
+                    late = true;
+                    Err(Refused::Late.told())
+                }
+                Err(refused @ (Refused::TooLarge | Refused::Request(_))) => Err(refused.told()),
+                Err(refused @ Refused::Source(_)) => return Err(refused),
+            }
+        };
+        read += usize::from(!late && at < MAX_DIGESTS);
+        run["facts_sha256"] = json!(digest.as_ref().ok());
+        run["no_sha256"] = json!(digest.err());
+    }
+    Ok(read)
+}
+
+/// The SHA-256 of `stored`, a run as the source holds it, or why it gets
+/// none: a list that was cut would give two runs one digest.
+fn digest_of(stored: &Value) -> Result<String, String> {
+    let evidence = &stored["evidence"];
+    if evidence.is_null() {
+        return Err("the lake has no journal of the run".to_string());
+    }
+    if let Some(list) = at_its_limit(evidence) {
+        return Err(format!("not all of the run was read: {list}"));
+    }
+    let mut digested = json!({
+        "evidence": evidence,
+        "experiment": fields(&stored["experiment"], &DIGESTED),
+    });
+    digested.sort_all_objects();
+    Ok(tumult_auth::sha256_hex(&digested.to_string()))
+}
+
+/// The list of `evidence` that stops at the limit of the source.
+fn at_its_limit(evidence: &Value) -> Option<String> {
+    for list in ["steps", "objectives", "slos"] {
+        if rows(evidence, list).len() >= MAX_RUN_ROWS {
+            return Some(format!("the {list} stop at {MAX_RUN_ROWS}"));
+        }
+    }
+    if rows(evidence, "probe_samples").len() >= MAX_PROBE_SAMPLES {
+        return Some(format!("the probe samples stop at {MAX_PROBE_SAMPLES}"));
+    }
+    // A window is an object of its start and the values of its series.
+    let values: usize = rows(&evidence["load"], "windows")
+        .iter()
+        .filter_map(Value::as_object)
+        .map(|window| window.len().saturating_sub(1))
+        .sum();
+    (values >= MAX_WINDOW_VALUES)
+        .then(|| format!("the values of the load windows stop at {MAX_WINDOW_VALUES}"))
 }
 
 /// The runs and the other records behind the cells of `article`, each once
@@ -257,7 +405,97 @@ mod tests {
 
     #[test]
     fn the_order_of_the_keys_does_not_change_a_digest() {
-        let one: Value = serde_json::from_str(r#"{"b":[{"d":1,"c":2}],"a":0}"#).unwrap();
-        assert_eq!(sorted(&one).to_string(), r#"{"a":0,"b":[{"c":2,"d":1}]}"#);
+        let digest = |text: &str| digest_of(&serde_json::from_str(text).unwrap()).unwrap();
+        let one = r#"{"evidence":{"b":[{"d":1,"c":2}],"a":0},"experiment":{"name":"n","id":"i"}}"#;
+        let two = r#"{"experiment":{"id":"i","name":"n"},"evidence":{"a":0,"b":[{"c":2,"d":1}]}}"#;
+        assert_eq!(digest(one), digest(two));
+        let digested = r#"{"evidence":{"a":0,"b":[{"c":2,"d":1}]},"experiment":{"id":"i","name":"n","status":null,"target_environment":null,"target_system":null,"target_technology":null}}"#;
+        assert_eq!(digest(one), tumult_auth::sha256_hex(digested));
+    }
+
+    #[test]
+    fn a_run_whose_lists_stop_at_a_limit_gets_no_digest_and_the_reason() {
+        let stored = |evidence: Value| json!({ "experiment": { "id": "r" }, "evidence": evidence });
+        let list = |count: usize| vec![json!({}); count];
+        let window = json!({ "ts_ns": 1, "a": 1.0, "b": 2.0 });
+        let windows = |count: usize| json!({ "load": { "windows": vec![window.clone(); count] } });
+        for (evidence, said) in [
+            (
+                json!({ "steps": list(MAX_RUN_ROWS) }),
+                "the steps stop at 2000",
+            ),
+            (
+                json!({ "slos": list(MAX_RUN_ROWS) }),
+                "the slos stop at 2000",
+            ),
+            (
+                json!({ "probe_samples": list(MAX_PROBE_SAMPLES) }),
+                "the probe samples stop at 5000",
+            ),
+            (
+                windows(MAX_WINDOW_VALUES / 2),
+                "the values of the load windows stop at 20000",
+            ),
+            (Value::Null, "the lake has no journal of the run"),
+        ] {
+            let refused = digest_of(&stored(evidence)).expect_err(said);
+            assert!(refused.contains(said), "{refused}");
+        }
+        for whole in [
+            json!({ "steps": list(MAX_RUN_ROWS - 1) }),
+            json!({ "probe_samples": list(MAX_PROBE_SAMPLES - 1) }),
+            windows(MAX_WINDOW_VALUES / 2 - 1),
+        ] {
+            assert!(digest_of(&stored(whole)).is_ok());
+        }
+    }
+
+    #[test]
+    fn an_article_says_whether_it_was_judged() {
+        let state = |article: &Value| {
+            let judged = judged(article);
+            (judged.state, judged.reason)
+        };
+        let row = |cells: Value| json!({ "id": "a", "entities": cells });
+        let (told, why) = state(&an_article());
+        assert_eq!(
+            (told, why.as_str()),
+            ("judged", "2 rows, for 4 functions in all")
+        );
+        let cell = |status: &str| json!({ "entity_id": "pay", "status": status });
+        for (article, expected, said) in [
+            (
+                json!({ "requirements": [], "na_rows": 3, "profile": "full" }),
+                "not_applicable",
+                "none of the 3 rows of the article applies to the profile full",
+            ),
+            (
+                json!({ "requirements": [] }),
+                "not_judged",
+                "no row for the article",
+            ),
+            (
+                json!({ "requirements": [row(json!([]))], "register_state": "invalid" }),
+                "not_judged",
+                "(register: invalid)",
+            ),
+            (
+                json!({ "requirements": [row(json!([cell("no_events")]))] }),
+                "not_judged",
+                "such as an incident",
+            ),
+            (
+                json!({
+                    "requirements": [row(json!([cell("no_events"), cell("none")]))],
+                    "na_rows": 2, "profile": "simplified",
+                }),
+                "judged",
+                "2 more rows do not apply to the profile simplified",
+            ),
+        ] {
+            let (told, why) = state(&article);
+            assert_eq!(told, expected, "{why}");
+            assert!(why.contains(said), "{why}");
+        }
     }
 }

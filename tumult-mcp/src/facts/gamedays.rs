@@ -1,6 +1,6 @@
 //! The `GameDay` board and the scoreboard of one `GameDay`.
 
-use super::answer::Answer;
+use super::answer::{Answer, Empty};
 use super::places::Place;
 use super::{rows, text, Facts, Refused};
 
@@ -16,7 +16,14 @@ pub(crate) async fn gameday_board(facts: &Facts<'_>) -> Result<Answer, Refused> 
         .filter_map(|day| text(day, "id"))
         .map(|id| Place::GameDayScoreboard(id.to_string()))
         .collect();
-    Ok(Answer::new(body).with_links(links))
+    Ok(Answer::new(body)
+        .with_links(links)
+        .with_empty("gamedays", || {
+            Empty::None("no GameDay is registered".to_string())
+        })
+        .with_empty("teams", || {
+            Empty::None("no team earned points in a finished campaign".to_string())
+        }))
 }
 
 /// The campaigns of the `GameDay` `id` with their scores, newest first.
@@ -26,8 +33,8 @@ pub(crate) async fn gameday_board(facts: &Facts<'_>) -> Result<Answer, Refused> 
 /// Returns [`Refused`] when there is no such `GameDay`, or the source gives
 /// no answer.
 pub(crate) async fn gameday_scoreboard(facts: &Facts<'_>, id: &str) -> Result<Answer, Refused> {
-    facts
-        .get(&["gamedays", id, "scoreboard"], &[])
-        .await
-        .map(Answer::new)
+    let body = facts.get(&["gamedays", id, "scoreboard"], &[]).await?;
+    Ok(Answer::new(body).with_empty("campaigns", || {
+        Empty::None("no campaign of it ran that you may see".to_string())
+    }))
 }

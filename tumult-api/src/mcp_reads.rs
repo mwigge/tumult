@@ -9,11 +9,12 @@
 
 use std::path::PathBuf;
 
-use axum::body::Body;
+use axum::body::{Body, HttpBody as _};
 use axum::extract::Request;
 use axum::http::StatusCode;
 use serde_json::Value;
 use tower_service::Service as _;
+use tumult_lake::{AnalyticsError, AnalyticsStore, CURRENT_SCHEMA_VERSION};
 
 use crate::auth::{template_of, Principal};
 use crate::ApiState;
@@ -38,6 +39,67 @@ pub const READS: &[&str] = &[
 /// The largest answer [`read`] gives, in bytes.
 pub const MAX_ANSWER_BYTES: usize = 16_777_216;
 
+/// The most runs `GET /api/experiments` gives, the newest.
+pub const MAX_LISTED_RUNS: u64 = crate::handlers::experiments::LIST_LIMIT;
+
+/// The most steps, objectives and SLOs the evidence of a run holds.
+pub const MAX_RUN_ROWS: usize = crate::handlers::evidence::MAX_ROWS;
+
+/// The most probe samples the evidence of a run holds.
+pub const MAX_PROBE_SAMPLES: usize = crate::handlers::evidence::MAX_PROBE_SAMPLES;
+
+/// The most values of load windows the evidence of a run holds.
+pub const MAX_WINDOW_VALUES: usize = crate::handlers::evidence::MAX_WINDOW_VALUES;
+
+/// Why [`read`] gives no answer.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Unread {
+    /// The answer is over [`MAX_ANSWER_BYTES`].
+    TooLarge,
+    /// The path is not one of [`READS`], or the answer is no JSON. The
+    /// reason holds nothing of the lake.
+    Failed(String),
+}
+
+/// How a lake stands to this build.
+#[derive(Debug, PartialEq, Eq)]
+pub enum LakeState {
+    /// It can be read.
+    Ready,
+    /// An older release wrote it last: its schema, which this build brings
+    /// up to date only when it opens the lake for writing.
+    Older(i64),
+    /// A later build wrote it: its schema.
+    Newer(i64),
+    /// Another process holds it in a way that keeps readers out.
+    Held,
+    /// It can not be read. The log says why.
+    Broken,
+}
+
+/// How the lake at `lake` stands to this build. Nothing is written.
+pub async fn state_of(lake: PathBuf) -> LakeState {
+    let read =
+        move || AnalyticsStore::open_read_only(&lake).and_then(|store| store.schema_version());
+    let version = match tokio::task::spawn_blocking(read).await {
+        Ok(Ok(version)) => version,
+        Ok(Err(AnalyticsError::StoreLocked { .. })) => return LakeState::Held,
+        Ok(Err(error)) => {
+            tracing::error!(name: "api.lake.unread", { error.message = %error }, "the lake can not be read");
+            return LakeState::Broken;
+        }
+        Err(error) => {
+            tracing::error!(name: "api.lake.unread", { error.message = %error }, "the read of the lake failed");
+            return LakeState::Broken;
+        }
+    };
+    match version.cmp(&CURRENT_SCHEMA_VERSION) {
+        std::cmp::Ordering::Less => LakeState::Older(version),
+        std::cmp::Ordering::Equal => LakeState::Ready,
+        std::cmp::Ordering::Greater => LakeState::Newer(version),
+    }
+}
+
 /// Whether a request to `method` and `path` is one of [`READS`]: the route
 /// that takes it is, not only a path that looks like it.
 pub(crate) fn opens(method: &str, path: &str) -> bool {
@@ -51,22 +113,22 @@ pub(crate) fn opens(method: &str, path: &str) -> bool {
 ///
 /// # Errors
 ///
-/// Returns why there is no answer: the path is not one of [`READS`], or the
-/// answer is no JSON or over [`MAX_ANSWER_BYTES`]. The reason holds nothing
-/// of the lake.
-pub async fn read(lake: PathBuf, path_and_query: &str) -> Result<(StatusCode, Value), String> {
+/// Returns [`Unread`] when there is no answer.
+pub async fn read(lake: PathBuf, path_and_query: &str) -> Result<(StatusCode, Value), Unread> {
     let path = path_and_query
         .split_once('?')
         .map_or(path_and_query, |(path, _)| path);
     if !opens("GET", path) {
-        return Err(format!("{path} is not a route that MCP reads"));
+        return Err(Unread::Failed(format!(
+            "{path} is not a route that MCP reads"
+        )));
     }
     // The metrics folder is read by routes that are not in the list.
     let state = ApiState::from_env_parts(lake, PathBuf::new(), None, None, false);
     let mut request = Request::builder()
         .uri(path_and_query)
         .body(Body::empty())
-        .map_err(|e| format!("the path is not one of a request: {e}"))?;
+        .map_err(|e| Unread::Failed(format!("the path is not one of a request: {e}")))?;
     request.extensions_mut().insert(Principal::synthetic());
     // A router is always ready, and never fails.
     let answer = crate::routes()
@@ -75,10 +137,16 @@ pub async fn read(lake: PathBuf, path_and_query: &str) -> Result<(StatusCode, Va
         .await
         .unwrap_or_else(|never| match never {});
     let status = answer.status();
-    let body = axum::body::to_bytes(answer.into_body(), MAX_ANSWER_BYTES)
+    let body = answer.into_body();
+    // A handler of this process has its whole answer ready.
+    if usize::try_from(body.size_hint().lower()).unwrap_or(usize::MAX) > MAX_ANSWER_BYTES {
+        return Err(Unread::TooLarge);
+    }
+    let body = axum::body::to_bytes(body, MAX_ANSWER_BYTES)
         .await
-        .map_err(|e| format!("the answer is not read: {e}"))?;
-    let body = serde_json::from_slice(&body).map_err(|e| format!("the answer is no JSON: {e}"))?;
+        .map_err(|e| Unread::Failed(format!("the answer is not read: {e}")))?;
+    let body = serde_json::from_slice(&body)
+        .map_err(|e| Unread::Failed(format!("the answer is no JSON: {e}")))?;
     Ok((status, body))
 }
 
@@ -113,9 +181,7 @@ mod tests {
         for path in ["/api/users", "/api/incidents", "/api/runs?limit=1"] {
             let refused = read(PathBuf::from("none.duckdb"), path).await;
             assert!(
-                refused
-                    .as_ref()
-                    .is_err_and(|why| why.contains("not a route that MCP reads")),
+                matches!(&refused, Err(Unread::Failed(why)) if why.contains("not a route that MCP reads")),
                 "{path}: {refused:?}"
             );
         }

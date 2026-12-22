@@ -19,7 +19,7 @@
 //!   leaderboard, fault injection steps.
 //! * `GET /api/timeseries?metric=<name>&interval=&range=` — any
 //!   semantic metric from the metrics directory as a bucketed series.
-//! * `GET /api/experiments?range=&outcome=&target=&fault=&q=` — experiment
+//! * `GET /api/experiments?range=&outcome=&target=&fault=&q=&env=` — experiment
 //!   list, newest first. The outcome is one of completed, deviated, failed,
 //!   aborted, interrupted and halted, read by `tumult_lake::run_outcome_sql`;
 //!   `outcome=incomplete` is a run that has not ended.

@@ -191,9 +191,21 @@ fn the_facts_digest_of_a_run_is_that_of_its_evidence_in_the_api() {
     for run in runs {
         let id = run["run_id"].as_str().expect("an id");
         let stored = api(&story, &format!("/api/experiments/{id}"));
+        let experiment = &stored["experiment"];
+        let digested = json!({
+            "evidence": stored["evidence"],
+            "experiment": {
+                "id": experiment["id"],
+                "name": experiment["name"],
+                "status": experiment["status"],
+                "target_system": experiment["target_system"],
+                "target_technology": experiment["target_technology"],
+                "target_environment": experiment["target_environment"],
+            },
+        });
         assert_eq!(
             run["facts_sha256"],
-            tumult_auth::sha256_hex(&canonical(&stored["evidence"])),
+            tumult_auth::sha256_hex(&canonical(&digested)),
             "{id}"
         );
     }

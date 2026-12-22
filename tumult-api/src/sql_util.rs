@@ -352,6 +352,25 @@ where
     .map_err(internal)
 }
 
+/// Run `read` as [`with_reader`] does, close the lake, and only then
+/// `build` the answer from what it gave. No process can write a lake that
+/// another one reads, so what takes time without the lake is done after.
+pub(crate) async fn read_then_build<R, T>(
+    db_path: &std::path::Path,
+    read: impl FnOnce(&Reader) -> Result<R, String> + Send + 'static,
+    build: impl FnOnce(R) -> Result<T, String> + Send + 'static,
+) -> Result<T, ApiError>
+where
+    R: Send + 'static,
+    T: Send + 'static,
+{
+    let found = with_reader(db_path, read).await?;
+    tokio::task::spawn_blocking(move || build(found))
+        .await
+        .map_err(|e| internal(format!("build task failed: {e}")))?
+        .map_err(internal)
+}
+
 /// The rows of the statement `stmt`, run with its bound values.
 pub(crate) fn bound_rows(reader: &Reader, stmt: &Bound) -> Result<Vec<Value>, String> {
     reader

@@ -9,11 +9,12 @@ use serde_json::{json, Value};
 /// `crate::facts::answer`).
 pub(super) fn facts_schema() -> Arc<JsonObject> {
     schema_object(
-        &["facts", "links", "cut", "outside_text"],
+        &["facts", "links", "cut", "empty", "outside_text"],
         json!({
             "facts": { "type": ["object", "null"] },
             "links": { "type": "array", "items": { "type": "string" } },
             "cut": { "type": "array", "items": { "type": "string" } },
+            "empty": { "type": "object" },
             "outside_text": { "type": "string" },
         }),
     )

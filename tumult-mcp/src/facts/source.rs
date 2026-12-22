@@ -1,9 +1,12 @@
 //! Where the facts come from, and who asks.
 
+use std::path::PathBuf;
 use std::time::Duration;
 
 use reqwest::StatusCode;
 use serde_json::Value;
+use tokio::time::Instant;
+use tumult_api::mcp_reads::{self, LakeState, Unread, MAX_ANSWER_BYTES};
 use tumult_otel::logging::{err_sources, sanitize_url};
 
 use super::clean::{clean, clean_text};
@@ -11,15 +14,15 @@ use super::places::{checked_name, escaped};
 use crate::error::ToolError;
 use crate::handler::default_store_path;
 use crate::server::identity::{
-    bounded_body, check_daemon_url, client_of_the_daemon, DAEMON_URL_ENV,
+    bounded_body, check_daemon_url, client_of_the_daemon, BodyUnread, DAEMON_URL_ENV,
 };
 
 /// The setting with the token of the person at the terminal, as for
 /// `tumult run`.
 const DAEMON_TOKEN_ENV: &str = "TUMULT_DAEMON_TOKEN";
 
-/// How long the daemon has for one read.
-const ANSWER_TIME: Duration = Duration::from_secs(30);
+/// How long one call has for all it reads, and for the place it waits for.
+pub(crate) const CALL_TIME: Duration = Duration::from_secs(30);
 
 /// Where the facts of a server come from. It is set once, at the start.
 pub(crate) enum Source {
@@ -55,7 +58,7 @@ impl Source {
         let Some(url) = setting(DAEMON_URL_ENV) else {
             return Self::Lake;
         };
-        let client = check_daemon_url(&url).and_then(|()| client_of_the_daemon(ANSWER_TIME));
+        let client = check_daemon_url(&url).and_then(|()| client_of_the_daemon(CALL_TIME));
         match client {
             Ok(client) => Self::Daemon(Daemon {
                 url: url.trim_end_matches('/').to_string(),
@@ -74,26 +77,93 @@ pub(crate) enum Refused {
     Request(String),
     /// The source did not answer.
     Source(String),
+    /// The answer is over [`MAX_ANSWER_BYTES`].
+    TooLarge,
+    /// The time of the call is over.
+    Late,
+}
+
+impl Refused {
+    /// The refusal in words.
+    pub(crate) fn told(self) -> String {
+        match self {
+            Self::Request(reason) | Self::Source(reason) => reason,
+            Self::TooLarge => format!(
+                "this is too large to read here: over {} MB",
+                MAX_ANSWER_BYTES / 1_048_576
+            ),
+            Self::Late => format!(
+                "no answer within {} s: the source of the facts is slow or busy. Ask for less, \
+                 or try again later",
+                CALL_TIME.as_secs()
+            ),
+        }
+    }
 }
 
 impl From<Refused> for ToolError {
     fn from(refused: Refused) -> Self {
         match refused {
             Refused::Request(reason) => Self::InvalidInput(reason),
-            Refused::Source(reason) => Self::Store(reason),
+            other => Self::Store(other.told()),
         }
     }
 }
 
-/// The facts one caller may read.
-pub(crate) enum Facts<'a> {
-    /// Of the local lake.
+/// Where the facts of one call come from.
+enum Origin<'a> {
+    /// The local lake.
     Lake,
-    /// Of the daemon, asked with the token of the caller.
+    /// The daemon, asked with this token: the one of the caller.
     Daemon(&'a Daemon, Option<String>),
 }
 
-impl Facts<'_> {
+/// The facts one caller may read, in one call. Every read of the call ends
+/// by one deadline, [`CALL_TIME`] after the call came.
+pub(crate) struct Facts<'a> {
+    from: Origin<'a>,
+    deadline: Instant,
+    /// Set once the local lake is known to be one this build reads.
+    ready: tokio::sync::OnceCell<()>,
+}
+
+impl<'a> Facts<'a> {
+    /// The facts of the local lake.
+    pub(crate) fn of_the_lake(deadline: Instant) -> Self {
+        Self::new(Origin::Lake, deadline)
+    }
+
+    /// The facts of `daemon`, asked with `token`, the one of the caller.
+    pub(crate) fn of_the_daemon(
+        daemon: &'a Daemon,
+        token: Option<String>,
+        deadline: Instant,
+    ) -> Self {
+        Self::new(Origin::Daemon(daemon, token), deadline)
+    }
+
+    fn new(from: Origin<'a>, deadline: Instant) -> Self {
+        Self {
+            from,
+            deadline,
+            ready: tokio::sync::OnceCell::new(),
+        }
+    }
+
+    /// When the reads of the call end.
+    pub(crate) fn deadline(&self) -> Instant {
+        self.deadline
+    }
+
+    /// The token the daemon is asked with; `None` for the local lake.
+    #[cfg(test)]
+    pub(crate) fn token(&self) -> Option<&str> {
+        match &self.from {
+            Origin::Lake => None,
+            Origin::Daemon(_, token) => Some(token.as_deref().unwrap_or_default()),
+        }
+    }
+
     /// The answer to `GET` of the path `parts` with `query`, with every
     /// text cleaned.
     ///
@@ -116,14 +186,32 @@ impl Facts<'_> {
         query: &[(&str, Option<&str>)],
     ) -> Result<Value, Refused> {
         let path = path_of(parts, query)?;
-        let (status, body) = match self {
-            Self::Lake => of_the_lake(&path).await?,
-            Self::Daemon(daemon, token) => daemon.answer(token.as_deref(), &path).await?,
-        };
+        let (status, body) = tokio::time::timeout_at(self.deadline, self.ask(&path))
+            .await
+            .map_err(|_| Refused::Late)??;
         if status.is_success() {
             return Ok(body);
         }
-        Err(refusal(status, &body))
+        Err(refusal(status, &body, &self.from))
+    }
+
+    /// The status and the body the source answers to `path`.
+    async fn ask(&self, path: &str) -> Result<(StatusCode, Value), Refused> {
+        match &self.from {
+            Origin::Lake => {
+                let lake = PathBuf::from(default_store_path());
+                self.ready
+                    .get_or_try_init(|| readable(lake.clone()))
+                    .await?;
+                mcp_reads::read(lake, path)
+                    .await
+                    .map_err(|unread| match unread {
+                        Unread::TooLarge => Refused::TooLarge,
+                        Unread::Failed(reason) => Refused::Source(reason),
+                    })
+            }
+            Origin::Daemon(daemon, token) => daemon.answer(token.as_deref(), path).await,
+        }
     }
 }
 
@@ -149,31 +237,29 @@ fn path_of(parts: &[&str], query: &[(&str, Option<&str>)]) -> Result<String, Ref
 /// What the refusal `status` with `body` says to the caller. A fault of the
 /// source is told in words of this server: the body may name what the
 /// caller should not see.
-fn refusal(status: StatusCode, body: &Value) -> Refused {
+fn refusal(status: StatusCode, body: &Value, from: &Origin<'_>) -> Refused {
     let said = || {
         body.get("error")
             .and_then(Value::as_str)
             .map_or_else(|| status.to_string(), clean_text)
     };
-    match status.as_u16() {
-        401 => Refused::Source(
+    let source = |words: &str| Refused::Source(words.to_string());
+    match (status.as_u16(), from) {
+        (401, _) => source(
             "the daemon did not take the token of the caller. Over stdio, set \
-             TUMULT_DAEMON_TOKEN to a token of your own user"
-                .to_string(),
+             TUMULT_DAEMON_TOKEN to a token of your own user",
         ),
-        400 | 403 | 404 | 409 | 422 => Refused::Request(said()),
-        503 | 429 => Refused::Source("the source of the facts is busy; try again".to_string()),
-        _ => Refused::Source(
-            "the lake could not be read. The log of the server says why. When a running \
-             tumultd holds the lake, set TUMULT_DAEMON_URL"
-                .to_string(),
-        ),
+        (400 | 403 | 404 | 409 | 422, _) => Refused::Request(said()),
+        (503 | 429, _) => source("the source of the facts is busy; try again"),
+        (_, Origin::Daemon(..)) => {
+            source("the daemon could not answer; the log of the daemon says why")
+        }
+        (_, Origin::Lake) => source("the lake could not be read; the log of the server says why"),
     }
 }
 
-/// The answer of the local lake to `path`.
-async fn of_the_lake(path: &str) -> Result<(StatusCode, Value), Refused> {
-    let lake = std::path::PathBuf::from(default_store_path());
+/// Whether the local lake at `lake` is one this build reads.
+async fn readable(lake: PathBuf) -> Result<(), Refused> {
     if !lake.is_file() {
         return Err(Refused::Source(
             "there is no lake yet: run an experiment first, or set TUMULT_DAEMON_URL to read \
@@ -181,9 +267,27 @@ async fn of_the_lake(path: &str) -> Result<(StatusCode, Value), Refused> {
                 .to_string(),
         ));
     }
-    tumult_api::mcp_reads::read(lake, path)
-        .await
-        .map_err(Refused::Source)
+    let reason = match mcp_reads::state_of(lake).await {
+        LakeState::Ready => return Ok(()),
+        LakeState::Older(version) => format!(
+            "the lake is of an older Tumult: schema {version}, and this version reads schema {}. \
+             Open it once for writing with this version, such as with a run that is stored or a \
+             start of tumultd. Nothing was changed",
+            tumult_lake::CURRENT_SCHEMA_VERSION
+        ),
+        LakeState::Newer(version) => format!(
+            "the lake is of a newer Tumult: schema {version}, and this version reads schema {}. \
+             Read it with that version",
+            tumult_lake::CURRENT_SCHEMA_VERSION
+        ),
+        LakeState::Held => "another process holds the lake and lets no one read it. Set \
+             TUMULT_DAEMON_URL when it is a running tumultd, or try again"
+            .to_string(),
+        LakeState::Broken => {
+            "the lake could not be read; the log of the server says why".to_string()
+        }
+    };
+    Err(Refused::Source(reason))
 }
 
 impl Daemon {
@@ -210,9 +314,12 @@ impl Daemon {
             .await
             .map_err(|e| failed(err_sources(&e.without_url()).to_string()))?;
         let status = answer.status();
-        let body = bounded_body(answer, tumult_api::mcp_reads::MAX_ANSWER_BYTES)
+        let body = bounded_body(answer, MAX_ANSWER_BYTES)
             .await
-            .map_err(failed)?;
+            .map_err(|unread| match unread {
+                BodyUnread::TooLarge(_) => Refused::TooLarge,
+                broken @ BodyUnread::Broken(_) => failed(broken.to_string()),
+            })?;
         // A refusal of something in front of the daemon may be no JSON.
         let body = match serde_json::from_slice(&body) {
             Ok(body) => body,
@@ -249,7 +356,8 @@ mod tests {
     #[test]
     fn a_fault_of_the_source_is_told_without_its_words() {
         let body = json!({ "error": "at /srv/lake.duckdb\u{202E}" });
-        let told = |status: u16| refusal(StatusCode::from_u16(status).unwrap(), &body);
+        let told =
+            |status: u16| refusal(StatusCode::from_u16(status).unwrap(), &body, &Origin::Lake);
         for status in [401, 500, 503, 302] {
             assert!(
                 matches!(told(status), Refused::Source(said) if !said.contains("/srv")),
@@ -301,16 +409,16 @@ mod tests {
         tokio::spawn(async move { axum::serve(listener, app).await });
         let daemon = Daemon {
             url,
-            client: client_of_the_daemon(ANSWER_TIME).unwrap(),
+            client: client_of_the_daemon(CALL_TIME).unwrap(),
             terminal_token: None,
         };
-        let facts = Facts::Daemon(&daemon, None);
+        let facts = Facts::of_the_daemon(&daemon, None, Instant::now() + CALL_TIME);
 
         let refused = facts.get(&["dr"], &[]).await;
         let garbled = facts.get(&["risks"], &[]).await;
 
         for (answer, said) in [
-            (refused, "the lake could not be read"),
+            (refused, "the daemon could not answer"),
             (garbled, "the daemon gave no answer"),
         ] {
             assert!(
@@ -318,5 +426,17 @@ mod tests {
                 "{answer:?}"
             );
         }
+    }
+
+    #[test]
+    fn what_is_too_large_and_what_is_late_are_told_apart() {
+        assert!(Refused::TooLarge.told().contains("over 16 MB"));
+        assert!(Refused::Late.told().contains("within 30 s"));
+    }
+
+    #[tokio::test]
+    async fn a_read_after_the_deadline_is_late() {
+        let facts = Facts::of_the_lake(Instant::now());
+        assert_eq!(facts.get(&["risks"], &[]).await, Err(Refused::Late));
     }
 }

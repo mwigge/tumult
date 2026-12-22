@@ -11,7 +11,8 @@
 //!
 //! What comes back is text from journals and telemetry. It is cleaned here,
 //! in one place, before anything reads it (see [`clean`]), and no answer
-//! leaves over [`answer::MAX_FACTS_BYTES`].
+//! leaves over [`answer::MAX_ANSWER_BYTES`]. Every read of one call ends
+//! by one deadline, [`CALL_TIME`] after the call came.
 
 pub(crate) mod answer;
 mod catalog;
@@ -33,7 +34,7 @@ pub(crate) use evidence::{evidence, Asked};
 pub(crate) use gamedays::{gameday_board, gameday_scoreboard};
 pub(crate) use risks::{risk, risks};
 pub(crate) use runs::{compare, latest_runs, run_findings, LatestRuns};
-pub(crate) use source::{Facts, Refused, Source};
+pub(crate) use source::{Facts, Refused, Source, CALL_TIME};
 pub(crate) use starmap::star_node;
 
 use serde_json::Value;

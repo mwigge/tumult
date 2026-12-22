@@ -7,7 +7,7 @@
 
 use serde_json::{json, Value};
 
-use super::answer::Answer;
+use super::answer::{Answer, Empty};
 use super::clean::clean;
 use super::places::Place;
 use super::{field, fields, rows, text, Refused};
@@ -126,5 +126,11 @@ pub(crate) fn tool_policy() -> Result<Answer, Refused> {
         "needs_an_entry": needs_an_entry,
         "not_told": "The policy file, its path and what its entries name. Ask an admin.",
     }))
-    .with_links([Place::FaultCatalog]))
+    .with_links([Place::FaultCatalog])
+    .with_empty("plugins", || {
+        Empty::None("no script plugin may run".to_string())
+    })
+    .with_empty("needs_an_entry", || {
+        Empty::None("every function may run without an entry".to_string())
+    }))
 }
