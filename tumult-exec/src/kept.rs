@@ -120,18 +120,18 @@ pub(crate) fn forget(folder: &Path) {
     }
 }
 
-#[cfg(unix)]
+/// Whether only this user may use `folder`, where the system has such a mode.
 fn is_private(folder: &Path) -> bool {
-    use std::os::unix::fs::MetadataExt as _;
-    // SAFETY: geteuid takes nothing and can not fail.
-    let user = unsafe { libc::geteuid() };
-    fs::symlink_metadata(folder)
-        .is_ok_and(|found| found.uid() == user && found.mode() & 0o777 == 0o700)
-}
-
-#[cfg(not(unix))]
-fn is_private(_folder: &Path) -> bool {
-    true
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt as _;
+        // SAFETY: geteuid takes nothing and can not fail.
+        let user = unsafe { libc::geteuid() };
+        fs::symlink_metadata(folder)
+            .is_ok_and(|found| found.uid() == user && found.mode() & 0o777 == 0o700)
+    }
+    #[cfg(not(unix))]
+    is_folder(folder)
 }
 
 fn not_removed(path: &Path, error: &io::Error) {
@@ -165,6 +165,9 @@ mod tests {
         fs::create_dir_all(kept.path().join("0/plugin/tree")).unwrap();
         fs::write(kept.path().join("0/plugin/tree/a.sh"), "x").unwrap();
         fs::write(kept.path().join("0/run/k6.log"), "x").unwrap();
+        fs::create_dir_all(kept.path().join("0/run/timewarp")).unwrap();
+        fs::create_dir_all(kept.path().join("1/run")).unwrap();
+        fs::write(kept.path().join("1/run/sessions"), "no folder").unwrap();
         fs::write(sessions.join("4242"), "99\n").unwrap();
         fs::write(sessions.join("4243"), "9".repeat(100)).unwrap();
         fs::write(sessions.join("word"), "x").unwrap();
@@ -183,6 +186,26 @@ mod tests {
         assert_eq!(fs::metadata(sessions.join("4243")).unwrap().len(), 32);
         assert_eq!(names_in(&kept.path().join("0/run")).len(), 1);
         assert_eq!(names_in(&kept.path().join("0")).len(), 1);
+        assert!(names_in(&kept.path().join("1/run")).is_empty());
+    }
+
+    /// What is gone already is removed; what stays is said in the log.
+    #[test]
+    fn only_a_file_that_stays_is_a_warning() {
+        let dir = folder(PREFIX);
+        let locked = dir.path().join("locked");
+        fs::create_dir(&locked).unwrap();
+        fs::write(locked.join("a"), "x").unwrap();
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o500)).unwrap();
+
+        let logs = tumult_otel::logging::testing::capture_json(tracing::Level::DEBUG, || {
+            remove(&dir.path().join("nothing"));
+            remove(&locked.join("a"));
+        });
+
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o700)).unwrap();
+        assert_eq!(logs.events.len(), 1, "{}", logs.raw);
+        assert_eq!(logs.named("run.folder.not_removed").len(), 1);
     }
 
     #[test]

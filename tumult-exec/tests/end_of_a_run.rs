@@ -121,3 +121,50 @@ fn a_service_without_a_policy_still_says_what_a_run_left() {
     let home = traces.home.expect("the folder of the home");
     assert!(!traces.folder.exists() && !home.exists(), "the run is over");
 }
+
+/// A service traces its run. A claimed session that does not show the run
+/// keeps it waiting, and its claims outlive the executor until the run is over.
+#[test]
+fn the_claims_of_a_run_that_waits_outlive_its_executor_until_it_is_forgotten() {
+    let _bench = Bench::new();
+    for forgets_itself in [false, true] {
+        let of_the_run = bench::provided_only(std::collections::HashMap::new());
+        let traces = of_the_run.traces().unwrap().expect("traces");
+        assert!(!traces.open && !of_the_run.holds_claims(&traces));
+        let mut session = std::process::Command::new("/usr/bin/setsid")
+            .args(["/usr/bin/sleep", "60"])
+            .env_clear()
+            .spawn()
+            .expect("a session that does not show the run");
+        // sleep: setsid execs sleep, which then leads its session.
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        let sessions = traces.folder.join("0/run/sessions");
+        std::fs::create_dir_all(&sessions).expect("the claims");
+        std::fs::write(sessions.join(session.id().to_string()), "").expect("a claim");
+
+        let said = of_the_run.end_own();
+        let after = of_the_run.traces().unwrap().expect("traces");
+        let holds = of_the_run.holds_claims(&after);
+        if forgets_itself {
+            of_the_run.forget(&after);
+        }
+        drop(of_the_run);
+        let kept = sessions.exists();
+        let next = bench::provided_only(std::collections::HashMap::new());
+        let said_later = next.end_left_behind(&after);
+        next.forget(&after);
+        let gone = !traces.folder.exists();
+        session.kill().expect("end it");
+        session.wait().expect("reap it");
+
+        assert!(matches!(said, Err(NotEnded::Unknown(_))), "{said:?}");
+        assert!(after.open && holds);
+        assert_eq!(kept, !forgets_itself);
+        // Also of a folder that is gone: its claims counted.
+        assert!(
+            matches!(said_later, Err(NotEnded::Unknown(_))),
+            "{said_later:?}"
+        );
+        assert!(gone);
+    }
+}

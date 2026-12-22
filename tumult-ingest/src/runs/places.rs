@@ -76,6 +76,12 @@ impl Places {
         write_plan(ingest, orphan, plan).await
     }
 
+    /// Whether the place with `traces` was not clean, and holds claims that
+    /// the next look needs.
+    fn is_open(&self, seen: &Seen, traces: &RunTraces) -> bool {
+        seen.not_clean.contains(&traces.folder) && self.executor.holds_claims(traces)
+    }
+
     fn seen(&self) -> std::sync::MutexGuard<'_, Seen> {
         self.seen.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -87,9 +93,7 @@ impl Places {
         let plan = {
             let seen = self.seen();
             seen.plan.clone().map(|mut plan| {
-                mark_open(&mut plan, |traces| {
-                    seen.not_clean.contains(&traces.folder) && self.executor.holds_claims(traces)
-                });
+                mark_open(&mut plan, |traces| self.is_open(&seen, traces));
                 plan
             })
         };
@@ -414,10 +418,8 @@ mod tests {
         let mut plan = orphan["recovery_plan_json"].clone();
 
         for _ in 0..2 {
-            let not_clean = places.seen().not_clean.clone();
-            mark_open(&mut plan, |traces| {
-                not_clean.contains(&traces.folder) && executor.holds_claims(traces)
-            });
+            let seen = places.seen();
+            mark_open(&mut plan, |traces| places.is_open(&seen, traces));
         }
         mark_open(&mut plan, |_| false);
 

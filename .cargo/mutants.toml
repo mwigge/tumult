@@ -89,6 +89,12 @@ exclude_re = [
     # The defaults of `holds_claims` and `forget` do nothing already, so the
     # change is the same code.
     "tumult-core/src/runner/mod\\.rs.*replace ActivityExecutor::(holds_claims -> bool with false|forget with \\(\\))",
+    # A claim of just 32 bytes is cut to 32 bytes: it stays as it is.
+    "tumult-exec/src/kept\\.rs.*replace > with >= in shorten",
+    # A test can not mount a /proc with hidepid: what is read of the mounts has
+    # its own test, `a_proc_that_hides_processes_is_known_by_its_mount_options`.
+    "tumult-exec/src/.*replace warn_of_hidden_processes with \\(\\)",
+    "tumult-exec/src/left_behind\\.rs.*delete ! in warn_of_hidden_processes",
     # `setsid` fails only for a process that leads a group already, and a
     # process that was just forked leads none: no test can make it fail.
     "tumult-core/src/runner/claim\\.rs.*delete - in lead_a_session",

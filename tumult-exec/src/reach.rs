@@ -34,6 +34,9 @@ use tumult_core::spawn::proc::{stat_of, text_of, Stat};
 /// The most claims of one run that are read.
 const MOST_CLAIMS: usize = 1024;
 
+/// The most names that are read in a folder of claims.
+const MOST_NAMES: usize = MOST_CLAIMS * 2;
+
 /// The most bytes of a claim: a start time and its line end fit well.
 const CLAIM_BYTES: u64 = 32;
 
@@ -461,7 +464,6 @@ fn open(at: libc::c_int, name: &[u8], folder: bool) -> std::io::Result<File> {
 /// The names in the open folder, a bounded number of them, and whether these
 /// are all.
 fn names_in(folder: &File) -> (Vec<Vec<u8>>, bool) {
-    const MOST_NAMES: usize = MOST_CLAIMS * 2;
     let Ok(entries) = std::fs::read_dir(format!("/proc/self/fd/{}", folder.as_raw_fd())) else {
         return (Vec::new(), false);
     };
