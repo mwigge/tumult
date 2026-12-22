@@ -4076,3 +4076,151 @@ impl ActivityExecutor for Noting {
         self.inner.clear_plan(experiment)
     }
 }
+
+/// A [`RecordingExecutor`] whose run has `traces`, and that answers `left`
+/// when it is asked to end what a run left; `asked` keeps the traces.
+struct Tracing {
+    inner: RecordingExecutor,
+    traces: tumult_core::runner::RunTraces,
+    left: Result<(), String>,
+    asked: Arc<Mutex<Vec<tumult_core::runner::RunTraces>>>,
+}
+
+impl ActivityExecutor for Tracing {
+    fn execute(&self, activity: &Activity) -> ActivityOutcome {
+        self.inner.execute(activity)
+    }
+
+    fn traces(&self) -> Option<tumult_core::runner::RunTraces> {
+        Some(self.traces.clone())
+    }
+
+    fn end_left_behind(&self, traces: &tumult_core::runner::RunTraces) -> Result<(), String> {
+        self.asked.lock().unwrap().push(traces.clone());
+        self.left.clone()
+    }
+}
+
+fn traces_of_a_run() -> tumult_core::runner::RunTraces {
+    tumult_core::runner::RunTraces {
+        folder: "/srv/private".into(),
+        pids: Some(tumult_core::runner::PidPlace {
+            boot: "a-boot".into(),
+            init_start: Some(7),
+            container: true,
+        }),
+    }
+}
+
+type Asked = Arc<Mutex<Vec<tumult_core::runner::RunTraces>>>;
+
+fn tracing_factory(fx: &Fixture, left: Result<(), String>) -> (ExecutorFactory, Asked) {
+    let asked = Asked::default();
+    let (executed, kept) = (Arc::clone(&fx.executed), Arc::clone(&asked));
+    let factory: ExecutorFactory = Arc::new(move |_| {
+        Arc::new(Tracing {
+            inner: RecordingExecutor {
+                executed: Arc::clone(&executed),
+                delay: Duration::ZERO,
+            },
+            traces: traces_of_a_run(),
+            left: left.clone(),
+            asked: Arc::clone(&kept),
+        })
+    });
+    (factory, asked)
+}
+
+/// Run the definition of `fx` as the worker does, then put the run back to
+/// `running` with the plan the worker stored, as after a crash,
+/// and apply `edit` to the lake. The steps that ran are forgotten.
+async fn crashed_with_its_plan(fx: &Fixture, toon: &'static str, edit: &'static str) {
+    insert_queued(fx, "traced").await;
+    let semaphore = Arc::new(Semaphore::new(1));
+    let item = WorkItem {
+        run_id: "traced".into(),
+        request: RunRequest {
+            definition_toon: toon.into(),
+            ..request()
+        },
+        approval_pin: None,
+        _permit: semaphore.try_acquire_owned().unwrap(),
+    };
+    let (factory, _) = tracing_factory(fx, Ok(()));
+    process(item, &shared(fx), &factory).await;
+    exec_write(&fx.ingest, move |writer| {
+        writer
+            .execute("UPDATE runs SET state = 'running' WHERE id = 'traced'", [])
+            .and_then(|_| writer.execute(edit, []))
+            .map(drop)
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .unwrap();
+    fx.executed.lock().unwrap().clear();
+}
+
+/// An edit that changes nothing.
+const NO_EDIT: &str = "UPDATE runs SET state = 'running' WHERE id = 'traced'";
+
+#[tokio::test]
+async fn a_recovery_ends_what_the_run_left_by_the_traces_its_worker_stored() {
+    let fx = fixture().await;
+    crashed_with_its_plan(&fx, TEST_TOON, NO_EDIT).await;
+    let (factory, asked) = tracing_factory(&fx, Ok(()));
+
+    reconcile_orphans(&fx.ingest, &fx.db_path, &factory, &no_server_sources())
+        .await
+        .unwrap();
+
+    assert_eq!(*asked.lock().unwrap(), [traces_of_a_run()]);
+    assert_eq!(*fx.executed.lock().unwrap(), ["rollback-1"]);
+    let run = run_row(&fx, "traced");
+    assert_eq!(run["state"], serde_json::json!(run_state::ABORTED), "{run}");
+}
+
+/// The rollbacks still run, and the run waits: also when its method never
+/// started, and when the stored traces can not be read.
+#[tokio::test]
+async fn a_recovery_that_can_not_tell_what_the_run_left_never_completes_the_rollback() {
+    const NO_MARK: &str = "DELETE FROM run_audit WHERE event = 'method_started'";
+    const NOT_TRACES: &str =
+        "UPDATE run_recovery_plans SET plan_json = json_merge_patch(plan_json, '{\"traces\": 5}')";
+    for (toon, edit, left, want) in [
+        (TEST_TOON, NO_EDIT, Err("it still runs".to_string()), 1),
+        (
+            only_after_method("ok"),
+            NO_MARK,
+            Err("it still runs".to_string()),
+            0,
+        ),
+        (TEST_TOON, NOT_TRACES, Ok(()), 1),
+    ] {
+        let fx = fixture_for(toon).await;
+        crashed_with_its_plan(&fx, toon, edit).await;
+        let (factory, _) = tracing_factory(&fx, left);
+
+        reconcile_orphans(&fx.ingest, &fx.db_path, &factory, &no_server_sources())
+            .await
+            .unwrap();
+
+        let run = run_row(&fx, "traced");
+        assert_eq!(
+            run["state"],
+            serde_json::json!(run_state::ROLLBACK_PENDING),
+            "{edit}: {run}"
+        );
+        let error = run["error"].as_str().unwrap();
+        assert!(error.starts_with("a fault may still be active"), "{error}");
+        let events = audit_events(&fx, "traced");
+        assert!(
+            events.contains(&"rollback_failed".to_string()),
+            "{events:?}"
+        );
+        assert!(
+            !events.contains(&"rollback_completed".to_string()),
+            "{events:?}"
+        );
+        assert_eq!(fx.executed.lock().unwrap().len(), want, "{edit}");
+    }
+}

@@ -188,7 +188,7 @@ fn is_private(folder: &Path) -> bool {
     // SAFETY: geteuid takes nothing and can not fail.
     let own = unsafe { libc::geteuid() };
     std::fs::symlink_metadata(folder)
-        .is_ok_and(|found| found.is_dir() && found.uid() == own && found.mode() & 0o077 == 0)
+        .is_ok_and(|found| found.is_dir() && found.uid() == own && found.mode() & 0o777 == 0o700)
 }
 
 /// The pids of the processes that the run of the private folder `folder`
@@ -395,5 +395,57 @@ mod tests {
 
         assert!(is_private(folder.path()));
         assert!(!is_private(&link));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_process_that_ends_by_itself_in_a_moment_leaves_nothing() {
+        let folder = private_folder();
+        let mut process = std::process::Command::new("sleep")
+            .arg("1")
+            .env("TUMULT_RUN_DIR", folder.path().join("0/run"))
+            .spawn()
+            .expect("a process that names the folder");
+
+        let said = end(&traces_of(folder.path()));
+
+        let ended = process.try_wait().expect("ask").is_some();
+        let _ = process.kill();
+        let _ = process.wait();
+        assert_eq!(said, Ok(()));
+        assert!(ended, "the process still ran");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_place_of_the_pids_is_the_boot_the_process_one_and_the_host_or_a_container() {
+        let place = pid_place().expect("the place of this test");
+
+        let boot = std::fs::read_to_string("/proc/sys/kernel/random/boot_id").expect("a boot id");
+        assert_eq!(place.boot, boot.trim());
+        assert_eq!(place.init_start, crate::sessions::start_of(1));
+        let space = std::fs::read_link("/proc/self/ns/pid").expect("the pid space");
+        assert_eq!(
+            place.container,
+            space != Path::new("pid:[4026531836]"),
+            "{space:?}"
+        );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_groups_a_claim_still_has_are_those_of_its_own_session_only() {
+        let mut left = Left::new(false);
+        let pid = i32::try_from(left.process.id()).expect("a pid");
+        let sessions = left.folder.path().join("0/run/sessions");
+
+        let claimed = crate::sessions::groups_left(&sessions);
+        // The pid as a later process that got it: another start time.
+        std::fs::write(sessions.join(pid.to_string()), "1\n").expect("a claim");
+        let given_again = crate::sessions::groups_left(&sessions);
+
+        assert!(!left.ended(), "a look is no signal");
+        assert_eq!(claimed, std::collections::BTreeSet::from([pid]));
+        assert!(given_again.is_empty(), "{given_again:?}");
     }
 }

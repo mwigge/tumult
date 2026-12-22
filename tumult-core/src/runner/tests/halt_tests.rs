@@ -539,7 +539,7 @@ struct StopsBefore {
 }
 
 impl crate::controls::ControlHandler for StopsBefore {
-    fn name(&self) -> &str {
+    fn name(&self) -> &'static str {
         "stops-before"
     }
 

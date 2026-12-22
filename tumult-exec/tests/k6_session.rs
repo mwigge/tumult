@@ -393,3 +393,49 @@ fn k6_stop_lets_the_k6_write_its_last_words() {
     assert!(bench.path("k6.said").exists(), "the k6 ended by a signal");
     assert!(log.ends_with("summary\n"), "{log}");
 }
+
+/// The executor of a service that crashed never ends its run. Another one
+/// ends the k6 from the traces the first gave, also when the policy file is
+/// not taken then.
+#[test]
+fn another_executor_ends_the_k6_of_a_run_that_never_ended() {
+    use tumult_core::runner::ActivityExecutor as _;
+    for policy_taken in [true, false] {
+        let bench = Bench::new();
+        let seen = k6_that_keeps_the_output(&bench, 1);
+        let crashed = bench::provided_only(std::collections::HashMap::new());
+        assert_eq!(crashed.traces(), None, "no step ran yet");
+        let start = bench::script_with(
+            &crashed,
+            "tumult-loadtest",
+            "k6-start",
+            &[("k6_script", "examples/http-api.js")],
+        );
+        assert!(start.success, "{start:?}");
+        let pid: i32 = once_written(&seen).trim().parse().expect("a pid");
+        let traces = crashed.traces().expect("the traces of a script step");
+        // A crash runs no clean-up.
+        std::mem::forget(crashed);
+        let next = if policy_taken {
+            let policy = tumult_core::tool_policy::ToolPolicy::without_file();
+            Ok(std::sync::Arc::new(policy))
+        } else {
+            Err("not taken".to_string())
+        };
+
+        let ran = lives(pid);
+        let said = tumult_exec::executor_under(&next, std::collections::HashMap::new())
+            .end_left_behind(&traces);
+
+        let left = lives(pid);
+        if left {
+            // Safety: the stand-in this test started, left by a failed check.
+            unsafe {
+                libc::kill(pid, libc::SIGKILL);
+            }
+        }
+        assert!(ran, "the k6 did not run after its step");
+        assert_eq!(said, Ok(()));
+        assert!(!left, "policy taken: {policy_taken}");
+    }
+}
