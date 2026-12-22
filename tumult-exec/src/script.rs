@@ -69,8 +69,7 @@ pub(super) fn execute_script_provider(
         copies,
         base,
         policy,
-        programs: lookup,
-        stuck,
+        ..
     } = *run;
     let start = std::time::Instant::now();
     let timeout = match script_timeout(timeout_s) {
@@ -156,11 +155,17 @@ pub(super) fn execute_script_provider(
     if let Err(reason) = settle_load_script(policy, discovered, &root, &mut arguments) {
         return refused(reason);
     }
-    let missing = tumult_plugin::programs::missing_on(declared.programs, lookup);
+    let missing = tumult_plugin::programs::missing_on(declared.programs, run.programs);
     if !missing.is_empty() {
-        return refused(missing_programs(plugin, function, &missing, lookup, policy));
+        return refused(missing_programs(
+            plugin,
+            function,
+            &missing,
+            run.programs,
+            policy,
+        ));
     }
-    let programs = match copies.programs_of(discovered, function, declared.programs, lookup) {
+    let programs = match copies.programs_of(discovered, function, declared.programs, run.programs) {
         Ok(programs) => programs,
         Err(reason) => return refused(reason),
     };
@@ -183,44 +188,48 @@ pub(super) fn execute_script_provider(
     ));
     let duration_ms = u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX);
     match result {
-        Ok(result) => {
-            let success = result.succeeded();
-            let stdout = result.stdout.trim();
-            let stderr = result.stderr.trim();
-            ActivityOutcome {
-                success,
-                output: if stdout.is_empty() {
-                    None
-                } else {
-                    Some(stdout.to_string())
-                },
-                error: if success {
-                    if stderr.is_empty() {
-                        None
-                    } else {
-                        Some(stderr.to_string())
-                    }
-                } else if stderr.is_empty() {
-                    let status = result.exit_status.code().map_or_else(
-                        || "termination by signal".to_string(),
-                        |code| format!("exit code {code}"),
-                    );
-                    Some(format!(
-                        "script '{}' failed ({status})",
-                        script_rel.display()
-                    ))
-                } else {
-                    Some(stderr.to_string())
-                },
-                duration_ms,
-            }
-        }
+        Ok(result) => outcome_of(&result, script_rel, duration_ms),
         Err(e) => ActivityOutcome {
             success: false,
             output: None,
-            error: Some(words_of(&e, stuck)),
+            error: Some(words_of(&e, run.stuck)),
             duration_ms,
         },
+    }
+}
+
+/// The outcome of the script `script`, which ended with `result`.
+fn outcome_of(
+    result: &tumult_plugin::executor::ScriptResult,
+    script: &std::path::Path,
+    duration_ms: u64,
+) -> ActivityOutcome {
+    let success = result.succeeded();
+    let stdout = result.stdout.trim();
+    let stderr = result.stderr.trim();
+    ActivityOutcome {
+        success,
+        output: if stdout.is_empty() {
+            None
+        } else {
+            Some(stdout.to_string())
+        },
+        error: if success {
+            if stderr.is_empty() {
+                None
+            } else {
+                Some(stderr.to_string())
+            }
+        } else if stderr.is_empty() {
+            let status = result.exit_status.code().map_or_else(
+                || "termination by signal".to_string(),
+                |code| format!("exit code {code}"),
+            );
+            Some(format!("script '{}' failed ({status})", script.display()))
+        } else {
+            Some(stderr.to_string())
+        },
+        duration_ms,
     }
 }
 

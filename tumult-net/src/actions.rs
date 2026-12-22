@@ -468,12 +468,15 @@ fn is_proxyd_process(_pid: u32) -> bool {
 /// other variable.
 #[cfg(any(test, all(unix, not(target_os = "linux"))))]
 pub(crate) fn ps_shows_proxyd(pid: u32) -> bool {
-    std::process::Command::new("ps")
+    let mut command = std::process::Command::new("ps");
+    command
         .env_clear()
         .env("PATH", tumult_spawn::environment::step_path())
         .args(["-o", "command=", "-p", &pid.to_string()])
-        .stderr(Stdio::null())
-        .output()
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    tumult_spawn::alone(|| command.spawn())
+        .and_then(std::process::Child::wait_with_output)
         .is_ok_and(|said| String::from_utf8_lossy(&said.stdout).contains(PROXYD_BIN))
 }
 
