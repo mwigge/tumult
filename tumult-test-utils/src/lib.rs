@@ -11,6 +11,8 @@
 //! | [`HttpStub`], [`Reply`] | always | an HTTP server on `127.0.0.1` and a port of the system, that keeps each request it got |
 //! | [`fake_bin`], [`write_executable`] | always, Unix | an executable file that can be spawned at once, without the "Text file busy" race |
 //! | [`take_interrupts`] | always, Unix | a stand-in script can trap `SIGINT`, also when the tests run as a background job |
+//! | [`until`] | always | wait for a file or the end of a process, with one generous limit |
+//! | [`unused_addr`] | always | a loopback address for a program that must be told its port |
 //! | [`capture_spans`], [`capture_spans_async`] | `otel` | the spans a piece of code finished, isolated per test |
 //! | [`MetricCapture`] | `otel` | a private meter provider whose counters, gauges and histograms can be read back |
 //! | [`action`], [`background_action`], [`minimal_experiment`] | `builders` (default) | experiment fixtures for runner tests |
@@ -33,6 +35,7 @@ mod http_stub;
 #[cfg(unix)]
 mod interrupt;
 mod leak;
+mod loopback;
 #[cfg(feature = "otel")]
 mod otel;
 #[cfg(feature = "recorded")]
@@ -43,6 +46,7 @@ pub mod sql_corpus;
 mod tls;
 #[cfg(feature = "builders")]
 mod tool_policy;
+mod until;
 
 #[cfg(feature = "builders")]
 pub use builders::{action, background_action, minimal_experiment};
@@ -55,6 +59,7 @@ pub use http_stub::{HttpStub, Reply};
 #[cfg(unix)]
 pub use interrupt::take_interrupts;
 pub use leak::{overlap_guesses, overlap_guesses_as_config, parts_beyond};
+pub use loopback::unused_addr;
 #[cfg(feature = "otel")]
 pub use otel::{
     attribute, capture_spans, capture_spans_async, install_recording_tracer, span_attribute,
@@ -69,3 +74,4 @@ pub use tool_policy::{
     tool_policy_for, tool_policy_for_folder, tool_policy_listing, write_remote_policy,
     write_tool_policy, UNLISTED,
 };
+pub use until::until;

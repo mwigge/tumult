@@ -525,10 +525,10 @@ async fn connect_times_out_against_silent_listener() {
 
 #[tokio::test]
 async fn connect_to_closed_port_maps_to_connection_failed() {
-    // Bind then immediately drop to find a port that refuses connections.
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let port = listener.local_addr().unwrap().port();
-    drop(listener);
+    // Bound and never told to listen: the port refuses each connection.
+    let closed = tokio::net::TcpSocket::new_v4().unwrap();
+    closed.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+    let port = closed.local_addr().unwrap().port();
 
     let dir = tempfile::TempDir::new().unwrap();
     let err = connect_err(config_for(port, write_client_key(&dir))).await;

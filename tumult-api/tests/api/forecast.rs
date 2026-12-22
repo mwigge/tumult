@@ -914,7 +914,7 @@ async fn spawn_fake_sidecar() -> (String, FakeSidecar) {
 #[tokio::test]
 async fn a_failing_sidecar_opens_the_circuit_and_is_retried_after_the_cooldown() {
     let (url, sidecar) = spawn_fake_sidecar().await;
-    let srv = spawn_server_with_forecast_sidecar(&url, Duration::from_secs(3)).await;
+    let (srv, ahead_s) = spawn_server_with_forecast_clock(&url, Duration::from_secs(30)).await;
     seed_run_with_samples(&srv, "run-breaker", "exp-breaker").await;
 
     let (status, first) = get(&srv.base, "/api/runs/run-breaker/impact").await;
@@ -932,23 +932,18 @@ async fn a_failing_sidecar_opens_the_circuit_and_is_retried_after_the_cooldown()
     assert_eq!(second["provenance"]["fallback_reason"], "circuit_open");
     assert_eq!(sidecar.hits.load(Ordering::SeqCst), 1);
 
-    // Once the cool-down has passed the sidecar is tried again. (The
-    // cool-down is seconds, not milliseconds, so a loaded host cannot let it
-    // lapse between the two requests above.)
+    // It stays open to the last second of the cool-down, also for a sidecar
+    // that works again.
     sidecar.healthy.store(true, Ordering::SeqCst);
-    let deadline = std::time::Instant::now() + Duration::from_secs(10);
-    let recovered = loop {
-        let (_, body) = get(&srv.base, "/api/runs/run-breaker/impact").await;
-        if body["provenance"]["model"] == "timestral" {
-            break body;
-        }
-        assert!(
-            std::time::Instant::now() < deadline,
-            "never retried: {body}"
-        );
-        // sleep: poll interval until the cooldown has passed
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    };
+    ahead_s.store(29, Ordering::SeqCst);
+    let (_, waiting) = get(&srv.base, "/api/runs/run-breaker/impact").await;
+    assert_eq!(waiting["provenance"]["fallback_reason"], "circuit_open");
+    assert_eq!(sidecar.hits.load(Ordering::SeqCst), 1);
+
+    // Once the cool-down has passed the sidecar is tried again.
+    ahead_s.store(30, Ordering::SeqCst);
+    let (_, recovered) = get(&srv.base, "/api/runs/run-breaker/impact").await;
+    assert_eq!(recovered["provenance"]["model"], "timestral", "{recovered}");
     assert!(recovered["provenance"]["fallback_reason"].is_null());
     assert_eq!(
         recovered["provenance"]["version"],
@@ -1104,17 +1099,26 @@ async fn mismatched_sidecar_levels_fall_back_and_never_fail_the_request() {
 
 #[tokio::test]
 async fn an_unreachable_sidecar_costs_one_attempt_per_cooldown() {
-    // Nothing listens on port 1: the connection is refused.
-    let srv =
-        spawn_server_with_forecast_sidecar("http://127.0.0.1:1", Duration::from_secs(600)).await;
+    // The port is bound and nobody listens on it: the connection is refused.
+    let port = tokio::net::TcpSocket::new_v4().unwrap();
+    port.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+    let url = format!("http://{}", port.local_addr().unwrap());
+    let srv = spawn_server_with_forecast_sidecar(&url, Duration::from_secs(600)).await;
     seed_run_with_samples(&srv, "run-refused", "exp-refused").await;
     let (_, first) = get(&srv.base, "/api/runs/run-refused/impact").await;
     assert_eq!(first["provenance"]["fallback_reason"], "unreachable");
-    let started = std::time::Instant::now();
+
+    // Now somebody listens there, and sees each further attempt.
+    let sidecar = port.listen(8).unwrap().into_std().unwrap();
     let (status, second) = get(&srv.base, "/api/runs/run-refused/impact").await;
     assert_eq!(status, 200, "{second}");
     assert_eq!(second["provenance"]["fallback_reason"], "circuit_open");
-    assert!(started.elapsed() < Duration::from_secs(2));
+    let attempt = sidecar.accept().map(|(_, from)| from);
+    assert_eq!(
+        attempt.map_err(|error| error.kind()),
+        Err(std::io::ErrorKind::WouldBlock),
+        "an attempt inside the cool-down"
+    );
 }
 
 /// A sidecar URL the daemon could never call is refused when the state is

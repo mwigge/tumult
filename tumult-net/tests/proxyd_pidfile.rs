@@ -65,12 +65,6 @@ fn key(listen: SocketAddr) -> String {
         .collect()
 }
 
-/// A loopback address nothing is bound to (bound once, then released).
-fn free_addr() -> SocketAddr {
-    let listener = TcpListener::bind("127.0.0.1:0").expect("bind an ephemeral port");
-    listener.local_addr().expect("local addr")
-}
-
 /// An upstream that sends back what it gets, on threads of its own.
 fn echo_upstream() -> SocketAddr {
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind the upstream");
@@ -162,7 +156,7 @@ async fn a_second_start_on_one_address_is_refused_and_the_first_proxy_can_still_
     let scratch = Scratch::new("second-start");
     scratch.isolate(&mut env);
     let upstream = echo_upstream();
-    let listen = free_addr();
+    let listen = tumult_test_utils::unused_addr();
     let pidfile = scratch.pidfile(listen);
     let log = scratch.log(listen);
 
@@ -237,7 +231,7 @@ async fn a_start_goes_on_over_a_pidfile_that_names_no_live_proxy() {
     }
 
     for stale_pid in stale {
-        let listen = free_addr();
+        let listen = tumult_test_utils::unused_addr();
         let pidfile = scratch.pidfile(listen);
         std::fs::write(&pidfile, stale_pid.to_string()).expect("leave a stale pidfile");
 
@@ -271,7 +265,12 @@ async fn a_start_on_a_port_another_program_holds_fails_and_leaves_nothing_behind
     let held = TcpListener::bind("127.0.0.1:0").expect("hold a port");
     let listen = held.local_addr().expect("held addr");
 
-    let started = start_proxy(listen, free_addr(), FaultProfile::default()).await;
+    let started = start_proxy(
+        listen,
+        tumult_test_utils::unused_addr(),
+        FaultProfile::default(),
+    )
+    .await;
     let pidfile_left = scratch.pidfile(listen).exists();
     if started.is_ok() {
         // A start that should have failed: stop what it started, so a
@@ -298,10 +297,10 @@ fn the_daemon_names_itself_in_its_pidfile_once_it_serves() {
     // test, which points `TMPDIR` at its own and removes it.
     let _env = EnvGuard::lock();
     let scratch = Scratch::new("daemon-writes");
-    let listen = free_addr();
+    let listen = tumult_test_utils::unused_addr();
     let spec = ProxySpec {
         listen,
-        upstream: free_addr(),
+        upstream: tumult_test_utils::unused_addr(),
         profile: FaultProfile::default(),
         pidfile: scratch.0.join("proxyd.pid"),
     };

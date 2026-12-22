@@ -365,14 +365,24 @@ fn a_game_day_waits_for_its_load_and_no_longer() {
         30.0,
     );
 
-    // The game day lasts as long as its load, not as the run and the load
-    // one after the other: five seconds.
+    // The game day lasts as long as its load: it waited for all of it.
     assert!(
-        (3.0..5.0).contains(&journal.duration_s),
+        journal.duration_s >= 3.0,
         "the game day took {}s for a load of 3s",
         journal.duration_s
     );
     let load = journal.load_result.expect("the load left its result");
+    // The run and the load went on beside each other, not one after the
+    // other. The times of the journal say so however slow the machine is.
+    let run = &journal.experiment_journals[0];
+    assert!(
+        load.started_at_ns < run.ended_at_ns && run.started_at_ns < load.ended_at_ns,
+        "the load ran from {} to {}, the run from {} to {}",
+        load.started_at_ns,
+        load.ended_at_ns,
+        run.started_at_ns,
+        run.ended_at_ns
+    );
     assert_eq!(load.execution.planned_windows, Some(3));
     assert_eq!(load.execution.completed_windows, Some(3));
     assert!(!load.execution.aborted, "{:?}", load.execution);

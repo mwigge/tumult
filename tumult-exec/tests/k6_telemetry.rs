@@ -6,9 +6,8 @@
 
 mod bench;
 
-use std::time::{Duration, Instant};
-
 use bench::Bench;
+use tumult_test_utils::until;
 
 /// A k6 that writes its arguments to `k6.args` and the `K6_OTEL_`
 /// variables of its environment to `k6.otel`, one per line, and exits.
@@ -56,11 +55,7 @@ fn start_k6(bench: &Bench, arguments: &[(&str, &str)]) -> (Vec<String>, Vec<Stri
 
     assert!(start.success, "{start:?}");
     let otel = bench.path("k6.otel");
-    let begun = Instant::now();
-    while !otel.exists() && begun.elapsed() < Duration::from_secs(5) {
-        // sleep: the k6 starts in the background.
-        std::thread::sleep(Duration::from_millis(20));
-    }
+    assert!(until(|| otel.exists()), "the k6 did not start");
     let read = |name: &str| -> Vec<String> {
         std::fs::read_to_string(bench.path(name))
             .expect("the k6 started")
