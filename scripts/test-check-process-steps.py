@@ -204,14 +204,14 @@ class ProblemsTest(unittest.TestCase):
     def test_a_count_over_the_held_count_fails(self):
         found = counter.problems({"local worker process": {"docs": 3}}, self.HELD)
 
-        self.assertEqual(
-            found, ["local worker process in docs: 3 steps, at most 2"]
-        )
+        self.assertEqual(found, ["local worker process in docs: 3 steps, at most 2"])
 
     def test_a_new_place_for_a_group_fails(self):
         found = counter.problems({"local worker process": {"test data": 1}}, self.HELD)
 
-        self.assertEqual(found, ["local worker process in test data: 1 steps, at most 0"])
+        self.assertEqual(
+            found, ["local worker process in test data: 1 steps, at most 0"]
+        )
 
     def test_one_step_of_a_moved_group_fails_even_when_it_is_held(self):
         held = {"HTTP check": {"docs": 5}}

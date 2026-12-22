@@ -157,6 +157,9 @@ echo \"$TUMULT_ $HOME $MY_TUMULT_X TUMULT_PLAIN\"
             undeclared(script, &[])
         );
         // A name that starts as one that is set is another variable.
-        assert_eq!(undeclared("TUMULT_A=1\necho $TUMULT_AB", &[]), ["TUMULT_AB"]);
+        assert_eq!(
+            undeclared("TUMULT_A=1\necho $TUMULT_AB", &[]),
+            ["TUMULT_AB"]
+        );
     }
 }

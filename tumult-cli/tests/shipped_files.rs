@@ -287,7 +287,10 @@ fn every_shipped_file_and_template_runs_with_no_policy_file_and_only_ssh_needs_a
         // as a file of its own, so each must be one of the files.
         if file.ends_with(".gameday.toon") {
             for named in experiments_of(path) {
-                if !to_run.iter().any(|(judged, _)| judged.ends_with(&format!("/{named}"))) {
+                if !to_run
+                    .iter()
+                    .any(|(judged, _)| judged.ends_with(&format!("/{named}")))
+                {
                     wrong.push(format!("{file} runs {named}, which is not judged"));
                 }
             }

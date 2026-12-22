@@ -1303,9 +1303,8 @@ async fn pad_path_makes_the_path_longer_and_leaves_the_host_and_the_query() {
 
 #[tokio::test]
 async fn pad_path_has_a_limit_and_wait_until_does_not_take_it() {
-    let with = |pad: serde_json::Value| {
-        serde_json::json!({"url": "http://127.0.0.1:1/", "pad_path": pad})
-    };
+    let with =
+        |pad: serde_json::Value| serde_json::json!({"url": "http://127.0.0.1:1/", "pad_path": pad});
     for wrong in [serde_json::json!(60_001), serde_json::json!(-1)] {
         let refused = call("check", with(wrong)).await.unwrap_err();
         assert!(refused.contains("from 0 to 60000"), "{refused}");

@@ -92,7 +92,9 @@ impl ParamKind {
                     && (unsigned == "0" || !unsigned.starts_with('0'))
                     && value.parse::<i64>().is_ok_and(|n| (min..=max).contains(&n))
             }
-            Self::Duration { min_ms, max_ms } => duration_ms(value).is_some_and(|ms| (min_ms..=max_ms).contains(&ms)),
+            Self::Duration { min_ms, max_ms } => {
+                duration_ms(value).is_some_and(|ms| (min_ms..=max_ms).contains(&ms))
+            }
             Self::Size => {
                 let number = value.strip_suffix(['K', 'M', 'G']).unwrap_or(value);
                 digits(number, 6)

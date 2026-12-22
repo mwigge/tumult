@@ -1382,6 +1382,7 @@ fn on_macos_a_step_waits_for_the_lock_of_another_step() {
     let given_back = std::thread::spawn({
         let held = held.clone();
         move || {
+            // sleep: the other step holds the lock this long.
             std::thread::sleep(Duration::from_millis(500));
             std::fs::remove_dir(held).expect("give it back");
         }
