@@ -177,6 +177,10 @@ jobs:
       # Fail on unused dependencies declared in Cargo.toml (respects
       # [package.metadata.cargo-machete] ignore lists).
       - run: cargo machete --with-metadata
+      # Some tests start a process that a wrong signal would reach, each in a
+      # pid space of its own. This lets a user without rights make one.
+      - name: Let a test make its own pid space
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - run: cargo nextest run --all-features
       # A browser without a network opens the report the binary of this
       # build writes: every chart is drawn, and no text of a journal is

@@ -5,9 +5,9 @@
 # Tumult gives each run, which k6-start of the same run wrote. It signals
 # only the session of that k6, which k6-start claimed in sessions/ of the
 # same folder, and in it only the processes that /proc shows in the
-# session and that started no earlier than its leader. Where the system
-# has no /proc it signals nothing: the k6 ends at its duration, or with the
-# run.
+# session, that started no earlier than its leader and that have the folder
+# of this run in their environment. Where the system has no /proc it signals
+# nothing: the k6 ends at its duration, or with the run.
 set -eu
 
 . "$(dirname "$0")/../../lib/session.sh"
@@ -53,14 +53,18 @@ case "${START}" in
         ;;
 esac
 
-# Signal $1 to each process group of the session.
+of_the_k6() {
+    session_processes "${SESSION_ID}" "${START}" "${RUN_DIR}"
+}
+
+# Signal $1 to each process of the session that comes from this run.
 signal_session() {
-    session_groups "${SESSION_ID}" "${START}" | while read -r GROUP; do
-        kill "-$1" "-${GROUP}" 2>/dev/null || true
+    of_the_k6 | while read -r OF_THE_K6; do
+        kill "-$1" "${OF_THE_K6}" 2>/dev/null || true
     done
 }
 
-if [ -z "$(session_groups "${SESSION_ID}" "${START}")" ]; then
+if [ -z "$(of_the_k6)" ]; then
     echo "k6 session ${SESSION_ID} already ended"
     remove_pidfile
     exit 0
@@ -70,7 +74,7 @@ echo "stopping k6 (session: ${SESSION_ID})"
 signal_session TERM
 # Wait up to 10 seconds for graceful shutdown
 i=0
-while [ "$i" -lt 10 ] && [ -n "$(session_groups "${SESSION_ID}" "${START}")" ]; do
+while [ "$i" -lt 10 ] && [ -n "$(of_the_k6)" ]; do
     sleep 1
     i=$((i + 1))
 done

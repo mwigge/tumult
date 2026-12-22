@@ -145,8 +145,8 @@ error: journal already exists: journal.toon — to replace it: tumult run mine.t
 ```
 
 It exits `0` when the run completed and was stored, and `1` when it
-deviated, failed, halted, was interrupted or aborted, was not stored, or
-the command failed. The run is stored in `~/.tumult/lake.duckdb`
+deviated, failed, halted, was interrupted or aborted, was not stored, may
+have left a process of a step, or the command failed. The run is stored in `~/.tumult/lake.duckdb`
 (`TUMULT_LAKE_PATH` moves it). With `TUMULT_DAEMON_URL` set, the journal
 goes to the daemon instead (`POST /api/import/journal`, with
 `TUMULT_DAEMON_TOKEN` as the bearer token). When no daemon answers at that
@@ -167,6 +167,13 @@ tells them apart. A run that deviated and was not stored ends as a
 deviation, and the line still says that it was not stored.
 `--no-ingest` and `--baseline-mode only` store nothing on purpose, so the
 exit code is that of the run.
+
+A run that may have left a process says so on stderr, with the pid and the
+program, and exits `1` whatever its verdict is:
+
+```text
+error: Checkout under load: a fault may still be active: a step of the run started a process that still runs: 4242 (sleep). End it, and undo its fault by hand
+```
 
 ## tumult validate
 
@@ -683,7 +690,8 @@ experiments only. To run a GameDay on a timer, use cron or a systemd timer
 `tumult gameday run` writes its journal, then exits `0` when the GameDay
 score is `0.90` or more. It exits `1` when the score is below `0.90`, when
 the GameDay stopped before its last experiment, when a run or the GameDay
-was not stored, and when the GameDay could not run. The summary says which, for example
+was not stored, when a run may have left a process, and when the GameDay
+could not run. The summary says which, for example
 `Status:  3/4 PASS (score 0.86 is below 0.90)`. That bar is the one
 threshold of `gameday run`, and it is no compliance verdict.
 

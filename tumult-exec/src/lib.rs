@@ -33,8 +33,9 @@ mod left_behind;
 mod native;
 pub mod policy;
 mod process;
+#[cfg(target_os = "linux")]
+mod reach;
 mod script;
-mod sessions;
 
 use native::execute_native;
 use process::execute_process;
@@ -75,6 +76,8 @@ pub struct ProviderExecutor {
     copies: copies::RunCopies,
     /// The folder of the run and the small environment of its steps.
     environment: environment::RunEnvironment,
+    /// When this executor was made, before the first step of its run.
+    since: Option<u64>,
 }
 
 /// When the texts of this process name no folder of the host, the record
@@ -132,6 +135,15 @@ impl ProviderExecutor {
             today,
             plugins: OnceLock::new(),
             copies: copies::RunCopies::default(),
+            since: left_behind::now(),
+        }
+    }
+
+    /// Who reads what this executor says of the processes of its run.
+    fn reader(&self) -> left_behind::Reader {
+        match self.policy.seat() {
+            tumult_core::tool_policy::Seat::Cli => left_behind::Reader::User,
+            tumult_core::tool_policy::Seat::Service => left_behind::Reader::Caller,
         }
     }
 
@@ -538,7 +550,7 @@ impl ActivityExecutor for PolicyNotTaken {
 
     /// By the traces alone, whatever the policy says now.
     fn end_left_behind(&self, traces: &RunTraces) -> Result<(), NotEnded> {
-        left_behind::end(traces)
+        left_behind::end(traces, left_behind::Reader::Caller)
     }
 }
 
@@ -581,7 +593,22 @@ impl ActivityExecutor for ProviderExecutor {
             .traced_folder()
             .map_err(|error| folder_not_made(&error))?;
         let home = self.environment.folder()?;
-        Ok(Some(left_behind::traces_of(&folder, Some(home))))
+        Ok(Some(left_behind::traces_of(
+            &folder,
+            Some(home),
+            self.since,
+        )))
+    }
+
+    /// What the steps of this run left. A run that made no folder started no
+    /// program.
+    fn end_own(&self) -> Result<(), NotEnded> {
+        let home = self.environment.made();
+        let Some(folder) = self.copies.folder().or_else(|| home.clone()) else {
+            return Ok(());
+        };
+        let traces = left_behind::traces_of(&folder, home, self.since);
+        left_behind::end(&traces, self.reader())
     }
 
     fn load_claims(&self) -> Result<Option<std::path::PathBuf>, String> {
@@ -592,7 +619,7 @@ impl ActivityExecutor for ProviderExecutor {
 
     /// By the traces alone, whatever the policy says now.
     fn end_left_behind(&self, traces: &RunTraces) -> Result<(), NotEnded> {
-        left_behind::end(traces)
+        left_behind::end(traces, self.reader())
     }
 
     /// The places of this process, and the bundled k6 scripts in the

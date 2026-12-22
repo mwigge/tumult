@@ -25,6 +25,7 @@ use super::phases::{
     build_post_result, collect_post_samples, compute_analysis, samples_for_journal,
 };
 use super::sampler::{finish_during_sampler, spawn_during_sampler};
+use super::settle::{settle_run, Due};
 use super::telemetry::{epoch_nanos_now, make_interrupted_journal};
 use super::{ActivityExecutor, RunConfig, RunnerError, SamplingConfig, TRACER_NAME};
 
@@ -161,6 +162,7 @@ fn run_cleared(
 
     let run = RunStart {
         experiment,
+        executor,
         controls,
         config,
         experiment_id: uuid::Uuid::new_v4().to_string(),
@@ -227,17 +229,7 @@ fn run_cleared(
 
         // Run rollbacks if strategy says so and there are rollbacks to run,
         // unless the experiment runs them only once its method started.
-        let rollback_results = if experiment.rollbacks_only_after_method {
-            Vec::new()
-        } else {
-            run_rollbacks(
-                experiment,
-                executor,
-                controls,
-                &config.rollback_strategy,
-                true,
-            )
-        };
+        let rollback_results = run.settle(!experiment.rollbacks_only_after_method, true);
 
         return Ok(run.finish(Journal {
             steady_state_before: hypothesis_before,
@@ -251,6 +243,7 @@ fn run_cleared(
         if token.is_cancelled() {
             return Ok(run.finish(Journal {
                 steady_state_before: hypothesis_before,
+                rollback_results: run.settle(false, false),
                 ..run.ended(ExperimentStatus::Interrupted)
             }));
         }
@@ -264,7 +257,12 @@ fn run_cleared(
     {
         Ok(running) => running,
         Err(error) => {
-            run.finish(run.ended(ExperimentStatus::Failed));
+            // A probe of the hypothesis may have left something: it is ended
+            // and said here too.
+            run.finish(Journal {
+                rollback_results: run.settle(false, false),
+                ..run.ended(ExperimentStatus::Failed)
+            });
             return Err(error);
         }
     };
@@ -336,17 +334,7 @@ fn run_cleared(
         drop(load_span_guard);
 
         let rollback_started = Instant::now();
-        let rollback_results = if injected_nothing(experiment, &method_results) {
-            Vec::new()
-        } else {
-            run_rollbacks(
-                experiment,
-                executor,
-                controls,
-                &config.rollback_strategy,
-                true,
-            )
-        };
+        let rollback_results = run.settle(!injected_nothing(experiment, &method_results), true);
         halt.rollback_ms = elapsed_ms(&rollback_started);
 
         let status = ExperimentStatus::Halted;
@@ -387,17 +375,7 @@ fn run_cleared(
         let load_result = load::stop_load(load_handle, load_executor.as_ref(), LoadEnd::Abort);
         drop(load_span_guard);
 
-        let rollback_results = if injected_nothing(experiment, &method_results) {
-            Vec::new()
-        } else {
-            run_rollbacks(
-                experiment,
-                executor,
-                controls,
-                &config.rollback_strategy,
-                true,
-            )
-        };
+        let rollback_results = run.settle(!injected_nothing(experiment, &method_results), true);
 
         let status = ExperimentStatus::Interrupted;
         let analysis = compute_analysis(experiment, &status, None, None);
@@ -511,13 +489,7 @@ fn run_cleared(
     });
 
     // -- Rollbacks
-    let rollback_results = run_rollbacks(
-        experiment,
-        executor,
-        controls,
-        &config.rollback_strategy,
-        needs_rollback,
-    );
+    let rollback_results = run.settle(true, needs_rollback);
 
     let status = if super::activity::is_cancelled(config.cancellation_token.as_ref()) {
         ExperimentStatus::Interrupted
@@ -552,7 +524,8 @@ fn run_cleared(
 /// A run that has a root span: what every way it ends needs.
 struct RunStart<'a> {
     experiment: &'a Experiment,
-    controls: &'a ControlRegistry,
+    executor: &'a Arc<dyn ActivityExecutor>,
+    controls: &'a Arc<ControlRegistry>,
     config: &'a RunConfig,
     experiment_id: String,
     started: Instant,
@@ -581,13 +554,37 @@ impl RunStart<'_> {
         self.seal(journal)
     }
 
+    /// Roll the run back, when that is `due` and its strategy says so for
+    /// an end that calls for it (`needed`), and settle it: the results of
+    /// its rollbacks, and an entry for what is left.
+    fn settle(&self, due: bool, needed: bool) -> Vec<crate::types::ActivityResult> {
+        let due = if due {
+            Due::ByStrategy { needed }
+        } else {
+            Due::Never
+        };
+        settle_run(
+            self.experiment,
+            self.executor,
+            self.controls,
+            &self.config.rollback_strategy,
+            due,
+        )
+    }
+
     fn tell_controls_it_ended(&self) {
         self.controls.emit(&LifecycleEvent::AfterExperiment);
     }
 
     /// Count the failed rollbacks of `journal`, and close the run with it
-    /// ([`seal`]).
-    fn seal(&self, journal: Journal) -> Journal {
+    /// ([`seal`]). A control may have run a step after the run was settled:
+    /// what it left counts too.
+    fn seal(&self, mut journal: Journal) -> Journal {
+        if !self.experiment.controls.is_empty()
+            && super::settle::left_of(&journal.rollback_results).is_none()
+        {
+            journal.rollback_results.extend(self.settle(false, false));
+        }
         let failed = journal
             .rollback_results
             .iter()

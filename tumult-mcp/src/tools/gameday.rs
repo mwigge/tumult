@@ -413,6 +413,16 @@ pub fn gameday_run(
         )
         .ok();
     }
+    for (i, run) in journal.experiment_journals.iter().enumerate() {
+        if let Some(left) = tumult_core::runner::left_of(&run.rollback_results) {
+            writeln!(
+                output,
+                "Run #{}: a fault may still be active: {left}",
+                i + 1
+            )
+            .ok();
+        }
+    }
     for (i, ingestion) in stored.iter().enumerate() {
         writeln!(output, "Ingestion #{}: {ingestion}", i + 1).ok();
     }

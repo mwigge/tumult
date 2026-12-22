@@ -416,7 +416,7 @@ pub(super) async fn complete_or_cleanup(
     // never started, injected nothing: a stop leaves its target as it was.
     let nothing_injected =
         tumult_core::runner::injected_nothing(experiment, &journal.method_results);
-    if journal.rollback_results.is_empty() && !nothing_injected {
+    if !tumult_core::runner::rolled_back(&journal.rollback_results) && !nothing_injected {
         let rolled_back =
             roll_back_after_late_stop(experiment, executor, controls, &mut journal).await;
         if let Err(error) = rolled_back {
@@ -506,7 +506,7 @@ async fn roll_back_after_late_stop(
 ) -> Result<(), tokio::task::JoinError> {
     let experiment = experiment.clone();
     let results = tokio::task::spawn_blocking(move || {
-        tumult_core::runner::run_orphan_rollback(&experiment, &executor, &controls)
+        tumult_core::runner::roll_back_and_settle(&experiment, &executor, &controls)
     })
     .await?;
     let failures = results
@@ -544,6 +544,10 @@ async fn record_completion(
         rollback_status::FAILED
     }
     .to_string();
+    // The verdict of the experiment stays in its journal, also when the run
+    // waits for a person.
+    let left = tumult_core::runner::left_of(&journal.rollback_results)
+        .map(|left| format!("a fault may still be active: {left}"));
     let experiment_id = journal.experiment_id.clone();
     let experiment = experiment.clone();
     let id = run_id.to_string();
@@ -559,8 +563,19 @@ async fn record_completion(
         writer
             .ingest_journal(&journal, Some(&experiment))
             .map_err(|e| e.to_string())?;
+        if let Some(left) = &left {
+            writer
+                .insert_run_audit(&id, "rollback_failed", Some(left), None)
+                .map_err(|e| e.to_string())?;
+        }
         writer
-            .finish_run(&id, &state, Some(&experiment_id), Some(&rb), None)
+            .finish_run(
+                &id,
+                &state,
+                Some(&experiment_id),
+                Some(&rb),
+                left.as_deref(),
+            )
             .map_err(|e| e.to_string())
     })
     .await;

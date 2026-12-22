@@ -121,10 +121,15 @@ Tumult kills the process group of the script: the script and every
 process it started there. A process that leaves the group, with `setsid`,
 lives on. Write its pid to a file in `TUMULT_RUN_DIR`, the folder of the
 run of the plugin, and end it in the stop function of the plugin, as `entropy-drain` and `stop-entropy-drain`
-of tumult-timewarp do. A bundled plugin also writes an empty file named
-for the pid in `sessions/` of that folder, and the process stays the
-leader of its session with a script of the plugin as its command. Tumult
-then ends the session when the run ends. Tumult keeps at most 8 MiB of each output stream.
+of tumult-timewarp do. Tumult keeps at most 8 MiB of each output stream.
+
+Let the end of the run end such a process too: name its session in
+`sessions/` of that folder. The file has the pid of the session leader as its
+name and holds the start time of the leader, the 22nd field of
+`/proc/<pid>/stat`. Keep `TUMULT_RUN_DIR` in the environment of the process:
+Tumult signals only a process that shows it. A run with a process that Tumult
+can not end waits in `rollback_pending`: see
+[When a run says that it is done](../architecture/runs-and-approvals.md#when-a-run-says-that-it-is-done).
 
 A step ends when its script exited and its output is closed. A process
 that the script leaves must not hold that output: start it with
@@ -220,6 +225,11 @@ Tips:
 - Start each script with `set -eu`.
 - Make an action safe to run twice where you can.
 - Add a rollback action for each fault that does not end by itself.
+- An undo may run more than once. A run rolls back again when a process of it
+  ended while the rollback ran, and a retry runs every rollback step again.
+  Make an undo succeed when there is nothing to undo, and make it remove every
+  copy of the fault. `unpause-container` and `start-container` do so with
+  `if_not: ok`.
 - Name the plugin `tumult-<technology>`.
 
 ## Shared checks

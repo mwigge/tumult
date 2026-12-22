@@ -236,14 +236,24 @@ pub async fn execute_script_on<S: std::hash::BuildHasher>(
     timeout: Option<Duration>,
     stop: impl std::future::Future<Output = ()>,
 ) -> Result<ScriptResult, ExecutorError> {
-    // Pre-compute the display string once to avoid repeated allocations
-    // (PLUGIN-ALLOC-01: was called 3-4× via .display().to_string() inline).
-    let path_str = script_path.display().to_string();
+    // The script as its plugin names it. A viewer reads the logs and the
+    // traces, and learns no folder of the host from them.
+    let path_str = script_path
+        .strip_prefix(plugin_root)
+        .unwrap_or(script_path)
+        .display()
+        .to_string();
     let timeout_f64 = timeout.map(|d| d.as_secs_f64());
     let _span = crate::telemetry::begin_execute(&path_str, timeout_f64);
     crate::telemetry::event_script_started(&path_str);
 
-    check_script_path(script_path, plugin_root)?;
+    check_script_path(script_path, plugin_root).map_err(|error| match error {
+        ExecutorError::ScriptNotFound(_) => ExecutorError::ScriptNotFound(path_str.clone()),
+        ExecutorError::ScriptOutsidePlugin(_) => {
+            ExecutorError::ScriptOutsidePlugin(path_str.clone())
+        }
+        other => other,
+    })?;
 
     validate_arguments(arguments)?;
     let mut env_vars = build_env_vars(arguments)?;

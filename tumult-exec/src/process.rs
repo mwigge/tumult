@@ -50,13 +50,16 @@ pub(super) fn execute_process(
             Ok(child) => child,
             Err(error) => return failure(path, &format!("failed to execute: {error}"), start),
         };
-        // Keep the group identity even after wait() reaps the direct child.
-        #[cfg(unix)]
-        let process_group = child.id();
         let stdout = child.stdout.take();
         let stderr = child.stderr.take();
+        // The output is read to its end before the child is reaped. So a
+        // child that exited while its output is still held keeps its pid,
+        // and the signal to its process group reaches no other group.
+        #[cfg(unix)]
+        let process_group = child.id();
         let completion = Box::pin(async {
-            tokio::try_join!(child.wait(), read_optional(stdout), read_optional(stderr))
+            let (stdout, stderr) = tokio::try_join!(read_optional(stdout), read_optional(stderr))?;
+            Ok((child.wait().await?, stdout, stderr))
         });
         let within_timeout = async {
             match timeout {

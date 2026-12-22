@@ -68,22 +68,16 @@ add_partition() {
     done
 }
 
-# Remove each rule of the set, and each rule an older version added, that
-# is there. A rule that is not there is not an error. One that can not be
-# read or removed is, with the words of iptables.
+# Remove each copy of each rule of the set, and of each rule an older
+# version added. A rule that is not there is not an error. One that can not
+# be read or removed is, with the words of iptables.
 remove_partition() {
     for PEER in $(partition_peers); do
         for N in 1 2 3 4; do
-            SAID=$(partition_rule_number -C "${N}" "${PEER}" 2>&1) && FOUND=0 || FOUND=$?
-            if rule_found "${FOUND}" "${SAID}"; then
-                partition_rule_number -D "${N}" "${PEER}"
-            fi
+            remove_rule partition_rule_number "${N}" "${PEER}"
         done
         for N in 1 2; do
-            SAID=$(older_partition_rule -C "${N}" "${PEER}" 2>&1) && FOUND=0 || FOUND=$?
-            if rule_found "${FOUND}" "${SAID}"; then
-                older_partition_rule -D "${N}" "${PEER}"
-            fi
+            remove_rule older_partition_rule "${N}" "${PEER}"
         done
     done
 }

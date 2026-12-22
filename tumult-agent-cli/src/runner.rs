@@ -137,24 +137,27 @@ pub fn run(adapter_name: &str, invocation: &CliInvocation) -> Result<RawOutput, 
         name: adapter_name.to_string(),
         seconds: invocation.timeout.as_secs_f64(),
     };
-    let status = loop {
-        match child.try_wait() {
-            Ok(Some(status)) => break status,
-            Ok(None) if wait_a_poll(deadline) => {}
-            Ok(None) => {
+    // The child is not reaped before its group is ended: until then its pid,
+    // which is the id of the group, is given to nobody else.
+    let ended = loop {
+        match has_exited(&mut child) {
+            Ok(true) => break Ok(()),
+            Ok(false) if wait_a_poll(deadline) => {}
+            Ok(false) => {
                 end(&mut child, invocation.run_for);
                 return Err(timed_out());
             }
-            Err(e) => {
-                end(&mut child, invocation.run_for);
-                return Err(AgentCliError::InvocationFailed {
-                    name: adapter_name.to_string(),
-                    explain: format!("failed to wait on `{program}`: {e}"),
-                });
-            }
+            Err(e) => break Err(e),
         }
     };
     end_helpers(&child, invocation.run_for);
+    let status = ended.and_then(|()| child.wait()).map_err(|e| {
+        end(&mut child, RunFor::Person);
+        AgentCliError::InvocationFailed {
+            name: adapter_name.to_string(),
+            explain: format!("failed to wait on `{program}`: {e}"),
+        }
+    })?;
 
     // A process the child left behind may hold its output open.
     let readers = [&stdout_reader, &stderr_reader];
@@ -189,6 +192,34 @@ fn wait_a_poll(deadline: Instant) -> bool {
     let left = deadline.saturating_duration_since(Instant::now());
     thread::sleep(POLL_INTERVAL.min(left));
     !left.is_zero()
+}
+
+/// Whether `child` exited, without reaping it: it stays a zombie, which
+/// keeps its pid.
+#[cfg(unix)]
+fn has_exited(child: &mut Child) -> std::io::Result<bool> {
+    // Safety: `siginfo_t` is plain data for which all-zero is valid.
+    let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
+    // Safety: `info` is a valid place for the answer, and the pid is of our
+    // own child. WNOWAIT leaves the child to be reaped.
+    let asked = unsafe {
+        libc::waitid(
+            libc::P_PID,
+            child.id(),
+            &raw mut info,
+            libc::WEXITED | libc::WNOHANG | libc::WNOWAIT,
+        )
+    };
+    if asked != 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    // Safety: waitid succeeded. The pid stays zero while the child runs.
+    Ok(unsafe { info.si_pid() } != 0)
+}
+
+#[cfg(not(unix))]
+fn has_exited(child: &mut Child) -> std::io::Result<bool> {
+    child.try_wait().map(|status| status.is_some())
 }
 
 /// Kill and reap the child, so that it does not keep running (or become a

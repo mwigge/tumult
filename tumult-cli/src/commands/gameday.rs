@@ -302,6 +302,10 @@ pub async fn cmd_gameday_run(
             ej.duration_ms
         );
     }
+    let mut left = None;
+    for run in &journal.experiment_journals {
+        left = left.or(super::run::left_behind(run));
+    }
     let ran = journal.experiment_journals.len();
     for (i, skipped) in gameday.experiments.iter().enumerate().skip(ran) {
         crate::outln!("  #{} [SKIP] {}", i + 1, skipped.path.display());
@@ -361,6 +365,9 @@ pub async fn cmd_gameday_run(
     // its score
     if !journal.passed() {
         return Err(NotPassed(journal.status_text()).into());
+    }
+    if let Some(left) = left {
+        return Err(left.into());
     }
     if let Some(not_stored) = not_stored {
         return Err(not_stored.into());

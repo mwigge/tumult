@@ -107,6 +107,11 @@ jobs:
       - name: Install cargo-mutants
         run: cargo install cargo-mutants --version "$CARGO_MUTANTS_VERSION" --locked
 
+      # Some tests start a process that a wrong signal would reach, each in a
+      # pid space of its own. This lets a user without rights make one.
+      - name: Let a test make its own pid space
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
       # In place: the checkout is thrown away after the job, and the build
       # cache is used. One job at a time is all an in-place run allows.
       - name: Mutate the changed lines

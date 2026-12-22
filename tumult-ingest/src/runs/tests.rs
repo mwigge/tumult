@@ -4105,10 +4105,13 @@ fn traces_of_a_run() -> tumult_core::runner::RunTraces {
     tumult_core::runner::RunTraces {
         folder: "/srv/private".into(),
         home: Some("/srv/home".into()),
+        since: Some(9),
         pids: Some(tumult_core::runner::PidPlace {
             boot: "a-boot".into(),
             init_start: Some(7),
             container: true,
+            is_init: true,
+            control_group: Some("a-group".into()),
         }),
     }
 }

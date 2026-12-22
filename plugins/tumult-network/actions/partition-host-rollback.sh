@@ -24,14 +24,12 @@ fi
 
 . "$(dirname "$0")/../../lib/iptables.sh"
 
-# Remove the rule of the chain $1 that drops the packets of the address
-# after $2 (-s or -d), when it is there.
+# Remove each copy of the rule of the chain $1 that drops the packets of the
+# address after $2 (-s or -d).
 remove_drop_rule() {
-    SAID=$(iptables -C "$1" "$2" "${TARGET_IP}" -j DROP -m comment --comment "tumult-partition" 2>&1) \
-        && FOUND=0 || FOUND=$?
-    if rule_found "${FOUND}" "${SAID}"; then
-        iptables -D "$1" "$2" "${TARGET_IP}" -j DROP -m comment --comment "tumult-partition"
-        echo "deleted the $1 drop rule for ${TARGET_IP}"
+    remove_rule iptables "$1" "$2" "${TARGET_IP}" -j DROP -m comment --comment "tumult-partition"
+    if [ "${REMOVED}" -gt 0 ]; then
+        echo "deleted ${REMOVED} $1 drop rules for ${TARGET_IP}"
     fi
 }
 

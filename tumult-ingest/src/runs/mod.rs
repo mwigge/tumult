@@ -15,6 +15,7 @@
 //! attempted via [`tumult_core::runner::run_orphan_rollback`], and the
 //! outcome is recorded in the run audit trail.
 
+mod places;
 mod queue;
 mod reconcile;
 mod recovery_plan;

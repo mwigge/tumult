@@ -8,7 +8,7 @@
 //! each step the copy is read again and its digest checked. The folder is
 //! removed when the executor of the run is dropped: after the run, a
 //! failed run, an aborted run and a refused run. Just before, the sessions
-//! a script of the run left are ended ([`crate::sessions`]).
+//! a script of the run left are ended ([`crate::left_behind`]).
 //!
 //! Next to the copy of each plugin are two folders of the run: `run`, where
 //! its scripts keep the files that one step leaves for a later step of the
@@ -111,6 +111,15 @@ impl RunCopies {
         Ok(folder)
     }
 
+    /// The private folder, when a plugin or a service made it already.
+    pub(crate) fn folder(&self) -> Option<PathBuf> {
+        let copies = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
+        copies
+            .folder
+            .as_ref()
+            .map(|folder| folder.path().to_path_buf())
+    }
+
     /// The folder where the load of a traced run is claimed, beside the
     /// folders of its plugins. `None` for a run that nobody traces.
     pub(crate) fn load_claims(&self) -> std::io::Result<Option<PathBuf>> {
@@ -153,14 +162,12 @@ fn make_private_folder(folder: &Path) -> std::io::Result<()> {
 
 impl Drop for Copies {
     /// At every end of the run, before the folder goes: end the sessions
-    /// the run left ([`crate::sessions`]).
+    /// the run left ([`crate::left_behind`]).
     fn drop(&mut self) {
         let Some(folder) = self.folder.as_ref() else {
             return;
         };
-        for sessions in crate::sessions::claims_in(folder.path()) {
-            crate::sessions::end_sessions(&sessions, folder.path());
-        }
+        crate::left_behind::end_claims(folder.path());
     }
 }
 
@@ -250,10 +257,6 @@ mod tests {
         let claims = copies.load_claims().expect("the folder of the claims");
 
         assert_eq!(claims, Some(folder.join("load/run/sessions")));
-        assert_eq!(
-            crate::sessions::claims_in(&folder),
-            [folder.join("load/run/sessions")]
-        );
         drop(copies);
         assert!(!folder.exists(), "the folder goes with the run");
     }

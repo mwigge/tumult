@@ -34,12 +34,14 @@ pub mod oha;
 mod phases;
 pub(crate) mod robustness;
 mod sampler;
+mod settle;
 mod telemetry;
 
 pub use experiment::{
     injected_nothing, run_experiment, run_experiment_with_sampling, run_orphan_rollback,
 };
 pub use gameday::{run_gameday, run_gameday_with_wiring, ExperimentWiring};
+pub use settle::{left_of, roll_back_and_settle, rolled_back, settle, Settled, LEFT_BEHIND};
 pub use telemetry::epoch_nanos_now;
 
 pub(crate) const TRACER_NAME: &str = "tumult-engine";
@@ -289,6 +291,19 @@ pub trait ActivityExecutor: Send + Sync {
         Ok(())
     }
 
+    /// End what the run of this executor claimed, and look for what is left
+    /// of it, within a bounded time. The end of every run asks
+    /// ([`settle`](fn@settle)), before it says that it is done.
+    ///
+    /// The default is for an executor that starts no program.
+    ///
+    /// # Errors
+    ///
+    /// [`NotEnded`]: something still runs, or nothing tells.
+    fn end_own(&self) -> Result<(), NotEnded> {
+        Ok(())
+    }
+
     /// Where the k6 script of a load of a run of this executor is looked
     /// for, besides the folders of the tool policy. The runner asks only
     /// for a k6 load. The default is the places of this process, with no
@@ -309,13 +324,18 @@ pub struct RunTraces {
     /// it in its environment too. `None` in the plan of an earlier version.
     #[serde(default)]
     pub home: Option<std::path::PathBuf>,
+    /// When the run began, in clock ticks since boot. A process whose
+    /// environment can not be read may come from the run only if it started
+    /// later.
+    #[serde(default)]
+    pub since: Option<u64>,
     /// Where the processes of the run have their pids. `None` when the
     /// system does not tell.
     pub pids: Option<PidPlace>,
 }
 
-/// Why the end of what a run left is not known to be complete, in words
-/// that name no folder of the host.
+/// Why the end of what a run left is not known to be complete. The words
+/// name no folder of the host, and on a service no process either.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NotEnded {
     /// A process of the run still runs, and no claim lets the service end
@@ -336,6 +356,14 @@ pub struct PidPlace {
     pub init_start: Option<u64>,
     /// Whether the pids are those of a container, not of the host.
     pub container: bool,
+    /// Whether the process that ran the run was process 1 of that place:
+    /// then the place, and every process in it, ended with it.
+    #[serde(default)]
+    pub is_init: bool,
+    /// The control group of the process that ran the run, which its steps
+    /// inherit. `None` when it can not be read.
+    #[serde(default)]
+    pub control_group: Option<String>,
 }
 
 /// Handle to a running load test process.

@@ -59,7 +59,7 @@ pub use perf::{cmd_perf, exit_code_of, PerfArgs, PerfFailOn};
 pub use recommend::{cmd_agents, cmd_recommend, AgentArgs};
 pub use report::cmd_report;
 pub use rollback::cmd_rollback_retry;
-pub use run::{cmd_run, cmd_run_with_baseline_mode, NotCompleted, NotStored};
+pub use run::{cmd_run, cmd_run_with_baseline_mode, LeftBehind, NotCompleted, NotStored};
 pub use slo::{cmd_slo_check, cmd_slo_export, cmd_slo_import, cmd_slo_suggest, SloCheckFailed};
 pub use store::{
     cmd_import, cmd_store_backup, cmd_store_export, cmd_store_import_legacy, cmd_store_migrate,

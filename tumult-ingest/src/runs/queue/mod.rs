@@ -155,6 +155,8 @@ pub enum StopError {
     NotFound,
     /// Already in a terminal state (the state value is included).
     Terminal(String),
+    /// It ended and waits for its rollback: a retry is what it needs.
+    RollbackPending,
     Store(String),
 }
 

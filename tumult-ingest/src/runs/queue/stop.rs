@@ -16,6 +16,9 @@ impl RunQueue {
         if run_state::TERMINAL.contains(&state.as_str()) {
             return Err(StopError::Terminal(state));
         }
+        if state == run_state::ROLLBACK_PENDING {
+            return Err(StopError::RollbackPending);
+        }
         let token = self
             .shared
             .tokens

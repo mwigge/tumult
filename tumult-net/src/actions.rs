@@ -267,7 +267,7 @@ async fn terminate(pid: u32) {
     log_kill_result(pid, &result);
 }
 
-/// The command that runs `program`, the `kill` program, to send a signal.
+/// The command that runs `program`: `kill` to send a signal, or `ps`.
 /// `kill` reads nothing of the environment: it gets the fixed `PATH` of a
 /// step, so it is found, and no other variable.
 fn kill_command(program: &std::ffi::OsStr) -> tokio::process::Command {
@@ -494,14 +494,11 @@ async fn is_proxyd_process(pid: u32) -> bool {
     }
 }
 
-/// Off Linux there is no portable `/proc`-style process-identity source, so
-/// a pid that can be signalled counts as the daemon and the historic
-/// best-effort kill is kept (a world-writable shared temp dir is primarily a
-/// Linux deployment shape). A pid that cannot be signalled is no live daemon:
-/// its pidfile is stale.
+/// Off Linux `ps` gives the command line of `pid`. A process that it does
+/// not show is no live daemon: its pidfile is stale.
 #[cfg(all(unix, not(target_os = "linux")))]
 async fn is_proxyd_process(pid: u32) -> bool {
-    can_be_signalled(pid).await
+    ps_shows_proxyd(pid).await
 }
 
 /// Without `kill` every pid counts as the daemon.
@@ -510,16 +507,16 @@ async fn is_proxyd_process(_pid: u32) -> bool {
     true
 }
 
-/// Whether `kill -0` reaches `pid`: a process of this user that is not
-/// reaped yet.
+/// Whether the command line that `ps` gives of `pid` holds the name of the
+/// proxyd binary.
 #[cfg(any(test, all(unix, not(target_os = "linux"))))]
-async fn can_be_signalled(pid: u32) -> bool {
-    kill_command("kill".as_ref())
-        .args(["-0", &pid.to_string()])
+async fn ps_shows_proxyd(pid: u32) -> bool {
+    kill_command("ps".as_ref())
+        .args(["-o", "command=", "-p", &pid.to_string()])
         .stderr(Stdio::null())
-        .status()
+        .output()
         .await
-        .is_ok_and(|status| status.success())
+        .is_ok_and(|said| String::from_utf8_lossy(&said.stdout).contains(PROXYD_BIN))
 }
 
 /// Stop the chaos proxy bound to `listen` and remove its pidfile.
@@ -639,8 +636,8 @@ mod tests {
         let (_reserved, listen) = reserved_addr();
         let pidfile = pidfile_path(listen);
         // Simulate a leftover pidfile pointing at a long-dead PID. On Linux the
-        // identity check refuses the kill; on another Unix a pid that cannot
-        // be signalled is no live daemon. Either way the stale file is
+        // identity check refuses the kill; on another Unix a pid that ps
+        // does not show is no live daemon. Either way the stale file is
         // cleaned up. Without Unix every pid counts as the daemon, and the
         // best-effort kill path runs instead. All paths remove the pidfile.
         tokio::fs::write(&pidfile, "999999999").await.unwrap();
@@ -855,20 +852,37 @@ mod tests {
 
     #[cfg(unix)]
     #[tokio::test]
-    async fn a_pid_can_be_signalled_while_its_process_runs_and_not_after_it_is_reaped() {
-        let mut child = std::process::Command::new("sleep")
-            .arg("30")
-            .spawn()
-            .expect("spawn sleep");
-        let pid = child.id();
+    async fn ps_tells_the_daemon_from_another_process_of_this_user() {
+        use std::os::unix::process::CommandExt;
+        let sleeper = |name: &str| {
+            std::process::Command::new("sleep")
+                .arg0(name)
+                .arg("30")
+                .spawn()
+                .expect("spawn sleep")
+        };
+        let mut daemon = sleeper(PROXYD_BIN);
+        let mut other = sleeper("sleep");
 
-        let while_it_runs = can_be_signalled(pid).await;
-        child.kill().expect("kill sleep");
-        child.wait().expect("reap sleep");
-        let after = can_be_signalled(pid).await;
+        let mut shown = false;
+        for _ in 0..100 {
+            shown = ps_shows_proxyd(daemon.id()).await;
+            if shown {
+                break;
+            }
+            // sleep: interval of the bounded wait for the exec of the child.
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        let other_shown = ps_shows_proxyd(other.id()).await;
+        for child in [&mut daemon, &mut other] {
+            child.kill().expect("kill sleep");
+            child.wait().expect("reap sleep");
+        }
+        let after = ps_shows_proxyd(daemon.id()).await;
 
-        assert!(while_it_runs, "a running process can be signalled");
-        assert!(!after, "a reaped process cannot");
+        assert!(shown, "the daemon is not known");
+        assert!(!other_shown, "another process counts as the daemon");
+        assert!(!after, "a reaped process counts as the daemon");
     }
 
     #[tokio::test]

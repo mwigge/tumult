@@ -56,6 +56,10 @@ pub(crate) const CONSUME_PINNED_APPROVAL: &str = "UPDATE approval_requests SET c
 pub(crate) const INSERT_RECOVERY_PLAN: &str =
     "INSERT INTO run_recovery_plans (run_id, plan_json) VALUES (?, CAST(? AS JSON))";
 
+/// Write the recovery plan `?` of the run `?` again.
+pub(crate) const UPDATE_RECOVERY_PLAN: &str =
+    "UPDATE run_recovery_plans SET plan_json = CAST(? AS JSON) WHERE run_id = ?";
+
 /// Stop the run `?` at `?`, from a state a stop request moves it from.
 pub(crate) fn request_stop() -> String {
     format!(
@@ -170,6 +174,7 @@ pub(super) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
         BEGIN_EXECUTION,
         CONSUME_PINNED_APPROVAL,
         INSERT_RECOVERY_PLAN,
+        UPDATE_RECOVERY_PLAN,
         request_stop(),
         STATE,
         fail(),

@@ -3,11 +3,12 @@ use std::path::Path;
 use std::sync::Arc;
 
 use tumult_core::runner::{ActivityExecutor, NotEnded};
-use tumult_core::types::{Experiment, LoadTool, Provider};
+use tumult_core::types::Experiment;
 use tumult_lake::{rollback_status, run_state, Store};
 
+use super::places::Places;
 use super::queue::{build_controls, prepare_rollback, ServerSources};
-use super::recovery_plan::{traces_in, RecoveryPlan};
+use super::recovery_plan::RecoveryPlan;
 use super::{exec_write, ExecutorFactory};
 use crate::IngestWriter;
 
@@ -152,8 +153,9 @@ fn named(actor: Option<&str>) -> &str {
     actor.unwrap_or("a person without a sign-in")
 }
 
-/// End what the run `orphan` left on this host, then run its rollback,
-/// unless its method never started and it asks for none then.
+/// Bring the run `orphan` to its end ([`tumult_core::runner::settle`]): end
+/// what it left on this host and run its rollback, unless its method never
+/// started and it asks for none then.
 ///
 /// When nothing tells whether a process of the run is left, a start of the
 /// daemon leaves the run pending. A person who asks ends it: the run and
@@ -170,36 +172,105 @@ async fn recover(
     // A step gets a value of the server only where its own argument or env
     // value names it, so the executor adds no variable.
     let executor = factory(HashMap::new());
-    // First, as the policy or a step may refuse the rollback: the end of a
-    // run ends its sessions whatever its rollbacks did.
-    let mut left = end_left_behind(orphan, &executor).await;
     let ran = !injected_nothing(&prepared, db_path, run_id);
-    if ran {
-        if let Err(failed) =
-            attempt_orphan_rollback(ingest, run_id, prepared, &executor, asked.why()).await
-        {
-            return failed;
-        }
-        // A step of the rollback may have ended what still ran.
-        if matches!(left, Err(NotEnded::StillRuns(_))) {
-            left = end_left_behind(orphan, &executor).await;
-        }
+    let places = Places::of(orphan, Arc::clone(&executor));
+    let stored = places.store(ingest, orphan).await;
+    let undo = if ran {
+        audit(ingest, run_id, "rollback_started", Some(asked.why()), None).await;
+        Undo::of(prepared, &executor)
+    } else {
+        Undo::default()
+    };
+    // The sessions of the run end also when its rollback can not run.
+    let settled = places.settle(undo.steps).await;
+    if let Some((caller, full)) = undo.kept_back {
+        return trapped(ingest, run_id, &caller, &full).await;
     }
-    match (left, asked) {
-        (Ok(()), _) if ran => {
+    let settled = match settled {
+        Ok(settled) => settled,
+        Err(reason) => return failed(ingest, run_id, reason).await,
+    };
+    let failures: Vec<&str> = settled
+        .rollbacks
+        .iter()
+        .filter(|r| r.status != tumult_core::types::ActivityStatus::Succeeded)
+        .map(|r| r.name.as_str())
+        .collect();
+    if !failures.is_empty() {
+        let reason = format!("rollback activities failed: {}", failures.join(", "));
+        return failed(ingest, run_id, reason).await;
+    }
+    if let Err(full) = stored {
+        let reason = "the service could not store where to look for the processes of this recovery";
+        return still_active(ingest, run_id, reason, &full).await;
+    }
+    match (settled.left, asked) {
+        (None, _) if ran => {
             audit(ingest, run_id, "rollback_completed", None, None).await;
             OrphanOutcome::RolledBack
         }
-        (Ok(()), _) => OrphanOutcome::NothingExecuted,
-        (Err(NotEnded::Unknown(_)), Asked::APerson(name)) => {
+        (None, _) => OrphanOutcome::NothingExecuted,
+        (Some(NotEnded::Unknown(_)), Asked::APerson(name)) => {
             let text = unchecked(ran, named(name));
             if ran {
                 audit(ingest, run_id, "rollback_completed", Some(&text), name).await;
             }
             OrphanOutcome::Unchecked { ran, text }
         }
-        (Err(NotEnded::StillRuns(reason) | NotEnded::Unknown(reason)), _) => {
+        (Some(NotEnded::StillRuns(reason) | NotEnded::Unknown(reason)), _) => {
             still_active(ingest, run_id, &reason, &reason).await
+        }
+    }
+}
+
+/// The outcome of a rollback that ran and failed with `reason`.
+async fn failed(ingest: &IngestWriter, run_id: &str, reason: String) -> OrphanOutcome {
+    audit(ingest, run_id, "rollback_failed", None, None).await;
+    OrphanOutcome::RollbackFailed(reason)
+}
+
+/// Runs the rollback steps of a run once.
+type Steps = Box<dyn FnMut() -> Vec<tumult_core::types::ActivityResult> + Send>;
+
+/// The rollback of an orphaned run.
+#[derive(Default)]
+struct Undo {
+    steps: Option<Steps>,
+    /// Why it can not run, or not as a whole: for a caller, and in full. A
+    /// step that the tool policy refuses does not keep the others from their
+    /// undo.
+    kept_back: Option<(String, String)>,
+}
+
+impl Undo {
+    fn of(prepared: Prepared, executor: &Arc<dyn ActivityExecutor>) -> Self {
+        let Stored {
+            experiment,
+            written,
+        } = match prepared {
+            Ok(stored) => stored,
+            Err(error) => {
+                return Self {
+                    steps: None,
+                    kept_back: Some((error.clone(), error)),
+                }
+            }
+        };
+        // The rollbacks only: a step of the method does not run here.
+        let kept_back = executor
+            .clear_plan(&Experiment {
+                rollbacks: experiment.rollbacks.clone(),
+                ..Experiment::default()
+            })
+            .err()
+            .map(|refusal| (refusal.named_in(&written), refusal.named_in(&experiment)));
+        let executor = Arc::clone(executor);
+        let controls = build_controls(&experiment, &executor);
+        Self {
+            steps: Some(Box::new(move || {
+                tumult_core::runner::run_orphan_rollback(&experiment, &executor, &controls)
+            })),
+            kept_back,
         }
     }
 }
@@ -238,59 +309,6 @@ async fn audit(
     {
         tracing::error!(%run_id, %event, %error, "rollback audit failed");
     }
-}
-
-/// End the processes that the run `orphan` left on this host, from the
-/// traces in its recovery plan.
-///
-/// # Errors
-///
-/// One may still run, or nothing tells.
-async fn end_left_behind(
-    orphan: &serde_json::Value,
-    executor: &Arc<dyn ActivityExecutor>,
-) -> Result<(), NotEnded> {
-    let traces = match traces_in(&orphan["recovery_plan_json"]) {
-        Some(stored) => stored.map_err(NotEnded::Unknown)?,
-        None if may_leave_a_process(orphan) => {
-            return Err(NotEnded::Unknown(
-                "an earlier version of Tumult started the run, and it stored nothing to find \
-                 the processes of the run by"
-                    .into(),
-            ))
-        }
-        None => None,
-    };
-    let Some(traces) = traces else {
-        return Ok(());
-    };
-    let executor = Arc::clone(executor);
-    tokio::task::spawn_blocking(move || executor.end_left_behind(&traces))
-        .await
-        .map_err(|error| {
-            NotEnded::Unknown(format!(
-                "the look for processes left behind failed: {error}"
-            ))
-        })?
-}
-
-/// Whether a step or the load of the run `orphan` starts a program: a
-/// `script` or a `process` step, or a load. So may one whose definition can
-/// not be read.
-fn may_leave_a_process(orphan: &serde_json::Value) -> bool {
-    let toon = orphan["definition_toon"].as_str().unwrap_or_default();
-    let Ok(definition) = tumult_core::engine::parse_experiment(toon) else {
-        return true;
-    };
-    // No version starts jmeter: it has no adapter.
-    let loads = definition
-        .load
-        .as_ref()
-        .is_some_and(|load| load.tool != LoadTool::Jmeter);
-    loads
-        || tumult_core::tool_policy::Place::providers_of(&definition)
-            .iter()
-            .any(|(_, provider)| !matches!(provider, Provider::Native { .. }))
 }
 
 /// Whether the orphan `run_id` rolls back only once its method started and
@@ -501,66 +519,6 @@ pub(crate) async fn retry_rollback(
     })
 }
 
-/// Run the rollback phase of an orphaned run's definition; audit its start.
-/// A step that the tool policy refuses does not keep the others from their
-/// undo; the reason of the attempt then names it.
-///
-/// # Errors
-///
-/// The outcome of a rollback that did not run to its end, which is in the
-/// audit already.
-async fn attempt_orphan_rollback(
-    ingest: &IngestWriter,
-    run_id: &str,
-    prepared: Prepared,
-    executor: &Arc<dyn ActivityExecutor>,
-    why: &'static str,
-) -> Result<(), OrphanOutcome> {
-    audit(ingest, run_id, "rollback_started", Some(why), None).await;
-
-    let Stored {
-        experiment,
-        written,
-    } = match prepared {
-        Ok(stored) => stored,
-        Err(error) => return Err(trapped(ingest, run_id, &error, &error).await),
-    };
-    // The rollbacks only: a step of the method does not run here.
-    let refusal = executor
-        .clear_plan(&Experiment {
-            rollbacks: experiment.rollbacks.clone(),
-            ..Experiment::default()
-        })
-        .err()
-        .map(|refusal| (refusal.named_in(&written), refusal.named_in(&experiment)));
-    let executor = Arc::clone(executor);
-    let controls = build_controls(&experiment, &executor);
-    let results = tokio::task::spawn_blocking(move || {
-        tumult_core::runner::run_orphan_rollback(&experiment, &executor, &controls)
-    })
-    .await;
-    if let Some((caller, full)) = refusal {
-        return Err(trapped(ingest, run_id, &caller, &full).await);
-    }
-
-    let reason = match results {
-        Ok(results) => {
-            let failures: Vec<String> = results
-                .iter()
-                .filter(|r| r.status != tumult_core::types::ActivityStatus::Succeeded)
-                .map(|r| r.name.clone())
-                .collect();
-            if failures.is_empty() {
-                return Ok(());
-            }
-            format!("rollback activities failed: {}", failures.join(", "))
-        }
-        Err(e) => format!("rollback task: {e}"),
-    };
-    audit(ingest, run_id, "rollback_failed", None, None).await;
-    Err(OrphanOutcome::RollbackFailed(reason))
-}
-
 /// The outcome of a stored rollback that can not run, because of `error`:
 /// a fault of the run may still be active, whatever kept the rollback from
 /// running (the tool policy, a listed variable that is now unset, a stored
@@ -608,7 +566,9 @@ async fn still_active(
 /// New runs use their durable snapshot. Legacy runs resolve saved variables;
 /// failures retain rollback_pending instead of dispatching unresolved targets.
 fn prepare_orphan(orphan: &serde_json::Value, toon: &str, sources: &ServerSources) -> Prepared {
-    if !orphan["recovery_plan_json"].is_null() {
+    // A run of an early version has no plan, or one that a recovery wrote
+    // and that holds the places of recoveries only.
+    if orphan["recovery_plan_json"].get("definition").is_some() {
         let plan: RecoveryPlan = serde_json::from_value(orphan["recovery_plan_json"].clone())
             .map_err(|e| format!("invalid persisted recovery plan: {e}"))?;
         let policy = super::queue::taken(sources)?;

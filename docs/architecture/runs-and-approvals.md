@@ -72,18 +72,42 @@ Every way to start a run is in
 The queue runs 2 runs at a time and holds 32 more (`TUMULTD_RUN_CONCURRENCY`,
 `TUMULTD_RUN_QUEUE_DEPTH`). When it is full, a new run gets HTTP 429.
 
+## When a run says that it is done
+
+Every end of a run takes the same steps: the normal end, a stop, a timeout, a
+halt of a guard, the recovery after a crash, and a retry that a person asks
+for.
+
+1. Tumult ends the processes the run claimed, and looks for what is left, for
+   up to 5 seconds.
+2. It runs the rollback, when one is due.
+3. It looks again. A process that was there before the rollback and is gone
+   now may have made its fault after it. So the rollback runs once more, and
+   then comes a last look.
+
+The run ends only when the last look finds nothing. Else it waits in
+`rollback_pending`, with an error that starts with "a fault may still be
+active". The verdict of the experiment stays in its journal, also when the run
+waits. The rollbacks of the journal then have an entry `processes left
+behind`.
+
+On the CLI, `tumult run` and `tumult gameday run` say it on stderr with the pid
+and the program, and exit `1`. An answer of MCP or of the API names no process
+and no folder: the log of the service does.
+
 ## Recovery after a crash
 
 When the daemon starts, a run that was still active is marked `orphaned`.
-The daemon then does three things:
+The daemon then takes the steps above:
 
 1. It ends what the run left on its host, such as a k6 or an oha that still
    sends load. Each run keeps the folder where its steps and its load
    claimed their
    [sessions](../security/what-an-experiment-may-run.md#processes-a-run-started-end-with-the-run)
-   in its recovery plan.
-2. It runs the rollback steps. When the tool policy refuses one, the others
-   still run.
+   in its recovery plan. A recovery adds the folder of its own steps, so the
+   next start also finds what a killed recovery left.
+2. It runs the rollback steps, and once more when a process ended in the
+   meantime. When the tool policy refuses one, the others still run.
 3. It ends the run `aborted`, but only when it knows that nothing is left.
    Else the run waits in `rollback_pending`. Its error starts with "a fault
    may still be active", and its audit trail has `rollback_failed` with the
@@ -104,8 +128,8 @@ The retry looks again, runs the rollback steps, and ends the run when it can.
 
 | What you see in the error of the run | Why | What to do |
 |---|---|---|
-| "a process that a step of the run started still runs" | A process of the run lives, and no claim lets the daemon end it. The claims are gone, for example with the temp folder, or the process belongs to no claimed session | End the process. The log line `run.left_behind.still_runs` gives its pid. Then retry |
-| "the service can not tell whether a process ... still runs" | The run ran on the host and the daemon now runs in a container, or this system has no `/proc` | Look for the process on the host where the run ran. Then retry: the retry ends the run |
+| "a process that a step of the run started still runs" | A process of the run lives, and no claim lets the daemon end it. The claims are gone, for example with the temp folder, or the process belongs to no claimed session | End the process. The log line `run.left_behind` gives its pid. Then retry |
+| "the service can not tell whether a process ... still runs" | One of these: the run ran on the host or in a container that may still live; the folder of the run has another owner or mode; a process in a claimed session does not show that it comes from the run; the environment of a process can not be read; this system has no `/proc` | Look for the process on the host where the run ran. The log line `run.left_behind` names the processes in doubt. Then retry: the retry ends the run |
 | "the stored traces of the run can not be read" | The recovery plan is damaged | Look for a k6, an oha or a script of the run. Then retry: the retry ends the run |
 | "an earlier version of Tumult started the run" | A run of 3.1.1 or older was active during the upgrade. It stored nothing to find its processes by | The same |
 | "the stored rollback can not run", with a step and a rule | The tool policy refuses the step, or can not be taken | Allow the step with the command in the log, then retry |
@@ -128,6 +152,10 @@ This tries once more. When the rollback still can not complete, the run ends
 `aborted` with the rollback status `failed`. Its error and the audit event
 `rollback_closed` say who closed it and what may still be active.
 
+In a container, a run is known to be over with its container only when the
+daemon was process 1 of it. With an init such as `tini` as process 1, a run
+that was active when the container ended waits for a person.
+
 A temp folder that is gone, as with `PrivateTmp` under systemd, is no reason
 to wait by itself. The daemon then looks for a process with that folder in its
 environment, which every program of a step inherits. When it finds none, the
@@ -138,7 +166,8 @@ viewer or an approver gets 403, and MCP has no tool for it. The daemon runs
 one retry at a time. The audit trail of the run gets
 `rollback_retry_requested` with who asked. The answer names no value and no
 path of the host; the log of the service says more. A run that is not in
-`rollback_pending` gets 409.
+`rollback_pending` gets 409. So does a stop of a run in `rollback_pending`: it
+has ended, and a retry is what it needs.
 
 The retry is an action of the daemon, not a new part of it, so it adds no
 row to platform health: a pending rollback already shows there as a run in

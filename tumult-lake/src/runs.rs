@@ -397,6 +397,24 @@ impl Writer {
         })
     }
 
+    /// Store `plan_json` as the recovery plan of the run `run_id`, in place
+    /// of the one it has. A run of an early version has none.
+    ///
+    /// # Errors
+    /// Returns an error if the write fails.
+    pub fn store_recovery_plan(&self, run_id: &str, plan_json: &str) -> Result<(), StoreError> {
+        crate::with_tx(&self.conn, || {
+            let changed = self
+                .conn
+                .execute(sql::runs::UPDATE_RECOVERY_PLAN, params![plan_json, run_id])?;
+            if changed == 0 {
+                self.conn
+                    .execute(sql::runs::INSERT_RECOVERY_PLAN, params![run_id, plan_json])?;
+            }
+            Ok(())
+        })
+    }
+
     /// Durably stop a run, checking its current state on the single writer.
     ///
     /// # Errors

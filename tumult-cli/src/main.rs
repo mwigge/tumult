@@ -94,6 +94,7 @@ fn report_failure(error: &anyhow::Error, on_a_terminal: bool) {
 /// SLO check that did not pass.
 fn already_shown(error: &anyhow::Error) -> bool {
     error.is::<commands::NotCompleted>()
+        || error.is::<commands::LeftBehind>()
         || error.is::<commands::NotStored>()
         || error.is::<commands::NotPassed>()
         || error.is::<commands::SloCheckFailed>()

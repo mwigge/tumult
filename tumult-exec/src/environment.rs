@@ -54,6 +54,12 @@ impl RunEnvironment {
             .map_err(Clone::clone)
     }
 
+    /// The folder of the run, when a step or a service made it already.
+    pub(crate) fn made(&self) -> Option<std::path::PathBuf> {
+        let folder = self.made.get()?.as_ref().ok()?;
+        Some(folder.path().to_path_buf())
+    }
+
     /// The folder of the run, made the first time.
     ///
     /// # Errors

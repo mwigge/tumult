@@ -1,14 +1,15 @@
 #!/bin/sh
 # Rollback: remove tumult DNS block entries
 # Handles both /etc/hosts entries and iptables rules. It fails, with the
-# words of the tool, when an entry or a rule can not be read or removed.
+# words of the tool, when an entry or a rule can not be read or removed. So
+# it also needs the rights to read the rules when only an entry was added:
+# nothing else shows that no rule is left.
 set -eu
 
 MARKER="tumult-dns-block"
 
 # Remove /etc/hosts entries if any. grep exits with 1 for no entry, and
 # with more for a file it can not read.
-NAMED=""
 HOSTS=1
 if [ -e /etc/hosts ]; then
     HOSTS=0
@@ -19,7 +20,6 @@ if [ "${HOSTS}" -gt 1 ]; then
     exit 1
 fi
 if [ "${HOSTS}" -eq 0 ]; then
-    NAMED=yes
     sed -i.bak '/tumult-dns-block/d' /etc/hosts
     rm -f /etc/hosts.bak
     echo "DNS block entries removed from /etc/hosts"
@@ -30,9 +30,7 @@ fi
 if command -v iptables >/dev/null 2>&1 && [ "$(uname -s)" = "Linux" ]; then
     RULES=$(iptables -S OUTPUT 2>&1) || {
         echo "error: can not read the iptables rules: ${RULES}" >&2
-        # A block of one name adds no rule, and needs no rights to read them.
-        [ -n "${NAMED}" ] || exit 1
-        exit 0
+        exit 1
     }
     BLOCKS=$(printf '%s\n' "${RULES}" \
         | sed -n '/tumult-dns-block/s/.* -p \([a-z]*\) .*--dport \([0-9]*\) .*/\1 \2/p')
