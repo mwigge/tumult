@@ -100,11 +100,12 @@ mkdir -p "${RUN_DIR}/sessions"
 rm -f "${PIDFILE}"
 # The k6 in a session of its own that the run claims, so the end of the
 # run ends it. The session writes the PID file, and the output of the k6 to
-# k6.log. It does not hold the output of this step, so the step ends here.
+# k6.log. It does not hold the output of this step.
 setsid sh "$(dirname "$0")/../lib/k6-session.sh" "${RUN_DIR}" "$@" "${SCRIPT}" \
     </dev/null >/dev/null 2>&1 &
 I=0
-until { read -r K6_PID && read -r MARK && [ "${MARK}" = "written by k6-start" ]; } \
+until { read -r K6_PID && read -r MARK && read -r SESSION_ID \
+    && [ "${MARK}" = "written by k6-start" ]; } \
     2>/dev/null < "${PIDFILE}"; do
     I=$(( I + 1 ))
     if [ "${I}" -gt 50 ]; then
@@ -114,3 +115,28 @@ until { read -r K6_PID && read -r MARK && [ "${MARK}" = "written by k6-start" ];
     sleep 0.1
 done
 echo "k6 started (PID: ${K6_PID})"
+
+# Watch it for 2 seconds: a k6 that can not read its script or its options
+# ends within that time, and its error would go with the folder of the run.
+STATUS=""
+I=0
+while [ "${I}" -lt 20 ]; do
+    if read -r STATUS 2>/dev/null < "${RUN_DIR}/k6.exit.${SESSION_ID}"; then
+        break
+    fi
+    I=$(( I + 1 ))
+    sleep 0.1
+done
+# A process that k6 left can hold its output: its status is there then.
+if [ -z "${STATUS}" ]; then
+    read -r STATUS 2>/dev/null < "${RUN_DIR}/k6.status.${SESSION_ID}" || STATUS=0
+fi
+if [ "${STATUS}" -ne 0 ]; then
+    echo "error: k6 ended with the exit code ${STATUS} within 2 s of its start. Its last lines:" >&2
+    # A path in them becomes the name of its file: a caller of a service
+    # learns no folder of its host. The address of a URL stays.
+    tail -c 4000 "${RUN_DIR}/k6.log" | tail -n 10 \
+        | sed -e 's|file://||g' -e 's|^| |' \
+            -e "s|\([^:/A-Za-z0-9._-]\)/[^] \"'(),]*/|\1|g" -e 's|^ ||' >&2
+    exit 1
+fi

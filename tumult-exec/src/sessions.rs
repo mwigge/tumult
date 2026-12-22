@@ -21,7 +21,8 @@
 //!
 //! A claim without a start time, where the script found no /proc, takes
 //! the second way: the leader leads its own session and its command line
-//! names the private copy of the plugins of this very run. When that
+//! names the private copy of the plugins of this very run. (The k6 or oha
+//! of a `load:` block is claimed by the runner, with its start time.) When that
 //! leader is gone, Tumult ends the groups of its session once one of its
 //! processes names the private copy in its command line.
 
@@ -31,6 +32,18 @@ use std::path::Path;
 /// ended: a process may start a child while it is signalled.
 #[cfg(target_os = "linux")]
 const ROUNDS: usize = 3;
+
+/// The folders of claimed sessions in the private folder `folder` of a
+/// run: one for each plugin that claimed one, and one for its load.
+pub(crate) fn claims_in(folder: &Path) -> Vec<std::path::PathBuf> {
+    std::fs::read_dir(folder)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| entry.path().join("run").join("sessions"))
+        .filter(|sessions| sessions.is_dir())
+        .collect()
+}
 
 /// End each session named in the folder `sessions` that a script of the
 /// private copy `copy` started.

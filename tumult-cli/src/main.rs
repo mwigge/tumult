@@ -838,8 +838,12 @@ async fn dispatch(command: Commands) -> anyhow::Result<()> {
         Commands::Rollback { daemon_url, action } => {
             let daemon = commands::Daemon::connect(daemon_url.as_deref())?;
             match action {
-                RollbackAction::Retry { run_id, json } => {
-                    commands::cmd_rollback_retry(&daemon, &run_id, json).await?;
+                RollbackAction::Retry {
+                    run_id,
+                    close,
+                    json,
+                } => {
+                    commands::cmd_rollback_retry(&daemon, &run_id, close, json).await?;
                 }
             }
         }

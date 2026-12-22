@@ -98,7 +98,8 @@ flowchart TD
 
 Make the method as long as `duration_s`. When the method ends first, the run
 does not wait: k6 gets 10 seconds to end, and oha stops after the window it
-is in. The windows that never ran make the run `deviated`.
+is in. The windows that never ran make the run `deviated`. When the daemon
+crashes during a run, its next start ends the load.
 
 ## Traffic profiles
 

@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use tokio::sync::Semaphore;
 use tokio_util::sync::CancellationToken;
-use tumult_core::runner::{ActivityExecutor, ActivityOutcome};
+use tumult_core::runner::{ActivityExecutor, ActivityOutcome, NotEnded};
 use tumult_core::types::{Activity, Experiment};
 use tumult_lake::{rollback_status, run_state, NewRun, RegisteredDefinition, Store};
 use tumult_test_utils::EnvGuard;
@@ -4082,7 +4082,7 @@ impl ActivityExecutor for Noting {
 struct Tracing {
     inner: RecordingExecutor,
     traces: tumult_core::runner::RunTraces,
-    left: Result<(), String>,
+    left: Result<(), NotEnded>,
     asked: Arc<Mutex<Vec<tumult_core::runner::RunTraces>>>,
 }
 
@@ -4091,11 +4091,11 @@ impl ActivityExecutor for Tracing {
         self.inner.execute(activity)
     }
 
-    fn traces(&self) -> Option<tumult_core::runner::RunTraces> {
-        Some(self.traces.clone())
+    fn traces(&self) -> Result<Option<tumult_core::runner::RunTraces>, String> {
+        Ok(Some(self.traces.clone()))
     }
 
-    fn end_left_behind(&self, traces: &tumult_core::runner::RunTraces) -> Result<(), String> {
+    fn end_left_behind(&self, traces: &tumult_core::runner::RunTraces) -> Result<(), NotEnded> {
         self.asked.lock().unwrap().push(traces.clone());
         self.left.clone()
     }
@@ -4104,6 +4104,7 @@ impl ActivityExecutor for Tracing {
 fn traces_of_a_run() -> tumult_core::runner::RunTraces {
     tumult_core::runner::RunTraces {
         folder: "/srv/private".into(),
+        home: Some("/srv/home".into()),
         pids: Some(tumult_core::runner::PidPlace {
             boot: "a-boot".into(),
             init_start: Some(7),
@@ -4114,7 +4115,7 @@ fn traces_of_a_run() -> tumult_core::runner::RunTraces {
 
 type Asked = Arc<Mutex<Vec<tumult_core::runner::RunTraces>>>;
 
-fn tracing_factory(fx: &Fixture, left: Result<(), String>) -> (ExecutorFactory, Asked) {
+fn tracing_factory(fx: &Fixture, left: Result<(), NotEnded>) -> (ExecutorFactory, Asked) {
     let asked = Asked::default();
     let (executed, kept) = (Arc::clone(&fx.executed), Arc::clone(&asked));
     let factory: ExecutorFactory = Arc::new(move |_| {
@@ -4187,11 +4188,16 @@ async fn a_recovery_that_can_not_tell_what_the_run_left_never_completes_the_roll
     const NOT_TRACES: &str =
         "UPDATE run_recovery_plans SET plan_json = json_merge_patch(plan_json, '{\"traces\": 5}')";
     for (toon, edit, left, want) in [
-        (TEST_TOON, NO_EDIT, Err("it still runs".to_string()), 1),
+        (
+            TEST_TOON,
+            NO_EDIT,
+            Err(NotEnded::StillRuns("it still runs".into())),
+            1,
+        ),
         (
             only_after_method("ok"),
             NO_MARK,
-            Err("it still runs".to_string()),
+            Err(NotEnded::StillRuns("it still runs".into())),
             0,
         ),
         (TEST_TOON, NOT_TRACES, Ok(()), 1),
@@ -4222,5 +4228,179 @@ async fn a_recovery_that_can_not_tell_what_the_run_left_never_completes_the_roll
             "{events:?}"
         );
         assert_eq!(fx.executed.lock().unwrap().len(), want, "{edit}");
+    }
+}
+
+/// A queue of a daemon whose executor answers `left`.
+fn tracing_queue(fx: &Fixture, left: Result<(), NotEnded>) -> RunQueue {
+    RunQueue::spawn(
+        fx.ingest.clone(),
+        fx.db_path.clone(),
+        RunQueueConfig {
+            concurrency: 1,
+            queue_depth: 4,
+            sweep_interval: Duration::from_secs(3600),
+        },
+        tracing_factory(fx, left).0,
+    )
+}
+
+/// Nobody can check. The start leaves the run pending; the retry of a
+/// person ends it, with the words of what ran. A run whose method never
+/// started ran no rollback step, and says that.
+#[tokio::test]
+async fn a_retry_of_a_person_ends_a_run_that_nobody_could_check() {
+    const NO_MARK: &str = "DELETE FROM run_audit WHERE event = 'method_started'";
+    let unknown = || Err(NotEnded::Unknown("nothing tells".into()));
+    for (toon, edit, ran) in [
+        (TEST_TOON, NO_EDIT, true),
+        (only_after_method("ok"), NO_MARK, false),
+    ] {
+        let fx = fixture_for(toon).await;
+        crashed_with_its_plan(&fx, toon, edit).await;
+        let (factory, _) = tracing_factory(&fx, unknown());
+        reconcile_orphans(&fx.ingest, &fx.db_path, &factory, &no_server_sources())
+            .await
+            .unwrap();
+        assert_eq!(
+            run_row(&fx, "traced")["state"],
+            serde_json::json!(run_state::ROLLBACK_PENDING)
+        );
+
+        let retried = tracing_queue(&fx, unknown())
+            .retry_rollback("traced", Some("admin-7"))
+            .await
+            .unwrap();
+
+        let RetriedRollback::Unchecked(text) = retried else {
+            panic!("{retried:?}");
+        };
+        let steps = if ran {
+            "the rollback steps ran, on a retry by admin-7"
+        } else {
+            "no step of the method started, so no rollback step ran, on a retry by admin-7"
+        };
+        assert!(text.starts_with(steps), "{text}");
+        assert!(text.contains("nobody could check"), "{text}");
+        let run = run_row(&fx, "traced");
+        assert_eq!(run["state"], serde_json::json!(run_state::ABORTED), "{run}");
+        assert_eq!(run["error"], serde_json::json!(text), "{run}");
+        let status = if ran {
+            rollback_status::COMPLETED
+        } else {
+            rollback_status::NOT_NEEDED
+        };
+        assert_eq!(run["rollback_status"], serde_json::json!(status), "{run}");
+        let trail = Store::at(&fx.db_path)
+            .read_only()
+            .unwrap()
+            .run_audit_trail("traced")
+            .unwrap();
+        let last = trail.last().unwrap();
+        assert_eq!(last["event"], run_state::ABORTED, "{last}");
+        assert_eq!(last["actor"], "admin-7", "{last}");
+        assert_eq!(last["detail"], serde_json::json!(text), "{last}");
+        assert_eq!(
+            audit_events(&fx, "traced").contains(&"rollback_completed".to_string()),
+            ran
+        );
+    }
+}
+
+/// A process still runs: a retry of a person does not end the run, and a
+/// close does, with who closed it.
+#[tokio::test]
+async fn a_process_that_still_runs_keeps_a_run_pending_until_a_person_closes_it() {
+    let fx = fixture().await;
+    crashed_with_its_plan(&fx, TEST_TOON, NO_EDIT).await;
+    let runs = || Err(NotEnded::StillRuns("it still runs".into()));
+    let (factory, _) = tracing_factory(&fx, runs());
+    reconcile_orphans(&fx.ingest, &fx.db_path, &factory, &no_server_sources())
+        .await
+        .unwrap();
+    let queue = tracing_queue(&fx, runs());
+
+    let retried = queue.retry_rollback("traced", None).await;
+    assert_eq!(retried, Ok(RetriedRollback::StillPending));
+    let closed = queue.close_rollback("traced", None).await.unwrap();
+
+    let RetriedRollback::Closed(text) = closed else {
+        panic!("{closed:?}");
+    };
+    assert_eq!(
+        text,
+        "closed by a person without a sign-in with its rollback not complete: a fault may still \
+         be active: it still runs"
+    );
+    let run = run_row(&fx, "traced");
+    assert_eq!(run["state"], serde_json::json!(run_state::ABORTED), "{run}");
+    assert_eq!(
+        run["rollback_status"],
+        serde_json::json!(rollback_status::FAILED),
+        "{run}"
+    );
+    assert!(audit_events(&fx, "traced").contains(&"rollback_closed".to_string()));
+}
+
+/// A close first tries again: a rollback that completes now is complete.
+#[tokio::test]
+async fn a_close_of_a_rollback_that_completes_now_says_completed() {
+    let fx = fixture().await;
+    crashed_with_its_plan(&fx, TEST_TOON, NO_EDIT).await;
+    let runs = Err(NotEnded::StillRuns("it still runs".into()));
+    let (factory, _) = tracing_factory(&fx, runs);
+    reconcile_orphans(&fx.ingest, &fx.db_path, &factory, &no_server_sources())
+        .await
+        .unwrap();
+
+    let closed = tracing_queue(&fx, Ok(()))
+        .close_rollback("traced", Some("admin-7"))
+        .await;
+
+    assert_eq!(closed, Ok(RetriedRollback::Completed));
+    assert!(!audit_events(&fx, "traced").contains(&"rollback_closed".to_string()));
+}
+
+/// Without traces, only a run that starts no program is known to have left
+/// nothing.
+#[tokio::test]
+async fn a_run_of_an_earlier_version_is_checked_by_whether_it_starts_a_program() {
+    const NO_TRACES: &str = "UPDATE run_recovery_plans \
+        SET plan_json = json_merge_patch(plan_json, '{\"traces\": null}')";
+    let with_a_script: &'static str = Box::leak(
+        TEST_TOON
+            .replacen(
+                "      type: native\n      plugin: test\n      function: noop",
+                "      type: script\n      plugin: test\n      function: noop",
+                1,
+            )
+            .into_boxed_str(),
+    );
+    let with_a_load: &'static str = Box::leak(
+        TEST_TOON
+            .replacen(
+                "method[3]:",
+                "load:\n  tool: oha\n  script: \"http://127.0.0.1:9/\"\n  vus: 1\n  \
+                 duration_s: 0.1\nmethod[3]:",
+                1,
+            )
+            .into_boxed_str(),
+    );
+    for (toon, want) in [
+        (TEST_TOON, run_state::ABORTED),
+        (with_a_script, run_state::ROLLBACK_PENDING),
+        (with_a_load, run_state::ROLLBACK_PENDING),
+    ] {
+        let fx = fixture_for(toon).await;
+        crashed_with_its_plan(&fx, toon, NO_TRACES).await;
+        let (factory, asked) = tracing_factory(&fx, Ok(()));
+
+        reconcile_orphans(&fx.ingest, &fx.db_path, &factory, &no_server_sources())
+            .await
+            .unwrap();
+
+        assert!(asked.lock().unwrap().is_empty());
+        let run = run_row(&fx, "traced");
+        assert_eq!(run["state"], serde_json::json!(want), "{toon}: {run}");
     }
 }

@@ -2436,6 +2436,10 @@ async fn a_rollback_retry_is_for_an_admin_only() {
     let (status, body) = post_auth(&srv.base, &path, &admin, json!({})).await;
     assert_eq!(status, 409, "{body}");
     assert_eq!(body["error"], "the run has no pending rollback", "{body}");
+    let (status, body) = post_auth(&srv.base, &path, &admin, json!({"close": true})).await;
+    assert_eq!(status, 409, "only a pending rollback is closed: {body}");
+    let (status, _) = post_auth(&srv.base, &path, &admin, json!({"closed": true})).await;
+    assert_eq!(status, 422, "a word it does not know is refused");
     let (status, _) = post_auth(
         &srv.base,
         "/api/runs/no-such-run/retry-rollback",

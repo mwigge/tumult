@@ -48,6 +48,8 @@ struct K6Handle {
     summary_file: tempfile::NamedTempFile,
     /// The folder of `HOME` and `TMPDIR` of k6, held while it runs.
     _folder: Option<crate::spawn::environment::RunFolder>,
+    /// The claim of a run that a service traces, held while k6 runs.
+    claim: Option<super::claim::Claim>,
 }
 
 /// The statistics k6 writes for a trend metric. It leaves the 99th
@@ -87,9 +89,9 @@ fn wait_with_timeout(
             Ok(Some(status)) => break Ok(status),
             Ok(None) => {
                 if std::time::Instant::now() >= deadline {
-                    // Hung child — kill and reap so it doesn't outlive the run.
-                    let _ = child.kill();
-                    let _ = child.wait();
+                    // Hung child: kill and reap so it doesn't outlive the
+                    // run, with the processes of its group.
+                    super::oha::kill_tree(&mut child);
                     break Err(format!(
                         "process did not exit within {}s; killed",
                         timeout.as_secs()
@@ -216,8 +218,10 @@ impl LoadExecutor for K6LoadExecutor {
             cmd.env(name, value);
         }
 
-        let child =
+        self.environment.lead_a_session(&mut cmd);
+        let mut child =
             crate::spawn::alone(|| cmd.spawn()).map_err(|e| format!("failed to start k6: {e}"))?;
+        let claim = self.environment.claim(&mut child)?;
 
         let started_at_ns = super::epoch_nanos_now();
 
@@ -229,6 +233,7 @@ impl LoadExecutor for K6LoadExecutor {
                 vus,
                 summary_file,
                 _folder: Some(folder),
+                claim,
             }),
         })
     }
@@ -239,7 +244,11 @@ impl LoadExecutor for K6LoadExecutor {
             .downcast::<K6Handle>()
             .map_err(|_| "invalid load handle")?;
 
-        let output = wait_with_timeout(k6.child, K6_STOP_TIMEOUT)?;
+        let output = wait_with_timeout(k6.child, K6_STOP_TIMEOUT);
+        if let Some(claim) = k6.claim {
+            claim.release();
+        }
+        let output = output?;
 
         let ended_at_ns = super::epoch_nanos_now();
         let duration_ns = ended_at_ns - k6.started_at_ns;
@@ -352,9 +361,10 @@ impl LoadExecutor for K6LoadExecutor {
 impl K6LoadExecutor {
     /// Kill a running k6 and say so in the result.
     fn cut_short(mut k6: K6Handle) -> LoadResult {
-        // Both fail only when the process is already gone.
-        let _ = k6.child.kill();
-        let _ = k6.child.wait();
+        super::oha::kill_tree(&mut k6.child);
+        if let Some(claim) = k6.claim {
+            claim.release();
+        }
         tracing::warn!(tool = "k6", reason = "cut_before_summary", "load.aborted");
         let ended_at_ns = super::epoch_nanos_now();
         #[allow(clippy::cast_precision_loss)]
@@ -718,6 +728,7 @@ mod tests {
             vus: 2,
             summary_file: tempfile::NamedTempFile::new().expect("temp file"),
             _folder: None,
+            claim: None,
         };
 
         let events = logged(|| {

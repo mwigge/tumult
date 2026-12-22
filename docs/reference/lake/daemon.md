@@ -122,7 +122,7 @@ One row per run: what a cleanup after a crash may run. It keeps references to se
 | Column | Type | Null | Meaning | Example |
 |---|---|---|---|---|
 | `run_id` | `VARCHAR` | no | The run, runs.id. | `run-seed-1` |
-| `plan_json` | `JSON` | no | The parsed experiment, its variables, a hash of its resolved configuration and, for a run with a script step, `traces`: its private folder, the boot of the host and the space of its pids. A cleanup refuses when the configuration changed since. With `traces` it ends the processes the run left. | `{"definition": {...}, "vars": {}, "config_hash": "..."}` |
+| `plan_json` | `JSON` | no | The parsed experiment, its variables, a hash of its resolved configuration and, `traces`: the folders of its steps, the boot of the host and the space of its pids. A cleanup refuses when the configuration changed since. With `traces` it ends the processes the run left. | `{"definition": {...}, "vars": {}, "config_hash": "..."}` |
 
 ## `run_execution_pins`
 

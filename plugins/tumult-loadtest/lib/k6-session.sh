@@ -31,11 +31,15 @@ trap : TERM
     # The pid of the k6, the line k6-stop looks for before it removes the
     # file, and the session of the k6.
     printf '%s\nwritten by k6-start\n%s\n' "${K6_PID}" "$$" > "${RUN_DIR:?}/k6.pid"
-    wait "${K6_PID}" || true
+    STATUS=0
+    wait "${K6_PID}" || STATUS=$?
+    printf '%s\n' "${STATUS}" > "${RUN_DIR:?}/k6.status.$$"
 } | {
     # It reads to the end of the k6, which may write a summary on SIGTERM.
     trap '' TERM
     head -c "${LOG_BYTES}" >> "${RUN_DIR:?}/k6.log"
     cat > /dev/null
 } || true
+# The k6 ended and its output is written: k6-start may read both.
+cat "${RUN_DIR:?}/k6.status.$$" > "${RUN_DIR:?}/k6.exit.$$" || true
 rm -f "${SESSION}"

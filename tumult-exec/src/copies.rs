@@ -36,6 +36,9 @@ pub(crate) struct RunCopies {
 struct Copies {
     /// The private folder of the run, made with the first copy.
     folder: Option<tempfile::TempDir>,
+    /// Whether a service stored where the folder is, to look there after a
+    /// crash.
+    traced: bool,
     /// For each plugin name: the folder of its tree and its plugin root.
     made: HashMap<String, (PathBuf, PathBuf)>,
 }
@@ -99,13 +102,25 @@ impl RunCopies {
         Ok(folder)
     }
 
-    /// The private folder of the run, once a plugin was copied into it.
-    pub(crate) fn folder(&self) -> Option<PathBuf> {
-        let copies = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
-        copies
-            .folder
-            .as_ref()
-            .map(|folder| folder.path().to_path_buf())
+    /// The private folder of a run that a service traces, made now if no
+    /// plugin was copied into it yet.
+    pub(crate) fn traced_folder(&self) -> std::io::Result<PathBuf> {
+        let mut copies = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
+        let folder = copies.private_folder()?.to_path_buf();
+        copies.traced = true;
+        Ok(folder)
+    }
+
+    /// The folder where the load of a traced run is claimed, beside the
+    /// folders of its plugins. `None` for a run that nobody traces.
+    pub(crate) fn load_claims(&self) -> std::io::Result<Option<PathBuf>> {
+        let mut copies = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
+        if !copies.traced {
+            return Ok(None);
+        }
+        let claims = copies.private_folder()?.join("load/run/sessions");
+        make_private_folder(&claims)?;
+        Ok(Some(claims))
     }
 
     /// The folder of the copy of `plugin`, made by [`Self::root_of`].
@@ -138,21 +153,20 @@ fn make_private_folder(folder: &Path) -> std::io::Result<()> {
 
 impl Drop for Copies {
     /// At every end of the run, before the folder goes: end the sessions
-    /// the scripts of the run left ([`crate::sessions`]).
+    /// the run left ([`crate::sessions`]).
     fn drop(&mut self) {
         let Some(folder) = self.folder.as_ref() else {
             return;
         };
-        for (tree, _) in self.made.values() {
-            crate::sessions::end_sessions(&beside(tree, "run").join("sessions"), folder.path());
+        for sessions in crate::sessions::claims_in(folder.path()) {
+            crate::sessions::end_sessions(&sessions, folder.path());
         }
     }
 }
 
 impl Copies {
-    /// Write the tree of `plugin` into a new folder of the private folder,
-    /// and return that folder and the plugin root in it.
-    fn write(&mut self, plugin: &DiscoveredPlugin) -> std::io::Result<(PathBuf, PathBuf)> {
+    /// The private folder of the run, made the first time.
+    fn private_folder(&mut self) -> std::io::Result<&Path> {
         if self.folder.is_none() {
             // The temp folder of the system, never the working folder, made
             // for its owner only.
@@ -162,20 +176,24 @@ impl Copies {
             builder.permissions(std::os::unix::fs::PermissionsExt::from_mode(0o700));
             self.folder = Some(builder.tempdir()?);
         }
+        self.folder
+            .as_ref()
+            .map(tempfile::TempDir::path)
+            .ok_or_else(|| std::io::Error::other("no private folder"))
+    }
+
+    /// Write the tree of `plugin` into a new folder of the private folder,
+    /// and return that folder and the plugin root in it.
+    fn write(&mut self, plugin: &DiscoveredPlugin) -> std::io::Result<(PathBuf, PathBuf)> {
         // Two folders deeper than the copy itself: a script that climbs
         // out of its plugin folder with `..`, as the bundled scripts climb
         // to the shared `lib`, stays in the private folder of the run.
+        let number = self.made.len().to_string();
         let folder = self
-            .folder
-            .as_ref()
-            .map(|folder| {
-                folder
-                    .path()
-                    .join(self.made.len().to_string())
-                    .join("plugin")
-                    .join("tree")
-            })
-            .ok_or_else(|| std::io::Error::other("no private folder"))?;
+            .private_folder()?
+            .join(number)
+            .join("plugin")
+            .join("tree");
         let root = plugin.tree.write_into(&folder)?;
         Ok((folder, root))
     }

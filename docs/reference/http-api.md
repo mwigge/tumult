@@ -534,12 +534,19 @@ curl -X POST "$TUMULT_DAEMON_URL/api/runs/8b7e.../retry-rollback" \
 | Status | Answer |
 |---|---|
 | `200` | `{"run_id": "8b7e...", "rollback": "completed"}`: the run is now `aborted` |
+| `200` | `{"run_id": "8b7e...", "rollback": "completed", "note": "the rollback steps ran, on a retry by alice; nobody could check for processes left behind on the host"}`: the run is now `aborted` |
 | `200` | `{"run_id": "8b7e...", "rollback": "still pending", "reason": "the stored rollback did not run to its end; the log of the service says why"}` |
+| `200` | `{"run_id": "8b7e...", "rollback": "closed", "note": "closed by alice with its rollback not complete: a fault may still be active: ..."}`: the run is now `aborted` |
 | `404` | `{"error": "unknown run id \"8b7e...\""}` |
 | `409` | `{"error": "the run has no pending rollback", "state": "completed"}` |
 
+The body may be left out. With `{"close": true}` a run whose rollback can
+still not complete ends as it is, and the audit trail gets `rollback_closed`.
+
 The audit trail of the run gets `rollback_retry_requested` with your name.
-The CLI does the same with `tumult rollback retry <RUN_ID>`.
+The CLI does the same with `tumult rollback retry <RUN_ID>`, and with
+`--close`. See
+[Recovery after a crash](../architecture/runs-and-approvals.md#recovery-after-a-crash).
 
 ### Evidence, risks and reports
 

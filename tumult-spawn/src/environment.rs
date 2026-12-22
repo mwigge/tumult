@@ -465,7 +465,7 @@ impl StepEnvironment {
 #[derive(Debug)]
 pub struct RunFolder {
     /// Held so the folder lives as long as the run.
-    _folder: tempfile::TempDir,
+    folder: tempfile::TempDir,
     environment: StepEnvironment,
 }
 
@@ -495,7 +495,7 @@ impl RunFolder {
                 Some(folders) => environment.with_path(folders),
                 None => environment,
             },
-            _folder: folder,
+            folder,
         })
     }
 
@@ -503,6 +503,12 @@ impl RunFolder {
     #[must_use]
     pub fn environment(&self) -> &StepEnvironment {
         &self.environment
+    }
+
+    /// Where the folder is.
+    #[must_use]
+    pub fn path(&self) -> &Path {
+        self.folder.path()
     }
 }
 

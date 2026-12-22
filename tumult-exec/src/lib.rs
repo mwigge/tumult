@@ -18,7 +18,7 @@ use std::sync::{Arc, OnceLock};
 
 use tokio_util::sync::CancellationToken;
 use tumult_core::controls::ControlIdentity;
-use tumult_core::runner::{ActivityExecutor, ActivityOutcome, RunTraces};
+use tumult_core::runner::{ActivityExecutor, ActivityOutcome, NotEnded, RunTraces};
 use tumult_core::tool_policy::{
     Place, PlanRefusal, PluginRecord, ToolPolicy, ToolPolicyRecord, Verdict,
 };
@@ -537,7 +537,7 @@ impl ActivityExecutor for PolicyNotTaken {
     }
 
     /// By the traces alone, whatever the policy says now.
-    fn end_left_behind(&self, traces: &RunTraces) -> Result<(), String> {
+    fn end_left_behind(&self, traces: &RunTraces) -> Result<(), NotEnded> {
         left_behind::end(traces)
     }
 }
@@ -573,14 +573,25 @@ impl ActivityExecutor for ProviderExecutor {
     }
 
     /// The private folder of the run, which holds the claims of its
-    /// sessions. A run without a script step has none.
-    fn traces(&self) -> Option<RunTraces> {
-        let folder = self.copies.folder()?;
-        Some(left_behind::traces_of(&folder))
+    /// sessions and of its load, and the folder of the `HOME` of its steps.
+    /// Both are made now, so what is stored holds for every step.
+    fn traces(&self) -> Result<Option<RunTraces>, String> {
+        let folder = self
+            .copies
+            .traced_folder()
+            .map_err(|error| folder_not_made(&error))?;
+        let home = self.environment.folder()?;
+        Ok(Some(left_behind::traces_of(&folder, Some(home))))
+    }
+
+    fn load_claims(&self) -> Result<Option<std::path::PathBuf>, String> {
+        self.copies
+            .load_claims()
+            .map_err(|error| folder_not_made(&error))
     }
 
     /// By the traces alone, whatever the policy says now.
-    fn end_left_behind(&self, traces: &RunTraces) -> Result<(), String> {
+    fn end_left_behind(&self, traces: &RunTraces) -> Result<(), NotEnded> {
         left_behind::end(traces)
     }
 
@@ -656,6 +667,17 @@ impl ActivityExecutor for ProviderExecutor {
             ..ToolPolicyRecord::default()
         }))
     }
+}
+
+/// [`environment::FOLDER_NOT_MADE`], with `error` in the log of the service.
+fn folder_not_made(error: &std::io::Error) -> String {
+    tracing::error!(
+        name: "run.folder_not_made",
+        target: tumult_core::tool_policy::SERVICE_ONLY,
+        { error.message = %error },
+        "the private folder of a run could not be made"
+    );
+    environment::FOLDER_NOT_MADE.to_string()
 }
 
 /// What a run is told when the private copy of its plugins can not be

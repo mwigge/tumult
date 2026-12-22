@@ -404,7 +404,6 @@ fn another_executor_ends_the_k6_of_a_run_that_never_ended() {
         let bench = Bench::new();
         let seen = k6_that_keeps_the_output(&bench, 1);
         let crashed = bench::provided_only(std::collections::HashMap::new());
-        assert_eq!(crashed.traces(), None, "no step ran yet");
         let start = bench::script_with(
             &crashed,
             "tumult-loadtest",
@@ -413,7 +412,10 @@ fn another_executor_ends_the_k6_of_a_run_that_never_ended() {
         );
         assert!(start.success, "{start:?}");
         let pid: i32 = once_written(&seen).trim().parse().expect("a pid");
-        let traces = crashed.traces().expect("the traces of a script step");
+        let traces = crashed
+            .traces()
+            .expect("the folders of the run")
+            .expect("the traces of a run");
         // A crash runs no clean-up.
         std::mem::forget(crashed);
         let next = if policy_taken {
@@ -451,7 +453,7 @@ fn a_k6_that_ends_at_once_with_an_error_fails_k6_start_with_its_last_lines() {
         "#!/bin/sh\nI=0\nwhile [ $I -lt 30 ]; do echo \"early line $I\"; I=$(( I + 1 )); done\n\
          for LAST; do :; done\n\
          echo \"level=error msg=\\\"SyntaxError: file://$LAST: Line 3:1 Unexpected token\\\"\" >&2\n\
-         echo \"could not write $4 for http://shop.invalid/a/b\" >&2\nexit 107\n",
+         echo \"could not write $7 for http://shop.invalid/a/b\" >&2\nexit 107\n",
     )
     .expect("the stand-in");
     let executor = bench::provided_only(std::collections::HashMap::new());

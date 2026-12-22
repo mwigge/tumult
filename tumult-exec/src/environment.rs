@@ -53,6 +53,19 @@ impl RunEnvironment {
             .map(RunFolder::environment)
             .map_err(Clone::clone)
     }
+
+    /// The folder of the run, made the first time.
+    ///
+    /// # Errors
+    ///
+    /// Why the folder of the run can not be made.
+    pub(crate) fn folder(&self) -> Result<std::path::PathBuf, String> {
+        self.made
+            .get_or_init(|| make(&self.step_env, self.path.as_deref()))
+            .as_ref()
+            .map(|folder| folder.path().to_path_buf())
+            .map_err(Clone::clone)
+    }
 }
 
 /// Make the folder of a run, with `home` and `tmp` in it, for its owner

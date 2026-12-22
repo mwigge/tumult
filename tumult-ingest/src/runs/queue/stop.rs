@@ -57,6 +57,31 @@ impl RunQueue {
             &self.shared.sources,
             run_id,
             actor,
+            false,
+        )
+        .await
+    }
+
+    /// [`Self::retry_rollback`], and when the rollback can still not run to
+    /// its end, close the run as it is, at the request of `actor`: its error
+    /// and its audit say who closed it and what may still be active.
+    ///
+    /// # Errors
+    ///
+    /// The store can not be read.
+    pub async fn close_rollback(
+        &self,
+        run_id: &str,
+        actor: Option<&str>,
+    ) -> Result<crate::runs::RetriedRollback, String> {
+        crate::runs::reconcile::retry_rollback(
+            &self.shared.ingest,
+            &self.shared.db_path,
+            &self.shared.factory,
+            &self.shared.sources,
+            run_id,
+            actor,
+            true,
         )
         .await
     }

@@ -8,7 +8,7 @@ actions[2]:
     script: drivers/k6-start.sh
     description: Start a k6 load test
     on_a_service: listed
-    programs[9]: cat,dirname,head,k6,mkdir,rm,setsid,sh,sleep
+    programs[11]: cat,dirname,head,k6,mkdir,rm,sed,setsid,sh,sleep,tail
     arguments[5]:
       - name: k6_duration
         type: duration

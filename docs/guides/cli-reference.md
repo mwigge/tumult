@@ -1233,7 +1233,7 @@ tumult rollback retry 7f3c2a
 
 | Subcommand | Flags (default) | What it does |
 |---|---|---|
-| `retry` | `--json` | Run the pending rollback of the run once more. Exits `0` when it ran to its end, and `1` when it is still pending (a fault may still be active; the log of the daemon says why) or the daemon refuses the request |
+| `retry` | `--close`, `--json` | Run the pending rollback of the run once more. Exits `0` when it ran to its end, and `1` when it is still pending (a fault may still be active; the log of the daemon says why) or the daemon refuses the request. With `--close`, a run whose rollback can still not complete ends as it is, and says who closed it |
 
 ## tumult incident
 

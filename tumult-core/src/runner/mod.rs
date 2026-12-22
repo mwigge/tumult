@@ -20,6 +20,7 @@ use thiserror::Error;
 use tokio_util::sync::CancellationToken;
 
 mod activity;
+mod claim;
 /// K6 load executor — spawns k6 and parses its summary into a `LoadResult`.
 pub mod driver_environment;
 mod experiment;
@@ -253,12 +254,26 @@ pub trait ActivityExecutor: Send + Sync {
         std::sync::Arc::new(crate::tool_policy::ToolPolicy::without_file())
     }
 
-    /// What a service stores of the run of this executor, once
-    /// [`clear_plan`](Self::clear_plan) cleared it, to find what the run
-    /// left when the service crashes. The default is for an executor that
-    /// starts no program.
-    fn traces(&self) -> Option<RunTraces> {
-        None
+    /// What a service stores of the run of this executor, before its first
+    /// step, to find what the run left when the service crashes. The
+    /// default is for an executor that starts no program.
+    ///
+    /// # Errors
+    ///
+    /// Why the run can not be traced. Such a run does not start.
+    fn traces(&self) -> Result<Option<RunTraces>, String> {
+        Ok(None)
+    }
+
+    /// The folder where the runner claims the k6 or the oha of the `load:`
+    /// block while it runs. Only a run that a service traces
+    /// ([`traces`](Self::traces)) has one. The default has none.
+    ///
+    /// # Errors
+    ///
+    /// Why the folder can not be made. The load does not start then.
+    fn load_claims(&self) -> Result<Option<std::path::PathBuf>, String> {
+        Ok(None)
     }
 
     /// End what a run of an earlier process of the service left on this
@@ -268,9 +283,8 @@ pub trait ActivityExecutor: Send + Sync {
     ///
     /// # Errors
     ///
-    /// Why something of the run may still run, in words that name no folder
-    /// of the host: what it left still runs, or nothing tells.
-    fn end_left_behind(&self, traces: &RunTraces) -> Result<(), String> {
+    /// [`NotEnded`]: what the run left still runs, or nothing tells.
+    fn end_left_behind(&self, traces: &RunTraces) -> Result<(), NotEnded> {
         let _ = traces;
         Ok(())
     }
@@ -291,9 +305,24 @@ pub struct RunTraces {
     /// The private folder of the run: every script step has it in its
     /// environment, and a session that outlives its step is claimed in it.
     pub folder: std::path::PathBuf,
+    /// The folder of `HOME` and `TMPDIR` of the steps: a `process` step has
+    /// it in its environment too. `None` in the plan of an earlier version.
+    #[serde(default)]
+    pub home: Option<std::path::PathBuf>,
     /// Where the processes of the run have their pids. `None` when the
     /// system does not tell.
     pub pids: Option<PidPlace>,
+}
+
+/// Why the end of what a run left is not known to be complete, in words
+/// that name no folder of the host.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NotEnded {
+    /// A process of the run still runs, and no claim lets the service end
+    /// it.
+    StillRuns(String),
+    /// Nothing tells whether one does.
+    Unknown(String),
 }
 
 /// The boot of a host and the space of its pids. A pid means the same
@@ -365,14 +394,22 @@ pub fn load_executor_for(
     tool: &LoadTool,
     policy: &crate::tool_policy::ToolPolicy,
 ) -> Result<std::sync::Arc<dyn LoadExecutor>, String> {
+    claimed_load_executor_for(tool, policy, None)
+}
+
+/// [`load_executor_for`], with the folder `claims` where the driver is
+/// claimed while it runs.
+fn claimed_load_executor_for(
+    tool: &LoadTool,
+    policy: &crate::tool_policy::ToolPolicy,
+    claims: Option<std::path::PathBuf>,
+) -> Result<std::sync::Arc<dyn LoadExecutor>, String> {
+    let environment = driver_environment::DriverEnvironment::of(policy).claimed_in(claims);
     let adapter: std::sync::Arc<dyn LoadExecutor> = match tool {
-        LoadTool::K6 => std::sync::Arc::new(k6::K6LoadExecutor::new(
-            driver_environment::DriverEnvironment::of(policy),
-        )),
-        LoadTool::Oha => std::sync::Arc::new(
-            oha::OhaLoadExecutor::default()
-                .with_environment(driver_environment::DriverEnvironment::of(policy)),
-        ),
+        LoadTool::K6 => std::sync::Arc::new(k6::K6LoadExecutor::new(environment)),
+        LoadTool::Oha => {
+            std::sync::Arc::new(oha::OhaLoadExecutor::default().with_environment(environment))
+        }
         LoadTool::Jmeter => {
             return Err("no load adapter for jmeter; supported tools: k6, oha".into())
         }

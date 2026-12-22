@@ -170,7 +170,15 @@ pub(super) async fn process(item: WorkItem, shared: &Shared, factory: &ExecutorF
     // evidence says why the test ran then. A run is never held for it here.
     let advice = advice_at_start(&shared.db_path, &experiment, &run_id);
 
-    let plan = plan.with_traces(executor.traces());
+    // A run that nobody could find after a crash does not start.
+    let traces = match executor.traces() {
+        Ok(traces) => traces,
+        Err(error) => {
+            record_failure(ingest, &run_id, &error).await;
+            return;
+        }
+    };
+    let plan = plan.with_traces(traces);
     let written = plan.written();
     let plan_json = match serde_json::to_string(&plan) {
         Ok(json) => json,

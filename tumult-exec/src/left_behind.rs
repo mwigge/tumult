@@ -16,7 +16,9 @@
 
 use std::path::Path;
 
-use tumult_core::runner::{PidPlace, RunTraces};
+use tumult_core::runner::{NotEnded, PidPlace, RunTraces};
+
+use crate::sessions::claims_in;
 
 /// How long the processes of a run have to end.
 #[cfg(target_os = "linux")]
@@ -34,10 +36,12 @@ const STILL_RUNS: &str = "a process that a step of the run started still runs on
 const NOT_KNOWN: &str = "the service can not tell whether a process that a step of the run \
      started still runs on its host; the log of the service says why";
 
-/// The traces of a run whose private folder is `folder`.
-pub(crate) fn traces_of(folder: &Path) -> RunTraces {
+/// The traces of a run whose private folder is `folder`, and whose steps
+/// have their `HOME` in `home`.
+pub(crate) fn traces_of(folder: &Path, home: Option<std::path::PathBuf>) -> RunTraces {
     RunTraces {
         folder: folder.to_path_buf(),
+        home,
         pids: pid_place(),
     }
 }
@@ -69,7 +73,7 @@ fn pid_place() -> Option<PidPlace> {
 /// # Errors
 ///
 /// [`STILL_RUNS`] or [`NOT_KNOWN`]; the log of the service says more.
-pub(crate) fn end(traces: &RunTraces) -> Result<(), String> {
+pub(crate) fn end(traces: &RunTraces) -> Result<(), NotEnded> {
     end_from(traces, pid_place().as_ref())
 }
 
@@ -108,7 +112,7 @@ fn ran(then: Option<&PidPlace>, now: Option<&PidPlace>) -> Ran {
 }
 
 #[cfg(target_os = "linux")]
-fn end_from(traces: &RunTraces, now: Option<&PidPlace>) -> Result<(), String> {
+fn end_from(traces: &RunTraces, now: Option<&PidPlace>) -> Result<(), NotEnded> {
     let ran = ran(traces.pids.as_ref(), now);
     if ran == Ran::Unknown {
         return Err(not_known("the run ran where this service sees no process"));
@@ -121,7 +125,7 @@ fn end_from(traces: &RunTraces, now: Option<&PidPlace>) -> Result<(), String> {
                 crate::sessions::end_sessions(&sessions, folder);
             }
         }
-        let left = still_there(&traces.folder, folder.is_some())?;
+        let left = still_there(traces, folder.is_some())?;
         if left.is_empty() {
             return Ok(());
         }
@@ -133,7 +137,7 @@ fn end_from(traces: &RunTraces, now: Option<&PidPlace>) -> Result<(), String> {
                 "processes a run of an earlier service process started still run; end them, then \
                  retry its rollback"
             );
-            return Err(STILL_RUNS.to_string());
+            return Err(NotEnded::StillRuns(STILL_RUNS.to_string()));
         }
         // sleep: an ended process is gone a moment later; no event says when.
         std::thread::sleep(LOOK_AGAIN);
@@ -143,7 +147,7 @@ fn end_from(traces: &RunTraces, now: Option<&PidPlace>) -> Result<(), String> {
 /// Without `/proc` only the folder of the run tells: no claim in it, no
 /// session left.
 #[cfg(not(target_os = "linux"))]
-fn end_from(traces: &RunTraces, _now: Option<&PidPlace>) -> Result<(), String> {
+fn end_from(traces: &RunTraces, _now: Option<&PidPlace>) -> Result<(), NotEnded> {
     if !traces.folder.is_dir() {
         return Err(not_known("the private folder of the run is gone"));
     }
@@ -157,26 +161,14 @@ fn end_from(traces: &RunTraces, _now: Option<&PidPlace>) -> Result<(), String> {
 }
 
 /// [`NOT_KNOWN`], with `why` in the log of the service.
-fn not_known(why: &str) -> String {
+fn not_known(why: &str) -> NotEnded {
     tracing::error!(
         name: "run.left_behind.not_known",
         target: tumult_core::tool_policy::SERVICE_ONLY,
         { reason = %why },
         "nothing tells whether a process of a run of an earlier service process still runs"
     );
-    NOT_KNOWN.to_string()
-}
-
-/// The folders of claimed sessions in the private folder `folder`, one for
-/// each plugin of the run that claimed one.
-fn claims_in(folder: &Path) -> Vec<std::path::PathBuf> {
-    std::fs::read_dir(folder)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .map(|entry| entry.path().join("run").join("sessions"))
-        .filter(|sessions| sessions.is_dir())
-        .collect()
+    NotEnded::Unknown(NOT_KNOWN.to_string())
 }
 
 /// Whether `folder` is still the private folder that Tumult made: a folder,
@@ -191,24 +183,31 @@ fn is_private(folder: &Path) -> bool {
         .is_ok_and(|found| found.is_dir() && found.uid() == own && found.mode() & 0o777 == 0o700)
 }
 
-/// The pids of the processes that the run of the private folder `folder`
-/// left: those whose environment names it and, when `claims` count, the
+/// The pids of the processes that the run of `traces` left: those whose
+/// environment names one of its folders and, when `claims` count, the
 /// groups of its claimed sessions.
 ///
 /// # Errors
 ///
 /// [`NOT_KNOWN`], when `/proc` can not be listed.
 #[cfg(target_os = "linux")]
-fn still_there(folder: &Path, claims: bool) -> Result<std::collections::BTreeSet<i32>, String> {
+fn still_there(
+    traces: &RunTraces,
+    claims: bool,
+) -> Result<std::collections::BTreeSet<i32>, NotEnded> {
+    let folders: Vec<&Path> = std::iter::once(&traces.folder)
+        .chain(&traces.home)
+        .map(std::path::PathBuf::as_path)
+        .collect();
     let entries =
         std::fs::read_dir("/proc").map_err(|error| not_known(&format!("/proc: {error}")))?;
     let mut left: std::collections::BTreeSet<i32> = entries
         .flatten()
         .filter_map(|entry| entry.file_name().to_str()?.parse::<i32>().ok())
-        .filter(|pid| names_the_folder(*pid, folder))
+        .filter(|pid| folders.iter().any(|folder| names_the_folder(*pid, folder)))
         .collect();
     if claims {
-        for sessions in claims_in(folder) {
+        for sessions in claims_in(&traces.folder) {
             left.extend(crate::sessions::groups_left(&sessions));
         }
     }
@@ -299,7 +298,7 @@ mod tests {
         }
 
         fn traces(&self) -> RunTraces {
-            traces_of(self.folder.path())
+            traces_of(self.folder.path(), None)
         }
 
         /// Whether the process ended by now. It is ended after that.
@@ -359,7 +358,7 @@ mod tests {
         });
 
         assert!(!left.ended());
-        assert_eq!(said, Err(NOT_KNOWN.to_string()));
+        assert_eq!(said, Err(NotEnded::Unknown(NOT_KNOWN.to_string())));
     }
 
     #[cfg(target_os = "linux")]
@@ -373,14 +372,14 @@ mod tests {
         let said = end(&left.traces());
 
         assert!(!left.ended(), "a claim of nobody was signalled");
-        assert_eq!(said, Err(STILL_RUNS.to_string()));
+        assert_eq!(said, Err(NotEnded::StillRuns(STILL_RUNS.to_string())));
     }
 
     #[cfg(target_os = "linux")]
     #[test]
     fn a_run_without_its_folder_and_without_a_process_left_nothing() {
         let folder = tempfile::tempdir().expect("a folder");
-        let traces = traces_of(folder.path());
+        let traces = traces_of(folder.path(), None);
         folder.close().expect("the folder goes");
 
         assert_eq!(end(&traces), Ok(()));
@@ -407,7 +406,7 @@ mod tests {
             .spawn()
             .expect("a process that names the folder");
 
-        let said = end(&traces_of(folder.path()));
+        let said = end(&traces_of(folder.path(), None));
 
         let ended = process.try_wait().expect("ask").is_some();
         let _ = process.kill();

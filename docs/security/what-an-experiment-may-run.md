@@ -206,7 +206,9 @@ the same rules, and only on the same boot of the host and in the same
 container. Then it looks for a process that still names the folder of the
 run in its environment. It sends that one no signal. The run then stays in
 `rollback_pending`, and the log of the service names the process. A
-container that ended took its processes with it.
+container that ended took its processes with it. The daemon claims the k6 or
+the oha of a `load:` block the same way while it runs. See
+[Recovery after a crash](../architecture/runs-and-approvals.md#recovery-after-a-crash).
 
 ## What the journal records
 
