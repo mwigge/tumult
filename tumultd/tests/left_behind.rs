@@ -96,16 +96,33 @@ impl Drop for Started {
 /// Start [`UNDER_LOAD`] on a daemon, and kill the daemon once the k6 runs
 /// and its step ended.
 async fn crashed_under_load() -> Crashed {
+    crashed_in(UNDER_LOAD, "k6", |dir| {
+        run_folder(dir).join("k6.pid").exists() && claims(&run_folder(dir).join("sessions")) > 0
+    })
+    .await
+}
+
+/// How many files the folder `sessions` holds.
+fn claims(sessions: &Path) -> usize {
+    std::fs::read_dir(sessions).map_or(0, Iterator::count)
+}
+
+/// Run `toon` on a daemon, and kill the daemon once the stand-in for the
+/// load tool `tool` runs and `ready` holds for the folder of the test.
+async fn crashed_in(toon: &str, tool: &str, ready: impl Fn(&Path) -> bool) -> Crashed {
     let dir = tempfile::tempdir().expect("a temp dir");
     let bin = dir.path().join("bin");
     std::fs::create_dir(&bin).expect("a folder of programs");
     for program in PROGRAMS {
         std::os::unix::fs::symlink(on_the_machine(program), bin.join(program)).expect("a link");
     }
-    let seen = dir.path().join("k6.seen");
+    let seen = dir.path().join("load.seen");
     tumult_test_utils::write_executable(
-        bin.join("k6"),
-        &format!("#!/bin/sh\necho $$ > {}\nexec sleep 600\n", seen.display()),
+        bin.join(tool),
+        &format!(
+            "#!/bin/sh\n[ \"$1\" = --version ] && exit 0\necho $$ > {}\nexec sleep 600\n",
+            seen.display()
+        ),
     );
     let operator = add_user(dir.path(), "olga", "operator");
     let admin = add_user(dir.path(), "root", "admin");
@@ -113,6 +130,7 @@ async fn crashed_under_load() -> Crashed {
         dir.path(),
         &PolicyFile {
             step_path: vec![bin.display().to_string()],
+            http_hosts: vec!["shop.invalid".into()],
             service_functions: vec![
                 "tumult-loadtest/k6-start".into(),
                 "tumult-loadtest/k6-stop".into(),
@@ -121,7 +139,7 @@ async fn crashed_under_load() -> Crashed {
         },
     );
     let daemon = Daemon::start(dir.path()).await;
-    let run = daemon.launch(&operator, &admin, UNDER_LOAD).await;
+    let run = daemon.launch(&operator, &admin, toon).await;
     let deadline = Instant::now() + WITHIN;
     let k6 = loop {
         let pid = std::fs::read_to_string(&seen).unwrap_or_default();
@@ -132,11 +150,8 @@ async fn crashed_under_load() -> Crashed {
         // sleep: poll interval of a bounded wait for the k6.
         tokio::time::sleep(Duration::from_millis(20)).await;
     };
-    let claims = run_folder(dir.path()).join("sessions");
-    while std::fs::read_dir(&claims).map_or(0, Iterator::count) == 0
-        || !run_folder(dir.path()).join("k6.pid").exists()
-    {
-        assert!(Instant::now() < deadline, "the k6 was not claimed");
+    while !ready(dir.path()) {
+        assert!(Instant::now() < deadline, "the load was not claimed");
         // sleep: poll interval of a bounded wait for the claim.
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
@@ -269,4 +284,162 @@ async fn the_k6_of_a_crashed_run_ends_also_when_the_policy_file_can_not_be_taken
     assert_eq!(status, 200, "{answer}");
     let detail = daemon.settled(&crashed.operator, &crashed.run).await;
     assert_eq!(detail["run"]["state"], run_state::ABORTED, "{detail}");
+}
+
+/// A run whose `load:` block starts `tool` with `script`, and whose one step
+/// waits.
+fn with_a_load_block(tool: &str, script: &str) -> String {
+    format!(
+        "title: a load block
+load:
+  tool: {tool}
+  script: {script}
+  vus: 1
+  duration_s: 600.0
+method[1]:
+  - name: wait
+    activity_type: probe
+    pause_before_s: 600.0
+    provider:
+      type: script
+      plugin: tumult-loadtest
+      function: k6-metrics
+rollbacks[1]:
+  - name: stop-load
+    activity_type: action
+    provider:
+      type: script
+      plugin: tumult-loadtest
+      function: k6-stop
+"
+    )
+}
+
+/// The runner starts the k6 or the oha of a `load:` block itself. It is
+/// claimed as the session of a script is, so the next daemon ends it.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_recovery_after_a_crash_ends_the_load_block_of_its_run() {
+    for (tool, script) in [
+        ("k6", "examples/http-api.js"),
+        ("oha", "http://shop.invalid/"),
+    ] {
+        // The daemon of today gives no sign that it claimed the load, so
+        // this waits for the process only.
+        let crashed = crashed_in(&with_a_load_block(tool, script), tool, |_| true).await;
+
+        let daemon = Daemon::start(crashed.dir.path()).await;
+        let detail = daemon.settled(&crashed.operator, &crashed.run).await;
+
+        assert!(!crashed.k6.lives(), "{tool} still sends load: {detail}");
+        assert_eq!(detail["run"]["state"], run_state::ABORTED, "{detail}");
+        assert!(audit(&detail).contains(&"rollback_completed"), "{detail}");
+    }
+}
+
+/// Change the stored recovery plan of the run `run` with the JSON merge
+/// patch `patch`.
+fn patch_the_plan(crashed: &Crashed, patch: &str) {
+    let store = tumult_lake::Store::open(&crashed.dir.path().join("lake.duckdb")).expect("a lake");
+    store
+        .writer()
+        .expect("a writer")
+        .execute(
+            &format!(
+                "UPDATE run_recovery_plans SET plan_json = json_merge_patch(plan_json, '{patch}')"
+            ),
+            [],
+        )
+        .expect("the plan");
+}
+
+/// The daemon can not tell what is left. Its start never says that the
+/// rollback is complete. A person who asks for a retry finishes the run,
+/// and the run and its audit say what nobody checked, and who asked.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_run_of_which_nobody_can_tell_what_is_left_waits_for_a_person_and_then_ends() {
+    for (why, patch) in [
+        ("a run of 3.1.1", r#"{"traces": null}"#),
+        ("traces that can not be read", r#"{"traces": 5}"#),
+        (
+            "pids of the host, seen from elsewhere",
+            r#"{"traces": {"pids": {"init_start": 1, "container": false}}}"#,
+        ),
+    ] {
+        let crashed = crashed_under_load().await;
+        patch_the_plan(&crashed, patch);
+
+        let daemon = Daemon::start(crashed.dir.path()).await;
+        let detail = daemon.settled(&crashed.operator, &crashed.run).await;
+        assert_eq!(
+            detail["run"]["state"],
+            run_state::ROLLBACK_PENDING,
+            "{why}: {detail}"
+        );
+        assert!(
+            !audit(&detail).contains(&"rollback_completed"),
+            "{why}: {detail}"
+        );
+
+        let answer = retry(&daemon, &crashed, &json!({})).await;
+        assert_eq!(answer["rollback"], "completed", "{why}: {answer}");
+        let detail = daemon.settled(&crashed.operator, &crashed.run).await;
+        assert_eq!(
+            detail["run"]["state"],
+            run_state::ABORTED,
+            "{why}: {detail}"
+        );
+        let completed = detail["audit"]
+            .as_array()
+            .expect("the audit")
+            .iter()
+            .find(|row| row["event"] == "rollback_completed")
+            .expect("the end of the rollback");
+        assert_eq!(completed["actor"], "root", "{why}: {detail}");
+        for said in [
+            &answer["note"],
+            &detail["run"]["error"],
+            &completed["detail"],
+        ] {
+            let said = said.as_str().unwrap_or_default();
+            assert!(
+                said.contains("the rollback steps ran") && said.contains("nobody could check"),
+                "{why}: {detail}"
+            );
+        }
+        let error = detail["run"]["error"].as_str().unwrap_or_default();
+        assert!(error.contains("root"), "{why}: {detail}");
+    }
+}
+
+async fn retry(daemon: &Daemon, crashed: &Crashed, body: &Value) -> Value {
+    let path = format!("/api/runs/{}/retry-rollback", crashed.run);
+    let (status, answer) = daemon.post(&path, &crashed.admin, body).await;
+    assert_eq!(status, 200, "{answer}");
+    answer
+}
+
+/// A run whose rollback can never complete does not wait for good: an
+/// admin closes it, and it says what may still be active.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_admin_closes_a_run_whose_rollback_can_not_complete() {
+    let crashed = crashed_under_load().await;
+    std::fs::remove_dir_all(private_folder(crashed.dir.path())).expect("the folder of the run");
+    let daemon = Daemon::start(crashed.dir.path()).await;
+    daemon.settled(&crashed.operator, &crashed.run).await;
+
+    let answer = retry(&daemon, &crashed, &json!({})).await;
+    assert_eq!(answer["rollback"], "still pending", "{answer}");
+    let answer = retry(&daemon, &crashed, &json!({"close": true})).await;
+
+    assert_eq!(answer["rollback"], "closed", "{answer}");
+    let detail = daemon.settled(&crashed.operator, &crashed.run).await;
+    assert_eq!(detail["run"]["state"], run_state::ABORTED, "{detail}");
+    assert_eq!(detail["run"]["rollback_status"], "failed", "{detail}");
+    let error = detail["run"]["error"].as_str().unwrap_or_default();
+    assert!(
+        error.starts_with("closed by root") && error.contains("a fault may still be active"),
+        "{detail}"
+    );
+    assert!(audit(&detail).contains(&"rollback_closed"), "{detail}");
+    assert!(!audit(&detail).contains(&"rollback_completed"), "{detail}");
 }

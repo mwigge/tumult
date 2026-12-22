@@ -439,3 +439,66 @@ fn another_executor_ends_the_k6_of_a_run_that_never_ended() {
         assert!(!left, "policy taken: {policy_taken}");
     }
 }
+
+/// A k6 that ends at once with an error, as for a script it can not read,
+/// fails the step with its last lines. They name no folder.
+#[test]
+fn a_k6_that_ends_at_once_with_an_error_fails_k6_start_with_its_last_lines() {
+    let bench = Bench::new();
+    waiting_k6(&bench);
+    std::fs::write(
+        bench.path("bin/k6"),
+        "#!/bin/sh\nI=0\nwhile [ $I -lt 30 ]; do echo \"early line $I\"; I=$(( I + 1 )); done\n\
+         for LAST; do :; done\n\
+         echo \"level=error msg=\\\"SyntaxError: file://$LAST: Line 3:1 Unexpected token\\\"\" >&2\n\
+         echo \"could not write $4 for http://shop.invalid/a/b\" >&2\nexit 107\n",
+    )
+    .expect("the stand-in");
+    let executor = bench::provided_only(std::collections::HashMap::new());
+
+    let begun = Instant::now();
+    let start = bench::script_with(
+        &executor,
+        "tumult-loadtest",
+        "k6-start",
+        &[("k6_script", "examples/http-api.js")],
+    );
+    let took = begun.elapsed();
+    drop(executor);
+
+    assert!(!start.success, "{start:?}");
+    assert!(took < Duration::from_secs(5), "{took:?}");
+    let error = start.error.expect("the last lines of k6");
+    assert!(error.contains("107"), "{error}");
+    assert!(
+        error.contains("SyntaxError: http-api.js: Line 3:1 Unexpected token"),
+        "{error}"
+    );
+    assert!(error.contains("http://shop.invalid/a/b"), "{error}");
+    assert!(error.contains("early line 29"), "{error}");
+    assert!(
+        !error.contains("early line 1\n"),
+        "the last lines only: {error}"
+    );
+    for folder in [bench.text(""), "/tree/".into(), "examples/".into()] {
+        assert!(!error.contains(&folder), "{folder}: {error}");
+    }
+}
+
+/// A short k6 run that ends well within the wait is a good start.
+#[test]
+fn a_k6_that_ends_at_once_without_an_error_is_a_good_start() {
+    let bench = Bench::new();
+    waiting_k6(&bench);
+    std::fs::write(bench.path("bin/k6"), "#!/bin/sh\nexit 0\n").expect("the stand-in");
+    let executor = bench::provided_only(std::collections::HashMap::new());
+
+    let start = bench::script_with(
+        &executor,
+        "tumult-loadtest",
+        "k6-start",
+        &[("k6_script", "examples/http-api.js")],
+    );
+
+    assert!(start.success, "{start:?}");
+}
