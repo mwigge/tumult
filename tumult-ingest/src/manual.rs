@@ -102,10 +102,12 @@ impl<'a> ManualImporter<'a> {
 
     /// Store a tumult journal JSON document as its run, the same way
     /// `POST /api/import/journal` stores a journal sent without its
-    /// definition. Returns the runs stored: none when the lake holds the
+    /// definition, so with no names of who asked for the run and who
+    /// approved it. Returns the runs stored: none when the lake holds the
     /// run already.
     fn import_journal(&self, content: &str) -> Result<usize, IngestError> {
-        let journal: Journal = serde_json::from_str(content)?;
+        let mut journal: Journal = serde_json::from_str(content)?;
+        journal.people = None;
         let stored = self.writer.ingest_journal(&journal, None)?;
         Ok(usize::from(stored))
     }

@@ -49,14 +49,7 @@ fn checked_gameday(toon: &str) -> Result<tumult_core::types::GameDay, ApiError> 
     }
     let gameday: tumult_core::types::GameDay = toon_format::decode_default(toon)
         .map_err(|e| bad_request(format!("gameday does not parse: {e}")))?;
-    if gameday.experiments.is_empty() {
-        return Err(bad_request("gameday has no experiments"));
-    }
-    tumult_core::engine::validate_gameday_requirements(&gameday)
-        .map_err(|e| bad_request(e.to_string()))?;
-    if let Some(plan) = &gameday.plan {
-        plan.check().map_err(bad_request)?;
-    }
+    tumult_core::engine::check_gameday(&gameday).map_err(bad_request)?;
     Ok(gameday)
 }
 

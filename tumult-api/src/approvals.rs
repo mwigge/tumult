@@ -7,11 +7,12 @@
 //! releases a run. Who may give it is the rule of `crate::release`: never
 //! the one who asked (the writer refuses that too), and an admin for T3.
 //!
-//! A T3 run without an execution binding is bound by its approval: the pin
-//! and the execution fingerprint of the request hold that exact plan to its
-//! environment and target, for that one run, and the worker checks both
-//! again. No bindings file is written, so the next run of the plan waits
-//! again.
+//! An approval binds the exact plan of the request, its environment, its
+//! target and the tools it uses, each with its digest. They are read again
+//! before the approval is recorded and once more when the run starts. When
+//! one of them changed, nothing starts and the run waits for a new
+//! approval. A T3 run without an execution binding gets no more than that:
+//! no bindings file is written, so the next run of the plan waits again.
 //!
 //! T3 approvals re-run the tumult-autopilot gate against current ambient
 //! facts. A rule that holds the run refuses the approval (422) and an
@@ -21,7 +22,7 @@
 //!
 //! Dispatch funnels through [`RunQueue::dispatch_approved`], which re-reads
 //! every check from the store; break-glass (Admin, mandatory justification)
-//! bypasses the approval and the TTL there and opens a retrospective
+//! bypasses the approval and the TTL there, never the binding, and opens a retrospective
 //! manual-evidence draft as compliance debt. All reads run on a fresh
 //! read-only connection, all mutations ride the daemon's single-writer
 //! channel: this module never opens a write connection.
@@ -37,7 +38,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use tumult_autopilot::gate;
 use tumult_ingest::approvals::{evaluate_t3_gate, introspect, GateOutcome};
-use tumult_ingest::runs::{held_by, DispatchError, Held};
+use tumult_ingest::runs::{held_by, DispatchError, Held, Reread};
 use tumult_ingest::{Batch, RunQueue};
 use tumult_lake::approvals::decision;
 use tumult_lake::{
@@ -144,10 +145,13 @@ fn within_business_hours(now_ns: i64) -> bool {
 /// What stands between an approver and the approval, read before anything
 /// is recorded.
 enum ApprovalCheck {
-    /// Nothing. `detail` is what the audit trail keeps of the decision
-    /// besides the note: the policy a T3 approval was checked against, and
-    /// the plan it binds.
-    Clear { detail: Vec<String> },
+    /// Nothing. `policy_hash` names the policy a T3 approval was checked
+    /// against. `binds` says to what the approval binds the plan of a run
+    /// without an execution binding, in words.
+    Clear {
+        policy_hash: Option<String>,
+        binds: Option<String>,
+    },
     /// The approval TTL lapsed; the run is flipped terminal before the 409.
     Expired,
     /// The approver may not approve this run; the reason says why.
@@ -265,51 +269,164 @@ async fn check_approval(
             return Ok(ApprovalCheck::Forbidden(reason));
         }
         if !request.gated() {
-            return Ok(ApprovalCheck::Clear { detail: Vec::new() });
+            return Ok(ApprovalCheck::Clear {
+                policy_hash: None,
+                binds: None,
+            });
         }
         if broken_policy {
             return Ok(ApprovalCheck::BrokenPolicy);
         }
         let (experiment, _) = crate::release::plan(reader, &run, &sources)?;
         let target = approval["target"].as_str();
-        // Fail closed: an SLO that cannot be read refuses the approval.
-        let hold = held_by(reader, &experiment, now_ns).map_err(|e| e.to_string())?;
+        let gate = T3Gate {
+            policy: policy.as_deref(),
+            run_id: &lookup,
+            env: request.env,
+            target,
+            now_ns,
+        };
+        let policy_hash = match gate.holds(reader, &experiment)? {
+            (GateOutcome::Clear { policy_hash }, _) => policy_hash,
+            (GateOutcome::Veto { rule }, hold) => return Ok(held(rule, hold, &lookup)),
+        };
+        let binds = (!request.bound).then(|| {
+            format!(
+                "to environment {:?} and target {}",
+                request.env,
+                target.map_or_else(|| "none".into(), |target| format!("{target:?}")),
+            )
+        });
+        Ok(ApprovalCheck::Clear { policy_hash, binds })
+    })
+    .await
+}
+
+/// The gate of tier T3 for one run, against the state of the lake now.
+pub(crate) struct T3Gate<'a> {
+    pub(crate) policy: Option<&'a tumult_autopilot::LoadedPolicy>,
+    pub(crate) run_id: &'a str,
+    pub(crate) env: &'a str,
+    pub(crate) target: Option<&'a str>,
+    pub(crate) now_ns: i64,
+}
+
+impl T3Gate<'_> {
+    /// What the gate says of a run of `experiment`, and the SLO that holds
+    /// it when one does. An SLO that cannot be read is an error, so the
+    /// gate fails closed.
+    pub(crate) fn holds(
+        &self,
+        reader: &Reader,
+        experiment: &tumult_core::types::Experiment,
+    ) -> Result<(GateOutcome, Option<Held>), String> {
+        let hold = held_by(reader, experiment, self.now_ns).map_err(|e| e.to_string())?;
         let ambient = tumult_autopilot::AmbientContext {
             open_deviation_for_target: false,
-            runs_today: runs_today(reader, now_ns)?,
+            runs_today: runs_today(reader, self.now_ns)?,
             hours_since_last_run_on_service: None,
-            within_business_hours: within_business_hours(now_ns),
+            within_business_hours: within_business_hours(self.now_ns),
             concurrent_experiments: reader.active_runs().map_err(|e| e.to_string())?.len() as u32,
             guard_telemetry_ok: None,
             slo_freeze_hold: hold.as_ref().map(Held::reason),
         };
         let outcome = evaluate_t3_gate(
-            policy.as_deref(),
-            &lookup,
-            &introspect(&experiment),
-            request.env,
-            target,
+            self.policy,
+            self.run_id,
+            &introspect(experiment),
+            self.env,
+            self.target,
             &ambient,
         );
-        let policy_hash = match outcome {
-            GateOutcome::Clear { policy_hash } => policy_hash,
-            GateOutcome::Veto { rule } => return Ok(held(rule, hold, &lookup)),
+        Ok((outcome, hold))
+    }
+
+    /// The rule that would hold the approval of a run of `experiment` now,
+    /// and why, for a dry run. It logs nothing.
+    pub(crate) fn hold_now(
+        &self,
+        reader: &Reader,
+        experiment: &tumult_core::types::Experiment,
+    ) -> Result<Option<(String, String)>, String> {
+        let (GateOutcome::Veto { rule }, hold) = self.holds(reader, experiment)? else {
+            return Ok(None);
         };
-        let mut detail: Vec<String> = policy_hash
-            .map(|hash| format!("policy_hash {hash}"))
-            .into_iter()
-            .collect();
-        if !request.bound {
-            detail.push(format!(
-                "binds plan {} to environment {:?} and target {} for this run",
-                approval["pin_hash"].as_str().unwrap_or_default(),
-                request.env,
-                target.map_or_else(|| "none".into(), |target| format!("{target:?}")),
-            ));
+        let slo = hold.filter(|_| rule == gate::RULE_SLO_FREEZE);
+        let reason = slo.map_or_else(|| held_reason(&rule), |frozen| frozen.reason());
+        Ok(Some((rule, reason)))
+    }
+}
+
+/// What a release of a waiting run binds, read again: the pin its request
+/// must still have when the release is stored, and the tools a request of
+/// an older version does not know yet.
+struct BoundNow {
+    pin: String,
+    /// The pin the request has without the tools, and the tools.
+    missing_tools: Option<(String, tumult_ingest::runs::Tools)>,
+}
+
+impl BoundNow {
+    /// Store what the request lacks, then refuse the release when another
+    /// one bound the request anew in the meantime.
+    fn store(&self, writer: &Writer, run_id: &str) -> Result<(), StoreError> {
+        if let Some((old_pin, tools)) = &self.missing_tools {
+            writer.bind_tools(run_id, old_pin, &self.pin, tools)?;
         }
-        Ok(ApprovalCheck::Clear { detail })
+        writer.require_pin(run_id, &self.pin)
+    }
+}
+
+/// Read the plan and the tools of the waiting run `id` again, for the
+/// person `actor` who releases it. When one of them changed since the
+/// request, bind the request to what they are now and refuse with a 409:
+/// the person has not seen them. A plan that can not be read any more is a
+/// 422.
+async fn bound_now(
+    state: &ApiState,
+    queue: &RunQueue,
+    id: &str,
+    actor: Option<String>,
+) -> Result<BoundNow, ApiError> {
+    let (lookup, reads) = (id.to_string(), queue.clone());
+    let found = with_reader(&state.db_path, move |reader| {
+        Ok(reads.read_binding_again(reader, &lookup, actor.as_deref()))
     })
-    .await
+    .await?;
+    let (changed, rebind) = match found {
+        Ok(Reread::Same { pin }) => {
+            return Ok(BoundNow {
+                pin,
+                missing_tools: None,
+            })
+        }
+        Ok(Reread::WithoutTools {
+            old_pin,
+            pin,
+            tools,
+        }) => {
+            return Ok(BoundNow {
+                pin,
+                missing_tools: Some((old_pin, tools)),
+            })
+        }
+        Ok(Reread::Changed { changed, rebind }) => (changed, rebind),
+        Err(reason) => {
+            log_refusal(id, "plan_not_readable", &reason);
+            return Err(unprocessable(json!({"error": reason})));
+        }
+    };
+    exec_write(state, move |writer| writer.bind_again(&rebind))
+        .await?
+        .map_err(store_error)?;
+    let error = Reread::refusal(&changed);
+    log_refusal(id, "plan_or_tool_changed", &error);
+    Err(conflict(json!({
+        "error": error,
+        "reason": "changed",
+        "changed": changed,
+        "state": run_state::PENDING_APPROVAL,
+    })))
 }
 
 /// Dispatch an approved (or break-glass-overridden) run and shape the
@@ -384,7 +501,9 @@ pub struct DecisionRequest {
 /// it: the one who asked for it, a user who is no admin for T3, or a user
 /// with environment scopes for a run without a binding. T3 re-runs the
 /// autopilot gate first: a rule that holds the run can never be approved
-/// past (422, break-glass only), nor can a policy that did not load. 429
+/// past (422, break-glass only), nor can a policy that did not load. 409
+/// with the reason `changed` when the plan or a tool changed since the
+/// request: the run waits for a new approval of what they are now. 429
 /// when the run queue is full: the approval is kept, and the next approve
 /// dispatches the run.
 pub async fn approve(
@@ -398,8 +517,9 @@ pub async fn approve(
     };
     crate::auth::scopes::authorize_run(&state, &principal, &id).await?;
     let run = pending_run(&state, &id).await?;
-    let mut detail = match check_approval(&state, &id, &run, Approver::from(&principal)).await? {
-        ApprovalCheck::Clear { detail } => detail,
+    let checked = check_approval(&state, &id, &run, Approver::from(&principal)).await?;
+    let (policy_hash, binds) = match checked {
+        ApprovalCheck::Clear { policy_hash, binds } => (policy_hash, binds),
         ApprovalCheck::Expired => {
             let id2 = id.clone();
             let result = exec_write(&state, move |writer| {
@@ -450,6 +570,14 @@ pub async fn approve(
         }
     };
 
+    let bound = bound_now(&state, queue, &id, principal.actor()).await?;
+    let mut detail: Vec<String> = policy_hash
+        .map(|hash| format!("policy_hash {hash}"))
+        .into_iter()
+        .collect();
+    if let Some(binds) = binds {
+        detail.push(format!("binds plan {} {binds} for this run", bound.pin));
+    }
     let decision_row = ApprovalDecision {
         run_id: id.clone(),
         approver: principal.username.clone(),
@@ -469,6 +597,7 @@ pub async fn approve(
     let id2 = id.clone();
     let actor = principal.actor();
     let result = exec_write(&state, move |writer| {
+        bound.store(writer, &id2)?;
         record_approval(writer, &decision_row)?;
         let detail = (!detail.is_empty()).then(|| detail.join("; "));
         writer.insert_run_audit(&id2, "approved", detail.as_deref(), actor.as_deref())
@@ -553,8 +682,8 @@ pub struct BreakGlassRequest {
 /// `POST /api/runs/{id}/break-glass`: admin override of the approval and
 /// its TTL (ADR-013): stamps the request `break_glass`, audits the
 /// override, opens a retrospective manual-evidence draft (unscored,
-/// status stays `draft`) as compliance debt, then dispatches — the pin
-/// re-verification in the worker still applies. 400 on a justification
+/// status stays `draft`) as compliance debt, then dispatches. A plan or a
+/// tool that changed since the request is a 409, as for an approval. 400 on a justification
 /// under 10 characters, 404 unknown run, 409 when the run is not awaiting
 /// approval (an expired request must be re-requested).
 pub async fn break_glass(
@@ -572,12 +701,15 @@ pub async fn break_glass(
     crate::auth::scopes::authorize_run(&state, &principal, &id).await?;
     pending_run(&state, &id).await?;
 
+    let bound = bound_now(&state, queue, &id, principal.actor()).await?;
+
     // The override and its audit event.
     let id2 = id.clone();
     let actor = principal.actor();
     let username = principal.username.clone();
     let justification = req.justification.clone();
     let result = exec_write(&state, move |writer| {
+        bound.store(writer, &id2)?;
         writer.mark_pending_break_glass(&id2, &username, &justification)?;
         writer.insert_run_audit(&id2, "overridden", Some(&justification), actor.as_deref())
     })

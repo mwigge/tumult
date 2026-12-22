@@ -48,6 +48,14 @@ pub(crate) fn mark_started() -> String {
 pub(crate) const CLAIM: &str =
     "UPDATE runs SET state = 'validating' WHERE id = ? AND state = 'queued'";
 
+/// Let the run `?` wait for an approval again. It has run no step.
+pub(crate) const WAIT_AGAIN: &str = "UPDATE runs SET state = 'pending_approval' \
+    WHERE id = ? AND started_at_ns IS NULL \
+    AND state IN ('pending_approval', 'queued', 'validating')";
+
+pub(crate) const SET_EXECUTION_PIN: &str =
+    "UPDATE run_execution_pins SET execution_hash = ? WHERE run_id = ?";
+
 pub(crate) const BEGIN_EXECUTION: &str =
     "UPDATE runs SET state = 'running', started_at_ns = ? WHERE id = ? AND state = 'validating'";
 
@@ -167,6 +175,8 @@ pub(super) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
         set_state(),
         mark_started(),
         CLAIM,
+        WAIT_AGAIN,
+        SET_EXECUTION_PIN,
         BEGIN_EXECUTION,
         CONSUME_PINNED_APPROVAL,
         INSERT_RECOVERY_PLAN,

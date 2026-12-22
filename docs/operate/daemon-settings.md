@@ -127,8 +127,9 @@ A new webhook gets only the events that come after it is made.
   state it ended in, such as `passed`, `deviated`, `failed`, `aborted`,
   `rejected` or `expired`.
 - These are all the event names: `enqueued`, `requested`,
-  `requested_context`, `approved`, `gate_veto`, `overridden`,
-  `dispatch_queued`, `dispatch_refused`, `validating`, `consumed`,
+  `requested_context`, `request_changed`, `approved`, `approval_voided`,
+  `gate_veto`, `overridden`, `dispatch_queued`, `dispatch_refused`,
+  `validating`, `consumed`,
   `started`, `campaign_started`, `stop_requested`, `stopping`,
   `execution_failed`, `orphan_detected`, `rollback_started`,
   `rollback_completed`, `rollback_failed`, `rollback_pending`, `passed`,

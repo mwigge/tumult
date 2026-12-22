@@ -91,7 +91,7 @@ Route `/runs/new`. How do I start a run of a registered experiment?
 |---|---|---|
 | Pick a definition | The experiments the run queue can run. A GameDay is not here: it starts on its own page | `GET /api/registry`, `GET /api/registry/{id}`; [`run_registry`](../operate/lake-tables.md#runs-the-daemon-starts) |
 | Fill in parameters | The parameters of the definition | `GET /api/registry/{id}` |
-| Dry run | The resolved plan, and when no one could approve the run, why and what to do (Operator) | `POST /api/runs/dry-run` |
+| Dry run | The resolved plan, and when no one could approve the run, why and what to do (Operator). [What a dry run tells you](../architecture/runs-and-approvals.md#what-a-dry-run-tells-you) | `POST /api/runs/dry-run` |
 | Start | Queues the run, or asks for an approval (Operator) | `POST /api/runs`; writes `runs`, `run_audit`, `approval_requests` |
 
 See [when no approval can release a run](../architecture/runs-and-approvals.md#when-no-approval-can-release-a-run).
@@ -245,7 +245,7 @@ Route `/approvals`. Which runs wait for an approval?
 
 | Part | What it shows | Data from |
 |---|---|---|
-| Pending requests | Each request, pinned to the hash of its content. **Approver** says who gives it: one approver, or one admin for tier T3 | `GET /api/approvals`; [`approval_requests`, `approval_decisions`, `runs`](../operate/lake-tables.md#runs-the-daemon-starts) |
+| Pending requests | Each request, pinned to the hash of its plan and its tools. **Approver** says who gives it: one approver, or one admin for tier T3 | `GET /api/approvals`; [`approval_requests`, `approval_decisions`, `runs`](../operate/lake-tables.md#runs-the-daemon-starts) |
 | Approve, Reject | One approval starts the run (Approver). The person who asked for the run cannot approve it | `POST /api/runs/{id}/approve`, `POST /api/runs/{id}/reject` |
 | No approval can release it | Why and what to do, with no **Approve** button. **Reject** stays. The run page says the same | `GET /api/approvals` |
 

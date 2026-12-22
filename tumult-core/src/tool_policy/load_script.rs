@@ -109,6 +109,18 @@ impl ToolPolicy {
         }
         bundled().ok_or_else(|| refusal(given, "it is not in a folder of load_scripts"))
     }
+
+    /// The SHA-256 of the file [`Self::load_script`] finds for `given`.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::load_script`], and when the file can not be read.
+    pub fn load_script_digest(&self, given: &Path, places: &LoadPlaces) -> Result<String, String> {
+        let path = self.load_script(given, places)?;
+        let bytes = std::fs::read(&path)
+            .map_err(|_| format!("the load script {} can not be read", given.display()))?;
+        Ok(super::file::sha256_hex(&bytes))
+    }
 }
 
 /// Why a script is refused when its folder may not be a folder of load

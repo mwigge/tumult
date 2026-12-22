@@ -228,6 +228,23 @@ pub struct BlastRadiusRecord {
     pub peak_concurrent_faults: u32,
 }
 
+/// Who asked for a run of the daemon and who let it start, by their user
+/// names. The daemon writes it. A run of the CLI has no such record, and
+/// an imported journal loses it: a name in a file proves nothing.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RunPeople {
+    /// Who asked for the run, also when an agent asked as this user.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub requested_by: Option<String>,
+    /// Who approved it. Absent when the run needed no approval, and when
+    /// an admin broke the glass.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub approved_by: Option<String>,
+    /// The admin who started it without an approval.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub break_glass_by: Option<String>,
+}
+
 /// Complete record of an experiment run, serialized to TOON as the run's
 /// journal. `Option` result fields are `None` when the corresponding phase
 /// did not run.
@@ -299,6 +316,10 @@ pub struct Journal {
     /// the run had no policy file, and in a journal written before 3.1.2.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_policy: Option<crate::tool_policy::ToolPolicyRecord>,
+    /// Who asked for the run and who approved it. Absent when the daemon
+    /// did not run it, and in a journal written before 3.1.2.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub people: Option<RunPeople>,
 }
 
 impl Journal {
@@ -342,6 +363,7 @@ impl Journal {
             target: experiment.target.clone(),
             slo_impacts: vec![],
             tool_policy: None,
+            people: None,
         }
     }
 
@@ -507,6 +529,7 @@ mod tests {
             blast_radius: None,
             slo_impacts: vec![],
             tool_policy: None,
+            people: None,
         };
         let decoded: Journal = toon_round_trip(&journal);
         assert_eq!(decoded, journal);
@@ -685,6 +708,7 @@ mod tests {
             blast_radius: None,
             slo_impacts: vec![],
             tool_policy: None,
+            people: None,
         };
         let decoded: Journal = toon_round_trip(&journal);
         assert_eq!(decoded, journal);

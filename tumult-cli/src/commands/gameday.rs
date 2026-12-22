@@ -130,13 +130,9 @@ pub async fn cmd_gameday_run(
 
     let gameday: GameDay =
         toon_format::decode_default(&content).with_context(|| "failed to parse gameday file")?;
-    tumult_core::engine::validate_gameday_requirements(&gameday)
+    tumult_core::engine::check_gameday(&gameday)
+        .map_err(anyhow::Error::msg)
         .with_context(|| format!("invalid gameday: {}", gameday_path.display()))?;
-    if let Some(plan) = &gameday.plan {
-        plan.check()
-            .map_err(anyhow::Error::msg)
-            .with_context(|| format!("invalid gameday: {}", gameday_path.display()))?;
-    }
 
     crate::outln!("GameDay: {}", gameday.title);
     crate::outln!("Experiments: {}", gameday.experiments.len());

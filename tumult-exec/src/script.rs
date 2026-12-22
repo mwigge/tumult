@@ -284,10 +284,10 @@ pub(crate) fn missing_programs(
 }
 
 /// The plugin whose `k6-start` step takes a load script.
-const LOAD_PLUGIN: &str = "tumult-loadtest";
+pub(crate) const LOAD_PLUGIN: &str = "tumult-loadtest";
 
 /// The argument that names the load script.
-const LOAD_SCRIPT: &str = "k6_script";
+pub(crate) const LOAD_SCRIPT: &str = "k6_script";
 
 /// How long a script step may run: its `timeout_s`, or
 /// [`SCRIPT_TIMEOUT_S`] when it gives none, and never more than

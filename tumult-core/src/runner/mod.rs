@@ -244,6 +244,36 @@ pub trait ActivityExecutor: Send + Sync {
         Ok(None)
     }
 
+    /// Every refusal the plan of `experiment`, its values filled in, would
+    /// get before its first step. It only reads: it starts nothing and
+    /// writes nothing, so a dry run asks it. The default, for an executor
+    /// that judges nothing, refuses nothing.
+    fn refusals_of(
+        &self,
+        experiment: &crate::types::Experiment,
+    ) -> Vec<crate::tool_policy::PlanRefusal> {
+        let _ = experiment;
+        Vec::new()
+    }
+
+    /// The tools the plan of `experiment`, its values filled in, uses, each
+    /// with the digest of its files or the version it is built in. An
+    /// approval binds them. It only reads, and a run gets the tools this
+    /// executor named. The default, for an executor that starts no
+    /// program, names none.
+    ///
+    /// # Errors
+    ///
+    /// Returns the refusal when the tools can not be known, as when the
+    /// tool policy was not taken.
+    fn tools_of(
+        &self,
+        experiment: &crate::types::Experiment,
+    ) -> Result<std::collections::BTreeMap<String, String>, crate::tool_policy::PlanRefusal> {
+        let _ = experiment;
+        Ok(std::collections::BTreeMap::new())
+    }
+
     /// The tool policy this executor judges steps with. The run judges its
     /// load block with the same one. The default, for an executor that
     /// starts no program, is the policy of no policy file.

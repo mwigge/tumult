@@ -250,7 +250,7 @@ new events are sent.
 | `GET /api/registry` | viewer | The experiment definitions the run queue can run, newest first. GameDays are not on it. |
 | `GET /api/registry/{id}` | viewer | One definition. |
 | `POST /api/runs/validate` | operator | Check a definition and register it. Answers its `registry_id`. |
-| `POST /api/runs/dry-run` | operator | The plan of a registered definition, with nothing run. Secret values are masked. |
+| `POST /api/runs/dry-run` | operator | The plan of a registered definition, its tier, who approves it and each rule that refuses it, with nothing run. Secret values are masked. |
 | `POST /api/runs` | operator | Start a run. A T0 run goes in the queue, any other tier waits for approval. A full queue is a 429. A token for MCP may start a run too, within the role and environments of its user: its user is the requester, the trail has the event `through_agent` with the client name the caller stated, marked `(as stated)`, and the daemon logs `api.run.through_agent`. |
 | `GET /api/runs` | viewer | The runs, newest first. Query: `state`, `limit`, `gameday_id`, `registry_id`. |
 | `GET /api/runs/{id}` | viewer | One run with its audit trail, its approval and `cannot_approve`. |
@@ -260,7 +260,7 @@ new events are sent.
 | `POST /api/runs/stop-all` | operator | Stop every active run. |
 | `POST /api/runs/{id}/retry-rollback` | admin | Run the stored rollback of a run in `rollback_pending` once more, after you fixed what kept it from running. See [Retry a rollback](#retry-a-rollback). |
 | `GET /api/approvals` | viewer | The runs that wait for approval. |
-| `POST /api/runs/{id}/approve` | approver | Approve a run, and start it: one approval is enough. Tier T3 needs the admin role. You cannot approve your own run. |
+| `POST /api/runs/{id}/approve` | approver | Approve a run, and start it: one approval is enough. Tier T3 needs the admin role. You cannot approve your own run. A plan or a tool that changed since the request is a 409. |
 | `POST /api/runs/{id}/reject` | approver | Reject a run. |
 | `POST /api/runs/{id}/break-glass` | admin | Start a waiting run without an approval. |
 | `GET /api/events` | viewer | The audit events of every run, newest first. Query: `run_id`, `event`, `limit`, `before`. |

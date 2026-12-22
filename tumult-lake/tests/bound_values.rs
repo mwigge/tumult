@@ -115,6 +115,7 @@ fn request(run_id: &str, requested_by: &str) -> ApprovalRequest {
         requested_by: requested_by.into(),
         requested_at_ns: 10,
         expires_at_ns: 20,
+        tools: None,
     }
 }
 

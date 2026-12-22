@@ -13,7 +13,7 @@
 //! step with it when the step starts, and refuses a step the policy does
 //! not clear.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, OnceLock};
 
 use tokio_util::sync::CancellationToken;
@@ -34,6 +34,7 @@ pub mod policy;
 mod process;
 mod script;
 mod sessions;
+mod tools;
 
 use native::execute_native;
 use process::execute_process;
@@ -139,6 +140,29 @@ impl ProviderExecutor {
     fn plugins(&self) -> &DiscoveryReport {
         self.plugins
             .get_or_init(|| policy::plugins_of(&self.policy))
+    }
+
+    /// The verdict of the tool policy on every step of `experiment`: a line
+    /// for each step that runs under an entry of the admin.
+    fn judged(&self, experiment: &Experiment) -> Result<Vec<String>, PlanRefusal> {
+        check::clear_plan_with(experiment, &self.policy, self.plugins(), (self.today)()).map_err(
+            |error| match error {
+                check::CheckError::Refused { refusal, .. } => refusal,
+                other => PlanRefusal::NotTaken(other.to_string()),
+            },
+        )
+    }
+
+    /// The refusal of a plan with a script step whose programs are not
+    /// there.
+    fn lacks_programs(&self, experiment: &Experiment) -> Option<PlanRefusal> {
+        missing_programs_of(
+            experiment,
+            self.plugins(),
+            &self.environment.path_of_programs(),
+            &self.policy,
+        )
+        .map(PlanRefusal::NotTaken)
     }
 
     /// The tool policy this executor judges each step with.
@@ -531,6 +555,14 @@ impl ActivityExecutor for PolicyNotTaken {
     ) -> Result<Option<ToolPolicyRecord>, PlanRefusal> {
         Err(PlanRefusal::NotTaken(self.reason.clone()))
     }
+
+    fn refusals_of(&self, _experiment: &Experiment) -> Vec<PlanRefusal> {
+        vec![PlanRefusal::NotTaken(self.reason.clone())]
+    }
+
+    fn tools_of(&self, _experiment: &Experiment) -> Result<BTreeMap<String, String>, PlanRefusal> {
+        Err(PlanRefusal::NotTaken(self.reason.clone()))
+    }
 }
 
 /// The outcome of a step that the tool policy refuses. It names the step
@@ -573,17 +605,33 @@ impl ActivityExecutor for ProviderExecutor {
         places
     }
 
+    /// The verdict on each step, the programs the script steps lack and a
+    /// k6 script no run may start: what [`Self::clear_plan`] and the start
+    /// of the load refuse, found with no private copy made.
+    fn refusals_of(&self, experiment: &Experiment) -> Vec<PlanRefusal> {
+        let load_script = || {
+            let there = tools::load_script_is_there(experiment, &self.policy, self.plugins());
+            let rule = tumult_core::tool_policy::LOAD_SCRIPT_RULE;
+            (!there).then(|| PlanRefusal::NotTaken(rule.into()))
+        };
+        self.judged(experiment)
+            .err()
+            .into_iter()
+            .chain(self.lacks_programs(experiment))
+            .chain(load_script())
+            .collect()
+    }
+
+    fn tools_of(&self, experiment: &Experiment) -> Result<BTreeMap<String, String>, PlanRefusal> {
+        Ok(tools::tools_of(experiment, &self.policy, self.plugins()))
+    }
+
     /// The verdict on the plan, then the private copy of each script
     /// plugin it uses, written before the first step from the bytes that
     /// were checked. The record names the policy file and each plugin.
     fn clear_plan(&self, experiment: &Experiment) -> Result<Option<ToolPolicyRecord>, PlanRefusal> {
         let plugins = self.plugins();
-        let admin_steps =
-            match check::clear_plan_with(experiment, &self.policy, plugins, (self.today)()) {
-                Ok(admin_steps) => admin_steps,
-                Err(check::CheckError::Refused { refusal, .. }) => return Err(refusal),
-                Err(other) => return Err(PlanRefusal::NotTaken(other.to_string())),
-            };
+        let admin_steps = self.judged(experiment)?;
         let used = plugins_used(experiment, plugins);
         for plugin in &used {
             if let Err(reason) = self.copies.root_of(plugin) {
@@ -596,13 +644,8 @@ impl ActivityExecutor for ProviderExecutor {
                 return Err(PlanRefusal::NotTaken(PRIVATE_COPY_FAILED.into()));
             }
         }
-        if let Some(reason) = missing_programs_of(
-            experiment,
-            plugins,
-            &self.environment.path_of_programs(),
-            &self.policy,
-        ) {
-            return Err(PlanRefusal::NotTaken(reason));
+        if let Some(refusal) = self.lacks_programs(experiment) {
+            return Err(refusal);
         }
         for step in &admin_steps {
             tracing::warn!(

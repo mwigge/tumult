@@ -1,5 +1,5 @@
-//! Dry-run plan preview (`POST /api/runs/dry-run`) and the blast-radius
-//! scope summary it carries.
+//! The dry run (`POST /api/runs/dry-run`): the plan, what the daemon says to
+//! it, and the blast-radius scope summary it carries.
 
 use crate::error::ApiError;
 use std::collections::HashMap;
@@ -9,6 +9,10 @@ use axum::extract::State;
 use axum::{Extension, Json};
 use serde::Deserialize;
 use serde_json::{json, Value};
+use tumult_core::types::Experiment;
+use tumult_ingest::approvals::Tier;
+use tumult_ingest::runs::{Refusal, Tools, RULE_DEFINITION};
+use tumult_lake::RegisteredDefinition;
 
 use crate::sql_util::with_reader;
 use crate::ApiState;
@@ -23,15 +27,28 @@ pub struct DryRunRequest {
     target: Option<String>,
 }
 
-/// `POST /api/runs/dry-run` — the resolved execution plan for a registered
-/// definition (title, estimate, baseline, hypothesis probes, method steps in
-/// order, guards, rollbacks) with nothing executed — the JSON counterpart of
-/// the CLI's `--dry-run` output, with server-derived values masked. The
-/// additive `scope` block summarizes the
-/// blast radius for the launch preview: declared note, targeted fault
-/// actions, guards and the concurrent-fault cap. A GameDay is a 422: it
-/// starts on its own page. A definition whose objective names a retired
-/// SLO, or one the lake does not keep, is not valid.
+/// `POST /api/runs/dry-run` — what a run of a registered definition would
+/// do, with nothing started. The answer holds:
+///
+/// - `plan`: the resolved plan (title, estimate, baseline, hypothesis
+///   probes, method steps in order, guards, rollbacks), the JSON counterpart
+///   of the CLI's `--dry-run`, with server-derived values masked, and its
+///   `scope`, the blast radius for the launch preview;
+/// - `allowed`: whether the daemon would run it, and `refusals`, each rule
+///   that says no with its `reason`. `stops` is `run` for a rule that ends
+///   the run before its first step, and `approval` for one that holds its
+///   approval as things are now;
+/// - with an `env`: `tier`, `needs_approval` and `approver_role`;
+/// - `tools`: each tool the plan uses with its digest, which an approval
+///   binds.
+///
+/// A definition that can not be filled in, or whose objective names a
+/// retired SLO or one the lake does not keep, is not `valid`: it has no
+/// plan, and its one refusal says why. A GameDay is a 422: it starts on its
+/// own page.
+///
+/// It writes nothing but its line in the log of the service: no run, no
+/// registry row, no file. No answer holds a value or a folder of the host.
 pub async fn dry_run(
     State(state): State<ApiState>,
     Extension(principal): Extension<Principal>,
@@ -48,74 +65,229 @@ pub async fn dry_run(
     }
     let def = super::registry_or_404(&state, &req.registry_id).await?;
     super::require_runnable(&state, &def).await?;
-    let approvers = match req.env {
-        Some(_) => with_reader(&state.db_path, crate::release::approvers).await?,
-        None => Vec::new(),
+    let answer = answer_of(&state, &principal, &req, &def).await?;
+    log_the_dry_run(&principal, &def.id, &answer);
+    Ok(Json(answer))
+}
+
+/// The line in the log for a dry run: who asked, through which agent, for
+/// which definition, and what the answer was.
+fn log_the_dry_run(principal: &Principal, registry_id: &str, answer: &Value) {
+    let agent = principal.through_agent.as_ref();
+    let rules: Vec<&str> = answer["refusals"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|refusal| refusal["rule"].as_str())
+        .collect();
+    tracing::info!(
+        name: "api.run.dry_run",
+        {
+            enduser.id = principal.user_id.as_str(),
+            enduser.name = principal.username.as_str(),
+            tumult.token.id = agent.map(|agent| agent.token_id.as_str()),
+            mcp.client.name = agent.map(|agent| agent.client.as_str()),
+            tumult.registry.id = registry_id,
+            tumult.run.tier = answer["tier"].as_str(),
+            tumult.run.allowed = answer["allowed"].as_bool(),
+            tumult.run.refused_by = rules.join(","),
+        },
+        "a dry run was asked for"
+    );
+}
+
+/// The answer for a plan that is not valid, for `reason`.
+fn not_valid(rule: &str, reason: &str) -> Value {
+    json!({
+        "valid": false,
+        "error": reason,
+        "allowed": false,
+        "refusals": [stopping("run", &Refusal::new(rule, reason))],
+    })
+}
+
+/// `refusal` as the answer gives it: `stops` says what it stops.
+fn stopping(stops: &str, refusal: &Refusal) -> Value {
+    json!({"rule": refusal.rule, "reason": refusal.reason, "stops": stops})
+}
+
+/// The rule of a preparation error, by its stage: a value of the host that
+/// the tool policy does not list, or a definition that does not hold.
+fn rule_of(error: &str) -> &'static str {
+    if error.starts_with("sources:") {
+        return "tool.server_source";
+    }
+    RULE_DEFINITION
+}
+
+/// What the daemon says to a run of `def` as `req` asks for it.
+async fn answer_of(
+    state: &ApiState,
+    principal: &Principal,
+    req: &DryRunRequest,
+    def: &RegisteredDefinition,
+) -> Result<Value, ApiError> {
+    let toon = &def.definition_toon;
+    let prepared = crate::runs::prepare_for_api(&state.server_sources(), toon, &req.vars);
+    let (resolved, injected) = match prepared {
+        Ok(prepared) => prepared,
+        Err(error) => return Ok(not_valid(rule_of(&error), &error)),
     };
-    let broken_policy = state.autopilot_policy_broken();
+    if let Some(refusal) = super::slo_refusal(state, &resolved, toon).await? {
+        return Ok(not_valid("slo.not_in_use", &refusal));
+    }
+    let experiment =
+        super::preview_experiment(toon, &req.vars).map_err(crate::error::bad_request)?;
+    let execution_hash = tumult_ingest::execution_policy::execution_hash(&resolved, &injected)
+        .map_err(crate::error::bad_request)?;
+
+    let (judged, tools) = judged(state, req, def, &resolved).await?;
+    let mut refusals: Vec<Value> = judged.iter().map(|one| stopping("run", one)).collect();
+    let context = context_of(state, principal, req, &resolved, &injected).await?;
+    if let Some(error) = context["error"].as_str() {
+        let refusal = Refusal::new("execution.not_bound", error);
+        refusals.push(stopping("run", &refusal));
+    }
+    let tier = context["tier"].as_str().map(str::to_string);
+    let approver = tier
+        .as_deref()
+        .filter(|tier| *tier != Tier::T0.as_str())
+        .map(crate::release::approver_role);
+    let stopped = !refusals.is_empty();
+    refusals.extend(holds_of(state, req, tier.as_deref(), &resolved).await?);
+
+    let mut answer = json!({
+        "valid": true,
+        "registry_id": def.id,
+        "allowed": !stopped,
+        "refusals": refusals,
+        "tier": tier,
+        "needs_approval": tier.as_ref().map(|_| approver.is_some()),
+        "approver_role": approver.map(|role| role.as_str()),
+        "tools": tools,
+        "execution_hash": tumult_ingest::execution_policy::preview_token(&execution_hash),
+        "execution_context": context,
+        "plan": {
+            "title": experiment.title,
+            "description": experiment.description,
+            "tags": experiment.tags,
+            "estimate": experiment.estimate,
+            "baseline": experiment.baseline,
+            "hypothesis": experiment.steady_state_hypothesis,
+            "guards": experiment.guards,
+            "method": experiment.method,
+            "rollbacks": experiment.rollbacks,
+            "rollbacks_only_after_method": experiment.rollbacks_only_after_method,
+            "controls": experiment.controls,
+            "regulatory": experiment.regulatory,
+            "blast_radius": experiment.blast_radius,
+            "scope": scope_of(&experiment),
+        },
+    });
+    if principal.role == tumult_auth::Role::Admin && principal.env_scopes.is_empty() {
+        answer["binding_hash"] = json!(execution_hash);
+    }
+    Ok(answer)
+}
+
+/// Every refusal the plan `resolved` would get when it starts, by the
+/// checks of the run queue, and its tools. A daemon without a run queue
+/// runs nothing.
+async fn judged(
+    state: &ApiState,
+    req: &DryRunRequest,
+    def: &RegisteredDefinition,
+    resolved: &Experiment,
+) -> Result<(Vec<Refusal>, Tools), ApiError> {
+    let Some(queue) = state.runs_handle().cloned() else {
+        let refusal = Refusal::new("run_queue.off", "run queue is not wired");
+        return Ok((vec![refusal], Tools::new()));
+    };
+    let written = tumult_core::engine::parse_experiment(&def.definition_toon)
+        .map_err(|_| crate::error::bad_request("the definition can not be read"))?;
+    let (toon, vars, resolved) = (
+        def.definition_toon.clone(),
+        req.vars.clone(),
+        resolved.clone(),
+    );
+    // It reads the plugin folders of the admin.
+    tokio::task::spawn_blocking(move || queue.judge_plan(&toon, &vars, &written, &resolved))
+        .await
+        .map_err(|e| crate::sql_util::internal(format!("dry run task failed: {e}")))
+}
+
+/// The `execution_context` of the answer: the tier of the run in the
+/// environment it asks for and why no one could approve it, or the error of
+/// an execution that is not bound there. `null` without an environment.
+async fn context_of(
+    state: &ApiState,
+    principal: &Principal,
+    req: &DryRunRequest,
+    resolved: &Experiment,
+    injected: &HashMap<String, String>,
+) -> Result<Value, ApiError> {
+    use tumult_ingest::execution_policy::{classify_execution, is_bound};
+    let Some(env) = req.env.as_deref() else {
+        return Ok(Value::Null);
+    };
+    let target = req.target.as_deref();
+    let scoped = !principal.env_scopes.is_empty();
+    let tier = match classify_execution(&state.db_path, resolved, injected, env, target, scoped) {
+        Ok(tier) => tier,
+        Err(error) => return Ok(json!({"env": env, "target": target, "error": error})),
+    };
+    let approvers = with_reader(&state.db_path, crate::release::approvers).await?;
     let requester = principal
         .actor()
         .unwrap_or_else(|| crate::release::OPEN_REQUESTER.into());
-    match crate::runs::prepare_for_api(&state.server_sources(), &def.definition_toon, &req.vars) {
-        Err(e) => Ok(Json(json!({"valid": false, "error": e}))),
-        Ok((resolved, injected)) => {
-            if let Some(refusal) =
-                super::slo_refusal(&state, &resolved, &def.definition_toon).await?
-            {
-                return Ok(Json(json!({"valid": false, "error": refusal})));
-            }
-            let execution_hash =
-                tumult_ingest::execution_policy::execution_hash(&resolved, &injected)
-                    .map_err(crate::error::bad_request)?;
-            // Why no one could approve the run this dry run would ask for.
-            let cannot_approve = |tier, env: &str| {
-                let bound = || {
-                    tumult_ingest::execution_policy::is_bound(
-                        &state.db_path,
-                        &resolved,
-                        &injected,
-                        env,
-                        req.target.as_deref(),
-                    )
-                };
-                crate::release::for_request(tier, env, &requester, broken_policy, &approvers, bound)
-            };
-            let context = req.env.as_deref().map(|env| {
-                match tumult_ingest::execution_policy::classify_execution(&state.db_path, &resolved, &injected, env, req.target.as_deref(), !principal.env_scopes.is_empty()) {
-                    Ok(tier) => json!({"env": env, "target": req.target, "tier": tier.as_str(), "error": null, "cannot_approve": cannot_approve(tier, env)}),
-                    Err(error) => json!({"env": env, "target": req.target, "error": error}),
-                }
-            });
-            let experiment = super::preview_experiment(&def.definition_toon, &req.vars)
-                .map_err(crate::error::bad_request)?;
-            let mut plan = json!({
-                "valid": true,
-                "registry_id": def.id,
-                "execution_hash": tumult_ingest::execution_policy::preview_token(&execution_hash),
-                "execution_context": context,
-                "plan": {
-                    "title": experiment.title,
-                    "description": experiment.description,
-                    "tags": experiment.tags,
-                    "estimate": experiment.estimate,
-                    "baseline": experiment.baseline,
-                    "hypothesis": experiment.steady_state_hypothesis,
-                    "guards": experiment.guards,
-                    "method": experiment.method,
-                    "rollbacks": experiment.rollbacks,
-                    "rollbacks_only_after_method": experiment.rollbacks_only_after_method,
-                    "controls": experiment.controls,
-                    "regulatory": experiment.regulatory,
-                    "blast_radius": experiment.blast_radius,
-                    "scope": scope_of(&experiment),
-                },
-            });
-            if principal.role == tumult_auth::Role::Admin && principal.env_scopes.is_empty() {
-                plan["binding_hash"] = json!(execution_hash);
-            }
-            Ok(Json(plan))
-        }
+    // Why no one could approve the run this dry run would ask for.
+    let cannot_approve = crate::release::for_request(
+        tier,
+        env,
+        &requester,
+        state.autopilot_policy_broken(),
+        &approvers,
+        || is_bound(&state.db_path, resolved, injected, env, target),
+    );
+    Ok(json!({
+        "env": env,
+        "target": target,
+        "tier": tier.as_str(),
+        "error": null,
+        "cannot_approve": cannot_approve,
+    }))
+}
+
+/// What would hold the approval of a run of the tier `tier` now: a rule of
+/// the T3 gate, or an autopilot policy that did not load. The run could
+/// still be asked for, and it would wait.
+async fn holds_of(
+    state: &ApiState,
+    req: &DryRunRequest,
+    tier: Option<&str>,
+    resolved: &Experiment,
+) -> Result<Option<Value>, ApiError> {
+    let (Some(env), Some("T3")) = (req.env.clone(), tier) else {
+        return Ok(None);
+    };
+    if state.autopilot_policy_broken() {
+        let refusal = Refusal::new("autopilot_policy", crate::release::BROKEN_POLICY);
+        return Ok(Some(stopping("approval", &refusal)));
     }
+    let (policy, target) = (state.autopilot_policy(), req.target.clone());
+    let resolved = resolved.clone();
+    let hold = with_reader(&state.db_path, move |reader| {
+        let gate = crate::approvals::T3Gate {
+            policy: policy.as_deref(),
+            run_id: "dry-run",
+            env: &env,
+            target: target.as_deref(),
+            now_ns: crate::sql_util::now_ns(),
+        };
+        gate.hold_now(reader, &resolved)
+    })
+    .await?;
+    Ok(hold.map(|(rule, reason)| stopping("approval", &Refusal::new(rule, reason))))
 }
 
 /// Provider argument keys that identify what a fault aims at; everything

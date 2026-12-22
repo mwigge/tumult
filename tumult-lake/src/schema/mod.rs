@@ -180,6 +180,11 @@
 //! v35 gives each API token a kind, step 35 of `crate::migrate`:
 //! `tokens.kind`, `api` or `mcp`, `api` on the rows stored before v35.
 //!
+//! v36 binds an approval to the tools of its plan and names the people of a
+//! run, step 36 of `crate::migrate`: `approval_requests.tools`, and
+//! `experiments.requested_by`, `approved_by` and `break_glass_by`, all NULL
+//! on the rows stored before v36.
+//!
 //! The DDL is split by feature area: [`telemetry`] (v1), [`manual`] (v2/v8
 //! shape), [`analytics`] (v3), [`runs`] (v4–v7), [`auth`] (v6/v9),
 //! [`table_stakes`] (v10–v13), [`migrations`] (the versioned rebuilds).
@@ -210,7 +215,7 @@ pub(crate) use table_stakes::DDL as TABLE_STAKES_DDL;
 
 /// The schema version of this build: the number of the last step of
 /// `crate::migrate`.
-pub const CURRENT_SCHEMA_VERSION: i64 = 35;
+pub const CURRENT_SCHEMA_VERSION: i64 = 36;
 
 /// The full DDL, one batch per feature area, executed in order. All DDL is
 /// `IF NOT EXISTS`. Step 26 of `crate::migrate` runs it on a new lake and

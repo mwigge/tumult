@@ -758,6 +758,7 @@ fn approval_in(writer: &Writer, id: &str, env: &str) {
             requested_by: "alice".into(),
             requested_at_ns: 1_774_980_000_000_000_000,
             expires_at_ns: 1_774_990_000_000_000_000,
+            tools: None,
         })
         .unwrap();
 }

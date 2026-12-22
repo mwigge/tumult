@@ -18,6 +18,7 @@ use std::collections::BTreeMap;
 use duckdb::params;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
+use tumult_core::types::RunPeople;
 
 use crate::error::{Refusal, StoreError};
 use crate::sql;
@@ -35,11 +36,14 @@ pub const APPROVALS_REQUIRED: i64 = 1;
 pub mod decision {
     pub const APPROVED: &str = "approved";
     pub const REJECTED: &str = "rejected";
+    /// An approval that no longer counts: the plan or a tool changed after
+    /// it. The row keeps who gave it and when.
+    pub const VOIDED: &str = "voided";
 }
 
 /// The exact content an approval approves: the definition source, the
-/// template params, the target environment, and the optional target
-/// selector (ADR-013).
+/// template params, the target environment, the optional target selector
+/// (ADR-013) and the tools the plan uses, each with its digest.
 ///
 /// The pin covers the resolution *inputs*, not the resolved artifact:
 /// `prepare_run` is a pure function of (`definition_toon`, `params`), so
@@ -53,6 +57,10 @@ pub struct CanonicalPin<'a> {
     pub params: &'a BTreeMap<String, String>,
     pub env: &'a str,
     pub target: Option<&'a str>,
+    /// `None` on a request stored before schema v36: it is left out of the
+    /// text the pin covers, so the pin of such a request stays valid.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tools: Option<&'a BTreeMap<String, String>>,
 }
 
 fn sha256_hex(bytes: &[u8]) -> String {
@@ -120,6 +128,28 @@ pub struct ApprovalRequest {
     pub requested_by: String,
     pub requested_at_ns: i64,
     pub expires_at_ns: i64,
+    /// Each tool the plan uses and its digest. `None` stores no tools, as
+    /// before schema v36.
+    pub tools: Option<BTreeMap<String, String>>,
+}
+
+/// What the request of a run that waits, or was about to start, binds from
+/// now on: see [`Writer::bind_again`].
+#[derive(Debug, Clone)]
+pub struct NewBinding {
+    pub run_id: String,
+    /// The pin the request has now.
+    pub old_pin: String,
+    pub pin_hash: String,
+    pub tools: BTreeMap<String, String>,
+    pub tier: String,
+    /// The private fingerprint of the resolved plan.
+    pub execution_hash: String,
+    /// The audit event, and what changed in words.
+    pub event: &'static str,
+    pub detail: String,
+    /// Who saw the change: the approver, or `None` for the worker.
+    pub actor: Option<String>,
 }
 
 /// One approver's decision (`approval_decisions`).
@@ -200,6 +230,7 @@ impl Writer {
     /// # Errors
     /// Returns an error if the row fails to insert.
     pub fn insert_approval_request(&self, req: &ApprovalRequest) -> Result<(), StoreError> {
+        let tools = req.tools.as_ref().map(serde_json::to_string).transpose()?;
         self.conn.execute(
             sql::approvals::INSERT_REQUEST,
             params![
@@ -211,7 +242,8 @@ impl Writer {
                 req.quorum_required,
                 req.requested_by,
                 req.requested_at_ns,
-                req.expires_at_ns
+                req.expires_at_ns,
+                tools
             ],
         )?;
         Ok(())
@@ -296,6 +328,78 @@ impl Writer {
         Ok(())
     }
 
+    /// The plan or a tool of a run changed after it was asked for. Bind the
+    /// request to what they are now, void every approval and break-glass
+    /// of the run, and let it wait for a new approval, all in one
+    /// transaction. The time the request ends stays.
+    ///
+    /// # Errors
+    /// Returns [`StoreError::TransitionRefused`] when the run started, ended
+    /// or was bound anew in the meantime, and an error if a write fails.
+    pub fn bind_again(&self, new: &NewBinding) -> Result<(), StoreError> {
+        let tools = serde_json::to_string(&new.tools)?;
+        crate::with_tx(&self.conn, || {
+            let waits = self
+                .conn
+                .execute(sql::runs::WAIT_AGAIN, params![new.run_id])?;
+            crate::runs::require_transition(waits, &new.run_id)?;
+            let bound = self.conn.execute(
+                sql::approvals::BIND_AGAIN,
+                params![new.pin_hash, tools, new.tier, new.run_id, new.old_pin],
+            )?;
+            crate::runs::require_transition(bound, &new.run_id)?;
+            self.conn
+                .execute(sql::approvals::VOID_APPROVALS, params![new.run_id])?;
+            self.conn.execute(
+                sql::runs::SET_EXECUTION_PIN,
+                params![new.execution_hash, new.run_id],
+            )?;
+            self.insert_run_audit(
+                &new.run_id,
+                new.event,
+                Some(&new.detail),
+                new.actor.as_deref(),
+            )
+        })
+    }
+
+    /// Refuse a release of a run whose request does not have the pin `pin`
+    /// any more: it was bound anew after the one who releases it read it.
+    /// Call it on the serialized writer, before the decision is stored.
+    ///
+    /// # Errors
+    /// Returns [`StoreError::TransitionRefused`] when the request has another
+    /// pin or was used.
+    pub fn require_pin(&self, run_id: &str, pin: &str) -> Result<(), StoreError> {
+        let found: usize =
+            self.conn
+                .query_row(sql::approvals::COUNT_PINNED, params![run_id, pin], |row| {
+                    row.get(0)
+                })?;
+        crate::runs::require_transition(found, run_id)
+    }
+
+    /// Bind `tools` to a request that was stored before schema v36, whose
+    /// pin was `old_pin`. The approval that follows covers them.
+    ///
+    /// # Errors
+    /// Returns [`StoreError::TransitionRefused`] when the request has tools,
+    /// was used or has another pin.
+    pub fn bind_tools(
+        &self,
+        run_id: &str,
+        old_pin: &str,
+        pin_hash: &str,
+        tools: &BTreeMap<String, String>,
+    ) -> Result<(), StoreError> {
+        let tools = serde_json::to_string(tools)?;
+        let bound = self.conn.execute(
+            sql::approvals::BIND_TOOLS,
+            params![pin_hash, tools, run_id, old_pin],
+        )?;
+        crate::runs::require_transition(bound, run_id)
+    }
+
     /// Override only while the run still awaits approval.
     ///
     /// # Errors
@@ -358,6 +462,38 @@ impl Reader {
     /// Returns an error if the query fails.
     pub fn approval_decisions(&self, run_id: &str) -> Result<Vec<serde_json::Value>, StoreError> {
         self.query_json_rows_bound(sql::approvals::DECISIONS, &[run_id])
+    }
+
+    /// Who asked for a run and who let it start: the requester, the one
+    /// whose approval counts, and the admin who broke the glass. A run of
+    /// tier T0 names only who asked.
+    ///
+    /// # Errors
+    /// Returns an error if a query fails.
+    pub fn run_people(&self, run_id: &str) -> Result<RunPeople, StoreError> {
+        let text = |value: &serde_json::Value| value.as_str().map(str::to_string);
+        let Some(request) = self.approval_request(run_id)? else {
+            let asked = self.query_json_rows_bound(sql::approvals::ASKED_BY, &[run_id])?;
+            return Ok(RunPeople {
+                requested_by: asked.first().and_then(|row| text(&row["actor"])),
+                ..RunPeople::default()
+            });
+        };
+        let break_glass_by = text(&request["break_glass_by"]);
+        // Break-glass starts a run without the approval.
+        let approved_by = if break_glass_by.is_some() {
+            None
+        } else {
+            self.approval_decisions(run_id)?
+                .iter()
+                .rfind(|decision| decision["decision"] == decision::APPROVED)
+                .and_then(|decision| text(&decision["approver"]))
+        };
+        Ok(RunPeople {
+            requested_by: text(&request["requested_by"]),
+            approved_by,
+            break_glass_by,
+        })
     }
 
     /// The approval queue: `pending_approval` runs joined with their request,

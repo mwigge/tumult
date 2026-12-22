@@ -9,7 +9,7 @@ mod template;
 mod tolerance;
 mod validation;
 
-pub use check::check_definition;
+pub use check::{check_definition, check_gameday};
 pub use config::{
     build_config_env, build_secret_env, flatten_secrets, resolve_config, resolve_secrets,
 };

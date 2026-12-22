@@ -637,7 +637,7 @@ pub(crate) fn row_to_definition(v: &serde_json::Value) -> RegisteredDefinition {
     }
 }
 
-fn require_transition(changed: usize, run_id: &str) -> Result<(), StoreError> {
+pub(crate) fn require_transition(changed: usize, run_id: &str) -> Result<(), StoreError> {
     if changed != 1 {
         return Err(StoreError::TransitionRefused {
             run_id: run_id.to_string(),

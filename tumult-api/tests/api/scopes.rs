@@ -690,6 +690,7 @@ impl Parked {
                 requested_by: "requester".into(),
                 requested_at_ns: now_ns(),
                 expires_at_ns: now_ns() + 3600 * NS,
+                tools: None,
             })
             .map_err(|e| e.to_string())?;
         }

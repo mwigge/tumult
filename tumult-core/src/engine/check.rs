@@ -3,8 +3,11 @@
 use std::collections::HashMap;
 use std::hash::BuildHasher;
 
-use super::{validate_experiment, validate_placeholders, validate_regulatory, EngineError};
-use crate::types::Experiment;
+use super::{
+    validate_experiment, validate_gameday_requirements, validate_placeholders, validate_regulatory,
+    EngineError,
+};
+use crate::types::{Experiment, GameDay};
 
 /// The checks of `experiment` that need no plugin: its structure, its
 /// regulatory block, and that each `${...}` placeholder has a value, with
@@ -21,6 +24,26 @@ pub fn check_definition<S: BuildHasher>(
     validate_experiment(experiment)?;
     validate_regulatory(experiment)?;
     validate_placeholders(experiment, vars)
+}
+
+/// Every check of `gameday` that reads its own file only: it has an
+/// experiment, each requirement it names is a known one, and the plan of
+/// its day holds. `tumult gameday run` and the daemon make it before they
+/// read a file the day names; each experiment then gets the checks of a
+/// run.
+///
+/// # Errors
+///
+/// Returns the error of the first check that fails, in words.
+pub fn check_gameday(gameday: &GameDay) -> Result<(), String> {
+    if gameday.experiments.is_empty() {
+        return Err("gameday has no experiments".into());
+    }
+    validate_gameday_requirements(gameday).map_err(|error| error.to_string())?;
+    match &gameday.plan {
+        Some(plan) => plan.check(),
+        None => Ok(()),
+    }
 }
 
 #[cfg(test)]
@@ -70,6 +93,36 @@ mod tests {
         assert!(
             error.to_string().starts_with("nothing fills ${MISSING}"),
             "{error}"
+        );
+    }
+
+    fn day(rest: &str) -> Result<(), String> {
+        let text = format!("title: a day\n{rest}");
+        check_gameday(&toon_format::decode_default(&text).expect("a gameday"))
+    }
+
+    #[test]
+    fn a_gameday_is_checked_for_its_experiments_its_requirements_and_its_plan() {
+        let steps = "experiments[1]:\n  - path: one.toon\n";
+        let named = |id: &str| {
+            format!(
+                "regulatory:\n  frameworks[1]: DORA\n  requirements[0]:\n\
+                 experiments[1]:\n  - path: one.toon\n    compliance_maps[1]: {id}\n"
+            )
+        };
+
+        assert_eq!(day(steps), Ok(()));
+        assert_eq!(
+            day("experiments[0]:\n"),
+            Err("gameday has no experiments".into())
+        );
+        assert_eq!(day(&named("DORA-Art25")), Ok(()));
+        let unknown = day(&named("DORA-Art99")).unwrap_err();
+        assert!(unknown.contains("one.toon"), "{unknown}");
+        let plan = format!("{steps}plan:\n  aim: tin\n");
+        assert_eq!(
+            day(&plan),
+            Err("plan.aim: 'tin' is not a medal; use gold, silver or bronze".into())
         );
     }
 }

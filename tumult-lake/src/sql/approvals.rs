@@ -2,8 +2,8 @@
 
 pub(crate) const INSERT_REQUEST: &str =
     "INSERT INTO approval_requests (run_id, tier, pin_hash, env, target, \
-    quorum_required, requested_by, requested_at_ns, expires_at_ns) \
-    VALUES (?,?,?,?,?,?,?,?,?)";
+    quorum_required, requested_by, requested_at_ns, expires_at_ns, tools) \
+    VALUES (?,?,?,?,?,?,?,?,?,CAST(? AS JSON))";
 
 pub(crate) const INSERT_DECISION: &str =
     "INSERT INTO approval_decisions (run_id, approver, decision, note, decided_at_ns) \
@@ -30,9 +30,34 @@ pub(crate) const QUEUE: &str = "SELECT r.id AS run_id, r.state, r.queued_at_ns, 
 /// The requester of the approval of the run `?`.
 pub(crate) const REQUESTER: &str = "SELECT requested_by FROM approval_requests WHERE run_id = ?";
 
-/// The decision on the run `?` of the approver `?`.
-pub(crate) const DECISION_OF: &str =
-    "SELECT approver FROM approval_decisions WHERE run_id = ? AND approver = ?";
+/// The decision on the run `?` of the approver `?` that still counts.
+pub(crate) const DECISION_OF: &str = "SELECT approver FROM approval_decisions \
+    WHERE run_id = ? AND approver = ? AND decision <> 'voided'";
+
+/// Void the approvals of the run `?`: what they bound changed.
+pub(crate) const VOID_APPROVALS: &str = "UPDATE approval_decisions SET decision = 'voided' \
+    WHERE run_id = ? AND decision = 'approved'";
+
+/// Count the unused request of the run `?` with the pin `?`.
+pub(crate) const COUNT_PINNED: &str = "SELECT COUNT(*) FROM approval_requests \
+    WHERE run_id = ? AND pin_hash = ? AND consumed_at_ns IS NULL";
+
+/// Bind the request of a run to what its plan is now, unless it was used or
+/// bound anew in the meantime. A break-glass start of the old plan is
+/// void too.
+pub(crate) const BIND_AGAIN: &str = "UPDATE approval_requests SET pin_hash = ?, \
+    tools = CAST(? AS JSON), tier = ?, break_glass = FALSE, break_glass_by = NULL, \
+    break_glass_justification = NULL \
+    WHERE run_id = ? AND pin_hash = ? AND consumed_at_ns IS NULL";
+
+/// Bind the tools of a request that was stored before schema v36.
+pub(crate) const BIND_TOOLS: &str = "UPDATE approval_requests SET pin_hash = ?, \
+    tools = CAST(? AS JSON) \
+    WHERE run_id = ? AND pin_hash = ? AND tools IS NULL AND consumed_at_ns IS NULL";
+
+/// Who asked for the run `?`: the actor of its first event.
+pub(crate) const ASKED_BY: &str = "SELECT actor FROM run_audit \
+    WHERE run_id = ? AND event IN ('requested', 'enqueued') ORDER BY at_ns LIMIT 1";
 
 /// The approval request of the run `?`.
 pub(crate) const REQUEST: &str = "SELECT * FROM approval_requests WHERE run_id = ?";
@@ -82,6 +107,11 @@ pub(super) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
         QUEUE,
         REQUESTER,
         DECISION_OF,
+        COUNT_PINNED,
+        VOID_APPROVALS,
+        BIND_AGAIN,
+        BIND_TOOLS,
+        ASKED_BY,
         REQUEST,
         DECISIONS,
         requests(50),

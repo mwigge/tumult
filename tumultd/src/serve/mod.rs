@@ -781,15 +781,13 @@ fn run_check(reader: tumult_core::tool_policy::Reader) -> tumult_ingest::runs::R
         // The log names the file; the caller learns the rule and the line,
         // and no path.
         let policy = tumult_exec::take_policy(&reader)?;
-        let discovery = tumult_exec::policy::plugins_of(&policy);
-        for warning in &discovery.warnings {
+        let warn = |warning: &str| {
             tracing::warn!(
                 name: "runs.plugin_discovery.warning",
                 { warning = %warning },
                 "a script plugin was left out"
             );
-        }
-        tumult_exec::check::check_experiment(experiment, vars, &discovery)
-            .map_err(|e| e.to_string())
+        };
+        tumult_exec::check::check_under(experiment, vars, &policy, warn).map_err(|e| e.to_string())
     })
 }

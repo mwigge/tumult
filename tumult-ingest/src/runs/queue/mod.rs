@@ -5,7 +5,7 @@
 mod dispatch;
 mod stop;
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
@@ -14,8 +14,9 @@ use tokio_util::sync::CancellationToken;
 use tumult_core::runner::ActivityExecutor;
 use tumult_core::types::Experiment;
 use tumult_lake::approvals::APPROVALS_REQUIRED;
-use tumult_lake::{approval_pin, ApprovalRequest, CanonicalPin, NewRun};
+use tumult_lake::{ApprovalRequest, NewRun};
 
+use super::binding::Binding;
 use super::worker::{check_stored, check_stored_slos, process, sweep_expired_approvals};
 use super::{exec_write, now_ns, Shared, WorkItem};
 use crate::approvals::Tier;
@@ -134,9 +135,10 @@ pub enum EnqueueError {
     Full,
     /// Persisting the run row failed.
     Store(String),
-    /// The tool policy refuses a value of the host the run names. The text
-    /// is safe to give the caller: fixed words, the names as written and
-    /// the command of the admin, never a value.
+    /// The tool policy refuses a value of the host the run names, or was
+    /// not taken, so the tools of the run are not known. The text is safe
+    /// to give the caller: fixed words, the names as written and the
+    /// command of the admin, never a value.
     Refused(String),
 }
 
@@ -177,7 +179,7 @@ pub enum DispatchError {
 pub struct RunQueue {
     tx: mpsc::Sender<WorkItem>,
     waiting: Arc<Semaphore>,
-    shared: Arc<Shared>,
+    pub(super) shared: Arc<Shared>,
 }
 
 /// Parse, resolve and validate a run request: the pipeline of `tumult run`,
@@ -608,44 +610,6 @@ impl RunQueue {
         agent: Option<String>,
         expected_hash: Option<String>,
     ) -> Result<String, EnqueueError> {
-        let run_id = uuid::Uuid::new_v4().to_string();
-        let params: BTreeMap<String, String> = request.vars.clone().into_iter().collect();
-        let pin = approval_pin(&CanonicalPin {
-            definition_toon: &request.definition_toon,
-            params: &params,
-            env: &request.env,
-            target: request.target.as_deref(),
-        });
-        let now = now_ns();
-        let approval = ApprovalRequest {
-            run_id: run_id.clone(),
-            tier: tier.as_str().to_string(),
-            pin_hash: pin.clone(),
-            env: request.env.clone(),
-            target: request.target.clone(),
-            quorum_required: APPROVALS_REQUIRED,
-            requested_by: actor.clone().unwrap_or_else(|| "synthetic".into()),
-            requested_at_ns: now,
-            expires_at_ns: now + tier.ttl_ns(),
-        };
-        let params_json = if request.vars.is_empty() {
-            None
-        } else {
-            Some(serde_json::to_string(&request.vars).unwrap_or_default())
-        };
-        let new_run = NewRun {
-            id: run_id.clone(),
-            registry_id: request.registry_id.clone(),
-            params_json,
-            queued_at_ns: now,
-            actor,
-        };
-        let detail = format!(
-            "tier {} ttl {}h pin {}",
-            approval.tier,
-            tier.ttl_ns() / 3_600_000_000_000,
-            pin
-        );
         let (resolved, injected) = prepare_run(
             &request.definition_toon,
             &request.vars,
@@ -666,8 +630,12 @@ impl RunQueue {
                 "execution inputs changed risk tier; preview and request again".into(),
             ));
         }
-        let execution_hash = crate::execution_policy::execution_hash(&resolved, &injected)
-            .map_err(EnqueueError::Store)?;
+        // The plan, its environment, its target and its tools, as they are
+        // now: an approval binds them.
+        let executor = (self.shared.factory)(HashMap::new());
+        let binding = Binding::of(&request, &resolved, &injected, executor.as_ref())
+            .map_err(|refusal| EnqueueError::Refused(refusal.to_string()))?;
+        let execution_hash = binding.execution_hash;
         if expected_hash
             .as_deref()
             .is_some_and(|expected| expected != execution_hash)
@@ -676,6 +644,38 @@ impl RunQueue {
                 "execution inputs changed since preview; request again".into(),
             ));
         }
+        let run_id = uuid::Uuid::new_v4().to_string();
+        let now = now_ns();
+        let approval = ApprovalRequest {
+            run_id: run_id.clone(),
+            tier: tier.as_str().to_string(),
+            pin_hash: binding.pin.clone(),
+            env: request.env.clone(),
+            target: request.target.clone(),
+            quorum_required: APPROVALS_REQUIRED,
+            requested_by: actor.clone().unwrap_or_else(|| "synthetic".into()),
+            requested_at_ns: now,
+            expires_at_ns: now + tier.ttl_ns(),
+            tools: Some(binding.tools),
+        };
+        let params_json = if request.vars.is_empty() {
+            None
+        } else {
+            Some(serde_json::to_string(&request.vars).unwrap_or_default())
+        };
+        let new_run = NewRun {
+            id: run_id.clone(),
+            registry_id: request.registry_id.clone(),
+            params_json,
+            queued_at_ns: now,
+            actor,
+        };
+        let detail = format!(
+            "tier {} ttl {}h pin {}",
+            approval.tier,
+            tier.ttl_ns() / 3_600_000_000_000,
+            binding.pin
+        );
         let context = serde_json::json!({"env": request.env, "target": request.target, "execution_hash": execution_hash}).to_string();
         exec_write(&self.shared.ingest, move |writer| {
             writer

@@ -1,0 +1,387 @@
+//! What an approval binds: the plan, its environment, its target and the
+//! tools it uses, each with its digest.
+//!
+//! The request of a run stores the binding. It is read again when a person
+//! approves the run or breaks the glass, and once more when the worker
+//! starts it, with the executor that runs the steps. When any of it
+//! changed, the run does not start: its approval is void, the request binds
+//! what the plan and the tools are now, and the run waits for a new
+//! approval.
+
+use std::collections::{BTreeMap, HashMap};
+
+use serde_json::Value;
+use tumult_core::runner::ActivityExecutor;
+use tumult_core::tool_policy::PlanRefusal;
+use tumult_core::types::Experiment;
+use tumult_lake::{approval_pin, CanonicalPin, NewBinding, Reader};
+
+use super::queue::{prepare_run, RunRequest};
+use super::Shared;
+use crate::execution_policy::{classify_execution, execution_hash};
+
+/// The tools of a plan, by name, each with its digest.
+pub type Tools = BTreeMap<String, String>;
+
+/// What the approval of a run binds, as the plan and the tools are now.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct Binding {
+    /// The pin over the definition, its values, the environment, the target
+    /// and the tools.
+    pub(super) pin: String,
+    pub(super) tools: Tools,
+    /// The private fingerprint of the resolved plan. It never leaves the
+    /// daemon.
+    pub(super) execution_hash: String,
+}
+
+/// The pin of `request` with `tools`; `None` gives the pin of a request
+/// stored before schema v36.
+fn pin_of(request: &RunRequest, tools: Option<&Tools>) -> String {
+    let params: BTreeMap<String, String> = request.vars.clone().into_iter().collect();
+    approval_pin(&CanonicalPin {
+        definition_toon: &request.definition_toon,
+        params: &params,
+        env: &request.env,
+        target: request.target.as_deref(),
+        tools,
+    })
+}
+
+impl Binding {
+    /// The binding of `request`, whose resolved plan is `experiment` with
+    /// the values `injected`, and whose steps `executor` runs.
+    ///
+    /// # Errors
+    /// Returns the refusal when the tools of the plan can not be known.
+    pub(super) fn of(
+        request: &RunRequest,
+        experiment: &Experiment,
+        injected: &HashMap<String, String>,
+        executor: &dyn ActivityExecutor,
+    ) -> Result<Self, PlanRefusal> {
+        let tools = executor.tools_of(experiment)?;
+        Ok(Self {
+            pin: pin_of(request, Some(&tools)),
+            execution_hash: execution_hash(experiment, injected).map_err(PlanRefusal::NotTaken)?,
+            tools,
+        })
+    }
+
+    /// What changed since the stored approval request `stored`, whose run
+    /// has the private fingerprint `stored_hash`: one entry in plain words
+    /// for each, and none when the approval binds what is there now. The
+    /// words name a tool and never a value. A request stored before schema
+    /// v36 knows no tools, so no tool of it changed.
+    pub(super) fn changes(
+        &self,
+        request: &RunRequest,
+        stored: &Value,
+        stored_hash: Option<&str>,
+    ) -> Vec<String> {
+        let bound = stored_tools(stored);
+        let mut changed = Vec::new();
+        if stored["pin_hash"].as_str() != Some(&pin_of(request, bound.as_ref())) {
+            changed.push("the plan".to_string());
+        } else if stored_hash != Some(&self.execution_hash) {
+            changed.push("a configuration or secret value of the plan".to_string());
+        }
+        if let Some(bound) = bound {
+            let named: std::collections::BTreeSet<&String> =
+                bound.keys().chain(self.tools.keys()).collect();
+            changed.extend(
+                named
+                    .into_iter()
+                    .filter(|name| bound.get(*name) != self.tools.get(*name))
+                    .map(|name| format!("the tool {name}")),
+            );
+        }
+        changed
+    }
+}
+
+/// The tools the stored approval request `stored` binds, or `None` for one
+/// stored before schema v36.
+pub(super) fn stored_tools(stored: &Value) -> Option<Tools> {
+    let tools = stored["tools"].as_object()?;
+    Some(
+        tools
+            .iter()
+            .map(|(name, digest)| {
+                let digest = digest.as_str().unwrap_or_default();
+                (name.clone(), digest.to_string())
+            })
+            .collect(),
+    )
+}
+
+/// `changed` as one sentence part: `the plan and the tool x changed`.
+fn in_words(changed: &[String]) -> String {
+    match changed {
+        [one] => format!("{one} changed"),
+        [first @ .., last] => format!("{} and {last} changed", first.join(", ")),
+        [] => "nothing changed".into(),
+    }
+}
+
+/// The new binding of the run of the stored request `stored`, with the
+/// audit event `event` and `actor`, who saw the change. The tier never gets
+/// lower than the one the run was asked for with.
+pub(super) fn rebinding(
+    shared: &Shared,
+    request: &RunRequest,
+    plan: (&Experiment, &HashMap<String, String>),
+    stored: &Value,
+    now: Binding,
+    changed: &[String],
+    (event, actor): (&'static str, Option<String>),
+) -> Result<NewBinding, String> {
+    let (experiment, injected) = plan;
+    let tier = classify_execution(
+        &shared.db_path,
+        experiment,
+        injected,
+        &request.env,
+        request.target.as_deref(),
+        false,
+    )?;
+    let text = |key: &str| stored[key].as_str().unwrap_or_default().to_string();
+    let old_pin = text("pin_hash");
+    Ok(NewBinding {
+        run_id: text("run_id"),
+        detail: format!(
+            "{} since the request: pin {old_pin} is void, the request binds pin {}",
+            in_words(changed),
+            now.pin
+        ),
+        old_pin,
+        tier: tier.as_str().max(text("tier").as_str()).to_string(),
+        pin_hash: now.pin,
+        tools: now.tools,
+        execution_hash: now.execution_hash,
+        event,
+        actor,
+    })
+}
+
+/// What a person who releases a waiting run finds when the binding of its
+/// request is read again.
+#[derive(Debug)]
+pub enum Reread {
+    /// The request binds what is there now, under the pin `pin`.
+    Same { pin: String },
+    /// The request was stored before schema v36: it binds the plan, and
+    /// gets the tools of now with the approval.
+    WithoutTools {
+        old_pin: String,
+        pin: String,
+        tools: Tools,
+    },
+    /// Something changed: the request has to be bound again
+    /// ([`tumult_lake::Writer::bind_again`]) and released anew. `changed`
+    /// names each thing, and never a value.
+    Changed {
+        changed: Vec<String>,
+        rebind: Box<NewBinding>,
+    },
+}
+
+impl Reread {
+    /// The refusal of a release for what `changed`, in plain words.
+    #[must_use]
+    pub fn refusal(changed: &[String]) -> String {
+        format!(
+            "{} since this run was asked for, so nothing was approved and no step ran. The run \
+             waits for a new approval: read it as it is now, then approve it",
+            in_words(changed)
+        )
+    }
+}
+
+impl super::RunQueue {
+    /// Read the binding of the waiting run `run_id` again: its plan, its
+    /// configuration and secrets, and its tools. `actor` is who releases
+    /// it. This reads only.
+    ///
+    /// # Errors
+    /// Returns why the plan or its tools can not be read now, in fixed words
+    /// that hold no value of the host.
+    pub fn read_binding_again(
+        &self,
+        reader: &Reader,
+        run_id: &str,
+        actor: Option<&str>,
+    ) -> Result<Reread, String> {
+        let shared = &self.shared;
+        let (request, stored) = stored_request(reader, run_id)?;
+        let (experiment, injected) =
+            prepare_run(&request.definition_toon, &request.vars, &shared.sources).map_err(
+                |error| match error.starts_with("sources:") {
+                    true => error,
+                    false => "the plan of this run can not be resolved any more".to_string(),
+                },
+            )?;
+        let executor = (shared.factory)(HashMap::new());
+        let now = Binding::of(&request, &experiment, &injected, executor.as_ref())
+            .map_err(|refusal| refusal.to_string())?;
+        let stored_hash = reader
+            .run_execution_hash(run_id)
+            .map_err(|e| e.to_string())?;
+        let changed = now.changes(&request, &stored, stored_hash.as_deref());
+        if !changed.is_empty() {
+            let rebind = rebinding(
+                shared,
+                &request,
+                (&experiment, &injected),
+                &stored,
+                now,
+                &changed,
+                ("request_changed", actor.map(str::to_string)),
+            )?;
+            return Ok(Reread::Changed {
+                changed,
+                rebind: Box::new(rebind),
+            });
+        }
+        if stored["tools"].is_null() {
+            return Ok(Reread::WithoutTools {
+                old_pin: stored["pin_hash"].as_str().unwrap_or_default().to_string(),
+                pin: now.pin,
+                tools: now.tools,
+            });
+        }
+        Ok(Reread::Same { pin: now.pin })
+    }
+}
+
+/// The run `run_id` as it was asked for, from its stored rows, and its
+/// approval request.
+pub(super) fn stored_request(reader: &Reader, run_id: &str) -> Result<(RunRequest, Value), String> {
+    let run = reader
+        .run_get(run_id)
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| "the run is missing".to_string())?;
+    let stored = reader
+        .approval_request(run_id)
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| "no approval request".to_string())?;
+    let definition = reader
+        .registry_definition(run["registry_id"].as_str().unwrap_or_default())
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| "registry row missing".to_string())?;
+    let vars = run["params_json"]
+        .as_object()
+        .map(|params| {
+            params
+                .iter()
+                .filter_map(|(k, v)| v.as_str().map(|v| (k.clone(), v.to_string())))
+                .collect()
+        })
+        .unwrap_or_default();
+    let request = RunRequest {
+        registry_id: definition.id,
+        definition_toon: definition.definition_toon,
+        vars,
+        env: stored["env"].as_str().unwrap_or("dev").to_string(),
+        target: stored["target"].as_str().map(str::to_string),
+    };
+    Ok((request, stored))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn request() -> RunRequest {
+        RunRequest {
+            registry_id: "reg-1".into(),
+            definition_toon: "title: x".into(),
+            vars: HashMap::new(),
+            env: "dev".into(),
+            target: None,
+        }
+    }
+
+    fn tools(named: &[(&str, &str)]) -> Tools {
+        named
+            .iter()
+            .map(|(name, digest)| ((*name).to_string(), (*digest).to_string()))
+            .collect()
+    }
+
+    fn now(named: &[(&str, &str)]) -> Binding {
+        let tools = tools(named);
+        Binding {
+            pin: pin_of(&request(), Some(&tools)),
+            tools,
+            execution_hash: "hash".into(),
+        }
+    }
+
+    fn stored(named: &[(&str, &str)]) -> Value {
+        let tools = tools(named);
+        json!({"pin_hash": pin_of(&request(), Some(&tools)), "tools": tools})
+    }
+
+    #[test]
+    fn each_tool_that_changed_came_or_went_is_named_once() {
+        let was = stored(&[("a", "1"), ("b", "1"), ("c", "1")]);
+        let is = now(&[("a", "1"), ("b", "2"), ("d", "1")]);
+
+        let changed = is.changes(&request(), &was, Some("hash"));
+
+        assert_eq!(changed, ["the tool b", "the tool c", "the tool d"]);
+        assert_eq!(
+            in_words(&changed),
+            "the tool b, the tool c and the tool d changed"
+        );
+    }
+
+    #[test]
+    fn a_request_binds_its_plan_its_environment_and_its_target() {
+        let was = stored(&[]);
+        assert!(now(&[]).changes(&request(), &was, Some("hash")).is_empty());
+        for other in [
+            RunRequest {
+                definition_toon: "title: y".into(),
+                ..request()
+            },
+            RunRequest {
+                vars: HashMap::from([("host".into(), "db-1".into())]),
+                ..request()
+            },
+            RunRequest {
+                env: "prod".into(),
+                ..request()
+            },
+            RunRequest {
+                target: Some("orders".into()),
+                ..request()
+            },
+        ] {
+            let changed = now(&[]).changes(&other, &was, Some("hash"));
+            assert_eq!(changed, ["the plan"]);
+        }
+    }
+
+    #[test]
+    fn a_changed_value_of_the_host_is_named_without_the_value() {
+        let was = stored(&[]);
+        for hash in [Some("other"), None] {
+            assert_eq!(
+                now(&[]).changes(&request(), &was, hash),
+                ["a configuration or secret value of the plan"]
+            );
+        }
+    }
+
+    #[test]
+    fn a_request_of_an_older_version_binds_its_plan_and_no_tool() {
+        let was = json!({"pin_hash": pin_of(&request(), None), "tools": null});
+        let is = now(&[("a", "1")]);
+        assert!(is.changes(&request(), &was, Some("hash")).is_empty());
+        let other = json!({"pin_hash": "0".repeat(64), "tools": null});
+        assert_eq!(is.changes(&request(), &other, Some("hash")), ["the plan"]);
+    }
+}

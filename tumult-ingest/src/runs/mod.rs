@@ -15,6 +15,8 @@
 //! attempted via [`tumult_core::runner::run_orphan_rollback`], and the
 //! outcome is recorded in the run audit trail.
 
+mod binding;
+mod judge;
 mod queue;
 mod reconcile;
 mod recovery_plan;
@@ -34,6 +36,8 @@ use tumult_lake::{Store, StoreError, Writer};
 
 use crate::{Batch, IngestError, IngestWriter};
 
+pub use binding::{Reread, Tools};
+pub use judge::{Refusal, RULE_DEFINITION};
 pub use queue::{
     definition_check, no_server_sources, prepare_run, DispatchError, EnqueueError, ExecutorFactory,
     RunCheck, RunQueue, RunQueueConfig, RunRequest, ServerSources, StopError,

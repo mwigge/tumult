@@ -14,7 +14,7 @@ says how.
 ```mermaid
 sequenceDiagram
     accTitle: A run in the daemon
-    accDescr: An operator in Krönika, or a script with a token, dry-runs a registered definition and gets the plan, the risk tier and a hash. POST /api/runs checks the environment scope, the definition, the hash and the tier. A T0 run is queued. A T1 to T3 run waits for approval. A worker checks the approval pin again and marks the run validating. It checks the plugins, the binding, the hash and the tier again. When an objective names an SLO, it reads the SLOs in use from the lake, a draft or active, and a run that names any other SLO fails. It marks the run running with its recovery plan, and runs the engine with those SLOs. The run rows go into the lake first, then the final state, in a second commit. No journal file is written. The spans and logs of the run go to the daemon's own ingest.
+    accDescr: An operator in Krönika, or a script with a token, dry-runs a registered definition and gets the plan, the risk tier and a hash. POST /api/runs checks the environment scope, the definition, the hash and the tier. A T0 run is queued. A T1 to T3 run waits for approval. A worker checks that the approval is unused and in time, and marks the run validating. It checks the plugins, then what the approval binds: the plan, the environment, the target and the tools. When one of them changed, the run waits for a new approval. It checks the binding, the hash and the tier again. When an objective names an SLO, it reads the SLOs in use from the lake, a draft or active, and a run that names any other SLO fails. It marks the run running with its recovery plan, and runs the engine with those SLOs. The run rows go into the lake first, then the final state, in a second commit. No journal file is written. The spans and logs of the run go to the daemon's own ingest.
     actor P as Operator in Krönika, or a script
     participant A as tumultd API
     participant W as Queue and worker
@@ -32,9 +32,13 @@ sequenceDiagram
         A-->>P: 202 pending_approval
         Note over P,L: One other person decides. See the states of a run below.
     end
-    W->>W: the approval pin again
+    W->>W: the approval, unused and in time
     W->>L: validating
-    W->>W: plugins, binding, hash and tier again
+    W->>W: plugins, then the plan and the tools
+    opt The plan or a tool changed
+        W->>L: pending_approval again, the approval is void
+    end
+    W->>W: binding, hash and tier again
     opt An objective names an SLO
         L-->>W: the SLOs in use, a draft or active
         W->>W: each SLO named is one of them
@@ -56,8 +60,9 @@ Every way to start a run is in
 
 1. **Register.** `POST /api/runs/validate` checks a definition as the CLI
    does, and stores it once in the registry.
-2. **Dry run.** `POST /api/runs/dry-run` shows the steps with every value
-   filled in.
+2. **Dry run.** `POST /api/runs/dry-run` shows the steps, the tier, who
+   approves the run and each rule that would refuse it. See
+   [what a dry run tells you](#what-a-dry-run-tells-you).
 3. **Ask.** `POST /api/runs` gives the run a risk tier. A T0 run goes to the
    queue; any other run waits for approval. A GameDay is not one run: a run,
    a dry run or a schedule of it gets HTTP 422, and it starts on its own
@@ -113,7 +118,7 @@ The state is in `runs.state`, and each change is in the audit trail.
 ```mermaid
 stateDiagram-v2
     accTitle: The states of a daemon run
-    accDescr: A T0 run starts queued. A T1 to T3 run starts in pending_approval. It goes to queued when one person approves it or an admin uses break-glass. A reject makes it rejected, the end of its approval time makes it expired, and a stop makes it aborted. A worker takes a queued run to validating, then to running. A queued run whose pin no longer matches, or that the worker cannot claim, fails. A check that fails makes it failed. A run ends passed, deviated, failed or aborted, as its journal says. A stop moves a running run to stopping, then to aborted. A run that ended before it saw the stop keeps the end its journal says. A rollback or a runner that fails leaves rollback_pending. When the daemon starts, a run that was queued, validating, running or stopping becomes orphaned. The rollbacks of a run that started run again, and it ends aborted, or rollback_pending when a rollback fails. A run that had not started ends aborted.
+    accDescr: A T0 run starts queued. A T1 to T3 run starts in pending_approval. It goes to queued when one person approves it or an admin uses break-glass. A reject makes it rejected, the end of its approval time makes it expired, and a stop makes it aborted. A worker takes a queued run to validating, then to running. A queued run whose approval was used or ran out, or that the worker cannot claim, fails. A run in validating whose plan or tool changed after the approval goes back to pending_approval. A check that fails makes it failed. A run ends passed, deviated, failed or aborted, as its journal says. A stop moves a running run to stopping, then to aborted. A run that ended before it saw the stop keeps the end its journal says. A rollback or a runner that fails leaves rollback_pending. When the daemon starts, a run that was queued, validating, running or stopping becomes orphaned. The rollbacks of a run that started run again, and it ends aborted, or rollback_pending when a rollback fails. A run that had not started ends aborted.
     [*] --> queued: T0
     [*] --> pending_approval: T1 to T3
     pending_approval --> queued: approved, or break-glass
@@ -121,9 +126,10 @@ stateDiagram-v2
     pending_approval --> expired: approval time ends
     pending_approval --> aborted: stop
     queued --> validating: a worker takes it
-    queued --> failed: the pin no longer matches, or the claim fails
+    queued --> failed: the approval was used or ran out, or the claim fails
     queued --> aborted: stop
     validating --> running: the checks pass
+    validating --> pending_approval: the plan or a tool changed
     validating --> failed: a check fails
     validating --> aborted: stop
     running --> passed: journal completed
@@ -152,7 +158,8 @@ stateDiagram-v2
   `orphaned` at the next start, then ends `aborted`. No step ran, so no
   rollback runs.
 - A run in `pending_approval` keeps waiting across a restart.
-- A queued run whose pin no longer matches ends `failed` before any step.
+- A run whose plan or tool changed after its approval runs no step. It waits
+  for a new approval.
 
 ## Risk tiers
 
@@ -167,20 +174,115 @@ The highest rule that matches sets the tier.
 
 - One approval starts a run. Nobody can approve their own run. An admin can
   approve every tier, and an approver can reject every tier.
-- An approval is used once. It pins a SHA-256 of the definition, its
-  values, the environment and the target. Just before the run starts, the
-  worker checks the pin again and refuses the run when anything changed.
+- An approval is used once, and it binds what the approver saw. See
+  [what an approval binds](#what-an-approval-binds).
 - The approval of a run with no binding binds that plan to the environment
   and the target, [for that run only](../guides/execution-bindings.md#an-approval-is-a-binding-for-one-run).
 - Break-glass lets an admin start a run without an approval. It needs a
-  reason, still checks the pin, and opens a manual evidence record to fill
-  in afterwards.
+  reason, still starts only the plan and the tools of the request, and
+  opens a manual evidence record to fill in afterwards.
 - A run that a version before 3.1.2 asked two approvers for is released by
   one. Its page keeps the approvals it got.
 
 ![A run waiting for approval](../images/3.0/screenshots/run-pending-approval.png)
 
 ![The approver reviews the request](../images/3.0/screenshots/approvals.png)
+
+### What an approval binds
+
+| Part | What counts as a change |
+|---|---|
+| The plan | The definition, a parameter, or a configuration or secret value |
+| The environment and the target | Another name in the request |
+| A script plugin | Its manifest or any of its scripts: the digest of its files |
+| A native plugin | Another version of the daemon |
+| A k6 script of an admin folder | The digest of the file |
+
+The daemon reads them three times: when the run is asked for, when a person
+approves it or uses break-glass, and when the run starts. The request of the
+run lists each tool with its digest, in `approval.request.tools` of
+`GET /api/runs/{id}`.
+
+| When it changed | What happens |
+|---|---|
+| Before the approval | The approval answers 409 with the `reason` `changed` and the list `changed`. Nothing is approved. The audit trail gets `request_changed`. |
+| Between the approval and the start | No step starts. The approval is void, its row reads `voided`, and the audit trail gets `approval_voided`. |
+
+In both cases the run waits for a new approval of the plan and the tools as
+they are now. The time of the request does not start again.
+
+**Example.** An admin changes the plugin `acme-queue` while a run waits:
+
+```json
+{
+  "error": "the tool acme-queue changed since this run was asked for, so nothing was approved and no step ran. The run waits for a new approval: read it as it is now, then approve it",
+  "reason": "changed",
+  "changed": ["the tool acme-queue"],
+  "state": "pending_approval"
+}
+```
+
+- A `process` step has no digest. The tool policy names its program and its
+  arguments, and an approval does not see a new version of the program.
+- A request that an older version stored binds its plan. Its approval adds
+  the tools as they are then.
+
+### Who asked and who approved
+
+`GET /api/runs/{id}` names them in `run`, and the lake keeps them with the
+evidence, in [`experiments`](../reference/lake/runs.md#experiments):
+
+| Field | Who |
+|---|---|
+| `requested_by` | The user who asked for the run. An agent asks as its user. |
+| `approved_by` | The user who approved it. Empty for a T0 run and after break-glass. |
+| `break_glass_by` | The admin who started it without an approval. |
+
+An imported journal keeps none of these names: a name in a file proves
+nothing.
+
+### What a dry run tells you
+
+`POST /api/runs/dry-run` with `registry_id` and `env` starts nothing. It
+writes one line to the log of the daemon, `api.run.dry_run`, with who asked
+and the answer.
+
+| Field | What it says |
+|---|---|
+| `allowed` | Whether the daemon would run the plan |
+| `refusals` | Each rule that says no: its `rule`, the `reason`, and what it `stops`: `run`, or `approval` for a rule that holds the approval as things are now |
+| `tier`, `needs_approval`, `approver_role` | The risk tier, and who has to approve the run. `null` without an `env` |
+| `tools` | Each tool of the plan with its digest |
+| `plan` | The steps in order, with secret and configuration values masked |
+
+**Example.** A plan with a step that the tool policy does not allow:
+
+```json
+{
+  "valid": true,
+  "allowed": false,
+  "tier": "T3",
+  "needs_approval": true,
+  "approver_role": "admin",
+  "refusals": [
+    {
+      "rule": "tool.process_not_listed",
+      "reason": "activity 'free-step': ...",
+      "stops": "run"
+    }
+  ]
+}
+```
+
+| `rule` | What refuses |
+|---|---|
+| `definition` | A check of `tumult validate` |
+| `tool.<name>` | A rule of the [tool policy](../security/what-an-experiment-may-run.md) |
+| `slo.not_in_use` | An objective names an SLO that is retired or not in the lake |
+| `execution.not_bound` | The [execution binding](../guides/execution-bindings.md) names another environment or target |
+| `autopilot_policy` and the names of its rules | [What can still hold a T3 approval](#what-can-still-hold-a-t3-approval) |
+
+No answer holds a secret value or a folder of the host.
 
 ### What can still hold a T3 approval
 

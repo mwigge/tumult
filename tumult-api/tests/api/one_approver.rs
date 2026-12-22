@@ -29,17 +29,17 @@ rollbacks[1]:
 ";
 
 /// A server with the operator who asks and the people who may decide.
-struct People {
-    srv: TestServer,
+pub(crate) struct People {
+    pub(crate) srv: TestServer,
     /// Asks for the runs.
-    olga: String,
+    pub(crate) olga: String,
     /// An approver.
-    anna: String,
+    pub(crate) anna: String,
     /// An admin.
-    root: String,
+    pub(crate) root: String,
 }
 
-async fn people(srv: TestServer) -> People {
+pub(crate) async fn people(srv: TestServer) -> People {
     let olga = add_scoped_token(&srv, "olga", "operator", &[]).await;
     let anna = add_scoped_token(&srv, "anna", "approver", &[]).await;
     let root = add_scoped_token(&srv, "root", "admin", &[]).await;
@@ -51,14 +51,14 @@ async fn people(srv: TestServer) -> People {
     }
 }
 
-async fn register(base: &str, token: &str, toon: &str) -> String {
+pub(crate) async fn register(base: &str, token: &str, toon: &str) -> String {
     let (status, body) = post_auth(base, "/api/runs/validate", token, json!({"toon": toon})).await;
     assert_eq!(status, 200, "{body}");
     body["registry_id"].as_str().unwrap().to_string()
 }
 
 /// Ask for a run of `registry_id` in `env` as `token`; it waits as tier T3.
-async fn ask_t3(base: &str, token: &str, registry_id: &str, env: &str) -> String {
+pub(crate) async fn ask_t3(base: &str, token: &str, registry_id: &str, env: &str) -> String {
     let body = json!({"registry_id": registry_id, "env": env});
     let (status, body) = post_auth(base, "/api/runs", token, body).await;
     assert_eq!(status, 202, "{body}");
@@ -67,7 +67,7 @@ async fn ask_t3(base: &str, token: &str, registry_id: &str, env: &str) -> String
     body["run_id"].as_str().unwrap().to_string()
 }
 
-async fn approve(base: &str, token: &str, run_id: &str) -> (u16, Value) {
+pub(crate) async fn approve(base: &str, token: &str, run_id: &str) -> (u16, Value) {
     post_auth(
         base,
         &format!("/api/runs/{run_id}/approve"),
@@ -77,14 +77,14 @@ async fn approve(base: &str, token: &str, run_id: &str) -> (u16, Value) {
     .await
 }
 
-async fn detail(base: &str, token: &str, run_id: &str) -> Value {
+pub(crate) async fn detail(base: &str, token: &str, run_id: &str) -> Value {
     let (status, body) = get_auth(base, &format!("/api/runs/{run_id}"), token).await;
     assert_eq!(status, 200, "{body}");
     body
 }
 
 /// The detail of the run once it ended.
-async fn ended(base: &str, token: &str, run_id: &str) -> Value {
+pub(crate) async fn ended(base: &str, token: &str, run_id: &str) -> Value {
     for _ in 0..200 {
         let body = detail(base, token, run_id).await;
         let state = body["run"]["state"].as_str().unwrap_or_default();
@@ -283,10 +283,10 @@ async fn an_approval_covers_one_run_and_the_next_run_of_the_plan_waits_again() {
     assert_untouched(base, &p.olga, &second).await;
 }
 
-/// The plan of a waiting run is changed behind it; the approval of the
-/// changed plan does not start it.
+/// The plan of a waiting run is changed behind it; an approver who has not
+/// seen the change does not start it.
 #[tokio::test]
-async fn a_plan_that_changed_since_the_request_does_not_run_once_approved() {
+async fn a_plan_that_changed_since_the_request_waits_for_a_new_approval() {
     let p = people(spawn_server().await).await;
     let base = &p.srv.base;
     let registry_id = register(base, &p.olga, UNBOUND_TOON).await;
@@ -307,18 +307,15 @@ async fn a_plan_that_changed_since_the_request_does_not_run_once_approved() {
     .await;
 
     let (status, body) = approve(base, &p.root, &run_id).await;
-    assert_eq!(status, 200, "{body}");
 
-    let done = ended(base, &p.olga, &run_id).await;
-    assert_eq!(done["run"]["state"], "failed", "{done}");
-    let error = done["run"]["error"].as_str().unwrap();
-    assert!(error.contains("pin mismatch"), "{error}");
-    let refused = done["audit"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .any(|event| event["event"] == "dispatch_refused");
-    assert!(refused, "{done}");
+    assert_eq!(status, 409, "{body}");
+    assert_eq!(body["changed"], json!(["the plan"]), "{body}");
+    assert_untouched(base, &p.olga, &run_id).await;
+    let (status, body) = approve(base, &p.root, &run_id).await;
+    assert_eq!(
+        status, 200,
+        "a new approval binds the plan as it is: {body}"
+    );
 }
 
 #[tokio::test]
@@ -541,7 +538,12 @@ async fn the_limits_of_autonomy_do_not_hold_an_approved_run() {
 
 /// Ask for a run of `registry_id` in `env` with the token for MCP `token`,
 /// as the MCP server does for an agent named `client`.
-async fn ask_through_mcp(base: &str, token: &str, client: &str, registry_id: &str) -> (u16, Value) {
+pub(crate) async fn ask_through_mcp(
+    base: &str,
+    token: &str,
+    client: &str,
+    registry_id: &str,
+) -> (u16, Value) {
     let resp = reqwest::Client::new()
         .post(format!("{base}/api/runs"))
         .header("Authorization", format!("Bearer {token}"))

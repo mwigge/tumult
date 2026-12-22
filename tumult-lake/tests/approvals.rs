@@ -7,7 +7,7 @@
 use std::collections::BTreeMap;
 
 use tumult_lake::approvals::{
-    approval_pin, decision, ApprovalDecision, ApprovalRequest, CanonicalPin,
+    approval_pin, decision, ApprovalDecision, ApprovalRequest, CanonicalPin, NewBinding,
 };
 use tumult_lake::{
     run_state, NewRun, Refusal, RegisteredDefinition, Store, StoreError, StoreErrorKind,
@@ -33,12 +33,14 @@ fn pin_is_deterministic_and_order_independent() {
         params: &params_map(&[("a", "1"), ("b", "2")]),
         env: "staging",
         target: Some("svc-a"),
+        tools: None,
     };
     let b = CanonicalPin {
         definition_toon: "title: x",
         params: &params_map(&[("b", "2"), ("a", "1")]),
         env: "staging",
         target: Some("svc-a"),
+        tools: None,
     };
     assert_eq!(approval_pin(&a), approval_pin(&b));
     assert_eq!(approval_pin(&a).len(), 64);
@@ -51,24 +53,28 @@ fn pin_changes_on_any_input_edit() {
         params: &params_map(&[("a", "1")]),
         env: "staging",
         target: None,
+        tools: None,
     });
     let edited_params = approval_pin(&CanonicalPin {
         definition_toon: "title: x",
         params: &params_map(&[("a", "2")]),
         env: "staging",
         target: None,
+        tools: None,
     });
     let edited_toon = approval_pin(&CanonicalPin {
         definition_toon: "title: y",
         params: &params_map(&[("a", "1")]),
         env: "staging",
         target: None,
+        tools: None,
     });
     let edited_env = approval_pin(&CanonicalPin {
         definition_toon: "title: x",
         params: &params_map(&[("a", "1")]),
         env: "prod",
         target: None,
+        tools: None,
     });
     assert_ne!(base, edited_params);
     assert_ne!(base, edited_toon);
@@ -86,6 +92,7 @@ fn request(run_id: &str) -> ApprovalRequest {
         requested_by: "alice".into(),
         requested_at_ns: 10,
         expires_at_ns: 20,
+        tools: None,
     }
 }
 
@@ -350,4 +357,204 @@ fn stale_decisions_cannot_change_dispatched_governance() {
         reader.run_get("run-race").unwrap().unwrap()["state"],
         run_state::RUNNING
     );
+}
+
+/// A gated run of alice that waits, with the tool `a` bound under `pin-1`.
+fn waiting(writer: &tumult_lake::Writer, run_id: &str) {
+    let run = tumult_lake::NewRun {
+        id: run_id.into(),
+        registry_id: "reg-1".into(),
+        params_json: None,
+        queued_at_ns: 1,
+        actor: Some("alice".into()),
+    };
+    let request = ApprovalRequest {
+        pin_hash: "pin-1".into(),
+        tools: Some(params_map(&[("a", "1")])),
+        ..request(run_id)
+    };
+    let context = r#"{"env":"dev","target":null,"execution_hash":"hash-1"}"#;
+    writer
+        .insert_gated_run_with_context(&run, &request, None, Some(context))
+        .unwrap();
+}
+
+fn rebinding(run_id: &str, old_pin: &str) -> NewBinding {
+    NewBinding {
+        run_id: run_id.into(),
+        old_pin: old_pin.into(),
+        pin_hash: "pin-2".into(),
+        tools: params_map(&[("a", "2")]),
+        tier: "T3".into(),
+        execution_hash: "hash-2".into(),
+        event: "approval_voided",
+        detail: "the tool a changed".into(),
+        actor: None,
+    }
+}
+
+#[test]
+fn a_pin_covers_the_tools_and_one_without_tools_is_the_pin_of_an_older_version() {
+    let (params, one, two) = (
+        params_map(&[]),
+        params_map(&[("a", "1")]),
+        params_map(&[("a", "2")]),
+    );
+    let pin = |tools| {
+        approval_pin(&CanonicalPin {
+            definition_toon: "title: x",
+            params: &params,
+            env: "dev",
+            target: None,
+            tools,
+        })
+    };
+
+    // The SHA-256 of the text a build before schema v36 pinned:
+    // {"definition_toon":"title: x","params":{},"env":"dev","target":null}
+    assert_eq!(
+        pin(None),
+        "4681b37229ea6ccff8930ab730a9111d800b45cf4f22ae477e033a40d4bc22e0"
+    );
+    assert_ne!(pin(Some(&one)), pin(Some(&two)));
+    assert_ne!(pin(None), pin(Some(&params)));
+}
+
+#[test]
+fn a_run_bound_again_loses_its_approval_and_waits_and_the_same_person_may_approve_it() {
+    let (_d, store) = fixture();
+    let writer = store.writer().unwrap();
+    waiting(&writer, "run-1");
+    let approve = || writer.insert_pending_approval_decision(&decision("run-1", "bob", "approved"));
+    approve().unwrap();
+    writer.set_run_state("run-1", "queued").unwrap();
+    writer.claim_run("run-1").unwrap();
+    assert_eq!(writer.require_pin("run-1", "pin-1").map_err(|_| ()), Ok(()));
+
+    writer.bind_again(&rebinding("run-1", "pin-1")).unwrap();
+
+    assert!(writer.require_pin("run-1", "pin-1").is_err());
+    let reader = store.read_only().unwrap();
+    assert_eq!(
+        reader.run_get("run-1").unwrap().unwrap()["state"],
+        "pending_approval"
+    );
+    let request = reader.approval_request("run-1").unwrap().unwrap();
+    assert_eq!(request["pin_hash"], "pin-2");
+    assert_eq!(request["tools"], serde_json::json!({"a": "2"}));
+    assert_eq!(request["tier"], "T3");
+    assert_eq!(request["expires_at_ns"], 20, "the time to approve stays");
+    let decisions = reader.approval_decisions("run-1").unwrap();
+    assert_eq!(decisions[0]["decision"], decision::VOIDED);
+    assert_eq!(
+        reader.run_execution_hash("run-1").unwrap().as_deref(),
+        Some("hash-2")
+    );
+    assert_eq!(reader.approvals_queue().unwrap()[0]["approved_count"], 0);
+    assert_eq!(reader.run_people("run-1").unwrap().approved_by, None);
+    assert!(reader.verify_run_audit_chain("run-1").unwrap());
+
+    approve().unwrap();
+    let people = store.read_only().unwrap().run_people("run-1").unwrap();
+    assert_eq!(people.requested_by.as_deref(), Some("alice"));
+    assert_eq!(people.approved_by.as_deref(), Some("bob"));
+}
+
+#[test]
+fn a_break_glass_start_is_void_too_when_the_run_is_bound_again() {
+    let (_d, store) = fixture();
+    let writer = store.writer().unwrap();
+    waiting(&writer, "run-1");
+    let approve = decision("run-1", "bob", "approved");
+    writer.insert_pending_approval_decision(&approve).unwrap();
+    writer
+        .mark_pending_break_glass("run-1", "root", "orders are down")
+        .unwrap();
+    let people = |store: &Store| store.read_only().unwrap().run_people("run-1").unwrap();
+    assert_eq!(people(&store).break_glass_by.as_deref(), Some("root"));
+    assert_eq!(people(&store).approved_by, None, "the glass was broken");
+
+    writer.bind_again(&rebinding("run-1", "pin-1")).unwrap();
+
+    let request = store.read_only().unwrap().approval_request("run-1");
+    let request = request.unwrap().unwrap();
+    assert_eq!(request["break_glass"], false, "{request}");
+    assert!(request["break_glass_justification"].is_null(), "{request}");
+    assert_eq!(people(&store).break_glass_by, None);
+}
+
+/// Nothing of a run that started, or whose request was bound anew by some
+/// one else, changes.
+#[test]
+fn a_run_that_moved_on_is_not_bound_again() {
+    let (_d, store) = fixture();
+    let writer = store.writer().unwrap();
+    waiting(&writer, "run-1");
+    writer
+        .insert_pending_approval_decision(&decision("run-1", "bob", "approved"))
+        .unwrap();
+    let refused = |new: &NewBinding| {
+        let error = writer.bind_again(new).unwrap_err();
+        assert!(
+            matches!(&error, StoreError::TransitionRefused { run_id } if run_id == "run-1"),
+            "{error:?}"
+        );
+    };
+
+    refused(&rebinding("run-1", "pin-0"));
+    writer.set_run_state("run-1", "queued").unwrap();
+    writer.claim_run("run-1").unwrap();
+    writer.mark_run_started("run-1", None).unwrap();
+    refused(&rebinding("run-1", "pin-1"));
+
+    let reader = store.read_only().unwrap();
+    assert_eq!(
+        reader.approval_decisions("run-1").unwrap()[0]["decision"],
+        "approved"
+    );
+    assert_eq!(
+        reader.run_get("run-1").unwrap().unwrap()["state"],
+        "running"
+    );
+}
+
+#[test]
+fn a_request_of_an_older_version_gets_its_tools_once() {
+    let (_d, store) = fixture();
+    let writer = store.writer().unwrap();
+    writer.insert_approval_request(&request("run-1")).unwrap();
+    let tools = params_map(&[("a", "1")]);
+
+    assert!(writer.bind_tools("run-1", "other", "p", &tools).is_err());
+    writer
+        .bind_tools("run-1", "abc123", "pin-2", &tools)
+        .unwrap();
+    let again = writer.bind_tools("run-1", "pin-2", "pin-3", &tools);
+
+    assert!(again.is_err(), "the tools are bound");
+    let request = store.read_only().unwrap().approval_request("run-1");
+    let request = request.unwrap().unwrap();
+    assert_eq!(request["pin_hash"], "pin-2");
+    assert_eq!(request["tools"], serde_json::json!({"a": "1"}));
+}
+
+#[test]
+fn a_run_that_needs_no_approval_names_only_who_asked() {
+    let (_d, store) = fixture();
+    let writer = store.writer().unwrap();
+    writer
+        .insert_run(&tumult_lake::NewRun {
+            id: "run-0".into(),
+            registry_id: "reg-1".into(),
+            params_json: None,
+            queued_at_ns: 1,
+            actor: Some("olga".into()),
+        })
+        .unwrap();
+    writer.request_run_stop("run-0", Some("root")).unwrap();
+
+    let people = store.read_only().unwrap().run_people("run-0").unwrap();
+
+    assert_eq!(people.requested_by.as_deref(), Some("olga"));
+    assert_eq!((people.approved_by, people.break_glass_by), (None, None));
 }

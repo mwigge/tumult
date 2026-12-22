@@ -80,6 +80,26 @@ pub fn check_experiment<S: BuildHasher>(
     refuse_steps_that_cannot_run(experiment, vars, scripts)
 }
 
+/// [`check_experiment`] with the script plugins `policy` lets a step run:
+/// the check of the CLI and of the daemon. Each plugin folder that was
+/// left out goes to `warn`, so it does not silently shrink the plugins
+/// there are.
+///
+/// # Errors
+///
+/// As [`check_experiment`].
+pub fn check_under<S: BuildHasher>(
+    experiment: &Experiment,
+    vars: &HashMap<String, String, S>,
+    policy: &ToolPolicy,
+    warn: impl FnMut(&str),
+) -> Result<(), CheckError> {
+    check_definition(experiment, vars)?;
+    let scripts = crate::policy::plugins_of(policy);
+    scripts.warnings.iter().map(String::as_str).for_each(warn);
+    refuse_steps_that_cannot_run(experiment, vars, &scripts)
+}
+
 /// Refuse an experiment that names a plugin, function or action this
 /// binary cannot run, or a script step that the executor would refuse when
 /// it starts. Such a step fails only when the run reaches it, which can be

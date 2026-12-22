@@ -86,7 +86,9 @@ pub async fn import_journal(
 /// The journal as the daemon takes it. A journal of the CLI names the
 /// admin folder of a plugin on the host it ran on; the daemon keeps the
 /// kind of origin and the digest, not the folder, so no reader of the
-/// daemon gets a path of that host. A journal of any version loads.
+/// daemon gets a path of that host. It keeps no names of who asked for the
+/// run and who approved it either: only the daemon that ran it knows them.
+/// A journal of any version loads.
 fn stored_journal(mut journal: Journal) -> Journal {
     const ADMIN: &str = "admin folder";
     let plugins = journal
@@ -98,6 +100,7 @@ fn stored_journal(mut journal: Journal) -> Journal {
             plugin.origin = ADMIN.to_string();
         }
     }
+    journal.people = None;
     journal
 }
 
@@ -106,8 +109,9 @@ mod tests {
     use tumult_core::tool_policy::{PluginRecord, ToolPolicyRecord};
     /// A journal of the CLI names the admin folder of a plugin; the import
     /// keeps the plugin, its kind of origin and its digest, not the folder.
+    /// It keeps no name of an approver.
     #[test]
-    fn an_imported_journal_keeps_no_folder_of_the_host_it_ran_on() {
+    fn an_imported_journal_keeps_no_folder_of_the_host_and_no_approver() {
         let record = |origin: &str| PluginRecord {
             name: "acme".into(),
             origin: origin.into(),
@@ -122,7 +126,14 @@ mod tests {
             ..ToolPolicyRecord::default()
         });
 
+        journal.people = Some(tumult_core::types::RunPeople {
+            approved_by: Some("root".into()),
+            ..tumult_core::types::RunPeople::default()
+        });
+
         let stored = super::stored_journal(journal);
+
+        assert_eq!(stored.people, None, "a name in a file proves no approval");
 
         let plugins = stored.tool_policy.unwrap().plugins;
         assert_eq!(plugins, [record("admin folder"), record("bundled")]);

@@ -47,8 +47,9 @@ environment and the target of the request. No one edits a file.
 
 - It holds for **that run only**. The next run of the same plan waits again.
 - It holds for **that plan only**. The plan is the definition with every value,
-  configuration and secret filled in. When any of it changes after the
-  request, the run ends `failed` and no step starts. Ask for a new run.
+  configuration and secret filled in, and the tools it uses. When any of
+  it changes after the request, no step starts and the run
+  [waits for a new approval](../architecture/runs-and-approvals.md#what-an-approval-binds).
 - It is written to the audit trail of the run, with the name of the admin.
 
 Add a binding to the file when the same plan runs again and again, when a

@@ -262,6 +262,18 @@ async fn await_terminal(fx: &Fixture, run_id: &str) -> String {
     panic!("run {run_id} never reached a terminal state");
 }
 
+/// Wait until the audit trail of the run `run_id` has `event`.
+async fn await_event(fx: &Fixture, run_id: &str, event: &str) {
+    for _ in 0..400 {
+        if audit_events(fx, run_id).contains(&event.to_string()) {
+            return;
+        }
+        // sleep: poll interval while the worker looks at the run
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("{run_id} has no {event}: {:?}", audit_events(fx, run_id));
+}
+
 fn run_row(fx: &Fixture, run_id: &str) -> serde_json::Value {
     Store::at(&fx.db_path)
         .read_only()
@@ -662,6 +674,7 @@ async fn insert_gated_with(
                         params: &params,
                         env: "dev",
                         target: None,
+                        tools: None,
                     }),
                     env: "dev".into(),
                     target: None,
@@ -669,6 +682,7 @@ async fn insert_gated_with(
                     requested_by: "alice".into(),
                     requested_at_ns: now_ns(),
                     expires_at_ns,
+                    tools: None,
                 },
                 Some("test gated run"),
                 Some(&context),
@@ -795,48 +809,56 @@ async fn one_approval_releases_a_request_that_was_stored_with_a_quorum_of_two() 
     );
 }
 
+/// The definition the worker is handed is not the one the approval binds:
+/// the run waits for a new approval of the plan as it is.
 #[tokio::test]
-async fn dispatch_is_refused_when_content_changes_after_approval() {
+async fn a_plan_that_changed_after_the_approval_voids_it_at_the_worker() {
     let fx = fixture().await;
-    // A queued run whose approved pin does not match the content the
-    // worker is handed (definition/params/env edited after approval).
+    insert_gated(&fx, "run-tampered", now_ns() + 3_600_000_000_000).await;
+    approve(&fx, "run-tampered", "bob").await;
     exec_write(&fx.ingest, move |writer| {
         writer
-            .insert_run(&NewRun {
-                id: "run-tampered".into(),
-                registry_id: "reg-1".into(),
-                params_json: None,
-                queued_at_ns: now_ns(),
-                actor: Some("alice".into()),
-            })
+            .set_run_state("run-tampered", run_state::QUEUED)
             .map_err(|e| e.to_string())
     })
     .await
     .unwrap();
-    let semaphore = Arc::new(Semaphore::new(1));
-    let permit = semaphore.try_acquire_owned().unwrap();
+    let old_pin = approval_row(&fx, "run-tampered")["pin_hash"].clone();
     let item = WorkItem {
         run_id: "run-tampered".into(),
-        request: request(),
-        approval_pin: Some("0".repeat(64)),
-        _permit: permit,
+        request: RunRequest {
+            definition_toon: TEST_TOON.replace("title:", "description: edited\ntitle:"),
+            ..request()
+        },
+        approval_pin: old_pin.as_str().map(str::to_string),
+        _permit: Arc::new(Semaphore::new(1)).try_acquire_owned().unwrap(),
     };
     let factory = recording_factory(&fx.executed, Duration::from_millis(5));
+
     process(item, &shared(&fx), &factory).await;
 
     let run = run_row(&fx, "run-tampered");
-    assert_eq!(run["state"], serde_json::json!(run_state::FAILED));
-    assert!(
-        run["error"].as_str().unwrap().contains("pin mismatch"),
-        "{}",
-        run["error"]
-    );
+    assert_eq!(run["state"], run_state::PENDING_APPROVAL, "{run}");
+    assert!(run["started_at_ns"].is_null(), "{run}");
+    let request = approval_row(&fx, "run-tampered");
+    assert_ne!(request["pin_hash"], old_pin);
+    assert_eq!(request["tier"], "T3", "an unbound plan is tier T3");
     let events = audit_events(&fx, "run-tampered");
     assert!(
-        events.contains(&"dispatch_refused".to_string()),
+        events.contains(&"approval_voided".to_string()),
         "{events:?}"
     );
     assert!(fx.executed.lock().unwrap().is_empty());
+}
+
+/// The approval request of the run `run_id`.
+fn approval_row(fx: &Fixture, run_id: &str) -> serde_json::Value {
+    Store::at(&fx.db_path)
+        .read_only()
+        .unwrap()
+        .approval_request(run_id)
+        .unwrap()
+        .unwrap()
 }
 
 #[tokio::test]
@@ -1286,6 +1308,7 @@ async fn consumed_approval_refuses_dispatch_at_the_worker() {
         params: &params,
         env: "dev",
         target: None,
+        tools: None,
     });
     let semaphore = Arc::new(Semaphore::new(1));
     let item = WorkItem {
@@ -1604,7 +1627,7 @@ async fn recovered_snapshot_uses_original_parameter_binding() {
 }
 
 #[tokio::test]
-async fn credential_drift_after_approval_refuses_worker_dispatch() {
+async fn a_secret_that_changed_after_the_approval_voids_it_and_the_run_waits() {
     let fx = fixture().await;
     let folder = fx._tmp.path().join("secrets");
     std::fs::create_dir(&folder).unwrap();
@@ -1658,12 +1681,25 @@ async fn credential_drift_after_approval_refuses_worker_dispatch() {
     approve(&fx, &run_id, "carol").await;
     std::fs::write(&secret, "rotated-after-approval").unwrap();
     queue.dispatch_approved(&run_id).await.unwrap();
-    assert_eq!(await_terminal(&fx, &run_id).await, run_state::FAILED);
+    await_event(&fx, &run_id, "approval_voided").await;
+    assert_eq!(run_row(&fx, &run_id)["state"], run_state::PENDING_APPROVAL);
     assert!(fx.executed.lock().unwrap().is_empty());
-    assert!(run_row(&fx, &run_id)["error"]
-        .as_str()
+    let trail = Store::at(&fx.db_path)
+        .read_only()
         .unwrap()
-        .contains("changed after submission"));
+        .run_audit_trail(&run_id)
+        .unwrap();
+    let detail = trail.last().unwrap()["detail"].as_str().unwrap();
+    assert!(
+        detail.starts_with("a configuration or secret value of the plan changed"),
+        "{detail}"
+    );
+    assert!(!detail.contains("rotated"), "{detail}");
+
+    // A new approval binds the new secret, and the run starts.
+    approve(&fx, &run_id, "bob").await;
+    queue.dispatch_approved(&run_id).await.unwrap();
+    assert_eq!(await_terminal(&fx, &run_id).await, run_state::PASSED);
 }
 
 #[tokio::test]

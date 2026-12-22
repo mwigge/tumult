@@ -1,10 +1,8 @@
 //! Dispatch of approved gated runs (`RunQueue::dispatch_approved`).
 
-use std::collections::HashMap;
-
 use tumult_lake::{run_state, Store};
 
-use super::{DispatchError, RunQueue, RunRequest};
+use super::{DispatchError, RunQueue};
 use crate::runs::{exec_write, now_ns, WorkItem};
 
 impl RunQueue {
@@ -15,7 +13,7 @@ impl RunQueue {
     /// through this one gate. One approval and no reject release a run,
     /// whatever quorum an older version stored with the request. Break-glass
     /// requests bypass the approval and the TTL (the override's whole point)
-    /// but never the pin re-verification in the worker.
+    /// but never the check of the binding in the worker.
     ///
     /// # Errors
     /// See [`DispatchError`].
@@ -59,25 +57,8 @@ impl RunQueue {
                     ));
                 }
             }
-            let definition = reader
-                .registry_definition(run["registry_id"].as_str().unwrap_or_default())
-                .map_err(|e| DispatchError::Store(e.to_string()))?
-                .ok_or_else(|| DispatchError::Store("registry row missing".into()))?;
-            let vars: HashMap<String, String> = run["params_json"]
-                .as_object()
-                .map(|obj| {
-                    obj.iter()
-                        .filter_map(|(k, v)| v.as_str().map(|s| (k.clone(), s.to_string())))
-                        .collect()
-                })
-                .unwrap_or_default();
-            let request = RunRequest {
-                registry_id: definition.id,
-                definition_toon: definition.definition_toon,
-                vars,
-                env: approval["env"].as_str().unwrap_or("dev").to_string(),
-                target: approval["target"].as_str().map(str::to_string),
-            };
+            let (request, approval) = crate::runs::binding::stored_request(&reader, run_id)
+                .map_err(DispatchError::Store)?;
             let pin = approval["pin_hash"]
                 .as_str()
                 .unwrap_or_default()
