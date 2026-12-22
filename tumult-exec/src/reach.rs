@@ -391,13 +391,13 @@ fn pid_in(name: &[u8]) -> Option<i32> {
     text.parse().ok().filter(|pid| *pid > 1)
 }
 
-/// The start time in the claim `name` of the folder `sessions`: only from a
-/// short regular file of this user.
+/// The start time in the first bytes of the claim `name` of the folder
+/// `sessions`: only from a regular file of this user.
 fn start_in(sessions: &File, name: &[u8]) -> Option<u64> {
     use std::os::unix::fs::MetadataExt as _;
     let claim = open(sessions.as_raw_fd(), name, false).ok()?;
     let found = claim.metadata().ok()?;
-    if !found.is_file() || found.uid() != own_user() || found.len() > CLAIM_BYTES {
+    if !found.is_file() || found.uid() != own_user() {
         return None;
     }
     let mut text = String::new();

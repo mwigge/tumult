@@ -17,6 +17,9 @@ use tumult_core::types::{Activity, Provider};
 /// Set for the test that runs in its own pid space.
 const INSIDE: &str = "TUMULT_TEST_OWN_PID_SPACE";
 
+/// Set for a process that names a run in its environment: the traces of it.
+const NAMES_THE_RUN: &str = "TUMULT_TEST_NAMES_THE_RUN";
+
 /// Run the test `name` of this file again in a pid space of its own, where
 /// `true` comes back. Outside, `false` comes back once that run passed. A
 /// machine that gives no user namespace fails in CI, and says so elsewhere.
@@ -208,6 +211,13 @@ fn a_claim_of_the_caller_or_of_its_parents_signals_nobody() {
     if !in_its_own_pid_space("a_claim_of_the_caller_or_of_its_parents_signals_nobody") {
         return;
     }
+    // The second time, this process names the folder of the run itself.
+    if let Ok(traces) = std::env::var(NAMES_THE_RUN) {
+        let traces = serde_json::from_str(&traces).expect("the traces");
+        let said = an_executor().end_left_behind(&traces);
+        assert!(said.is_err(), "this process names the run: {said:?}");
+        return;
+    }
     let _bench = Bench::new();
     let executor = an_executor();
     let traces = executor.traces().expect("folders").expect("traces");
@@ -227,6 +237,17 @@ fn a_claim_of_the_caller_or_of_its_parents_signals_nobody() {
     // It still runs, or it would not say so.
     assert!(said.is_err(), "the session of this process lives: {said:?}");
     assert!(lives(1));
+
+    let again = Command::new(std::env::current_exe().expect("this test"))
+        .args([
+            "--exact",
+            "a_claim_of_the_caller_or_of_its_parents_signals_nobody",
+        ])
+        .env("TUMULT_RUN_DIR", traces.folder.join("0/run"))
+        .env(NAMES_THE_RUN, serde_json::json!(traces).to_string())
+        .output()
+        .expect("this test again");
+    assert!(again.status.success(), "it signalled itself: {again:?}");
 }
 
 /// A claim of 1 GiB is not read to its end.
