@@ -137,7 +137,7 @@ Go deeper: [Security](https://tumult.rs/security/). To report a flaw, read
 
 ## AI agents
 
-Tumult exposes 44 tools over MCP, on stdio or HTTP, for the revisions
+Tumult exposes 49 tools over MCP, on stdio or HTTP, for the revisions
 2025-11-25 and 2026-07-28 of the standard. Read-only tools need the
 `viewer` role, `tumult_autopilot_respond` needs `approver`,
 `tumult_topology_import` needs `admin`, the others `operator`.
@@ -150,11 +150,17 @@ TUMULT_DAEMON_URL="$DAEMON" tumult mcp serve --transport http --port 3100
 Over HTTP each user makes a [token for MCP](docs/guides/mcp-guide.md#tokens-for-agents)
 in the daemon. A shared token (`TUMULT_MCP_TOKEN`) only reads.
 
+Ask "what broke, what is due, and what should we test next?" and the agent
+answers from the facts in your lake, with a link to each. Six
+[prompts](docs/guides/mcp-guide.md#prompts) start the common jobs. None of
+this starts or approves a run.
+
 <details>
-<summary>All 44 tools</summary>
+<summary>All 49 tools</summary>
 
 | Area | Tools |
 |---|---|
+| Facts | `tumult_risks`, `tumult_due`, `tumult_run_findings`, `tumult_compare_runs`, `tumult_evidence` |
 | Experiments | `tumult_run_experiment`, `tumult_validate`, `tumult_discover`, `tumult_create_experiment`, `tumult_list_experiments` |
 | Journals and analytics | `tumult_read_journal`, `tumult_list_journals`, `tumult_analyze`, `tumult_analyze_store`, `tumult_store_stats`, `tumult_query_traces`, `tumult_report`, `tumult_compliance`, `tumult_trend` |
 | GameDays | `tumult_gameday_run`, `tumult_gameday_analyze`, `tumult_gameday_create`, `tumult_gameday_list` |
@@ -166,7 +172,7 @@ in the daemon. A shared token (`TUMULT_MCP_TOKEN`) only reads.
 | Manual registry | `tumult_manual_list`, `tumult_manual_get`, `tumult_manual_create_draft`, `tumult_manual_plans_list` |
 | Access | `tumult_whoami` |
 
-Thirty-four tools return structured content. Four tools can break things:
+Thirty-nine tools return structured content. Four tools can break things:
 `tumult_run_experiment`, `tumult_gameday_run`, `tumult_autopilot_run` (with
 `execute=true`) and `tumult_autopilot_respond` (with `approve=true`).
 

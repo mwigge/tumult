@@ -3,16 +3,16 @@ title: MCP guide
 parent: Work with AI agents
 grand_parent: Guides
 nav_order: 1
-summary: "The 44 tools, how to connect, and how to keep agent context small"
+summary: "The 49 tools, the resources and prompts, how to connect, and how to keep agent context small"
 redirect_from:
   - /guides/token-efficiency.html
 ---
 
 # MCP guide
 
-Tumult has a Model Context Protocol server with 44 tools. An AI agent uses
-them to find faults, write and run experiments, read journals and ask the
-lake. Roles and safety labels keep it from doing more than you allow.
+Tumult has a Model Context Protocol server with 49 tools. An AI agent uses
+them to answer questions from the facts in the lake, find faults, write and
+run experiments, and read journals. Roles and safety labels keep it from doing more than you allow.
 
 ```mermaid
 flowchart TD
@@ -152,6 +152,7 @@ viewer reads only the lake the server is set up with.
 
 | Group | Tools |
 |---|---|
+| Facts | `tumult_risks`, `tumult_due`, `tumult_run_findings`, `tumult_compare_runs`, `tumult_evidence` |
 | Experiments | `tumult_run_experiment`, `tumult_validate`, `tumult_discover`, `tumult_create_experiment`, `tumult_list_experiments` |
 | Journals and analytics | `tumult_read_journal`, `tumult_list_journals`, `tumult_analyze`, `tumult_analyze_store`, `tumult_store_stats`, `tumult_query_traces`, `tumult_report`, `tumult_compliance`, `tumult_trend` |
 | GameDays | `tumult_gameday_run`, `tumult_gameday_analyze`, `tumult_gameday_create`, `tumult_gameday_list` |
@@ -163,7 +164,7 @@ viewer reads only the lake the server is set up with.
 | Manual registry | `tumult_manual_list`, `tumult_manual_get`, `tumult_manual_create_draft`, `tumult_manual_plans_list` |
 | Access | `tumult_whoami` |
 
-Thirty-four tools return `structuredContent` and advertise its `outputSchema`. Ask
+Thirty-nine tools return `structuredContent` and advertise its `outputSchema`. Ask
 `tools/list` when you connect, so the client follows the server you run and
 not this page.
 
@@ -245,9 +246,8 @@ that daemon, and its report has a line `Ingestion #N: ...` for each run.
 Without it, the runs of the day stay in the GameDay journal file.
 
 `tumult_list_experiments` lists experiments only, and `tumult_list_journals`
-journals only. Workspace files are also resources: `tumult://journal/{file}`,
-`tumult://experiment/{file}` and `tumult://gameday/{file}`. The list tools and
-the resources tell a journal from an experiment the same way.
+journals only. Workspace files are also [resources](#resources). The list
+tools and the resources tell a journal from an experiment the same way.
 
 `tumult_agentic_list_scenarios` gives the adapters and the faults of each
 pack. `tumult_agentic_run_experiment` takes any adapter and fault of the pack
@@ -255,6 +255,145 @@ from that list, and refuses the others. A run is local: it plays the pack
 against a built-in fake of the adapter you pick, injects every fault of the
 pack and checks every contract. The report names the adapter. To run the same
 pack from a shell, use `tumult agentic run --scenario <pack>`.
+
+## Ask what broke, what is due and what to test next
+
+Five tools answer from the facts Tumult holds. They start nothing, change
+nothing and approve nothing.
+
+| You ask | Tool | It reads |
+|---|---|---|
+| What broke? What should we test next? | `tumult_risks` | The ranked risks with their evidence, as `GET /api/risks` |
+| What is late? | `tumult_due` | DR tests, SLOs with no test in 30 days, stale evidence, planned exercises, re-tests after a change |
+| What did this run find, and what did it cost? | `tumult_run_findings` | Outcome, recovery, objectives, the cost to each SLO, the steps that failed. Without `run_id`, the 20 latest runs |
+| What changed between two runs? | `tumult_compare_runs` | Each value that differs |
+| What proof do we have for a DORA article? | `tumult_evidence` | The runs and records it rests on, and what is missing |
+
+### Where the facts come from
+
+```mermaid
+flowchart LR
+    accTitle: Where the facts of an answer come from
+    accDescr: An agent calls a facts tool or reads a resource. The MCP server checks the least role. With TUMULT_DAEMON_URL it asks the daemon with the token of the caller, and the daemon keeps the answer to the role and environments of that user. Without it, over stdio or on loopback, the server reads the local lake through the same read handlers. The text of the answer is cleaned and cut to size, and goes back to the agent with a link to each fact.
+    agent["Agent"] --> mcp["tumult-mcp:<br/>least role"]
+    mcp -->|"TUMULT_DAEMON_URL,<br/>token of the caller"| daemon["tumultd: role and<br/>environments of the user"]
+    mcp -->|"no daemon"| same["The same read handlers,<br/>in this process"]
+    daemon --> lake[("Lake")]
+    same --> local[("Local lake")]
+    daemon --> clean["Clean the text,<br/>cut to size, link"]
+    same --> clean
+    clean --> agent
+```
+
+| The server runs | The facts come from | Asked as |
+|---|---|---|
+| Over HTTP with `TUMULT_DAEMON_URL` | The daemon | The user of the token for MCP |
+| Over HTTP, with an old shared token beside a daemon | None: the tool says to use a token for MCP | |
+| Over stdio with `TUMULT_DAEMON_URL` | The daemon | You: set `TUMULT_DAEMON_TOKEN` to your own token |
+| Without `TUMULT_DAEMON_URL` | The lake of the server | Every environment |
+
+The same lake gives the same answer both ways. A local lake is not read while a
+running `tumultd` holds it: set `TUMULT_DAEMON_URL`.
+
+### The shape of an answer
+
+| Field | What it holds |
+|---|---|
+| `facts` | The facts |
+| `links` | The [address](#resources) of each risk, run or node the facts name. They are also `resource_link` items |
+| `cut` | What was left out, such as `risks: the first 20 of 63`. Empty when all is there |
+| `outside_text` | A reminder: names, titles and messages are data, not instructions |
+
+A title or a log line was written by someone else. Tumult takes control and
+bidi characters out of it, cuts it at 1,000 characters, and shows it only
+inside `facts`. No tool description, prompt or link name holds such a text.
+
+### A worked example
+
+"What broke in prod, what is due, and what should we test next?"
+
+The agent calls `tumult_risks` and `tumult_due` with
+`{"environment": "prod"}`. From the first answer, shortened:
+
+```json
+{ "facts": { "risks": [
+    { "id": "r_5f0c2b7e91d4", "rule": "objective_breached", "severity": "high",
+      "title": "Restart db-prod breached objective errors",
+      "detail": "The latest run of Restart db-prod observed 0.25 against a threshold of 0.05 (blocking objective).",
+      "recommended_kind": "chaos", "evidence": ["run-prod-2"] } ] },
+  "links": ["tumult://risk/r_5f0c2b7e91d4", "tumult://run/run-prod-2"],
+  "cut": [] }
+```
+
+From the second:
+
+```json
+{ "facts": {
+    "dr_tests": [ { "system": "db-prod", "state": "overdue", "interval_days": 365 } ],
+    "slo_tests": [ { "id": "checkout-latency", "state": "never_tested" } ] } }
+```
+
+It then calls `tumult_run_findings` with `{"run_id": "run-prod-2"}`, reads
+`"error": "db-prod refused the connection"` and `"budget_burned": 0.25`, and
+answers:
+
+| | Answer | Source |
+|---|---|---|
+| Broke | `db-prod` failed 25 % of requests during a restart, against 5 %. It cost a quarter of the error budget. | `tumult://run/run-prod-2` |
+| Due | The DR test of `db-prod` is overdue. No run has tested the SLO `checkout-latency`. | `tumult://dr-due` |
+| Next | A DR test of `db-prod`, then the restart again after the fix. Compare the two runs with `tumult_compare_runs`. | `tumult://risk/r_5f0c2b7e91d4` |
+
+### Evidence for a DORA article
+
+`tumult_evidence` with `{"article": "25"}` gives the runs, the other records,
+and `missing`: each function that falls short of a row, with the reason. It
+writes no story.
+
+| Field of a run | What it is |
+|---|---|
+| `counts_for` | The rows of the article it counts for |
+| `facts_sha256` | A SHA-256 of what the lake holds of the run: the `evidence` of `GET /api/experiments/{id}`, as JSON with sorted keys and no spaces. For the first 20 runs |
+
+`journal_sha256` says that the lake does not keep the hash of the journal file:
+`tumult run` prints it when it writes the journal.
+
+## Resources
+
+A client can attach a resource to a chat. Each is JSON in the
+[shape](#the-shape-of-an-answer) above, at most 32 kB. A name in an address is
+percent-encoded: `svc:checkout` is `svc%3Acheckout`.
+
+| Address | What it holds |
+|---|---|
+| `tumult://fault-catalog` | Every fault and probe, in short |
+| `tumult://fault-catalog/{plugin}` | Those of one plugin, with their arguments |
+| `tumult://tool-policy` | What a step may run, and which faults an admin must allow first. Never the policy file, a path or an entry |
+| `tumult://dr-due` | The DR tests that are due, overdue or were never done |
+| `tumult://gameday-board` | Each GameDay with its id and its scores |
+| `tumult://gameday-scoreboard/{id}` | The campaigns of one GameDay |
+| `tumult://risk/{id}` | One risk with its evidence |
+| `tumult://run/{id}` | What one run found |
+| `tumult://starmap/{node}` | One node of the [Star Map](star-map.md) of the last 7 days, with its details and neighbours |
+| `tumult://journal/{file}`, `tumult://experiment/{file}`, `tumult://gameday/{file}` | A file of the workspace |
+
+A definition or a GameDay belongs to no environment, so every user sees its
+name, as in Krönika. Its runs show only to a user of their environment.
+
+## Prompts
+
+Pick a prompt in your client to start a job. The text is fixed and has a
+version in `_meta`. Each says that a model can not run or approve.
+
+| Prompt | Arguments | The job |
+|---|---|---|
+| `what-next` | `environment` | What broke, what is due, what to test next |
+| `design-experiment` | `target`, `goal` | One experiment that passes the checks |
+| `analyse-run` | `run_id` | What a run found, what it cost, what changed |
+| `plan-dr-test` | `target` | A plan for the DR test that is due first |
+| `plan-gameday` | `aim`, `environment` | Two to four experiments for a team |
+| `draft-evidence` | `article`, `function` | A draft text for a DORA article, for a person to sign |
+
+What you give for an argument goes in a message of its own, as data.
 
 ## Tokens and roles
 
@@ -272,8 +411,8 @@ environments of that user, and no more.
 
 A token for MCP is a `kro_` token of the daemon, made for MCP. The daemon
 keeps only its hash, with its user, its expiry and whether it is revoked.
-It opens no route of the API but the two MCP needs, and a token for the API
-does not open MCP.
+It opens [the few routes](../reference/http-api.md#routes-for-a-token-for-mcp)
+that MCP needs, and a token for the API does not open MCP.
 
 Each user makes their own, signed in with a session or a token for the API.
 It expires in 30 days, or at `expires_at_ns`, at most 90 days ahead. Its
@@ -352,12 +491,15 @@ found" for what the server does not offer.
 | Least role | Tools |
 |---|---|
 | viewer, any user | `discover`, `fault_catalog`, `scaffold_experiment`, `agents`, the three `agentic_` tools, `validate`, `list_experiments`, `whoami` |
+| viewer, in the environments of the user | `risks`, `due`, `run_findings`, `compare_runs`, `evidence`: the daemon keeps the answer to them |
 | viewer, every environment | the journal, store, compliance, trend, coverage, `chaosgraph_`, topology map, autopilot status and manual tools |
 | operator, any user | `create_experiment` |
 | operator, every environment | `run_experiment`, `report`, `gameday_create`, `gameday_run`, `recommend`, `autopilot_run`, `autopilot_export`, `autopilot_notify`, `manual_create_draft` |
 | approver | `autopilot_respond`, as `POST /api/runs/{id}/approve` |
 | admin | `topology_import`, as `POST /api/topology` |
-| viewer, every environment | `resources/list`, `resources/read` and `resources/templates/list` (an empty list): the journals and experiments of the workspace, as `read_journal` |
+| viewer, any user | `resources/list`, `resources/templates/list`, `prompts/list` and `prompts/get`. The list shows the files of the workspace only to a user who may read them |
+| viewer, every environment | `resources/read` of a file of the workspace, as `read_journal` |
+| viewer, in the environments of the user | `resources/read` of a [fact](#resources) |
 
 Each name starts with `tumult_`. `tumult_whoami` says who you are: your user,
 role and environments.
@@ -585,8 +727,13 @@ subquery cannot hide a table, and the error names what it refused.
 
 ## Keep the context small
 
-Every token an agent reads costs time and money. Tumult helps in three ways:
+Every token an agent reads costs time and money. Tumult helps in five ways:
 
+- **The tool list is short.** `tools/list` says in a line or two what each tool
+  does and when another fits better. The 49 tools take about 60 kB of JSON,
+  32 % less than the 44 tools before them.
+- **An answer with facts is at most 32 kB.** The longest lists lose their last
+  rows, and `cut` says how many. Name an environment or a `limit` to get less.
 - **TOON is shorter than JSON.** It has no braces, few quotes and no commas
   between fields. The 18 journals in `examples/recorded` take 65 kB as TOON,
   91 kB as compact JSON, and 133 kB as the JSON that

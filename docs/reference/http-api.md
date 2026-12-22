@@ -243,6 +243,20 @@ new events are sent.
 | `POST /api/tokens/{id}/revoke` | viewer | Revoke a token. An admin revokes any token. Any other user revokes only a token for MCP of their own; one revoked before answers 200 again, as it is theirs. Any other id is the same 404 as an unknown one. |
 | `GET /api/mcp/principal` | viewer | Who a token for MCP names: `user_id`, `username`, `role` and `environments`. Only a token for MCP opens it. The MCP server asks it for each caller. See [Tokens for agents](../guides/mcp-guide.md#tokens-for-agents). |
 
+#### Routes for a token for MCP
+
+A token for MCP opens these routes and no other. Each keeps the role and the
+environments of its user.
+
+| Route | For |
+|---|---|
+| `GET /api/mcp/principal` | Who the token names |
+| `POST /api/runs` | A run, with its user as the requester |
+| `GET /api/risks`, `GET /api/dr`, `GET /api/slos`, `GET /api/slos/{id}/runs` | `tumult_risks`, `tumult_due` |
+| `GET /api/experiments`, `GET /api/experiments/{id}` | `tumult_run_findings`, `tumult_compare_runs` |
+| `GET /api/dora/{article}` | `tumult_evidence` |
+| `GET /api/starmap`, `GET /api/gamedays/board`, `GET /api/gamedays/{id}/scoreboard` | The [resources](../guides/mcp-guide.md#resources) |
+
 ### Runs, approvals and schedules
 
 | Route | Role | What it does |
@@ -485,7 +499,7 @@ A field with `?` is optional.
 | `POST /api/users/{id}/password` | `{"password"}`, 12 characters or more |
 | `POST /api/users/{id}/disable` | `{"disabled": true}`, or `false` to turn the user on again |
 | `POST /api/users/{id}/scopes` | `{"environments": ["staging"]}`. An empty list means every environment. |
-| `POST /api/tokens` | `{"name", "user_id"?, "expires_at_ns"?, "kind"?}`. By default the token is yours, does not expire, and is for the API. `"kind": "mcp"` makes a token for MCP: it names its user to the MCP server and opens no other route than `GET /api/mcp/principal` and `POST /api/runs`. A token for MCP expires in 30 days by default, and at most 90 days ahead. The name has 1 to 128 characters and no control or format character. |
+| `POST /api/tokens` | `{"name", "user_id"?, "expires_at_ns"?, "kind"?}`. By default the token is yours, does not expire, and is for the API. `"kind": "mcp"` makes a token for MCP: it names its user to the MCP server. It opens [a few routes](#routes-for-a-token-for-mcp) and no other. A token for MCP expires in 30 days by default, and at most 90 days ahead. The name has 1 to 128 characters and no control or format character. |
 
 Scopes are `env_scopes` or `environments`.
 

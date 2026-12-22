@@ -827,7 +827,7 @@ the service files are in [Production deployment](production-deployment.md).
 
 `tumult-mcp [OPTIONS]` is a separate binary with the same server and the
 same flags as `tumult mcp serve`. It is in the container images and in a
-build from source, not in the release archives. It offers 44 tools; the
+build from source, not in the release archives. It offers 49 tools; the
 [MCP guide](mcp-guide.md) explains each one.
 
 | Area | Tools |
