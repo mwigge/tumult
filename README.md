@@ -102,6 +102,8 @@ you start in Krönika:
   admin lists anything else in one file. No switch turns this off.
 - **One person approves.** Each run gets a risk tier, T0 to T3. All but T0,
   which only reads, wait for one other person. For T3 that person is an admin.
+- **An agent acts as you.** Over HTTP it uses a token you made for it, with
+  your role and no more. Each call is in the audit log under your name.
 - **A service reaches only what you list.** On the daemon and the MCP server
   you list each host, container and cloud function.
 - **Stop, and undo.** A stop runs the rollbacks. **Halt all** stops every
@@ -137,12 +139,16 @@ Go deeper: [Security](https://tumult.rs/security/). To report a flaw, read
 
 Tumult exposes 44 tools over MCP, on stdio or HTTP, for the revisions
 2025-11-25 and 2026-07-28 of the standard. Read-only tools need the
-`viewer` role, `tumult_topology_import` needs `admin`, the others `operator`.
+`viewer` role, `tumult_autopilot_respond` needs `approver`,
+`tumult_topology_import` needs `admin`, the others `operator`.
 
 ```bash
-tumult mcp serve                                                   # stdio
-tumult mcp serve --transport http --port 3100 --token "$MCP_TOKEN"
+tumult mcp serve                               # stdio: the agent is you
+TUMULT_DAEMON_URL="$DAEMON" tumult mcp serve --transport http --port 3100
 ```
+
+Over HTTP each user makes a [token for MCP](docs/guides/mcp-guide.md#tokens-for-agents)
+in the daemon. A shared token (`TUMULT_MCP_TOKEN`) only reads.
 
 <details>
 <summary>All 44 tools</summary>
@@ -172,7 +178,8 @@ Go deeper: [MCP guide](https://tumult.rs/guides/mcp-guide.html).
 
 From 3.1.1, read
 [Upgrade from 3.1.1 to 3.1.2](docs/security/upgrade-to-3-1-2.md): one row for
-each change that asks something of you. The lake keeps its schema, v34.
+each change that asks something of you. 3.1.2 moves the lake from v34 to v35.
+Back up the lake first: a 3.1.1 build refuses a v35 lake.
 
 From an older version, read the
 [release notes](https://tumult.rs/releases/) of each version on the way, and
@@ -231,7 +238,7 @@ Measured use in all: 2.1 GB.
 | `dr-orders` | An orders app that writes to the DR pair, so the DR lab can measure what a loss costs | none | 128 MB | 16 MB |
 | `chaos-setup` | Makes the key the labs and their targets share, then stops | none | 64 MB | stops when done |
 | `dr-setup` | Makes the passwords of the DR pair, then stops | none | 64 MB | stops when done |
-| `lab-setup` | Makes the lab users of Krönika (`learner`, `reviewer`), the token the labs save their runs with and a token of `learner` for the drill by hand and the plan of a fix of the DR lab, then stops | none | 64 MB | stops when done |
+| `lab-setup` | Makes the lab users of Krönika (`learner`, `reviewer`), the token the labs save their runs with and a token of `learner` for the drill by hand and the plan of a fix of the DR lab, and the token the tour calls `tumult-mcp` with, then stops | none | 64 MB | stops when done |
 
 </details>
 

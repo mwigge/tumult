@@ -41,7 +41,13 @@ USER = "10001"
 # The services of the images of Tumult in the compose files, and the paths
 # each may write. Steps run from a folder of the run in /tmp.
 WRITABLE = {
-    (DEMO, "tumult-mcp"): {"/home/tumult", "/journals", "/demo/journals", "/tmp"},
+    (DEMO, "tumult-mcp"): {
+        "/home/tumult",
+        "/journals",
+        "/demo",
+        "/demo/journals",
+        "/tmp",
+    },
     (TUMULT, "tumult-mcp"): {"/home/tumult/.tumult", "/workspace", "/tmp"},
     (KRONIKA, "tumultd"): {"/data", "/tmp"},
 }
@@ -124,7 +130,7 @@ def native_programs():
     )
     found = set()
     for source in ROOT.glob("tumult-*/src/**/*.rs"):
-        if "test" in source.name or source.parts[-2] == "tests":
+        if "test" in source.name or source.parts[-2].endswith("tests"):
             continue
         text = source.read_text().split("#[cfg(test)]", 1)[0]
         for pattern in patterns:
@@ -424,6 +430,29 @@ class ImageUserTests(unittest.TestCase):
                     self.assertNotIn("--chown", line)
         self.assertGreaterEqual(copied, 3)
 
+    def test_the_folder_of_each_policy_file_is_made_before_the_file(self):
+        # BuildKit gives a folder that COPY makes the mode of --chmod. 0644
+        # on a folder lets no user but root in, so Tumult could not read its
+        # policy and refused every run. The tumult-mcp image runs as the user
+        # of its base, so the base makes the folder.
+        for image in dockerfiles():
+            _, lines = runtime(image)
+            before = runtime(CLI_IMAGE)[1] if image == MCP_IMAGE else []
+            for at, line in enumerate(lines):
+                if not (line.startswith("COPY ") and "policies/" in line):
+                    continue
+                folder = Path(line.split()[-1]).parent.as_posix()
+                made = " ".join([*before, *lines[:at]])
+                with self.subTest(image=image.relative_to(ROOT).as_posix()):
+                    self.assertRegex(
+                        made,
+                        (
+                            rf"install -d -m 0755 /etc/tumult.*{re.escape(folder)}(\s|$)"
+                            if folder != "/etc/tumult"
+                            else r"install -d -m 0755 /etc/tumult(\s|$)"
+                        ),
+                    )
+
     def test_no_image_has_the_system_policy_beside_a_named_one(self):
         # Tumult does not start when the system policy file is there and
         # TUMULT_TOOL_POLICY names another. Only the labs image has the
@@ -456,7 +485,7 @@ class ImagePageTests(unittest.TestCase):
             with self.subTest(image=image):
                 self.assertRegex(images, rf"(?m)^\| `{image}`[^|]*\| `{user}`, {USER}")
         self.assertIn("DOCKER_SOCKET_GID", images)
-        self.assertIn("`/tmp` is a tmpfs that may run programs", images)
+        self.assertIn("It may be mounted with `noexec`", images)
 
 
 class ComposeHardeningTests(unittest.TestCase):
@@ -480,14 +509,19 @@ class ComposeHardeningTests(unittest.TestCase):
             with self.subTest(file=path.name, service=name):
                 self.assertEqual(writable, allowed)
 
-    def test_the_steps_may_run_programs_from_tmp(self):
-        # The private copy of the plugins of a run, and the entries of the
-        # programs of a step, are in a folder of the run in /tmp.
+    def test_each_service_has_a_tmp_for_the_folders_of_its_runs(self):
+        # Docker mounts it with noexec; a step then starts its programs
+        # through links (tumult-plugin, programs.rs).
         for path, name in WRITABLE:
-            options = tmpfs(service(path, name)).get("/tmp")
             with self.subTest(file=path.name, service=name):
-                self.assertIsNotNone(options)
-                self.assertNotIn("noexec", options)
+                self.assertIn("/tmp", tmpfs(service(path, name)))
+
+    def test_the_demo_server_writes_at_the_top_of_its_workspace(self):
+        # A run with no journal_path writes its journal there, as the Tour
+        # and an agent of make mcp-token do.
+        lines = service(DEMO, "tumult-mcp")
+        workspace = re.search(r"TUMULT_MCP_WORKSPACE: (\S+)", lines)[1]
+        self.assertIn(f"uid={USER}", tmpfs(lines).get(workspace, ""))
 
     def test_no_service_runs_as_root(self):
         for path, name in WRITABLE:

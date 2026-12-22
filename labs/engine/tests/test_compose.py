@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+import lab_setup
 from labkit.testing import hardening_problems, load_compose, published_ports
 
 REPO = Path(__file__).resolve().parents[3]
@@ -167,21 +168,35 @@ def test_the_shell_sends_lab_runs_to_krönika_with_the_token_of_lab_runner(compo
     assert "lab-daemon" in compose["volumes"]
 
 
-def test_the_tour_calls_tumult_mcp_of_the_stack_with_its_operator_token(compose):
-    environment = compose["services"]["labs"]["environment"]
-    demo = load_compose(STACK[0])["services"]["tumult-mcp"]
+def test_the_tour_calls_tumult_mcp_of_the_stack_as_the_user_demo_tour(compose):
+    labs = compose["services"]["labs"]
+    environment = labs["environment"]
     assert environment["LAB_MCP_URL"] == "http://tumult-mcp:3100"
-    # The token tumult-mcp itself takes, from .env: its operator token.
-    assert environment["LAB_MCP_TOKEN"] == demo["environment"]["TUMULT_MCP_TOKEN"]
-    # It has no public default: make demo writes it to .env, and the stack
-    # does not start without it.
-    assert environment["LAB_MCP_TOKEN"] == (
-        "${TUMULT_MCP_TOKEN:?required - run make demo, which writes .env}"
-    )
-    # The setting of the lab, not of an MCP client in the container.
-    assert "TUMULT_MCP_TOKEN" not in environment
+    # The token is a file of the volume that only labs reads, never a value
+    # of the environment, which docker inspect shows.
+    folder = "/lab-daemon"
+    assert environment["LAB_MCP_TOKEN_FILE"] == f"{folder}/{lab_setup.TOUR_TOKEN_NAME}"
+    assert f"lab-daemon:{folder}:ro" in labs["volumes"]
+    assert compose["services"]["lab-setup"]["environment"]["LAB_TOKEN_DIR"] == folder
+    # lab-setup has written it before the shell starts.
+    assert labs["depends_on"]["lab-setup"] == {
+        "condition": "service_completed_successfully"
+    }
     # The labs shell starts and serves the other labs while tumult-mcp starts.
-    assert "tumult-mcp" not in compose["services"]["labs"]["depends_on"]
+    assert "tumult-mcp" not in labs["depends_on"]
+
+
+def test_tumult_mcp_asks_the_daemon_of_lab_setup_who_a_token_names(compose):
+    demo = load_compose(STACK[0])["services"]["tumult-mcp"]
+    setup = compose["services"]["lab-setup"]["environment"]
+    assert demo["environment"]["TUMULT_DAEMON_URL"] == setup["KRONIKA_URL"]
+    # The network of the stack is plain HTTP.
+    assert demo["environment"]["TUMULT_DAEMON_INSECURE"] == "1"
+
+
+def test_no_service_of_the_stack_has_a_shared_token_of_tumult_mcp(compose):
+    for path in [LABS, *STACK]:
+        assert "TUMULT_MCP_TOKEN" not in path.read_text(), path.name
 
 
 def test_the_shell_is_the_labs_image_built_from_the_workspace(compose):

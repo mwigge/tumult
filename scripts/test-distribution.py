@@ -12,6 +12,7 @@ import sys
 import tarfile
 import tempfile
 import textwrap
+import time
 import tomllib
 import unittest
 import zipfile
@@ -296,8 +297,91 @@ class DistributionTests(unittest.TestCase):
         # A container of the CLI image starts in `/`.
         release = (ROOT / ".github/workflows/release.yml").read_text()
         for line in release.splitlines():
-            if "TUMULT_MCP_TOKEN=" in line and " mcp serve " in line:
+            if " -p 3100:3100 " in line and " mcp serve " in line:
                 self.assertIn(" -w /workspace ", line)
+
+    def test_each_deployment_asks_a_daemon_who_a_token_names(self):
+        # Without a daemon a server over HTTP only reads. The demo, the
+        # Kubernetes file and the systemd unit have one beside them.
+        demo = self.compose_service(DEMO, "tumult-mcp")
+        self.assertIn("      TUMULT_DAEMON_URL: http://tumultd:4318\n", demo)
+        manifest = (ROOT / "deploy/k8s/tumult-mcp.yaml").read_text()
+        self.assertIn(
+            "- name: TUMULT_DAEMON_URL\n              value: http://tumultd:4318\n",
+            manifest,
+        )
+        daemon = (ROOT / "deploy/k8s/tumultd.yaml").read_text()
+        self.assertIn("kind: Service\nmetadata:\n  name: tumultd\n", daemon)
+        self.assertIn("{ name: http, port: 4318,", daemon)
+        # Plain HTTP off loopback needs the word of the operator.
+        self.assertIn('      TUMULT_DAEMON_INSECURE: "1"\n', demo)
+        self.assertIn(
+            '- name: TUMULT_DAEMON_INSECURE\n              value: "1"\n', manifest
+        )
+        unit = (ROOT / "deploy/systemd/tumult-mcp.service").read_text()
+        host = (ROOT / "deploy/systemd/tumultd.service").read_text()
+        address = re.search(r"^Environment=KRONIKA_OTLP_HTTP_ADDR=(.+)$", host, re.M)[1]
+        self.assertIn(f"\nEnvironment=TUMULT_DAEMON_URL=http://{address}\n", unit)
+
+    def test_a_file_with_no_daemon_beside_it_says_that_its_server_only_reads(self):
+        path = ROOT / "docker/docker-compose.tumult.yml"
+        words = " ".join(path.read_text().replace("#", " ").split())
+        self.assertNotIn("\n  tumultd:\n", path.read_text())
+        self.assertIn("This file starts no daemon. Such a server only reads", words)
+        # A user names a daemon of their own, and can turn the shared token off.
+        service = self.compose_service(path, "tumult-mcp")
+        self.assertIn("      TUMULT_DAEMON_URL: ${TUMULT_MCP_DAEMON_URL:-}\n", service)
+        self.assertIn(
+            "      TUMULT_MCP_TOKEN: ${TUMULT_MCP_TOKEN-tumult-dev}\n", service
+        )
+
+    def test_no_shipped_stack_calls_tumult_mcp_with_a_shared_token(self):
+        # A shared token only reads, so a stack that sends one can not start a
+        # run. These files name the setting: the stack with no daemon, and
+        # its reader, and the header of the image that says it only reads.
+        reads_only = {
+            "docker/docker-compose.tumult.yml",
+            "docker/docker-compose.aqe.yml",
+            "docker/Dockerfile.tumult-mcp",
+        }
+        folders = ("docker", "deploy", "demo", "labs", "scripts", ".github", "examples")
+        folders += ("chaos-lab", "perf-lab", "dr-lab", "resilience-lab", "gamedays")
+        listed = subprocess.run(
+            ["git", "-C", str(ROOT), "ls-files", "--", *folders]
+            + ["Makefile", ".env.example", "start.sh", "install.sh"],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.split("\n")
+        named = set()
+        for name in filter(None, listed):
+            path = ROOT / name
+            is_test = "/tests/" in name or path.name.startswith("test-")
+            if is_test or path.suffix == ".md" or not path.is_file():
+                continue
+            text = path.read_bytes().decode(errors="replace")
+            if re.search(r"(?:TUMULT|LAB)_MCP_TOKEN\b", text):
+                named.add(name)
+        # The proof of the tour and of make demo look for the setting, to
+        # say that tumult-mcp has none.
+        checks = {"scripts/proof/tour/check.py", "scripts/proof/demo-up/check.py"}
+        self.assertEqual(named, reads_only | checks)
+
+    def test_each_caller_that_starts_a_run_over_mcp_has_the_token_of_a_user(self):
+        # Each file that names the run tool of tumult-mcp, and where its
+        # token comes from. gameday-demo.sh starts a server of its own on
+        # loopback, with no token and no daemon.
+        source = {
+            "labs/engine/tour/mcp.py": "LAB_MCP_TOKEN_FILE",
+            "scripts/slo-dora-check.py": '"MCP_TOKEN"',
+            "demo/proof/validate.py": "/lab-daemon/demo-tour.token",
+            "scripts/demo-check.sh": "/lab-daemon/demo-tour.token",
+        }
+        for name, token in source.items():
+            with self.subTest(file=name):
+                text = (ROOT / name).read_text()
+                self.assertIn(token, text)
+                self.assertNotIn("TUMULT_MCP_TOKEN", text)
 
     def test_the_demo_names_only_files_tumult_mcp_has_in_its_workspace(self):
         service = self.compose_service(DEMO, "tumult-mcp")
@@ -648,27 +732,37 @@ class DistributionTests(unittest.TestCase):
         command = service.split("    command:", 1)[1].split("\n", 1)[0]
         self.assertIn('"--transport", "http"', command)
 
-    def test_the_demo_proof_sends_the_token_of_tumult_mcp_that_make_demo_wrote(self):
+    def demo_proof(self):
         spec = importlib.util.spec_from_file_location(
             "demo_proof", ROOT / "demo/proof/validate.py"
         )
         proof = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(proof)
-        with tempfile.TemporaryDirectory() as directory:
-            env_file = Path(directory) / ".env"
-            env_file.write_text("TUMULT_MCP_TOKEN=old\nTUMULT_MCP_TOKEN=of-env\n")
-            self.assertEqual(proof.mcp_token({}, env_file), "of-env")
-            given = {"TUMULT_MCP_TOKEN": "of-the-shell"}
-            self.assertEqual(proof.mcp_token(given, env_file), "of-the-shell")
-            env_file.write_text("TUMULT_MCP_TOKEN=\n")
-            # No public default token: the proof says how to get one.
-            with self.assertRaises(SystemExit) as stopped:
-                proof.mcp_token({}, env_file)
-            self.assertEqual(
-                str(stopped.exception),
-                "TUMULT_MCP_TOKEN is not set, and .env has none. Run make demo: "
-                "it writes the token of tumult-mcp to .env.",
-            )
+        return proof
+
+    def test_the_demo_proof_sends_the_token_for_mcp_that_lab_setup_made(self):
+        proof = self.demo_proof()
+        labs = ["exec", "-T", "labs", "cat"]
+        self.assertEqual(proof.LABS_CAT[-4:], labs)
+        self.assertEqual(proof.LABS_CAT[:2], ["docker", "compose"])
+        self.assertEqual(proof.TOUR_TOKEN_FILE, "/lab-daemon/demo-tour.token")
+        # Stands in for the labs container: prints the path it is asked for.
+        self.assertEqual(proof.mcp_token({}, ["echo"]), "/lab-daemon/demo-tour.token")
+        given = {"MCP_TOKEN": " kro_of_the_shell \n"}
+        self.assertEqual(proof.mcp_token(given, ["false"]), "kro_of_the_shell")
+
+    def test_the_demo_proof_with_no_token_says_to_run_make_demo(self):
+        proof = self.demo_proof()
+        # A shared token of an older start is no token of a user.
+        for environ in ({}, {"TUMULT_MCP_TOKEN": "shared"}):
+            with self.subTest(environ=environ):
+                with self.assertRaises(SystemExit) as stopped:
+                    proof.mcp_token(environ, ["false"])
+                self.assertEqual(
+                    str(stopped.exception),
+                    "MCP_TOKEN is not set, and the labs of the stack have no token "
+                    "for tumult-mcp. Run make demo: it makes one.",
+                )
 
     def test_the_install_docs_name_compose_v2_and_buildx(self):
         # The labs image builds with a second build context: Buildx.
@@ -676,16 +770,6 @@ class DistributionTests(unittest.TestCase):
             with self.subTest(file=path.name):
                 text = " ".join(path.read_text().split())
                 self.assertIn("Docker with Compose v2 and the Buildx plugin", text)
-
-    def test_the_demo_compose_files_give_tumult_mcp_no_public_token(self):
-        for path in (DEMO, LABS):
-            with self.subTest(file=path.name):
-                text = path.read_text()
-                self.assertNotIn("TUMULT_MCP_TOKEN:-", text)
-                self.assertIn(
-                    "${TUMULT_MCP_TOKEN:?required - run make demo, which writes .env}",
-                    text,
-                )
 
     def test_authenticated_demo_healthcheck_can_reach_the_api(self):
         compose = (ROOT / "docker/docker-compose.kronika.yml").read_text()
@@ -1454,23 +1538,15 @@ class DemoLauncherTests(unittest.TestCase):
                 self.assertNotIn(shell, line)
         self.assertEqual(env_value(env, "TUMULT_MCP_DAEMON_TOKEN"), MADE_TOKEN)
 
-    def test_a_start_writes_a_token_of_its_own_for_tumult_mcp_and_keeps_it(self):
-        # An .env of an earlier start has no token of tumult-mcp yet.
+    def test_a_start_writes_no_shared_token_of_tumult_mcp(self):
+        # A shared token only reads. lab-setup makes the token of the tour,
+        # and make mcp-token one for the agent of the user.
         result, env, calls = run_demo_up(SET_ENV)
         self.assertEqual(result.returncode, 0, result.stderr)
-        token = env_value(env, "TUMULT_MCP_TOKEN")
-        self.assertRegex(token or "", r"^[0-9a-f]{32}$")
-        self.assertIn("Generated TUMULT_MCP_TOKEN in .env", result.stdout)
-        # The token is in .env before anything starts.
-        self.assertLess(
-            result.stdout.index("Generated TUMULT_MCP_TOKEN"),
-            result.stdout.index("Starting the demo stack"),
-        )
         self.assertIn(UP, calls)
-        again, kept, _ = run_demo_up(env)
-        self.assertEqual(again.returncode, 0, again.stderr)
-        self.assertEqual(env_value(kept, "TUMULT_MCP_TOKEN"), token)
-        self.assertNotIn("Generated TUMULT_MCP_TOKEN", again.stdout)
+        self.assertNotIn("TUMULT_MCP_TOKEN", env)
+        self.assertNotIn("TUMULT_MCP_TOKEN", result.stdout)
+        self.assertIn("a token for your own AI agent: make mcp-token\n", result.stdout)
 
     def test_a_docker_without_buildx_stops_the_start_and_says_what_to_install(self):
         result, _, calls = run_demo_up(SET_ENV, env={"MOCK_DOCKER_FAILS": "buildx"})
@@ -2243,17 +2319,6 @@ def make_dry_run(*args, env_file=None):
 class OneStackTests(unittest.TestCase):
     """The demo, Krönika and the learn labs are one compose project, tumult-demo."""
 
-    def test_stop_and_down_work_with_an_env_of_before_the_mcp_token(self):
-        # The compose files require TUMULT_MCP_TOKEN, which a .env of 3.1.0
-        # lacks. Stopping needs no token, so the Makefile gives one.
-        for target in ("demo-stop", "demo-down"):
-            with self.subTest(target=target):
-                lines = make_dry_run(target, env_file="KRONIKA_HOST_HTTP_PORT=14318\n")
-                compose = [line for line in lines if "docker compose" in line]
-                self.assertTrue(compose, lines)
-                for line in compose:
-                    self.assertRegex(line, r"^TUMULT_MCP_TOKEN=\S+ docker compose ")
-
     def test_the_demo_kronika_and_the_labs_are_one_compose_project(self):
         for path in (DEMO, KRONIKA, LABS):
             with self.subTest(file=path.name):
@@ -2506,18 +2571,13 @@ class OneStackTests(unittest.TestCase):
     def test_the_demo_file_alone_still_starts_the_targets_of_the_examples(self):
         # The examples proof starts demo-postgres and demo-app from this
         # file alone, with no .env: a required value, or a dependency on a
-        # service of Krönika, would stop it. The one required value is the
-        # token of tumult-mcp, which has no public default; the proof gives
-        # the file one in each step that loads it.
+        # service of Krönika, would stop it.
         demo = DEMO.read_text()
-        required = re.findall(r"\$\{(\w+):?\?", demo)
-        self.assertEqual(required, ["TUMULT_MCP_TOKEN"])
+        self.assertEqual(re.findall(r"\$\{(\w+):?\?", demo), [])
         proof = (ROOT / ".github/workflows/examples-proof.yml").read_text()
         steps = proof.split("      - name: ")
         loads = [step for step in steps if "-f docker-compose.demo.yml" in step]
         self.assertEqual(len(loads), 2)
-        for step in loads:
-            self.assertIn("          TUMULT_MCP_TOKEN: ", step)
         names = set(service_names(demo))
         for name in names:
             block = service(demo, name)
@@ -2536,7 +2596,7 @@ class OneStackTests(unittest.TestCase):
     def test_demo_stop_stops_every_service_and_keeps_the_data(self):
         self.assertEqual(
             make_dry_run("demo-stop"),
-            [f"TUMULT_MCP_TOKEN=stop {ONE_STACK} --profile forecast down"],
+            [f"{ONE_STACK} --profile forecast down"],
         )
 
     def test_the_ui_targets_are_aliases_of_the_demo_targets(self):
@@ -2592,11 +2652,158 @@ class OneStackTests(unittest.TestCase):
         down = [line for line in make_dry_run("demo-down") if " down " in line]
         self.assertEqual(len(down), 1, down)
         self.assertTrue(
-            down[0].startswith(
-                f"TUMULT_MCP_TOKEN=stop {ONE_STACK} --profile forecast down -v"
-            ),
+            down[0].startswith(f"{ONE_STACK} --profile forecast down -v"),
             down,
         )
+
+
+class KronikaStub:
+    """Krönika as scripts/mcp-token.py asks it, on a loopback port: it keeps
+    each request, and answers with what the test gives."""
+
+    def __init__(self, answers):
+        self.asked = []
+        stub = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def answer(self):
+                size = int(self.headers.get("Content-Length") or 0)
+                body = json.loads(self.rfile.read(size) or b"null")
+                call = f"{self.command} {self.path}"
+                stub.asked.append((call, self.headers.get("Authorization"), body))
+                status, answer = answers[call]
+                data = json.dumps(answer).encode()
+                self.send_response(status)
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+            do_GET = do_POST = answer
+
+            def log_message(self, *args):
+                return
+
+        self.server = HTTPServer(("127.0.0.1", 0), Handler)
+        self.port = self.server.server_port
+        self.thread = Thread(target=self.server.serve_forever, daemon=True)
+
+    def __enter__(self):
+        self.thread.start()
+        return self
+
+    def __exit__(self, *exc):
+        self.server.shutdown()
+        self.server.server_close()
+        self.thread.join()
+
+
+class McpTokenTests(unittest.TestCase):
+    """make mcp-token gives the agent of a user of the demo a token."""
+
+    MADE = (
+        201,
+        {
+            "id": "t-1",
+            "token": "kro_for_my_agent_0123456789",
+            "expires_at_ns": time.time_ns() + 30 * 86_400 * 10**9,
+        },
+    )
+
+    def run_it(self, env_file):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "scripts/proof").mkdir(parents=True)
+            for name in ("scripts/mcp-token.py", "scripts/proof/ports.py"):
+                shutil.copy(ROOT / name, root / name)
+            if env_file is not None:
+                (root / ".env").write_text(env_file)
+            env = {k: v for k, v in os.environ.items() if not k.endswith("_PORT")}
+            return subprocess.run(
+                [sys.executable, "-B", str(root / "scripts/mcp-token.py")],
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+
+    def env_of(self, daemon):
+        return (
+            f"KRONIKA_BOOTSTRAP_TOKEN={BOOTSTRAP}\nTUMULT_MCP_PORT=9100\n"
+            f"KRONIKA_HOST_HTTP_PORT={daemon.port}\n"
+        )
+
+    def test_it_makes_an_operator_and_prints_the_settings_of_a_client(self):
+        answers = {
+            "POST /api/users": (201, {"id": "u-agent"}),
+            "POST /api/tokens": self.MADE,
+        }
+        with KronikaStub(answers) as daemon:
+            result = self.run_it(self.env_of(daemon))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual({who for _, who, _ in daemon.asked}, {f"Bearer {BOOTSTRAP}"})
+        self.assertEqual(
+            [(call, body) for call, _, body in daemon.asked],
+            [
+                ("POST /api/users", {"username": "demo-agent", "role": "operator"}),
+                (
+                    "POST /api/tokens",
+                    {"name": "make mcp-token", "user_id": "u-agent", "kind": "mcp"},
+                ),
+            ],
+        )
+        settings = json.loads(result.stdout[result.stdout.index("{") :])
+        self.assertEqual(
+            settings["mcpServers"]["tumult-demo"],
+            {
+                "type": "http",
+                "url": "http://localhost:9100/mcp",
+                "headers": {"Authorization": "Bearer kro_for_my_agent_0123456789"},
+            },
+        )
+        self.assertIn("for 30 days", result.stdout)
+        # Admin's token stays in .env.
+        self.assertNotIn(BOOTSTRAP, result.stdout + result.stderr)
+
+    def test_a_second_agent_gets_a_token_of_the_same_user(self):
+        listed = [{"id": "u-1", "username": "admin"}]
+        listed += [{"id": "u-agent", "username": "demo-agent"}]
+        answers = {
+            "POST /api/users": (409, {"error": "username exists"}),
+            "GET /api/users": (200, {"users": listed}),
+            "POST /api/tokens": self.MADE,
+        }
+        with KronikaStub(answers) as daemon:
+            result = self.run_it(self.env_of(daemon))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(daemon.asked[-1][2]["user_id"], "u-agent")
+
+    def test_a_refusal_is_said_with_its_reason_and_prints_no_settings(self):
+        answers = {
+            "POST /api/users": (201, {"id": "u-agent"}),
+            "POST /api/tokens": (409, {"error": "a user holds at most 20 live"}),
+        }
+        with KronikaStub(answers) as daemon:
+            result = self.run_it(self.env_of(daemon))
+        self.assertEqual((result.returncode, result.stdout), (1, ""))
+        self.assertEqual(
+            result.stderr,
+            "Krönika refused to make the token: HTTP 409: a user holds at most 20 "
+            "live\n",
+        )
+
+    def test_without_a_stack_it_says_to_start_one(self):
+        result = self.run_it(None)
+        self.assertEqual((result.returncode, result.stdout), (1, ""))
+        self.assertIn("Start the stack: make demo", result.stderr)
+        with KronikaStub({}) as daemon:
+            env_file = self.env_of(daemon)
+        result = self.run_it(env_file)
+        self.assertEqual((result.returncode, result.stdout), (1, ""))
+        self.assertIn("Krönika did not answer at http://127.0.0.1:", result.stderr)
+        self.assertIn("Start the stack: make demo", result.stderr)
+
+    def test_make_mcp_token_runs_it(self):
+        self.assertEqual(make_dry_run("mcp-token"), ["python3 scripts/mcp-token.py"])
 
 
 # The one network of the stack: the default network of the project.

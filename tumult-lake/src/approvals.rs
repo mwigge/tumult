@@ -161,6 +161,23 @@ impl Writer {
         detail: Option<&str>,
         context: Option<&str>,
     ) -> Result<(), StoreError> {
+        self.insert_gated_run_by_agent(run, req, detail, context, None)
+    }
+
+    /// As [`Self::insert_gated_run_with_context`], with the
+    /// `through_agent` audit event of a run asked for through an agent in
+    /// the same transaction.
+    ///
+    /// # Errors
+    /// Returns an error if any row or audit event cannot be persisted.
+    pub fn insert_gated_run_by_agent(
+        &self,
+        run: &crate::NewRun,
+        req: &ApprovalRequest,
+        detail: Option<&str>,
+        context: Option<&str>,
+        agent: Option<&str>,
+    ) -> Result<(), StoreError> {
         crate::with_tx(&self.conn, || {
             self.conn.execute(
                 sql::runs::INSERT_RUN,
@@ -174,10 +191,7 @@ impl Writer {
             )?;
             self.insert_approval_request(req)?;
             self.insert_run_audit(&run.id, "requested", detail, run.actor.as_deref())?;
-            if let Some(context) = context {
-                self.insert_run_context(&run.id, context, run.actor.as_deref())?;
-            }
-            Ok(())
+            self.insert_run_extras(&run.id, context, agent, run.actor.as_deref())
         })
     }
 

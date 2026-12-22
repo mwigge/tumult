@@ -99,10 +99,15 @@ pub async fn run(
     let url = arguments::text(args, "url")?.ok_or_else(|| NativeError::MissingArgument {
         argument: "url".into(),
     })?;
-    let url = rules
+    let mut url = rules
         .judge_url(&url, tumult_core::tool_policy::carries_server_value(args))
         .map_err(|rule| NativeError::Failed(rule.to_string()))?;
     let call = Arc::new(Call::parse(function, args)?);
+    if let Some(digits) = call.pad_path {
+        // Only the path grows: the host the rules judged stays.
+        let padded = format!("{}{}", url.path(), "9".repeat(digits));
+        url.set_path(&padded);
+    }
     match function {
         "wait_until" => wait_until(&call, &url, rules, resolver).await,
         "sample" => sample::sample(&call, &url, rules, resolver).await,

@@ -2,6 +2,7 @@
 
 use std::time::{Duration, Instant};
 
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 
 use crate::error::NetError;
@@ -53,10 +54,86 @@ pub async fn measured_latency(host: &str, port: u16) -> Result<f64, NetError> {
     }
 }
 
+/// The question of the greeting `name`, or `None` when there is no such
+/// greeting. Each one only reads: a step picks one by its name and never
+/// gives the bytes, so a probe can not send a command of its own.
+#[must_use]
+pub fn greeting(name: &str) -> Option<&'static [u8]> {
+    match name {
+        "redis-ping" => Some(b"PING\r\n"),
+        _ => None,
+    }
+}
+
+/// Report whether `host:port` answers `question` with at least one byte
+/// within `wait`, the connect included.
+///
+/// A port can accept a connection while nothing behind it answers, such as
+/// the published port of a paused container. A refused, silent or
+/// unresolvable endpoint is `false`, as [`reachable`] has it.
+#[tracing::instrument(skip(question))]
+#[must_use = "an answer probe result must be checked against a tolerance"]
+pub async fn answers(host: &str, port: u16, question: &[u8], wait: Duration) -> bool {
+    let _span = crate::telemetry::begin_answers(host, port);
+    let asked = async {
+        let mut stream = TcpStream::connect((host, port)).await?;
+        stream.write_all(question).await?;
+        let mut answer = [0_u8; 1];
+        stream.read(&mut answer).await
+    };
+    matches!(tokio::time::timeout(wait, asked).await, Ok(Ok(read)) if read > 0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use tokio::net::TcpListener;
+
+    /// A server on a free port that reads one question and gives `answer`,
+    /// or holds the connection open and stays silent.
+    async fn server(answer: Option<&'static [u8]>) -> u16 {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut question = [0_u8; 6];
+            stream.read_exact(&mut question).await.unwrap();
+            assert_eq!(&question, b"PING\r\n");
+            match answer {
+                Some(answer) => stream.write_all(answer).await.unwrap(),
+                None => std::future::pending().await,
+            }
+        });
+        port
+    }
+
+    #[tokio::test]
+    async fn answers_is_true_for_a_server_that_answers_the_greeting() {
+        let port = server(Some(b"+PONG\r\n")).await;
+        let ping = greeting("redis-ping").unwrap();
+        assert!(answers("127.0.0.1", port, ping, Duration::from_secs(5)).await);
+    }
+
+    #[tokio::test]
+    async fn answers_is_false_for_a_port_that_accepts_and_stays_silent() {
+        let port = server(None).await;
+        let ping = greeting("redis-ping").unwrap();
+        assert!(!answers("127.0.0.1", port, ping, Duration::from_millis(200)).await);
+    }
+
+    #[tokio::test]
+    async fn answers_is_false_for_a_server_that_closes_without_a_byte() {
+        let port = server(Some(b"")).await;
+        let ping = greeting("redis-ping").unwrap();
+        assert!(!answers("127.0.0.1", port, ping, Duration::from_secs(5)).await);
+    }
+
+    #[test]
+    fn a_greeting_is_one_of_a_fixed_list() {
+        assert_eq!(greeting("redis-ping"), Some(&b"PING\r\n"[..]));
+        assert_eq!(greeting("FLUSHALL"), None);
+        assert_eq!(greeting(""), None);
+    }
 
     #[tokio::test]
     async fn reachable_is_true_for_a_live_listener() {

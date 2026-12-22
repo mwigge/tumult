@@ -80,8 +80,9 @@ A call that fails stops the lesson, and the line says why:
 | The page says | What to do |
 |---|---|
 | tumult-mcp did not answer at http://tumult-mcp:3100 | Run `make demo`: it starts what is not running |
-| tumult-mcp refused the token of the labs | Run `make demo` again: it gives the labs and tumult-mcp the same token |
-| The labs have a viewer token of tumult-mcp | Run `make demo` again: it gives the labs the operator token |
+| tumult-mcp refused the token of the labs | Run `make demo` again: it gives the tour a new token |
+| The labs have no token for tumult-mcp, or cannot read it | The same |
+| The labs have a viewer token of tumult-mcp | Run `make demo` again: it makes the user `demo-tour` an operator again |
 | The chaos lab is running an experiment | Wait until it ends, or stop it there |
 
 ## 5. Open the run in Krönika

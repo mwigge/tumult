@@ -1,36 +1,85 @@
-title: System information check
-description: Verify system is accessible and report CPU and memory info
+title: A lost file is noticed and put back
+description: A first experiment that needs nothing but Tumult. A file in the folder of the run stands for a service that others need. Take it away, see that it is gone, put it back. Then change the steps to your own system
 
-tags[2]: resilience, baseline
+tags[2]: starter, resilience
+
+controls[1]:
+  - name: write-the-file
+    provider:
+      type: script
+      plugin: tumult-rehearsal
+      function: write-file
+      arguments:
+        area: starter
+        at: before_experiment
+        name: service
+        text: ready
+      timeout_s: 10.0
 
 steady_state_hypothesis:
-  title: System is reachable
+  title: The file is there
   probes[1]:
-    - name: system-check
+    - name: file-is-there
       activity_type: probe
       provider:
-        type: process
-        path: uname
-        arguments[1]: "-a"
-        timeout_s: 5.0
+        type: script
+        plugin: tumult-rehearsal
+        function: file-state
+        arguments:
+          area: starter
+          name: service
+        timeout_s: 10.0
       tolerance:
-        type: regex
-        pattern: "."
+        type: exact
+        value: present
 
-method[2]:
-  - name: check-cpu
+method[3]:
+  - name: take-the-file-away
+    activity_type: action
+    provider:
+      type: script
+      plugin: tumult-rehearsal
+      function: move-file
+      arguments:
+        area: starter
+        from: service
+        to: service.away
+      timeout_s: 10.0
+  - name: file-is-gone
     activity_type: probe
     provider:
-      type: process
-      path: sh
-      arguments[2]: "-c", "cat /proc/cpuinfo 2>/dev/null | head -20 || sysctl -n machdep.cpu.brand_string"
+      type: script
+      plugin: tumult-rehearsal
+      function: file-state
+      arguments:
+        area: starter
+        name: service
       timeout_s: 10.0
-  - name: check-memory
-    activity_type: probe
+    tolerance:
+      type: exact
+      value: missing
+  - name: put-the-file-back
+    activity_type: action
     provider:
-      type: process
-      path: sh
-      arguments[2]: "-c", "cat /proc/meminfo 2>/dev/null | head -5 || sysctl -n hw.memsize"
+      type: script
+      plugin: tumult-rehearsal
+      function: move-file
+      arguments:
+        area: starter
+        from: service.away
+        to: service
       timeout_s: 10.0
 
-rollbacks[0]:
+rollbacks[1]:
+  - name: put-the-file-back-if-needed
+    activity_type: action
+    provider:
+      type: script
+      plugin: tumult-rehearsal
+      function: move-file
+      arguments:
+        area: starter
+        from: service.away
+        to: service
+        if_present: true
+      timeout_s: 10.0

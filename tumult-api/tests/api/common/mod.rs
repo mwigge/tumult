@@ -818,6 +818,7 @@ pub async fn add_token(srv: &TestServer, user_id: &str, name: &str) -> (String, 
         last_used_at_ns: None,
         revoked: false,
         expires_at_ns: None,
+        kind: tumult_lake::TOKEN_FOR_API.into(),
     };
     let hash = row.token_hash.clone();
     exec_write(srv, move |w| {

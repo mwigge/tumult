@@ -29,7 +29,7 @@ flowchart LR
 | Before 3.1.2 | From 3.1.2 | What you do |
 |---|---|---|
 | Any `process` step ran | Only under an exact `allow_steps` entry | Move it to a tool, or `tumult tools allow-step` |
-| Plugins came from `./plugins`, `~/.tumult/plugins` and `TUMULT_PLUGIN_PATH` | Bundled plugins are in the binary; your own need `allow_plugins` | `tumult tools allow-plugin <folder>` |
+| Plugins came from `./plugins`, `~/.tumult/plugins` and `TUMULT_PLUGIN_PATH` | Bundled plugins are in the binary; your own need `allow_plugins` | Add `arguments` and `programs` to the manifest, then `tumult tools allow-plugin <folder>` |
 | A step could name any host | On a service, each host, address, container and namespace is listed | `tumult tools allow-target`, `allow-host` |
 | A step of `tumult-cloud` ran | On a service, each function is listed | `tumult tools allow-cloud` |
 | A function that drops data or acts on the host of the service ran | Only under a `service_functions` entry | `tumult tools allow-function` |
@@ -114,6 +114,21 @@ The tool policy /etc/tumult/tools.toon now lists DOCKER_HOST under step_env.
 The tool policy /etc/tumult/tools.toon now lets a run on a service start tumult-db-redis/flush-all.
 The tool policy /etc/tumult/tools.toon now lets a run on a service start tumult-db-postgres/drop-database:orders.
 ```
+
+A plugin written for 3.1.1 needs more than its entry. Its manifest names
+neither the arguments nor the programs of a function, so a step is
+refused, or fails in the middle of a fault. Add both first:
+
+```toon
+    programs[1]: date
+    arguments[1]:
+      - name: label
+        type: text
+```
+
+`allow-plugin` warns about each function that lacks one. The whole manifest,
+before and after, is in
+[A plugin of your own](upgrade-to-3-1-2.md#a-plugin-of-your-own).
 
 `localhost`, `127.0.0.1` and the other names of this machine need a port,
 in `targets` and in `http_hosts`: `tumult tools allow-target localhost:5432`.

@@ -220,7 +220,8 @@ nfr[2]:
   collector over OTLP gRPC, as Tumult sends its own: the output
   `opentelemetry` of k6. It gets the host and port of the URL, with no TLS
   for `http`. It gets no header, so a collector that wants a token does not
-  take them.
+  take them. This needs k6 1.4.0 or newer, the first with an output of that
+  name. An older k6 refuses to start while the variable is set.
 
 To start k6 as a step of the method instead, see the
 [tumult-loadtest](../plugins/tumult-loadtest.md) plugin.

@@ -450,6 +450,7 @@ fn runner_in(lake: &Path) -> String {
         last_used_at_ns: None,
         revoked: false,
         expires_at_ns: None,
+        kind: tumult_lake::TOKEN_FOR_API.into(),
     };
     writer.create_user(&user).expect("the user is made");
     writer.create_token(&row).expect("the token is made");

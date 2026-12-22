@@ -2,6 +2,7 @@
 
 mod auth;
 mod call_error;
+mod caller;
 mod dispatch;
 mod enact;
 mod executor;
@@ -15,7 +16,9 @@ mod service;
 pub(crate) mod test_support;
 
 pub use auth::{host_is_loopback, McpAuth, Role};
+pub(crate) use caller::{client_name, Caller, User};
 pub use executor::ProcessExecutor;
+pub(crate) use rate_limit::{AtOnce, Held, RateLimiter};
 pub use schema::*;
 
 pub(crate) use sender::bearer_token;
@@ -194,6 +197,27 @@ impl TumultHandler {
                     )),
                 )
             })
+    }
+
+    /// Who the caller of a request is. Over HTTP the transport found it
+    /// out already, from the header of the request. Over stdio it is the
+    /// role of the token of the request, or full access for a server
+    /// without tokens.
+    ///
+    /// # Errors
+    ///
+    /// Returns the text of the refusal when the server has tokens and the
+    /// request does not carry one of them.
+    fn caller_of(
+        &self,
+        meta: Option<&RequestMetaObject>,
+        sender: &Sender,
+    ) -> std::result::Result<Caller, String> {
+        if let Some(caller) = &sender.caller {
+            return Ok(caller.clone());
+        }
+        self.role_of(meta, sender)
+            .map(|role| role.map_or(Caller::Open, Caller::Terminal))
     }
 
     /// Who the caller of a request is: the role of its token, or `None` for a

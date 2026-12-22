@@ -49,16 +49,15 @@ method[1]:
     activity_type: action
     pause_before_s: 60.0
     provider:
-      type: process
-      path: sh
-      arguments[2]: "-c", "docker run --rm --name tumult-ramp-netem -v /var/run/docker.sock:/var/run/docker.sock ghcr.io/alexei-led/pumba:1.6.0@sha256:11ed15538c7ec688628e2f53917d949e8c16418c146742731c3030ef276b6057 netem -d 115s -i eth0 delay -t 20 demo-postgres"
+      type: script
+      plugin: tumult-pumba
+      function: netem-delay
+      arguments:
+        container: demo-postgres
+        delay_ms: 20
+        jitter_ms: 0
+        correlation: 0
+        duration: 115
       timeout_s: 150.0
 
-rollbacks[1]:
-  - name: stop-the-delay
-    activity_type: action
-    provider:
-      type: process
-      path: sh
-      arguments[2]: "-c", "docker stop tumult-ramp-netem 2>/dev/null || true"
-      timeout_s: 30.0
+rollbacks[0]:

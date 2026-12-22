@@ -37,9 +37,8 @@ CHECK_OVERLAY = (
 # The token of admin in the .env of a checkout, as scripts/demo-up.sh
 # writes it.
 ENV_TOKEN = "kro_env_of_the_stack_0123456789abcdef"
-# The token of tumult-mcp in the .env of a checkout, as scripts/demo-up.sh
-# writes it.
-MCP_ENV_TOKEN = "0123456789abcdef0123456789abcdef"
+# The token for MCP of demo-tour, as the fake docker reads it from labs.
+TOUR_TOKEN = "kro_of_demo_tour_for_the_tests"
 # The container of the seed of the stack, as `compose ps -aq seed` names it.
 SEED_ID = "c0ffee5eed"
 # Records each call (arguments and the Krönika and daemon variables) and
@@ -77,6 +76,10 @@ if args[:2] == ["cp", f"{seed}:/tmp/journals/."]:
     for journal in (journals / "seed").iterdir():
         shutil.copy(journal, args[2])
     sys.exit(0)
+if args[-3:] == ["labs", "cat", "/lab-daemon/demo-tour.token"]:
+    token = os.environ.get("FAKE_TOUR_TOKEN", "kro_of_demo_tour_for_the_tests")
+    print(token)
+    sys.exit(0 if token else 1)
 if "exec" in args and "cat" in args:
     path = Path(args[-1])
     if str(path.parent) not in in_container:
@@ -135,7 +138,7 @@ args = sys.argv[1:]
 asked = {
     "args": args,
     "token": os.environ.get("TUMULT_DAEMON_TOKEN"),
-    "mcp_token": os.environ.get("TUMULT_MCP_TOKEN"),
+    "mcp_token": os.environ.get("MCP_TOKEN"),
 }
 with open(os.environ["FAKE_SLO_DORA_RECORD"], "a") as out:
     out.write(json.dumps(asked) + "\n")
@@ -807,7 +810,6 @@ class Checkout:
         self.env_file = self.root / ".env"
         self.env_file.write_text(
             f"KRONIKA_BOOTSTRAP_TOKEN={ENV_TOKEN}\nKRONIKA_HOST_HTTP_PORT=1\n"
-            f"TUMULT_MCP_TOKEN={MCP_ENV_TOKEN}\n"
         )
         # The journal check reads journals with the reader the labs share.
         reader = self.root / JOURNAL_READER.relative_to(JOURNAL_CHECK.parents[1])
@@ -1574,38 +1576,46 @@ class DemoCheckSloDoraTests(unittest.TestCase):
             given["--journal"].endswith("/slo/api-worker-jobs-slo.journal.toon"), given
         )
         self.assertEqual(asked[0]["token"], ENV_TOKEN)
-        # The token of tumult-mcp: TUMULT_MCP_TOKEN of .env.
-        self.assertEqual(asked[0]["mcp_token"], MCP_ENV_TOKEN)
+        # The token for MCP that lab-setup made for demo-tour.
+        self.assertEqual(asked[0]["mcp_token"], TOUR_TOKEN)
         self.assertRegex(output, r"PASS.*slo: the stand-in holds")
         self.assertRegex(output, r"PASS.*slo: journal api-worker-jobs-slo\.toon")
 
-    def test_the_walk_takes_the_token_of_tumult_mcp_from_env(self):
+    def test_the_walk_never_takes_a_shared_token_of_tumult_mcp(self):
+        # A shared token only reads, and the walk starts a run. The .env of a
+        # start before 3.1.2 still has one.
         with tempfile.TemporaryDirectory() as directory, stack_daemon() as daemon:
             checkout = Checkout(directory)
             with checkout.env_file.open("a") as env:
-                env.write("TUMULT_MCP_TOKEN=mcp-token-of-the-stack\n")
+                env.write("TUMULT_MCP_TOKEN=a-shared-token\n")
+            status, output = checkout.full(daemon, TUMULT_MCP_TOKEN="another")
+            asked = checkout.slo_dora_calls()
+        self.assertEqual(status, 0, output)
+        self.assertEqual(asked[0]["mcp_token"], TOUR_TOKEN)
+
+    def test_the_token_of_the_tour_is_in_no_output_and_no_argument(self):
+        with tempfile.TemporaryDirectory() as directory, stack_daemon() as daemon:
+            checkout = Checkout(directory)
             status, output = checkout.full(daemon)
             asked = checkout.slo_dora_calls()
         self.assertEqual(status, 0, output)
-        self.assertEqual(asked[0]["mcp_token"], "mcp-token-of-the-stack")
+        self.assertNotIn(TOUR_TOKEN, output)
+        self.assertNotIn(TOUR_TOKEN, " ".join(asked[0]["args"]))
 
-    def test_a_stack_with_no_token_of_tumult_mcp_fails_the_walk_and_says_to_start_it(
+    def test_a_stack_with_no_token_of_the_tour_fails_the_walk_and_says_where_to_look(
         self,
     ):
         with tempfile.TemporaryDirectory() as directory, stack_daemon() as daemon:
             checkout = Checkout(directory)
-            checkout.env_file.write_text(
-                f"KRONIKA_BOOTSTRAP_TOKEN={ENV_TOKEN}\nKRONIKA_HOST_HTTP_PORT=1\n"
-            )
-            status, output = checkout.full(daemon, TUMULT_MCP_TOKEN="")
+            status, output = checkout.full(daemon, FAKE_TOUR_TOKEN="")
             asked = checkout.slo_dora_calls()
         self.assertNotEqual(status, 0, output)
-        # No public default token: the walk asks tumult-mcp nothing.
+        # The walk asks tumult-mcp nothing.
         self.assertEqual(asked, [])
         self.assertRegex(
             output,
-            r"FAIL.*slo: \.env has no TUMULT_MCP_TOKEN, the token of tumult-mcp\. "
-            r"Run make demo: it writes one\.",
+            r"FAIL.*slo: labs has no /lab-daemon/demo-tour\.token, the token for "
+            r"tumult-mcp\. See: .* logs lab-setup",
         )
 
     def test_a_skipped_line_warns_and_does_not_fail_the_check(self):
@@ -1750,9 +1760,11 @@ class DemoCheckGameDayTests(unittest.TestCase):
             shells = [c["args"][-1] for c in checkout.calls() if "sh" in c["args"]]
             left = checkout.left_behind()
         self.assertEqual(status, 0, output)
-        self.assertEqual(len(shells), 1, shells)
+        # The CLI of the container gets the policy of the demo, then runs.
+        self.assertEqual(len(shells), 2, shells)
+        self.assertIn('cp "$TUMULT_TOOL_POLICY" "$HOME/.tumult/tools.toon"', shells[0])
         self.assertIn(
-            f"tumult gameday run /tmp/demo-check-gameday/{GAMEDAY}", shells[0]
+            f"tumult gameday run /tmp/demo-check-gameday/{GAMEDAY}", shells[1]
         )
         self.assertIn("GameDay score 0.81, 0.75 recovery", output)
         for line in ("", ": freeze.toon", ": partition.toon"):

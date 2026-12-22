@@ -136,6 +136,7 @@ fn token_lifecycle() {
             last_used_at_ns: None,
             revoked: false,
             expires_at_ns: None,
+            kind: tumult_lake::TOKEN_FOR_API.into(),
         })
         .unwrap();
 
@@ -180,6 +181,7 @@ fn list_tokens_returns_all_newest_first_including_revoked() {
         last_used_at_ns: None,
         revoked: false,
         expires_at_ns: None,
+        kind: tumult_lake::TOKEN_FOR_API.into(),
     };
     writer.create_token(&token("t-old", 1)).unwrap();
     writer.create_token(&token("t-new", 3)).unwrap();
@@ -207,6 +209,7 @@ fn token_expiry_is_enforced() {
         last_used_at_ns: None,
         revoked: false,
         expires_at_ns,
+        kind: tumult_lake::TOKEN_FOR_API.into(),
     };
     writer
         .create_token(&token("t-exp", "hexp", Some(10)))
@@ -373,4 +376,101 @@ fn run_audit_actor_roundtrips() {
     let by_event = |e: &str| trail.iter().find(|r| r["event"] == e).unwrap();
     assert_eq!(by_event("enqueued")["actor"], serde_json::json!("alice"));
     assert!(by_event("started")["actor"].is_null());
+}
+
+fn mcp_token(id: &str, user_id: &str, expires_at_ns: Option<i64>) -> TokenRow {
+    TokenRow {
+        id: id.into(),
+        user_id: user_id.into(),
+        name: format!("token {id}"),
+        token_hash: format!("hash-{id}"),
+        created_at_ns: 1,
+        last_used_at_ns: None,
+        revoked: false,
+        expires_at_ns,
+        kind: tumult_lake::TOKEN_FOR_MCP.into(),
+    }
+}
+
+#[test]
+fn a_token_within_the_bound_counts_only_live_tokens_of_its_kind_and_user() {
+    let (_d, store) = fixture();
+    let writer = store.writer().unwrap();
+    writer.create_user(&user("u-1", "alice")).unwrap();
+    writer.create_user(&user("u-2", "bob")).unwrap();
+    writer
+        .create_token(&mcp_token("live", "u-1", Some(100)))
+        .unwrap();
+    writer
+        .create_token(&mcp_token("expired", "u-1", Some(50)))
+        .unwrap();
+    writer
+        .create_token(&mcp_token("revoked", "u-1", None))
+        .unwrap();
+    writer.revoke_token("revoked").unwrap();
+    writer
+        .create_token(&mcp_token("of-bob", "u-2", None))
+        .unwrap();
+    let mut for_api = mcp_token("for-api", "u-1", None);
+    for_api.kind = tumult_lake::TOKEN_FOR_API.into();
+    writer.create_token(&for_api).unwrap();
+
+    let second = writer
+        .create_token_within(&mcp_token("second", "u-1", None), 2, 50)
+        .unwrap();
+    let third = writer
+        .create_token_within(&mcp_token("third", "u-1", None), 2, 50)
+        .unwrap();
+
+    assert!(second, "one live token of two");
+    assert!(!third, "two live tokens of two");
+    let ids: Vec<String> = store
+        .read_only()
+        .unwrap()
+        .tokens_of_user("u-1")
+        .unwrap()
+        .into_iter()
+        .map(|t| t.id)
+        .collect();
+    assert!(ids.contains(&"second".to_string()) && !ids.contains(&"third".to_string()));
+    assert!(!ids.contains(&"of-bob".to_string()), "{ids:?}");
+    assert_eq!(ids.len(), 5, "{ids:?}");
+}
+
+#[test]
+fn a_user_revokes_only_an_own_token_of_the_kind_asked() {
+    let (_d, store) = fixture();
+    let writer = store.writer().unwrap();
+    writer.create_user(&user("u-1", "alice")).unwrap();
+    writer.create_user(&user("u-2", "bob")).unwrap();
+    writer.create_token(&mcp_token("own", "u-1", None)).unwrap();
+    writer
+        .create_token(&mcp_token("of-bob", "u-2", None))
+        .unwrap();
+    let mut for_api = mcp_token("for-api", "u-1", None);
+    for_api.kind = tumult_lake::TOKEN_FOR_API.into();
+    writer.create_token(&for_api).unwrap();
+    let mcp = tumult_lake::TOKEN_FOR_MCP;
+
+    let others = [
+        writer.revoke_own_token("of-bob", "u-1", mcp).unwrap(),
+        writer.revoke_own_token("for-api", "u-1", mcp).unwrap(),
+        writer.revoke_own_token("none", "u-1", mcp).unwrap(),
+    ];
+    let own = writer.revoke_own_token("own", "u-1", mcp).unwrap();
+
+    assert_eq!(others, [false, false, false]);
+    assert!(own);
+    let revoked: Vec<(String, bool)> = store
+        .read_only()
+        .unwrap()
+        .list_tokens()
+        .unwrap()
+        .into_iter()
+        .map(|t| (t.id, t.revoked))
+        .collect();
+    assert!(
+        revoked.iter().all(|(id, gone)| *gone == (id == "own")),
+        "{revoked:?}"
+    );
 }

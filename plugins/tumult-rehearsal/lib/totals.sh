@@ -9,18 +9,57 @@
 # beside the folder of the areas, so no name a step takes reaches it. The
 # size is the size the files say they have (du -sb), not the blocks they
 # take: a file system that compresses keeps a file of zeros in few blocks.
+# macOS has no flock and no du -b: a folder stands in for the lock there,
+# and the sizes are added up file by file.
 
 # Take the lock of the totals of the run, held until the step ends or
 # calls rehearsal_unlock. A program the step leaves running must close it.
 rehearsal_lock() {
     mkdir -p "${RUN_DIR:?}/rehearsal"
-    exec 9>"${RUN_DIR:?}/rehearsal.lock"
-    flock -w 60 9 || rehearsal_fail "another step of the run held the totals for 60 s"
+    if command -v flock >/dev/null 2>&1; then
+        exec 9>"${RUN_DIR:?}/rehearsal.lock"
+        flock -w 60 9 || rehearsal_fail "another step of the run held the totals for 60 s"
+        return 0
+    fi
+    # Only one step can make the folder. The trap removes it when the step
+    # ends before it calls rehearsal_unlock.
+    TRIES=0
+    until mkdir "${RUN_DIR:?}/rehearsal.held" 2>/dev/null; do
+        TRIES=$(( TRIES + 1 ))
+        if [ "${TRIES}" -gt 600 ]; then
+            rehearsal_fail "another step of the run held the totals for 60 s"
+        fi
+        sleep 0.1
+    done
+    trap 'rmdir "${RUN_DIR:?}/rehearsal.held"' EXIT
+    trap 'exit 143' HUP INT TERM
 }
 
 # Let another step of the run check the totals.
 rehearsal_unlock() {
-    exec 9>&-
+    if command -v flock >/dev/null 2>&1; then
+        exec 9>&-
+        return 0
+    fi
+    rmdir "${RUN_DIR:?}/rehearsal.held"
+    trap ':' EXIT
+}
+
+# Print the bytes the files of the run say they have.
+rehearsal_bytes_held() {
+    if BYTES_FOUND=$(du -sb "${RUN_DIR:?}/rehearsal" 2>/dev/null); then
+        echo "${BYTES_FOUND%%[!0-9]*}"
+        return 0
+    fi
+    find "${RUN_DIR:?}/rehearsal" -type f | {
+        BYTES_FOUND=0
+        while IFS= read -r FILE_FOUND; do
+            # A file can go between the list and its count.
+            BYTES_OF_FILE=$(wc -c < "${FILE_FOUND}" 2>/dev/null) || BYTES_OF_FILE=0
+            BYTES_FOUND=$(( BYTES_FOUND + BYTES_OF_FILE ))
+        done
+        echo "${BYTES_FOUND}"
+    }
 }
 
 # Make the area of the step under the lock, unless the run has 32 areas
@@ -45,8 +84,7 @@ rehearsal_make_area() {
 # folders, counted at any depth of its areas. Call it under the lock, and
 # write before rehearsal_unlock.
 rehearsal_room() {
-    BYTES_HELD=$(du -sb "${RUN_DIR:?}/rehearsal")
-    BYTES_HELD="${BYTES_HELD%%[!0-9]*}"
+    BYTES_HELD=$(rehearsal_bytes_held)
     FILES_HELD=$(find "${RUN_DIR:?}/rehearsal" -mindepth 2 | wc -l)
     if [ $(( BYTES_HELD + $1 )) -gt $(( 1024 * 1048576 )) ]; then
         rehearsal_fail "the files of a run hold at most 1024 MiB in all"

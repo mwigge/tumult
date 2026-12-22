@@ -8,8 +8,8 @@
 
 use rmcp::model::{
     CacheScope, CallToolRequestParams, CallToolResponse, CallToolResult, DiscoverResult,
-    ListResourcesResult, ListToolsResult, PaginatedRequestParams, ReadResourceRequestParams,
-    ReadResourceResponse, ServerConfig,
+    ListResourceTemplatesResult, ListResourcesResult, ListToolsResult, PaginatedRequestParams,
+    ReadResourceRequestParams, ReadResourceResponse, ServerConfig,
 };
 use rmcp::service::RequestContext;
 use rmcp::{ErrorData, RoleServer, ServerHandler};
@@ -72,6 +72,18 @@ impl ServerHandler for TumultHandler {
     ) -> Result<ListResourcesResult, ErrorData> {
         self.handle_list_resources_request(Some(page(params, &context)), Sender::of(&context))
             .await
+    }
+
+    async fn list_resource_templates(
+        &self,
+        params: Option<PaginatedRequestParams>,
+        context: RequestContext<RoleServer>,
+    ) -> Result<ListResourceTemplatesResult, ErrorData> {
+        self.handle_list_resource_templates_request(
+            Some(page(params, &context)),
+            Sender::of(&context),
+        )
+        .await
     }
 
     async fn read_resource(

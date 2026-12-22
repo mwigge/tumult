@@ -7,9 +7,9 @@ summary: "Every change of 3.1.2 that asks something of you: what changes, who it
 
 # Upgrade from 3.1.1 to 3.1.2
 
-3.1.2 is stricter about what may run and who may ask for it. The lake keeps
-schema v34, so no data moves. Some files and settings need a change from
-you. This page has one row for each.
+3.1.2 is stricter about what may run and who may ask for it. The lake
+moves from schema v34 to v35 when the new build opens it. Some files and
+settings need a change from you. This page has one row for each.
 
 ```mermaid
 flowchart LR
@@ -42,9 +42,11 @@ flowchart LR
 
 2. Do what your rows below say.
 3. Wait until no run is active. Stop `tumultd` and the MCP server.
-4. Back up the lake: `tumult store backup --output <dir>`.
+4. Back up the lake: `tumult store backup --output <dir>`. The first open
+   also copies the lake to `lake.duckdb.v34-to-v35.bak` beside it, so keep
+   as much disk free as the lake takes.
 5. Replace the services or their images, and start them.
-6. Check `GET /readyz` of the daemon: `"schema": 34`.
+6. Check `GET /readyz` of the daemon: `"schema": 35`.
 7. Run one experiment in a test environment. A refused run starts no step,
    and its error names what to list.
 
@@ -56,17 +58,64 @@ These rows touch everyone who writes or runs an experiment, on every seat.
 |---|---|---|
 | A `process` step runs only when an admin listed that exact step | Experiments with `type: process`, such as `sh` or `curl` | Use a tool of Tumult, such as [`tumult-http`](../plugins/tumult-http.md). Or `tumult tools allow-step <experiment> <activity>` |
 | An SSH command runs only when an admin listed it | Steps of `tumult-ssh` `execute` | `tumult tools allow-step <experiment> <activity>` |
-| Your own plugins load only from a listed folder. `./plugins`, `~/.tumult/plugins` and `TUMULT_PLUGIN_PATH` are no longer read | Anyone with a plugin of their own | Declare its arguments and programs in its manifest, then `tumult tools allow-plugin <folder>`. Again after each change of its files. See [How to add a tool](add-a-tool.md) |
+| Your own plugins load only from a listed folder. `./plugins`, `~/.tumult/plugins` and `TUMULT_PLUGIN_PATH` are no longer read | Anyone with a plugin of their own | [Declare its arguments and programs](#a-plugin-of-your-own) in its manifest, then `tumult tools allow-plugin <folder>`. Again after each change of its files |
 | A plugin of your own can not have the name of a plugin of Tumult | Anyone who replaced a plugin of Tumult with a changed copy | Give your copy its own name, and use that name in your experiments |
 | An experiment can not name a program or an image that a plugin starts | Steps with `k6_binary`, `kafka_dir`, `faketime_cmd`, `target_cmd`, `pumba_image`, `stress_image`, or `image` of a Kubernetes fault | Remove the argument. For an image, set [its variable](../plugins/index.md#what-only-the-operator-names) and list the image under `images`. For a program outside the system path, list its folder under [`step_path`](tool-policy-file.md) |
 | A plugin refuses an argument it does not declare, or a value outside its limits | Steps with old or misspelled arguments, such as `broker_host`, `tw_state_dir`, `k6_pidfile` | Remove or mend the argument the refusal names. `tumult discover --plugin <name>` lists the right ones |
 | A file that a step names stays in one folder, `~/.tumult/files` | `backup_path`, `ledger_path`, `k6_out`, `k6_results` | Use a plain file name, or set `TUMULT_FILES_DIR` to your folder. See [Files of a step](../plugins/index.md#files-of-a-step) |
 | A step starts with a small environment, and `HOME` is a folder of its run | Steps that need `DOCKER_HOST`, `KUBECONFIG`, `PGPASSFILE` or a file of your home | `tumult tools allow-step-env <NAME>`. See [the table by tool](../guides/variables-and-secrets.md#after-the-upgrade) |
-| k6 no longer downloads another k6 for a script that needs an extension | k6 scripts that import an extension | Build a k6 with the extension and name it in `TUMULT_K6_BINARY`. See [Load testing](../guides/load-testing-guide.md) |
+| k6 no longer downloads another k6 for a script that needs an extension | k6 scripts that import an extension | Build a k6 with the extension. For a `load:` block, name it in `TUMULT_K6_BINARY`. For a `k6-start` step, install it as `k6` in the system path. See [Load testing](../guides/load-testing-guide.md) |
 | A script step runs 3600 seconds at most | Steps with a longer `timeout_s` | Lower it, or split the step |
 | `tumult-process` takes a `name` as the whole name, wants 6 characters in a `pattern`, and signals one process | Steps that kill or freeze by name | Write the whole name. For more than one process, set `count` |
-| Two templates have other parameters: `cpu-stress` and `memory-stress` take `seconds`, `clock-skew` takes no `plugins_dir` | Scripts that call `tumult new --from` | Change the parameter |
+| Four templates have other parameters: `cpu-stress` and `memory-stress` take `seconds`, `net-latency` takes `delay_ms`, `clock-skew` takes no `plugins_dir` | Scripts that call `tumult new --from` | Change the parameter |
 | The scaffold takes a URL to probe, not a command | Callers that send `probe_command` | Send `probe_url` |
+
+### A plugin of your own
+
+A manifest of 3.1.1 names neither the arguments nor the programs of a
+function. From 3.1.2 a step that gives an undeclared argument is refused. A
+script that starts an undeclared program does not find it, and fails in
+the middle of its work.
+
+Before:
+
+```toon
+actions[1]:
+  - name: pause-queue
+    script: actions/pause-queue.sh
+    description: Pause a queue
+```
+
+After:
+
+```toon
+actions[1]:
+  - name: pause-queue
+    script: actions/pause-queue.sh
+    description: Pause a queue
+    programs[2]: curl,date
+    arguments[1]:
+      - name: queue
+        type: text
+        required: true
+        pattern: "[a-z][a-z0-9-]{0,62}"
+        description: "The queue to pause"
+```
+
+- `arguments`: one entry for each `TUMULT_` variable the script reads as an
+  argument. `TUMULT_QUEUE` is `queue`.
+- `programs`: each program the script starts. The builtins of the shell,
+  such as `echo`, need no entry.
+
+`tumult tools allow-plugin` warns about each function that lacks one:
+
+```text
+warning: the function 'pause-queue' declares no program, so its script finds only the builtins of the shell: name each program it starts under `programs`
+warning: the function 'pause-queue' reads TUMULT_QUEUE, which its manifest does not declare: a step that gives one is refused until it is under `arguments`
+```
+
+It reads the script of the function, not the files that script sources.
+Every field is in [How to add a tool](add-a-tool.md).
 
 ## The daemon
 
@@ -83,7 +132,9 @@ These rows touch everyone who writes or runs an experiment, on every seat.
 |---|---|---|
 | Over HTTP the server answers only to host names it knows | Clients that call it by any name but `localhost` | Name each host in `TUMULT_MCP_ALLOWED_HOSTS`. See [Host names](../guides/mcp-guide.md#host-names) |
 | The tools read and write files in one folder, the workspace | Everyone who keeps experiments beside the server | Copy them to the workspace, and change the paths your clients send. See [the MCP server in production](../guides/production-deployment.md#mcp-server) |
-| `tumult_topology_import` needs the role `admin` | Callers with `TUMULT_MCP_TOKEN`, which is an operator | Name an admin token in an [auth file](../guides/mcp-guide.md#tokens-and-roles) |
+| Over HTTP a shared token only reads, and goes in the next release | Callers with `TUMULT_MCP_TOKEN` or a token of `TUMULT_MCP_AUTH_CONFIG` | Set `TUMULT_DAEMON_URL` on the server. Each user makes a [token for MCP](../guides/mcp-guide.md#tokens-for-agents) and puts it in their client |
+| With `TUMULT_DAEMON_URL` set, every HTTP request needs a token, on loopback too | A server beside a daemon that had no token | The same: a token for MCP for each user |
+| `tumult_topology_import` needs the role `admin`, and `tumult_autopilot_respond` needs `approver` | Agents that call them as an operator | Use the token for MCP of a user with that role |
 | Over HTTP, `never` and `no_ingest` are off | Callers that leave a fault in place, or keep a run out of the lake | Stop using them, or allow them by name in `TUMULT_MCP_HTTP_ALLOW` |
 | A tool refuses an argument it does not know | Clients that send extra arguments | Remove the argument the error names |
 | `tumult_report` writes a new file only | Callers that wrote over an old report | Give each report a new name |
@@ -96,13 +147,17 @@ These rows touch everyone who writes or runs an experiment, on every seat.
 | `tumult` and `tumult-mcp` run as user 10001, not root | Your own compose files and `docker run` lines | Mount the lake at `/home/tumult/.tumult`, not `/root/.tumult`, and give the volume to 10001. The compose files of the repository do both |
 | `tumult-mcp` reaches Docker through the group of the socket | Your own compose files that mount the socket | Set `group_add` to the group of the socket. `make demo` does it for you |
 | The `tumult` image is slim: no compiler, and only the programs its tools start | Images built on top of it, and runs that use k6, oha or the Kafka tools | Add what you need in your own image. See [which image runs which tools](../plugins/index.md#which-image-runs-which-tools) |
+| The demo stack no longer reads `TUMULT_MCP_TOKEN` | Your own client of the MCP server of the demo | `make mcp-token` prints a token for your agent. You may delete the old line from `.env` |
+| `deploy/k8s/tumult-mcp.yaml` and `deploy/systemd/tumult-mcp.service` name the daemon, and no shared token | Deployments made from these files | Make the token of the server itself, and give each user a token for MCP. See [the MCP server in production](../guides/production-deployment.md#mcp-server) |
 | The test targets are the compose project `tumult-targets`, not `docker` | Scripts that call `docker compose -p docker` | Use the new name. `make up-targets` stops the old project and keeps its data |
 
 ## Go back
 
-The schema of the lake did not change, so there is no copy to put back. Restore the old
-binaries or images, and the old settings. If you moved the volume of the
-lake, 3.1.1 looks for it in `/root/.tumult`.
+A 3.1.1 build refuses a lake of schema v35. Stop Tumult, copy
+`lake.duckdb.v34-to-v35.bak` to a new name and point `TUMULT_LAKE_PATH` at
+it. Then put the old binaries or images and the old settings back. Runs
+made after the upgrade are not in that copy. If you moved the volume of
+the lake, 3.1.1 looks for it in `/root/.tumult`.
 
 ## Next
 

@@ -468,9 +468,10 @@ async fn call_tool_accepts_correct_bearer_token() {
 
 /// The dispatch role table must agree with every tool's declared
 /// `read_only_hint`: read-only ⇒ Viewer, otherwise Operator. This guards
-/// against a hint change silently drifting from the enforced role. The one
-/// exception is the import of a topology, which needs Admin, as POST
-/// /api/topology does.
+/// against a hint change silently drifting from the enforced role. The
+/// exceptions are those of the API: the import of a topology needs Admin,
+/// as POST /api/topology does, and an answer to a proposal needs Approver,
+/// as POST /api/runs/{id}/approve does.
 #[test]
 fn required_roles_match_annotations() {
     let tools = vec![
@@ -527,6 +528,8 @@ fn required_roles_match_annotations() {
             .unwrap_or(false);
         let expected = if tool.name == "tumult_topology_import" {
             Role::Admin
+        } else if tool.name == "tumult_autopilot_respond" {
+            Role::Approver
         } else if read_only {
             Role::Viewer
         } else {
@@ -539,8 +542,8 @@ fn required_roles_match_annotations() {
             tool.name
         );
     }
-    // Fail-closed default for an unknown tool.
-    assert_eq!(required_role_for_tool("tumult_nonexistent"), Role::Operator);
+    // A tool with no row has no rule: it is refused to every caller.
+    assert_eq!(crate::handler::caller::rule_for("tumult_nonexistent"), None);
 }
 
 /// A viewer token may call a read-only tool.

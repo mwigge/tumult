@@ -78,31 +78,74 @@ pub(crate) fn session_set_cookie(value: &str, max_age_s: i64, secure: bool) -> S
 enum Resolve {
     /// Zero users: auth is open.
     Open,
-    /// Valid credential (the token hash to touch, when a bearer token
-    /// authenticated).
-    Authenticated(Principal, Option<String>),
+    /// Valid credential: the id of the token when it is a token for MCP,
+    /// the principal, and the token hash to touch, when a bearer token
+    /// authenticated.
+    Authenticated(Option<String>, Principal, Option<String>),
     /// No/invalid credential, disabled user, or unparseable stored role.
     Rejected,
 }
 
+/// The route where the MCP server asks who a token for MCP names. Only a
+/// token for MCP opens it: a token for the API, or a session, names no one
+/// there.
+const MCP_PRINCIPAL_PATH: &str = "/api/mcp/principal";
+
+/// The routes a token for MCP opens besides [`MCP_PRINCIPAL_PATH`], as a
+/// token for the API does: the MCP server asks for a run as the user of
+/// the token. A token for MCP opens no other route.
+const ALSO_FOR_MCP: &[(&str, &str)] = &[("POST", "/api/runs")];
+
+/// The kinds of token a request to `method` and `path` may carry.
+fn token_kinds_for(method: &str, path: &str) -> &'static [&'static str] {
+    if (method, path) == ("GET", MCP_PRINCIPAL_PATH) {
+        return &[tumult_lake::TOKEN_FOR_MCP];
+    }
+    if ALSO_FOR_MCP.contains(&(method, path)) {
+        return &[tumult_lake::TOKEN_FOR_API, tumult_lake::TOKEN_FOR_MCP];
+    }
+    &[tumult_lake::TOKEN_FOR_API]
+}
+
+/// The header in which the MCP server names the client of the agent.
+const AGENT_CLIENT_HEADER: &str = "tumult-agent-client";
+
+/// The name of the client of an agent, from `headers`, as text that is
+/// safe to keep; see [`tumult_auth::client_name`].
+fn agent_client(headers: &HeaderMap) -> String {
+    let said = headers
+        .get(AGENT_CLIENT_HEADER)
+        .map(|value| String::from_utf8_lossy(value.as_bytes()).into_owned());
+    tumult_auth::client_name(said.as_deref())
+}
+
 /// Resolve the request's credentials against the store. Runs inside
-/// `spawn_blocking` (DuckDB is synchronous).
+/// `spawn_blocking` (DuckDB is synchronous). A bearer token counts only
+/// when its kind is one of `kinds`; a session counts only where a token
+/// for the API does.
 fn resolve(
     reader: &Reader,
     bearer: Option<&str>,
     cookie: Option<&str>,
     now: i64,
+    kinds: &[&str],
 ) -> Result<Resolve, String> {
     if !reader.real_users_exist().map_err(|e| e.to_string())? {
         return Ok(Resolve::Open);
     }
+    let cookie = cookie.filter(|_| kinds.contains(&tumult_lake::TOKEN_FOR_API));
+    let mut for_mcp = None;
     let resolved: Option<(UserRow, Option<String>)> =
         if let Some(token) = bearer.filter(|t| t.starts_with("kro_")) {
             let hash = tumult_auth::sha256_hex(token);
             reader
                 .token_with_user(&hash, now)
                 .map_err(|e| e.to_string())?
-                .map(|(_, user)| (user, Some(hash)))
+                .filter(|(token, _)| kinds.contains(&token.kind.as_str()))
+                .map(|(token, user)| {
+                    for_mcp = (token.kind == tumult_lake::TOKEN_FOR_MCP).then_some(token.id);
+                    (user, Some(hash))
+                })
         } else if let Some(session_id) = cookie {
             let hash = tumult_auth::sha256_hex(session_id);
             reader
@@ -126,6 +169,7 @@ fn resolve(
         .user_env_scopes(&user.id)
         .map_err(|e| e.to_string())?;
     Ok(Resolve::Authenticated(
+        for_mcp,
         Principal {
             user_id: user.id,
             username: user.username,
@@ -133,6 +177,7 @@ fn resolve(
             env_scopes,
             must_change: user.must_change,
             synthetic: false,
+            through_agent: None,
         },
         token_hash,
     ))
@@ -175,9 +220,10 @@ pub async fn auth_middleware(
     let cookie = session_cookie(req.headers());
     let now = now_ns();
     let db = state.db_path.as_ref().clone();
+    let kinds = token_kinds_for(&method, &path);
     let resolved = tokio::task::spawn_blocking(move || {
         let reader = Store::at(&db).read_only().map_err(|e| e.to_string())?;
-        resolve(&reader, bearer.as_deref(), cookie.as_deref(), now)
+        resolve(&reader, bearer.as_deref(), cookie.as_deref(), now, kinds)
     })
     .await;
     let resolved = match resolved {
@@ -198,7 +244,13 @@ pub async fn auth_middleware(
             }
             // login / me pass through without a principal.
         }
-        Resolve::Authenticated(principal, token_hash) => {
+        Resolve::Authenticated(for_mcp, mut principal, token_hash) => {
+            if let Some(token_id) = for_mcp {
+                principal.through_agent = Some(crate::auth::Agent {
+                    client: agent_client(req.headers()),
+                    token_id,
+                });
+            }
             if is_login || is_me {
                 // Already-authenticated callers may re-login or inspect
                 // themselves; no gates apply to these two routes.
@@ -252,7 +304,17 @@ pub async fn auth_middleware(
             ]
             .iter()
             .any(|prefix| path == *prefix || path.starts_with(&format!("{prefix}/")));
-            if global_resource && !principal.env_scopes.is_empty() {
+            // A user with environments makes, lists and revokes their own
+            // tokens for MCP: they have the same environments, and the
+            // handler checks the rest.
+            let own_token = (method == "POST" && path == "/api/tokens")
+                || (method == "GET" && path == "/api/tokens/mine")
+                || (method == "POST"
+                    && matches!(
+                        path.split('/').collect::<Vec<_>>()[..],
+                        ["", "api", "tokens", _, "revoke"]
+                    ));
+            if global_resource && !own_token && !principal.env_scopes.is_empty() {
                 return forbidden("this global operation requires an unscoped principal")
                     .into_response();
             }

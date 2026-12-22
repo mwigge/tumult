@@ -18,6 +18,7 @@ const AUTH_CONFIG_ENV: &str = "TUMULT_MCP_AUTH_CONFIG";
 const TOKEN_ENV: &str = "TUMULT_MCP_TOKEN";
 
 /// Internal authentication state.
+#[derive(Clone)]
 enum AuthMode {
     /// No auth configured — every request is allowed (loopback dev only).
     Open,
@@ -35,7 +36,9 @@ enum AuthMode {
 /// Built via [`McpAuth::load`] (fallible, used at server startup) or
 /// [`McpAuth::from_env`] (infallible, fail-closed on error). The legacy
 /// single-token deployment (`TUMULT_MCP_TOKEN`) maps to a single `operator`
-/// token so existing setups keep full access.
+/// token. Over HTTP these old shared tokens only read in this release; a
+/// caller there brings a token for MCP of its own user.
+#[derive(Clone)]
 pub struct McpAuth {
     mode: AuthMode,
 }
@@ -77,6 +80,16 @@ impl McpAuth {
     #[must_use]
     pub fn is_configured(&self) -> bool {
         !matches!(self.mode, AuthMode::Open)
+    }
+
+    /// Whether a shared token has the form of a token of the daemon. Beside
+    /// a daemon such a token would go to the daemon, not to this table.
+    #[must_use]
+    pub(crate) fn has_daemon_form(&self) -> bool {
+        match &self.mode {
+            AuthMode::Tokens(tokens) => tokens.iter().any(|(token, _)| token.starts_with("kro_")),
+            _ => false,
+        }
     }
 
     /// Resolve authentication config from the environment, fail-closed.

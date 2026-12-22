@@ -271,9 +271,91 @@ pub fn host_is_loopback(host: &str) -> bool {
     }
 }
 
+/// The most characters of a client name that is kept.
+pub const MAX_CLIENT_NAME_CHARS: usize = 64;
+
+/// The name an MCP client gives itself, made safe to log and to keep: no
+/// control character, no parenthesis and no format character (Unicode
+/// category Cf, such as a bidi override or a zero-width space), at most
+/// [`MAX_CLIENT_NAME_CHARS`] characters, and `unknown` when nothing is
+/// left. The name is what the client says; nothing checks it.
+#[must_use]
+pub fn client_name(said: Option<&str>) -> String {
+    let kept: String = said
+        .unwrap_or_default()
+        .chars()
+        // No parenthesis: nothing in the name can look like the
+        // "(as stated)" mark that follows it.
+        .filter(|c| !c.is_control() && !is_format_char(*c) && !matches!(c, '(' | ')'))
+        .take(MAX_CLIENT_NAME_CHARS)
+        .collect();
+    let kept = kept.trim();
+    if kept.is_empty() {
+        return "unknown".to_string();
+    }
+    kept.to_string()
+}
+
+/// Whether `c` is in Unicode category Cf (format), such as a bidi
+/// override or a zero-width space.
+#[must_use]
+pub fn is_format_char(c: char) -> bool {
+    matches!(
+        u32::from(c),
+        0x00AD
+            | 0x0600..=0x0605
+            | 0x061C
+            | 0x06DD
+            | 0x070F
+            | 0x0890..=0x0891
+            | 0x08E2
+            | 0x180E
+            | 0x200B..=0x200F
+            | 0x202A..=0x202E
+            | 0x2060..=0x2064
+            | 0x2066..=0x206F
+            | 0xFEFF
+            | 0xFFF9..=0xFFFB
+            | 0x110BD
+            | 0x110CD
+            | 0x13430..=0x1343F
+            | 0x1BCA0..=0x1BCA3
+            | 0x1D173..=0x1D17A
+            | 0xE0001
+            | 0xE0020..=0xE007F
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_client_name_keeps_no_format_character_of_any_range() {
+        for c in [
+            '\u{AD}',
+            '\u{61C}',
+            '\u{200E}',
+            '\u{2066}',
+            '\u{FEFF}',
+            '\u{E0041}',
+        ] {
+            assert_eq!(
+                client_name(Some(&format!("a{c}b"))),
+                "ab",
+                "{:x}",
+                u32::from(c)
+            );
+        }
+        assert_eq!(client_name(Some("\u{200B}\u{7}")), "unknown");
+        assert_eq!(client_name(Some("é ü 名")), "é ü 名");
+    }
+
+    #[test]
+    fn a_client_name_keeps_no_parenthesis() {
+        assert_eq!(client_name(Some("code (as stated)")), "code as stated");
+        assert_eq!(client_name(Some("()")), "unknown");
+    }
 
     // ── Role ordering & parsing ───────────────────────────────────
 

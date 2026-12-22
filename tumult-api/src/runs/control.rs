@@ -104,18 +104,27 @@ pub async fn create(
     };
     if tier != tumult_ingest::approvals::Tier::T0 {
         return match queue
-            .request_gated_checked(request, tier, principal.actor(), Some(expected_hash))
+            .request_gated_through(
+                request,
+                tier,
+                principal.actor(),
+                principal.through_agent_detail(),
+                Some(expected_hash),
+            )
             .await
         {
-            Ok(run_id) => Ok((
-                StatusCode::ACCEPTED,
-                Json(json!({
-                    "run_id": run_id,
-                    "state": run_state::PENDING_APPROVAL,
-                    "tier": tier.as_str(),
-                })),
-            )
-                .into_response()),
+            Ok(run_id) => {
+                log_the_agent(&principal, &run_id);
+                Ok((
+                    StatusCode::ACCEPTED,
+                    Json(json!({
+                        "run_id": run_id,
+                        "state": run_state::PENDING_APPROVAL,
+                        "tier": tier.as_str(),
+                    })),
+                )
+                    .into_response())
+            }
             Err(EnqueueError::Full) => Err((
                 StatusCode::TOO_MANY_REQUESTS,
                 Json(json!({"error": "run queue full; retry later"})),
@@ -127,14 +136,22 @@ pub async fn create(
         };
     }
     match queue
-        .enqueue_checked(request, principal.actor(), Some(expected_hash))
+        .enqueue_through(
+            request,
+            principal.actor(),
+            principal.through_agent_detail(),
+            Some(expected_hash),
+        )
         .await
     {
-        Ok(run_id) => Ok((
-            StatusCode::ACCEPTED,
-            Json(json!({"run_id": run_id, "state": run_state::QUEUED})),
-        )
-            .into_response()),
+        Ok(run_id) => {
+            log_the_agent(&principal, &run_id);
+            Ok((
+                StatusCode::ACCEPTED,
+                Json(json!({"run_id": run_id, "state": run_state::QUEUED})),
+            )
+                .into_response())
+        }
         Err(EnqueueError::Full) => Err((
             StatusCode::TOO_MANY_REQUESTS,
             Json(json!({"error": "run queue full; retry later"})),
@@ -144,6 +161,29 @@ pub async fn create(
         Err(EnqueueError::Store(e)) => Err(internal(e)),
         Err(EnqueueError::Refused(reason)) => Err(refused_source(&reason)),
     }
+}
+
+/// When the user asked for the run through an agent, with a token for MCP,
+/// the daemon writes its own audit line: the user, the id of the token and
+/// the client name the caller stated. The trail of the run keeps the same
+/// name, marked as stated, in the transaction of the run. The user is the
+/// requester, as for any request of theirs, so the user may not approve
+/// the run.
+fn log_the_agent(principal: &Principal, run_id: &str) {
+    let Some(agent) = &principal.through_agent else {
+        return;
+    };
+    tracing::info!(
+        name: "api.run.through_agent",
+        {
+            enduser.id = principal.user_id.as_str(),
+            enduser.name = principal.username.as_str(),
+            tumult.token.id = agent.token_id.as_str(),
+            mcp.client.name = agent.client.as_str(),
+            tumult.run.id = run_id,
+        },
+        "a run asked for with a token for MCP"
+    );
 }
 
 /// `POST /api/runs/{id}/stop` — e-stop a run: a running experiment's token

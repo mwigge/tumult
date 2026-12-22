@@ -6,6 +6,8 @@
 // Each test file uses its own part of this module.
 #![allow(dead_code)]
 
+pub mod daemon;
+
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, ExitStatus, Stdio};
@@ -58,6 +60,7 @@ fn program(workspace: &Path, home: &Path, lake: &Path, env: &[(&str, &str)]) -> 
         "TUMULT_MCP_HTTP_ALLOW",
         "TUMULT_MCP_RATE_LIMIT_RPS",
         "TUMULT_MCP_RATE_LIMIT_BURST",
+        "TUMULT_MCP_CALLS_AT_ONCE",
         "TUMULT_DAEMON_URL",
         "TUMULT_DAEMON_TOKEN",
         "OTEL_EXPORTER_OTLP_ENDPOINT",

@@ -32,7 +32,10 @@ use tumult_auth::Role;
 pub use middleware::auth_middleware;
 pub use route_table::ROUTE_TABLE;
 pub use session::{change_password, login, logout, me, ChangePasswordRequest, LoginRequest};
-pub use tokens::{create_token, list_tokens, revoke_token, CreateTokenRequest};
+pub(crate) use tokens::McpCreations;
+pub use tokens::{
+    create_token, list_tokens, mcp_principal, my_tokens, revoke_token, CreateTokenRequest,
+};
 pub use users::{
     create_user, list_users, reset_password, set_disabled, set_role, set_scopes, CreateUserRequest,
     ResetPasswordRequest, SetDisabledRequest, SetRoleRequest, SetScopesRequest,
@@ -61,6 +64,19 @@ pub struct Principal {
     /// for a real authenticated user, whose username then *overrides* those
     /// fields.
     pub synthetic: bool,
+    /// `Some` when the user acts through an agent: the request came with a
+    /// token for MCP.
+    pub through_agent: Option<Agent>,
+}
+
+/// The agent a user acts through: the request came with a token for MCP.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Agent {
+    /// The name the client of the agent gave itself, as the MCP server
+    /// passes it on, made safe to keep. Nothing checks it.
+    pub client: String,
+    /// The id of the token for MCP, never its secret.
+    pub token_id: String,
 }
 
 impl Principal {
@@ -74,6 +90,7 @@ impl Principal {
             env_scopes: Vec::new(),
             must_change: false,
             synthetic: true,
+            through_agent: None,
         }
     }
 
@@ -81,6 +98,15 @@ impl Principal {
     /// open-auth principal (system actor, as before auth existed).
     pub fn actor(&self) -> Option<String> {
         (!self.synthetic).then(|| self.username.clone())
+    }
+
+    /// What the audit trail of a run keeps when the user acted through an
+    /// agent: the name its client stated, marked as stated. `None`
+    /// otherwise.
+    pub fn through_agent_detail(&self) -> Option<String> {
+        self.through_agent
+            .as_ref()
+            .map(|agent| format!("client {} (as stated)", agent.client))
     }
 
     /// Whether the principal may act on environment `env`: an empty scope

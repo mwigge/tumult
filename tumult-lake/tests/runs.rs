@@ -363,3 +363,101 @@ fn execution_pin_is_private_and_portable_audit_remains_verifiable() {
         );
     }
 }
+
+/// A run asked for through an agent keeps the agent in the same
+/// transaction as the run: when the audit row of the agent can not be
+/// written, no run is kept, so no caller is told of a run that is not
+/// there, nor of a failure while the run waits.
+#[test]
+fn a_run_and_the_agent_that_asked_for_it_are_kept_together_or_not_at_all() {
+    for gated in [false, true] {
+        let (dir, store) = fixture();
+        drop(store);
+        let path = dir.path().join("kronika.duckdb");
+        let conn = duckdb::Connection::open(&path).unwrap();
+        conn.execute_batch(
+            "ALTER TABLE run_audit RENAME TO run_audit_kept;
+             CREATE TABLE run_audit (run_id VARCHAR NOT NULL, at_ns BIGINT NOT NULL,
+               event VARCHAR NOT NULL CHECK (event <> 'through_agent'), detail VARCHAR,
+               actor VARCHAR, prev_hash VARCHAR, new_hash VARCHAR);",
+        )
+        .unwrap();
+        drop(conn);
+        let store = Store::open(&path).unwrap();
+        let writer = store.writer().unwrap();
+        let run = NewRun {
+            id: format!("asked-{gated}"),
+            registry_id: "definition".into(),
+            params_json: None,
+            queued_at_ns: 1,
+            actor: Some("olga".into()),
+        };
+        let agent = Some("client code (as stated)");
+
+        let kept = if gated {
+            let request = tumult_lake::ApprovalRequest {
+                run_id: run.id.clone(),
+                tier: "T1".into(),
+                pin_hash: "pin".into(),
+                env: "staging".into(),
+                target: None,
+                quorum_required: 1,
+                requested_by: "olga".into(),
+                requested_at_ns: 1,
+                expires_at_ns: i64::MAX,
+            };
+            writer.insert_gated_run_by_agent(&run, &request, None, None, agent)
+        } else {
+            writer.insert_run_by_agent(&run, None, agent)
+        };
+
+        assert!(kept.is_err(), "the audit row of the agent is refused");
+        let reader = store.read_only().unwrap();
+        assert!(
+            reader.run_audit_trail(&run.id).unwrap().is_empty(),
+            "{gated}"
+        );
+        assert!(
+            reader.run_get(&run.id).unwrap().is_none(),
+            "no run is kept ({gated})"
+        );
+    }
+}
+
+#[test]
+fn a_run_asked_for_through_an_agent_has_the_agent_in_its_trail() {
+    let (_dir, store) = fixture();
+    let writer = store.writer().unwrap();
+    let run = NewRun {
+        id: "asked".into(),
+        registry_id: "definition".into(),
+        params_json: None,
+        queued_at_ns: 1,
+        actor: Some("olga".into()),
+    };
+
+    writer
+        .insert_run_by_agent(&run, None, Some("client code (as stated)"))
+        .unwrap();
+
+    let reader = store.read_only().unwrap();
+    let trail = serde_json::to_value(reader.run_audit_trail("asked").unwrap()).unwrap();
+    let events: Vec<_> = trail
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| (e["event"].clone(), e["detail"].clone(), e["actor"].clone()))
+        .collect();
+    assert_eq!(
+        events,
+        [
+            ("enqueued".into(), serde_json::Value::Null, "olga".into()),
+            (
+                "through_agent".into(),
+                "client code (as stated)".into(),
+                "olga".into()
+            ),
+        ]
+    );
+    assert!(reader.verify_run_audit_chain("asked").unwrap());
+}

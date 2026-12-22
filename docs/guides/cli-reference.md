@@ -368,14 +368,18 @@ In the JSON the counts are `runs_without_outage`, `runs_not_measured` and
 ## tumult init
 
 `tumult init [--plugin <PLUGIN>]` writes `experiment.toon` in the working
-directory from the starter template, which uses only `uname` and `sh`: no
-fault, no Docker, no network. It does not overwrite a file. `--plugin`
+directory from the starter template: a steady state, a fault, a probe
+during the fault, the repair and a rollback. The fault takes away a file
+in the folder of the run, with [tumult-rehearsal](../plugins/tumult-rehearsal.md).
+So the file runs on Linux and macOS with no Docker, no network, no root
+and no tool policy file. The command does not overwrite a file. `--plugin`
 starts the method with the first probe of that script plugin; a native
 plugin gets the plain starter, and a plugin that is not installed is
 refused.
 
 ```bash
 tumult init
+tumult run experiment.toon
 ```
 
 ## tumult new
@@ -412,10 +416,17 @@ when the operator lists it. Each such template and its entry:
 | `clock-skew` | `tumult tools allow-function tumult-timewarp/skew-clock` |
 | `cpu-stress` | `tumult tools allow-function tumult-stress/cpu-stress` |
 | `memory-stress` | `tumult tools allow-function tumult-stress/memory-stress` |
+| `net-latency` | `tumult tools allow-function tumult-network/add-latency`, in its form [for every address](../security/tool-policy-file.md#service_functions) |
+| `net-latency` | `tumult tools allow-function tumult-network/reset-tc` |
 | `redis-flush` | `tumult tools allow-function tumult-db-redis/flush-db` |
 
 A template step that names a target, such as a host or a container, also
 needs its `targets` entry (`tumult tools allow-target`).
+
+On the CLI every template but one runs with no entry. `ssh-stress` runs
+commands on another host, so [allow each one first](../plugins/tumult-ssh.md#allow-a-command-first).
+`net-latency` changes the network of the machine with `tc`: run it on Linux
+with `sudo`.
 
 ## tumult import
 
@@ -444,7 +455,7 @@ has is skipped, and each pair of files is committed only when both load.
 restores nothing:
 
 ```text
-the backup holds a lake at schema v35, newer than this build supports (v34); restore it with the build that made it, or a later one
+the backup holds a lake at schema v36, newer than this build supports (v35); restore it with the build that made it, or a later one
 ```
 
 An older backup restores. The first open of the restored lake copies it and
@@ -1379,7 +1390,9 @@ command asks the daemon (`GET /api/topology/suggest`) instead.
 | `TUMULT_OTEL_ENABLED` | `false` or `0` turns telemetry off. Default `true` |
 | `TUMULT_OTEL_CONSOLE` | `true` also prints spans to the console. Default `false` |
 | `RUST_LOG`, `TUMULT_LOG_FORMAT` | Log level and format; see [Logging](logging.md) |
-| `TUMULT_MCP_TOKEN`, `TUMULT_MCP_AUTH_CONFIG` | Auth of the MCP server; `--token` and `--auth-config` set them |
+| `TUMULT_MCP_TOKEN`, `TUMULT_MCP_AUTH_CONFIG` | Shared tokens of the MCP server; `--token` and `--auth-config` set them. Over HTTP they only read in this release; see [Tokens for agents](mcp-guide.md#tokens-for-agents) |
+| `TUMULT_DAEMON_URL` for `mcp serve` | Over HTTP the server asks this daemon who each token for MCP names, and every request needs a token. A daemon not over HTTPS must be on loopback, unless `TUMULT_DAEMON_INSECURE=1` |
+| `TUMULT_MCP_RATE_LIMIT_RPS`, `TUMULT_MCP_RATE_LIMIT_BURST`, `TUMULT_MCP_CALLS_AT_ONCE`, `TUMULT_MCP_LOOKUPS_AT_ONCE`, `TUMULT_MCP_LOOKUPS_PER_SOURCE`, `TUMULT_MCP_BAD_TOKENS_PER_SOURCE` | Limits of each caller of the MCP server, and of the questions to the daemon; see [Refusals and limits](mcp-guide.md#refusals-and-limits) |
 | `TUMULT_MCP_WORKSPACE` | Folder the tools of the MCP server read and write files in. Default the folder the server starts in; see [The workspace](mcp-guide.md#the-workspace) |
 | `TUMULT_MCP_HTTP_ALLOW` | Options of a run that a caller over HTTP may use: `never`, `no_ingest`, separated by commas. Default none; see [Options that are off over HTTP](mcp-guide.md#options-that-are-off-over-http) |
 | `TUMULT_MCP_ALLOWED_HOSTS` | More host names the MCP server answers to over HTTP, separated by commas; see [Host names](mcp-guide.md#host-names) |

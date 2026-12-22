@@ -4,10 +4,14 @@
 //! subcommand (in `tumult-cli`) call [`serve`][crate::server::serve], so the two front-ends share a
 //! single server implementation rather than duplicating transport wiring.
 
+mod hashes;
 mod hosts;
 mod http;
+mod identity;
+pub(crate) mod lanes;
 mod sessions;
 pub(crate) mod settings;
+mod sources;
 mod stdin;
 
 use std::sync::Arc;
@@ -228,13 +232,34 @@ pub async fn serve(opts: ServeOptions) -> std::io::Result<()> {
         )
     })?;
 
+    // Over HTTP the daemon of TUMULT_DAEMON_URL checks the tokens for MCP.
+    let daemon = match opts.transport {
+        Transport::Http => identity::DaemonUsers::from_env()?,
+        Transport::Stdio => None,
+    };
+    // Beside a daemon a `kro_` token goes to the daemon, so a shared token
+    // of that form would never be read as the shared token.
+    if daemon.is_some() && auth.has_daemon_form() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "a shared token of TUMULT_MCP_TOKEN or the auth config file starts with kro_, \
+             the form of a token of the daemon of TUMULT_DAEMON_URL; give the shared token \
+             another form, or use tokens for MCP of the daemon",
+        ));
+    }
+    let callers = http::Callers {
+        shared: auth.clone(),
+        daemon,
+    };
+
     // Secure by default: never serve HTTP on a network-exposed address without
-    // configured authentication (an auth config file OR TUMULT_MCP_TOKEN). The
-    // MCP surface can inject faults and kill containers, so an unauthenticated
-    // non-loopback bind is refused outright.
+    // configured authentication (an auth config file, TUMULT_MCP_TOKEN, or a
+    // daemon that checks tokens for MCP). The MCP surface can inject faults
+    // and kill containers, so an unauthenticated non-loopback bind is
+    // refused outright.
     if matches!(opts.transport, Transport::Http)
         && !crate::handler::host_is_loopback(&opts.host)
-        && !auth.is_configured()
+        && !callers.required()
     {
         return Err(std::io::Error::new(
             std::io::ErrorKind::PermissionDenied,
@@ -249,9 +274,6 @@ pub async fn serve(opts: ServeOptions) -> std::io::Result<()> {
     }
 
     let workspace_root = settings::workspace(opts.workspace)?;
-    // Captured before `auth` moves into the handler: the HTTP transport
-    // requires a bearer token only when authentication is configured.
-    let auth_configured = auth.is_configured();
     // A tool policy file the operator names must be there: no other file
     // takes its place. Beside the system file it would not rule, so that
     // stops the start too.
@@ -312,7 +334,8 @@ pub async fn serve(opts: ServeOptions) -> std::io::Result<()> {
             // rebinding. The origins of the bind address are allowed, and
             // those the operator names in the setting.
             let origins = allowed_http_origins(&opts.host, opts.port);
-            let gate = http::Gate::new(&opts.host, origins, auth_configured)?;
+            warn_of_the_shared_token(&callers);
+            let gate = http::Gate::new(&opts.host, origins, callers)?;
             tracing::info!(
                 name: "mcp.server.listening",
                 {
@@ -335,6 +358,20 @@ pub async fn serve(opts: ServeOptions) -> std::io::Result<()> {
             }
         }
     }
+}
+
+/// One warning a start when the old shared tokens are set over HTTP: they
+/// only read in this release, and go in the next.
+fn warn_of_the_shared_token(callers: &http::Callers) {
+    if !callers.shared.is_configured() {
+        return;
+    }
+    tracing::warn!(
+        name: "mcp.auth.shared_token",
+        "the shared token of TUMULT_MCP_TOKEN or the auth config file only reads over HTTP in \
+         this release, and goes in the next: give each user a token for MCP of the daemon \
+         (POST /api/tokens with kind mcp) and set TUMULT_DAEMON_URL"
+    );
 }
 
 /// Serve MCP over standard input and output until the client closes them.

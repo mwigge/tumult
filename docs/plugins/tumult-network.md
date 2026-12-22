@@ -49,7 +49,9 @@ rollback without the rights does not look done. `block-dns-rollback` finds
 the rules of `block-dns` on any port. After a block of one name it needs no
 rights for `iptables`.
 
-`tc` and `iptables` need Linux and root. The `/etc/hosts` faults also work
+`tc` and `iptables` need Linux and root. No tool of Tumult calls `sudo`, so
+start Tumult with it: `sudo "$(command -v tumult)" run examples/network-latency.toon`.
+A container needs the capability `NET_ADMIN`. The `/etc/hosts` faults also work
 on macOS and in a container, but need write access to `/etc/hosts`.
 
 A DNS name travels in a packet as labels with lengths, not as dotted text,

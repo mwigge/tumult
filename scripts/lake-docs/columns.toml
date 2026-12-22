@@ -464,7 +464,7 @@ environment = { meaning = "An environment the user may see.", example = "staging
 
 [tokens]
 page = "other"
-row = "One row per API token. The token is never stored, only its hash."
+row = "One row per token, for the API or for MCP. The token is never stored, only its hash."
 
 [tokens.columns]
 id = { meaning = "The id of the token, a UUID. It is used to revoke the token.", example = "token-seed" }
@@ -475,6 +475,7 @@ created_at_ns = { meaning = "When the token was made, in ns since 1970 UTC.", ex
 last_used_at_ns = { meaning = "When the token was last used, in ns since 1970 UTC.", example = "NULL" }
 revoked = { meaning = "True when the token was revoked.", example = "false" }
 expires_at_ns = { meaning = "When the token stops working, in ns since 1970 UTC. NULL for never.", example = "NULL" }
+kind = { meaning = "`api`: the token opens the API. `mcp`: it names its user to the MCP server and opens no other route than `GET /api/mcp/principal` and `POST /api/runs`. `api` on the rows stored before schema v35.", example = "api" }
 
 [sessions]
 page = "other"
