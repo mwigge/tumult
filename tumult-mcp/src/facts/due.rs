@@ -4,7 +4,7 @@
 use serde_json::{json, Value};
 use tumult_risk::model::{DAY_NS, STALE_AFTER_NS};
 
-use super::answer::Answer;
+use super::answer::{first_of, Answer};
 use super::places::Place;
 use super::risks::links_of;
 use super::{field, fields, rows, text, Facts, Refused};
@@ -86,8 +86,7 @@ async fn slo_tests(
         .filter(|slo| text(slo, "status") == Some("active"))
         .filter(|slo| environment.is_none_or(|env| text(slo, "environment") == Some(env)))
         .collect();
-    let cut = (active.len() > MAX_SLOS)
-        .then(|| format!("slo_tests: {MAX_SLOS} of {} SLOs were read", active.len()));
+    let cut = first_of("SLOs read for slo_tests", MAX_SLOS, active.len());
     let mut late = Vec::new();
     for slo in active.into_iter().take(MAX_SLOS) {
         let Some(id) = text(slo, "id") else { continue };

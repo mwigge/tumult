@@ -8,7 +8,7 @@ mod support;
 use serde_json::{json, Value};
 
 use support::daemon::Daemon;
-use support::facts_lake::{self, broken, campaign, held, HOSTILE_CLEANED, PLACES};
+use support::facts_lake::{self, broken, campaign, held, old, HOSTILE_CLEANED, PLACES};
 use support::{is_error, text, token, HttpServer, Server, Setup};
 
 /// No limit on the number of requests: a test here sends many.
@@ -144,6 +144,61 @@ fn the_daemon_and_the_lake_give_the_same_answer_to_every_tool_and_resource() {
     }
 }
 
+/// The answer of the API of the daemon to `path`, as its viewer gets it.
+fn api(story: &Story, path: &str) -> Value {
+    let runtime = tokio::runtime::Runtime::new().expect("a runtime");
+    runtime.block_on(async {
+        reqwest::Client::new()
+            .get(format!("{}{path}", story.daemon.url))
+            .bearer_auth(&story.daemon.viewer)
+            .send()
+            .await
+            .expect("the API answers")
+            .json()
+            .await
+            .expect("JSON")
+    })
+}
+
+/// `value` as JSON with the keys of each object in order and no spaces.
+fn canonical(value: &Value) -> String {
+    match value {
+        Value::Object(fields) => {
+            let mut fields: Vec<_> = fields.iter().collect();
+            fields.sort_by_key(|(name, _)| *name);
+            let fields: Vec<_> = fields
+                .iter()
+                .map(|(name, value)| format!("{}:{}", json!(name), canonical(value)))
+                .collect();
+            format!("{{{}}}", fields.join(","))
+        }
+        Value::Array(items) => {
+            let items: Vec<_> = items.iter().map(canonical).collect();
+            format!("[{}]", items.join(","))
+        }
+        other => other.to_string(),
+    }
+}
+
+/// A person can make the digest of a run again, as the guide says.
+#[test]
+fn the_facts_digest_of_a_run_is_that_of_its_evidence_in_the_api() {
+    let story = Story::new();
+    let mut server = story.on_the_lake();
+    let told = facts_of(&server.call("tumult_evidence", json!({ "article": "25" })));
+    let runs = told["facts"]["runs"].as_array().expect("the runs");
+    assert!(runs.len() >= 4, "{told}");
+    for run in runs {
+        let id = run["run_id"].as_str().expect("an id");
+        let stored = api(&story, &format!("/api/experiments/{id}"));
+        assert_eq!(
+            run["facts_sha256"],
+            tumult_auth::sha256_hex(&canonical(&stored["evidence"])),
+            "{id}"
+        );
+    }
+}
+
 #[test]
 fn the_risks_are_those_of_the_api() {
     let story = Story::new();
@@ -154,18 +209,7 @@ fn the_risks_are_those_of_the_api() {
             .call("tumult_risks", &json!({ "limit": 100 })),
     );
 
-    let runtime = tokio::runtime::Runtime::new().expect("a runtime");
-    let of_the_api: Value = runtime.block_on(async {
-        reqwest::Client::new()
-            .get(format!("{}/api/risks", story.daemon.url))
-            .bearer_auth(&story.daemon.viewer)
-            .send()
-            .await
-            .expect("the API answers")
-            .json()
-            .await
-            .expect("JSON")
-    });
+    let of_the_api = api(&story, "/api/risks");
 
     assert!(of_the_api["risks"].as_array().is_some_and(|r| r.len() > 4));
     // The one difference: the title from outside is cleaned.
@@ -184,9 +228,38 @@ fn each_answer_tells_what_a_person_asks() {
     assert_eq!(due["facts"]["dr_tests"][0]["system"], "db-prod", "{due}");
     assert_eq!(due["facts"]["dr_tests"][0]["state"], "overdue", "{due}");
     let slos = due["facts"]["slo_tests"].as_array().expect("the SLOs");
-    assert_eq!(slos.len(), 1, "the SLO a run named is no gap: {due}");
-    assert_eq!(slos[0]["id"], "slo-prod-untested", "{due}");
-    assert_eq!(slos[0]["state"], "never_tested", "{due}");
+    let late: Vec<_> = slos
+        .iter()
+        .map(|slo| ["id", "state", "age_days"].map(|key| slo[key].clone()))
+        .collect();
+    assert_eq!(
+        late,
+        [
+            [json!("slo-prod-old"), json!("stale"), json!(40)],
+            [
+                json!("slo-prod-untested"),
+                json!("never_tested"),
+                Value::Null
+            ],
+        ],
+        "an SLO with a new test is not late, and a draft is none: {due}"
+    );
+    let rules: Vec<_> = due["facts"]["evidence"]
+        .as_array()
+        .expect("the evidence")
+        .iter()
+        .map(|risk| risk["rule"].as_str().unwrap())
+        .collect();
+    assert!(rules.contains(&"stale_evidence"), "{due}");
+    assert!(!rules.contains(&"objective_breached"), "{due}");
+    let links = due["links"].as_array().expect("the links");
+    for link in [
+        "tumult://dr-due".to_string(),
+        "tumult://run/dr-prod".to_string(),
+        format!("tumult://run/{}", old("prod")),
+    ] {
+        assert!(links.contains(&json!(link)), "{link}: {due}");
+    }
     assert!(!due.to_string().contains("staging"), "{due}");
 
     let run = facts_of(&server.call("tumult_run_findings", json!({ "run_id": broken("prod") })));
@@ -303,6 +376,24 @@ fn the_resources_open_what_the_links_name() {
             .is_some_and(|links| links.contains(&json!("tumult://starmap/svc%3Ashop-prod"))),
         "{node}"
     );
+    let near = node["facts"]["near"].as_array().expect("the nodes near it");
+    assert!(near.contains(
+        &json!({ "id": "svc:shop-prod", "kind": "service", "label": "shop-prod", "env": "prod" })
+    ));
+    assert!(
+        near.iter().all(|other| other["id"] != "svc:db-prod"),
+        "{node}"
+    );
+    let edges = node["facts"]["edges"].as_array().expect("the edges");
+    assert!(
+        edges
+            .iter()
+            .any(|edge| edge["from"] == "svc:shop-prod" && edge["rel"] == "calls")
+            && edges
+                .iter()
+                .all(|edge| edge["from"] == "svc:db-prod" || edge["to"] == "svc:db-prod"),
+        "{node}"
+    );
     let board = read("tumult://gameday-board");
     assert!(
         board["links"]
@@ -339,6 +430,45 @@ fn the_resources_open_what_the_links_name() {
         "{catalog}"
     );
     assert_eq!(catalog["cut"], json!([]), "the short catalog fits");
+    let process = catalog["facts"]["domains"]
+        .as_array()
+        .and_then(|domains| domains.iter().find(|domain| domain["domain"] == "process"))
+        .unwrap_or_else(|| panic!("no process domain: {catalog}"));
+    let holds = |list: &str, name: &str| {
+        let list = process[list].as_array().expect("a list of names");
+        list.contains(&json!(format!("tumult-process::{name}")))
+    };
+    assert!(holds("faults", "kill-process") && !holds("probes", "kill-process"));
+    assert!(holds("probes", "process-exists") && !holds("faults", "process-exists"));
+    let own = read(plugin);
+    let functions = own["facts"]["functions"].as_array().expect("functions");
+    assert_eq!(functions.len(), 5, "{own}");
+    assert!(
+        functions.iter().all(|f| f["plugin"] == "tumult-process"),
+        "{own}"
+    );
+
+    let policy = read("tumult://tool-policy");
+    let entries = policy["facts"]["needs_an_entry"]
+        .as_array()
+        .expect("entries");
+    let entry = |name: &str| entries.iter().find(|entry| entry["function"] == name);
+    let kill = entry("tumult-process::kill-process").expect("it needs an entry");
+    assert!(
+        kill["why"]
+            .as_str()
+            .is_some_and(|why| why.contains("needs an operator entry")),
+        "{kill}"
+    );
+    assert!(entry("tumult-hold::hold").is_none(), "{policy}");
+    assert!(
+        policy["facts"]["plugins"]
+            .as_array()
+            .is_some_and(|plugins| plugins
+                .contains(&json!({ "name": "tumult-process", "origin": "bundled" }))),
+        "{policy}"
+    );
+
     for link in catalog["links"].as_array().unwrap() {
         let faults = read(link.as_str().unwrap());
         assert_eq!(faults["cut"], json!([]), "{link}: a plugin fits");

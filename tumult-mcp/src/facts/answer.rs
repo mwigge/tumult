@@ -56,13 +56,9 @@ impl Answer {
     /// many.
     fn into_object(mut self) -> (Map<String, Value>, Vec<Place>) {
         self.cut.extend(fit(&mut self.facts, MAX_FACTS_BYTES));
-        if self.links.len() > MAX_LINKS {
-            self.cut.push(format!(
-                "links: the first {MAX_LINKS} of {}",
-                self.links.len()
-            ));
-            self.links.truncate(MAX_LINKS);
-        }
+        self.cut
+            .extend(first_of("links", MAX_LINKS, self.links.len()));
+        self.links.truncate(MAX_LINKS);
         let links: Vec<String> = self.links.iter().map(Place::uri).collect();
         let object = [
             ("facts", self.facts),
@@ -101,6 +97,12 @@ fn shown(object: &Map<String, Value>) -> String {
 /// The length of `value` as JSON.
 fn size(value: &Value) -> usize {
     value.to_string().len()
+}
+
+/// What is said when the first `most` of `had` rows of `list` are given, or
+/// `None` when that is all of them.
+pub(super) fn first_of(list: &str, most: usize, had: usize) -> Option<String> {
+    (had > most).then(|| format!("{list}: the first {most} of {had}"))
 }
 
 /// The most lists of one answer that lose rows.
@@ -230,6 +232,15 @@ mod tests {
             ["facts: too large to show; ask for less"]
         );
         assert_eq!(facts, Value::Null);
+    }
+
+    #[test]
+    fn a_list_that_is_given_whole_is_not_said_to_be_cut() {
+        assert_eq!(first_of("runs", 20, 20), None);
+        assert_eq!(
+            first_of("runs", 20, 21).as_deref(),
+            Some("runs: the first 20 of 21")
+        );
     }
 
     #[test]

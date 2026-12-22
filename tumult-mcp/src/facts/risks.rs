@@ -2,7 +2,7 @@
 
 use serde_json::Value;
 
-use super::answer::Answer;
+use super::answer::{first_of, Answer};
 use super::places::{checked_name, Place};
 use super::{field, rows, text, Facts, Refused};
 
@@ -19,10 +19,8 @@ pub(crate) async fn risks(
     let mut body = facts.get(&["risks"], &[("env", environment)]).await?;
     let mut cut = None;
     if let Some(Value::Array(risks)) = body.get_mut("risks") {
-        if risks.len() > limit {
-            cut = Some(format!("risks: the first {limit} of {}", risks.len()));
-            risks.truncate(limit);
-        }
+        cut = first_of("risks", limit, risks.len());
+        risks.truncate(limit);
     }
     let links = links_of(rows(&body, "risks"));
     Ok(Answer::new(body).with_links(links).with_cut(cut))

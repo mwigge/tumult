@@ -2,7 +2,7 @@
 
 use serde_json::{json, Value};
 
-use super::answer::Answer;
+use super::answer::{first_of, Answer};
 use super::places::Place;
 use super::{field, fields, rows, text, Facts, Refused};
 
@@ -54,8 +54,7 @@ pub(crate) async fn latest_runs(
                 .is_none_or(|env| text(run, "target_environment") == Some(env))
         })
         .collect();
-    let cut = (found.len() > MAX_LATEST)
-        .then(|| format!("runs: the newest {MAX_LATEST} of {}", found.len()));
+    let cut = first_of("runs", MAX_LATEST, found.len());
     let latest: Vec<Value> = found
         .into_iter()
         .take(MAX_LATEST)

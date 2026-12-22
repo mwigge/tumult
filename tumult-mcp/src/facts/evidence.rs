@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 
 use serde_json::{json, Value};
 
-use super::answer::Answer;
+use super::answer::{first_of, Answer};
 use super::places::Place;
 use super::{field, fields, rows, text, Facts, Refused};
 
@@ -45,12 +45,7 @@ pub(crate) async fn evidence(facts: &Facts<'_>, asked: &Asked<'_>) -> Result<Ans
     ];
     let article = facts.get(&["dora", asked.article], &query).await?;
     let (mut runs, records) = held(&article);
-    let cut = (runs.len() > MAX_DIGESTS).then(|| {
-        format!(
-            "facts_sha256: the first {MAX_DIGESTS} of {} runs",
-            runs.len()
-        )
-    });
+    let cut = first_of("runs with facts_sha256", MAX_DIGESTS, runs.len());
     for run in runs.iter_mut().take(MAX_DIGESTS) {
         if let Some(id) = text(run, "run_id").map(str::to_string) {
             run["facts_sha256"] = digest_of(facts, &id).await?.into();

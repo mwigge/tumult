@@ -6,7 +6,7 @@ use super::answer::Answer;
 use super::places::Place;
 use super::{field, fields, rows, text, Facts, Refused};
 
-/// The node `id` with its details, and the nodes one step from it.
+/// The node `id` with its details, its edges, and the nodes around it.
 ///
 /// # Errors
 ///

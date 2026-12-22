@@ -1,6 +1,6 @@
 //! A lake with the same story in two environments, `prod` and `staging`:
-//! two runs of one experiment, an old DR test, an SLO, a service that calls
-//! another, and a `GameDay`. Every name of an environment holds the word of
+//! two runs of one experiment and an old run of another, an old DR test,
+//! three SLOs, a service that calls another, and a `GameDay`. Every name of an environment holds the word of
 //! it, so an answer that shows one to a user of the other is plain to see.
 
 use std::path::Path;
@@ -62,6 +62,12 @@ pub fn broken(place: &str) -> String {
 /// The id of the older run of `place`, which held.
 pub fn held(place: &str) -> String {
     format!("run-{place}-1")
+}
+
+/// The id of the run of `place` that is 40 days old, the last that names
+/// the SLO `slo-<place>-old`.
+pub fn old(place: &str) -> String {
+    format!("run-{place}-0")
 }
 
 fn definition(title: &str, place: &str) -> Experiment {
@@ -146,6 +152,12 @@ fn runs(writer: &Writer, place: &str, now_ns: i64) {
         let journal = a_run(&id, &title, place, now_ns - days * DAY, errors);
         writer.ingest_journal(&journal, Some(&experiment)).unwrap();
     }
+    let title = format!("Drain db-{place}");
+    let mut old = a_run(&old(place), &title, place, now_ns - 40 * DAY, 0.01);
+    old.slo_impacts[0].slo_id = format!("slo-{place}-old");
+    writer
+        .ingest_journal(&old, Some(&definition(&title, place)))
+        .unwrap();
     // The last DR test is over a year old.
     let title = format!("Failover of db-{place}");
     let mut dr = tumult_lake::duckdb_store::sample_journal(
@@ -161,9 +173,11 @@ fn runs(writer: &Writer, place: &str, now_ns: i64) {
         .unwrap();
 }
 
-/// Two active SLOs in `place`: one the runs name, and one no run tests.
+/// Three active SLOs in `place`: one the new runs name, one only the old run
+/// names, and one no run tests. A fourth is a draft.
 fn slos(writer: &Writer, place: &str, now_ns: i64) {
-    for id in [format!("slo-{place}"), format!("slo-{place}-untested")] {
+    for name in ["", "-old", "-untested", "-draft"] {
+        let id = format!("slo-{place}{name}");
         let spec: SloSpec = serde_json::from_value(json!({
             "id": id,
             "name": format!("db-{place} answers"),
@@ -175,6 +189,9 @@ fn slos(writer: &Writer, place: &str, now_ns: i64) {
         .unwrap();
         let slo = SloDefinition::try_from(spec).unwrap();
         writer.save_slo_draft(&slo, "alice", now_ns).unwrap();
+        if name == "-draft" {
+            continue;
+        }
         writer
             .activate_slo(&id, "bob", Approval::SecondPerson, now_ns)
             .unwrap();
