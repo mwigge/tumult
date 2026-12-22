@@ -1017,6 +1017,87 @@ exit 1"#,
     assert!(stderr.contains("ERROR 2003 (HY000)"), "{stderr}");
 }
 
+const MYSQL_CONNECTION_COUNT: &str = "tumult-db-mysql/probes/connection-count.sh";
+
+#[test]
+fn mysql_kill_connections_in_a_container_ends_only_the_idle_ones_and_shows_no_password() {
+    let stubs = Stubs::new();
+    stubs.tool(
+        "bin/docker",
+        r#"[ "$MYSQL_PWD" = lab-password ] || { echo "no password" >&2; exit 1; }
+case "$*" in *SELECT*) printf '11\n12\n' ;; esac"#,
+    );
+
+    let (code, stdout, stderr) = stubs.run(
+        MYSQL_KILL_CONNECTIONS,
+        &[
+            ("TUMULT_CONTAINER_ID", "db"),
+            ("TUMULT_MYSQL_DATABASE", "app"),
+            ("TUMULT_MYSQL_PASSWORD", "lab-password"),
+            ("TUMULT_ONLY_IDLE", "true"),
+        ],
+    );
+
+    assert_eq!(code, 0, "{stderr}");
+    assert_eq!(
+        stdout,
+        "killing connections to app\nkilled 2 connections to app\n"
+    );
+    let client = "docker exec -e MYSQL_PWD db mysql -u root";
+    assert_eq!(
+        stubs.calls(),
+        [
+            format!(
+                "{client} -N -e SELECT id FROM information_schema.processlist WHERE db = 'app' \
+                 AND id <> CONNECTION_ID() AND command = 'Sleep';"
+            ),
+            format!("{client} -e KILL 11;"),
+            format!("{client} -e KILL 12;"),
+        ]
+    );
+}
+
+#[test]
+fn mysql_connection_count_asks_the_host_or_the_container_and_never_both() {
+    let query = "-N -e SELECT count(*) FROM information_schema.processlist;";
+    for (env, call) in [
+        (
+            &[("TUMULT_MYSQL_HOST", "db.test")][..],
+            format!("mysql -h db.test -P 3306 -u root {query}"),
+        ),
+        (
+            &[("TUMULT_CONTAINER_ID", "db"), ("TUMULT_RUNTIME", "podman")][..],
+            format!("podman exec -e MYSQL_PWD db mysql -u root {query}"),
+        ),
+    ] {
+        let stubs = Stubs::new();
+        stubs.tool("bin/mysql", "echo 3");
+        stubs.tool("bin/podman", "echo 3");
+
+        let (code, stdout, stderr) = stubs.run(MYSQL_CONNECTION_COUNT, env);
+
+        assert_eq!((code, stdout.as_str()), (0, "3\n"), "{stderr}");
+        assert_eq!(stubs.calls(), [call]);
+    }
+
+    for (name, value) in [
+        ("TUMULT_MYSQL_HOST", "db.test"),
+        ("TUMULT_MYSQL_PORT", "3307"),
+    ] {
+        let stubs = Stubs::new();
+        stubs.tool("bin/docker", "echo 3");
+
+        let (code, _, stderr) = stubs.run(
+            MYSQL_CONNECTION_COUNT,
+            &[("TUMULT_CONTAINER_ID", "db"), (name, value)],
+        );
+
+        assert_ne!(code, 0);
+        assert!(stderr.contains("takes no mysql_host"), "{stderr}");
+        assert!(stubs.calls().is_empty(), "{:?}", stubs.calls());
+    }
+}
+
 // ── tumult-db-postgres ────────────────────────────────────────
 
 const TERMINATE_CALL: &str = "psql -h localhost -p 5432 -U postgres -d postgres -t -c SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = $$app$$ AND pid <> pg_backend_pid();";
@@ -2552,6 +2633,38 @@ fn the_stress_action_gives_pumba_its_stressors_as_one_argument() {
         argv[stressors..],
         ["--stressors=--vm 1 --vm-bytes 64M --timeout 5s", "app"]
     );
+}
+
+#[test]
+fn the_stress_action_does_not_pull_an_image_of_the_operator_that_is_here() {
+    // `docker image inspect` passes for an image that is on the machine.
+    for (here, image, pulls) in [
+        ("exit 0", Some("lab:stress"), false),
+        ("exit 1", Some("lab:stress"), true),
+        // The default image is pinned by digest and pulled as before.
+        ("exit 0", None, true),
+    ] {
+        let stubs = Stubs::new();
+        let argv_file = stubs.path("argv");
+        stubs.tool(
+            "bin/docker",
+            &format!(
+                r#"[ "$1" != image ] || {here}
+printf '%s\n' "$@" > '{}'"#,
+                argv_file.display()
+            ),
+        );
+        let env: Vec<(&str, &str)> = image
+            .iter()
+            .map(|name| ("TUMULT_STRESS_IMAGE", *name))
+            .collect();
+
+        let argv = docker_argv_of(&stubs, "stress-container", &env);
+
+        let kept = argv.iter().any(|word| word == "--pull-image=false");
+        assert_eq!(kept, !pulls, "{here} {image:?}: {argv:?}");
+        assert_eq!(argv.last().map(String::as_str), Some("app"));
+    }
 }
 
 // ── tumult-stress ─────────────────────────────────────────────
