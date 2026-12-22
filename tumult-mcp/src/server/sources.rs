@@ -310,10 +310,12 @@ mod tests {
         let waiting = sources.ask_at(at(2), t).unwrap();
 
         let full = sources.ask_at(at(3), t + Duration::from_secs(1)).err();
+        let kept = sources.ask_at(at(2), t + Duration::from_secs(1)).is_ok();
         drop(open);
         let room = sources.ask_at(at(3), t + Duration::from_secs(2)).is_ok();
 
         assert_eq!(full, Some(Held::Full));
+        assert!(kept, "a kept source asks when the map is full");
         assert!(room, "the source with nothing open goes");
         assert_eq!(sources.len(), 2);
         drop(waiting);

@@ -119,6 +119,23 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_full_map_lets_the_tokens_with_nothing_open_or_waiting_go() {
+        let per_token = PerToken::default();
+        let busy = per_token.places("busy");
+        drop(per_token.places("idle"));
+        assert_eq!(per_token.len(), 2, "under the bound nothing goes");
+        for n in 2..super::SWEEP_AT {
+            drop(per_token.places(&format!("h{n}")));
+        }
+        assert_eq!(per_token.len(), super::SWEEP_AT);
+
+        drop(per_token.places("next"));
+
+        assert_eq!(per_token.len(), 2, "the busy token and the next");
+        drop(busy);
+    }
+
     #[tokio::test]
     async fn a_token_with_no_question_open_leaves_the_map() {
         let per_token = Arc::new(PerToken::default());
