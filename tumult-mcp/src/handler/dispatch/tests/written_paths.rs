@@ -212,6 +212,11 @@ const ARGUMENTS: &[(&str, &str, Use)] = &[
         Use::NoPath("a filter on the system a journal names"),
     ),
     (
+        "tumult_run_findings",
+        "target",
+        Use::NoPath("a filter on the target system of a run"),
+    ),
+    (
         "tumult_scaffold_experiment",
         "target",
         Use::NoPath("the host, container or service of the fault, written into the experiment"),

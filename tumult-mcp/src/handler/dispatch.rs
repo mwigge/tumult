@@ -631,14 +631,10 @@ impl TumultHandler {
                     Ok(_) => tokio::task::block_in_place(|| self.read_resource_uri(&params.uri)),
                 };
             };
-            let facts = self
+            let caller = self
                 .caller_of(asked.meta, &sender)
-                .and_then(|caller| {
-                    self.facts_for(&caller, asked.meta, &sender)
-                        .map_err(|refused| refused.to_string())
-                })
                 .map_err(|refusal| ErrorData::invalid_request(refusal, None))?;
-            self.read_fact(place, &params.uri, &facts).await
+            self.read_fact(place, &caller, asked.meta, &sender).await
         })
         .await
     }

@@ -52,7 +52,7 @@ impl TumultHandler {
         Ok(Facts::Daemon(daemon, token))
     }
 
-    /// The fact at `place`, as a resource.
+    /// The fact at `place`, as a resource for `caller`.
     ///
     /// # Errors
     ///
@@ -60,21 +60,23 @@ impl TumultHandler {
     pub(super) async fn read_fact(
         &self,
         place: &Place,
-        uri: &str,
-        facts: &Facts<'_>,
+        caller: &Caller,
+        meta: Option<&RequestMetaObject>,
+        sender: &Sender,
     ) -> Result<ReadResourceResult, ErrorData> {
         let _permit = self
             .semaphore
             .acquire()
             .await
             .map_err(|_| ErrorData::internal_error("semaphore closed", None))?;
-        let answer = answer_at(place, facts)
+        let answer = answer_at(place, self.facts_for(caller, meta, sender))
             .await
             .map_err(|refused| match refused {
                 Refused::Request(reason) => ErrorData::invalid_params(reason, None),
                 Refused::Source(reason) => ErrorData::internal_error(reason, None),
             })?;
-        let contents = ResourceContents::text(answer.into_text(), uri).with_mime_type(FACT_MIME);
+        let contents =
+            ResourceContents::text(answer.into_text(), place.uri()).with_mime_type(FACT_MIME);
         Ok(ReadResourceResult::new(vec![contents]))
     }
 }
@@ -87,17 +89,18 @@ fn token_in(authorization: Option<&str>) -> Option<String> {
         .map(str::to_owned)
 }
 
-/// The fact at `place`.
-async fn answer_at(place: &Place, facts: &Facts<'_>) -> Result<Answer, Refused> {
+/// The fact at `place`. The catalog and the policy are those of this server:
+/// a caller who gets no other facts may still read them.
+async fn answer_at(place: &Place, allowed: Result<Facts<'_>, Refused>) -> Result<Answer, Refused> {
     match place {
         Place::FaultCatalog => facts::fault_catalog(),
         Place::Faults(plugin) => facts::faults_of(plugin),
         Place::ToolPolicy => facts::tool_policy(),
-        Place::DrDue => facts::dr_due(facts).await,
-        Place::GameDayBoard => facts::gameday_board(facts).await,
-        Place::GameDayScoreboard(id) => facts::gameday_scoreboard(facts, id).await,
-        Place::Risk(id) => facts::risk(facts, id).await,
-        Place::Run(id) => facts::run_findings(facts, id).await,
-        Place::StarNode(id) => facts::star_node(facts, id).await,
+        Place::DrDue => facts::dr_due(&allowed?).await,
+        Place::GameDayBoard => facts::gameday_board(&allowed?).await,
+        Place::GameDayScoreboard(id) => facts::gameday_scoreboard(&allowed?, id).await,
+        Place::Risk(id) => facts::risk(&allowed?, id).await,
+        Place::Run(id) => facts::run_findings(&allowed?, id).await,
+        Place::StarNode(id) => facts::star_node(&allowed?, id).await,
     }
 }

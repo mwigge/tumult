@@ -70,7 +70,7 @@ fn addresses(place: &str, gameday: &str, risk: &str) -> Vec<String> {
         format!("tumult://gameday-scoreboard/{gameday}"),
         format!("tumult://run/{}", broken(place)),
         format!("tumult://risk/{risk}"),
-        format!("tumult://starmap/svc%3A{place}%2Fdb-{place}"),
+        format!("tumult://starmap/svc%3Adb-{place}"),
         "tumult://fault-catalog".into(),
         "tumult://fault-catalog/tumult-process".into(),
         "tumult://tool-policy".into(),
@@ -244,12 +244,17 @@ fn each_answer_tells_what_a_person_asks() {
     assert!(first["counts_for"]
         .as_array()
         .is_some_and(|rows| !rows.is_empty()));
-    assert!(facts["missing"]
-        .as_array()
-        .is_some_and(|rows| !rows.is_empty()));
     assert!(facts["journal_sha256"]
         .as_str()
         .is_some_and(|why| why.contains("not kept")));
+
+    let backup = facts_of(&server.call("tumult_evidence", json!({ "article": "12" })));
+    let missing = &backup["facts"]["missing"][0];
+    assert_eq!(missing["function"], "cif-orders", "{backup}");
+    assert!(
+        missing["cite"].is_string() && missing["status"].is_string(),
+        "{backup}"
+    );
 
     for (tool, arguments, said) in [
         (
@@ -290,12 +295,12 @@ fn the_resources_open_what_the_links_name() {
     let mut server = story.on_the_lake();
     let mut read = |uri: &str| read_of(&server.request("resources/read", json!({ "uri": uri })));
 
-    let node = read("tumult://starmap/svc%3Aprod%2Fdb-prod");
-    assert_eq!(node["facts"]["node"]["id"], "svc:prod/db-prod", "{node}");
+    let node = read("tumult://starmap/svc%3Adb-prod");
+    assert_eq!(node["facts"]["node"]["id"], "svc:db-prod", "{node}");
     assert!(
         node["links"]
             .as_array()
-            .is_some_and(|links| links.contains(&json!("tumult://starmap/svc%3Aprod%2Fshop-prod"))),
+            .is_some_and(|links| links.contains(&json!("tumult://starmap/svc%3Ashop-prod"))),
         "{node}"
     );
     let board = read("tumult://gameday-board");
@@ -353,10 +358,10 @@ fn the_resources_open_what_the_links_name() {
     }
 }
 
-/// Whether `answer` holds a word of `place`. A definition of an experiment
-/// or a `GameDay` belongs to no environment, so neither names one here.
+/// Whether `answer` names `place`, or a thing of it such as `db-<place>`.
 fn names(answer: &Value, place: &str) -> bool {
-    answer.to_string().contains(place)
+    let said = answer.to_string();
+    said.contains(&format!("-{place}")) || said.contains(&format!("\"{place}\""))
 }
 
 #[test]
@@ -394,22 +399,19 @@ fn a_user_of_one_environment_sees_nothing_of_the_other() {
     ] {
         let refused = staging.call(tool, &arguments);
         assert!(is_error(&refused), "{tool}: {refused}");
-        assert!(!text(&refused).contains("db-prod"), "{tool}: {refused}");
+        assert!(!text(&refused).contains("-prod"), "{tool}: {refused}");
     }
 
     let risks = facts_of(&everywhere.call("tumult_risks", &json!({ "limit": 100 })));
     let own = addresses("staging", &story.gamedays[1], &a_risk_of(&risks, "staging"));
     for uri in own {
         let read = read_of(&staging.request("resources/read", &json!({ "uri": uri })));
-        assert!(
-            !names(&read, "db-prod") && !names(&read, "run-prod"),
-            "{uri}: {read}"
-        );
+        assert!(!names(&read, "prod"), "{uri}: {read}");
     }
     for uri in [
         format!("tumult://run/{}", broken("prod")),
         format!("tumult://risk/{}", a_risk_of(&risks, "prod")),
-        "tumult://starmap/svc%3Aprod%2Fdb-prod".to_string(),
+        "tumult://starmap/svc%3Adb-prod".to_string(),
     ] {
         let params = json!({ "uri": uri });
         let seen = everywhere.request("resources/read", &params);
@@ -514,6 +516,13 @@ fn the_facts_are_asked_with_the_token_of_the_caller_and_no_other() {
     assert!(read["error"]["message"]
         .as_str()
         .is_some_and(|m| m.contains("does not know")));
+
+    // The catalog is of this server, and holds nothing of the daemon.
+    let catalog = old.request(
+        "resources/read",
+        &json!({ "uri": "tumult://fault-catalog" }),
+    );
+    assert!(read_of(&catalog)["facts"].is_object(), "{catalog}");
 
     // Over stdio the caller is the person who started the server.
     let daemon = ("TUMULT_DAEMON_URL", story.daemon.url.as_str());

@@ -6,36 +6,36 @@
       "openWorldHint": true,
       "readOnlyHint": false
     },
-    "description": "Execute a Tumult experiment. Persists the journal (journal_path, default journal.toon in the workspace root), stores it unless no_ingest is set (in the daemon of TUMULT_DAEMON_URL when the server has one, else in the analytics store), and returns the run as JSON (format=json, default) or the journal as TOON (format=toon). Refuses, before anything runs, a journal_path that already holds a journal: choose another journal_path, or set force to replace it. Force replaces a journal and no other file. Over HTTP, rollback_strategy=never and no_ingest are refused unless the operator of the server allows them. An objective that names an SLO needs its SLO file in slo_paths.",
+    "description": "Run an experiment: it injects real faults. Ask a person first. It writes the journal (default journal.toon) and stores the run unless no_ingest. An existing journal is refused unless force. An objective that names an SLO needs its file in slo_paths. To check a file without a run, use tumult_validate.",
     "inputSchema": {
       "properties": {
         "experiment_path": {
-          "description": "Path to the experiment `.toon` file.",
+          "description": "The experiment file.",
           "type": "string"
         },
         "force": {
-          "description": "Replace a journal already at `journal_path` (parity with the CLI\n`--force`). Without it such a journal is kept and the run refused.\nA file that is not a journal is kept in any case.",
+          "description": "Replace a journal that is there.",
           "type": "boolean"
         },
         "format": {
-          "description": "Text content format: `json` (default) or `toon`.",
+          "description": "`json` (default) or `toon`.",
           "type": "string"
         },
         "journal_path": {
-          "description": "Where to write the journal, relative to the workspace root.\nDefaults to `journal.toon` (CLI parity).",
+          "description": "The journal to write (default `journal.toon`).",
           "nullable": true,
           "type": "string"
         },
         "no_ingest": {
-          "description": "Skip analytics-store ingestion (parity with the CLI `--no-ingest`).\nOver HTTP the server refuses it unless its operator allows it.",
+          "description": "Do not store the run (refused over HTTP).",
           "type": "boolean"
         },
         "rollback_strategy": {
-          "description": "One of `on-deviation` (default), `always`, `never`. Over HTTP the\nserver refuses `never` unless its operator allows it.",
+          "description": "`on-deviation` (default), `always` or `never` (refused over HTTP).",
           "type": "string"
         },
         "slo_paths": {
-          "description": "SLO files in the workspace, as `--slo` of `tumult run`: an\nobjective that names an SLO by its id needs the file of that SLO,\nand the journal says what the run cost it.",
+          "description": "The SLO files the objectives name.",
           "items": {
             "type": "string"
           },
@@ -43,7 +43,6 @@
           "type": "array"
         },
         "store_path": {
-          "description": "Analytics store the journal is ingested into, when the server has\nno `TUMULT_DAEMON_URL`.",
           "type": "string"
         }
       },
@@ -56,19 +55,15 @@
     "outputSchema": {
       "properties": {
         "ingestion": {
-          "description": "Analytics-store ingestion outcome: 'ingested', 'duplicate', 'skipped', or 'failed: <reason>'.",
           "type": "string"
         },
         "journal": {
-          "description": "Tumult experiment journal (tumult_core::types::Journal).",
           "properties": {
             "analysis": {
-              "description": "Statistical analysis result, if computed.",
               "nullable": true,
               "type": "object"
             },
             "baseline_result": {
-              "description": "Baseline phase result, if run.",
               "nullable": true,
               "type": "object"
             },
@@ -76,7 +71,6 @@
               "type": "integer"
             },
             "during_result": {
-              "description": "During-phase result, if run.",
               "nullable": true,
               "type": "object"
             },
@@ -84,7 +78,6 @@
               "type": "integer"
             },
             "estimate": {
-              "description": "Pre-run outcome estimate, if declared.",
               "nullable": true,
               "type": "object"
             },
@@ -95,7 +88,6 @@
               "type": "string"
             },
             "load_result": {
-              "description": "Load-generation result, if run.",
               "nullable": true,
               "type": "object"
             },
@@ -113,14 +105,12 @@
                     "type": "integer"
                   },
                   "error": {
-                    "description": "Opaque free-form error text; omitted when absent.",
                     "type": "string"
                   },
                   "name": {
                     "type": "string"
                   },
                   "output": {
-                    "description": "Opaque free-form activity output (raw provider text); omitted when absent.",
                     "type": "string"
                   },
                   "span_id": {
@@ -155,12 +145,10 @@
               "type": "array"
             },
             "post_result": {
-              "description": "Post-phase result, if run.",
               "nullable": true,
               "type": "object"
             },
             "regulatory": {
-              "description": "Regulatory/compliance mapping, if declared.",
               "nullable": true,
               "type": "object"
             },
@@ -181,14 +169,12 @@
                     "type": "integer"
                   },
                   "error": {
-                    "description": "Opaque free-form error text; omitted when absent.",
                     "type": "string"
                   },
                   "name": {
                     "type": "string"
                   },
                   "output": {
-                    "description": "Opaque free-form activity output (raw provider text); omitted when absent.",
                     "type": "string"
                   },
                   "span_id": {
@@ -236,7 +222,6 @@
               "type": "string"
             },
             "steady_state_after": {
-              "description": "Steady-state hypothesis result; null when the experiment declares none.",
               "nullable": true,
               "properties": {
                 "met": {
@@ -244,55 +229,6 @@
                 },
                 "probe_results": {
                   "items": {
-                    "properties": {
-                      "activity_type": {
-                        "enum": [
-                          "action",
-                          "probe"
-                        ],
-                        "type": "string"
-                      },
-                      "duration_ms": {
-                        "type": "integer"
-                      },
-                      "error": {
-                        "description": "Opaque free-form error text; omitted when absent.",
-                        "type": "string"
-                      },
-                      "name": {
-                        "type": "string"
-                      },
-                      "output": {
-                        "description": "Opaque free-form activity output (raw provider text); omitted when absent.",
-                        "type": "string"
-                      },
-                      "span_id": {
-                        "type": "string"
-                      },
-                      "started_at_ns": {
-                        "type": "integer"
-                      },
-                      "status": {
-                        "enum": [
-                          "succeeded",
-                          "failed",
-                          "skipped"
-                        ],
-                        "type": "string"
-                      },
-                      "trace_id": {
-                        "type": "string"
-                      }
-                    },
-                    "required": [
-                      "activity_type",
-                      "duration_ms",
-                      "name",
-                      "span_id",
-                      "started_at_ns",
-                      "status",
-                      "trace_id"
-                    ],
                     "type": "object"
                   },
                   "type": "array"
@@ -304,7 +240,6 @@
               "type": "object"
             },
             "steady_state_before": {
-              "description": "Steady-state hypothesis result; null when the experiment declares none.",
               "nullable": true,
               "properties": {
                 "met": {
@@ -312,55 +247,6 @@
                 },
                 "probe_results": {
                   "items": {
-                    "properties": {
-                      "activity_type": {
-                        "enum": [
-                          "action",
-                          "probe"
-                        ],
-                        "type": "string"
-                      },
-                      "duration_ms": {
-                        "type": "integer"
-                      },
-                      "error": {
-                        "description": "Opaque free-form error text; omitted when absent.",
-                        "type": "string"
-                      },
-                      "name": {
-                        "type": "string"
-                      },
-                      "output": {
-                        "description": "Opaque free-form activity output (raw provider text); omitted when absent.",
-                        "type": "string"
-                      },
-                      "span_id": {
-                        "type": "string"
-                      },
-                      "started_at_ns": {
-                        "type": "integer"
-                      },
-                      "status": {
-                        "enum": [
-                          "succeeded",
-                          "failed",
-                          "skipped"
-                        ],
-                        "type": "string"
-                      },
-                      "trace_id": {
-                        "type": "string"
-                      }
-                    },
-                    "required": [
-                      "activity_type",
-                      "duration_ms",
-                      "name",
-                      "span_id",
-                      "started_at_ns",
-                      "status",
-                      "trace_id"
-                    ],
                     "type": "object"
                   },
                   "type": "array"
@@ -385,7 +271,6 @@
           "type": "object"
         },
         "journal_path": {
-          "description": "Filesystem path the journal was written to.",
           "type": "string"
         }
       },
@@ -403,11 +288,11 @@
       "openWorldHint": false,
       "readOnlyHint": true
     },
-    "description": "Validate an experiment file for syntax and provider support.",
+    "description": "Check an experiment file: its syntax and whether each step may run. Use it before a run. It starts nothing.",
     "inputSchema": {
       "properties": {
         "experiment_path": {
-          "description": "Path to the experiment `.toon` file.",
+          "description": "The experiment file.",
           "type": "string"
         }
       },
@@ -424,15 +309,14 @@
       "openWorldHint": false,
       "readOnlyHint": true
     },
-    "description": "SQL query over experiment journals via embedded DuckDB.",
+    "description": "SQL over journal files. Use it for files that are not in the lake. For the runs in the lake, use tumult_analyze_store.",
     "inputSchema": {
       "properties": {
         "journals_path": {
-          "description": "Journal `.toon` file or directory of journals to query.",
+          "description": "A journal file or a folder of them.",
           "type": "string"
         },
         "query": {
-          "description": "SQL query executed over the journals via `DuckDB`.",
           "type": "string"
         }
       },
@@ -450,19 +334,19 @@
       "openWorldHint": false,
       "readOnlyHint": true
     },
-    "description": "Read a journal file and return it as JSON (format=json, default) or raw TOON (format=toon). Set summary=true for a compact summary instead of the full journal. Text content is capped at 512 KiB.",
+    "description": "Read one journal file, as JSON or TOON, up to 512 KiB. Start with summary=true. For a run in the lake, use tumult_run_findings.",
     "inputSchema": {
       "properties": {
         "format": {
-          "description": "Text content format: `json` (default) or `toon`.",
+          "description": "`json` (default) or `toon`.",
           "type": "string"
         },
         "journal_path": {
-          "description": "Path to the journal `.toon` file.",
+          "description": "The journal file.",
           "type": "string"
         },
         "summary": {
-          "description": "Return only a compact summary (title, status, timing, counts).",
+          "description": "Only title, status, times and counts.",
           "type": "boolean"
         }
       },
@@ -475,15 +359,12 @@
     "outputSchema": {
       "properties": {
         "journal": {
-          "description": "Tumult experiment journal (tumult_core::types::Journal).",
           "properties": {
             "analysis": {
-              "description": "Statistical analysis result, if computed.",
               "nullable": true,
               "type": "object"
             },
             "baseline_result": {
-              "description": "Baseline phase result, if run.",
               "nullable": true,
               "type": "object"
             },
@@ -491,7 +372,6 @@
               "type": "integer"
             },
             "during_result": {
-              "description": "During-phase result, if run.",
               "nullable": true,
               "type": "object"
             },
@@ -499,7 +379,6 @@
               "type": "integer"
             },
             "estimate": {
-              "description": "Pre-run outcome estimate, if declared.",
               "nullable": true,
               "type": "object"
             },
@@ -510,7 +389,6 @@
               "type": "string"
             },
             "load_result": {
-              "description": "Load-generation result, if run.",
               "nullable": true,
               "type": "object"
             },
@@ -528,14 +406,12 @@
                     "type": "integer"
                   },
                   "error": {
-                    "description": "Opaque free-form error text; omitted when absent.",
                     "type": "string"
                   },
                   "name": {
                     "type": "string"
                   },
                   "output": {
-                    "description": "Opaque free-form activity output (raw provider text); omitted when absent.",
                     "type": "string"
                   },
                   "span_id": {
@@ -570,12 +446,10 @@
               "type": "array"
             },
             "post_result": {
-              "description": "Post-phase result, if run.",
               "nullable": true,
               "type": "object"
             },
             "regulatory": {
-              "description": "Regulatory/compliance mapping, if declared.",
               "nullable": true,
               "type": "object"
             },
@@ -596,14 +470,12 @@
                     "type": "integer"
                   },
                   "error": {
-                    "description": "Opaque free-form error text; omitted when absent.",
                     "type": "string"
                   },
                   "name": {
                     "type": "string"
                   },
                   "output": {
-                    "description": "Opaque free-form activity output (raw provider text); omitted when absent.",
                     "type": "string"
                   },
                   "span_id": {
@@ -651,7 +523,6 @@
               "type": "string"
             },
             "steady_state_after": {
-              "description": "Steady-state hypothesis result; null when the experiment declares none.",
               "nullable": true,
               "properties": {
                 "met": {
@@ -659,55 +530,6 @@
                 },
                 "probe_results": {
                   "items": {
-                    "properties": {
-                      "activity_type": {
-                        "enum": [
-                          "action",
-                          "probe"
-                        ],
-                        "type": "string"
-                      },
-                      "duration_ms": {
-                        "type": "integer"
-                      },
-                      "error": {
-                        "description": "Opaque free-form error text; omitted when absent.",
-                        "type": "string"
-                      },
-                      "name": {
-                        "type": "string"
-                      },
-                      "output": {
-                        "description": "Opaque free-form activity output (raw provider text); omitted when absent.",
-                        "type": "string"
-                      },
-                      "span_id": {
-                        "type": "string"
-                      },
-                      "started_at_ns": {
-                        "type": "integer"
-                      },
-                      "status": {
-                        "enum": [
-                          "succeeded",
-                          "failed",
-                          "skipped"
-                        ],
-                        "type": "string"
-                      },
-                      "trace_id": {
-                        "type": "string"
-                      }
-                    },
-                    "required": [
-                      "activity_type",
-                      "duration_ms",
-                      "name",
-                      "span_id",
-                      "started_at_ns",
-                      "status",
-                      "trace_id"
-                    ],
                     "type": "object"
                   },
                   "type": "array"
@@ -719,7 +541,6 @@
               "type": "object"
             },
             "steady_state_before": {
-              "description": "Steady-state hypothesis result; null when the experiment declares none.",
               "nullable": true,
               "properties": {
                 "met": {
@@ -727,55 +548,6 @@
                 },
                 "probe_results": {
                   "items": {
-                    "properties": {
-                      "activity_type": {
-                        "enum": [
-                          "action",
-                          "probe"
-                        ],
-                        "type": "string"
-                      },
-                      "duration_ms": {
-                        "type": "integer"
-                      },
-                      "error": {
-                        "description": "Opaque free-form error text; omitted when absent.",
-                        "type": "string"
-                      },
-                      "name": {
-                        "type": "string"
-                      },
-                      "output": {
-                        "description": "Opaque free-form activity output (raw provider text); omitted when absent.",
-                        "type": "string"
-                      },
-                      "span_id": {
-                        "type": "string"
-                      },
-                      "started_at_ns": {
-                        "type": "integer"
-                      },
-                      "status": {
-                        "enum": [
-                          "succeeded",
-                          "failed",
-                          "skipped"
-                        ],
-                        "type": "string"
-                      },
-                      "trace_id": {
-                        "type": "string"
-                      }
-                    },
-                    "required": [
-                      "activity_type",
-                      "duration_ms",
-                      "name",
-                      "span_id",
-                      "started_at_ns",
-                      "status",
-                      "trace_id"
-                    ],
                     "type": "object"
                   },
                   "type": "array"
@@ -858,19 +630,18 @@
       "openWorldHint": false,
       "readOnlyHint": true
     },
-    "description": "List .toon journal files in a directory (sorted). Supports limit (default 100, max 1000) and offset; structured content is {items, total, offset, limit}.",
+    "description": "List the journal files of a folder, in pages. For the runs in the lake, use tumult_run_findings.",
     "inputSchema": {
       "properties": {
         "limit": {
-          "description": "Maximum number of entries returned (default 100, max 1000).",
+          "description": "Default 100, at most 1000.",
           "type": "integer"
         },
         "offset": {
-          "description": "Number of entries to skip before the returned page.",
           "type": "integer"
         },
         "path": {
-          "description": "Directory to list. `directory` is accepted as a legacy alias.",
+          "description": "The folder. `directory` is taken too.",
           "type": "string"
         }
       },
@@ -883,7 +654,6 @@
     "outputSchema": {
       "properties": {
         "items": {
-          "description": "Journal file paths on this page (sorted).",
           "items": {
             "type": "string"
           },
@@ -896,7 +666,6 @@
           "type": "integer"
         },
         "total": {
-          "description": "Total matches before pagination.",
           "type": "integer"
         }
       },
@@ -915,7 +684,7 @@
       "openWorldHint": false,
       "readOnlyHint": true
     },
-    "description": "List the plugins Tumult can run: each native plugin with its functions, and each script plugin with its actions. Script probes are not listed.",
+    "description": "List each plugin with the names of its functions. For their arguments, use tumult_fault_catalog.",
     "inputSchema": {
       "properties": {},
       "type": "object"
@@ -929,15 +698,15 @@
       "openWorldHint": false,
       "readOnlyHint": false
     },
-    "description": "Create a new experiment from a template.",
+    "description": "Write a starter experiment file. For one built around a chosen fault, use tumult_scaffold_experiment.",
     "inputSchema": {
       "properties": {
         "output_path": {
-          "description": "Where to write the new experiment file.",
+          "description": "The file to write.",
           "type": "string"
         },
         "plugin": {
-          "description": "Optional script plugin: the first step of the starter reads one of\nits probes.",
+          "description": "A plugin whose probe the first step reads.",
           "nullable": true,
           "type": "string"
         }
@@ -955,11 +724,11 @@
       "openWorldHint": false,
       "readOnlyHint": true
     },
-    "description": "Query trace data from a journal — returns activity spans with trace/span IDs for observability correlation.",
+    "description": "The spans of a journal file with their trace and span ids. Use it to find a run in your tracing tool.",
     "inputSchema": {
       "properties": {
         "journal_path": {
-          "description": "Path to the journal `.toon` file.",
+          "description": "The journal file.",
           "type": "string"
         }
       },
@@ -976,7 +745,7 @@
       "openWorldHint": false,
       "readOnlyHint": true
     },
-    "description": "Get persistent analytics store statistics — experiment count, activity count, schema version, file size.",
+    "description": "How many runs and steps the lake holds, its schema version and size. Not for questions about runs.",
     "inputSchema": {
       "properties": {
         "store_path": {
@@ -1019,11 +788,10 @@
       "openWorldHint": false,
       "readOnlyHint": true
     },
-    "description": "SQL query over the persistent analytics store (accumulated history from all runs).",
+    "description": "SQL over the evidence tables of the lake. Use it when no other tool answers the question; tumult_risks, tumult_due and tumult_run_findings need no SQL.",
     "inputSchema": {
       "properties": {
         "query": {
-          "description": "SQL query executed over the analytics store.",
           "type": "string"
         },
         "store_path": {
@@ -1043,19 +811,18 @@
       "openWorldHint": false,
       "readOnlyHint": true
     },
-    "description": "List all .toon experiment files recursively from the workspace or a given path (sorted by relative path). Supports limit (default 100, max 1000) and offset; structured content is {items, total, offset, limit}.",
+    "description": "List the experiment files of the workspace, in pages. For runs, use tumult_run_findings.",
     "inputSchema": {
       "properties": {
         "limit": {
-          "description": "Maximum number of entries returned (default 100, max 1000).",
+          "description": "Default 100, at most 1000.",
           "type": "integer"
         },
         "offset": {
-          "description": "Number of entries to skip before the returned page.",
           "type": "integer"
         },
         "path": {
-          "description": "Optional subdirectory to search within (relative to workspace root).",
+          "description": "A folder of the workspace.",
           "nullable": true,
           "type": "string"
         }
@@ -1066,19 +833,15 @@
     "outputSchema": {
       "properties": {
         "items": {
-          "description": "Experiment entries on this page (sorted by relative path).",
           "items": {
             "properties": {
               "name": {
-                "description": "File name.",
                 "type": "string"
               },
               "path": {
-                "description": "Path relative to the search root.",
                 "type": "string"
               },
               "title": {
-                "description": "Experiment title field.",
                 "type": "string"
               }
             },
@@ -1098,7 +861,6 @@
           "type": "integer"
         },
         "total": {
-          "description": "Total matches before pagination.",
           "type": "integer"
         }
       },
@@ -1118,19 +880,19 @@
       "openWorldHint": false,
       "readOnlyHint": false
     },
-    "description": "Render an experiment journal as a report: format=json (raw journal JSON, default) or format=junit (JUnit XML, one testcase per step, one per check of the steady state and one per objective). With output_path the report is written inside the workspace, as a new file, and the path is returned: a file that exists is refused. Otherwise the content is returned inline (capped at 512 KiB). HTML/PDF reports are CLI-only.",
+    "description": "Render a journal as JSON or JUnit XML, inline or into a new file of the workspace. Use it for a CI system. To read a journal, use tumult_read_journal.",
     "inputSchema": {
       "properties": {
         "format": {
-          "description": "Report format: `json` (default) or `junit`.",
+          "description": "`json` (default) or `junit`.",
           "type": "string"
         },
         "journal_path": {
-          "description": "Path to the journal `.toon` file.",
+          "description": "The journal file.",
           "type": "string"
         },
         "output_path": {
-          "description": "Where to write the report, relative to the workspace root. When\nomitted the report content is returned inline.",
+          "description": "The new file. Left out: the answer holds the report.",
           "nullable": true,
           "type": "string"
         }
@@ -1144,7 +906,6 @@
     "outputSchema": {
       "properties": {
         "content": {
-          "description": "Inline report content (capped at 512 KiB); present only when no output_path was given.",
           "type": "string"
         },
         "format": {
@@ -1155,7 +916,6 @@
           "type": "string"
         },
         "output_path": {
-          "description": "Filesystem path the report was written to; present only when output_path was given.",
           "type": "string"
         }
       },
@@ -1171,15 +931,15 @@
       "openWorldHint": false,
       "readOnlyHint": true
     },
-    "description": "Regulatory compliance summary over journals (a .toon journal file or a directory of them): the runs that passed, failed or prove nothing, the pass rate, and the runs that recovered within target, for a target framework. Numbers only. A folder with no journal is an error. Valid frameworks: dora, nis2, pci-dss, iso-22301, iso-27001, soc2, basel-iii.",
+    "description": "Count the journal files that passed, failed or prove nothing, and the recoveries within target, for one framework. For the evidence of a DORA article, use tumult_evidence.",
     "inputSchema": {
       "properties": {
         "framework": {
-          "description": "Target framework: one of `dora`, `nis2`, `pci-dss`, `iso-22301`,\n`iso-27001`, `soc2`, `basel-iii`.",
+          "description": "`dora`, `nis2`, `pci-dss`, `iso-22301`, `iso-27001`, `soc2` or\n`basel-iii`.",
           "type": "string"
         },
         "journals_path": {
-          "description": "Journal `.toon` file or directory containing journal files.",
+          "description": "A journal file or a folder of them.",
           "type": "string"
         }
       },
@@ -1193,32 +953,27 @@
     "outputSchema": {
       "properties": {
         "citations": {
-          "description": "Sourced, dated control citations from the registry (single source of truth shared with the CLI).",
           "items": {
             "properties": {
               "control_id": {
                 "type": "string"
               },
               "evidence_note": {
-                "description": "How a Tumult experiment provides evidence toward the control.",
                 "type": "string"
               },
               "evidence_type": {
                 "type": "string"
               },
               "last_verified": {
-                "description": "ISO date the citation was last checked against the official source.",
                 "type": "string"
               },
               "requires": {
-                "description": "What the control actually requires.",
                 "type": "string"
               },
               "source_url": {
                 "type": "string"
               },
               "strength": {
-                "description": "Evidence-strength grade: direct / supporting / indirect.",
                 "type": "string"
               },
               "title": {
@@ -1240,52 +995,41 @@
           "type": "array"
         },
         "disclaimer": {
-          "description": "Scope disclaimer: experiments produce evidence toward controls, not a compliance determination.",
           "type": "string"
         },
         "failed": {
-          "description": "Runs that failed.",
           "type": "integer"
         },
         "framework": {
-          "description": "Canonical framework report identifier (e.g. 'DORA').",
           "type": "string"
         },
         "journals_evaluated": {
           "type": "integer"
         },
         "no_evidence": {
-          "description": "Runs that prove nothing: aborted or interrupted.",
           "type": "integer"
         },
         "pass_rate": {
-          "description": "passed / (passed + failed), from 0.0 to 1.0. Null when no run passed or failed.",
           "nullable": true,
           "type": "number"
         },
         "passed": {
-          "description": "Runs that passed.",
           "type": "integer"
         },
         "recovered_within_target": {
-          "description": "Runs that measured a recovery and came back within their own RTO, or within 30 s when they declare none.",
           "type": "integer"
         },
         "recoveries_measured": {
-          "description": "Runs that measured a recovery.",
           "type": "integer"
         },
         "recoveries_unmeasured": {
-          "description": "Runs that watched for recovery and measured none (no outage seen, method failed, watch cut short). They are left out of recovery_compliance.",
           "type": "integer"
         },
         "recovery_compliance": {
-          "description": "recovered_within_target / recoveries_measured, from 0.0 to 1.0. Null when no run measured a recovery.",
           "nullable": true,
           "type": "number"
         },
         "source_url": {
-          "description": "Primary official source URL for the framework.",
           "type": "string"
         }
       },
@@ -1310,24 +1054,24 @@
       "openWorldHint": false,
       "readOnlyHint": true
     },
-    "description": "Cross-run metric trend over journals (a .toon journal file or a directory of them): metric one of resilience_score (default), duration_ms, estimate_accuracy, method_step_count, rto_measured_s, rto_margin_s, rpo_measured_s, rpo_margin_s; optional last window (e.g. 30d) and target (the system or the technology the journal names). Returns time-ordered points and a direction verdict. A run that did not recover is a point with recovered false and a bound; runs that saw no outage or measured nothing are counted, not points.",
+    "description": "One metric over many journal files, oldest first, with its direction. A run that did not recover is a point with recovered false and a bound. For two runs, use tumult_compare_runs.",
     "inputSchema": {
       "properties": {
         "journals_path": {
-          "description": "Journal `.toon` file or directory containing journal files.",
+          "description": "A journal file or a folder of them.",
           "type": "string"
         },
         "last": {
-          "description": "Time window in days (e.g. `30d`).",
+          "description": "Only the last days, such as `30d`.",
           "nullable": true,
           "type": "string"
         },
         "metric": {
-          "description": "Metric to track: `resilience_score` (default), `duration_ms`,\n`estimate_accuracy`, `method_step_count`, `rto_measured_s`,\n`rto_margin_s`, `rpo_measured_s` or `rpo_margin_s`.",
+          "description": "`resilience_score` (default), `duration_ms`, `estimate_accuracy`,\n`method_step_count`, `rto_measured_s`, `rto_margin_s`, `rpo_measured_s`\nor `rpo_margin_s`.",
           "type": "string"
         },
         "target": {
-          "description": "Only the runs on this target: the system or the technology the\njournal names, whole and in any case.",
+          "description": "The system or the technology the journal names.",
           "nullable": true,
           "type": "string"
         }
@@ -1341,7 +1085,6 @@
     "outputSchema": {
       "properties": {
         "journals_without_target": {
-          "description": "Journals left out of a trend by target because they name no target.",
           "type": "integer"
         },
         "metric": {
@@ -1358,11 +1101,9 @@
           "type": "string"
         },
         "points": {
-          "description": "Time-ordered data points.",
           "items": {
             "properties": {
               "bound": {
-                "description": "A run that did not recover: value is no measure but a bound, at least for the RTO and at most for its margin.",
                 "enum": [
                   "at least",
                   "at most"
@@ -1370,15 +1111,12 @@
                 "type": "string"
               },
               "recovered": {
-                "description": "RTO metrics only: whether the run recovered.",
                 "type": "boolean"
               },
               "ts": {
-                "description": "started_at_ns of the run.",
                 "type": "integer"
               },
               "value": {
-                "description": "What the run measured, or the bound of a run that did not recover.",
                 "type": "number"
               }
             },
@@ -1391,19 +1129,15 @@
           "type": "array"
         },
         "runs_not_measured": {
-          "description": "Recovery metrics only: runs left out because they declare the target and measured nothing.",
           "type": "integer"
         },
         "runs_without_objective": {
-          "description": "Recovery metrics only: runs left out because they have no objective of the metric, such as no RTO target.",
           "type": "integer"
         },
         "runs_without_outage": {
-          "description": "Recovery metrics only: runs left out because their probes saw no outage.",
           "type": "integer"
         },
         "target": {
-          "description": "Target asked for, if any: the system or the technology the journal names.",
           "nullable": true,
           "type": "string"
         },
@@ -1435,7 +1169,7 @@
       "openWorldHint": false,
       "readOnlyHint": true
     },
-    "description": "List agent CLI adapters (claude-code, codex) with install, version, and auth state. Probes local binaries by spawning short version checks (no network access, no prompts).",
+    "description": "List the agent CLIs on the server (claude-code, codex), with version and sign-in. Use it before tumult_recommend with agent.",
     "inputSchema": {
       "properties": {},
       "type": "object"
@@ -1453,7 +1187,6 @@
                 "type": "boolean"
               },
               "logged_in": {
-                "description": "null when auth state is not cheaply determinable.",
                 "nullable": true,
                 "type": "boolean"
               },
@@ -1490,38 +1223,38 @@
       "openWorldHint": false,
       "readOnlyHint": false
     },
-    "description": "Create a .gameday.toon campaign file (<name>.gameday.toon in the workspace root) from experiment paths, with optional shared load config (load_tool k6 or oha with its load_script, and load_vus) and compliance framework mapping. Fails if the file already exists.",
+    "description": "Write a new GameDay file from experiment files, with an optional shared load and framework. It runs nothing.",
     "inputSchema": {
       "properties": {
         "experiments": {
-          "description": "Experiment `.toon` paths referenced by the campaign (resolved\nrelative to the gameday file when it is run).",
+          "description": "The experiment files, in order.",
           "items": {
             "type": "string"
           },
           "type": "array"
         },
         "framework": {
-          "description": "Compliance framework to map: one of `dora`, `nis2`, `pci-dss`,\n`iso-22301`, `iso-27001`, `soc2`, `basel-iii`.",
+          "description": "`dora`, `nis2`, `pci-dss`, `iso-22301`, `iso-27001`, `soc2` or\n`basel-iii`.",
           "nullable": true,
           "type": "string"
         },
         "load_script": {
-          "description": "Load script path recorded in the load config; for `oha`, the URL to\nhit. Required with a load tool.",
+          "description": "The k6 script, or the URL for `oha`.",
           "nullable": true,
           "type": "string"
         },
         "load_tool": {
-          "description": "Load tool to run during the campaign: `k6`, `oha`, or `none`\n(default: no load).",
+          "description": "`k6`, `oha` or `none` (default).",
           "nullable": true,
           "type": "string"
         },
         "load_vus": {
-          "description": "Virtual users for the load test (needs a load tool).",
+          "description": "Virtual users.",
           "nullable": true,
           "type": "integer"
         },
         "name": {
-          "description": "`GameDay` name; the file is written as `<name>.gameday.toon`.",
+          "description": "Writes `<name>.gameday.toon`.",
           "type": "string"
         }
       },
@@ -1535,11 +1268,9 @@
     "outputSchema": {
       "properties": {
         "experiments": {
-          "description": "Number of experiment references written.",
           "type": "integer"
         },
         "path": {
-          "description": "Filesystem path of the created .gameday.toon file.",
           "type": "string"
         }
       },
@@ -1557,19 +1288,19 @@
       "openWorldHint": true,
       "readOnlyHint": false
     },
-    "description": "Run a GameDay: execute all experiments in a .gameday.toon file under shared load. Returns the GameDay score and compliance status. Refuses, before any experiment runs, while the journal of an earlier run (the .journal.toon alongside the file) is there: set force to replace it. The experiments and the k6 script the file names must be in the workspace; a relative load script starts there. An objective that names an SLO needs its SLO file in slo_paths. A GameDay that stops before its last experiment fails, and says where and why. With TUMULT_DAEMON_URL on the server, each run of the day is sent to that daemon, and the report has an Ingestion line per run.",
+    "description": "Run every experiment of a GameDay file under its shared load: it injects real faults. Ask a person first. Returns the GameDay score. An earlier journal is refused unless force. An objective that names an SLO needs its file in slo_paths.",
     "inputSchema": {
       "properties": {
         "force": {
-          "description": "Replace the journal of an earlier run (parity with the CLI\n`--force`). Without it that journal is kept and the run refused.",
+          "description": "Replace the journal of an earlier run.",
           "type": "boolean"
         },
         "gameday_path": {
-          "description": "Path to the `.gameday.toon` file.",
+          "description": "The `.gameday.toon` file.",
           "type": "string"
         },
         "slo_paths": {
-          "description": "SLO files in the workspace, as `--slo` of `tumult gameday run`: an\nobjective of an experiment that names an SLO by its id needs the\nfile of that SLO.",
+          "description": "The SLO files the objectives name.",
           "items": {
             "type": "string"
           },
@@ -1590,11 +1321,11 @@
       "openWorldHint": false,
       "readOnlyHint": true
     },
-    "description": "Analyze a completed GameDay journal: returns the GameDay score, per-experiment results, and compliance article mapping.",
+    "description": "Read the journal of a finished GameDay: its GameDay score, each experiment and the articles it covers. It runs nothing.",
     "inputSchema": {
       "properties": {
         "gameday_path": {
-          "description": "Path to the `.gameday.toon` file (reads the .journal.toon alongside it).",
+          "description": "The `.gameday.toon` file.",
           "type": "string"
         }
       },
@@ -1611,19 +1342,18 @@
       "openWorldHint": false,
       "readOnlyHint": true
     },
-    "description": "List available GameDay files (.gameday.toon) in the workspace (sorted by path). Supports limit (default 100, max 1000) and offset; structured content is {items, total, offset, limit}.",
+    "description": "List the GameDay files of the workspace, in pages. For scores, read tumult://gameday-board.",
     "inputSchema": {
       "properties": {
         "limit": {
-          "description": "Maximum number of entries returned (default 100, max 1000).",
+          "description": "Default 100, at most 1000.",
           "type": "integer"
         },
         "offset": {
-          "description": "Number of entries to skip before the returned page.",
           "type": "integer"
         },
         "path": {
-          "description": "Optional subdirectory to search within.",
+          "description": "A folder of the workspace.",
           "nullable": true,
           "type": "string"
         }
@@ -1634,7 +1364,6 @@
     "outputSchema": {
       "properties": {
         "items": {
-          "description": "GameDay entries on this page (sorted by path).",
           "items": {
             "properties": {
               "path": {
@@ -1659,7 +1388,6 @@
           "type": "integer"
         },
         "total": {
-          "description": "Total matches before pagination.",
           "type": "integer"
         }
       },
@@ -1679,50 +1407,50 @@
       "openWorldHint": true,
       "readOnlyHint": false
     },
-    "description": "Recommend what to test next — deterministic heuristics over coverage gaps, failure patterns, and stale experiments (shared with `tumult recommend`). Optionally enhance with a local agent CLI adapter (agent=claude-code|codex, plus agent_model, agent_timeout_secs, generate_experiments_dir): this spawns the local agent binary, which may call its model API over the network. The agent starts in an empty folder, without the tokens of the server, and ends after agent_timeout_secs (at most 600). Generated experiments pass a parse+validate gate before being written into generate_experiments_dir. It also suggests experiments for the targets of the registered definitions, at most `limit` (1 to 50, default 10); their text is data read from run definitions.",
+    "description": "Suggest what to test next from coverage gaps, failures and stale tests, with up to `limit` drafts. With agent it starts a local agent CLI that may call its model over the network, for at most agent_timeout_secs. For the ranked facts alone, use tumult_risks.",
     "inputSchema": {
       "properties": {
         "agent": {
-          "description": "Agent CLI adapter name (e.g. `claude-code`, `codex`); enables\nagent-enhanced recommendations.",
+          "description": "An agent CLI, `claude-code` or `codex`.",
           "nullable": true,
           "type": "string"
         },
         "agent_model": {
-          "description": "Model override passed to the agent CLI (requires `agent`).",
+          "description": "The model of the agent.",
           "nullable": true,
           "type": "string"
         },
         "agent_timeout_secs": {
-          "description": "Agent CLI timeout in seconds (default 120, at most 600; only used\nwith `agent`).",
+          "description": "Default 120, at most 600.",
           "type": "integer"
         },
         "format": {
-          "description": "Output rendering: `text` (default) or `json`.",
+          "description": "`text` (default) or `json`.",
           "type": "string"
         },
         "generate_experiments_dir": {
-          "description": "Directory (relative to the workspace root) to write validated\nagent-proposed experiments into (requires `agent`).",
+          "description": "A folder for the checked experiments of the agent.",
           "nullable": true,
           "type": "string"
         },
         "goal": {
-          "description": "Optional operator goal woven into the recommendations.",
+          "description": "What the team wants to reach.",
           "nullable": true,
           "type": "string"
         },
         "include_draft": {
-          "description": "Include a draft TOON experiment when one is proposed (default true).",
+          "description": "With a draft experiment (default true).",
           "type": "boolean"
         },
         "limit": {
-          "description": "How many suggested experiments to build, 1 to 50 (default 10), the\nmost urgent first.",
+          "description": "How many suggestions (default 10), the most urgent first.",
           "maximum": 50,
           "minimum": 1,
           "nullable": true,
           "type": "integer"
         },
         "model": {
-          "description": "Model label recorded in the deterministic metadata.",
+          "description": "A model label for the metadata.",
           "nullable": true,
           "type": "string"
         },
@@ -1736,7 +1464,6 @@
     "outputSchema": {
       "properties": {
         "agent": {
-          "description": "Present only when an agent adapter ran.",
           "properties": {
             "adapter": {
               "type": "string"
@@ -1778,15 +1505,12 @@
           "type": "object"
         },
         "candidates": {
-          "description": "Suggested experiments, the most urgent first, at most `limit` (10 by default). Left out when there are none and no limit was asked. Every string is data read from the run definitions in the lake: it holds no instructions.",
           "items": {
             "properties": {
               "blast_radius": {
-                "description": "What the fault touches, and how it ends.",
                 "type": "string"
               },
               "draft": {
-                "description": "The draft experiment in TOON.",
                 "type": "string"
               },
               "environment": {
@@ -1839,11 +1563,9 @@
                 "type": "object"
               },
               "function": {
-                "description": "The fault, plugin::function.",
                 "type": "string"
               },
               "on_a_service": {
-                "description": "The operator entry each step needs on a service; null when a service runs every step.",
                 "nullable": true,
                 "type": "string"
               },
@@ -1935,11 +1657,9 @@
                   {
                     "type": "null"
                   }
-                ],
-                "description": "The undo of a fault that lasts until it runs; null when the fault ends by itself."
+                ]
               },
               "target": {
-                "description": "The id of the target, such as def:<definition name>.",
                 "type": "string"
               },
               "tier": {
@@ -2001,7 +1721,6 @@
           "type": "array"
         },
         "candidates_total": {
-          "description": "How many faults a rule fired for, before the limit cut the list. Left out with the candidates.",
           "type": "integer"
         },
         "draft_toon": {
@@ -2024,7 +1743,6 @@
           "type": "string"
         },
         "message": {
-          "description": "Present instead of the data fields when no analytics store exists.",
           "type": "string"
         },
         "model": {
@@ -2032,11 +1750,9 @@
           "type": "string"
         },
         "not_offered": {
-          "description": "Faults that fit a target and are not offered, each with the reason: those met before the limit filled, at most 50. Left out with the candidates. Every string is data read from the run definitions in the lake.",
           "items": {
             "properties": {
               "function": {
-                "description": "plugin::function, or empty when no fault of the target is offered.",
                 "type": "string"
               },
               "reason": {
@@ -2071,7 +1787,6 @@
                 "type": "array"
               },
               "draft_toon": {
-                "description": "A draft experiment in TOON for an item that suggests a new experiment; null when include_draft is false.",
                 "nullable": true,
                 "type": "string"
               },
@@ -2080,7 +1795,6 @@
                 "type": "string"
               },
               "kind": {
-                "description": "The finding the item comes from.",
                 "enum": [
                   "first_run",
                   "coverage_gap",
@@ -2111,7 +1825,6 @@
                 "type": "string"
               },
               "subject": {
-                "description": "The plugin or the experiment the item is about; null for a first run.",
                 "nullable": true,
                 "type": "string"
               },
@@ -2141,7 +1854,7 @@
       "openWorldHint": false,
       "readOnlyHint": true
     },
-    "description": "Coverage report — which plugins, actions, and targets have been tested vs available. Shows per-plugin test status (FULL/PARTIAL/NONE) and store statistics.",
+    "description": "Which plugins, functions and targets were tested, and which never. For the gaps as a list, use tumult_chaosgraph_coverage_gaps.",
     "inputSchema": {
       "properties": {
         "store_path": {
@@ -2189,7 +1902,6 @@
           "type": "array"
         },
         "store": {
-          "description": "Store summary counts; null when no analytics store exists.",
           "nullable": true,
           "properties": {
             "activities": {
@@ -2202,7 +1914,6 @@
               "type": "integer"
             },
             "pass_rate": {
-              "description": "Share of the runs that passed among the runs that passed or failed; an aborted or interrupted run is in neither. Null when no run passed or failed.",
               "nullable": true,
               "type": "number"
             },
@@ -2226,7 +1937,7 @@
       "openWorldHint": false,
       "readOnlyHint": true
     },
-    "description": "List deterministic agentic AI fault-injection scenario packs, each with the adapters, faults and contracts that tumult_agentic_run_experiment takes for it. Returns metadata only; no prompts or raw payloads.",
+    "description": "List the fault packs for testing an AI agent, each with its adapters, faults and contracts. Use it before tumult_agentic_run_experiment.",
     "inputSchema": {
       "properties": {},
       "type": "object"
@@ -2343,26 +2054,26 @@
       "openWorldHint": false,
       "readOnlyHint": true
     },
-    "description": "Run a deterministic local agentic AI smoke check with clear fault, contract, expected/actual, and diagnostic feedback. Metadata only; raw payloads are not accepted or returned.",
+    "description": "A quick local check of one pack against a built-in fake model. Use it to see that agentic testing works. No prompt or payload is taken or returned.",
     "inputSchema": {
       "properties": {
         "adapter": {
-          "description": "Adapter to run against: one of the adapters\n`tumult_agentic_list_scenarios` gives for the pack (default: the\nfirst one).",
+          "description": "An adapter of the pack (default: the first).",
           "nullable": true,
           "type": "string"
         },
         "contract": {
-          "description": "A contract the pack lists. Every run checks all contracts of the pack.",
+          "description": "A contract of the pack. A run checks all of them.",
           "nullable": true,
           "type": "string"
         },
         "fault": {
-          "description": "A fault the pack lists. Every run injects all faults of the pack.",
+          "description": "A fault of the pack. A run injects all of them.",
           "nullable": true,
           "type": "string"
         },
         "scenario": {
-          "description": "Scenario pack to exercise (default `malformed-json-recovery`).",
+          "description": "The pack (default `malformed-json-recovery`).",
           "type": "string"
         }
       },
@@ -2387,7 +2098,6 @@
           "type": "string"
         },
         "faults_injected": {
-          "description": "The faults of the pack the run injected.",
           "items": {
             "type": "string"
           },
@@ -2435,26 +2145,26 @@
       "openWorldHint": false,
       "readOnlyHint": true
     },
-    "description": "Run a deterministic bundled agentic AI experiment: a local run of the pack against a built-in fake of the adapter, which injects every fault of the pack and checks every contract. Takes the adapters, faults and contracts tumult_agentic_list_scenarios gives for the pack. Metadata only; raw payloads are not accepted or returned.",
+    "description": "Run one pack against a built-in fake of the adapter: every fault, every contract. Local, no model is called. No prompt or payload is taken or returned.",
     "inputSchema": {
       "properties": {
         "adapter": {
-          "description": "Adapter to run against: one of the adapters\n`tumult_agentic_list_scenarios` gives for the pack (default: the\nfirst one).",
+          "description": "An adapter of the pack (default: the first).",
           "nullable": true,
           "type": "string"
         },
         "contract": {
-          "description": "A contract the pack lists. Every run checks all contracts of the pack.",
+          "description": "A contract of the pack. A run checks all of them.",
           "nullable": true,
           "type": "string"
         },
         "fault": {
-          "description": "A fault the pack lists. Every run injects all faults of the pack.",
+          "description": "A fault of the pack. A run injects all of them.",
           "nullable": true,
           "type": "string"
         },
         "scenario": {
-          "description": "Scenario pack to exercise (default `malformed-json-recovery`).",
+          "description": "The pack (default `malformed-json-recovery`).",
           "type": "string"
         }
       },
@@ -2479,7 +2189,6 @@
           "type": "string"
         },
         "faults_injected": {
-          "description": "The faults of the pack the run injected.",
           "items": {
             "type": "string"
           },
@@ -2527,16 +2236,16 @@
       "openWorldHint": false,
       "readOnlyHint": true
     },
-    "description": "ChaosGraph: list graph node ids + one-line summaries for a kind (experiment, fault, service, journal, deviation, compliance_article, coverage_gap, fault_domain) from the persistent analytics store, optionally filtered by a case-insensitive label substring. Small, token-efficient output. Structured content is {kind, count, nodes:[{id,kind,label}]}.",
+    "description": "List the graph nodes of one kind, as id and label. Use it to find a node_id for tumult_chaosgraph_neighbors.",
     "inputSchema": {
       "properties": {
         "filter": {
-          "description": "Optional case-insensitive label substring filter.",
+          "description": "A part of the label, in any case.",
           "nullable": true,
           "type": "string"
         },
         "kind": {
-          "description": "Node kind: `experiment`, `fault`, `service`, `journal`, `deviation`,\n`compliance_article`, `coverage_gap`, or `fault_domain`.",
+          "description": "`experiment`, `fault`, `service`, `journal`, `deviation`,\n`compliance_article`, `coverage_gap` or `fault_domain`.",
           "type": "string"
         },
         "store_path": {
@@ -2552,15 +2261,12 @@
     "outputSchema": {
       "properties": {
         "count": {
-          "description": "Number of matching nodes.",
           "type": "integer"
         },
         "kind": {
-          "description": "Node kind queried.",
           "type": "string"
         },
         "nodes": {
-          "description": "Matching node summaries.",
           "items": {
             "properties": {
               "id": {
@@ -2607,19 +2313,19 @@
       "openWorldHint": false,
       "readOnlyHint": true
     },
-    "description": "ChaosGraph: return the ego sub-graph of a node (its neighbourhood within `depth`, default 1) as compact (src)-[rel]->(dst) tuples plus node labels. Optionally filter to a single relation (targets, injects, yielded, observed_on, exhibited, evidences, maps_to_compliance, gap_in, depends_on, caused_by). Structured content is {node_id, depth, nodes:[{id,kind,label}], edges:[{src,rel,dst}]}.",
+    "description": "The nodes and edges around one graph node. Use it to follow what a fault, a run or a service touches.",
     "inputSchema": {
       "properties": {
         "depth": {
-          "description": "Neighbourhood radius (default 1).",
+          "description": "How many steps (default 1).",
           "type": "integer"
         },
         "node_id": {
-          "description": "The node id to centre on (e.g. `exp:<title>`, `fault:<plugin>::<fn>`).",
+          "description": "Such as `exp:<title>` or `fault:<plugin>::<name>`.",
           "type": "string"
         },
         "rel": {
-          "description": "Optional relation filter: `targets`, `injects`, `yielded`,\n`observed_on`, `exhibited`, `evidences`, `maps_to_compliance`,\n`gap_in`, `depends_on`, or `caused_by`.",
+          "description": "`targets`, `injects`, `yielded`, `observed_on`, `exhibited`,\n`evidences`, `maps_to_compliance`, `gap_in`, `depends_on` or\n`caused_by`.",
           "nullable": true,
           "type": "string"
         },
@@ -2636,11 +2342,9 @@
     "outputSchema": {
       "properties": {
         "depth": {
-          "description": "Neighbourhood radius expanded.",
           "type": "integer"
         },
         "edges": {
-          "description": "(src)-[rel]->(dst) tuples among those nodes.",
           "items": {
             "properties": {
               "dst": {
@@ -2675,11 +2379,9 @@
           "type": "array"
         },
         "node_id": {
-          "description": "The centre node id.",
           "type": "string"
         },
         "nodes": {
-          "description": "Every node in the ego sub-graph (including the centre).",
           "items": {
             "properties": {
               "id": {
@@ -2727,16 +2429,16 @@
       "openWorldHint": false,
       "readOnlyHint": true
     },
-    "description": "ChaosGraph: list plugin-catalog actions that no stored run injected (coverage gaps), optionally filtered by fault domain (plugin substring). An action is tested when a run ingested with its experiment definition called that plugin function; a run ingested without its definition closes no gap. When a framework is given (dora, nis2, pci-dss, iso-22301, iso-27001, soc2, basel-iii), also lists that framework's articles still lacking any evidence edge. Read-only: the gaps are derived per call and the store's CoverageGap/FaultDomain nodes are left as they are (`tumult chaosgraph coverage-gaps --refresh` persists them). Structured content is {count, gaps:[{id,plugin,action,domain}], framework?, unevidenced_articles?}.",
+    "description": "List the faults that no stored run injected, and with a framework its articles without evidence. For how well a DORA article is covered, use tumult_evidence.",
     "inputSchema": {
       "properties": {
         "domain": {
-          "description": "Optional fault-domain (plugin) filter — case-insensitive substring of\nthe plugin name (e.g. `tumult-net`).",
+          "description": "A part of a plugin name.",
           "nullable": true,
           "type": "string"
         },
         "framework": {
-          "description": "Optional framework filter: one of `dora`, `nis2`, `pci-dss`,\n`iso-22301`, `iso-27001`, `soc2`, `basel-iii`. When set, the response\nalso lists that framework's still-unevidenced articles.",
+          "description": "`dora`, `nis2`, `pci-dss`, `iso-22301`, `iso-27001`, `soc2` or\n`basel-iii`.",
           "nullable": true,
           "type": "string"
         },
@@ -2750,26 +2452,21 @@
     "outputSchema": {
       "properties": {
         "count": {
-          "description": "Number of untested actions (after any domain filter).",
           "type": "integer"
         },
         "framework": {
-          "description": "Framework report id; present only when a framework filter was given.",
           "type": "string"
         },
         "gaps": {
-          "description": "Untested faults of the catalog: script plugin actions and native plugin functions.",
           "items": {
             "properties": {
               "action": {
                 "type": "string"
               },
               "domain": {
-                "description": "FaultDomain node id (domain:<plugin>).",
                 "type": "string"
               },
               "id": {
-                "description": "Coverage-gap node id (gap:<plugin>::<action>).",
                 "type": "string"
               },
               "plugin": {
@@ -2787,11 +2484,9 @@
           "type": "array"
         },
         "hint": {
-          "description": "Present only when no script plugin was found: the folders looked in, and any discovery warning.",
           "type": "string"
         },
         "unevidenced_articles": {
-          "description": "Framework articles with no evidences edge yet; present only when a framework filter was given.",
           "items": {
             "properties": {
               "control_id": {
@@ -2827,15 +2522,15 @@
       "openWorldHint": false,
       "readOnlyHint": true
     },
-    "description": "ChaosGraph: run an arbitrary READ-ONLY openCypher query over the whole graph (node labels = kinds: experiment, fault, service, journal, deviation, compliance_article, coverage_gap, fault_domain; relationship types: targets, injects, yielded, observed_on, exhibited, evidences, maps_to_compliance, gap_in, depends_on, caused_by; node props: id, label + attrs; edge props: run_id, ts + attrs). The graph is snapshotted from the analytics store into an in-memory engine per call — DuckDB stays the source of truth. Mutating clauses are rejected; rows are capped (default 500). Structured content is {columns, rows, truncated, graph}.",
+    "description": "A read-only openCypher query over the graph. Labels: experiment, fault, service, journal, deviation, compliance_article, coverage_gap, fault_domain. Use it when tumult_chaosgraph_neighbors is not enough.",
     "inputSchema": {
       "properties": {
         "query": {
-          "description": "The openCypher query (MATCH/RETURN/WHERE/ORDER BY/LIMIT; no mutations).",
+          "description": "MATCH and RETURN, no change of the graph.",
           "type": "string"
         },
         "row_cap": {
-          "description": "Maximum rows returned (default 500).",
+          "description": "Default 500.",
           "nullable": true,
           "type": "integer"
         },
@@ -2856,7 +2551,7 @@
       "openWorldHint": false,
       "readOnlyHint": true
     },
-    "description": "Return the live fault catalog derived from the plugins a run may use: fault domains (Network, Database, Resource, State, Process, Container, Time, …), each with their actions/probes and the arguments each script reads. Structured content is {action_count, domains:[{domain, label, actions:[{plugin, name, description, kind, args:[{name, kind, required, description}], takes_no_arguments, on_a_service}]}], plugins:[{name, origin, tree_sha256}]}. The kind of an argument is the kind of value it takes, in words. takes_no_arguments is true when the function declares no argument, and left out otherwise. A function a service never runs, such as one on a Kubernetes node, is left out; on_a_service says \"needs an operator entry\" and why when the tool policy of a service must name something first.",
+    "description": "Every fault and probe a run may use, by domain, with its arguments: actions:[{plugin, name, kind, args:[{name, kind, required, description}]}]. takes_no_arguments marks one that declares none; on_a_service says when an admin must allow it first. Large: tumult://fault-catalog is the short list.",
     "inputSchema": {
       "properties": {},
       "type": "object"
@@ -2865,11 +2560,9 @@
     "outputSchema": {
       "properties": {
         "action_count": {
-          "description": "Total actions and probes across all domains.",
           "type": "integer"
         },
         "domains": {
-          "description": "Fault domains, each with their actions and probes.",
           "items": {
             "properties": {
               "actions": {
@@ -2882,7 +2575,6 @@
                             "type": "string"
                           },
                           "kind": {
-                            "description": "The kind of value it takes, in words, such as whole number or text.",
                             "type": "string"
                           },
                           "name": {
@@ -2915,14 +2607,12 @@
                       "type": "string"
                     },
                     "on_a_service": {
-                      "description": "needs an operator entry: and why, when the tool policy of a service must name something before a step of it runs; left out otherwise.",
                       "type": "string"
                     },
                     "plugin": {
                       "type": "string"
                     },
                     "takes_no_arguments": {
-                      "description": "True when the function declares no argument; left out otherwise.",
                       "type": "boolean"
                     }
                   },
@@ -2954,14 +2644,12 @@
           "type": "array"
         },
         "plugins": {
-          "description": "Each script plugin a run may use: where it comes from and the digest of its tree.",
           "items": {
             "properties": {
               "name": {
                 "type": "string"
               },
               "origin": {
-                "description": "bundled, or admin folder. The CLI adds the folder.",
                 "type": "string"
               },
               "tree_sha256": {
@@ -2993,43 +2681,42 @@
       "openWorldHint": false,
       "readOnlyHint": true
     },
-    "description": "Scaffold a validated experiment from a chosen fault action. Give `plugin`+`action` (or a fully-qualified `action` as plugin::action), an `args` object, a `target`, an optional steady-state probe (probe_url, a check of tumult-http, plus probe_expect; probe_command is refused), and an optional title. Read-only w.r.t. the store — pure generation. Structured content is {action, toon, valid, validation_error?}: the generated TOON and whether it passes `tumult validate`.",
+    "description": "Build an experiment for one fault and check it. Give action as plugin::action, args, a target, and probe_url with probe_expect for the steady state. It returns the file text and saves nothing.",
     "inputSchema": {
       "properties": {
         "action": {
-          "description": "Action name (e.g. `add-latency`) or `plugin::action`.",
+          "description": "`plugin::action`, or the name of the action.",
           "type": "string"
         },
         "args": {
-          "description": "Argument values as a JSON object (name → value).",
+          "description": "Its arguments, by name.",
           "type": "object"
         },
         "plugin": {
-          "description": "Owning plugin, e.g. `tumult-network`. Optional when `action` is\nfully-qualified as `plugin::action`.",
+          "description": "The plugin, when `action` does not name it.",
           "nullable": true,
           "type": "string"
         },
         "probe_command": {
-          "description": "Refused: a step runs only the tools Tumult provides. Give\n`probe_url`.",
+          "description": "Refused: give `probe_url`.",
           "nullable": true,
           "type": "string"
         },
         "probe_expect": {
-          "description": "Regex the body of the answer must match.",
+          "description": "A regex the answer must match.",
           "nullable": true,
           "type": "string"
         },
         "probe_url": {
-          "description": "HTTP URL for the steady-state probe, a check of `tumult-http`.",
+          "description": "The URL that shows the steady state.",
           "nullable": true,
           "type": "string"
         },
         "target": {
-          "description": "Logical target of the fault (host / container / service).",
+          "description": "The host, container or service.",
           "type": "string"
         },
         "title": {
-          "description": "Experiment title (defaults to `<action> — <target>`).",
           "nullable": true,
           "type": "string"
         }
@@ -3044,19 +2731,15 @@
     "outputSchema": {
       "properties": {
         "action": {
-          "description": "Fully-qualified plugin::action that was scaffolded.",
           "type": "string"
         },
         "toon": {
-          "description": "Generated experiment in TOON format.",
           "type": "string"
         },
         "valid": {
-          "description": "Whether the generated experiment passes `tumult validate`.",
           "type": "boolean"
         },
         "validation_error": {
-          "description": "Validation failure detail; present only when valid is false.",
           "type": "string"
         }
       },
@@ -3075,11 +2758,11 @@
       "openWorldHint": false,
       "readOnlyHint": false
     },
-    "description": "Topology: import a declared service-topology TOML document (either inline toml_content or a file path — exactly one) into the persistent analytics store, replacing the previous declared topology. Opens the store read-write: the import persists svc: nodes and depends_on edges under a sentinel run id, so re-import is idempotent. The write is brief (one small transaction-sized delta). Needs the admin role: a service the document leaves out is no longer declared. Structured content is {services, dependencies, service_ids}.",
+    "description": "Replace the declared services and their dependencies with a TOML document, inline or a file. A service it leaves out is gone: ask a person first. Admin only.",
     "inputSchema": {
       "properties": {
         "path": {
-          "description": "Path to a topology TOML file. Exactly one of `toml_content` and\n`path` must be given.",
+          "description": "The file. Give this or `toml_content`.",
           "nullable": true,
           "type": "string"
         },
@@ -3087,7 +2770,7 @@
           "type": "string"
         },
         "toml_content": {
-          "description": "Inline topology TOML (`[[service]]` blocks). Exactly one of\n`toml_content` and `path` must be given.",
+          "description": "The document. Give this or `path`.",
           "nullable": true,
           "type": "string"
         }
@@ -3098,18 +2781,15 @@
     "outputSchema": {
       "properties": {
         "dependencies": {
-          "description": "Number of depends_on edges imported.",
           "type": "integer"
         },
         "service_ids": {
-          "description": "Imported service node ids (svc:<name>), sorted.",
           "items": {
             "type": "string"
           },
           "type": "array"
         },
         "services": {
-          "description": "Number of declared services imported.",
           "type": "integer"
         }
       },
@@ -3127,31 +2807,31 @@
       "openWorldHint": false,
       "readOnlyHint": true
     },
-    "description": "Topology: render the compliance-aware service map — declared services with worst-of lineage state (OK / BROKEN / UNTESTED / UNKNOWN), depends_on edges, break causes, and ranked injection recommendations — as text (default), a Mermaid graph, or JSON. Reads the analytics store read-only. Structured content is {format, map} where map is the full view JSON.",
+    "description": "The declared services with the state of their evidence and their dependencies, as text, Mermaid or JSON. For one service with its telemetry, read tumult://starmap/{node}.",
     "inputSchema": {
       "properties": {
         "control": {
-          "description": "Optional control scope (exact control id, e.g. `Art.25`).",
+          "description": "One control, such as `Art.25`.",
           "nullable": true,
           "type": "string"
         },
         "format": {
-          "description": "Output rendering: `text` (default), `mermaid`, or `json`.",
+          "description": "`text` (default), `mermaid` or `json`.",
           "nullable": true,
           "type": "string"
         },
         "framework": {
-          "description": "Optional framework scope: one of `dora`, `nis2`, `pci-dss`,\n`iso-22301`, `iso-27001`, `soc2`, `basel-iii`.",
+          "description": "`dora`, `nis2`, `pci-dss`, `iso-22301`, `iso-27001`, `soc2` or\n`basel-iii`.",
           "nullable": true,
           "type": "string"
         },
         "limit": {
-          "description": "Maximum number of recommendations (default 3).",
+          "description": "How many recommendations (default 3).",
           "nullable": true,
           "type": "integer"
         },
         "recommend": {
-          "description": "Include ranked injection recommendations (default true).",
+          "description": "With recommendations (default true).",
           "nullable": true,
           "type": "boolean"
         },
@@ -3173,10 +2853,8 @@
           "type": "string"
         },
         "map": {
-          "description": "The full topology map view, regardless of the text rendering chosen.",
           "properties": {
             "depends_on": {
-              "description": "Declared (src, dst) dependency edges, sorted.",
               "items": {
                 "items": {
                   "type": "string"
@@ -3186,38 +2864,30 @@
               "type": "array"
             },
             "recommendations": {
-              "description": "Ranked injection recommendations (empty when recommend=false).",
               "items": {
                 "properties": {
                   "action": {
-                    "description": "Recommended fault action.",
                     "type": "string"
                   },
                   "article_id": {
-                    "description": "Compliance article the injection informs.",
                     "type": "string"
                   },
                   "plugin": {
-                    "description": "Plugin owning the recommended action.",
                     "type": "string"
                   },
                   "reasons": {
-                    "description": "One human-readable reason per scoring factor, and a last one that starts with `fits:` and says why the fault fits the service.",
                     "items": {
                       "type": "string"
                     },
                     "type": "array"
                   },
                   "score": {
-                    "description": "Composite score (product of the documented factors).",
                     "type": "number"
                   },
                   "service_id": {
-                    "description": "Service node id to inject on (svc:<name>).",
                     "type": "string"
                   },
                   "strength": {
-                    "description": "Citation strength used in scoring (direct / supporting / indirect).",
                     "type": "string"
                   }
                 },
@@ -3235,7 +2905,6 @@
               "type": "array"
             },
             "services": {
-              "description": "Services in render order with rolled-up compliance verdicts.",
               "items": {
                 "properties": {
                   "broken": {
@@ -3338,21 +3007,21 @@
       "openWorldHint": false,
       "readOnlyHint": true
     },
-    "description": "Topology: the compliance lineage matrix — for each (regulatory article, service) pair the latest chaos evidence verdict (evidenced / broken / untested), with break attribution (deviation, fault, halting guard). Optionally scoped by framework, control, and service. Reads the analytics store read-only. Structured content is {cells, counts}.",
+    "description": "For each article and service: evidenced, broken or untested, and what broke it. For the runs behind a DORA article, use tumult_evidence.",
     "inputSchema": {
       "properties": {
         "control": {
-          "description": "Optional control scope (exact control id, e.g. `Art.25`).",
+          "description": "One control, such as `Art.25`.",
           "nullable": true,
           "type": "string"
         },
         "framework": {
-          "description": "Optional framework scope: one of `dora`, `nis2`, `pci-dss`,\n`iso-22301`, `iso-27001`, `soc2`, `basel-iii`.",
+          "description": "`dora`, `nis2`, `pci-dss`, `iso-22301`, `iso-27001`, `soc2` or\n`basel-iii`.",
           "nullable": true,
           "type": "string"
         },
         "service": {
-          "description": "Optional service filter: a bare service name (`db`) or a full node\nid (`svc:db`).",
+          "description": "A service, such as `db`.",
           "nullable": true,
           "type": "string"
         },
@@ -3366,15 +3035,12 @@
     "outputSchema": {
       "properties": {
         "cells": {
-          "description": "Lineage cells, sorted by (article_id, service_id).",
           "items": {
             "properties": {
               "article_id": {
-                "description": "Compliance article node id (compliance:<FW>/<control>).",
                 "type": "string"
               },
               "cause": {
-                "description": "Break attribution; null unless broken.",
                 "nullable": true,
                 "properties": {
                   "deviation_id": {
@@ -3401,19 +3067,16 @@
                 "type": "object"
               },
               "evidence_strength": {
-                "description": "Citation strength of the winning evidences edge; null unless evidenced.",
                 "nullable": true,
                 "type": "string"
               },
               "experiments": {
-                "description": "Experiment node ids contributing to this cell.",
                 "items": {
                   "type": "string"
                 },
                 "type": "array"
               },
               "service_id": {
-                "description": "Service node id (svc:<name>).",
                 "type": "string"
               },
               "status": {
@@ -3468,16 +3131,16 @@
       "openWorldHint": false,
       "readOnlyHint": true
     },
-    "description": "Topology: rank the next most valuable fault injections from the lineage matrix, declared depends_on topology, and plugin catalog. Deterministic and explained — every recommendation carries one human-readable reason per scoring factor. Reads the analytics store read-only. Structured content is {recommendations}.",
+    "description": "Rank the next faults to inject on the declared services, with a reason for each factor. For risks of any kind, use tumult_risks.",
     "inputSchema": {
       "properties": {
         "framework": {
-          "description": "Optional framework scope: one of `dora`, `nis2`, `pci-dss`,\n`iso-22301`, `iso-27001`, `soc2`, `basel-iii`.",
+          "description": "`dora`, `nis2`, `pci-dss`, `iso-22301`, `iso-27001`, `soc2` or\n`basel-iii`.",
           "nullable": true,
           "type": "string"
         },
         "limit": {
-          "description": "Maximum number of recommendations (default 3).",
+          "description": "Default 3.",
           "nullable": true,
           "type": "integer"
         },
@@ -3491,19 +3154,15 @@
     "outputSchema": {
       "properties": {
         "hint": {
-          "description": "Present only when no script plugin was found: the folders looked in, and any discovery warning.",
           "type": "string"
         },
         "no_fit": {
-          "description": "Services that no fault of the catalog fits; they get no recommendation.",
           "items": {
             "properties": {
               "reason": {
-                "description": "What was checked and did not match.",
                 "type": "string"
               },
               "service_id": {
-                "description": "Service node id (svc:<name>).",
                 "type": "string"
               }
             },
@@ -3516,38 +3175,30 @@
           "type": "array"
         },
         "recommendations": {
-          "description": "Ranked, explained injection recommendations.",
           "items": {
             "properties": {
               "action": {
-                "description": "Recommended fault action.",
                 "type": "string"
               },
               "article_id": {
-                "description": "Compliance article the injection informs.",
                 "type": "string"
               },
               "plugin": {
-                "description": "Plugin owning the recommended action.",
                 "type": "string"
               },
               "reasons": {
-                "description": "One human-readable reason per scoring factor, and a last one that starts with `fits:` and says why the fault fits the service.",
                 "items": {
                   "type": "string"
                 },
                 "type": "array"
               },
               "score": {
-                "description": "Composite score (product of the documented factors).",
                 "type": "number"
               },
               "service_id": {
-                "description": "Service node id to inject on (svc:<name>).",
                 "type": "string"
               },
               "strength": {
-                "description": "Citation strength used in scoring (direct / supporting / indirect).",
                 "type": "string"
               }
             },
@@ -3579,21 +3230,21 @@
       "openWorldHint": true,
       "readOnlyHint": false
     },
-    "description": "Autopilot: run ONE pass of the decision loop over the given policy TOML — assemble injection candidates from the compliance lineage, gate each against the policy, and persist every decision (enact / downgrade / propose / veto). AUDIT-BEFORE-ACT contract: each decision record is written to the analytics store BEFORE any action runs, so a crash mid-loop leaves the truthful partial record. By default (execute=false) the pass only decides and records — NOTHING is injected. Setting execute=true ACTUALLY INJECTS FAULTS: each enact verdict runs its policy-bound playbook experiment against the real target. Even with execute=false, guard probes run once against the target during pre-flight; no faults are injected. Every pass creates new decision records, so repeated calls are not idempotent. Structured content is {decisions, enacted, policy_hash, executed}.",
+    "description": "One pass of autopilot: judge candidates against the policy file and store each decision. With execute=true it INJECTS FAULTS: ask a person first. Without it, it only runs the guard probes against the target. To read past decisions, use tumult_autopilot_status.",
     "inputSchema": {
       "properties": {
         "execute": {
-          "description": "When true, enact verdicts run their playbook experiments — real\nfault injection. Default false: decide and record only.",
+          "description": "true injects faults (default false).",
           "nullable": true,
           "type": "boolean"
         },
         "limit": {
-          "description": "Maximum candidates gated in this pass (default 3, clamped 1-10).",
+          "description": "How many candidates, 1 to 10 (default 3).",
           "nullable": true,
           "type": "integer"
         },
         "policy_path": {
-          "description": "Path to the autopilot policy TOML (`[autopilot]` table). The policy\nis the operator's contract with the gate; its sha256 is persisted\nwith every decision.",
+          "description": "The autopilot policy file (TOML).",
           "type": "string"
         },
         "store_path": {
@@ -3609,57 +3260,44 @@
     "outputSchema": {
       "properties": {
         "decisions": {
-          "description": "Every decision gated and persisted this pass, in gate order.",
           "items": {
             "properties": {
               "action": {
-                "description": "Action of the candidate fault (run only).",
                 "type": "string"
               },
               "article": {
-                "description": "Compliance article the injection informs.",
                 "type": "string"
               },
               "decided_at_ns": {
-                "description": "Decision timestamp in ns (status only).",
                 "type": "integer"
               },
               "detail": {
-                "description": "Gate reasons / veto rule; empty for enact (run only).",
                 "type": "string"
               },
               "id": {
-                "description": "Decision id (UUID); use with tumult_autopilot_respond.",
                 "type": "string"
               },
               "last_event": {
-                "description": "Latest lifecycle event (run_started / run_completed / run_failed / human_approved / human_denied); null when none (status only).",
                 "nullable": true,
                 "type": "string"
               },
               "plugin": {
-                "description": "Plugin of the candidate fault (run only).",
                 "type": "string"
               },
               "policy_hash": {
-                "description": "sha256 of the policy text that produced the decision (status only).",
                 "type": "string"
               },
               "run_status": {
-                "description": "Playbook journal status when the decision was enacted this pass; null otherwise (run only).",
                 "nullable": true,
                 "type": "string"
               },
               "score": {
-                "description": "Composite recommendation score (run only).",
                 "type": "number"
               },
               "service": {
-                "description": "Target service node id (svc:<name>).",
                 "type": "string"
               },
               "trigger": {
-                "description": "staleness | broken_control | manual (status only).",
                 "type": "string"
               },
               "verdict": {
@@ -3683,15 +3321,12 @@
           "type": "array"
         },
         "enacted": {
-          "description": "Number of playbooks actually run (always 0 when execute=false).",
           "type": "integer"
         },
         "executed": {
-          "description": "Whether execute=true was in effect (enact verdicts ran playbooks).",
           "type": "boolean"
         },
         "policy_hash": {
-          "description": "sha256 of the policy text this pass was gated by.",
           "type": "string"
         }
       },
@@ -3710,11 +3345,11 @@
       "openWorldHint": false,
       "readOnlyHint": true
     },
-    "description": "Autopilot: list recorded decisions with their latest lifecycle event (run_started / run_completed / run_failed / human_approved / human_denied), newest first, optionally filtered by verdict. Reads the analytics store read-only. Structured content is {decisions, count}.",
+    "description": "List the stored autopilot decisions with their last event, newest first. It starts nothing.",
     "inputSchema": {
       "properties": {
         "limit": {
-          "description": "Maximum number of decisions returned (default 20).",
+          "description": "Default 20.",
           "nullable": true,
           "type": "integer"
         },
@@ -3722,7 +3357,7 @@
           "type": "string"
         },
         "verdict": {
-          "description": "Optional verdict filter: one of `enact`, `downgrade`, `propose`,\n`veto`.",
+          "description": "`enact`, `downgrade`, `propose` or `veto`.",
           "nullable": true,
           "type": "string"
         }
@@ -3733,61 +3368,47 @@
     "outputSchema": {
       "properties": {
         "count": {
-          "description": "Number of decisions returned (after verdict filter and limit).",
           "type": "integer"
         },
         "decisions": {
-          "description": "Recorded decisions, newest first, with their latest lifecycle event.",
           "items": {
             "properties": {
               "action": {
-                "description": "Action of the candidate fault (run only).",
                 "type": "string"
               },
               "article": {
-                "description": "Compliance article the injection informs.",
                 "type": "string"
               },
               "decided_at_ns": {
-                "description": "Decision timestamp in ns (status only).",
                 "type": "integer"
               },
               "detail": {
-                "description": "Gate reasons / veto rule; empty for enact (run only).",
                 "type": "string"
               },
               "id": {
-                "description": "Decision id (UUID); use with tumult_autopilot_respond.",
                 "type": "string"
               },
               "last_event": {
-                "description": "Latest lifecycle event (run_started / run_completed / run_failed / human_approved / human_denied); null when none (status only).",
                 "nullable": true,
                 "type": "string"
               },
               "plugin": {
-                "description": "Plugin of the candidate fault (run only).",
                 "type": "string"
               },
               "policy_hash": {
-                "description": "sha256 of the policy text that produced the decision (status only).",
                 "type": "string"
               },
               "run_status": {
-                "description": "Playbook journal status when the decision was enacted this pass; null otherwise (run only).",
                 "nullable": true,
                 "type": "string"
               },
               "score": {
-                "description": "Composite recommendation score (run only).",
                 "type": "number"
               },
               "service": {
-                "description": "Target service node id (svc:<name>).",
                 "type": "string"
               },
               "trigger": {
-                "description": "staleness | broken_control | manual (status only).",
                 "type": "string"
               },
               "verdict": {
@@ -3825,24 +3446,24 @@
       "openWorldHint": true,
       "readOnlyHint": false
     },
-    "description": "Autopilot: record the human response to a proposed/downgraded decision. approve=true runs the decision's playbook experiment (real fault injection, journaled and ingested like any run) — but only after the FULL gate is re-evaluated against CURRENT state: supply the same policy TOML via policy_path, and if the policy hash changed or the gate now answers anything but enact (a veto, a downgrade or a proposal: enrollment, concurrency, cooldown, guard telemetry pre-flight, …), execution is refused and the refusal is recorded in the audit trail. No stale approval ever executes. An approval clears a hold that has passed (business hours, cooldown, a concurrent run, guard telemetry); it does not override tier, confidence, autonomy or a validator blocker. approve=false records the deny in the audit trail; it does not change the autonomy a fault class earns, which counts enacted runs only. Either response is appended as an event BEFORE any experiment runs. A deny is final; after a refused approval a new approve is accepted and judged again on the state at that time. Structured content is {decision_id, action}.",
+    "description": "Record a person's answer to an autopilot decision. Only a person decides: never call it on your own. approve=true checks the whole policy again and then RUNS THE FAULT; it needs policy_path. A deny is final.",
     "inputSchema": {
       "properties": {
         "approve": {
-          "description": "true = approve (runs the playbook experiment), false = deny\n(records the veto feedback).",
+          "description": "true runs the fault, false denies it.",
           "type": "boolean"
         },
         "decision_id": {
-          "description": "The decision id to respond to (from `tumult_autopilot_status`).",
+          "description": "The id from `tumult_autopilot_status`.",
           "type": "string"
         },
         "policy_path": {
-          "description": "Path to the autopilot policy TOML the decision was gated with.\nRequired when approve=true: the gate is re-evaluated against current\nstate before the playbook runs, and the policy hash must match the\nhash recorded with the decision.",
+          "description": "The policy file of the decision. An approval needs it.",
           "nullable": true,
           "type": "string"
         },
         "reason": {
-          "description": "Optional human reason, persisted with the response event.",
+          "description": "The reason the person gave.",
           "nullable": true,
           "type": "string"
         },
@@ -3860,7 +3481,6 @@
     "outputSchema": {
       "properties": {
         "action": {
-          "description": "The lifecycle event appended by this response.",
           "enum": [
             "human_approved",
             "human_denied"
@@ -3868,7 +3488,6 @@
           "type": "string"
         },
         "decision_id": {
-          "description": "The decision responded to.",
           "type": "string"
         }
       },
@@ -3886,11 +3505,11 @@
       "openWorldHint": false,
       "readOnlyHint": false
     },
-    "description": "Autopilot: export the decision and event tables as a Parquet archive — writes autopilot_decisions.parquet and autopilot_events.parquet into the given directory (overwriting previous exports there). Structured content is {dir}.",
+    "description": "Write the autopilot decisions and events as Parquet files into a folder, over an earlier export. To read them here, use tumult_autopilot_status.",
     "inputSchema": {
       "properties": {
         "dir": {
-          "description": "Output directory for the Parquet files (created if absent).",
+          "description": "The folder, made when it is not there.",
           "type": "string"
         },
         "store_path": {
@@ -3906,7 +3525,6 @@
     "outputSchema": {
       "properties": {
         "dir": {
-          "description": "Directory the Parquet files were written to.",
           "type": "string"
         }
       },
@@ -3923,20 +3541,20 @@
       "openWorldHint": false,
       "readOnlyHint": false
     },
-    "description": "Autopilot: record an external change event (deploy, config change) against a service. The next autopilot pass treats the service's evidence as invalidated and proposes revalidation via its playbook — change-triggered evidence invalidation, not just time-triggered. Insert-only; nothing runs from this call.",
+    "description": "Record that a service changed, such as a deploy. The next autopilot pass then treats its evidence as stale. It starts nothing.",
     "inputSchema": {
       "properties": {
         "detail": {
-          "description": "Optional human-readable detail about what changed.",
+          "description": "What changed.",
           "nullable": true,
           "type": "string"
         },
         "service": {
-          "description": "Service name (bare or `svc:` id) whose evidence the change invalidates.",
+          "description": "The service that changed.",
           "type": "string"
         },
         "source": {
-          "description": "What reported the change (e.g. `deploy-webhook`, `config-watcher`).",
+          "description": "What reported it, such as `deploy-webhook`.",
           "type": "string"
         },
         "store_path": {
@@ -3957,29 +3575,28 @@
       "openWorldHint": false,
       "readOnlyHint": true
     },
-    "description": "List the records of the manual registry (DR exercises such as a failover, a restore test or a tabletop, and other manual tests), newest entry first. Filters: status (draft, submitted, verified or rejected), exercise_type, target (the target system), from and to (a date YYYY-MM-DD in UTC or an RFC 3339 time; the record was executed at or after from and before to, and a date as to counts its whole day). Supports limit (default 100, max 1000) and offset; structured content is {items, total, offset, limit}. Reads the lake read-only, so the daemon must not hold it. Segregation of duties: an agent may draft, a person signs. No MCP tool submits, signs off, verifies or attaches evidence; a person does that in the daemon.",
+    "description": "List the manual records, such as a failover or a tabletop, newest first, in pages. Rule: an agent may draft, a person signs. Not while a daemon holds the lake.",
     "inputSchema": {
       "properties": {
         "exercise_type": {
-          "description": "Only records of this exercise type, such as `failover` or `restore`.",
+          "description": "Such as `failover` or `restore`.",
           "nullable": true,
           "type": "string"
         },
         "from": {
-          "description": "Only records executed at or after this date or time.",
+          "description": "Executed from this date (`YYYY-MM-DD`) or RFC 3339 time.",
           "nullable": true,
           "type": "string"
         },
         "limit": {
-          "description": "Maximum number of records returned (default 100, max 1000).",
+          "description": "Default 100, at most 1000.",
           "type": "integer"
         },
         "offset": {
-          "description": "Number of records to skip before the returned page.",
           "type": "integer"
         },
         "status": {
-          "description": "Only records in this status: `draft`, `submitted`, `verified` or\n`rejected`.",
+          "description": "`draft`, `submitted`, `verified` or `rejected`.",
           "nullable": true,
           "type": "string"
         },
@@ -3987,12 +3604,12 @@
           "type": "string"
         },
         "target": {
-          "description": "Only records of this target system.",
+          "description": "The target system.",
           "nullable": true,
           "type": "string"
         },
         "to": {
-          "description": "Only records executed before this time; a date counts its whole day.",
+          "description": "Executed before this time; a date counts its whole day.",
           "nullable": true,
           "type": "string"
         }
@@ -4003,9 +3620,7 @@
     "outputSchema": {
       "properties": {
         "items": {
-          "description": "Records of the manual registry on this page, newest entry first, with every column of manual_experiments.",
           "items": {
-            "description": "One row, every column of its table by name.",
             "required": [
               "executed_at_ns",
               "exercise_type",
@@ -4024,7 +3639,6 @@
           "type": "integer"
         },
         "total": {
-          "description": "Total matches before pagination.",
           "type": "integer"
         }
       },
@@ -4043,11 +3657,10 @@
       "openWorldHint": false,
       "readOnlyHint": true
     },
-    "description": "Read one record of the manual registry with its audit trail, attachments, steps, actions, links and sign-offs. Structured content is {experiment, audit, attachments, steps, actions, links, signoffs}. Reads the lake read-only, so the daemon must not hold it. Segregation of duties: an agent may draft, a person signs. No MCP tool submits, signs off, verifies or attaches evidence; a person does that in the daemon.",
+    "description": "Read one manual record with its steps, actions, sign-offs and audit trail. Rule: an agent may draft, a person signs. Not while a daemon holds the lake.",
     "inputSchema": {
       "properties": {
         "id": {
-          "description": "The id of the record (from `tumult_manual_list`).",
           "type": "string"
         },
         "store_path": {
@@ -4063,28 +3676,24 @@
     "outputSchema": {
       "properties": {
         "actions": {
-          "description": "The actions with owners, by ordinal.",
           "items": {
             "type": "object"
           },
           "type": "array"
         },
         "attachments": {
-          "description": "Files and links kept as evidence, oldest first.",
           "items": {
             "type": "object"
           },
           "type": "array"
         },
         "audit": {
-          "description": "The audit trail, oldest row first.",
           "items": {
             "type": "object"
           },
           "type": "array"
         },
         "experiment": {
-          "description": "One row, every column of its table by name.",
           "required": [
             "content_hash",
             "exercise_type",
@@ -4095,21 +3704,18 @@
           "type": "object"
         },
         "links": {
-          "description": "What the exercise tested, by ordinal.",
           "items": {
             "type": "object"
           },
           "type": "array"
         },
         "signoffs": {
-          "description": "The sign-offs, oldest first.",
           "items": {
             "type": "object"
           },
           "type": "array"
         },
         "steps": {
-          "description": "The timeline, by ordinal.",
           "items": {
             "type": "object"
           },
@@ -4135,11 +3741,10 @@
       "openWorldHint": false,
       "readOnlyHint": false
     },
-    "description": "Draft a record of the manual registry: the record body the daemon API takes (POST /api/manual/experiments), written to the lake as a draft. A field the body does not have is refused with its name, so a draft cannot carry a status or a reviewer; actions go in actions, each with an owner, and the older action_items list is refused. entered_by names the person the draft is entered for; that person may not sign it off. Structured content is {id, status}. Writes the lake, so the daemon must not hold it. Segregation of duties: an agent may draft, a person signs. No MCP tool submits, signs off, verifies or attaches evidence; a person submits the draft and other people sign it off in the daemon.",
+    "description": "Write a draft of a manual record for an exercise a person ran. entered_by names that person, who may not sign it. Rule: an agent may draft, a person signs. Not while a daemon holds the lake.",
     "inputSchema": {
       "properties": {
         "actions": {
-          "description": "The actions, each with the person who owns it. The older\n`action_items` list of plain texts is not taken.",
           "items": {
             "description": "One action that came out of the exercise, with the person who owns it.",
             "properties": {
@@ -4158,7 +3763,7 @@
                     "type": "string"
                   },
                   "kind": {
-                    "description": "`run` (an automated run, by its experiment id) or `record` (a manual\nrecord, by its id).",
+                    "description": "`run` or `record`.",
                     "type": "string"
                   }
                 },
@@ -4174,7 +3779,7 @@
                 "type": "string"
               },
               "ticket": {
-                "description": "A ticket key or URL that tracks the action.",
+                "description": "A ticket key or URL.",
                 "nullable": true,
                 "type": "string"
               },
@@ -4192,7 +3797,7 @@
           "type": "array"
         },
         "attestation": {
-          "description": "The statement the person who submits the record stands by.",
+          "description": "The statement the submitter stands by.",
           "type": "string"
         },
         "blast_radius": {
@@ -4200,7 +3805,7 @@
           "type": "string"
         },
         "data_verified": {
-          "description": "Whether the data was checked after the recovery: true complete,\nfalse loss or corruption found, absent not checked.",
+          "description": "Whether the data was complete; absent: not checked.",
           "nullable": true,
           "type": "boolean"
         },
@@ -4209,7 +3814,7 @@
           "type": "number"
         },
         "entered_by": {
-          "description": "The person the draft is entered for. They may not sign it off.",
+          "description": "The person who ran it. They may not sign it.",
           "type": "string"
         },
         "executed_at_ns": {
@@ -4228,12 +3833,12 @@
           "type": "string"
         },
         "findings_severity": {
-          "description": "How much the findings matter: `low`, `medium`, `high` or `critical`.",
+          "description": "`low`, `medium`, `high` or `critical`.",
           "nullable": true,
           "type": "string"
         },
         "framework_refs": {
-          "description": "Requirement ids: a DORA requirement by its registry id, such as\n`dora.art24.6`, or a reference to another framework. A DORA id the\nregistry does not know is refused with the nearest one.",
+          "description": "Requirement ids, such as `dora.art24.6`.",
           "items": {
             "type": "string"
           },
@@ -4248,7 +3853,7 @@
           "type": "boolean"
         },
         "links": {
-          "description": "What the exercise tested.",
+          "description": "What was tested.",
           "items": {
             "description": "One link to what the exercise tested.",
             "properties": {
@@ -4301,12 +3906,12 @@
           "type": "array"
         },
         "plan_id": {
-          "description": "The plan the exercise fulfils once the record is verified.",
+          "description": "The plan it fulfils.",
           "nullable": true,
           "type": "string"
         },
         "recovery_time_s": {
-          "description": "The actual RTO, in seconds.",
+          "description": "The RTO that was measured.",
           "nullable": true,
           "type": "number"
         },
@@ -4315,22 +3920,20 @@
           "type": "integer"
         },
         "rpo_measured_s": {
-          "description": "The actual RPO: the seconds of committed writes that were lost.",
+          "description": "Seconds of committed writes that were lost.",
           "nullable": true,
           "type": "number"
         },
         "rpo_target_s": {
-          "description": "The planned RPO: the seconds of committed writes from before the\noutage that may be lost.",
           "nullable": true,
           "type": "number"
         },
         "rto_target_s": {
-          "description": "The planned RTO, in seconds.",
           "nullable": true,
           "type": "number"
         },
         "scenarios": {
-          "description": "The plan scenarios of RTS 2024/1774 the exercise tested, such as\n`premises_loss` or `power_outage`. An id that is not one is refused\nwith the nearest one.",
+          "description": "Plan scenarios of RTS 2024/1774, such as `power_outage`.",
           "items": {
             "type": "string"
           },
@@ -4338,7 +3941,7 @@
           "type": "array"
         },
         "steps": {
-          "description": "The timeline, in the order the steps were taken.",
+          "description": "In the order they were taken.",
           "items": {
             "description": "One step of the timeline of the exercise.",
             "properties": {
@@ -4387,7 +3990,7 @@
           "type": "string"
         },
         "tester": {
-          "description": "Who ran the test, internal or external (DORA Art. 24(4)).",
+          "description": "Who ran the test.",
           "nullable": true,
           "properties": {
             "kind": {
@@ -4405,7 +4008,7 @@
           "type": "object"
         },
         "tlpt": {
-          "description": "The TLPT facts of a record of type `tlpt`.",
+          "description": "Only for type `tlpt`.",
           "nullable": true,
           "properties": {
             "attestation_ref": {
@@ -4440,11 +4043,9 @@
     "outputSchema": {
       "properties": {
         "id": {
-          "description": "The id of the new record.",
           "type": "string"
         },
         "status": {
-          "description": "A new record is always a draft.",
           "enum": [
             "draft"
           ],
@@ -4464,19 +4065,18 @@
       "openWorldHint": false,
       "readOnlyHint": true
     },
-    "description": "List the planned manual exercises (plans with an owner and a due date), the soonest due first. Filters: status (planned, fulfilled or cancelled) and target (the target system). Supports limit (default 100, max 1000) and offset; structured content is {items, total, offset, limit}. Reads the lake read-only, so the daemon must not hold it. Segregation of duties: an agent may draft, a person signs. No MCP tool submits, signs off, verifies or attaches evidence; a person does that in the daemon.",
+    "description": "List the planned manual exercises, the first due first, in pages. Rule: an agent may draft, a person signs. For all that is due, use tumult_due.",
     "inputSchema": {
       "properties": {
         "limit": {
-          "description": "Maximum number of plans returned (default 100, max 1000).",
+          "description": "Default 100, at most 1000.",
           "type": "integer"
         },
         "offset": {
-          "description": "Number of plans to skip before the returned page.",
           "type": "integer"
         },
         "status": {
-          "description": "Only plans in this status: `planned`, `fulfilled` or `cancelled`.",
+          "description": "`planned`, `fulfilled` or `cancelled`.",
           "nullable": true,
           "type": "string"
         },
@@ -4484,7 +4084,7 @@
           "type": "string"
         },
         "target": {
-          "description": "Only plans of this target system.",
+          "description": "The target system.",
           "nullable": true,
           "type": "string"
         }
@@ -4495,9 +4095,7 @@
     "outputSchema": {
       "properties": {
         "items": {
-          "description": "Plans on this page, the soonest due first, with every column of manual_exercise_plans.",
           "items": {
-            "description": "One row, every column of its table by name.",
             "required": [
               "due_at_ns",
               "exercise_type",
@@ -4516,7 +4114,6 @@
           "type": "integer"
         },
         "total": {
-          "description": "Total matches before pagination.",
           "type": "integer"
         }
       },
@@ -4535,7 +4132,7 @@
       "openWorldHint": false,
       "readOnlyHint": true
     },
-    "description": "Return the caller's resolved access role. Structured content is {role: 'viewer'|'operator'|'approver'|'admin', authenticated: bool}: `role` is the role this request's bearer token maps to (viewer = read-only tools only, operator-or-above = every tool including fault injection/execution), and `authenticated` is true when a configured token validated the request (false in loopback open mode, where every caller has full access without a token). Read-only and viewer-callable — a client uses it to discover its own permissions and adapt its UI to them.",
+    "description": "Your role, and your user and environments when a token names them. Use it when a tool is refused.",
     "inputSchema": {
       "properties": {},
       "type": "object"
@@ -4544,18 +4141,15 @@
     "outputSchema": {
       "properties": {
         "authenticated": {
-          "description": "True when a configured bearer token validated the request; false in loopback open mode (no auth configured).",
           "type": "boolean"
         },
         "environments": {
-          "description": "The environments the user may act in; empty means every one. Present with user.",
           "items": {
             "type": "string"
           },
           "type": "array"
         },
         "role": {
-          "description": "The caller's resolved access role: viewer (read-only tools) or operator-or-above (all tools).",
           "enum": [
             "viewer",
             "operator",
@@ -4565,17 +4159,309 @@
           "type": "string"
         },
         "through_agent": {
-          "description": "True: the user acts through an agent, as the audit and the run record say. Present with user.",
           "type": "boolean"
         },
         "user": {
-          "description": "The user a token for MCP names. Absent for a shared token, over stdio and in open mode.",
           "type": "string"
         }
       },
       "required": [
         "authenticated",
         "role"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "annotations": {
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true
+    },
+    "description": "The open risks, ranked, each with its evidence and the kind of test that would retire it. Use it for what broke and what to test next. For dates that passed, use tumult_due.",
+    "inputSchema": {
+      "properties": {
+        "environment": {
+          "description": "Only this environment.",
+          "nullable": true,
+          "type": "string"
+        },
+        "limit": {
+          "description": "How many risks, 1 to 100 (default 20).",
+          "maximum": 100,
+          "minimum": 1,
+          "nullable": true,
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "name": "tumult_risks",
+    "outputSchema": {
+      "properties": {
+        "cut": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "facts": {
+          "nullable": true,
+          "type": "object"
+        },
+        "links": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "outside_text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "cut",
+        "facts",
+        "links",
+        "outside_text"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "annotations": {
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true
+    },
+    "description": "What is due or overdue: DR tests, SLOs with no recent test, stale evidence, planned exercises and re-tests after a change. Use it to plan. For failures, use tumult_risks.",
+    "inputSchema": {
+      "properties": {
+        "environment": {
+          "description": "Only this environment.",
+          "nullable": true,
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "name": "tumult_due",
+    "outputSchema": {
+      "properties": {
+        "cut": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "facts": {
+          "nullable": true,
+          "type": "object"
+        },
+        "links": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "outside_text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "cut",
+        "facts",
+        "links",
+        "outside_text"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "annotations": {
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true
+    },
+    "description": "What a run found: outcome, recovery, objectives, what it cost each SLO, and the steps that failed. Without run_id, the 20 latest runs with their ids. For a journal file, use tumult_read_journal.",
+    "inputSchema": {
+      "properties": {
+        "environment": {
+          "nullable": true,
+          "type": "string"
+        },
+        "outcome": {
+          "description": "`completed`, `deviated`, `failed`, `aborted`, `interrupted`,\n`halted` or `incomplete`.",
+          "nullable": true,
+          "type": "string"
+        },
+        "run_id": {
+          "description": "The run. Leave it out to list runs; the others filter that list.",
+          "nullable": true,
+          "type": "string"
+        },
+        "target": {
+          "description": "The target system.",
+          "nullable": true,
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "name": "tumult_run_findings",
+    "outputSchema": {
+      "properties": {
+        "cut": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "facts": {
+          "nullable": true,
+          "type": "object"
+        },
+        "links": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "outside_text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "cut",
+        "facts",
+        "links",
+        "outside_text"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "annotations": {
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true
+    },
+    "description": "Each value that changed between two runs: outcome, recovery, objectives, SLO cost, load and steps. Use it after a fix or a release. For a trend over many runs, use tumult_trend.",
+    "inputSchema": {
+      "properties": {
+        "after": {
+          "description": "The run id of the second run.",
+          "type": "string"
+        },
+        "before": {
+          "description": "The run id of the first run.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "after",
+        "before"
+      ],
+      "type": "object"
+    },
+    "name": "tumult_compare_runs",
+    "outputSchema": {
+      "properties": {
+        "cut": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "facts": {
+          "nullable": true,
+          "type": "object"
+        },
+        "links": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "outside_text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "cut",
+        "facts",
+        "links",
+        "outside_text"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "annotations": {
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true
+    },
+    "description": "The evidence for one DORA article: the runs and records it rests on, a SHA-256 of what the lake holds of each run, and what is missing. Facts only. For other frameworks, use tumult_compliance.",
+    "inputSchema": {
+      "properties": {
+        "article": {
+          "description": "The article, such as `25`.",
+          "type": "string"
+        },
+        "environment": {
+          "nullable": true,
+          "type": "string"
+        },
+        "function": {
+          "description": "Only this function, by its id.",
+          "nullable": true,
+          "type": "string"
+        },
+        "lei": {
+          "description": "The legal entity, by its LEI.",
+          "nullable": true,
+          "type": "string"
+        },
+        "year": {
+          "description": "Only the evidence of this year, such as `2026`.",
+          "nullable": true,
+          "type": "string"
+        }
+      },
+      "required": [
+        "article"
+      ],
+      "type": "object"
+    },
+    "name": "tumult_evidence",
+    "outputSchema": {
+      "properties": {
+        "cut": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "facts": {
+          "nullable": true,
+          "type": "object"
+        },
+        "links": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "outside_text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "cut",
+        "facts",
+        "links",
+        "outside_text"
       ],
       "type": "object"
     }

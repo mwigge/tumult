@@ -238,6 +238,11 @@ async fn list_tools_round_trip_returns_all_registered_tools() {
         "tumult_manual_create_draft",
         "tumult_manual_plans_list",
         "tumult_whoami",
+        "tumult_risks",
+        "tumult_due",
+        "tumult_run_findings",
+        "tumult_compare_runs",
+        "tumult_evidence",
     ];
     let names: Vec<&str> = result.tools.iter().map(|t| t.name.as_ref()).collect();
     assert_eq!(
