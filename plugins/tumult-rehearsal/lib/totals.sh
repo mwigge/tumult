@@ -42,7 +42,7 @@ rehearsal_unlock() {
         return 0
     fi
     rmdir "${RUN_DIR:?}/rehearsal.held"
-    trap - EXIT HUP INT TERM
+    trap ':' EXIT
 }
 
 # Print the bytes the files of the run say they have.
