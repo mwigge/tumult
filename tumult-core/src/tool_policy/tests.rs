@@ -2603,13 +2603,15 @@ fn on_a_service_a_load_script_the_service_could_change_is_refused() {
         std::fs::Permissions::from_mode(0o444),
     )
     .unwrap();
-    assert!(policy.load_script(Path::new("load.js"), &places).is_ok());
+    assert!(policy
+        .find_load_script(Path::new("load.js"), &places)
+        .is_ok());
     // The service may write a folder between the script and the listed
     // one; the script itself is read-only.
     refused("deeper/load.js");
     let deeper = ReadOnly::of(&listed.join("deeper"));
     assert!(policy
-        .load_script(Path::new("deeper/load.js"), &places)
+        .find_load_script(Path::new("deeper/load.js"), &places)
         .is_ok());
     drop((deeper, folder));
 }

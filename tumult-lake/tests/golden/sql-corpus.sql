@@ -2154,7 +2154,10 @@ SELECT COUNT(*) FROM approval_decisions d JOIN approval_requests q ON q.run_id =
 UPDATE approval_decisions SET decision = 'voided' WHERE run_id = ? AND decision = 'approved';
 
 -- tumult-lake/src/sql/approvals.rs:BIND_AGAIN
-UPDATE approval_requests SET pin_hash = ?, tools = CAST(? AS JSON), tier = ?, binding = binding + 1, break_glass = FALSE, break_glass_by = NULL, break_glass_justification = NULL WHERE run_id = ? AND pin_hash = ? AND consumed_at_ns IS NULL;
+UPDATE approval_requests SET pin_hash = ?, tools = CAST(? AS JSON), tier = ?, binding = binding + 1, break_glass = FALSE, break_glass_by = NULL, break_glass_justification = NULL WHERE run_id = ? AND pin_hash = ? AND binding = ? AND consumed_at_ns IS NULL;
+
+-- tumult-lake/src/sql/approvals.rs:BIND_FILES
+UPDATE approval_requests SET pin_hash = ?, tools = CAST(? AS JSON), binding = binding + 1 WHERE run_id = ? AND pin_hash = ? AND binding = ? AND break_glass = TRUE AND consumed_at_ns IS NULL;
 
 -- tumult-lake/src/sql/approvals.rs:BIND_TOOLS
 UPDATE approval_requests SET pin_hash = ?, tools = CAST(? AS JSON), binding = binding + 1 WHERE run_id = ? AND pin_hash = ? AND tools IS NULL AND consumed_at_ns IS NULL;

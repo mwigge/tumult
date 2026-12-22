@@ -256,6 +256,21 @@ async fn a_run_that_a_rule_holds_starts_by_break_glass_with_and_without_an_old_a
     }
 }
 
+/// No one approves their own run, so an approval of another admin on record
+/// is no way out for the one who asked.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_admin_who_asked_for_the_run_has_break_glass_next_to_an_old_approval() {
+    let p = people(spawn_server().await).await;
+    let registry_id = register(&p.srv.base, &p.root, RUN_TOON).await;
+    let run_id = ask_t3(&p.srv.base, &p.root, &registry_id, "prod").await;
+    one_of_two_approvals(&p, &run_id, "root2").await;
+
+    let way = way_out(&p, &run_id, "their own run", NOTHING).await;
+
+    assert_eq!(way, "break-glass");
+    ended(&p.srv.base, &p.olga, &run_id).await;
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_file_that_keeps_changing_leaves_break_glass_with_and_without_an_old_approval() {
     let tools = Tools::new();
