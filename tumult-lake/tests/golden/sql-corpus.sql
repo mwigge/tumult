@@ -2139,7 +2139,7 @@ SELECT requested_by FROM approval_requests WHERE run_id = ?;
 SELECT approver FROM approval_decisions WHERE run_id = ? AND approver = ? AND decision <> 'voided';
 
 -- tumult-lake/src/sql/approvals.rs:COUNT_PINNED
-SELECT COUNT(*) FROM approval_requests WHERE run_id = ? AND pin_hash = ? AND consumed_at_ns IS NULL;
+SELECT COUNT(*) FROM approval_requests WHERE run_id = ? AND pin_hash = ?;
 
 -- tumult-lake/src/sql/approvals.rs:VOID_APPROVALS
 UPDATE approval_decisions SET decision = 'voided' WHERE run_id = ? AND decision = 'approved';

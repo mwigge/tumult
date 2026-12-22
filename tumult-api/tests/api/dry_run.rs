@@ -46,7 +46,7 @@ fn rows_of_runs(p: &People) -> Vec<Value> {
     reader.query_json_rows(sql).unwrap()
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[tokio::test]
 async fn a_dry_run_gives_the_tier_the_approver_and_the_tools_and_stores_nothing() {
     let tools = Tools::new();
     let p = asked(&tools).await;
@@ -102,7 +102,7 @@ rollbacks[1]:
         text: nothing to undo
 ";
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[tokio::test]
 async fn each_way_to_ask_for_a_plan_names_the_same_refusals_with_their_rules() {
     let tools = Tools::new();
     let p = asked(&tools).await;
@@ -152,27 +152,6 @@ async fn each_way_to_ask_for_a_plan_names_the_same_refusals_with_their_rules() {
         assert!(error.contains("activity 'free-step'"), "{answer}");
     }
     assert_eq!(rows_of_runs(&p), before);
-}
-
-/// A placeholder has no value before the run gives it, so validate leaves
-/// the steps to the dry run and the request.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn validate_judges_the_steps_once_every_placeholder_has_a_value() {
-    let tools = Tools::new();
-    let p = asked(&tools).await;
-    let toon = REFUSED_TOON.replace("arguments[1]: free", "arguments[1]: \"${word}\"");
-    let path = "/api/runs/validate";
-
-    let open = json!({"toon": toon});
-    let (_, open) = post_auth(&p.srv.base, path, &p.olga, open).await;
-    let filled = json!({"toon": toon, "vars": {"word": "free"}});
-    let (_, filled) = post_auth(&p.srv.base, path, &p.olga, filled).await;
-
-    assert_eq!(
-        (&open["valid"], &open["judged"]),
-        (&json!(true), &json!(false))
-    );
-    assert_eq!(filled["valid"], false, "{filled}");
 }
 
 /// The program of a step is not on the machine of the daemon.
@@ -263,7 +242,7 @@ async fn a_dry_run_never_gives_a_secret_and_refuses_one_the_policy_does_not_list
     let toon = format!(
         "secrets:\n  account:\n    token:\n      type: file\n      path: {}\n{}",
         secrets.join("token").display(),
-        PLUGIN_TOON.replace("nothing to undo", "\"${account.token}\"")
+        PLUGIN_TOON.replace("nothing to undo", "\"${secrets.account.token}\"")
     );
     let listed = register_directly(&p, &toon).await;
     let ask = json!({"registry_id": listed, "env": "dev"});

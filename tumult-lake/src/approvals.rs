@@ -372,7 +372,7 @@ impl Writer {
     ///
     /// # Errors
     /// Returns [`StoreError::TransitionRefused`] when the request has another
-    /// pin or was used.
+    /// pin.
     pub fn require_pin(&self, run_id: &str, pin: &str) -> Result<(), StoreError> {
         let found: usize =
             self.conn

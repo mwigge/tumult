@@ -38,9 +38,9 @@ pub(crate) const DECISION_OF: &str = "SELECT approver FROM approval_decisions \
 pub(crate) const VOID_APPROVALS: &str = "UPDATE approval_decisions SET decision = 'voided' \
     WHERE run_id = ? AND decision = 'approved'";
 
-/// Count the unused request of the run `?` with the pin `?`.
+/// Count the request of the run `?` with the pin `?`.
 pub(crate) const COUNT_PINNED: &str = "SELECT COUNT(*) FROM approval_requests \
-    WHERE run_id = ? AND pin_hash = ? AND consumed_at_ns IS NULL";
+    WHERE run_id = ? AND pin_hash = ?";
 
 /// Bind the request of a run to what its plan is now, unless it was used or
 /// bound anew in the meantime. A break-glass start of the old plan is
