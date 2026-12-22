@@ -8,8 +8,8 @@ use serde_json::{json, Value};
 use tumult_lake::{ApprovalDecision, NewBinding, Refusal, Store, StoreError};
 
 use crate::approval_binding::{
-    detail_of, events, let_the_worker_go, run_that_holds_the_worker, waiting_run, write, Tools,
-    PLUGIN_TOON,
+    detail_of, events, let_the_worker_go, run_that_holds_the_worker, waiting_run, waits_again,
+    write, Tools, PLUGIN_TOON,
 };
 use crate::approval_review::{allow_steps_of, asked, break_glass, change_policy, with_secret};
 use crate::common::*;
@@ -136,6 +136,35 @@ async fn a_growing_log_holds_an_approval_by_its_name_and_no_break_glass() {
         .count();
     assert_eq!(bound, 2, "{done}");
     assert!(detail_of(&done, "files_bound_again").contains("app.log"));
+}
+
+/// Between the approval and the start, a file voids the approval as any tool
+/// does, and a changed plugin voids a broken glass.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_change_before_the_start_stops_an_approved_file_and_a_plugin_under_broken_glass() {
+    let tools = Tools::new();
+    let log = tools.policy_file().with_file_name("app.log");
+    write(&log, "true\n");
+    let toon = process_toon(&log);
+    allow_steps_of(&tools, &toon);
+    let (p, approved) = asked(&tools, &toon).await;
+    let base = &p.srv.base;
+    let plugin = register(base, &p.olga, PLUGIN_TOON).await;
+    let glass = ask_t3(base, &p.olga, &plugin, "dev").await;
+    let ahead = run_that_holds_the_worker(&p).await;
+    assert_eq!(approve(base, &p.root, &approved).await.0, 200);
+    assert_eq!(break_glass(&p, &p.root, &glass).await.0, 200);
+    write(&log, "true # more\n");
+    tools.write("second");
+
+    let_the_worker_go(&p, &ahead).await;
+
+    for run_id in [&approved, &glass] {
+        let waiting = waits_again(base, &p.olga, run_id).await;
+        assert!(events(&waiting).contains(&"approval_voided"), "{waiting}");
+        assert_eq!(waiting["run"]["error"], Value::Null, "{waiting}");
+    }
+    assert_eq!(tools.said(), "");
 }
 
 /// Another tool still stops the run, also next to a file.

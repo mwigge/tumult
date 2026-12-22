@@ -3978,8 +3978,13 @@ impl ActivityExecutor for ToolsExecutor {
 
     fn tools_of(
         &self,
-        _experiment: &Experiment,
+        experiment: &Experiment,
     ) -> Result<binding::Tools, tumult_core::tool_policy::PlanRefusal> {
+        assert_eq!(
+            experiment.rollbacks.len(),
+            1,
+            "it reads the tools of the plan"
+        );
         Ok(self.tools.lock().unwrap().clone())
     }
 }

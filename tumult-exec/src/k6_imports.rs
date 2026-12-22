@@ -334,7 +334,7 @@ mod tests {
             "const x = require(`./x.js`); const m = await import('./m.js');",
             "export { a } from './a.js';",
             // Not the call of k6.
-            "file.open(name); function open(name) {} http.request.require(x); open();",
+            "file.open(name); file?.open(name); function open(name) {} http.request.require(x); open();",
             // A comment, a text and an expression name nothing.
             "// import '/etc/a'\n/* open('/etc/b') **/ const s = \"open('/etc/c')\";",
             "const r = /['\"/]open(/; const h = a / b; import './x.js';",

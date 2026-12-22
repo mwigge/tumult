@@ -94,13 +94,12 @@ impl Binding {
         let bound = stored_tools(stored);
         let files = tumult_core::tool_policy::file_arguments(written);
         let mut changed = Vec::new();
-        let mut files_only = true;
         if stored["pin_hash"].as_str() != Some(&pin_of(request, bound.as_ref())) {
             changed.push("the plan".to_string());
         } else if stored_hash != Some(&self.execution_hash) {
             changed.push("a configuration or secret value of the plan".to_string());
         }
-        files_only &= changed.is_empty();
+        let mut files_only = changed.is_empty();
         if let Some(bound) = bound {
             let named: std::collections::BTreeSet<&String> =
                 bound.keys().chain(self.tools.keys()).collect();
@@ -453,6 +452,34 @@ mod tests {
             is.changes(&request(), &other, Some("hash"), &Experiment::default())
                 .words,
             ["the plan"]
+        );
+    }
+
+    /// Break-glass goes on only when nothing else changed.
+    #[test]
+    fn a_changed_file_next_to_another_change_is_not_a_change_of_files_only() {
+        let written = tumult_core::engine::parse_experiment(
+            "title: x\nmethod[1]:\n  - name: look\n    activity_type: action\n    provider:\n      \
+             type: process\n      path: sh\n      arguments[1]: a.log\n",
+        )
+        .unwrap();
+        let file = "file 1 of method step 1";
+        let was = stored(&[(file, "1"), ("a", "1")]);
+        let changes = |named: &[(&str, &str)], hash: &str| {
+            now(named).changes(&request(), &was, Some(hash), &written)
+        };
+
+        let alone = changes(&[(file, "2"), ("a", "1")], "hash");
+        assert_eq!(
+            alone.words,
+            ["the file of the argument 'a.log' of activity 'look'"]
+        );
+        assert!(alone.files_only);
+        assert!(!changes(&[(file, "2"), ("a", "1")], "other").files_only);
+        assert!(!changes(&[(file, "2"), ("a", "2")], "hash").files_only);
+        assert!(
+            changes(&[("a", "1")], "hash").files_only,
+            "the file is gone"
         );
     }
 }

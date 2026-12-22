@@ -943,3 +943,20 @@ fn files_are_bound_again_only_while_the_glass_is_broken() {
     let end = ["overridden", "files_bound_again", "files_bound_again"];
     assert_eq!(events[events.len() - 3..], end);
 }
+
+#[test]
+fn an_approval_stands_from_the_decision_to_the_end_of_its_request() {
+    let (_d, store) = fixture();
+    let writer = store.writer().unwrap();
+    waiting(&writer, "run-1");
+    let stands = |at: i64| {
+        let reader = store.read_only().unwrap();
+        reader.approval_stands("run-1", at).unwrap()
+    };
+    assert!(!stands(20), "no one approved it");
+    writer
+        .insert_approval_decision(&approval("run-1", "bob"))
+        .unwrap();
+    assert!(stands(20));
+    assert!(!stands(21));
+}
