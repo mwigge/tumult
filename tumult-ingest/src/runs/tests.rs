@@ -4094,3 +4094,46 @@ async fn a_rollback_after_a_restart_with_a_changed_tool_runs_and_is_audited() {
         );
     }
 }
+
+/// An executor that knows the tools of a plan and refuses the plan.
+struct RefusingWithTools;
+
+impl ActivityExecutor for RefusingWithTools {
+    fn execute(&self, _activity: &Activity) -> ActivityOutcome {
+        unreachable!("a refused plan runs no step")
+    }
+
+    fn refusals_of(&self, _experiment: &Experiment) -> Vec<tumult_core::tool_policy::PlanRefusal> {
+        vec![tumult_core::tool_policy::PlanRefusal::NotTaken(
+            "no policy".into(),
+        )]
+    }
+
+    fn tools_of(
+        &self,
+        _experiment: &Experiment,
+    ) -> Result<binding::Tools, tumult_core::tool_policy::PlanRefusal> {
+        Ok(one_tool("1"))
+    }
+}
+
+#[tokio::test]
+async fn a_refused_plan_shows_no_tools() {
+    let fx = fixture().await;
+    let queue = RunQueue::spawn(
+        fx.ingest.clone(),
+        fx.db_path.clone(),
+        RunQueueConfig {
+            concurrency: 1,
+            queue_depth: 4,
+            sweep_interval: Duration::from_secs(3600),
+        },
+        Arc::new(|_| Arc::new(RefusingWithTools)),
+    );
+    let plan = tumult_core::engine::parse_experiment(TEST_TOON).unwrap();
+
+    let (refusals, tools) = queue.judge_plan(TEST_TOON, &HashMap::new(), &plan, &plan);
+
+    assert_eq!(refusals.len(), 1, "{refusals:?}");
+    assert!(tools.is_empty(), "{tools:?}");
+}
