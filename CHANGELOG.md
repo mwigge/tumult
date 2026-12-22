@@ -345,6 +345,7 @@ A file with `cloud: true`, a range shorter than /8 (/32 for IPv6), a host in a n
 - The steps of script plugins run on a host or in a container whose `/tmp` is mounted with `noexec`. Before, each program of a step ended with `Permission denied`.
 - The user of each image can open the folder of its tool policy.
 - In the demo, a run over MCP with no `journal_path` works: the server can write at the top of its workspace. The tour and an agent of `make mcp-token` need it.
+- The examples with a Pumba step give it 120 seconds. The first step on a machine downloads images, and that went past the old limits of 10 to 20 seconds.
 - `scripts/lab-check.py` takes no arguments and says so. It deletes the data of the demo, so `--help` no longer starts it.
 
 ### Security
