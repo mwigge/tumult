@@ -210,26 +210,28 @@ fn a_run_ends_beside_reads_of_the_facts_and_is_stored() {
     facts_lake::make(&setup.lake);
     support::write_process_experiment(&setup.workspace, "exp.toon", "echo", &["hello"]);
     let stop = std::sync::atomic::AtomicBool::new(false);
+    let mut reader = setup.server_with(&[NO_RATE_LIMIT]);
+    let mut server = setup.server_with(&[NO_RATE_LIMIT]);
     let told: Vec<Value> = std::thread::scope(|scope| {
         scope.spawn(|| {
-            let mut reader = setup.server_with(&[NO_RATE_LIMIT]);
             while !stop.load(std::sync::atomic::Ordering::Relaxed) {
                 reader.call("tumult_due", json!({}));
             }
         });
-        let mut server = setup.server_with(&[NO_RATE_LIMIT]);
         let told = (0..5)
             .map(|n| {
                 let run = json!({
                     "experiment_path": "exp.toon", "journal_path": format!("j{n}.toon"),
                 });
-                server.call("tumult_run_experiment", run)["structuredContent"]["ingestion"].clone()
+                server.call("tumult_run_experiment", run)
             })
             .collect();
         stop.store(true, std::sync::atomic::Ordering::Relaxed);
         told
     });
-    assert_eq!(told, vec![json!("ingested"); 5]);
+    for run in &told {
+        assert_eq!(run["structuredContent"]["ingestion"], "ingested", "{run}");
+    }
 }
 
 #[test]
