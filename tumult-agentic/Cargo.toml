@@ -11,6 +11,7 @@ tumult-otel = { path = "../tumult-otel" }
 # The native plugin: a step of an experiment runs the bundled smoke and
 # trajectory packs.
 tumult-plugin = { path = "../tumult-plugin" }
+tumult-spawn = { path = "../tumult-spawn" }
 async-trait = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
