@@ -15,7 +15,7 @@
 //!   was already bound) fails the start with its captured stderr, and the
 //!   start does not touch the pidfile.
 //! - **The end**: [`stop_proxy`] says that a proxy is stopped only once its
-//!   process ended ([`crate::ending`]). It is idempotent and safe to call when
+//!   process ended. It is idempotent and safe to call when
 //!   the run has no proxy.
 
 use std::net::SocketAddr;
