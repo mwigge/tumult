@@ -238,7 +238,7 @@ new events are sent.
 | `POST /api/users/{id}/disable` | admin | Turn a user off or on. You cannot turn off yourself. |
 | `POST /api/users/{id}/scopes` | admin | Replace the environment scopes of a user. |
 | `GET /api/tokens` | admin | The tokens, without their secret, each with its `kind`: `api` or `mcp`. |
-| `POST /api/tokens` | viewer | Make a token. The answer holds its secret once. An admin makes any token for any user. Any other user makes only a token for MCP of their own. A name has 1 to 128 characters, with no control or format character (else 400). A user holds at most 20 live tokens for MCP (else 409). |
+| `POST /api/tokens` | viewer | Make a token. The answer holds its secret once. An admin makes any token for any user. Any other user makes only a token for MCP of their own. A name has 1 to 128 characters, with no control or format character (else 400). A user holds at most 20 live tokens for MCP (else 409). At most 10 tokens for MCP are made for one user in a minute (else 429 with `Retry-After`). |
 | `GET /api/tokens/mine` | viewer | Your own tokens, without their secret. A session or a token for the API only. |
 | `POST /api/tokens/{id}/revoke` | viewer | Revoke a token. An admin revokes any token. Any other user revokes only a token for MCP of their own; one revoked before answers 200 again, as it is theirs. Any other id is the same 404 as an unknown one. |
 | `GET /api/mcp/principal` | viewer | Who a token for MCP names: `user_id`, `username`, `role` and `environments`. Only a token for MCP opens it. The MCP server asks it for each caller. See [Tokens for agents](../guides/mcp-guide.md#tokens-for-agents). |

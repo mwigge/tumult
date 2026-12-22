@@ -463,7 +463,11 @@ impl Gate {
                 }
                 Ok(Named::NoOne) => {
                     self.known.forget(&hash);
-                    self.sources.failed_at(source, Instant::now());
+                    // A token that was known counts against no address: a
+                    // revoke does not hold back others behind the same one.
+                    if taken.is_none() {
+                        self.sources.failed_at(source, Instant::now());
+                    }
                     self.no_one.keep(hash, "");
                     Err(unauthorized(NAMES_NO_ONE))
                 }

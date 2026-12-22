@@ -364,60 +364,82 @@ role and environments.
 |---|---|
 | 401 with `WWW-Authenticate: Bearer realm="tumult-mcp"` | No token. |
 | 401 with `error="invalid_token"` | A token that names no one. The answer is the same for an unknown, expired, revoked or wrong kind of token. |
-| 429 with `Retry-After` | The caller is over its rate, or has too many requests open. Or a token that is not known yet comes from an address that sent too many tokens that name no one, or that has too many questions open. |
+| 429 with `Retry-After` | The user is over their rate, or waited 2 seconds for a place among their open calls. Or a token that is not known yet comes from an address that sent too many tokens that name no one, or that has too many questions open. |
 | 503 with `Retry-After` | The daemon could not check the token, or the request waited 2 seconds for a place in the questions to the daemon. |
 
-Each caller has its own limits: a user, or all who share one token.
-`TUMULT_MCP_RATE_LIMIT_RPS` (default 20 a second, `0` turns it off) and
-`TUMULT_MCP_RATE_LIMIT_BURST` (default 60) set the rate.
-`TUMULT_MCP_CALLS_AT_ONCE` (default 4, `0` for no bound) sets how many
-requests one caller may have open.
+The limits make three promises, and no more:
+
+1. Callers without a good token can not hold back a caller who is already
+   in, whatever they send and from however many addresses.
+2. One account that misbehaves, with any number of tokens and connections,
+   can not hold back other accounts.
+3. Several accounts acting together can slow the server or fill it. These
+   limits do not stop that. Every call is in the audit trail under its user,
+   and an admin disables the accounts.
 
 Each request with a token for MCP asks the daemon who the token names. The
 server keeps no answer, so a revoked token or a lower role holds at once.
 The server does remember which tokens the daemon accepted in the last 10
-minutes: a known token. Only the hash is kept, in memory. A known token and
-any other token take two lanes to the daemon:
+minutes, with the user each named: a known token. Only the hash is kept, in
+memory. A known token takes the limits of its user before the question, so
+a request over them asks the daemon nothing. Any other token takes the
+limits of its address.
 
 | Limit | Default | Setting |
 |---|---|---|
-| Questions open for one known token | 8, then the next waits | |
-| Questions open from one address for tokens not known | 2, then the next waits | `TUMULT_MCP_LOOKUPS_PER_SOURCE` |
+| Rate of one user, or of all who share one token | 20 a second, bursts of 60 | `TUMULT_MCP_RATE_LIMIT_RPS` (`0` turns it off), `TUMULT_MCP_RATE_LIMIT_BURST` |
+| Calls one user has open at once | 8, then the next waits up to 2 seconds, then 429 | `TUMULT_MCP_CALLS_AT_ONCE` (`0` for no bound) |
+| Questions to the daemon open in all | 32 | `TUMULT_MCP_LOOKUPS_AT_ONCE` |
+| Of those, questions of one known user | a quarter (8 of 32), then the next waits up to 2 seconds, then 503 | |
+| Of those, questions for tokens not known | half, then the next waits up to 2 seconds, then 503 | |
+| Questions open from one address for tokens not known | 2, then the next waits up to 2 seconds, then 429 | `TUMULT_MCP_LOOKUPS_PER_SOURCE` |
 | Tokens that name no one from one address in 30 seconds | 20, then 429 for tokens not known | `TUMULT_MCP_BAD_TOKENS_PER_SOURCE` (`0` turns it off) |
-| Questions open in all | 32 | `TUMULT_MCP_LOOKUPS_AT_ONCE` |
-| Of those, questions for tokens not known | half | |
-| Wait for a place | 2 seconds, then 503 (429 for the address) | |
+| Known tokens | 4096 in all, 20 of one user (their oldest goes), each for 10 minutes after its last use | |
+| Addresses kept | 4096. When all have a question open or bad tokens, a new address gets 503 for as long as that lasts. Callers already in are not touched. | |
+| Tokens for MCP made for one user | 10 a minute, then 429 with `Retry-After`, from the daemon | |
+
+The calls a user has open and the questions to the daemon are two bounds.
+The first counts tool calls in flight, from the request until the end of the
+answer. The second counts only the short question about the token, before
+the call starts.
 
 The address is the peer address of the connection, never a header. An IPv6
-address counts by its /64. The server keeps up to 4096 addresses, in memory
-only, and never drops one with a question open.
+address counts by its /64. The server keeps addresses in memory only, and
+never drops one with a question open.
 
-A known token passes the limits of its address: what others send from the
-same address does not hold it back. A token that is not known yet, such as a
-new token or the first call after 10 minutes, has the limits of its address.
-When that address sent 20 tokens that name no one in the last 30 seconds,
-the request gets 429 with no question to the daemon. `Retry-After` says when
-to try again, at most 30 seconds after the bad tokens stop.
+While many addresses send tokens that name no one, a new caller can wait
+about 2 seconds for its first request, and sometimes gets 503. When an
+address sent 20 tokens that name no one in the last 30 seconds, a token that
+is not known yet gets 429 from it with no question to the daemon.
+`Retry-After` says when to try again, at most 30 seconds after the bad tokens
+stop.
 
 The server keeps the hash of a token that names no one for 30 seconds, so the
 same wrong token costs no new question. A token the daemon did not accept
 stays refused for up to 30 seconds, also when it becomes good in that time.
 A known token that the daemon refuses is no longer known.
 
+### What these limits do not do
+
+They do not hold back several accounts that act together: an admin disables
+them, and the audit trail shows what each did. They set no bound on open
+connections: set one in the proxy or the firewall in front of the server.
+
 ### Behind a reverse proxy
 
 Behind a proxy every caller has the address of the proxy:
 
 - A caller who is already in (who used the token in the last 10 minutes)
-  is not held back by what others send.
+  keeps going while others send tokens that name no one through the proxy.
 - A new caller's first request can get 429 while someone sends tokens that
   name no one through the same proxy, and for up to 30 seconds after they
   stop.
 
 What to set:
 
-- A rate limit in the proxy for each client address. This keeps one client
-  from using up the bound of the address of the proxy.
+- A rate limit and a bound on connections in the proxy for each client
+  address. This keeps one client from using up the bound of the address of
+  the proxy.
 - When the proxy does that job, `TUMULT_MCP_BAD_TOKENS_PER_SOURCE=0` turns
   the bound of tokens that name no one off. The server says so in one line
   at the start.
