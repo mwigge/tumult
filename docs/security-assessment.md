@@ -44,22 +44,15 @@ The tools ran on a developer machine, with the versions it had. No tool was
 installed for the pass. A scanner the machine did not have now runs in CI
 (see [Checks on every change](#checks-on-every-change)).
 
-- `cargo deny check` and `cargo audit` over `Cargo.lock`, the locks of
-  `demo/app` and `demo/traffic`, and the lock of the fuzz target. Both
-  read the RustSec database of that day.
-- `npm audit --audit-level=moderate` over `web/` and `chaos-lab/`.
-- `bandit -ll` over every Python package: the lab kit, the labs shell,
-  the chaos, DR, performance and resilience labs, the shop of the
-  performance lab, the stand-in of `scripts/proof/shop-downstream`,
-  forecastd, `scripts/` and the OTel example app.
-- `pip-audit` over every requirements file of the labs and the services.
-  It reads each file as it is pinned and installs nothing.
-- A search of every line that the 3,076 commits of the history added, for
-  the shapes of private keys and of cloud, API and Krönika tokens.
-- A review by hand of the code that the 3.1.1 round added with a token in
-  it (see [Review of the 3.1.1 changes](#review-of-the-311-changes)).
-- An attack on the running Krönika by an AI pentester (see
-  [Pentest](#pentest)).
+| Tool | What it read |
+|---|---|
+| `cargo deny check` and `cargo audit` | `Cargo.lock`, the locks of `demo/app` and `demo/traffic`, and the lock of the fuzz target. Both read the RustSec database of that day |
+| `npm audit --audit-level=moderate` | `web/` and `chaos-lab/` |
+| `bandit -ll` | Every Python package: the lab kit, the labs shell, the chaos, DR, performance and resilience labs, the shop of the performance lab, the stand-in of `scripts/proof/shop-downstream`, forecastd, `scripts/` and the OTel example app |
+| `pip-audit` | Every requirements file of the labs and the services. It reads each file as it is pinned and installs nothing |
+| A search of the history | Every line that the 3,076 commits added, for the shapes of private keys and of cloud, API and Krönika tokens |
+| A review by hand | The code that the 3.1.1 round added with a token in it (see [Review of the 3.1.1 changes](#review-of-the-311-changes)) |
+| An AI pentester | The running Krönika (see [Pentest](#pentest)) |
 
 ## What the scans found
 
@@ -228,58 +221,69 @@ code, and no lint asks for the safety comment.
 | A tag that moves | `debian:bookworm-slim`, `node:22-bookworm-slim`, `postgres:16-alpine`, `redis:7-alpine`, `mysql:8.0`, `python:3.13-slim` of the OTel example |
 | `latest` | SigNoz in `docker/docker-compose.demo.yml` and `docker/docker-compose.observability.yml`, the Collector in `docker/docker-compose.kronika-collector.yml`, `ghcr.io/mwigge/tumult-mcp` in `docker/docker-compose.tumult.yml`, `ghcr.io/mwigge/tumult` in `deploy/ci/` |
 
-- The images of `tumult`, `tumult-mcp`, `tumultd`, forecastd, the Chaos
-  Lab, the demo app and the demo traffic run as a user that is not root.
-  The SSH test server and the OTel example app run as root. The CLI and
-  MCP images carry the Docker CLI. In the compose files, `tumult-mcp` and
-  `tumultd` have a read-only root, and write only their volumes and `/tmp`
-  ([the images](guides/production-deployment.md#the-images)).
-- Every service of the learn labs runs with a read-only root file system,
-  every capability dropped and no new privileges
-  (`docker/docker-compose.labs.yml`). The three setup jobs run as root to
-  write the folders of the tokens; the other services run as user 10001.
-  The labs shell listens on 127.0.0.1 only.
-- `docker/docker-compose.demo.yml` and `docker/docker-compose.tumult.yml`
-  mount the Docker socket, writable, into the MCP container. The MCP server
-  of the demo has no shared token: it asks tumultd which user each token
-  names. The tour and `make demo-check` have the token for MCP of
-  `demo-tour`, an operator, and `make mcp-token` makes one of `demo-agent`.
-  The token of the tour lives 89 days at most, on a volume that only the
-  labs read. It opens no other route of the API than the few MCP needs.
-  Whoever holds one can start the runs the tool policy of the demo allows.
-- `docker/docker-compose.tumult.yml` has no daemon beside it. Without
-  `TUMULT_MCP_TOKEN` it uses the fixed shared token `tumult-dev`, which only
-  reads: the experiments, the journals and the lake of the server. It
-  publishes port 3100 on every address of the host. Run it on a trusted
-  machine, set a strong token, or name a daemon and turn the shared token
-  off.
-- The demo publishes port 3100 on 127.0.0.1 only.
-- The demo and test compose files use fixed passwords (`demo`, `tumult`,
-  `tumult_test`). `docker/docker-compose.kronika.yml` needs its passwords
-  and tokens set, and publishes its ports on 127.0.0.1 only.
-- The manifests in `deploy/k8s/` run each pod as a user that is not root,
-  with a read-only root file system and every capability dropped. The
-  units in `deploy/systemd/` use `DynamicUser`, `NoNewPrivileges` and
-  `ProtectSystem=strict`.
+### Who the images run as
+
+An empty cell means this pass has no note on it.
+
+| Image or service | User | Root file system | More |
+|---|---|---|---|
+| `tumult` | Not root | | Carries the Docker CLI |
+| `tumult-mcp` | Not root | Read-only in the compose files | Carries the Docker CLI. Writes only its volumes and `/tmp` ([the images](guides/production-deployment.md#the-images)) |
+| `tumultd` | Not root | Read-only in the compose files | Writes only its volumes and `/tmp` |
+| forecastd, the Chaos Lab, the demo app, the demo traffic | Not root | | |
+| The SSH test server, the OTel example app | Root | | |
+| Every service of the learn labs (`docker/docker-compose.labs.yml`) | 10001. The three setup jobs run as root, to write the folders of the tokens | Read-only | Every capability dropped, no new privileges. The labs shell listens on 127.0.0.1 only |
+| The pods of `deploy/k8s/` | Not root | Read-only | Every capability dropped |
+| The units of `deploy/systemd/` | `DynamicUser` | `ProtectSystem=strict` | `NoNewPrivileges` |
+
+### What the compose files open
+
+| Compose file | Port 3100 of MCP | Docker socket in the MCP container | Tokens and passwords |
+|---|---|---|---|
+| `docker/docker-compose.demo.yml` | On 127.0.0.1 only | Mounted, writable | No shared token: MCP asks tumultd which user each token names. Fixed passwords such as `demo` |
+| `docker/docker-compose.tumult.yml` | On every address of the host | Mounted, writable | No daemon beside it. Without `TUMULT_MCP_TOKEN` it uses the fixed shared token `tumult-dev`, which only reads: the experiments, the journals and the lake of the server |
+| `docker/docker-compose.kronika.yml` | | | Needs its passwords and tokens set. Its ports are on 127.0.0.1 only |
+
+- Run `docker/docker-compose.tumult.yml` on a trusted machine, set a strong
+  token, or name a daemon and turn the shared token off.
+- The demo and test compose files use fixed passwords: `demo`, `tumult` and
+  `tumult_test`.
+
+The demo has tokens of users for MCP:
+
+| Token of | Who has it | Detail |
+|---|---|---|
+| `demo-tour`, an operator | The tour and `make demo-check` | The token of the tour lives 89 days at most, on a volume that only the labs read. It opens no other route of the API than the few MCP needs |
+| `demo-agent` | You, from `make mcp-token` | Made when you ask for it |
+
+Whoever holds one can start the runs the tool policy of the demo allows.
 
 ## The agentic proxy
 
 `tumult agentic proxy` listens on `127.0.0.1:8080` by default and forwards
-to the one `--upstream` it is given. It passes the `authorization` and
-`x-api-key` headers on, so it sees the API key of the agent. It drops
-`proxy-authorization`, the hop-by-hop headers and `accept-encoding`, and
-sends its own `traceparent` (`tumult-agentic/src/proxy/forward.rs`). By
-default its journal keeps metadata only: no prompt and no answer
-(`tumult-agentic/src/model.rs`).
+to the one `--upstream` it is given.
+
+| Part of a request | What the proxy does | Where |
+|---|---|---|
+| `authorization` and `x-api-key` | Passes them on, so it sees the API key of the agent | `tumult-agentic/src/proxy/forward.rs` |
+| `proxy-authorization`, the hop-by-hop headers, `accept-encoding` | Drops them | `tumult-agentic/src/proxy/forward.rs` |
+| `traceparent` | Sends its own | `tumult-agentic/src/proxy/forward.rs` |
+| The prompt and the answer | Keeps neither: by default the journal holds metadata only | `tumult-agentic/src/model.rs` |
 
 ## Agents and prompt injection
 
 With an `agent`, `tumult_recommend` puts signals from the journals into the
 prompt of an agent, and the agent answers with experiments
-(`tumult-intelligence/src/agent.rs`). The text from the journals is cleaned
-of control characters and cut to length first. The experiments that come
-back are checked for their form, and on the autopilot path by the safety
-gate, but not for their intent. So:
+(`tumult-intelligence/src/agent.rs`).
+
+| What | Checked? |
+|---|---|
+| The text from the journals | Cleaned of control characters and cut to length, before it goes into the prompt |
+| The form of each experiment that comes back | Yes |
+| The same experiment on the autopilot path | Also by the safety gate |
+| The intent of an experiment | No |
+
+So:
 
 - Read an experiment from an agent before it runs.
 - Have the MCP client ask a person before `tumult_run_experiment`,
@@ -290,25 +294,19 @@ gate, but not for their intent. So:
 
 ## Not assessed
 
-- The MCP server, the labs shell and the chaos lab were not attacked by
-  the pentest. A deployment other than the demo stack was not attacked.
-- The code of the 927 packages in `Cargo.lock`, unsafe code included,
-  beyond what `cargo deny` and `cargo audit` report.
-- The images were not scanned by hand: the machine of this pass has no
-  trivy. The release scans each image from 3.1.1 on, and the Security
-  workflow scans the published ones each week.
-- The images of the labs are scanned by no tool: `labs`, `shop`,
-  `chaos-target`, `dr-orders` and `lab-pg`. Each install builds them from
-  their Dockerfiles in `labs/engine/`, `perf-lab/targets/shop/`,
-  `chaos-lab/targets/api/`, `dr-lab/targets/orders/` and
-  `dr-lab/targets/postgres/`, and no release publishes them. The Labs
-  workflow has no pinned trivy to scan them with.
-- CodeQL and zizmor were not run by hand. Their results come from CI.
-- The CPU build of PyTorch in forecastd: it is not on PyPI, so pip-audit
-  can not look it up.
-- Not every SQL statement was read to check that it binds its values.
-- The web UI code, such as cross-site scripting, beyond CodeQL and the
-  headers above.
-- The cloud, Kubernetes and Windows plugins, ClickHouse, and the scripts
-  in `plugins/`, beyond CodeQL.
-- `unwrap` calls and integer casts in production code were not counted.
+| Not assessed | Detail |
+|---|---|
+| Attacks on other parts | The pentest did not attack the MCP server, the labs shell or the chaos lab, nor a deployment other than the demo stack |
+| The code of the dependencies | The 927 packages in `Cargo.lock`, unsafe code included, beyond what `cargo deny` and `cargo audit` report |
+| The images, by hand | The machine of this pass has no trivy. The release scans each image from 3.1.1 on, and the Security workflow scans the published ones each week |
+| The images of the labs, by any tool | `labs`, `shop`, `chaos-target`, `dr-orders` and `lab-pg`. Each install builds them from the Dockerfiles below, and no release publishes them. The Labs workflow has no pinned trivy to scan them with |
+| CodeQL and zizmor, by hand | Their results come from CI |
+| PyTorch in forecastd | Its CPU build is not on PyPI, so pip-audit can not look it up |
+| SQL | Not every statement was read to check that it binds its values |
+| The web UI code | Such as cross-site scripting, beyond CodeQL and the headers above |
+| Plugins and stores | The cloud, Kubernetes and Windows plugins, ClickHouse, and the scripts in `plugins/`, beyond CodeQL |
+| `unwrap` calls and integer casts | Those in production code were not counted |
+
+The Dockerfiles of the labs are in `labs/engine/`, `perf-lab/targets/shop/`,
+`chaos-lab/targets/api/`, `dr-lab/targets/orders/` and
+`dr-lab/targets/postgres/`.

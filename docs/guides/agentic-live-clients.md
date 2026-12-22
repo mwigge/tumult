@@ -61,6 +61,21 @@ backoff.
 
 ## How faults map to HTTP
 
+```mermaid
+flowchart TD
+    accTitle: What the proxy does with one request
+    accDescr: The proxy picks the faults of the request from the seed and its number. A latency fault waits first. A rate limit, a provider error or a model timeout is answered at once, and the provider is not called. Otherwise the proxy forwards the request, and an output fault breaks the answer on its way back. Each request leaves a log line, a span and a journal line.
+    req[Request of the agent] --> pick[Pick the faults: seed plus request number]
+    pick --> wait[Latency fault: wait first]
+    wait --> short{Rate limit, provider<br/>error or timeout?}
+    short -->|yes| answer[Answer at once. The provider is not called]
+    short -->|no| up[Forward to the provider]
+    up --> body[Output fault: break the answer]
+    body --> agent[The agent gets the answer]
+    answer --> agent
+    agent --> log[Log line, span and journal line]
+```
+
 | Fault | What the proxy does |
 |---|---|
 | `model_latency`, `tool_latency` | Waits before it forwards the request |

@@ -72,6 +72,10 @@ export TUMULT_STRESS_IMAGE=tumult-sshd:lab
 tumult run examples/api-saturation.toon
 ```
 
+The first step on a machine downloads the Pumba image and its helper image,
+and later steps ask the registry again. Give a step a `timeout_s` well above
+its duration: the examples use 120 seconds.
+
 Pumba pulls the default image. It does not pull an image of the operator
 that is on the machine already.
 

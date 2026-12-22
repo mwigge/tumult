@@ -109,72 +109,109 @@ experiment = "demo/experiments/demo-topo-recommended.toon"
 
 | Verdict | When | What happens |
 |---|---|---|
-| `veto` | The service is not enrolled, it has a broken control, the MCP server already runs an autopilot fault, the daily budget is spent, or the playbook cannot be read or cannot prove anything | Stored with the rule that fired. Never runs |
-| `propose` | The validator found a blocker: no playbook, no rollback, or more than one fault | Waits for a person |
-| `downgrade` | It would enact, but a bounded rule failed: tier, guard, guard telemetry, business hours, cooldown, confidence, or autonomy not earned | Waits for a person, with the exact blocker named |
+| `veto` | One of rules 1 to 7 fails | Stored with the rule that fired. Never runs |
+| `propose` | Rule 8 fails | Waits for a person |
+| `downgrade` | One of rules 9 to 15 fails | Waits for a person, with the exact blocker named |
 | `enact` | All 15 rules pass | With `--execute`, the playbook runs with its guards armed. Its rollbacks run if it deviates |
 
-A broken control on a service vetoes every other candidate on that service.
-The candidate that checks the broken control again is the one exception.
+### The 15 rules
 
-`approve` needs the policy file the decision was made under. When the file
-changed in any way, even in a comment, the approval is refused: run a new
-pass and approve the new decision. Then the gate runs again on the current state. The playbook runs
-only if the answer is now `enact`, so an approval clears a hold that has
-passed, such as a cooldown or a guard probe that failed, but never a tier,
-confidence, autonomy or validator blocker. A refusal is stored, and you may
-approve again later.
+The gate checks each rule, in this order. Each decision stores the answers
+in `gate_rules`.
 
-A decision takes no other `approve` or `deny` once one of these events is
-stored for it. The command stops and names the event.
+| # | Rule | Passes when | If not |
+|---|---|---|---|
+| 1 | `policy.enabled` | `enabled = true` | `veto` |
+| 2 | `target.enrolled` | The service is in `enrolled_services`, or `require_enrollment` is off | `veto` |
+| 3 | `ambient.no_open_deviation` | The service has no broken control. A candidate that checks the broken control again passes | `veto` |
+| 4 | `ambient.no_concurrent_experiment` | The MCP server runs no other autopilot fault | `veto` |
+| 5 | `budget.daily_runs_remaining` | Fewer than `max_runs_per_day` runs started in the last 24 hours | `veto` |
+| 6 | `slo.no_freeze_hold` | Always, today: a playbook that names an SLO is refused before its first step | `veto` |
+| 7 | `validator.not_hollow` | The playbook can be read, has a steady-state probe and injects a fault | `veto` |
+| 8 | `validator.enactable` | There is a playbook, with a rollback and one fault only | `propose` |
+| 9 | `tier.enact_allowed` | The tier of the service is in `enact_tiers` | `downgrade` |
+| 10 | `guard.present` | The playbook has a guard, or `require_guard` is off | `downgrade` |
+| 11 | `guard.telemetry_verified` | The probe of the first guard ran once and met its tolerance | `downgrade` |
+| 12 | `schedule.business_hours` | It is Monday to Friday, 09:00 to 17:00, or `business_hours_only` is off | `downgrade` |
+| 13 | `cooldown.clear` | No run started on the service in the last `cooldown_hours` | `downgrade` |
+| 14 | `confidence.high` | The control is broken, or the score is 1.0 or more | `downgrade` |
+| 15 | `autonomy.earned` | The fault class [earned it](#earned-autonomy), or is pretrusted | `downgrade` |
+
+### Four passes over one service
+
+The service `jobs` has the tier `service`, a recorded change and a playbook.
+Its policy sets `enact_tiers = ["service"]` and keeps the other defaults.
+
+| Pass | Command | Answer | Why |
+|---|---|---|---|
+| 1 | `once` | `downgrade` | `autonomy not earned for class tumult-rehearsal::freeze-worker@service` |
+| 2 | `once`, after the class is in `[[autopilot.pretrusted]]` | `enact` | All 15 rules pass. Nothing runs without `--execute` |
+| 3 | `once --execute` | `enact` | `ran jobs.toon -> completed` |
+| 4 | `once --execute` again | `downgrade` | `cooldown active: 0.0h since the last autopilot run on svc:jobs, policy requires 12h` |
+
+### Approve or deny a decision
+
+`approve` runs the gate again on the current state.
+
+| The hold | Can an approval clear it? |
+|---|---|
+| The cooldown, business hours or a guard probe that failed | Yes, once it has passed |
+| The tier, confidence, autonomy or a blocker of the validator | No |
+| The policy file changed in any way, even in a comment | No. Run a new pass and approve the new decision |
+
+A decision takes no other `approve` or `deny` once one of the first three
+events is stored for it. The command stops and names the event.
 
 | Event | State of the decision |
 |---|---|
 | `human_denied` | It was denied. `deny` is final |
 | `re_gate_passed` | It was already approved, and the gate passed it again |
 | `run_started` | It has run |
-
-An approval that the gate refused (`re_gate_refused`) leaves the decision
-open: you may approve or deny it again.
+| `re_gate_refused` | Still open: the gate refused the approval. You may approve or deny it again |
 
 ## Earned autonomy
 
 A fault class is `plugin::action@tier`. A sample is an `enact` decision of
-the class whose run started. A sample is clean when its run completed. A
-class enacts on its own when it has at least `autonomy_min_samples` samples
-and its clean share is at least `autonomy_threshold`. Without that, the gate
-downgrades it.
+the class whose run started. It is clean when that run completed.
 
-- An `enact` decision that did not run, such as one from a pass without
-  `--execute`, is no sample. It counts neither for the class nor against it.
-- A run that started but did not complete is a sample that is not clean.
-- A `deny`, and the run of an approved decision, do not change the samples.
-- `[[autopilot.pretrusted]]` lets a class enact from the start. A class gets
-  samples only from `enact` decisions, so in practice it earns autonomy while
-  it is pretrusted.
+A class enacts on its own when it has enough samples and enough of them are
+clean. With `autonomy_min_samples = 3` and `autonomy_threshold = 0.8`:
+
+| Samples | Clean | Share | The class may enact |
+|---|---|---|---|
+| 2 | 2 | 1.00 | No: too few samples |
+| 3 | 3 | 1.00 | Yes |
+| 4 | 3 | 0.75 | No: too few are clean |
+| 5 | 4 | 0.80 | Yes |
+
+| What happened | Does it count? |
+|---|---|
+| An `enact` decision that did not run, such as one without `--execute` | No, neither for the class nor against it |
+| A run that started but did not complete | Yes, as a sample that is not clean |
+| A `deny`, or the run of an approved decision | No |
+
+`[[autopilot.pretrusted]]` lets a class enact from the start. A class gets
+samples only from `enact` decisions, so in practice it earns autonomy while
+it is pretrusted.
 
 ## More inputs
 
-- `notify-change` records a deploy or a config change. For 7 days each pass
-  makes one candidate for that service, when a `[[autopilot.playbook]]` names
-  the service and its experiment has a `regulatory` mapping. The candidate
-  checks the first article of that mapping again. A service that already has
-  a candidate in the pass gets no second one.
-- A change that a CI job or a person records with `tumult change record` or
-  `POST /api/changes` counts the same way. Its source, such as `ci`, is the
-  source of the candidate, and its version, environment and reference are
-  the detail. A change recorded with `--substantive false` gives no
-  candidate. See [Re-test after a change](retest-after-change.md).
-  Such a change is recorded through tumultd, and a pass cannot open the
-  lake while tumultd runs: a lake has one writer. Record the change, stop
-  tumultd, run `once`, then start tumultd again. See
-  [one writer per lake](cli-reference.md#one-writer-per-lake).
-- `TUMULT_CRITICALITY_FILE` names a JSON file of service to observed span
-  rate, such as `{"checkout": 1200}`. Busier services rank higher.
-  `scripts/demo-topology.sh 5` builds one from the span counts of SigNoz on
-  the demo.
-- `tumult topology discover-k8s` proposes a topology from a cluster, to review
-  and import.
+| Input | What a pass does with it |
+|---|---|
+| `tumult autopilot notify-change` | For 7 days, makes one candidate for that service. It checks the first article of the `regulatory` mapping of the playbook again |
+| `tumult change record`, or `POST /api/changes` | The same. The source, such as `ci`, is the source of the candidate; the version, environment and reference are its detail. A change with `--substantive false` gives no candidate |
+| `TUMULT_CRITICALITY_FILE` | Ranks busier services higher. It names a JSON file of service to observed span rate, such as `{"checkout": 1200}`. `scripts/demo-topology.sh 5` builds one on the demo |
+| `tumult topology discover-k8s` | Proposes a topology from a cluster, to review and import |
+
+A change gives a candidate only when a `[[autopilot.playbook]]` names the
+service and its experiment has a `regulatory` mapping. A service that has a
+candidate in the pass gets no second one.
+
+`tumult change record` goes through tumultd, and a pass cannot open the lake
+while tumultd runs: a lake has one writer. Record the change, stop tumultd,
+run `once`, then start tumultd again. See
+[one writer per lake](cli-reference.md#one-writer-per-lake) and
+[Re-test after a change](retest-after-change.md).
 
 ## Where decisions go
 

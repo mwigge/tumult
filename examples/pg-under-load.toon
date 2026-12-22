@@ -75,7 +75,7 @@ method[4]:
       arguments:
         container: docker-postgres-1
         duration: "5s"
-      timeout_s: 10.0
+      timeout_s: 120.0
     pause_after_s: 2.0
   - name: connection-count-after
     activity_type: probe
