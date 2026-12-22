@@ -434,4 +434,21 @@ mod tests {
         assert_eq!(settled, Ok(()));
         assert_eq!(arguments[LOAD_SCRIPT], "load.js");
     }
+
+    #[test]
+    fn a_script_that_still_runs_is_named_and_kept_for_the_last_look() {
+        let stuck = crate::process::StuckSteps::new(crate::left_behind::Reader::Caller);
+        let stopped = words_of(&ExecutorError::Stopped, &stuck);
+        assert_eq!(stopped, "script stopped before it finished");
+        assert!(stuck.pids().is_empty());
+
+        let still_runs = ExecutorError::NotEnded {
+            why: "script timed out after 1s".into(),
+            pid: Some(4242),
+        };
+        let words = words_of(&still_runs, &stuck);
+        assert!(words.starts_with("script timed out after 1s; "), "{words}");
+        assert!(words.contains("still runs"), "{words}");
+        assert!(stuck.pids().contains(&4242));
+    }
 }

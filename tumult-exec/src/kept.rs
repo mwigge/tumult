@@ -205,7 +205,8 @@ mod tests {
 
         fs::set_permissions(&locked, fs::Permissions::from_mode(0o700)).unwrap();
         assert_eq!(logs.events.len(), 1, "{}", logs.raw);
-        assert_eq!(logs.named("run.folder.not_removed").len(), 1);
+        let event = &logs.named("run.folder.not_removed")[0];
+        assert_eq!(event["file.path"], locked.join("a").display().to_string());
     }
 
     #[test]

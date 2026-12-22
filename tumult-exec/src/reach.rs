@@ -508,6 +508,23 @@ mod tests {
         assert!(!names_a_path_in(b"HOME=/tmp", b""));
     }
 
+    /// A main thread that ended has no environment, or an empty one: another
+    /// thread is asked then.
+    #[test]
+    fn an_empty_environment_tells_as_little_as_none() {
+        for (environment, empty, tells) in [
+            (Environment::Read(Vec::new()), true, false),
+            (Environment::Read(b"A=1\0".to_vec()), false, true),
+            (Environment::Hidden, false, true),
+            (Environment::Gone, false, false),
+        ] {
+            assert_eq!(
+                (environment.is_empty(), environment.tells()),
+                (empty, tells)
+            );
+        }
+    }
+
     #[test]
     fn pid_one_this_process_and_its_parents_are_spared() {
         let me = i32::try_from(std::process::id()).unwrap();
@@ -572,6 +589,15 @@ mod tests {
     }
 
     #[test]
+    fn a_part_without_claims_has_none_and_is_not_odd() {
+        let (folder, _) = private_folder();
+        std::fs::create_dir_all(folder.path().join("1/plugin/tree")).unwrap();
+        std::fs::create_dir_all(folder.path().join("2/run")).unwrap();
+
+        assert_eq!(claims_of(folder.path()), (Vec::new(), None));
+    }
+
+    #[test]
     fn a_link_on_the_way_to_the_claims_is_not_followed() {
         let (folder, _) = private_folder();
         let (other, sessions) = private_folder();
@@ -612,10 +638,12 @@ mod tests {
             let child = command.spawn().unwrap();
             let pid = i32::try_from(child.id()).unwrap();
             for _ in 0..1000 {
-                if stat_of(pid).is_some_and(|stat| stat.session == pid) {
+                let leads = stat_of(pid).is_some_and(|stat| stat.session == pid);
+                if leads && program_of(pid) == "sleep" {
                     break;
                 }
-                // sleep: poll interval; setsid leads its session a moment later.
+                // sleep: poll interval; setsid leads its session, then it is
+                // sleep a moment later.
                 std::thread::sleep(std::time::Duration::from_millis(5));
             }
             Self(child)
