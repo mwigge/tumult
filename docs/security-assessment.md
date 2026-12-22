@@ -183,7 +183,7 @@ alerts stay in the Security tab of the repository.
 | Process steps | The program runs without a shell. Each output stream is capped at 8 MiB | `tumult-exec/src/process.rs` |
 | Secrets | Secrets are read from environment variables or files when the run starts | `tumult-core/src/engine/config.rs` |
 | SSH | Host keys are checked against `known_hosts` by default | `tumult-ssh/src/config.rs` |
-| Web UI | Cookies are marked secure when `tumultd` listens beyond loopback. No `Content-Security-Policy` header is set | `tumultd/src/serve/mod.rs` |
+| Web UI | Cookies are marked secure when `tumultd` listens beyond loopback. Each page has a `Content-Security-Policy` with no inline script but its own, and no other site can frame it | `tumultd/src/serve/mod.rs` |
 
 ## Unsafe code
 
