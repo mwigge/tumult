@@ -129,8 +129,8 @@ fn first_run(draft: Option<String>) -> RecommendationItem {
         ),
         kind: "first_run".to_string(),
         subject: None,
-        next_step: "Run `tumult init` to write experiment.toon, a first experiment that reads \
-                    the system and injects no fault. Then run it with \
+        next_step: "Run `tumult init` to write experiment.toon, a first experiment that takes \
+                    a file of its own run away and puts it back. Then run it with \
                     `tumult run experiment.toon`."
             .to_string(),
         draft_toon: draft,

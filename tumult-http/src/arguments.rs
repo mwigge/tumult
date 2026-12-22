@@ -60,8 +60,9 @@ const fn argument(
     }
 }
 
-/// The arguments `check` takes. `send` and `wait_until` take them too.
-const REQUEST: [NativeArgument; 13] = [
+/// The arguments `check` takes. `send` takes them too, and `wait_until`
+/// all but the last.
+const REQUEST: [NativeArgument; 14] = [
     argument(
         "url",
         "text",
@@ -134,6 +135,12 @@ const REQUEST: [NativeArgument; 13] = [
         "number",
         false,
         "seconds for the whole request; default 10, at most 60",
+    ),
+    argument(
+        "pad_path",
+        "whole number",
+        false,
+        "digits 9 to add to the end of the path, to ask with a far too long URL; at most 60000",
     ),
 ];
 
@@ -208,6 +215,10 @@ const DEFAULT_SAMPLE_COUNT: u64 = 8;
 /// The gap of a `sample` without `gap_ms`, in milliseconds.
 const DEFAULT_SAMPLE_GAP_MS: u64 = 100;
 
+/// The most characters `pad_path` adds: with a URL of a usual length in
+/// front, the whole is still a request that the client can send.
+pub const MAX_PAD_PATH: u64 = 60_000;
+
 /// The body of a request.
 #[derive(Debug, Clone)]
 pub(crate) enum Body {
@@ -226,6 +237,8 @@ pub(crate) struct Call {
     pub(crate) response_headers: Vec<HeaderName>,
     pub(crate) follow_redirects: bool,
     pub(crate) timeout: Duration,
+    /// The digits to add to the end of the path of the URL.
+    pub(crate) pad_path: Option<usize>,
     pub(crate) interval: Duration,
     pub(crate) deadline: Duration,
     /// The requests of `sample`.
@@ -287,6 +300,10 @@ impl Call {
             response_headers: response_headers(args)?,
             follow_redirects: flag(args, "follow_redirects")?,
             timeout: seconds(args, "timeout_s", DEFAULT_TIMEOUT, None, MAX_TIMEOUT)?,
+            pad_path: given(args, "pad_path")
+                .map(|_| whole(args, "pad_path", 0, 0..=MAX_PAD_PATH))
+                .transpose()?
+                .and_then(|digits| usize::try_from(digits).ok()),
             interval: seconds(
                 args,
                 "interval_s",

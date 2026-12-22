@@ -21,8 +21,8 @@ const DIRS: [&str; 3] = ["examples", "demo/experiments", "demo/kronika/experimen
 /// a match. It went down from 15 to 10 when faults that act on the machine
 /// that runs Tumult left the offer and a probe had to aim at what its fault
 /// aims at, and to 6 when the Pumba faults left it: a killed step leaves
-/// them in place.
-const FLOOR: usize = 6;
+/// them in place. It went up to 7 when `mysql-chaos` moved to a tool.
+const FLOOR: usize = 7;
 
 /// What the eval expects of a file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -62,10 +62,10 @@ const KEPT: &[(&str, Kept)] = &[
     ("demo/kronika/experiments/service-partition.toon", Kept::Miss("a rehearsal fault acts in the folder of the run on the machine that runs Tumult, never offered")),
     ("demo/kronika/experiments/worker-process-kill.toon", Kept::Out("process steps only")),
     ("examples/api-malformed-input.toon", Kept::Out("load only, no fault step")),
-    ("examples/api-saturation.toon", Kept::Out("process steps only")),
+    ("examples/api-saturation.toon", Kept::Miss("a Pumba fault stays in place when its step is killed, and the plugin has no undo, never offered")),
     ("examples/aws-fis-experiment.toon", Kept::Miss("a cloud experiment needs a cloud id the Star Map does not record")),
     ("examples/azure-chaos.toon", Kept::Miss("a cloud experiment needs a cloud id the Star Map does not record")),
-    ("examples/checkout-ramp-k6.toon", Kept::Out("process steps only")),
+    ("examples/checkout-ramp-k6.toon", Kept::Miss("a Pumba fault stays in place when its step is killed, and the plugin has no undo, never offered")),
     ("examples/checkout-soak-oha.toon", Kept::Out("load only, no fault step")),
     ("examples/checkout-spike-oha.toon", Kept::Out("load only, no fault step")),
     ("examples/container-pause-recovery.toon", Kept::Match),
@@ -76,9 +76,9 @@ const KEPT: &[(&str, Kept)] = &[
     ("examples/k8s-pod-stress.toon", Kept::Miss("a pod fault needs a pod or a label selector the Star Map does not record")),
     ("examples/k8s-zone-failover.toon", Kept::Out("two faults: a cordon and a drain")),
     ("examples/kafka-broker-chaos.toon", Kept::Miss("a Pumba fault stays in place when its step is killed, and the plugin has no undo, never offered")),
-    ("examples/mysql-chaos.toon", Kept::Out("process steps only")),
+    ("examples/mysql-chaos.toon", Kept::Match),
     ("examples/net-chaos.toon", Kept::Miss("a fault of the tumult-net proxy needs a client set to use the proxy, never offered")),
-    ("examples/network-latency.toon", Kept::Out("process steps only")),
+    ("examples/network-latency.toon", Kept::Miss("a tc fault acts on the machine that runs Tumult, never offered")),
     ("examples/pg-load-chaos.toon", Kept::Miss("a Pumba fault stays in place when its step is killed, and the plugin has no undo, never offered")),
     ("examples/pg-under-load.toon", Kept::Miss("a Pumba fault stays in place when its step is killed, and the plugin has no undo, never offered")),
     ("examples/postgres-failover.toon", Kept::Miss("stopping the primary needs a person to say which server leads, never offered")),

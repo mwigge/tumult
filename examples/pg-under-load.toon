@@ -1,5 +1,5 @@
 title: PostgreSQL under real load — container pause disruption
-description: k6 hammers PG with real inserts/selects. Pumba pauses PG container for 5s. Measure the disruption in k6 error rates.
+description: "k6 hammers PG with real inserts/selects. k6-start runs the k6 of the system path, so install the k6 that examples/k6/build-k6.sh builds there. Pumba pauses PG container for 5s. Measure the disruption in k6 error rates."
 
 tags[4]: postgres, load, pumba, resilience
 kind: performance

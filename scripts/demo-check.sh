@@ -347,6 +347,16 @@ check_seed() {
 }
 
 # ── Sweep ─────────────────────────────────────────────────────────
+# `tumult run` in the container is the CLI: it reads no TUMULT_TOOL_POLICY,
+# only the file in its home. Give it the policy of the demo, for the SSH
+# commands of demo-ssh, which need an exact entry on the CLI too.
+give_the_cli_the_demo_policy() {
+  # shellcheck disable=SC2016 # the shell of the container fills these in
+  $COMPOSE exec -T tumult-mcp sh -c \
+    'umask 077 && mkdir -p "$HOME/.tumult" && cp "$TUMULT_TOOL_POLICY" "$HOME/.tumult/tools.toon"' \
+    </dev/null >"${WORK}/cli-policy.log" 2>&1
+}
+
 # Run one experiment in the demo and bring its journal out. The journal of
 # an earlier run is removed first, so a run that writes none leaves none.
 # $2 is the directory of the experiment in the container, and $3 the
@@ -391,6 +401,9 @@ sweep() {
   fi
   echo "Running the fault sweep (${#SWEEP[@]} experiments)..."
   local name
+  if ! give_the_cli_the_demo_policy; then
+    complain "sweep: the CLI of tumult-mcp could not get the demo policy: $(tail -1 "${WORK}/cli-policy.log")"
+  fi
   for name in "${SWEEP[@]}"; do
     run_experiment "$name"
   done

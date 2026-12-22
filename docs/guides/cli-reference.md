@@ -368,14 +368,18 @@ In the JSON the counts are `runs_without_outage`, `runs_not_measured` and
 ## tumult init
 
 `tumult init [--plugin <PLUGIN>]` writes `experiment.toon` in the working
-directory from the starter template, which uses only `uname` and `sh`: no
-fault, no Docker, no network. It does not overwrite a file. `--plugin`
+directory from the starter template: a steady state, a fault, a probe
+during the fault, the repair and a rollback. The fault takes away a file
+in the folder of the run, with [tumult-rehearsal](../plugins/tumult-rehearsal.md).
+So the file runs on Linux and macOS with no Docker, no network, no root
+and no tool policy file. The command does not overwrite a file. `--plugin`
 starts the method with the first probe of that script plugin; a native
 plugin gets the plain starter, and a plugin that is not installed is
 refused.
 
 ```bash
 tumult init
+tumult run experiment.toon
 ```
 
 ## tumult new
@@ -412,10 +416,17 @@ when the operator lists it. Each such template and its entry:
 | `clock-skew` | `tumult tools allow-function tumult-timewarp/skew-clock` |
 | `cpu-stress` | `tumult tools allow-function tumult-stress/cpu-stress` |
 | `memory-stress` | `tumult tools allow-function tumult-stress/memory-stress` |
+| `net-latency` | `tumult tools allow-function tumult-network/add-latency`, in its form [for every address](../security/tool-policy-file.md#service_functions) |
+| `net-latency` | `tumult tools allow-function tumult-network/reset-tc` |
 | `redis-flush` | `tumult tools allow-function tumult-db-redis/flush-db` |
 
 A template step that names a target, such as a host or a container, also
 needs its `targets` entry (`tumult tools allow-target`).
+
+On the CLI every template but one runs with no entry. `ssh-stress` runs
+commands on another host, so [allow each one first](../plugins/tumult-ssh.md#allow-a-command-first).
+`net-latency` changes the network of the machine with `tc`: run it on Linux
+with `sudo`.
 
 ## tumult import
 

@@ -49,6 +49,7 @@ flowchart LR
 | `response_headers` | list of text | The response headers the output shows. No other header is shown | `[x-version]` |
 | `follow_redirects` | true or false | Follow up to 5 redirects. Default `false` | `true` |
 | `timeout_s` | number | Seconds for the whole request. Default 10, at most 60 | `5` |
+| `pad_path` | whole number | Adds this many digits `9` to the end of the path, to ask with a far too long URL. Default 0, at most 60000. Not for `wait_until` | `60000` |
 
 ### Extra arguments of wait_until
 

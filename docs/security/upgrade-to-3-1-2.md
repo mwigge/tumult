@@ -56,17 +56,64 @@ These rows touch everyone who writes or runs an experiment, on every seat.
 |---|---|---|
 | A `process` step runs only when an admin listed that exact step | Experiments with `type: process`, such as `sh` or `curl` | Use a tool of Tumult, such as [`tumult-http`](../plugins/tumult-http.md). Or `tumult tools allow-step <experiment> <activity>` |
 | An SSH command runs only when an admin listed it | Steps of `tumult-ssh` `execute` | `tumult tools allow-step <experiment> <activity>` |
-| Your own plugins load only from a listed folder. `./plugins`, `~/.tumult/plugins` and `TUMULT_PLUGIN_PATH` are no longer read | Anyone with a plugin of their own | Declare its arguments and programs in its manifest, then `tumult tools allow-plugin <folder>`. Again after each change of its files. See [How to add a tool](add-a-tool.md) |
+| Your own plugins load only from a listed folder. `./plugins`, `~/.tumult/plugins` and `TUMULT_PLUGIN_PATH` are no longer read | Anyone with a plugin of their own | [Declare its arguments and programs](#a-plugin-of-your-own) in its manifest, then `tumult tools allow-plugin <folder>`. Again after each change of its files |
 | A plugin of your own can not have the name of a plugin of Tumult | Anyone who replaced a plugin of Tumult with a changed copy | Give your copy its own name, and use that name in your experiments |
 | An experiment can not name a program or an image that a plugin starts | Steps with `k6_binary`, `kafka_dir`, `faketime_cmd`, `target_cmd`, `pumba_image`, `stress_image`, or `image` of a Kubernetes fault | Remove the argument. For an image, set [its variable](../plugins/index.md#what-only-the-operator-names) and list the image under `images`. For a program outside the system path, list its folder under [`step_path`](tool-policy-file.md) |
 | A plugin refuses an argument it does not declare, or a value outside its limits | Steps with old or misspelled arguments, such as `broker_host`, `tw_state_dir`, `k6_pidfile` | Remove or mend the argument the refusal names. `tumult discover --plugin <name>` lists the right ones |
 | A file that a step names stays in one folder, `~/.tumult/files` | `backup_path`, `ledger_path`, `k6_out`, `k6_results` | Use a plain file name, or set `TUMULT_FILES_DIR` to your folder. See [Files of a step](../plugins/index.md#files-of-a-step) |
 | A step starts with a small environment, and `HOME` is a folder of its run | Steps that need `DOCKER_HOST`, `KUBECONFIG`, `PGPASSFILE` or a file of your home | `tumult tools allow-step-env <NAME>`. See [the table by tool](../guides/variables-and-secrets.md#after-the-upgrade) |
-| k6 no longer downloads another k6 for a script that needs an extension | k6 scripts that import an extension | Build a k6 with the extension and name it in `TUMULT_K6_BINARY`. See [Load testing](../guides/load-testing-guide.md) |
+| k6 no longer downloads another k6 for a script that needs an extension | k6 scripts that import an extension | Build a k6 with the extension. For a `load:` block, name it in `TUMULT_K6_BINARY`. For a `k6-start` step, install it as `k6` in the system path. See [Load testing](../guides/load-testing-guide.md) |
 | A script step runs 3600 seconds at most | Steps with a longer `timeout_s` | Lower it, or split the step |
 | `tumult-process` takes a `name` as the whole name, wants 6 characters in a `pattern`, and signals one process | Steps that kill or freeze by name | Write the whole name. For more than one process, set `count` |
-| Two templates have other parameters: `cpu-stress` and `memory-stress` take `seconds`, `clock-skew` takes no `plugins_dir` | Scripts that call `tumult new --from` | Change the parameter |
+| Four templates have other parameters: `cpu-stress` and `memory-stress` take `seconds`, `net-latency` takes `delay_ms`, `clock-skew` takes no `plugins_dir` | Scripts that call `tumult new --from` | Change the parameter |
 | The scaffold takes a URL to probe, not a command | Callers that send `probe_command` | Send `probe_url` |
+
+### A plugin of your own
+
+A manifest of 3.1.1 names neither the arguments nor the programs of a
+function. From 3.1.2 a step that gives an undeclared argument is refused. A
+script that starts an undeclared program does not find it, and fails in
+the middle of its work.
+
+Before:
+
+```toon
+actions[1]:
+  - name: pause-queue
+    script: actions/pause-queue.sh
+    description: Pause a queue
+```
+
+After:
+
+```toon
+actions[1]:
+  - name: pause-queue
+    script: actions/pause-queue.sh
+    description: Pause a queue
+    programs[2]: curl,date
+    arguments[1]:
+      - name: queue
+        type: text
+        required: true
+        pattern: "[a-z][a-z0-9-]{0,62}"
+        description: "The queue to pause"
+```
+
+- `arguments`: one entry for each `TUMULT_` variable the script reads as an
+  argument. `TUMULT_QUEUE` is `queue`.
+- `programs`: each program the script starts. The builtins of the shell,
+  such as `echo`, need no entry.
+
+`tumult tools allow-plugin` warns about each function that lacks one:
+
+```text
+warning: the function 'pause-queue' declares no program, so its script finds only the builtins of the shell: name each program it starts under `programs`
+warning: the function 'pause-queue' reads TUMULT_QUEUE, which its manifest does not declare: a step that gives one is refused until it is under `arguments`
+```
+
+It reads the script of the function, not the files that script sources.
+Every field is in [How to add a tool](add-a-tool.md).
 
 ## The daemon
 
