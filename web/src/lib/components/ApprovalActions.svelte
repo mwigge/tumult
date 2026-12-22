@@ -24,6 +24,13 @@
         isAdmin: boolean;
     } = $props();
 
+    /** How each decision reads. A void approval no longer counts. */
+    const DECISION_TEXT = {
+        approved: '✓ approved',
+        rejected: '✗ rejected',
+        voided: 'approval void',
+    };
+
     let approvalNote = $state('');
     let approvalBusy = $state(false);
     let approvalError = $state<string | null>(null);
@@ -133,7 +140,7 @@
                     <div class="entry">
                         <span class="mono ts">{fmtTs(d.decided_at_ns)}</span>
                         <span class="event {d.decision === 'approved' ? 'ok-text' : 'fail-text'}">
-                            {d.decision === 'approved' ? '✓ approved' : '✗ rejected'}
+                            {DECISION_TEXT[d.decision]}
                         </span>
                         <span class="actor">{d.approver}</span>
                         <span class="detail">{d.note ?? ''}</span>

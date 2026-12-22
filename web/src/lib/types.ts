@@ -1610,7 +1610,8 @@ export type ApprovalQueueRow = ApprovalRequest & { cannot_approve?: CannotApprov
 export interface ApprovalDecision {
     run_id: string;
     approver: string;
-    decision: 'approved' | 'rejected';
+    /** `voided`: an approval that no longer counts, as the plan or a tool changed after it. */
+    decision: 'approved' | 'rejected' | 'voided';
     note: string | null;
     decided_at_ns: number;
 }

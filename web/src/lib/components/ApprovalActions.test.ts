@@ -37,10 +37,11 @@ const shown = (
     cannotApprove: CannotApprove | null,
     isAdmin: boolean,
     changes: Partial<ApprovalRequest> = {},
+    decisions: RunDetail['approval']['decisions'] = [],
 ) => {
     const approval: RunDetail['approval'] = {
         request: { ...request, ...changes },
-        decisions: [],
+        decisions,
         cannot_approve: cannotApprove,
     };
     return render(ApprovalActions, {
@@ -80,6 +81,19 @@ describe('the approval chain of a run that waits for approval', () => {
     it('shows the approvals an older run was started with', () => {
         const html = shown(null, true, { quorum_required: 2, approved_count: 2 });
         expect(html).toMatch(/data-testid="approval-count"[^>]*>2\/2</);
+    });
+
+    it('shows an approval that a change voided as void, not as a rejection', () => {
+        const given = { run_id: 'run-1', approver: 'root', note: null, decided_at_ns: NOW_NS };
+        const html = shown(null, true, {}, [{ ...given, decision: 'voided' }]);
+        expect(html).toContain('approval void');
+        expect(html).not.toContain('rejected');
+        const decided = shown(null, true, {}, [
+            { ...given, decision: 'approved' },
+            { ...given, decision: 'rejected' },
+        ]);
+        expect(decided).toContain('✓ approved');
+        expect(decided).toContain('✗ rejected');
     });
 
     it('says why no one can approve the run, and offers reject but not approve', () => {
