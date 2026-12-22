@@ -12,7 +12,8 @@ scanned, what CI checks on every change, and what was not checked. It was
 checked on 2026-12-15 against the source of Tumult 3.1.1: 35 Rust crates,
 the web UI, the Python of the labs and the services, the images, the
 compose files, the deploy files and the workflows. Every release gets this
-pass again. To report a flaw, see [SECURITY.md](https://github.com/mwigge/tumult/blob/main/SECURITY.md).
+pass again. For what 3.1.2 changes for you, see
+[Upgrade from 3.1.1 to 3.1.2](security/upgrade-to-3-1-2.md). To report a flaw, see [SECURITY.md](https://github.com/mwigge/tumult/blob/main/SECURITY.md).
 
 ## Who can reach what
 
