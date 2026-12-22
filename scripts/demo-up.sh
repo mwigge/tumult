@@ -14,6 +14,8 @@
 # install.sh runs it in two parts, so the addresses are in its last lines:
 #   sh scripts/demo-up.sh --start-only   write .env and start the stack
 #   sh scripts/demo-up.sh --hints        print the addresses and what to try
+# The hints show the passwords on a terminal only. In a log or a pipe they
+# name the file and the key of each.
 # make demo-check runs `sh scripts/demo-up.sh --check`: delete all the data,
 # as --reset does, start the stack and make the token of tumult-mcp. No
 # warm-up, no dashboards and no hints: the check runs the sweep itself.
@@ -538,8 +540,17 @@ PORT="$(host_port KRONIKA_HOST_HTTP_PORT 14318)"
 LABS_AT="http://localhost:$(host_port LABS_PORT 8088)/"
 SIGNOZ_AT="http://localhost:$(host_port SIGNOZ_PORT 3301)/"
 [ "$SIGNOZ" = 1 ] || SIGNOZ_AT="off (SIGNOZ=0 in .env; SIGNOZ=1 make demo starts it)"
+# The passwords for a person at a terminal. A log or a pipe may be kept or
+# shared, so there the hints only name the file and the key.
+ADMIN_PASSWORD="not shown: this output is not a terminal"
+LEARNER_PASSWORD="$ADMIN_PASSWORD"
+if [ -t 1 ]; then
+    ADMIN_PASSWORD="$(value KRONIKA_BOOTSTRAP_ADMIN_PASSWORD)"
+    LEARNER_PASSWORD="$(value LAB_LEARNER_PASSWORD)"
+fi
+# After the lines of a start, a blank line comes first.
+[ "$MODE" = "--hints" ] || echo ""
 cat <<HINTS
-
 The Tumult demo is up: the demo, Krönika, SigNoz and the learn labs, as one stack.
 
   Krönika, the web UI of Tumult ... http://localhost:$PORT/
@@ -551,13 +562,13 @@ The Tumult demo is up: the demo, Krönika, SigNoz and the learn labs, as one sta
 
 Sign in to Krönika:
   User:      admin
-  Password:  $(value KRONIKA_BOOTSTRAP_ADMIN_PASSWORD)
+  Password:  $ADMIN_PASSWORD
   The password is in $(pwd)/.env, as KRONIKA_BOOTSTRAP_ADMIN_PASSWORD.
 
 This password is for the first sign-in only. The UI then asks for a new one
 of 12 characters or more: keep it, it is not stored anywhere else.
 Lost it, or "invalid credentials"? 'make demo-reset' deletes all the data of
-the demo and starts again with the password above.
+the demo and starts again with the password of .env.
 
 The demo runs eight experiments and one GameDay now, and defines three SLOs. The pages fill within
 about a minute: docker logs -f tumult-kronika-seed
@@ -581,7 +592,7 @@ saved in Krönika, in the environment lab: the lesson page links to it.
 
 Sign in as learner to see the runs of the learn labs only:
   User:      learner
-  Password:  $(value LAB_LEARNER_PASSWORD)
+  Password:  $LEARNER_PASSWORD
   The password is in $(pwd)/.env, as LAB_LEARNER_PASSWORD.
   The first sign-in asks for a new one, as for admin.
 

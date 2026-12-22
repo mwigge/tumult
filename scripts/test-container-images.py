@@ -595,7 +595,9 @@ class ComposeHardeningTests(unittest.TestCase):
                     continue
                 lines = service(path, name)
                 with self.subTest(file=path.name, service=name):
-                    self.assertRegex(lines, r"\n    cap_drop:(?: \[ALL\]|\n      - ALL)\n")
+                    self.assertRegex(
+                        lines, r"\n    cap_drop:(?: \[ALL\]|\n      - ALL)\n"
+                    )
                     self.assertRegex(lines, r"no-new-privileges:true")
                     added = re.search(r"^    cap_add: (.+)$", lines, re.M)
                     self.assertEqual(added and added[1], rights.get(name))
