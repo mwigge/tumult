@@ -249,7 +249,7 @@ These are true, and the policy does not change them:
   from the home folder, such as `docker`, `psql` or `kubectl`, needs its
   variable under `step_env`, such as `DOCKER_CONFIG`, `PGPASSFILE` or
   `KUBECONFIG`.
-- The end of a run ends the sessions above only on Linux. On another system,
+- The end of a run ends the sessions above only on Linux 5.3 or later. On another system,
   such as macOS, Tumult signals none of them, and a run whose session may
   still run says that it can not tell. A k6 or a reader of the random source
   runs until its own stop step or its own time. The rehearsal worker still

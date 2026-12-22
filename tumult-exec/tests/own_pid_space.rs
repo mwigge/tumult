@@ -80,8 +80,8 @@ fn lives(pid: u32) -> bool {
     stat(pid).is_some_and(|fields| fields[0] != "Z")
 }
 
-/// sleep: a started process execs, and a signalled one ends, a moment later.
 fn a_moment() {
+    // sleep: a started process execs, and a signalled one ends, a moment later.
     std::thread::sleep(Duration::from_millis(200));
 }
 

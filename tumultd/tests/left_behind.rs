@@ -43,9 +43,9 @@ rollbacks[1]:
 ";
 
 /// The programs the steps start, from the system folders.
-const PROGRAMS: [&str; 12] = [
+const PROGRAMS: [&str; 13] = [
     "cat", "dirname", "head", "mkdir", "python3", "rm", "sed", "setsid", "sh", "sleep", "tail",
-    "wc",
+    "tr", "wc",
 ];
 
 fn on_the_machine(program: &str) -> PathBuf {

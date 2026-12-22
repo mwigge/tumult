@@ -1807,6 +1807,65 @@ async fn a_late_stop_stores_the_status_the_run_logged() {
     assert!(executed.contains(&"rollback-1".to_string()), "{executed:?}");
 }
 
+/// A run that left a process and that a stop reaches late is rolled back, and
+/// waits. Its verdict stays in its journal, and its row and audit say why.
+#[tokio::test]
+async fn a_late_stop_of_a_run_that_left_a_process_rolls_it_back_and_waits() {
+    let fx = fixture().await;
+    exec_write(&fx.ingest, |writer| {
+        writer
+            .insert_run(&NewRun {
+                id: "late-stop".into(),
+                registry_id: "reg-1".into(),
+                params_json: None,
+                queued_at_ns: 1,
+                actor: None,
+            })
+            .and_then(|()| writer.mark_run_started("late-stop", None))
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .unwrap();
+    let (experiment, _) = prepare_run(TEST_TOON, &HashMap::new(), &no_server_sources()).unwrap();
+    let left = Err(NotEnded::StillRuns("it still runs".into()));
+    let executor = (tracing_factory(&fx, left).0)(HashMap::new());
+    let controls = Arc::new(tumult_core::controls::ControlRegistry::new());
+    let (journal, _) = run_to_its_end(&experiment, &executor, &controls).await;
+    let stop = CancellationToken::new();
+    stop.cancel();
+
+    complete_or_cleanup(
+        &fx.ingest,
+        "late-stop",
+        &experiment,
+        executor,
+        controls,
+        &stop,
+        journal,
+    )
+    .await;
+
+    let executed = fx.executed.lock().unwrap().clone();
+    assert!(executed.contains(&"rollback-1".to_string()), "{executed:?}");
+    assert_eq!(stored_journal(&fx)["status"], "completed");
+    let run = run_row(&fx, "late-stop");
+    assert_eq!(run["state"], run_state::ROLLBACK_PENDING, "{run}");
+    assert_eq!(run["rollback_status"], rollback_status::FAILED, "{run}");
+    let error = "a fault may still be active: it still runs";
+    assert_eq!(run["error"], error, "{run}");
+    let audit = Store::at(&fx.db_path)
+        .read_only()
+        .unwrap()
+        .run_audit_trail("late-stop")
+        .unwrap();
+    assert!(
+        audit
+            .iter()
+            .any(|row| row["event"] == "rollback_failed" && row["detail"] == error),
+        "{audit:?}"
+    );
+}
+
 /// A completion the store refuses while nobody asked for a stop is left for
 /// recovery: the worker runs no cleanup of its own. The run here has no row
 /// in the store, so the store cannot finish it.
@@ -4081,7 +4140,7 @@ impl ActivityExecutor for Noting {
 /// when it is asked to end what a run left; `asked` keeps the traces.
 struct Tracing {
     inner: RecordingExecutor,
-    traces: tumult_core::runner::RunTraces,
+    traces: Result<tumult_core::runner::RunTraces, String>,
     left: Result<(), NotEnded>,
     asked: Arc<Mutex<Vec<tumult_core::runner::RunTraces>>>,
 }
@@ -4092,11 +4151,15 @@ impl ActivityExecutor for Tracing {
     }
 
     fn traces(&self) -> Result<Option<tumult_core::runner::RunTraces>, String> {
-        Ok(Some(self.traces.clone()))
+        self.traces.clone().map(Some)
     }
 
     fn end_left_behind(&self, traces: &tumult_core::runner::RunTraces) -> Result<(), NotEnded> {
         self.asked.lock().unwrap().push(traces.clone());
+        self.left.clone()
+    }
+
+    fn end_own(&self) -> Result<(), NotEnded> {
         self.left.clone()
     }
 }
@@ -4127,7 +4190,7 @@ fn tracing_factory(fx: &Fixture, left: Result<(), NotEnded>) -> (ExecutorFactory
                 executed: Arc::clone(&executed),
                 delay: Duration::ZERO,
             },
-            traces: traces_of_a_run(),
+            traces: Ok(traces_of_a_run()),
             left: left.clone(),
             asked: Arc::clone(&kept),
         })
@@ -4177,7 +4240,11 @@ async fn a_recovery_ends_what_the_run_left_by_the_traces_its_worker_stored() {
         .await
         .unwrap();
 
-    assert_eq!(*asked.lock().unwrap(), [traces_of_a_run()]);
+    // Before its rollback, and after it.
+    assert_eq!(
+        *asked.lock().unwrap(),
+        [traces_of_a_run(), traces_of_a_run()]
+    );
     assert_eq!(*fx.executed.lock().unwrap(), ["rollback-1"]);
     let run = run_row(&fx, "traced");
     assert_eq!(run["state"], serde_json::json!(run_state::ABORTED), "{run}");
@@ -4232,6 +4299,64 @@ async fn a_recovery_that_can_not_tell_what_the_run_left_never_completes_the_roll
         );
         assert_eq!(fx.executed.lock().unwrap().len(), want, "{edit}");
     }
+}
+
+/// A recovery stores where its own steps run before the first of them, so the
+/// next start finds what they left.
+#[tokio::test]
+async fn a_recovery_stores_its_own_traces_with_the_run() {
+    let fx = fixture().await;
+    crashed_with_its_plan(&fx, TEST_TOON, NO_EDIT).await;
+    let (factory, _) = tracing_factory(&fx, Err(NotEnded::StillRuns("it still runs".into())));
+
+    reconcile_orphans(&fx.ingest, &fx.db_path, &factory, &no_server_sources())
+        .await
+        .unwrap();
+
+    let waiting = Store::at(&fx.db_path)
+        .read_only()
+        .unwrap()
+        .active_runs()
+        .unwrap();
+    let plan = &waiting[0]["recovery_plan_json"];
+    let own = serde_json::json!(traces_of_a_run());
+    assert_eq!(plan["traces"], own, "the traces of the run stay");
+    assert_eq!(plan["recoveries"], serde_json::json!([own]));
+    assert!(plan["definition"].is_object(), "{plan}");
+}
+
+/// A recovery that can not be found after a crash runs its rollback, for
+/// the fault may be active, and does not say that it is done.
+#[tokio::test]
+async fn a_recovery_that_can_not_store_its_traces_does_not_complete() {
+    let fx = fixture().await;
+    crashed_with_its_plan(&fx, TEST_TOON, NO_EDIT).await;
+    let executed = Arc::clone(&fx.executed);
+    let factory: ExecutorFactory = Arc::new(move |_| {
+        Arc::new(Tracing {
+            inner: RecordingExecutor {
+                executed: Arc::clone(&executed),
+                delay: Duration::ZERO,
+            },
+            traces: Err("no folder".into()),
+            left: Ok(()),
+            asked: Asked::default(),
+        })
+    });
+
+    reconcile_orphans(&fx.ingest, &fx.db_path, &factory, &no_server_sources())
+        .await
+        .unwrap();
+
+    assert_eq!(*fx.executed.lock().unwrap(), ["rollback-1"]);
+    let run = run_row(&fx, "traced");
+    assert_eq!(
+        run["state"],
+        serde_json::json!(run_state::ROLLBACK_PENDING),
+        "{run}"
+    );
+    let error = run["error"].as_str().unwrap();
+    assert!(error.contains("could not store"), "{error}");
 }
 
 /// A queue of a daemon whose executor answers `left`.

@@ -183,6 +183,39 @@ fn the_configured_lake_and_a_lake_in_the_workspace_stay_usable() {
     assert!(setup.workspace.join("local.duckdb").exists());
 }
 
+/// The caller learns that a fault may be active, and no pid and no folder.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_run_that_left_a_process_says_so_without_a_pid_or_a_folder() {
+    let setup = Setup::new();
+    let seen = setup.workspace.join("sleep.pid");
+    let leaves = format!(
+        "setsid sleep 60 > /dev/null 2>&1 & echo $! > {}; sleep 0.2",
+        seen.display()
+    );
+    support::write_process_experiment(&setup.workspace, "exp.toon", "sh", &["-c", &leaves]);
+    let mut server = setup.server();
+
+    let result = server.call(
+        "tumult_run_experiment",
+        json!({ "experiment_path": "exp.toon", "journal_path": "j1.toon" }),
+    );
+
+    let pid = std::fs::read_to_string(&seen).expect("the step ran");
+    let ended = Command::new("kill")
+        .arg(pid.trim())
+        .status()
+        .expect("end it");
+    assert!(ended.success(), "the process was gone");
+    let journal = &result["structuredContent"]["journal"];
+    assert_eq!(journal["status"], "completed", "{result}");
+    let left = &journal["rollback_results"][0];
+    assert_eq!(left["name"], "processes left behind", "{result}");
+    let said = left["error"].as_str().expect("a reason");
+    assert!(said.contains("still runs"), "{said}");
+    assert!(!said.contains(pid.trim()) && !said.contains('/'), "{said}");
+}
+
 #[test]
 fn the_list_tools_return_only_their_own_kind_of_file() {
     let setup = Setup::new();

@@ -78,6 +78,8 @@ pub(crate) struct Sought<'a> {
     pub(crate) since: Option<u64>,
     /// The control group of the process that ran it.
     pub(crate) group: Option<&'a str>,
+    /// Whether this process ran it.
+    pub(crate) own: bool,
 }
 
 /// Signal what the claims of the run reach, then look at what is there.
@@ -110,7 +112,10 @@ pub(crate) fn end_and_look(sought: Sought<'_>) -> std::io::Result<Look> {
         }
         if named {
             look.named.insert(pid);
-        } else if claim.is_some() || may_be_hidden(pid, &stat, &environment, &sought) {
+        } else if claim.is_some()
+            || (may_be_hidden(pid, &stat, &environment, &sought)
+                && !started_by_another(&stat, &sought, &spared))
+        {
             look.unclear.insert(pid);
         }
     }
@@ -166,6 +171,31 @@ fn may_be_hidden(pid: i32, stat: &Stat, environment: &Environment, sought: &Soug
         return false;
     };
     stat.start >= since && control_group_of(&pid.to_string()).as_deref() == Some(group)
+}
+
+/// Whether a process whose environment can not be read shows by its parent
+/// that another run, or somebody else, started it: the `ping` of a run
+/// beside this one hides its environment too. A process that the run left
+/// alone gets a new parent, which is above this process. So a parent that is
+/// not above it, and does not come from the run, started the process itself.
+/// Only a look of the process that ran the run can tell.
+fn started_by_another(stat: &Stat, sought: &Sought<'_>, spared: &BTreeSet<i32>) -> bool {
+    if !sought.own {
+        return false;
+    }
+    let me = std::process::id();
+    if u32::try_from(stat.parent) == Ok(me) {
+        // The steps of this run ended. As process 1 it also gets processes
+        // that were left alone.
+        return me != 1;
+    }
+    if spared.contains(&stat.parent) {
+        return false;
+    }
+    let parent = environment_of(stat.parent);
+    matches!(&parent, Environment::Read(environment) if !environment.is_empty())
+        && !parent.names(sought.folder)
+        && !parent.names(sought.home)
 }
 
 /// The processes that never get a signal, whatever a claim says: pid 1, this
@@ -545,8 +575,8 @@ mod tests {
             }
             let child = command.spawn().unwrap();
             let pid = i32::try_from(child.id()).unwrap();
-            // sleep: setsid execs sleep a moment later, which then leads.
             while stat_of(pid).is_none_or(|stat| stat.session != pid) {
+                // sleep: poll interval; setsid leads its session a moment later.
                 std::thread::sleep(std::time::Duration::from_millis(5));
             }
             Self(child)
@@ -583,7 +613,58 @@ mod tests {
             home: None,
             since: None,
             group: None,
+            own: false,
         }
+    }
+
+    /// A process that hides its environment, by who its parent is.
+    #[test]
+    fn a_hidden_process_is_of_somebody_else_only_when_its_parent_shows_it() {
+        let (folder, _) = private_folder();
+        // A shell with a child, or one that leaves its child alone.
+        let start = |run: &str, script: &str| {
+            let mut shell = std::process::Command::new("sh")
+                .args(["-c", script])
+                .env("TUMULT_RUN_DIR", run)
+                .stdout(std::process::Stdio::piped())
+                .spawn()
+                .unwrap();
+            let mut line = String::new();
+            let mut said = std::io::BufReader::new(shell.stdout.take().unwrap());
+            std::io::BufRead::read_line(&mut said, &mut line).unwrap();
+            (shell, line.trim().parse::<i32>().unwrap())
+        };
+        let waits = "sleep 60 >&- & echo $!; wait";
+        let ours = folder.path().join("0/run").display().to_string();
+        let of_another = start("/another/run", waits);
+        let of_the_run = start(&ours, waits);
+        let mut left_alone = start(&ours, "sleep 60 >&- & echo $!");
+        left_alone.0.wait().unwrap();
+        let own = Sought {
+            own: true,
+            ..sought(folder.path())
+        };
+        let says = |pid: i32, sought: Sought<'_>| {
+            started_by_another(&stat_of(pid).unwrap(), &sought, &spared())
+        };
+
+        let child_of_this = i32::try_from(of_another.0.id()).unwrap();
+        let said = [
+            says(of_another.1, own),
+            says(child_of_this, own),
+            says(of_the_run.1, own),
+            says(left_alone.1, own),
+            says(of_another.1, sought(folder.path())),
+        ];
+        for pid in [of_another.1, of_the_run.1, left_alone.1] {
+            // SAFETY: a process that this test started, by its pid.
+            unsafe { libc::kill(pid, libc::SIGKILL) };
+        }
+        for (mut shell, _) in [of_another, of_the_run] {
+            shell.wait().unwrap();
+        }
+
+        assert_eq!(said, [true, true, false, false, false]);
     }
 
     #[test]

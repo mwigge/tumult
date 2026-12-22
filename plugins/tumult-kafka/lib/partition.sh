@@ -68,16 +68,26 @@ add_partition() {
     done
 }
 
+# Run iptables with the command $1 on a rule for the peer $4: the rule $3 of
+# the set of now, or of the set of an older version, as $2 says.
+the_rule() {
+    if [ "$2" = now ]; then
+        partition_rule_number "$1" "$3" "$4"
+    else
+        older_partition_rule "$1" "$3" "$4"
+    fi
+}
+
 # Remove each copy of each rule of the set, and of each rule an older
 # version added. A rule that is not there is not an error. One that can not
 # be read or removed is, with the words of iptables.
 remove_partition() {
     for PEER in $(partition_peers); do
         for N in 1 2 3 4; do
-            remove_rule partition_rule_number "${N}" "${PEER}"
+            remove_rule now "${N}" "${PEER}"
         done
         for N in 1 2; do
-            remove_rule older_partition_rule "${N}" "${PEER}"
+            remove_rule older "${N}" "${PEER}"
         done
     done
 }

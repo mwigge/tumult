@@ -608,7 +608,7 @@ impl ActivityExecutor for ProviderExecutor {
             return Ok(());
         };
         let traces = left_behind::traces_of(&folder, home, self.since);
-        left_behind::end(&traces, self.reader())
+        left_behind::end_own(&traces, self.reader())
     }
 
     fn load_claims(&self) -> Result<Option<std::path::PathBuf>, String> {

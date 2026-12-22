@@ -4795,9 +4795,10 @@ fn what_programs_got(
     for name in BASIC_TOOLS {
         let _ = std::os::unix::fs::symlink(tool_of_the_machine(name), bin.join(name));
     }
+    // `iptables -C` finds no rule: a rollback removes each copy it finds.
     let record = format!(
         "{{ printf 'ARGV %s\\n' \"$0 $*\"; env | grep -v '^TUMULT_'; printf 'STDIN\\n'; cat; \
-         printf '\\n'; }} >> '{}'\nexit 0",
+         printf '\\n'; }} >> '{}'\n[ \"$1\" != -C ]",
         got.display()
     );
     for program in programs {

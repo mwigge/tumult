@@ -103,7 +103,16 @@ fn pid_place() -> Option<PidPlace> {
 ///
 /// Something is, or nothing tells; the log says more.
 pub(crate) fn end(traces: &RunTraces, reader: Reader) -> Result<(), NotEnded> {
-    end_from(traces, pid_place().as_ref(), reader)
+    end_from(traces, pid_place().as_ref(), reader, false)
+}
+
+/// [`end`] for the run that this process runs itself.
+///
+/// # Errors
+///
+/// As [`end`].
+pub(crate) fn end_own(traces: &RunTraces, reader: Reader) -> Result<(), NotEnded> {
+    end_from(traces, traces.pids.as_ref(), reader, true)
 }
 
 /// Where the run ran, as seen from here.
@@ -139,7 +148,12 @@ fn ran(then: Option<&PidPlace>, now: Option<&PidPlace>) -> Ran {
 }
 
 #[cfg(target_os = "linux")]
-fn end_from(traces: &RunTraces, now: Option<&PidPlace>, reader: Reader) -> Result<(), NotEnded> {
+fn end_from(
+    traces: &RunTraces,
+    now: Option<&PidPlace>,
+    reader: Reader,
+    own: bool,
+) -> Result<(), NotEnded> {
     let here = match ran(traces.pids.as_ref(), now) {
         Ran::Unknown => return Err(not_known("the run ran where no process of it can be seen")),
         ran => ran == Ran::Here,
@@ -153,6 +167,7 @@ fn end_from(traces: &RunTraces, now: Option<&PidPlace>, reader: Reader) -> Resul
             .pids
             .as_ref()
             .and_then(|place| place.control_group.as_deref()),
+        own,
     };
     let begun = std::time::Instant::now();
     loop {
@@ -219,7 +234,12 @@ fn told(look: &crate::reach::Look, traces: &RunTraces, reader: Reader) -> NotEnd
 /// session whose leader and whose group are gone is over; for any other,
 /// nothing tells.
 #[cfg(not(target_os = "linux"))]
-fn end_from(traces: &RunTraces, _now: Option<&PidPlace>, _reader: Reader) -> Result<(), NotEnded> {
+fn end_from(
+    traces: &RunTraces,
+    _now: Option<&PidPlace>,
+    _reader: Reader,
+    _own: bool,
+) -> Result<(), NotEnded> {
     if !traces.folder.is_dir() {
         return Err(not_known("the private folder of the run is gone"));
     }
@@ -268,6 +288,7 @@ pub(crate) fn end_claims(folder: &Path) {
             home: None,
             since: None,
             group: None,
+            own: true,
         };
         // A member may start another while it is ended.
         for _ in 0..3 {
