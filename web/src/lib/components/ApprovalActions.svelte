@@ -4,9 +4,10 @@
     // the admin-only two-step break-glass override (open the form, then
     // confirm with a justification).
     import { api, fmtAgo, fmtTs } from '#lib/api.js';
-    import { needsAdmin, offersApprove } from '#lib/approval.js';
-    import type { RunDetail, RunExecState } from '#lib/types.js';
+    import { needsAdmin, offersApprove, requestChanges } from '#lib/approval.js';
+    import type { RunAuditEntry, RunDetail, RunExecState } from '#lib/types.js';
     import Badge from './Badge.svelte';
+    import BoundTools from './BoundTools.svelte';
     import Panel from './Panel.svelte';
     import State from './State.svelte';
 
@@ -14,12 +15,14 @@
         runId,
         runState,
         approval,
+        audit = [],
         canDecide,
         isAdmin,
     }: {
         runId: string;
         runState: RunExecState;
         approval: RunDetail['approval'];
+        audit?: RunAuditEntry[];
         canDecide: boolean;
         isAdmin: boolean;
     } = $props();
@@ -31,6 +34,12 @@
         voided: 'approval void',
     };
 
+    // The binding the reader saw first. The page polls, so the request can
+    // change under the reader: a release waits until they say they read it.
+    // svelte-ignore state_referenced_locally
+    let readBinding = $state(approval.request?.binding);
+    const changedUnderReader = $derived(approval.request?.binding !== readBinding);
+
     let approvalNote = $state('');
     let approvalBusy = $state(false);
     let approvalError = $state<string | null>(null);
@@ -41,12 +50,13 @@
     let breakGlassError = $state<string | null>(null);
 
     async function decide(approve: boolean) {
-        if (approvalBusy) return;
+        const shown = approval.request;
+        if (approvalBusy || !shown) return;
         approvalBusy = true;
         approvalError = null;
         try {
             const note = approvalNote.trim() || undefined;
-            await (approve ? api.approveRun(runId, note) : api.rejectRun(runId, note));
+            await (approve ? api.approveRun(runId, shown, note) : api.rejectRun(runId, note));
             approvalNote = '';
             // Polling continues on its own cadence and picks up the transition.
         } catch (e) {
@@ -57,7 +67,8 @@
     }
 
     async function breakGlass() {
-        if (breakGlassBusy) return;
+        const shown = approval.request;
+        if (breakGlassBusy || !shown) return;
         breakGlassError = null;
         if (breakGlassJustification.trim().length < 10) {
             breakGlassError = 'justification must be at least 10 characters';
@@ -65,7 +76,7 @@
         }
         breakGlassBusy = true;
         try {
-            await api.breakGlass(runId, breakGlassJustification.trim());
+            await api.breakGlass(runId, shown, breakGlassJustification.trim());
             breakGlassOpen = false;
             breakGlassJustification = '';
             // Polling continues on its own cadence; the run transitions to queued.
@@ -134,6 +145,8 @@
             </div>
         </div>
 
+        <BoundTools tools={req.tools} binding={req.binding} changes={requestChanges(audit)} />
+
         {#if approval.decisions.length > 0}
             <div class="audit decisions">
                 {#each approval.decisions as d, i (i)}
@@ -158,7 +171,7 @@
                 {#if needsAdmin({ canDecide, isAdmin }, req.approver_role)}
                     An administrator approves a run of tier {req.tier}.
                 {/if}
-                One approval binds this plan to its environment and target, for this run.
+                One approval binds this plan and its tools to its environment and target, for this run.
             </p>
         {/if}
 
@@ -171,7 +184,11 @@
                     bind:value={approvalNote}
                 />
                 {#if offersApprove({ canDecide, isAdmin }, req.approver_role, approval.cannot_approve)}
-                    <button class="btn" onclick={() => decide(true)} disabled={approvalBusy}>
+                    <button
+                        class="btn"
+                        onclick={() => decide(true)}
+                        disabled={approvalBusy || changedUnderReader}
+                    >
                         Approve
                     </button>
                 {/if}
@@ -184,6 +201,14 @@
                     </button>
                 {/if}
             </div>
+            {#if changedUnderReader}
+                <div class="blocked-line" role="status">
+                    The request changed while you had this page open.
+                    <button class="btn" onclick={() => (readBinding = req.binding)}>
+                        I read the change
+                    </button>
+                </div>
+            {/if}
             {#if approvalError}
                 <div class="err-line">{approvalError}</div>
             {/if}
@@ -204,7 +229,9 @@
                     <button
                         class="btn glass"
                         onclick={breakGlass}
-                        disabled={breakGlassBusy || breakGlassJustification.trim().length < 10}
+                        disabled={breakGlassBusy ||
+                            changedUnderReader ||
+                            breakGlassJustification.trim().length < 10}
                     >
                         {breakGlassBusy ? 'Overriding…' : 'Confirm break glass'}
                     </button>

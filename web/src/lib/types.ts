@@ -1513,11 +1513,21 @@ export interface DryRunScope {
     max_concurrent_faults: number | null;
 }
 
+/** One rule that says no to a plan: what it stops, and why. */
+export interface DryRunRefusal {
+    rule: string;
+    reason: string;
+    /** `run`: the run would not start. `approval`: its approval is held as things are now. */
+    stops: 'run' | 'approval';
+}
+
 export type DryRunResponse =
     | {
           valid: true;
           registry_id: string;
           plan: DryRunPlan;
+          allowed: boolean;
+          refusals: DryRunRefusal[];
           execution_hash?: string;
           binding_hash?: string;
           execution_context?: {
@@ -1529,7 +1539,7 @@ export type DryRunResponse =
               cannot_approve?: CannotApprove | null;
           } | null;
       }
-    | { valid: false; error: string };
+    | { valid: false; error: string; refusals?: DryRunRefusal[] };
 
 /** `GET /api/runs` / `GET /api/runs/{id}` run row. */
 export interface RunRow {
@@ -1583,6 +1593,10 @@ export interface ApprovalRequest {
     quorum_required: number;
     /** The role that approves it: `admin` for tier T3, else `approver`. */
     approver_role: Role;
+    /** Goes up each time a change bound the request again; 1 for a new one. */
+    binding: number;
+    /** Each tool the approval binds, with its digest; null on a request of an older version. */
+    tools: Record<string, string> | null;
     requested_by: string;
     requested_at_ns: number;
     expires_at_ns: number;
@@ -1601,6 +1615,12 @@ export interface ApprovalRequest {
 export interface CannotApprove {
     reason: string;
     hint: string;
+}
+
+/** What a page showed of a request when its reader released the run. */
+export interface ShownRequest {
+    pin_hash: string;
+    binding: number;
 }
 
 /** `GET /api/approvals` queue row: the embedded request, and whether an approval can release it. */

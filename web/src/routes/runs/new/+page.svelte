@@ -5,6 +5,7 @@
     import { api, fmtAgo, fmtTs, shortId } from '#lib/api.js';
     import { dryRunBlocked } from '#lib/approval.js';
     import Badge from '#lib/components/Badge.svelte';
+    import PlanRefusals from '#lib/components/PlanRefusals.svelte';
     import ScopeSummary, { targetedActions } from '#lib/components/ScopeSummary.svelte';
     import type {
         DryRunResponse,
@@ -81,11 +82,7 @@
             : null,
     );
     const dryValidForCurrent = $derived(
-        dry !== null &&
-            dry.valid &&
-            !dry.execution_context?.error &&
-            dryKey !== null &&
-            dryKey === currentKey,
+        dry !== null && dry.valid && dry.allowed && dryKey !== null && dryKey === currentKey,
     );
 
     // Targeted fault actions in the current dry-run plan — the honest count
@@ -307,6 +304,7 @@
             <State kind="error">
                 Definition does not resolve with these parameters: {dry.error}
             </State>
+            <PlanRefusals refusals={dry.refusals ?? []} />
         {:else if dry && dry.valid}
             {@const plan = dry.plan}
             {#if dry.execution_context}
@@ -315,13 +313,11 @@
                         .target ?? 'unspecified'} · Approval tier: {dry.execution_context.tier ??
                         'binding required'}
                 </p>
-                {#if dry.execution_context.error}<State kind="error">
-                        {dry.execution_context.error}
-                    </State>{/if}
                 {#if blocked}<State kind="error" data-testid="dry-run-blocked">
                         {blocked.hint}
                     </State>{/if}
             {/if}
+            <PlanRefusals refusals={dry.refusals} />
             {#if dry.binding_hash}<details>
                     <summary>Execution fingerprint for administrator review</summary><code>
                         {dry.binding_hash}
@@ -402,6 +398,8 @@
     <Panel title="4 · Execute">
         {#if !canRun}
             <div class="hint">Starting runs requires the operator role or above.</div>
+        {:else if dry && dry.valid && !dry.allowed}
+            <div class="hint">The daemon would not start this run. The preview says why.</div>
         {:else if dry && dry.valid && !dryValidForCurrent}
             <div class="hint">
                 Parameters changed since the dry run — dry run again before starting.

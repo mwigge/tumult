@@ -198,6 +198,7 @@
         runId={id}
         runState={run.state}
         approval={detail.approval}
+        audit={detail.audit}
         {canDecide}
         {isAdmin}
     />

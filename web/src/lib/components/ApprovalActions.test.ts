@@ -18,6 +18,11 @@ const request: ApprovalRequest = {
     target: null,
     quorum_required: 1,
     approver_role: 'admin',
+    binding: 1,
+    tools: {
+        'tumult-process': `${'9c1f02ab34cd'}${'0'.repeat(52)}`,
+        'tumult-hold': `built in, sha256 ${'e'.repeat(64)}`,
+    },
     requested_by: 'dave',
     requested_at_ns: NOW_NS,
     expires_at_ns: NOW_NS + 4 * 3600 * 1e9,
@@ -38,6 +43,7 @@ const shown = (
     isAdmin: boolean,
     changes: Partial<ApprovalRequest> = {},
     decisions: RunDetail['approval']['decisions'] = [],
+    audit: RunDetail['audit'] = [],
 ) => {
     const approval: RunDetail['approval'] = {
         request: { ...request, ...changes },
@@ -45,7 +51,14 @@ const shown = (
         cannot_approve: cannotApprove,
     };
     return render(ApprovalActions, {
-        props: { runId: 'run-1', runState: 'pending_approval', approval, canDecide: true, isAdmin },
+        props: {
+            runId: 'run-1',
+            runState: 'pending_approval',
+            approval,
+            audit,
+            canDecide: true,
+            isAdmin,
+        },
     }).body;
 };
 
@@ -72,7 +85,7 @@ describe('the approval chain of a run that waits for approval', () => {
     it('says what one approval binds, and does not speak of a quorum', () => {
         const html = shown(null, true);
         expect(html).toContain(
-            'One approval binds this plan to its environment and target, for this run.',
+            'One approval binds this plan and its tools to its environment and target, for this run.',
         );
         expect(html).toMatch(/data-testid="approval-count"[^>]*>0\/1</);
         expect(html.toLowerCase()).not.toContain('quorum');
@@ -94,6 +107,53 @@ describe('the approval chain of a run that waits for approval', () => {
         ]);
         expect(decided).toContain('✓ approved');
         expect(decided).toContain('✗ rejected');
+    });
+
+    it('lists the tools an approval binds with their digests in short form', () => {
+        const html = shown(null, true);
+        expect(html).toContain('tumult-process');
+        expect(html).toContain('>9c1f02ab34cd…<');
+        expect(html).toContain('>built in, sha256 eeeeeeeeeeee…<');
+        expect(html).not.toContain('This request changed');
+        expect(shown(null, true, { tools: null })).toContain('it lists no tools');
+        expect(shown(null, true, { tools: {} })).toContain('no tool that has a digest');
+    });
+
+    it('says that the request changed and what changed, the newest first', () => {
+        const event = (event: string, detail: string | null, at_ns: number) => ({
+            run_id: 'run-1',
+            event,
+            detail,
+            actor: null,
+            at_ns,
+        });
+        const html = shown(
+            null,
+            true,
+            { binding: 3 },
+            [],
+            [
+                event('requested', 'tier T3', NOW_NS),
+                event(
+                    'request_changed',
+                    'the plan changed since the request: pin a is void',
+                    NOW_NS + 1,
+                ),
+                event(
+                    'approval_voided',
+                    'the tool acme changed since the request: pin b',
+                    NOW_NS + 2,
+                ),
+            ],
+        );
+        expect(html).toContain('This request changed after the run was asked for.');
+        const [tool, plan] = ['the tool acme changed', 'the plan changed'].map((what) =>
+            html.indexOf(what),
+        );
+        expect(tool).toBeGreaterThan(0);
+        expect(plan).toBeGreaterThan(tool);
+        expect(html).not.toContain('is void');
+        expect(html).not.toContain('tier T3<');
     });
 
     it('says why no one can approve the run, and offers reject but not approve', () => {
