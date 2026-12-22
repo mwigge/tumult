@@ -47,8 +47,13 @@ fn all_tools_listed() {
         ManualCreateDraftTool::tool(),
         ManualPlansListTool::tool(),
         WhoamiTool::tool(),
+        RisksTool::tool(),
+        DueTool::tool(),
+        RunFindingsTool::tool(),
+        CompareRunsTool::tool(),
+        EvidenceTool::tool(),
     ];
-    assert_eq!(tools.len(), 44);
+    assert_eq!(tools.len(), 49);
 }
 
 #[test]
@@ -110,6 +115,11 @@ fn tool_names_follow_convention() {
         ManualCreateDraftTool::tool(),
         ManualPlansListTool::tool(),
         WhoamiTool::tool(),
+        RisksTool::tool(),
+        DueTool::tool(),
+        RunFindingsTool::tool(),
+        CompareRunsTool::tool(),
+        EvidenceTool::tool(),
     ];
     for tool in &tools {
         assert!(
@@ -354,6 +364,11 @@ fn tool_annotations_reflect_tool_behavior() {
         RecommendInjectionTool::tool(),
         AutopilotStatusTool::tool(),
         WhoamiTool::tool(),
+        RisksTool::tool(),
+        DueTool::tool(),
+        RunFindingsTool::tool(),
+        CompareRunsTool::tool(),
+        EvidenceTool::tool(),
     ];
     for tool in &read_only {
         let a = tool

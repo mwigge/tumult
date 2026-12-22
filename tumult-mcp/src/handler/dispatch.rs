@@ -1,27 +1,30 @@
 //! Lists tools and dispatches tool calls.
 
 use rmcp::model::{
-    CallToolRequestParams, CallToolResult, ContentBlock, ListResourceTemplatesResult,
-    ListResourcesResult, ListToolsResult, PaginatedRequestParams, ReadResourceRequestParams,
-    ReadResourceResult, RequestMetaObject, Resource,
+    CallToolRequestParams, CallToolResult, ContentBlock, GetPromptRequestParams, GetPromptResult,
+    ListPromptsResult, ListResourceTemplatesResult, ListResourcesResult, ListToolsResult,
+    PaginatedRequestParams, ReadResourceRequestParams, ReadResourceResult, RequestMetaObject,
+    Resource,
 };
 use rmcp::ErrorData;
 
+use crate::facts::places::{templates, Place};
 use crate::tools;
 use tumult_core::tool_policy::Written;
 
-use super::output_schema::output_schema_for;
+use super::caller::rule_for_fact;
+use super::output_schema::listed_output_schema;
 use super::schema::{
     AgenticListScenariosTool, AgenticRunExperimentTool, AgenticSmokeTool, AgentsTool,
     AnalyzeStoreTool, AnalyzeTool, AutopilotExportTool, AutopilotNotifyTool, AutopilotRespondTool,
     AutopilotRunTool, AutopilotStatusTool, ChaosGraphCoverageGapsTool, ChaosGraphCypherTool,
-    ChaosGraphNeighborsTool, ChaosGraphQueryTool, ComplianceLineageTool, ComplianceTool,
-    CoverageTool, CreateExperimentTool, DiscoverTool, FaultCatalogTool, GameDayAnalyzeTool,
-    GameDayCreateTool, GameDayListTool, GameDayRunTool, ListExperimentsTool, ListJournalsTool,
-    ManualCreateDraftTool, ManualGetTool, ManualListTool, ManualPlansListTool, QueryTracesTool,
-    ReadJournalTool, RecommendInjectionTool, RecommendTool, ReportTool, RunExperimentTool,
-    ScaffoldExperimentTool, StoreStatsTool, TopologyImportTool, TopologyMapTool, TrendTool,
-    ValidateTool, WhoamiTool,
+    ChaosGraphNeighborsTool, ChaosGraphQueryTool, CompareRunsTool, ComplianceLineageTool,
+    ComplianceTool, CoverageTool, CreateExperimentTool, DiscoverTool, DueTool, EvidenceTool,
+    FaultCatalogTool, GameDayAnalyzeTool, GameDayCreateTool, GameDayListTool, GameDayRunTool,
+    ListExperimentsTool, ListJournalsTool, ManualCreateDraftTool, ManualGetTool, ManualListTool,
+    ManualPlansListTool, QueryTracesTool, ReadJournalTool, RecommendInjectionTool, RecommendTool,
+    ReportTool, RisksTool, RunExperimentTool, RunFindingsTool, ScaffoldExperimentTool,
+    StoreStatsTool, TopologyImportTool, TopologyMapTool, TrendTool, ValidateTool, WhoamiTool,
 };
 use super::{authorization, client_name, CallToolError, Caller, Role, Sender, TumultHandler};
 
@@ -31,6 +34,7 @@ mod agentic;
 mod analytics;
 mod autopilot;
 mod experiment;
+mod facts;
 mod gameday;
 mod graph;
 mod journal;
@@ -385,11 +389,16 @@ impl TumultHandler {
             ManualCreateDraftTool,
             ManualPlansListTool,
             WhoamiTool,
+            RisksTool,
+            DueTool,
+            RunFindingsTool,
+            CompareRunsTool,
+            EvidenceTool,
         ];
         // The hand-written schemas of the tools that return structured
         // content.
         for tool in &mut tools {
-            tool.output_schema = output_schema_for(&tool.name);
+            tool.output_schema = listed_output_schema(&tool.name);
         }
         Ok(ListToolsResult::with_all_items(tools))
     }
@@ -533,122 +542,207 @@ impl TumultHandler {
             "tumult_manual_create_draft" => manual::manual_create_draft(self, &params)?,
             "tumult_manual_plans_list" => manual::manual_plans_list(self, &params, principal_role)?,
             "tumult_whoami" => meta::whoami(&params, caller)?,
+            "tumult_risks"
+            | "tumult_due"
+            | "tumult_run_findings"
+            | "tumult_compare_runs"
+            | "tumult_evidence" => self.dispatch_facts(caller, &params, sender).await?,
             _ => return Err(CallToolError::unknown_tool(&params.name)),
         };
 
         Ok(finish_tool_call(&params.name, result))
     }
 
-    #[allow(clippy::unused_async)] // as `handle_list_tools_request`
+    /// Run a tool that answers from the facts of Tumult.
+    async fn dispatch_facts(
+        &self,
+        caller: &Caller,
+        params: &CallToolRequestParams,
+        sender: &Sender,
+    ) -> Dispatched {
+        // Taken up by the tool after its arguments: a wrong argument is
+        // told first.
+        let facts = self.facts_for(caller, params.meta.as_ref(), sender);
+        match params.name.as_ref() {
+            "tumult_risks" => facts::risks(params, facts).await,
+            "tumult_due" => facts::due(params, facts).await,
+            "tumult_run_findings" => facts::run_findings(params, facts).await,
+            "tumult_compare_runs" => facts::compare_runs(params, facts).await,
+            "tumult_evidence" => facts::evidence(params, facts).await,
+            _ => Err(CallToolError::unknown_tool(&params.name)),
+        }
+    }
+
+    /// The files of the workspace the caller may read, and the facts there
+    /// is one of.
     pub(crate) async fn handle_list_resources_request(
         &self,
         params: Option<PaginatedRequestParams>,
         sender: Sender,
     ) -> std::result::Result<ListResourcesResult, ErrorData> {
         let params = params.unwrap_or_default();
-        let mut arguments = serde_json::Map::new();
-        if let Some(cursor) = &params.cursor {
-            arguments.insert("cursor".into(), cursor.clone().into());
-        }
-        self.resource_request(
-            "resources/list",
-            params.meta.as_ref(),
-            &arguments,
-            &sender,
-            || tokio::task::block_in_place(|| self.list_resources_page(params.cursor.as_deref())),
-        )
+        let asked = Asked::page("resources/list", &params, &sender);
+        self.gated(&asked, async {
+            let files = self.caller_of(asked.meta, &sender).is_ok_and(|caller| {
+                // A listed file is one the caller may read.
+                caller.refusal("resources/read").is_none()
+            });
+            tokio::task::block_in_place(|| {
+                self.list_resources_page(params.cursor.as_deref(), files)
+            })
+        })
+        .await
     }
 
-    /// The server offers no resource template: the list is empty, under
-    /// the rule of the resources.
-    #[allow(clippy::unused_async)] // as `handle_list_tools_request`
+    /// The addresses of the facts there are more of: a risk, a run, a node.
     pub(crate) async fn handle_list_resource_templates_request(
         &self,
         params: Option<PaginatedRequestParams>,
         sender: Sender,
     ) -> std::result::Result<ListResourceTemplatesResult, ErrorData> {
         let params = params.unwrap_or_default();
-        let mut arguments = serde_json::Map::new();
-        if let Some(cursor) = &params.cursor {
-            arguments.insert("cursor".into(), cursor.clone().into());
-        }
-        self.resource_request(
-            "resources/templates/list",
-            params.meta.as_ref(),
-            &arguments,
-            &sender,
-            || Ok(ListResourceTemplatesResult::default()),
-        )
+        let asked = Asked::page("resources/templates/list", &params, &sender);
+        self.gated(&asked, async {
+            Ok(ListResourceTemplatesResult::with_all_items(templates()))
+        })
+        .await
     }
 
-    #[allow(clippy::unused_async)] // as `handle_list_tools_request`
+    /// Read a file of the workspace, or a fact.
     pub(crate) async fn handle_read_resource_request(
         &self,
         params: ReadResourceRequestParams,
         sender: Sender,
     ) -> std::result::Result<ReadResourceResult, ErrorData> {
-        let mut arguments = serde_json::Map::new();
-        arguments.insert("uri".into(), params.uri.clone().into());
-        self.resource_request(
-            "resources/read",
-            params.meta.as_ref(),
-            &arguments,
-            &sender,
-            || tokio::task::block_in_place(|| self.read_resource_uri(&params.uri)),
-        )
+        let place = Place::at(&params.uri);
+        let asked = Asked {
+            method: "resources/read",
+            fact: place.as_ref().ok().and_then(Option::as_ref),
+            meta: params.meta.as_ref(),
+            arguments: [("uri".to_string(), params.uri.clone().into())]
+                .into_iter()
+                .collect(),
+            sender: &sender,
+        };
+        self.gated(&asked, async {
+            let Some(place) = asked.fact else {
+                return match &place {
+                    Err(reason) => Err(ErrorData::invalid_params(reason.clone(), None)),
+                    Ok(_) => tokio::task::block_in_place(|| self.read_resource_uri(&params.uri)),
+                };
+            };
+            let facts = self
+                .caller_of(asked.meta, &sender)
+                .and_then(|caller| {
+                    self.facts_for(&caller, asked.meta, &sender)
+                        .map_err(|refused| refused.to_string())
+                })
+                .map_err(|refusal| ErrorData::invalid_request(refusal, None))?;
+            self.read_fact(place, &params.uri, &facts).await
+        })
+        .await
     }
 
-    /// A resource request goes through the gate of a tool call: the rate
-    /// limit, the caller, the rule of the request in the one table, then
-    /// `answer`. It writes the audit line, with the request method as the
-    /// tool and `arguments` digested.
-    fn resource_request<T>(
+    pub(crate) async fn handle_list_prompts_request(
         &self,
-        method: &str,
-        meta: Option<&RequestMetaObject>,
-        arguments: &serde_json::Map<String, serde_json::Value>,
-        sender: &Sender,
-        answer: impl FnOnce() -> std::result::Result<T, ErrorData>,
+        params: Option<PaginatedRequestParams>,
+        sender: Sender,
+    ) -> std::result::Result<ListPromptsResult, ErrorData> {
+        let params = params.unwrap_or_default();
+        let asked = Asked::page("prompts/list", &params, &sender);
+        self.gated(&asked, async { Ok(super::prompts::list()) })
+            .await
+    }
+
+    pub(crate) async fn handle_get_prompt_request(
+        &self,
+        params: GetPromptRequestParams,
+        sender: Sender,
+    ) -> std::result::Result<GetPromptResult, ErrorData> {
+        let given = params.arguments.clone().unwrap_or_default();
+        let asked = Asked {
+            method: "prompts/get",
+            fact: None,
+            meta: params.meta.as_ref(),
+            arguments: [
+                ("name".to_string(), params.name.clone().into()),
+                ("arguments".to_string(), given.into()),
+            ]
+            .into_iter()
+            .collect(),
+            sender: &sender,
+        };
+        self.gated(&asked, async { super::prompts::get(&params) })
+            .await
+    }
+
+    /// A request that is no tool call goes through the gate of one: the
+    /// rate limit, the caller, the rule of the request or of the fact it
+    /// names in the one table, then `answer`, which does nothing until then.
+    /// It writes the audit line, with the request method as the tool and
+    /// its arguments digested.
+    async fn gated<T>(
+        &self,
+        asked: &Asked<'_>,
+        answer: impl std::future::Future<Output = std::result::Result<T, ErrorData>>,
     ) -> std::result::Result<T, ErrorData> {
         let started = std::time::Instant::now();
         // Shed floods cheaply, before the caller is looked at.
-        let rate = self.check_rate_limit(meta, sender);
-        let caller = self.caller_of(meta, sender);
-        let (outcome, result) = match (&caller, rate) {
-            (_, Err(limited)) => (Outcome::Limited, Err(limited)),
-            (Err(refusal), Ok(())) => (
+        let rate = self.check_rate_limit(asked.meta, asked.sender);
+        let caller = self.caller_of(asked.meta, asked.sender);
+        let refusal = match &caller {
+            Err(refusal) => Some(refusal.clone()),
+            Ok(caller) => match asked.fact {
+                Some(place) => caller.refusal_by(rule_for_fact(place), asked.method),
+                None => caller.refusal(asked.method),
+            },
+        };
+        let (outcome, result) = match (rate, refusal) {
+            (Err(limited), _) => (Outcome::Limited, Err(limited)),
+            (Ok(()), Some(refusal)) => (
                 Outcome::Refused,
-                Err(ErrorData::invalid_request(refusal.clone(), None)),
+                Err(ErrorData::invalid_request(refusal, None)),
             ),
-            (Ok(caller), Ok(())) => Self::resource_as(caller, method, answer),
+            (Ok(()), None) => match answer.await {
+                Ok(answer) => (Outcome::Done, Ok(answer)),
+                Err(error) => (Outcome::Invalid, Err(error)),
+            },
         };
         crate::telemetry::audit_tool_call(&crate::telemetry::Audit {
             caller: caller.as_ref().ok(),
-            client: &client_name(sender.client.as_deref()),
-            tool: method,
-            arguments: Some(arguments),
+            client: &client_name(asked.sender.client.as_deref()),
+            tool: asked.method,
+            arguments: Some(&asked.arguments),
             outcome: outcome.as_str(),
             duration: started.elapsed(),
         });
         result
     }
+}
 
-    /// Answer a resource request as `caller`: the rule, then the answer.
-    /// Says how the request ended, for the audit.
-    fn resource_as<T>(
-        caller: &Caller,
-        method: &str,
-        answer: impl FnOnce() -> std::result::Result<T, ErrorData>,
-    ) -> (Outcome, std::result::Result<T, ErrorData>) {
-        if let Some(refusal) = caller.refusal(method) {
-            return (
-                Outcome::Refused,
-                Err(ErrorData::invalid_request(refusal, None)),
-            );
-        }
-        match answer() {
-            Ok(answer) => (Outcome::Done, Ok(answer)),
-            Err(error) => (Outcome::Invalid, Err(error)),
+/// A request that is no tool call, as the gate and the audit see it.
+struct Asked<'a> {
+    method: &'static str,
+    /// The fact it names, whose rule it then has.
+    fact: Option<&'a Place>,
+    meta: Option<&'a RequestMetaObject>,
+    arguments: serde_json::Map<String, serde_json::Value>,
+    sender: &'a Sender,
+}
+
+impl<'a> Asked<'a> {
+    /// A request for a page of a list.
+    fn page(method: &'static str, params: &'a PaginatedRequestParams, sender: &'a Sender) -> Self {
+        let cursor = params
+            .cursor
+            .iter()
+            .map(|cursor| ("cursor".to_string(), cursor.clone().into()));
+        Self {
+            method,
+            fact: None,
+            meta: params.meta.as_ref(),
+            arguments: cursor.collect(),
+            sender,
         }
     }
 }

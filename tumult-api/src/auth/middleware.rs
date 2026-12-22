@@ -91,9 +91,10 @@ enum Resolve {
 /// there.
 const MCP_PRINCIPAL_PATH: &str = "/api/mcp/principal";
 
-/// The routes a token for MCP opens besides [`MCP_PRINCIPAL_PATH`], as a
-/// token for the API does: the MCP server asks for a run as the user of
-/// the token. A token for MCP opens no other route.
+/// The routes a token for MCP opens besides [`MCP_PRINCIPAL_PATH`] and the
+/// reads of [`crate::mcp_reads::READS`], as a token for the API does: the
+/// MCP server asks for a run as the user of the token. A token for MCP
+/// opens no other route.
 const ALSO_FOR_MCP: &[(&str, &str)] = &[("POST", "/api/runs")];
 
 /// The kinds of token a request to `method` and `path` may carry.
@@ -101,7 +102,7 @@ fn token_kinds_for(method: &str, path: &str) -> &'static [&'static str] {
     if (method, path) == ("GET", MCP_PRINCIPAL_PATH) {
         return &[tumult_lake::TOKEN_FOR_MCP];
     }
-    if ALSO_FOR_MCP.contains(&(method, path)) {
+    if ALSO_FOR_MCP.contains(&(method, path)) || crate::mcp_reads::opens(method, path) {
         return &[tumult_lake::TOKEN_FOR_API, tumult_lake::TOKEN_FOR_MCP];
     }
     &[tumult_lake::TOKEN_FOR_API]

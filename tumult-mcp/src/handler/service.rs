@@ -8,8 +8,9 @@
 
 use rmcp::model::{
     CacheScope, CallToolRequestParams, CallToolResponse, CallToolResult, DiscoverResult,
-    ListResourceTemplatesResult, ListResourcesResult, ListToolsResult, PaginatedRequestParams,
-    ReadResourceRequestParams, ReadResourceResponse, ServerConfig,
+    GetPromptRequestParams, GetPromptResponse, ListPromptsResult, ListResourceTemplatesResult,
+    ListResourcesResult, ListToolsResult, PaginatedRequestParams, ReadResourceRequestParams,
+    ReadResourceResponse, ServerConfig,
 };
 use rmcp::service::RequestContext;
 use rmcp::{ErrorData, RoleServer, ServerHandler};
@@ -96,6 +97,32 @@ impl ServerHandler for TumultHandler {
             .handle_read_resource_request(params, Sender::of(&context))
             .await?;
         Ok(result.into())
+    }
+
+    async fn list_prompts(
+        &self,
+        params: Option<PaginatedRequestParams>,
+        context: RequestContext<RoleServer>,
+    ) -> Result<ListPromptsResult, ErrorData> {
+        let prompts = self
+            .handle_list_prompts_request(Some(page(params, &context)), Sender::of(&context))
+            .await?;
+        // The texts change only with another server.
+        Ok(prompts
+            .with_ttl_ms(KEPT_MS)
+            .with_cache_scope(CacheScope::Private))
+    }
+
+    async fn get_prompt(
+        &self,
+        mut params: GetPromptRequestParams,
+        context: RequestContext<RoleServer>,
+    ) -> Result<GetPromptResponse, ErrorData> {
+        params.meta = Some(context.meta.clone());
+        let prompt = self
+            .handle_get_prompt_request(params, Sender::of(&context))
+            .await?;
+        Ok(prompt.into())
     }
 }
 

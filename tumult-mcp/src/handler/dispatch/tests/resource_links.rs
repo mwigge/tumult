@@ -519,6 +519,11 @@ fn required_roles_match_annotations() {
         ManualCreateDraftTool::tool(),
         ManualPlansListTool::tool(),
         WhoamiTool::tool(),
+        RisksTool::tool(),
+        DueTool::tool(),
+        RunFindingsTool::tool(),
+        CompareRunsTool::tool(),
+        EvidenceTool::tool(),
     ];
     for tool in &tools {
         let read_only = tool
@@ -991,7 +996,7 @@ async fn list_tools_requires_auth_when_configured() {
         .handle_list_tools_request(Some(params), stub_runtime())
         .await
         .expect("a valid viewer token must list tools");
-    assert_eq!(result.tools.len(), 44);
+    assert_eq!(result.tools.len(), 49);
 }
 
 /// With no auth configured (loopback-only mode) `tools/list` stays open —
@@ -1004,7 +1009,7 @@ async fn list_tools_open_when_auth_not_configured() {
         .handle_list_tools_request(None, stub_runtime())
         .await
         .expect("tools/list must stay open in open mode");
-    assert_eq!(result.tools.len(), 44);
+    assert_eq!(result.tools.len(), 49);
 }
 
 // ── HTTP Authorization header channel ──────────────────────────

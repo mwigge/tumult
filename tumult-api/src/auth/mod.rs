@@ -30,6 +30,7 @@ mod users;
 use tumult_auth::Role;
 
 pub use middleware::auth_middleware;
+pub(crate) use route_table::template_of;
 pub use route_table::ROUTE_TABLE;
 pub use session::{change_password, login, logout, me, ChangePasswordRequest, LoginRequest};
 pub(crate) use tokens::McpCreations;

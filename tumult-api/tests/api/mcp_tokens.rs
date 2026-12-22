@@ -47,23 +47,48 @@ async fn a_token_for_mcp_names_its_user_with_the_role_and_environments_of_the_us
     );
 }
 
+/// Ask `method` `path` with the bearer `token`; the status.
+async fn asked(base: &str, method: &str, path: &str, token: &str) -> u16 {
+    reqwest::Client::new()
+        .request(method.parse().unwrap(), format!("{base}{path}"))
+        .bearer_auth(token)
+        .json(&json!({}))
+        .send()
+        .await
+        .unwrap()
+        .status()
+        .as_u16()
+}
+
+/// Every route of the API, each asked with a token for MCP: only the reads
+/// of the MCP server, who the token names and the request for a run take it.
 #[tokio::test]
-async fn a_token_for_mcp_opens_no_other_route_of_the_api() {
+async fn a_token_for_mcp_opens_the_reads_of_mcp_one_by_one_and_no_other_route_of_the_api() {
     let srv = spawn_server().await;
     let (_, mcp) = olga_for_mcp(&srv).await;
 
-    for path in ["/api/experiments", "/api/runs", "/api/users", "/api/tokens"] {
-        let (status, body) = get_auth(&srv.base, path, &mcp).await;
-        assert_eq!(status, 401, "{path}: {body}");
+    let mut opened = Vec::new();
+    for (method, template, _) in tumult_api::auth::ROUTE_TABLE {
+        // These two answer anyone: a sign-in, and who is signed in.
+        if ["/api/auth/login", "/api/me"].contains(template) {
+            continue;
+        }
+        let path = template.replace(['{', '}'], "");
+        if asked(&srv.base, method, &path, &mcp).await != 401 {
+            opened.push(format!("{method} {template}"));
+        }
     }
-    let (status, body) = post_auth(
-        &srv.base,
-        "/api/runs/validate",
-        &mcp,
-        json!({"toon": "title: x"}),
-    )
-    .await;
-    assert_eq!(status, 401, "{body}");
+
+    let mut expected: Vec<String> = tumult_api::mcp_reads::READS
+        .iter()
+        .map(|route| format!("GET {route}"))
+        .collect();
+    expected.extend(["GET /api/mcp/principal", "POST /api/runs"].map(str::to_string));
+    opened.sort();
+    expected.sort();
+    assert_eq!(opened, expected);
+    let (status, me) = get_auth(&srv.base, "/api/me", &mcp).await;
+    assert_eq!((status, &me["authenticated"]), (200, &json!(false)), "{me}");
 }
 
 #[tokio::test]

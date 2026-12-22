@@ -27,6 +27,8 @@ uuid.workspace = true
 # Reads the time an incident report was sent (RFC 3339).
 chrono.workspace = true
 axum.workspace = true
+# Calls the router in this process, for the MCP server without a daemon.
+tower-service = "0.3"
 tokio.workspace = true
 serde.workspace = true
 serde_json.workspace = true

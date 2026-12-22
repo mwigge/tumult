@@ -1,0 +1,64 @@
+//! The facts Tumult holds, read for an agent.
+//!
+//! One source answers every tool and resource of this module, the reads of
+//! [`tumult_api::mcp_reads`]:
+//!
+//! - With `TUMULT_DAEMON_URL`, the daemon answers, asked with the token of
+//!   the caller. The daemon keeps the answer to the role and the
+//!   environments of that user.
+//! - Without it, the local lake answers, through the same handlers in this
+//!   process.
+//!
+//! What comes back is text from journals and telemetry. It is cleaned here,
+//! in one place, before anything reads it (see [`clean`]), and no answer
+//! leaves over [`answer::MAX_FACTS_BYTES`].
+
+pub(crate) mod answer;
+mod catalog;
+mod clean;
+mod due;
+mod evidence;
+mod gamedays;
+pub(crate) mod places;
+mod risks;
+mod runs;
+mod source;
+mod starmap;
+
+pub(crate) use answer::Answer;
+pub(crate) use catalog::{fault_catalog, faults_of, tool_policy};
+pub(crate) use clean::clean_text;
+pub(crate) use due::{dr_due, due};
+pub(crate) use evidence::{evidence, Asked};
+pub(crate) use gamedays::{gameday_board, gameday_scoreboard};
+pub(crate) use risks::{risk, risks};
+pub(crate) use runs::{compare, latest_runs, run_findings, LatestRuns};
+pub(crate) use source::{Facts, Refused, Source};
+pub(crate) use starmap::star_node;
+
+use serde_json::Value;
+
+/// The field `key` of `row`, or `null`.
+fn field(row: &Value, key: &str) -> Value {
+    row.get(key).cloned().unwrap_or(Value::Null)
+}
+
+/// An object with the fields `keys` of `row`, each `null` when it has none.
+fn fields(row: &Value, keys: &[&str]) -> Value {
+    keys.iter()
+        .map(|key| ((*key).to_string(), field(row, key)))
+        .collect::<serde_json::Map<_, _>>()
+        .into()
+}
+
+/// The rows of the list `key` of `body`.
+fn rows<'a>(body: &'a Value, key: &str) -> &'a [Value] {
+    body.get(key)
+        .and_then(Value::as_array)
+        .map_or(&[], Vec::as_slice)
+}
+
+/// The text `key` of `row`.
+fn text<'a>(row: &'a Value, key: &str) -> Option<&'a str> {
+    row.get(key).and_then(Value::as_str)
+}

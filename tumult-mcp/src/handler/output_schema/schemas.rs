@@ -5,6 +5,20 @@ use std::sync::Arc;
 use rmcp::model::JsonObject;
 use serde_json::{json, Value};
 
+/// The one schema of the tools that answer from the facts of Tumult (see
+/// `crate::facts::answer`).
+pub(super) fn facts_schema() -> Arc<JsonObject> {
+    schema_object(
+        &["facts", "links", "cut", "outside_text"],
+        json!({
+            "facts": { "type": ["object", "null"] },
+            "links": { "type": "array", "items": { "type": "string" } },
+            "cut": { "type": "array", "items": { "type": "string" } },
+            "outside_text": { "type": "string" },
+        }),
+    )
+}
+
 /// Schema for a `ChaosGraph` node summary (`{id, kind, label}`).
 pub(super) fn graph_node_summary_schema() -> Value {
     json!({
@@ -236,7 +250,8 @@ fn hypothesis_schema() -> Value {
         "properties": {
             "title": { "type": "string" },
             "met": { "type": "boolean" },
-            "probe_results": { "type": "array", "items": activity_result_schema() },
+            // Each as a row of `method_results`.
+            "probe_results": { "type": "array", "items": { "type": "object" } },
         },
     })
 }

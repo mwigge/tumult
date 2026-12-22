@@ -8058,6 +8058,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "toon-format",
+ "tower-service",
  "tracing",
  "tumult-auth",
  "tumult-authoring",
@@ -8466,6 +8467,7 @@ dependencies = [
  "clap",
  "dirs-next",
  "opentelemetry",
+ "percent-encoding",
  "reqwest 0.12.28",
  "rmcp",
  "schemars",
@@ -8497,6 +8499,7 @@ dependencies = [
  "tumult-otel",
  "tumult-plugin",
  "tumult-query",
+ "tumult-risk",
  "tumult-test-utils",
  "uuid",
 ]

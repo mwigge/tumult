@@ -13,7 +13,7 @@ use tumult_otel::logging::{err_sources, sanitize_url};
 use crate::handler::{Role, User};
 
 /// The setting that names the daemon, as for `tumult run`.
-const DAEMON_URL_ENV: &str = "TUMULT_DAEMON_URL";
+pub(crate) const DAEMON_URL_ENV: &str = "TUMULT_DAEMON_URL";
 
 /// Where the daemon says who a token for MCP names.
 const PRINCIPAL_PATH: &str = "/api/mcp/principal";
@@ -69,17 +69,9 @@ impl DaemonUsers {
             return Ok(None);
         };
         check_daemon_url(url.trim())?;
-        // The token goes to this daemon and no other: no proxy of the
-        // environment and no redirect.
-        let client = reqwest::Client::builder()
-            .timeout(ANSWER_TIME)
-            .redirect(reqwest::redirect::Policy::none())
-            .no_proxy()
-            .build()
-            .map_err(|e| std::io::Error::other(format!("no HTTP client: {}", err_sources(&e))))?;
         Ok(Some(Self {
             url: url.trim().trim_end_matches('/').to_string(),
-            client,
+            client: client_of_the_daemon(ANSWER_TIME)?,
         }))
     }
 
@@ -105,7 +97,7 @@ impl DaemonUsers {
         if !status.is_success() {
             return Err(format!("the daemon answered {status}"));
         }
-        let body = bounded_body(answer).await?;
+        let body = bounded_body(answer, MAX_ANSWER_BYTES).await?;
         let principal: Principal = serde_json::from_slice(&body)
             .map_err(|e| format!("the answer of the daemon is not read: {e}"))?;
         let Some(role) = Role::parse(&principal.role) else {
@@ -125,8 +117,20 @@ impl DaemonUsers {
     }
 }
 
+/// A client for requests that carry a token to the daemon, each answered
+/// within `answer_time`. The token goes to the daemon and no other: no
+/// proxy of the environment and no redirect.
+pub(crate) fn client_of_the_daemon(answer_time: Duration) -> std::io::Result<reqwest::Client> {
+    reqwest::Client::builder()
+        .timeout(answer_time)
+        .redirect(reqwest::redirect::Policy::none())
+        .no_proxy()
+        .build()
+        .map_err(|e| std::io::Error::other(format!("no HTTP client: {}", err_sources(&e))))
+}
+
 /// Refuse a daemon URL that would send tokens in the clear off this host.
-fn check_daemon_url(url: &str) -> std::io::Result<()> {
+pub(crate) fn check_daemon_url(url: &str) -> std::io::Result<()> {
     let parsed = reqwest::Url::parse(url).map_err(|e| {
         std::io::Error::new(
             std::io::ErrorKind::InvalidInput,
@@ -150,18 +154,19 @@ fn check_daemon_url(url: &str) -> std::io::Result<()> {
     ))
 }
 
-/// The body of `answer`, refused when it is over [`MAX_ANSWER_BYTES`].
-async fn bounded_body(mut answer: reqwest::Response) -> Result<Vec<u8>, String> {
+/// The body of `answer`, refused when it is over `most` bytes.
+pub(crate) async fn bounded_body(
+    mut answer: reqwest::Response,
+    most: usize,
+) -> Result<Vec<u8>, String> {
     let mut body = Vec::new();
     while let Some(chunk) = answer
         .chunk()
         .await
         .map_err(|e| format!("no answer: {}", err_sources(&e.without_url())))?
     {
-        if body.len() + chunk.len() > MAX_ANSWER_BYTES {
-            return Err(format!(
-                "the answer of the daemon is over {MAX_ANSWER_BYTES} bytes"
-            ));
+        if body.len() + chunk.len() > most {
+            return Err(format!("the answer of the daemon is over {most} bytes"));
         }
         body.extend_from_slice(&chunk);
     }

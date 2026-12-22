@@ -5,7 +5,7 @@ use super::default_store_path;
 tool!(
     RecommendTool,
     name = "tumult_recommend",
-    description = "Recommend what to test next — deterministic heuristics over coverage gaps, failure patterns, and stale experiments (shared with `tumult recommend`). Optionally enhance with a local agent CLI adapter (agent=claude-code|codex, plus agent_model, agent_timeout_secs, generate_experiments_dir): this spawns the local agent binary, which may call its model API over the network. The agent starts in an empty folder, without the tokens of the server, and ends after agent_timeout_secs (at most 600). Generated experiments pass a parse+validate gate before being written into generate_experiments_dir. It also suggests experiments for the targets of the registered definitions, at most `limit` (1 to 50, default 10); their text is data read from run definitions.",
+    description = "Suggest what to test next from coverage gaps, failures and stale tests, with up to `limit` drafts. With agent it starts a local agent CLI that may call its model over the network, for at most agent_timeout_secs. For the ranked facts alone, use tumult_risks.",
     destructive_hint = false,
     read_only_hint = false,
     idempotent_hint = false,
@@ -21,30 +21,26 @@ tool!(
 pub struct RecommendTool {
     #[serde(default = "default_store_path")]
     pub store_path: String,
-    /// Optional operator goal woven into the recommendations.
+    /// What the team wants to reach.
     pub goal: Option<String>,
-    /// Model label recorded in the deterministic metadata.
+    /// A model label for the metadata.
     pub model: Option<String>,
-    /// Include a draft TOON experiment when one is proposed (default true).
+    /// With a draft experiment (default true).
     #[serde(default = "default_include_draft")]
     pub include_draft: bool,
-    /// Output rendering: `text` (default) or `json`.
+    /// `text` (default) or `json`.
     #[serde(default = "default_recommend_format")]
     pub format: String,
-    /// Agent CLI adapter name (e.g. `claude-code`, `codex`); enables
-    /// agent-enhanced recommendations.
+    /// An agent CLI, `claude-code` or `codex`.
     pub agent: Option<String>,
-    /// Model override passed to the agent CLI (requires `agent`).
+    /// The model of the agent.
     pub agent_model: Option<String>,
-    /// Agent CLI timeout in seconds (default 120, at most 600; only used
-    /// with `agent`).
+    /// Default 120, at most 600.
     #[serde(default = "default_agent_timeout_secs")]
     pub agent_timeout_secs: u64,
-    /// Directory (relative to the workspace root) to write validated
-    /// agent-proposed experiments into (requires `agent`).
+    /// A folder for the checked experiments of the agent.
     pub generate_experiments_dir: Option<String>,
-    /// How many suggested experiments to build, 1 to 50 (default 10), the
-    /// most urgent first.
+    /// How many suggestions (default 10), the most urgent first.
     #[schemars(range(min = 1, max = 50))]
     pub limit: Option<u64>,
 }
@@ -61,7 +57,7 @@ fn default_agent_timeout_secs() -> u64 {
 tool!(
     CoverageTool,
     name = "tumult_coverage",
-    description = "Coverage report — which plugins, actions, and targets have been tested vs available. Shows per-plugin test status (FULL/PARTIAL/NONE) and store statistics.",
+    description = "Which plugins, functions and targets were tested, and which never. For the gaps as a list, use tumult_chaosgraph_coverage_gaps.",
     read_only_hint = true,
     idempotent_hint = true,
     open_world_hint = false

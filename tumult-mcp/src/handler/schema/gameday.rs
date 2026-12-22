@@ -5,7 +5,7 @@ use super::default_list_limit;
 tool!(
     GameDayRunTool,
     name = "tumult_gameday_run",
-    description = "Run a GameDay: execute all experiments in a .gameday.toon file under shared load. Returns the GameDay score and compliance status. Refuses, before any experiment runs, while the journal of an earlier run (the .journal.toon alongside the file) is there: set force to replace it. The experiments and the k6 script the file names must be in the workspace; a relative load script starts there. An objective that names an SLO needs its SLO file in slo_paths. A GameDay that stops before its last experiment fails, and says where and why. With TUMULT_DAEMON_URL on the server, each run of the day is sent to that daemon, and the report has an Ingestion line per run.",
+    description = "Run every experiment of a GameDay file under its shared load: it injects real faults. Ask a person first. Returns the GameDay score. An earlier journal is refused unless force. An objective that names an SLO needs its file in slo_paths.",
     destructive_hint = true,
     read_only_hint = false,
     idempotent_hint = false,
@@ -16,22 +16,19 @@ tool!(
 #[derive(Debug, serde::Deserialize, serde::Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct GameDayRunTool {
-    /// Path to the `.gameday.toon` file.
+    /// The `.gameday.toon` file.
     pub gameday_path: String,
-    /// Replace the journal of an earlier run (parity with the CLI
-    /// `--force`). Without it that journal is kept and the run refused.
+    /// Replace the journal of an earlier run.
     #[serde(default)]
     pub force: bool,
-    /// SLO files in the workspace, as `--slo` of `tumult gameday run`: an
-    /// objective of an experiment that names an SLO by its id needs the
-    /// file of that SLO.
+    /// The SLO files the objectives name.
     pub slo_paths: Option<Vec<String>>,
 }
 
 tool!(
     GameDayAnalyzeTool,
     name = "tumult_gameday_analyze",
-    description = "Analyze a completed GameDay journal: returns the GameDay score, per-experiment results, and compliance article mapping.",
+    description = "Read the journal of a finished GameDay: its GameDay score, each experiment and the articles it covers. It runs nothing.",
     read_only_hint = true,
     idempotent_hint = true,
     open_world_hint = false
@@ -41,14 +38,14 @@ tool!(
 #[derive(Debug, serde::Deserialize, serde::Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct GameDayAnalyzeTool {
-    /// Path to the `.gameday.toon` file (reads the .journal.toon alongside it).
+    /// The `.gameday.toon` file.
     pub gameday_path: String,
 }
 
 tool!(
     GameDayCreateTool,
     name = "tumult_gameday_create",
-    description = "Create a .gameday.toon campaign file (<name>.gameday.toon in the workspace root) from experiment paths, with optional shared load config (load_tool k6 or oha with its load_script, and load_vus) and compliance framework mapping. Fails if the file already exists.",
+    description = "Write a new GameDay file from experiment files, with an optional shared load and framework. It runs nothing.",
     destructive_hint = false,
     read_only_hint = false,
     idempotent_hint = false,
@@ -61,28 +58,25 @@ tool!(
 #[derive(Debug, serde::Deserialize, serde::Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct GameDayCreateTool {
-    /// `GameDay` name; the file is written as `<name>.gameday.toon`.
+    /// Writes `<name>.gameday.toon`.
     pub name: String,
-    /// Experiment `.toon` paths referenced by the campaign (resolved
-    /// relative to the gameday file when it is run).
+    /// The experiment files, in order.
     pub experiments: Vec<String>,
-    /// Load tool to run during the campaign: `k6`, `oha`, or `none`
-    /// (default: no load).
+    /// `k6`, `oha` or `none` (default).
     pub load_tool: Option<String>,
-    /// Load script path recorded in the load config; for `oha`, the URL to
-    /// hit. Required with a load tool.
+    /// The k6 script, or the URL for `oha`.
     pub load_script: Option<String>,
-    /// Virtual users for the load test (needs a load tool).
+    /// Virtual users.
     pub load_vus: Option<u32>,
-    /// Compliance framework to map: one of `dora`, `nis2`, `pci-dss`,
-    /// `iso-22301`, `iso-27001`, `soc2`, `basel-iii`.
+    /// `dora`, `nis2`, `pci-dss`, `iso-22301`, `iso-27001`, `soc2` or
+    /// `basel-iii`.
     pub framework: Option<String>,
 }
 
 tool!(
     GameDayListTool,
     name = "tumult_gameday_list",
-    description = "List available GameDay files (.gameday.toon) in the workspace (sorted by path). Supports limit (default 100, max 1000) and offset; structured content is {items, total, offset, limit}.",
+    description = "List the GameDay files of the workspace, in pages. For scores, read tumult://gameday-board.",
     read_only_hint = true,
     idempotent_hint = true,
     open_world_hint = false
@@ -92,12 +86,11 @@ tool!(
 #[derive(Debug, serde::Deserialize, serde::Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct GameDayListTool {
-    /// Optional subdirectory to search within.
+    /// A folder of the workspace.
     pub path: Option<String>,
-    /// Maximum number of entries returned (default 100, max 1000).
+    /// Default 100, at most 1000.
     #[serde(default = "default_list_limit")]
     pub limit: u64,
-    /// Number of entries to skip before the returned page.
     #[serde(default)]
     pub offset: u64,
 }
