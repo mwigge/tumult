@@ -850,3 +850,99 @@ async fn a_refused_host_is_logged_cut_and_at_most_once_a_second() {
     assert_eq!(shown.chars().count(), 64, "{shown}");
     assert!(host.starts_with(shown));
 }
+
+/// The replies of `count` sessions that each call `tumult_whoami` as
+/// `token`, all at once, each read to the end of the answer of the call.
+async fn whoami_at_once(port: u16, token: &str, count: usize) -> Vec<Reply> {
+    let calls: Vec<_> = (0..count)
+        .map(|_| {
+            let bearer = bearer(token);
+            tokio::spawn(async move {
+                call_tool(port, &[("Authorization", bearer.as_str())], WHOAMI).await
+            })
+        })
+        .collect();
+    let mut replies = Vec::new();
+    for call in calls {
+        replies.push(call.await.unwrap());
+    }
+    replies
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn eight_and_sixteen_tool_calls_at_once_with_the_default_settings_all_get_through() {
+    let mut env = EnvGuard::lock();
+    env.remove("TUMULT_MCP_CALLS_AT_ONCE");
+    let (server, people, _lake) = beside_a_daemon(&mut env).await;
+
+    let eight = whoami_at_once(server.port, &people.vera, 8).await;
+    // sleep: a new second of the rate of the user
+    tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+    let sixteen = whoami_at_once(server.port, &people.olga, 16).await;
+
+    for reply in eight.iter().chain(&sixteen) {
+        assert_eq!(reply.status, 200, "{}\n{}", reply.head, reply.body);
+        assert!(
+            reply.body.contains(r#""authenticated":true"#),
+            "{}",
+            reply.body
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_ninth_call_while_eight_are_open_waits_two_seconds_and_gets_429() {
+    let mut env = EnvGuard::lock();
+    env.remove("TUMULT_MCP_CALLS_AT_ONCE");
+    let (server, people, _lake) = beside_a_daemon(&mut env).await;
+    let headers = [("Authorization", bearer(&people.vera))];
+    let headers: Vec<(&str, &str)> = headers.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    assert_eq!(
+        exchange(
+            server.port,
+            &post_mcp(server.port, &headers, INITIALIZE),
+            Some("\r\n\r\n")
+        )
+        .await
+        .status,
+        200
+    );
+    // Eight calls whose bodies have not all come hold the eight places of
+    // vera.
+    let whole = post_mcp(server.port, &headers, WHOAMI);
+    let mut held = Vec::new();
+    for _ in 0..8 {
+        held.push(super::send(server.port, &whole[..whole.len() - 10]).await);
+    }
+    // sleep: the server reads the heads of the eight before the ninth
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+
+    let started = std::time::Instant::now();
+    let ninth = exchange(
+        server.port,
+        &post_mcp(server.port, &headers, INITIALIZE),
+        Some("\r\n\r\n"),
+    )
+    .await;
+    let waited = started.elapsed();
+    let olga = exchange(
+        server.port,
+        &post_mcp(
+            server.port,
+            &[("Authorization", &bearer(&people.olga))],
+            INITIALIZE,
+        ),
+        Some("\r\n\r\n"),
+    )
+    .await;
+
+    assert_eq!(ninth.status, 429, "{}\n{}", ninth.head, ninth.body);
+    assert_eq!(ninth.header("retry-after").as_deref(), Some("1"));
+    assert!(
+        waited >= std::time::Duration::from_millis(1900)
+            && waited < std::time::Duration::from_secs(4),
+        "{waited:?}"
+    );
+    assert_eq!(olga.status, 200, "another user is not held: {}", olga.body);
+    drop(held);
+}

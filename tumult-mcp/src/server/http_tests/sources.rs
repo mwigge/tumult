@@ -20,14 +20,43 @@ fn token(label: &str, n: usize) -> String {
     format!("kro_{label}{n:060}")
 }
 
+/// A token of the user `name`: each `n` is another token of that user.
+fn user_token(name: &str, n: usize) -> String {
+    format!("kro_user{name}x{n:050}")
+}
+
+/// Whom the stand-in counts a question for: the user of a token made by
+/// [`user_token`], all tokens that name no one together, or else the
+/// token itself.
+fn group(token: &str) -> String {
+    if let Some(name) = user_of(token) {
+        return format!("user {name}");
+    }
+    if token.starts_with("kro_bad") {
+        return "bad".to_string();
+    }
+    token.to_string()
+}
+
+/// The user of a token made by [`user_token`].
+fn user_of(token: &str) -> Option<&str> {
+    token.strip_prefix("kro_user")?.split('x').next()
+}
+
 /// The answer of the stand-in: a token that starts with `kro_good` names
-/// its own user, every other token names no one.
+/// its own user, a token of [`user_token`] names that user, every other
+/// token names no one.
 fn good_or_no_one(token: Option<String>) -> axum::response::Response {
-    let Some(good) = token.filter(|t| t.starts_with("kro_good")) else {
+    let Some(token) = token else {
         return axum::http::StatusCode::UNAUTHORIZED.into_response();
     };
+    let user = match user_of(&token) {
+        Some(name) => name.to_string(),
+        None if token.starts_with("kro_good") => token.clone(),
+        None => return axum::http::StatusCode::UNAUTHORIZED.into_response(),
+    };
     axum::Json(serde_json::json!({
-        "user_id": format!("u-{good}"), "username": good, "role": "viewer", "environments": []
+        "user_id": format!("u-{user}"), "username": user, "role": "viewer", "environments": []
     }))
     .into_response()
 }
@@ -38,8 +67,9 @@ struct Daemon {
     url: String,
     asked: Arc<AtomicUsize>,
     revoked: Arc<Mutex<HashSet<String>>>,
-    /// For each token: the questions open now and the most at once.
-    open: Arc<Mutex<HashMap<String, (usize, usize)>>>,
+    /// For each group of [`group`]: the questions asked, open now and the
+    /// most at once.
+    open: Arc<Mutex<HashMap<String, (usize, usize, usize)>>>,
 }
 
 impl Daemon {
@@ -51,12 +81,22 @@ impl Daemon {
         self.revoked.lock().unwrap().insert(token.to_string());
     }
 
+    /// The most questions of the group of `token` open at once.
     fn most_open(&self, token: &str) -> usize {
         self.open
             .lock()
             .unwrap()
-            .get(token)
-            .map_or(0, |(_, most)| *most)
+            .get(&group(token))
+            .map_or(0, |(_, _, most)| *most)
+    }
+
+    /// The questions asked for the group of `token`.
+    fn asked_for(&self, token: &str) -> usize {
+        self.open
+            .lock()
+            .unwrap()
+            .get(&group(token))
+            .map_or(0, |(asked, _, _)| *asked)
     }
 }
 
@@ -64,7 +104,7 @@ impl Daemon {
 async fn daemon(delay: Duration) -> Daemon {
     let asked = Arc::new(AtomicUsize::new(0));
     let revoked = Arc::new(Mutex::new(HashSet::new()));
-    let open = Arc::new(Mutex::new(HashMap::<String, (usize, usize)>::new()));
+    let open = Arc::new(Mutex::new(HashMap::<String, (usize, usize, usize)>::new()));
     let (counted, gone, held) = (Arc::clone(&asked), Arc::clone(&revoked), Arc::clone(&open));
     let principal = move |headers: axum::http::HeaderMap| {
         let (counted, gone, held) = (Arc::clone(&counted), Arc::clone(&gone), Arc::clone(&held));
@@ -78,12 +118,13 @@ async fn daemon(delay: Duration) -> Daemon {
                 .to_string();
             {
                 let mut held = held.lock().unwrap();
-                let (now, most) = held.entry(token.clone()).or_default();
+                let (asked, now, most) = held.entry(group(&token)).or_default();
+                *asked += 1;
                 *now += 1;
                 *most = (*most).max(*now);
             }
             tokio::time::sleep(delay).await;
-            held.lock().unwrap().entry(token.clone()).or_default().0 -= 1;
+            held.lock().unwrap().entry(group(&token)).or_default().1 -= 1;
             if gone.lock().unwrap().contains(&token) {
                 return axum::http::StatusCode::UNAUTHORIZED.into_response();
             }
@@ -374,8 +415,7 @@ async fn at_once(source: Ipv4Addr, port: u16, token: &str, count: usize) -> Vec<
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn eight_requests_at_once_with_one_good_token_from_one_address_all_get_through() {
     let mut env = EnvGuard::lock();
-    // The bound of open requests of one caller is its own setting.
-    env.set("TUMULT_MCP_CALLS_AT_ONCE", "8");
+    env.remove("TUMULT_MCP_CALLS_AT_ONCE");
     let daemon = daemon(Duration::ZERO).await;
     let server = start(
         &mut env,
@@ -511,6 +551,11 @@ async fn bad_tokens_from_two_hundred_addresses_leave_a_known_user_through_from_t
         flooded.iter().filter(|s| **s == 503).count()
     );
     assert_eq!(statuses, [200; 20]);
+    assert!(
+        daemon.most_open(&token("bad", 0)) <= 16,
+        "tokens not known hold at most half of the pool: {}",
+        daemon.most_open(&token("bad", 0))
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -624,4 +669,163 @@ async fn a_known_token_the_daemon_refused_is_a_new_token_once_its_refusal_is_for
         again.body
     );
     assert_eq!(daemon.asked(), asked, "no question to the daemon");
+}
+
+/// `connections` connections from `source`, each sending the tokens of
+/// `tokens` in turn until `stop`, at a pace of ten a second. Gives the
+/// statuses of the answers.
+fn flood_with(
+    source: Ipv4Addr,
+    port: u16,
+    tokens: Vec<String>,
+    connections: usize,
+    stop: Arc<AtomicBool>,
+) -> tokio::task::JoinHandle<Vec<u16>> {
+    tokio::spawn(async move {
+        let tokens = Arc::new(tokens);
+        let senders: Vec<_> = (0..connections)
+            .map(|c| {
+                let (stop, tokens) = (Arc::clone(&stop), Arc::clone(&tokens));
+                tokio::spawn(async move {
+                    let mut statuses = Vec::new();
+                    let mut n = c;
+                    while !stop.load(Ordering::SeqCst) {
+                        let sent = &tokens[n % tokens.len()];
+                        statuses.push(ask_from(source, port, sent).await.status);
+                        n += 1;
+                        // sleep: a pace of ten requests a second for each connection
+                        tokio::time::sleep(Duration::from_millis(100)).await;
+                    }
+                    statuses
+                })
+            })
+            .collect();
+        let mut statuses = Vec::new();
+        for sender in senders {
+            statuses.extend(sender.await.unwrap());
+        }
+        statuses
+    })
+}
+
+// The measured numbers go to the output of the test, for the record.
+#[allow(clippy::print_stderr)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn one_account_with_twenty_tokens_on_eight_connections_each_holds_back_no_other_account() {
+    let mut env = EnvGuard::lock();
+    env.remove("TUMULT_MCP_CALLS_AT_ONCE");
+    let daemon = daemon(Duration::from_millis(500)).await;
+    let server = start(
+        &mut env,
+        "127.0.0.1",
+        Tokens::Daemon(daemon.url.clone()),
+        None,
+    )
+    .await;
+    let tokens: Vec<_> = (0..20).map(|n| user_token("viewer", n)).collect();
+    for token in &tokens {
+        assert_eq!(ask_from(FLOOD, server.port, token).await.status, 200);
+    }
+    let others: Vec<_> = ["anna", "ben", "cleo"]
+        .iter()
+        .map(|name| user_token(name, 0))
+        .collect();
+    for other in &others {
+        assert_eq!(ask_from(USER, server.port, other).await.status, 200);
+    }
+    let asked_before = daemon.asked_for(&tokens[0]);
+    let stop = Arc::new(AtomicBool::new(false));
+    let flooding = flood_with(FLOOD, server.port, tokens.clone(), 160, Arc::clone(&stop));
+    // sleep: the flood is under way before the others call
+    tokio::time::sleep(Duration::from_secs(1)).await;
+
+    let calls: Vec<_> = others
+        .iter()
+        .map(|other| {
+            let (other, port) = (other.clone(), server.port);
+            tokio::spawn(async move {
+                let mut timed = Vec::new();
+                for _ in 0..20 {
+                    let started = std::time::Instant::now();
+                    let status = ask_from(USER, port, &other).await.status;
+                    timed.push((status, started.elapsed()));
+                }
+                timed
+            })
+        })
+        .collect();
+    let mut timed = Vec::new();
+    for call in calls {
+        timed.extend(call.await.unwrap());
+    }
+    stop.store(true, Ordering::SeqCst);
+    let flooded = flooding.await.unwrap();
+
+    let slowest = timed.iter().map(|(_, took)| *took).max().unwrap();
+    let through = flooded.iter().filter(|s| **s == 200).count();
+    let asked = daemon.asked_for(&tokens[0]) - asked_before;
+    eprintln!(
+        "measured: one account, 20 tokens on 160 connections, a daemon of 500ms: the others got \
+         {} of 60 through, the slowest in {slowest:?}; the account sent {} ({through} got 200, {} \
+         got 429, {} got 503), had {} questions open at most, and was asked {asked} times",
+        timed.iter().filter(|(s, _)| *s == 200).count(),
+        flooded.len(),
+        flooded.iter().filter(|s| **s == 429).count(),
+        flooded.iter().filter(|s| **s == 503).count(),
+        daemon.most_open(&tokens[0]),
+    );
+    assert!(timed.iter().all(|(status, _)| *status == 200), "{timed:?}");
+    assert!(slowest < Duration::from_millis(1500), "{slowest:?}");
+    assert!(
+        daemon.most_open(&tokens[0]) <= 8,
+        "{}",
+        daemon.most_open(&tokens[0])
+    );
+    assert_eq!(
+        asked, through,
+        "a refused request of the account asks the daemon nothing"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_user_who_rotates_tokens_pushes_no_token_of_another_user_out_of_the_known_set() {
+    let mut env = EnvGuard::lock();
+    let daemon = daemon(Duration::ZERO).await;
+    let server = start(
+        &mut env,
+        "127.0.0.1",
+        Tokens::Daemon(daemon.url.clone()),
+        None,
+    )
+    .await;
+    let honest = user_token("honest", 0);
+    assert_eq!(ask_from(FLOOD, server.port, &honest).await.status, 200);
+
+    let rotating: Vec<_> = (0..16_u8)
+        .map(|c| {
+            let port = server.port;
+            let source = Ipv4Addr::new(127, 0, 3, 1 + c / 2);
+            tokio::spawn(async move {
+                let mut n = usize::from(c);
+                while n < 4200 {
+                    ask_from(source, port, &user_token("rot", n)).await;
+                    n += 16;
+                }
+            })
+        })
+        .collect();
+    for rotation in rotating {
+        rotation.await.unwrap();
+    }
+    let mut bad = Vec::new();
+    for n in 0..20 {
+        bad.push(ask_from(FLOOD, server.port, &token("bad", n)).await.status);
+    }
+    let over = ask_from(FLOOD, server.port, &token("bad", 20)).await.status;
+
+    let after = ask_from(FLOOD, server.port, &honest).await;
+
+    assert_eq!(bad, [401; 20]);
+    assert_eq!(over, 429, "the address is over its bound");
+    assert_eq!(after.status, 200, "{}", after.body);
 }

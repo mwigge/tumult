@@ -325,23 +325,37 @@ async fn a_token_name_has_one_to_128_characters_and_no_control_or_format_charact
     assert_eq!(longest, 201);
 }
 
+/// Store `count` live tokens for MCP of `user_id`, as the lake holds them
+/// once made. Gives their ids.
+async fn stored_tokens(srv: &TestServer, user_id: &str, count: usize) -> Vec<String> {
+    let mut ids = Vec::new();
+    for n in 0..count {
+        let row = tumult_lake::TokenRow {
+            id: format!("t-{user_id}-{n}"),
+            user_id: user_id.into(),
+            name: format!("agent {n}"),
+            token_hash: tumult_auth::sha256_hex(&tumult_auth::new_token()),
+            created_at_ns: now_ns(),
+            last_used_at_ns: None,
+            revoked: false,
+            expires_at_ns: None,
+            kind: tumult_lake::TOKEN_FOR_MCP.into(),
+        };
+        ids.push(row.id.clone());
+        exec_write(srv, move |w| {
+            w.create_token(&row).map_err(|e| e.to_string())
+        })
+        .await;
+    }
+    ids
+}
+
 #[tokio::test]
 async fn a_user_holds_at_most_twenty_live_tokens_for_mcp() {
     let srv = spawn_server().await;
     let root = add_scoped_token(&srv, "root", "admin", &[]).await;
     let olga = add_scoped_token(&srv, "olga", "operator", &[]).await;
-    let mut ids = Vec::new();
-    for n in 0..20 {
-        let (status, made) = post_auth(
-            &srv.base,
-            "/api/tokens",
-            &olga,
-            json!({"name": format!("agent {n}"), "kind": "mcp"}),
-        )
-        .await;
-        assert_eq!(status, 201, "{n}: {made}");
-        ids.push(made["id"].as_str().unwrap().to_string());
-    }
+    let ids = stored_tokens(&srv, "u-olga", 20).await;
 
     let (own, said) = post_auth(
         &srv.base,
@@ -370,6 +384,67 @@ async fn a_user_holds_at_most_twenty_live_tokens_for_mcp() {
     assert_eq!(own, 409, "{said}");
     assert!(said["error"].as_str().unwrap().contains("20"), "{said}");
     assert_eq!((by_admin, for_api, revoked, after), (409, 201, 200, 201));
+}
+
+#[tokio::test]
+async fn at_most_ten_tokens_for_mcp_are_made_for_one_user_in_a_minute() {
+    let srv = spawn_server().await;
+    let root = add_scoped_token(&srv, "root", "admin", &[]).await;
+    let olga = add_scoped_token(&srv, "olga", "operator", &[]).await;
+    add_scoped_token(&srv, "vera", "viewer", &[]).await;
+    let mut made = Vec::new();
+    for n in 0..10 {
+        let (status, body) = post_auth(
+            &srv.base,
+            "/api/tokens",
+            &olga,
+            json!({"name": format!("agent {n}"), "kind": "mcp"}),
+        )
+        .await;
+        assert_eq!(status, 201, "{n}: {body}");
+        made.push(body["id"].as_str().unwrap().to_string());
+    }
+    for id in &made {
+        let (status, _) = post_auth(
+            &srv.base,
+            &format!("/api/tokens/{id}/revoke"),
+            &olga,
+            json!({}),
+        )
+        .await;
+        assert_eq!(status, 200);
+    }
+
+    let over = reqwest::Client::new()
+        .post(format!("{}/api/tokens", srv.base))
+        .header("Authorization", format!("Bearer {olga}"))
+        .json(&json!({"name": "one more", "kind": "mcp"}))
+        .send()
+        .await
+        .unwrap();
+    let (status, retry_after) = (
+        over.status().as_u16(),
+        over.headers()
+            .get("retry-after")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.parse::<u64>().ok()),
+    );
+    let said: Value = over.json().await.unwrap();
+    let (by_admin, _) = make_token(&srv.base, &root, "u-olga", json!({"kind": "mcp"})).await;
+    let (for_api, _) = make_token(&srv.base, &root, "u-olga", json!({})).await;
+    let (for_vera, _) = make_token(&srv.base, &root, "u-vera", json!({"kind": "mcp"})).await;
+
+    assert_eq!(status, 429, "{said}");
+    assert!(
+        retry_after.is_some_and(|secs| (1..=60).contains(&secs)),
+        "{retry_after:?}"
+    );
+    assert!(said["error"].as_str().unwrap().contains("10"), "{said}");
+    assert_eq!(
+        (by_admin, for_api, for_vera),
+        (429, 201, 201),
+        "the bound is of the user the token is for, and of tokens for MCP only"
+    );
 }
 
 /// Make a token for MCP for olga, as olga with `olga_api`; its id.
