@@ -248,3 +248,95 @@ fn an_executor_whose_policy_was_not_taken_knows_no_tool_and_refuses_the_plan() {
     assert_eq!(refusals, std::slice::from_ref(&refusal));
     assert_eq!(executor.tools_of(&plan(vec![])), Err(refusal));
 }
+
+/// A plugin of the admin in `dir` whose action needs `program`, and the
+/// policy that lists it with `step_path` as the folders of the programs.
+fn needing(dir: &Path, program: &str, step_path: &[&Path]) -> Arc<ToolPolicy> {
+    let folder = dir.join("acme");
+    std::fs::create_dir_all(folder.join("actions")).unwrap();
+    let manifest = format!(
+        "name: acme\nversion: 0.1.0\ndescription: A plugin\nactions[1]:\n  - name: say\n    \
+         script: actions/say.sh\n    description: Say it\n    programs[1]: {program}\nprobes[0]:\n"
+    );
+    std::fs::write(folder.join("plugin.toon"), manifest).unwrap();
+    std::fs::write(folder.join("actions/say.sh"), "echo here\n").unwrap();
+    let file = PolicyFile {
+        allow_plugins: vec![policy::plugin_entry(&folder)],
+        step_path: step_path.iter().map(|p| p.display().to_string()).collect(),
+        ..PolicyFile::default()
+    };
+    let path = dir.join("tools.toon");
+    std::fs::write(&path, file.to_toon().unwrap()).unwrap();
+    let reader = Reader::Service {
+        operator: Some(path),
+    };
+    Arc::new(ToolPolicy::load(&reader).unwrap())
+}
+
+#[test]
+fn a_plan_is_clear_to_start_only_where_its_programs_are() {
+    use tumult_exec::check::{check_under, clear_to_start, missing_programs, CheckError};
+    let dir = tempfile::tempdir().unwrap();
+    let programs = dir.path().join("programs");
+    std::fs::create_dir(&programs).unwrap();
+    let step = plan(vec![script("acme", "say", json!({}))]);
+    let no_vars: HashMap<String, String> = HashMap::new();
+    let policy = needing(dir.path(), "a-program", &[&programs]);
+
+    let missing = missing_programs(&step, &policy).expect("the program is missing");
+    assert!(missing.contains("acme/say needs the program a-program"));
+    let refused = clear_to_start(&step, &policy).unwrap_err();
+    assert_eq!(refused.to_string(), missing);
+    assert!(matches!(refused, CheckError::Refused { .. }));
+
+    // The step is there all the same, and an unknown one is not.
+    check_under(&step, &no_vars, &policy, |_| ()).unwrap();
+    let unknown = plan(vec![script("acme", "shout", json!({}))]);
+    assert!(check_under(&unknown, &no_vars, &policy, |_| ()).is_err());
+
+    tumult_test_utils::write_executable(programs.join("a-program"), "exit 0\n");
+    assert_eq!(missing_programs(&step, &policy), None);
+    let under = clear_to_start(&step, &policy).unwrap();
+    assert_eq!(
+        under,
+        ["activity 'one-step' runs under an allow_plugins entry of the tool policy"]
+    );
+    // Without a step_path the system folders are the place to look.
+    let system = needing(dir.path(), "sh", &[]);
+    assert_eq!(missing_programs(&step, &system), None);
+}
+
+#[test]
+fn each_plugin_folder_left_out_is_told_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let policy = needing(dir.path(), "sh", &[]);
+    std::fs::write(dir.path().join("acme/actions/say.sh"), "echo changed\n").unwrap();
+    let mut told = Vec::new();
+    let no_vars: HashMap<String, String> = HashMap::new();
+    let holds = plan(vec![native("tumult-hold", "noop", json!({"text": "x"}))]);
+
+    tumult_exec::check::check_under(&holds, &no_vars, &policy, |w| told.push(w.to_string()))
+        .unwrap();
+
+    let of_acme = told.iter().filter(|warning| warning.contains("acme"));
+    assert_eq!(of_acme.count(), 1, "{told:?}");
+}
+
+#[test]
+fn the_shared_load_of_a_gameday_needs_its_program() {
+    use tumult_exec::check::missing_program_of_the_day;
+    let mut env = tumult_test_utils::EnvGuard::lock();
+    env.set("TUMULT_OHA_BINARY", "no-such-program");
+    let policy = ToolPolicy::without_file();
+    let day = |load: serde_json::Value| -> tumult_core::types::GameDay {
+        let day = json!({"title": "a day", "experiments": [{"path": "one.toon"}], "load": load});
+        serde_json::from_value(day).unwrap()
+    };
+    let oha = json!({"tool": "oha", "script": "http://127.0.0.1:1/", "vus": 1, "duration_s": 1.0});
+
+    assert_eq!(
+        missing_program_of_the_day(&day(oha), &policy).as_deref(),
+        Some("the load needs the program oha, and Tumult did not find it")
+    );
+    assert_eq!(missing_program_of_the_day(&day(json!(null)), &policy), None);
+}

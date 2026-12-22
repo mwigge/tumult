@@ -117,3 +117,18 @@ impl RunQueue {
         Ok((written, filled))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_error_of_a_preparation_is_kept_only_when_it_holds_no_value() {
+        let refused = "sources: the variable REGION is not listed".to_string();
+        assert_eq!(safe_error(refused.clone()), refused);
+
+        let told = safe_error("template: the port is s3cret-value".into());
+
+        assert_eq!(told, "the plan of this run can not be resolved any more");
+    }
+}

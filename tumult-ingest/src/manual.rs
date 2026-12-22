@@ -228,6 +228,25 @@ mod tests {
     }
 
     #[test]
+    fn an_imported_journal_names_no_approver() {
+        let (_d, store) = temp_store();
+        let mut journal: serde_json::Value =
+            serde_json::from_str(&journal_json("exp-1", None)).unwrap();
+        journal["people"] = serde_json::json!({"requested_by": "olga", "approved_by": "root"});
+
+        import_text(&store, &journal.to_string());
+
+        let reader = store.read_only().unwrap();
+        let rows = reader
+            .query_json_rows("SELECT requested_by, approved_by FROM experiments")
+            .unwrap();
+        assert_eq!(
+            rows,
+            [serde_json::json!({"requested_by": null, "approved_by": null})]
+        );
+    }
+
+    #[test]
     fn a_journal_import_keeps_the_target_environment_and_outcome_of_the_run() {
         let (_d, store) = temp_store();
         let target = serde_json::json!({"system": "echo-svc", "environment": "staging"});
