@@ -10,6 +10,8 @@
 //! drafts such a file from the calls between services for a person to
 //! review; it declares nothing.
 
+use icu_properties::props::DefaultIgnorableCodePoint;
+use icu_properties::CodePointSetData;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use unicode_general_category::{get_general_category, GeneralCategory};
@@ -212,18 +214,26 @@ fn parse_text(toml_text: &str) -> Result<TopologyDoc, TopologyError> {
     Ok(doc)
 }
 
-/// Refuse more services or dependencies than an import takes: each one is
-/// a row that the import writes and the Star Map reads.
+/// Refuse more services or dependencies than an import takes.
 fn check_counts(doc: &TopologyDoc) -> Result<(), TopologyError> {
-    let services = doc.services.len();
-    if services > MAX_SERVICES {
-        return Err(TopologyError::TooManyServices(services));
-    }
     let dependencies = doc.services.iter().map(|s| s.depends_on.len()).sum();
-    if dependencies > MAX_DEPENDENCIES {
-        return Err(TopologyError::TooManyDependencies(dependencies));
+    match over_counts(doc.services.len(), dependencies).pop() {
+        Some(over) => Err(over),
+        None => Ok(()),
     }
-    Ok(())
+}
+
+/// Each count that is more than an import takes: a service and a dependency
+/// is a row that the import writes and the Star Map reads.
+fn over_counts(services: usize, dependencies: usize) -> Vec<TopologyError> {
+    let mut over = Vec::new();
+    if services > MAX_SERVICES {
+        over.push(TopologyError::TooManyServices(services));
+    }
+    if dependencies > MAX_DEPENDENCIES {
+        over.push(TopologyError::TooManyDependencies(dependencies));
+    }
+    over
 }
 
 /// Refuse a text of a service that is too long, or that shows a reader
@@ -276,16 +286,30 @@ fn refused_text(text: &str) -> Option<Refused> {
     text.chars().find(|c| is_hidden(*c)).map(Refused::Hidden)
 }
 
-/// Whether `c` is a character that no reader can see or that changes how
-/// the text around it shows: a control character, a format character such
-/// as a bidi mark or a zero-width space, or a line separator.
+/// The braille pattern with no dot. It shows as a blank, and Unicode counts
+/// it as a symbol.
+const BRAILLE_BLANK: char = '\u{2800}';
+
+/// Whether `c` is a character that no reader can see, that changes how the
+/// text around it shows, or that looks like a plain space and is none: a
+/// control character, a format character such as a bidi mark or a
+/// zero-width space, a line separator, any space but the plain one, and
+/// what Unicode says to show as nothing (`Default_Ignorable_Code_Point`),
+/// such as a variation selector.
 fn is_hidden(c: char) -> bool {
+    if c == ' ' {
+        return false;
+    }
+    if c == BRAILLE_BLANK || CodePointSetData::new::<DefaultIgnorableCodePoint>().contains(c) {
+        return true;
+    }
     matches!(
         get_general_category(c),
         GeneralCategory::Control
             | GeneralCategory::Format
             | GeneralCategory::LineSeparator
             | GeneralCategory::ParagraphSeparator
+            | GeneralCategory::SpaceSeparator
     )
 }
 
@@ -504,6 +528,17 @@ mod tests {
             ("\\u200b", "U+200B"),
             ("\\u2028", "U+2028"),
             ("\\u2029", "U+2029"),
+            // Characters that show nothing, or a space that is not a space.
+            ("\\ufe0f", "U+FE0F"),
+            ("\\u034f", "U+034F"),
+            ("\\u3164", "U+3164"),
+            ("\\u115f", "U+115F"),
+            ("\\uffa0", "U+FFA0"),
+            ("\\U000e0100", "U+E0100"),
+            ("\\u2800", "U+2800"),
+            ("\\u00a0", "U+00A0"),
+            ("\\u2003", "U+2003"),
+            ("\\u3000", "U+3000"),
         ] {
             for (key, toml) in [
                 ("the name", format!("name = \"a{hidden}b\"")),
@@ -519,6 +554,20 @@ mod tests {
                     format!("{key} of service 1 holds the hidden character {code}")
                 );
             }
+        }
+    }
+
+    #[test]
+    fn a_text_a_person_can_read_is_taken_in_every_script() {
+        for text in [
+            "team core",
+            "Kröniká",
+            "決済-チーム",
+            "платежи",
+            "a_b.c/d%e|f",
+        ] {
+            let toml = format!("[[service]]\nname = \"a\"\nowner = \"{text}\"\n");
+            assert!(parse_topology(&toml).is_ok(), "{text}");
         }
     }
 

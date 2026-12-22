@@ -14,7 +14,10 @@ use std::fmt::Write as _;
 
 use serde_json::Value;
 
-use super::{refused_text, TopologyDoc, TopologyService};
+use super::{
+    is_hidden, over_counts, refused_text, Refused, TopologyDoc, TopologyError, TopologyService,
+    MAX_TEXT_CHARS, MAX_TOPOLOGY_BYTES,
+};
 use crate::service::normalize_service;
 use crate::starmap::CallRow;
 
@@ -66,6 +69,11 @@ pub fn declared_topology(
 /// calls name and the topology does not declare is added with a comment.
 /// Names are read as an import reads them, so `api:8080` is `api`, and a
 /// call of a service to itself suggests nothing.
+///
+/// A file that an import refuses says so at the top: over a limit, or with
+/// a declared text that the import no longer takes. Such a service stays
+/// in the file, since an import deletes a declared service that is left
+/// out.
 #[must_use]
 pub fn suggest_topology(declared: &TopologyDoc, calls: &[CallRow], window: &str) -> String {
     let (observed, left_out) = observed(calls);
@@ -112,9 +120,87 @@ pub fn suggest_topology(declared: &TopologyDoc, calls: &[CallRow], window: &str)
              topology."
         );
     }
-    for (name, entry) in &entries {
-        write_service(&mut out, name, entry, window);
+    write_refused_texts(&mut out, declared);
+    let dependencies = entries.values().map(Entry::dependencies).sum();
+    for over in over_counts(entries.len(), dependencies) {
+        let _ = writeln!(out, "#\n# An import refuses this file: {over}.");
     }
+    let mut services = String::new();
+    for (name, entry) in &entries {
+        write_service(&mut services, name, entry, window);
+    }
+    let bytes = out.len() + services.len();
+    if bytes > MAX_TOPOLOGY_BYTES {
+        let _ = writeln!(
+            out,
+            "#\n# An import refuses this file: {}. It has {bytes} bytes without this comment.",
+            TopologyError::TooLarge
+        );
+    }
+    out + &services
+}
+
+/// Name each text of `declared` that an import refuses, in a comment. An
+/// import took them all up to 3.1.1.
+fn write_refused_texts(out: &mut String, declared: &TopologyDoc) {
+    let mut refused = Vec::new();
+    let mut services: Vec<&TopologyService> = declared.services.iter().collect();
+    services.sort_by(|a, b| a.name.cmp(&b.name));
+    for service in services {
+        let name = shown(&service.name);
+        if service.name.is_empty() {
+            refused.push(format!("the name {name} is empty"));
+        }
+        if let Some(why) = why_refused(&service.name) {
+            refused.push(format!("the name {name} {why}"));
+        }
+        for (what, value) in [("owner", &service.owner), ("tier", &service.tier)] {
+            let Some(value) = value else { continue };
+            if let Some(why) = why_refused(value) {
+                refused.push(format!("the {what} {} of {name} {why}", shown(value)));
+            }
+        }
+    }
+    if refused.is_empty() {
+        return;
+    }
+    out.push_str(
+        "#\n\
+         # An import refuses this file until a person corrects these texts of the\n\
+         # declared topology. No service is left out: an import would delete it.\n\
+         # Correct a name in each depends_on too.\n",
+    );
+    for text in refused {
+        let _ = writeln!(out, "# - {text}");
+    }
+}
+
+/// Why an import refuses `text`, in words, or `None` for a text it takes.
+fn why_refused(text: &str) -> Option<String> {
+    Some(match refused_text(text)? {
+        Refused::TooLong => format!("is longer than {MAX_TEXT_CHARS} characters"),
+        Refused::Hidden(_) => "holds a hidden character".to_string(),
+    })
+}
+
+/// The most characters of a refused text that a comment shows.
+const SHOWN_CHARS: usize = 40;
+
+/// `text` in quotes as a comment shows it: on one line, with each hidden
+/// character as its number, such as `<U+200B>`, and cut when it is long.
+fn shown(text: &str) -> String {
+    let mut out = String::from("\"");
+    for c in text.chars().take(SHOWN_CHARS) {
+        if is_hidden(c) {
+            let _ = write!(out, "<U+{:04X}>", u32::from(c));
+        } else {
+            out.push(c);
+        }
+    }
+    if text.chars().nth(SHOWN_CHARS).is_some() {
+        out.push_str("...");
+    }
+    out.push('"');
     out
 }
 
@@ -206,6 +292,11 @@ impl<'a> Entry<'a> {
             declared: Some(service),
             new: BTreeMap::new(),
         }
+    }
+
+    /// How many `depends_on` entries the service has in the file.
+    fn dependencies(&self) -> usize {
+        self.declared.map_or(0, |service| service.depends_on.len()) + self.new.len()
     }
 
     /// Whether the topology declares that the service depends on `server`.
@@ -456,6 +547,130 @@ mod tests {
         );
         let clean = suggest_topology(&doc(vec![]), &calls[..1], "7d");
         assert!(!clean.contains("Left out"), "{clean}");
+    }
+
+    /// The lines of the comment at the top of a suggestion.
+    fn top_comment(text: &str) -> Vec<&str> {
+        text.lines()
+            .take_while(|line| line.starts_with('#'))
+            .collect()
+    }
+
+    /// An import took any text up to 3.1.1, so a lake may hold one that an
+    /// import refuses now. To leave the service out would delete it.
+    #[test]
+    fn a_declared_text_an_import_refuses_stays_and_the_top_names_it() {
+        let long = "x".repeat(256);
+        let odd = |name: &str, owner: &str, tier: &str| TopologyService {
+            owner: Some(owner.into()),
+            tier: Some(tier.into()),
+            ..service(name, &["db\u{200b}"])
+        };
+        let declared = doc(vec![
+            odd("api", &long, "da\nta"),
+            service("db\u{200b}", &[]),
+            service("", &[]),
+        ]);
+
+        let text = suggest_topology(&declared, &[], "7d");
+
+        let kept: TopologyDoc = toml::from_str(&text).expect("TOML");
+        assert_eq!(kept.services.len(), 3, "{text}");
+        assert!(kept.services.contains(&declared.services[0]), "{text}");
+        assert!(kept.services.contains(&declared.services[1]), "{text}");
+        let shown = "x".repeat(40);
+        let expected = [
+            "# An import refuses this file until a person corrects these texts of the".to_string(),
+            "# declared topology. No service is left out: an import would delete it.".into(),
+            "# Correct a name in each depends_on too.".into(),
+            "# - the name \"\" is empty".into(),
+            format!("# - the owner \"{shown}...\" of \"api\" is longer than 255 characters"),
+            "# - the tier \"da<U+000A>ta\" of \"api\" holds a hidden character".into(),
+            "# - the name \"db<U+200B>\" holds a hidden character".into(),
+        ];
+        let top = top_comment(&text);
+        let at = top.iter().position(|line| *line == expected[0]);
+        let at = at.unwrap_or_else(|| panic!("{text}"));
+        assert_eq!(top[at..at + expected.len()], expected, "{text}");
+
+        let clean = suggest_topology(&doc(vec![service("a", &[])]), &[], "7d");
+        assert!(!clean.contains("refuses this file"), "{clean}");
+    }
+
+    #[test]
+    fn a_suggestion_over_a_limit_says_so_at_the_top() {
+        let says = |text: &str, line: &str| {
+            assert!(
+                top_comment(text).contains(&line),
+                "{line}: {:?}",
+                top_comment(text)
+            );
+        };
+        let within = |text: &str| {
+            assert!(
+                !text.contains("refuses this file"),
+                "{:?}",
+                top_comment(text)
+            );
+            parse_topology(text).expect("an import takes it");
+        };
+        let named = |count: usize| {
+            let names = (0..count).map(|n| service(&format!("s{n}"), &[]));
+            doc(names.collect())
+        };
+        within(&suggest_topology(&named(5_000), &[], "7d"));
+        says(
+            &suggest_topology(&named(4_999), &[call("a", "b", 1, 0)], "7d"),
+            "# An import refuses this file: the topology file declares 5001 services, \
+             and the most is 5000.",
+        );
+
+        // 143 services that each call the others, and what is left to the
+        // limit: declared and suggested ones count together.
+        let calls = |count: usize| -> Vec<CallRow> {
+            let pairs = (0..143).flat_map(|a| (0..143).map(move |b| (a, b)));
+            pairs
+                .filter(|(a, b)| a != b)
+                .take(count)
+                .map(|(a, b)| call(&format!("s{a}"), &format!("s{b}"), 1, 0))
+                .collect()
+        };
+        let declared = doc(vec![service("x", &["y"]), service("y", &[])]);
+        within(&suggest_topology(&declared, &calls(19_999), "7d"));
+        says(
+            &suggest_topology(&declared, &calls(20_000), "7d"),
+            "# An import refuses this file: the topology file declares 20001 dependencies, \
+             and the most is 20000.",
+        );
+    }
+
+    #[test]
+    fn a_suggestion_larger_than_a_file_may_be_says_so_with_its_size() {
+        // Services whose texts fill the file, `extra` bytes more than the
+        // least.
+        let filled = |extra: usize| {
+            let services = (0..4_000).map(|n| TopologyService {
+                owner: Some("o".repeat(255)),
+                tier: Some("t".repeat(92 + usize::from(n < extra))),
+                ..service(&format!("{n:0>117}"), &[])
+            });
+            suggest_topology(&doc(services.collect()), &[], "7d")
+        };
+        let least = filled(0).len();
+        assert!(least < 2_097_152 && 2_097_152 - least < 4_000, "{least}");
+        let room = 2_097_152 - least;
+
+        let largest = filled(room);
+        assert_eq!(largest.len(), 2_097_152);
+        assert!(!largest.contains("refuses this file"));
+        let over = filled(room + 1);
+        let line = "# An import refuses this file: the topology file is larger than 2 MiB \
+                    (2097152 bytes). It has 2097153 bytes without this comment.";
+        assert!(
+            top_comment(&over).contains(&line),
+            "{:?}",
+            top_comment(&over)
+        );
     }
 
     #[test]

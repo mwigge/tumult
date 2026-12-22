@@ -12,6 +12,7 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 toml = { workspace = true }
 unicode-general-category = { workspace = true }
+icu_properties = { version = "2.2", default-features = false, features = ["compiled_data"] }
 
 [dev-dependencies]
 tumult-core = { path = "../tumult-core" }
