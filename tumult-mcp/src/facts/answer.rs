@@ -195,6 +195,9 @@ mod tests {
         assert_eq!(facts, json!({ "rows": [1, 2, 3] }));
         assert_eq!(fit(&mut facts, exact - 1), ["rows: the first 2 of 3"]);
         assert_eq!(facts, json!({ "rows": [1, 2] }));
+        // The row that goes takes its comma with it.
+        let mut facts = json!({ "rows": [1, 2, 3] });
+        assert_eq!(fit(&mut facts, exact - 2), ["rows: the first 2 of 3"]);
     }
 
     #[test]

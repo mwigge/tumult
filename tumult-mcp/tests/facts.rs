@@ -332,6 +332,11 @@ fn each_answer_tells_what_a_person_asks() {
     for (tool, arguments, said) in [
         (
             "tumult_run_findings",
+            json!({ "run_id": "x".repeat(150) }),
+            "experiment id too long",
+        ),
+        (
+            "tumult_run_findings",
             json!({ "run_id": "no-such-run" }),
             "no run with this id",
         ),

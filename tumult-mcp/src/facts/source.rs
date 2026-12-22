@@ -76,13 +76,6 @@ pub(crate) enum Refused {
     Source(String),
 }
 
-impl std::fmt::Display for Refused {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let (Self::Request(reason) | Self::Source(reason)) = self;
-        f.write_str(reason)
-    }
-}
-
 impl From<Refused> for ToolError {
     fn from(refused: Refused) -> Self {
         match refused {
@@ -292,5 +285,38 @@ mod tests {
         let url = "http://127.0.0.1:4318".to_string();
         assert_eq!(kept(true), (url.clone(), Some("kro_of_the_server".into())));
         assert_eq!(kept(false), (url, None));
+    }
+
+    #[tokio::test]
+    async fn what_stands_in_front_of_the_daemon_may_refuse_without_json() {
+        let page = |status: u16| {
+            let status = axum::http::StatusCode::from_u16(status).unwrap();
+            axum::routing::get(move || async move { (status, "<h1>no JSON</h1>") })
+        };
+        let app = axum::Router::new()
+            .route("/api/dr", page(502))
+            .route("/api/risks", page(200));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, app).await });
+        let daemon = Daemon {
+            url,
+            client: client_of_the_daemon(ANSWER_TIME).unwrap(),
+            terminal_token: None,
+        };
+        let facts = Facts::Daemon(&daemon, None);
+
+        let refused = facts.get(&["dr"], &[]).await;
+        let garbled = facts.get(&["risks"], &[]).await;
+
+        for (answer, said) in [
+            (refused, "the lake could not be read"),
+            (garbled, "the daemon gave no answer"),
+        ] {
+            assert!(
+                matches!(&answer, Err(Refused::Source(told)) if told.starts_with(said)),
+                "{answer:?}"
+            );
+        }
     }
 }

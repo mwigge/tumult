@@ -284,6 +284,14 @@ mod tests {
     }
 
     #[test]
+    fn a_fact_there_is_one_of_says_what_it_is_and_a_link_to_one_of_many_does_not() {
+        for (place, kind) in one_of_each().iter().zip(KINDS) {
+            let expected = kind.variable.is_none().then_some(kind.description);
+            assert_eq!(place.resource().description.as_deref(), expected);
+        }
+    }
+
+    #[test]
     fn an_address_that_is_no_fact_is_left_to_the_files_of_the_workspace() {
         for uri in [
             "tumult://journal/a.toon",

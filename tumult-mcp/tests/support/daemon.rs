@@ -18,7 +18,8 @@ fn user_with_a_token(writer: &tumult_lake::Writer, name: &str, role: &str) -> St
     let user = tumult_lake::UserRow {
         id: format!("u-{name}"),
         username: name.into(),
-        password_hash: tumult_auth::hash_password("a long test password").unwrap(),
+        // No one signs in with a password here, and a real hash is slow.
+        password_hash: "none".into(),
         role: role.into(),
         must_change: false,
         disabled: false,
