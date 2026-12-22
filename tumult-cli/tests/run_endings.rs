@@ -166,6 +166,7 @@ fn a_run_whose_action_fails_ends_failed() {
     assert_ended(&ending, &ExperimentStatus::Failed, "failed");
     assert_eq!(ending.completed[0]["deviations"], 0);
     assert!(lab.rolled_back());
+    assert!(ending.stdout.contains("Rollbacks: 1 executed\n"));
 }
 
 #[test]
