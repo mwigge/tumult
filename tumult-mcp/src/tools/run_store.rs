@@ -106,10 +106,11 @@ impl RunStore {
                 "TUMULT_LAKE_PATH={} tumultd import {as_json}",
                 shell_word(&lake.display().to_string())
             ),
+            // Through a pipe: one argument holds 128 KiB at most.
             Self::Skipped | Self::Daemon(_) => format!(
-                "curl -X POST \"$TUMULT_DAEMON_URL/api/import/journal\" -H \"Authorization: \
-                 Bearer $TUMULT_DAEMON_TOKEN\" -H 'Content-Type: application/json' -d \
-                 \"{{\\\"journal\\\": $(cat {as_json})}}\""
+                "{{ printf '{{\"journal\":'; cat {as_json}; printf '}}'; }} | curl -X POST \
+                 \"$TUMULT_DAEMON_URL/api/import/journal\" -H \"Authorization: Bearer \
+                 $TUMULT_DAEMON_TOKEN\" -H 'Content-Type: application/json' --data-binary @-"
             ),
         };
         // One line, whatever the reason holds.
@@ -263,7 +264,12 @@ mod tests {
             .how_to_store(&failed, Path::new("journal.toon"))
             .unwrap();
         assert!(
-            told.contains(r#"-d "{\"journal\": $(cat journal.json)}""#),
+            told.ends_with(
+                "tumult export journal.toon --format json && { printf '{\"journal\":'; \
+                 cat journal.json; printf '}'; } | curl -X POST \
+                 \"$TUMULT_DAEMON_URL/api/import/journal\" -H \"Authorization: Bearer \
+                 $TUMULT_DAEMON_TOKEN\" -H 'Content-Type: application/json' --data-binary @-"
+            ),
             "{told}"
         );
         assert!(!told.contains("secret"), "{told}");
