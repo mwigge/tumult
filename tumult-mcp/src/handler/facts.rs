@@ -3,7 +3,7 @@
 use rmcp::model::{ReadResourceResult, RequestMetaObject, ResourceContents};
 use rmcp::ErrorData;
 
-use super::{authorization, Caller, Role, Sender, TumultHandler};
+use super::{authorization, Caller, Sender, TumultHandler};
 use crate::facts::places::{Place, FACT_MIME};
 use crate::facts::{self, Answer, Facts, Refused, Source};
 
@@ -34,7 +34,7 @@ impl TumultHandler {
             Source::Lake if caller.user().is_some_and(|u| !u.environments.is_empty()) => {
                 return Err(Refused::Request(NOT_OF_THE_DAEMON.to_string()))
             }
-            Source::Lake => return Ok(Facts::Lake(caller.role().unwrap_or(Role::Admin))),
+            Source::Lake => return Ok(Facts::Lake),
             Source::NotADaemon(reason) => return Err(Refused::Source(reason.clone())),
             Source::Daemon(daemon) => daemon,
         };
@@ -108,7 +108,7 @@ async fn answer_at(place: &Place, allowed: Result<Facts<'_>, Refused>) -> Result
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::handler::{McpAuth, User};
+    use crate::handler::{McpAuth, Role, User};
     use tumult_test_utils::EnvGuard;
 
     const OWN: &str = "kro_of_the_person_at_the_terminal";
@@ -133,7 +133,7 @@ mod tests {
         };
         match beside_a_daemon().facts_for(caller, None, &sender) {
             Ok(Facts::Daemon(_, token)) => Some(token.unwrap_or_default()),
-            Ok(Facts::Lake(_)) => panic!("a daemon is set"),
+            Ok(Facts::Lake) => panic!("a daemon is set"),
             Err(refused) => {
                 assert_eq!(refused, Refused::Request(NOT_OF_THE_DAEMON.to_string()));
                 None

@@ -9,7 +9,7 @@ use tumult_otel::logging::{err_sources, sanitize_url};
 use super::clean::{clean, clean_text};
 use super::places::{checked_name, escaped};
 use crate::error::ToolError;
-use crate::handler::{default_store_path, Role};
+use crate::handler::default_store_path;
 use crate::server::identity::{
     bounded_body, check_daemon_url, client_of_the_daemon, DAEMON_URL_ENV,
 };
@@ -87,8 +87,8 @@ impl From<Refused> for ToolError {
 
 /// The facts one caller may read.
 pub(crate) enum Facts<'a> {
-    /// Of the local lake, for a caller with this role.
-    Lake(Role),
+    /// Of the local lake.
+    Lake,
     /// Of the daemon, asked with the token of the caller.
     Daemon(&'a Daemon, Option<String>),
 }
@@ -117,7 +117,7 @@ impl Facts<'_> {
     ) -> Result<Value, Refused> {
         let path = path_of(parts, query)?;
         let (status, body) = match self {
-            Self::Lake(role) => of_the_lake(*role, &path).await?,
+            Self::Lake => of_the_lake(&path).await?,
             Self::Daemon(daemon, token) => daemon.answer(token.as_deref(), &path).await?,
         };
         if status.is_success() {
@@ -171,8 +171,8 @@ fn refusal(status: StatusCode, body: &Value) -> Refused {
     }
 }
 
-/// The answer of the local lake to `path`, for a caller with `role`.
-async fn of_the_lake(role: Role, path: &str) -> Result<(StatusCode, Value), Refused> {
+/// The answer of the local lake to `path`.
+async fn of_the_lake(path: &str) -> Result<(StatusCode, Value), Refused> {
     let lake = std::path::PathBuf::from(default_store_path());
     if !lake.is_file() {
         return Err(Refused::Source(
@@ -181,7 +181,7 @@ async fn of_the_lake(role: Role, path: &str) -> Result<(StatusCode, Value), Refu
                 .to_string(),
         ));
     }
-    tumult_api::mcp_reads::read(lake, role, path)
+    tumult_api::mcp_reads::read(lake, path)
         .await
         .map_err(Refused::Source)
 }

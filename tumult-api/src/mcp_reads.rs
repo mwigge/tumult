@@ -14,14 +14,14 @@ use axum::extract::Request;
 use axum::http::StatusCode;
 use serde_json::Value;
 use tower_service::Service as _;
-use tumult_auth::Role;
 
 use crate::auth::{template_of, Principal};
 use crate::ApiState;
 
 /// The routes a token for MCP opens to read, each by its path template.
 /// Every one is a `GET` that a viewer may call, keeps its answer to the
-/// environments of the caller, and changes nothing.
+/// environments of the caller, says the same to every role, and changes
+/// nothing.
 pub const READS: &[&str] = &[
     "/api/dora/{article}",
     "/api/dr",
@@ -45,7 +45,7 @@ pub(crate) fn opens(method: &str, path: &str) -> bool {
 }
 
 /// The status and the JSON body of `GET path_and_query` over the lake at
-/// `lake`, as the daemon answers a caller with `role` in every environment.
+/// `lake`, as the daemon answers a caller who may see every environment.
 /// Only the routes of [`READS`] are answered. The settings are those of
 /// the daemon, from the environment of this process.
 ///
@@ -54,11 +54,7 @@ pub(crate) fn opens(method: &str, path: &str) -> bool {
 /// Returns why there is no answer: the path is not one of [`READS`], or the
 /// answer is no JSON or over [`MAX_ANSWER_BYTES`]. The reason holds nothing
 /// of the lake.
-pub async fn read(
-    lake: PathBuf,
-    role: Role,
-    path_and_query: &str,
-) -> Result<(StatusCode, Value), String> {
+pub async fn read(lake: PathBuf, path_and_query: &str) -> Result<(StatusCode, Value), String> {
     let path = path_and_query
         .split_once('?')
         .map_or(path_and_query, |(path, _)| path);
@@ -71,10 +67,7 @@ pub async fn read(
         .uri(path_and_query)
         .body(Body::empty())
         .map_err(|e| format!("the path is not one of a request: {e}"))?;
-    request.extensions_mut().insert(Principal {
-        role,
-        ..Principal::synthetic()
-    });
+    request.extensions_mut().insert(Principal::synthetic());
     // A router is always ready, and never fails.
     let answer = crate::routes()
         .with_state(state)
@@ -93,6 +86,7 @@ pub async fn read(
 mod tests {
     use super::*;
     use crate::auth::ROUTE_TABLE;
+    use tumult_auth::Role;
 
     #[test]
     fn each_read_is_a_route_a_viewer_may_call_and_no_other_route_opens() {
@@ -117,7 +111,7 @@ mod tests {
     #[tokio::test]
     async fn a_route_that_is_no_read_of_mcp_is_not_answered_in_this_process() {
         for path in ["/api/users", "/api/incidents", "/api/runs?limit=1"] {
-            let refused = read(PathBuf::from("none.duckdb"), Role::Admin, path).await;
+            let refused = read(PathBuf::from("none.duckdb"), path).await;
             assert!(
                 refused
                     .as_ref()
