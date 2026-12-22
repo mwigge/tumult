@@ -21,7 +21,10 @@
 //!    answer is kept, so a revoked token stops at once. The question takes
 //!    one of two lanes into a shared pool:
 //!    - A token the daemon accepted in the last 10 minutes (a known token)
-//!      has at most 8 questions open; one more waits.
+//!      is kept with the user it named. That user takes their limits (step
+//!      4) before the question, so a request over them asks nothing. The
+//!      questions of one user hold at most a quarter of the pool; one more
+//!      waits.
 //!    - Any other token is bounded by its source (see [`super::sources`]),
 //!      and such tokens hold at most half of the pool, so the callers who
 //!      are already in keep the other half.
@@ -30,7 +33,9 @@
 //!    for the bound of its source). The hash of a token that names no one
 //!    is kept for 30 seconds, so the same token costs no new question.
 //! 4. The limits of the caller: a rate, and a bound on the requests it has
-//!    open at once. A caller over either gets 429 with `Retry-After`.
+//!    open at once. A request over the rate gets 429 with `Retry-After`. A
+//!    request over the bound waits up to 2 seconds for a place, then gets
+//!    429 with `Retry-After`.
 //!
 //! A request refused with 401, 429 or 503 writes the log line
 //! `mcp.http.refused`, with no token, at most once a second.
@@ -59,10 +64,12 @@ use tokio_stream::StreamExt;
 use super::hashes::Hashes;
 use super::hosts::{AllowedHosts, ALLOWED_HOSTS_ENV};
 use super::identity::{DaemonUsers, Named};
-use super::lanes::{PerToken, TokenSlot};
+use super::lanes::{PerKey, Slot};
 use super::sessions::Sessions;
 use super::sources::{Held, Sources};
-use crate::handler::{bearer_token, AtOnce, Caller, McpAuth, RateLimiter, TumultHandler};
+use crate::handler::{
+    bearer_token, AtOnce, Caller, Held as Open, McpAuth, RateLimiter, TumultHandler,
+};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 /// The setting that names more origins a browser page may call from.
@@ -149,9 +156,13 @@ const LOOKUPS_AT_ONCE: usize = 32;
 /// How long a request waits for a place in the pool of questions.
 const LOOKUP_WAIT: Duration = Duration::from_secs(2);
 
+/// How long a request waits for a place among the requests its caller
+/// has open.
+const CALL_WAIT: Duration = Duration::from_secs(2);
+
 /// The places a question to the daemon holds until it ends.
 struct Places {
-    _token: Option<TokenSlot>,
+    _user: Option<Slot>,
     _source: Option<OwnedSemaphorePermit>,
     _new: Option<OwnedSemaphorePermit>,
     _pool: OwnedSemaphorePermit,
@@ -270,7 +281,9 @@ pub(super) struct Gate {
     /// The part of the pool that tokens not known yet may hold.
     new_lookups: Arc<Semaphore>,
     sources: Arc<Sources>,
-    per_token: Arc<PerToken>,
+    /// The places of the questions of each known user: a quarter of the
+    /// pool.
+    per_user: Arc<PerKey>,
     known: Arc<Hashes>,
     no_one: Arc<Hashes>,
     full_lines: Arc<OnceASecond>,
@@ -313,20 +326,13 @@ impl Gate {
             .extensions()
             .get::<ConnectInfo<SocketAddr>>()
             .map_or(IpAddr::V4(Ipv4Addr::UNSPECIFIED), |info| info.0.ip());
-        let caller = self.caller(request.headers(), source).await?;
-        let key = limit_key(&caller);
-        if !self.rate.check(&key) {
-            return Err(too_many(self.rate.retry_after_secs()));
-        }
         // A GET holds a stream open while the client listens: only the
         // requests that carry a message count.
-        let held = if request.method() == axum::http::Method::POST {
-            let Some(held) = self.at_once.take(&key) else {
-                return Err(too_many(1));
-            };
-            Some(held)
-        } else {
-            None
+        let message = request.method() == axum::http::Method::POST;
+        let (caller, taken) = self.caller(request.headers(), source, message).await?;
+        let held = match taken {
+            Some(held) => held,
+            None => self.limits(&limit_key(&caller), message).await?,
         };
         request.extensions_mut().insert(caller);
         let response = next.run(request).await;
@@ -378,7 +384,7 @@ impl Gate {
             lookups: Arc::new(Semaphore::new(pool)),
             new_lookups: Arc::new(Semaphore::new((pool / 2).max(1))),
             sources: Arc::new(sources),
-            per_token: Arc::default(),
+            per_user: Arc::new(PerKey::new((pool / 4).max(1))),
             known: Arc::new(Hashes::known()),
             no_one: Arc::new(Hashes::no_one()),
             full_lines: Arc::default(),
@@ -388,13 +394,36 @@ impl Gate {
         })
     }
 
-    /// Who sends `headers`, or the refusal of a request that does not show
-    /// it. No token goes to the log or into the refusal.
+    /// The limits of the caller with the key `key`: a place in its rate,
+    /// and, for a request with a `message`, one of the requests it may have
+    /// open, waited for up to [`CALL_WAIT`].
     // A refusal is the whole answer, and it is built at most once a request.
     #[allow(clippy::result_large_err)]
-    async fn caller(&self, headers: &HeaderMap, source: IpAddr) -> Result<Caller, Response> {
+    async fn limits(&self, key: &str, message: bool) -> Result<Option<Open>, Response> {
+        if !self.rate.check(key) {
+            return Err(too_many(self.rate.retry_after_secs()));
+        }
+        if !message {
+            return Ok(None);
+        }
+        let deadline = tokio::time::Instant::now() + CALL_WAIT;
+        let held = self.at_once.take(key, deadline).await;
+        held.map(Some).ok_or_else(|| too_many(1))
+    }
+
+    /// Who sends `headers`, or the refusal of a request that does not show
+    /// it. With the caller come its limits when they were taken before the
+    /// daemon was asked. No token goes to the log or into the refusal.
+    // A refusal is the whole answer, and it is built at most once a request.
+    #[allow(clippy::result_large_err)]
+    async fn caller(
+        &self,
+        headers: &HeaderMap,
+        source: IpAddr,
+        message: bool,
+    ) -> Result<(Caller, Option<Option<Open>>), Response> {
         if !self.callers.required() {
-            return Ok(Caller::Open);
+            return Ok((Caller::Open, None));
         }
         if headers.get(AUTHORIZATION).is_none() {
             return Err(challenge());
@@ -405,23 +434,36 @@ impl Gate {
             if self.no_one.knows(&hash) {
                 return Err(unauthorized(NAMES_NO_ONE));
             }
-            let deadline = tokio::time::Instant::now() + LOOKUP_WAIT;
-            let known = self.known.knows(&hash);
-            let _places = if known {
-                self.known_lane(&hash, deadline).await?
-            } else {
-                self.new_lane(source, deadline).await?
+            // A known token takes the limits of its user first: a request
+            // over them asks the daemon nothing.
+            let (taken, places) = match self.known.user_of(&hash) {
+                Some(user_id) => {
+                    let taken = self.limits(&format!("user {user_id}"), message).await?;
+                    let deadline = tokio::time::Instant::now() + LOOKUP_WAIT;
+                    let places = self.known_lane(&user_id, deadline).await?;
+                    (Some((user_id, taken)), places)
+                }
+                None => {
+                    let deadline = tokio::time::Instant::now() + LOOKUP_WAIT;
+                    (None, self.new_lane(source, deadline).await?)
+                }
             };
-            return match daemon.named(&token).await {
+            let named = daemon.named(&token).await;
+            drop(places);
+            return match named {
                 Ok(Named::User(user)) => {
-                    self.known.keep(hash);
-                    Ok(Caller::User(user))
+                    self.known.keep(hash, &user.id);
+                    // The daemon named another user than it did before: the
+                    // places of the one before go back, and the request takes
+                    // the limits of this one, as a token not known yet does.
+                    let taken = taken
+                        .filter(|(before, _)| *before == user.id)
+                        .map(|(_, taken)| taken);
+                    Ok((Caller::User(user), taken))
                 }
                 Ok(Named::NoOne) => {
                     self.known.forget(&hash);
-                    if !known {
-                        self.sources.failed_at(source, Instant::now());
-                    }
+                    self.sources.failed_at(source, Instant::now());
                     self.no_one.keep(hash);
                     Err(unauthorized(NAMES_NO_ONE))
                 }
@@ -446,31 +488,31 @@ impl Gate {
             .shared
             .authenticate(Some(&format!("Bearer {token}")))
         {
-            Ok(Some(role)) => Ok(Caller::Shared(role)),
+            Ok(Some(role)) => Ok((Caller::Shared(role), None)),
             _ => Err(unauthorized(NAMES_NO_ONE)),
         }
     }
 
-    /// The places of a question about a token the daemon accepted before:
-    /// one of the token, then one of the pool, each waited for until
-    /// `deadline`. Skips every bound of the source.
+    /// The places of a question about a token the daemon accepted before
+    /// for the user `user_id`: one of the user, then one of the pool, each
+    /// waited for until `deadline`. Skips every bound of the source.
     // A refusal is the whole answer, and it is built at most once a request.
     #[allow(clippy::result_large_err)]
     async fn known_lane(
         &self,
-        hash: &str,
+        user_id: &str,
         deadline: tokio::time::Instant,
     ) -> Result<Places, Response> {
-        let token = self
-            .per_token
-            .take(hash, deadline)
+        let user = self
+            .per_user
+            .take(user_id, deadline)
             .await
             .ok_or_else(daemon_unavailable)?;
         let pool = wait_for(&self.lookups, deadline)
             .await
             .ok_or_else(daemon_unavailable)?;
         Ok(Places {
-            _token: Some(token),
+            _user: Some(user),
             _source: None,
             _new: None,
             _pool: pool,
@@ -516,7 +558,7 @@ impl Gate {
             .await
             .ok_or_else(daemon_unavailable)?;
         Ok(Places {
-            _token: None,
+            _user: None,
             _source: Some(source),
             _new: Some(new),
             _pool: pool,

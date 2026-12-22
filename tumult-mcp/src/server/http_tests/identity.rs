@@ -869,18 +869,69 @@ async fn whoami_at_once(port: u16, token: &str, count: usize) -> Vec<Reply> {
     replies
 }
 
+/// The headers of the calls in a new session of `token`.
+async fn session_of(port: u16, token: &str) -> Vec<(&'static str, String)> {
+    let bearer = bearer(token);
+    let opened = exchange(
+        port,
+        &post_mcp(port, &[("Authorization", &bearer)], INITIALIZE),
+        Some("\"result\""),
+    )
+    .await;
+    assert_eq!(opened.status, 200, "{}\n{}", opened.head, opened.body);
+    let session = opened.header("mcp-session-id").expect("a session id");
+    let headers = vec![
+        ("Authorization", bearer),
+        ("mcp-session-id", session),
+        ("mcp-protocol-version", "2025-11-25".to_string()),
+    ];
+    let shown: Vec<(&str, &str)> = headers.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    let note = exchange(port, &post_mcp(port, &shown, super::INITIALIZED), None).await;
+    assert_eq!(note.status, 202, "{}\n{}", note.head, note.body);
+    headers
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn eight_and_sixteen_tool_calls_at_once_with_the_default_settings_all_get_through() {
     let mut env = EnvGuard::lock();
     env.remove("TUMULT_MCP_CALLS_AT_ONCE");
     let (server, people, _lake) = beside_a_daemon(&mut env).await;
+    let port = server.port;
+    let headers = session_of(port, &people.olga).await;
+    let shown: Vec<(&str, &str)> = headers.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    let call = post_mcp(port, &shown, WHOAMI);
+    let (head, tail) = call.split_at(call.len() - 10);
 
-    let eight = whoami_at_once(server.port, &people.vera, 8).await;
-    // sleep: a new second of the rate of the user
-    tokio::time::sleep(std::time::Duration::from_secs(3)).await;
-    let sixteen = whoami_at_once(server.port, &people.olga, 16).await;
+    // Eight calls are open at once: their bodies have not all come.
+    let mut open = Vec::new();
+    for _ in 0..8 {
+        open.push(super::send(port, head).await);
+    }
+    // sleep: the server reads the heads of the eight before the next eight
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    // Eight more come while the first eight are open, and wait.
+    let waiting: Vec<_> = (0..8)
+        .map(|_| {
+            let call = call.clone();
+            tokio::spawn(async move { exchange(port, &call, Some("\"id\":2")).await })
+        })
+        .collect();
+    // sleep: the next eight wait for a place for a while
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    let mut replies = Vec::new();
+    for mut stream in open {
+        tokio::io::AsyncWriteExt::write_all(&mut stream, tail.as_bytes())
+            .await
+            .unwrap();
+        replies.push(super::read_reply(&mut stream, Some("\"id\":2")).await);
+    }
+    for waited in waiting {
+        replies.push(waited.await.unwrap());
+    }
+    let alone = whoami_at_once(port, &people.vera, 8).await;
 
-    for reply in eight.iter().chain(&sixteen) {
+    assert_eq!(replies.len(), 16);
+    for reply in replies.iter().chain(&alone) {
         assert_eq!(reply.status, 200, "{}\n{}", reply.head, reply.body);
         assert!(
             reply.body.contains(r#""authenticated":true"#),

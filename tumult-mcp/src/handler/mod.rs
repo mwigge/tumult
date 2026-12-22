@@ -18,7 +18,7 @@ pub(crate) mod test_support;
 pub use auth::{host_is_loopback, McpAuth, Role};
 pub(crate) use caller::{client_name, Caller, User};
 pub use executor::ProcessExecutor;
-pub(crate) use rate_limit::{AtOnce, RateLimiter};
+pub(crate) use rate_limit::{AtOnce, Held, RateLimiter};
 pub use schema::*;
 
 pub(crate) use sender::bearer_token;

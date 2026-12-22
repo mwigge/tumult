@@ -8,7 +8,7 @@ mod hashes;
 mod hosts;
 mod http;
 mod identity;
-mod lanes;
+pub(crate) mod lanes;
 mod sessions;
 pub(crate) mod settings;
 mod sources;
