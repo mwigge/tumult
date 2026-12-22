@@ -141,8 +141,8 @@ async fn daemon(delay: Duration) -> Daemon {
             if gone.lock().unwrap().contains(&token) {
                 return axum::http::StatusCode::UNAUTHORIZED.into_response();
             }
-            let named = names.lock().unwrap().get(&token).cloned();
-            good_or_no_one(Some(named.unwrap_or(token)))
+            let other = names.lock().unwrap().get(&token).cloned();
+            good_or_no_one(Some(other.unwrap_or(token)))
         }
     };
     let router = axum::Router::new().route("/api/mcp/principal", axum::routing::get(principal));

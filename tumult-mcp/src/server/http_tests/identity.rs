@@ -958,14 +958,20 @@ async fn a_ninth_call_while_eight_are_open_waits_two_seconds_and_gets_429() {
         .status,
         200
     );
-    // Eight calls whose bodies have not all come hold the eight places of
-    // vera.
+    // Seven calls whose bodies have not all come hold seven places of vera.
     let whole = post_mcp(server.port, &headers, WHOAMI);
+    let half = &whole[..whole.len() - 10];
     let mut held = Vec::new();
-    for _ in 0..8 {
-        held.push(super::send(server.port, &whole[..whole.len() - 10]).await);
+    for _ in 0..7 {
+        held.push(super::send(server.port, half).await);
     }
-    // sleep: the server reads the heads of the eight before the ninth
+    // sleep: the server reads the heads of the seven before the eighth
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    let eighth = post_mcp(server.port, &headers, INITIALIZE);
+    let eighth = exchange(server.port, &eighth, Some("\r\n\r\n")).await;
+    assert_eq!(eighth.status, 200, "{}\n{}", eighth.head, eighth.body);
+    held.push(super::send(server.port, half).await);
+    // sleep: the server reads the head of the eighth before the ninth
     tokio::time::sleep(std::time::Duration::from_millis(500)).await;
 
     let started = std::time::Instant::now();
