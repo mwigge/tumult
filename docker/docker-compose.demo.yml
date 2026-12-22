@@ -48,6 +48,12 @@ services:
     volumes:
       - ./init-postgres.sql:/docker-entrypoint-initdb.d/init.sql:ro
       - ./demo-postgres-hba.conf:/etc/postgresql/demo-hba.conf:ro
+    # The entry point starts as root: it gives the data folder to the user
+    # postgres and then runs the server as that user. It keeps the rights
+    # for that and no other.
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+    security_opt: ["no-new-privileges:true"]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U demo -d orders"]
       interval: 5s
@@ -69,6 +75,8 @@ services:
     image: postgres:16-alpine
     container_name: demo-postgres-standby
     user: postgres
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     environment:
       # LOCAL TESTING ONLY: the demo credential of demo-postgres.
       PGPASSWORD: demo
@@ -122,6 +130,11 @@ services:
       PGUSER: demo
       PGPASSWORD: demo
       PGDATABASE: orders
+    # The app writes no file.
+    read_only: true
+    tmpfs: ["/tmp:size=16m"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     depends_on:
       demo-postgres:
         condition: service_healthy
@@ -224,6 +237,10 @@ services:
       # Docker host, so the demo runs the same on any host and stores no real
       # machine id.
       - ./tumult-collector/demo-machine-id:/etc/machine-id:ro
+    # The image runs as user 10001, and this configuration writes no file.
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     environment:
       TUMULTD_OTLP_ENDPOINT: http://tumultd:4318
       # Empty when this file runs alone; the stack reads it from .env.
@@ -297,6 +314,8 @@ services:
       - /tmp:size=256m
       - /demo:size=64m,uid=10001,gid=10001,mode=0755
     group_add: ["${DOCKER_SOCKET_GID:-0}"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     environment:
       # The tools read and write files in this folder only.
       TUMULT_MCP_WORKSPACE: /demo
@@ -391,6 +410,9 @@ services:
       context: ..
       dockerfile: docker/Dockerfile.demo-traffic
     container_name: demo-traffic
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     environment:
       TARGET_URL: http://demo-app:8080
     depends_on:

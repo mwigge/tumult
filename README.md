@@ -219,7 +219,8 @@ Measured use in all: 2.1 GB.
 |---|---|---|---|---|
 | `tumultd` | Krönika: the web UI, the API and the store of Tumult | `127.0.0.1:14318` web UI and API, `127.0.0.1:14317` OTLP | 1.5 GB | 45 MB |
 | `seed` | Fills Krönika with demo runs, a GameDay and SLOs, then stops | none | 512 MB | stops when done |
-| `report` | Saves the reports of Krönika in `demo-out/`, then stops | none | 64 MB | stops when done |
+| `report` | Saves the reports of Krönika in `demo-out/`, then stops | none | 48 MB | stops when done |
+| `report-folder` | Opens `demo-out/` for `report`, then stops | none | 16 MB | stops when done |
 | `forecastd` | Forecasts for Krönika, only with `COMPOSE_PROFILES=forecast` | none | 2 GB | not started |
 | `signoz` | SigNoz: traces, metrics and dashboards | `127.0.0.1:3301` | 4 GB | 1.9 GB |
 | `tumult-collector` | Sends the traces to SigNoz and to Krönika | `127.0.0.1:18888` its own metrics | 1 GB | 100 MB |

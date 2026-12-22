@@ -33,6 +33,8 @@ services:
     tmpfs:
       - /tmp:size=256m
     group_add: ["${DOCKER_SOCKET_GID:-0}"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     depends_on:
       tumult-mcp-volumes:
         condition: service_completed_successfully

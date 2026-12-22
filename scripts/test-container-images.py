@@ -573,6 +573,70 @@ class ComposeHardeningTests(unittest.TestCase):
                     after,
                 )
 
+    def test_each_service_of_the_stack_gains_no_right_it_does_not_need(self):
+        # The two that stay as their images are: signoz is an image of
+        # others that runs several servers, and sshd changes to the user who
+        # signs in.
+        kept = {"signoz", "demo-sshd"}
+        # Each right a service gets back, and why it needs it.
+        rights = {
+            # The entry point of the image gives the data folder to the user
+            # postgres, and then runs as that user.
+            "demo-postgres": "[CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]",
+            "tumult-mcp-volumes": "[CHOWN]",
+            "report-folder": "[FOWNER]",
+            "chaos-setup": "[CHOWN, FOWNER]",
+            "dr-setup": "[CHOWN, FOWNER]",
+            "lab-setup": "[CHOWN, FOWNER]",
+        }
+        for path in (DEMO, KRONIKA, LABS):
+            for name in services(path):
+                if name in kept:
+                    continue
+                lines = service(path, name)
+                with self.subTest(file=path.name, service=name):
+                    self.assertRegex(lines, r"\n    cap_drop:(?: \[ALL\]|\n      - ALL)\n")
+                    self.assertRegex(lines, r"no-new-privileges:true")
+                    added = re.search(r"^    cap_add: (.+)$", lines, re.M)
+                    self.assertEqual(added and added[1], rights.get(name))
+
+    def test_only_short_jobs_and_the_images_of_others_start_as_root(self):
+        as_root = {
+            name
+            for path in (DEMO, KRONIKA, LABS)
+            for name in services(path)
+            if re.search(r'^    user: "?(root|0)', service(path, name), re.M)
+        }
+        jobs = {"tumult-mcp-volumes", "report-folder", "chaos-setup", "dr-setup"}
+        self.assertEqual(as_root, jobs | {"lab-setup"})
+        for path in (DEMO, KRONIKA, LABS):
+            for name in jobs.intersection(services(path)):
+                lines = service(path, name)
+                with self.subTest(service=name):
+                    self.assertIn("\n    network_mode: none\n", lines)
+                    self.assertIn("\n    read_only: true\n", lines)
+                    self.assertIn('\n    restart: "no"\n', lines)
+
+    def test_the_reports_go_to_a_folder_that_a_job_opens_first(self):
+        # Docker makes the folder on the host as root when it is not there.
+        folder = service(KRONIKA, "report-folder")
+        report = service(KRONIKA, "report")
+        self.assertIn("\n      - ../demo-out:/out\n", folder)
+        self.assertIn("\n      - ../demo-out:/out\n", report)
+        self.assertIn(
+            "      report-folder:\n"
+            "        condition: service_completed_successfully\n",
+            report,
+        )
+        self.assertIn("\n    read_only: true\n", report)
+        # Everyone can still change and delete the files on the host.
+        self.assertIn("umask 000", report)
+
+    def test_the_demo_app_and_its_traffic_have_a_read_only_root(self):
+        for name in ("demo-app", "demo-traffic", "tumult-collector"):
+            with self.subTest(service=name):
+                self.assertIn("\n    read_only: true\n", service(DEMO, name))
+
     def test_the_ssh_key_of_the_demo_goes_to_the_user_of_tumult_mcp(self):
         command = re.search(
             r'^      - "(cp /test_key .+)"$', service(DEMO, "demo-sshd"), re.M
