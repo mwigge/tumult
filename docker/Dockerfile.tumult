@@ -67,7 +67,8 @@ RUN printf '%s\n' 'Acquire::Retries "5";' 'Acquire::http::Timeout "30";' \
     iputils-ping openssl redis-tools stress-ng && \
     rm -rf /var/lib/apt/lists/* && \
     useradd --create-home --user-group --uid 10001 tumult && \
-    install -d -o 10001 -g 10001 /workspace
+    install -d -o 10001 -g 10001 /workspace && \
+    install -d -m 0755 /etc/tumult /etc/tumult/policies
 
 COPY --from=builder /build/target/release/tumult /usr/local/bin/
 COPY --from=builder /build/target/release/tumult-mcp /usr/local/bin/

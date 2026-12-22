@@ -48,7 +48,8 @@ RUN python /tmp/install_tools.py /usr/local/bin /tmp/debs && \
     oha --version && psql --version
 
 COPY --from=chaos agent/requirements.txt /app/requirements.txt
-RUN pip install --no-cache-dir -r requirements.txt && mkdir /data && chown 10001:10001 /data
+RUN pip install --no-cache-dir -r requirements.txt && mkdir /data && chown 10001:10001 /data \
+    && install -d -m 0755 /etc/tumult
 
 COPY --from=tumult /usr/local/bin/tumult /usr/local/bin/tumult
 COPY --from=tumult /usr/local/bin/tumult-net-proxyd /usr/local/bin/tumult-net-proxyd
