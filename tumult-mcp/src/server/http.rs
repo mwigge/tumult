@@ -334,10 +334,14 @@ impl Gate {
             Some(held) => held,
             None => self.limits(&limit_key(&caller), message).await?,
         };
+        // The place comes back when both the tool and the answer have ended.
+        // The tool runs on when its caller hangs up: the SDK keeps the
+        // extensions of a request with its handler, and drops them with it.
+        // A stream ends after the headers do.
+        let held = Arc::new(held);
+        request.extensions_mut().insert(Arc::clone(&held));
         request.extensions_mut().insert(caller);
         let response = next.run(request).await;
-        // The slot comes back when the answer ends: a stream ends after the
-        // headers do.
         let (parts, body) = response.into_parts();
         let body = body.into_data_stream().map(move |chunk| {
             let _open = &held;
