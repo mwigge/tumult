@@ -49,6 +49,10 @@ connections in each run.
 |---|---|---|
 | `reachable` | `true` when a TCP connection opens within 5 seconds, else `false`. A refused port, a timeout or a name that does not resolve is `false`, not an error. | `host`, `port` (both required) |
 | `measured_latency` | The time of the TCP handshake in milliseconds. The step fails when no connection opens within 5 seconds. | `host`, `port` (both required) |
+| `answers` | `true` when the port answers a greeting within `wait_s`, else `false`. A paused container keeps its port open and answers nothing: `reachable` says `true` there, `answers` says `false`. | `host`, `port`, `greeting` (all required), `wait_s` (2, at most 60) |
+
+A step picks a `greeting` by its name and never gives the bytes to send.
+`redis-ping` is the one there is: it sends a Redis `PING`.
 
 The proxy adds its delay to the data, not to the handshake. So
 `measured_latency` to the proxy does not show `delay_ms`.

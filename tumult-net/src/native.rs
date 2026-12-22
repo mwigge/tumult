@@ -5,6 +5,7 @@
 //! parameters each userspace fault needs.
 
 use std::net::{SocketAddr, ToSocketAddrs};
+use std::time::Duration;
 
 use tumult_plugin::manifest::TargetKind;
 use tumult_plugin::native::{
@@ -26,11 +27,18 @@ const FUNCTIONS: &[&str] = &[
     "terminate_connections",
     "reachable",
     "measured_latency",
+    "answers",
 ];
 
 /// The functions of [`FUNCTIONS`] that only read: they take `host` and
 /// `port`, not the proxy addresses.
-const PROBES: &[&str] = &["reachable", "measured_latency"];
+const PROBES: &[&str] = &["reachable", "measured_latency", "answers"];
+
+/// How long `answers` waits when the step gives no `wait_s`.
+const DEFAULT_WAIT: Duration = Duration::from_secs(2);
+
+/// The longest `answers` may wait.
+const MAX_WAIT: Duration = Duration::from_secs(60);
 
 /// The target of a probe: the host it connects to, at the port of the
 /// argument `port`.
@@ -155,6 +163,25 @@ const ARGUMENTS: &[(&str, &[NativeArgument])] = &[
     ),
     ("reachable", &[HOST, PORT]),
     ("measured_latency", &[HOST, PORT]),
+    (
+        "answers",
+        &[
+            HOST,
+            PORT,
+            argument(
+                "greeting",
+                "text",
+                true,
+                "the question to send: redis-ping, a Redis PING",
+            ),
+            argument(
+                "wait_s",
+                "number",
+                false,
+                "seconds to wait for an answer; default 2, at most 60",
+            ),
+        ],
+    ),
 ];
 
 /// [`NativeExecutor`] for the `tumult-net` TCP chaos-proxy plugin.
@@ -222,7 +249,7 @@ impl NativeExecutor for NetExecutor {
         }
 
         match function {
-            "reachable" | "measured_latency" => probe(function, args).await,
+            "reachable" | "measured_latency" | "answers" => probe(function, args).await,
             // The rollback only needs the listen address.
             "stop_proxy" => actions::stop_proxy(arg_addr(args, "listen")?)
                 .await
@@ -312,8 +339,8 @@ fn as_prob(args: &NativeArgs, key: &str) -> Result<f64, NativeError> {
 }
 
 /// Run the probe `function` against the `host` and `port` arguments.
-/// `reachable` gives `true` or `false`; `measured_latency` gives the
-/// handshake time in milliseconds.
+/// `reachable` and `answers` give `true` or `false`; `measured_latency`
+/// gives the handshake time in milliseconds.
 async fn probe(function: &str, args: &NativeArgs) -> Result<String, NativeError> {
     let host = arg_str(args, "host")?;
     let port = arg_num::<u16>(args, "port")?.ok_or_else(|| NativeError::MissingArgument {
@@ -325,10 +352,37 @@ async fn probe(function: &str, args: &NativeArgs) -> Result<String, NativeError>
             .map(|up| up.to_string())
             .map_err(NativeError::execution);
     }
+    if function == "answers" {
+        let question = probes::greeting(arg_str(args, "greeting")?)
+            .ok_or_else(|| NativeError::invalid_argument("greeting", "expected redis-ping"))?;
+        let wait = wait_of(args)?;
+        return Ok(probes::answers(host, port, question, wait)
+            .await
+            .to_string());
+    }
     probes::measured_latency(host, port)
         .await
         .map(|millis| millis.to_string())
         .map_err(NativeError::execution)
+}
+
+/// The seconds of `wait_s`, more than 0 and at most [`MAX_WAIT`].
+fn wait_of(args: &NativeArgs) -> Result<Duration, NativeError> {
+    let Some(seconds) = arg_float(args, "wait_s")? else {
+        return Ok(DEFAULT_WAIT);
+    };
+    Duration::try_from_secs_f64(seconds)
+        .ok()
+        .filter(|wait| !wait.is_zero() && *wait <= MAX_WAIT)
+        .ok_or_else(|| {
+            NativeError::invalid_argument(
+                "wait_s",
+                format!(
+                    "expected a number of seconds more than 0 and at most {}",
+                    MAX_WAIT.as_secs()
+                ),
+            )
+        })
 }
 
 /// Extract a socket-address argument.
@@ -404,7 +458,10 @@ mod tests {
     #[test]
     fn reachable_and_measured_latency_are_registered_probes() {
         let executor = NetExecutor;
-        assert_eq!(executor.probes(), ["reachable", "measured_latency"]);
+        assert_eq!(
+            executor.probes(),
+            ["reachable", "measured_latency", "answers"]
+        );
         for probe in executor.probes() {
             assert!(executor.functions().contains(probe), "{probe}");
         }
@@ -442,6 +499,46 @@ mod tests {
 
         let millis: f64 = output.parse().expect("a number of milliseconds");
         assert!((0.0..5000.0).contains(&millis), "{millis}");
+    }
+
+    /// The arguments of `answers` to a port on this machine.
+    fn asks(port: u16, wait_s: serde_json::Value) -> NativeArgs {
+        let mut args = host_and_port(port);
+        args.insert("greeting".into(), serde_json::json!("redis-ping"));
+        args.insert("wait_s".into(), wait_s);
+        args
+    }
+
+    #[tokio::test]
+    async fn answers_says_false_for_a_port_that_accepts_and_stays_silent() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+
+        let args = asks(port, serde_json::json!(0.2));
+        let output = NetExecutor.execute("answers", &args).await.unwrap();
+
+        assert_eq!(output, "false");
+    }
+
+    #[tokio::test]
+    async fn answers_takes_only_a_greeting_it_knows_and_a_wait_within_its_limits() {
+        let mut free_text = asks(80, serde_json::json!(1));
+        free_text.insert("greeting".into(), serde_json::json!("FLUSHALL"));
+        let refused = NetExecutor.execute("answers", &free_text).await;
+        assert!(
+            refused.unwrap_err().to_string().contains("redis-ping"),
+            "a step never gives the bytes to send"
+        );
+        for wait_s in [0.0, -1.0, 60.1] {
+            let args = asks(80, serde_json::json!(wait_s));
+            let refused = NetExecutor.execute("answers", &args).await.unwrap_err();
+            assert!(refused.to_string().contains("at most 60"), "{refused}");
+        }
+        assert_eq!(
+            wait_of(&asks(80, serde_json::json!(60))).unwrap(),
+            Duration::from_secs(60)
+        );
+        assert_eq!(wait_of(&host_and_port(80)).unwrap(), Duration::from_secs(2));
     }
 
     #[tokio::test]
