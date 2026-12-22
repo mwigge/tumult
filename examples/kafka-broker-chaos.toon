@@ -35,7 +35,7 @@ method[2]:
       arguments:
         container: docker-kafka-1
         duration: "3s"
-      timeout_s: 20.0
+      timeout_s: 120.0
   - name: verify-broker-recovered
     activity_type: probe
     pause_before_s: 2.0
