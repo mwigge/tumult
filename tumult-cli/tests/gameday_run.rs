@@ -1018,8 +1018,10 @@ fn a_game_day_without_a_lake_keeps_no_band_and_says_why() {
 #[test]
 fn a_game_day_that_stops_early_fails_and_names_each_experiment_it_skipped() {
     let lab = Lab::with_state("ok");
-    // The second experiment declares a load whose tool is not there: its
-    // run ends before its first step, and the game day stops.
+    // The second experiment declares a load whose program is there and can
+    // not start: its run ends before its first step, and the game day stops.
+    let broken = lab.path("broken-oha");
+    tumult_test_utils::write_executable(&broken, "#!/no/such/interpreter\n");
     write_gameday(
         &lab,
         &[
@@ -1044,7 +1046,7 @@ fn a_game_day_that_stops_early_fails_and_names_each_experiment_it_skipped() {
 
     let output = lab
         .command(&["gameday", "run", "lab.gameday.toon", "--no-ingest"])
-        .env("TUMULT_OHA_BINARY", lab.path("no-oha"))
+        .env("TUMULT_OHA_BINARY", &broken)
         .output()
         .expect("run tumult");
 

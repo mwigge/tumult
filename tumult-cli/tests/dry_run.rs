@@ -88,6 +88,7 @@ fn dry_run(lab: &Lab, definition: &str) -> (bool, String) {
 #[test]
 fn a_dry_run_prints_the_plan_and_what_it_is_judged_by() {
     let lab = Lab::with_state("ok");
+    lab.list_stand_in_programs();
     let method = [inject(), heal()].concat();
     let definition = with_block(&experiment(&method, &leave_marker()), JUDGED_BY);
 
@@ -123,6 +124,7 @@ load:
 #[test]
 fn a_dry_run_counts_one_of_a_thing_in_the_singular() {
     let lab = Lab::with_state("ok");
+    lab.list_stand_in_programs();
     let definition = with_block(&experiment(&inject(), &leave_marker()), ONE_OF_EACH);
 
     let (passed, stdout) = dry_run(&lab, &definition);
@@ -141,6 +143,7 @@ fn a_dry_run_counts_one_of_a_thing_in_the_singular() {
 /// The `Load:` line of the dry run of a load with `profile` as its shape.
 fn load_line(profile: &str) -> String {
     let lab = Lab::with_state("ok");
+    lab.list_stand_in_programs();
     let load = format!(
         "load:\n  tool: oha\n  script: \"http://127.0.0.1:9/health\"\n  vus: 2\n  \
          duration_s: 6.0\n{profile}"
@@ -185,6 +188,7 @@ fn a_dry_run_names_the_shape_of_the_load() {
 #[test]
 fn a_load_given_on_the_command_line_replaces_the_load_of_the_file_before_validation() {
     let lab = Lab::with_state("ok");
+    lab.list_stand_in_programs();
     let jmeter = "load:\n  tool: jmeter\n  script: plan.jmx\n  vus: 1\n  duration_s: 3.0\n";
     let definition = with_block(&experiment(&inject(), &leave_marker()), jmeter);
     std::fs::write(lab.path("experiment.toon"), definition).expect("experiment");
@@ -215,6 +219,7 @@ fn a_load_given_on_the_command_line_replaces_the_load_of_the_file_before_validat
 #[test]
 fn load_none_on_the_command_line_takes_the_load_of_the_file_away() {
     let lab = Lab::with_state("ok");
+    lab.list_stand_in_programs();
     let load = "load:\n  tool: oha\n  script: \"http://127.0.0.1:9/health\"\n  vus: 2\n  \
                 duration_s: 3.0\n";
     let definition = with_block(&experiment(&inject(), &leave_marker()), load);
@@ -256,6 +261,7 @@ const CONTROLS: &str = r#"controls[2]:
 #[test]
 fn a_dry_run_shows_the_controls_and_what_each_one_calls() {
     let lab = Lab::with_state("ok");
+    lab.list_stand_in_programs();
     let definition = with_block(&experiment(&inject(), &leave_marker()), CONTROLS);
 
     let (passed, stdout) = dry_run(&lab, &definition);
@@ -269,6 +275,7 @@ fn a_dry_run_shows_the_controls_and_what_each_one_calls() {
 #[test]
 fn a_dry_run_shows_the_plan_with_the_values_of_the_configuration_filled_in() {
     let lab = Lab::with_state("ok");
+    lab.list_stand_in_programs();
     let configuration = "configuration:\n  zone:\n    type: inline\n    value: north\n";
     let definition = with_block(&experiment(&inject(), &leave_marker()), configuration).replacen(
         "title: Probe tolerance",
@@ -313,6 +320,7 @@ fn a_dry_run_runs_no_step_and_leaves_no_journal_and_no_store() {
 #[test]
 fn a_dry_run_of_a_file_that_is_not_valid_fails_as_a_run_does() {
     let lab = Lab::with_state("ok");
+    lab.list_stand_in_programs();
     let definition = with_block(
         &experiment(&inject(), &leave_marker()),
         "nfr[1]{id,kind,metric,operator,threshold}:\n  fast,latency,latency.p42,lte,100\n",

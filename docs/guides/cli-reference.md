@@ -210,8 +210,8 @@ a warning too, as another machine may run the file:
 Programs: WARNING, a run on this machine is refused: the function tumult-loadtest/k6-start needs the program k6, ...
 ```
 
-`tumult run`, its `--dry-run` and `tumult gameday run` refuse it, before the
-first step of the run or of the first experiment of the day.
+`tumult run`, also in a dry run, and `tumult gameday run` refuse it, before
+the first step of the run or of the first experiment of the day.
 
 ## tumult discover
 

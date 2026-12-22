@@ -129,6 +129,7 @@ fn refusal(lab: &Lab, file: &str, args: &[&str]) -> Option<String> {
 #[test]
 fn every_shipped_experiment_passes_validate_and_a_dry_run() {
     let lab = Lab::with_state("ok");
+    lab.list_stand_in_programs();
     let files = experiment_files();
 
     let refused: Vec<String> = files
@@ -165,6 +166,7 @@ fn every_file_with_values_is_a_shipped_experiment() {
 #[test]
 fn every_template_passes_validate_and_a_dry_run() {
     let lab = Lab::with_state("ok");
+    lab.list_stand_in_programs();
     let templates = tumult_authoring::templates::all_templates();
 
     let refused: Vec<String> = templates
