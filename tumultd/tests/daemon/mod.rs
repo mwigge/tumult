@@ -47,6 +47,7 @@ pub fn add_user(dir: &Path, name: &str, role: &str) -> String {
             id: format!("t-{name}"),
             user_id: format!("u-{name}"),
             name: name.into(),
+            kind: tumult_lake::TOKEN_FOR_API.into(),
             token_hash: tumult_auth::sha256_hex(&token),
             created_at_ns: 1,
             last_used_at_ns: None,
