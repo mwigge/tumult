@@ -51,7 +51,7 @@ pub(super) async fn process(item: WorkItem, shared: &Shared, factory: &ExecutorF
     let WorkItem {
         run_id,
         request,
-        approval_pin: expected_pin_opt,
+        approval,
         _permit: permit,
     } = item;
     // Dequeued: the waiting-queue slot frees now, not when the run ends.
@@ -82,7 +82,7 @@ pub(super) async fn process(item: WorkItem, shared: &Shared, factory: &ExecutorF
         return;
     }
 
-    if let Err(reason) = verify_approval(shared, &run_id, expected_pin_opt.as_deref()) {
+    if let Err(reason) = verify_approval(shared, &run_id, approval.is_some()) {
         crate::daemon_metrics::run_failed();
         let id = run_id.clone();
         if let Err(error) = exec_write(ingest, move |writer| {
@@ -102,8 +102,11 @@ pub(super) async fn process(item: WorkItem, shared: &Shared, factory: &ExecutorF
         return;
     }
 
-    if let Err(error) = check_stored(shared, &request.definition_toon, &request.vars) {
-        record_failure(ingest, &run_id, &error).await;
+    // A stored plan that fails its check may have changed after its
+    // approval: that is told below, and the run waits for a new one.
+    let refused = check_stored(shared, &request.definition_toon, &request.vars).err();
+    if let Some(error) = refused.as_ref().filter(|_| approval.is_none()) {
+        record_failure(ingest, &run_id, error).await;
         return;
     }
 
@@ -115,17 +118,12 @@ pub(super) async fn process(item: WorkItem, shared: &Shared, factory: &ExecutorF
             return;
         }
     };
-    let plan = match RecoveryPlan::capture(&request.definition_toon, &request.vars, &policy) {
-        Ok(plan) => plan,
-        Err(error) => {
-            record_failure(ingest, &run_id, &error).await;
-            return;
-        }
-    };
-    let (experiment, injected_env) = match plan.prepare(&policy) {
+    let prepared = RecoveryPlan::capture(&request.definition_toon, &request.vars, &policy)
+        .and_then(|plan| plan.prepare(&policy).map(|prepared| (plan, prepared)));
+    let (plan, (experiment, injected_env)) = match prepared {
         Ok(prepared) => prepared,
         Err(error) => {
-            record_failure(ingest, &run_id, &error).await;
+            record_failure(ingest, &run_id, &refused.unwrap_or(error)).await;
             return;
         }
     };
@@ -152,10 +150,14 @@ pub(super) async fn process(item: WorkItem, shared: &Shared, factory: &ExecutorF
             void_the_approval(ingest, &run_id, *rebind).await;
             return;
         }
-        Err(refused) => {
-            record_failure(ingest, &run_id, &refused).await;
+        Err(error) => {
+            record_failure(ingest, &run_id, &refused.unwrap_or(error)).await;
             return;
         }
+    }
+    if let Some(error) = refused {
+        record_failure(ingest, &run_id, &error).await;
+        return;
     }
     let checked = (|| {
         validate_dispatch_context(shared, &run_id, &request, &experiment, &injected_env)
@@ -202,10 +204,13 @@ pub(super) async fn process(item: WorkItem, shared: &Shared, factory: &ExecutorF
         return;
     }
     let id = run_id.clone();
-    let pin = expected_pin_opt.clone();
+    // The id of the evidence is stored before the first step, so no import
+    // can bring a journal with it.
+    let experiment_id = uuid::Uuid::new_v4().to_string();
+    let evidence = experiment_id.clone();
     if let Err(error) = exec_write(ingest, move |writer| {
         writer
-            .begin_run_execution(&id, &plan_json, pin.as_deref())
+            .begin_run_execution(&id, &plan_json, approval.as_ref(), Some(&evidence))
             .map_err(|e| e.to_string())
     })
     .await
@@ -229,6 +234,7 @@ pub(super) async fn process(item: WorkItem, shared: &Shared, factory: &ExecutorF
             &shared.db_path,
         ))),
         slos,
+        experiment_id: Some(experiment_id),
         // The load block is judged by the policy the executor judges each
         // step with.
         ..RunConfig::new(executor.tool_policy())
@@ -423,12 +429,8 @@ fn people_of(shared: &Shared, run_id: &str) -> Result<RunPeople, StoreError> {
 /// Check that the approval of a run can still be used before its execution
 /// slot is claimed: it is there, unused and in time. What it binds is
 /// checked with the executor of the run ([`changed_since_the_request`]).
-fn verify_approval(
-    shared: &Shared,
-    run_id: &str,
-    expected_pin: Option<&str>,
-) -> Result<(), String> {
-    if expected_pin.is_none() {
+fn verify_approval(shared: &Shared, run_id: &str, gated: bool) -> Result<(), String> {
+    if !gated {
         return Ok(());
     }
     let req = Store::at(&shared.db_path)
@@ -615,9 +617,17 @@ async fn record_completion(
         }
         // Evidence must commit before a terminal state excludes this run from
         // recovery. If the second write fails the conservative retry is safe.
-        writer
-            .ingest_journal(&journal, Some(&experiment))
+        let held = writer
+            .store_own_journal(&journal, Some(&experiment))
             .map_err(|e| e.to_string())?;
+        if held {
+            tracing::warn!(
+                name: "run.journal.took_its_place",
+                { resilience.run.id = %id, resilience.experiment.id = %experiment_id },
+                "the lake held a journal under the id of this run; the one of the daemon took \
+                 its place"
+            );
+        }
         writer
             .finish_run(&id, &state, Some(&experiment_id), Some(&rb), None)
             .map_err(|e| e.to_string())

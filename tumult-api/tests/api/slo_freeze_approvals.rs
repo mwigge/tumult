@@ -118,7 +118,8 @@ async fn t3_run(base: &str, toon: &str) -> String {
 }
 
 async fn approve(base: &str, run_id: &str) -> (u16, Value) {
-    post(base, &format!("/api/runs/{run_id}/approve"), json!({})).await
+    let shown = crate::one_approver::shown_without_sign_in(base, run_id).await;
+    post(base, &format!("/api/runs/{run_id}/approve"), shown).await
 }
 
 /// The approval of `run_id` is refused by the freeze rule, with a reason

@@ -36,7 +36,8 @@ pub struct ImportJournalRequest {
 
 /// `POST /api/import/journal` — ingest one experiment journal into the
 /// analytics tables. Idempotent: a known `experiment_id` is skipped as a
-/// duplicate and reported as `{"ingested": false}`.
+/// duplicate and reported as `{"ingested": false}`. The id of a run of this
+/// daemon, in any state, is a 409: the daemon stores that journal itself.
 pub async fn import_journal(
     State(state): State<ApiState>,
     Json(req): Json<ImportJournalRequest>,
@@ -60,7 +61,7 @@ pub async fn import_journal(
     ingest
         .write(Batch::Exec(Box::new(move |writer: &Writer| {
             *slot2.lock().unwrap_or_else(|e| e.into_inner()) =
-                Some(writer.ingest_journal(&journal, experiment.as_ref()));
+                Some(writer.import_journal(&journal, experiment.as_ref()));
             Ok(())
         })))
         .await
@@ -78,7 +79,7 @@ pub async fn import_journal(
                 "experiment_id": experiment_id,
             })))
         }
-        Some(Err(e)) => Err(internal(e.to_string())),
+        Some(Err(e)) => Err(crate::error::store_error(e)),
         None => Err(internal("journal import did not run".into())),
     }
 }

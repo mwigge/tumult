@@ -212,6 +212,13 @@ impl Daemon {
             .expect("a JSON answer")
     }
 
+    /// What an approval of the run `id` says that the approver read.
+    async fn shown(&self, token: &str, id: &str) -> Value {
+        let detail = self.run(token, id).await;
+        let request = &detail["approval"]["request"];
+        json!({"pin": request["pin_hash"], "binding": request["binding"]})
+    }
+
     /// Ask for a run of [`definition`] in `dev` as `token`; it waits.
     async fn ask(&self, token: &str, dir: &Path) -> String {
         self.ask_for(token, &definition(dir)).await
@@ -270,7 +277,11 @@ async fn a_run_one_user_asks_for_and_one_admin_approves_starts_and_ends_in_the_l
     );
 
     let (status, approved) = daemon
-        .post(&format!("/api/runs/{id}/approve"), &admin, &json!({}))
+        .post(
+            &format!("/api/runs/{id}/approve"),
+            &admin,
+            &daemon.shown(&admin, &id).await,
+        )
         .await;
 
     assert_eq!(status, 200, "{approved}");
@@ -321,7 +332,11 @@ async fn an_autopilot_policy_that_does_not_load_holds_every_t3_approval() {
     let id = daemon.ask(&operator, dir.path()).await;
 
     let (status, answer) = daemon
-        .post(&format!("/api/runs/{id}/approve"), &admin, &json!({}))
+        .post(
+            &format!("/api/runs/{id}/approve"),
+            &admin,
+            &daemon.shown(&admin, &id).await,
+        )
         .await;
 
     assert_eq!(status, 422, "{answer}");
@@ -393,7 +408,11 @@ async fn a_policy_file_that_is_not_taken_refuses_the_run_and_the_api_names_no_pa
     std::fs::set_permissions(&tools, std::fs::Permissions::from_mode(0o666)).expect("a mode");
 
     let (status, approved) = daemon
-        .post(&format!("/api/runs/{id}/approve"), &admin, &json!({}))
+        .post(
+            &format!("/api/runs/{id}/approve"),
+            &admin,
+            &daemon.shown(&admin, &id).await,
+        )
         .await;
     let (_, validated) = daemon
         .post(

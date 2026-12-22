@@ -68,13 +68,27 @@ pub(crate) async fn ask_t3(base: &str, token: &str, registry_id: &str, env: &str
 }
 
 pub(crate) async fn approve(base: &str, token: &str, run_id: &str) -> (u16, Value) {
-    post_auth(
-        base,
-        &format!("/api/runs/{run_id}/approve"),
-        token,
-        json!({}),
-    )
-    .await
+    let shown = shown_with(base, token, run_id, json!({})).await;
+    post_auth(base, &format!("/api/runs/{run_id}/approve"), token, shown).await
+}
+
+/// `body` with the pin and the binding number that a page shows of the
+/// request of the run `run_id` now: what Krönika sends with a release.
+pub(crate) async fn shown_with(base: &str, token: &str, run_id: &str, mut body: Value) -> Value {
+    let (_, detail) = get_auth(base, &format!("/api/runs/{run_id}"), token).await;
+    let request = &detail["approval"]["request"];
+    if request["binding"].is_number() {
+        body["pin"] = request["pin_hash"].clone();
+        body["binding"] = request["binding"].clone();
+    }
+    body
+}
+
+/// [`shown_with`] on a server without sign-in.
+pub(crate) async fn shown_without_sign_in(base: &str, run_id: &str) -> Value {
+    let (_, detail) = get(base, &format!("/api/runs/{run_id}")).await;
+    let request = &detail["approval"]["request"];
+    json!({"pin": request["pin_hash"], "binding": request["binding"]})
 }
 
 pub(crate) async fn detail(base: &str, token: &str, run_id: &str) -> Value {
@@ -187,7 +201,13 @@ async fn the_audit_trail_says_what_an_approval_bound_and_the_note_of_the_approve
         let (_, body) = post_auth(base, "/api/runs", &p.olga, body).await;
         let run_id = body["run_id"].as_str().unwrap().to_string();
         let path = format!("/api/runs/{run_id}/approve");
-        let (status, body) = post_auth(base, &path, &p.root, json!({"note": "read it"})).await;
+        let (status, body) = post_auth(
+            base,
+            &path,
+            &p.root,
+            shown_with(base, &p.root, &run_id, json!({"note": "read it"})).await,
+        )
+        .await;
         assert_eq!(status, 200, "{body}");
 
         let done = ended(base, &p.olga, &run_id).await;
@@ -206,7 +226,13 @@ async fn the_audit_trail_says_what_an_approval_bound_and_the_note_of_the_approve
     let bound = register(base, &p.olga, RUN_TOON).await;
     let run_id = ask_t3(base, &p.olga, &bound, "prod").await;
     let path = format!("/api/runs/{run_id}/approve");
-    let (status, body) = post_auth(base, &path, &p.root, json!({"note": "read it"})).await;
+    let (status, body) = post_auth(
+        base,
+        &path,
+        &p.root,
+        shown_with(base, &p.root, &run_id, json!({"note": "read it"})).await,
+    )
+    .await;
     assert_eq!(status, 200, "{body}");
     let done = ended(base, &p.olga, &run_id).await;
     assert_eq!(approved_detail(&done), "read it");

@@ -367,6 +367,19 @@ of the service.
 load_scripts[1]: /srv/tumult/k6
 ```
 
+A run reads every file of the folder, puts them in a private copy and
+starts k6 from there. So k6 runs the files the approval binds, whatever
+changes in the folder later.
+
+| Rule | Why |
+|---|---|
+| At most 2000 files and 64 MiB in the folder | Each run copies all of it |
+| `import`, `require` and `open` name a file of the folder, written as a text | A path outside it, or one made from a value, is not copied and not known |
+| A link in the folder leads to a place in it | The same |
+| A module from an `https` address is allowed | k6 loads it itself, and no approval binds it |
+
+A folder that breaks a rule refuses the run before its first step.
+
 On the CLI a k6 script is a file in the working folder of the run or in
 the folder for files.
 

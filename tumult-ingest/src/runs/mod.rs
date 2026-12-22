@@ -65,9 +65,9 @@ struct Shared {
 struct WorkItem {
     run_id: String,
     request: RunRequest,
-    /// The approved canonical pin for gated runs (`None` for T0 direct
-    /// enqueues): re-verified by the worker before the run starts (T10).
-    approval_pin: Option<String>,
+    /// What the approval of a gated run binds (`None` for T0 direct
+    /// enqueues): checked again before the run starts (T10).
+    approval: Option<tumult_lake::BoundTo>,
     /// Held until the worker dequeues: bounds the waiting queue.
     _permit: tokio::sync::OwnedSemaphorePermit,
 }

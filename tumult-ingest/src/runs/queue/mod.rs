@@ -558,7 +558,7 @@ impl RunQueue {
         let item = WorkItem {
             run_id: run_id.clone(),
             request,
-            approval_pin: None,
+            approval: None,
             _permit: permit,
         };
         // The channel capacity matches the semaphore, so this cannot block

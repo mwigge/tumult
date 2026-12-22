@@ -760,7 +760,7 @@ fn missing_programs_of(
     let load = experiment
         .load
         .as_ref()
-        .and_then(|load| check::missing_load_program(load, path));
+        .and_then(|load| check::missing_load_program(load, path, policy));
     let reasons: Vec<String> = reasons.into_iter().chain(load).collect();
     (!reasons.is_empty()).then(|| reasons.join("; "))
 }

@@ -133,6 +133,14 @@ of its window (at most 30 seconds); `TUMULT_OHA_REQUEST_TIMEOUT_S` sets
 another limit. The error rate counts transport errors and answers outside
 2xx and 3xx.
 
+Tumult looks for k6 and oha in the system folders only, or in the folders of
+`step_path` in the tool policy, never on your own `PATH`. For an oha that
+Cargo installed:
+
+```bash
+export TUMULT_OHA_BINARY="$HOME/.cargo/bin/oha"
+```
+
 ## A k6 script with an extension
 
 k6 can fetch another k6 binary when a script imports an extension, such as

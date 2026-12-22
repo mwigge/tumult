@@ -1,9 +1,10 @@
 //! Dispatch of approved gated runs (`RunQueue::dispatch_approved`).
 
-use tumult_lake::{run_state, Store};
+use tumult_lake::{run_state, Store, StoreError};
 
 use super::{DispatchError, RunQueue};
-use crate::runs::{exec_write, now_ns, WorkItem};
+use crate::runs::{now_ns, store_write, WorkItem};
+use crate::IngestError;
 
 impl RunQueue {
     /// Dispatch a run whose approval cleared: flips `pending_approval` back
@@ -18,7 +19,7 @@ impl RunQueue {
     /// # Errors
     /// See [`DispatchError`].
     pub async fn dispatch_approved(&self, run_id: &str) -> Result<(), DispatchError> {
-        let (request, approval_pin) = {
+        let (request, approval) = {
             let reader = Store::at(&self.shared.db_path)
                 .read_only()
                 .map_err(|e| DispatchError::Store(e.to_string()))?;
@@ -59,11 +60,7 @@ impl RunQueue {
             }
             let (request, approval) = crate::runs::binding::stored_request(&reader, run_id)
                 .map_err(DispatchError::Store)?;
-            let pin = approval["pin_hash"]
-                .as_str()
-                .unwrap_or_default()
-                .to_string();
-            (request, pin)
+            (request, crate::runs::binding::bound_to(&approval))
         };
         let permit = self
             .waiting
@@ -71,17 +68,19 @@ impl RunQueue {
             .try_acquire_owned()
             .map_err(|_| DispatchError::Full)?;
         let id = run_id.to_string();
-        exec_write(&self.shared.ingest, move |writer| {
-            writer
-                .set_run_state_with(&id, run_state::QUEUED, Some("dispatch_queued"), None, None)
-                .map_err(|e| e.to_string())
+        store_write(&self.shared.ingest, move |writer| {
+            writer.set_run_state_with(&id, run_state::QUEUED, Some("dispatch_queued"), None, None)
         })
         .await
-        .map_err(DispatchError::Store)?;
+        .map_err(|error| match error {
+            // Another release, a reject or a stop came first.
+            IngestError::Store(StoreError::TransitionRefused { .. }) => DispatchError::NotPending,
+            other => DispatchError::Store(other.to_string()),
+        })?;
         let item = WorkItem {
             run_id: run_id.to_string(),
             request,
-            approval_pin: Some(approval_pin),
+            approval: Some(approval),
             _permit: permit,
         };
         self.tx

@@ -181,9 +181,12 @@ The highest rule that matches sets the tier.
   [what an approval binds](#what-an-approval-binds).
 - The approval of a run with no binding binds that plan to the environment
   and the target, [for that run only](../guides/execution-bindings.md#an-approval-is-a-binding-for-one-run).
-- Break-glass lets an admin start a run without an approval. It needs a
-  reason, still starts only the plan and the tools of the request, and
-  opens a manual evidence record to fill in afterwards.
+- Break-glass lets an admin start a run without an approval, their own
+  request too. It needs a reason, still starts only the plan and the tools
+  of the request, and opens a manual evidence record to fill in afterwards.
+  The audit trail and the evidence name the admin.
+- A run with an approval that still counts takes no break-glass: it can
+  start already, so approve it again.
 - A run that a version before 3.1.2 asked two approvers for is released by
   one. Its page keeps the approvals it got.
 
@@ -198,8 +201,10 @@ The highest rule that matches sets the tier.
 | The plan | The definition, a parameter, or a configuration or secret value |
 | The environment and the target | Another name in the request |
 | A script plugin | Its manifest or any of its scripts: the digest of its files |
-| A native plugin | Another version of the daemon |
-| A k6 script of an admin folder | The digest of the file |
+| A native plugin | Another build of the daemon: the digest of its binary |
+| A k6 script of an admin folder | Any file of that folder: k6 starts from a [private copy](../security/tool-policy-file.md#load_scripts) of the files that were read |
+| A `process` step | Its program file, and each file its arguments name |
+| The tool policy | The lists `step_path`, `step_env` and `images`. They choose what starts. Another list changes no approval, and each step is still judged by it |
 
 The daemon reads them three times: when the run is asked for, when a person
 approves it or uses break-glass, and when the run starts. The request of the
@@ -214,6 +219,23 @@ run lists each tool with its digest, in `approval.request.tools` of
 In both cases the run waits for a new approval of the plan and the tools as
 they are now. The time of the request does not start again.
 
+A release says which state of the request the approver read: the `pin` and
+the number `binding` of `approval.request`. The number goes up each time a
+change binds the request again, also when the pin stays, as after a changed
+secret. Without them, or with those of an old page, the release answers 409
+with the `reason` `read_again` and the values of now. Krönika sends what its
+page showed, and says when the request changed and what changed.
+
+```json
+{
+  "error": "the request of this run is not the one you read, ...",
+  "reason": "read_again",
+  "pin": "5b1c...",
+  "binding": 2,
+  "tools": {"acme-queue": "9c1f..."}
+}
+```
+
 **Example.** An admin changes the plugin `acme-queue` while a run waits:
 
 ```json
@@ -225,8 +247,18 @@ they are now. The time of the request does not start again.
 }
 ```
 
-- A `process` step has no digest. The tool policy names its program and its
-  arguments, and an approval does not see a new version of the program.
+An approval does not see:
+
+- a file that a program or a script of a `process` step opens itself
+- a module that a k6 script loads from an `https` address
+- a program that a plugin starts, such as `psql`: a new version of it starts
+  under the old approval
+
+A rollback after a restart, or a retry of one, does not wait for an
+approval: a fault may be active. It uses the tools of that moment. When one
+is not as approved, the audit trail gets `rollback_tools_changed` with its
+name.
+
 - A request that an older version stored binds its plan. Its approval adds
   the tools as they are then.
 
@@ -238,11 +270,12 @@ evidence, in [`experiments`](../reference/lake/runs.md#experiments):
 | Field | Who |
 |---|---|
 | `requested_by` | The user who asked for the run. An agent asks as its user. |
-| `approved_by` | The user who approved it. Empty for a T0 run and after break-glass. |
+| `approved_by` | The user who approved it. Empty for a T0 run, a rejected run and after break-glass. |
 | `break_glass_by` | The admin who started it without an approval. |
 
 An imported journal keeps none of these names: a name in a file proves
-nothing.
+nothing. The daemon refuses the import of a journal with the id of one of
+its own runs with a 409, also while the run is going.
 
 ### What a dry run tells you
 

@@ -368,6 +368,7 @@ pub fn run_experiment(request: RunExperimentRequest<'_>) -> Result<StructuredRep
         // The runner runs a declared load with the adapter of its tool.
         load_executor: None,
         slos,
+        experiment_id: None,
         tool_policy,
     };
 

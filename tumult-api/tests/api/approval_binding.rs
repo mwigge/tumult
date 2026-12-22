@@ -10,7 +10,7 @@ use serde_json::{json, Value};
 use tumult_lake::Store;
 
 use crate::common::*;
-use crate::one_approver::{approve, ask_t3, detail, ended, people, register, People};
+use crate::one_approver::{approve, ask_t3, detail, ended, people, register, shown_with, People};
 
 /// A run of the one action of the plugin of the admin.
 pub(crate) const PLUGIN_TOON: &str = "
@@ -62,7 +62,7 @@ impl Tools {
 
     /// Write the plugin so that its action writes `word`, and list the tree
     /// it has now.
-    fn write(&self, word: &str) {
+    pub(crate) fn write(&self, word: &str) {
         let folder = self.plugin();
         write(
             &folder.join("plugin.toon"),
@@ -128,12 +128,12 @@ impl Tools {
     }
 }
 
-fn write(path: &Path, text: &str) {
+pub(crate) fn write(path: &Path, text: &str) {
     std::fs::create_dir_all(path.parent().expect("a folder")).expect("the folder");
     std::fs::write(path, text).expect("the file");
 }
 
-async fn waiting_run(tools: &Tools) -> (People, String) {
+pub(crate) async fn waiting_run(tools: &Tools) -> (People, String) {
     let p = people(spawn_server_under_the_policy_file(tools.policy_file()).await).await;
     let registry_id = register(&p.srv.base, &p.olga, PLUGIN_TOON).await;
     let run_id = ask_t3(&p.srv.base, &p.olga, &registry_id, "dev").await;
@@ -141,7 +141,7 @@ async fn waiting_run(tools: &Tools) -> (People, String) {
 }
 
 /// The events of the audit trail of the run `body`, in order.
-fn events(body: &Value) -> Vec<&str> {
+pub(crate) fn events(body: &Value) -> Vec<&str> {
     body["audit"]
         .as_array()
         .expect("the audit trail")
@@ -151,7 +151,7 @@ fn events(body: &Value) -> Vec<&str> {
 }
 
 /// The detail of the first `event` in the trail of the run `body`.
-fn detail_of<'a>(body: &'a Value, event: &str) -> &'a str {
+pub(crate) fn detail_of<'a>(body: &'a Value, event: &str) -> &'a str {
     body["audit"]
         .as_array()
         .expect("the audit trail")
@@ -232,14 +232,26 @@ async fn break_glass_starts_no_tool_that_changed_since_the_request() {
     let path = format!("/api/runs/{run_id}/break-glass");
     let why = json!({"justification": "orders are down, restore now"});
 
-    let (status, body) = post_auth(base, &path, &p.root, why.clone()).await;
+    let (status, body) = post_auth(
+        base,
+        &path,
+        &p.root,
+        shown_with(base, &p.root, &run_id, why.clone()).await,
+    )
+    .await;
 
     assert_eq!(status, 409, "{body}");
     assert_eq!(body["reason"], "changed", "{body}");
     let waiting = detail(base, &p.olga, &run_id).await;
     assert_eq!(waiting["approval"]["request"]["break_glass"], false);
 
-    let (status, body) = post_auth(base, &path, &p.root, why).await;
+    let (status, body) = post_auth(
+        base,
+        &path,
+        &p.root,
+        shown_with(base, &p.root, &run_id, why).await,
+    )
+    .await;
     assert_eq!(status, 200, "{body}");
     let done = ended(base, &p.olga, &run_id).await;
     assert_eq!(done["run"]["state"], "passed", "{done}");
@@ -384,7 +396,7 @@ async fn the_approval_of_a_request_of_an_older_version_binds_the_tools_it_finds(
 
 /// A run of one step that holds the one worker of the test server for two
 /// seconds, asked for by olga and approved by root.
-async fn run_that_holds_the_worker(p: &People) -> String {
+pub(crate) async fn run_that_holds_the_worker(p: &People) -> String {
     let toon = "
 title: a step that waits
 method[1]:
@@ -413,7 +425,7 @@ method[1]:
 }
 
 /// The detail of the run once it waits for an approval again.
-async fn waits_again(base: &str, token: &str, run_id: &str) -> Value {
+pub(crate) async fn waits_again(base: &str, token: &str, run_id: &str) -> Value {
     let mut last = Value::Null;
     for _ in 0..200 {
         last = detail(base, token, run_id).await;

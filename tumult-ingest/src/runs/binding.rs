@@ -14,7 +14,7 @@ use serde_json::Value;
 use tumult_core::runner::ActivityExecutor;
 use tumult_core::tool_policy::PlanRefusal;
 use tumult_core::types::Experiment;
-use tumult_lake::{approval_pin, CanonicalPin, NewBinding, Reader};
+use tumult_lake::{approval_pin, BoundTo, CanonicalPin, NewBinding, Reader};
 
 use super::judge::{safe_error, Refusal};
 use super::queue::{prepare_run, RunRequest};
@@ -175,11 +175,7 @@ pub enum Reread {
     Same { pin: String },
     /// The request was stored before schema v36: it binds the plan, and
     /// gets the tools of now with the approval.
-    WithoutTools {
-        old_pin: String,
-        pin: String,
-        tools: Tools,
-    },
+    WithoutTools { pin: String, tools: Tools },
     /// Something changed: the request has to be bound again
     /// ([`tumult_lake::Writer::bind_again`]) and released anew. `changed`
     /// names each thing, and never a value.
@@ -257,12 +253,20 @@ impl super::RunQueue {
         }
         if stored["tools"].is_null() {
             return Ok(Reread::WithoutTools {
-                old_pin: stored["pin_hash"].as_str().unwrap_or_default().to_string(),
                 pin: now.pin,
                 tools: now.tools,
             });
         }
         Ok(Reread::Same { pin: now.pin })
+    }
+}
+
+/// What the stored approval request `stored` binds: its pin and the number
+/// of its binding.
+pub(super) fn bound_to(stored: &Value) -> BoundTo {
+    BoundTo {
+        pin: stored["pin_hash"].as_str().unwrap_or_default().to_string(),
+        binding: stored["binding"].as_i64().unwrap_or_default(),
     }
 }
 

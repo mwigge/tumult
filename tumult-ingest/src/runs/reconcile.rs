@@ -288,6 +288,7 @@ async fn attempt_orphan_rollback(
     // A step gets a value of the server only where its own argument or env
     // value names it, so the executor adds no variable.
     let executor = factory(HashMap::new());
+    note_changed_tools(ingest, run_id, &experiment, &executor).await;
     let controls = build_controls(&experiment, &executor);
     let results = tokio::task::spawn_blocking(move || {
         tumult_core::runner::run_orphan_rollback(&experiment, &executor, &controls)
@@ -329,6 +330,30 @@ async fn attempt_orphan_rollback(
         tracing::error!(%run_id, %error, "rollback outcome audit failed");
     }
     outcome
+}
+
+/// A rollback of a run of an earlier process runs with the tools of now: a
+/// fault may be active, so a changed tool does not hold it. Write each tool
+/// that is not the one the run was approved with to its audit trail.
+async fn note_changed_tools(
+    ingest: &IngestWriter,
+    run_id: &str,
+    experiment: &tumult_core::types::Experiment,
+    executor: &std::sync::Arc<dyn tumult_core::runner::ActivityExecutor>,
+) {
+    // Without its tools the rollback is refused, and says why itself.
+    let Ok(now) = executor.tools_of(experiment) else {
+        return;
+    };
+    let id = run_id.to_string();
+    let written = exec_write(ingest, move |writer| {
+        writer
+            .note_tools_of_rollback(&id, &now)
+            .map_err(|e| e.to_string())
+    });
+    if let Err(error) = written.await {
+        tracing::error!(%run_id, %error, "rollback tools audit failed");
+    }
 }
 
 /// The outcome of a stored rollback that can not run, because of `error`:

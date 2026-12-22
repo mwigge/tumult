@@ -8,6 +8,8 @@
 #[cfg(unix)]
 mod approval_binding;
 mod approval_hints;
+#[cfg(unix)]
+mod approval_review;
 mod ask_llm;
 mod auth_approvals;
 mod authoring;

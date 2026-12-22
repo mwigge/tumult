@@ -9,7 +9,7 @@ use std::hash::{BuildHasher, BuildHasherDefault, DefaultHasher};
 use tumult_core::engine::{
     build_config_env, build_secret_env, check_definition, flatten_secrets, EngineError,
 };
-use tumult_core::tool_policy::{Place, PlanRefusal, RefusedStep, ToolPolicy, Verdict};
+use tumult_core::tool_policy::{Place, PlanRefusal, RefusedStep, Seat, ToolPolicy, Verdict};
 use tumult_core::types::{Experiment, Provider};
 use tumult_plugin::arguments::{check_arguments, refuse_operator_settings};
 use tumult_plugin::discovery::DiscoveryReport;
@@ -451,10 +451,13 @@ pub fn missing_programs(experiment: &Experiment, policy: &ToolPolicy) -> Option<
 
 /// Why the load tool of `load` can not start: its program, or the one the
 /// operator names for it, is not on `path`, the path of the programs of
-/// the steps, where the driver looks for it. It names the tool only.
+/// the steps, where the driver looks for it. On the CLI it also names the
+/// folders of `path`, the only ones Tumult looks in, and the setting that
+/// names the program; on a service it names the tool only.
 pub(crate) fn missing_load_program(
     load: &tumult_core::types::LoadConfig,
     path: &std::ffi::OsStr,
+    policy: &ToolPolicy,
 ) -> Option<String> {
     use tumult_core::types::LoadTool;
     let (tool, setting) = match load.tool {
@@ -469,7 +472,23 @@ pub(crate) fn missing_load_program(
     } else {
         tumult_plugin::programs::found_on(&program, path).is_some()
     };
-    (!found).then(|| format!("the load needs the program {tool}, and Tumult did not find it"))
+    if found {
+        return None;
+    }
+    let missing = format!("the load needs the program {tool}, and Tumult did not find it");
+    if policy.seat() == Seat::Service {
+        return Some(missing);
+    }
+    let folders = if policy.step_path().is_empty() {
+        "the system folders"
+    } else {
+        "the step_path folders of the tool policy"
+    };
+    Some(format!(
+        "{missing}. Tumult looks in {folders} only: {}. Install it in one of them, or set \
+         {setting} to its full path",
+        std::path::Path::new(path).display()
+    ))
 }
 
 /// Why the shared load of a `GameDay` can not start on this machine: its
@@ -480,7 +499,7 @@ pub fn missing_program_of_the_day(
     policy: &ToolPolicy,
 ) -> Option<String> {
     let load = day.load.as_ref()?;
-    missing_load_program(load, &path_of_the_programs(policy))
+    missing_load_program(load, &path_of_the_programs(policy), policy)
 }
 
 /// The path the programs of the steps are looked up on under `policy`.

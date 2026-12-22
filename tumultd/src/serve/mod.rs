@@ -461,6 +461,9 @@ async fn serve_with(bound: Bound, tool_policy: tumult_core::tool_policy::Reader)
     // resolved TUMULT_CONFIG_* / TUMULT_SECRET_* environment injected,
     // under the tool policy, read again for each run.
     announce_tool_policy(&tool_policy);
+    // The build an approval binds a native plugin to, read while the file
+    // of this process is the one that started.
+    std::thread::spawn(tumult_exec::of_this_build);
     let run_factory: tumult_ingest::runs::ExecutorFactory = {
         let reader = tool_policy.clone();
         std::sync::Arc::new(move |env| tumult_exec::for_service(&reader, env))

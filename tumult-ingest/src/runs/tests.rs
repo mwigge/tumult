@@ -262,6 +262,14 @@ async fn await_terminal(fx: &Fixture, run_id: &str) -> String {
     panic!("run {run_id} never reached a terminal state");
 }
 
+/// What an approval binds: the pin `pin` under the number `binding`.
+fn bound(pin: &str, binding: i64) -> tumult_lake::BoundTo {
+    tumult_lake::BoundTo {
+        pin: pin.into(),
+        binding,
+    }
+}
+
 /// Wait until the audit trail of the run `run_id` has `event`.
 async fn await_event(fx: &Fixture, run_id: &str, event: &str) {
     for _ in 0..400 {
@@ -830,7 +838,7 @@ async fn a_plan_that_changed_after_the_approval_voids_it_at_the_worker() {
             definition_toon: TEST_TOON.replace("title:", "description: edited\ntitle:"),
             ..request()
         },
-        approval_pin: old_pin.as_str().map(str::to_string),
+        approval: old_pin.as_str().map(|pin| bound(pin, 1)),
         _permit: Arc::new(Semaphore::new(1)).try_acquire_owned().unwrap(),
     };
     let factory = recording_factory(&fx.executed, Duration::from_millis(5));
@@ -1195,7 +1203,7 @@ async fn invalid_definition_fails_the_run_before_any_activity() {
             env: "dev".into(),
             target: None,
         },
-        approval_pin: None,
+        approval: None,
         _permit: semaphore.try_acquire_owned().unwrap(),
     };
     let factory = recording_factory(&fx.executed, Duration::from_millis(5));
@@ -1250,7 +1258,7 @@ async fn a_store_failure_at_claim_fails_the_run_with_its_reason() {
     let item = WorkItem {
         run_id: "run-claim".into(),
         request: request(),
-        approval_pin: None,
+        approval: None,
         _permit: semaphore.try_acquire_owned().unwrap(),
     };
     let factory = recording_factory(&fx.executed, Duration::ZERO);
@@ -1314,7 +1322,7 @@ async fn consumed_approval_refuses_dispatch_at_the_worker() {
     let item = WorkItem {
         run_id: "run-spent".into(),
         request: request(),
-        approval_pin: Some(pin),
+        approval: Some(bound(&pin, 1)),
         _permit: semaphore.try_acquire_owned().unwrap(),
     };
     // The worker only picks up queued runs: mark it dispatched first.
@@ -1575,7 +1583,12 @@ async fn consumed_approval_rolls_back_execution_start_transaction() {
     // Missing/consumed approval must both affect zero rows, failing closed.
     let result = exec_write(&fx.ingest, |writer| {
         writer
-            .begin_run_execution("atomic-start", "{}", Some("unavailable-approval"))
+            .begin_run_execution(
+                "atomic-start",
+                "{}",
+                Some(&bound("unavailable-approval", 1)),
+                None,
+            )
             .map_err(|e| e.to_string())
     })
     .await;
@@ -1606,7 +1619,7 @@ async fn recovered_snapshot_uses_original_parameter_binding() {
                 actor: None,
             })
             .and_then(|()| writer.claim_run("snapshot"))
-            .and_then(|()| writer.begin_run_execution("snapshot", &encoded, None))
+            .and_then(|()| writer.begin_run_execution("snapshot", &encoded, None, None))
             .and_then(|()| writer.set_run_state("snapshot", run_state::ORPHANED))
             .map_err(|e| e.to_string())
     })
@@ -2167,7 +2180,7 @@ async fn a_stored_run_whose_load_can_no_longer_run_is_still_rolled_back() {
             })
             .and_then(|()| writer.insert_run(&stored("with-snapshot")))
             .and_then(|()| writer.claim_run("with-snapshot"))
-            .and_then(|()| writer.begin_run_execution("with-snapshot", &snapshot, None))
+            .and_then(|()| writer.begin_run_execution("with-snapshot", &snapshot, None, None))
             .and_then(|()| writer.insert_run(&stored("without-snapshot")))
             .and_then(|()| writer.mark_run_started("without-snapshot", None))
             .map_err(|e| e.to_string())
@@ -2967,7 +2980,7 @@ async fn a_step_of_the_daemon_gets_no_value_of_the_run_by_an_implicit_variable()
                 actor: None,
             })
             .and_then(|()| writer.claim_run("orphan"))
-            .and_then(|()| writer.begin_run_execution("orphan", &encoded, None))
+            .and_then(|()| writer.begin_run_execution("orphan", &encoded, None, None))
             .and_then(|()| writer.set_run_state("orphan", run_state::ORPHANED))
             .map_err(|e| e.to_string())
     })
@@ -3013,7 +3026,7 @@ async fn a_stored_rollback_the_tool_policy_no_longer_lets_read_leaves_a_fault_th
                 actor: None,
             })
             .and_then(|()| writer.claim_run("trapped"))
-            .and_then(|()| writer.begin_run_execution("trapped", &encoded, None))
+            .and_then(|()| writer.begin_run_execution("trapped", &encoded, None, None))
             .and_then(|()| writer.set_run_state("trapped", run_state::ORPHANED))
             .map_err(|e| e.to_string())
     })
@@ -3321,7 +3334,7 @@ async fn a_stored_rollback_that_can_not_be_filled_leaves_a_fault_that_may_be_act
                     actor: None,
                 })
                 .and_then(|()| writer.claim_run(id))
-                .and_then(|()| writer.begin_run_execution(id, &stored, None))
+                .and_then(|()| writer.begin_run_execution(id, &stored, None, None))
                 .and_then(|()| writer.set_run_state(id, run_state::ORPHANED))
                 .map_err(|e| e.to_string())
         })
@@ -3379,7 +3392,7 @@ async fn pending_rollback(fx: &Fixture, env: &mut EnvGuard, id: &'static str) ->
                 actor: None,
             })
             .and_then(|()| writer.claim_run(id))
-            .and_then(|()| writer.begin_run_execution(id, &stored, None))
+            .and_then(|()| writer.begin_run_execution(id, &stored, None, None))
             .and_then(|()| writer.set_run_state(id, run_state::ORPHANED))
             .map_err(|e| e.to_string())
     })
@@ -3663,8 +3676,14 @@ async fn a_daemon_run_starts_its_k6_load_from_a_listed_folder_or_a_bundled_scrip
         k6_load_toon(&listed_script.display().to_string()),
     )
     .await;
-    let real = std::fs::canonicalize(&listed_script).unwrap();
-    assert_eq!(started, [real.display().to_string()], "{state}");
+    // From the private copy of the run, which is gone once it ended.
+    assert_eq!(started.len(), 1, "{state}");
+    assert!(started[0].ends_with("/load/load.js"), "{started:?}");
+    assert!(
+        !started[0].starts_with(listed.to_str().unwrap()),
+        "{started:?}"
+    );
+    assert!(!std::path::Path::new(&started[0]).exists(), "{started:?}");
 
     let (state, started) =
         k6_load_run(tools.path(), &listed, k6_load_toon("examples/http-api.js")).await;
@@ -3944,4 +3963,134 @@ async fn a_late_stop_still_rolls_back_a_run_whose_method_ran() {
     assert_eq!(stored_journal(&fx)["rollback_count"], serde_json::json!(1));
     let executed = fx.executed.lock().unwrap();
     assert!(executed.contains(&"rollback-1".to_string()), "{executed:?}");
+}
+
+/// A [`RecordingExecutor`] whose plan uses the tools `tools` as they are now.
+struct ToolsExecutor {
+    inner: RecordingExecutor,
+    tools: Arc<Mutex<binding::Tools>>,
+}
+
+impl ActivityExecutor for ToolsExecutor {
+    fn execute(&self, activity: &Activity) -> ActivityOutcome {
+        self.inner.execute(activity)
+    }
+
+    fn tools_of(
+        &self,
+        _experiment: &Experiment,
+    ) -> Result<binding::Tools, tumult_core::tool_policy::PlanRefusal> {
+        Ok(self.tools.lock().unwrap().clone())
+    }
+}
+
+fn tools_factory(fx: &Fixture, tools: &Arc<Mutex<binding::Tools>>) -> ExecutorFactory {
+    let (executed, tools) = (Arc::clone(&fx.executed), Arc::clone(tools));
+    Arc::new(move |_| {
+        Arc::new(ToolsExecutor {
+            inner: RecordingExecutor {
+                executed: Arc::clone(&executed),
+                delay: Duration::ZERO,
+            },
+            tools: Arc::clone(&tools),
+        })
+    })
+}
+
+fn one_tool(digest: &str) -> binding::Tools {
+    binding::Tools::from([("acme".to_string(), digest.to_string())])
+}
+
+/// A queue whose plans use `tools`, and a run of it that waits for its
+/// approval in tier T3.
+async fn waiting_with_tools(
+    fx: &Fixture,
+    tools: &Arc<Mutex<binding::Tools>>,
+) -> (RunQueue, String) {
+    let queue = RunQueue::spawn(
+        fx.ingest.clone(),
+        fx.db_path.clone(),
+        RunQueueConfig {
+            concurrency: 1,
+            queue_depth: 4,
+            sweep_interval: Duration::from_secs(3600),
+        },
+        tools_factory(fx, tools),
+    );
+    let run_id = queue
+        .request_gated(request(), crate::approvals::Tier::T3, Some("alice".into()))
+        .await
+        .unwrap();
+    (queue, run_id)
+}
+
+/// An administrator binds the plan after the run was asked for, which gives
+/// it a lower tier. A changed tool binds the request again and keeps the
+/// tier the run was asked for with.
+#[tokio::test]
+async fn a_request_that_is_bound_again_never_gets_a_lower_tier() {
+    let fx = fixture().await;
+    let tools = Arc::new(Mutex::new(one_tool("1")));
+    let (queue, run_id) = waiting_with_tools(&fx, &tools).await;
+    let (experiment, injected) =
+        prepare_run(TEST_TOON, &HashMap::new(), &no_server_sources()).unwrap();
+    let hash = crate::execution_policy::execution_hash(&experiment, &injected).unwrap();
+    std::fs::write(
+        fx.db_path.with_extension("execution-bindings.json"),
+        serde_json::json!([{"sha256": hash, "env": "dev", "target": null}]).to_string(),
+    )
+    .unwrap();
+    let now = crate::execution_policy::classify_execution(
+        &fx.db_path,
+        &experiment,
+        &injected,
+        "dev",
+        None,
+        false,
+    );
+    assert_ne!(now.unwrap(), crate::approvals::Tier::T3);
+
+    approve(&fx, &run_id, "bob").await;
+    *tools.lock().unwrap() = one_tool("2");
+    queue.dispatch_approved(&run_id).await.unwrap();
+    await_event(&fx, &run_id, "approval_voided").await;
+
+    let request = approval_row(&fx, &run_id);
+    assert_eq!(request["tools"], serde_json::json!({"acme": "2"}));
+    assert_eq!(request["binding"], 2);
+    assert_eq!(request["tier"], "T3");
+}
+
+/// The rollback after a restart runs with the tools of now, as a fault may
+/// be active, and the audit trail names the tool that is not as approved.
+#[tokio::test]
+async fn a_rollback_after_a_restart_with_a_changed_tool_runs_and_is_audited() {
+    for (digest, noted) in [("1", false), ("2", true)] {
+        let fx = fixture().await;
+        let tools = Arc::new(Mutex::new(one_tool("1")));
+        let (_queue, run_id) = waiting_with_tools(&fx, &tools).await;
+        let id = run_id.clone();
+        exec_write(&fx.ingest, move |writer| {
+            writer
+                .set_run_state(&id, run_state::QUEUED)
+                .and_then(|()| writer.mark_run_started(&id, None))
+                .map_err(|e| e.to_string())
+        })
+        .await
+        .unwrap();
+        *tools.lock().unwrap() = one_tool(digest);
+
+        let factory = tools_factory(&fx, &tools);
+        reconcile_orphans(&fx.ingest, &fx.db_path, &factory, &no_server_sources())
+            .await
+            .unwrap();
+
+        assert_eq!(fx.executed.lock().unwrap().as_slice(), ["rollback-1"]);
+        let events = audit_events(&fx, &run_id);
+        assert_eq!(
+            events.contains(&"rollback_tools_changed".to_string()),
+            noted,
+            "{events:?}"
+        );
+    }
 }

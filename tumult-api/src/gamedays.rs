@@ -222,7 +222,7 @@ pub async fn import(
             "gameday_registry_id": stored.gameday_id,
             "campaign_id": stored.campaign_id,
         }))),
-        Some(Err(e)) => Err(internal(e.to_string())),
+        Some(Err(e)) => Err(crate::error::store_error(e)),
         None => Err(internal("gameday import did not run".into())),
     }
 }
