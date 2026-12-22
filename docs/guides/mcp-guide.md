@@ -368,6 +368,7 @@ role and environments.
 |---|---|
 | 401 with `WWW-Authenticate: Bearer realm="tumult-mcp"` | No token. |
 | 401 with `error="invalid_token"` | A token that names no one. The answer is the same for an unknown, expired, revoked or wrong kind of token. |
+| 413 | The request is larger than 2 MiB, with the JSON around an inline file. Put a large file in the workspace and give the tool its path. |
 | 429 with `Retry-After` | The user is over their rate, or waited 2 seconds for a place among their open calls. Or a token that is not known yet comes from an address that sent too many tokens that name no one, or that has too many questions open. |
 | 503 with `Retry-After` | The daemon could not check the token, or the request waited 2 seconds for a place in the questions to the daemon. |
 
