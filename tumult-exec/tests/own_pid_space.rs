@@ -5,6 +5,7 @@
 
 mod bench;
 
+use std::collections::HashMap;
 use std::process::Command;
 use std::time::Duration;
 
@@ -57,6 +58,13 @@ fn in_its_own_pid_space(name: &str) -> bool {
     false
 }
 
+/// An executor without a policy file: here the folders on the way to one
+/// belong to nobody.
+fn an_executor() -> tumult_exec::ProviderExecutor {
+    let policy = tumult_core::tool_policy::ToolPolicy::without_file();
+    tumult_exec::ProviderExecutor::new(std::sync::Arc::new(policy), HashMap::new())
+}
+
 /// The next process of this pid space gets `pid`.
 fn next_is(pid: u32) {
     std::fs::write("/proc/sys/kernel/ns_last_pid", (pid - 1).to_string()).expect("the next pid");
@@ -93,7 +101,7 @@ fn the_members_of_a_session_whose_pid_was_given_again_are_not_signalled() {
         return;
     }
     let bench = Bench::new();
-    let executor = bench::provided_only(std::collections::HashMap::new());
+    let executor = an_executor();
     let traces = executor.traces().expect("folders").expect("traces");
     next_is(5001);
     let mut own = Command::new("/usr/bin/setsid")
@@ -133,10 +141,7 @@ fn the_members_of_a_session_whose_pid_was_given_again_are_not_signalled() {
 /// A shell that ended leaves a process that holds the output of its step.
 /// Its pid is given to somebody else before the time of the step is up.
 #[test]
-fn a_process_step_signals_no_group_that_got_the_pid_of_its_shell() {
-    if !in_its_own_pid_space("a_process_step_signals_no_group_that_got_the_pid_of_its_shell") {
-        return;
-    }
+fn a_process_step_holds_the_pid_of_its_shell_until_its_output_ends() {
     let bench = Bench::new();
     let seen = bench.path("shell");
     let provider = Provider::Process {
@@ -144,11 +149,11 @@ fn a_process_step_signals_no_group_that_got_the_pid_of_its_shell() {
         arguments: vec![
             "-c".into(),
             format!(
-                "echo $$ > {}; /usr/bin/setsid /usr/bin/sleep 60 & exit 0",
+                "echo $$ > {}; /usr/bin/setsid /usr/bin/sleep 8 & exit 0",
                 seen.display()
             ),
         ],
-        env: std::collections::HashMap::new(),
+        env: HashMap::new(),
         timeout_s: Some(4.0),
     };
     let file = tumult_core::tool_policy::PolicyFile {
@@ -164,43 +169,31 @@ fn a_process_step_signals_no_group_that_got_the_pid_of_its_shell() {
         operator: Some(path),
     };
     let policy = tumult_core::tool_policy::ToolPolicy::load(&reader).expect("the policy");
-    let executor = tumult_exec::ProviderExecutor::new(
-        std::sync::Arc::new(policy),
-        std::collections::HashMap::new(),
-    );
+    let executor = tumult_exec::ProviderExecutor::new(std::sync::Arc::new(policy), HashMap::new());
     let step = Activity {
         name: "leaves".into(),
         provider,
         ..Activity::default()
     };
-    next_is(7001);
-    let (shell, given_again, outcome, mut somebody) = std::thread::scope(|scope| {
+    let (shell, state, outcome) = std::thread::scope(|scope| {
         let ran = scope.spawn(|| executor.execute(&step));
-        // sleep: the shell ends well within this time.
+        // sleep: the shell ends well within this time, and its helper holds
+        // the output of the step until the timeout.
         std::thread::sleep(Duration::from_millis(1500));
         let shell: u32 = std::fs::read_to_string(&seen)
             .expect("the shell ran")
             .trim()
             .parse()
             .expect("a pid");
-        next_is(shell);
-        let somebody = Command::new("/usr/bin/setsid")
-            .args(["/usr/bin/sleep", "600"])
-            .spawn()
-            .expect("somebody else");
-        let given_again = somebody.id() == shell;
-        (shell, given_again, ran.join().expect("the step"), somebody)
+        let state = stat(shell).map(|fields| fields[0].clone());
+        (shell, state, ran.join().expect("the step"))
     });
-    a_moment();
 
-    let ended = somebody.try_wait().expect("ask");
-    let _ = somebody.kill();
-    let _ = somebody.wait();
     assert!(!outcome.success, "{outcome:?}");
-    assert!(ended.is_none(), "a group of somebody else was ended");
-    assert!(
-        !given_again,
-        "the pid {shell} is held until the output of the step ended"
+    assert_eq!(
+        state.as_deref(),
+        Some("Z"),
+        "the pid {shell} may be given to somebody else before the timeout signals its group"
     );
 }
 
@@ -211,8 +204,8 @@ fn a_claim_of_the_caller_or_of_its_parents_signals_nobody() {
     if !in_its_own_pid_space("a_claim_of_the_caller_or_of_its_parents_signals_nobody") {
         return;
     }
-    let bench = Bench::new();
-    let executor = bench::provided_only(std::collections::HashMap::new());
+    let _bench = Bench::new();
+    let executor = an_executor();
     let traces = executor.traces().expect("folders").expect("traces");
     let me = std::process::id();
     let one = stat(1).expect("pid 1")[19].clone();
@@ -238,8 +231,8 @@ fn a_huge_claim_is_not_read() {
     if !in_its_own_pid_space("a_huge_claim_is_not_read") {
         return;
     }
-    let bench = Bench::new();
-    let executor = bench::provided_only(std::collections::HashMap::new());
+    let _bench = Bench::new();
+    let executor = an_executor();
     let traces = executor.traces().expect("folders").expect("traces");
     claim(&traces, 4242, "1");
     std::fs::File::options()
