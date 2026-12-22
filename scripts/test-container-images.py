@@ -130,7 +130,7 @@ def native_programs():
     )
     found = set()
     for source in ROOT.glob("tumult-*/src/**/*.rs"):
-        if "test" in source.name or source.parts[-2] == "tests":
+        if "test" in source.name or source.parts[-2].endswith("tests"):
             continue
         text = source.read_text().split("#[cfg(test)]", 1)[0]
         for pattern in patterns:
