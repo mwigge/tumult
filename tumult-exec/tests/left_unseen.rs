@@ -2,6 +2,7 @@
 //! "nothing is left".
 #![cfg(target_os = "linux")]
 
+use std::os::unix::process::CommandExt as _;
 use std::path::PathBuf;
 use std::process::{Child, Command};
 use std::time::Duration;
@@ -51,9 +52,11 @@ fn a_program_whose_name_is_cut_in_a_letter_is_found() {
         let executor = an_executor();
         let traces = executor.traces().expect("folders").expect("traces");
         let program = dir.path().join(name);
-        std::fs::copy("/usr/bin/sleep", &program).expect("a program");
+        // A link: the name of a program is the one it was started by.
+        std::os::unix::fs::symlink("/usr/bin/sleep", &program).expect("a program");
         let child = tumult_core::spawn::alone(|| {
             Command::new(&program)
+                .arg0("sleep")
                 .arg("60")
                 .env("TUMULT_RUN_DIR", run_folder(&traces))
                 .spawn()
