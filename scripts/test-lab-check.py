@@ -787,6 +787,19 @@ class LabCheckTests(unittest.TestCase):
             ).stdout
         self.assertEqual(shown.strip(), "python3 scripts/lab-check.py")
 
+    def test_an_argument_starts_nothing(self):
+        # The check deletes the data of the stack: --help must not start it.
+        with tempfile.TemporaryDirectory() as empty:
+            done = subprocess.run(
+                [sys.executable, "-B", str(ROOT / "scripts/lab-check.py"), "--help"],
+                capture_output=True,
+                text=True,
+                env={"PATH": empty},
+            )
+        self.assertEqual(done.returncode, 1)
+        self.assertEqual(done.stdout, "")
+        self.assertIn("nothing was started", done.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()
