@@ -29,6 +29,8 @@ enum End {
     /// Its step fails.
     Fail,
     Normal,
+    /// A stop comes while the run looks at what it left.
+    StopInTheLook,
 }
 
 /// An executor whose run always left something, from look number `from` on.
@@ -105,6 +107,10 @@ impl ActivityExecutor for Leaves {
     }
 
     fn end_own(&self) -> Result<(), NotEnded> {
+        if self.end == End::StopInTheLook {
+            self.stop.cancel();
+            return Ok(());
+        }
         if self.looks.fetch_add(1, Ordering::SeqCst) < self.from {
             return Ok(());
         }
@@ -219,7 +225,15 @@ fn a_run_whose_load_does_not_start_is_settled_too() {
         },
     );
 
-    assert!(ended.is_err(), "the load does not start");
+    let error = ended.expect_err("the load does not start");
+    let full = error.to_string();
+    assert!(
+        full.contains("no load") && full.contains("it still runs"),
+        "{full}"
+    );
+    let caller = error.for_caller(None);
+    assert!(caller.contains("it still runs"), "{caller}");
+    assert!(!caller.contains("no load"), "{caller}");
     assert!(leaves.seen.lock().unwrap().contains(&"steady".to_string()));
     assert_eq!(leaves.looks.load(Ordering::SeqCst), 1);
 }
@@ -269,4 +283,37 @@ fn a_late_stop_undoes_the_fault_and_says_what_is_left() {
     assert_eq!(*leaves.seen.lock().unwrap(), ["undo"]);
     assert!(rolled_back(&results));
     assert_eq!(left_of(&results), Some("it still runs"));
+}
+
+/// The run passed, so no rollback was due. A stop that is accepted while the
+/// run still looks at what it left gets the rollback it asks for.
+#[test]
+fn a_stop_in_the_look_of_a_run_that_passed_undoes_the_fault() {
+    for after_the_method_only in [false, true] {
+        let leaves = Leaves::new(End::StopInTheLook, 0);
+        let executor: Arc<dyn ActivityExecutor> = leaves.clone();
+        let experiment = Experiment {
+            rollbacks_only_after_method: after_the_method_only,
+            ..experiment()
+        };
+
+        let journal = run_experiment(
+            &experiment,
+            &executor,
+            &Arc::new(ControlRegistry::new()),
+            &leaves.config(),
+        )
+        .expect("a journal");
+
+        assert_eq!(journal.status, ExperimentStatus::Interrupted);
+        assert!(rolled_back(&journal.rollback_results), "the fault stays");
+        let undone = leaves
+            .seen
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|step| *step == "undo")
+            .count();
+        assert_eq!(undone, 1);
+    }
 }

@@ -4,6 +4,8 @@
 //! group would see the hidden process too.
 #![cfg(target_os = "linux")]
 
+use std::os::unix::process::CommandExt as _;
+
 use tumult_core::runner::{ActivityExecutor as _, NotEnded};
 use tumult_core::tool_policy::ToolPolicy;
 
@@ -28,6 +30,23 @@ fn a_hidden_process_that_was_left_alone_is_unclear_and_one_of_another_run_is_not
         child
     };
     let of_another_run = executor.end_own();
+    // As `sudo` of another run and the program it starts: both hide.
+    let nested = HIDES.replace("print(", "import os; os.fork(); print(");
+    let mut another_shell = std::process::Command::new("sh")
+        .args(["-c", "python3 -c \"$0\" & wait", &nested])
+        .env("TUMULT_RUN_DIR", "/tmp/another/0/run")
+        .process_group(0)
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .expect("a shell");
+    first_line(&mut another_shell);
+    // sleep: the second of the two prints a moment later.
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    let of_a_hidden_one = executor.end_own();
+    let group = i32::try_from(another_shell.id()).expect("a pid");
+    // SAFETY: the group of a shell that this test started and did not reap.
+    unsafe { libc::kill(-group, libc::SIGKILL) };
+    another_shell.wait().expect("the shell ends");
     let mut shell = std::process::Command::new("sh")
         .args(["-c", "python3 -c \"$0\" & echo $!", HIDES])
         .stdout(std::process::Stdio::piped())
@@ -52,6 +71,11 @@ fn a_hidden_process_that_was_left_alone_is_unclear_and_one_of_another_run_is_not
     of_another.wait().expect("it ends");
 
     assert_eq!(of_another_run, Ok(()));
+    assert_eq!(
+        of_a_hidden_one,
+        Ok(()),
+        "a hidden child of a hidden process"
+    );
     assert!(
         matches!(left_alone, Err(NotEnded::Unknown(_))),
         "{left_alone:?}"

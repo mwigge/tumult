@@ -280,3 +280,74 @@ async fn a_viewer_reads_no_folder_of_a_run_in_the_logs_and_the_traces() {
         assert!(at.is_none(), "{}", &text[at.unwrap().saturating_sub(200)..]);
     }
 }
+
+/// Claims its session, then starts a program with an empty environment in
+/// its place, as a program that writes its title over it.
+const CLAIMED_AND_SILENT: &str = "setsid python3 -c 'import os\n\
+     folder = os.environ[\"TUMULT_RUN_DIR\"] + \"/sessions\"\n\
+     os.makedirs(folder, exist_ok=True)\n\
+     start = open(\"/proc/self/stat\").read().rsplit(\")\", 1)[1].split()[19]\n\
+     open(folder + \"/\" + str(os.getpid()), \"w\").write(start)\n\
+     open(\"@OUT@/left\", \"w\").write(str(os.getpid()) + \"\\n\")\n\
+     os.execve(\"/bin/sleep\", [\"sleep\", \"300\"], {})' >/dev/null 2>&1 </dev/null &\n\
+     sleep 1\n";
+
+/// The claims of a run that waits outlive its executor: neither a retry nor
+/// the next start takes a folder that is gone for "nothing is left".
+#[tokio::test(flavor = "multi_thread")]
+async fn a_claimed_session_that_shows_nothing_is_not_forgotten() {
+    for restart in [false, true] {
+        let lab = Lab::new(&[("inject", CLAIMED_AND_SILENT), UNDO]);
+        let daemon = Daemon::start(lab.path()).await;
+        let run = lab.launch(&daemon).await;
+        let left = lab.process("left").await;
+        let detail = daemon.settled(&lab.operator, &run).await;
+        assert_waits(&detail, "it ends");
+
+        let path = format!("/api/runs/{run}/retry-rollback");
+        let daemon = if restart {
+            daemon.crash();
+            let daemon = Daemon::start(lab.path()).await;
+            let detail = daemon.settled(&lab.operator, &run).await;
+            assert!(left.lives(), "{detail}");
+            assert_waits(&detail, "after a restart");
+            daemon
+        } else {
+            daemon
+        };
+        let (status, answer) = daemon.post(&path, &lab.admin, &json!({})).await;
+
+        assert_eq!(status, 200, "{answer}");
+        assert!(left.lives(), "{answer}");
+        // A person ends it, and the answer says that nobody could check.
+        let said = answer["note"].as_str().unwrap_or_default();
+        assert!(said.contains("nobody could check"), "{answer}");
+    }
+}
+
+/// The run passed and looks at what it left. A stop that is accepted then
+/// still gets its rollback.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stop_while_the_run_looks_at_what_it_left_undoes_the_fault() {
+    let lab = Lab::new(&[
+        (
+            "inject",
+            "touch @OUT@/fault\nsetsid sleep 4 >/dev/null 2>&1 </dev/null &\n\
+             echo $! > @OUT@/left\n",
+        ),
+        UNDO,
+    ]);
+    let daemon = Daemon::start(lab.path()).await;
+    let run = lab.launch(&daemon).await;
+    let _left = lab.process("left").await;
+    // sleep: the method ends, and the look of the run begins.
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+
+    let path = format!("/api/runs/{run}/stop");
+    let (status, answer) = daemon.post(&path, &lab.operator, &json!({})).await;
+    let detail = daemon.settled(&lab.operator, &run).await;
+
+    assert_eq!(status, 200, "{answer}: {detail}");
+    assert!(!lab.out("fault").exists(), "the fault is active: {detail}");
+    assert_eq!(detail["run"]["rollback_status"], "completed", "{detail}");
+}
