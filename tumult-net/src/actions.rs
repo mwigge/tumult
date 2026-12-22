@@ -9,12 +9,12 @@
 //! the folder of the run in its environment and leads a session of its own
 //! that the run claims, as a process that a script leaves.
 //!
-//! - **Readiness** — a start on an address whose pidfile names a live proxyd
+//! - **Readiness**: a start on an address whose pidfile names a live proxyd
 //!   is refused; after spawning, the start waits (with a short deadline) until
 //!   the pidfile names the new daemon; a dead-on-arrival daemon (e.g. the port
 //!   was already bound) fails the start with its captured stderr, and the
 //!   start does not touch the pidfile.
-//! - **The end** — [`stop_proxy`] says that a proxy is stopped only once its
+//! - **The end**: [`stop_proxy`] says that a proxy is stopped only once its
 //!   process ended ([`crate::ending`]). It is idempotent and safe to call when
 //!   the run has no proxy.
 
