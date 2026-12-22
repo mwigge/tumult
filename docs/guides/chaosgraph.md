@@ -167,6 +167,10 @@ tumult topology import topology.toml
 | `owner` | no | The team |
 
 - An unknown key, such as `depend_on`, stops the import and names it.
+- A file is at most 2 MiB, with at most 5000 services and 20000
+  dependencies. A text is at most 255 characters. An empty name and a hidden
+  character, such as a line break or a mark that turns the text around, are
+  refused. The command, the API and the MCP tool have the same rules.
 - An import replaces the whole topology. Runs and evidence stay.
 - `tumult topology discover-k8s` proposes a file from a cluster.
 - With `tumultd` running, see

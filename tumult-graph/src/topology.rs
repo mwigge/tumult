@@ -12,6 +12,7 @@
 
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
+use unicode_general_category::{get_general_category, GeneralCategory};
 
 use crate::model::{Edge, EdgeRel, GraphDelta, Node, NodeKind};
 use crate::service::normalize_service;
@@ -23,6 +24,19 @@ pub use suggest::{declared_topology, suggest_topology};
 /// Sentinel `run_id` under which declared-topology edges are stored, so the
 /// whole topology sub-graph can be cleared and re-imported on demand.
 pub const TOPOLOGY_RUN_ID: &str = "__topology__";
+
+/// The largest topology file, in bytes. It is the largest body the API
+/// takes, so the command and the API take the same files.
+pub const MAX_TOPOLOGY_BYTES: usize = 2 * 1024 * 1024;
+/// The most services a topology declares.
+const MAX_SERVICES: usize = 5_000;
+/// The most `depends_on` entries of all services of a topology.
+const MAX_DEPENDENCIES: usize = 20_000;
+/// The longest name, owner or tier, in characters. A DNS name has 253.
+const MAX_TEXT_CHARS: usize = 255;
+/// The most characters of a message of the TOML parser that are kept: it
+/// repeats a key of the file, which can be as long as the file.
+const MAX_MESSAGE_CHARS: usize = 500;
 
 /// A parsed topology document. A key it does not know is an error, so a
 /// misspelt key cannot drop a service, an edge or a tier without a word.
@@ -59,6 +73,24 @@ pub enum TopologyError {
     Duplicate(String),
     /// The document declares no services at all.
     Empty,
+    /// The file is larger than [`MAX_TOPOLOGY_BYTES`].
+    TooLarge,
+    /// The file is not UTF-8 text.
+    NotUtf8,
+    /// The document declares more services than an import takes.
+    TooManyServices(usize),
+    /// The document declares more dependencies than an import takes.
+    TooManyDependencies(usize),
+    /// The service at this place of the file, from 1, has no name.
+    NoName(usize),
+    /// A text of a service is too long.
+    TooLong { what: &'static str, service: usize },
+    /// A text of a service holds a character that no reader can see.
+    Hidden {
+        what: &'static str,
+        service: usize,
+        character: char,
+    },
 }
 
 impl std::fmt::Display for TopologyError {
@@ -74,11 +106,56 @@ impl std::fmt::Display for TopologyError {
             ),
             Self::Duplicate(name) => write!(f, "service '{name}' is declared twice"),
             Self::Empty => write!(f, "topology document declares no [[service]] blocks"),
+            Self::TooLarge => write!(
+                f,
+                "the topology file is larger than {} MiB ({MAX_TOPOLOGY_BYTES} bytes)",
+                MAX_TOPOLOGY_BYTES / (1024 * 1024)
+            ),
+            Self::NotUtf8 => write!(f, "the topology file is not UTF-8"),
+            Self::TooManyServices(count) => write!(
+                f,
+                "the topology file declares {count} services, and the most is {MAX_SERVICES}"
+            ),
+            Self::TooManyDependencies(count) => write!(
+                f,
+                "the topology file declares {count} dependencies, and the most is \
+                 {MAX_DEPENDENCIES}"
+            ),
+            Self::NoName(service) => write!(f, "service {service} has no name"),
+            Self::TooLong { what, service } => write!(
+                f,
+                "{what} of service {service} is longer than {MAX_TEXT_CHARS} characters"
+            ),
+            Self::Hidden {
+                what,
+                service,
+                character,
+            } => write!(
+                f,
+                "{what} of service {service} holds the hidden character U+{:04X}",
+                u32::from(*character)
+            ),
         }
     }
 }
 
 impl std::error::Error for TopologyError {}
+
+/// The topology document in the bytes of a file or of a request. Every
+/// import goes through here (the command, the API and the MCP tool), so
+/// each refuses the same files in the same words. See [`parse_topology`].
+///
+/// # Errors
+///
+/// Returns [`TopologyError`] when the bytes are too many or not UTF-8, or
+/// for what [`parse_topology`] refuses.
+pub fn topology_from_bytes(bytes: &[u8]) -> Result<TopologyDoc, TopologyError> {
+    if bytes.len() > MAX_TOPOLOGY_BYTES {
+        return Err(TopologyError::TooLarge);
+    }
+    let text = std::str::from_utf8(bytes).map_err(|_| TopologyError::NotUtf8)?;
+    parse_text(text)
+}
 
 /// Parse and validate a topology TOML document.
 ///
@@ -87,15 +164,24 @@ impl std::error::Error for TopologyError {}
 ///
 /// # Errors
 ///
-/// Returns [`TopologyError`] when the document is invalid TOML, holds a key
-/// it does not know, contains no services, repeats a normalized service
-/// name, or references an undeclared dependency.
+/// Returns [`TopologyError`] when the document is too large, is invalid
+/// TOML, holds a key it does not know, contains no services or too many,
+/// holds a text that is too long or has a hidden character, leaves a name
+/// empty, repeats a normalized service name, or references an undeclared
+/// dependency.
 pub fn parse_topology(toml_text: &str) -> Result<TopologyDoc, TopologyError> {
+    topology_from_bytes(toml_text.as_bytes())
+}
+
+/// [`parse_topology`] of a text that is not too large.
+fn parse_text(toml_text: &str) -> Result<TopologyDoc, TopologyError> {
     let mut doc: TopologyDoc = toml::from_str(toml_text)
         .map_err(|err| TopologyError::Parse(parse_message(toml_text, &err)))?;
     if doc.services.is_empty() {
         return Err(TopologyError::Empty);
     }
+    check_counts(&doc)?;
+    check_texts(&doc)?;
 
     for service in &mut doc.services {
         service.name = normalize_service(&service.name);
@@ -104,6 +190,9 @@ pub fn parse_topology(toml_text: &str) -> Result<TopologyDoc, TopologyError> {
         }
     }
 
+    if let Some(at) = doc.services.iter().position(|s| s.name.is_empty()) {
+        return Err(TopologyError::NoName(at + 1));
+    }
     let mut names: HashSet<&str> = HashSet::new();
     for service in &doc.services {
         if !names.insert(service.name.as_str()) {
@@ -123,10 +212,79 @@ pub fn parse_topology(toml_text: &str) -> Result<TopologyDoc, TopologyError> {
     Ok(doc)
 }
 
+/// Refuse more services or dependencies than an import takes: each one is
+/// a row that the import writes and the Star Map reads.
+fn check_counts(doc: &TopologyDoc) -> Result<(), TopologyError> {
+    let services = doc.services.len();
+    if services > MAX_SERVICES {
+        return Err(TopologyError::TooManyServices(services));
+    }
+    let dependencies = doc.services.iter().map(|s| s.depends_on.len()).sum();
+    if dependencies > MAX_DEPENDENCIES {
+        return Err(TopologyError::TooManyDependencies(dependencies));
+    }
+    Ok(())
+}
+
+/// Refuse a text of a service that is too long, or that shows a reader
+/// something else than it holds.
+fn check_texts(doc: &TopologyDoc) -> Result<(), TopologyError> {
+    for (at, declared) in doc.services.iter().enumerate() {
+        let service = at + 1;
+        let texts = [
+            ("the name", Some(&declared.name)),
+            ("the owner", declared.owner.as_ref()),
+            ("the tier", declared.tier.as_ref()),
+        ];
+        let texts = texts
+            .into_iter()
+            .filter_map(|(what, text)| Some((what, text?)))
+            .chain(
+                declared
+                    .depends_on
+                    .iter()
+                    .map(|d| ("a depends_on entry", d)),
+            );
+        for (what, text) in texts {
+            if text.chars().count() > MAX_TEXT_CHARS {
+                return Err(TopologyError::TooLong { what, service });
+            }
+            if let Some(character) = text.chars().find(|c| is_hidden(*c)) {
+                return Err(TopologyError::Hidden {
+                    what,
+                    service,
+                    character,
+                });
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Whether `c` is a character that no reader can see or that changes how
+/// the text around it shows: a control character, a format character such
+/// as a bidi mark or a zero-width space, or a line separator.
+fn is_hidden(c: char) -> bool {
+    matches!(
+        get_general_category(c),
+        GeneralCategory::Control
+            | GeneralCategory::Format
+            | GeneralCategory::LineSeparator
+            | GeneralCategory::ParagraphSeparator
+    )
+}
+
 /// A TOML error of `text` on one line: the line it points at, then what is
 /// wrong. For an unknown key that names the key and the keys allowed.
 fn parse_message(text: &str, err: &toml::de::Error) -> String {
-    let message = err.message().trim().replace('\n', " ");
+    let message: String = err
+        .message()
+        .trim()
+        .replace('\n', " ")
+        .chars()
+        .filter(|c| !is_hidden(*c))
+        .take(MAX_MESSAGE_CHARS)
+        .collect();
     let Some(span) = err.span() else {
         return message;
     };
@@ -287,6 +445,125 @@ mod tests {
             "topology TOML parse error: line 3: unknown field `depend_on`, \
              expected one of `name`, `depends_on`, `owner`, `tier`"
         );
+    }
+
+    /// What the parser says of a file it refuses.
+    fn refusal(toml: &str) -> String {
+        parse_topology(toml).unwrap_err().to_string()
+    }
+
+    #[test]
+    fn a_text_of_a_service_has_a_longest_length() {
+        let longest = "ä".repeat(255);
+        let fits = format!(
+            "[[service]]\nname = \"{longest}\"\nowner = \"{longest}\"\ntier = \"{longest}\"\n"
+        );
+        assert!(parse_topology(&fits).is_ok());
+
+        for key in ["name", "owner", "tier"] {
+            let mut lines = vec!["[[service]]", "name = \"a\"", "[[service]]"];
+            let long = format!("{key} = \"{longest}x\"");
+            lines.push(&long);
+            if key != "name" {
+                lines.push("name = \"b\"");
+            }
+            assert_eq!(
+                refusal(&lines.join("\n")),
+                format!("the {key} of service 2 is longer than 255 characters")
+            );
+        }
+        assert_eq!(
+            refusal(&format!(
+                "[[service]]\nname = \"a\"\ndepends_on = [\"{longest}x\"]\n"
+            )),
+            "a depends_on entry of service 1 is longer than 255 characters"
+        );
+    }
+
+    #[test]
+    fn a_character_no_reader_can_see_is_refused_in_each_text() {
+        for (hidden, code) in [
+            ("\\u001b", "U+001B"),
+            ("\\n", "U+000A"),
+            ("\\u202e", "U+202E"),
+            ("\\u200b", "U+200B"),
+            ("\\u2028", "U+2028"),
+            ("\\u2029", "U+2029"),
+        ] {
+            for (key, toml) in [
+                ("the name", format!("name = \"a{hidden}b\"")),
+                ("the owner", format!("name = \"a\"\nowner = \"a{hidden}b\"")),
+                ("the tier", format!("name = \"a\"\ntier = \"a{hidden}b\"")),
+                (
+                    "a depends_on entry",
+                    format!("name = \"a\"\ndepends_on = [\"a{hidden}b\"]"),
+                ),
+            ] {
+                assert_eq!(
+                    refusal(&format!("[[service]]\n{toml}\n")),
+                    format!("{key} of service 1 holds the hidden character {code}")
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_service_whose_name_is_empty_is_refused() {
+        for name in ["", "  ", "http://", ":8080"] {
+            assert_eq!(
+                refusal(&format!("[[service]]\nname = \"{name}\"\n")),
+                "service 1 has no name",
+                "{name:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_file_has_a_most_services_and_dependencies() {
+        let services = |count: usize| -> String {
+            (0..count)
+                .map(|n| format!("[[service]]\nname=\"s{n}\"\n"))
+                .collect()
+        };
+        assert!(parse_topology(&services(5_000)).is_ok());
+        assert_eq!(
+            refusal(&services(5_001)),
+            "the topology file declares 5001 services, and the most is 5000"
+        );
+
+        let dependencies = |count: usize| {
+            let entries = "\"a\",".repeat(count - 1);
+            format!(
+                "[[service]]\nname=\"a\"\ndepends_on=[{entries}]\n\
+                 [[service]]\nname=\"b\"\ndepends_on=[\"a\"]\n"
+            )
+        };
+        assert!(parse_topology(&dependencies(20_000)).is_ok());
+        assert_eq!(
+            refusal(&dependencies(20_001)),
+            "the topology file declares 20001 dependencies, and the most is 20000"
+        );
+    }
+
+    #[test]
+    fn a_file_has_a_largest_size() {
+        let sized = |bytes: usize| {
+            let service = "[[service]]\nname = \"a\"\n#";
+            format!("{service}{}", "x".repeat(bytes - service.len()))
+        };
+        assert!(parse_topology(&sized(2_097_152)).is_ok());
+        assert_eq!(
+            refusal(&sized(2_097_153)),
+            "the topology file is larger than 2 MiB (2097152 bytes)"
+        );
+    }
+
+    #[test]
+    fn a_parse_error_shows_no_hidden_character_and_is_short() {
+        let hidden = refusal("\"te\\u001b[2Jir\\u202e\" = 1\n");
+        assert!(hidden.contains("unknown field `te[2Jir`"), "{hidden:?}");
+        let long = refusal(&format!("{} = 1\n", "k".repeat(100_000)));
+        assert!(long.chars().count() < 600, "{}", long.len());
     }
 
     #[test]

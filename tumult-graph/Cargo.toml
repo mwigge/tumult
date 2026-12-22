@@ -11,6 +11,7 @@ tumult-core = { path = "../tumult-core" }
 serde = { workspace = true }
 serde_json = { workspace = true }
 toml = { workspace = true }
+unicode-general-category = { workspace = true }
 
 [dev-dependencies]
 tumult-core = { path = "../tumult-core" }
