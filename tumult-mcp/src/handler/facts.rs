@@ -104,3 +104,65 @@ async fn answer_at(place: &Place, allowed: Result<Facts<'_>, Refused>) -> Result
         Place::StarNode(id) => facts::star_node(&allowed?, id).await,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::handler::{McpAuth, User};
+    use tumult_test_utils::EnvGuard;
+
+    const OWN: &str = "kro_of_the_person_at_the_terminal";
+
+    /// A server on a terminal beside a daemon, with the token of its person.
+    fn beside_a_daemon() -> TumultHandler {
+        let mut env = EnvGuard::lock();
+        env.set("TUMULT_DAEMON_URL", "http://127.0.0.1:1")
+            .set("TUMULT_DAEMON_TOKEN", OWN);
+        let mut handler = TumultHandler::with_auth(std::env::temp_dir(), McpAuth::none());
+        handler.facts = Source::from_env(true);
+        handler
+    }
+
+    /// The token the daemon is asked with for `caller`, who sent `header`.
+    /// `over_http` is whether the transport found out who the caller is.
+    fn asked_with(caller: &Caller, over_http: bool, header: Option<&str>) -> Option<String> {
+        let sender = Sender {
+            authorization: header.map(|token| format!("Bearer {token}")),
+            caller: over_http.then(|| caller.clone()),
+            ..Sender::default()
+        };
+        match beside_a_daemon().facts_for(caller, None, &sender) {
+            Ok(Facts::Daemon(_, token)) => Some(token.unwrap_or_default()),
+            Ok(Facts::Lake(_)) => panic!("a daemon is set"),
+            Err(refused) => {
+                assert_eq!(refused, Refused::Request(NOT_OF_THE_DAEMON.to_string()));
+                None
+            }
+        }
+    }
+
+    #[test]
+    fn only_the_person_at_the_terminal_is_lent_the_token_of_the_server() {
+        let user = Caller::User(User {
+            id: "u-1".into(),
+            name: "olga".into(),
+            role: Role::Viewer,
+            environments: Vec::new(),
+        });
+
+        assert_eq!(asked_with(&Caller::Open, false, None).as_deref(), Some(OWN));
+        for (caller, over_http) in [
+            (Caller::Open, true),
+            (Caller::Shared(Role::Admin), true),
+            (Caller::Terminal(Role::Admin), false),
+        ] {
+            assert_eq!(asked_with(&caller, over_http, None), None, "{caller:?}");
+        }
+        assert_eq!(
+            asked_with(&user, true, Some("kro_of_olga")).as_deref(),
+            Some("kro_of_olga")
+        );
+        // A token of another form is none of the daemon.
+        assert_eq!(asked_with(&user, true, Some("shared")).as_deref(), Some(""));
+    }
+}
