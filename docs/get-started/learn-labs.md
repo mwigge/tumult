@@ -44,51 +44,35 @@ runs at a time, in any lab of the shell.
 
 ## What each lab gives you
 
+| Lab | What you get | How long | First lesson |
+|---|---|---|---|
+| Tour | Runs of Demo Firm in Krönika. An AI agent has the same tools: each lesson calls tumult-mcp, the MCP server of Tumult | A few minutes a lesson | Run your first experiment, in [Take the tour](take-the-tour.md) |
+| Chaos lab | A verdict, your prediction judged by Tumult, and the SLO check of the teaching API | Under a minute a run | [Slow responses](chaos-lesson-slow.md) |
+| Performance lab | The numbers of the load and of each window, and a performance verdict. Lesson 8 finds the runs under Art. 9 of RTS 2024/1774 | 1 to 5 minutes a lesson | [Measure a baseline](perf-lesson-baseline.md) |
+| DR lab | The RTO and the RPO against their targets, and a drill by hand that a second person verifies. The runs feed the DR page and the rows of Art. 11 and 12 | 1 minute a run, 10 to 15 minutes for the last two lessons | [Back up and restore](dr-lesson-backup-restore.md) |
+| Resilience lab | What the users saw, a GameDay score, and the cost of a run to an SLO. Lesson 6 finds the run under Art. 25 | 1 to 3 minutes a run | [Payday failover](resilience-lesson-payday-failover.md) |
+
 ### The tour
 
-- **What it teaches:** an AI agent drives Tumult with the same tools as
-  the tour. Each lesson calls the tools of tumult-mcp, the MCP server of
-  Tumult.
-- **What you get:** runs of Demo Firm in Krönika, in the environment
-  `demo`. The DORA view of Demo Firm counts them as evidence.
-- **How long:** a few minutes a lesson.
-- **First lesson:** Run your first experiment. See [Take the tour](take-the-tour.md).
+An AI agent drives Tumult with the tools the tour uses.
 
 ![The home page of the labs shell with the tour, the labs and Krönika](../images/3.0/screenshots/labs-home-tour.png)
 
 ### The chaos lab
 
-- **What it teaches:** one fault of a small API at a time. A fast error is
-  still an error, and a slow answer can still say 200.
-- **What you get:** a verdict, your prediction judged by Tumult, and the
-  SLO check of the teaching API. The run counts for Tumult Learning Lab.
-- **How long:** under a minute a run.
-- **First lesson:** [Slow responses](chaos-lesson-slow.md).
+A fast error is still an error, and a slow answer can still say 200.
 
 ![The chaos lab with its four lesson cards and the progress of each](../images/3.0/screenshots/labs-chaos.png)
 
 ### The performance lab
 
-- **What it teaches:** read throughput, p95, p99, the capacity, a fault
-  under load and a regression between builds.
-- **What you get:** load numbers, the numbers of each window, and a
-  performance verdict. Lesson 8 finds the runs under Art. 9 of RTS
-  2024/1774.
-- **How long:** 1 to 5 minutes a lesson.
-- **First lesson:** [Measure a baseline](perf-lesson-baseline.md).
+An average hides the slow tail, and a slow leak shows only in a long run.
 
 ![The performance lab with its eight lessons, the first one open and the others locked](../images/3.0/screenshots/perf-lab.png)
 
 ### The DR lab
 
-- **What it teaches:** back up, lose and restore a Postgres pair. Read the
-  RTO and the RPO, and the evidence as an auditor reads it.
-- **What you get:** the RTO and the RPO against their targets, and a
-  record of a drill by hand that a second person verifies. The runs feed
-  the DR page and the rows of Art. 11 and 12.
-- **How long:** 1 minute a run, 10 to 15 minutes for the last two
-  lessons.
-- **First lesson:** [Back up and restore](dr-lesson-backup-restore.md).
+A backup counts once a restore proves it.
 
 <!-- Screenshot to come: docs/images/3.0/screenshots/dr-lab.png, the DR lab
 with its first lesson open. -->
@@ -97,12 +81,8 @@ with its first lesson open. -->
 
 ### The resilience lab
 
-- **What it teaches:** a fault under load is not a fault at idle. It uses
-  the targets of the other labs together.
-- **What you get:** what the users saw, a GameDay score, and the cost of a
-  run to an SLO. Lesson 6 finds the run under Art. 25.
-- **How long:** 1 to 3 minutes a run.
-- **First lesson:** [Payday failover](resilience-lesson-payday-failover.md).
+A fault under load is not a fault at idle. This lab uses the targets of the
+other labs together.
 
 ![The score of the day with its four parts](../images/3.0/screenshots/resilience-gameday-score.png)
 
@@ -116,38 +96,37 @@ run shows on the pages you use every day.
 
 ### Where a lab run goes
 
-- **The tour** runs each experiment through tumult-mcp, as an AI agent
-  does. Its runs are runs of the demo: they count for Demo Firm.
-- **The other labs** run `tumult run`, which sends the journal to Krönika
-  with the token of the user `lab-runner`. Each run names the environment
-  `lab`, so it counts for the legal entity Tumult Learning Lab, never for
-  Demo Firm.
-- **Who sees what.** `admin` sees every run. The user `learner` sees the
-  environment `lab` only. See
-  [See your lab runs in Krönika](see-lab-runs-in-kronika.md).
-- **The SLOs of the labs** are active in the environment `lab`, so a lab
-  run that names one reaches the DORA view of Tumult Learning Lab. See
-  [From SLI to DORA](../sli-to-dora/index.md).
-- **The chaos lab alone**, without the demo stack, keeps its runs to
-  itself: see [The chaos lab](chaos-lab.md#run-it-alone).
+| You run | Tumult runs it with | Environment | It counts for |
+|---|---|---|---|
+| A lesson of the tour | tumult-mcp, as an AI agent does | `demo` | Demo Firm |
+| A lesson of any other lab | `tumult run`, which sends the journal to Krönika with the token of the user `lab-runner` | `lab` | Tumult Learning Lab, never Demo Firm |
+| The chaos lab alone, without the demo stack | `tumult run` | None in Krönika | Nothing: it keeps its runs to itself. See [Run it alone](chaos-lab.md#run-it-alone) |
+
+`admin` sees every run. The user `learner` sees the environment `lab` only:
+see [See your lab runs in Krönika](see-lab-runs-in-kronika.md). The SLOs of
+the labs are active in the environment `lab`, so a run that names one
+reaches the DORA view of Tumult Learning Lab.
 
 For every other way a run starts, see
 [How a run starts](../guides/how-a-run-starts.md).
 
 ## Where to start
 
-- **New to Tumult?** Take the tour: [Take the tour](take-the-tour.md).
-- **You know chaos testing?** Open the lab of your question: a fault in
-  the chaos lab, load in the performance lab, a restore in the DR lab, a
-  fault under load in the resilience lab.
-- **You want the DORA path?** Read [From SLI to DORA](../sli-to-dora/index.md).
+| You | Go to |
+|---|---|
+| Are new to Tumult | [Take the tour](take-the-tour.md) |
+| Ask what one fault does | [The chaos lab](chaos-lab.md) |
+| Ask how much load a service takes | [The performance lab](performance-lab.md) |
+| Ask if a restore works | [The DR lab](dr-lab.md) |
+| Ask what a fault does under load | [The resilience lab](resilience-lab.md) |
+| Want the path from a number to DORA | [From SLI to DORA](../sli-to-dora/index.md) |
 
 ## Reset and fixes
 
-- [Reset a lab](reset-a-lab.md): set one lab back to its start, from its
-  page or with `make lab-reset LAB=<lab>`.
-- [When a lab does not work](fix-a-lab.md): what each message means, and
-  what to do.
+| You want to | Read |
+|---|---|
+| Set one lab back to its start, from its page or with `make lab-reset LAB=<lab>` | [Reset a lab](reset-a-lab.md) |
+| Know what a message means | [When a lab does not work](fix-a-lab.md) |
 
 `make lab-check` starts the stack from nothing, runs the lessons that
 `labs/labs.json` lists for each lab, resets each lab and checks that the
