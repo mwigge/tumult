@@ -50,7 +50,8 @@ impl AgentRunner for CommandAgentRunner {
     fn run(&self, env: &[(String, String)], prompt: &str) -> Result<String, AgenticError> {
         use std::io::Write as _;
 
-        let mut child = std::process::Command::new(&self.program)
+        let mut command = std::process::Command::new(&self.program);
+        command
             .args(&self.args)
             .envs(env.iter().map(|(key, value)| (key.clone(), value.clone())))
             // The prompt goes via stdin, never argv: command lines are
@@ -59,8 +60,8 @@ impl AgentRunner for CommandAgentRunner {
             // positional prompt argument is given.
             .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::piped())
-            .stderr(std::process::Stdio::piped())
-            .spawn()
+            .stderr(std::process::Stdio::piped());
+        let mut child = tumult_spawn::alone(|| command.spawn())
             .map_err(|err| AgenticError::Adapter(format!("spawn {}: {err}", self.program)))?;
 
         // Feed stdin from a separate thread so a child that never reads it

@@ -10,7 +10,6 @@
 //! is asked to approve the plan.
 
 use std::fs::File;
-use std::net::TcpListener;
 use std::path::Path;
 use std::process::{Child, Command};
 use std::time::{Duration, Instant};
@@ -18,19 +17,13 @@ use std::time::{Duration, Instant};
 use serde_json::{json, Value};
 use tumult_lake::{run_state, Store, TokenRow, UserRow};
 
+mod ports;
+
 /// How long the daemon has to serve, and a run to end.
 const WITHIN: Duration = Duration::from_secs(60);
 
 /// The file the step of the run writes.
 const MARK: &str = "the-step-ran";
-
-/// A loopback port nobody listens on right now.
-fn free_port() -> u16 {
-    TcpListener::bind("127.0.0.1:0")
-        .and_then(|listener| listener.local_addr())
-        .expect("a free loopback port")
-        .port()
-}
 
 /// An experiment whose one step writes [`MARK`] in `dir`. Nothing binds it
 /// to an environment, so a run of it is tier T3.
@@ -127,7 +120,6 @@ impl Daemon {
     async fn start(dir: &Path, policy: Option<&Path>) -> Self {
         std::fs::create_dir_all(dir.join("metrics")).expect("a metrics folder");
         let log = File::create(dir.join("tumultd.log")).expect("a log file");
-        let http_port = free_port();
         let mut command = Command::new(env!("CARGO_BIN_EXE_tumultd"));
         command
             .arg("serve")
@@ -136,11 +128,8 @@ impl Daemon {
             .env("TUMULT_LAKE_PATH", dir.join("lake.duckdb"))
             .env("KRONIKA_METRICS_DIR", dir.join("metrics"))
             .env("KRONIKA_LAKE_INTERVAL", "off")
-            .env(
-                "KRONIKA_OTLP_GRPC_ADDR",
-                format!("127.0.0.1:{}", free_port()),
-            )
-            .env("KRONIKA_OTLP_HTTP_ADDR", format!("127.0.0.1:{http_port}"))
+            .env("KRONIKA_OTLP_GRPC_ADDR", ports::ANY)
+            .env("KRONIKA_OTLP_HTTP_ADDR", ports::ANY)
             .env_remove("KRONIKA_AUTOPILOT_POLICY")
             .env_remove("KRONIKA_DB")
             .env_remove("KRONIKA_TLS_CERT")
@@ -166,9 +155,11 @@ impl Daemon {
         }
         let mut daemon = Self {
             process: command.spawn().expect("start tumultd"),
-            base: format!("http://127.0.0.1:{http_port}"),
+            base: String::new(),
             http: reqwest::Client::new(),
         };
+        let port = ports::http_port(&dir.join("tumultd.log"), &mut daemon.process);
+        daemon.base = format!("http://127.0.0.1:{port}");
         let deadline = Instant::now() + WITHIN;
         loop {
             let answer = daemon
@@ -463,14 +454,8 @@ fn start_that_ends(
         .env("TUMULT_LAKE_PATH", dir.join("lake.duckdb"))
         .env("KRONIKA_METRICS_DIR", dir.join("metrics"))
         .env("KRONIKA_LAKE_INTERVAL", "off")
-        .env(
-            "KRONIKA_OTLP_GRPC_ADDR",
-            format!("127.0.0.1:{}", free_port()),
-        )
-        .env(
-            "KRONIKA_OTLP_HTTP_ADDR",
-            format!("127.0.0.1:{}", free_port()),
-        )
+        .env("KRONIKA_OTLP_GRPC_ADDR", ports::ANY)
+        .env("KRONIKA_OTLP_HTTP_ADDR", ports::ANY)
         .env_remove("TUMULT_TOOL_POLICY")
         .env_remove("TUMULT_TEST_SYSTEM_POLICY")
         .env_remove("KRONIKA_DB")

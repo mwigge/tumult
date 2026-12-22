@@ -15,6 +15,9 @@ use std::process::Command;
 /// the copy in the other child is still open. A descriptor that never exists
 /// in the test process cannot be inherited from it.
 ///
+/// The shell starts through [`tumult_spawn::alone`], so it takes no copy of a
+/// file that the code under test writes and starts in the same way.
+///
 /// The shell gets a `PATH` of its own: another test of the same binary may
 /// point the `PATH` of the process elsewhere for a moment, and the shell would
 /// then not find `chmod`.
@@ -24,12 +27,14 @@ use std::process::Command;
 /// When `sh` cannot be started or cannot write the file.
 pub fn write_executable(path: impl AsRef<Path>, content: &str) {
     let path = path.as_ref();
-    let status = Command::new("/bin/sh")
+    let mut shell = Command::new("/bin/sh");
+    shell
         .env("PATH", "/usr/bin:/bin")
         .args(["-c", r#"printf '%s' "$2" > "$1" && chmod 755 "$1""#, "sh"])
         .arg(path)
-        .arg(content)
-        .status()
+        .arg(content);
+    let status = tumult_spawn::alone(|| shell.spawn())
+        .and_then(|mut shell| shell.wait())
         .unwrap_or_else(|err| panic!("start sh to write {}: {err}", path.display()));
     assert!(status.success(), "write {}: {status}", path.display());
 }

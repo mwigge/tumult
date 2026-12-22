@@ -141,13 +141,34 @@ impl Server {
         env: &[(&str, &str)],
         args: &[&str],
     ) -> Self {
-        let mut child = program(workspace, home, lake, env)
+        let child = program(workspace, home, lake, env)
             .args(args)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .spawn()
             .expect("start tumult-mcp");
+        Self::of(child, workspace, home)
+    }
+
+    /// The server on stdio with a health port of its own, and that port.
+    pub fn start_with_health(workspace: &Path, home: &Path, lake: &Path) -> (Self, u16) {
+        let mut child = program(workspace, home, lake, &SAYS_ITS_PORTS)
+            .args(["--health-port", "0"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("start tumult-mcp");
+        let log = log_of(&mut child);
+        let mut server = Self::of(child, workspace, home);
+        let [port] = ports_said(&log, ["mcp.health.listening"]);
+        server.initialize("2025-06-18");
+        (server, port)
+    }
+
+    /// The server that runs as `child`, which gives its input and output.
+    fn of(mut child: Child, workspace: &Path, home: &Path) -> Self {
         let stdin = child.stdin.take();
         let stdout = BufReader::new(child.stdout.take().expect("stdout"));
         let (sender, lines) = channel();
@@ -347,7 +368,7 @@ impl Setup {
         let (ours, theirs) = std::os::unix::net::UnixStream::pair().expect("a socket pair");
         let child = program(&self.workspace, &self.home, &self.lake, &[])
             .stdin(Stdio::from(std::os::fd::OwnedFd::from(theirs)))
-            .stdout(Stdio::null())
+            .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .spawn()
             .expect("start tumult-mcp");
@@ -422,13 +443,47 @@ pub fn write_process_experiment(dir: &Path, name: &str, path: &str, arguments: &
     std::fs::write(dir.join(name), toon).expect("write the experiment");
 }
 
-/// Bind an ephemeral port and release it, so a server can take it.
-pub fn free_port() -> u16 {
-    std::net::TcpListener::bind("127.0.0.1:0")
-        .expect("bind a port")
-        .local_addr()
-        .expect("the address of the port")
-        .port()
+/// The settings that make a server write each of its start lines as JSON.
+const SAYS_ITS_PORTS: [(&str, &str); 2] = [("RUST_LOG", "info"), ("TUMULT_LOG_FORMAT", "json")];
+
+/// The log lines of `child`, read to their end so that it never waits for
+/// its reader.
+fn log_of(child: &mut Child) -> Receiver<String> {
+    let stderr = BufReader::new(child.stderr.take().expect("stderr"));
+    let (sender, lines) = channel();
+    std::thread::spawn(move || {
+        for line in stderr.lines().map_while(Result::ok) {
+            // The test stops listening once it knows the ports.
+            let _ = sender.send(line);
+        }
+    });
+    lines
+}
+
+/// The ports a server on port 0 got, by the name of the log line that says
+/// so. The system picks them as the server binds, so no other process can
+/// take one in between.
+fn ports_said<const N: usize>(log: &Receiver<String>, events: [&str; N]) -> [u16; N] {
+    let mut seen = String::new();
+    let mut ports = [None; N];
+    let start = Instant::now();
+    while ports.contains(&None) {
+        let left = ANSWER_WAIT.saturating_sub(start.elapsed());
+        let line = log
+            .recv_timeout(left)
+            .unwrap_or_else(|_| panic!("the server did not say its ports: {seen}"));
+        let said: Value = serde_json::from_str(&line).unwrap_or_default();
+        for (event, port) in events.iter().zip(&mut ports) {
+            if said["event.name"] == *event {
+                *port = said["server.port"]
+                    .as_u64()
+                    .map(|port| u16::try_from(port).expect("a port"));
+            }
+        }
+        seen.push_str(&line);
+        seen.push('\n');
+    }
+    ports.map(|port| port.expect("each port was said"))
 }
 
 /// A `tumult-mcp` server on Streamable HTTP, on a loopback port of its own.
@@ -444,16 +499,15 @@ pub struct HttpServer {
 
 impl HttpServer {
     fn start(setup: &Setup, env: &[(&str, &str)]) -> Self {
-        let (port, health_port) = (free_port(), free_port());
-        let child = program(&setup.workspace, &setup.home, &setup.lake, env)
-            .args(["--transport", "http"])
-            .args(["--port", &port.to_string()])
-            .args(["--health-port", &health_port.to_string()])
+        let mut child = program(&setup.workspace, &setup.home, &setup.lake, env)
+            .envs(SAYS_ITS_PORTS)
+            .args(["--transport", "http", "--port", "0", "--health-port", "0"])
             .stdin(Stdio::null())
             .stdout(Stdio::null())
-            .stderr(Stdio::null())
+            .stderr(Stdio::piped())
             .spawn()
             .expect("start tumult-mcp");
+        let log = log_of(&mut child);
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(1)
             .enable_all()
@@ -463,8 +517,8 @@ impl HttpServer {
             child,
             home: setup.home.clone(),
             workspace: setup.workspace.clone(),
-            port,
-            health_port,
+            port: 0,
+            health_port: 0,
             client: reqwest::Client::builder()
                 .no_proxy()
                 .pool_max_idle_per_host(0)
@@ -472,21 +526,9 @@ impl HttpServer {
                 .expect("an HTTP client"),
             runtime,
         };
-        server.wait_until_it_listens();
+        [server.port, server.health_port] =
+            ports_said(&log, ["mcp.server.listening", "mcp.health.listening"]);
         server
-    }
-
-    fn wait_until_it_listens(&mut self) {
-        for _ in 0..1500 {
-            if std::net::TcpStream::connect(("127.0.0.1", self.port)).is_ok() {
-                return;
-            }
-            let ended = self.child.try_wait().expect("ask for the exit status");
-            assert!(ended.is_none(), "the server ended: {ended:?}");
-            // sleep: interval of the bounded connect poll
-            std::thread::sleep(Duration::from_millis(20));
-        }
-        panic!("the server never listened on port {}", self.port);
     }
 
     /// POST `body` to `/mcp` with the MCP headers and `headers`, and read

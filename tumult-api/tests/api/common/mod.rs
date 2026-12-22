@@ -547,6 +547,31 @@ pub async fn spawn_server_with_forecast_sidecar(
     .await
 }
 
+/// [`spawn_server_with_forecast_sidecar`], where the time of the cool-down
+/// passes only when the test adds seconds to the clock handed back.
+pub async fn spawn_server_with_forecast_clock(
+    url: &str,
+    cooldown: std::time::Duration,
+) -> (TestServer, Arc<std::sync::atomic::AtomicU64>) {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use tumult_api::forecast::breaker::{Breaker, Clock};
+    let url = url.to_string();
+    let ahead_s = Arc::new(AtomicU64::new(0));
+    let ahead = Arc::clone(&ahead_s);
+    let started = std::time::Instant::now();
+    let clock =
+        Clock::new(move || started + std::time::Duration::from_secs(ahead.load(Ordering::SeqCst)));
+    let factory: tumult_ingest::runs::ExecutorFactory = Arc::new(|_env| Arc::new(SlowNoopExecutor));
+    let srv = spawn(factory, ORG_YAML, &[], move |state| {
+        state
+            .with_forecast_url(Some(url))
+            .expect("a usable sidecar URL")
+            .with_forecast_breaker(Breaker::new(cooldown).with_clock(clock))
+    })
+    .await;
+    (srv, ahead_s)
+}
+
 async fn spawn_server_with_factory(factory: tumult_ingest::runs::ExecutorFactory) -> TestServer {
     spawn(factory, ORG_YAML, &[], |state| state).await
 }

@@ -103,6 +103,21 @@ pub(crate) fn starting(config: &Config, tls_enabled: bool) {
     );
 }
 
+/// Announces the ports of the daemon once both are bound. A port set to 0
+/// is the one the system picked.
+pub(crate) fn listening(config: &Config) {
+    tracing::info!(
+        name: "daemon.listening",
+        {
+            server.grpc.address = %config.otlp_grpc_addr.ip(),
+            server.grpc.port = config.otlp_grpc_addr.port(),
+            server.http.address = %config.otlp_http_addr.ip(),
+            server.http.port = config.otlp_http_addr.port(),
+        },
+        "the daemon has its ports"
+    );
+}
+
 /// Reports how a server future ended: a normal stop at info, a failure at
 /// error with the cause. `task` is the server's short name (`grpc`, `http`).
 pub(crate) fn server_stopped<E: Error>(task: &'static str, result: &Result<(), E>) {

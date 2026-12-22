@@ -18,6 +18,7 @@ use std::sync::Arc;
 
 use rmcp::model::{Implementation, ServerCapabilities, ServerConfig};
 use rmcp::service::{serve_server, ServerInitializeError};
+use tokio::net::TcpListener;
 
 use crate::handler::TumultHandler;
 
@@ -37,9 +38,12 @@ pub struct ServeOptions {
     pub transport: Transport,
     /// Bind address for the HTTP transport and the health endpoint.
     pub host: String,
-    /// Port for the HTTP transport.
+    /// Port for the HTTP transport. With 0 the system picks a free one, and
+    /// the log line `mcp.server.listening` names it.
     pub port: u16,
     /// Port for the `/health` endpoint. Defaults to `port + 1` when `None`.
+    /// With 0 the system picks a free one, and the log line
+    /// `mcp.health.listening` names it.
     pub health_port: Option<u16>,
     /// The folder the tools read and write files in. `None` takes the one of
     /// `TUMULT_MCP_WORKSPACE`, else the folder the server was started in.
@@ -100,19 +104,8 @@ fn allowed_http_origins(host: &str, port: u16) -> Vec<String> {
     origins
 }
 
-/// Minimal HTTP health check server using raw TCP.
-///
-/// Responds to any request on the bound port with a `200 OK` JSON body.
-/// Intended for Kubernetes liveness/readiness probes and load balancer checks.
-/// Connection tasks are bounded by a semaphore so a slow-connection flood
-/// cannot exhaust the runtime.
+/// Bind the health port, and answer on it until the server ends.
 async fn run_health_server(host: &str, port: u16) {
-    use tokio::io::AsyncWriteExt;
-    use tokio::net::TcpListener;
-
-    /// Maximum concurrent health-check connections being serviced.
-    const MAX_HEALTH_CONNECTIONS: usize = 32;
-
     let addr = format!("{host}:{port}");
     let listener = match TcpListener::bind(&addr).await {
         Ok(l) => l,
@@ -130,11 +123,31 @@ async fn run_health_server(host: &str, port: u16) {
             return;
         }
     };
+    let port = bound_port(&listener, port);
     tracing::info!(
         name: "mcp.health.listening",
         { server.address = host, server.port = port, url.path = "/health" },
         "health endpoint listening"
     );
+    answer_health(listener).await;
+}
+
+/// The port `listener` has: the one the system picked when `asked` is 0.
+fn bound_port(listener: &TcpListener, asked: u16) -> u16 {
+    listener.local_addr().map_or(asked, |bound| bound.port())
+}
+
+/// Minimal HTTP health check server using raw TCP.
+///
+/// Responds to any request on `listener` with a `200 OK` JSON body.
+/// Intended for Kubernetes liveness/readiness probes and load balancer checks.
+/// Connection tasks are bounded by a semaphore so a slow-connection flood
+/// cannot exhaust the runtime.
+async fn answer_health(listener: TcpListener) {
+    use tokio::io::AsyncWriteExt;
+
+    /// Maximum concurrent health-check connections being serviced.
+    const MAX_HEALTH_CONNECTIONS: usize = 32;
 
     let body = format!(
         r#"{{"status":"ok","version":"{}"}}"#,
@@ -223,6 +236,12 @@ fn shutdown_requested(signal: &'static str) {
 /// Returns an error for a setting that is not valid, and any error surfaced
 /// by the underlying transport.
 pub async fn serve(opts: ServeOptions) -> std::io::Result<()> {
+    serve_on(None, opts).await
+}
+
+/// [`serve`], over HTTP on the listener `bound` when the caller bound it
+/// already: a port that is bound stays with its server.
+async fn serve_on(bound: Option<TcpListener>, opts: ServeOptions) -> std::io::Result<()> {
     // Resolve authentication up front. A malformed/unreadable auth config is a
     // hard startup error — fail closed rather than run without authentication.
     let auth = crate::handler::McpAuth::load().map_err(|e| {
@@ -306,8 +325,17 @@ pub async fn serve(opts: ServeOptions) -> std::io::Result<()> {
     }
     let handler = Arc::new(handler);
 
+    let listener = match (opts.transport, bound) {
+        (Transport::Stdio, _) => None,
+        (Transport::Http, Some(bound)) => Some(bound),
+        (Transport::Http, None) => Some(TcpListener::bind((opts.host.as_str(), opts.port)).await?),
+    };
+    let port = listener
+        .as_ref()
+        .map_or(opts.port, |listener| bound_port(listener, opts.port));
+
     // Determine health port: explicit flag, or MCP port + 1.
-    let health_port = opts.health_port.unwrap_or(opts.port.saturating_add(1));
+    let health_port = opts.health_port.unwrap_or(port.saturating_add(1));
     let health_host = opts.host.clone();
 
     // Spawn health server in background (always available regardless of transport).
@@ -315,8 +343,8 @@ pub async fn serve(opts: ServeOptions) -> std::io::Result<()> {
         run_health_server(&health_host, health_port).await;
     });
 
-    match opts.transport {
-        Transport::Stdio => {
+    match listener {
+        None => {
             tokio::select! {
                 result = serve_stdio(handler) => {
                     flush_telemetry();
@@ -328,23 +356,23 @@ pub async fn serve(opts: ServeOptions) -> std::io::Result<()> {
                 }
             }
         }
-        Transport::Http => {
+        Some(listener) => {
             // MCP requires the Origin check on Streamable HTTP against DNS
             // rebinding. The origins of the bind address are allowed, and
             // those the operator names in the setting.
-            let origins = allowed_http_origins(&opts.host, opts.port);
+            let origins = allowed_http_origins(&opts.host, port);
             warn_of_the_shared_token(&callers);
             let gate = http::Gate::new(&opts.host, origins, callers)?;
             tracing::info!(
                 name: "mcp.server.listening",
                 {
                     server.address = opts.host.as_str(),
-                    server.port = opts.port,
+                    server.port = port,
                     url.path = "/mcp",
                 },
                 "MCP server listening"
             );
-            let server = http::serve_http(&opts.host, opts.port, handler, gate);
+            let server = http::serve_http(listener, handler, gate);
             tokio::select! {
                 result = server => {
                     flush_telemetry();
@@ -404,7 +432,8 @@ mod http_tests;
 #[cfg(test)]
 mod tests {
     use super::{
-        allowed_http_origins, run_health_server, serve, server_details, ServeOptions, Transport,
+        allowed_http_origins, answer_health, run_health_server, serve, server_details,
+        ServeOptions, Transport,
     };
 
     #[test]
@@ -476,40 +505,23 @@ mod tests {
         assert!(shown.contains("Run resilience experiments"), "{shown}");
     }
 
-    /// Bind an ephemeral port and release it, so the health server can take it.
-    fn free_port() -> u16 {
-        std::net::TcpListener::bind("127.0.0.1:0")
-            .unwrap()
-            .local_addr()
-            .unwrap()
-            .port()
-    }
-
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn health_server_answers_ok_json() {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-        let port = free_port();
-        tokio::spawn(run_health_server("127.0.0.1", port));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(answer_health(listener));
 
+        let mut stream = tokio::net::TcpStream::connect(("127.0.0.1", port))
+            .await
+            .unwrap();
+        stream
+            .write_all(b"GET /health HTTP/1.1\r\nHost: localhost\r\n\r\n")
+            .await
+            .unwrap();
         let mut response = Vec::new();
-        for attempt in 0..50 {
-            match tokio::net::TcpStream::connect(("127.0.0.1", port)).await {
-                Ok(mut stream) => {
-                    stream
-                        .write_all(b"GET /health HTTP/1.1\r\nHost: localhost\r\n\r\n")
-                        .await
-                        .unwrap();
-                    stream.read_to_end(&mut response).await.unwrap();
-                    break;
-                }
-                Err(_) if attempt < 49 => {
-                    // sleep: interval of the bounded connect poll
-                    tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-                }
-                Err(e) => panic!("health server never came up: {e}"),
-            }
-        }
+        stream.read_to_end(&mut response).await.unwrap();
 
         let text = String::from_utf8(response).unwrap();
         assert!(text.starts_with("HTTP/1.1 200 OK"), "{text}");
@@ -556,24 +568,30 @@ mod tests {
         assert!(failed[0]["error.message"].is_string(), "{}", logs.raw);
     }
 
+    // One thread, so that the capture of the logs sees the task of the server.
     #[tokio::test]
-    async fn the_health_listener_announces_its_address_and_port() {
-        let probe = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = probe.local_addr().unwrap().port();
-        drop(probe);
+    async fn the_health_listener_announces_its_address_and_the_port_the_system_picked() {
         let capture = tumult_otel::logging::testing::LogCapture::start(tracing::Level::INFO);
-        let served = tokio::time::timeout(
-            std::time::Duration::from_millis(200),
-            run_health_server("127.0.0.1", port),
-        )
-        .await;
+        let server = tokio::spawn(run_health_server("127.0.0.1", 0));
+        let announced = async {
+            while capture.snapshot().named("mcp.health.listening").is_empty() {
+                assert!(!server.is_finished(), "the server runs until cancelled");
+                tokio::task::yield_now().await;
+            }
+        };
+        tokio::time::timeout(std::time::Duration::from_secs(30), announced)
+            .await
+            .expect("the health server says that it listens");
         let logs = capture.snapshot();
 
-        assert!(served.is_err(), "the health server runs until cancelled");
         let listening = logs.named("mcp.health.listening");
         assert_eq!(listening.len(), 1, "{}", logs.raw);
         assert_eq!(listening[0]["server.address"], "127.0.0.1");
-        assert_eq!(listening[0]["server.port"], port);
         assert_eq!(listening[0]["message"], "health endpoint listening");
+        let port = listening[0]["server.port"].as_u64().unwrap();
+        let port = u16::try_from(port).unwrap();
+        assert!(tokio::net::TcpStream::connect(("127.0.0.1", port))
+            .await
+            .is_ok());
     }
 }

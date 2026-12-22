@@ -260,10 +260,12 @@ async fn spawn_proxy(
 /// Best-effort `kill <pid>`. The caller carries on either way (the daemon
 /// may already be gone), so the outcome is logged rather than returned.
 async fn terminate(pid: u32) {
-    let result = kill_command("kill".as_ref())
-        .arg(pid.to_string())
-        .status()
-        .await;
+    let mut command = kill_command("kill".as_ref());
+    command.arg(pid.to_string());
+    let result = match tumult_spawn::alone(|| command.spawn()) {
+        Ok(mut child) => child.wait().await,
+        Err(error) => Err(error),
+    };
     log_kill_result(pid, &result);
 }
 

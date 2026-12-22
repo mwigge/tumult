@@ -255,6 +255,8 @@ impl AgentCliAdapter for LoggedOutStub {
 
 #[test]
 fn run_prompt_reports_logged_out_probe() {
+    // Another test points PATH elsewhere for a moment.
+    let _env = EnvGuard::lock();
     let dir = tempfile::tempdir().expect("tempdir");
     let err = run_prompt(&LoggedOutStub, &request("hi", dir.path()))
         .expect_err("logged-out probe must fail fast");
@@ -315,6 +317,8 @@ fn run_reports_spawn_failure() {
 
 #[test]
 fn run_applies_env_overlay_and_closes_stdin_when_absent() {
+    // Another test points PATH elsewhere for a moment.
+    let _env = EnvGuard::lock();
     let dir = tempfile::tempdir().expect("tempdir");
     let bin = fake_bin(
         dir.path(),
@@ -345,6 +349,8 @@ fn run_applies_env_overlay_and_closes_stdin_when_absent() {
 /// child to end. So the CLI starts only when no other spawn runs.
 #[test]
 fn run_starts_the_cli_only_when_no_other_spawn_runs() {
+    // Another test points PATH elsewhere for a moment.
+    let _env = EnvGuard::lock();
     let dir = tempfile::tempdir().expect("tempdir");
     let marker = dir.path().join("started");
     let bin = fake_bin(
@@ -450,6 +456,8 @@ fn registry_default_matches_builtin_and_debug_lists_names() {
 /// not wait for it past its time limit.
 #[test]
 fn a_run_ends_at_its_time_limit_when_a_helper_keeps_the_output_open() {
+    // Another test points PATH elsewhere for a moment.
+    let _env = EnvGuard::lock();
     let dir = tempfile::tempdir().expect("tempdir");
     let pid = dir.path().join("helper");
     let bin = fake_bin(

@@ -6,6 +6,9 @@ use std::process::{Command, Output};
 
 use serde_json::Value;
 
+#[cfg(unix)]
+mod ports;
+
 /// Runs `tumultd import <missing file>` against a private store: a cheap
 /// subcommand that logs nothing on its way to a fatal error.
 fn failing_import(dir: &Path, format: Option<&str>) -> Output {
@@ -99,7 +102,11 @@ fn service_name_follows_the_otel_convention() {
 
 /// A `tumultd serve` child that is killed if the test leaves it running.
 #[cfg(unix)]
-struct Daemon(Option<std::process::Child>);
+struct Daemon {
+    process: Option<std::process::Child>,
+    /// The file the daemon writes its log to.
+    log: std::path::PathBuf,
+}
 
 #[cfg(unix)]
 impl Daemon {
@@ -111,20 +118,25 @@ impl Daemon {
 
     /// [`Daemon::start`], with the variables `vars` set as well.
     fn start_with(dir: &Path, vars: &[(&str, &str)]) -> Self {
-        let http_port = free_port();
-        let child = serve_command(dir, http_port)
+        let log = dir.join("tumultd.stderr");
+        let child = serve_command(dir)
             .envs(vars.iter().copied())
+            .stderr(std::fs::File::create(&log).expect("a log file"))
             .spawn()
             .expect("spawn tumultd");
         // Owned before waiting, so a daemon that never answers is killed.
-        let mut daemon = Self(Some(child));
+        let mut daemon = Self {
+            process: Some(child),
+            log,
+        };
+        let process = daemon.process.as_mut().expect("daemon is running");
+        let http_port = ports::http_port(&daemon.log, process);
         daemon.wait_until_healthy(http_port);
         daemon
     }
 
-    /// Waits for `/healthz`. A daemon that has exited (the port it was
-    /// given was taken in the meantime, say) fails the test at once with
-    /// what it wrote, rather than after the whole wait.
+    /// Waits for `/healthz`. A daemon that has exited fails the test at once
+    /// with what it wrote, rather than after the whole wait.
     fn wait_until_healthy(&mut self, http_port: u16) {
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
         while !is_healthy(http_port) {
@@ -139,38 +151,33 @@ impl Daemon {
     }
 
     fn assert_running(&mut self) {
-        let child = self.0.as_mut().expect("daemon is running");
-        let Some(status) = child.try_wait().expect("poll tumultd") else {
-            return;
-        };
-        let output = self
-            .0
-            .take()
-            .expect("daemon is running")
-            .wait_with_output()
-            .expect("collect what tumultd wrote");
-        panic!(
-            "tumultd exited before it was healthy ({status}): {}",
-            String::from_utf8_lossy(&output.stderr)
+        let child = self.process.as_mut().expect("daemon is running");
+        let ended = child.try_wait().expect("poll tumultd");
+        assert!(
+            ended.is_none(),
+            "tumultd exited before it was healthy ({ended:?}): {}",
+            std::fs::read_to_string(&self.log).unwrap_or_default()
         );
     }
 
     /// Sends SIGTERM and returns everything the daemon wrote.
     fn terminate(mut self) -> Output {
-        let child = self.0.take().expect("daemon is running");
+        let child = self.process.take().expect("daemon is running");
         let status = Command::new("kill")
             .arg(child.id().to_string())
             .status()
             .expect("run kill");
         assert!(status.success(), "kill failed");
-        child.wait_with_output().expect("wait for tumultd")
+        let mut output = child.wait_with_output().expect("wait for tumultd");
+        output.stderr = std::fs::read(&self.log).expect("the log of tumultd");
+        output
     }
 }
 
 #[cfg(unix)]
 impl Drop for Daemon {
     fn drop(&mut self) {
-        let Some(child) = self.0.as_mut() else {
+        let Some(child) = self.process.as_mut() else {
             return;
         };
         // Best effort: the test is already failing when this runs.
@@ -179,19 +186,17 @@ impl Drop for Daemon {
     }
 }
 
-/// `tumultd serve` on a private store under `dir`, its HTTP listener on
-/// `http_port` and its gRPC listener on another free loopback port, with
-/// no setting of the machine it runs on.
+/// `tumultd serve` on a private store under `dir`, on loopback ports that
+/// the system picks, with no setting of the machine it runs on.
 #[cfg(unix)]
-fn serve_command(dir: &Path, http_port: u16) -> Command {
-    let grpc_port = free_port();
+fn serve_command(dir: &Path) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_tumultd"));
     command
         .arg("serve")
         .env("HOME", dir)
         .env("TUMULT_LAKE_PATH", dir.join("lake.duckdb"))
-        .env("KRONIKA_OTLP_GRPC_ADDR", format!("127.0.0.1:{grpc_port}"))
-        .env("KRONIKA_OTLP_HTTP_ADDR", format!("127.0.0.1:{http_port}"))
+        .env("KRONIKA_OTLP_GRPC_ADDR", ports::ANY)
+        .env("KRONIKA_OTLP_HTTP_ADDR", ports::ANY)
         .env(
             "KRONIKA_METRICS_DIR",
             concat!(env!("CARGO_MANIFEST_DIR"), "/../metrics"),
@@ -210,18 +215,6 @@ fn serve_command(dir: &Path, http_port: u16) -> Command {
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped());
     command
-}
-
-/// A loopback port that was free a moment ago. The daemon derives the
-/// endpoint it exports its own telemetry to from the configured port before
-/// it binds, and has no way to report a port the OS chose, so it can be
-/// handed neither port 0 nor an already bound listener.
-#[cfg(unix)]
-fn free_port() -> u16 {
-    std::net::TcpListener::bind(("127.0.0.1", 0))
-        .and_then(|listener| listener.local_addr())
-        .expect("bind a free loopback port")
-        .port()
 }
 
 #[cfg(unix)]
@@ -352,7 +345,7 @@ fn the_score_jobs_event_logs_numbers_and_leaves_out_what_is_not_set() {
 #[test]
 fn a_bad_forecast_url_stops_the_start_before_anything_is_bound() {
     let dir = tempfile::tempdir().unwrap();
-    let output = serve_command(dir.path(), free_port())
+    let output = serve_command(dir.path())
         .env("TUMULTD_FORECAST_URL", "ftp://x")
         .output()
         .expect("run tumultd");

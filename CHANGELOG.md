@@ -280,6 +280,7 @@ A file with `cloud: true`, a range shorter than /8 (/32 for IPv6), a host in a n
 - The tour and `make demo-check` call tumult-mcp as the user `demo-tour`, an operator. `lab-setup` makes its token for MCP on the first start, keeps it on the next ones, and makes a new one when fewer than 30 days are left.
 - `deploy/k8s/tumult-mcp.yaml` and `deploy/systemd/tumult-mcp.service` point the MCP server at the daemon, and name no shared token. Kubernetes needs the secret `tumult-mcp-daemon-token`, for the journals the server sends.
 - `docker/docker-compose.tumult.yml` starts no daemon, so its server only reads. Name a daemon with `TUMULT_MCP_DAEMON_URL`, and turn the shared token off with an empty `TUMULT_MCP_TOKEN`. Agentic QE takes a token of a user from `AQE_MCP_TOKEN`.
+- Tests that failed once on a busy machine now wait for an event, read a recorded time or count processor time. None takes a port that it let go before. `tumult-test-utils` has `until`, `unused_addr`, `take_interrupts` and `cpu_time_of` for this.
 
 ### Deprecated
 
@@ -349,6 +350,10 @@ A file with `cloud: true`, a range shorter than /8 (/32 for IPv6), a host in a n
 - In the demo, a run over MCP with no `journal_path` works: the server can write at the top of its workspace. The tour and an agent of `make mcp-token` need it.
 - The examples with a Pumba step give it 120 seconds. The first step on a machine downloads images, and that went past the old limits of 10 to 20 seconds.
 - `scripts/lab-check.py` takes no arguments and says so. It deletes the data of the demo, so `--help` no longer starts it.
+- Two runs that start at the same moment no longer fail a script step with "Text file busy". Tumult writes a small file for each program a script may start. A program that another run started in that moment kept the file open, and the system then refused to start it.
+- `tumult-mcp --port 0` and `--health-port 0` take a free port of the system, and the log lines `mcp.server.listening` and `mcp.health.listening` name it. The allowed origins hold that port. The server says that it listens once it does: before, the line came first, also for a port that was taken.
+- `tumultd` takes port 0 in `KRONIKA_OTLP_GRPC_ADDR` and `KRONIKA_OTLP_HTTP_ADDR`, sends its own telemetry to the port it got, and names both ports in the new log line `daemon.listening`.
+- A load with oha and an agent CLI start only while no other program is being written or started, so neither keeps a file busy that a step is about to run.
 
 ### Security
 

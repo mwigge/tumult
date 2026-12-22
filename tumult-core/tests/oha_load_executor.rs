@@ -175,30 +175,49 @@ fn flat_config_is_one_window_and_one_sample() {
 }
 
 /// A load tool that starts while a probe makes its pipes would keep a copy
-/// of them on macOS, and the probe would wait for the load to end. So a
-/// window starts only when no other spawn runs.
+/// of them on macOS, and the probe would wait for the load to end. A tool
+/// that starts while a step writes a program would keep that file busy. So
+/// neither the version check nor a window starts during another spawn.
 #[test]
-fn a_window_starts_only_when_no_other_spawn_runs() {
+fn the_version_check_and_a_window_start_only_when_no_other_spawn_runs() {
     let mut env = EnvGuard::lock();
     let dir = tempfile::tempdir().expect("tempdir");
-    install_fake_oha(&mut env, &dir, FAKE_OHA_JSON);
+    let fake = FAKE_OHA_JSON.replace(
+        r#"= "--version" ]; then exit 0"#,
+        r#"= "--version" ]; then echo x >> "$(dirname "$0")/asked"; exit 0"#,
+    );
+    install_fake_oha(&mut env, &dir, &fake);
     let executor = OhaLoadExecutor::default();
+    // sleep: there is no event for a start that must stay away; wait past
+    // the time it would need.
+    let settle = || std::thread::sleep(Duration::from_millis(500));
 
-    let handle = tumult_core::spawn::alone(|| {
-        let handle = executor.start(&config(None, 1.0)).expect("fake oha starts");
-        // sleep: there is no event for a file that must stay absent; wait
-        // past the time the window would need to start.
-        std::thread::sleep(Duration::from_millis(500));
-        assert!(
-            recorded(&dir, "calls").is_empty(),
-            "a window started during another spawn"
-        );
+    let handle = std::thread::scope(|scope| {
+        let (starting, asked) = tumult_core::spawn::alone(|| {
+            let starting = scope.spawn(|| executor.start(&soak(30.0)).expect("fake oha starts"));
+            settle();
+            (starting, recorded(&dir, "asked"))
+        });
+        let handle = starting.join().expect("the start returns");
+        assert!(asked.is_empty(), "the version check ran during a spawn");
         handle
     });
+    assert_eq!(recorded(&dir, "asked").len(), 1);
 
     wait_for_calls(&dir, 1);
-    let result = executor.stop(handle).expect("fake oha stops");
-    assert_eq!(result.execution.completed_windows, Some(1));
+    let (before, after) = tumult_core::spawn::alone(|| {
+        // A window that started just before gets time to record itself.
+        settle();
+        let before = recorded(&dir, "calls").len();
+        // sleep: past the start of the next window, one second later
+        std::thread::sleep(Duration::from_millis(1500));
+        (before, recorded(&dir, "calls").len())
+    });
+    assert_eq!(before, after, "a window started during another spawn");
+
+    // It waited, and starts now.
+    wait_for_calls(&dir, after + 1);
+    executor.stop(handle).expect("fake oha stops");
 }
 
 #[test]
@@ -551,6 +570,7 @@ fn abort_of_a_flat_load_keeps_the_partial_evidence_and_marks_it() {
     let mut env = EnvGuard::lock();
     let dir = tempfile::tempdir().expect("tempdir");
     install_fake_oha(&mut env, &dir, FAKE_OHA_PARTIAL_ON_SIGINT);
+    tumult_test_utils::take_interrupts();
 
     let executor = OhaLoadExecutor::default();
     let handle = executor.start(&config(None, 600.0)).expect("starts");

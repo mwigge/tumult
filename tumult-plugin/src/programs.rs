@@ -266,6 +266,10 @@ fn link(program: &Path, entry: &Path) -> std::io::Result<()> {
 /// sets itself, so the step always has it. When the entry starts in the
 /// process it ran before, it stops with a message. A program that starts
 /// its own name in a new process runs as usual.
+///
+/// No other step starts a program while the entry is open for writing. That
+/// program would keep a copy of the open file until it runs, and the system
+/// refuses to start a file that is open for writing ("Text file busy").
 #[cfg(unix)]
 fn write_wrapper(program: &Path, entry: &Path) -> std::io::Result<()> {
     use std::io::Write as _;
@@ -277,13 +281,7 @@ fn write_wrapper(program: &Path, entry: &Path) -> std::io::Result<()> {
         .unwrap_or_default();
     let marker = loop_marker(&name);
     let quoted_name = name.replace('\'', "'\\''");
-    let mut file = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o500)
-        .open(entry)?;
-    write!(
-        file,
+    let script = format!(
         "#!/bin/sh\n\
          if [ \"${{{marker}-}}\" = \"$$\" ]; then\n\
          \x20 printf 'tumult: the program %s at %s started itself again through PATH in the same process; Tumult stops it here\\n' '{quoted_name}' '{quoted}' >&2\n\
@@ -292,7 +290,15 @@ fn write_wrapper(program: &Path, entry: &Path) -> std::io::Result<()> {
          {marker}=$$\n\
          export {marker}\n\
          exec '{quoted}' \"$@\"\n"
-    )
+    );
+    tumult_spawn::alone(|| {
+        std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o500)
+            .open(entry)?
+            .write_all(script.as_bytes())
+    })
 }
 
 /// The variable in which the entry of the program `name` keeps its process

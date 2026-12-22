@@ -7,7 +7,7 @@ use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tumult_test_utils::{capture_spans_async, EnvGuard};
 
-use super::{serve, ServeOptions, Transport};
+use super::{serve, serve_on, ServeOptions, Transport};
 
 mod identity;
 mod sources;
@@ -48,16 +48,7 @@ impl TestServer {
     }
 }
 
-/// Bind an ephemeral port and release it, so the server can take it.
-fn free_port() -> u16 {
-    std::net::TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port()
-}
-
-/// Start the real server on `host` and wait until it answers on loopback.
+/// Start the real server on `host`, reached on loopback.
 async fn start(
     env: &mut EnvGuard,
     host: &str,
@@ -121,12 +112,15 @@ async fn launch(
 
     let workspace = home.path().join("workspace");
     std::fs::create_dir_all(&workspace).unwrap();
-    let port = free_port();
+    // Bound here and handed over: no other process can take the port before
+    // the server has it, and a client may connect at once.
+    let listener = tokio::net::TcpListener::bind((host, 0)).await.unwrap();
+    let port = listener.local_addr().unwrap().port();
     let options = ServeOptions {
         transport: Transport::Http,
         host: host.to_string(),
         port,
-        health_port: Some(free_port()),
+        health_port: Some(0),
         workspace: Some(workspace),
         // The operator names the tool policy file of the test home.
         tool_policy: Some(tumult_test_utils::write_tool_policy(
@@ -135,22 +129,15 @@ async fn launch(
         )),
     };
     tokio::spawn(async move {
-        if let Err(error) = serve(options).await {
+        if let Err(error) = serve_on(Some(listener), options).await {
             panic!("the test server stopped: {error}");
         }
     });
-    for attempt in 0..100 {
-        if tokio::net::TcpStream::connect(("127.0.0.1", port))
-            .await
-            .is_ok()
-        {
-            return TestServer { port, home };
-        }
-        assert!(attempt < 99, "the server never listened on port {port}");
-        // sleep: interval of the bounded connect poll
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-    unreachable!("the poll returns or fails above")
+    // The answer comes once the server has read its settings, so a test may
+    // change the environment after this. No path but /mcp has a check.
+    let ready = format!("GET / HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n");
+    assert_eq!(exchange(port, &ready, None).await.status, 404);
+    TestServer { port, home }
 }
 
 /// One HTTP reply: the status code, the head and the body as text.
@@ -605,8 +592,8 @@ async fn refused_start(setting: &str, value: &str) -> String {
         Duration::from_secs(5),
         serve(ServeOptions {
             transport: Transport::Http,
-            port: free_port(),
-            health_port: Some(free_port()),
+            port: 0,
+            health_port: Some(0),
             workspace: Some(home.path().to_path_buf()),
             ..ServeOptions::default()
         }),
