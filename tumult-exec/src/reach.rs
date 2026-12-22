@@ -136,10 +136,8 @@ fn end(pid: i32, claim: Claim, folder: &Path) -> bool {
         stat.session == claim.session && claim.start.is_none_or(|start| stat.start >= start)
     }) && environment_of(pid).names(Some(folder));
     // What was read is of the held process only if that one is still there.
-    if !fits || !held.is_there() {
-        return false;
-    }
-    let sent = held.kill();
+    // The signal itself tells: it fails for a held process that ended.
+    let sent = fits && held.kill();
     if sent {
         tracing::info!(
             name: "run.process.ended",
@@ -231,27 +229,19 @@ impl Held {
         Some(Self(unsafe { OwnedFd::from_raw_fd(fd) }))
     }
 
-    fn send(&self, signal: libc::c_int) -> bool {
+    /// Send SIGKILL. `false` when the process ended already.
+    fn kill(&self) -> bool {
         // SAFETY: the descriptor is open, and no siginfo is given.
         let sent = unsafe {
             libc::syscall(
                 libc::SYS_pidfd_send_signal,
                 self.0.as_raw_fd(),
-                signal,
+                libc::SIGKILL,
                 std::ptr::null::<libc::siginfo_t>(),
                 0,
             )
         };
         sent == 0
-    }
-
-    /// Whether the process is not reaped yet, so its number is still its own.
-    fn is_there(&self) -> bool {
-        self.send(0)
-    }
-
-    fn kill(&self) -> bool {
-        self.send(libc::SIGKILL)
     }
 }
 
@@ -575,7 +565,10 @@ mod tests {
             }
             let child = command.spawn().unwrap();
             let pid = i32::try_from(child.id()).unwrap();
-            while stat_of(pid).is_none_or(|stat| stat.session != pid) {
+            for _ in 0..1000 {
+                if stat_of(pid).is_some_and(|stat| stat.session == pid) {
+                    break;
+                }
                 // sleep: poll interval; setsid leads its session a moment later.
                 std::thread::sleep(std::time::Duration::from_millis(5));
             }
@@ -615,6 +608,60 @@ mod tests {
             group: None,
             own: false,
         }
+    }
+
+    /// A process that hides its environment may come from a run that began
+    /// before it, in the control group of the run.
+    #[test]
+    fn a_process_that_hides_itself_is_unclear_only_since_the_run_and_in_its_group() {
+        let me = i32::try_from(std::process::id()).unwrap();
+        let stat = stat_of(me).unwrap();
+        let group = control_group_of("self").unwrap();
+        let hidden = Environment::Hidden;
+        let read = Environment::Read(b"A=1\0".to_vec());
+        let nowhere = Path::new("/nowhere");
+        for (environment, since, group, want) in [
+            (&hidden, Some(stat.start), Some(group.as_str()), true),
+            (&hidden, Some(stat.start + 1), Some(group.as_str()), false),
+            (&hidden, Some(0), Some("another group"), false),
+            (&hidden, None, Some(group.as_str()), false),
+            (&hidden, Some(0), None, false),
+            (&read, Some(0), Some(group.as_str()), false),
+        ] {
+            let sought = Sought {
+                since,
+                group,
+                ..sought(nowhere)
+            };
+            assert_eq!(
+                may_be_hidden(me, &stat, environment, &sought),
+                want,
+                "{since:?} {group:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_member_that_ended_and_is_not_reaped_yet_is_not_left() {
+        let (folder, sessions) = private_folder();
+        let mut session = Session::new(folder.path(), false);
+        let pid = session.pid();
+        std::fs::write(sessions.join(pid.to_string()), "\n").unwrap();
+        let alive = end_and_look(sought(folder.path())).unwrap();
+        session.0.kill().unwrap();
+        for _ in 0..200 {
+            if stat_of(pid).unwrap().ended {
+                break;
+            }
+            // sleep: poll interval; a killed process is a zombie soon.
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+
+        let look = end_and_look(sought(folder.path())).unwrap();
+
+        session.0.wait().unwrap();
+        assert!(!alive.is_clean());
+        assert!(look.is_clean(), "{look:?}");
     }
 
     /// A process that hides its environment, by who its parent is.

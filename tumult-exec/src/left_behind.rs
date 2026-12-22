@@ -447,8 +447,14 @@ mod tests {
 
             let said = end(&left.traces(), Reader::Caller);
 
+            let to_the_user = end(&left.traces(), Reader::User);
+
             assert!(!left.ended(), "a claim of nobody was signalled");
             assert_eq!(said, want);
+            let Err(NotEnded::StillRuns(text) | NotEnded::Unknown(text)) = to_the_user else {
+                panic!("{to_the_user:?}");
+            };
+            assert_eq!(text.contains("another owner or mode"), !named, "{text}");
         }
     }
 
