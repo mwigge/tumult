@@ -43,6 +43,12 @@ have their own pages.
 | `partition-host` | Drops all traffic to and from an address with `iptables` | `target_ip` (required), `direction`: `both`, `ingress` or `egress` (`both`) |
 | `partition-host-rollback` | Removes those rules. Safe to run twice. | `target_ip`, `direction` |
 
+An undo succeeds when there is nothing to remove. It fails, with the words
+of `tc` or `iptables`, when a rule is still there or can not be read, so a
+rollback without the rights does not look done. `block-dns-rollback` finds
+the rules of `block-dns` on any port. After a block of one name it needs no
+rights for `iptables`.
+
 `tc` and `iptables` need Linux and root. The `/etc/hosts` faults also work
 on macOS and in a container, but need write access to `/etc/hosts`.
 

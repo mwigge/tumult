@@ -1,6 +1,6 @@
 # The iptables rules of a Kafka partition, shared by partition-broker.sh
-# and its rollback. Source it after validate.sh and after BROKER_IP,
-# CLUSTER_IPS and KAFKA_PORT are set and checked.
+# and its rollback. Source it after validate.sh and iptables.sh, and after
+# BROKER_IP, CLUSTER_IPS and KAFKA_PORT are set and checked.
 #
 # Between the broker and each peer the partition drops four kinds of
 # packets on the Kafka port: a connection the peer opens to the broker,
@@ -69,16 +69,19 @@ add_partition() {
 }
 
 # Remove each rule of the set, and each rule an older version added, that
-# is there. A rule that is not there is not an error.
+# is there. A rule that is not there is not an error. One that can not be
+# read or removed is, with the words of iptables.
 remove_partition() {
     for PEER in $(partition_peers); do
         for N in 1 2 3 4; do
-            if partition_rule_number -C "${N}" "${PEER}" 2>/dev/null; then
+            SAID=$(partition_rule_number -C "${N}" "${PEER}" 2>&1) && FOUND=0 || FOUND=$?
+            if rule_found "${FOUND}" "${SAID}"; then
                 partition_rule_number -D "${N}" "${PEER}"
             fi
         done
         for N in 1 2; do
-            if older_partition_rule -C "${N}" "${PEER}" 2>/dev/null; then
+            SAID=$(older_partition_rule -C "${N}" "${PEER}" 2>&1) && FOUND=0 || FOUND=$?
+            if rule_found "${FOUND}" "${SAID}"; then
                 older_partition_rule -D "${N}" "${PEER}"
             fi
         done
