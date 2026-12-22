@@ -83,8 +83,5 @@ impl Claim {
 /// The start time of the process `pid`, in clock ticks since boot. `None`
 /// where there is no `/proc`, or no such process.
 fn start_of(pid: u32) -> Option<u64> {
-    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
-    // After the name in parentheses, the start time is the 20th field.
-    let after_the_name = stat.rsplit_once(')')?.1;
-    after_the_name.split_whitespace().nth(19)?.parse().ok()
+    crate::spawn::proc::start_of(i32::try_from(pid).ok()?)
 }

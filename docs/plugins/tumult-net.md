@@ -23,9 +23,18 @@ flowchart LR
 ## Faults
 
 Each fault action starts a proxy in the background on `listen` and
-forwards to `upstream`. The proxy runs until `stop_proxy`. One `listen`
-address holds one proxy: a second start on it fails. To mix faults, use
-`start_proxy`.
+forwards to `upstream`. One `listen` address holds one proxy: a second start
+on it fails and changes nothing. To mix faults, use `start_proxy`.
+
+A proxy belongs to the run that started it:
+
+| When | What happens to the proxy |
+|---|---|
+| `stop_proxy` of the same run | It ends. The step fails when it does not end |
+| The run ends, or is recovered after a crash | It ends with the run, also without `stop_proxy` |
+| `stop_proxy` of another run | It stays. The step succeeds and says that the proxy is of another run |
+
+So no proxy lasts from one run to the next: start it in each run that needs it.
 
 | Action | What it does | Arguments |
 |---|---|---|
@@ -35,7 +44,7 @@ address holds one proxy: a second start on it fails. To mix faults, use
 | `corrupt_bytes` | Changes each byte with a chance from 0.0 to 1.0 | `probability` (0.0), `seed` (0) |
 | `terminate_connections` | Closes a connection in the middle, with a chance on each write | `probability` (0.0), `seed` (0) |
 | `start_proxy` | All of the above in one proxy | `delay_ms`, `jitter_ms`, `rate_bps`, `slice_bytes`, `corrupt_prob`, `terminate_prob`, `seed` (all 0) |
-| `stop_proxy` | Rollback: stops the proxy on `listen`. Safe to run when no proxy runs. | `listen` |
+| `stop_proxy` | Rollback: stops the proxy of this run on `listen`, and waits for its end. Safe to run when no proxy runs. | `listen` |
 
 Every action needs `listen` and `upstream` as `host:port` (only `listen`
 for `stop_proxy`). They must not be the same address. A value of 0 turns

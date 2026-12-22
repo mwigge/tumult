@@ -12,7 +12,7 @@ use tumult_core::tool_policy::{LoadPlaces, ToolPolicy};
 use tumult_plugin::arguments::arguments_of_a_step;
 use tumult_plugin::declared::RUN_DIR;
 use tumult_plugin::discovery::{DiscoveredPlugin, DiscoveryReport, PluginOrigin, ALLOW_PLUGIN};
-use tumult_plugin::executor::execute_script_on;
+use tumult_plugin::executor::{execute_script_on, ExecutorError};
 
 use super::{fired, timeout_of};
 use tumult_core::types::{MAX_SCRIPT_TIMEOUT_S, SCRIPT_TIMEOUT_S};
@@ -27,6 +27,8 @@ pub(super) struct OfTheRun<'a> {
     pub(super) policy: &'a ToolPolicy,
     /// The path the programs of its steps are looked up on.
     pub(super) programs: &'a std::ffi::OsStr,
+    /// The programs of its steps that did not end.
+    pub(super) stuck: &'a crate::process::StuckSteps,
 }
 
 /// Dispatch a script provider call to the discovered plugin's script.
@@ -68,6 +70,7 @@ pub(super) fn execute_script_provider(
         base,
         policy,
         programs: lookup,
+        stuck,
     } = *run;
     let start = std::time::Instant::now();
     let timeout = match script_timeout(timeout_s) {
@@ -180,6 +183,12 @@ pub(super) fn execute_script_provider(
     ));
     let duration_ms = u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX);
     match result {
+        Err(ExecutorError::NotEnded { why, pid }) => ActivityOutcome {
+            success: false,
+            output: None,
+            error: Some(format!("{why}; {}", stuck.note(pid))),
+            duration_ms,
+        },
         Ok(result) => {
             let success = result.succeeded();
             let stdout = result.stdout.trim();

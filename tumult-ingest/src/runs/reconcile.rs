@@ -105,18 +105,13 @@ pub async fn reconcile_orphans(
                 prior.as_str(),
                 run_state::RUNNING | run_state::STOPPING | run_state::ROLLBACK_PENDING
             );
-        let outcome = if execution_started {
-            recover(
-                ingest,
-                db_path,
-                factory,
-                &orphan,
-                prepare_orphan(&orphan, &toon, sources),
-                Asked::AStart,
-            )
-            .await
+        let (outcome, places) = if execution_started {
+            let prepared = prepare_orphan(&orphan, &toon, sources);
+            let (outcome, places) =
+                recover(ingest, db_path, factory, &orphan, prepared, Asked::AStart).await;
+            (outcome, Some(places))
         } else {
-            OrphanOutcome::NothingExecuted
+            (OrphanOutcome::NothingExecuted, None)
         };
         record(
             ingest,
@@ -126,8 +121,18 @@ pub async fn reconcile_orphans(
             None,
         )
         .await;
+        forget(&outcome, places).await;
     }
     Ok(count)
+}
+
+/// Remove the folders at `places` once their run is over. A run that waits
+/// keeps them for its next look.
+async fn forget(outcome: &OrphanOutcome, places: Option<Places>) {
+    match (outcome, places) {
+        (OrphanOutcome::RollbackFailed(_), _) | (_, None) => {}
+        (_, Some(places)) => places.forget().await,
+    }
 }
 
 /// Who asked for a recovery.
@@ -167,22 +172,42 @@ async fn recover(
     orphan: &serde_json::Value,
     prepared: Prepared,
     asked: Asked<'_>,
-) -> OrphanOutcome {
-    let run_id = orphan["id"].as_str().unwrap_or_default();
+) -> (OrphanOutcome, Places) {
     // A step gets a value of the server only where its own argument or env
     // value names it, so the executor adds no variable.
     let executor = factory(HashMap::new());
-    let ran = !injected_nothing(&prepared, db_path, run_id);
+    let ran = !injected_nothing(
+        &prepared,
+        db_path,
+        orphan["id"].as_str().unwrap_or_default(),
+    );
     let places = Places::of(orphan, Arc::clone(&executor));
+    let outcome = recovered(ingest, orphan, prepared, asked, (&places, &executor, ran)).await;
+    if matches!(outcome, OrphanOutcome::RollbackFailed(_)) {
+        places.keep_open(ingest, orphan).await;
+    }
+    (outcome, places)
+}
+
+/// [`recover`] at the `places` of the run, with the `executor` of its
+/// rollback, which is due when the method `ran`.
+async fn recovered(
+    ingest: &IngestWriter,
+    orphan: &serde_json::Value,
+    prepared: Prepared,
+    asked: Asked<'_>,
+    (places, executor, ran): (&Places, &Arc<dyn ActivityExecutor>, bool),
+) -> OrphanOutcome {
+    let run_id = orphan["id"].as_str().unwrap_or_default();
     let stored = places.store(ingest, orphan).await;
     let undo = if ran {
         audit(ingest, run_id, "rollback_started", Some(asked.why()), None).await;
-        Undo::of(prepared, &executor)
+        Undo::of(prepared, executor)
     } else {
         Undo::default()
     };
     // The sessions of the run end also when its rollback can not run.
-    let settled = places.settle(undo.steps).await;
+    let settled = places.clone().settle(undo.steps).await;
     if let Some((caller, full)) = undo.kept_back {
         return trapped(ingest, run_id, &caller, &full).await;
     }
@@ -478,7 +503,7 @@ pub(crate) async fn retry_rollback(
     }
     let toon = run["definition_toon"].as_str().unwrap_or_default();
     let prepared = prepare_orphan(&run, toon, sources);
-    let outcome = recover(
+    let (outcome, places) = recover(
         ingest,
         db_path,
         factory,
@@ -502,6 +527,7 @@ pub(crate) async fn retry_rollback(
             actor,
         )
         .await;
+        places.forget().await;
         return Ok(RetriedRollback::Closed(text));
     }
     record(
@@ -512,6 +538,7 @@ pub(crate) async fn retry_rollback(
         actor,
     )
     .await;
+    forget(&outcome, Some(places)).await;
     Ok(match outcome {
         OrphanOutcome::RolledBack | OrphanOutcome::NothingExecuted => RetriedRollback::Completed,
         OrphanOutcome::Unchecked { text, .. } => RetriedRollback::Unchecked(text),

@@ -259,11 +259,17 @@ fn run_cleared(
         Err(error) => {
             // A probe of the hypothesis may have left something: it is ended
             // and said here too.
-            run.finish(Journal {
+            let ended = run.finish(Journal {
                 rollback_results: run.settle(false, false),
                 ..run.ended(ExperimentStatus::Failed)
             });
-            return Err(error);
+            return Err(match super::settle::left_of(&ended.rollback_results) {
+                Some(left) => RunnerError::Left {
+                    left: left.to_string(),
+                    error: Box::new(error),
+                },
+                None => error,
+            });
         }
     };
 
@@ -489,9 +495,12 @@ fn run_cleared(
     });
 
     // -- Rollbacks
-    let rollback_results = run.settle(true, needs_rollback);
+    let mut rollback_results = run.settle(true, needs_rollback);
 
-    let status = if super::activity::is_cancelled(config.cancellation_token.as_ref()) {
+    // The look at what the run left takes a while. A stop that was accepted
+    // in that time gets the rollback it asks for.
+    let status = if run.is_stopped() {
+        run.roll_back_if_it_did_not(&mut rollback_results, &method_results);
         ExperimentStatus::Interrupted
     } else {
         status
@@ -576,6 +585,27 @@ impl RunStart<'_> {
         self.controls.emit(&LifecycleEvent::AfterExperiment);
     }
 
+    /// Whether a stop was asked for by now.
+    fn is_stopped(&self) -> bool {
+        super::activity::is_cancelled(self.config.cancellation_token.as_ref())
+    }
+
+    /// Undo the fault for a stop that came after `results` were settled,
+    /// unless a rollback ran, there is none, or the run injected nothing.
+    fn roll_back_if_it_did_not(
+        &self,
+        results: &mut Vec<crate::types::ActivityResult>,
+        method_results: &[crate::types::ActivityResult],
+    ) {
+        if super::settle::rolled_back(results)
+            || self.experiment.rollbacks.is_empty()
+            || injected_nothing(self.experiment, method_results)
+        {
+            return;
+        }
+        *results = self.settle(true, true);
+    }
+
     /// Count the failed rollbacks of `journal`, and close the run with it
     /// ([`seal`]). A control may have run a step after the run was settled:
     /// what it left counts too.
@@ -584,6 +614,7 @@ impl RunStart<'_> {
             && super::settle::left_of(&journal.rollback_results).is_none()
         {
             journal.rollback_results.extend(self.settle(false, false));
+            self.stopped_in_the_last_look(&mut journal);
         }
         let failed = journal
             .rollback_results
@@ -595,6 +626,33 @@ impl RunStart<'_> {
             ..journal
         };
         seal(journal, self.experiment, self.config, &self.started)
+    }
+}
+
+impl RunStart<'_> {
+    /// A verdict that a stop in the last look came after: the stop gets its
+    /// rollback, and the run is interrupted.
+    fn stopped_in_the_last_look(&self, journal: &mut Journal) {
+        let judged = matches!(
+            journal.status,
+            ExperimentStatus::Completed | ExperimentStatus::Deviated | ExperimentStatus::Failed
+        );
+        if !judged || !self.is_stopped() || journal.method_results.is_empty() {
+            return;
+        }
+        let Journal {
+            rollback_results,
+            method_results,
+            ..
+        } = journal;
+        self.roll_back_if_it_did_not(rollback_results, method_results);
+        journal.status = ExperimentStatus::Interrupted;
+        journal.analysis = compute_analysis(
+            self.experiment,
+            &journal.status,
+            journal.post_result.as_ref(),
+            journal.objectives.as_ref(),
+        );
     }
 }
 

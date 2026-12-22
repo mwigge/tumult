@@ -53,3 +53,35 @@ fn a_plan_is_written_in_place_of_the_one_the_run_has() {
     ]);
     assert_eq!(serde_json::json!(plans), want);
 }
+
+/// The mark goes into the traces of the run and changes nothing else.
+#[test]
+fn the_claims_of_a_run_are_marked_in_its_plan_only() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let path = dir.path().join("lake.duckdb");
+    drop(Store::open(&path).expect("a new lake"));
+    let writer = Store::at(&path).writer().expect("a writer");
+    let plan = r#"{"traces":{"folder":"/f","open":false},"vars":{"a":"b"}}"#;
+    for id in ["marked", "other"] {
+        writer.store_recovery_plan(id, plan).expect("a plan");
+    }
+
+    writer.mark_claims_open("marked").expect("a mark");
+    drop(writer);
+
+    let plans = Store::at(&path)
+        .read_only()
+        .and_then(|reader| {
+            reader.query_json_rows(
+                "SELECT run_id, CAST(plan_json->'traces'->'open' AS BOOLEAN) AS open, \
+                 plan_json->>'$.traces.folder' AS folder, plan_json->>'$.vars.a' AS a \
+                 FROM run_recovery_plans ORDER BY run_id",
+            )
+        })
+        .expect("the plans");
+    let want = serde_json::json!([
+        {"run_id": "marked", "open": true, "folder": "/f", "a": "b"},
+        {"run_id": "other", "open": false, "folder": "/f", "a": "b"},
+    ]);
+    assert_eq!(serde_json::json!(plans), want);
+}

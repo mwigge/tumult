@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 use std::path::Path;
+use std::sync::Arc;
 
 use tokio_util::sync::CancellationToken;
 use tumult_core::runner::RunConfig;
@@ -9,6 +10,7 @@ use tumult_lake::{
     approval_pin, rollback_status, run_state, AdviceAtStart, CanonicalPin, Store, StoreError,
 };
 
+use super::places::keep_claims;
 use super::queue::build_controls;
 use super::recovery_plan::{preparation_error, RecoveryPlan};
 use super::slos::slos_for_run;
@@ -237,11 +239,14 @@ pub(super) async fn process(item: WorkItem, shared: &Shared, factory: &ExecutorF
         Ok(Err(e)) => {
             // The runner judges the plan again before its first step.
             tracing::info!(target: tumult_core::tool_policy::SERVICE_ONLY, %run_id, reason = %e.with_values(&experiment), "the run did not start");
+            keep_claims(ingest, &run_id, &executor).await;
             let said = format!("runner: {}", e.for_caller(Some(written)));
             record_failure(ingest, &run_id, &said).await;
             return;
         }
         Err(e) => {
+            look_after_a_panic(&executor).await;
+            keep_claims(ingest, &run_id, &executor).await;
             record_failure(ingest, &run_id, &format!("runner task: {e}")).await;
             return;
         }
@@ -403,6 +408,7 @@ pub(super) async fn complete_or_cleanup(
     token: &CancellationToken,
     mut journal: Journal,
 ) {
+    keep_claims(ingest, run_id, &executor).await;
     let first = record_completion(ingest, run_id, experiment, &journal, token, false).await;
     let Err(error) = first else {
         return;
@@ -418,7 +424,9 @@ pub(super) async fn complete_or_cleanup(
         tumult_core::runner::injected_nothing(experiment, &journal.method_results);
     if !tumult_core::runner::rolled_back(&journal.rollback_results) && !nothing_injected {
         let rolled_back =
-            roll_back_after_late_stop(experiment, executor, controls, &mut journal).await;
+            roll_back_after_late_stop(experiment, Arc::clone(&executor), controls, &mut journal)
+                .await;
+        keep_claims(ingest, run_id, &executor).await;
         if let Err(error) = rolled_back {
             record_failure(ingest, run_id, &format!("late-stop cleanup: {error}")).await;
             return;
@@ -426,6 +434,16 @@ pub(super) async fn complete_or_cleanup(
     }
     if let Err(error) = record_completion(ingest, run_id, experiment, &journal, token, true).await {
         tracing::error!(%run_id, %error, "stopped-run completion failed; leaving run recoverable");
+    }
+}
+
+/// End what a run claimed whose runner panicked, and note whether something is
+/// left: nobody settled it.
+async fn look_after_a_panic(executor: &Arc<dyn tumult_core::runner::ActivityExecutor>) {
+    let executor = Arc::clone(executor);
+    let looked = tokio::task::spawn_blocking(move || executor.end_own()).await;
+    if let Err(error) = looked {
+        tracing::error!(%error, "the look at what a run left failed");
     }
 }
 

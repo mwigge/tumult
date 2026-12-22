@@ -26,7 +26,7 @@ pub(super) fn end_from(
     traces: &RunTraces,
     _now: Option<&PidPlace>,
     _reader: Reader,
-    _own: bool,
+    _own: Option<&std::collections::BTreeSet<i32>>,
 ) -> Result<(), NotEnded> {
     if !traces.folder.is_dir() {
         return Err(not_known("the private folder of the run is gone"));
@@ -71,7 +71,7 @@ mod tests {
 
     fn said(folder: &Path) -> Result<(), NotEnded> {
         let traces = super::super::traces_of(folder, None, None);
-        end_from(&traces, None, Reader::Caller, true)
+        end_from(&traces, None, Reader::Caller, None)
     }
 
     #[test]

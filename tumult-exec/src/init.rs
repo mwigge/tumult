@@ -9,7 +9,7 @@
 
 use std::path::Path;
 
-use crate::reach::stat_in;
+use tumult_core::spawn::proc::{stat_in, text_in};
 
 /// The programs that, as process 1, end with the child they started.
 const ENDS_WITH_ITS_CHILD: [&str; 4] = ["tini", "docker-init", "dumb-init", "catatonit"];
@@ -37,9 +37,7 @@ fn name_of_process_one(proc: &Path) -> Option<String> {
     let one = proc.join("1");
     match std::fs::read_link(one.join("exe")) {
         Ok(program) => Some(program.file_name()?.to_str()?.to_string()),
-        Err(_) => std::fs::read_to_string(one.join("comm"))
-            .ok()
-            .map(|name| name.trim().to_string()),
+        Err(_) => text_in(proc, "1", "comm").map(|name| name.trim().to_string()),
     }
 }
 

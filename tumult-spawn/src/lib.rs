@@ -14,6 +14,7 @@
 //! lock, also the crates that `tumult-core` does not reach.
 
 pub mod environment;
+pub mod proc;
 
 use std::sync::{Mutex, PoisonError};
 

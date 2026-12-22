@@ -18,6 +18,15 @@ pub enum ExecutorError {
     Timeout(f64),
     #[error("script stopped before it finished")]
     Stopped,
+    /// It was told to end, for `why`, and its first process still runs: a
+    /// script that turned into a program of another user takes no signal.
+    #[error("{why}, and it still runs")]
+    NotEnded {
+        /// Why it was told to end.
+        why: String,
+        /// The pid of its first process.
+        pid: Option<u32>,
+    },
     #[error("null byte in script argument key or value: {0}")]
     NullByteInArgument(String),
     #[error(
@@ -297,17 +306,21 @@ pub async fn execute_script_on<S: std::hash::BuildHasher>(
             (status, stdout, stderr)
         }
         Waited::TimedOut(duration) => {
-            end_child(&mut child).await;
+            let ended = end_child(&mut child).await;
             log_timed_out(&path_str, duration);
             crate::telemetry::event_script_timed_out(&path_str, duration.as_secs_f64());
             crate::telemetry::record_execution(false);
-            return Err(ExecutorError::Timeout(duration.as_secs_f64()));
+            return Err(ended_or_not(
+                ExecutorError::Timeout(duration.as_secs_f64()),
+                ended,
+                &child,
+            ));
         }
         Waited::Stopped => {
-            end_child(&mut child).await;
+            let ended = end_child(&mut child).await;
             log_stopped(&path_str);
             crate::telemetry::record_execution(false);
-            return Err(ExecutorError::Stopped);
+            return Err(ended_or_not(ExecutorError::Stopped, ended, &child));
         }
     };
 
@@ -610,53 +623,77 @@ fn log_non_zero_exit(
     );
 }
 
+/// `error`, or that the script still runs when it did not end.
+#[cfg(not(windows))]
+fn ended_or_not(error: ExecutorError, ended: bool, child: &tokio::process::Child) -> ExecutorError {
+    if ended {
+        return error;
+    }
+    ExecutorError::NotEnded {
+        why: error.to_string(),
+        pid: child.id(),
+    }
+}
+
+/// How long the shell of a script has to end once its group got `SIGKILL`.
+#[cfg(unix)]
+const ENDS_WITHIN: Duration = Duration::from_secs(5);
+
 /// The most times the group of a killed script gets `SIGKILL` again after
 /// its shell is reaped, and the pause between two of them: 100 ms at most.
-#[cfg(unix)]
+#[cfg(target_os = "macos")]
 const REKILL_ROUNDS: u32 = 20;
-#[cfg(unix)]
+#[cfg(target_os = "macos")]
 const REKILL_PAUSE: Duration = Duration::from_millis(5);
 
 /// Kill the whole process group of a child that timed out or was stopped, so
 /// children the script spawned don't survive the shell; fall back to killing
-/// only the direct child where there are no process groups. Always reaps the
-/// child.
+/// only the direct child where there are no process groups. Reaps the child,
+/// and says whether it ended.
 #[cfg(unix)]
-async fn end_child(child: &mut tokio::process::Child) {
+async fn end_child(child: &mut tokio::process::Child) -> bool {
     let group = child.id();
     if let Some(pid) = group {
         // An error is a group with no process left in it.
         let _ = kill_process_group(pid);
     }
-    reap_group(child, group).await;
+    reap_group(child, group, ENDS_WITHIN).await
 }
 
 /// Reap the shell of a script whose process group `group` was sent
-/// `SIGKILL`, then send the group `SIGKILL` again until no process is left
-/// in it. A child that the shell forked while the first `SIGKILL` went out
+/// `SIGKILL`, within `within`; whether it ended. On macOS the group then gets
+/// `SIGKILL` again until no process is left in it. A child that the shell forked while the first `SIGKILL` went out
 /// can miss it on macOS, where a signal to a group does not undo a fork in
 /// flight as it does on Linux. The child is in the group, and the group
 /// lasts while it has a process, so a `SIGKILL` sent after the shell died
 /// reaches it. The rounds are bounded: a killed process stays in the group
-/// until its new parent reaps it.
+/// until its new parent reaps it. On Linux the group gets no signal here: its
+/// number may be of another group once the shell is reaped.
 #[cfg(unix)]
-async fn reap_group(child: &mut tokio::process::Child, group: Option<u32>) {
-    let _ = child.wait().await;
-    let Some(pid) = group else {
-        return;
-    };
-    for _ in 0..REKILL_ROUNDS {
-        if kill_process_group(pid).is_err() {
-            return;
+async fn reap_group(
+    child: &mut tokio::process::Child,
+    group: Option<u32>,
+    within: Duration,
+) -> bool {
+    let ended = tokio::time::timeout(within, child.wait()).await.is_ok();
+    #[cfg(target_os = "macos")]
+    if let Some(pid) = group.filter(|_| ended) {
+        for _ in 0..REKILL_ROUNDS {
+            if kill_process_group(pid).is_err() {
+                break;
+            }
+            tokio::time::sleep(REKILL_PAUSE).await;
         }
-        tokio::time::sleep(REKILL_PAUSE).await;
     }
+    #[cfg(not(target_os = "macos"))]
+    let _ = group;
+    ended
 }
 
 /// Non-Unix counterpart of [`end_child`].
 #[cfg(not(any(unix, windows)))]
-async fn end_child(child: &mut tokio::process::Child) {
-    let _ = child.kill().await;
+async fn end_child(child: &mut tokio::process::Child) -> bool {
+    child.kill().await.is_ok()
 }
 
 /// Send `SIGKILL` to the process group whose id is `pid` (the shell is
@@ -915,8 +952,18 @@ mod tests {
             .trim()
             .parse()
             .unwrap();
-        let ran = std::fs::read_to_string(format!("/proc/{pid}/stat"))
-            .is_ok_and(|stat| !stat.contains(") Z "));
+        let runs = || {
+            std::fs::read_to_string(format!("/proc/{pid}/stat"))
+                .is_ok_and(|stat| !stat.contains(") Z "))
+        };
+        for _ in 0..50 {
+            if !runs() {
+                return false;
+            }
+            // sleep: poll interval; a signalled process is gone a moment later.
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let ran = runs();
         if ran {
             // Safety: the process the script of this test left.
             unsafe { libc::kill(pid, libc::SIGKILL) };
@@ -996,8 +1043,7 @@ mod tests {
 
     #[cfg(unix)]
     #[tokio::test]
-    async fn a_process_the_kill_of_its_group_missed_dies_when_the_shell_is_reaped() {
-        use std::os::unix::process::ExitStatusExt as _;
+    async fn only_macos_signals_a_group_again_once_its_shell_is_reaped() {
         // On macOS a child forked while the SIGKILL of its group goes out
         // can miss it, and lives on in the group. The test makes that state
         // on any Unix: the shell is killed, the other member of its group
@@ -1009,18 +1055,41 @@ mod tests {
             libc::kill(i32::try_from(group.unwrap()).unwrap(), libc::SIGKILL);
         }
 
-        reap_group(&mut shell, group).await;
+        let ended = reap_group(&mut shell, group, ENDS_WITHIN).await;
 
-        let status = missed.wait().await.unwrap();
-        assert_eq!(
-            status.signal(),
-            Some(libc::SIGKILL),
-            "a member of the group outlived the reap of its shell: {status}"
+        // sleep: a signalled process is gone a moment later.
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        let signalled = missed.try_wait().unwrap().is_some();
+        assert!(ended);
+        assert_eq!(signalled, cfg!(target_os = "macos"));
+    }
+
+    /// A program that takes no signal of this user, as one behind sudo, holds
+    /// the step no longer.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_shell_that_does_not_end_is_waited_for_within_a_bound() {
+        let (mut shell, _other) = a_group_of_two(5);
+        let group = shell.id();
+
+        let ended = reap_group(&mut shell, group, Duration::from_millis(100)).await;
+
+        assert!(!ended);
+        let error = ended_or_not(ExecutorError::Timeout(1.0), ended, &shell);
+        assert!(
+            matches!(&error, ExecutorError::NotEnded { pid, .. } if *pid == group),
+            "{error:?}"
         );
+        assert_eq!(
+            error.to_string(),
+            "script timed out after 1s, and it still runs"
+        );
+        let stopped = ended_or_not(ExecutorError::Stopped, true, &shell);
+        assert!(matches!(stopped, ExecutorError::Stopped));
     }
 
     #[cfg(unix)]
-    #[tokio::test(start_paused = true)]
+    #[tokio::test]
     async fn the_reap_of_a_group_that_is_gone_ends_at_once() {
         // A group with no process left gets no more signals: its id may
         // name another group later.
@@ -1032,9 +1101,9 @@ mod tests {
         let group = shell.id();
         let started = tokio::time::Instant::now();
 
-        reap_group(&mut shell, group).await;
+        reap_group(&mut shell, group, ENDS_WITHIN).await;
 
-        assert_eq!(started.elapsed(), Duration::ZERO);
+        assert!(started.elapsed() < Duration::from_secs(2));
     }
 
     #[test]

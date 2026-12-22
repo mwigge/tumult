@@ -79,7 +79,10 @@ halt of a guard, the recovery after a crash, and a retry that a person asks
 for.
 
 1. Tumult ends the processes the run claimed, and looks for what is left, for
-   up to 5 seconds.
+   up to 5 seconds. Only two looks in a row that find nothing count, 50
+   milliseconds apart: a program that starts another and ends can be between
+   two pids in one look. So each of these steps takes at least that long, also
+   for a run that left nothing.
 2. It runs the rollback, when one is due.
 3. It looks again. A process that was there before the rollback and is gone
    now may have made its fault after it. So the rollback runs once more, and
@@ -183,10 +186,20 @@ ended with the daemon. The daemon looks at process 1 when the run starts:
 A daemon that comes into a container with `docker exec`, or shares the pids of
 the host, is never such a child.
 
-A temp folder that is gone, as with `PrivateTmp` under systemd, is no reason
-to wait by itself. The daemon then looks for a process with that folder in its
-environment, which every program of a step inherits. When it finds none, the
-run ends.
+The claims of a run are in its private folder, in the temp folder of the
+daemon. Its name starts with `tumult-run-plugins-`.
+
+| When | The private folder |
+|---|---|
+| The run ends and nothing is left | It is removed |
+| The run waits | Its claims stay: at most 1025 files of 32 bytes for the run, and as many for each retry that left something. All else is removed |
+| A later look finds nothing, or a person closes the run | It is removed |
+| It is gone while the run waits | "Can not tell": the run waits for a person. Keep a cleaner of the temp folder away from it |
+| It is gone after a crash, as with `PrivateTmp` under systemd | No reason to wait by itself. The daemon looks for a process with that folder in its environment, which every program of a step inherits. When it finds none, the run ends |
+
+A lake on a shared disk can move to another host. When both hosts have an
+`/etc/machine-id` and the two differ, the daemon can not tell what still runs
+on the first host, and the run waits for a person.
 
 Both commands call `POST /api/runs/{id}/retry-rollback`. An operator, a
 viewer or an approver gets 403, and MCP has no tool for it. The daemon runs

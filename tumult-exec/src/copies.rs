@@ -8,7 +8,9 @@
 //! each step the copy is read again and its digest checked. The folder is
 //! removed when the executor of the run is dropped: after the run, a
 //! failed run, an aborted run and a refused run. Just before, the sessions
-//! a script of the run left are ended ([`crate::left_behind`]).
+//! a script of the run left are ended ([`crate::left_behind`]). A run that a
+//! service traces and whose last look was not clean keeps its claims, and only
+//! those ([`crate::kept`]).
 //!
 //! Next to the copy of each plugin are two folders of the run: `run`, where
 //! its scripts keep the files that one step leaves for a later step of the
@@ -39,6 +41,9 @@ struct Copies {
     /// Whether a service stored where the folder is, to look there after a
     /// crash.
     traced: bool,
+    /// Whether the last look at what the run left was not clean, and its
+    /// claims count for the next one.
+    open: bool,
     /// For each plugin name: the folder of its tree and its plugin root.
     made: HashMap<String, (PathBuf, PathBuf)>,
 }
@@ -120,6 +125,35 @@ impl RunCopies {
             .map(|folder| folder.path().to_path_buf())
     }
 
+    /// The folder `net/run` of the private folder, where the proxies of the
+    /// run are named.
+    pub(crate) fn proxies(&self) -> std::io::Result<PathBuf> {
+        let mut copies = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
+        let folder = copies.private_folder()?.join("net/run");
+        make_private_folder(&folder)?;
+        Ok(folder)
+    }
+
+    /// Whether the claims of the run stay for a later look: `clean` is what
+    /// the last look came to. Nobody looks again at a run that no service
+    /// traces, or that claimed nothing.
+    pub(crate) fn looked(&self, clean: bool) {
+        let mut copies = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
+        let claims = copies
+            .folder
+            .as_ref()
+            .is_some_and(|folder| crate::kept::holds_claims(folder.path()));
+        copies.open = !clean && copies.traced && claims;
+    }
+
+    /// Whether the claims of the run count for a later look.
+    pub(crate) fn is_open(&self) -> bool {
+        self.inner
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .open
+    }
+
     /// The folder where the load of a traced run is claimed, beside the
     /// folders of its plugins. `None` for a run that nobody traces.
     pub(crate) fn load_claims(&self) -> std::io::Result<Option<PathBuf>> {
@@ -168,6 +202,13 @@ impl Drop for Copies {
             return;
         };
         crate::left_behind::end_claims(folder.path());
+        if !self.open {
+            return;
+        }
+        let kept = self.folder.take().map(tempfile::TempDir::keep);
+        if let Some(folder) = kept {
+            crate::kept::keep_claims_only(&folder);
+        }
     }
 }
 
@@ -259,5 +300,41 @@ mod tests {
         assert_eq!(claims, Some(folder.join("load/run/sessions")));
         drop(copies);
         assert!(!folder.exists(), "the folder goes with the run");
+    }
+
+    /// The claims stay only for a run that a service traces, that claimed
+    /// something, and whose last look was not clean.
+    #[test]
+    fn the_claims_of_a_run_that_waits_outlive_its_executor() {
+        for (traced, claims, clean, stay) in [
+            (true, true, false, true),
+            (true, true, true, false),
+            (true, false, false, false),
+            (false, true, false, false),
+        ] {
+            let copies = RunCopies::default();
+            if traced {
+                copies.traced_folder().expect("the private folder");
+            }
+            let run = copies.proxies().expect("a folder of the run");
+            let folder = copies.folder().expect("the private folder");
+            if claims {
+                make_private_folder(&run.join("sessions")).expect("the claims");
+                std::fs::write(run.join("sessions/4242"), "").expect("a claim");
+            }
+
+            copies.looked(clean);
+
+            let what = format!("{traced} {claims} {clean}");
+            assert_eq!(copies.is_open(), stay, "{what}");
+            drop(copies);
+            assert_eq!(
+                folder.join("net/run/sessions/4242").exists(),
+                stay,
+                "{what}"
+            );
+            crate::kept::forget(&folder);
+            assert!(!folder.exists(), "{what}");
+        }
     }
 }

@@ -168,10 +168,16 @@ fn reads_from(code: &str, blank: &str, bodies: &Bodies, span: (usize, usize)) ->
 /// and its span.
 type Arm = (Vec<String>, (usize, usize));
 
-/// The arms of the `match function` of `execute`, and the span of
-/// `execute` before the match.
+/// The arms of the `match function` of `execute`, or of the `run` it hands a
+/// step to, and the span of that function before the match.
 fn arms(code: &str, blank: &str, bodies: &Bodies) -> (Vec<Arm>, (usize, usize)) {
-    let (open, close) = bodies["execute"][0];
+    let (open, close) = ["execute", "run"]
+        .iter()
+        .filter_map(|name| bodies.get(*name))
+        .flatten()
+        .copied()
+        .find(|(open, close)| blank[*open..*close].contains("match function {"))
+        .expect("a function that matches the function");
     let start = blank[open..close]
         .find("match function {")
         .map(|at| open + at)

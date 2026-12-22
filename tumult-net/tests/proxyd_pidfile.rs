@@ -12,7 +12,7 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use tumult_net::actions::{start_proxy, stop_proxy};
-use tumult_net::{FaultProfile, ProxySpec};
+use tumult_net::{FaultProfile, ProxySpec, RunFolder};
 use tumult_test_utils::EnvGuard;
 
 const PROXYD: &str = env!("CARGO_BIN_EXE_tumult-net-proxyd");
@@ -42,9 +42,14 @@ impl Scratch {
         self.0.join(format!("tumult-net-{}.pid", key(listen)))
     }
 
+    /// The folder of the run whose proxies this test starts.
+    fn run(&self) -> RunFolder<'_> {
+        RunFolder::new(&self.0)
+    }
+
     fn log(&self, listen: SocketAddr) -> PathBuf {
         self.0
-            .join(format!("tumult-net-{}.log.d", key(listen)))
+            .join(format!("proxy-{}.log.d", key(listen)))
             .join("stderr.log")
     }
 }
@@ -166,7 +171,7 @@ async fn a_second_start_on_one_address_is_refused_and_the_first_proxy_can_still_
     let pidfile = scratch.pidfile(listen);
     let log = scratch.log(listen);
 
-    let first = start_proxy(listen, upstream, FaultProfile::default())
+    let first = start_proxy(scratch.run(), listen, upstream, FaultProfile::default())
         .await
         .expect("the first start");
     let first_pid = pid_in_file(&pidfile).expect("the first start leaves a pidfile");
@@ -175,14 +180,14 @@ async fn a_second_start_on_one_address_is_refused_and_the_first_proxy_can_still_
         delay_ms: 50,
         ..FaultProfile::default()
     };
-    let second = start_proxy(listen, upstream, slower).await;
+    let second = start_proxy(scratch.run(), listen, upstream, slower).await;
 
     // Looked at before the first proxy is stopped, asserted after: a failed
     // assertion must not leave a daemon running.
     let named_after = pid_in_file(&pidfile);
     let log_after = file_id(&log);
     let forwarded = round_trip(listen, b"still here");
-    let stopped = stop_proxy(listen).await;
+    let stopped = stop_proxy(scratch.run(), listen).await;
     let quiet = goes_quiet(listen);
     if !quiet {
         // What a lost proxy needs: the stop did not reach it.
@@ -241,12 +246,12 @@ async fn a_start_goes_on_over_a_pidfile_that_names_no_live_proxy() {
         let pidfile = scratch.pidfile(listen);
         std::fs::write(&pidfile, stale_pid.to_string()).expect("leave a stale pidfile");
 
-        let started = start_proxy(listen, upstream, FaultProfile::default()).await;
+        let started = start_proxy(scratch.run(), listen, upstream, FaultProfile::default()).await;
         // Looked at before the proxy is stopped, asserted after: a failed
         // assertion must not leave a daemon running.
         let named = pid_in_file(&pidfile);
         let forwarded = round_trip(listen, b"fresh");
-        let stopped = stop_proxy(listen).await;
+        let stopped = stop_proxy(scratch.run(), listen).await;
         let quiet = goes_quiet(listen);
 
         let started = started.expect("a stale pidfile does not refuse the start");
@@ -271,12 +276,12 @@ async fn a_start_on_a_port_another_program_holds_fails_and_leaves_nothing_behind
     let held = TcpListener::bind("127.0.0.1:0").expect("hold a port");
     let listen = held.local_addr().expect("held addr");
 
-    let started = start_proxy(listen, free_addr(), FaultProfile::default()).await;
+    let started = start_proxy(scratch.run(), listen, free_addr(), FaultProfile::default()).await;
     let pidfile_left = scratch.pidfile(listen).exists();
     if started.is_ok() {
         // A start that should have failed: stop what it started, so a
         // failed assertion leaves no daemon behind.
-        let _ = stop_proxy(listen).await;
+        let _ = stop_proxy(scratch.run(), listen).await;
     }
 
     let error = started

@@ -415,6 +415,17 @@ impl Writer {
         })
     }
 
+    /// Mark in the recovery plan of the run `run_id` that the claims of the
+    /// run count for its next look: a folder that is gone does not tell then.
+    ///
+    /// # Errors
+    /// Returns an error if the write fails.
+    pub fn mark_claims_open(&self, run_id: &str) -> Result<(), StoreError> {
+        self.conn
+            .execute(sql::runs::MARK_CLAIMS_OPEN, params![run_id])?;
+        Ok(())
+    }
+
     /// Durably stop a run, checking its current state on the single writer.
     ///
     /// # Errors

@@ -29,6 +29,8 @@ use std::os::fd::{AsRawFd as _, FromRawFd as _, OwnedFd};
 use std::os::unix::ffi::OsStrExt as _;
 use std::path::Path;
 
+use tumult_core::spawn::proc::{stat_of, text_of, Stat};
+
 /// The most claims of one run that are read.
 const MOST_CLAIMS: usize = 1024;
 
@@ -80,6 +82,8 @@ pub(crate) struct Sought<'a> {
     pub(crate) group: Option<&'a str>,
     /// Whether this process ran it.
     pub(crate) own: bool,
+    /// The programs of its steps that did not end when they were told to.
+    pub(crate) stuck: Option<&'a BTreeSet<i32>>,
 }
 
 /// Signal what the claims of the run reach, then look at what is there.
@@ -114,7 +118,7 @@ pub(crate) fn end_and_look(sought: Sought<'_>) -> std::io::Result<Look> {
             look.named.insert(pid);
         } else if claim.is_some()
             || (may_be_hidden(pid, &stat, &environment, &sought)
-                && !started_by_another(&stat, &sought, &spared))
+                && !started_by_another(pid, &stat, &sought, &spared))
         {
             look.unclear.insert(pid);
         }
@@ -171,29 +175,46 @@ fn may_be_hidden(pid: i32, stat: &Stat, environment: &Environment, sought: &Soug
     stat.start >= since && control_group_of(&pid.to_string()).as_deref() == Some(group)
 }
 
+/// The most parents that are asked who started a process.
+const MOST_PARENTS: usize = 64;
+
 /// Whether a process whose environment can not be read shows by its parent
 /// that another run, or somebody else, started it: the `ping` of a run
 /// beside this one hides its environment too. A process that the run left
 /// alone gets a new parent, which is above this process. So a parent that is
 /// not above it, and does not come from the run, started the process itself.
+/// A parent that hides itself, as `sudo` does, is asked for its own parent.
 /// Only a look of the process that ran the run can tell.
-fn started_by_another(stat: &Stat, sought: &Sought<'_>, spared: &BTreeSet<i32>) -> bool {
+fn started_by_another(pid: i32, stat: &Stat, sought: &Sought<'_>, spared: &BTreeSet<i32>) -> bool {
     if !sought.own {
         return false;
     }
     let me = std::process::id();
-    if u32::try_from(stat.parent) == Ok(me) {
-        // The steps of this run ended. As process 1 it also gets processes
-        // that were left alone.
-        return me != 1;
+    let (mut child, mut parent) = (pid, stat.parent);
+    for _ in 0..MOST_PARENTS {
+        if u32::try_from(parent) == Ok(me) {
+            // The steps of this run ended, but for one that is stuck. As
+            // process 1 this one also gets processes that were left alone.
+            return me != 1 && !sought.stuck.is_some_and(|stuck| stuck.contains(&child));
+        }
+        if spared.contains(&parent) {
+            return false;
+        }
+        match environment_of(parent) {
+            environment @ Environment::Read(_) => {
+                return !environment.is_empty()
+                    && !environment.names(sought.folder)
+                    && !environment.names(sought.home)
+            }
+            Environment::Gone => return false,
+            Environment::Hidden => {}
+        }
+        let Some(above) = stat_of(parent) else {
+            return false;
+        };
+        (child, parent) = (parent, above.parent);
     }
-    if spared.contains(&stat.parent) {
-        return false;
-    }
-    let parent = environment_of(stat.parent);
-    matches!(&parent, Environment::Read(environment) if !environment.is_empty())
-        && !parent.names(sought.folder)
-        && !parent.names(sought.home)
+    false
 }
 
 /// The processes that never get a signal, whatever a claim says: pid 1, this
@@ -245,48 +266,15 @@ impl Held {
     }
 }
 
-/// What `/proc` shows of a process.
-pub(crate) struct Stat {
-    pub(crate) parent: i32,
-    session: i32,
-    /// Clock ticks since boot.
-    pub(crate) start: u64,
-    /// A zombie: it ended and waits for its parent.
-    ended: bool,
-}
-
-fn stat_of(pid: i32) -> Option<Stat> {
-    stat_in(Path::new("/proc"), pid)
-}
-
-/// What `proc`, a `/proc`, shows of the process `pid`.
-pub(crate) fn stat_in(proc: &Path, pid: i32) -> Option<Stat> {
-    let stat = std::fs::read_to_string(proc.join(format!("{pid}/stat"))).ok()?;
-    // After the name in parentheses: state, ppid, pgrp, session, and the
-    // start time as the 20th field.
-    let fields: Vec<&str> = stat.rsplit_once(')')?.1.split_whitespace().collect();
-    Some(Stat {
-        ended: matches!(*fields.first()?, "Z" | "X"),
-        parent: fields.get(1)?.parse().ok()?,
-        session: fields.get(3)?.parse().ok()?,
-        start: fields.get(19)?.parse().ok()?,
-    })
-}
-
-/// The start time of the process `pid`, in clock ticks since boot.
-pub(crate) fn start_of(pid: i32) -> Option<u64> {
-    stat_of(pid).map(|stat| stat.start)
-}
-
 /// The control group of the process `pid`, or of `self`.
 pub(crate) fn control_group_of(pid: &str) -> Option<String> {
-    std::fs::read_to_string(format!("/proc/{pid}/cgroup")).ok()
+    text_of(pid, "cgroup")
 }
 
 /// The name of the program of the process `pid`.
 pub(crate) fn program_of(pid: i32) -> String {
-    std::fs::read_to_string(format!("/proc/{pid}/comm"))
-        .map_or_else(|_| "unknown".into(), |name| name.trim().to_string())
+    text_of(&pid.to_string(), "comm")
+        .map_or_else(|| "unknown".into(), |name| name.trim().to_string())
 }
 
 /// The environment a process was started with.
@@ -298,8 +286,25 @@ enum Environment {
     Gone,
 }
 
+/// The environment of the process `pid`. The main thread of a program can end
+/// while others work on: it then has none, and theirs is the one.
 fn environment_of(pid: i32) -> Environment {
-    match std::fs::read(format!("/proc/{pid}/environ")) {
+    let of_the_program = environment_at(&format!("/proc/{pid}/environ"));
+    if of_the_program.tells() {
+        return of_the_program;
+    }
+    let threads = std::fs::read_dir(format!("/proc/{pid}/task"));
+    threads
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|thread| environment_at(&thread.path().join("environ").display().to_string()))
+        .find(Environment::tells)
+        .unwrap_or(of_the_program)
+}
+
+fn environment_at(path: &str) -> Environment {
+    match std::fs::read(path) {
         Ok(read) => Environment::Read(read),
         Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => Environment::Hidden,
         Err(_) => Environment::Gone,
@@ -307,6 +312,16 @@ fn environment_of(pid: i32) -> Environment {
 }
 
 impl Environment {
+    /// Whether it was read and holds nothing.
+    fn is_empty(&self) -> bool {
+        matches!(self, Self::Read(environment) if environment.is_empty())
+    }
+
+    /// Whether it was read and holds something, or is known to be hidden.
+    fn tells(&self) -> bool {
+        !self.is_empty() && !matches!(self, Self::Gone)
+    }
+
     /// Whether a value names `folder` or a path in it.
     fn names(&self, folder: Option<&Path>) -> bool {
         let (Self::Read(environment), Some(folder)) = (self, folder) else {
@@ -350,30 +365,39 @@ fn claims_of(folder: &Path) -> (Vec<Claim>, Option<&'static str>) {
         return (Vec::new(), Some(NOT_PRIVATE));
     }
     let mut claims = BTreeSet::new();
-    for part in names_in(&private) {
-        let Some(sessions) = open(private.as_raw_fd(), &part, true)
+    let mut odd = None;
+    let (parts, all_parts) = names_in(&private);
+    if !all_parts {
+        odd = Some(TOO_MANY);
+    }
+    for part in parts {
+        let sessions = open(private.as_raw_fd(), &part, true)
             .and_then(|part| open(part.as_raw_fd(), b"run", true))
-            .and_then(|run| open(run.as_raw_fd(), b"sessions", true))
-            .ok()
-        else {
-            continue;
-        };
-        for name in names_in(&sessions) {
-            let Some(session) = pid_in(&name) else {
+            .and_then(|run| open(run.as_raw_fd(), b"sessions", true));
+        let sessions = match sessions {
+            Ok(sessions) => sessions,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(_) => {
+                odd = Some(NOT_READ);
                 continue;
-            };
+            }
+        };
+        let (names, all_names) = names_in(&sessions);
+        if !all_names {
+            odd = Some(TOO_MANY);
+        }
+        for session in names.iter().filter_map(|name| pid_in(name)) {
             if claims.len() >= MOST_CLAIMS {
                 return (claims.into_iter().collect(), Some(TOO_MANY));
             }
-            claims.insert(Claim {
-                session,
-                start: start_in(&sessions, &name),
-            });
+            let start = start_in(&sessions, session.to_string().as_bytes());
+            claims.insert(Claim { session, start });
         }
     }
-    (claims.into_iter().collect(), None)
+    (claims.into_iter().collect(), odd)
 }
 
+const NOT_READ: &str = "the claims of the run can not be read";
 const NOT_PRIVATE: &str = "the private folder of the run has another owner or mode";
 const TOO_MANY: &str = "the run holds more claims than Tumult reads";
 
@@ -434,15 +458,24 @@ fn open(at: libc::c_int, name: &[u8], folder: bool) -> std::io::Result<File> {
     Ok(unsafe { File::from_raw_fd(fd) })
 }
 
-/// The names in the open folder, a bounded number of them.
-fn names_in(folder: &File) -> Vec<Vec<u8>> {
-    std::fs::read_dir(format!("/proc/self/fd/{}", folder.as_raw_fd()))
-        .into_iter()
-        .flatten()
-        .flatten()
-        .take(MOST_CLAIMS * 2)
-        .map(|entry| entry.file_name().as_bytes().to_vec())
-        .collect()
+/// The names in the open folder, a bounded number of them, and whether these
+/// are all.
+fn names_in(folder: &File) -> (Vec<Vec<u8>>, bool) {
+    const MOST_NAMES: usize = MOST_CLAIMS * 2;
+    let Ok(entries) = std::fs::read_dir(format!("/proc/self/fd/{}", folder.as_raw_fd())) else {
+        return (Vec::new(), false);
+    };
+    let mut names = Vec::new();
+    for entry in entries {
+        let Ok(entry) = entry else {
+            return (names, false);
+        };
+        if names.len() >= MOST_NAMES {
+            return (names, false);
+        }
+        names.push(entry.file_name().as_bytes().to_vec());
+    }
+    (names, true)
 }
 
 #[cfg(test)]
@@ -543,7 +576,8 @@ mod tests {
         std::fs::write(sessions.join("5"), "77\n").unwrap();
         std::os::unix::fs::symlink(other.path().join("0"), folder.path().join("1")).unwrap();
 
-        assert_eq!(claims_of(folder.path()), (Vec::new(), None));
+        // It is not followed, and it may hide a claim.
+        assert_eq!(claims_of(folder.path()), (Vec::new(), Some(NOT_READ)));
         let link = folder.path().join("link");
         std::os::unix::fs::symlink(other.path(), &link).unwrap();
         assert_eq!(claims_of(&link), (Vec::new(), Some(NOT_PRIVATE)));
@@ -617,6 +651,7 @@ mod tests {
             since: None,
             group: None,
             own: false,
+            stuck: None,
         }
     }
 
@@ -702,11 +737,17 @@ mod tests {
             ..sought(folder.path())
         };
         let says = |pid: i32, sought: Sought<'_>| {
-            started_by_another(&stat_of(pid).unwrap(), &sought, &spared())
+            started_by_another(pid, &stat_of(pid).unwrap(), &sought, &spared())
         };
 
         let child_of_this = i32::try_from(of_another.0.id()).unwrap();
+        let stuck = std::collections::BTreeSet::from([child_of_this]);
+        let with_a_stuck_step = Sought {
+            stuck: Some(&stuck),
+            ..own
+        };
         let said = [
+            says(child_of_this, with_a_stuck_step),
             says(of_another.1, own),
             says(child_of_this, own),
             says(of_the_run.1, own),
@@ -721,7 +762,7 @@ mod tests {
             shell.wait().unwrap();
         }
 
-        assert_eq!(said, [true, true, false, false, false]);
+        assert_eq!(said, [false, true, true, false, false, false]);
     }
 
     #[test]
@@ -734,7 +775,7 @@ mod tests {
             (true, 1, false),
         ] {
             let mut session = Session::new(folder.path(), named);
-            let start = start_of(session.pid()).unwrap() + later;
+            let start = stat_of(session.pid()).unwrap().start + later;
             let claim = Claim {
                 session: session.pid(),
                 start: Some(start),
@@ -754,7 +795,7 @@ mod tests {
         let mut session = Session::new(folder.path(), false);
         let pid = session.pid();
         let file = sessions.join(pid.to_string());
-        std::fs::write(&file, start_of(pid).unwrap().to_string()).unwrap();
+        std::fs::write(&file, stat_of(pid).unwrap().start.to_string()).unwrap();
 
         let claimed = end_and_look(sought(folder.path())).unwrap();
         // The pid as a leader that got it later.

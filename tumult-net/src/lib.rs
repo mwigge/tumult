@@ -30,10 +30,12 @@
 
 pub mod actions;
 pub mod config;
+mod ending;
 pub mod error;
 pub(crate) mod faults;
 pub mod handles;
 pub mod native;
+pub mod owner;
 pub mod pidfile;
 pub mod probes;
 pub mod proxy;
@@ -43,6 +45,7 @@ pub(crate) mod telemetry;
 pub use config::{FaultProfile, ProxySpec};
 pub use error::NetError;
 pub use handles::FaultHandles;
-pub use native::NetExecutor;
+pub use native::{run, NetExecutor, PLUGIN};
+pub use owner::RunFolder;
 pub use proxy::Proxy;
 pub use startup_log::daemon_log_options;

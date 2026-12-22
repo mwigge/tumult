@@ -4169,8 +4169,10 @@ fn traces_of_a_run() -> tumult_core::runner::RunTraces {
         folder: "/srv/private".into(),
         home: Some("/srv/home".into()),
         since: Some(9),
+        open: false,
         pids: Some(tumult_core::runner::PidPlace {
             boot: "a-boot".into(),
+            machine: Some("a-machine".into()),
             init_start: Some(7),
             container: true,
             space: Some(5),

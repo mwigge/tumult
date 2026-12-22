@@ -5,7 +5,9 @@
 //! steps of its own, and the service can crash in it too. So it adds its own
 //! traces to the stored plan before its first step.
 
-use std::sync::Arc;
+use std::collections::BTreeSet;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use serde_json::Value;
 use tumult_core::runner::{settle, ActivityExecutor, NotEnded, RunTraces, Settled};
@@ -30,6 +32,17 @@ pub(super) struct Places {
     /// not known.
     before: Result<Vec<RunTraces>, NotEnded>,
     executor: Arc<dyn ActivityExecutor>,
+    seen: Arc<Mutex<Seen>>,
+}
+
+/// What a recovery wrote and found.
+#[derive(Default)]
+struct Seen {
+    /// The stored plan, with the traces of this recovery.
+    plan: Option<Value>,
+    /// The private folders of the places that were not clean at the last
+    /// look.
+    not_clean: BTreeSet<PathBuf>,
 }
 
 impl Places {
@@ -38,6 +51,7 @@ impl Places {
         Self {
             before: stored_traces(orphan),
             executor,
+            seen: Arc::default(),
         }
     }
 
@@ -58,13 +72,56 @@ impl Places {
         let Some(plan) = changed else {
             return Ok(());
         };
-        let run_id = orphan["id"].as_str().unwrap_or_default().to_string();
-        exec_write(ingest, move |writer| {
-            writer
-                .store_recovery_plan(&run_id, &plan.to_string())
-                .map_err(|e| e.to_string())
-        })
-        .await
+        self.seen().plan = Some(plan.clone());
+        write_plan(ingest, orphan, plan).await
+    }
+
+    fn seen(&self) -> std::sync::MutexGuard<'_, Seen> {
+        self.seen.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The run waits: write which places were not clean and hold claims that
+    /// the next look needs. A folder of these that is gone then does not tell
+    /// that nothing is left.
+    pub(super) async fn keep_open(&self, ingest: &IngestWriter, orphan: &Value) {
+        let plan = {
+            let seen = self.seen();
+            seen.plan.clone().map(|mut plan| {
+                mark_open(&mut plan, |traces| {
+                    seen.not_clean.contains(&traces.folder) && self.executor.holds_claims(traces)
+                });
+                plan
+            })
+        };
+        let Some(plan) = plan else {
+            return;
+        };
+        if let Err(error) = write_plan(ingest, orphan, plan).await {
+            tracing::error!(
+                name: "run.recovery.not_marked",
+                target: tumult_core::tool_policy::SERVICE_ONLY,
+                { error.message = %error },
+                "a run that waits could not be marked: its next recovery trusts a folder that \
+                 is gone"
+            );
+        }
+    }
+
+    /// The run is over: remove the folders of its places.
+    pub(super) async fn forget(self) {
+        let gone = tokio::task::spawn_blocking(move || {
+            let own = self.executor.traces().ok().flatten();
+            for traces in self.before.iter().flatten().chain(&own) {
+                self.executor.forget(traces);
+            }
+        });
+        if let Err(error) = gone.await {
+            tracing::error!(
+                name: "run.recovery.not_forgotten",
+                { error.message = %error },
+                "the folders of a run that is over could not be removed"
+            );
+        }
     }
 
     /// Bring the run to its end, with `roll_back` when its rollback is due.
@@ -80,20 +137,76 @@ impl Places {
     /// End what is claimed in each place, and say what is left. A process
     /// that runs says more than a place where nothing tells.
     fn look(&self) -> Result<(), NotEnded> {
-        let stored = match &self.before {
-            Ok(before) => before
-                .iter()
-                .map(|traces| self.executor.end_left_behind(traces))
-                .collect(),
-            Err(unknown) => vec![Err(unknown.clone())],
-        };
-        let mut left: Vec<NotEnded> = stored
-            .into_iter()
-            .chain([self.executor.end_own()])
-            .filter_map(Result::err)
-            .collect();
+        let mut left: Vec<NotEnded> = self.before.as_ref().err().cloned().into_iter().collect();
+        let mut not_clean = BTreeSet::new();
+        for traces in self.before.iter().flatten() {
+            if let Err(found) = self.executor.end_left_behind(traces) {
+                not_clean.insert(traces.folder.clone());
+                left.push(found);
+            }
+        }
+        if let Err(found) = self.executor.end_own() {
+            let own = self.executor.traces().ok().flatten();
+            not_clean.extend(own.map(|traces| traces.folder));
+            left.push(found);
+        }
+        self.seen().not_clean = not_clean;
         left.sort_by_key(|left| matches!(left, NotEnded::Unknown(_)));
         left.into_iter().next().map_or(Ok(()), Err)
+    }
+}
+
+/// Store `plan` as the recovery plan of the run `orphan`.
+async fn write_plan(ingest: &IngestWriter, orphan: &Value, plan: Value) -> Result<(), String> {
+    let run_id = orphan["id"].as_str().unwrap_or_default().to_string();
+    exec_write(ingest, move |writer| {
+        writer
+            .store_recovery_plan(&run_id, &plan.to_string())
+            .map_err(|e| e.to_string())
+    })
+    .await
+}
+
+/// Mark in `plan` each place that `is_open`. A mark stays until the run is
+/// over.
+fn mark_open(plan: &mut Value, is_open: impl Fn(&RunTraces) -> bool) {
+    let mark = |place: &mut Value| {
+        let traces = serde_json::from_value::<RunTraces>(place.clone());
+        if traces.is_ok_and(|traces| is_open(&traces)) {
+            place["open"] = Value::Bool(true);
+        }
+    };
+    plan.get_mut("traces").into_iter().for_each(&mark);
+    let recoveries = plan.get_mut(RECOVERIES).and_then(Value::as_array_mut);
+    recoveries.into_iter().flatten().for_each(mark);
+}
+
+/// The claims of a run that ended and waits count for the next look: mark its
+/// stored plan, when `executor` kept them.
+pub(super) async fn keep_claims(
+    ingest: &IngestWriter,
+    run_id: &str,
+    executor: &Arc<dyn ActivityExecutor>,
+) {
+    let open = executor
+        .traces()
+        .ok()
+        .flatten()
+        .is_some_and(|traces| traces.open);
+    if !open {
+        return;
+    }
+    let id = run_id.to_string();
+    let marked = exec_write(ingest, move |writer| {
+        writer.mark_claims_open(&id).map_err(|e| e.to_string())
+    });
+    if let Err(error) = marked.await {
+        tracing::error!(
+            name: "run.recovery.not_marked",
+            target: tumult_core::tool_policy::SERVICE_ONLY,
+            { resilience.run.id = %run_id, error.message = %error },
+            "a run that waits could not be marked: its recovery trusts a folder that is gone"
+        );
     }
 }
 
@@ -139,7 +252,13 @@ fn with_own_traces(
         return Ok(None);
     };
     let mut recoveries = recoveries_in(&plan)?;
-    recoveries.retain(|traces| executor.end_left_behind(traces).is_err());
+    recoveries.retain(|traces| {
+        let left = executor.end_left_behind(traces).is_err();
+        if !left {
+            executor.forget(traces);
+        }
+        left
+    });
     recoveries.push(own);
     let mut plan = match plan {
         Value::Null => serde_json::Map::new(),
@@ -167,13 +286,20 @@ fn may_leave_a_process(orphan: &Value) -> bool {
     loads
         || tumult_core::tool_policy::Place::providers_of(&definition)
             .iter()
-            .any(|(_, provider)| !matches!(provider, Provider::Native { .. }))
+            .any(|(_, provider)| starts_a_program(provider))
+}
+
+/// Whether a step of `provider` starts a program on this host that can
+/// outlive it. Of the native plugins the proxy of `tumult-net` does.
+fn starts_a_program(provider: &Provider) -> bool {
+    match provider {
+        Provider::Native { plugin, .. } => plugin == "tumult-net",
+        Provider::Process { .. } | Provider::Script { .. } => true,
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Mutex;
-
     use serde_json::json;
     use tumult_core::runner::ActivityOutcome;
     use tumult_core::types::Activity;
@@ -185,6 +311,7 @@ mod tests {
             folder: folder.into(),
             home: None,
             since: Some(7),
+            open: false,
             pids: None,
         }
     }
@@ -196,6 +323,7 @@ mod tests {
         left: Vec<(&'static str, NotEnded)>,
         own: Option<NotEnded>,
         looked: Mutex<Vec<String>>,
+        forgotten: Mutex<Vec<String>>,
     }
 
     impl ActivityExecutor for Finds {
@@ -216,6 +344,15 @@ mod tests {
                 .map_or(Ok(()), |(_, left)| Err(left.clone()))
         }
 
+        fn holds_claims(&self, traces: &RunTraces) -> bool {
+            !traces.folder.ends_with("without-claims")
+        }
+
+        fn forget(&self, traces: &RunTraces) {
+            let folder = traces.folder.display().to_string();
+            self.forgotten.lock().unwrap().push(folder);
+        }
+
         fn end_own(&self) -> Result<(), NotEnded> {
             self.own.clone().map_or(Ok(()), Err)
         }
@@ -231,10 +368,11 @@ mod tests {
 
     #[test]
     fn a_recovery_adds_its_place_and_drops_an_earlier_one_that_left_nothing() {
-        let executor: Arc<dyn ActivityExecutor> = Arc::new(Finds {
+        let finds = Arc::new(Finds {
             left: vec![("/dirty", runs())],
             ..Finds::default()
         });
+        let executor: Arc<dyn ActivityExecutor> = finds.clone();
         let plan = json!({
             "definition": "kept",
             "recoveries": [traces("/clean"), traces("/dirty")],
@@ -246,6 +384,7 @@ mod tests {
             stored,
             json!({"definition": "kept", "recoveries": [traces("/dirty"), traces("/own")]})
         );
+        assert_eq!(*finds.forgotten.lock().unwrap(), ["/clean"]);
         // A run of an early version has no plan: it gets one of recoveries.
         assert_eq!(
             with_own_traces(Value::Null, &executor).unwrap(),
@@ -253,6 +392,58 @@ mod tests {
         );
         assert!(with_own_traces(json!("text"), &executor).is_err());
         assert!(with_own_traces(json!({"recoveries": 3}), &executor).is_err());
+    }
+
+    /// The mark of a place that was not clean stays, and a clean one gets none.
+    #[test]
+    fn each_place_that_was_not_clean_and_holds_claims_is_marked() {
+        let orphan = json!({"recovery_plan_json": {
+            "traces": traces("/run"),
+            "recoveries": [traces("/clean"), traces("/without-claims"), traces("/two")],
+        }});
+        let executor = Arc::new(Finds {
+            left: vec![
+                ("/run", unknown()),
+                ("/without-claims", runs()),
+                ("/two", runs()),
+            ],
+            ..Finds::default()
+        });
+        let places = Places::of(&orphan, executor.clone());
+        assert!(places.look().is_err());
+        let mut plan = orphan["recovery_plan_json"].clone();
+
+        for _ in 0..2 {
+            let not_clean = places.seen().not_clean.clone();
+            mark_open(&mut plan, |traces| {
+                not_clean.contains(&traces.folder) && executor.holds_claims(traces)
+            });
+        }
+        mark_open(&mut plan, |_| false);
+
+        let open = |place: &Value| place["open"].as_bool().unwrap();
+        assert!(open(&plan["traces"]));
+        let recoveries: Vec<bool> = plan["recoveries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(open)
+            .collect();
+        assert_eq!(recoveries, [false, false, true]);
+        let mut without = json!({"traces": null});
+        mark_open(&mut without, |_| true);
+        assert_eq!(without, json!({"traces": null}));
+    }
+
+    #[test]
+    fn a_proxy_outlives_its_step_and_no_other_native_step_does() {
+        let native = |plugin: &str| Provider::Native {
+            plugin: plugin.into(),
+            function: "f".into(),
+            arguments: std::collections::HashMap::new(),
+        };
+        assert!(starts_a_program(&native("tumult-net")));
+        assert!(!starts_a_program(&native("tumult-http")));
     }
 
     #[test]

@@ -76,6 +76,15 @@ pub enum RunnerError {
     /// The tool policy refuses a step of the plan. No step ran.
     #[error("{0}")]
     ToolPolicy(crate::tool_policy::PlanRefusal),
+    /// The run did not start its method, and a probe before it left
+    /// something: `left` says what.
+    #[error("{error}; a fault may still be active: {left}")]
+    Left {
+        /// Why the run did not start.
+        error: Box<RunnerError>,
+        /// What is left, for the reader of the run.
+        left: String,
+    },
 }
 
 impl RunnerError {
@@ -100,6 +109,10 @@ impl RunnerError {
                 },
                 |written| unknown.as_in(written).to_string(),
             ),
+            Self::Left { error, left } => format!(
+                "{}; a fault may still be active: {left}",
+                error.for_caller(written)
+            ),
             Self::LoadStart(_) => "load startup failed; the log of the service says why".into(),
             Self::LoadScriptRefused(_) => crate::tool_policy::LOAD_SCRIPT_RULE.into(),
             Self::InvalidRecovery(_) => {
@@ -118,6 +131,10 @@ impl RunnerError {
     pub fn with_values(&self, filled: &crate::types::Experiment) -> String {
         match self {
             Self::ToolPolicy(refusal) => refusal.named_in(filled),
+            Self::Left { error, left } => format!(
+                "{}; a fault may still be active: {left}",
+                error.with_values(filled)
+            ),
             other => other.to_string(),
         }
     }
@@ -291,6 +308,22 @@ pub trait ActivityExecutor: Send + Sync {
         Ok(())
     }
 
+    /// Whether the folder of `traces` holds a claim that a later look needs.
+    ///
+    /// The default is for an executor that starts no program.
+    fn holds_claims(&self, traces: &RunTraces) -> bool {
+        let _ = traces;
+        false
+    }
+
+    /// Remove the folders of the run with `traces`: it is over, or a person
+    /// closed it, and no later look needs its claims.
+    ///
+    /// The default is for an executor that starts no program.
+    fn forget(&self, traces: &RunTraces) {
+        let _ = traces;
+    }
+
     /// End what the run of this executor claimed, and look for what is left
     /// of it, within a bounded time. The end of every run asks
     /// ([`settle`](fn@settle)), before it says that it is done.
@@ -329,6 +362,11 @@ pub struct RunTraces {
     /// later.
     #[serde(default)]
     pub since: Option<u64>,
+    /// Whether the last look at the run was not clean and the claims in
+    /// `folder` count for the next one. A folder that is gone then does not
+    /// tell that nothing is left.
+    #[serde(default)]
+    pub open: bool,
     /// Where the processes of the run have their pids. `None` when the
     /// system does not tell.
     pub pids: Option<PidPlace>,
@@ -351,6 +389,10 @@ pub enum NotEnded {
 pub struct PidPlace {
     /// The id of the boot of the host.
     pub boot: String,
+    /// The id of the machine (`/etc/machine-id`), when it has one. Another
+    /// boot on another machine does not tell that the first one ended.
+    #[serde(default)]
+    pub machine: Option<String>,
     /// The start time of the process 1, in clock ticks since boot: another
     /// one for each container. `None` when it can not be read.
     pub init_start: Option<u64>,

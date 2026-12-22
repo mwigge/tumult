@@ -31,6 +31,7 @@ mod environment;
 mod hold;
 #[cfg(target_os = "linux")]
 mod init;
+mod kept;
 mod left_behind;
 mod native;
 pub mod policy;
@@ -80,6 +81,8 @@ pub struct ProviderExecutor {
     environment: environment::RunEnvironment,
     /// When this executor was made, before the first step of its run.
     since: Option<u64>,
+    /// The programs of the `process` steps that did not end.
+    stuck: process::StuckSteps,
 }
 
 /// When the texts of this process name no folder of the host, the record
@@ -127,6 +130,7 @@ impl ProviderExecutor {
         injected_env: HashMap<String, String>,
         today: Today,
     ) -> Self {
+        let reader = reader_of(&policy);
         Self {
             environment: environment::RunEnvironment::new(
                 policy.step_env(),
@@ -138,15 +142,13 @@ impl ProviderExecutor {
             plugins: OnceLock::new(),
             copies: copies::RunCopies::default(),
             since: left_behind::now(),
+            stuck: process::StuckSteps::new(reader),
         }
     }
 
     /// Who reads what this executor says of the processes of its run.
     fn reader(&self) -> left_behind::Reader {
-        match self.policy.seat() {
-            tumult_core::tool_policy::Seat::Cli => left_behind::Reader::User,
-            tumult_core::tool_policy::Seat::Service => left_behind::Reader::Caller,
-        }
+        reader_of(&self.policy)
     }
 
     /// The script plugins the policy lets a step run, read the first time
@@ -310,7 +312,15 @@ impl ProviderExecutor {
                 // The declared env, with the identity, wins over the
                 // injected env.
                 let env = self.merged_process_env(env);
-                execute_process(path, arguments, &env, base, timeout_s.as_ref(), stop)
+                execute_process(
+                    path,
+                    arguments,
+                    &env,
+                    base,
+                    timeout_s.as_ref(),
+                    stop,
+                    &self.stuck,
+                )
             }
             Provider::Script {
                 plugin,
@@ -334,6 +344,7 @@ impl ProviderExecutor {
                         base,
                         policy: &self.policy,
                         programs: &self.environment.path_of_programs(),
+                        stuck: &self.stuck,
                     },
                     plugins,
                     plugin,
@@ -354,7 +365,7 @@ impl ProviderExecutor {
                     function,
                     arguments,
                 );
-                execute_native(plugin, function, &sent, &self.policy, stop)
+                execute_native(plugin, function, &sent, &self.policy, stop, &self.copies)
             }
         }
     }
@@ -554,6 +565,35 @@ impl ActivityExecutor for PolicyNotTaken {
     fn end_left_behind(&self, traces: &RunTraces) -> Result<(), NotEnded> {
         left_behind::end(traces, left_behind::Reader::Caller)
     }
+
+    fn holds_claims(&self, traces: &RunTraces) -> bool {
+        kept::holds_claims(&traces.folder)
+    }
+
+    fn forget(&self, traces: &RunTraces) {
+        forget(traces);
+    }
+}
+
+/// Who reads what an executor under `policy` says of the processes of a run.
+fn reader_of(policy: &ToolPolicy) -> left_behind::Reader {
+    match policy.seat() {
+        tumult_core::tool_policy::Seat::Cli => left_behind::Reader::User,
+        tumult_core::tool_policy::Seat::Service => left_behind::Reader::Caller,
+    }
+}
+
+/// Remove the folders that the run with `traces` left on this host.
+fn forget(traces: &RunTraces) {
+    kept::forget(&traces.folder);
+    if let Some(home) = &traces.home {
+        kept::forget(home);
+    }
+}
+
+/// Warn a service that starts of what no look at a run can see on this host.
+pub fn warn_of_hidden_processes() {
+    left_behind::warn_of_hidden_processes();
 }
 
 /// The outcome of a step that the tool policy refuses. It names the step
@@ -595,11 +635,10 @@ impl ActivityExecutor for ProviderExecutor {
             .traced_folder()
             .map_err(|error| folder_not_made(&error))?;
         let home = self.environment.folder()?;
-        Ok(Some(left_behind::traces_of(
-            &folder,
-            Some(home),
-            self.since,
-        )))
+        Ok(Some(RunTraces {
+            open: self.copies.is_open(),
+            ..left_behind::traces_of(&folder, Some(home), self.since)
+        }))
     }
 
     /// What the steps of this run left. A run that made no folder started no
@@ -610,7 +649,9 @@ impl ActivityExecutor for ProviderExecutor {
             return Ok(());
         };
         let traces = left_behind::traces_of(&folder, home, self.since);
-        left_behind::end_own(&traces, self.reader())
+        let said = left_behind::end_own(&traces, self.reader(), &self.stuck.pids());
+        self.copies.looked(said.is_ok());
+        said
     }
 
     fn load_claims(&self) -> Result<Option<std::path::PathBuf>, String> {
@@ -622,6 +663,19 @@ impl ActivityExecutor for ProviderExecutor {
     /// By the traces alone, whatever the policy says now.
     fn end_left_behind(&self, traces: &RunTraces) -> Result<(), NotEnded> {
         left_behind::end(traces, self.reader())
+    }
+
+    fn holds_claims(&self, traces: &RunTraces) -> bool {
+        kept::holds_claims(&traces.folder)
+    }
+
+    fn forget(&self, traces: &RunTraces) {
+        if self.copies.folder().as_ref() == Some(&traces.folder) {
+            // Its own folder goes with it.
+            self.copies.looked(true);
+            return;
+        }
+        forget(traces);
     }
 
     /// The places of this process, and the bundled k6 scripts in the

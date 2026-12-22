@@ -60,6 +60,11 @@ pub(crate) const INSERT_RECOVERY_PLAN: &str =
 pub(crate) const UPDATE_RECOVERY_PLAN: &str =
     "UPDATE run_recovery_plans SET plan_json = CAST(? AS JSON) WHERE run_id = ?";
 
+/// Mark in the recovery plan of the run `?` that the claims of the run count
+/// for its next look.
+pub(crate) const MARK_CLAIMS_OPEN: &str = "UPDATE run_recovery_plans \
+    SET plan_json = json_merge_patch(plan_json, '{\"traces\":{\"open\":true}}') WHERE run_id = ?";
+
 /// Stop the run `?` at `?`, from a state a stop request moves it from.
 pub(crate) fn request_stop() -> String {
     format!(
@@ -175,6 +180,7 @@ pub(super) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
         CONSUME_PINNED_APPROVAL,
         INSERT_RECOVERY_PLAN,
         UPDATE_RECOVERY_PLAN,
+        MARK_CLAIMS_OPEN,
         request_stop(),
         STATE,
         fail(),

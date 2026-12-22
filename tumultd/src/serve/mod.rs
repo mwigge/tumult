@@ -324,6 +324,7 @@ fn announce_tool_policy(reader: &tumult_core::tool_policy::Reader) {
     if let Some(warning) = tumult_plugin::discovery::plugin_path_warning() {
         tracing::warn!(name: "tool_policy.plugin_path", target: tumult_core::tool_policy::SERVICE_ONLY, { warning = %warning }, "a variable is no longer read");
     }
+    tumult_exec::warn_of_hidden_processes();
     tumult_exec::list_plugins_under(reader.clone());
     let policy = match tumult_exec::load_policy(reader) {
         Ok(policy) => policy,

@@ -194,6 +194,7 @@ each such session.
 |---|---|---|
 | `tumult-rehearsal` `start-worker` | The stand-in worker of an area | `stop-worker`, `kill-worker`, its `life_s`, or when its area is gone |
 | `tumult-timewarp` `entropy-drain`, `rng-pressure` | A reader of the random source | `stop-entropy-drain`, or when its seconds are up |
+| `tumult-net` `start_proxy` and each fault of `tumult-net` | The proxy, a program of Tumult | `stop_proxy` of the same run |
 | `tumult-loadtest` `k6-start` | k6, under a small wrapper that leads the session | `k6-stop` |
 
 A session file says where to look, never whom to end: a step can write any
@@ -262,9 +263,19 @@ What Tumult can see of the processes of a run has limits too:
   can not tell. A k6 or a reader of the random source
   runs until its own stop step or its own time. The rehearsal worker still
   ends when its area is gone.
-- Tumult can not see that a process comes from a run when the process emptied
-  its own environment and is in no claimed session, or hides its environment
-  in a control group of its own.
+- Tumult can not see that a process comes from a run when nothing in its
+  environment names the run and it is in no claimed session. A program that
+  sets its title writes over its environment, with no intent to hide: `sshd`
+  does, and by their documents nginx, PostgreSQL and Redis do too. A script
+  that starts such a program must [claim its
+  session](../plugins/authoring-guide.md).
+- A process that hides its environment in a control group of its own is not
+  seen either.
+- With `/proc` mounted with `hidepid`, a process that a step starts as another
+  user, as with `sudo`, can not be seen after its run. The daemon warns of it
+  once in its log when it starts (`run.left_behind.proc_hides`).
+- Of the native plugins only `tumult-net` starts a program that outlives its
+  step. The others work through an API, or end with their step.
 - A daemon or MCP server that ran before 3.1.2 must list its entries after
   the upgrade: see [Set up a daemon after the upgrade](daemon-after-the-upgrade.md).
 

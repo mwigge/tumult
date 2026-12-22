@@ -8,6 +8,7 @@
 //! "Can not tell" is never "gone". One thing can not be seen: a process that
 //! empties its own environment and is in no claimed session.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use tumult_core::runner::{NotEnded, PidPlace, RunTraces};
@@ -73,11 +74,12 @@ pub(crate) fn traces_of(folder: &Path, home: Option<PathBuf>, since: Option<u64>
         folder: folder.to_path_buf(),
         home,
         since,
+        open: false,
         pids: pid_place(),
     }
 }
 
-/// The boot, the pid space and the control group of this process.
+/// The boot, the machine, the pid space and the control group of this process.
 #[cfg(target_os = "linux")]
 fn pid_place() -> Option<PidPlace> {
     use std::os::unix::fs::MetadataExt as _;
@@ -86,9 +88,11 @@ fn pid_place() -> Option<PidPlace> {
     const HOST_PIDS: u64 = 0xEFFF_FFFC;
     let boot = std::fs::read_to_string("/proc/sys/kernel/random/boot_id").ok()?;
     let space = std::fs::metadata("/proc/self/ns/pid").ok()?;
+    let machine = std::fs::read_to_string("/etc/machine-id").unwrap_or_default();
     Some(PidPlace {
         boot: boot.trim().to_string(),
-        init_start: crate::reach::start_of(1),
+        machine: Some(machine.trim().to_string()).filter(|id| !id.is_empty()),
+        init_start: tumult_core::spawn::proc::start_of(1),
         space: Some(space.ino()),
         container: space.ino() != HOST_PIDS,
         ends_with_it: crate::init::ends_with_this_process(),
@@ -103,16 +107,21 @@ fn pid_place() -> Option<PidPlace> {
 ///
 /// Something is, or nothing tells; the log says more.
 pub(crate) fn end(traces: &RunTraces, reader: Reader) -> Result<(), NotEnded> {
-    end_from(traces, pid_place().as_ref(), reader, false)
+    end_from(traces, pid_place().as_ref(), reader, None)
 }
 
-/// [`end`] for the run that this process runs itself.
+/// [`end`] for the run that this process runs itself. `stuck` are the programs
+/// of its steps that did not end when they were told to.
 ///
 /// # Errors
 ///
 /// As [`end`].
-pub(crate) fn end_own(traces: &RunTraces, reader: Reader) -> Result<(), NotEnded> {
-    end_from(traces, traces.pids.as_ref(), reader, true)
+pub(crate) fn end_own(
+    traces: &RunTraces,
+    reader: Reader,
+    stuck: &BTreeSet<i32>,
+) -> Result<(), NotEnded> {
+    end_from(traces, traces.pids.as_ref(), reader, Some(stuck))
 }
 
 /// Where the run ran, as seen from here.
@@ -134,7 +143,10 @@ fn ran(then: Option<&PidPlace>, now: Option<&PidPlace>) -> Ran {
         return Ran::Unknown;
     };
     if then.boot != now.boot {
-        return Ran::Gone;
+        // Another machine that has the lake of this one now, on a shared disk,
+        // has another boot too. The first one may be up.
+        let another = matches!((&then.machine, &now.machine), (Some(a), Some(b)) if a != b);
+        return if another { Ran::Unknown } else { Ran::Gone };
     }
     let same_one = then.init_start == now.init_start;
     if same_one && then.space == now.space && then.container == now.container {
@@ -156,7 +168,7 @@ fn end_from(
     traces: &RunTraces,
     now: Option<&PidPlace>,
     reader: Reader,
-    own: bool,
+    own: Option<&BTreeSet<i32>>,
 ) -> Result<(), NotEnded> {
     let here = match ran(traces.pids.as_ref(), now) {
         Ran::Unknown => return Err(not_known("the run ran where no process of it can be seen")),
@@ -171,19 +183,39 @@ fn end_from(
             .pids
             .as_ref()
             .and_then(|place| place.control_group.as_deref()),
-        own,
+        own: own.is_some(),
+        stuck: own,
     };
+    let mut look = clean_twice(|| crate::reach::end_and_look(sought), END_WITHIN)
+        .map_err(|error| not_known(&format!("/proc: {error}")))?;
+    if here && traces.open && std::fs::symlink_metadata(&traces.folder).is_err() {
+        look.odd = look.odd.or(Some("the claims of the run are gone"));
+    }
+    if look.is_clean() {
+        return Ok(());
+    }
+    Err(told(&look, traces, reader))
+}
+
+/// Look until two looks in a row found nothing, or until something is left
+/// after `within`. One clean look does not tell: a process that starts another
+/// and ends can be between the two pids that a look lists.
+#[cfg(target_os = "linux")]
+fn clean_twice(
+    mut look: impl FnMut() -> std::io::Result<crate::reach::Look>,
+    within: std::time::Duration,
+) -> std::io::Result<crate::reach::Look> {
     let begun = std::time::Instant::now();
+    let mut clean_before = false;
     loop {
-        let look = crate::reach::end_and_look(sought)
-            .map_err(|error| not_known(&format!("/proc: {error}")))?;
-        if look.is_clean() {
-            return Ok(());
+        let seen = look()?;
+        let clean = seen.is_clean();
+        let only_odd = seen.named.is_empty() && seen.unclear.is_empty() && !clean;
+        let over = !clean && begun.elapsed() >= within;
+        if (clean && clean_before) || only_odd || over {
+            return Ok(seen);
         }
-        let only_odd = look.named.is_empty() && look.unclear.is_empty();
-        if only_odd || begun.elapsed() >= END_WITHIN {
-            return Err(told(&look, traces, reader));
-        }
+        clean_before = clean;
         // sleep: an ended process is gone a moment later; no event says when.
         std::thread::sleep(LOOK_AGAIN);
     }
@@ -247,6 +279,7 @@ pub(crate) fn end_claims(folder: &Path) {
             since: None,
             group: None,
             own: true,
+            stuck: None,
         };
         // A member may start another while it is ended.
         for _ in 0..3 {
@@ -260,6 +293,54 @@ pub(crate) fn end_claims(folder: &Path) {
     #[cfg(not(target_os = "linux"))]
     let _ = folder;
 }
+
+/// The name of the program of the process `pid`, where the system shows it.
+pub(crate) fn program_of(pid: i32) -> String {
+    #[cfg(target_os = "linux")]
+    return crate::reach::program_of(pid);
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = pid;
+        "a program".into()
+    }
+}
+
+/// Warn once, when a service starts, of a `/proc` that hides the processes of
+/// other users (`hidepid`): a process that a step started as another user can
+/// not be seen then, and no look can tell that it is left.
+#[cfg(target_os = "linux")]
+pub(crate) fn warn_of_hidden_processes() {
+    let mounts = std::fs::read("/proc/self/mountinfo").unwrap_or_default();
+    if !hides_processes(&String::from_utf8_lossy(&mounts)) {
+        return;
+    }
+    tracing::warn!(
+        name: "run.left_behind.proc_hides",
+        target: tumult_core::tool_policy::SERVICE_ONLY,
+        "/proc is mounted with hidepid: a process that a step starts as another user, as with \
+         sudo, can not be seen after its run"
+    );
+}
+
+/// Whether the last mount on `/proc` in `mountinfo` hides the processes of
+/// other users.
+#[cfg(target_os = "linux")]
+fn hides_processes(mountinfo: &str) -> bool {
+    mountinfo
+        .lines()
+        .filter(|line| line.split(' ').nth(4) == Some("/proc"))
+        .next_back()
+        .and_then(|line| line.rsplit(' ').next())
+        .is_some_and(|options| {
+            options
+                .split(',')
+                .filter_map(|option| option.strip_prefix("hidepid="))
+                .any(|hidepid| !matches!(hidepid, "0" | "off"))
+        })
+}
+
+#[cfg(not(target_os = "linux"))]
+pub(crate) fn warn_of_hidden_processes() {}
 
 /// [`NOT_KNOWN`], with `why` in the log.
 fn not_known(why: &str) -> NotEnded {
@@ -279,6 +360,7 @@ mod tests {
     fn place(boot: &str, init_start: u64, container: bool, ends_with_it: bool) -> PidPlace {
         PidPlace {
             boot: boot.into(),
+            machine: None,
             init_start: Some(init_start),
             space: Some(5),
             container,
@@ -300,7 +382,21 @@ mod tests {
             init_start: None,
             ..in_another_space.clone()
         };
+        let on = |machine: &str, boot: &str| PidPlace {
+            machine: Some(machine.into()),
+            ..place(boot, 1, false, false)
+        };
+        let (first, rebooted, second) = (on("a", "one"), on("a", "two"), on("b", "two"));
         for (then, now, want) in [
+            // Another boot id is of a reboot, or of another machine.
+            (Some(&first), Some(&rebooted), Ran::Gone),
+            (Some(&first), Some(&second), Ran::Unknown),
+            (Some(&host), Some(&second), Ran::Gone),
+            (
+                Some(&first),
+                Some(&place("two", 1, false, false)),
+                Ran::Gone,
+            ),
             (Some(&host), Some(&host), Ran::Here),
             (Some(&container), Some(&container), Ran::Here),
             (Some(&ended_with_it), Some(&container), Ran::Here),
@@ -329,6 +425,81 @@ mod tests {
         ] {
             assert_eq!(ran(then, now), want, "{then:?} {now:?}");
         }
+    }
+
+    /// What `clean_twice` says of looks that find these pids in turn, and how
+    /// many it took.
+    #[cfg(target_os = "linux")]
+    fn looks(found: &[&[i32]]) -> (bool, usize) {
+        let mut taken = 0;
+        let look = clean_twice(
+            || {
+                let named = found[taken].iter().copied().collect();
+                taken += 1;
+                Ok(crate::reach::Look {
+                    named,
+                    ..crate::reach::Look::default()
+                })
+            },
+            std::time::Duration::from_millis(120),
+        );
+        (look.expect("a look").is_clean(), taken)
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_run_left_nothing_only_when_two_looks_in_a_row_are_clean() {
+        assert_eq!(looks(&[&[], &[]]), (true, 2));
+        // A daemon was between two pids in the first look.
+        assert_eq!(looks(&[&[], &[7], &[], &[]]), (true, 4));
+        let (clean, taken) = looks(&[&[], &[7], &[7], &[7], &[7], &[7]]);
+        assert!(!clean && taken > 2, "{clean} {taken}");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_proc_that_hides_processes_is_known_by_its_mount_options() {
+        let line = |at: &str, options: &str| {
+            format!("22 1 0:21 / {at} rw,nosuid shared:5 - proc proc {options}\n")
+        };
+        for (mounts, want) in [
+            (line("/proc", "rw"), false),
+            (line("/proc", "rw,hidepid=0"), false),
+            (line("/proc", "rw,hidepid=off"), false),
+            (line("/proc", "rw,gid=3,hidepid=invisible"), true),
+            (line("/proc", "rw,hidepid=1"), true),
+            (line("/proc", "rw,hidepid=2"), true),
+            (line("/other/proc", "rw,hidepid=2"), false),
+            // The last mount on a place is the one that is seen.
+            (line("/proc", "rw,hidepid=2") + &line("/proc", "rw"), false),
+            (String::new(), false),
+        ] {
+            assert_eq!(hides_processes(&mounts), want, "{mounts}");
+        }
+    }
+
+    /// A run whose claims counted at the last look and are gone now.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_folder_that_is_gone_tells_nothing_of_a_run_that_waits() {
+        let folder = private_folder();
+        let traces = traces_of(folder.path(), None, now());
+        folder.close().expect("the folder goes");
+        let open = RunTraces {
+            open: true,
+            ..traces.clone()
+        };
+        let of_another_boot = RunTraces {
+            pids: traces.pids.clone().map(|pids| PidPlace {
+                boot: "another".into(),
+                ..pids
+            }),
+            ..open.clone()
+        };
+
+        assert_eq!(end(&open, Reader::Caller), not_told());
+        assert_eq!(end(&of_another_boot, Reader::Caller), Ok(()));
+        assert_eq!(end(&traces, Reader::Caller), Ok(()));
     }
 
     /// A folder that only this user may use, as the one of a run.
@@ -364,7 +535,7 @@ mod tests {
             let pid = i32::try_from(process.id()).expect("a pid");
             let sessions = folder.path().join("0/run/sessions");
             std::fs::create_dir_all(&sessions).expect("the claims");
-            let start = crate::reach::start_of(pid).expect("a start time");
+            let start = tumult_core::spawn::proc::start_of(pid).expect("a start time");
             std::fs::write(sessions.join(pid.to_string()), format!("{start}\n")).expect("a claim");
             Self { folder, process }
         }
@@ -513,7 +684,7 @@ mod tests {
 
         let boot = std::fs::read_to_string("/proc/sys/kernel/random/boot_id").expect("a boot id");
         assert_eq!(place.boot, boot.trim());
-        assert_eq!(place.init_start, crate::reach::start_of(1));
+        assert_eq!(place.init_start, tumult_core::spawn::proc::start_of(1));
         let space = std::fs::read_link("/proc/self/ns/pid").expect("the pid space");
         assert_eq!(
             place.container,
@@ -521,6 +692,8 @@ mod tests {
             "{space:?}"
         );
         assert!(!place.ends_with_it, "nothing ends with a test");
+        let machine = std::fs::read_to_string("/etc/machine-id").unwrap_or_default();
+        assert_eq!(place.machine.unwrap_or_default(), machine.trim());
         let group = std::fs::read_to_string("/proc/self/cgroup").expect("a control group");
         assert_eq!(place.control_group, Some(group));
     }
@@ -533,7 +706,7 @@ mod tests {
             .arg("60")
             .spawn()
             .expect("a process");
-        let start = crate::reach::start_of(i32::try_from(process.id()).expect("a pid"));
+        let start = tumult_core::spawn::proc::start_of(i32::try_from(process.id()).expect("a pid"));
         let after = now().expect("a time");
         let _ = process.kill();
         let _ = process.wait();
