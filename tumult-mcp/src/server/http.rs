@@ -464,7 +464,7 @@ impl Gate {
                 Ok(Named::NoOne) => {
                     self.known.forget(&hash);
                     self.sources.failed_at(source, Instant::now());
-                    self.no_one.keep(hash);
+                    self.no_one.keep(hash, "");
                     Err(unauthorized(NAMES_NO_ONE))
                 }
                 Err(reason) => {

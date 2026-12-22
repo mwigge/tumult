@@ -32,6 +32,7 @@ use tumult_auth::Role;
 pub use middleware::auth_middleware;
 pub use route_table::ROUTE_TABLE;
 pub use session::{change_password, login, logout, me, ChangePasswordRequest, LoginRequest};
+pub(crate) use tokens::McpCreations;
 pub use tokens::{
     create_token, list_tokens, mcp_principal, my_tokens, revoke_token, CreateTokenRequest,
 };

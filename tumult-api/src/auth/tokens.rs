@@ -86,6 +86,66 @@ const MCP_TOKEN_DEFAULT_DAYS: i64 = 30;
 
 const DAY_NS: i64 = 86_400 * 1_000_000_000;
 
+/// The tokens for MCP made for one user in a minute at most.
+const MCP_MADE_PER_MINUTE: usize = 10;
+
+const MINUTE: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// The tokens for MCP made in the last minute, by the user each is for.
+/// In memory only: a restart forgets them.
+#[derive(Default)]
+pub(crate) struct McpCreations {
+    made: std::sync::Mutex<
+        std::collections::HashMap<String, std::collections::VecDeque<std::time::Instant>>,
+    >,
+}
+
+impl McpCreations {
+    /// Take a place for one more token for MCP of `user_id` at `now`, or
+    /// the whole seconds until a place comes back.
+    pub(crate) fn take_at(&self, user_id: &str, now: std::time::Instant) -> Result<(), u64> {
+        let mut made = self
+            .made
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        made.retain(|_, times| {
+            while times
+                .front()
+                .is_some_and(|at| now.saturating_duration_since(*at) >= MINUTE)
+            {
+                times.pop_front();
+            }
+            !times.is_empty()
+        });
+        let times = made.entry(user_id.to_string()).or_default();
+        if times.len() < MCP_MADE_PER_MINUTE {
+            times.push_back(now);
+            return Ok(());
+        }
+        let oldest = times.front().copied().unwrap_or(now);
+        let left = MINUTE.saturating_sub(now.saturating_duration_since(oldest));
+        Err((left.as_secs() + u64::from(left.subsec_nanos() > 0)).max(1))
+    }
+}
+
+/// The answer when a user had their tokens for MCP of the last minute
+/// made: 429, with the seconds to wait in `Retry-After`.
+fn made_too_often(retry_after_secs: u64) -> ApiError {
+    let message = format!(
+        "at most {MCP_MADE_PER_MINUTE} tokens for MCP are made for one user in a minute; \
+         try again in {retry_after_secs} seconds"
+    );
+    let mut response = axum::response::IntoResponse::into_response((
+        StatusCode::TOO_MANY_REQUESTS,
+        Json(json!({"error": message})),
+    ));
+    response.headers_mut().insert(
+        axum::http::header::RETRY_AFTER,
+        axum::http::HeaderValue::from(retry_after_secs),
+    );
+    response.into()
+}
+
 /// `POST /api/tokens {name, user_id?, expires_at_ns?, kind?}`: mint a
 /// `kro_` token (default owner: the caller, default kind: `api`). An admin
 /// makes any token for any user. Any other user makes only a token for MCP
@@ -128,6 +188,12 @@ pub async fn create_token(
         req.expires_at_ns
     };
     user_or_404(&state, &user_id).await?;
+    if for_mcp {
+        state
+            .mcp_creations
+            .take_at(&user_id, std::time::Instant::now())
+            .map_err(made_too_often)?;
+    }
     let token = tumult_auth::new_token();
     let row = TokenRow {
         id: uuid::Uuid::new_v4().to_string(),
@@ -258,4 +324,34 @@ pub async fn revoke_token(
         return Err(crate::error::not_found("unknown token"));
     }
     Ok(Json(json!({"ok": true})))
+}
+
+#[cfg(test)]
+mod creations_tests {
+    use super::{McpCreations, MCP_MADE_PER_MINUTE, MINUTE};
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn ten_tokens_for_mcp_of_one_user_in_a_minute_and_then_a_wait() {
+        let creations = McpCreations::default();
+        let at = Instant::now();
+        for n in 0..MCP_MADE_PER_MINUTE {
+            let when = at + Duration::from_secs(u64::try_from(n).unwrap());
+            assert_eq!(creations.take_at("u-olga", when), Ok(()));
+        }
+        let now = at + Duration::from_millis(20_500);
+
+        assert_eq!(creations.take_at("u-olga", now), Err(40));
+        assert_eq!(creations.take_at("u-vera", now), Ok(()), "another user");
+        assert_eq!(
+            creations.take_at("u-olga", at + MINUTE - Duration::from_millis(1)),
+            Err(1)
+        );
+        assert_eq!(creations.take_at("u-olga", at + MINUTE), Ok(()));
+        assert_eq!(
+            creations.take_at("u-olga", at + MINUTE),
+            Err(1),
+            "the first second's place came back, the next comes back in a second"
+        );
+    }
 }

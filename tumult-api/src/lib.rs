@@ -366,6 +366,8 @@ pub struct ApiState {
     /// the deployments and hosts they reported. Stored entities outlive the
     /// flag, so the map asks the flag, not the store.
     entity_events: bool,
+    /// The tokens for MCP made in the last minute, by user.
+    mcp_creations: Arc<auth::McpCreations>,
 }
 
 impl ApiState {
@@ -403,6 +405,7 @@ impl ApiState {
             forecast_slots: Arc::new(tokio::sync::Semaphore::new(forecast::SIDECAR_SLOTS)),
             starmap_cache: Arc::default(),
             entity_events: false,
+            mcp_creations: Arc::default(),
         }
     }
 
