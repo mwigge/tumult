@@ -1063,14 +1063,15 @@ fn stateless_call(port: u16, token: &str, tool: &str, arguments: &serde_json::Va
 
 /// Vera starts `slow`, a call of a tool that does not end yet, twelve
 /// times, and closes each connection: more calls than the server runs at
-/// once for all users. Olga sends `quick` and gets her answer. When the
-/// slow tools end, vera has all her places again.
-async fn calls_nobody_waits_for_hold_back_no_other_user(
+/// once for all users. Gives the statuses of three answers: of olga, who
+/// sends `quick` while the slow tools run, of one more call of vera then,
+/// and of her eighth call at once when they have ended.
+async fn beside_calls_nobody_waits_for(
     port: u16,
     vera: &str,
     slow_journal: SlowJournal,
     (slow, quick): (&str, &str),
-) {
+) -> [u16; 3] {
     for _ in 0..12 {
         let caller = super::send(port, slow).await;
         // sleep: the tool runs before its caller goes
@@ -1086,9 +1087,7 @@ async fn calls_nobody_waits_for_hold_back_no_other_user(
     let open = post_mcp(port, &[("Authorization", &bearer)], INITIALIZE);
     let over = exchange(port, &open, Some("\r\n\r\n")).await;
 
-    assert_eq!(answer.status, 200, "{}\n{}", answer.head, answer.body);
     assert!(answer.body.contains("authenticated"), "{}", answer.body);
-    assert_eq!(over.status, 429, "a tool holds its place until it ends");
 
     drop(slow_journal);
     // Seven calls whose bodies have not all come hold seven places. The
@@ -1100,8 +1099,8 @@ async fn calls_nobody_waits_for_hold_back_no_other_user(
     // sleep: the server reads the heads of the seven before the eighth
     tokio::time::sleep(std::time::Duration::from_millis(500)).await;
     let eighth = exchange(port, &open, Some("\r\n\r\n")).await;
-    assert_eq!(eighth.status, 200, "{}\n{}", eighth.head, eighth.body);
     drop(held);
+    [answer.status, over.status, eighth.status]
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -1120,8 +1119,11 @@ async fn slow_calls_nobody_waits_for_hold_back_no_other_user_in_a_session() {
     let analyze = r#"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"tumult_analyze","arguments":{"journals_path":".","query":"SELECT 1"}}}"#;
     let (slow, quick) = (shown(&vera, analyze), shown(&olga, WHOAMI));
 
-    calls_nobody_waits_for_hold_back_no_other_user(port, &people.vera, journal, (&slow, &quick))
-        .await;
+    let calls = (slow.as_str(), quick.as_str());
+    let statuses = beside_calls_nobody_waits_for(port, &people.vera, journal, calls).await;
+
+    // A tool holds the place of its user until it ends, and no longer.
+    assert_eq!(statuses, [200, 429, 200]);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -1135,8 +1137,11 @@ async fn slow_calls_nobody_waits_for_hold_back_no_other_user_without_sessions() 
     let slow = stateless_call(port, &people.vera, "tumult_analyze", &analyze);
     let quick = stateless_call(port, &people.olga, "tumult_whoami", &serde_json::json!({}));
 
-    calls_nobody_waits_for_hold_back_no_other_user(port, &people.vera, journal, (&slow, &quick))
-        .await;
+    let calls = (slow.as_str(), quick.as_str());
+    let statuses = beside_calls_nobody_waits_for(port, &people.vera, journal, calls).await;
+
+    // A tool holds the place of its user until it ends, and no longer.
+    assert_eq!(statuses, [200, 429, 200]);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
