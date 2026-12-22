@@ -97,6 +97,15 @@ impl Places {
     }
 }
 
+/// Whether a run of an early version stored `plan`: none, or what a recovery
+/// wrote for it since, which holds the places of recoveries only.
+pub(super) fn holds_no_plan(plan: &Value) -> bool {
+    plan.is_null()
+        || plan
+            .as_object()
+            .is_some_and(|plan| plan.len() == 1 && plan.contains_key(RECOVERIES))
+}
+
 /// The stored traces of the run `orphan` and of its recoveries.
 fn stored_traces(orphan: &Value) -> Result<Vec<RunTraces>, NotEnded> {
     let plan = &orphan["recovery_plan_json"];
@@ -244,6 +253,20 @@ mod tests {
         );
         assert!(with_own_traces(json!("text"), &executor).is_err());
         assert!(with_own_traces(json!({"recoveries": 3}), &executor).is_err());
+    }
+
+    #[test]
+    fn a_plan_of_recoveries_only_is_no_plan() {
+        for (plan, none) in [
+            (Value::Null, true),
+            (json!({"recoveries": []}), true),
+            (json!({"definition": {}, "recoveries": []}), false),
+            (json!({"not": "a plan"}), false),
+            (json!({}), false),
+            (json!(5), false),
+        ] {
+            assert_eq!(holds_no_plan(&plan), none, "{plan}");
+        }
     }
 
     #[test]

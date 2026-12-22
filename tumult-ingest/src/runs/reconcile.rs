@@ -566,9 +566,7 @@ async fn still_active(
 /// New runs use their durable snapshot. Legacy runs resolve saved variables;
 /// failures retain rollback_pending instead of dispatching unresolved targets.
 fn prepare_orphan(orphan: &serde_json::Value, toon: &str, sources: &ServerSources) -> Prepared {
-    // A run of an early version has no plan, or one that a recovery wrote
-    // and that holds the places of recoveries only.
-    if orphan["recovery_plan_json"].get("definition").is_some() {
+    if !super::places::holds_no_plan(&orphan["recovery_plan_json"]) {
         let plan: RecoveryPlan = serde_json::from_value(orphan["recovery_plan_json"].clone())
             .map_err(|e| format!("invalid persisted recovery plan: {e}"))?;
         let policy = super::queue::taken(sources)?;

@@ -32,7 +32,7 @@ or with the service account of its pod. An OIDC login works through the
 | `uncordon_node` | Marks it schedulable again | `name` |
 | `drain_node` | Cordons a node and evicts every pod that no DaemonSet owns | `name`, `grace_period_seconds` (optional) |
 | `apply_network_policy` | Creates a network policy | `namespace`, `policy` (a NetworkPolicy object) |
-| `delete_network_policy` | Deletes it | `namespace`, `name` |
+| `delete_network_policy` | Deletes it. Safe to run twice. | `namespace`, `name` |
 | `pod_network_latency` | Adds latency to the traffic out of a pod | `namespace`, `pod` or `label_selector`, `delay_ms`; optional `jitter_ms` (0), `duration_s` (30), `iface` (`eth0`) |
 | `pod_stress` | Loads the CPU or the memory inside a pod | `namespace`, `pod` or `label_selector`, `cpu_workers` or `mem_bytes`; optional `duration_s` (30), `target_container` |
 

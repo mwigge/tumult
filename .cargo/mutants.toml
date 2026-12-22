@@ -78,18 +78,9 @@ exclude_re = [
     # mount is read-only" passes the tests. A folder the service may write
     # on a mount that is not read-only is pinned by the tests of read_only.
     "tumult-core/src/tool_policy/load_script\\.rs.*(replace on_a_read_only_mount -> bool with false|replace == with != in on_a_read_only_mount)",
-    # The end of a run skips a claim of pid 1 before it reads the process.
-    # With pid 1 let through, the check that follows refuses it too: init
-    # names no file of the private copy of a run.
-    "tumult-exec/src/sessions\\.rs.*replace > with >= in end_sessions",
-    # The twins of pid_place and end_from for other systems than Linux are
-    # not compiled on Linux. The lines pin them, so the Linux ones are still
-    # mutated; if a line moves, the twin shows as missed again.
-    "tumult-exec/src/left_behind\\.rs:68:5: replace pid_place -> Option<PidPlace>",
-    "tumult-exec/src/left_behind\\.rs:151:\\d+: ",
-    # The default of `end_left_behind` is for an executor that starts no
-    # program: it is Ok(()) already, so the change is the same code.
-    "tumult-core/src/runner/mod\\.rs.*replace ActivityExecutor::end_left_behind -> Result<\\(\\), NotEnded> with Ok\\(\\(\\)\\)",
+    # The defaults of `end_left_behind` and `end_own` are for an executor that starts no
+    # program: they are Ok(()) already, so the change is the same code.
+    "tumult-core/src/runner/mod\\.rs.*replace ActivityExecutor::end_(left_behind|own) -> Result<\\(\\), NotEnded> with Ok\\(\\(\\)\\)",
     # `setsid` fails only for a process that leads a group already, and a
     # process that was just forked leads none: no test can make it fail.
     "tumult-core/src/runner/claim\\.rs.*delete - in lead_a_session",

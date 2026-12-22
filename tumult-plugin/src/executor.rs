@@ -1389,7 +1389,7 @@ mod tests {
         assert_eq!(exits.len(), 1, "{}", after_the_failing_script.raw);
         let event = exits[0];
         assert_eq!(event["level"], "DEBUG");
-        assert_eq!(event["file.path"], failing.to_str().unwrap());
+        assert_eq!(event["file.path"], "fail.sh", "no folder of the host");
         assert_eq!(event["process.exit.code"], 3);
         assert_eq!(event["stdout_bytes"], 4);
         assert_eq!(event["stderr_bytes"], 8);
@@ -1537,7 +1537,7 @@ mod tests {
         assert!(matches!(result, Err(ExecutorError::Stopped)));
         let event = &logs.named("plugin.script.stopped")[0];
         assert_eq!(event["level"], "INFO");
-        assert_eq!(event["file.path"], script.to_str().unwrap());
+        assert_eq!(event["file.path"], "slow.sh", "no folder of the host");
     }
 
     #[tokio::test]
@@ -1557,7 +1557,7 @@ mod tests {
         assert!(matches!(result, Err(ExecutorError::Timeout(_))));
         let event = &logs.named("plugin.script.timed_out")[0];
         assert_eq!(event["level"], "WARN");
-        assert_eq!(event["file.path"], script.to_str().unwrap());
+        assert_eq!(event["file.path"], "slow.sh", "no folder of the host");
         assert_eq!(event["timeout_s"], 0.1);
     }
 

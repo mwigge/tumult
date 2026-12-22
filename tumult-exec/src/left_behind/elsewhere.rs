@@ -1,0 +1,106 @@
+//! What a run left, on a system other than Linux: no `/proc` shows the
+//! processes, and there is no hold on one, so Tumult signals nobody.
+
+use std::path::{Path, PathBuf};
+
+use tumult_core::runner::{NotEnded, PidPlace, RunTraces};
+
+use super::{not_known, Reader};
+
+/// No clock of start times to compare with.
+#[cfg(not(target_os = "linux"))]
+pub(crate) fn now() -> Option<u64> {
+    None
+}
+
+/// Other systems have no `/proc` to ask.
+#[cfg(not(target_os = "linux"))]
+pub(super) fn pid_place() -> Option<PidPlace> {
+    None
+}
+
+/// Without `/proc` and a hold on a process, Tumult signals nobody. A claimed
+/// session whose leader and whose group are gone is over; for any other,
+/// nothing tells.
+pub(super) fn end_from(
+    traces: &RunTraces,
+    _now: Option<&PidPlace>,
+    _reader: Reader,
+    _own: bool,
+) -> Result<(), NotEnded> {
+    if !traces.folder.is_dir() {
+        return Err(not_known("the private folder of the run is gone"));
+    }
+    if claimed_pids(&traces.folder).into_iter().any(is_there) {
+        return Err(not_known(
+            "a step of the run claimed a session that may run",
+        ));
+    }
+    Ok(())
+}
+
+/// The pids that name a claim in the private folder `folder`.
+fn claimed_pids(folder: &Path) -> Vec<i32> {
+    let names = |folder: PathBuf| std::fs::read_dir(folder).into_iter().flatten().flatten();
+    names(folder.to_path_buf())
+        .flat_map(|part| names(part.path().join("run/sessions")))
+        .filter_map(|claim| claim.file_name().to_str()?.parse::<i32>().ok())
+        .filter(|pid| *pid > 1)
+        .collect()
+}
+
+/// Whether a process or a group may have the number `pid`: also one that
+/// this user may not signal. Signal 0 only asks.
+#[cfg(unix)]
+fn is_there(pid: i32) -> bool {
+    [pid, -pid].into_iter().any(|target| {
+        // SAFETY: signal 0 is sent to nobody.
+        let asked = unsafe { libc::kill(target, 0) };
+        asked == 0 || std::io::Error::last_os_error().raw_os_error() != Some(libc::ESRCH)
+    })
+}
+
+#[cfg(not(unix))]
+fn is_there(_pid: i32) -> bool {
+    true
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    fn said(folder: &Path) -> Result<(), NotEnded> {
+        let traces = super::super::traces_of(folder, None, None);
+        end_from(&traces, None, Reader::Caller, true)
+    }
+
+    #[test]
+    fn a_claimed_session_that_may_run_is_not_signalled_and_nothing_tells() {
+        let folder = tempfile::tempdir().unwrap();
+        assert_eq!(said(folder.path()), Ok(()), "no claim");
+        let claims = folder.path().join("0/run/sessions");
+        std::fs::create_dir_all(&claims).unwrap();
+        let mut leader = std::process::Command::new("sleep")
+            .arg("60")
+            .spawn()
+            .unwrap();
+        std::fs::write(claims.join(leader.id().to_string()), "").unwrap();
+        // Pid 1 is there, belongs to another user, and is no claim.
+        std::fs::write(claims.join("1"), "").unwrap();
+
+        let while_it_runs = said(folder.path());
+        let signalled = leader.try_wait().unwrap().is_some();
+        leader.kill().unwrap();
+        leader.wait().unwrap();
+
+        assert!(matches!(while_it_runs, Err(NotEnded::Unknown(_))));
+        assert!(!signalled);
+        assert_eq!(said(folder.path()), Ok(()), "its session is over");
+        assert!(is_there(1), "a process of another user is there");
+        folder.close().unwrap();
+        assert!(matches!(
+            said(Path::new("/no/such/folder")),
+            Err(NotEnded::Unknown(_))
+        ));
+    }
+}

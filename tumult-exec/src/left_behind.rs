@@ -12,6 +12,14 @@ use std::path::{Path, PathBuf};
 
 use tumult_core::runner::{NotEnded, PidPlace, RunTraces};
 
+// Compiled for the tests on Linux too.
+#[cfg(any(test, not(target_os = "linux")))]
+mod elsewhere;
+#[cfg(not(target_os = "linux"))]
+pub(crate) use elsewhere::now;
+#[cfg(not(target_os = "linux"))]
+use elsewhere::{end_from, pid_place};
+
 /// How long the processes of a run have to end.
 #[cfg(target_os = "linux")]
 const END_WITHIN: std::time::Duration = std::time::Duration::from_secs(5);
@@ -21,6 +29,7 @@ const END_WITHIN: std::time::Duration = std::time::Duration::from_secs(5);
 const LOOK_AGAIN: std::time::Duration = std::time::Duration::from_millis(50);
 
 /// What the caller of a service is told when a process of the run is there.
+#[cfg(target_os = "linux")]
 const STILL_RUNS: &str = "a process that a step of the run started still runs on the host of the \
      service; the log of the service names it";
 
@@ -30,6 +39,7 @@ const NOT_KNOWN: &str = "the service can not tell whether a process that a step 
 
 /// What the reader of an answer may learn.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub(crate) enum Reader {
     /// The user of the CLI: the pid and the program of a process.
     User,
@@ -54,11 +64,6 @@ pub(crate) fn now() -> Option<u64> {
     let seconds = u64::try_from(time.tv_sec).ok()?;
     let part = u64::try_from(time.tv_nsec).ok()? * ticks / 1_000_000_000;
     Some(seconds * ticks + part)
-}
-
-#[cfg(not(target_os = "linux"))]
-pub(crate) fn now() -> Option<u64> {
-    None
 }
 
 /// The traces of a run that began at `since`, whose private folder is
@@ -88,12 +93,6 @@ fn pid_place() -> Option<PidPlace> {
         is_init: std::process::id() == 1,
         control_group: crate::reach::control_group_of("self"),
     })
-}
-
-/// Other systems have no `/proc` to ask.
-#[cfg(not(target_os = "linux"))]
-fn pid_place() -> Option<PidPlace> {
-    None
 }
 
 /// End what the run with `traces` left on this host, and say to `reader`
@@ -228,52 +227,6 @@ fn told(look: &crate::reach::Look, traces: &RunTraces, reader: Reader) -> NotEnd
             odd.unwrap_or("nothing shows it")
         ),
     })
-}
-
-/// Without `/proc` and a hold on a process, Tumult signals nobody. A claimed
-/// session whose leader and whose group are gone is over; for any other,
-/// nothing tells.
-#[cfg(not(target_os = "linux"))]
-fn end_from(
-    traces: &RunTraces,
-    _now: Option<&PidPlace>,
-    _reader: Reader,
-    _own: bool,
-) -> Result<(), NotEnded> {
-    if !traces.folder.is_dir() {
-        return Err(not_known("the private folder of the run is gone"));
-    }
-    if claimed_pids(&traces.folder).into_iter().any(is_there) {
-        return Err(not_known(
-            "a step of the run claimed a session that may run",
-        ));
-    }
-    Ok(())
-}
-
-/// The pids that name a claim in the private folder `folder`.
-#[cfg(not(target_os = "linux"))]
-fn claimed_pids(folder: &Path) -> Vec<i32> {
-    let names = |folder: PathBuf| std::fs::read_dir(folder).into_iter().flatten().flatten();
-    names(folder.to_path_buf())
-        .flat_map(|part| names(part.path().join("run/sessions")))
-        .filter_map(|claim| claim.file_name().to_str()?.parse::<i32>().ok())
-        .filter(|pid| *pid > 1)
-        .collect()
-}
-
-/// Whether a process or a group has the number `pid`. Signal 0 only asks.
-#[cfg(all(unix, not(target_os = "linux")))]
-fn is_there(pid: i32) -> bool {
-    // SAFETY: signal 0 is sent to nobody.
-    [pid, -pid]
-        .into_iter()
-        .any(|target| unsafe { libc::kill(target, 0) } == 0)
-}
-
-#[cfg(not(unix))]
-fn is_there(_pid: i32) -> bool {
-    true
 }
 
 /// End the sessions that a run claimed in `folder`, when its executor goes

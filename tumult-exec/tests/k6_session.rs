@@ -207,6 +207,14 @@ fn a_k6_of_a_load_folder_ends_with_the_run_when_its_leader_was_killed_alone() {
     );
 }
 
+/// When the process `pid` started, in clock ticks since boot.
+fn start_of(pid: u32) -> String {
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).expect("a process");
+    let fields = stat.rsplit_once(')').expect("a name").1;
+    let start = fields.split_whitespace().nth(19).expect("a start time");
+    start.to_string()
+}
+
 #[test]
 fn k6_stop_signals_only_the_claimed_session_of_the_k6_of_its_run() {
     let bench = Bench::new();
@@ -236,17 +244,30 @@ fn k6_stop_signals_only_the_claimed_session_of_the_k6_of_its_run() {
         .trim()
         .parse()
         .expect("a pid");
-    // A stale k6.pid that names the unrelated process, and a claim of it
-    // with another start time.
+    // A k6.pid that names the unrelated process, and a claim of it: with
+    // another start time, as a stale one, and with its own, as a forged one.
     let run = run_folder(&bench);
     let written = std::fs::read_to_string(run.join("k6.pid")).expect("k6.pid");
-    std::fs::write(
-        run.join("k6.pid"),
-        format!("{other_pid}\nwritten by k6-start\n{other_pid}\n"),
-    )
-    .expect("a stale k6.pid");
-    std::fs::write(run.join(format!("sessions/{other_pid}")), "1\n").expect("a claim");
-    let stale = bench::script_with(&executor, "tumult-loadtest", "k6-stop", &[]);
+    let its_start = start_of(other_pid);
+    let mut stale = Vec::new();
+    for start in ["1", its_start.as_str()] {
+        std::fs::write(
+            run.join("k6.pid"),
+            format!("{other_pid}\nwritten by k6-start\n{other_pid}\n"),
+        )
+        .expect("a k6.pid of somebody else");
+        std::fs::write(
+            run.join(format!("sessions/{other_pid}")),
+            format!("{start}\n"),
+        )
+        .expect("a claim");
+        stale.push(bench::script_with(
+            &executor,
+            "tumult-loadtest",
+            "k6-stop",
+            &[],
+        ));
+    }
     // sleep: a process signalled by mistake ends a moment later; no event
     // says when.
     std::thread::sleep(Duration::from_millis(200));
@@ -262,7 +283,7 @@ fn k6_stop_signals_only_the_claimed_session_of_the_k6_of_its_run() {
     let _ = other.wait();
     drop(executor);
 
-    assert!(stale.success, "{stale:?}");
+    assert!(stale.iter().all(|stop| stop.success), "{stale:?}");
     assert!(other_ran, "k6-stop signalled a process of another session");
     assert!(stop.success, "{stop:?}");
     assert!(stopped, "k6-stop left the k6 of its run");
