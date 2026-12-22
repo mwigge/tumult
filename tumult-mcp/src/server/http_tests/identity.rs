@@ -1003,3 +1003,152 @@ async fn a_ninth_call_while_eight_are_open_waits_two_seconds_and_gets_429() {
     assert_eq!(olga.status, 200, "another user is not held: {}", olga.body);
     drop(held);
 }
+
+/// A journal that no read of it finishes until it is let go: a named pipe
+/// in the folder of the journals. When it drops, each open read ends and
+/// no new one starts, so a test that fails leaves no tool behind.
+struct SlowJournal {
+    path: std::path::PathBuf,
+}
+
+impl SlowJournal {
+    fn in_folder(folder: &Path) -> Self {
+        let path = folder.join("slow.toon");
+        let made = std::process::Command::new("mkfifo")
+            .arg(&path)
+            .status()
+            .unwrap();
+        assert!(made.success(), "mkfifo: {made}");
+        Self { path }
+    }
+}
+
+impl Drop for SlowJournal {
+    fn drop(&mut self) {
+        // Open for both, so the open itself waits for no reader. A read
+        // ends when the last writer goes.
+        let writer = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(&self.path);
+        let removed = std::fs::remove_file(&self.path);
+        // sleep: each waiting open sees the writer before it goes
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        drop(writer);
+        if !std::thread::panicking() {
+            removed.unwrap();
+        }
+    }
+}
+
+/// The call of `tool` with `arguments` in the revision without sessions.
+fn stateless_call(port: u16, token: &str, tool: &str, arguments: &serde_json::Value) -> String {
+    let body = serde_json::json!({
+        "jsonrpc": "2.0", "id": 2, "method": "tools/call",
+        "params": { "name": tool, "arguments": arguments, "_meta": {
+            "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+            "io.modelcontextprotocol/clientInfo": { "name": "transport-test", "version": "1.0.0" },
+            "io.modelcontextprotocol/clientCapabilities": {},
+        }},
+    });
+    let headers = [
+        ("Authorization", bearer(token)),
+        ("mcp-protocol-version", "2026-07-28".to_string()),
+        ("mcp-method", "tools/call".to_string()),
+        ("mcp-name", tool.to_string()),
+    ];
+    let shown: Vec<(&str, &str)> = headers.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    post_mcp(port, &shown, &body.to_string())
+}
+
+/// Vera starts `slow`, a call of a tool that does not end yet, twelve
+/// times, and closes each connection: more calls than the server runs at
+/// once for all users. Olga sends `quick` and gets her answer. When the
+/// slow tools end, vera has all her places again.
+async fn calls_nobody_waits_for_hold_back_no_other_user(
+    port: u16,
+    vera: &str,
+    slow_journal: SlowJournal,
+    (slow, quick): (&str, &str),
+) {
+    for _ in 0..12 {
+        let caller = super::send(port, slow).await;
+        // sleep: the tool runs before its caller goes
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        drop(caller);
+    }
+
+    let answer = exchange(port, quick, Some("\"id\":2"));
+    let answer = tokio::time::timeout(std::time::Duration::from_secs(5), answer)
+        .await
+        .expect("another user gets an answer while the slow tools run");
+    let bearer = bearer(vera);
+    let open = post_mcp(port, &[("Authorization", &bearer)], INITIALIZE);
+    let over = exchange(port, &open, Some("\r\n\r\n")).await;
+
+    assert_eq!(answer.status, 200, "{}\n{}", answer.head, answer.body);
+    assert!(answer.body.contains("authenticated"), "{}", answer.body);
+    assert_eq!(over.status, 429, "a tool holds its place until it ends");
+
+    drop(slow_journal);
+    // Seven calls whose bodies have not all come hold seven places. The
+    // eighth waits at most two seconds for the tools to end.
+    let mut held = Vec::new();
+    for _ in 0..7 {
+        held.push(super::send(port, &open[..open.len() - 10]).await);
+    }
+    // sleep: the server reads the heads of the seven before the eighth
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    let eighth = exchange(port, &open, Some("\r\n\r\n")).await;
+    assert_eq!(eighth.status, 200, "{}\n{}", eighth.head, eighth.body);
+    drop(held);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn slow_calls_nobody_waits_for_hold_back_no_other_user_in_a_session() {
+    let mut env = EnvGuard::lock();
+    env.remove("TUMULT_MCP_CALLS_AT_ONCE");
+    let (server, people, _lake) = beside_a_daemon(&mut env).await;
+    let port = server.port;
+    let journal = SlowJournal::in_folder(&server.workspace());
+    let vera = session_of(port, &people.vera).await;
+    let olga = session_of(port, &people.olga).await;
+    let shown = |headers: &[(&'static str, String)], body: &str| {
+        let shown: Vec<(&str, &str)> = headers.iter().map(|(k, v)| (*k, v.as_str())).collect();
+        post_mcp(port, &shown, body)
+    };
+    let analyze = r#"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"tumult_analyze","arguments":{"journals_path":".","query":"SELECT 1"}}}"#;
+    let (slow, quick) = (shown(&vera, analyze), shown(&olga, WHOAMI));
+
+    calls_nobody_waits_for_hold_back_no_other_user(port, &people.vera, journal, (&slow, &quick))
+        .await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn slow_calls_nobody_waits_for_hold_back_no_other_user_without_sessions() {
+    let mut env = EnvGuard::lock();
+    env.remove("TUMULT_MCP_CALLS_AT_ONCE");
+    let (server, people, _lake) = beside_a_daemon(&mut env).await;
+    let port = server.port;
+    let journal = SlowJournal::in_folder(&server.workspace());
+    let analyze = serde_json::json!({ "journals_path": ".", "query": "SELECT 1" });
+    let slow = stateless_call(port, &people.vera, "tumult_analyze", &analyze);
+    let quick = stateless_call(port, &people.olga, "tumult_whoami", &serde_json::json!({}));
+
+    calls_nobody_waits_for_hold_back_no_other_user(port, &people.vera, journal, (&slow, &quick))
+        .await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn open_sessions_hold_no_place_of_their_user() {
+    let mut env = EnvGuard::lock();
+    env.remove("TUMULT_MCP_CALLS_AT_ONCE");
+    let (server, people, _lake) = beside_a_daemon(&mut env).await;
+    let bearer = bearer(&people.vera);
+    let open = post_mcp(server.port, &[("Authorization", &bearer)], INITIALIZE);
+    // Twelve sessions, whose clients never say they are ready.
+    for n in 0..12 {
+        let opened = exchange(server.port, &open, Some("\"result\"")).await;
+        assert_eq!(opened.status, 200, "{n}: {}\n{}", opened.head, opened.body);
+    }
+}
